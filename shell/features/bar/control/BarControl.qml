@@ -65,10 +65,36 @@ Singleton {
   readonly property int moveViewsRevision: root.runtime ? root.runtime.moveViewsRevision : 0
 
   function _args() { return Array.prototype.slice.call(arguments) }
-  function registerMoveView() { return root._forward("registerMoveView", root._args.apply(null, arguments)) }
-  function unregisterMoveView() { return root._forward("unregisterMoveView", root._args.apply(null, arguments)) }
+
+  // The visual runtime is URL-loaded, so its per-screen BarView delegates
+  // finish constructing before the runtime reaches its own onCompleted and
+  // attaches here. A registration made in that window would be dropped by
+  // _forward, leaving every MoveWindow without a source view - no strip, no
+  // press, no bar-position gesture at all. Hold those views until the seat
+  // exists and replay them on attach. The runtime's revision bump on replay
+  // is also what re-arms each proxy's moveViewFor lookup.
+  property var _pendingMoveViews: []
+
+  function registerMoveView() {
+    const view = arguments[0]
+    if (root.runtime) return root._forward("registerMoveView", root._args.apply(null, arguments))
+    if (!view || !view.moveRegistrationKey) return undefined
+    const key = view.moveRegistrationKey
+    root._pendingMoveViews = root._pendingMoveViews.filter(v => v && v.moveRegistrationKey !== key)
+    root._pendingMoveViews.push(view)
+    return undefined
+  }
+
+  function unregisterMoveView() {
+    const view = arguments[0]
+    if (root.runtime) return root._forward("unregisterMoveView", root._args.apply(null, arguments))
+    if (!view || !view.moveRegistrationKey) return undefined
+    const key = view.moveRegistrationKey
+    root._pendingMoveViews = root._pendingMoveViews.filter(v => !v || v.moveRegistrationKey !== key)
+    return undefined
+  }
   function moveViewFor(screen) { return root.runtime ? root.runtime.moveViewFor(screen) : null }
-  function cancelBarMove() { return root._forward("cancelBarMove", []) }
+  function cancelBarMove() { return root._forward("cancelBarMove", root._args.apply(null, arguments)) }
   function startBarMove() { return root._forward("startBarMove", root._args.apply(null, arguments)) }
   function updateBarMove() { return root._forward("updateBarMove", root._args.apply(null, arguments)) }
   function pressBar() { return root._forward("pressBar", root._args.apply(null, arguments)) }
@@ -229,6 +255,14 @@ Singleton {
     if (!item || root.runtime === item) return false
     root.runtime = item
     root.generation = gen
+    // Replay views that registered while the runtime was still loading. Their
+    // first lookup already ran with no seat; the revision change from these
+    // registrations is what makes each proxy look again.
+    const pending = root._pendingMoveViews
+    root._pendingMoveViews = []
+    for (const view of pending) {
+      if (view && view.moveRegistrationKey) root.runtime.registerMoveView(view)
+    }
     return true
   }
 
