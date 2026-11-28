@@ -118,6 +118,10 @@ CollapsibleSlot {
     settled: true
   }
   readonly property bool flashActive: nameFlash.active
+  // A replay has already had its one reveal. If fullscreen takes over during
+  // that reveal, drop it instead of parking it for another replay on exit,
+  // so a fast fullscreen toggle cannot re-flash the same event.
+  property bool _flashReplayed: false
   readonly property string trackKey: root.player !== null ? NP.playerKey(root.player) : ""
   property bool _trackSeeded: false
   property string _lastTrackKey: ""
@@ -154,12 +158,13 @@ CollapsibleSlot {
   // icon is untouched by it - only (un)pause swaps the glyph (play on
   // resume, pause on pause, album otherwise), so next/previous never
   // change what the slot shows.
-  function _startFlash() {
+  function _startFlash(fromReplay) {
     if (!root.flashEnabled || !root.hasTrack) return
     if (root._islandOpen()) {
       root._stopFlash()
       return
     }
+    root._flashReplayed = fromReplay === true
     nameFlash.pulse()
   }
 
@@ -223,10 +228,13 @@ CollapsibleSlot {
   }
   onFullscreenActiveChanged: {
     if (root.fullscreenActive) {
-      // Entering fullscreen with a flash up: park the event and take the
-      // reveal off screen instead of running it under the fullscreen window.
+      // Entering fullscreen with a flash up: take the reveal off screen
+      // instead of running it under the fullscreen window. A fresh event is
+      // parked for one replay on exit; a replay has already had its one
+      // reveal and is dropped, so toggling fullscreen fast cannot repeat it.
       if (root.flashActive) {
-        root._parkFlash(root.trackKey)
+        if (!root._flashReplayed) root._parkFlash(root.trackKey)
+        root._flashReplayed = false
         root._stopFlash()
       }
       return
@@ -234,7 +242,7 @@ CollapsibleSlot {
     if (root._flashPending) {
       const key = root._flashPendingEvent.key
       root._parkFlash(null)
-      if (key === root.trackKey) root._startFlash()
+      if (key === root.trackKey) root._startFlash(true)
     }
   }
   // Opening an island shows the track there, so a flash already running ends

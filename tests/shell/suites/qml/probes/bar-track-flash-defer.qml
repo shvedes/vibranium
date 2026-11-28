@@ -3,7 +3,9 @@
 //   1. Model check. A burst of next/prev events while fullscreen must leave
 //      ONE held event - the last one - with no flash until exit. Replay drops
 //      a held key that no longer names the active track, an in-flight flash
-//      is parked as an event, and a disabled flash parks nothing.
+//      is parked as an event, a replay cut off by a fast return to fullscreen
+//      is dropped rather than parked again, a later track still gets its own
+//      reveal, and a disabled flash parks nothing.
 //   2. Source check. The suite passes the two real files in through the
 //      environment, so the structural half of the contract is checked against
 //      the files under test rather than a copy of their shape.
@@ -45,6 +47,7 @@ Item {
     return {
       fullscreen: false,
       active: false,
+      replayed: false,
       held: null,
       starts: 0,
       title: "",
@@ -54,9 +57,10 @@ Item {
     }
   }
 
-  function start(g) {
+  function start(g, fromReplay) {
     if (!g.flashEnabled || !g.hasTrack) return
     g.active = true
+    g.replayed = fromReplay === true
     g.starts++
   }
 
@@ -83,7 +87,8 @@ Item {
     g.fullscreen = value
     if (value) {
       if (g.active) {
-        root.park(g, g.key)
+        if (!g.replayed) root.park(g, g.key)
+        g.replayed = false
         g.active = false
       }
       return
@@ -91,7 +96,7 @@ Item {
     if (g.held !== null) {
       const key = g.held.key
       root.park(g, null)
-      if (key === g.key) root.start(g)
+      if (key === g.key) root.start(g, true)
     }
   }
 
@@ -124,6 +129,41 @@ Item {
     root.setFullscreen(flight, false)
     root.kv("model.startsAfterParkReplay", flight.starts)
 
+    const rapid = root.newGate()
+    root.setFullscreen(rapid, true)
+    root.observe(rapid, "H")
+    root.setFullscreen(rapid, false)
+    root.setFullscreen(rapid, true)
+    root.kv("model.rapidNoRepark", rapid.held === null && !rapid.active
+      && rapid.starts === 1)
+    root.setFullscreen(rapid, false)
+    root.kv("model.rapidShowsOnce", rapid.starts === 1 && !rapid.active
+      && rapid.held === null)
+
+    // A dropped replay does not consume later tracks: B still gets its one.
+    const seq = root.newGate()
+    root.setFullscreen(seq, true)
+    root.observe(seq, "A")
+    root.setFullscreen(seq, false)
+    root.setFullscreen(seq, true)
+    root.observe(seq, "B")
+    root.setFullscreen(seq, false)
+    root.kv("model.nextTrackStillFlashes", seq.starts === 2 && seq.active
+      && seq.held === null && seq.replayed)
+
+    // A new track arriving mid-reveal is fresh, not a replay, so entering
+    // fullscreen parks it for its own one replay.
+    const mid = root.newGate()
+    root.setFullscreen(mid, true)
+    root.observe(mid, "A")
+    root.setFullscreen(mid, false)
+    root.observe(mid, "B")
+    root.setFullscreen(mid, true)
+    root.kv("model.newTrackMidReplayParked", mid.held !== null && mid.held.key === "B"
+      && mid.starts === 2 && !mid.active)
+    root.setFullscreen(mid, false)
+    root.kv("model.newTrackMidReplayShownOnce", mid.starts === 3 && mid.active)
+
     const off = root.newGate()
     off.flashEnabled = false
     root.setFullscreen(off, true)
@@ -152,11 +192,16 @@ Item {
     const ipcSrc = root.block(n, "function ipcTrigger(name)", "function _stopFlash()")
     root.kv("src.npBothRoutesDefer", obsSrc.indexOf("root._fireFlash(key)") >= 0
       && ipcSrc.indexOf("root._fireFlash(root.trackKey)") >= 0)
+    const startSrc = root.block(n, "function _startFlash(", "// Fullscreen defer")
+    root.kv("src.npReplayFlag", startSrc.indexOf("fromReplay") >= 0
+      && startSrc.indexOf("root._flashReplayed = fromReplay === true") >= 0)
     const fsSrc = root.block(n, "onFullscreenActiveChanged:", "// Opening an island")
     root.kv("src.npReplayToken", fsSrc.indexOf("root._flashPendingEvent.key") >= 0
       && fsSrc.indexOf("root._parkFlash(null)") >= 0
       && fsSrc.indexOf("key === root.trackKey") >= 0
-      && fsSrc.indexOf("root._startFlash()") >= 0)
+      && fsSrc.indexOf("root._startFlash(true)") >= 0)
+    root.kv("src.npDropReplayed", fsSrc.indexOf("root._flashReplayed") >= 0
+      && fsSrc.indexOf("if (!root._flashReplayed) root._parkFlash(root.trackKey)") >= 0)
     const invalids = root.block(n, "onHasTrackChanged:", "onFullscreenActiveChanged:")
     root.kv("src.npInvalidations", root.countOf(invalids, "root._parkFlash(null)") === 2)
     root.kv("src.npLiveTitle", n.indexOf("text: root.title") >= 0

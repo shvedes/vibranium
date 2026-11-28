@@ -4,9 +4,13 @@
 #
 # A next/prev while a fullscreen window owns the screen parks the flash event
 # instead of expanding the bar under it. A burst parks one event - the last -
-# and replay drops it if its track key is no longer active. The model drives a
-# burst, an in-flight cut-off, a disabled flash and a stale token; the source
-# half checks the two real files handed to the probe through the environment.
+# and replay drops it if its track key is no longer active. A replayed flash
+# cut off by a fast return to fullscreen is dropped, not parked again, so it
+# never replays twice. The marker follows the current reveal, not the track,
+# so a later track still gets its own one. The model drives a burst, an
+# in-flight cut-off, a rapid toggle, per-track follow-ups, a disabled flash and
+# a stale token; the source half checks the two real files handed to the probe
+# through the environment.
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
@@ -44,6 +48,11 @@ t_eq "an in-flight flash is parked as an event" "true" "$(qp_get model.parkedInF
 t_eq "the parked event replays once" "2" "$(qp_get model.startsAfterParkReplay)"
 t_eq "a disabled flash parks nothing" "true" "$(qp_get model.disabledDoesNotPark)"
 t_eq "a stale held key is dropped on exit" "true" "$(qp_get model.staleTokenDropped)"
+t_eq "re-entering fullscreen drops the replay instead of re-parking" "true" "$(qp_get model.rapidNoRepark)"
+t_eq "a fast fullscreen toggle shows the flash only once" "true" "$(qp_get model.rapidShowsOnce)"
+t_eq "a dropped replay does not suppress the next track" "true" "$(qp_get model.nextTrackStillFlashes)"
+t_eq "a new track mid-replay is parked as its own event" "true" "$(qp_get model.newTrackMidReplayParked)"
+t_eq "that new track replays once on exit" "true" "$(qp_get model.newTrackMidReplayShownOnce)"
 
 t_section "module source"
 
@@ -52,6 +61,8 @@ t_eq "one writer holds the event, pending is derived" "true" "$(qp_get src.npHel
 t_eq "the fire gate parks the event and replays" "true" "$(qp_get src.npFireGate)"
 t_eq "track changes and IPC share the gate" "true" "$(qp_get src.npBothRoutesDefer)"
 t_eq "replay consumes and validates the held key" "true" "$(qp_get src.npReplayToken)"
+t_eq "the flash carries its replay marker" "true" "$(qp_get src.npReplayFlag)"
+t_eq "re-entering fullscreen drops a replayed flash" "true" "$(qp_get src.npDropReplayed)"
 t_eq "lost track and disabled flash drop the event" "true" "$(qp_get src.npInvalidations)"
 t_eq "the replay reads the live title" "true" "$(qp_get src.npLiveTitle)"
 t_eq "the reveal clock is shared and active is derived" "true" "$(qp_get src.npSharedReveal)"
