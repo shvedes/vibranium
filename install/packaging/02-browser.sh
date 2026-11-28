@@ -6,21 +6,15 @@ custom_browser_pkg=""
 
 browsers=(
   "Firefox"
-  "Google Chrome (ungoogled)"
-  "Brave"
   "Vivaldi"
   "LibreWolf"
-  "Opera"
   "None"
   "Other"
 )
 browser_pkgs=(
   "firefox"
-  "ungoogled-chromium"
-  "brave-bin"
   "vivaldi"
-  "librewolf-bin"
-  "opera"
+  "librewolf"
   ""
   ""
 )
