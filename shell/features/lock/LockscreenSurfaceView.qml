@@ -67,6 +67,10 @@ WlSessionLockSurface {
 
     onTriggered: {
       if (!surface.autohideEnabled || !surface.visible) return
+      // An idle field only hides while empty. Once the user has typed a
+      // password the field stays revealed until it is cleared; the next
+      // edit re-arms this timer, so clearing it resumes autohide.
+      if (Lockscreen.password !== "") return
       surface.setIdleFade(true)
     }
   }
