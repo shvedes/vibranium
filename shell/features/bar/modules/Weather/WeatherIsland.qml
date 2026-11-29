@@ -42,6 +42,48 @@ Item {
   // otherwise - the same verdict the pile and the converter read.
   readonly property bool hasInternet: Core.Connectivity.online
 
+  // No parsed condition yet: the card keeps its fetched shape as an animated
+  // skeleton while the service resolves the place and asks its providers. A
+  // last-good report keeps `current` set, so a refresh never drops the
+  // readout the user came to read back into the skeleton.
+  readonly property bool fetching: root.hasInternet && root.weather
+    && !root.weather.current
+
+  // A readout that keeps its real text box - and therefore the card's real
+  // geometry - while a bar stands in for the paint during the first fetch.
+  // Callers pass a placeholder string when they need the value's width held
+  // at what the loaded card will print.
+  component SkelTitle: Title {
+    property bool loading: false
+    property real barTint: 0.14
+    property real barWidth: -1
+    property real barHeight: -1
+    // Centred labels in the hourly strip need the bar centred in the same
+    // box; every other readout is left-aligned.
+    property bool barCentered: false
+    property color loadedColor: (level === 1 ? Ui.solid("foreground_0")
+      : (level === 3 ? Ui.solid("foreground_1") : Ui.tint("foreground_1", 0.5)))
+
+    // Subtext bars ride a smaller box than the text they stand in for: at
+    // full line height the little caps and detail rows read as a thick wall
+    // of blocks rather than secondary text.
+    readonly property real scaleW: level === 4 ? 0.88 : (level === 2 ? 0.92 : 1)
+    readonly property real scaleH: level === 4 ? 0.60 : (level === 2 ? 0.70 : 1)
+
+    color: loading ? "transparent" : loadedColor
+
+    SkeletonBar {
+      anchors.left: parent.barCentered ? undefined : parent.left
+      anchors.horizontalCenter: parent.barCentered ? parent.horizontalCenter : undefined
+      anchors.verticalCenter: parent.verticalCenter
+      width: parent.barWidth > 0 ? parent.barWidth : parent.implicitWidth * parent.scaleW
+      height: parent.barHeight > 0 ? parent.barHeight : parent.implicitHeight * parent.scaleH
+      visible: parent.loading
+      tint: parent.barTint
+      restingOpacity: Ui.dimmedOpacity
+    }
+  }
+
   // Escape in the editor: clear the query first, then leave the editor
   // back to the city label. Closing the island is the router's job, not
   // this function's: with the field unfocused the router closes first.
@@ -168,24 +210,45 @@ Item {
             parent.width - heroStats.width - Ui.s)
           height: Math.max(heroIcon.implicitHeight, tempBlock.implicitHeight)
 
-          Icon {
-            id: heroIcon
+          // The glyph and its placeholder share one box: positioners see
+          // only the box, so swapping which child paints never reflows the
+          // hero or the card around it.
+          Item {
+            id: heroIconBox
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
-            name: root.weather && root.weather.conditionIcon !== "" ? root.weather.conditionIcon : (root.weather && root.weather.current ? "weather-overcast" : "cloud-off")
-            colorKey: "foreground_0"
-            // cloud-off carries its crossing slash as class="indicator", so it
-            // paints red while the cloud body keeps the island foreground tone.
-            accentKey: root.weather && root.weather.current ? "" : (root.weather && root.weather.forecastSettled ? "red" : "")
-            size: 48
+            implicitWidth: heroIcon.implicitWidth
+            implicitHeight: heroIcon.implicitHeight
+            width: implicitWidth
+            height: implicitHeight
+
+            Icon {
+              id: heroIcon
+              anchors.left: parent.left
+              anchors.verticalCenter: parent.verticalCenter
+              visible: !root.fetching
+              name: root.weather && root.weather.conditionIcon !== "" ? root.weather.conditionIcon : (root.weather && root.weather.current ? "weather-overcast" : "cloud-off")
+              colorKey: "foreground_0"
+              // cloud-off carries its crossing slash as class="indicator", so it
+              // paints red while the cloud body keeps the island foreground tone.
+              accentKey: root.weather && root.weather.current ? "" : (root.weather && root.weather.forecastSettled ? "red" : "")
+              size: 48
+            }
+
+            SkeletonBar {
+              anchors.fill: parent
+              visible: root.fetching
+              tint: 0.13
+              restingOpacity: Ui.dimmedOpacity
+            }
           }
 
           Column {
             id: tempBlock
-            anchors.left: heroIcon.right
+            anchors.left: heroIconBox.right
             anchors.leftMargin: Ui.s
             anchors.verticalCenter: parent.verticalCenter
-            width: heroLeft.width - heroIcon.implicitWidth - Ui.s
+            width: heroLeft.width - heroIconBox.width - Ui.s
             spacing: 2
 
             // Click to switch units. The service owns the value and the
@@ -200,11 +263,22 @@ Item {
               level: 1
               font.pixelSize: 36
               font.bold: true
+              color: root.fetching ? "transparent" : Ui.solid("foreground_0")
               text: root.weather && root.weather.reportTempNum !== ""
                 ? root.weather.reportTempNum + (root.weather.current ? root.weather.tempUnit : "") : "—"
 
+              SkeletonBar {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: 88
+                height: 38
+                visible: root.fetching
+                restingOpacity: Ui.dimmedOpacity
+              }
+
               MouseArea {
                 anchors.fill: parent
+                enabled: !root.fetching
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: root.weather.toggleUnits()
@@ -218,10 +292,29 @@ Item {
               width: parent.width
               height: 24
 
+              SkeletonBar {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: 110
+                height: 7
+                visible: root.fetching && !(root.weather && root.weather.editingLocation)
+                tint: 0.10
+                restingOpacity: Ui.dimmedOpacity
+
+                // Keep the location edit reachable while the label is a
+                // placeholder: same action the real label calls.
+                MouseArea {
+                  anchors.fill: parent
+                  anchors.margins: -6
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: root.openEditor()
+                }
+              }
+
               // Location label: click to edit (geocoded search).
               Title {
                 anchors.fill: parent
-                visible: !(root.weather && root.weather.editingLocation)
+                visible: !root.fetching && !(root.weather && root.weather.editingLocation)
                   && root.weather && root.weather.reportLocation !== ""
                 level: 4
                 verticalAlignment: Text.AlignVCenter
@@ -308,67 +401,73 @@ Item {
 
           Column {
             width: visible ? implicitWidth : 0
-            visible: (root.weather ? root.weather.reportFeels : "") !== ""
+            visible: root.fetching || (root.weather ? root.weather.reportFeels : "") !== ""
             spacing: 2
-            Title { level: 2; text: "FEELS" }
-            Title {
+            SkelTitle { level: 2; text: "FEELS"; loading: root.fetching; barTint: 0.10 }
+            SkelTitle {
               level: 3
-              text: root.weather ? root.weather.reportFeels : ""
+              text: root.fetching ? "21°" : (root.weather ? root.weather.reportFeels : "")
+              loading: root.fetching
             }
           }
 
           Column {
             width: visible ? implicitWidth : 0
-            visible: (root.weather ? root.weather.reportWind : "") !== ""
+            visible: root.fetching || (root.weather ? root.weather.reportWind : "") !== ""
             spacing: 2
-            Title { level: 2; text: "WIND" }
-            Title {
+            SkelTitle { level: 2; text: "WIND"; loading: root.fetching; barTint: 0.10 }
+            SkelTitle {
               level: 3
-              text: root.weather ? root.weather.reportWind : ""
+              text: root.fetching ? "14 km/h" : (root.weather ? root.weather.reportWind : "")
+              loading: root.fetching
             }
           }
 
           Column {
             width: visible ? implicitWidth : 0
-            visible: (root.weather ? root.weather.reportHumidity : "") !== ""
+            visible: root.fetching || (root.weather ? root.weather.reportHumidity : "") !== ""
             spacing: 2
-            Title { level: 2; text: "HUMID" }
-            Title {
+            SkelTitle { level: 2; text: "HUMID"; loading: root.fetching; barTint: 0.10 }
+            SkelTitle {
               level: 3
-              text: root.weather ? root.weather.reportHumidity : ""
+              text: root.fetching ? "63%" : (root.weather ? root.weather.reportHumidity : "")
+              loading: root.fetching
             }
           }
 
           Column {
             width: visible ? implicitWidth : 0
-            visible: (root.weather ? root.weather.reportPressure : "") !== ""
+            visible: root.fetching || (root.weather ? root.weather.reportPressure : "") !== ""
             spacing: 2
-            Title { level: 2; text: "PRESS" }
-            Title {
+            SkelTitle { level: 2; text: "PRESS"; loading: root.fetching; barTint: 0.10 }
+            SkelTitle {
               level: 3
-              text: root.weather ? root.weather.reportPressure : ""
+              text: root.fetching ? "1012 hPa" : (root.weather ? root.weather.reportPressure : "")
+              loading: root.fetching
             }
           }
 
           Column {
             width: visible ? implicitWidth : 0
-            visible: (root.weather ? root.weather.reportCloud : "") !== ""
+            visible: root.fetching || (root.weather ? root.weather.reportCloud : "") !== ""
             spacing: 2
-            Title { level: 2; text: "CLOUD" }
-            Title {
+            SkelTitle { level: 2; text: "CLOUD"; loading: root.fetching; barTint: 0.10 }
+            SkelTitle {
               level: 3
-              text: root.weather ? root.weather.reportCloud : ""
+              text: root.fetching ? "80%" : (root.weather ? root.weather.reportCloud : "")
+              loading: root.fetching
             }
           }
 
           Column {
             width: visible ? implicitWidth : 0
-            visible: (root.weather ? root.weather.reportPrecip : "") !== ""
+            visible: root.fetching || (root.weather ? root.weather.reportPrecip : "") !== ""
             spacing: 2
-            Title { level: 2; text: "RAIN" }
-            Title {
+            SkelTitle { level: 2; text: "RAIN"; loading: root.fetching; barTint: 0.10 }
+            SkelTitle {
               level: 3
-              text: root.weather ? root.weather.reportPrecip : ""
+              text: root.fetching ? "0.0 mm" : (root.weather ? root.weather.reportPrecip : "")
+              loading: root.fetching
             }
           }
         }
@@ -447,14 +546,9 @@ Item {
         }
       }
 
-      BodyText {
-        width: parent.width
-        // No height collapse binding: the parent Column already excludes
-        // invisible children, and height<->implicitHeight edges trip the
-        // engine's loop detector (see the details Title below).
-        visible: !(root.weather && root.weather.current) && root.hasInternet
-        text: "Fetching forecast..."
-      }
+      // The loading state is drawn over the fetched layout below: each
+      // readout keeps its box and is painted as a placeholder in place,
+      // so the card's geometry is identical in both states.
 
       // Offline placeholder: the crossed wifi glyph plus the message in
       // place of every forecast area while the link is dark. A fetch
@@ -524,7 +618,8 @@ Item {
       Item {
         width: parent.width
         height: visible ? Ui.s + hourRow.height : 0
-        visible: root.hasInternet && root.weather && root.weather.hourlyForecast.length > 0
+        visible: root.fetching
+          || (root.hasInternet && root.weather && root.weather.hourlyForecast.length > 0)
 
         Row {
           id: hourRow
@@ -533,7 +628,12 @@ Item {
           spacing: Ui.s
 
           Repeater {
-            model: root.weather ? root.weather.hourlyForecast : []
+            // Seven empty cells hold the sampled row's footprint until the
+            // real series arrives; the delegate renders bars over the same
+            // boxes, so the strip neither grows nor shifts on handover.
+            model: root.fetching
+              ? [null, null, null, null, null, null, null]
+              : (root.weather ? root.weather.hourlyForecast : [])
 
             Item {
               id: hourCell
@@ -549,25 +649,49 @@ Item {
                 width: parent.width
                 spacing: 2
 
-                Icon {
+                Item {
+                  id: hourIconBox
+                  // Column allows horizontal anchors: the glyph was
+                  // centred in the cell before the box was introduced.
                   anchors.horizontalCenter: parent.horizontalCenter
-                  name: root.weather.hourIcon(hourCell.modelData)
-                  colorKey: "foreground_0"
-                  size: 20
+                  implicitWidth: hourGlyph.implicitWidth
+                  implicitHeight: hourGlyph.implicitHeight
+                  width: implicitWidth
+                  height: implicitHeight
+
+                  Icon {
+                    id: hourGlyph
+                    anchors.fill: parent
+                    visible: !root.fetching
+                    name: root.weather ? root.weather.hourIcon(hourCell.modelData) : ""
+                    colorKey: "foreground_0"
+                    size: 20
+                  }
+
+                  SkeletonBar {
+                    anchors.fill: parent
+                    visible: root.fetching
+                    tint: 0.13
+                    restingOpacity: Ui.dimmedOpacity
+                  }
                 }
 
-                Title {
+                SkelTitle {
                   width: parent.width
                   horizontalAlignment: Text.AlignHCenter
                   level: 4
-                  text: root.weather.hourLabel(hourCell.modelData)
+                  text: root.fetching ? "21:00" : root.weather.hourLabel(hourCell.modelData)
+                  loading: root.fetching
+                  barCentered: true
                 }
 
-                Title {
+                SkelTitle {
                   width: parent.width
                   horizontalAlignment: Text.AlignHCenter
                   level: 3
-                  text: root.weather.hourTemp(hourCell.modelData)
+                  text: root.fetching ? "18°" : root.weather.hourTemp(hourCell.modelData)
+                  loading: root.fetching
+                  barCentered: true
                 }
               }
             }
@@ -578,7 +702,8 @@ Item {
       Divider {
         width: parent.width
         height: visible ? 1 : 0
-        visible: root.hasInternet && root.weather && root.weather.forecastDays.length > 0 && root.weather.verbose
+        visible: root.fetching
+          || (root.hasInternet && root.weather && root.weather.forecastDays.length > 0 && root.weather.verbose)
       }
 
       // ---- 7-day forecast: full-width zebra rows with a per-day
@@ -589,11 +714,14 @@ Item {
         width: parent.width
         // Same: no collapse binding, the outer Column excludes this while
         // invisible (see above).
-        visible: root.hasInternet && root.weather && root.weather.forecastDays.length > 0 && root.weather.verbose
+        visible: root.fetching
+          || (root.hasInternet && root.weather && root.weather.forecastDays.length > 0 && root.weather.verbose)
         spacing: 0
 
         Repeater {
-          model: (root.weather && root.weather.verbose) ? root.weather.forecastDays : []
+          model: root.fetching
+            ? [null, null, null, null, null, null, null]
+            : ((root.weather && root.weather.verbose) ? root.weather.forecastDays : [])
 
             Item {
               id: cell
@@ -606,7 +734,9 @@ Item {
               // void, and a day with no details line still pays for two lines.
               height: dayBody.height + 2 * Ui.rowPadV
 
-            readonly property string details: root.weather ? root.weather.dayDetailsLine(cell.modelData) : ""
+            readonly property string details: root.fetching
+              ? "Feels 21° · Wind 14 km/h · Hum 63% · Rain 20%"
+              : (root.weather ? root.weather.dayDetailsLine(cell.modelData) : "")
 
             ZebraRow {
               anchors.fill: parent
@@ -619,20 +749,37 @@ Item {
               anchors.horizontalCenter: parent.horizontalCenter
               anchors.verticalCenter: parent.verticalCenter
               width: parent.width - 2 * Ui.s
-              height: Math.max(dayIcon.height, dayText.implicitHeight)
+              height: Math.max(dayIconBox.height, dayText.implicitHeight)
 
-              Icon {
-                id: dayIcon
+              Item {
+                id: dayIconBox
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                name: root.weather.dayIcon(cell.modelData)
-                colorKey: "foreground_0"
-                size: 24
+                implicitWidth: dayIcon.implicitWidth
+                implicitHeight: dayIcon.implicitHeight
+                width: implicitWidth
+                height: implicitHeight
+
+                Icon {
+                  id: dayIcon
+                  anchors.fill: parent
+                  visible: !root.fetching
+                  name: root.weather ? root.weather.dayIcon(cell.modelData) : ""
+                  colorKey: "foreground_0"
+                  size: 24
+                }
+
+                SkeletonBar {
+                  anchors.fill: parent
+                  visible: root.fetching
+                  tint: 0.13
+                  restingOpacity: Ui.dimmedOpacity
+                }
               }
 
               Column {
                 id: dayText
-                anchors.left: dayIcon.right
+                anchors.left: dayIconBox.right
                 anchors.leftMargin: Ui.s
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
@@ -652,49 +799,86 @@ Item {
                   width: parent.width
                   spacing: Ui.s
 
-                  Title {
+                  SkelTitle {
                     id: dayName
                     level: 4
-                    text: root.weather.dayName(cell.modelData.date).toUpperCase()
+                    text: root.fetching ? "WEDNESDAY" : root.weather.dayName(cell.modelData.date).toUpperCase()
+                    loading: root.fetching
                   }
 
                   Row {
                     spacing: 2
 
-                    Title {
+                    SkelTitle {
                       level: 4
-                      color: Ui.tint("foreground_1", 0.45)
-                      text: root.weather.bareTempForDay(cell.modelData, "max")
+                      loadedColor: Ui.tint("foreground_1", 0.45)
+                      text: root.fetching ? "21°" : root.weather.bareTempForDay(cell.modelData, "max")
+                      loading: root.fetching
                     }
 
-                    Title {
+                    SkelTitle {
                       level: 4
-                      color: Ui.tint("foreground_1", 0.45)
+                      loadedColor: Ui.tint("foreground_1", 0.45)
                       text: "·"
+                      loading: root.fetching
                     }
 
-                    Title {
+                    SkelTitle {
                       level: 4
-                      color: Ui.tint("foreground_1", 0.45)
-                      text: root.weather.bareTempForDay(cell.modelData, "min")
+                      loadedColor: Ui.tint("foreground_1", 0.45)
+                      text: root.fetching ? "14°" : root.weather.bareTempForDay(cell.modelData, "min")
+                      loading: root.fetching
                     }
                   }
                 }
 
-                Title {
+                SkelTitle {
                   width: parent.width
                   // No `height: visible ? implicitHeight : 0` here: that
                   // edge trips the loop detector. The Column already skips
                   // invisible children, so the collapse is not this row's
                   // to do.
-                  visible: cell.details !== ""
+                  visible: root.fetching || cell.details !== ""
                   level: 4
-                  color: Ui.tint("foreground_1", 0.45)
+                  loadedColor: Ui.tint("foreground_1", 0.45)
                   text: cell.details
+                  loading: root.fetching
                 }
               }
             }
           }
+        }
+      }
+    }
+
+    // SystemUpdates-style shimmer: the loaded layout stays drawn under
+    // the placeholders, and this soft horizontal wash breathes across the
+    // whole card so it reads as loading rather than as a static mock.
+    Item {
+      anchors.fill: parent
+      visible: root.fetching || opacity > 0
+      opacity: root.fetching ? 1 : 0
+      clip: true
+
+      Behavior on opacity {
+        enabled: MotionPolicy.enabled
+        Glide { duration: Ui.normalMs }
+      }
+
+      Rectangle {
+        anchors.fill: parent
+        gradient: Gradient {
+          orientation: Gradient.Horizontal
+          GradientStop { position: 0.0; color: "transparent" }
+          GradientStop { position: 0.5; color: Ui.tint("foreground_1", 0.10) }
+          GradientStop { position: 1.0; color: "transparent" }
+        }
+        opacity: 0.55
+
+        SequentialAnimation on opacity {
+          loops: Animation.Infinite
+          running: root.fetching && MotionPolicy.enabled
+          SkeletonPulse { index: 0 }
         }
       }
     }
