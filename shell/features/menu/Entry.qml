@@ -302,11 +302,8 @@ Item {
 
   // Staged-flow cursor (spec 39). Null-flow rows ignore it and keep the
   // promptOpen path. Flow rows read the current step kind from
-  // MenuLib.flowStep(itm, flowIndex) and render exactly one stage.
-  // Source healing: the ListModel mirror converts role payloads on store
-  // and may drop nested descriptors, so when the delegate copy arrives
-  // without flow the pristine page item is resolved by uid (uids always
-  // survive the mirror). Search hits stay plain (flowSrc null there).
+  // MenuLib.flowStep(row.flowSrc, flowIndex) and render exactly one stage.
+  // Resolve the pristine page row by uid; search hits stay plain.
   readonly property var flowSrc: {
     Menu.rev
     if (searchResult || !itm) return null
@@ -316,6 +313,11 @@ Item {
     return null
   }
   readonly property bool isFlow: row.flowSrc !== null
+  // The ListModel mirror drops nested descriptors such as `flow`, while uids
+  // survive its role conversion. Flow verbs must read the pristine row above,
+  // so every flow-sensitive operation routes through this one source; plain
+  // prompt/select/action paths keep the mirror item.
+  readonly property var rowSource: row.isFlow ? row.flowSrc : itm
   readonly property int flowIndex: {
     Menu.rev
     return itm && itm.uid ? Menu.flowIndexOf(itm) : 0
@@ -626,7 +628,7 @@ Item {
   // the first option rather than to no option at all.
   function optionSeed() {
     if (row.isFlow) {
-      const stored = Menu.flowValuesOf(row.itm)[String(row.flowIndex)]
+      const stored = Menu.flowValuesOf(row.rowSource)[String(row.flowIndex)]
       if (stored !== undefined) return stored
     }
     return row.st ? row.st.value : undefined
@@ -1014,7 +1016,7 @@ Item {
       const has = Registry.get("appLauncher", "hasUsageHistory")
       if (has === false) return
     }
-    Menu.rowActivate(itm, {
+    Menu.rowActivate(row.rowSource, {
       pageId: Menu.pageId, view: "list", origin: "ui",
       emptyBody: ptype === "expandable" && bodyText === "" && descText === "",
       collapse: () => row.collapse(),
@@ -1061,7 +1063,7 @@ Item {
         if (item && item.liveRow && item.liveRow.expanded) item.liveRow.collapse()
       }
     }
-    Menu.rowClose(row.isFlow ? row.flowSrc : itm, {
+    Menu.rowClose(row.rowSource, {
       pageId: Menu.pageId, view: "list", origin: "ui"
     })
     optionIndex = -1
@@ -1184,8 +1186,8 @@ Item {
   // the row's normal commit (pick/commitEditor with the accumulated
   // flowValues attached).
   function advanceFlow(value) {
-    const src = row.flowSrc
-    if (!src || !itm) { return false }
+    const src = row.rowSource
+    if (!row.isFlow || !src || !itm) { return false }
     // A stage swap keeps the outgoing editor alive for its fade, and that
     // ghost can re-fire accepted() with an "undefined" seed after the row
     // has already collapsed. Such a call is not a user answer: swallowing
@@ -1209,7 +1211,7 @@ Item {
     // A staged choice re-seeds its option cursor on dropdown entry; the
     // shared controller has already set the next stage and its draft. False
     // means the flow reached its last stage and the caller must commit.
-    return Menu.flowIndexOf(itm) !== before
+    return Menu.flowIndexOf(src) !== before
   }
 
   // Set while this delegate consumes an Escape as a stage step. The panel's
@@ -1222,7 +1224,7 @@ Item {
     flowBackConsumed = true
     Qt.callLater(() => { flowBackConsumed = false })
     return Menu.rowFlowBack({
-      pageId: Menu.pageId, view: "list", origin: "ui", item: itm,
+      pageId: Menu.pageId, view: "list", origin: "ui", item: row.rowSource,
       collapse: () => row.collapse(),
       focus: () => Qt.callLater(grabEditorFocus)
     })
@@ -1237,7 +1239,7 @@ Item {
   // not declare).
   function flowSeedNumber() {
     if (row.isFlow && (row.flowKind === "number" || row.flowKind === "range")) {
-      const raw = Menu.flowValuesOf(itm)[String(row.flowIndex)]
+      const raw = Menu.flowValuesOf(row.rowSource)[String(row.flowIndex)]
       if (raw !== undefined) {
         const n = Number(String(raw).trim().split(/\s+/)[0])
         if (!isNaN(n)) return n
@@ -1332,11 +1334,7 @@ Item {
   }
 
   function commitEditor(text) {
-    // The ListModel mirror drops nested descriptors, so a flow row's `itm`
-    // can arrive without its flow steps. The healed source is the one the
-    // menu's commit path must see; passing the mirror makes it treat the
-    // editor as a plain select and silently stall the wizard.
-    const src = row.isFlow ? row.flowSrc : itm
+    const src = row.rowSource
     const ctx = {
       pageId: Menu.pageId, view: "list", origin: "ui", item: src,
       numeric: numericValue, minimum: minimum, maximum: maximum,
@@ -1360,9 +1358,9 @@ Item {
   // stage map stays readable via Menu.flowValuesOf(itm) for services
   // that need every step (Idle add-wizard in spec 40).
   function commitFlow() {
-    if (!itm || !row.flowSrc) { collapse(); return }
+    if (!itm || !row.isFlow) { collapse(); return }
     Menu.rowFlowCommit({
-      pageId: Menu.pageId, view: "list", origin: "ui", item: row.flowSrc,
+      pageId: Menu.pageId, view: "list", origin: "ui", item: row.rowSource,
       collapse: () => row.collapse()
     })
   }
