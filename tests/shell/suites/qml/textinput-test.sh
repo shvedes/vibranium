@@ -28,11 +28,13 @@
 # after boot, so every border assertion compares against `Theme.color()` read in
 # the same turn as the color it judges.
 #
-# Not reachable here, and not claimed: anything a key press would do. There is
-# no compositor and no QTest, so InputField's accepted/escaped/backspaceEmpty
-# and PasswordBox's submitted/edited/cancelled/capsToggled/navigate cannot be
-# emitted. The routing properties they read are asserted instead, and every gap
-# is a t_skip rather than a silent pass.
+# Not reachable here, and not claimed: posting an actual key press. There is
+# no compositor and no QTest, so InputField's escaped/backspaceEmpty and
+# PasswordBox's submitted/edited/cancelled/capsToggled/navigate cannot be
+# triggered. InputField's accepted payload is driven by emitting the native
+# control's accepted() signal directly, which exercises the wrapper's deferral
+# and payload without a key event. The other routing properties are asserted
+# instead, and every remaining gap is a t_skip rather than a silent pass.
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
@@ -309,6 +311,12 @@ t_eq "because chipActive is on" "true" "$(qp_get prefix.inMode.chipActive)"
 t_eq "activePrefix round-trips" ">" "$(qp_get prefix.activePrefix.roundtrip)"
 t_eq "and does not touch the text by itself" "late" "$(qp_get prefix.activePrefix.textUntouched)"
 t_note "activePrefix is only read by the in-mode echo guard in Keys.onPressed (InputField.qml:310-314), so with no key event it is an inert property here: type() does not consult it, and the probe pins that it round-trips and leaves the text alone."
+
+t_section "accepted carries the field text, and fires outside the key event"
+t_eq "silent during the emitting turn" "0" "$(qp_get if.accepted.immediate)"
+t_eq "delivered once by the next turn" "1" "$(qp_get if.accepted.count)"
+t_eq "carrying the typed text" "folder name" "$(qp_get if.accepted.payload)"
+t_note "Ctl.TextField.accepted() has no arguments, so InputField reads input.text itself before deferring. Consumers such as the menu's text flow stages require a non-empty value to advance; an undefined payload would silently block them."
 
 t_section "the readline handlers behind emacsKeys"
 t_eq "emacsKeys is on by default" "true" "$(qp_get emacs.flag.default)"

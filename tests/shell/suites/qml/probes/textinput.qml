@@ -20,12 +20,14 @@
 //     assertions read `Theme.color()` in the same turn as the color they
 //     compare against, and no assertion anywhere depends on a literal color.
 //
-// What is NOT reachable, and is not claimed: anything a key press would do.
-// There is no compositor and no QTest, so `accepted`, `escaped` and
-// `backspaceEmpty` (InputField) and `submitted`, `edited`, `cancelled`,
-// `capsToggled` and `navigate` (PasswordBox) cannot be emitted from here. What
-// is asserted instead is the routing property each one reads, and the negative
-// contract that nothing else emits them.
+// What is NOT reachable, and is not claimed: posting an actual key press.
+// There is no compositor and no QTest, so `escaped` and `backspaceEmpty`
+// (InputField) and `submitted`, `edited`, `cancelled`, `capsToggled` and
+// `navigate` (PasswordBox) cannot be triggered from here. InputField's
+// `accepted` payload is tested by emitting the native control's signal
+// directly, the same way the key-driven eraseLine() primitive is driven
+// directly below. Everything else is asserted through the routing property
+// each handler reads, and the negative contract that nothing else emits them.
 //
 // The root is a Window rather than an Item: `forceActiveFocus()` on an item
 // with no window is a no-op, and focus is half of what these components own.
@@ -73,6 +75,8 @@ Window {
   property int ifEditedCount: 0
   property string ifEditedLast: "none"
   property int ifAcceptedCount: 0
+  property string ifAcceptedLast: "none"
+  property int ifAcceptedImmediate: -1
   property int ifEscapedCount: 0
   property int ifBackspaceCount: 0
   property int ifPrefixCount: 0
@@ -236,6 +240,15 @@ Window {
     }
   }
 
+  // Ctl.TextField.accepted() cannot be posted as a key event headlessly, but
+  // emitting the native signal directly still exercises InputField's wrapper:
+  // both the one-turn deferral and the text payload belong to the wrapper.
+  function emitAccepted() {
+    plain.text = "folder name"
+    root.ifAcceptedImmediate = ifAcceptedCount
+    plain.input.accepted()
+  }
+
   function reportSync() {
     reportText()
     reportFocus()
@@ -248,6 +261,7 @@ Window {
     reportPasswordBox()
     reportErase()
     reportFeedback()
+    emitAccepted()
   }
 
   // ---- InputField: text, placeholder ----------------------------------
@@ -538,8 +552,9 @@ Window {
       ifEditedCount++
       ifEditedLast = t
     })
-    plain.accepted.connect(() => {
+    plain.accepted.connect(t => {
       ifAcceptedCount++
+      ifAcceptedLast = t
     })
     plain.escaped.connect(() => {
       ifEscapedCount++
@@ -1297,6 +1312,10 @@ Window {
   // 40ms in. The chip is mid-fade, the failure window is still open, and the
   // display rows have settled on their text.
   function onFirstTick() {
+    kv("if.accepted.immediate", root.ifAcceptedImmediate)
+    kv("if.accepted.count", ifAcceptedCount)
+    kv("if.accepted.payload", ifAcceptedLast)
+
     // animated:false stops the Timer even while capsActive is true, so the
     // tick must still be 0 here and on the next turn.
     kv("capsPose.still.tick1", pwCapsStill.capsTick)

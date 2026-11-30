@@ -672,7 +672,12 @@ Rectangle {
         }
       }
 
-      onAccepted: text => Qt.callLater(() => root.accepted(text))
+      // Ctl.TextField.accepted() carries no payload, so the text must be read
+      // from the control itself before the deferred emission.
+      onAccepted: {
+        const value = input.text
+        Qt.callLater(() => root.accepted(value))
+      }
       onTextEdited: root.type(input.text)
     }
 
