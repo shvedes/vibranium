@@ -2932,14 +2932,17 @@ Singleton {
       || stage.kind === "text") {
       root._flowDraft(src, value, true)
     }
+    const st = root._flowState(src)
+    // The answer belongs to the stage that was just committed, not to the
+    // next one. Storing it before stepping also lets skipUnless see it: a
+    // later stage gated on "enter" cannot be judged from a value map that
+    // still omits the choice that was just made.
+    if (value !== undefined) st.values[String(idx)] = value
     const values = root.flowValuesOf(src)
     const next = MenuLib.nextFlowIndex(src, idx + 1, values)
-    const st = root._flowState(src)
     if (next >= MenuLib.flowCount(src)) {
-      // The last stage was answered: copy the draft into the committed map
-      // and arm the one-shot commit. Another commit is then refused until the
-      // flow is reopened.
-      st.values[String(idx)] = value
+      // The last stage was answered: arm the one-shot commit. Another commit
+      // is then refused until the flow is reopened.
       st.draft = { set: false, value: null }
       st.ready = true
       root.rev++
