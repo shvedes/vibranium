@@ -41,6 +41,11 @@ Item {
   // value into its two layers, so a later flip cannot reverse a tween that
   // is already travelling.
   property int direction: 1
+  // Constant vertical nudge in px applied to every layer on top of the
+  // centering and slide travel. Emoji glyphs whose ink sits off-center in
+  // their line box (e.g. a regional-indicator flag) recenter with a small
+  // shift without disturbing the swap.
+  property real verticalOffset: 0
   // Text presentation forwarded to every layer. Defaults keep the plain,
   // un-elided copy the existing consumers paint; a host swapping styled
   // subtext or elided rows sets these once at construction. The enums are
@@ -179,7 +184,7 @@ Item {
     id: slideA
     property real rise: (root._exitA ? -1 : (root._front === 0 ? 0 : 1)) * root.slide * root._dirA
     width: parent.width
-    y: (parent.height - implicitHeight) / 2 + rise
+    y: (parent.height - implicitHeight) / 2 + rise + root.verticalOffset
     text: root._a
     color: root.colorOf(root._a)
     font.pixelSize: root.fontSize
@@ -204,7 +209,7 @@ Item {
     id: slideB
     property real rise: (root._exitB ? -1 : (root._front === 1 ? 0 : 1)) * root.slide * root._dirB
     width: parent.width
-    y: (parent.height - implicitHeight) / 2 + rise
+    y: (parent.height - implicitHeight) / 2 + rise + root.verticalOffset
     text: root._b
     color: root.colorOf(root._b)
     font.pixelSize: root.fontSize
@@ -227,7 +232,7 @@ Item {
     id: slideC
     property real rise: (root._exitC ? -1 : (root._front === 2 ? 0 : 1)) * root.slide * root._dirC
     width: parent.width
-    y: (parent.height - implicitHeight) / 2 + rise
+    y: (parent.height - implicitHeight) / 2 + rise + root.verticalOffset
     text: root._c
     color: root.colorOf(root._c)
     font.pixelSize: root.fontSize

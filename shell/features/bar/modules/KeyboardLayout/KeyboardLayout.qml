@@ -105,6 +105,9 @@ CollapsibleSlot {
     anchors.centerIn: parent
     text: root.label
     direction: root._direction
+    // A color-emoji flag's square ink sits above the line-box center in
+    // its font; nudge it down one pixel so it is dead center like text.
+    verticalOffset: root.showFlag && root.label !== "" ? 1 : 0
     duration: root._armed ? Ui.fastMs : 0
     color: Ui.solid("foreground_0")
     fontSize: Math.round(Ui.fontM * root.textScale)
