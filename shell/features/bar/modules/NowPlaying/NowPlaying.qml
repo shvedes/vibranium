@@ -7,7 +7,6 @@ import qs.common
 import qs.services as Core
 import qs.features.bar
 import "../../../../common/NowPlaying.js" as NP
-import "../../../../common/capture/ShotLib.js" as ShotLib
 import "../../../../common/text/Format.js" as Format
 import qs.features.bar.control
 
@@ -481,20 +480,7 @@ CollapsibleSlot {
   Component {
     id: islandComp
 
-    NowPlayingIsland {
-      id: island
-
-      // The client the card is actually showing: the island can have switched
-      // away from the module's own pick, and the lyrics window must follow it.
-      // The card closes as the window opens: the window is a toplevel and
-      // covers the bar, so an island left open behind it is a second surface
-      // showing the same track with no way back to it. That close now lives in
-      // bar.showLyrics (LYR-1) so the pad and the menu/keybind verb share one
-      // owner - this handler no longer closes the island itself.
-      onLyricsFullscreenRequested: {
-        BarControl.showLyrics(island.player, ShotLib.matchScreen(root.barScreen, Ui.validScreens))
-      }
-    }
+    NowPlayingIsland {}
   }
 
   // The island this module opens, declared on the base so openIsland()

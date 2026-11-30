@@ -1669,11 +1669,10 @@ Item {
   onPositionChanged: root.publishDesktopLayout()
 
   // LYR-1: the ONE owner of "close the bar surface showing this player".
-  // Both entry paths converge on showLyrics below - the island pad used to
-  // close its own host before delegating, which the menu/keybind verb could
-  // not do. Resolving the player first matters: the programmatic path has no
-  // explicit client, so the close is keyed on the player the overlay will
-  // actually open, never on "whatever island happens to be up".
+  // The menu/keybind verb converges on showLyrics below. Resolving the
+  // player first matters: the programmatic path has no explicit client,
+  // so the close is keyed on the player the overlay will actually open,
+  // never on "whatever island happens to be up".
   //
   // The per-bar hosts are reached through the existing registered bar views
   // (one islandHost each). Only a NowPlaying island publishes `player`, so

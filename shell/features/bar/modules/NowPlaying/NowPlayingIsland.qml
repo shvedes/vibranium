@@ -12,8 +12,7 @@ import "../../../../common/math/Range.js" as Range
 // translucent theme fill, 1px keyline): large art left, track lines +
 // seekable progress + times + control pads in the right column.
 // Player pads stay visible and dim out while a single client is alive.
-// The lyrics pad in the transport row opens the module's fullscreen
-// transcript; the card itself carries no transcript. The cover stays the
+// The card itself carries no transcript. The cover stays the
 // track link it always was.
 //
 // SPLIT MAP (one owner each, no behavior change): Strip (transport
@@ -109,9 +108,6 @@ Item {
   readonly property string artist: root.player !== null ? NP.displayText(root.player.trackArtist) : ""
   readonly property string album: root.player !== null ? NP.displayText(root.player.trackAlbum) : ""
   readonly property string artUrl: root.player !== null ? root.player.trackArtUrl ?? "" : ""
-  // The lyrics pad asks the module for the fullscreen transcript, which owns
-  // its own window and outlives this island.
-  signal lyricsFullscreenRequested()
   // Set while a cover that has already loaded is waiting for the flash
   // boundary that is allowed to fade it in. See the art frame.
   property bool _artArmed: false
@@ -1115,9 +1111,9 @@ Item {
             }
 
             Row {
-              width: parent.width
-              // Eight pads share the old 280px column now, so the gaps are
-              // tighter than before: 8 x 30 + 7 x 5 = 275 inside 280.
+              // Seven 30px pads with 5px gaps (240 total), centered in
+              // the 280px column.
+              anchors.horizontalCenter: parent.horizontalCenter
               spacing: 5
 
               IconButton {
@@ -1249,20 +1245,6 @@ Item {
                 actionable: root.canNext
                 opacity: live ? 1 : 0.4
                 onClicked: root.nextPlayer()
-              }
-
-              // The mode pad, last in the row: it opens the fullscreen
-              // transcript, which answers with its own empty state when the
-              // track has no lyrics.
-              IconButton {
-                name: "lyrics"
-                iconSize: 20
-                slotSize: 30
-                flat: true
-                cornerRadius: RoundingPolicy.radius
-                animationsEnabled: root.animOn
-                opacity: live ? 1 : 0.4
-                onClicked: root.lyricsFullscreenRequested()
               }
             }
           }
