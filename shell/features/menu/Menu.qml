@@ -3147,6 +3147,14 @@ Singleton {
         return true
       case "group":
       case "expandable":
+        // A flat scoped hit is typed as a group so the landing code can
+        // walk back to its owner. A click reaches this branch directly,
+        // bypassing activateCurrent, so consume it here as well instead of
+        // toggling expansion on a copy that vanishes with the filter.
+        if (item.scopedResult === true && typeof callCtx.consumeResult === "function") {
+          callCtx.consumeResult()
+          return true
+        }
         if (!item.infoOnly && callCtx.emptyBody !== true)
           root.rowSetExpanded(item, !root.isExpanded(item), callCtx)
         return true

@@ -4003,6 +4003,7 @@ group('grid activation holds while filtering (emoji picker)', () => {
   contains('the grid branch holds while filtering', activate, 'filtering too: an emoji query filters within its own grid')
   eq('and it is not gated on not-searching', activate.includes('!panel.searching'), false)
   contains('and it guards non-selectable cells', activate, 'itm.selectable === false')
+  contains('scoped hits use the result landing path', activate, 'hit && hit.scopedResult === true')
 })
 
 // ======================================================================

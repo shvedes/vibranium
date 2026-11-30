@@ -4775,12 +4775,18 @@ Rectangle {
       list.settle(Math.max(0, list.currentIndex))
       return
     }
-    if (panel.searching) {
+    const hit = panel.rowsModel[list.currentIndex]
+    // A scoped filter keeps panel.searching false, but its nested hits are
+    // still flat result copies. They need the same landing path as global
+    // results: clearing the filter here restores the full page so the
+    // owning group can be opened and the matched child seated. Without it
+    // the copy is activated as a plain group and toggles state nobody sees.
+    if (panel.searching || (hit && hit.scopedResult === true)) {
       // Route from the merged copy itself - order-proof against any
       // results/rowsModel misalignment. Consume OUTSIDE the input event:
       // jump/push/grabList switch focus mid-delivery otherwise, and the
       // same Enter re-fires on whatever row ends up under the cursor.
-      panel.pendingResult = panel.rowsModel[list.currentIndex]
+      panel.pendingResult = hit
       Qt.callLater(panel.consumePendingResult)
       return
     }

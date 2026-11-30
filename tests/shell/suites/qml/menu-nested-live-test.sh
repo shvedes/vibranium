@@ -601,9 +601,9 @@ t_eq "the page reveals the open slot" "True" \
 t_eq "the group has its full child list back" "8" \
   "$(probe_field 'd["grpChildCount"]')"
 
-# --- 15. a two-level filter hit lands flat, then unfolds its real nesting ----
+# --- 15. a two-level filter hit lands on its owner, not on the flat copy ----
 
-t_section "scoped flat result unfolds on selection"
+t_section "scoped flat result seats its child without opening it"
 p close >/dev/null 2>&1
 p openFile "$VIBRANIUM_DIR/shell/common/settings/catalog.jsonc#main" >/dev/null 2>&1
 sleep 0.7
@@ -642,6 +642,10 @@ t_eq "it lands on the owning group" "group" "$(probe_field 'd["rowType"]')"
 t_eq "the owning group is open" "True" "$(probe_field 'd["expanded"]')"
 t_eq "the matching child is seated" "Drop shadow" \
   "$(probe_field 'd["childLabel"]')"
+t_eq "the child itself stays folded" "False" \
+  "$(probe_field 'd["childExpanded"]')"
+t_eq "and its dropdown stays folded" "False" \
+  "$(probe_field 'd["childDropdownOpen"]')"
 t_eq "the full child list is restored" "4" \
   "$(probe_field 'd["grpChildCount"]')"
 t_eq "the reveal claim follows the landed row" "$(probe_field 'd["index"]')" \
