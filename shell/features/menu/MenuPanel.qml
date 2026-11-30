@@ -256,6 +256,7 @@ Rectangle {
   }
 
   function _currentListH() {
+    if (panel._resultReveal) return panel.renderedListH
     if ((panel._transitionActive || panel._heightAnimating)
       && panel._animatedListH > 0) return panel._animatedListH
     // The size actually on screen, which an open slot has changed. A page
@@ -271,6 +272,7 @@ Rectangle {
 
   function _invalidatePageCallbacks() {
     panel._transitionGen++
+    panel._clearResultReveal()
     panel._fitGen++
     panel._fitPending = false
     panel._quiesceDisarm()
@@ -358,6 +360,7 @@ Rectangle {
     // The hold has captured whatever the card is showing, open slot included,
     // so the claim about the page being left can go: the transition owns the
     // size from here and the region would only fight it.
+    panel._clearResultReveal()
     panel._releaseSlotRegion()
     panel._transitionActive = true
     panel._pendingSlideDepth = Menu.stack.length
@@ -519,7 +522,7 @@ Rectangle {
   }
 
   function _resolveFit(fit, fitGen, transitionGen) {
-    if (fitGen !== panel._fitGen) return
+    if (fitGen !== panel._fitGen || panel._resultReveal) return
     if (panel._transitionActive && transitionGen !== panel._transitionGen) return
     if (panel._transitionActive && !Menu.open) return
     const measured = fit >= 0
@@ -1869,6 +1872,7 @@ Rectangle {
     list._followIdx = -1
     const from = panel._currentListH()
     const base = panel._restingFallbackH()
+    panel._clearResultReveal()
     panel._releaseSlotRegion()
     if (from > base + 0.5 && !panel._heightAnimating
       && !panel._transitionActive && panel.shown && MotionPolicy.enabled)
@@ -1940,7 +1944,7 @@ Rectangle {
     // A result handoff owns the claim: its group arms it on the expansion
     // edge, when the settled height already includes the dropdown. Re-arming
     // here against the trimmed row would reveal its collapsed top instead.
-    if (panel._handoffReveal) return
+    if (panel._handoffReveal || !panel._resultRevealReady) return
     let revealIdx = panel._trackedOpenIdx()
     if (revealIdx === -2) revealIdx = panel._scanOpenSlot()
     if (Menu.traceEnabled) {
@@ -2960,6 +2964,7 @@ Rectangle {
   // - A fold keeps following its live height until the row reaches rest, then
   //   the region is released - there is no second tween to hand off to.
   function _followSlotRow() {
+    if (panel._resultReveal) return
     if (panel._modeRestoreFitOwned) return
     // The folding row, not the row under the cursor: a step taken mid-close
     // moves the cursor, but the card still has to follow the row that folds.
@@ -3035,6 +3040,7 @@ Rectangle {
   }
 
   readonly property real layoutListH: {
+    if (panel._resultReveal) return panel.renderedListH
     // The page transition's own tween outranks the slot region, and outranks
     // the model too: navigation is the bigger motion and it owns the card for
     // its duration, gliding from the height the user can see.
@@ -3064,18 +3070,19 @@ Rectangle {
     return panel._claimListH > 0 ? panel._claimListH : panel.listRegionH
   }
 
-  // The card's own list height, and the value `height` is bound to. The same
-  // chain as layoutListH above, in the same order, and it has to stay that
-  // way: the card and the viewport are one box, and a disagreement between
-  // them is a row drawn outside the card or clipped by it.
   readonly property real renderedListH: {
+    const reveal = panel._resultReveal
+    if (reveal) {
+      if (!reveal.row) return reveal.restH ?? reveal.fromH
+      const target = Range.clamp(reveal.row.height, reveal.restH, panel.screenMaxListH)
+      return reveal.fromH + (target - reveal.fromH) * panel._resultRevealProgress
+    }
     if ((panel._transitionActive || panel._heightAnimating)
       && panel._animatedListH > 0) return panel._animatedListH
     if (panel._slotRegionH > 0) return panel._slotRegionH
     if (panel.modelListH > 0) return panel.modelListH
     return panel.listRegionH
   }
-
 
   // --- slot-driven region ---
   //
@@ -3175,8 +3182,9 @@ Rectangle {
     // collapse at 120ms, the two directions of one motion on two clocks.
     const live = list.revealSlotMs
     if (live > panel._slotMsLatch) panel._slotMsLatch = live
-    const base = panel._restoreSlotStartH >= 0
-      ? panel._restoreSlotStartH : panel._restingFallbackH()
+    const base = panel._resultReveal && panel._resultReveal.row
+      ? panel._resultReveal.restH
+      : (panel._restoreSlotStartH >= 0 ? panel._restoreSlotStartH : panel._restingFallbackH())
     let want = panel.growForSlot(base)
     // A nested restore holds the reveal claim clear, which makes growForSlot
     // answer "fits" while the parent's slot is still folding. The row itself
@@ -3231,7 +3239,7 @@ Rectangle {
     // region when _followSlotRow caught up, then grew back - the one-frame
     // jump on a deep landing. Publish the region the row is actually showing
     // before the claim goes live so the pair never disagrees.
-    if (grown > 0) {
+    if (grown > 0 && !panel._resultReveal) {
       const currentRow = list.currentItem
       const liveH = currentRow && currentRow.height > currentRow.restHeight + 0.5
         ? currentRow.height : -1
@@ -3981,6 +3989,12 @@ Rectangle {
     panel._closeRow = row
     panel._closePageMode = true
     panel._closeStartY = list.contentY
+    if (panel._resultReveal && panel._resultReveal.row === row) {
+      // The landed offset belongs to the restored page. There is no
+      // pre-open offset on that page to return to during this fold.
+      panel._revealOriginY = panel._closeStartY
+      list.autoRevealIndex = -1
+    }
     panel._closeStartH = row.height
     panel._closeRestH = row.restHeight
     panel._trackingCloseSeat = true
@@ -4003,6 +4017,7 @@ Rectangle {
   // so its close never lands. Drop the remembered seat at those edges; a
   // stale offset would be restored into an unrelated page on the next open.
   function _resetNestedSeat() {
+    panel._clearResultReveal()
     _nestedSeatY = -1
     _revealOriginY = -1
     _closePageMode = false
@@ -4093,6 +4108,8 @@ Rectangle {
       // Nested closes share this page-level origin; only the page row's own
       // close consumes it. Clearing it at a nested edge would make the last
       // fold restore to a mid-chain offset instead of the pre-open offset.
+      if (panel._resultReveal && panel._resultReveal.row === panel._closeRow)
+        panel._clearResultReveal()
       panel._revealOriginY = -1
       panel._closePageMode = false
       panel._closeRow = null
@@ -4539,7 +4556,49 @@ Rectangle {
     panel.applyResult(it)
   }
 
+  // Shared by global and scoped group results. Hold the outgoing size
+  // through the swap, then blend toward the revealed row. Once the blend
+  // completes, the row alone drives both unfold and fold down to rest.
+  property var _resultReveal: null
+  property real _resultRevealProgress: 0
+  readonly property bool _resultRevealReady: {
+    const reveal = panel._resultReveal
+    return !reveal || (!!reveal.row && panel._resultRevealProgress >= 1
+      && Math.abs(reveal.row.height - reveal.row.settledHeight) < 0.5)
+  }
+
+  NumberAnimation {
+    id: resultRevealAnim
+    target: panel
+    property: "_resultRevealProgress"
+    from: 0
+    to: 1
+    duration: Ui.resizeMs
+    easing.type: Easing.OutCubic
+  }
+
+  function _clearResultReveal() {
+    if (!panel._resultReveal) return
+    resultRevealAnim.stop()
+    panel._resultReveal = null
+  }
+
+  function _attachResultReveal(reveal, row) {
+    const restH = panel._modelListH()
+    panel._committedListH = restH
+    panel._latchedListH = -1
+    panel._restoreSlotStartH = -1
+    panel._fitFromH = -1
+    panel._fitPending = false
+    panel._fitGen++
+    panel._resultReveal = { fromH: reveal.fromH, restH: restH, row: row }
+    if (panel._transitionActive) panel._finishPageTransition(panel._transitionGen)
+    if (MotionPolicy.enabled) resultRevealAnim.restart()
+    else panel._resultRevealProgress = 1
+  }
+
   function applyResult(it) {
+    const fromH = panel.renderedListH
     if (it.scopedResult) {
       // A filtered nested entry stays on this page. Entry left the filter
       // armed so its rows could fade out; clearing it here restores the full
@@ -4561,6 +4620,16 @@ Rectangle {
     } else {
       panel._searchClearByResult = true
       Menu.clearQuery()
+    }
+    const reveal = it.type === "group" && !panel.gridMode ? { fromH: fromH } : null
+    if (reveal) {
+      panel._resultRevealProgress = 0
+      panel._resultReveal = reveal
+      heightAnim.stop()
+      panel._heightAnimating = false
+      panel._heightTargetH = -1
+      panel._animatedListH = -1
+      panel._releaseSlotRegion()
     }
     if (panel.handoffActive) {
       // The same value continues from the switch edge to 1; the page's
@@ -4644,7 +4713,7 @@ Rectangle {
         ? it.childUids.slice()
         : ((it.childUid !== undefined && it.childUid !== null)
           ? [ String(it.childUid) ] : [])
-      panel.seatUidChain(it, targetUid, chain)
+      panel.seatUidChain(it, targetUid, chain, reveal)
       return
     }
     // Input rows land focused like every other entry: the query selects the
@@ -4656,7 +4725,7 @@ Rectangle {
   // verified uid chain through live group delegates, each level waiting for
   // its own group row to arrive. Kept here because the panel owns the live
   // row tree; the caller only supplies the target and the chain.
-  function seatUidChain(it, targetUid, chain) {
+  function seatUidChain(it, targetUid, chain, reveal) {
     // The restore after clearing the query can pull the cursor back to the
     // frame's old index. Re-seat the target row on the settled edge, then
     // walk the nested chain by uid. Each level waits for its own group row
@@ -4705,11 +4774,12 @@ Rectangle {
     // rows are installed in this turn; resolve the target by index on the
     // next one instead of waiting on a gate the new opening invalidates.
     Qt.callLater(function() {
+      if (reveal && panel._resultReveal !== reveal) return
       // The action-clear retired the filter's fit, but the page's resting
       // size is only known once the restored rows are installed. Commit it
       // before expanding: a claim latched against the one-row trim would
       // size the card to the dropdown instead of to the page.
-      panel._recommitRestingH()
+      if (!reveal) panel._recommitRestingH()
       const idx = Menu.visibleIndexOfUid(it.pageId, targetUid)
       if (idx >= 0 && list) {
         if (list.currentIndex !== idx) list.seat(idx, "land")
@@ -4720,7 +4790,17 @@ Rectangle {
       // the result puts the cursor on a different group.
       panel._collapseOtherOpenRows(targetUid)
       const row = idx >= 0 && list ? list.itemAtIndex(idx) : null
-      if (!groupUidMatches(row, targetUid)) return
+      if (!groupUidMatches(row, targetUid)) {
+        if (reveal) {
+          panel._clearResultReveal()
+          panel._handoffReveal = false
+          list.suppressIndexFollow = false
+          panel.queueFit(reveal.fromH)
+        }
+        return
+      }
+      if (reveal) panel._attachResultReveal(reveal, row)
+      const activeReveal = panel._resultReveal
       seatRows[0] = row
       if (list) list.suppressIndexFollow = false
       row.setExpanded(true)
@@ -4728,6 +4808,7 @@ Rectangle {
       // the expansion is enough for the focused child to exist; waiting on
       // the fit here would inherit the filter's still-pending measurement.
       Qt.callLater(function() {
+        if (reveal && panel._resultReveal !== activeReveal) return
         seatRows[0] = row
         seatLevel(0, seatRows)
         // A programmatic landing has no gesture to arm the reveal claim.
@@ -4735,15 +4816,18 @@ Rectangle {
         // still being replaced reads its one-row base and grows the card to
         // the dropdown instead of keeping the restored page's size.
         if (list && idx >= 0) {
-          panel.whenSettled(function() {
-            panel._recommitRestingH()
+          panel.whenSettled(function(row) {
+            if (!groupUidMatches(row, targetUid)) return
+            if (reveal && panel._resultReveal !== activeReveal) return
+            if (reveal) panel._handoffReveal = false
+            else panel._recommitRestingH()
             list.autoRevealIndex = idx
             panel._latchClaim()
           })
         }
       })
     })
-}
+  }
 
   function activateCurrent(shift) {
     // A field edit may still be waiting for its deferred publish, and a
@@ -5955,7 +6039,9 @@ Rectangle {
         // pursuit must be able to scroll the open row into view even on
         // hugging pages. Pursuit follows the open row's live geometry
         // while a slot is open (autoRevealIndex >= 0).
-        autoRevealEnabled: true
+        // A landing's short viewport would ask pursuit to scroll past the
+        // final seat. Re-enable pursuit when the result geometry can answer.
+        autoRevealEnabled: panel._resultRevealReady
         // An open slot must be chased, not snapped: the pursuit re-derives
         // its bottom-align seat on every height step and bends the tween
         // already in flight (List.qml pursue), so a dropdown unfolding
