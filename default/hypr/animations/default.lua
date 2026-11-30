@@ -1,6 +1,9 @@
--- Workspace switching is instant in this preset; the border color fade is
--- suppressed on switch for the same reason.
-local workspaceAnim = false
+-- A touchpad swipe between workspaces reads as stutter without the workspace
+-- animation; a desktop has no gesture for it to smooth. CHASSIS_TYPE comes
+-- from hostnamectl via the session environment: "laptop" or "convertible"
+-- have a touchpad, everything else (including a VM) does not.
+local chassis = (os.getenv("CHASSIS_TYPE") or ""):lower()
+local workspaceAnim = chassis == "laptop" or chassis == "convertible"
 
 hl.curve("easeOutQuint", { type = "bezier", points = { { 0.23, 1.0 }, { 0.32, 1.0 } } })
 hl.curve("almostLinear", { type = "bezier", points = { { 0.5, 0.5 }, { 0.75, 1.0 } } })
