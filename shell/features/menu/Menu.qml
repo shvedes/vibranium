@@ -1335,9 +1335,11 @@ Singleton {
     // and the delegate draws two. The rev read re-evaluates on an in-place
     // count refresh without any model churn.
     root.rev
-    const pg = typeof item.pageId === "string" && typeof item.row === "number"
-      ? root.pageById(item.pageId) : null
-    const live = pg && Array.isArray(pg.items) ? pg.items[item.row] : null
+    // A result copy can name a nested child, while `row` is only a child
+    // index inside its group. Reading page.items[row] then picks an unrelated
+    // sibling's sub line. Resolve by uid instead - itemByUid walks the live
+    // tree - so the text comes from the row the hit actually names.
+    const live = typeof item.uid === "string" ? root.itemByUid(item.uid) : null
     if (live && live.sub !== undefined && live.sub !== null)
       return String(live.sub)
     return String(item.sub ?? "")

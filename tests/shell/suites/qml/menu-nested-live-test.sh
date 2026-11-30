@@ -357,6 +357,8 @@ t_eq "the hit is a flat result row" "result" \
   "$(probe_field 'd["rowType"]')"
 t_eq "the result shows the child, not its group" "Signal strength" \
   "$(probe_field 'd["rowLabel"]')"
+t_eq "the sub line belongs to the child, not a sibling" \
+  "Seeded above its display range" "$(probe_field 'd["subText"]')"
 t_eq "the cursor stays on the top result" "0" "$(probe_field 'd["index"]')"
 t_eq "no group chrome sits in the flat result" "0" \
   "$(probe_field 'd["grpChildCount"]')"
