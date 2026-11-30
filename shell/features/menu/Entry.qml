@@ -1061,7 +1061,7 @@ Item {
         if (item && item.liveRow && item.liveRow.expanded) item.liveRow.collapse()
       }
     }
-    Menu.rowClose(itm, {
+    Menu.rowClose(row.isFlow ? row.flowSrc : itm, {
       pageId: Menu.pageId, view: "list", origin: "ui"
     })
     optionIndex = -1
@@ -1200,7 +1200,7 @@ Item {
       return true
     }
     const ctx = {
-      pageId: Menu.pageId, view: "list", origin: "ui", item: itm,
+      pageId: Menu.pageId, view: "list", origin: "ui", item: src,
       collapse: () => row.collapse(),
       focus: () => Qt.callLater(grabEditorFocus)
     }
@@ -1332,14 +1332,19 @@ Item {
   }
 
   function commitEditor(text) {
+    // The ListModel mirror drops nested descriptors, so a flow row's `itm`
+    // can arrive without its flow steps. The healed source is the one the
+    // menu's commit path must see; passing the mirror makes it treat the
+    // editor as a plain select and silently stall the wizard.
+    const src = row.isFlow ? row.flowSrc : itm
     const ctx = {
-      pageId: Menu.pageId, view: "list", origin: "ui", item: itm,
+      pageId: Menu.pageId, view: "list", origin: "ui", item: src,
       numeric: numericValue, minimum: minimum, maximum: maximum,
       decimals: decimals, unit: unitSuffix,
       collapse: () => row.collapse(),
       focus: () => Qt.callLater(grabEditorFocus)
     }
-    if (Menu.rowCommitEdit(itm, text, ctx)) return
+    if (Menu.rowCommitEdit(src, text, ctx)) return
     // Unsupported numeric input restores the current value and keeps the
     // editor open for another try, the same as before the extraction.
     if (!isText && !row.promptOpen && !row.isFlow) {
