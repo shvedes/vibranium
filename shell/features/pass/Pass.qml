@@ -778,10 +778,19 @@ Singleton {
     root._summoned = true
     c.probeBinary()
     c.refresh()
+    // The settings catalog is only the host bundle: jumpTo/hasPage need a
+    // bundle before an injected page can be landed. Open it first, then
+    // publish in the same turn so frame one is already pass-menu.
+    if (typeof Menu !== "undefined" && Menu && !Menu.open) {
+      if (!Menu.openFile(Paths.settingsCatalogPath + "#main"))
+        return root._unavailableVerb()
+    }
+    // Set after openFile: a cold controller's fact binding can arm a publish
+    // that runs inside _buildFromFile's synchronous job wait, while the host
+    // bundle is still null. That publish must not spend the summon landing.
     root._summonLanding = true
-    root._schedulePublish()
-    if (typeof Menu !== "undefined" && Menu && !Menu.open)
-      Menu.openFile(Paths.settingsCatalogPath + "#main")
+    root._publishArmed = true
+    root._publish()
     // A summon starts in list mode with the row cursor live. The field is a
     // search entry point, not the initial focus: the first printable key goes
     // through the panel's type-to-search route into the global query.

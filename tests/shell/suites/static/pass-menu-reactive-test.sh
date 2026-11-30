@@ -60,6 +60,38 @@ t_not_contains "file rows carry no sub line" 'sub: file.dir' "$PASS_SRC"
 t_contains "a container drop republishes" "function onPagesDropped()" "$PASS_SRC"
 t_contains "the summon lands pass-menu as root frame" "Menu.jumpTo(root.menuPage, 0)" "$PASS_SRC"
 t_contains "the keybind's open verb toggles an open Pass page" "if (root.ownsFrame()) return root.close()" "$PASS_SRC"
+
+t_section "a summon lands pass-menu before the first frame"
+
+OPEN_BODY=$(python3 - "$SHELL_DIR/features/pass/Pass.qml" <<'PY'
+import sys
+
+src = open(sys.argv[1]).read()
+start = src.index("function open()")
+brace = src.index("{", start)
+depth = 0
+for i in range(brace, len(src)):
+    if src[i] == "{":
+        depth += 1
+    elif src[i] == "}":
+        depth -= 1
+        if depth == 0:
+            print(src[start:i + 1])
+            break
+PY
+)
+t_eq "the host bundle opens before the landing flag" "True" \
+  "$(python3 - "$OPEN_BODY" <<'PY'
+import sys
+
+body = sys.argv[1]
+print(body.index("Menu.openFile") < body.index("root._summonLanding = true"))
+PY
+)"
+t_not_contains "open does not defer the summon publish" "_schedulePublish()" \
+  "$OPEN_BODY"
+t_contains "open publishes in the same turn as openFile" "root._publish()" \
+  "$OPEN_BODY"
 t_contains "Create here is the first folder child" "const children = [root._createRows(dir)[0]]" "$PASS_SRC"
 t_contains "with a path-derived separator directly beneath it" 'id: Model.rowId("sep", dir)' "$PASS_SRC"
 t_contains "a committed flow's close latch is cleared" "Menu.slotCloseFinished({ uid: flowUid })" "$PASS_SRC"
