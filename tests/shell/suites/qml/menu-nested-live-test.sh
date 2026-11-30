@@ -655,6 +655,49 @@ t_eq "the reveal claim follows the landed row" "$(probe_field 'd["index"]')" \
 t_eq "the page revealed the open slot" "True" \
   "$(python3 -c "print($(probe_field 'd["contentY"]') > 0)")"
 
+# --- 15b. the window height tweens through a filter resize ---------------
+
+t_section "scoped filter resize is animated both ways"
+p close >/dev/null 2>&1
+p openFile "$VIBRANIUM_DIR/shell/common/settings/catalog.jsonc#bar" >/dev/null 2>&1
+sleep 0.8
+
+# A one-frame snap yields exactly two distinct heights. Sampling every deep
+# frame (16ms) catches what the older 40/50ms polls could step right over.
+filter_steps() {
+  python3 - "$1" <<'PY'
+import json
+import sys
+
+heights = []
+for line in open(sys.argv[1]):
+    for frame in json.loads(line):
+        heights.append(round(frame["base"]["geom"]["cardH"], 1))
+print(len(set(heights)))
+PY
+}
+
+p debugDeep on >/dev/null 2>&1
+sleep 0.1
+p debugBeginScoped >/dev/null 2>&1
+p debugType pos >/dev/null 2>&1
+sleep 0.9
+p debugDeep off >/dev/null 2>&1
+collect_deep "$WORK/filter-shrink.jsonl"
+shrink_steps=$(filter_steps "$WORK/filter-shrink.jsonl")
+t_eq "the shrink passes through intermediate heights" "True" \
+  "$(python3 -c "print($shrink_steps >= 3)")"
+
+p debugDeep on >/dev/null 2>&1
+sleep 0.1
+p debugEscape >/dev/null 2>&1
+sleep 0.9
+p debugDeep off >/dev/null 2>&1
+collect_deep "$WORK/filter-restore.jsonl"
+restore_steps=$(filter_steps "$WORK/filter-restore.jsonl")
+t_eq "the restore passes through intermediate heights" "True" \
+  "$(python3 -c "print($restore_steps >= 3)")"
+
 # --- 16. a filtered landing reveals the page like a manual expansion -------
 
 t_section "filtered landing matches manual page scroll"

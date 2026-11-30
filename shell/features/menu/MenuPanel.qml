@@ -208,6 +208,10 @@ Rectangle {
   // committed from a reactive edge rather than a closure that captured this.
   property int _fitTransGen: -1
   property int _fitGen: 0
+  // Height the card showed before a row-set projection replaced the model.
+  // The model is published before the fit is armed, so _currentListH can no
+  // longer see that height by the time _startHeightTransition runs.
+  property real _fitFromH: -1
   property int _transitionGen: 0
   property bool _transitionActive: false
   // Bumped on a search/filter mode edge. A nested row that sees a new value
@@ -544,7 +548,9 @@ Rectangle {
     // and pull it back to the old one before gliding forward.
     panel._startHeightTransition(target,
       panel._transitionActive && transitionGen === panel._transitionGen
-        ? transitionGen : -1)
+        ? transitionGen : -1,
+      panel._fitFromH >= 0 ? panel._fitFromH : undefined)
+    panel._fitFromH = -1
     if (!measured || (fit === 0 && panel.rowsModel.length > 0))
       panel._latchedListH = -1
     else panel._latchedListH = fit
@@ -725,6 +731,7 @@ Rectangle {
     // outgoing set, which parked the cursor on the incoming set's leading
     // separator. The equality check above still compares against the outgoing
     // set, captured in `prev`.
+    const fromH = panel._currentListH()
     panel.rowsModel = candidate
     if (!panel.syncRowsList(candidate, plan, records, sameTurn)) return
     panel.projectRows(candidate)
@@ -737,7 +744,10 @@ Rectangle {
     // so the target must already describe THIS page's row set when the fit
     // resolves - otherwise the first frame is sized from the old page's width.
     metrics.recalcWidth()
-    panel.queueFit()
+    // Capture the visible size before publishing the new projection. A filter
+    // that drops rows otherwise makes _currentListH read the NEW model by the
+    // time the fit arms, so the tween sees zero distance and snaps the card.
+    panel.queueFit(fromH)
   }
 
   // Whether this install can be sized from the MODEL: nothing open, closing,
@@ -831,7 +841,7 @@ Rectangle {
     panel._resolveFit(fit, panel._fitGen, panel._fitTransGen)
   }
 
-  function queueFit() {
+  function queueFit(fromH) {
     const rows = panel.rowsModel || []
     // A summon installs its grid rows a turn after the open edge. Fitting the
     // empty set first drops the card to chrome height for one frame; the
@@ -841,6 +851,7 @@ Rectangle {
       panel._tryFit()
       return
     }
+    panel._fitFromH = fromH !== undefined ? fromH : -1
     const fitGen = ++panel._fitGen
     panel._fitTransGen = panel._transitionGen
     if (panel.gridMode || rows.length === 0) {
