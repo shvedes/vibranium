@@ -13,10 +13,19 @@ import Quickshell.Hyprland
 // the values drift only by keys pressed on our own surfaces; the next sync
 // re-anchors to reality either way.
 //
-// One writer per published value. capsOn/layout/layoutCount are derived views:
-// the socket snapshot is one fact, local presses are a delta folded into the
-// next snapshot, and a layout fact is stamped so a reply captured before an
-// activelayout event cannot overwrite the newer event.
+// One writer per published value. capsOn/layout/layoutCount/layoutCode are
+// derived views: the socket snapshot is one fact, local presses are a delta
+// folded into the next snapshot, and a layout fact is stamped so a reply
+// captured before an activelayout event cannot overwrite the newer event.
+//
+// layoutCode is read from the configured layout list at the active index of
+// the MAIN keyboard ("us,es,ru" + 1 -> "es"), not reduced from active_keymap
+// ("Spanish" -> "sp" is not a country code). Virtual keyboards are pinned to
+// the first layout, so reading the first entry of j/devices would freeze the
+// indicator. activelayout carries only the description, so that event also
+// asks the socket for a fresh snapshot to refresh the code. The layout fact
+// also carries the active index and the step that produced it, so consumers
+// can animate next and prev in opposite directions.
 //
 // Keyboard state comes from the hyprland request socket (j/devices);
 // SplitParser hands back lines, so the reply is buffered until it parses.
@@ -25,19 +34,28 @@ Singleton {
 
   readonly property string tag: "keyboard"
 
+  // Emitted after each published fact. Consumers that animate a switch take
+  // this argument rather than reading the derived views, which may not have
+  // re-evaluated yet inside the signal handler.
+  signal layoutPublished(var fact)
+
   // Writer-owned facts: feedDevices writes the caps fact and (through
   // _publishLayout) the layout fact; toggleCaps writes only the delta.
   property int pendingCapsDelta: 0
   property var _capsFact: ({ caps: false, folded: 0 })
-  property var _layoutFact: ({ value: "", count: 0, gen: -1 })
+  property var _layoutFact: ({ value: "", code: "", count: 0, index: -1, step: 0, gen: -1 })
   property int _layoutGen: -1
   property int _syncLayoutGen: -1
 
   // Published views. CapsLock is the snapshot flag with the local presses
-  // not yet folded into it applied; layout and its count share one fact.
+  // not yet folded into it applied; the layout description, its configured
+  // code and its count share one fact.
   readonly property bool capsOn: root._capsFact.caps !== ((root.pendingCapsDelta - root._capsFact.folded) % 2 !== 0)
   readonly property string layout: root._layoutFact.value
+  readonly property string layoutCode: root._layoutFact.code
   readonly property int layoutCount: root._layoutFact.count
+  readonly property int layoutIndex: root._layoutFact.index
+  readonly property int layoutStep: root._layoutFact.step
 
   // Reply buffer for the in-flight j/devices request.
   property string deviceBuf: ""
@@ -55,15 +73,32 @@ Singleton {
     devicesSocket.connected = true
   }
 
-  // The one writer of the layout fact. An event carries no layout count, so
-  // an omitted count keeps the count read with the last snapshot.
-  function _publishLayout(value, count) {
+  // The one writer of the layout fact. An event carries neither a code nor a
+  // count, so an omitted field keeps the one read with the last snapshot. A
+  // step of +1 is a next, -1 a prev; 0 means the index is unknown or the
+  // change is too large to name.
+  function _publishLayout(value, code, count, index, step) {
     const prev = root._layoutFact
     root._layoutFact = {
       value: String(value ?? ""),
+      code: code === undefined ? prev.code : String(code ?? ""),
       count: count === undefined ? prev.count : count,
+      index: index === undefined ? prev.index : index,
+      step: step === undefined ? 0 : step,
       gen: ++root._layoutGen
     }
+    root.layoutPublished(root._layoutFact)
+  }
+
+  // One wrap-aware step from the old index to the new. Synchronized layouts
+  // can wrap (next from the last index, prev from the first), so a raw index
+  // delta alone would report the wrong direction at either end.
+  function _layoutStep(prev, next, count) {
+    if (!(prev >= 0) || !(next >= 0) || !(count > 0) || prev === next) return 0
+    const forward = (next - prev + count) % count
+    if (forward === 1) return 1
+    if (forward === count - 1) return -1
+    return 0
   }
 
   // Key-level delta reported by focused surfaces between authoritative
@@ -103,9 +138,20 @@ Singleton {
     const delta = (root.pendingCapsDelta - root._capsFact.folded) % 2 !== 0
     root._capsFact = { caps: caps !== delta, folded: root.pendingCapsDelta }
     if (root._layoutGen === root._syncLayoutGen) {
-      const keymap = kbs[0].active_keymap ?? ""
-      const count = (kbs[0].layout ?? "").split(",").filter(part => part.trim() !== "").length
-      root._publishLayout(keymap, count)
+      // switchxkblayout changes the main keyboard only; the virtual keyboards
+      // that precede it in j/devices stay on the first layout forever.
+      const kb = kbs.find(device => device.main === true) ?? kbs[0]
+      const keymap = kb.active_keymap ?? ""
+      const layouts = String(kb.layout ?? "").split(",").filter(part => part.trim() !== "")
+      const index = Number(kb.active_layout_index)
+      const active = Number.isInteger(index) && index >= 0 && index < layouts.length ? layouts[index] : ""
+      // The layout token can carry a variant ("es(nodeadkeys)"); the country
+      // code is the part before it. Older compositors omit the index, in which
+      // case consumers fall back to their description-derived code.
+      const code = active.split(/[(:]/)[0].trim().toLowerCase()
+      root._publishLayout(keymap, code, layouts.length,
+        Number.isInteger(index) ? index : -1,
+        root._layoutStep(root._layoutFact.index, index, layouts.length))
     }
   }
 
@@ -130,6 +176,9 @@ Singleton {
       if (event.name !== "activelayout") return
       const sep = event.data.indexOf(",")
       if (sep !== -1) root._publishLayout(event.data.slice(sep + 1))
+      // The event names only the keymap description; the authoritative code
+      // lives in j/devices, so ask the socket for a fresh snapshot.
+      root.sync()
     }
   }
 }

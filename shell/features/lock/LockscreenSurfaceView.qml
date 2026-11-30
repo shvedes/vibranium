@@ -512,14 +512,15 @@ WlSessionLockSurface {
     id: panel
 
     property real appearK: 1
-    // "English (US)" -> "US", "Russian" -> "RU". Always uppercased no
-    // matter which extraction path fires.
+    // Prefer the configured XKB code ("Spanish" -> "ES"); the description
+    // reduction only covers compositors that publish no active index.
     readonly property string layoutCode: {
+      const authoritative = String(Keyboard.layoutCode ?? "").trim()
+      if (authoritative !== "") return authoritative.toUpperCase()
       const l = Keyboard.layout.trim()
       if (l === "") return ""
       const m = l.match(/\(([^)]+)\)/)
-      const code = m ? m[1] : l.slice(0, 2)
-      return code.toUpperCase()
+      return (m ? m[1] : l.slice(0, 2)).toUpperCase()
     }
 
     anchors.centerIn: parent

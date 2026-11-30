@@ -772,6 +772,14 @@
                 "visibility": "hidden"
             },
             {
+                "key": "shell.statusbar.keyboardLayoutFlag",
+                "type": "bool",
+                "default": false,
+                "label": "Show country flag",
+                "sub": "Flag instead of layout code",
+                "desc": "Show a country flag for the active layout instead of its two-letter code."
+            },
+            {
                 "key": "shell.statusbar.readingModeLeftClick",
                 "type": "string",
                 "default": "",
@@ -1021,6 +1029,16 @@
                         "shell.statusbar.keyboardLayoutRightClick",
                         "shell.statusbar.readingModeLeftClick",
                         "shell.statusbar.updateLeftClick",
+                        {
+                            "type": "group",
+                            "id": "mod-bar-module-keyboardlayout",
+                            "label": "Keyboard layout",
+                            "sub": "",
+                            "icon": "",
+                            "children": [
+                                "shell.statusbar.keyboardLayoutFlag"
+                            ]
+                        },
                         {
                             "type": "group",
                             "id": "mod-bar-module-systemupdates",

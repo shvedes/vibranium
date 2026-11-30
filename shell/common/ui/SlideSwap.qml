@@ -36,6 +36,11 @@ Item {
   // Rise travel and tween duration; design tokens by default.
   property real slide: Ui.s
   property int duration: Ui.fastMs
+  // Enter side. The default 1 stages the incoming string below and lifts it
+  // into place; -1 stages it above and drops it in. Each flip captures the
+  // value into its two layers, so a later flip cannot reverse a tween that
+  // is already travelling.
+  property int direction: 1
   // Text presentation forwarded to every layer. Defaults keep the plain,
   // un-elided copy the existing consumers paint; a host swapping styled
   // subtext or elided rows sets these once at construction. The enums are
@@ -85,6 +90,10 @@ Item {
   property bool _exitA: false
   property bool _exitB: false
   property bool _exitC: false
+  // The direction captured by the flip that last owned each layer.
+  property int _dirA: 1
+  property int _dirB: 1
+  property int _dirC: 1
   // Monotonic exit stamps: the victim of a flip with no idle layer is
   // the oldest exit.
   property int _exitSeq: 0
@@ -102,6 +111,7 @@ Item {
   function _setLayerExit(i, v) { if (i === 0) root._exitA = v; else if (i === 1) root._exitB = v; else root._exitC = v }
   function _layerSeq(i) { return i === 0 ? root._seqA : i === 1 ? root._seqB : root._seqC }
   function _setLayerSeq(i, v) { if (i === 0) root._seqA = v; else if (i === 1) root._seqB = v; else root._seqC = v }
+  function _setLayerDir(i) { if (i === 0) root._dirA = root.direction; else if (i === 1) root._dirB = root.direction; else root._dirC = root.direction }
   function _layerItem(i) { return i === 0 ? slideA : i === 1 ? slideB : slideC }
   function _fadeOutFor(i) { return i === 0 ? fadeOutA : i === 1 ? fadeOutB : fadeOutC }
 
@@ -125,7 +135,9 @@ Item {
     root._setLayerText(target, text)
     root._setLayerExit(target, false)
     root._setLayerSeq(target, -1)
+    root._setLayerDir(target)
     root._setLayerExit(outgoing, true)
+    root._setLayerDir(outgoing)
     const stamp = root._exitSeq++
     root._setLayerSeq(outgoing, stamp)
     root._fadeOutFor(outgoing).stamp = stamp
@@ -165,7 +177,7 @@ Item {
 
   Text {
     id: slideA
-    property real rise: root._exitA ? -root.slide : (root._front === 0 ? 0 : root.slide)
+    property real rise: (root._exitA ? -1 : (root._front === 0 ? 0 : 1)) * root.slide * root._dirA
     width: parent.width
     y: (parent.height - implicitHeight) / 2 + rise
     text: root._a
@@ -190,7 +202,7 @@ Item {
 
   Text {
     id: slideB
-    property real rise: root._exitB ? -root.slide : (root._front === 1 ? 0 : root.slide)
+    property real rise: (root._exitB ? -1 : (root._front === 1 ? 0 : 1)) * root.slide * root._dirB
     width: parent.width
     y: (parent.height - implicitHeight) / 2 + rise
     text: root._b
@@ -213,7 +225,7 @@ Item {
 
   Text {
     id: slideC
-    property real rise: root._exitC ? -root.slide : (root._front === 2 ? 0 : root.slide)
+    property real rise: (root._exitC ? -1 : (root._front === 2 ? 0 : 1)) * root.slide * root._dirC
     width: parent.width
     y: (parent.height - implicitHeight) / 2 + rise
     text: root._c

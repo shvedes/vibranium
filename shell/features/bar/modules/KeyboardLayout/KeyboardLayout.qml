@@ -7,24 +7,81 @@ import qs.features.bar
 import qs.features.bar.control
 
 // Keyboard layout indicator: the active layout as a lowercased two-letter
-// code ("us", "de", "ru"). The code is the only display form - there is no
-// emoji/flag option. Clicking switches layouts; the label updates in
-// place, without any roll animation. Reads the shared Keyboard singleton
-// (hyprland request socket at boot, activelayout events after), so
-// switching layouts updates instantly and there is no second socket or
-// process here.
+// code ("us", "de", "ru"), or as its country flag when
+// shell.statusbar.keyboardLayoutFlag is on (default off). Clicking switches
+// layouts; the label slidefades in, from the top on next and from the bottom
+// on prev. Reads the shared Keyboard singleton (hyprland request socket at
+// boot, activelayout events after), so switching layouts updates instantly
+// and there is no second socket or process here.
 CollapsibleSlot {
   id: root
 
-  // "English (US)" -> "us", "Russian" -> "ru"; a bare code from an
-  // activelayout event ("us") passes through unchanged.
-  readonly property string label: {
-    const l = String(Keyboard.layout ?? "").trim()
+  // Prefer the configured XKB layout identifier from the Keyboard service:
+  // "Spanish" is configured as "es", not reducible to "sp". The description
+  // reduction stays as a fallback for compositors that publish no index.
+  function _codeFor(description, authoritative) {
+    const code = String(authoritative ?? "").trim()
+    if (code !== "") return code
+    const l = String(description ?? "").trim()
     if (l === "") return ""
     const m = l.match(/\(([^)]+)\)/)
-    const code = m ? m[1] : l.slice(0, 2)
-    return code.toLowerCase()
+    return (m ? m[1] : l.slice(0, 2)).toLowerCase()
   }
+
+  readonly property string code: root._codeFor(Keyboard.layout, Keyboard.layoutCode)
+
+  // A pair of Unicode regional indicators renders as one country flag in a
+  // color emoji font (Noto Color Emoji). Country layouts have a two-letter
+  // code; longer or non-country codes ("epo", "latam") have no flag and stay
+  // as text.
+  function _flagFor(code) {
+    const m = String(code ?? "").match(/^([a-z]{2})(?![a-z])/)
+    if (!m) return ""
+    const cc = m[1]
+    return String.fromCodePoint(
+      0x1f1e6 + cc.charCodeAt(0) - 97,
+      0x1f1e6 + cc.charCodeAt(1) - 97
+    )
+  }
+
+  readonly property string flag: root._flagFor(root.code)
+  readonly property bool showFlag: Settings.value("shell.statusbar.keyboardLayoutFlag") === true
+
+  // The displayed value is written explicitly rather than bound: the flip
+  // has to see its direction before the new string lands. A service publish
+  // carries its own step, so code, index and direction come from one fact
+  // and cannot be read half-updated.
+  property string label: ""
+  property int _direction: 1
+  property int _pendingDirection: 1
+  property bool _armed: false
+
+  function _apply(fact, stepped) {
+    const s = fact || Keyboard._layoutFact
+    const c = root._codeFor(s.value, s.code)
+    const next = root.showFlag ? root._flagFor(c) : c
+    if (next === root.label) return
+    const step = stepped === true ? Number(s.step) : 0
+    // The service reports +1 for next, -1 for prev. SlideSwap's own +1
+    // enters from the bottom, so next is inverted to enter from the top.
+    const dir = step === 1 ? -1 : step === -1 ? 1
+      : (stepped === true ? root._pendingDirection : 1)
+    root._direction = dir
+    root._pendingDirection = 1
+    // The first label is a reveal, not a switch: hand it to the collapse
+    // animation at zero travel duration.
+    if (root.label === "") root._armed = false
+    root.label = next
+    root._armed = true
+  }
+
+  Connections {
+    target: Keyboard
+    function onLayoutPublished(fact) { root._apply(fact, true) }
+  }
+
+  Component.onCompleted: root._apply(Keyboard._layoutFact, false)
+  onShowFlagChanged: root._apply(Keyboard._layoutFact, false)
 
   // Collapsible slot (see CollapsibleSlot.qml). bar.slotInset per side
   // (not the fixed sidePad): the zone row has zero gap and an icon-only
@@ -39,29 +96,37 @@ CollapsibleSlot {
   collapseShown: root.label !== ""
   collapseFull: glyph.implicitWidth + BarControl.slotInset * 2
 
-  // The code label, centered in the slot exactly like the other bar
-  // modules' content.
-  Title {
+  // The label, centered in the slot exactly like the other bar modules'
+  // content. SlideSwap owns the three-layer slidefade; CollapsibleSlot's
+  // clip keeps the travel inside the bar.
+  SlideSwap {
     id: glyph
-    level: 1
+
     anchors.centerIn: parent
     text: root.label
-    font.bold: false
-    font.pixelSize: Math.round(Ui.fontM * root.textScale)
+    direction: root._direction
+    duration: root._armed ? Ui.fastMs : 0
+    color: Ui.solid("foreground_0")
+    fontSize: Math.round(Ui.fontM * root.textScale)
+    fontFamily: Ui.fontFamily
+    fontWeight: Font.Normal
   }
 
   // Both buttons run through the click contract, so
   // shell.statusbar.keyboardLayoutLeftClick / ...RightClick win over the
   // defaults. The compositor command stays the fallback: an undeclared key
   // resolves to "", and an empty click command must not leave the button
-  // inert.
+  // inert. The direction is a fallback for compositors that publish no
+  // index; a published step always wins over it.
   fillButtons: Qt.LeftButton | Qt.RightButton
   onClicked: mouse => {
     if (mouse.button === Qt.LeftButton) {
+      root._pendingDirection = -1
       root.clickCommand("leftClick", "hyprctl switchxkblayout current next")
       return
     }
     if (mouse.button === Qt.RightButton) {
+      root._pendingDirection = 1
       root.clickCommand("rightClick", "hyprctl switchxkblayout current prev")
     }
   }

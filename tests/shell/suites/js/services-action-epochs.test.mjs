@@ -77,9 +77,11 @@ const K_SYNC = functionBody(KEYBOARD, 'sync')
 const K_TOGGLE = functionBody(KEYBOARD, 'toggleCaps')
 const K_FEED = functionBody(KEYBOARD, 'feedDevices')
 const K_PUBLISH = functionBody(KEYBOARD, '_publishLayout')
+const K_STEP = functionBody(KEYBOARD, '_layoutStep')
 const K_RAW = functionBody(KEYBOARD, 'onRawEvent')
 const K_CAPS = binding(KEYBOARD, 'capsOn')
 const K_LAYOUT = binding(KEYBOARD, 'layout')
+const K_CODE = binding(KEYBOARD, 'layoutCode')
 const K_COUNT = binding(KEYBOARD, 'layoutCount')
 
 function makeKeyboard() {
@@ -90,9 +92,10 @@ function makeKeyboard() {
     deviceBuf: "",
     pendingCapsDelta: 0,
     _capsFact: { caps: false, folded: 0 },
-    _layoutFact: { value: "", count: 0, gen: -1 },
+    _layoutFact: { value: "", code: "", count: 0, index: -1, step: 0, gen: -1 },
     _layoutGen: -1,
     _syncLayoutGen: -1,
+    layoutPublished: () => {},
   }
   const socket = { connected: false, write() {}, flush() {} }
   const hypr = { requestSocketPath: "/tmp/hypr.sock" }
@@ -100,29 +103,52 @@ function makeKeyboard() {
     'root', 'devicesSocket', 'Hyprland', argName || '_unused', body,
   )(root, socket, hypr, arg)
 
-  // The single layout publisher, lifted as a function with its two params.
+  root._layoutStep = K_STEP
+    ? new Function('prev', 'next', 'count', K_STEP)
+    : () => 0
+  // The single layout publisher, lifted as a function with its five params.
   root._publishLayout = K_PUBLISH
-    ? new Function('root', 'value', 'count', K_PUBLISH).bind(null, root)
+    ? new Function('root', 'value', 'code', 'count', 'index', 'step', K_PUBLISH).bind(null, root)
     : () => {}
 
   const view = (decl, field) => decl && decl.readonly
     ? new Function('root', `return (${decl.expr})`)(root)
     : root[field]
+  const sync = () => call(K_SYNC)
+  // feedDevices and onRawEvent call back into sync; the lifted bodies need
+  // the same entry point the harness exposes.
+  root.sync = sync
   return {
     root,
     socket,
-    sync: () => call(K_SYNC),
+    sync,
     toggle: () => call(K_TOGGLE),
     feed: (doc) => call(K_FEED, 'line', doc),
     raw: (event) => call(K_RAW, 'event', event),
     caps: () => view(K_CAPS, 'capsOn'),
     layout: () => view(K_LAYOUT, 'layout'),
+    code: () => view(K_CODE, 'layoutCode'),
     count: () => view(K_COUNT, 'layoutCount'),
+    index: () => root._layoutFact.index,
+    step: () => root._layoutFact.step,
   }
 }
 
-const deviceDoc = (caps, keymap, layout) => JSON.stringify({
-  keyboards: [{ capsLock: caps, active_keymap: keymap, layout: layout }],
+const keyboardDoc = (keymap, layout, index, main) => ({
+  capsLock: false,
+  active_keymap: keymap,
+  layout: layout,
+  active_layout_index: index,
+  main: main,
+})
+const deviceDoc = (caps, keymap, layout, index) => JSON.stringify({
+  keyboards: [Object.assign(keyboardDoc(keymap, layout, index, true), { capsLock: caps })],
+})
+const multiDeviceDoc = () => JSON.stringify({
+  keyboards: [
+    keyboardDoc("English (US)", "us,es,ru", 0, false),
+    keyboardDoc("Spanish", "us,es,ru", 1, true),
+  ],
 })
 
 // --- Printers: drive the real action callbacks -----------------------------
@@ -180,6 +206,8 @@ group('one writer per published fact', () => {
     (v) => v === true, 'readonly property bool capsOn')
   is('layout is a derived view', Boolean(K_LAYOUT && K_LAYOUT.readonly),
     (v) => v === true, 'readonly property string layout')
+  is('layoutCode is a derived view', Boolean(K_CODE && K_CODE.readonly),
+    (v) => v === true, 'readonly property string layoutCode')
   is('layoutCount is a derived view', Boolean(K_COUNT && K_COUNT.readonly),
     (v) => v === true, 'readonly property int layoutCount')
   notMatch('toggleCaps never writes the view', K_TOGGLE, /\bcapsOn\s*=/)
@@ -203,14 +231,14 @@ group('a local press survives a reply captured before it', () => {
   eq('the press is still pending after the fold', k.root.pendingCapsDelta, 1)
 })
 
-group('an activelayout event survives a reply captured before it', () => {
+group('an activelayout event is confirmed by the fresh snapshot', () => {
   const k = makeKeyboard()
   k.sync()
-  k.raw({ name: "activelayout", data: "kbd,English (US)" })
-  eq('the event publishes its layout', k.layout(), "English (US)")
-  k.feed(deviceDoc(false, "Russian", "ru,us"))
-  eq('the stale snapshot cannot clobber the event', k.layout(), "English (US)")
-  eq('and leaves the layout count alone', k.count(), 0)
+  k.raw({ name: "activelayout", data: "kbd,Spanish" })
+  eq('the event publishes the description immediately', k.layout(), "Spanish")
+  k.feed(deviceDoc(false, "Spanish", "us,es", 1))
+  eq('the reply confirms the description', k.layout(), "Spanish")
+  eq('and publishes the configured code', k.code(), "es")
 })
 
 group('a fresh snapshot still publishes its whole fact', () => {
@@ -220,6 +248,72 @@ group('a fresh snapshot still publishes its whole fact', () => {
   eq('caps from the snapshot', k.caps(), true)
   eq('keymap from the snapshot', k.layout(), "Russian")
   eq('layout count from the snapshot', k.count(), 2)
+})
+
+group('the code comes from the configured layout, not the description', () => {
+  const k = makeKeyboard()
+  k.sync()
+  k.feed(deviceDoc(false, "Spanish", "us,es,ru", 1))
+  eq('description stays the description', k.layout(), "Spanish")
+  eq('the active index selects the XKB code', k.code(), "es")
+  eq('the count still comes from the layout list', k.count(), 3)
+})
+
+group('a variant suffix is not part of the country code', () => {
+  const k = makeKeyboard()
+  k.sync()
+  k.feed(deviceDoc(false, "English (US, intl)", "us(intl),de", 0))
+  eq('the code is the token before the variant', k.code(), "us")
+})
+
+group('a snapshot with no index leaves the code empty', () => {
+  const k = makeKeyboard()
+  k.sync()
+  k.feed(deviceDoc(false, "Spanish", "es,ru"))
+  eq('no index means no authoritative code', k.code(), "")
+})
+
+group('a layout event keeps the code and asks for a fresh snapshot', () => {
+  const k = makeKeyboard()
+  k.sync()
+  k.feed(deviceDoc(false, "English (US)", "us,es", 0))
+  eq('the snapshot published its code', k.code(), "us")
+  k.raw({ name: "activelayout", data: "kbd,Spanish" })
+  eq('the event publishes the new description', k.layout(), "Spanish")
+  eq('and keeps the last code until the reply', k.code(), "us")
+  eq('the event sent a fresh request', k.socket.connected, true)
+  k.feed(deviceDoc(false, "Spanish", "us,es", 1))
+  eq('the refreshed snapshot carries the new code', k.code(), "es")
+})
+
+group('the main keyboard is the source, not the first virtual one', () => {
+  const k = makeKeyboard()
+  k.sync()
+  k.feed(multiDeviceDoc())
+  eq('the description comes from the main keyboard', k.layout(), "Spanish")
+  eq('and so does the active code', k.code(), "es")
+  eq('the count comes from the main layout list', k.count(), 3)
+})
+
+group('the published step names the direction of a switch', () => {
+  const k = makeKeyboard()
+  const snapshot = (keymap, index) => {
+    k.sync()
+    k.feed(deviceDoc(false, keymap, "us,es,ru", index))
+  }
+  snapshot("English (US)", 0)
+  eq('the first snapshot has no step', k.step(), 0)
+  snapshot("Spanish", 1)
+  eq('advancing one layout is a next', k.step(), 1)
+  eq('and the index is published', k.index(), 1)
+  snapshot("Russian", 2)
+  eq('another advance is a next', k.step(), 1)
+  snapshot("English (US)", 0)
+  eq('wrapping from the last is still a next', k.step(), 1)
+  snapshot("Russian", 2)
+  eq('stepping back from the first is a prev', k.step(), -1)
+  k.raw({ name: "activelayout", data: "kbd,English (US)" })
+  eq('a description event has no step', k.step(), 0)
 })
 
 group('the fold keeps a later snapshot from undoing a local press', () => {
