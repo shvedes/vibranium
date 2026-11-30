@@ -4031,9 +4031,13 @@ Singleton {
         { name: "close", help: "close the menu" },
         { name: "debugActivate", help: "activate the current row" },
         { name: "debugBeginScoped", help: "arm the in-page \"/\" filter" },
+        { name: "debugDynamicPage", help: "(json) inject and land a dynamic page" },
+        { name: "debugEditorText", help: "(text) type into the focused row editor" },
+        { name: "debugFlow", help: "(uid) stage and values of one flow record" },
         { name: "debugMove", help: "(dir) move the cursor" },
         { name: "debugMoveOption", help: "(dir) move the current row option" },
         { name: "debugRows", help: "current page rows as JSON" },
+        { name: "debugSeatUid", help: "(uid) land the cursor on a row by uid" },
         { name: "debugSetCurrentIdx", help: "(idx) debug: set current index" },
         { name: "debugState", help: "debug snapshot" },
         { name: "dump", help: "loaded bundle as JSON" },
@@ -4080,6 +4084,95 @@ Singleton {
       root._flow = ({})
       root.rev++
       return "reset"
+    }
+
+    // Live contract verbs for the dynamic-page boundary. They drive the same
+    // page build, model-seat, editor and flow stores as the UI; none of them
+    // write a setting or add a production route. `debugDynamicPage` takes
+    // { items: [raw rows], seat: uid } and republishes the whole page by id,
+    // the way a service owner does.
+    function debugDynamicPage(json: string): string {
+      let spec
+      try { spec = JSON.parse(json) } catch (e) { return "bad json" }
+      const rows = spec && Array.isArray(spec.items) ? spec.items : []
+      if (!root.open) {
+        const host = { title: "Flow contract", menus: [{
+          id: "flow-host", label: "Flow contract",
+          items: [{ id: "anchor", type: "action", label: "Anchor", command: "true" }]
+        }] }
+        if (!root.openJson(JSON.stringify(host))) return "open failed"
+      }
+      const page = root.buildDynamicPage("flow-contract", "Flow contract", 0, rows, {})
+      if (!root.injectPage(page, null, false)) return "inject failed"
+      const uid = spec && typeof spec.seat === "string" ? spec.seat : ""
+      const found = uid !== "" ? root._locate(uid) : null
+      // A nested uid rides on its top-level ancestor for the page seat.
+      const seatUid = found && found.ancestors.length > 0
+        ? String(found.ancestors[0].uid) : uid
+      const at = seatUid !== "" ? root.visibleIndexOfUid("flow-contract", seatUid) : 0
+      if (at < 0) return "no seat"
+      return root.jumpTo("flow-contract", at) ? "seated " + at : "jump failed"
+    }
+
+    // debugText's key route is swallowed while a row editor owns focus. The
+    // focused InputField's own type() is the pipeline a typist reaches, so
+    // the suite writes through it and never through a detached text property.
+    function debugEditorText(text: string): string {
+      const panel = root.panel || root.probeSource
+      if (!panel) return "no panel"
+      function find(node, test, depth) {
+        if (!node || depth > 40) return null
+        if (test(node)) return node
+        const kids = node.children || []
+        for (let i = 0; i < kids.length; i++) {
+          const hit = find(kids[i], test, depth + 1)
+          if (hit) return hit
+        }
+        return null
+      }
+      const focusedField = node => node !== panel.searchField
+        && node.focused === true && typeof node.type === "function"
+      let field = find(panel, focusedField, 0)
+      if (!field) {
+        const shell = find(panel, node => typeof node.takeFocus === "function"
+          && typeof node.commitNow === "function"
+          && node.debugEditorHost !== undefined, 0)
+        if (!shell) return "no editor"
+        shell.takeFocus()
+        field = find(panel, focusedField, 0)
+      }
+      if (!field) return "no focused editor"
+      const s = String(text ?? "")
+      field.type(s)
+      return "typed " + s.length
+    }
+
+    // Flow state is keyed by uid and lives outside the row store, so a
+    // republish either keeps it (same uid) or leaves the new uid at stage 0.
+    function debugFlow(uid: string): string {
+      const key = String(uid ?? "")
+      const st = root._flow[key]
+      return JSON.stringify({
+        uid: key,
+        exists: st !== undefined,
+        index: st ? Number(st.index) || 0 : 0,
+        values: st && st.values ? st.values : {},
+        visited: st && Array.isArray(st.visited) ? st.visited : [],
+        ready: !!(st && st.ready === true),
+        listed: !!root.itemByUid(key),
+        expanded: key !== "" && root.isExpanded({ uid: key })
+      })
+    }
+
+    // Land the cursor on a nested row by uid, with its ancestor chain open.
+    function debugSeatUid(uid: string): string {
+      const found = root._locate(String(uid ?? ""))
+      if (!found) return "no row"
+      root.setExpandedBatch(found.ancestors, true)
+      const panel = root.panel || root.probeSource
+      if (!panel || typeof panel.applyModelSelection !== "function") return "no panel"
+      return panel.applyModelSelection(found.item, found.page, found.ancestors)
+        ? "seated" : "not in view"
     }
 
     function debugTrace(on: string): string {
