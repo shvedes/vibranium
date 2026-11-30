@@ -595,7 +595,7 @@ Rectangle {
   // runs. The plan therefore never answers yes to both, and a caller that
   // wants a rebuild says "rebuild" and never asks for motion, so there is
   // no second answer sitting there ignored.
-  function rowSyncPlan(intent, rowCount) {
+  function rowSyncPlan(intent, rowCount, modeRestore) {
     // Named here rather than folded into one boolean expression: a
     // projection wider than the visible list is the state that makes an
     // incremental install impossible rather than merely undesirable. The
@@ -609,6 +609,7 @@ Rectangle {
       rowCount: rowCount,
       searching: panel.searching,
       scopedActive: Menu.scopedActive,
+      modeRestore: modeRestore === true,
       sourceCount: !!srcPage && Array.isArray(srcPage.items) ? srcPage.items.length : 0,
       fullRows: Ui.listFullRows,
       animationsEnabled: MotionPolicy.enabled
@@ -619,7 +620,7 @@ Rectangle {
   // read by any binding, so publishing it costs the install nothing.
   property var _lastSyncPlan: null
 
-  function recomputeRows(intent, sameTurn) {
+  function recomputeRows(intent, sameTurn, modeRestore) {
     // Nothing to render while closed - and skipping keeps killswitch
     // closes free of four-digit row churn. Reopening re-triggers
     // through the stack/query/bundle connections.
@@ -708,7 +709,7 @@ Rectangle {
       return
     }
 
-    const plan = panel.rowSyncPlan(intent, records.length)
+    const plan = panel.rowSyncPlan(intent, records.length, modeRestore)
     const prev = panel.rowsModel
     if (prev.length === candidate.length) {
       let same = true
@@ -2056,7 +2057,7 @@ Rectangle {
       // page's rows: rows leave and come back in place, so this is a
       // reveal like any other. Clearing also restores the full page box in
       // this turn, so the restored rows have to land in it this turn too.
-      panel.recomputeRows("reveal", leaving)
+      panel.recomputeRows("reveal", leaving, leaving)
       if (!leaving) return
       // The restored rows are installed now. Arm the reveal on this edge,
       // before the slot's first unfold frame: waiting for a settled waiter

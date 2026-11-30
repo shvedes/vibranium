@@ -698,6 +698,26 @@ restore_steps=$(filter_steps "$WORK/filter-restore.jsonl")
 t_eq "the restore passes through intermediate heights" "True" \
   "$(python3 -c "print($restore_steps >= 3)")"
 
+# Rows that slide into place while the viewport is still short paint over
+# each other; the restored set must already sit at its final positions.
+restore_motion=$(python3 - "$WORK/filter-restore.jsonl" <<'PY'
+import json
+import sys
+
+moving = False
+for line in open(sys.argv[1]):
+    for frame in json.loads(line):
+        base = frame["base"]
+        growing = (base["count"] == 6
+                   and 0 < base["geom"]["listH"] < base["tenRowH"] - 1)
+        if growing:
+            moving = moving or base["rowsMoving"]
+print(moving)
+PY
+)
+t_eq "the restored rows do not slide inside the growing card" "False" \
+  "$restore_motion"
+
 # --- 16. a filtered landing reveals the page like a manual expansion -------
 
 t_section "filtered landing matches manual page scroll"

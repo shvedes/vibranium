@@ -49,13 +49,18 @@ function rowSyncPlan(input) {
   const reveal = input.intent === "reveal"
   const scopedGiant = reveal && input.scopedActive && !input.searching
     && input.sourceCount > input.fullRows
+  // Clearing the "/" filter restores the whole row set under a card that is
+  // still growing. Add/remove transitions here slide rows through a viewport
+  // narrower than their final layout, which reads as a content jump on top of
+  // the height tween. Install the restored set at its final positions instead.
+  const modeRestore = input.modeRestore === true
   const wholesale = !reveal || wideProjection
   const ranked = input.searching
-  const glide = !wholesale && !ranked && !scopedGiant
+  const glide = !wholesale && !ranked && !scopedGiant && !modeRestore
     && input.rowCount <= input.fullRows && input.animationsEnabled
   const blocker = reveal
     ? (wideProjection ? "wide-projection"
-      : (ranked ? "ranked-projection" : ""))
+      : (ranked ? "ranked-projection" : (modeRestore ? "mode-restore" : "")))
     : input.intent
   return {
     intent: input.intent,
