@@ -591,7 +591,7 @@ Singleton {
     function _writeSmartGaps(enabled) {
         const file = root._expandFile("$XDG_CONFIG_HOME/hypr/hyprland.conf.d/smart-gaps.lua")
         if (enabled) {
-            const content = "hl.workspace_rule({\n  workspace = \"w[tv1] w[g0] s[false]\",\n  gaps_out = 0,\n  gaps_in = 0,\n})\n\nhl.window_rule({\n  match = {\n    float = false,\n    workspace = \"w[tv1] w[g0] s[false]\",\n  },\n  decorate = false\n})\n"
+            const content = "hl.workspace_rule({\n  workspace = \"w[tv1] w[g0] s[false]\",\n  gaps_out = 0,\n  gaps_in = 0,\n})\n\nhl.window_rule({\n  match = {\n    float = false,\n    workspace = \"w[tv1] w[g0] s[false]\",\n  },\n  decorate = false,\n  rounding = 0\n})\n"
             const ok = root._writeFileContent(file, content)
             if (!ok) return false
         } else {
