@@ -75,6 +75,14 @@ LayerSurface {
       ? slot.freeY / 2
       : Range.clamp(slot.preferredY, win.margin, Math.max(win.margin, slot.freeY - win.margin))
 
+    // OSD's own elevation halo on the shared soft profile - declared before
+    // the card so it paints behind the themed surface and border. Its opacity
+    // tracks the card's so the shadow fades out with the exit fade.
+    SoftShadow {
+      host: card
+      opacity: card.opacity
+    }
+
     OSDCard {
       id: card
       // The card's width runs along the screen edge, so a side placement
