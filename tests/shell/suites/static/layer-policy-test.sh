@@ -82,7 +82,7 @@ t_empty "no other file sets a namespace by hand" \
   "$(grep -rl "WlrLayershell\.namespace:" "$SHELL_DIR" --include=*.qml | grep -v "^$PRIMITIVE$")"
 
 SURFACES="$(grep -rho "LayerSurface {" "$SHELL_DIR" --include=*.qml | wc -l)"
-t_eq "the scan covers eighteen declarations" "18" "$SURFACES"
+t_eq "the scan covers nineteen declarations" "19" "$SURFACES"
 
 # ScrimWindow is the family's base and declares no key of its own; OverlayWindow
 # names the key its seven consumers set. Both are structural, not surfaces.
@@ -100,10 +100,10 @@ t_section "the registry is the single table of surfaces"
 
 REG_KEYS="$(reg_namespaces)"
 t_unique "no namespace is declared twice in the registry" "$REG_KEYS"
-t_eq "the registry keeps fifteen surface classes" "15" \
+t_eq "the registry keeps sixteen surface classes" "16" \
   "$(printf '%s\n' "$REG_KEYS" | grep -c .)"
-t_eq "the classes account for every window the shell maps" "24" "$(reg_client_count)"
-t_eq "and every class names at least one client" "15" \
+t_eq "the classes account for every window the shell maps" "25" "$(reg_client_count)"
+t_eq "and every class names at least one client" "16" \
   "$(grep -E '^  "vibranium:' "$REGISTRY" | grep -c 'clients: \[')"
 
 # The declared side of the same set: literal keys, the menu family's bound
@@ -112,7 +112,7 @@ t_eq "and every class names at least one client" "15" \
 DECLARED="$( {
   grep -rhoE 'surface: "vibranium:[a-z-]+"' "$SHELL_DIR" --include=*.qml | sed -E 's/.*vibranium:([a-z-]+)"/\1/'
   grep -rhoE 'wlrNamespace: "vibranium:[a-z-]+"' "$SHELL_DIR" --include=*.qml | sed -E 's/.*vibranium:([a-z-]+)"/\1/'
-  grep -oE 'pickerLayerNamespace: "vibranium:[a-z-]+"' "$SHELL_DIR/common/capture/AnnotationActions.qml" | sed -E 's/.*vibranium:([a-z-]+)"/\1/'
+  grep -oE '(picker|window)LayerNamespace: "vibranium:[a-z-]+"' "$SHELL_DIR/common/capture/AnnotationActions.qml" | sed -E 's/.*vibranium:([a-z-]+)"/\1/'
 } | LC_ALL=C sort -u)"
 MISSING_FROM_REGISTRY="$(LC_ALL=C comm -13 <(printf '%s\n' "$REG_KEYS" | LC_ALL=C sort -u) <(printf '%s\n' "$DECLARED"))"
 t_empty "every declared surface has a registry row" "$MISSING_FROM_REGISTRY"
@@ -126,7 +126,7 @@ t_section "the table is a closed schema"
 # suite as an unknown key, and here by the shape, so neither file can grow an
 # extension the other does not know about.
 ROW_SCHEMA='^  "vibranium:[a-z-]+": . layer: (BACKGROUND|BOTTOM|TOP|OVERLAY), focus: "(none|ondemand|exclusive)", exclusion: "(normal|ignore)", mask: "(none|empty|content|open)", mapped: "(always|open|primary)", order: -?[0-9]+, rule: (true|false), clients: \[("[a-z-]+"(, "[a-z-]+")*)\] .[,]?$'
-t_count "every row declares the full schema, in field order" "15" \
+t_count "every row declares the full schema, in field order" "16" \
   "$(grep -E '^  "vibranium:' "$REGISTRY" | grep -cE "$ROW_SCHEMA" || true)"
 t_eq "and no row escapes the schema" "0" \
   "$(grep -E '^  "vibranium:' "$REGISTRY" | grep -vcE "$ROW_SCHEMA" || true)"
@@ -148,6 +148,7 @@ bar-drag:OVERLAY
 capture:TOP
 capture-region:OVERLAY
 capture-picker:OVERLAY
+capture-window:OVERLAY
 annotate:OVERLAY
 color-pick:OVERLAY
 hud:OVERLAY
@@ -289,6 +290,7 @@ t_contains "the privacy dots sit above the lock" "above_lock = 1," "$RULES_SRC"
 t_contains "the color pick is the topmost overlay" "order = -2" "$RULES_SRC"
 t_contains "the picker leaves at the unmap" "vibranium:capture-picker" "$RULES_SRC"
 t_contains "and so does the region selector" "vibranium:capture-region" "$RULES_SRC"
+t_contains "and so does the window selector" "vibranium:capture-window" "$RULES_SRC"
 t_contains "the annotator may share the screen with a visit" \
   "Vibranium Annotation Editor" "$RULES_SRC"
 t_contains "one order step above the visit band" "order = -1," \

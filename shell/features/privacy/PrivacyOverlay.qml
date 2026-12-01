@@ -62,8 +62,9 @@ LayerSurface {
     FullscreenProbe.screenActive(root.winScreen?.name)
   // The level is a pure function of `screenFullscreen` with no state and no
   // schedule of its own: the Behavior on the wrapper item is what carries the
-  // change across. Capture activity is not an input, so a capture beginning
-  // well into a fullscreen window still finds the dots at that window's level.
+  // change across. Capture activity is not an input to the level, so a
+  // capture beginning well into a fullscreen window still finds the dots at
+  // that window's level.
   //
   // A fullscreen toplevel is the only thing that dims the dots. The lock screen
   // is not, even though `above_lock` draws this surface over it, because a lock
@@ -90,6 +91,10 @@ LayerSurface {
   // change at once.
   readonly property real dotOpacity:
     Settings.privacyOverlay && Privacy.active ? 1 : 0
+  // A window shot is grabbed after the selector unmaps, so hiding only while
+  // the selector is on screen would still bake the dots into the frame. The
+  // service's flag spans its whole window flow; no other capture moves it.
+  readonly property bool hiddenForCapture: Screenshots.windowCaptureActive
   // The dot and the gap that follows it. The gap belongs to the dot's own slot
   // rather than to the Row's `spacing`, so it collapses with the dot instead of
   // being charged across a collapsed slot; the wrapper's width is what trims
@@ -217,6 +222,10 @@ LayerSurface {
       id: dotsRow
 
       spacing: 0
+      // Hidden for the whole window capture flow. Visibility, not opacity:
+      // an opacity fade could still leave a dot in a frame grabbed soon
+      // after the selector opens. The normal show/hide still fades below.
+      visible: !root.hiddenForCapture
       opacity: root.dotOpacity
       // The animation runs on the Row's own opacity because that is the
       // property a Behavior writes; `dotOpacity` is readonly, and a Behavior

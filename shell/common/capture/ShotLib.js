@@ -270,6 +270,178 @@ function copyImageCmd(path) {
 
 // Label map identical to the bash tool's notify() case list.
 function notifyBody(mode, saved) {
-  const label = mode === "region" ? "Selected region" : "Active screen"
+  const label = mode === "region" ? "Selected region"
+    : mode === "window" ? "Window"
+    : "Active screen"
   return label + (saved ? " saved to disk" : " captured")
+}
+
+// Window selection (Hyprland native IPC): each capturable toplevel becomes
+// one output-local rect.
+//
+// `windows` is a list of plain records - the picker extracts them from
+// HyprlandToplevel (lastIpcObject + dedicated properties); nothing here
+// reads a QML type. `atX`/`atY` and `sizeW`/`sizeH` are window-logical
+// pixels in the compositor's global layout space; `monitorX`/`monitorY`
+// are the output's origin in that same space, so subtracting them yields
+// output-local pixels. `monitorId` and `workspaceId` filter to windows
+// rendered on this output and workspace (a null workspaceId disables the
+// workspace check; mapped===false and hidden===true are always dropped).
+// `border` grows every side before the clamp. Hyprland's
+// `decoration:border_part_of_window` says whether the border is part of the
+// window, so the caller passes `border_size` only when that option is on;
+// at/size alone never include it.
+//
+// The rect is clamped to `outW`x`outH` (non-positive disables) and a
+// window with no overlap is dropped. `className` and `address` pass through;
+// `address` is the selector's stable identity. Returns fresh objects.
+function windowRects(windows, monitorX, monitorY, monitorId, workspaceId, outW, outH, border) {
+  const list = listOf(windows)
+  const monX = num(monitorX, 0)
+  const monY = num(monitorY, 0)
+  const mon = num(monitorId, -1)
+  const wantWs = workspaceId === null || workspaceId === undefined ? null : num(workspaceId, null)
+  const clampW = num(outW, 0)
+  const clampH = num(outH, 0)
+  const grow = Math.max(0, num(border, 0))
+  const result = []
+  for (let i = 0; i < list.length; i++) {
+    const w = list[i]
+    if (w === null || typeof w !== "object" || Array.isArray(w)) continue
+    if (w.mapped === false || w.hidden === true) continue
+    if (num(w.monitor, -1) !== mon) continue
+    if (wantWs !== null) {
+      const ws = w.workspaceId === null || w.workspaceId === undefined ? null : num(w.workspaceId, null)
+      if (ws !== wantWs) continue
+    }
+    const sizeW = num(w.sizeW, 0)
+    const sizeH = num(w.sizeH, 0)
+    if (sizeW <= 0 || sizeH <= 0) continue
+    const rawX = num(w.atX, 0) - monX - grow
+    const rawY = num(w.atY, 0) - monY - grow
+    let x = rawX
+    let y = rawY
+    let w2 = sizeW + 2 * grow
+    let h2 = sizeH + 2 * grow
+    if (clampW > 0) {
+      if (rawX + w2 <= 0 || rawX >= clampW) continue
+      const left = Math.max(0, rawX)
+      const right = Math.min(clampW, rawX + w2)
+      x = left
+      w2 = right - left
+    }
+    if (clampH > 0) {
+      if (rawY + h2 <= 0 || rawY >= clampH) continue
+      const top = Math.max(0, rawY)
+      const bottom = Math.min(clampH, rawY + h2)
+      y = top
+      h2 = bottom - top
+    }
+    if (w2 <= 0 || h2 <= 0) continue
+    result.push({
+      x: x, y: y, w: w2, h: h2,
+      className: SU.textOf(w.className),
+      address: SU.textOf(w.address),
+      fullscreen: w.fullscreen === true
+    })
+  }
+  return result
+}
+
+// Flatten one HyprlandToplevel to the plain record windowRects consumes.
+// Dedicated properties win for identity; raw lastIpcObject fields win for
+// geometry and are the fallback when a property has not been reported.
+// Hyprland's `fullscreen` is 0..3: 2 is fullscreen, 3 is maximize plus
+// fullscreen, and 1 is maximize, which stays an ordinary selectable window.
+function windowRecord(t) {
+  if (t === null || t === undefined || typeof t !== "object" || Array.isArray(t)) return null
+  const o = t.lastIpcObject !== null && t.lastIpcObject !== undefined
+    && typeof t.lastIpcObject === "object" ? t.lastIpcObject : ({})
+  const at = pair(o.at)
+  const size = pair(o.size)
+  const ws = o.workspace !== null && typeof o.workspace === "object" ? o.workspace : null
+  let workspaceId = ws !== null && ws.id !== undefined ? Number(ws.id) : null
+  if (workspaceId === null && t.workspace !== null && t.workspace !== undefined
+    && t.workspace.id !== undefined) workspaceId = Number(t.workspace.id)
+  let monitor = o.monitor !== undefined ? Number(o.monitor) : null
+  if (monitor === null && t.monitor !== null && t.monitor !== undefined
+    && t.monitor.id !== undefined) monitor = Number(t.monitor.id)
+  const fs = num(o.fullscreen, 0)
+  return {
+    monitor: monitor !== null && isFinite(monitor) ? monitor : -1,
+    workspaceId: workspaceId !== null && isFinite(workspaceId) ? workspaceId : null,
+    mapped: o.mapped === undefined ? true : o.mapped === true,
+    hidden: o.hidden === true,
+    atX: Number(at[0]) || 0,
+    atY: Number(at[1]) || 0,
+    sizeW: Number(size[0]) || 0,
+    sizeH: Number(size[1]) || 0,
+    fullscreen: fs === 2 || fs === 3,
+    className: String(o.class ?? ""),
+    address: t.address !== undefined && t.address !== null ? String(t.address) : String(o.address ?? "")
+  }
+}
+
+// The toplevel model's `.values` flattened to the records above. Invalid
+// entries are dropped rather than null-filled, so every record is safe to
+// read in a binding.
+function windowRecords(values) {
+  const list = listOf(values)
+  const result = []
+  for (let i = 0; i < list.length; i++) {
+    const record = windowRecord(list[i])
+    if (record !== null) result.push(record)
+  }
+  return result
+}
+
+// A QML list property (Hyprland.toplevels.values) and a JSON array
+// (lastIpcObject.at/size) both cross into QML as array-like objects that
+// Array.isArray rejects, while tests pass real arrays. Read either shape by
+// index so a valid list never folds to an empty one.
+function listOf(value) {
+  if (Array.isArray(value)) return value
+  if (value === null || value === undefined || typeof value !== "object") return []
+  const length = Number(value.length)
+  if (!isFinite(length) || length <= 0) return []
+  const result = []
+  for (let i = 0; i < length; i++) result.push(value[i])
+  return result
+}
+
+// A QVariantList crosses into QML as an array-like value that
+// Array.isArray rejects, so a pair is read by index rather than by type.
+// A non-finite half folds to 0; windowRects then drops a window with no
+// size, which is the shape a record without geometry takes.
+function pair(value) {
+  if (value === null || value === undefined) return [0, 0]
+  const a = Number(value[0])
+  const b = Number(value[1])
+  return [isFinite(a) ? a : 0, isFinite(b) ? b : 0]
+}
+
+// Availability for the capture picker: one projection of the windows on the
+// output's active workspace. `state` is the whole decision the picker gates
+// on and the service re-reads at the pending-pick edge: "none" when there is
+// no window to capture, "blocked" when a fullscreen window covers the
+// workspace (a window shot would be the screen), and "select" when at least
+// one ordinary window can be picked. One window is still a choice: the
+// selector opens and the user picks it explicitly.
+function windowChoices(windows, monitorX, monitorY, monitorId, workspaceId, outW, outH, border) {
+  const rects = windowRects(windows, monitorX, monitorY, monitorId, workspaceId, outW, outH, border)
+  let fullscreen = false
+  for (let i = 0; i < rects.length; i++) {
+    if (rects[i].fullscreen === true) fullscreen = true
+  }
+  let state = "select"
+  if (rects.length === 0) state = "none"
+  else if (fullscreen) state = "blocked"
+  return { rects: rects, count: rects.length, fullscreen: fullscreen, state: state }
+}
+
+// Finite-number coercion with a fallback; non-numeric and non-finite
+// inputs never propagate into rect arithmetic.
+function num(value, fallback) {
+  const n = Number(value)
+  return typeof n === "number" && isFinite(n) ? n : fallback
 }

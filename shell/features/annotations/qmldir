@@ -4,3 +4,4 @@ AnnotationController 1.0 AnnotationController.qml
 AnnotationOverlay 1.0 AnnotationOverlay.qml
 AnnotationEditor 1.0 AnnotationEditor.qml
 CapturePicker 1.0 CapturePicker.qml
+WindowPicker 1.0 WindowPicker.qml

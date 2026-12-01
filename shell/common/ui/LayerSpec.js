@@ -135,8 +135,8 @@ var SPECS = {
   // carries them over the session lock, which draws above every layer.
   "vibranium:privacy": { layer: OVERLAY, focus: "none", exclusion: "ignore", mask: "empty", mapped: "always", order: -1, rule: true, clients: ["privacy"] },
 
-  // The capture surfaces. The two selectors keep separate classes because the
-  // capture flow tells them apart by namespace: it waits for the picker's
+  // The capture surfaces. The selectors keep separate classes because the
+  // capture flow tells them apart by namespace: it waits for a selector's
   // `closelayer` event before it grabs the frame, and one shared name would let
   // the region selector's unmap settle the picker's handoff. The annotator is
   // the one visit overlay allowed to share the screen with another - it is the
@@ -144,6 +144,7 @@ var SPECS = {
   // modal band.
   "vibranium:capture-region": { layer: OVERLAY, focus: "exclusive", exclusion: "ignore", mask: "none", mapped: "open", order: 0, rule: true, clients: ["region-selector"] },
   "vibranium:capture-picker": { layer: OVERLAY, focus: "exclusive", exclusion: "ignore", mask: "none", mapped: "open", order: 0, rule: true, clients: ["target-picker"] },
+  "vibranium:capture-window": { layer: OVERLAY, focus: "exclusive", exclusion: "ignore", mask: "none", mapped: "open", order: 0, rule: true, clients: ["window-picker"] },
   "vibranium:annotate": { layer: OVERLAY, focus: "exclusive", exclusion: "ignore", mask: "none", mapped: "open", order: -1, rule: true, clients: ["annotation-editor"] },
 
   // The color pick samples pixels, so it has to sit above the annotator's

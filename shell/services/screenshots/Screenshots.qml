@@ -29,7 +29,8 @@ import "../../common/collections/EntryMap.js" as EntryMap
 // frame.
 //
 // The annotation surfaces are not ours: the region selector, the capture
-// picker and the editor are demanded on demand through the neutral
+// picker, the native window selector and the editor are demanded on demand
+// through the neutral
 // AnnotationActions contract and owned by an on-demand controller, so
 // this file holds no annotation type and constructs no view. What crosses
 // the boundary is a request record and a request id, which is also the
@@ -84,18 +85,31 @@ Singleton {
   // overlay. Flow state rather than an argument because the stages that
   // continue an already-claimed flow inherit it from the claim instead.
   property bool _flowKeep: false
+  // True from the window selector's request until the flow that grabbed its
+  // frame is released. The privacy dots key off this so they cannot land in
+  // a window shot; every other capture mode leaves them alone.
+  property bool windowCaptureActive: false
   // Annotation request ids (0 = no view). They are the only handle this
   // service keeps on the annotation surfaces: the request record behind an
   // id carries the screen and the job/flow identity each check needs, and
   // releasing the id is what tears the view down.
   property int _editorRequest: 0
   property int _pickerRequest: 0
+  property int _windowRequest: 0
   property int _regionRequest: 0
+  property var _focusProbe: null
+  // The activewindow probe must never hang a capture: if hyprctl never
+  // exits, the watchdog kills it and drops the probe so the flow can fail
+  // or fall through instead of stalling.
+  readonly property int focusProbeTimeoutMs: 5000
   property var _cropProcess: null
   property var _cropJob: null
   property var _mkdirProcess: null
   property var _startupProcess: null
   property var _sourceStatProcess: null
+  // The waiting notify-send child behind the completion toast. Held so a
+  // replacement can retire it and so QML GC cannot take a live waiter.
+  property var _toastProcess: null
   property var _copyProcesses: []
   property int _jobSeq: 0
   property int _activeJob: 0
@@ -149,6 +163,20 @@ Singleton {
     return ShotLib.matchScreen(screen, Ui.validScreens)
   }
 
+  // A compositor monitor id mapped back to the output object the rest of the
+  // shell binds. Used by the focused-window IPC path, which starts from a
+  // toplevel's monitor id rather than a screen.
+  function _screenForMonitor(id) {
+    const wanted = Number(id)
+    if (!isFinite(wanted)) return null
+    const screens = Ui.validScreens
+    for (let i = 0; i < screens.length; i++) {
+      const m = Hyprland.monitorFor(screens[i])
+      if (m !== null && m !== undefined && Number(m.id) === wanted) return screens[i]
+    }
+    return null
+  }
+
   function _screenValid(screen) {
     return root._matchingScreen(screen) !== null
   }
@@ -168,6 +196,17 @@ Singleton {
       }
       if (current !== request.screen) {
         AnnotationActions.retarget(root._pickerRequest, current)
+      }
+    }
+    if (root._windowRequest !== 0) {
+      const request = AnnotationActions.spec(root._windowRequest)
+      const current = request !== null ? root._matchingScreen(request.screen) : null
+      if (current === null) {
+        root._windowOutcome(root._windowRequest, { code: "cancelled" })
+        return
+      }
+      if (current !== request.screen) {
+        AnnotationActions.retarget(root._windowRequest, current)
       }
     }
     if (root._pendingPick !== null) {
@@ -456,7 +495,10 @@ Singleton {
         ? (job.crop.h || 0) : (job.frameH || 0)
     }
     root._activeDelivery = delivery
-    root._copyImage(job.path, !job.config.saveToDisk, delivery,
+    // A toast with actions still needs the image after the clipboard copy, so
+    // the runtime temp outlives this call until the notification answers.
+    const keepForToast = job.config.showNotification === true
+    root._copyImage(job.path, !job.config.saveToDisk && !keepForToast, delivery,
       () => root._finishDelivery(delivery),
       () => root._failDelivery(delivery, "Clipboard image copy failed"))
   }
@@ -524,9 +566,11 @@ Singleton {
     // The flow-id guard runs first: ~20 sites call this, and a late one
     // from a finished flow must not release the claim a newer flow holds.
     if (!ShotLib.flowLive(id, root._activeFlow)) return
+    root.windowCaptureActive = false
     // A picker handoff that never settled dies with its flow.
     pickerUnmapTimer.stop()
     root._pickerUnmapFlow = 0
+    root._pickerUnmapNamespace = ""
     root._activeFlow = 0
     root._flow = ""
     root._flowKeep = false
@@ -572,8 +616,11 @@ Singleton {
     if (delivery === null || root._activeDelivery !== delivery) return
     if (delivery.flowId !== root._activeFlow) return
     root._activeDelivery = null
-    root._forgetPath(delivery.path)
-    if (delivery.config.showNotification) root._notifyDone(delivery.mode, delivery.config.saveToDisk)
+    // A saved file is the user's and leaves this flow's ownership. A
+    // clipboard-only temp stays owned while the toast can still use it; the
+    // toast callback deletes it when it expires without an action.
+    if (delivery.config.saveToDisk) root._forgetPath(delivery.path)
+    if (delivery.config.showNotification) root._notifyDone(delivery)
     root.lastPath = delivery.config.saveToDisk ? delivery.path : ""
     root.captured(root.lastPath)
     root._releaseFlow(delivery.flowId)
@@ -677,6 +724,7 @@ Singleton {
       root.lastPath = pending.prev
     }
     root._destroyPicker()
+    root._destroyWindow()
     if (root._regionRequest !== 0) {
       Services.Tools.closeRegion(root._regionRequest)
       root._regionRequest = 0
@@ -824,7 +872,12 @@ Singleton {
   Component.onCompleted: {
     IpcRouter.register("screenshots", root, {
       "screenshots.capture": function (a) {
-        return ipc.capture(a.TARGET, (a.flags || []).join(" "))
+        // `sub` is optional in the catalog grammar. The handler's parameter
+        // is a typed string, so a missing SUBTARGET must arrive as "" rather
+        // than undefined; screen and region otherwise fail before the target
+        // is even read.
+        return ipc.capture(a.TARGET, (a.flags || []).join(" "),
+          String(a.SUBTARGET ?? ""))
       },
       "screenshots.picker": function () { return ipc.picker() },
       "screenshots.annotate": function (a) { return ipc.annotate(a.path) },
@@ -883,6 +936,15 @@ Singleton {
     if (!ShotLib.requestLive(root._pickerRequest, root._pickerRequest)) return
     AnnotationActions.close(root._pickerRequest)
     root._pickerRequest = 0
+  }
+
+  // The window selector is released the same way the picker is: the request
+  // id is the only handle this service keeps, and closing it is what tears
+  // the surface down.
+  function _destroyWindow() {
+    if (!ShotLib.requestLive(root._windowRequest, root._windowRequest)) return
+    AnnotationActions.close(root._windowRequest)
+    root._windowRequest = 0
   }
 
   // The seed frame is on disk and the selector is opening over it. This is
@@ -979,6 +1041,12 @@ Singleton {
       root._releaseFlow(flowId)
       return true
     }
+    if (root._windowRequest !== 0) {
+      const flowId = root._activeFlow
+      root._destroyWindow()
+      root._releaseFlow(flowId)
+      return true
+    }
     if (root._regionRequest !== 0 || root._liveRegion !== null) {
       root._cancelActiveFlow("toggle-dismissed")
       return true
@@ -997,6 +1065,10 @@ Singleton {
       return false
     }
     root._pickerRequest = opened.id
+    // The picker gates its window mode on the live projection, and a fetch
+    // issued before the compositor's IPC was ready leaves every at/size at
+    // 0. Refresh on open so the first paint already has real geometry.
+    root._refreshWindowChoices()
     return true
   }
 
@@ -1006,6 +1078,7 @@ Singleton {
   // of running against the flow that replaced it.
   function _onViewSettled(id, outcome) {
     if (id === root._pickerRequest) root._pickerOutcome(id, outcome)
+    else if (id === root._windowRequest) root._windowOutcome(id, outcome)
     else if (id === root._regionRequest) root._regionOutcome(id, outcome)
     else if (id === root._editorRequest) root._editorOutcome(id, outcome)
   }
@@ -1024,6 +1097,17 @@ Singleton {
     }
     if (pending.mode === "region") root.openRegionSelect(pending.screen, pending.flowId, true)
     else if (pending.mode === "screen") root.capture(pending.mode, pending.screen, pending.flowId)
+    else if (pending.mode === "window") root._startWindowCapture(pending.screen, pending.flowId)
+    else if (pending.mode === "window-shot") {
+      // The chosen window rect is output-local and window-logical, the same
+      // shape the region path cuts with; the shot window maps the full frame
+      // and _finish applies the compositor scale before cutting.
+      root._pendingCrop = pending.rect
+      if (!root.capture("window", pending.screen, pending.flowId)) {
+        root._pendingCrop = null
+        root._releaseFlow(pending.flowId)
+      }
+    }
   }
 
   function _pickerOutcome(id, outcome) {
@@ -1047,12 +1131,329 @@ Singleton {
 
   property var _pendingPick: null
 
-  // The picker handoff gate. A layer surface that unmaps is not out of the
-  // picture at that moment: the compositor's own `layersOut` fade keeps
-  // painting the surface it is animating out, and both next stages grab a
-  // frame right after the window is destroyed (the screen capture through
-  // the shot window, the region selector through its own live view). The
-  // picker namespace therefore carries a `no_anim` layer rule - without it
+  // The capturable windows on `screen`'s active workspace as one live
+  // projection. The capture picker gates its window mode on it, the native
+  // selector draws its rects from it, and the pending-pick edge re-reads it
+  // so the state the user acted on is the state that runs. This function
+  // only supplies the compositor facts; ShotLib.windowChoices owns the
+  // decision.
+  function windowChoices(screen) {
+    const target = screen !== null && screen !== undefined ? screen : root._targetScreen()
+    let monitor = null
+    try {
+      monitor = target !== null && target !== undefined ? Hyprland.monitorFor(target) : null
+    } catch (e) { monitor = null }
+    const monX = monitor !== null && monitor !== undefined ? Number(monitor.x) || 0 : 0
+    const monY = monitor !== null && monitor !== undefined ? Number(monitor.y) || 0 : 0
+    const monId = monitor !== null && monitor !== undefined ? Number(monitor.id) : -1
+    let workspaceId = -1
+    if (monitor !== null && monitor !== undefined
+      && monitor.activeWorkspace !== null && monitor.activeWorkspace !== undefined
+      && monitor.activeWorkspace.id !== undefined) {
+      workspaceId = Number(monitor.activeWorkspace.id)
+    } else {
+      const focused = Hyprland.focusedWorkspace
+      if (focused !== null && focused !== undefined && focused.id !== undefined) {
+        workspaceId = Number(focused.id)
+      }
+    }
+    const vals = Hyprland.toplevels !== null && Hyprland.toplevels !== undefined
+      ? (Hyprland.toplevels.values ?? []) : []
+    const borderPx = Math.max(0, Math.round(Number(HyprlandSettings.value("hypr.general.border_size")) || 0))
+    const border = HyprlandSettings.value("hypr.decoration.border_part_of_window") === true
+      ? borderPx : 0
+    const outW = target !== null && target !== undefined ? Number(target.width) || 0 : 0
+    const outH = target !== null && target !== undefined ? Number(target.height) || 0 : 0
+    return ShotLib.windowChoices(ShotLib.windowRecords(vals), monX, monY, monId,
+      workspaceId, outW, outH, border)
+  }
+
+  // Both selector surfaces read the projection above, and Hyprland only
+  // refreshes a toplevel's lastIpcObject on demand. Keep the facts moving
+  // while either surface is mapped so a workspace switch, an un-fullscreen
+  // or a window opening or closing reaches the open UI.
+  readonly property bool windowChoicesLive: root._pickerRequest !== 0
+    || root._windowRequest !== 0
+
+  function _refreshWindowChoices() {
+    Hyprland.refreshToplevels()
+    Hyprland.refreshMonitors()
+    Hyprland.refreshWorkspaces()
+  }
+
+  Timer {
+    interval: 250
+    repeat: true
+    running: root.windowChoicesLive
+    onTriggered: root._refreshWindowChoices()
+  }
+
+  // "window" from the picker, decided at the pending-pick edge against the
+  // same live projection the picker gated on. Nothing to shoot (or a
+  // fullscreen window) cancels the flow; a selectable window always opens
+  // the selector, even when it is the only one, so the user picks it
+  // explicitly. The re-read is what makes the action and the state it was
+  // based on agree when they changed while the picker was closing.
+  function _startWindowCapture(screen, flowId) {
+    if (flowId !== root._activeFlow || !root._screenValid(screen)) {
+      root._releaseFlow(flowId)
+      return false
+    }
+    if (root.windowChoices(screen).state !== "select") {
+      root._releaseFlow(flowId)
+      return false
+    }
+    return root._openWindowPicker(screen, flowId)
+  }
+
+  // A direct focused-window shot: `rect` is already the border-expanded
+  // output-local crop the selector would emit, and no selector surface was
+  // opened, so there is no unmap wait. The privacy dots hide for the same
+  // reason they hide behind the selector.
+  function _beginWindowShot(screen, flowId, rect, flags) {
+    if (rect === null || rect === undefined || !(rect.w > 1 && rect.h > 1)) {
+      root._releaseFlow(flowId)
+      return false
+    }
+    root.windowCaptureActive = true
+    root._pendingCrop = { x: rect.x, y: rect.y, w: rect.w, h: rect.h }
+    if (!root.capture("window", screen, flowId, true, true, flags)) {
+      root.windowCaptureActive = false
+      root._pendingCrop = null
+      root._releaseFlow(flowId)
+      return false
+    }
+    return true
+  }
+
+  // The active toplevel, or the model's activated entry if the dedicated
+  // property has not caught up yet. The window model is updated by events;
+  // a window focused from outside the shell can arrive there before the
+  // active pointer does, and Thunar is one client where that gap is visible.
+  function _focusedToplevel() {
+    const active = Hyprland.activeToplevel
+    if (active !== null && active !== undefined) return active
+    const vals = Hyprland.toplevels !== null && Hyprland.toplevels !== undefined
+      ? (Hyprland.toplevels.values ?? []) : []
+    for (let i = 0; i < vals.length; i++) {
+      const t = vals[i]
+      if (t !== null && t !== undefined && t.activated === true) return t
+    }
+    return null
+  }
+
+  // The border-expanded output-local rect of one window record, on the
+  // screen it occupies, or null when the compositor has not reported usable
+  // geometry. Fullscreen is deliberately not filtered: the direct shot
+  // shoots it as a window.
+  function _windowTargetForRecord(record) {
+    if (record === null || record === undefined) return null
+    // A record whose dedicated monitor property has not been reported yet
+    // still has a screen: the focused output is the one it was activated on.
+    if (record.monitor < 0) {
+      const focused = Hyprland.focusedMonitor
+      if (focused !== null && focused !== undefined) record.monitor = Number(focused.id)
+    }
+    const screen = root._screenForMonitor(record.monitor)
+    if (screen === null) return null
+    const m = Hyprland.monitorFor(screen)
+    if (m === null || m === undefined) return null
+    const borderPx = Math.max(0,
+      Math.round(Number(HyprlandSettings.value("hypr.general.border_size")) || 0))
+    const border = HyprlandSettings.value("hypr.decoration.border_part_of_window") === true
+      ? borderPx : 0
+    const rects = ShotLib.windowRects([record], Number(m.x) || 0, Number(m.y) || 0,
+      record.monitor, null, Number(screen.width) || 0, Number(screen.height) || 0,
+      border)
+    if (rects.length === 0) return null
+    return { screen: screen, rect: rects[0] }
+  }
+
+  // The id of the workspace the user is currently viewing, or null when it
+  // cannot be determined. Used to refuse a focused window that lives on a
+  // different workspace.
+  function _currentWorkspaceId() {
+    const focused = Hyprland.focusedMonitor
+    if (focused !== null && focused !== undefined
+      && focused.activeWorkspace !== null && focused.activeWorkspace !== undefined
+      && focused.activeWorkspace.id !== undefined) {
+      return Number(focused.activeWorkspace.id)
+    }
+    const w = Hyprland.focusedWorkspace
+    if (w !== null && w !== undefined && w.id !== undefined) return Number(w.id)
+    return null
+  }
+
+  // The focused toplevel's target from the model. Null means "ask the
+  // compositor": the dedicated active toplevel can be absent while the
+  // model itself is populated. A focused window on another workspace is not
+  // a target for `capture window current` on this one.
+  function _focusedWindowTarget() {
+    const t = root._focusedToplevel()
+    if (t === null || t === undefined) return null
+    const rec = ShotLib.windowRecord(t)
+    const ws = root._currentWorkspaceId()
+    if (rec !== null && rec.workspaceId !== null && ws !== null
+      && rec.workspaceId !== ws) return null
+    return root._windowTargetForRecord(rec)
+  }
+
+  // `hyprctl activewindow -j` returns a client IPC object. Wrap it in the
+  // toplevel shape windowRecord reads, so the direct path shares geometry,
+  // border and screen handling with the selector. A window focused on another
+  // workspace is not a target for `capture window current` on this one.
+  function _focusedWindowTargetFromIpc(info) {
+    if (info === null || info === undefined || typeof info !== "object"
+      || Array.isArray(info) || String(info.address ?? "") === "") return null
+    const ws = root._currentWorkspaceId()
+    if (info.workspace !== null && info.workspace !== undefined
+      && info.workspace.id !== undefined && ws !== null
+      && Number(info.workspace.id) !== ws) return null
+    return root._windowTargetForRecord(ShotLib.windowRecord({
+      address: info.address,
+      lastIpcObject: info
+    }))
+  }
+
+  // The focused-window query is asynchronous: `activewindow` is the
+  // compositor's authority even when Quickshell's active-toplevel property
+  // is null. One probe at a time; a flow that starts while it runs wins and
+  // this answer is dropped.
+  function _probeFocusedWindow(flags) {
+    if (root._focusProbe !== null) return false
+    const proc = jobComp.createObject(root, {
+      command: ["hyprctl", "activewindow", "-j"]
+    })
+    if (proc === null) return false
+    root._focusProbe = proc
+    focusProbeWatchdog.restart()
+    proc.exited.connect((code) => {
+      focusProbeWatchdog.stop()
+      const out = proc.stdout ? String(proc.stdout.text || "") : ""
+      proc.destroy()
+      if (root._focusProbe === proc) root._focusProbe = null
+      if (code !== 0) {
+        root._daemonNotify("Screenshot", "Focused-window query failed")
+        return
+      }
+      let info = null
+      try { info = JSON.parse(out) } catch (ignored) { info = null }
+      const target = root._focusedWindowTargetFromIpc(info)
+      if (target === null) {
+        return
+      }
+      // A different capture may have claimed the flow while the query ran.
+      if (root._flow !== "") return
+      const flowId = root._claimFlow("window", true)
+      if (flowId === 0) return
+      root._beginWindowShot(target.screen, flowId, target.rect, flags)
+    })
+    proc.running = true
+    return true
+  }
+
+  // `screenshots capture window current`: the focused window, no selector.
+  // The model answers when it can; otherwise the hyprctl probe answers
+  // asynchronously. A refused flow stays synchronous, while a missing
+  // window arrives as a notification rather than an immediate IPC error.
+  function captureFocusedWindow(flags) {
+    if (!root._runtimeReady) {
+      if (root._runtimeFailed) return false
+      return root._queueStart(() => root.captureFocusedWindow(flags))
+    }
+    if (root._flow !== "") return false
+    root._refreshWindowChoices()
+    const target = root._focusedWindowTarget()
+    if (target !== null) {
+      const flowId = root._claimFlow("window", true)
+      if (flowId === 0) return false
+      return root._beginWindowShot(target.screen, flowId, target.rect, flags)
+    }
+    return root._probeFocusedWindow(flags)
+  }
+
+  // `screenshots capture window`: the native selector, skipping the three-mode
+  // picker. No selectable window is a no-window answer rather than an empty
+  // overlay.
+  function openWindowSelect(screen) {
+    if (!root._runtimeReady) {
+      if (root._runtimeFailed) return false
+      return root._queueStart(() => root.openWindowSelect(screen))
+    }
+    if (root._flow !== "") return false
+    const target = screen !== null && screen !== undefined ? screen : root._targetScreen()
+    if (!root._screenValid(target)) return false
+    // The compositor only refreshes a toplevel's geometry on demand. An IPC
+    // call after boot would otherwise read an empty projection and refuse a
+    // workspace that has windows.
+    root._refreshWindowChoices()
+    if (root.windowChoices(target).state !== "select") return "no-window"
+    const flowId = root._claimFlow("window")
+    if (flowId === 0) return false
+    return root._openWindowPicker(target, flowId)
+  }
+
+  // The native window selector, opened after the capture picker chose
+  // "window". Its request carries the picker's screen; the chosen rect comes
+  // back as window-logical output-local pixels and is then cut out of a
+  // fullscreen frame.
+  function _openWindowPicker(screen, flowId) {
+    if (flowId !== root._activeFlow || !root._screenValid(screen)) {
+      root._releaseFlow(flowId)
+      return false
+    }
+    const opened = AnnotationActions.request("window", { screen: screen })
+    if (!opened.ok) {
+      root._daemonNotify("Screenshot", "Window selector unavailable")
+      root._releaseFlow(flowId)
+      return false
+    }
+    root._windowRequest = opened.id
+    root.windowCaptureActive = true
+    root._refreshWindowChoices()
+    return true
+  }
+
+  // A chosen window is handed to the next step rather than captured here:
+  // the selector surface has to be gone from the frame first, which is the
+  // same unmap handoff the capture picker uses. A dismissal or a compositor
+  // close releases the flow and nothing is grabbed.
+  function _windowOutcome(id, outcome) {
+    if (id !== root._windowRequest) return
+    const code = String(outcome.code)
+    if (code === "chosen") {
+      const request = AnnotationActions.spec(id)
+      const screen = request !== null ? request.screen : null
+      const flowId = root._activeFlow
+      const rect = {
+        x: Number(outcome.x) || 0, y: Number(outcome.y) || 0,
+        w: Number(outcome.w) || 0, h: Number(outcome.h) || 0
+      }
+      root._destroyWindow()
+      if (screen === null || !root._screenValid(screen)
+        || !(rect.w > 1 && rect.h > 1) || flowId === 0) {
+        root._releaseFlow(flowId)
+        return
+      }
+      root._pendingPick = {
+        mode: "window-shot", screen: screen, flowId: flowId, rect: rect
+      }
+      root._awaitPickerUnmap(flowId, AnnotationActions.windowLayerNamespace)
+      return
+    }
+    if (code === "cancelled" || code === "closed") {
+      const flowId = root._activeFlow
+      root._destroyWindow()
+      root._releaseFlow(flowId)
+    }
+  }
+
+  // The picker/window handoff gate. A layer surface that unmaps is not out of
+  // the picture at that moment: the compositor's own `layersOut` fade keeps
+  // painting the surface it is animating out, and every next stage grabs a
+  // frame right after the surface is destroyed (the screen capture through
+  // the shot window, the region selector through its own live view). Both
+  // selector namespaces therefore carry a `no_anim` layer rule - without it
   // the selector is baked into the very frame it chose a target for - and
   // the pending pick runs only once the compositor reports that surface
   // unmapped, plus one frame for the output to be painted without it.
@@ -1064,6 +1465,10 @@ Singleton {
   readonly property int pickerUnmapMs: 250
   readonly property int pickerSettleMs: 40
   property int _pickerUnmapFlow: 0
+  // Which surface the handoff is waiting for. The picker and the window
+  // selector are different namespace classes, so a `closelayer` for one must
+  // not settle the other's handoff.
+  property string _pickerUnmapNamespace: ""
 
   Timer {
     id: pickerUnmapTimer
@@ -1072,8 +1477,26 @@ Singleton {
     onTriggered: root._settlePickerUnmap()
   }
 
-  function _awaitPickerUnmap(flowId) {
+  // The activewindow probe must never stall a capture. If hyprctl does not
+  // exit within the timeout, the watchdog kills it and drops the probe so
+  // the focused-window flow can fail cleanly instead of waiting forever.
+  Timer {
+    id: focusProbeWatchdog
+
+    interval: root.focusProbeTimeoutMs
+    repeat: false
+    running: false
+    onTriggered: {
+      if (root._focusProbe !== null) {
+        ProcControl.kill(root._focusProbe, "focus probe")
+        root._focusProbe = null
+      }
+    }
+  }
+
+  function _awaitPickerUnmap(flowId, namespace) {
     root._pickerUnmapFlow = flowId
+    root._pickerUnmapNamespace = String(namespace ?? AnnotationActions.pickerLayerNamespace)
     pickerUnmapTimer.interval = root.pickerUnmapMs
     pickerUnmapTimer.restart()
   }
@@ -1094,15 +1517,15 @@ Singleton {
     root._runPendingPick()
   }
 
-  // The compositor unmapped a layer surface. Only the picker handoff waits
-  // on it, and only for the picker's own namespace.
+  // The compositor unmapped a layer surface. Only the handoff armed by
+  // _awaitPickerUnmap waits on it, and only for that selector's namespace.
   Connections {
     target: Hyprland
 
     function onRawEvent(event) {
       if (root._pickerUnmapFlow === 0) return
       if (String(event.name) !== "closelayer") return
-      if (String(event.data).trim() !== AnnotationActions.pickerLayerNamespace) return
+      if (String(event.data).trim() !== root._pickerUnmapNamespace) return
       root._pickerUnmapped()
     }
   }
@@ -1244,7 +1667,8 @@ Singleton {
     if (Number(existingFlow) > 0 && root._activeFlow !== Number(existingFlow)) return false
     if (!(Number(existingFlow) > 0)
       && (root._regionRequest !== 0 || root._liveRegion !== null
-        || root._pickerRequest !== 0 || root._pendingPick !== null)) {
+        || root._pickerRequest !== 0 || root._windowRequest !== 0
+        || root._pendingPick !== null)) {
       root._cancelActiveFlow("toggle-dismissed")
       return true
     }
@@ -1895,9 +2319,67 @@ Singleton {
   }
 
   // The completion toast. The copy is fixed text from ShotLib and the
-  // summary names the destination.
-  function _notifyDone(mode, saved) {
-    root._daemonNotify(saved === true ? "Screenshot Saved" : "Screenshot Copied", ShotLib.notifyBody(mode, saved), "Screenshots")
+  // summary names the destination. When auto-annotate is off, both a saved
+  // file and the clipboard-only runtime temp are something the user can still
+  // act on, so both forms carry the two notification actions.
+  function _notifyDone(delivery) {
+    const saved = delivery.config.saveToDisk === true
+    const summary = saved ? "Screenshot Saved" : "Screenshot Copied"
+    const body = ShotLib.notifyBody(delivery.mode, saved)
+    if (delivery.config.autoAnnotate !== true && delivery.path !== "") {
+      root._notifyActions(summary, body, delivery.path)
+      return
+    }
+    root._daemonNotify(summary, body, "Screenshots")
+  }
+
+  // `notify-send -A` implies --wait, so this child lives for the toast (or
+  // until a button is clicked) and prints the chosen action name on stdout.
+  // The process is the notification's only listener - no notification id or
+  // D-Bus subscription is involved - and its stdout is read after it exits.
+  function _notifyActions(summary, body, path) {
+    const argv = ["notify-send", "-r", "3", "-t", "3000", "-a", "Screenshots",
+      "-A", "annotate=Annotate", "-A", "open=Open", summary, body]
+    if (root._toastProcess !== null) {
+      const old = root._toastProcess
+      root._toastProcess = null
+      // The old waiter is listening on the same replace id; terminating it is
+      // what keeps the new toast's click from also firing the old shot.
+      try { old.running = false } catch (e) {}
+      try { old.destroy() } catch (e) {}
+    }
+    const proc = jobComp.createObject(root, { command: argv })
+    if (proc === null) {
+      root._discardToastTemp(path)
+      root._daemonNotify(summary, body, "Screenshots")
+      return
+    }
+    root._toastProcess = proc
+    proc.exited.connect(() => {
+      if (root._toastProcess !== proc) {
+        proc.destroy()
+        return
+      }
+      let action = ""
+      try {
+        action = proc.stdout ? String(proc.stdout.text || "").trim() : ""
+      } catch (e) {}
+      root._toastProcess = null
+      proc.destroy()
+      if (action === "annotate") root.annotate(path)
+      else if (action === "open") Exec.run(["xdg-open", path])
+      else root._discardToastTemp(path)
+    })
+    proc.running = true
+  }
+
+  // The clipboard-only temp is this flow's, not the user's. A toast that
+  // expires without an action leaves nothing to keep; a saved path is left
+  // alone because it is under Pictures, not the runtime directory.
+  function _discardToastTemp(path) {
+    if (!SU.isUnder(String(path), root.runtimeDir)) return
+    root._forgetPath(path)
+    Exec.rm(path)
   }
 
   // In-flight copy children, tracked so a cancelled flow can kill them.
@@ -2074,8 +2556,8 @@ Singleton {
 
     function help(command: string): string {
       return UnitIpc.help("screenshots", "Screenshots", "Manage screenshots & annotations", [
-        { name: "capture", usage: " [plain] [copy] [save] screen|region", help: "capture the active screen or a picked region, open menus included" },
-        { name: "picker", help: "choose region or screen" },
+        { name: "capture", usage: " [plain] [copy] [save] screen|region|window [current]", help: "capture the active screen, a picked region, or a window; current skips the selector" },
+        { name: "picker", help: "choose region, screen or window" },
         { name: "annotate", help: "(path) open the annotation editor" },
         { name: "last", help: "pathname of the last capture" },
       ], command)
@@ -2091,20 +2573,34 @@ Singleton {
     }
     // The verbs report the verdict of the call, not the request: `ok` here
     // means a flow was opened and the pipeline is running.
-    // No picker: these grab the frame that is on screen right now. An overlay
-    // asking "region or screen?" between the keypress and the frame is the
-    // delay they are meant to skip. Both pass keepSurfaces so an open menu is
-    // in the picture, which is the point when documenting a menu or an error.
-    function capture(target: string, flags: string): string {
+    // `screen`, `region` and `window current` grab the frame that is on
+    // screen right now; `window` opens the native selector. The direct paths
+    // ask for no picker: an overlay asking "region, screen or window?"
+    // between the keypress and the frame is the delay they are meant to skip.
+    // They pass keepSurfaces so an open menu is in the picture, which is the
+    // point when documenting a menu or an error.
+    function capture(target: string, flags: string, sub: string): string {
       const set = { plain: false, copy: false, save: false }
       const list = String(flags || "").split(/\s+/).filter(v => v !== "")
       for (let i = 0; i < list.length; i++) {
         if (Object.prototype.hasOwnProperty.call(set, list[i])) set[list[i]] = true
       }
+      if (sub !== undefined && sub !== null && sub !== "" && target !== "window") {
+        return "error: 'current' is only valid with window"
+      }
       let ok = false
       if (target === "screen") ok = root.capture("screen", undefined, 0, true, true, set)
       else if (target === "region") ok = root.openRegionSelect(undefined, 0, true, true, set)
-      else return "error: unknown capture target"
+      else if (target === "window") {
+        const result = sub === "current"
+          ? root.captureFocusedWindow(set)
+          : root.openWindowSelect(undefined)
+        if (result === "no-window") {
+          return sub === "current"
+            ? "unavailable: no focused window" : "unavailable: no selectable window"
+        }
+        ok = result === true
+      } else return "error: unknown capture target"
       return ok ? "ok" : "error: capture refused"
     }
     function picker(): string {

@@ -233,6 +233,15 @@ hl.layer_rule({
   no_anim = true,
 })
 
+-- The native window selector is the same shape as the picker: a fullscreen
+-- dim layer over one output whose surface must leave the scene at the unmap,
+-- or the frame grabbed for the chosen window is the selector's own veil.
+hl.layer_rule({
+  name = "Vibranium Capture Window Picker",
+  match = { namespace = "^vibranium:capture-window$" },
+  no_anim = true,
+})
+
 -- Display the privacy dots overlay above other overlays.
 --
 -- `order` counts DOWN: Hyprland sorts the surfaces of a layer by this value

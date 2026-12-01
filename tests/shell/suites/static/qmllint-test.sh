@@ -208,8 +208,13 @@ UNTAGGED_EXPECTED=''
 # 18 generated/hook .qml files and three warnings; the rest of the jump is the
 # tool version. Both baselines are exact, so neither is a waiver; an unknown
 # Qt version keeps the strict pinned-tool baseline and fails here.
+#
+# The native capture window selector adds one file and no diagnostics of
+# its own: it reads the window projection through qs.services, so the
+# Hyprland imports and singleton reads stay in the screenshots service. The
+# pinned counts below include the file.
 if [[ $(qt_version 2>/dev/null || true) == "6.12.1" ]]; then
-  RECORDED_FILE_COUNT=295
+  RECORDED_FILE_COUNT=296
   RECORDED_WARNING_COUNT=373
   RECORDED_INFO_COUNT=58
   RECORDED_UNRESOLVED_COUNT=10

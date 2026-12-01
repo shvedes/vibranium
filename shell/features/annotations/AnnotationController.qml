@@ -43,6 +43,8 @@ Item {
   property int _overlayId: 0
   property var _editor: null
   property int _editorId: 0
+  property var _window: null
+  property int _windowId: 0
 
   Component {
     id: overlayComp
@@ -62,6 +64,12 @@ Item {
     AnnotationEditor {}
   }
 
+  Component {
+    id: windowComp
+
+    WindowPicker {}
+  }
+
   Component.onCompleted: AnnotationActions.adopt(root.viewCommand)
 
   // Nothing outlives the controller: an unadopted contract would hand the
@@ -73,10 +81,12 @@ Item {
     AnnotationActions.close(root._pickerId)
     AnnotationActions.close(root._overlayId)
     AnnotationActions.close(root._editorId)
+    AnnotationActions.close(root._windowId)
     AnnotationActions.release(root.viewCommand)
     root._destroyPicker()
     root._destroyOverlay()
     root._destroyEditor()
+    root._destroyWindow()
   }
 
   // --- contract commands ---
@@ -106,6 +116,7 @@ Item {
     if (id <= 0) return false
     const kind = String(request.kind)
     if (kind === "picker") return root._openPicker(id, request)
+    if (kind === "window") return root._openWindow(id, request)
     if (kind === "region") return root._openRegion(id, request)
     if (kind === "editor") return root._openEditor(id, request)
     return false
@@ -117,6 +128,18 @@ Item {
     if (view === null) return false
     root._picker = view
     root._pickerId = id
+    return true
+  }
+
+  // The native window selector. Like the picker it is one fullscreen modal
+  // cut per request, and the chosen rect is answered through the contract
+  // rather than handed anywhere directly.
+  function _openWindow(id, request) {
+    if (root._window !== null) return "busy"
+    const view = windowComp.createObject(root, { screen: request.screen, visible: true })
+    if (view === null) return false
+    root._window = view
+    root._windowId = id
     return true
   }
 
@@ -176,12 +199,17 @@ Item {
       root._overlay.screen = screen
       return
     }
+    if (root._windowId === id && root._window !== null) {
+      root._window.screen = screen
+      return
+    }
     if (root._editorId === id && root._editor !== null) root._editor.screen = screen
   }
 
   // --- teardown ---
   function _destroy(kind, id) {
     if (kind === "picker") root._destroyPicker(id)
+    else if (kind === "window") root._destroyWindow(id)
     else if (kind === "region") root._destroyOverlay(id)
     else if (kind === "editor") root._destroyEditor(id)
   }
@@ -195,6 +223,11 @@ Item {
     if (kind === "region" && root._overlayId === id) {
       root._overlay = null
       root._overlayId = 0
+      return
+    }
+    if (kind === "window" && root._windowId === id) {
+      root._window = null
+      root._windowId = 0
       return
     }
     if (kind === "editor" && root._editorId === id) {
@@ -222,6 +255,13 @@ Item {
     if (view !== null && (id <= 0 || root._overlayId === id)) view.destroy()
     root._overlay = null
     root._overlayId = 0
+  }
+
+  function _destroyWindow(id = 0) {
+    const view = root._window
+    if (view !== null && (id <= 0 || root._windowId === id)) view.destroy()
+    root._window = null
+    root._windowId = 0
   }
 
   // A cancel from the service plays the editor's reverse entrance before it
@@ -266,6 +306,32 @@ Item {
     // flow that opened the picker stays claimed.
     function onClosed() {
       AnnotationActions.settle(root._pickerId, { code: "closed" })
+    }
+  }
+
+  Connections {
+    target: root._window
+    ignoreUnknownSignals: true
+
+    function onChosen(x, y, w, h) {
+      AnnotationActions.settle(root._windowId, {
+        code: "chosen",
+        x: Number(x) || 0,
+        y: Number(y) || 0,
+        w: Number(w) || 0,
+        h: Number(h) || 0
+      })
+    }
+
+    function onCancelled() {
+      AnnotationActions.settle(root._windowId, { code: "cancelled" })
+    }
+
+    // The compositor took the surface away without an answer, which is not
+    // the same as a dismissal: the flow that opened it still has to hear
+    // that the selector is gone.
+    function onClosed() {
+      AnnotationActions.settle(root._windowId, { code: "closed" })
     }
   }
 

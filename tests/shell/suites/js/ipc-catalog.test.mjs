@@ -159,9 +159,13 @@ group('the refactored targets keep their requested descriptions', () => {
   eq('capture is a silent action row', capture.route, 'compat')
   eq('capture uses the action adapter', capture.reply.kind, 'action')
   eq('capture names its modifier set', capture.usage,
-    'capture [plain|copy|save] screen|region')
+    'capture [plain|copy|save] screen|region|window [current]')
   eq('capture accepts modifiers in any order',
     P.match(capture.words, ['capture', 'save', 'plain', 'region']).args.flags, ['save', 'plain'])
+  eq('capture window opens the selector without a sub-target',
+    P.match(capture.words, ['capture', 'window']).args.SUBTARGET, undefined)
+  eq('capture window current names the sub-target',
+    P.match(capture.words, ['capture', 'window', 'current']).args.SUBTARGET, 'current')
   eq('screenshots last replaces lastShot', C.findRow('screenshots.lastShot'), null)
   eq('screenshots last is a text query', C.findRow('screenshots.last').output.kind, 'text')
   eq('plain screen and region are gone',

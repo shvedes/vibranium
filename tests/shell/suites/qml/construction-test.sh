@@ -190,7 +190,7 @@ BOOT_EXCLUDED="qs.boot${KEY_TAB}Boot"
 # from the installed quickshell-*.qmltypes and the root object of each entry's
 # file - so the pin is what stops a new C++ root from quietly widening the set.
 #
-# EXPECTED_NEEDS_ENVIRONMENT is 124 of the 274 declared types, and every one of them
+# EXPECTED_NEEDS_ENVIRONMENT is 123 of the 277 declared types, and every one of them
 # fails through the same door. Under QT_QPA_PLATFORM=offscreen Quickshell loads no
 # PanelWindow backend, so any type that reaches a window - directly as a
 # PanelWindow root, or through a singleton that builds one while it is being
@@ -220,6 +220,7 @@ qs.features.annotations.AnnotationController
 qs.features.annotations.AnnotationEditor
 qs.features.annotations.AnnotationOverlay
 qs.features.annotations.CapturePicker
+qs.features.annotations.WindowPicker
 qs.features.apps.audioMixer.AudioMixer
 qs.features.apps.audioMixer.AudioMixerController
 qs.features.apps.audioMixer.AudioMixerWindow
@@ -368,7 +369,7 @@ supplied.qs.common.LyricsPane=player: null"
 # Batch A declared qs.common.IpcRouter in common/qmldir, so the tree published
 # 274 entries rather than 273. Phase 1 declares qs.boot.BootPump in boot/qmldir,
 # raising the published surface to 275; Phase 2 adds qs.boot.AsyncLoader for 276.
-EXPECTED_DECLARED_COUNT=276
+EXPECTED_DECLARED_COUNT=277
 # qs.common.AppIcons is a clean type: it resolves icon names through the
 # static Quickshell.iconPath and BoundedCache, with no window and no
 # environment behind it.
@@ -403,7 +404,7 @@ EXPECTED_DECLARED_COUNT=276
 # qs.boot.AsyncLoader (Phase 2) is a clean QtObject: it holds one URL load and
 # an injectable factory, with no window, timer or environment behind it.
 EXPECTED_CLEAN_COUNT=144
-EXPECTED_NEEDS_COUNT=122
+EXPECTED_NEEDS_COUNT=123
 EXPECTED_UNCREATABLE_COUNT=9
 
 # --------------------------------------------------------------------------

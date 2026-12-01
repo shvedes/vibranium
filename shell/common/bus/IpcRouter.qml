@@ -48,6 +48,8 @@ Singleton {
     "screenshots.picker": ["screenshots", "picker"],
     "screenshots.region": ["screenshots", "capture", "region"],
     "screenshots.screen": ["screenshots", "capture", "screen"],
+    "screenshots.window": ["screenshots", "capture", "window"],
+    "screenshots.windowCurrent": ["screenshots", "capture", "window", "current"],
     "audio.volume.down": ["audio", "volume", "down"],
     "audio.volume.up": ["audio", "volume", "up"],
     "audio.volume.toggle": ["audio", "volume", "toggle"],

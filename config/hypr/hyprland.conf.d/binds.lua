@@ -62,8 +62,13 @@ hl.bind(mainMod .. " + SHIFT + D", cycle_layout, { description = "Cycle window l
 -- hl.bind("XF86Explorer", hl.dsp.exec_raw("vb-launch-cmd -- thunar"), { description = "Open file manager" })
 
 -- You can take screenshots directly by a key press.
+-- The stock SUPER + SHIFT + S bind opens the combined picker. Unbind it
+-- first if you rebind that key to a direct capture; Print still opens the
+-- picker.
+-- hl.unbind(mainMod .. " + SHIFT + S")
 -- Hypr.Helpers.BindShell(mainMod .. " + SHIFT + S", "screenshots.region", { description = "Screenshots: capture region" })
 -- Hypr.Helpers.BindShell(mainMod .. " + SHIFT + Z", "screenshots.screen", { description = "Screenshots: capture screen" })
+-- Hypr.Helpers.BindShell(mainMod .. " + SHIFT + A", "screenshots.windowCurrent", { description = "Screenshots: capture focused window" })
 
 -- If you're keyboard doesn't have XF86AudioMicMute.
 -- Mic volume keys use microphone down/microphone up (formerly micdown/micup); an absolute

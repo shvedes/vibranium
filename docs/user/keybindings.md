@@ -36,8 +36,8 @@ These shortcuts cover everyday desktop usage.
 | ++super+e++ | File manager |
 | ++super+v++ | Clipboard history |
 | ++super+shift+v++ | Clear clipboard |
-| ++super+shift+s++ | Screenshot: pick region or screen |
-| ++print++ | Screenshot: pick region or screen |
+| ++super+shift+s++ | Screenshot: pick region, screen or window |
+| ++print++ | Screenshot: pick region, screen or window |
 | ++super+m++ | Toggle microphone mute |
 | ++super+b++ | Cycle power profiles |
 | ++super+period++ | Emoji picker |

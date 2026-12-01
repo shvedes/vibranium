@@ -25,7 +25,7 @@ The most commonly used shortcuts are:
 - ++ctrl+alt+u++ — Utilities menu
 - ++super+return++ — terminal
 - ++super+q++ — close the active window
-- ++super+shift+s++ — pick a screenshot region or screen
+- ++super+shift+s++ — pick a screenshot region, screen or window
 
 The complete shortcut reference is available on the [Keyboard shortcuts](keybindings.md) page.
 
@@ -49,8 +49,8 @@ Most configuration changes take effect immediately without requiring a logout.
 
 The default screenshot shortcuts are:
 
-- ++super+shift+s++ — pick a region or screen
-- ++print++ — pick a region or screen
+- ++super+shift+s++ — pick a region, screen or window
+- ++print++ — pick a region, screen or window
 
 Screenshots are saved by default to `~/Pictures/Screenshots` and copied to the clipboard.
 

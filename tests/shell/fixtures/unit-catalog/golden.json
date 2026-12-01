@@ -3098,7 +3098,7 @@
           "helpOnly": false,
           "id": "screenshots.picker",
           "route": "compat",
-          "summary": "Choose region or screen",
+          "summary": "Choose region, screen or window",
           "words": [
             "picker"
           ]
@@ -4475,6 +4475,17 @@
           "screenshots",
           "capture",
           "screen"
+        ],
+        "screenshots.window": [
+          "screenshots",
+          "capture",
+          "window"
+        ],
+        "screenshots.windowCurrent": [
+          "screenshots",
+          "capture",
+          "window",
+          "current"
         ],
         "session.lock": [
           "session",

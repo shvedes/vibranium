@@ -301,6 +301,9 @@ function matchesWords(row, rest) {
       for (let k = 0; ri + k <= rest.length; k++) if (consume(wi + 1, ri + k)) return true
       return false
     }
+    if (w && w.optional === true) {
+      return consume(wi + 1, ri) || (ri < rest.length && consume(wi + 1, ri + 1))
+    }
     return ri < rest.length && consume(wi + 1, ri + 1)
   }
   return consume(0, 0)
@@ -315,7 +318,7 @@ function resolveAction(words, includeHelp = false) {
 }
 const actions = golden.identities.shortcuts.actions
 const fixturePrefix = golden.fixtures.settingsCatalogPath
-eq('golden shortcut actions are 21', Object.keys(actions).length, 21)
+eq('golden shortcut actions are 23', Object.keys(actions).length, 23)
 for (const action of Object.keys(actions).sort()) {
   group(action, () => {
     const words = actions[action]
@@ -326,7 +329,8 @@ for (const action of Object.keys(actions).sort()) {
       contains('menu argv uses the fixture prefix', words[3], fixturePrefix + '#')
       eq(`${action} selects the concrete file row`, hits[0], 'menu.toggle.file')
     }
-    if (action === 'screenshots.region' || action === 'screenshots.screen') {
+    if (action === 'screenshots.region' || action === 'screenshots.screen'
+      || action === 'screenshots.window' || action === 'screenshots.windowCurrent') {
       eq(`${action} selects the capture row`, hits[0], 'screenshots.capture')
     }
   })

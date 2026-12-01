@@ -422,19 +422,23 @@ var targets = [
 
   target("screenshots", "Screenshots", "Capture and annotate screenshots", [
     action("screenshots.capture", ["capture", flags(["plain", "copy", "save"]),
-      arg("TARGET", "enum", { values: ["screen", "region"] })],
-      "Capture the screen or a selected region", {
-        usage: "capture [plain|copy|save] screen|region",
+      arg("TARGET", "enum", { values: ["screen", "region", "window"] }),
+      arg("SUBTARGET", "enum", { values: ["current"], optional: true })],
+      "Capture the screen, a region, or a window", {
+        usage: "capture [plain|copy|save] screen|region|window [current]",
         output: { kind: "none", summary: "" },
         notes: ["'plain' skips the annotator even when auto-annotate is on",
           "'copy' always copies the capture to the clipboard",
           "'save' always saves the capture to disk",
-          "The modifiers may appear in any order before 'screen' or 'region'"],
+          "'window' opens the window selector; 'window current' captures the focused window, fullscreen included",
+          "The modifiers may appear in any order before the target and apply to screen, region and window current; the selector uses the stored settings"],
         examples: ["vb-shell screenshots capture screen",
           "vb-shell screenshots capture plain save screen",
-          "vb-shell screenshots capture copy region"]
+          "vb-shell screenshots capture copy region",
+          "vb-shell screenshots capture window",
+          "vb-shell screenshots capture window current"]
       }),
-    action("screenshots.picker", ["picker"], "Choose region or screen"),
+    action("screenshots.picker", ["picker"], "Choose region, screen or window"),
     action("screenshots.annotate", ["annotate", arg("path", "string")], "Open the annotation editor"),
     query("screenshots.last", ["last"], "Show the path of the last capture",
       { kind: "text", summary: "Pathname" }, "text")

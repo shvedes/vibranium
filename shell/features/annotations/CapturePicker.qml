@@ -4,9 +4,10 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell.Wayland
 import qs.common
+import qs.services as Services
 
-// Unified capture picker: one shortcut opens this modal overlay, two
-// standalone icon buttons choose region or screen. No panel
+// Unified capture picker: one shortcut opens this modal overlay, three
+// standalone icon buttons choose region, screen or window. No panel
 // chrome - the buttons float centered over the dim veil, with the same
 // hover language as the annotation toolbar. Keyboard: arrows/TAB move,
 // Enter/Space picks, Esc/right-click backs out.
@@ -16,9 +17,22 @@ LayerSurface {
   signal chosen(string mode)
   signal cancelled()
 
-  readonly property var modes: ["region", "screen"]
-  readonly property var modeIcons: ({ region: "selection", screen: "monitor" })
+  readonly property var modes: ["region", "screen", "window"]
+  readonly property var modeIcons: ({ region: "selection", screen: "monitor", window: "window" })
   property int focusIndex: 0
+
+  // Window availability is the service's live projection, the same value
+  // the native selector draws its rects from. An empty workspace and a
+  // fullscreen window both leave nothing sensible to shoot; one window stays
+  // selectable because the selector still asks the user to pick it.
+  readonly property string windowState: Services.Screenshots.windowChoices(picker.screen).state
+  readonly property bool windowEnabled: picker.windowState === "select"
+
+  onWindowStateChanged: {
+    if (!picker.modeEnabledAt(picker.focusIndex)) {
+      picker.focusIndex = picker._nextIndex(picker.focusIndex, 1)
+    }
+  }
 
   // Whether this surface moves at all: MotionPolicy.enabled, the one
   // shared compositor-wide switch (Hyprland Appearance -> Animations), so
@@ -29,8 +43,36 @@ LayerSurface {
   readonly property bool animOn: MotionPolicy.enabled
 
   function _activate(i) {
+    if (!picker.modeEnabledAt(i)) return
     picker.focusIndex = i
     picker.chosen(picker.modes[i])
+  }
+
+  function modeName(mode) {
+    if (mode === "region") return "Region capture"
+    if (mode === "window") return "Window capture"
+    return "Screen capture"
+  }
+
+  // Window is the only conditional mode: region and screen always have a
+  // target, so they stay selectable.
+  function modeEnabled(mode) {
+    return mode !== "window" || picker.windowEnabled
+  }
+
+  function modeEnabledAt(index) {
+    return picker.modeEnabled(picker.modes[index])
+  }
+
+  // The next selectable mode in `delta`'s direction. Region and screen are
+  // always enabled, so the walk terminates even with window disabled.
+  function _nextIndex(from, delta) {
+    let i = from
+    for (let step = 0; step < picker.modes.length; step++) {
+      i = (i + delta + picker.modes.length) % picker.modes.length
+      if (picker.modeEnabledAt(i)) return i
+    }
+    return from
   }
 
   function dismiss() {
@@ -72,20 +114,33 @@ LayerSurface {
 
         property bool hovered: false
         property bool focused: picker.focusIndex === delegate.index
-        activeFocusOnTab: true
+        readonly property bool available: picker.modeEnabled(delegate.modelData)
+        enabled: delegate.available
+        opacity: delegate.available ? 1 : 0.4
+        Behavior on opacity {
+          enabled: picker.animOn
+          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+        }
+        activeFocusOnTab: delegate.available
 
         Accessible.role: Accessible.Button
-        Accessible.name: delegate.modelData === "region" ? "Region capture" : "Screen capture"
-        Accessible.onPressAction: picker._activate(delegate.index)
+        Accessible.name: picker.modeName(delegate.modelData)
+          + (delegate.available ? "" : ", unavailable")
+        Accessible.onPressAction: {
+          if (delegate.available) picker._activate(delegate.index)
+        }
 
         width: 112
         height: 112
 
         Rectangle {
           anchors.fill: parent
+          // Corners follow the compositor's decoration rounding, like every
+          // other shell surface.
+          radius: RoundingPolicy.radius
           color: Ui.solid("background_1")
           border.color: delegate.focused ? Ui.solid("accent")
-            : Ui.tint("foreground_1", delegate.hovered ? 0.7 : 0.35)
+            : Ui.tint("foreground_1", delegate.available && delegate.hovered ? 0.7 : 0.35)
           border.width: delegate.focused ? 2 : 1
           Behavior on border.color {
             enabled: picker.animOn
@@ -145,16 +200,23 @@ LayerSurface {
       event.accepted = true
     }
     Keys.onPressed: event => {
+      // `q` is the keyboard-first exit alongside Escape, so the picker can be
+      // dismissed without reaching for the top-left corner.
+      if (event.key === Qt.Key_Q) {
+        picker.cancelled()
+        event.accepted = true
+        return
+      }
       const back = event.key === Qt.Key_Left
         || (event.key === Qt.Key_Backtab)
         || (event.key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier))
       const fwd = event.key === Qt.Key_Right
         || (event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier))
       if (fwd) {
-        picker.focusIndex = (picker.focusIndex + 1) % picker.modes.length
+        picker.focusIndex = picker._nextIndex(picker.focusIndex, 1)
         event.accepted = true
       } else if (back) {
-        picker.focusIndex = (picker.focusIndex + picker.modes.length - 1) % picker.modes.length
+        picker.focusIndex = picker._nextIndex(picker.focusIndex, -1)
         event.accepted = true
       }
     }

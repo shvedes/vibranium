@@ -47,13 +47,18 @@ Singleton {
   // a request that arrives during the grace period keeps the controller.
   signal drained()
 
-  readonly property var kinds: Object.freeze(["picker", "region", "editor"])
+  readonly property var kinds: Object.freeze(["picker", "region", "editor", "window"])
 
   // The layer-shell namespace the picker maps with. The capture service
   // waits for the compositor to report this surface unmapped before a
   // frame is grabbed, so the name is contract vocabulary rather than a
   // detail either side may spell for itself.
   readonly property string pickerLayerNamespace: "vibranium:capture-picker"
+
+  // The native window selector's namespace, with the same contract: the
+  // capture service waits for this surface to be reported unmapped before it
+  // grabs the frame the chosen window is cut from.
+  readonly property string windowLayerNamespace: "vibranium:capture-window"
 
   // One controller answers requests. A second handler is refused so two
   // controllers cannot both claim a request, and identity comparison is
@@ -304,6 +309,7 @@ Singleton {
 
   function _fields(kind) {
     if (kind === "picker") return []
+    if (kind === "window") return []
     if (kind === "region") {
       return ["url", "frameW", "frameH", "immediate", "jobId", "flowId", "silent"]
     }
@@ -313,6 +319,7 @@ Singleton {
 
   function _codes(kind) {
     if (kind === "picker") return ["chosen", "cancelled", "closed"]
+    if (kind === "window") return ["chosen", "cancelled", "closed"]
     if (kind === "region") return ["accepted", "cancelled", "failed"]
     return ["closed"]
   }
@@ -320,6 +327,11 @@ Singleton {
   function _outcomes(kind) {
     if (kind === "picker") {
       return { chosen: ["mode"], cancelled: [], closed: [] }
+    }
+    if (kind === "window") {
+      // The chosen rect is window-logical output-local. No in-process handle
+      // crosses.
+      return { chosen: ["x", "y", "w", "h"], cancelled: [], closed: [] }
     }
     if (kind === "region") {
       // grab/grabFrameW/grabFrameH carry the accepted frame the capture

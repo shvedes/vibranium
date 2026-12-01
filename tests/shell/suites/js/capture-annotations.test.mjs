@@ -989,7 +989,7 @@ group('copyImageCmd offers image/png to every paste target', () => {
   eq('a null path still yields a command', SL.copyImageCmd(null).length, 3)
 })
 
-group('notifyBody produces the two published label strings', () => {
+group('notifyBody produces the published label strings', () => {
   // The header calls this the bash tool's notify() case list. That bash list
   // is no longer in the tree, so the strings are pinned here as the shell's
   // own contract rather than as a cross-file equality.
@@ -997,9 +997,12 @@ group('notifyBody produces the two published label strings', () => {
   eq('an unsaved region', SL.notifyBody('region', false), 'Selected region captured')
   eq('a saved screen', SL.notifyBody('screen', true), 'Active screen saved to disk')
   eq('an unsaved screen', SL.notifyBody('screen', false), 'Active screen captured')
-  // Only "region" has its own label; every other mode is the screen one,
-  // because the capture tool only offers those two.
-  eq('an unknown mode falls back to the screen label', SL.notifyBody('window', true), 'Active screen saved to disk')
+  // A window is labelled as a window: the capture picker offers the mode,
+  // and a toast that calls it an active screen would be the wrong noun.
+  eq('a saved window', SL.notifyBody('window', true), 'Window saved to disk')
+  eq('an unsaved window', SL.notifyBody('window', false), 'Window captured')
+  // Every mode the capture tool does not offer is still the screen label.
+  eq('an unknown mode falls back to the screen label', SL.notifyBody('area', true), 'Active screen saved to disk')
   eq('an undefined mode', SL.notifyBody(undefined, true), 'Active screen saved to disk')
   eq('an empty mode', SL.notifyBody('', true), 'Active screen saved to disk')
   // A truthy `saved` is a truthy `saved`, so the settings field drives it
@@ -1011,13 +1014,183 @@ group('notifyBody produces the two published label strings', () => {
   eq('no arguments at all', SL.notifyBody(), 'Active screen captured')
   for (const mode of ['region', 'screen', 'window', '']) {
     for (const saved of [true, false]) {
-      is(`notifyBody(${show(mode)}, ${saved}) is one of the two exact strings`,
+      is(`notifyBody(${show(mode)}, ${saved}) is one of the exact strings`,
         SL.notifyBody(mode, saved),
         (v) => v === 'Selected region saved to disk' || v === 'Selected region captured'
-          || v === 'Active screen saved to disk' || v === 'Active screen captured',
+          || v === 'Active screen saved to disk' || v === 'Active screen captured'
+          || v === 'Window saved to disk' || v === 'Window captured',
         'a published label string')
     }
   }
+})
+
+// ---------------------------------------------------------------------------
+section('ShotLib.windowRects - Hyprland toplevels onto output-local rects')
+//
+// The window picker extracts plain records from HyprlandToplevel (its
+// lastIpcObject `at`/`size` are global layout pixels) and this projection
+// turns them into the same output-local logical rects the region selector
+// emits. The pure half is pinned here: the filters, the origin subtraction
+// and the clamp to the output.
+
+const win = (over = {}) => Object.assign({
+  monitor: 1, workspaceId: 2, mapped: true, hidden: false,
+  atX: 2000, atY: 120, sizeW: 800, sizeH: 600,
+      className: 'firefox', address: '0xabc',
+}, over)
+
+group('a window on this monitor and workspace becomes one rect', () => {
+  eq('the monitor origin is subtracted and the labels pass through',
+    SL.windowRects([win()], 1920, 0, 1, 2, 2560, 1440),
+    [{ x: 80, y: 120, w: 800, h: 600, className: 'firefox', address: '0xabc', fullscreen: false }])
+  eq('a negative monitor origin is subtracted as it is',
+    SL.windowRects([win({ atX: -1900, atY: 50, sizeW: 100, sizeH: 80 })], -1920, 0, 1, 2, 1920, 1080),
+    [{ x: 20, y: 50, w: 100, h: 80, className: 'firefox', address: '0xabc', fullscreen: false }])
+  eq('a missing label is an empty string',
+    SL.windowRects([win({ className: null, address: undefined })], 1920, 0, 1, 2, 2560, 1440),
+    [{ x: 80, y: 120, w: 800, h: 600, className: '', address: '', fullscreen: false }])
+  eq('a missing mapped field is treated as mapped',
+    SL.windowRects([win({ mapped: undefined })], 1920, 0, 1, 2, 2560, 1440).length, 1)
+  eq('the input order is preserved',
+    SL.windowRects([win({ atX: 0 }), win({ atX: 20 })], 0, 0, 1, 2, 500, 500).map(w => w.x),
+    [0, 20])
+})
+
+group('the window border grows the rect only when the caller asks', () => {
+  eq('no border leaves at/size alone',
+    SL.windowRects([win()], 1920, 0, 1, 2, 2560, 1440, 0),
+    [{ x: 80, y: 120, w: 800, h: 600, className: 'firefox', address: '0xabc', fullscreen: false }])
+  eq('a 1px border grows every side',
+    SL.windowRects([win()], 1920, 0, 1, 2, 2560, 1440, 1),
+    [{ x: 79, y: 119, w: 802, h: 602, className: 'firefox', address: '0xabc', fullscreen: false }])
+  eq('a negative border is ignored',
+    SL.windowRects([win()], 1920, 0, 1, 2, 2560, 1440, -4)[0],
+    { x: 80, y: 120, w: 800, h: 600, className: 'firefox', address: '0xabc', fullscreen: false })
+  eq('the grown rect is still clamped to the output',
+    SL.windowRects([win({ atX: 0, atY: 0, sizeW: 100, sizeH: 100 })], 0, 0, 1, 2, 500, 500, 3),
+    [{ x: 0, y: 0, w: 103, h: 103, className: 'firefox', address: '0xabc', fullscreen: false }])
+})
+
+group('only the capturable windows on this output and workspace survive', () => {
+  const local = (over = {}) => win({ atX: 10, atY: 10, sizeW: 100, sizeH: 100, ...over })
+  eq('another monitor is dropped', SL.windowRects([local({ monitor: 2 })], 0, 0, 1, 2, 500, 500), [])
+  eq('another workspace is dropped', SL.windowRects([local({ workspaceId: 3 })], 0, 0, 1, 2, 500, 500), [])
+  eq('an unreported workspace is dropped when one is wanted',
+    SL.windowRects([local({ workspaceId: null })], 0, 0, 1, 2, 500, 500), [])
+  eq('an unmapped window is dropped', SL.windowRects([local({ mapped: false })], 0, 0, 1, 2, 500, 500), [])
+  eq('a hidden window is dropped', SL.windowRects([local({ hidden: true })], 0, 0, 1, 2, 500, 500), [])
+  eq('a zero-width window is dropped', SL.windowRects([local({ sizeW: 0 })], 0, 0, 1, 2, 500, 500), [])
+  eq('a negative height is dropped', SL.windowRects([local({ sizeH: -1 })], 0, 0, 1, 2, 500, 500), [])
+  eq('a null workspace disables the workspace check',
+    SL.windowRects([local({ workspaceId: null })], 0, 0, 1, null, 500, 500).length, 1)
+})
+
+group('a rect is clamped to the output, and one with no overlap is dropped', () => {
+  const local = (over = {}) => win({ atX: 10, atY: 10, sizeW: 100, sizeH: 100, ...over })
+  eq('overhanging the right edge is trimmed',
+    SL.windowRects([local({ atX: 450 })], 0, 0, 1, 2, 500, 500),
+    [{ x: 450, y: 10, w: 50, h: 100, className: 'firefox', address: '0xabc', fullscreen: false }])
+  eq('overhanging the bottom edge is trimmed',
+    SL.windowRects([local({ atY: 480 })], 0, 0, 1, 2, 500, 500)[0].h, 20)
+  eq('overhanging the top-left is clipped to the output',
+    SL.windowRects([local({ atX: -20, atY: -10 })], 0, 0, 1, 2, 500, 500),
+    [{ x: 0, y: 0, w: 80, h: 90, className: 'firefox', address: '0xabc', fullscreen: false }])
+  eq('entirely to the right of the output is dropped',
+    SL.windowRects([local({ atX: 600 })], 0, 0, 1, 2, 500, 500), [])
+  eq('entirely above the output is dropped',
+    SL.windowRects([local({ atY: -200 })], 0, 0, 1, 2, 500, 500), [])
+  eq('a 0 output size disables the clamp',
+    SL.windowRects([local({ atX: -50, sizeW: 10 })], 0, 0, 1, 2, 0, 0)[0].x, -50)
+})
+
+group('invalid records are skipped and the result is always fresh', () => {
+  eq('null, non-object and array entries are skipped',
+    SL.windowRects([null, 5, 'x', [], win()], 1920, 0, 1, 2, 2560, 1440).length, 1)
+  eq('a non-array list', SL.windowRects(null, 0, 0, 1, 2, 500, 500), [])
+  eq('no arguments at all', SL.windowRects(), [])
+  const first = SL.windowRects([win()], 1920, 0, 1, 2, 2560, 1440)
+  first[0].x = 999
+  eq('a later call does not see an earlier mutation',
+    SL.windowRects([win()], 1920, 0, 1, 2, 2560, 1440)[0].x, 80)
+})
+
+group('an array-like QML list is read by index', () => {
+  // Hyprland.toplevels.values is a list property, not a JS array: the
+  // projection must not fold a populated model to an empty one.
+  const t = {
+    class: 'foot', address: '0x1',
+    lastIpcObject: {
+      monitor: 1, workspace: { id: 2 }, mapped: true,
+      at: [10, 10], size: [100, 100], fullscreen: 0
+    }
+  }
+  const model = { length: 1, 0: t }
+  eq('windowRecords reads a list property', SL.windowRecords(model).length, 1)
+  eq('the record is flattened', SL.windowRecords(model)[0].address, '0x1')
+  eq('windowRects accepts the list directly',
+    SL.windowRects({ length: 1, 0: win({ atX: 10, atY: 10 }) }, 0, 0, 1, 2, 500, 500).length, 1)
+  eq('windowChoices sees the window',
+    SL.windowChoices({ length: 1, 0: { monitor: 1, workspaceId: 2, mapped: true,
+      atX: 10, atY: 10, sizeW: 100, sizeH: 100 } },
+      0, 0, 1, 2, 500, 500).state, 'select')
+  eq('a value without a length is empty', SL.windowRecords({ 0: t }).length, 0)
+  eq('a string is not a list', SL.windowRects('abc', 0, 0, 1, 2, 500, 500), [])
+})
+
+group('fullscreen is carried as a rect fact', () => {
+  // Hyprland's `fullscreen` is 0..3: 2 is fullscreen, 3 is maximize plus
+  // fullscreen, and 1 is maximize, which stays an ordinary window.
+  eq('a fullscreen window',
+    SL.windowRects([win({ fullscreen: true })], 1920, 0, 1, 2, 2560, 1440)[0].fullscreen, true)
+  eq('an ordinary window',
+    SL.windowRects([win()], 1920, 0, 1, 2, 2560, 1440)[0].fullscreen, false)
+  eq('an unreported flag is not fullscreen',
+    SL.windowRects([win({ fullscreen: undefined })], 1920, 0, 1, 2, 2560, 1440)[0].fullscreen, false)
+})
+
+group('windowRecord flattens a HyprlandToplevel', () => {
+  const t = {
+    address: '0x1', workspace: { id: 4 },
+    lastIpcObject: {
+      monitor: 1, workspace: { id: 4 }, mapped: true, hidden: false,
+      at: [50, 60], size: [300, 200], class: 'foot', fullscreen: 2
+    }
+  }
+  eq('geometry, identity and the fullscreen state', SL.windowRecord(t), {
+    monitor: 1, workspaceId: 4, mapped: true, hidden: false,
+    atX: 50, atY: 60, sizeW: 300, sizeH: 200, fullscreen: true,
+    className: 'foot', address: '0x1'
+  })
+  eq('maximize is not fullscreen', SL.windowRecord({ lastIpcObject: { fullscreen: 1 } }).fullscreen, false)
+  eq('fullscreen 3 is fullscreen', SL.windowRecord({ lastIpcObject: { fullscreen: 3 } }).fullscreen, true)
+  eq('a null toplevel', SL.windowRecord(null), null)
+  eq('invalid entries are dropped rather than null-filled', SL.windowRecords([null, t]).length, 1)
+})
+
+group('windowChoices decides the whole window mode', () => {
+  const one = [win({ atX: 10, atY: 10, sizeW: 100, sizeH: 100 })]
+  const two = [one[0], win({ atX: 200, atY: 10, sizeW: 100, sizeH: 100 })]
+  eq('an empty workspace is disabled', SL.windowChoices([], 0, 0, 1, 2, 500, 500), {
+    rects: [], count: 0, fullscreen: false, state: 'none'
+  })
+  eq('one ordinary window opens the selector',
+    SL.windowChoices(one, 0, 0, 1, 2, 500, 500).state, 'select')
+  eq('the only rect is available to the selector',
+    SL.windowChoices(one, 0, 0, 1, 2, 500, 500).rects[0].w, 100)
+  eq('a fullscreen window blocks a single window',
+    SL.windowChoices([win({ atX: 0, atY: 0, sizeW: 500, sizeH: 500, fullscreen: true })],
+      0, 0, 1, 2, 500, 500).state, 'blocked')
+  eq('a fullscreen window blocks a populated workspace too',
+    SL.windowChoices([two[0], win({ atX: 0, atY: 0, sizeW: 500, sizeH: 500, fullscreen: true })],
+      0, 0, 1, 2, 500, 500).state, 'blocked')
+  eq('two ordinary windows open the selector',
+    SL.windowChoices(two, 0, 0, 1, 2, 500, 500).state, 'select')
+  eq('the count follows the rects', SL.windowChoices(two, 0, 0, 1, 2, 500, 500).count, 2)
+  eq('the summary flags the fullscreen window',
+    SL.windowChoices([win({ atX: 0, atY: 0, sizeW: 500, sizeH: 500, fullscreen: true })],
+      0, 0, 1, 2, 500, 500).fullscreen, true)
+  eq('an ordinary summary is not fullscreen',
+    SL.windowChoices(one, 0, 0, 1, 2, 500, 500).fullscreen, false)
 })
 
 // ---------------------------------------------------------------------------
@@ -1047,6 +1220,8 @@ section('Screenshots._debounced - one echo window per verb (SVC-6)')
 
 const SHOTS_QML = fs.readFileSync(
   path.join(SHELL, 'services/screenshots/Screenshots.qml'), 'utf8')
+const WINDOW_PICKER_QML = fs.readFileSync(
+  path.join(SHELL, 'features/annotations/WindowPicker.qml'), 'utf8')
 
 function bracedBody(src, marker, label) {
   const at = src.indexOf(marker)
@@ -1063,6 +1238,12 @@ function bracedBody(src, marker, label) {
 }
 
 const debouncedBody = bracedBody(SHOTS_QML, 'function _debounced(what) {', '_debounced')
+const captureBridgeBody = bracedBody(SHOTS_QML,
+  '"screenshots.capture": function (a) {', 'screenshots.capture')
+
+function captureBridge(ipc, a) {
+  return new Function('ipc', 'a', captureBridgeBody)(ipc, a)
+}
 
 function debounced(root, at, what) {
   return new Function('Date', 'ShotLib', 'root', 'what', debouncedBody)(
@@ -1082,6 +1263,97 @@ group('the three entry points pass their own verb', () => {
   contains('the picker', SHOTS_QML, '_debounced("picker")')
   contains('the region selector', SHOTS_QML, '_debounced("region")')
   contains('the screen capture', SHOTS_QML, '_debounced("capture")')
+})
+
+section('Screenshots completion toast - actions after a non-deferred save')
+//
+// The toast is a waiting notify-send, not a fire-and-forget daemon call: the
+// action keys are the contract with that child, and the two callbacks are the
+// only thing that makes the buttons do anything. A clipboard-only shot keeps
+// its runtime temp until the child answers, then cleans it on expiry.
+group('the toast offers Annotate and Open on the shot it names', () => {
+  contains('both action keys are passed to notify-send', SHOTS_QML,
+    '"-A", "annotate=Annotate", "-A", "open=Open"')
+  contains('annotate opens the editor on that path', SHOTS_QML,
+    'if (action === "annotate") root.annotate(path)')
+  contains('open hands that path to the default viewer', SHOTS_QML,
+    'Exec.run(["xdg-open", path])')
+  contains('a clipboard-only temp outlives the copy for the toast', SHOTS_QML,
+    'const keepForToast = job.config.showNotification === true')
+  contains('an unanswered toast removes the temp', SHOTS_QML,
+    'else root._discardToastTemp(path)')
+})
+
+section('Screenshots IPC - the optional subtarget is always a string')
+group('screen and region receive an empty sub, not undefined', () => {
+  let seen = null
+  const ipc = { capture: (target, flags, sub) => { seen = [target, flags, sub]; return 'ok' } }
+  eq('screen is accepted', captureBridge(ipc, { TARGET: 'screen', flags: [] }), 'ok')
+  eq('screen target', seen[0], 'screen')
+  eq('screen flags', seen[1], '')
+  eq('screen sub is an empty string', seen[2], '')
+  eq('region is accepted', captureBridge(ipc, { TARGET: 'region', flags: [] }), 'ok')
+  eq('region sub is an empty string', seen[2], '')
+  eq('window current keeps its sub',
+    captureBridge(ipc, { TARGET: 'window', flags: [], SUBTARGET: 'current' }), 'ok')
+  eq('window flags', seen[1], '')
+  eq('window sub', seen[2], 'current')
+  contains('the capture handler still checks the empty value safely', SHOTS_QML,
+    'if (sub !== undefined && sub !== null && sub !== "" && target !== "window")')
+})
+
+group('focused window resolves from the model or hyprctl', () => {
+  contains('the model fallback reads the activated entry', SHOTS_QML,
+    't.activated === true')
+  contains('a missing monitor falls back to the focused output', SHOTS_QML,
+    'record.monitor = Number(focused.id)')
+  contains('the probe asks hyprctl for the active window', SHOTS_QML,
+    '["hyprctl", "activewindow", "-j"]')
+  contains('the IPC record uses the shared window record', SHOTS_QML,
+    'ShotLib.windowRecord({')
+  contains('the probe is single-flight', SHOTS_QML,
+    'if (root._focusProbe !== null) return false')
+  contains('the direct path probes when the model has no target', SHOTS_QML,
+    'return root._probeFocusedWindow(flags)')
+  contains('a stale probe answer cannot steal a flow', SHOTS_QML,
+    'if (root._flow !== "") return')
+})
+
+section('WindowPicker - pointer hover and IJKL selection')
+//
+// Pointer movement selects the window under the cursor, while a stationary
+// pointer cannot undo a keyboard move: the selection follows
+// `onPositionChanged`, not an entry event or a binding. IJKL mirrors the
+// compositor's focus cluster - J left, L right, I up, K down.
+group('pointer movement selects without choosing', () => {
+  contains('position changes hit-test the live rects', WINDOW_PICKER_QML,
+    'onPositionChanged: mouse => {')
+  contains('hit-testing finds the hovered window', WINDOW_PICKER_QML,
+    'const i = picker._windowIndexAt(mouse.x, mouse.y)')
+  contains('and makes it the selection', WINDOW_PICKER_QML,
+    'if (i >= 0) picker._selectIndex(i)')
+  const hoverBody = WINDOW_PICKER_QML.slice(
+    WINDOW_PICKER_QML.indexOf('onPositionChanged'),
+    WINDOW_PICKER_QML.indexOf('onClicked'))
+  notContains('hover does not choose', hoverBody, '_choose')
+  contains('a click still chooses the window under it', WINDOW_PICKER_QML,
+    'picker._chooseAt(mouse.x, mouse.y)')
+  contains('the initial selection is the topmost window', WINDOW_PICKER_QML,
+    'picker._selectIndex(picker.windows.length - 1)')
+  contains('tab still moves the selection', WINDOW_PICKER_QML, 'picker._moveStep(')
+  contains('spatial movement is shared by arrows and IJKL', WINDOW_PICKER_QML,
+    'picker._moveSpatial(')
+})
+
+group('IJKL matches the compositor focus cluster', () => {
+  match('J and Left move left', WINDOW_PICKER_QML,
+    /case Qt\.Key_Left:\n\s*case Qt\.Key_J:\n\s*picker\._moveSpatial\(-1, 0\)/)
+  match('L and Right move right', WINDOW_PICKER_QML,
+    /case Qt\.Key_Right:\n\s*case Qt\.Key_L:\n\s*picker\._moveSpatial\(1, 0\)/)
+  match('I and Up move up', WINDOW_PICKER_QML,
+    /case Qt\.Key_Up:\n\s*case Qt\.Key_I:\n\s*picker\._moveSpatial\(0, -1\)/)
+  match('K and Down move down', WINDOW_PICKER_QML,
+    /case Qt\.Key_Down:\n\s*case Qt\.Key_K:\n\s*picker\._moveSpatial\(0, 1\)/)
 })
 
 section('AnnotationTools.colorName - the palette name a tool label speaks')
