@@ -1280,10 +1280,18 @@ section('Screenshots completion toast - actions after a non-deferred save')
 // The toast is a waiting notify-send, not a fire-and-forget daemon call: the
 // action keys are the contract with that child, and the two callbacks are the
 // only thing that makes the buttons do anything. A clipboard-only shot keeps
-// its runtime temp until the child answers, then cleans it on expiry.
+// its runtime temp until the child answers, then cleans it on expiry. A second
+// capture is a second notification, so neither call carries a replace id and
+// every waiter lives until its own card is answered.
 group('the toast offers Annotate and Open on the shot it names', () => {
   contains('both action keys are passed to notify-send', SHOTS_QML,
     '"-A", "annotate=Annotate", "-A", "open=Open"')
+  contains('the card is asked to draw the shot itself', SHOTS_QML,
+    '"string:x-vb-preview:" + path')
+  contains('the deadline is the daemon\'s, not the waiter\'s', SHOTS_QML,
+    '"int:x-vb-timeout:" + root.toastTimeoutMs')
+  contains('the toast lifetime is stated once', SHOTS_QML,
+    'readonly property int toastTimeoutMs: 3000')
   contains('annotate opens the editor on that path', SHOTS_QML,
     'if (action === "annotate") root.annotate(path)')
   contains('open hands that path to the default viewer', SHOTS_QML,
@@ -1292,6 +1300,12 @@ group('the toast offers Annotate and Open on the shot it names', () => {
     'const keepForToast = job.config.showNotification === true')
   contains('an unanswered toast removes the temp', SHOTS_QML,
     'else root._discardToastTemp(path)')
+  notContains('a second capture does not replace the first toast', SHOTS_QML,
+    '"-r", "3"')
+  contains('each toast keeps its own waiter', SHOTS_QML,
+    'root._toastProcesses = root._toastProcesses.concat([proc])')
+  contains('a finished waiter leaves the live set', SHOTS_QML,
+    'root._toastProcesses = root._toastProcesses.filter(p => p !== proc)')
 })
 
 section('Screenshots IPC - the optional subtarget is always a string')

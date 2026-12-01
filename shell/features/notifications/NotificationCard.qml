@@ -24,12 +24,16 @@ import "../../common/text/Format.js" as Format
 //
 //   | appicon > app <spacing> <time> |
 //   | <title>                        |
-//   | <body>                 <provided_icon> |
-//   | <buttons>                              |
+//   | <preview> or <body>  <provided_icon> |
+//   | <volume / progress lane>       |
+//   +--------------------------------+
+//   | action 1 | action 2            |  <- the action bar, edge to edge
+//   +--------------------------------+
 //
-// The artwork is taller than a one-line body, and it hangs below the body's
-// own line rather than deciding the body's height: the buttons sit a gap
-// under the text, and the artwork fills the space to their right.
+// The artwork shares the body's row and centers against it. It is taller
+// than a one-line body, so on a short body the artwork is what decides the
+// row's height - but it never pulls the text off its own line, which is the
+// mac-style read: the sentence sits where it would with no image at all.
 Rectangle {
   id: root
 
@@ -60,6 +64,7 @@ Rectangle {
     appIcon: "",
     desktopEntry: "",
     image: "",
+    preview: "",
     clock: "",
     progress: -1,
     vol: -1,
@@ -70,11 +75,6 @@ Rectangle {
     actions: []
   })
   readonly property var shot: (root.entry ? root.entry.snapshot : null) || root._emptyShot
-
-  // The meta line, resolved once per snapshot rather than by two separate reads of
-  // the clock and the sender. One string, always present, so a frame before
-  // `shot` resolves reads "" rather than `undefined`.
-  readonly property string meta: NotificationsLib.metaLine(root.shot.clock, root.shot.appName)
 
   // The link under the pointer, "" when the pointer is on none of them.
   //
@@ -124,11 +124,6 @@ Rectangle {
     ? Ui.mix("background_0", "red", root.urgentMix)
     : Ui.solid("background_0")
 
-  // 2px accent border, lifted on hover. Urgent is red rather than accent, so
-  // urgency stays legible without reading the text.
-  readonly property color baseBorder: root.urgent
-    ? Theme.color("red") : Theme.color("accent")
-
   // Padding, one step below the panel's Ui.m: a card is read at a glance and
   // re-read often, so the air that suits a panel costs a notification a whole
   // line of body. 10 rather than Ui.s because Ui.s (8) put the body flush
@@ -140,41 +135,94 @@ Rectangle {
   // the body in the macOS-style layout. Larger than the app icon above, since
   // it is artwork rather than identity.
   readonly property int providedIconSize: 40
-  // The gap between the card's own blocks (title, meta line, body, buttons). One
-  // property so the card tightens as a whole: at Ui.s the four gaps were 32px of
-  // the card's height for content that is one line each.
+  // The gap between the card's own blocks (title, meta line, body). One
+  // property so the card tightens as a whole: at Ui.s the gaps were 32px of the
+  // card's height for content that is one line each.
   readonly property int gap: 6
 
-  // Whether the artwork reaches into the band the action buttons sit in.
+  // --- the action bar ----------------------------------------------------
   //
-  // The artwork hangs below the body's row, and the buttons start a gap below
-  // that row: an artwork taller than the body text and that gap ends up
-  // beside the buttons as well. The buttons then stop at the artwork's left
-  // edge instead of running under it.
-  readonly property bool artworkBesideButtons:
-    providedIcon.height > bodyRow.height + root.gap
+  // A sender's actions are drawn as one full-width band along the card's foot,
+  // split into equal cells, rather than as standalone buttons in the content.
+  // The old flow sized every button to its own label: two short actions left a
+  // ragged gap in the middle of the card, a long one wrapped onto a second row,
+  // and the spacing then said more about the labels than about the card. Equal
+  // cells say what the list means - these actions are peers - and they end at
+  // the card's own frame instead of floating a button's width inside it.
+  readonly property var actions: {
+    const list = root.shot.actions
+    if (!list) return []
+    const kept = []
+    for (let i = 0; i < list.length; i++) {
+      // An action with no label has nothing to draw and no cell to claim: the
+      // old flow hid it, and a blank segment is the worse answer.
+      if (String(list[i].text) !== "") kept.push(list[i])
+    }
+    return kept
+  }
+  readonly property bool hasActions: root.actions.length > 0
+  // The sender's default activation: a lone action, labelled or not.
+  //
+  // Deliberately not `actions`: that is the list the bar DRAWS, and an action
+  // with no label gets no cell. A lone hidden action is still the sender's
+  // default, and the body click is then the only way to reach it. This is the
+  // one place the card reads the raw list.
+  readonly property var defaultAction: {
+    const list = root.shot.actions
+    return list && list.length === 1 ? list[0] : null
+  }
+  // Tall enough for a label plus the air the card's own padding gives text.
+  readonly property int actionBarHeight: 34
+  // The band's rules. A hairline rather than the card's 2px frame: the frame
+  // is the heavier line, and it is the one that closes the bottom of the band -
+  // which is why the band draws no rule of its own there. A firm tint rather
+  // than a whisper: at 0.16 the rule read as a seam in the background instead
+  // of as a line, and a separator nobody can see is not a separator.
+  readonly property color ruleColor: Ui.tint("foreground_1", 0.4)
 
-  // How tall the body's row is.
-  //
-  // The artwork is taller than a one-line body, and letting it decide the
-  // row's height pushed the action buttons a whole artwork down the card: a
-  // 30px gap between a line of text and the buttons under it, where every
-  // other gap on the card is 6px.
-  //
-  // With buttons under it, the row is as tall as the body text and the
-  // artwork hangs beside the buttons, which the card's height makes room
-  // for. Without buttons there is nothing for the artwork to hang beside -
-  // the volume lane or the progress bar is under the body then, and the
-  // artwork would hang into those - so the row is as tall as the taller of
-  // the two, and the artwork stands in its own band as it did.
-  readonly property int bodyRowHeight: {
-    if (!bodyText.visible) return providedIcon.height
-    if (root.shot.actions.length > 1) return bodyText.height
-    return Math.max(bodyText.height, providedIcon.height)
+  // The bar's own model, a mirror of `actions`. A Repeater over the array
+  // itself would rebuild every cell on each snapshot replacement - a media
+  // player refreshes its notification once a second - which drops the hover
+  // and the press on a button under the pointer for content that did not
+  // move. The pile has a model for the same reason (see NotificationsView).
+  ListModel {
+    id: actionRows
+  }
+
+  onActionsChanged: root._syncActionRows()
+
+  // Mirror `actions` into the bar's model, row-wise, and write only the rows
+  // that actually changed: a content update that leaves the action list alone
+  // must not touch the delegates at all.
+  function _syncActionRows() {
+    const next = root.actions
+    let i = 0
+    for (; i < next.length && i < actionRows.count; i++) {
+      const row = actionRows.get(i)
+      if (row.identifier === next[i].identifier && row.text === next[i].text) continue
+      actionRows.setProperty(i, "identifier", next[i].identifier)
+      actionRows.setProperty(i, "text", next[i].text)
+    }
+    // Rows past the new end go, missing ones come in at the tail: a sender
+    // gives its actions in order and nothing here rearranges them.
+    while (actionRows.count > next.length) actionRows.remove(actionRows.count - 1)
+    for (; i < next.length; i++) {
+      actionRows.append({ identifier: next[i].identifier, text: next[i].text })
+    }
+  }
+
+  // The one door for "run this action": the bar's cells, and the body click
+  // when a single action is the card's default activation. Two pointers, one
+  // intent, so they resolve through the same call and cannot disagree about
+  // what an action is.
+  function _invokeAction(identifier) {
+    if (!root.entry) return false
+    return root.entry.invokeAction(String(identifier))
   }
 
   color: root.fill
   border.width: 2
+  border.color: root.urgent ? Theme.color("red") : Theme.color("accent")
   // Corners follow RoundingPolicy (hypr.decoration.rounding): the card
   // inherits the shell's own decoration rounding, so it never disagrees
   // with it. The pile is a stack of rectangles and the corners are where
@@ -186,25 +234,87 @@ Rectangle {
   // because nothing lays this card out any more: a Column would, and the
   // Column is what cannot carry the slide (see _place). Notifications.yOf
   // reads cardHeight back off the entry to place the cards below. The
-  // eight-line body cap is what stops a corner pile growing to screen height.
-  implicitHeight: body.implicitHeight + 2 * root.padV
+  // six-line body cap is what stops a corner pile growing to screen height.
+  //
+  // The frame is what the content is inset by: `border.width` at the top (the
+  // countdown is drawn ON that border, not in a band of its own) and at the
+  // bottom (where the action bar stops above it). Reserving exactly what the
+  // content column is offset by keeps the countdown's one-pixel overdraw from
+  // growing the card.
+  implicitHeight: body.implicitHeight + 2 * root.padV + root.border.width
+    + (root.hasActions ? actionBar.height + root.border.width : 0)
   height: root.implicitHeight
 
-  // Lifted on hover, from the CARD's own hover rather than a MouseArea's.
-  //
-  // `HoverHandler` rather than `MouseArea.containsMouse`: the content column is
-  // a sibling ABOVE any MouseArea placed here, and it covers the card edge to
-  // edge - every one of its Text items is a hover target of its own. A
-  // MouseArea underneath them therefore only saw the pointer in the gaps
-  // between the text runs, which is why the border lifted when the cursor was
-  // over the padding or the border itself and not when it was over the title.
-  // A HoverHandler on the card is what receives hover for the whole item,
-  // including over its children, so the lift is the whole card.
-  border.color: hover.hovered ? Qt.lighter(root.baseBorder, 1.5) : root.baseBorder
+  readonly property int expiryDuration: root.hasEntry ? root.entry.deadlineMs : 0
+  readonly property real expiryAt: root.expiryDuration > 0
+    ? root.entry.armedAt + root.expiryDuration : 0
+  readonly property bool expiryPaused: Notifications._hoverActive
+  readonly property bool expiryMotion: Notifications.animationsEnabled
+  property real expiryFraction: 0
 
-  Behavior on border.color {
-    enabled: Notifications.animationsEnabled
-    ColorAnim {}
+  function _syncExpiryLine() {
+    expiryTween.stop()
+    const remaining = root._sampleExpiryLine()
+    if (remaining > 0 && root.expiryMotion && !root.expiryPaused) {
+      expiryTween.duration = remaining
+      expiryTween.start()
+    }
+  }
+
+  function _sampleExpiryLine() {
+    if (root.expiryAt <= 0 || root.departing) {
+      root.expiryFraction = 0
+      return 0
+    }
+    const remaining = Math.max(0, root.expiryAt - Notifications._now())
+    root.expiryFraction = Math.min(1, remaining / root.expiryDuration)
+    return remaining
+  }
+
+  onExpiryAtChanged: Qt.callLater(root._syncExpiryLine)
+  onExpiryDurationChanged: Qt.callLater(root._syncExpiryLine)
+  onExpiryPausedChanged: Qt.callLater(root._syncExpiryLine)
+  onExpiryMotionChanged: Qt.callLater(root._syncExpiryLine)
+  onDepartingChanged: Qt.callLater(root._syncExpiryLine)
+
+  // The countdown, flush with the card's top edge: it starts at the very corner
+  // and drains to the right, so its ends sit on the side borders rather than a
+  // rounded corner's inset away from them. `clip` keeps it inside the card's
+  // rectangle; its square ends cover the first few pixels of the top corners,
+  // which is what having no gap to the side borders costs and looks like - the
+  // curve of the frame below them is still the card's own.
+  //
+  // `border.width + 1` tall: the card's border is `border.width` and this is
+  // drawn over it, but the two edges land on fractional device pixels at some
+  // scales, and a 2px line on a 2px border then leaves a sliver of the accent
+  // frame showing along the bottom of the line. The extra pixel covers that
+  // anti-aliased inner edge and is why the card's own height counts the frame
+  // rather than this line.
+  Rectangle {
+    id: expiryLine
+
+    x: 0
+    y: 0
+    width: root.width * root.expiryFraction
+    height: root.border.width + 1
+    visible: root.expiryAt > 0 && !root.departing
+    color: Ui.solid(root.urgent ? "accent" : "red")
+  }
+
+  NumberAnimation {
+    id: expiryTween
+
+    target: root
+    property: "expiryFraction"
+    to: 0
+    easing.type: Easing.Linear
+  }
+
+  Timer {
+    interval: 250
+    repeat: true
+    running: expiryLine.visible && !root.expiryMotion && !root.expiryPaused
+    onTriggered: root._sampleExpiryLine()
   }
 
   // The slide. Two measured facts about this build (Quickshell 0.3.1 / Qt
@@ -295,7 +405,11 @@ Rectangle {
     y: root.slideY
   }
 
-  Component.onCompleted: Qt.callLater(() => { root.entered = true })
+  Component.onCompleted: {
+    root._syncActionRows()
+    Qt.callLater(root._syncExpiryLine)
+    Qt.callLater(() => { root.entered = true })
+  }
 
   // The height this card publishes to the pile. A freshly constructed delegate
   // measures a few pixels short for one frame - the body has not wrapped - and
@@ -324,21 +438,27 @@ Rectangle {
     NumberAnimation { duration: Notifications.motionMs; easing.type: Notifications.motionEasing }
   }
 
-  // The exit drop is this edge, not a fraction of the tween's duration: the
-  // card knows its own live opacity and the controller only needs to hear when
-  // a departing card is visually gone. With motion off the opacity binding is
-  // already 0, so the card leaves at once instead of waiting on a clock.
+  // The exit publishes two edges off the card's own live opacity rather than
+  // off fractions of the tween's duration, because the card is the only thing
+  // that knows how visible it is:
+  //
+  //   - half gone: the card gives its slot up, so the cards after it start
+  //     gliding into the gap while it finishes fading instead of waiting for
+  //     the last frame. Invisible to the user as a step; it is what makes the
+  //     pile close the gap when the exiting card is still half there.
+  //   - gone: the controller drops the entry.
+  //
+  // With motion off the opacity binding is already 0, so both land at once and
+  // the card leaves without waiting on a clock.
   onOpacityChanged: {
-    if (root.departing && root.opacity <= 0.02) Notifications.noteExitDone(root.entry)
+    if (!root.departing) return
+    if (root.opacity <= 0.5) Notifications.noteExitHalfway(root.entry)
+    if (root.opacity <= 0.02) Notifications.noteExitDone(root.entry)
   }
 
-  // Hover is a HoverHandler on the card itself (see border.color), and the two
-  // gestures stay a MouseArea beneath the content so the action buttons and the
-  // reply field still take their own clicks.
-  HoverHandler {
-    id: hover
-  }
-
+  // The card's own click surface, stacked under the action bar: a click on a
+  // cell lands on that cell's MouseArea first, and only a click anywhere else
+  // on the card reaches this one.
   MouseArea {
     anchors.fill: parent
     acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -351,13 +471,12 @@ Rectangle {
         Notifications.dismiss(root.entry ? root.entry.notifId : -1)
         return
       }
-      // A lone action draws no button (see the actions loader below), so the
-      // body click is the only way to reach it - and the one the sender
-      // meant: a single action is the default activation. Falls back to
-      // focusing the sender when the entry is already gone.
-      const acts = root.shot.actions ? root.shot.actions : []
-      if (acts.length === 1 && root.entry
-        && root.entry.invokeAction(String(acts[0].identifier))) return
+      // A lone action is the sender's default activation, so the body click
+      // reaches it as well as its own cell in the action bar. Both pointers go
+      // through `_invokeAction`; the list behind them differs on purpose (see
+      // `defaultAction`). Falls back to focusing the sender when the entry is
+      // already gone.
+      if (root.defaultAction && root._invokeAction(root.defaultAction.identifier)) return
       // The snapshot carries appName, appIcon and desktopEntry, which is the
       // whole of what the matcher reads - so the card never has to hold the
       // live notification to identify its sender.
@@ -386,7 +505,7 @@ Rectangle {
     anchors.top: parent.top
     anchors.leftMargin: root.padH
     anchors.rightMargin: root.padH
-    anchors.topMargin: root.padV
+    anchors.topMargin: root.padV + root.border.width
     spacing: root.gap
 
     // --- header: app icon, app name, time ---
@@ -398,7 +517,10 @@ Rectangle {
     Row {
       width: parent.width
       spacing: root.gap
-      visible: appIcon.visible || appName.visible || time.visible
+      // One fact: the sender asked for no meta line, so the line goes whole -
+      // icon, name and clock - rather than only losing its clock and leaving
+      // the sender's name floating over the title.
+      visible: !root.shot.hideMeta && (appIcon.visible || appName.visible || time.visible)
 
       Image {
         id: appIcon
@@ -437,7 +559,7 @@ Rectangle {
         id: time
 
         anchors.verticalCenter: parent.verticalCenter
-        visible: String(root.shot.clock) !== "" && !root.shot.hideMeta
+        visible: String(root.shot.clock) !== ""
         text: String(root.shot.clock)
         color: Ui.tint("foreground_1", 0.5)
         font.family: Ui.fontFamily
@@ -462,24 +584,54 @@ Rectangle {
       visible: text !== ""
     }
 
+    // --- the preview: the captured frame itself ---
+    //
+    // A hint (`x-vb-preview`, see NotificationsLib.previewOf) rather than the
+    // D-Bus `image-path`, which stays the small artwork beside the body: this
+    // is the thing the notification is ABOUT - a screenshot's own frame - and
+    // it takes the body's place instead of sitting next to it, because the
+    // sender's caption for a screenshot is worth less than the shot.
+    Image {
+      id: preview
+
+      width: parent.width
+      // The height follows the image's own aspect up to a cap: a tall phone
+      // screenshot must not turn one notification into a full-height card.
+      // The 16:9 fallback is the first frames, before the source has loaded
+      // and its implicit size says anything.
+      readonly property real aspect: implicitWidth > 0 && implicitHeight > 0
+        ? implicitHeight / implicitWidth : 9 / 16
+      height: Math.round(Math.min(root.previewMaxHeight, width * aspect))
+      visible: root.hasPreview
+      source: root.previewUrl
+      asynchronous: true
+      retainWhileLoading: true
+      cache: true
+      fillMode: Image.PreserveAspectFit
+      // Decoded at twice the drawn HEIGHT, not the drawn width: the height is
+      // the dimension the cap bounds, so a portrait capture decodes at the
+      // size it is drawn instead of at a 330-wide box it can never fill. Qt
+      // keeps the aspect when only one side is set, so a wide capture gets the
+      // same 2x on its height as a tall one.
+      sourceSize.height: Math.max(1, Math.round(preview.height * 2))
+    }
+
     // --- body: text on the left, provided icon on the right, no gap ---
     Row {
       id: bodyRow
 
       width: parent.width
       spacing: 0
-      visible: bodyText.visible || providedIcon.visible
-      // The row is as tall as the body TEXT, not as tall as the artwork -
-      // see bodyRowHeight for why, and for the one case where the artwork
-      // still decides.
-      height: root.bodyRowHeight
+      visible: bodyText.visible || root.hasProvidedIcon
 
       Text {
         id: bodyText
 
-        width: root.providedImageUrl !== ""
+        width: root.hasProvidedIcon
           ? Math.max(0, parent.width - providedIcon.width) : parent.width
-        visible: String(root.shot.body) !== ""
+        // A preview replaces the body rather than joining it: the card has
+        // one thing to show, and two would only shrink both.
+        visible: String(root.shot.body) !== "" && !root.hasPreview
         text: root.bodyMarkup
         textFormat: Text.RichText
         color: Ui.solid("foreground_1")
@@ -524,12 +676,15 @@ Rectangle {
       Image {
         id: providedIcon
 
-        visible: root.providedImageUrl !== ""
+        // A preview supersedes it: one sender showing the same picture twice,
+        // once as the card's body and once as a stamp under it, is a card
+        // arguing with itself.
+        visible: root.hasProvidedIcon
         source: root.providedImageUrl
         asynchronous: true
         retainWhileLoading: true
         cache: true
-        width: visible ? root.providedIconSize : 0
+        width: root.hasProvidedIcon ? root.providedIconSize : 0
         height: width
         fillMode: Image.PreserveAspectFit
         sourceSize.width: root.providedIconSize * 2
@@ -537,59 +692,11 @@ Rectangle {
       }
     }
 
-    // --- action buttons (under the body) ---
-    //
-    // A flow in the column, not behind a loader. A loader with an explicit
-    // size resizes the item it loaded and drops that item's own height
-    // binding, so a band read off the loaded flow's children froze at
-    // whatever the first layout produced - the flow lays out once at zero
-    // width, before the card's width is known, and puts the buttons on a row
-    // each - and the buttons sat in a band a third taller than they are.
-    //
-    // The flow's own height is the live one: it follows the flow's layout,
-    // whatever width it has. An invisible child is skipped by the column,
-    // spacing included, so a notification with no buttons spends nothing on
-    // them.
-    Flow {
-
-      // The buttons stop at the artwork's left edge when the artwork hangs
-      // beside them (see artworkBesideButtons), so a long action never runs
-      // under the artwork.
-      width: Math.max(0, parent.width
-        - (root.artworkBesideButtons ? root.providedIconSize : 0))
-      height: implicitHeight
-      spacing: root.gap
-      visible: root.shot.actions.length > 1
-
-      Repeater {
-        model: root.shot.actions
-
-        delegate: Button {
-          required property var modelData
-
-          // An action arrives as a pair of strings, which is all the card
-          // draws; the object it came from dies with the notification.
-          label: String(modelData.text)
-          variant: "outline"
-          color: hovered ? Qt.lighter(Ui.solid("background_1"), 1.15) : Ui.solid("background_1")
-          // Denser than the primitive's defaults, for the reason the card's
-          // own padding is: an action sits on a 330px card among one-line
-          // text, where Ui.l per side and a 28px control is more chrome
-          // than the label. padH keeps the width label + 2 * padH.
-          padH: Ui.s
-          implicitHeight: 24
-          animationsEnabled: Notifications.animationsEnabled
-          visible: label !== ""
-          onClicked: root.entry.invokeAction(String(modelData.identifier))
-        }
-      }
-    }
-
     // --- the volume lane ---
     Row {
       width: parent.width
       spacing: root.gap
-      visible: root.shot.vol >= 0
+      visible: root.hasVolumeLane
 
       Icon {
         id: volIcon
@@ -631,7 +738,7 @@ Rectangle {
     Row {
       width: parent.width
       spacing: root.gap
-      visible: root.shot.progress >= 0 && root.shot.vol < 0
+      visible: root.shot.progress >= 0 && !root.hasVolumeLane
 
       ProgressBar {
         id: bar
@@ -659,6 +766,118 @@ Rectangle {
 
   }
 
+  // --- the action bar ---
+  //
+  // Anchored to the card's foot rather than carried by the content column: the
+  // band is the card's, so its fills and its rules reach the frame instead of
+  // stopping at the text's padding. It stops at the frame on all three sides -
+  // the two side borders and the bottom one - which is both what keeps the
+  // frame a closed line around it and what leaves that bottom border as the
+  // line closing the band.
+  Item {
+    id: actionBar
+
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
+    anchors.leftMargin: root.border.width
+    anchors.rightMargin: root.border.width
+    anchors.bottomMargin: root.border.width
+    height: root.actionBarHeight
+    visible: root.hasActions
+
+    // The rule over the band, full width: one that stopped short of the frame
+    // would read as an underline on the body rather than as a section's edge.
+    Rectangle {
+      id: actionBarRule
+
+      width: parent.width
+      height: 1
+      color: root.ruleColor
+    }
+
+    Row {
+      anchors.top: actionBarRule.bottom
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.bottom: parent.bottom
+      spacing: 0
+
+      Repeater {
+        // The mirror, not `root.actions`: the array is a fresh object on every
+        // snapshot replacement and would take every cell with it.
+        model: actionRows
+
+        delegate: Item {
+          id: actionCell
+
+          // An action arrives as a pair of strings, which is all the card
+          // draws; the object it came from dies with the notification.
+          required property string identifier
+          required property string text
+          required property int index
+
+          // Divided by the rows the bar actually repeats over, not by the
+          // sender's raw list: the cells tile the model they are built from,
+          // and this is the window `_syncActionRows` keeps that model equal to.
+          width: actionBar.width / Math.max(1, actionRows.count)
+          height: parent.height
+
+          // Hover is a handler and the click is a plain MouseArea: the pile
+          // freezes every deadline while the pointer is anywhere in it, and
+          // that is a HoverHandler on the pile - so the cell must not be an
+          // item that accepts the hover and takes it off the way down.
+          Rectangle {
+            anchors.fill: parent
+            color: cellMouse.pressed ? Ui.tint("accent", 0.14)
+              : cellHover.hovered ? Ui.tint("accent", 0.08) : "transparent"
+
+            Behavior on color {
+              enabled: Notifications.animationsEnabled
+              ColorAnim {}
+            }
+          }
+
+          // The wall between two cells, on the leading edge of every cell but
+          // the first: N actions draw N-1 lines, and the band's ends have the
+          // card's own side borders instead.
+          Rectangle {
+            width: actionCell.index === 0 ? 0 : 1
+            height: parent.height
+            color: root.ruleColor
+          }
+
+          Text {
+            anchors.fill: parent
+            anchors.leftMargin: root.padH
+            anchors.rightMargin: root.padH
+            verticalAlignment: Text.AlignVCenter
+            horizontalAlignment: Text.AlignHCenter
+            text: actionCell.text
+            color: Ui.solid("foreground_0")
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontM
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+          }
+
+          MouseArea {
+            id: cellMouse
+
+            anchors.fill: parent
+            onClicked: root._invokeAction(actionCell.identifier)
+          }
+
+          HoverHandler {
+            id: cellHover
+
+            cursorShape: Qt.PointingHandCursor
+          }
+        }
+      }
+    }
+  }
+
   // The app's own identity icon (never the sender's artwork, which is shown on
   // the right of the body). "" when nothing resolves.
   readonly property string appIconUrl: {
@@ -668,13 +887,36 @@ Rectangle {
     return AppIcons.url(String(root.shot.appName), "", tone)
   }
 
+  // A path from a hint, as a URL an Image can load. Hints carry paths
+  // (`notify-send -h string:...:/tmp/shot.png`) and never a scheme of their
+  // own, whereas a sender is free to send a real URL instead.
+  function _urlOf(path) {
+    const p = String(path ?? "")
+    if (p === "") return ""
+    return p.indexOf(":") > 0 ? p : "file://" + p
+  }
+
   // The artwork a sender provides (`shot.image`), shown on the right of the
   // body. "" when the sender sent none.
-  readonly property string providedImageUrl: {
-    const image = String(root.shot.image)
-    if (image === "") return ""
-    return image.indexOf(":") > 0 ? image : "file://" + image
-  }
+  readonly property string providedImageUrl: root._urlOf(root.shot.image)
+  // Whether that artwork shares the body's row: the sender provided one and a
+  // preview is not standing in for the body. The icon's visibility and width,
+  // the text's width and the row's visibility all read this one fact, so a
+  // preview cannot leave the text reserving a column for an icon it hides.
+  readonly property bool hasProvidedIcon: root.providedImageUrl !== "" && !root.hasPreview
+
+  // The image the sender asked the card to draw AS its body, "" when none.
+  // The screenshots toast is the caller: a 40px thumbnail beside a line of
+  // text is the wrong size for the thing the notification announces.
+  readonly property string previewUrl: root._urlOf(root.shot.preview)
+  readonly property bool hasPreview: root.previewUrl !== ""
+  // Whether the volume lane is the notification's lane. The generic progress
+  // bar takes the row only when the volume lane declines it, so both lanes read
+  // this property instead of each spelling the priority rule out again.
+  readonly property bool hasVolumeLane: root.shot.vol >= 0
+  // The tallest a preview may draw: wide enough to recognise a capture,
+  // short enough that one notification cannot fill the pile.
+  readonly property int previewMaxHeight: 180
 
   // `shot.iconColor` paints the appIcon leg only, and within that leg only the
   // glyph the shell ships itself: AppIcons threads the tone into Icons.url and

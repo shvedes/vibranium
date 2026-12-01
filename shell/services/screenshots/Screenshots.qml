@@ -62,6 +62,12 @@ Singleton {
   }
   readonly property bool saveToDisk: root.autoAnnotate || root._saveSetting
   readonly property bool showNotification: Settings.value("shell.screenshots.showNotification") !== false
+  // How long a completion toast lives. One number, because the action toast
+  // and the plain toast must agree about it: the action toast hands it to the
+  // daemon (`x-vb-timeout`) with `-t 0` so the waiting client has no clock of
+  // its own, while the plain toast, which has no waiter, still passes it as
+  // `-t`. Two readers, one owner.
+  readonly property int toastTimeoutMs: 3000
   readonly property bool autoAnnotate: Settings.value("shell.screenshots.autoAnnotate") === true
   readonly property bool captureCursor: Settings.value("shell.screenshots.captureCursor") === true
   readonly property var _lockState: Bus.latest("lockscreen.state")
@@ -107,9 +113,12 @@ Singleton {
   property var _mkdirProcess: null
   property var _startupProcess: null
   property var _sourceStatProcess: null
-  // The waiting notify-send child behind the completion toast. Held so a
-  // replacement can retire it and so QML GC cannot take a live waiter.
-  property var _toastProcess: null
+  // The waiting notify-send children behind the completion toasts, one per
+  // toast. An array rather than one slot because a second capture gets its own
+  // notification instead of replacing the first, so the earlier waiter is
+  // still live and still owes its own shot's action. Also keeps QML GC from
+  // taking a live waiter.
+  property var _toastProcesses: []
   property var _copyProcesses: []
   property int _jobSeq: 0
   property int _activeJob: 0
@@ -2430,34 +2439,45 @@ Singleton {
   // until a button is clicked) and prints the chosen action name on stdout.
   // The process is the notification's only listener - no notification id or
   // D-Bus subscription is involved - and its stdout is read after it exits.
+  //
+  // The shot itself rides along under `x-vb-preview`, and the card draws it in
+  // place of the body text: a capture is recognised by its frame, not by the
+  // line saying where it went.
+  //
+  // No `-r`: every capture is its own notification, so a second toast stacks
+  // under the first instead of rewriting the first one's picture, buttons and
+  // deadline in place. The waiters are therefore kept per toast - the earlier
+  // child still owns the earlier card, and clicking either one acts on the
+  // shot that card shows.
   function _notifyActions(summary, body, path) {
-    const argv = ["notify-send", "-r", "3", "-t", "3000", "-a", "Screenshots",
-      "-A", "annotate=Annotate", "-A", "open=Open", summary, body]
-    if (root._toastProcess !== null) {
-      const old = root._toastProcess
-      root._toastProcess = null
-      // The old waiter is listening on the same replace id; terminating it is
-      // what keeps the new toast's click from also firing the old shot.
-      try { old.running = false } catch (e) {}
-      try { old.destroy() } catch (e) {}
-    }
+    // `-t 0` and `x-vb-timeout` are one decision, and the reason is a pause. A
+    // waiting notify-send bounds its own wait with `-t` and exits at that mark
+    // ("Wait timeout expired") whatever the daemon does with the notification,
+    // so a 3000ms client timer here would kill the only listener for these two
+    // buttons while a hovered card is still on screen with them looking live.
+    // With no timer the child waits for the close, and the hint names the
+    // 3000ms deadline the daemon keeps instead - a deadline that pauses with
+    // the pointer, which is the whole point of moving it there.
+    const argv = ["notify-send", "-t", "0", "-a", "Screenshots",
+      "-A", "annotate=Annotate", "-A", "open=Open",
+      "-h", "string:x-vb-preview:" + path,
+      "-h", "int:x-vb-timeout:" + root.toastTimeoutMs, summary, body]
     const proc = jobComp.createObject(root, { command: argv })
     if (proc === null) {
       root._discardToastTemp(path)
       root._daemonNotify(summary, body, "Screenshots")
       return
     }
-    root._toastProcess = proc
+    root._toastProcesses = root._toastProcesses.concat([proc])
     proc.exited.connect(() => {
-      if (root._toastProcess !== proc) {
-        proc.destroy()
-        return
-      }
+      // Each child is its own toast's listener: take this one out of the live
+      // set and answer for the shot it was started for, whatever the other
+      // toasts are doing.
+      root._toastProcesses = root._toastProcesses.filter(p => p !== proc)
       let action = ""
       try {
         action = proc.stdout ? String(proc.stdout.text || "").trim() : ""
       } catch (e) {}
-      root._toastProcess = null
       proc.destroy()
       if (action === "annotate") root.annotate(path)
       else if (action === "open") Exec.run(["xdg-open", path])
@@ -2514,9 +2534,11 @@ Singleton {
     proc.running = true
   }
 
+  // Fire-and-forget for the paths with nothing to click (auto-annotate and
+  // failures). No `-r` here either: one call, one notification.
   function _daemonNotify(summary, body, appName = "Vibranium") {
-    Exec.run(["notify-send", "-r", "3", "-t", "3000", "-a", appName,
-      summary, body])
+    Exec.run(["notify-send", "-t", String(root.toastTimeoutMs),
+      "-a", appName, summary, body])
   }
 
   // The single loud-failure path. Every stage that cannot recover funnels

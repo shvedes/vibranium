@@ -224,12 +224,7 @@ LayerSurface {
 
     // Hovering the pile freezes every card's deadline.
     //
-    // `HoverHandler` on the PILE rather than on each card, for the reason the
-    // card's own hover is also a handler: a pointer anywhere in the pile is
-    // inside one item, so the answer to "is the pile hovered" is one question
-    // asked once, and it stays true across the gap between two cards, where a
-    // per-card handler would report nothing at all. A card's own border lift is
-    // per-card and stays that way.
+    // The pile's hover handler covers both cards and the gaps between them.
     //
     // It does not interfere with the cards' clicks: a handler takes hover
     // without accepting the pointer, and the input region is the pile's own

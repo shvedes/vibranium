@@ -60,6 +60,12 @@ QtObject {
   // the entry when the fade lands, which is what lets the rest of the pile
   // slide into the gap instead of jumping.
   property bool leaving: false
+  // True once the card is half-way through its exit fade and has given its slot
+  // back to the pile while it finishes disappearing. The layout walk stops
+  // counting this entry's height at that edge, so the cards after it glide into
+  // the gap during the second half of the fade instead of after it. Written only
+  // by Notifications.noteExitHalfway.
+  property bool vacating: false
   // True once a synchronous replace tag has retired this entry. Set by the
   // controller before the entry is removed from `_tracked`: the entry is
   // already out of the pile, so its `closed` handler must not write history
@@ -93,6 +99,7 @@ QtObject {
     appIcon: "",
     desktopEntry: "",
     image: "",
+    preview: "",
     clock: "",
     progress: -1,
     vol: -1,

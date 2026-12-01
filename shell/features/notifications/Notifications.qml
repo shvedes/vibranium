@@ -383,13 +383,16 @@ Singleton {
     // there is nothing else that would destroy it if a notification were
     // somehow never closed.
     // Pin decision is frozen here, from the deadline the daemon actually
-    // armed: critical urgency and an expire_timeout of 0 both answer 0. A
-    // replacement can rewrite the hints later without moving the card (see
-    // onEntryChanged), so it never revisits this answer.
-    const noDeadline = NotificationsLib.timeoutMs(
+    // armed: critical urgency and an expire_timeout of 0 both answer 0, and so
+    // does a deadline the sender named itself (`x-vb-timeout`, see
+    // NotificationsLib.deadlineMs). A replacement can rewrite the hints later
+    // without moving the card (see onEntryChanged), so it never revisits this
+    // answer.
+    const noDeadline = NotificationsLib.deadlineMs(
       notification.expireTimeout,
       notification.urgency === NotificationUrgency.Critical,
-      root.defaultTimeoutMs) === 0
+      root.defaultTimeoutMs,
+      notification.hints) === 0
     // A full pile of pinned cards has no slot to give. The newcomer waits in
     // overflow instead of displacing a card the user asked to keep; a full
     // pile with any transient still on it can drop that transient instead.
@@ -532,6 +535,28 @@ Singleton {
     }
   }
 
+  // The card is half-way through its exit fade: it is still drawn, but it no
+  // longer holds the slot, so the cards after it glide into the gap during the
+  // second half of the fade rather than after it. The card publishes this off
+  // its own live opacity, like the drop below, because the pixels are the only
+  // honest measure of "half gone".
+  //
+  // Only at a top dock: there the cards after the departing one close the gap by
+  // their own y, whereas at a bottom dock the box's height animation already
+  // carries them, and giving the slot up early would put two tweens on the same
+  // pixels. A card with nothing after it has no gap to close, so it keeps its
+  // slot and lets the box shrink when it is actually dropped.
+  function noteExitHalfway(entry): void {
+    if (!entry || !entry.leaving || entry.vacating) return
+    if (!root.atTop) return
+    const order = root.pile
+    const at = order.indexOf(entry)
+    if (at < 0 || at >= order.length - 1) return
+    entry.vacating = true
+    root._bumpGeom()
+    root._ensureGeom()
+  }
+
   // The card's fade reached its visible end. Drop that entry on its own edge;
   // the fallback below is only for a card that never published one. When the
   // card that armed the ceiling lands here, clear the token and disarm the
@@ -583,12 +608,14 @@ Singleton {
   //
   // The deadline policy in one place. `expireTimeout` is milliseconds; urgency
   // wins outright, because a critical notification is persistent by
-  // definition, and the arming time is stamped here so a replacement is one
-  // assignment away from restarting the clock.
+  // definition, and the sender's own `x-vb-timeout` hint outranks the D-Bus
+  // figure (see NotificationsLib.deadlineMs). The arming time is stamped here
+  // so a replacement is one assignment away from restarting the clock.
   function _arm(entry) {
     const n = entry && entry.alive ? entry.notif : null
-    entry.deadlineMs = NotificationsLib.timeoutMs(
-      n ? n.expireTimeout : -1, entry.critical, root.defaultTimeoutMs)
+    entry.deadlineMs = NotificationsLib.deadlineMs(
+      n ? n.expireTimeout : -1, entry.critical, root.defaultTimeoutMs,
+      n ? n.hints : null)
     // In the deadline clock, not wall time: a card re-armed under the pointer
     // gets its full length from the moment the pointer leaves, which is the
     // same answer every other card gets.
@@ -620,7 +647,7 @@ Singleton {
   // the pile and expiring all read the same instant and a pause needs no
   // per-entry bookkeeping at either end.
   function _now() {
-    return Date.now() - root._pausedTotalMs - (root._hoverActive ? Date.now() - root._pausedSinceMs : 0)
+    return (root._hoverActive ? root._pausedSinceMs : Date.now()) - root._pausedTotalMs
   }
 
   // The whole pile's earliest remaining deadline, armed on one timer. A timer
@@ -990,6 +1017,10 @@ Singleton {
       appIcon: String(n.appIcon ?? ""),
       desktopEntry: String(n.desktopEntry ?? ""),
       image: String(n.image ?? ""),
+      // The image the sender asked the card to draw as its body
+      // (`x-vb-preview`), "" for none. Copied as a value like every other
+      // field here, so the card can still draw it during its exit fade.
+      preview: NotificationsLib.previewOf(n.hints),
       urgency: Number(n.urgency),
       expireTimeout: Number(n.expireTimeout),
       arrivedAt: entry.arrivedAt,

@@ -99,6 +99,26 @@ group('the flag hides, through the same lenient reading', () => {
 })
 
 // ---------------------------------------------------------------------------
+section('previewOf - the image drawn as the notification body, or ""')
+// The screenshots toast names its own capture here. It is a different slot
+// from the D-Bus image-path, which stays the small artwork beside the body.
+group('nothing to read is no preview', () => {
+  eq('null hints', NL.previewOf(null), '')
+  eq('empty hints', NL.previewOf({}), '')
+  eq('a non-object', NL.previewOf(42), '')
+  eq('an unrelated hint', NL.previewOf({ 'x-vb-vol': 42 }), '')
+  eq('the D-Bus image hint is a different slot', NL.previewOf({ image: '/tmp/a.png' }), '')
+  eq('a non-string is not an image', NL.previewOf({ 'x-vb-preview': 7 }), '')
+  eq('blank is no image', NL.previewOf({ 'x-vb-preview': '   ' }), '')
+})
+
+group('a path is returned trimmed', () => {
+  eq('a path', NL.previewOf({ 'x-vb-preview': '/tmp/shot.png' }), '/tmp/shot.png')
+  eq('padded', NL.previewOf({ 'x-vb-preview': '  /tmp/shot.png ' }), '/tmp/shot.png')
+  eq('a file URL', NL.previewOf({ 'x-vb-preview': 'file:///tmp/shot.png' }), 'file:///tmp/shot.png')
+})
+
+// ---------------------------------------------------------------------------
 section('volIconFor / volDimTiersFor - the island thirds')
 // ---------------------------------------------------------------------------
 group('the icon follows silence and mute', () => {
@@ -286,6 +306,31 @@ group('the offsets are the stack of card heights and gaps', () => {
   eq('a null card takes its gap but writes no offset', Object.keys(NL.pileGeometry([null, { notifId: 6, cardHeight: 8 }], 4).byId), ['6'])
 })
 
+group('a vacating card frees its slot before it is gone', () => {
+  const g = NL.pileGeometry([
+    { notifId: 1, cardHeight: 40, vacating: true },
+    { notifId: 2, cardHeight: 25 },
+  ], 6)
+  eq('the fading card keeps its own place', g.byId[1], 0)
+  eq('the card after it starts at the freed slot', g.byId[2], 0)
+  eq('the box still holds the fading card', g.total, 40)
+})
+
+group('a vacating card never shortens the box past a drawn card', () => {
+  const mid = NL.pileGeometry([
+    { notifId: 1, cardHeight: 100, vacating: true },
+    { notifId: 2, cardHeight: 20 },
+  ], 6)
+  eq('the taller fading card sets the height', mid.total, 100)
+  eq('the survivor is at the top', mid.byId[2], 0)
+  const last = NL.pileGeometry([
+    { notifId: 1, cardHeight: 25 },
+    { notifId: 2, cardHeight: 100, vacating: true },
+  ], 6)
+  eq('a vacating last card still holds the box', last.total, 131)
+  eq('and the card before it did not move', last.byId[1], 0)
+})
+
 section('entryById / pileSummaries - the tracked and drawn lookups')
 group('entryById resolves a server id, never NaN', () => {
   const tracked = [{ notifId: 3, summary: 'a' }, { notifId: '7', summary: 'b' }]
@@ -307,6 +352,29 @@ group('pileSummaries reads the drawn order', () => {
   eq('an empty pile', NL.pileSummaries([]), [])
   eq('a non-array pile', NL.pileSummaries(null), [])
   eq('a numeric summary is stringified', NL.pileSummaries([{ snapshot: { summary: 7 } }]), ['7'])
+})
+
+section('deadlineMs - the sender\'s own deadline, x-vb-timeout')
+// A client that waits for an action (`notify-send -A`) bounds its wait by the
+// D-Bus expire_timeout and exits at that mark, so a hover pause leaves a card
+// whose buttons have nobody left to answer them. The hint moves the deadline
+// onto the daemon's clock, which pauses; `-t 0` removes the client's timer.
+group('a positive hint is the deadline', () => {
+  eq('an int', NL.deadlineMs(0, false, 5000, { 'x-vb-timeout': 3000 }), 3000)
+  eq('a numeric string reads too', NL.deadlineMs(0, false, 5000, { 'x-vb-timeout': '3000' }), 3000)
+  eq('the hint beats the D-Bus figure', NL.deadlineMs(600000, false, 5000, { 'x-vb-timeout': 3000 }), 3000)
+})
+
+group('without a hint the ordinary policy answers', () => {
+  eq('the D-Bus figure', NL.deadlineMs(4000, false, 5000, {}), 4000)
+  eq('the server default for -1', NL.deadlineMs(-1, false, 5000, { 'x-vb-timeout': 0 }), 5000)
+  eq('0 never expires', NL.deadlineMs(0, false, 5000, null), 0)
+  eq('an unreadable hint is no hint', NL.deadlineMs(0, false, 5000, { 'x-vb-timeout': 'soon' }), 0)
+  eq('a negative hint is no hint', NL.deadlineMs(0, false, 5000, { 'x-vb-timeout': -5 }), 0)
+})
+
+group('critical urgency is persistent whatever the hint says', () => {
+  eq('the hint does not outrank urgency', NL.deadlineMs(0, true, 5000, { 'x-vb-timeout': 3000 }), 0)
 })
 
 finish()

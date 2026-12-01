@@ -1,12 +1,11 @@
 // Pure policy for the notification daemon: the timeout rule, the progress
-// hint, the icon tone hint, the meta line, the clock, and the two orderings
+// hint, the icon tone hint, the clock, and the two orderings
 // a pile is built from. No Qt and no Quickshell imports, so every rule here is
 // unit-drivable without a QML engine; Notifications.qml owns the objects these
 // functions are asked about and nothing in this file owns one.
 .pragma library
 
 .import "../../common/math/Range.js" as Range
-.import "../../common/text/StringUtils.js" as SU
 .import "../../common/text/Clock.js" as ClockFmt
 .import "../../common/theme/DeviceIcons.js" as DeviceIcons
 .import "../../common/collections/StoreGuards.js" as StoreGuards
@@ -79,6 +78,44 @@ function timeoutMs(expireTimeout, isCritical, defaultMs) {
   if (raw < 0) return server
   if (raw === 0) return NO_TIMEOUT
   return raw
+}
+
+// The deadline the daemon should hold a notification for, as the SENDER asked
+// for it, independent of the D-Bus `expire_timeout`.
+//
+// `x-vb-timeout` exists for the one client shape a paused deadline breaks: a
+// client that BLOCKS waiting for an action (`notify-send -A`) bounds that wait
+// with its own `expire_timeout` and exits at that mark whether or not the
+// daemon kept the notification open. A hover pause is exactly a daemon that
+// keeps it open past that mark, so the card and its buttons outlive the
+// process the click is supposed to reach, and the click lands on nothing. A
+// sender that needs its buttons to survive a pause sends `-t` 0 - never
+// expire, so the client waits with no timer of its own - and names the
+// deadline it wants the daemon to keep here.
+//
+// Milliseconds, like every deadline in this file. A non-positive or unreadable
+// value is no hint at all, so a notification without one is armed exactly the
+// way it was before the hint existed.
+function timeoutHintOf(hints) {
+  if (!hints || typeof hints !== "object") return NO_TIMEOUT
+  const raw = hints["x-vb-timeout"]
+  if (raw === undefined || raw === null) return NO_TIMEOUT
+  // A string is read as well as an int: the same hint can arrive through
+  // `-h string:x-vb-timeout:3000` when a caller has only the string form.
+  const n = Number(raw)
+  if (!isFinite(n) || n <= 0) return NO_TIMEOUT
+  return n
+}
+
+// What the daemon actually arms: the sender's own figure about the daemon's
+// clock when it sent one, and the ordinary timeout policy otherwise. Critical
+// urgency wins over both, for the reason it wins over the D-Bus figure in
+// timeoutMs - a critical notification is persistent by definition.
+function deadlineMs(expireTimeout, isCritical, defaultMs, hints) {
+  if (isCritical === true) return NO_TIMEOUT
+  const hinted = timeoutHintOf(hints)
+  if (hinted > 0) return hinted
+  return timeoutMs(expireTimeout, isCritical, defaultMs)
 }
 
 // The progress fraction in [0, 1], or NO_PROGRESS when the notification
@@ -203,7 +240,24 @@ function iconColorOf(hints) {
   return raw.trim()
 }
 
-
+// The image a sender wants drawn as the notification's BODY, or "" for none.
+//
+// A different hint from the D-Bus `image-path`, which the card draws small
+// beside the body as the sender's artwork. `x-vb-preview` is the thing the
+// notification is ABOUT - a screenshot's own frame - and it takes the body's
+// place rather than sitting next to it: at 330px wide the card can show enough
+// of a capture to recognise it, and a 40px copy of it would be a stamp of a
+// picture rather than a preview of one.
+//
+// A path (or any loadable URL) as a string, like iconColorOf: the hint is
+// declared as a string on the wire (`-h string:x-vb-preview:/tmp/shot.png`),
+// and anything else under that name is not an image.
+function previewOf(hints) {
+  if (!hints || typeof hints !== "object") return ""
+  const raw = hints["x-vb-preview"]
+  if (typeof raw !== "string") return ""
+  return raw.trim()
+}
 
 // The synchronous replace tag a notification carries, or "" for none.
 //
@@ -235,48 +289,11 @@ function replaceTagOf(hints) {
   return ""
 }
 
-// The separator between the two parts of the meta line, and the spaces that
-// clear it.
-//
-// A hyphen, at the line's own size and the line's own color, because it is a
-// separator rather than punctuation: it says the time and the sender are two
-// fields of one card, and it has no business being more visible than either of
-// them. A glyph given its own size and color reads as a third thing on the
-// line, which is the opposite of what a separator is for - and a mark set off
-// the baseline by its own box is not aligned with the words it sits between.
-//
-// One Text draws the whole line, which is only possible because the separator is
-// typographically indistinguishable from the words around it: the card's other
-// fields are PlainText, so joining the parts into one string cannot put
-// StyledText between a sender's name and the rest.
-const META_SEPARATOR = " - "
-
-// The card's meta line as one string: "<time> - from <app>", time first.
-//
-// The separator is inserted between what is actually there rather than around
-// both parts blindly: a notification with no app name keeps the clock alone, one
-// with no recorded arrival keeps `from <app>` alone, and neither keeps nothing -
-// so no card ever draws a hyphen between two absent halves. The card reads "" as
-// "draw no line".
-//
-// `textFormat: PlainText` on the card means these are literal characters, so
-// trimming is what keeps a padded sender name from reading as a wider gap
-// around the separator.
-function metaLine(clock, appName) {
-  const time = SU.textOf(clock).trim()
-  const app = SU.textOf(appName).trim()
-  const parts = []
-  if (time !== "") parts.push(time)
-  if (app !== "") parts.push("from " + app)
-  return parts.join(META_SEPARATOR)
-}
-
 // The card's clock, canonicalized in common/text/Clock.js so the card
 // and the bar clock share one format instead of two that look alike.
 function clockLabel(atMs, use12h) {
   return ClockFmt.clockLabel(atMs, use12h)
 }
-
 
 // The array unchanged. Index 0 is the oldest, which is the order the
 // controller stores every notification in, and this function names that
@@ -345,18 +362,30 @@ function pinnedPileOrder(entries, atTop) {
 // stack's own height. One walk per pile version - the caller caches the
 // result and rebuilds it only when a card arrives, leaves, or reports a new
 // height, because the walk is the whole of the layout question.
+//
+// A `vacating` card is one that is still drawn but has given its slot up: it
+// keeps its own offset (so it does not jump while it fades) and stops taking
+// space in the walk, so the cards after it move into that space. `drawn` is
+// the lowest edge any card still reaches; the box is never shorter than that,
+// because a pile that shrank out from under a card still on screen would be
+// lying about its own geometry.
 function pileGeometry(cards, spacing) {
   const list = Array.isArray(cards) ? cards : []
   const gap = Number(spacing)
   const step = isFinite(gap) ? gap : 0
   const byId = {}
   let y = 0
+  let drawn = 0
   for (let i = 0; i < list.length; i++) {
     const e = list[i]
+    const h = Number(e ? e.cardHeight : 0) || 0
     if (e) byId[Number(e.notifId)] = y
-    y += (Number(e ? e.cardHeight : 0) || 0) + step
+    if (y + h > drawn) drawn = y + h
+    if (e && e.vacating) continue
+    y += h + step
   }
-  return { byId: byId, total: list.length === 0 ? 0 : y - step }
+  const stack = list.length === 0 ? 0 : y - step
+  return { byId: byId, total: drawn > stack ? drawn : stack }
 }
 
 // One tracked entry by notification id, or null. The id is the server id,

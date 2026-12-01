@@ -65,7 +65,7 @@ t_contains "and compares it with the Critical urgency" "=== NotificationUrgency.
 # The live read is the one that answers "not urgent" for the length of the
 # exit fade, so its absence is the assertion rather than a detail.
 t_not_contains "the card does not read the live urgency" "entry.critical" "$CARD_SRC"
-t_contains "the border reads the same urgent flag" "readonly property color baseBorder: root.urgent" "$CARD_SRC"
+t_contains "the border reads the same urgent flag" 'border.color: root.urgent ? Theme.color("red") : Theme.color("accent")' "$CARD_SRC"
 
 t_section "the snapshot carries the urgency, so the field always exists"
 

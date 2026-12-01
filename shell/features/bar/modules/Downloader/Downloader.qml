@@ -417,13 +417,18 @@ BarModule {
     return ""
   }
 
-  // The completion card carries Open and Dismiss. Two actions are what make
-  // the card draw buttons at all - the shell treats a lone action as the whole
-  // card - and the sender blocks until the click, printing the chosen action
-  // on stdout. The waiter is a plain Process rather than a registry job, the
-  // same wiring the update-available card uses: the click channel is the
-  // child's stdout, and nothing else here needs a job lifetime. The timeout is
-  // generous because the card has to stay clickable, not just visible.
+  // The completion card carries Open and Dismiss, one cell each in the card's
+  // action bar, and the sender blocks until the click, printing the chosen
+  // action on stdout. The waiter is a plain Process rather than a registry
+  // job, the same wiring the update-available card uses: the click channel is
+  // the child's stdout, and nothing else here needs a job lifetime. The
+  // timeout is generous because the card has to stay clickable, not just
+  // visible - and it is the DAEMON's, not the child's: a waiting notify-send
+  // bounds its own wait with `-t` and exits at that mark even while a hovered
+  // card is still on screen, which leaves its buttons pointing at a process
+  // that has already gone. `-t 0` takes the child's timer away and
+  // `x-vb-timeout` hands the same 30s to the daemon, whose clock pauses with
+  // the pointer.
   //
   // force is the background path's answer to the island gate: a middle-click
   // download is announced even if the card was opened while it ran.
@@ -440,7 +445,8 @@ BarModule {
     if (openWaiter.running) return
     root._openTarget = path
     openWaiter.command = ["notify-send", "-a", "Vibranium", "-u", "normal",
-      "-t", "30000", "-A", "open=Open", "-A", "dismiss=Dismiss",
+      "-t", "0", "-A", "open=Open", "-A", "dismiss=Dismiss",
+      "-h", "int:x-vb-timeout:30000",
       "Downloader", String(body)]
     openWaiter.running = true
   }
