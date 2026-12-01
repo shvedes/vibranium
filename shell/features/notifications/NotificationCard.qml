@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQml
 import QtQuick
+import QtQuick.Shapes
 import Quickshell.Services.Notifications
 import qs.common
 import qs.features.notifications
@@ -277,28 +278,78 @@ Rectangle {
   onExpiryMotionChanged: Qt.callLater(root._syncExpiryLine)
   onDepartingChanged: Qt.callLater(root._syncExpiryLine)
 
-  // The countdown, flush with the card's top edge: it starts at the very corner
-  // and drains to the right, so its ends sit on the side borders rather than a
-  // rounded corner's inset away from them. `clip` keeps it inside the card's
-  // rectangle; its square ends cover the first few pixels of the top corners,
-  // which is what having no gap to the side borders costs and looks like - the
-  // curve of the frame below them is still the card's own.
+  // The countdown, flush with the card's top border: it starts at the top-left
+  // border start and drains to the right.
   //
-  // `border.width + 1` tall: the card's border is `border.width` and this is
-  // drawn over it, but the two edges land on fractional device pixels at some
-  // scales, and a 2px line on a 2px border then leaves a sliver of the accent
-  // frame showing along the bottom of the line. The extra pixel covers that
-  // anti-aliased inner edge and is why the card's own height counts the frame
-  // rather than this line.
-  Rectangle {
+  // One QtQuick.Shapes element on the card's own border band - no overlay, no
+  // mask. `strokeWidth` is exactly `border.width`, the same band the card's
+  // border occupies, so the line never overdraws onto the notification body
+  // and never changes the card's height; `root.border.color` is the same
+  // color the border uses. The recolored segment sits on the border centerline
+  // inset by `border.width / 2`, so its width matches the border's. `_endBlend`
+  // fades the countdown color into the border color over a few pixels at both
+  // ends (`strokeGradient`), meeting the continuing border without a hard seam.
+  Shape {
     id: expiryLine
 
-    x: 0
-    y: 0
-    width: root.width * root.expiryFraction
-    height: root.border.width + 1
-    visible: root.expiryAt > 0 && !root.departing
-    color: Ui.solid(root.urgent ? "accent" : "red")
+    anchors.fill: parent
+    visible: root.expiryAt > 0 && !root.departing && root.expiryFraction > 0
+
+    readonly property real _borderWidth: root.border.width
+    readonly property real _inset: root.border.width / 2
+    readonly property real _cornerRadius: Math.max(0, root.radius - root.border.width / 2)
+    // Seamless end blending only on rounded cards; square borders keep harsh joints.
+    readonly property bool _fadeEnds: root.radius > 0
+    // Rounded cards recolor the straight top segment plus the corner arc;
+    // square cards recolor the whole inside top bar with harsh joints.
+    readonly property real _lineLength: root.radius > 0
+      ? (width - 2 * root.radius) * root.expiryFraction
+      : (width - 2 * expiryLine._inset) * root.expiryFraction
+    readonly property color _lineColor: Ui.solid(root.urgent ? "accent" : "red")
+
+    ShapePath {
+      id: expiryPath
+
+      strokeColor: expiryLine._lineColor
+      strokeWidth: expiryLine._borderWidth
+      fillColor: "transparent"
+      capStyle: ShapePath.FlatCap
+      joinStyle: ShapePath.RoundJoin
+
+      // Follow the border's curve at the left start, then run straight along
+      // the top border; `_endBlend` fades at both ends, and the recolored arc
+      // meets the continuing border at the corner.
+      PathMove { x: expiryLine._inset; y: expiryLine._inset + expiryLine._cornerRadius }
+      PathArc {
+        x: expiryLine._inset + expiryLine._cornerRadius
+        y: expiryLine._inset
+        radiusX: expiryLine._cornerRadius
+        radiusY: expiryLine._cornerRadius
+      }
+      PathLine {
+        x: expiryLine._inset + expiryLine._cornerRadius + expiryLine._lineLength
+        y: expiryLine._inset
+      }
+
+      // Seamless joints: blend countdown color into border color at both ends.
+      strokeGradient: LinearGradient {
+        x1: expiryLine._inset
+        y1: expiryLine._inset + expiryLine._cornerRadius
+        x2: expiryLine._inset + expiryLine._cornerRadius + expiryLine._lineLength
+        y2: expiryLine._inset
+
+        GradientStop { position: 0; color: expiryLine._fadeEnds ? root.border.color : expiryLine._lineColor }
+        GradientStop { position: expiryPath._endBlend; color: expiryLine._lineColor }
+        GradientStop { position: 1 - expiryPath._endBlend; color: expiryLine._lineColor }
+        GradientStop { position: 1; color: expiryLine._fadeEnds ? root.border.color : expiryLine._lineColor }
+      }
+
+      // Blend width in position units; a short line blends over its half.
+      readonly property real _endBlend: expiryPath._endBlendPx > 0 && expiryLine._fadeEnds
+        && (expiryLine._cornerRadius + expiryLine._lineLength) > 0
+        ? Math.min(0.5, expiryPath._endBlendPx / (expiryLine._cornerRadius + expiryLine._lineLength)) : 0
+      readonly property real _endBlendPx: 2 * Ui.s
+    }
   }
 
   NumberAnimation {
