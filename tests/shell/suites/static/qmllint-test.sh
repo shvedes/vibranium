@@ -214,8 +214,8 @@ UNTAGGED_EXPECTED=''
 # Hyprland imports and singleton reads stay in the screenshots service. The
 # pinned counts below include the file.
 if [[ $(qt_version 2>/dev/null || true) == "6.12.1" ]]; then
-  RECORDED_FILE_COUNT=296
-  RECORDED_WARNING_COUNT=373
+  RECORDED_FILE_COUNT=298
+  RECORDED_WARNING_COUNT=372
   RECORDED_INFO_COUNT=58
   RECORDED_UNRESOLVED_COUNT=10
   EXPECTED_UNRESOLVED_TYPES="AuthFlow
@@ -230,7 +230,7 @@ eval 1
 id-shadows-member 12
 import 27
 incompatible-type 4
-missing-property 74
+missing-property 73
 property-override 2
 uncreatable-type 1
 unintentional-empty-block 1

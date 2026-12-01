@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Suite: AnnotationOverlay's grab frame identity and capture fallback (OVL-4/5).
 //
-//   shell/features/annotations/AnnotationOverlay.qml   onVisibleChanged,
+//   shell/features/annotations/RegionSelection.qml   onVisibleChanged,
 //                                                      onHasContentChanged,
 //                                                      view.onStopped, capTimer,
 //                                                      _screenSelection, _reframe
@@ -24,7 +24,7 @@ import {
 } from '../../lib/assert.mjs'
 
 const OVERLAY_QML = fs.readFileSync(
-  path.join(SHELL_DIR, 'features', 'annotations', 'AnnotationOverlay.qml'), 'utf8')
+  path.join(SHELL_DIR, 'features', 'annotations', 'RegionSelection.qml'), 'utf8')
 const SL = loadLib(path.join(SHELL_DIR, 'common/capture/ShotLib.js'))
 const AT = loadLib(path.join(SHELL_DIR, 'features/annotations/AnnotationTools.js'))
 
@@ -44,20 +44,20 @@ function bracedBody(src, firstBrace, label) {
 function extractFunction(src, name) {
   const head = `function ${name}(`
   const at = src.indexOf(head)
-  if (at < 0) throw new Error(`AnnotationOverlay.qml has no ${head}`)
+  if (at < 0) throw new Error(`RegionSelection.qml has no ${head}`)
   return bracedBody(src, src.indexOf('{', at), head)
 }
 
 function extractHandler(src, name) {
   const re = new RegExp(`^[ \\t]*${name}[ \\t]*:[ \\t]*\\{`, 'm')
   const m = re.exec(src)
-  if (!m) throw new Error(`AnnotationOverlay.qml has no ${name} block`)
+  if (!m) throw new Error(`RegionSelection.qml has no ${name} block`)
   return bracedBody(src, src.indexOf('{', m.index), name)
 }
 
 function timerBlock(src, id) {
   const at = src.indexOf(`id: ${id}`)
-  if (at < 0) throw new Error(`AnnotationOverlay.qml has no Timer id ${id}`)
+  if (at < 0) throw new Error(`RegionSelection.qml has no Timer id ${id}`)
   const start = src.lastIndexOf('Timer {', at)
   if (start < 0) throw new Error(`no Timer around ${id}`)
   return bracedBody(src, src.indexOf('{', start), `Timer ${id}`)
@@ -176,6 +176,23 @@ group('the show edge clears the size with the grab result', () => {
   contains('show clears grabFrameH', ON_VISIBLE, 'grabFrameH = 0')
   contains('reframe clears grabFrameW', REFRAME, 'grabFrameW = 0')
   contains('reframe clears grabFrameH', REFRAME, 'grabFrameH = 0')
+})
+
+group('an embedded selector retains its clean frame when the picker resizes', () => {
+  const s = makeSim()
+  s.state.preserveFrame = true
+  runVisible(s, true)
+  s.view.hasContent = true
+  runHasContent(s)
+  const attempt = s.view.grabAttempt
+  const result = { url: 'file:///frame.png' }
+  runGrabCallback(s, attempt, { width: 1920, height: 1080 }, result)
+
+  s.state.width = 1200
+  runReframe(s)
+  eq('resize does not start a new capture epoch', s.view.grabAttempt, attempt)
+  eq('the clean capture is still used', s.state._grabResult, result)
+  eq('the capture keeps the original pixel width', s.state.grabFrameW, 1920)
 })
 
 group('only the live grab callback may publish the frame size', () => {

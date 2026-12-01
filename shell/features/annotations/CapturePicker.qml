@@ -6,31 +6,53 @@ import Quickshell.Wayland
 import qs.common
 import qs.services as Services
 
-// Unified capture picker: one shortcut opens this modal overlay, three
-// standalone icon buttons choose region, screen or window. No panel
-// chrome - the buttons float centered over the dim veil, with the same
-// hover language as the annotation toolbar. Keyboard: arrows/TAB move,
-// Enter/Space picks, Esc/right-click backs out.
+// The region and window targets share the snipping bar surface.
 LayerSurface {
   id: picker
 
   signal chosen(string mode)
+  // Window picked inside this surface, output-local logical rect.
+  signal windowShot(real x, real y, real w, real h, string address)
+  signal regionShot(real x, real y, real w, real h, var grab, int grabFrameW, int grabFrameH)
+  signal failed(string reason)
   signal cancelled()
 
-  readonly property var modes: ["region", "screen", "window"]
-  readonly property var modeIcons: ({ region: "selection", screen: "monitor", window: "window" })
+  readonly property var modes: ["region", "window", "screen"]
+  readonly property var modeIcons: ({ region: "selection", window: "window", screen: "monitor" })
   property int focusIndex: 0
+
+  // The active mode. Push-toggle semantics: exactly one mode is active at a
+  // time, region is active right away on open, and activating a mode keeps
+  // the bar in place rather than closing it.
+  property string activeMode: "region"
+
+  readonly property int barTopMargin: 12
+  readonly property int barSpacing: 8
+  readonly property int buttonShadowBlur: 8
+  readonly property int buttonSize: 52
+  readonly property int iconSize: Math.round(picker.buttonSize * 27 / 46)
+  readonly property real barRevealTop: DesktopLayoutState.barEnabled
+    && DesktopLayoutState.barPosition === "top" ? DesktopLayoutState.barHeight : 0
+  readonly property real veilOpacity: 0.55
+  readonly property int barWidth: picker.modes.length * picker.buttonSize
+    + (picker.modes.length - 1) * picker.barSpacing
+  readonly property int barHeight: picker.buttonSize
 
   // Window availability is the service's live projection, the same value
   // the native selector draws its rects from. An empty workspace and a
   // fullscreen window both leave nothing sensible to shoot; one window stays
-  // selectable because the selector still asks the user to pick it.
-  readonly property string windowState: Services.Screenshots.windowChoices(picker.screen).state
+  // selectable because a click still asks the user to pick it.
+  readonly property var windowChoices: Services.Screenshots.windowChoices(picker.screen)
+  readonly property string windowState: picker.windowChoices.state
   readonly property bool windowEnabled: picker.windowState === "select"
 
   onWindowStateChanged: {
     if (!picker.modeEnabledAt(picker.focusIndex)) {
       picker.focusIndex = picker._nextIndex(picker.focusIndex, 1)
+    }
+    // A mode that can no longer be shot cannot stay active.
+    if (picker.activeMode === "window" && !picker.windowEnabled) {
+      picker.activeMode = "region"
     }
   }
 
@@ -42,10 +64,59 @@ LayerSurface {
   // not answered yet, reads as "no motion" rather than "all motion".
   readonly property bool animOn: MotionPolicy.enabled
 
+  // The mapped surface stays transparent until the clean frame decodes.
+  // Animations drive offsets initialized offscreen, so the first frame
+  // cannot paint the bar at its resting position.
+  property real _dim: 0
+  property real _slide: 0
+  readonly property bool windowActive: region.frameReady && picker.activeMode === "window"
+  readonly property bool regionActive: region.frameReady && picker.activeMode === "region"
+
+  function _startEntrance() {
+    if (picker.animOn) entrance.start()
+    else {
+      picker._dim = picker.veilOpacity
+      picker._slide = 1
+    }
+  }
+
+  SequentialAnimation {
+    id: entrance
+
+    NumberAnimation {
+      target: picker
+      property: "_dim"
+      from: 0
+      to: picker.veilOpacity
+      duration: MotionPolicy.duration(Ui.fastMs)
+      easing.type: Easing.OutCubic
+    }
+
+    NumberAnimation {
+      target: picker
+      property: "_slide"
+      from: 0
+      to: 1
+      duration: MotionPolicy.duration(Ui.slowMs)
+      easing.type: Easing.OutCubic
+    }
+  }
+
   function _activate(i) {
-    if (!picker.modeEnabledAt(i)) return
+    if (!region.frameReady || !picker.modeEnabledAt(i)) return
     picker.focusIndex = i
-    picker.chosen(picker.modes[i])
+    picker.activeMode = picker.modes[i]
+    if (picker.activeMode === "screen") picker.chosen("screen")
+  }
+
+  function _confirm() {
+    if (picker.regionActive && picker.focusIndex === 0 && region.hasSelection) {
+      region.acceptSelection()
+    } else if (picker.windowActive && picker.modes[picker.focusIndex] === "window") {
+      windows.chooseSelected()
+    } else {
+      picker._activate(picker.focusIndex)
+    }
   }
 
   function modeName(mode) {
@@ -77,11 +148,12 @@ LayerSurface {
 
   function dismiss() {
     picker.visible = false
-    veil.opacity = 0
-    pickRow.visible = false
+    entrance.stop()
+    picker._dim = 0
+    bar.visible = false
   }
 
-   color: "transparent"
+  color: "transparent"
   surface: AnnotationActions.pickerLayerNamespace
   // Exclusive while the picker is mapped. The surface is created for one pick
   // and destroyed with it; the release branch keeps the grab from outliving a
@@ -89,87 +161,132 @@ LayerSurface {
   WlrLayershell.keyboardFocus: picker.visible
     ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-  Rectangle {
-    id: veil
+  RegionSelection {
+    id: region
 
     anchors.fill: parent
-    color: "#000000"
-    opacity: 0.55
+    visible: picker.visible
+    screen: picker.screen
+    devicePixelRatio: picker.devicePixelRatio
+    immediate: true
+    interactive: picker.regionActive
+    keyboardSelection: false
+    preserveFrame: true
+    dimOpacity: picker._dim
+
+    onFrameReadyChanged: {
+      if (frameReady) picker._startEntrance()
+    }
+    onAccepted: (x, y, w, h) => picker.regionShot(x, y, w, h,
+      region._grabResult, region.grabFrameW, region.grabFrameH)
+    onCancelled: picker.cancelled()
+    onFailed: reason => picker.failed(reason)
   }
 
-  Row {
-    id: pickRow
+  WindowSelection {
+    id: windows
 
-        anchors.centerIn: parent
-        spacing: 24
+    anchors.fill: parent
+    visible: picker.windowActive
+    keyboardSelection: false
+    cancelOnEmpty: false
+    windows: picker.windowActive ? picker.windowChoices.rects : []
+    onChosen: (x, y, w, h, address) => picker.windowShot(x, y, w, h, address)
+    onCancelled: picker.cancelled()
+  }
 
-    Repeater {
-      model: picker.modes
+  Item {
+    id: bar
 
-      delegate: Item {
-        id: delegate
+    width: parent.width
+    height: picker.barTopMargin + picker.barHeight + picker.buttonShadowBlur
+    y: picker.barRevealTop
+    clip: true
+    visible: picker._slide > 0
 
-        required property string modelData
-        required property int index
+    Row {
+      width: picker.barWidth
+      height: picker.barHeight
+      anchors.horizontalCenter: parent.horizontalCenter
+      y: -height - picker.buttonShadowBlur + picker._slide * bar.height
+      spacing: picker.barSpacing
 
-        property bool hovered: false
-        property bool focused: picker.focusIndex === delegate.index
-        readonly property bool available: picker.modeEnabled(delegate.modelData)
-        enabled: delegate.available
-        opacity: delegate.available ? 1 : 0.4
-        Behavior on opacity {
-          enabled: picker.animOn
-          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-        }
-        activeFocusOnTab: delegate.available
+      Repeater {
+        model: picker.modes
 
-        Accessible.role: Accessible.Button
-        Accessible.name: picker.modeName(delegate.modelData)
-          + (delegate.available ? "" : ", unavailable")
-        Accessible.onPressAction: {
-          if (delegate.available) picker._activate(delegate.index)
-        }
+        delegate: Item {
+          id: delegate
 
-        width: 112
-        height: 112
+          required property string modelData
+          required property int index
 
-        Rectangle {
-          anchors.fill: parent
-          // Corners follow the compositor's decoration rounding, like every
-          // other shell surface.
-          radius: RoundingPolicy.radius
-          color: Ui.solid("background_1")
-          border.color: delegate.focused ? Ui.solid("accent")
-            : Ui.tint("foreground_1", delegate.available && delegate.hovered ? 0.7 : 0.35)
-          border.width: delegate.focused ? 2 : 1
-          Behavior on border.color {
-            enabled: picker.animOn
+          property bool focused: picker.focusIndex === delegate.index
+          readonly property bool available: picker.modeEnabled(delegate.modelData)
+          readonly property bool active: picker.activeMode === delegate.modelData
+          property color unfocusedBorder: Qt.tint(Ui.solid("background_1"),
+            Ui.tint("foreground_1", delegate.available && pointer.containsMouse ? 0.7 : 0.27))
+          Behavior on unfocusedBorder {
+            enabled: picker.animOn && delegate.available
             ColorAnim {}
           }
-        }
+          activeFocusOnTab: delegate.available
 
-        Icon {
-          anchors.centerIn: parent
-          name: picker.modeIcons[delegate.modelData]
-          size: 56
-        }
+          Accessible.role: Accessible.CheckBox
+          Accessible.checked: delegate.active
+          Accessible.name: picker.modeName(delegate.modelData)
+            + (delegate.available ? "" : ", unavailable")
+          Accessible.onPressAction: {
+            if (delegate.available) picker._activate(delegate.index)
+          }
 
-        HoverHandler {
-          id: pickerHover
-          onHoveredChanged: delegate.hovered = pickerHover.hovered
-        }
+          width: picker.buttonSize
+          height: picker.buttonSize
 
-        MouseArea {
-          anchors.fill: parent
-          acceptedButtons: Qt.LeftButton | Qt.RightButton
-          hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
-          onClicked: mouse => {
-            if (mouse.button === Qt.RightButton) {
-              picker.cancelled()
-              return
+          SoftShadow {
+            host: buttonFace
+            blur: picker.buttonShadowBlur
+            spread: 0
+            color: "#55000000"
+          }
+
+          Rectangle {
+            id: buttonFace
+
+            anchors.fill: parent
+            // Corners follow the compositor's decoration rounding, like every
+            // other shell surface.
+            radius: RoundingPolicy.radius
+            color: Ui.solid("background_1")
+            border.color: delegate.focused ? Ui.solid("accent") : delegate.unfocusedBorder
+            border.width: 2
+          }
+
+          Icon {
+            anchors.centerIn: parent
+            name: picker.modeIcons[delegate.modelData]
+            size: picker.iconSize
+            colorKey: delegate.active ? "accent" : "foreground_0"
+            opacity: delegate.available ? 1 : 0.4
+            Behavior on opacity {
+              enabled: picker.animOn
+              NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
             }
-             picker._activate(delegate.index)
+          }
+
+          MouseArea {
+            id: pointer
+
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            hoverEnabled: true
+            cursorShape: delegate.available ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+            onClicked: mouse => {
+              if (mouse.button === Qt.RightButton) {
+                picker.cancelled()
+                return
+              }
+              picker._activate(delegate.index)
+            }
           }
         }
       }
@@ -182,28 +299,43 @@ LayerSurface {
     onVisibleChanged: {
       if (visible) forceActiveFocus()
     }
+    onActiveFocusChanged: {
+      if (!activeFocus) region.shiftDown = false
+    }
 
-    Keys.onEscapePressed: event => {
-      picker.cancelled()
-      event.accepted = true
-    }
-    Keys.onReturnPressed: event => {
-      picker._activate(picker.focusIndex)
-      event.accepted = true
-    }
-    Keys.onEnterPressed: event => {
-      picker._activate(picker.focusIndex)
-      event.accepted = true
-    }
-    Keys.onSpacePressed: event => {
-      picker._activate(picker.focusIndex)
-      event.accepted = true
-    }
     Keys.onPressed: event => {
-      // `q` is the keyboard-first exit alongside Escape, so the picker can be
-      // dismissed without reaching for the top-left corner.
-      if (event.key === Qt.Key_Q) {
+      if (event.key === Qt.Key_Escape) {
         picker.cancelled()
+        event.accepted = true
+        return
+      }
+      if (event.key === Qt.Key_Shift && picker.regionActive) {
+        region.shiftDown = true
+        event.accepted = true
+        return
+      }
+      if (picker.regionActive && region.dragMode !== "") {
+        event.accepted = true
+        return
+      }
+      switch (event.key) {
+      case Qt.Key_Q:
+        picker.cancelled()
+        event.accepted = true
+        return
+      case Qt.Key_Return:
+      case Qt.Key_Enter:
+        picker._confirm()
+        event.accepted = true
+        return
+      case Qt.Key_Space:
+        if (picker.windowActive) picker._confirm()
+        else picker._activate(picker.focusIndex)
+        event.accepted = true
+        return
+      }
+      if (picker.windowActive && picker.modes[picker.focusIndex] === "window"
+        && windows.moveForKey(event.key)) {
         event.accepted = true
         return
       }
@@ -217,6 +349,13 @@ LayerSurface {
         event.accepted = true
       } else if (back) {
         picker.focusIndex = picker._nextIndex(picker.focusIndex, -1)
+        event.accepted = true
+      }
+    }
+
+    Keys.onReleased: event => {
+      if (event.key === Qt.Key_Shift && region.shiftDown) {
+        region.shiftDown = false
         event.accepted = true
       }
     }

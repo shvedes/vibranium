@@ -124,10 +124,11 @@ Item {
 
   function _openPicker(id, request) {
     if (root._picker !== null) return "busy"
-    const view = pickerComp.createObject(root, { screen: request.screen, visible: true })
+    const view = pickerComp.createObject(root, { screen: request.screen, visible: false })
     if (view === null) return false
     root._picker = view
     root._pickerId = id
+    view.visible = true
     return true
   }
 
@@ -297,6 +298,28 @@ Item {
       AnnotationActions.settle(root._pickerId, { code: "chosen", mode: String(mode) })
     }
 
+    function onWindowShot(x, y, w, h, address) {
+      AnnotationActions.settle(root._pickerId, {
+        code: "windowShot",
+        x: Number(x) || 0,
+        y: Number(y) || 0,
+        w: Number(w) || 0,
+        h: Number(h) || 0,
+        address: String(address)
+      })
+    }
+
+    function onRegionShot(x, y, w, h, grab, grabFrameW, grabFrameH) {
+      AnnotationActions.settle(root._pickerId, {
+        code: "regionShot", x: x, y: y, w: w, h: h,
+        grab: grab, grabFrameW: grabFrameW, grabFrameH: grabFrameH
+      })
+    }
+
+    function onFailed(reason) {
+      AnnotationActions.settle(root._pickerId, { code: "failed", reason: String(reason) })
+    }
+
     function onCancelled() {
       AnnotationActions.settle(root._pickerId, { code: "cancelled" })
     }
@@ -313,13 +336,14 @@ Item {
     target: root._window
     ignoreUnknownSignals: true
 
-    function onChosen(x, y, w, h) {
+    function onChosen(x, y, w, h, address) {
       AnnotationActions.settle(root._windowId, {
         code: "chosen",
         x: Number(x) || 0,
         y: Number(y) || 0,
         w: Number(w) || 0,
-        h: Number(h) || 0
+        h: Number(h) || 0,
+        address: String(address)
       })
     }
 

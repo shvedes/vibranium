@@ -1159,7 +1159,7 @@ group('windowRecord flattens a HyprlandToplevel', () => {
   eq('geometry, identity and the fullscreen state', SL.windowRecord(t), {
     monitor: 1, workspaceId: 4, mapped: true, hidden: false,
     atX: 50, atY: 60, sizeW: 300, sizeH: 200, fullscreen: true,
-    className: 'foot', address: '0x1'
+    floating: false, pinned: false, className: 'foot', address: '0x1'
   })
   eq('maximize is not fullscreen', SL.windowRecord({ lastIpcObject: { fullscreen: 1 } }).fullscreen, false)
   eq('fullscreen 3 is fullscreen', SL.windowRecord({ lastIpcObject: { fullscreen: 3 } }).fullscreen, true)
@@ -1168,6 +1168,14 @@ group('windowRecord flattens a HyprlandToplevel', () => {
 })
 
 group('windowChoices decides the whole window mode', () => {
+  const stacked = SL.windowChoices([
+    win({ address: 'lower-float', floating: true, focusRank: 4 }),
+    win({ address: 'pinned', floating: true, pinned: true }),
+    win({ address: 'tile', floating: false }),
+    win({ address: 'upper-float', floating: true, focusRank: 5 }),
+  ], 1920, 0, 1, 2, 2560, 1440)
+  eq('floating windows preserve compositor order above tiles and below pinned windows',
+    stacked.rects.map(rect => rect.address), ['tile', 'lower-float', 'upper-float', 'pinned'])
   const one = [win({ atX: 10, atY: 10, sizeW: 100, sizeH: 100 })]
   const two = [one[0], win({ atX: 200, atY: 10, sizeW: 100, sizeH: 100 })]
   eq('an empty workspace is disabled', SL.windowChoices([], 0, 0, 1, 2, 500, 500), {
@@ -1220,8 +1228,10 @@ section('Screenshots._debounced - one echo window per verb (SVC-6)')
 
 const SHOTS_QML = fs.readFileSync(
   path.join(SHELL, 'services/screenshots/Screenshots.qml'), 'utf8')
-const WINDOW_PICKER_QML = fs.readFileSync(
-  path.join(SHELL, 'features/annotations/WindowPicker.qml'), 'utf8')
+const CAPTURE_PICKER_QML = fs.readFileSync(
+  path.join(SHELL, 'features/annotations/CapturePicker.qml'), 'utf8')
+const WINDOW_SELECTION_QML = fs.readFileSync(
+  path.join(SHELL, 'features/annotations/WindowSelection.qml'), 'utf8')
 
 function bracedBody(src, marker, label) {
   const at = src.indexOf(marker)
@@ -1319,40 +1329,138 @@ group('focused window resolves from the model or hyprctl', () => {
     'if (root._flow !== "") return')
 })
 
+section('CapturePicker - keyboard input during a region drag')
+
+group('a live drag consumes picker shortcuts until release', () => {
+  const body = bracedBody(CAPTURE_PICKER_QML, 'Keys.onPressed: event => {', 'picker keys')
+  const press = new Function('picker', 'region', 'event', 'Qt', body)
+  const release = new Function('region', 'event', 'Qt',
+    bracedBody(CAPTURE_PICKER_QML, 'Keys.onReleased: event => {', 'picker key release'))
+  let confirmed = 0
+  let cancelled = 0
+  const picker = {
+    regionActive: true,
+    _confirm: () => { confirmed++ },
+    cancelled: () => { cancelled++ },
+  }
+  const qt = { Key_Tab: 1, Key_Space: 2, Key_Return: 3, Key_Escape: 4, Key_Shift: 5 }
+  const region = { dragMode: 'new', shiftDown: false }
+
+  for (const [mode, key] of [['new', 'Key_Tab'], ['move', 'Key_Space'],
+    ['resize', 'Key_Return']]) {
+    region.dragMode = mode
+    const event = { key: qt[key], accepted: false }
+    press(picker, region, event, qt)
+    eq(`${key} is consumed during a ${mode} drag`, event.accepted, true)
+  }
+  eq('Enter did not confirm the unfinished selection', confirmed, 0)
+  const escape = { key: qt.Key_Escape, accepted: false }
+  press(picker, region, escape, qt)
+  eq('Escape cancels the picker during a drag', cancelled, 1)
+  eq('Escape is consumed during the drag', escape.accepted, true)
+  press(picker, region, { key: qt.Key_Shift, accepted: false }, qt)
+  eq('Shift opens the magnifier even during a drag', region.shiftDown, true)
+  release(region, { key: qt.Key_Shift, accepted: false }, qt)
+  eq('releasing Shift closes the magnifier', region.shiftDown, false)
+  region.dragMode = ''
+  press(picker, region, { key: qt.Key_Return, accepted: false }, qt)
+  eq('Enter confirms again after release', confirmed, 1)
+})
+
 section('WindowPicker - pointer hover and IJKL selection')
+
+group('the overlap follows the front window in both selection states', () => {
+  const rear = { x: 28, y: 77, w: 1248, h: 702, address: 'rear' }
+  const front = { x: 634, y: 320, w: 1248, h: 702, address: 'front' }
+  const windowRects = [rear, front]
+  const picker = { _indexOfAddress: address => windowRects.findIndex(w => w.address === address) }
+  const clips = []
+  const holeVeil = {
+    width: 1920, height: 1080, cutRadius: 0, windowRects,
+    _roundedRect: (_ctx, x, y, w, h) => clips.push({ x, y, w, h }),
+  }
+  const ctx = {
+    beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, clip() {},
+  }
+  const clip = new Function('picker', 'holeVeil', 'ctx', 'target',
+    bracedBody(WINDOW_SELECTION_QML,
+      'function _clipForegroundWindows(ctx, target) {', 'foreground window clip'))
+
+  clip(picker, holeVeil, ctx, rear)
+  eq('selecting the rear leaves the foreground overlap dimmed',
+    clips, [{ x: front.x, y: front.y, w: front.w, h: front.h }])
+  clips.length = 0
+  clip(picker, holeVeil, ctx, front)
+  eq('selecting the front clears its overlap as well', clips, [])
+})
+
+group('crossing a window edge can change the selection inside an overlap', () => {
+  const contains = bracedBody(WINDOW_SELECTION_QML,
+    'function _containsPoint(w, px, py) {', 'window containment')
+  const hit = bracedBody(WINDOW_SELECTION_QML, 'function _windowIndexAt(px, py) {', 'window hit test')
+  const windows = [
+    { x: 28, y: 77, w: 1248, h: 702 },
+    { x: 634, y: 320, w: 1248, h: 702 },
+  ]
+  const picker = {
+    windows, selected: windows[0], selectedIndex: 0,
+    _containsPoint: new Function('w', 'px', 'py', contains),
+  }
+  const hitAt = new Function('picker', 'px', 'py', hit)
+  picker._windowIndexAt = (x, y) => hitAt(picker, x, y)
+  const hover = new Function('picker', 'px', 'py', 'previousX', 'previousY',
+    bracedBody(WINDOW_SELECTION_QML,
+      'function _hoverIndexAt(px, py, previousX, previousY) {', 'window hover hit test'))
+  eq('hover can select the exposed left window', hover(picker, 600, 450, -1, -1), 0)
+  eq('the right window takes over as the pointer crosses its edge',
+    hover(picker, 650, 450, 600, 450), 1)
+  picker.selected = windows[1]
+  picker.selectedIndex = 1
+  eq('movement inside the overlap keeps the selection', hover(picker, 680, 460, 650, 450), 1)
+  let chosen = null
+  picker._choose = window => { chosen = window }
+  const chooseAt = new Function('picker', 'px', 'py',
+    bracedBody(WINDOW_SELECTION_QML, 'function _chooseAt(px, py) {', 'window click'))
+  chooseAt(picker, 680, 460)
+  eq('clicking the overlap chooses the highlighted window', chosen, windows[1])
+  eq('crossing the left window edge from the right works too', hover(picker, 900, 450, 1300, 450), 0)
+  eq('leaving the right window for exposed left selects the left window',
+    hover(picker, 600, 450, 650, 450), 0)
+  eq('the desktop does not select a window', hitAt(picker, 1900, 450), -1)
+})
 //
 // Pointer movement selects the window under the cursor, while a stationary
 // pointer cannot undo a keyboard move: the selection follows
 // `onPositionChanged`, not an entry event or a binding. IJKL mirrors the
 // compositor's focus cluster - J left, L right, I up, K down.
 group('pointer movement selects without choosing', () => {
-  contains('position changes hit-test the live rects', WINDOW_PICKER_QML,
+  contains('position changes hit-test the live rects', WINDOW_SELECTION_QML,
     'onPositionChanged: mouse => {')
-  contains('hit-testing finds the hovered window', WINDOW_PICKER_QML,
-    'const i = picker._windowIndexAt(mouse.x, mouse.y)')
-  contains('and makes it the selection', WINDOW_PICKER_QML,
+  contains('hit-testing finds the hovered window', WINDOW_SELECTION_QML,
+    'const i = picker._hoverIndexAt(mouse.x, mouse.y, pointer.previousX, pointer.previousY)')
+  contains('and makes it the selection', WINDOW_SELECTION_QML,
     'if (i >= 0) picker._selectIndex(i)')
-  const hoverBody = WINDOW_PICKER_QML.slice(
-    WINDOW_PICKER_QML.indexOf('onPositionChanged'),
-    WINDOW_PICKER_QML.indexOf('onClicked'))
+  const hoverBody = WINDOW_SELECTION_QML.slice(
+    WINDOW_SELECTION_QML.indexOf('onPositionChanged'),
+    WINDOW_SELECTION_QML.indexOf('onClicked'))
   notContains('hover does not choose', hoverBody, '_choose')
-  contains('a click still chooses the window under it', WINDOW_PICKER_QML,
+  contains('a click still chooses the window under it', WINDOW_SELECTION_QML,
     'picker._chooseAt(mouse.x, mouse.y)')
-  contains('the initial selection is the topmost window', WINDOW_PICKER_QML,
+  contains('the initial selection is the topmost window', WINDOW_SELECTION_QML,
     'picker._selectIndex(picker.windows.length - 1)')
-  contains('tab still moves the selection', WINDOW_PICKER_QML, 'picker._moveStep(')
-  contains('spatial movement is shared by arrows and IJKL', WINDOW_PICKER_QML,
+  contains('tab still moves the selection', WINDOW_SELECTION_QML, 'picker._moveStep(')
+  contains('spatial movement is shared by arrows and IJKL', WINDOW_SELECTION_QML,
     'picker._moveSpatial(')
 })
 
 group('IJKL matches the compositor focus cluster', () => {
-  match('J and Left move left', WINDOW_PICKER_QML,
+  match('J and Left move left', WINDOW_SELECTION_QML,
     /case Qt\.Key_Left:\n\s*case Qt\.Key_J:\n\s*picker\._moveSpatial\(-1, 0\)/)
-  match('L and Right move right', WINDOW_PICKER_QML,
+  match('L and Right move right', WINDOW_SELECTION_QML,
     /case Qt\.Key_Right:\n\s*case Qt\.Key_L:\n\s*picker\._moveSpatial\(1, 0\)/)
-  match('I and Up move up', WINDOW_PICKER_QML,
+  match('I and Up move up', WINDOW_SELECTION_QML,
     /case Qt\.Key_Up:\n\s*case Qt\.Key_I:\n\s*picker\._moveSpatial\(0, -1\)/)
-  match('K and Down move down', WINDOW_PICKER_QML,
+  match('K and Down move down', WINDOW_SELECTION_QML,
     /case Qt\.Key_Down:\n\s*case Qt\.Key_K:\n\s*picker\._moveSpatial\(0, 1\)/)
 })
 

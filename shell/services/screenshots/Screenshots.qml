@@ -190,12 +190,11 @@ Singleton {
     if (root._pickerRequest !== 0) {
       const request = AnnotationActions.spec(root._pickerRequest)
       const current = request !== null ? root._matchingScreen(request.screen) : null
-      if (current === null) {
+      // The picker owns a clean frame of its original output. Replacing
+      // the output would require capturing through the mapped picker.
+      if (current === null || current !== request.screen) {
         root._pickerOutcome(root._pickerRequest, { code: "cancelled" })
         return
-      }
-      if (current !== request.screen) {
-        AnnotationActions.retarget(root._pickerRequest, current)
       }
     }
     if (root._windowRequest !== 0) {
@@ -280,6 +279,8 @@ Singleton {
     id: shotWin
 
     property ShellScreen targetScreen: null
+    property bool directWindow: false
+    property QtObject windowSource: null
     property string mode: ""
     property int jobId: 0
     property var config: null
@@ -331,8 +332,9 @@ Singleton {
         ? shotWin.devicePixelRatio
         : ShotLib.qtDpr(Screen.devicePixelRatio)
 
-      anchors.fill: parent
-      captureSource: shotWin.targetScreen
+      width: shotWin.directWindow ? sourceSize.width / reportedDpr : shotWin.width
+      height: shotWin.directWindow ? sourceSize.height / reportedDpr : shotWin.height
+      captureSource: shotWin.directWindow ? shotWin.windowSource : shotWin.targetScreen
       live: false
       paintCursor: root.captureCursor
       opacity: 0
@@ -403,6 +405,8 @@ Singleton {
     shotWin.frameProbe.source = ""
     root._shotScreen = null
     shotWin.targetScreen = null
+    shotWin.windowSource = null
+    shotWin.directWindow = false
     shotWin.jobId = 0
     shotWin.config = null
     root._activeShot = null
@@ -1099,15 +1103,25 @@ Singleton {
     else if (pending.mode === "screen") root.capture(pending.mode, pending.screen, pending.flowId)
     else if (pending.mode === "window") root._startWindowCapture(pending.screen, pending.flowId)
     else if (pending.mode === "window-shot") {
-      // The chosen window rect is output-local and window-logical, the same
-      // shape the region path cuts with; the shot window maps the full frame
-      // and _finish applies the compositor scale before cutting.
-      root._pendingCrop = pending.rect
-      if (!root.capture("window", pending.screen, pending.flowId)) {
-        root._pendingCrop = null
+      const source = root._windowCaptureSource(pending.address)
+      if (source === null) {
+        root._daemonNotify("Screenshot", "Selected window is unavailable")
         root._releaseFlow(pending.flowId)
+        return
       }
+      root._pendingAnnotate = null
+      root._armShot(pending.screen, "window", true, null, source)
     }
+  }
+
+  function _windowCaptureSource(address) {
+    if (address === "") return null
+    const windows = Hyprland.toplevels.values
+    for (let i = 0; i < windows.length; i++) {
+      const window = windows[i]
+      if (String(window.address) === address) return window.wayland ?? null
+    }
+    return null
   }
 
   function _pickerOutcome(id, outcome) {
@@ -1122,7 +1136,40 @@ Singleton {
       root._destroyPicker()
       return
     }
-    if (code === "cancelled" || code === "closed") {
+    // Window picked inside the picker surface. Same window-shot handoff the
+    // standalone selector uses; here the picker itself is what unmaps, so it
+    // waits on its own namespace before the frame is grabbed.
+    if (code === "windowShot") {
+      const request = AnnotationActions.spec(id)
+      const screen = request !== null ? request.screen : root._targetScreen()
+      const flowId = root._activeFlow
+      const address = String(outcome.address ?? "")
+      if (screen === null || screen === undefined || !root._screenValid(screen)
+        || address === "" || flowId === 0) {
+        return
+      }
+      root._pendingPick = { mode: "window-shot", screen: screen, flowId: flowId, address: address }
+      root._awaitPickerUnmap(flowId, AnnotationActions.pickerLayerNamespace)
+      root._destroyPicker()
+      return
+    }
+    if (code === "regionShot") {
+      const request = AnnotationActions.spec(id)
+      const flowId = root._activeFlow
+      if (flowId === 0 || request === null || !root._screenValid(request.screen)) {
+        root._destroyPicker()
+        root._releaseFlow(flowId)
+        return
+      }
+      const jobId = ++root._jobSeq
+      root._activeJob = jobId
+      root._saveLiveRegion(outcome, {
+        jobId: jobId, flowId: flowId, screen: request.screen, config: root._captureConfig()
+      }, () => root._destroyPicker())
+      return
+    }
+    if (code === "failed") root._daemonNotify("Screenshot", String(outcome.reason ?? ""))
+    if (code === "cancelled" || code === "closed" || code === "failed") {
       const flowId = root._activeFlow
       root._destroyPicker()
       root._releaseFlow(flowId)
@@ -1164,7 +1211,8 @@ Singleton {
       ? borderPx : 0
     const outW = target !== null && target !== undefined ? Number(target.width) || 0 : 0
     const outH = target !== null && target !== undefined ? Number(target.height) || 0 : 0
-    return ShotLib.windowChoices(ShotLib.windowRecords(vals), monX, monY, monId,
+    const records = root._windowStack ?? ShotLib.windowRecords(vals)
+    return ShotLib.windowChoices(records, monX, monY, monId,
       workspaceId, outW, outH, border)
   }
 
@@ -1174,11 +1222,51 @@ Singleton {
   // or a window opening or closing reaches the open UI.
   readonly property bool windowChoicesLive: root._pickerRequest !== 0
     || root._windowRequest !== 0
+  property var _windowStack: null
+
+  onWindowChoicesLiveChanged: {
+    if (root.windowChoicesLive) return
+    windowStackSocket.connected = false
+    root._windowStack = null
+  }
+
+  // Quickshell updates existing toplevels in place. Read the ordered
+  // response directly to keep the compositor's stacking order.
+  Socket {
+    id: windowStackSocket
+
+    path: Hyprland.requestSocketPath
+    onConnectedChanged: {
+      if (!connected) return
+      windowStackSocket.write("j/clients")
+      windowStackSocket.flush()
+    }
+
+    parser: StdioCollector {
+      waitForEnd: false
+      onDataChanged: {
+        if (!root.windowChoicesLive) return
+        let clients
+        try {
+          clients = JSON.parse(text)
+        } catch (_error) {
+          return
+        }
+        if (!Array.isArray(clients)) return
+        root._windowStack = clients.map(client => ShotLib.windowRecord({
+          lastIpcObject: client,
+          address: String(client.address ?? "").replace(/^0x/i, "")
+        }))
+        windowStackSocket.connected = false
+      }
+    }
+  }
 
   function _refreshWindowChoices() {
     Hyprland.refreshToplevels()
     Hyprland.refreshMonitors()
     Hyprland.refreshWorkspaces()
+    if (root.windowChoicesLive && windowStackSocket.path !== "") windowStackSocket.connected = true
   }
 
   Timer {
@@ -1414,10 +1502,7 @@ Singleton {
     return true
   }
 
-  // A chosen window is handed to the next step rather than captured here:
-  // the selector surface has to be gone from the frame first, which is the
-  // same unmap handoff the capture picker uses. A dismissal or a compositor
-  // close releases the flow and nothing is grabbed.
+  // Keep selector teardown ahead of screenshot delivery and the editor.
   function _windowOutcome(id, outcome) {
     if (id !== root._windowRequest) return
     const code = String(outcome.code)
@@ -1425,18 +1510,15 @@ Singleton {
       const request = AnnotationActions.spec(id)
       const screen = request !== null ? request.screen : null
       const flowId = root._activeFlow
-      const rect = {
-        x: Number(outcome.x) || 0, y: Number(outcome.y) || 0,
-        w: Number(outcome.w) || 0, h: Number(outcome.h) || 0
-      }
+      const address = String(outcome.address ?? "")
       root._destroyWindow()
       if (screen === null || !root._screenValid(screen)
-        || !(rect.w > 1 && rect.h > 1) || flowId === 0) {
+        || address === "" || flowId === 0) {
         root._releaseFlow(flowId)
         return
       }
       root._pendingPick = {
-        mode: "window-shot", screen: screen, flowId: flowId, rect: rect
+        mode: "window-shot", screen: screen, flowId: flowId, address: address
       }
       root._awaitPickerUnmap(flowId, AnnotationActions.windowLayerNamespace)
       return
@@ -1821,47 +1903,10 @@ Singleton {
         root._releaseFlow(live.flowId)
         return
       }
-      const result = outcome.grab
-      const frameW = Number(outcome.grabFrameW) || 0
-      const frameH = Number(outcome.grabFrameH) || 0
-      if (result === null || result === undefined
-        || typeof result.saveToFile !== "function" || frameW <= 0 || frameH <= 0) {
-        // The live branch's preview never became a grab result. This is the
-        // failure the user sees as "Region preview not ready": a missing
-        // grab handle and a 0-sized frame are different bugs with one toast.
+      root._saveLiveRegion(outcome, live, () => {
         root._closeRegion(id)
         root._liveRegion = null
-        root._activeJob = 0
-        root._daemonNotify("Screenshot", "Region preview not ready")
-        root._releaseFlow(live.flowId)
-        return
-      }
-      const full = root.runtimeDir + "/live-region-" + root._nextStem() + ".png"
-      root._ownPath(full)
-      // The selector's own grab, saved by us. It is a full-screen frame
-      // and the region is cut out of it afterwards, so the file written
-      // here is always the whole screen and the crop below is what cuts
-      // the selection out of it.
-      const ok = result.saveToFile(full)
-      const liveSeed = {
-        id: live.jobId, jobId: live.jobId, path: full, url: Paths.toFileUrl(full),
-        frameW: frameW, frameH: frameH, screen: live.screen,
-        config: live.config, flowId: live.flowId
-      }
-      root._closeRegion(id)
-      root._liveRegion = null
-      root._regionSeed = liveSeed
-      if (!ok) {
-        root._regionSeed = null
-        root._removeJobPaths(full, "")
-        root._activeJob = 0
-        root._daemonNotify("Screenshot", "Region preview save failed")
-        root._releaseFlow(live.flowId)
-        return
-      }
-      root._ensureOutputDir(
-        () => root._captureSeedRegion(x, y, w, h, liveSeed, live.jobId),
-        live.config.saveToDisk, live.flowId, live.jobId, live.screen)
+      })
       return
     }
     if (!root._regionIdentityValid(id, seed) || seed === null || request === null
@@ -1885,6 +1930,52 @@ Singleton {
     root._ensureOutputDir(
       () => root._captureSeedRegion(x, y, w, h, seed, jobId), seed.config.saveToDisk,
       seed.flowId, jobId, seed.screen)
+  }
+
+  function _saveLiveRegion(outcome, live, closeSelector) {
+    const x = Number(outcome.x) || 0
+    const y = Number(outcome.y) || 0
+    const w = Number(outcome.w) || 0
+    const h = Number(outcome.h) || 0
+    const result = outcome.grab
+    const frameW = Number(outcome.grabFrameW) || 0
+    const frameH = Number(outcome.grabFrameH) || 0
+    if (result === null || result === undefined
+      || typeof result.saveToFile !== "function" || frameW <= 0 || frameH <= 0) {
+      // The live branch's preview never became a grab result. This is the
+      // failure the user sees as "Region preview not ready": a missing
+      // grab handle and a 0-sized frame are different bugs with one toast.
+      closeSelector()
+      root._activeJob = 0
+      root._daemonNotify("Screenshot", "Region preview not ready")
+      root._releaseFlow(live.flowId)
+      return
+    }
+    const full = root.runtimeDir + "/live-region-" + root._nextStem() + ".png"
+    root._ownPath(full)
+    // The selector's own grab, saved by us. It is a full-screen frame
+    // and the region is cut out of it afterwards, so the file written
+    // here is always the whole screen and the crop below is what cuts
+    // the selection out of it.
+    const ok = result.saveToFile(full)
+    const liveSeed = {
+      id: live.jobId, jobId: live.jobId, path: full, url: Paths.toFileUrl(full),
+      frameW: frameW, frameH: frameH, screen: live.screen,
+      config: live.config, flowId: live.flowId
+    }
+    closeSelector()
+    root._regionSeed = liveSeed
+    if (!ok) {
+      root._regionSeed = null
+      root._removeJobPaths(full, "")
+      root._activeJob = 0
+      root._daemonNotify("Screenshot", "Region preview save failed")
+      root._releaseFlow(live.flowId)
+      return
+    }
+    root._ensureOutputDir(
+      () => root._captureSeedRegion(x, y, w, h, liveSeed, live.jobId),
+      live.config.saveToDisk, live.flowId, live.jobId, live.screen)
   }
 
   function _regionCancelled(id) {
@@ -1948,9 +2039,11 @@ Singleton {
   // window DPR that sizes the grab target. They are different numbers and
   // a capture cut to the wrong grid looks like a soft screenshot rather
   // than like a bug.
-  function _armShot(targetScreen, mode, immediate, flags) {
+  function _armShot(targetScreen, mode, immediate, flags, windowSource = null) {
     root._jobSeq++
     root._activeJob = root._jobSeq
+    shotWin.directWindow = windowSource !== null
+    shotWin.windowSource = windowSource
     shotWin.targetScreen = targetScreen
     shotWin.mode = mode
     shotWin.jobId = root._activeJob

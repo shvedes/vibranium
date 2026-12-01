@@ -221,7 +221,7 @@ const PICKER_QML = fs.readFileSync(
 group('the controller does not promise a fade the picker never plays', () => {
   notContains('no veil fade is claimed at teardown', CONTROLLER_QML, 'fades its veil out')
   contains('dismiss drops the surface in one turn', PICKER_QML, 'picker.visible = false')
-  contains('dismiss cuts the veil', PICKER_QML, 'veil.opacity = 0')
+  contains('dismiss cuts the veil', PICKER_QML, 'picker._dim = 0')
 })
 
 // ---------------------------------------------------------------------------

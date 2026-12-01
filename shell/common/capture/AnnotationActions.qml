@@ -318,7 +318,7 @@ Singleton {
   }
 
   function _codes(kind) {
-    if (kind === "picker") return ["chosen", "cancelled", "closed"]
+    if (kind === "picker") return ["chosen", "windowShot", "regionShot", "failed", "cancelled", "closed"]
     if (kind === "window") return ["chosen", "cancelled", "closed"]
     if (kind === "region") return ["accepted", "cancelled", "failed"]
     return ["closed"]
@@ -326,12 +326,17 @@ Singleton {
 
   function _outcomes(kind) {
     if (kind === "picker") {
-      return { chosen: ["mode"], cancelled: [], closed: [] }
+      return {
+        chosen: ["mode"], cancelled: [], closed: [],
+        // The address identifies the toplevel. Geometry is output-local.
+        windowShot: ["x", "y", "w", "h", "address"],
+        regionShot: ["x", "y", "w", "h", "grab", "grabFrameW", "grabFrameH"],
+        failed: ["reason"]
+      }
     }
     if (kind === "window") {
-      // The chosen rect is window-logical output-local. No in-process handle
-      // crosses.
-      return { chosen: ["x", "y", "w", "h"], cancelled: [], closed: [] }
+      // Geometry is output-local. The toplevel address crosses by value.
+      return { chosen: ["x", "y", "w", "h", "address"], cancelled: [], closed: [] }
     }
     if (kind === "region") {
       // grab/grabFrameW/grabFrameH carry the accepted frame the capture

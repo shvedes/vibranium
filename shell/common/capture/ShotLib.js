@@ -376,6 +376,8 @@ function windowRecord(t) {
     atY: Number(at[1]) || 0,
     sizeW: Number(size[0]) || 0,
     sizeH: Number(size[1]) || 0,
+    floating: o.floating === true,
+    pinned: o.pinned === true,
     fullscreen: fs === 2 || fs === 3,
     className: String(o.class ?? ""),
     address: t.address !== undefined && t.address !== null ? String(t.address) : String(o.address ?? "")
@@ -428,7 +430,12 @@ function pair(value) {
 // one ordinary window can be picked. One window is still a choice: the
 // selector opens and the user picks it explicitly.
 function windowChoices(windows, monitorX, monitorY, monitorId, workspaceId, outW, outH, border) {
-  const rects = windowRects(windows, monitorX, monitorY, monitorId, workspaceId, outW, outH, border)
+  // The compositor lists windows back to front within each render pass.
+  const stacked = listOf(windows).filter(w => w !== null && typeof w === "object")
+  stacked.sort((a, b) => Number(a.floating === true) - Number(b.floating === true)
+    || Number(a.floating === true && a.pinned === true)
+      - Number(b.floating === true && b.pinned === true))
+  const rects = windowRects(stacked, monitorX, monitorY, monitorId, workspaceId, outW, outH, border)
   let fullscreen = false
   for (let i = 0; i < rects.length; i++) {
     if (rects[i].fullscreen === true) fullscreen = true
