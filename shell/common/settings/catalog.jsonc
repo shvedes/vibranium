@@ -847,7 +847,7 @@
             {
                 "key": "shell.statusbar.volumeRightClick",
                 "type": "string",
-                "default": "vb-shell app toggle audioMixer",
+                "default": "vb-shell app toggle audioSettings",
                 "label": "Right-click action",
                 "sub": "Command on right-click",
                 "allowEmpty": true,
@@ -865,7 +865,7 @@
             {
                 "key": "shell.statusbar.volumeMicRightClick",
                 "type": "string",
-                "default": "vb-shell app toggle audioMixer",
+                "default": "vb-shell app toggle audioSettings",
                 "label": "Microphone right-click action",
                 "sub": "Command on mic right-click",
                 "allowEmpty": true,
@@ -1250,10 +1250,10 @@
                 },
                 {
                     "type": "action",
-                    "label": "Volume mixer",
+                    "label": "Audio Settings",
                     "icon": "settings-general",
-                    "sub": "Open the shell's audio mixer",
-                    "call": "audioMixer toggle"
+                    "sub": "Open Audio Settings",
+                    "call": "audioSettings toggle"
                 },
                 {
                     "type": "group",

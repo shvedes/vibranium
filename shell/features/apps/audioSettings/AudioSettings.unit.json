@@ -1,5 +1,5 @@
 {
-  "id": "audioMixer",
+  "id": "audioSettings",
   "after": "pass",
   "provider": "features",
   "phase": "early",

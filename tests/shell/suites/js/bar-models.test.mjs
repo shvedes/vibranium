@@ -1352,12 +1352,15 @@ group('playbackStreams keeps list order and only live playback app rows', () => 
     app('spotify'),
     { isStream: false, isSink: false, type: 'Audio/Sink', name: 'alsa_output.pci', audio: {} },
     node({ isSink: false, type: 'Stream/Input/Audio', name: 'mic', audio: {} }),
+    node({ isSink: true, type: 'Stream/Output/Audio', name: 'virtual', audio: {}, virtual: true }),
+    // A name is client data, not a filter marker: only the graph's virtual
+    // flag removes a stream.
     app('eq_band'),
     node({ isSink: true, type: 'Stream/Output/Audio', name: 'noaudio' }),
     app('firefox'),
   ]
-  eq('devices, filters, captures and audioless rows are out',
-    VO.playbackStreams(rows).map((n) => n.name), ['spotify', 'firefox'])
+  eq('devices, virtual filters, captures and audioless rows are out',
+    VO.playbackStreams(rows).map((n) => n.name), ['spotify', 'eq_band', 'firefox'])
   eq('an empty list', VO.playbackStreams([]), [])
   eq('null', VO.playbackStreams(null), [])
   eq('undefined', VO.playbackStreams(undefined), [])

@@ -1,6 +1,6 @@
 import QtQml
 import qs.features.apps
-import qs.features.apps.audioMixer
+import qs.features.apps.audioSettings
 import qs.features.apps.imageViewer
 import qs.features.clipboard
 import qs.features.launcher
@@ -75,10 +75,10 @@ QtObject {
       ready: function() { root._ensurePassHooks(); return root.passHooks.ready() },
       teardown: function() { root._ensurePassHooks(); root.passHooks.teardown() }
     },
-    "audioMixer": {
-      resolve: function() { void AudioMixer.tag },
-      ready: function() { return AudioMixer.facadeReady === true },
-      teardown: function() { AudioMixer.teardownController() }
+    "audioSettings": {
+      resolve: function() { void AudioSettings.tag },
+      ready: function() { return AudioSettings.facadeReady === true },
+      teardown: function() { AudioSettings.teardownController() }
     },
     "imageViewer": {
       resolve: function() { void ImageViewer.tag },

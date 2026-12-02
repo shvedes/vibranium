@@ -76,7 +76,7 @@ DOC_FIRST_USE=1
 
 DOC_ESSENTIAL_CSV='log,paths,watch,settings,hyprlandSettings,miscSettings,systemFont,theme,ui,icons,exec,state,session,lockscreen'
 DOC_GATED_CSV='systemUpdates,printers'
-DOC_FACADE_CSV='appLauncher,pass,audioMixer,imageViewer'
+DOC_FACADE_CSV='appLauncher,pass,audioSettings,imageViewer'
 
 DESC_KEYS='activation,criticality,dependencies,id,phase,ready,resolver,retry,teardown'
 
@@ -568,7 +568,7 @@ t_eq "the phases partition the catalog" "$U_N" \
 t_eq "the floor is exactly the eager 12" "12" "$(count_field PHASE floor)"
 t_eq "the visual pair is wallpaper and bar" "wallpaper,bar" "$(units_with PHASE visual)"
 t_eq "the early tier is every facade plus the daemons behind them" \
-  "idleDaemon,inhibitor,session,lockscreen,clipboard,privacy,notifications,audio,keyboard,app,appLauncher,polkit,keybindings,pass,audioMixer,imageViewer,powerProfile,powerPolicy,batteryAlert,connectivity,screenshots,tools" \
+  "idleDaemon,inhibitor,session,lockscreen,clipboard,privacy,notifications,audio,keyboard,app,appLauncher,polkit,keybindings,pass,audioSettings,imageViewer,powerProfile,powerPolicy,batteryAlert,connectivity,screenshots,tools" \
   "$(units_with PHASE early)"
 t_eq "the deferred tier is the page-building, scanning units" \
   "menu,mediaArt,emojiPicker,themePicker,themeRemover,cursorPicker,wallpaperPicker,fontPicker,powerMenu" \
@@ -608,7 +608,7 @@ t_eq "the five documented modes account for every unit" "$U_N" \
      + $(count_field ACT gated_compat) + $(count_field ACT facade) + $(count_field ACT first_use) ))"
 t_eq "gated_compat is systemUpdates, printers" \
   "$DOC_GATED_CSV" "$(units_with ACT gated_compat)"
-t_eq "facade is appLauncher, pass, audioMixer, imageViewer" "$DOC_FACADE_CSV" \
+t_eq "facade is appLauncher, pass, audioSettings, imageViewer" "$DOC_FACADE_CSV" \
   "$(units_with ACT facade)"
 t_eq "first_use is annotations and the bar" "bar,annotations" "$(units_with ACT first_use)"
 t_eq "the eager floor is the twelve units everything else assumes" \
@@ -775,7 +775,7 @@ t_contains "the generated/hook ownership releases the appLauncher controller" "A
 t_contains "the generated/hook ownership releases the pass controller" "Pass.teardownController()" \
   "$(cat "${GENERATED_HANDLERS[@]}"; hook_bodies)"
 t_eq "exactly eight units sit outside the eager/resident floor" \
-  "annotations,appLauncher,audioMixer,bar,imageViewer,pass,printers,systemUpdates" \
+  "annotations,appLauncher,audioSettings,bar,imageViewer,pass,printers,systemUpdates" \
   "$(printf '%s\n' "${U_ID[@]}" |
     while read -r unit; do
       case "$(unit_field "$unit" ACT)" in

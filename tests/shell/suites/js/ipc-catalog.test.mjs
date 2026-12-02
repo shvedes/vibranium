@@ -275,7 +275,7 @@ group('retired native targets are absent', () => {
     P.match(C.findRow('session.reboot.firmware').words, ['reboot', 'firmware']).ok, true)
   eq('plain session reboot stays normal',
     P.match(C.findRow('session.reboot').words, ['reboot']).ok, true)
-  for (const id of ['lockscreen', 'idleDaemon', 'audioMixer',
+  for (const id of ['lockscreen', 'idleDaemon', 'audioSettings',
     'fontPicker', 'cursorPicker', 'menu', 'launcher']) {
     notContains(`no target ${id}`, id, C.targetIds().join(','))
   }
@@ -434,7 +434,7 @@ group('notes quote command samples, examples stay bare', () => {
     eq(`${label} quotes its sample`, note.includes(quoted), true)
   }
   eq('examples stay bare commands',
-    C.findRow('app.call.list').examples.includes('vb-shell app call list audioMixer'), true)
+    C.findRow('app.call.list').examples.includes('vb-shell app call list audioSettings'), true)
 })
 
 // ---------------------------------------------------------------------------

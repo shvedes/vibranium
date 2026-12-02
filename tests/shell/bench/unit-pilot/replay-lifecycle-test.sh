@@ -108,7 +108,7 @@ t_eq "controller still unloaded after gate teardown" "unloaded" "$(cand release.
 t_eq "idempotent teardown added no construction" "1" "$(cand release.constructions.afterAllOwners)"
 
 t_section "all four facades decline/stash/replay without a premature controller"
-for id in pass audioMixer imageViewer; do
+for id in pass audioSettings imageViewer; do
   t_eq "$id declined before adoption" "not_started" "$(cand "decline.$id.state")"
   t_eq "$id stashed one owner" "1" "$(cand "decline.$id.owners")"
   t_eq "$id replayed to ready" "ready" "$(cand "replay.$id.state")"

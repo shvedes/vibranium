@@ -6,7 +6,7 @@
 .import "../../../common/audio/AudioNodeKind.js" as Kind
 .import "NodeKey.js" as NodeKey
 
-// Pure derivations for the audio mixer: what a node IS, what it is CALLED,
+// Pure derivations for Audio Settings: what a node IS, what it is CALLED,
 // what a level prints as, and the `pactl list` parser that turns Pulse
 // indices into PipeWire node ids.
 //
@@ -640,6 +640,42 @@ function streamTargets(devices) {
   return out
 }
 
+// The device a route names, with the equalizer's own sink resolved to the
+// hardware it filters. `streamTargets` values are PipeWire node ids, not node
+// names: the chain's main node is an `Audio/Sink` in that map like any other,
+// so a row that looked the id up literally would name the graph plumbing the
+// user never chose. The chain is recognised by its NAME because that is the one
+// identifier the facade owns without the graph, while the map is keyed by the
+// id every source agrees on.
+//
+// A chain target with no resolved physical answer is null rather than the
+// chain: the row must print "choose device", not claim the plumbing is the
+// device. The physical node is passed in already resolved by the caller, so
+// this stays a function of plain values and can be driven outside a live graph.
+//
+// `chainKey` is the chain's live node id, when the caller has it. It is checked
+// first because the routing map is keyed by exactly that id; the name is the
+// fallback for the window between the chain appearing and the probe adopting
+// it, and for a graph whose node.name was rewritten by another tool.
+function targetDevice(devices, key, chainName, physical, chainKey) {
+  if (typeof key !== "string" || key === "") return null
+  const chain = typeof chainName === "string" ? chainName : ""
+  const chainId = typeof chainKey === "string" ? chainKey : ""
+  if ((chain !== "" && key === chain) || (chainId !== "" && key === chainId)) {
+    return physical === undefined ? null : physical
+  }
+  if (!Array.isArray(devices)) return null
+  for (let i = 0; i < devices.length; i++) {
+    const node = devices[i]
+    if (node === null || node === undefined) continue
+    if (nodeKey(node) !== key) continue
+    const isChain = (chain !== "" && nodeName(node) === chain)
+      || (chainId !== "" && nodeKey(node) === chainId)
+    return isChain ? (physical === undefined ? null : physical) : node
+  }
+  return null
+}
+
 // Whether a node's own audio channel map is fully known.
 //
 // Quickshell's peak monitor matches its capture stream's channels against the
@@ -660,6 +696,22 @@ function channelsKnown(channels) {
     if (Number(channels[i]) === 0) return false
   }
   return true
+}
+
+// A channel list a PEAK MONITOR can use, which is a weaker question than
+// channelsKnown(): it needs a count, not named positions.
+//
+// SpotPipe clients - Spotify is the one measured here - publish their stream
+// with `position = [ UNK UNK ]`, which Quickshell reports as two Unknown
+// channels. The mixer cannot draw per-channel rows for that, but it can meter
+// it: the peak monitor captures the stream unpositioned too, so matching
+// Unknown to Unknown in Quickshell's own volume compensation succeeds. The
+// old gate refused every such stream, which is why Spotify's meter was dead
+// while Chromium's (FL/FR) worked.
+function channelsMonitorable(channels) {
+  if (channels === null || channels === undefined) return false
+  const n = channels.length
+  return typeof n === "number" && n > 0
 }
 
 // --- the pulse map -----------------------------------------------------
@@ -1485,16 +1537,6 @@ function setProfileArgv(nodeId, index) {
 var PROFILE_NO_CARD = "no card on this device"
 var PROFILE_UNREAD = "not read yet"
 
-// A node the graph created rather than one on hardware, as `node.virtual`
-// publishes it: the string "true" on a filter leg, an equalizer tap, a virtual
-// sink. NOT `device.virtual`, which is ALSA's own virtual-device flag and reads
-// on a card - asking for that one answers the same thing for every device on
-// hardware, which would name every one of them broken.
-function isVirtualNode(node) {
-  const v = propText(node, "node.virtual").toLowerCase()
-  return v === "true" || v === "1" || v === "yes"
-}
-
 // Which state a device's profile picker is in, as one word:
 //
 //   "ready"   a list to choose from
@@ -1539,31 +1581,12 @@ function trueProp(node, key) {
   return value === "true" || value === "1" || value === "yes"
 }
 
-// The group value a filter chain publishes on its legs. Measured on this
-// machine: both ends of the Parametric EQ chain carry
-// `filter-chain-3015968-13` on `node.group` and `node.link-group`.
-var FILTER_GROUP_PREFIX = "filter-chain-"
-
-function filterGroup(name) {
-  return text(name).slice(0, FILTER_GROUP_PREFIX.length) === FILTER_GROUP_PREFIX
-}
-
-// Is this node a virtual filter leg rather than a device? Three markers and any
-// ONE of them is enough, because they are published independently:
-//
-//   node.virtual     "true" on both ends of the chain on this machine
-//   node.group       the chain id, for the node grouping
-//   node.link-group  the same value, for the link grouping
-//
-// A chain leg written by another tool may carry the group and not the flag, and
-// a virtual sink with no group at all is still not hardware. `node.driver` is
-// deliberately NOT one of these: it is the positive hardware marker below, and a
-// marker that means both things at once would make the two questions
-// inseparable.
+// The graph's one virtual predicate, which owns the `node.virtual` spelling and
+// the filter-chain group fallback. This name stays because it is the mixer's
+// public model surface (DeviceRow and the window read it through `Model`); the
+// classification itself lives in the shared AudioNodeKind helper.
 function isVirtualFilterNode(node) {
-  if (trueProp(node, "node.virtual")) return true
-  return filterGroup(propText(node, "node.group"))
-    || filterGroup(propText(node, "node.link-group"))
+  return Kind.virtual(node)
 }
 
 // Positive evidence of a driver-backed device, from the three properties the
@@ -1589,10 +1612,10 @@ function sinkScore(node) {
 // The sink a monitor should be pointed at, or null when the graph has none.
 //
 // The rule, and the reason for it: "hear my voice" means hearing it through the
-// speakers, and a filter leg is not speakers. On this machine the DEFAULT sink
-// is a filter - `eq_input`, `node.virtual = "true"` inside a `filter-chain-*`
-// group - and listening to what that node plays is listening to the graph's
-// post-EQ stream rather than to the microphone. So:
+// speakers, and a filter leg is not speakers. A default sink can itself be a
+// filter leg - a Parametric EQ or loopback inside a `filter-chain-*` group - and
+// listening to what that node plays is listening to a graph stream rather than
+// to the microphone. So:
 //
 //   1. only output devices are candidates, by classify() and not by media class
 //   2. a candidate carrying a virtual/filter marker scores 0 whatever else it

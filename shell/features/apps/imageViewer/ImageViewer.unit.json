@@ -1,6 +1,6 @@
 {
   "id": "imageViewer",
-  "after": "audioMixer",
+  "after": "audioSettings",
   "provider": "features",
   "phase": "early",
   "activation": "facade",

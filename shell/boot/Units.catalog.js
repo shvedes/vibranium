@@ -454,7 +454,7 @@ var catalog = [
     hasTeardown: true
   },
   {
-    id: "audioMixer",
+    id: "audioSettings",
     provider: "features",
     phase: "early",
     activation: "facade",

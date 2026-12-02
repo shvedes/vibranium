@@ -50,11 +50,11 @@ Item {
         var h = AppHost._callHelp(a.ID)
         return h ? frame(h, { kind: "help" }) : { v: 1, ok: false, error: { code: "not-found", message: "unknown app" } }
       },
-      "app.call.audioMixer.openTab": function (a) {
+      "app.call.audioSettings.openTab": function (a) {
         probe._dispatch.openTab = { TAB: a.TAB }
         return frame({ TAB: a.TAB })
       },
-      "app.call.audioMixer.selectTab": function (a) {
+      "app.call.audioSettings.selectTab": function (a) {
         probe._dispatch.selectTab = { TAB: a.TAB }
         return frame({ TAB: a.TAB })
       },
@@ -62,7 +62,7 @@ Item {
         probe._dispatch.openPath = { PATH: a.PATH }
         return frame({ PATH: a.PATH })
       },
-      "app.call.audioMixer.status": function () { return frame({ tab: null }) },
+      "app.call.audioSettings.status": function () { return frame({ tab: null }) },
       "app.call.imageViewer.status": function () { return frame({ open: false }) },
       "app.status": function () { return frame({ ready: true }) },
       "app.ping": function () { return frame("pong") }
@@ -80,7 +80,7 @@ Item {
     var callBranch = help(["app", "call"])
     show("call.commands", callBranch.items.map(function (i) { return i.usage }))
 
-    var mixer = help(["app", "call", "audioMixer"])
+    var mixer = help(["app", "call", "audioSettings"])
     kv("mixer.usage", mixer.meta.usage)
     kv("mixer.summary", mixer.meta.summary)
     show("mixer.commands", mixer.items.map(function (i) { return i.id }))
@@ -89,10 +89,10 @@ Item {
     kv("mixer.tabIds", JSON.stringify(mixer.items[0].arguments[0].values))
     kv("mixer.tabSummary", mixer.items[0].arguments[0].summary)
     kv("mixer.openTabExample", mixer.meta.examples.some(function (e) {
-      return e === "vb-shell app call audioMixer openTab configuration"
+      return e === "vb-shell app call audioSettings openTab configuration"
     }))
     kv("mixer.selectTabExample", mixer.meta.examples.some(function (e) {
-      return e === "vb-shell app call audioMixer selectTab devices"
+      return e === "vb-shell app call audioSettings selectTab devices"
     }))
     show("mixer.notes", mixer.meta.notes)
 
@@ -106,7 +106,7 @@ Item {
     var unknown = help(["app", "call", "nope"])
     kv("unknown.noFabricatedPage", unknown.items.length === 0)
 
-    var reply = invoke(["app", "call", "list", "audioMixer"])
+    var reply = invoke(["app", "call", "list", "audioSettings"])
     var r = P.decode(reply)
     kv("list.ok", r && r.ok)
     kv("list.format", r && r.format && r.format.kind)
@@ -118,9 +118,9 @@ Item {
     }))
     kv("list.unknown", code(invoke(["app", "call", "list", "nope"])))
 
-    show("dispatch.openTab", data(invoke(["app", "call", "audioMixer", "openTab", "graph"])))
+    show("dispatch.openTab", data(invoke(["app", "call", "audioSettings", "openTab", "graph"])))
     show("dispatch.openTab.args", probe._dispatch.openTab)
-    show("dispatch.selectTab", data(invoke(["app", "call", "audioMixer", "selectTab", "devices"])))
+    show("dispatch.selectTab", data(invoke(["app", "call", "audioSettings", "selectTab", "devices"])))
     show("dispatch.selectTab.args", probe._dispatch.selectTab)
     show("dispatch.openPath", data(invoke(["app", "call", "imageViewer", "openPath", "/tmp/a.png"])))
     show("dispatch.openPath.args", probe._dispatch.openPath)

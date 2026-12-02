@@ -43,7 +43,7 @@ Item {
     }))
 
     var cases = [
-      ["app.call", ["app", "call", "audioMixer"]],
+      ["app.call", ["app", "call", "audioSettings"]],
       ["bar.module", ["bar", "module", "volume"]],
       ["launcher.plugin", ["appLauncher", "plugin", "command", "calc"]],
       ["menu.item", ["menu", "item", "r1.1.1.2"]],
@@ -53,7 +53,7 @@ Item {
       ["bare.colorPicker", ["colorPicker"]],
       ["genuine.unknown", ["app", "nonsense"]],
       ["bad.id", ["app", "toggle", "audioMicer"]],
-      ["bad.tab", ["app", "call", "audioMixer", "openTab", "nope"]],
+      ["bad.tab", ["app", "call", "audioSettings", "openTab", "nope"]],
       ["typed.bad", ["settings", "set", "key", "not-json"]]
     ]
     for (var i = 0; i < cases.length; i++) {

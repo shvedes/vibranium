@@ -278,7 +278,7 @@ Singleton {
     // answers `qs ipc call` on verbs of its own - and this one has none,
     // because a discharging battery drives it and the alert it owes is a
     // `notify-send` card, not a reply. The two sets are deliberately
-    // different: AudioMixer is the same shape, and `Update` is the same shape
+    // different: AudioSettings is the same shape, and `Update` is the same shape
     // in this module.
     //
     // An empty `verbNames` is not the way to say "no verbs". `Boot._audit()`

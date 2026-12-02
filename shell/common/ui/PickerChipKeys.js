@@ -1,10 +1,12 @@
 .pragma library
 
-// The key mapping shared by the two mixer picker chips (DeviceRow's profile
-// chip and StreamRow's route chip). Both chips answered the same five keys
-// with the same verb: Up/Down open the list and step the highlight, Return,
-// Enter and Space open it. The one thing that must not drift is WHICH key
-// means WHICH step, so that table lives here.
+// The key mapping shared by the mixer's picker chips: DeviceRow's profile
+// chip, StreamRow's route chip, and the Equalizer tab's output and preset
+// chips. They all answer the same five keys with the same verb: Up/Down open
+// the list, Return, Enter and Space open it. A caller that owns a list passes
+// a step callback so Up/Down also move its highlight; a surface with its own
+// keyboard model (the preset menu's search field) passes none. The one thing
+// that must not drift is WHICH key means WHICH step, so that table lives here.
 //
 // What stays at each site: the guard (`profilesReadable` in DeviceRow,
 // `pickable` in StreamRow), the accessible name/description, the tooltip and
@@ -13,7 +15,7 @@
 // NavKeys.js), and the two actions the chip already owns.
 //
 // No Escape here on purpose: a chip that swallowed it would stop it reaching
-// the window's own handler and Escape would no longer close the mixer. No
+// the window's own handler and Escape would no longer close the window. No
 // WheelHandler either: a wheel over a chip is a scroll of the row's body,
 // not a per-notch write to the audio server.
 

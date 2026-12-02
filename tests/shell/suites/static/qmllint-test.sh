@@ -153,7 +153,7 @@ t_init "qmllint" "lint baseline: 0 errors, classified warnings, deterministic"
 # retiring the native effect toggles removes one Info diagnostic. The two
 # generated provider-private types under shell/boot/generated/ contribute one
 # more Info diagnostic between them; the warning set is unchanged.
-RECORDED_FILE_COUNT=279
+RECORDED_FILE_COUNT=281
 RECORDED_WARNING_COUNT=112
 RECORDED_INFO_COUNT=19
 
@@ -214,7 +214,7 @@ UNTAGGED_EXPECTED=''
 # Hyprland imports and singleton reads stay in the screenshots service. The
 # pinned counts below include the file.
 if [[ $(qt_version 2>/dev/null || true) == "6.12.1" ]]; then
-  RECORDED_FILE_COUNT=298
+  RECORDED_FILE_COUNT=300
   RECORDED_WARNING_COUNT=372
   RECORDED_INFO_COUNT=58
   RECORDED_UNRESOLVED_COUNT=10

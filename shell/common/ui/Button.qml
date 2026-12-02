@@ -54,6 +54,15 @@ Item {
   // Kill switch: disables color/scale tweens; the final state still
   // lands instantly. Defaults on for standalone consumers off the menu.
   property bool animationsEnabled: true
+  // Whether a focused button draws the square focus ring. Pointer actions
+  // inside a focus scope (the preset menu's row buttons) opt out; a button a
+  // keyboard can Tab to must keep it, because the ring is the only focus
+  // indication those ghost and filled variants have.
+  property bool focusRing: true
+  // Whether native Tab traversal can land on this button. Panels own Tab for
+  // their own row traversal, so the default matches the native button's old
+  // behavior; standalone surfaces opt in explicitly.
+  property bool tabStop: false
 
   // Two gates, mirroring IconButton. `enabled` is the hard lock: it drops the
   // whole subtree out of the hit-test chain, which also means a disabled
@@ -107,9 +116,9 @@ Item {
     enabled: root.live
     // Panels own Tab for their own row traversal (MenuPanel, PowerMenuPanel,
     // LauncherPanel and ClipboardPanel all route it to a selection move), so
-    // the button takes focus but is not a tab stop: a click still focuses it
-    // and Space/Enter activate it.
-    activeFocusOnTab: false
+    // the button is not a tab stop by default: a click still focuses it and
+    // Space/Enter activate it. A standalone surface opts in with `tabStop`.
+    activeFocusOnTab: root.tabStop
     onClicked: if (root.live) root.clicked()
 
     background: Rectangle {
@@ -135,7 +144,7 @@ Item {
         anchors.fill: parent
         z: 1
         color: "transparent"
-        border.width: root._focused ? 1 : 0
+        border.width: root._focused && root.focusRing ? 1 : 0
         // The ring belongs to the button, not to the theme: a red Cancel with
         // an accent-green focus ring reads as another control's border.
         border.color: root.variant === "primary"

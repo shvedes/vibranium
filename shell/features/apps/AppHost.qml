@@ -10,7 +10,7 @@ import "../../common/text/IpcCatalog.js" as Catalog
 // App host: the `app` gateway and the host's declared two-app registry. The
 // shell's public surface is the catalog, not an arbitrary member of a
 // registered object: the old `call(name, verb, argsJson)` escape hatch and the
-// native `app audioMixer` shorthand are gone. Every operation below is a
+// native `app audioSettings` shorthand are gone. Every operation below is a
 // constant closure over one of the two ids in `apps`, and no argv text ever
 // reaches Registry.call as a method name.
 Singleton {
@@ -24,10 +24,10 @@ Singleton {
   // call any other member of a facade.
   readonly property var apps: [
     {
-      id: "audioMixer",
-      title: "Audio mixer",
+      id: "audioSettings",
+      title: "Audio Settings",
       description: "per-device and per-application volume with stream routing",
-      helpSummary: "Audio mixer: native Pavucontrol replacement, with Pipewire node graph included",
+      helpSummary: "Audio Settings: native Pavucontrol replacement, with Pipewire node graph included",
       verbs: ["openTab", "selectTab", "status"]
     },
     {
@@ -44,23 +44,23 @@ Singleton {
   // exactly a verb that can be invoked. Every argument states its accepted
   // values and every verb carries a concrete, copyable example.
   readonly property var _callSpec: ({
-    audioMixer: {
+    audioSettings: {
       openTab: {
-        usage: "openTab <TAB>", description: "Open audioMixer with <TAB> focused",
+        usage: "openTab <TAB>", description: "Open Audio Settings with <TAB> focused",
         arguments: [{ name: "TAB", type: "enum",
-          values: ["apps", "devices", "recording", "configuration", "graph"],
-          summary: "One tab id: apps, devices, recording, configuration or graph" }],
-        examples: ["vb-shell app call audioMixer openTab configuration"]
+          values: ["apps", "devices", "recording", "equalizer", "configuration", "graph"],
+          summary: "One tab id: apps, devices, recording, equalizer, configuration or graph" }],
+        examples: ["vb-shell app call audioSettings openTab configuration"]
       },
       selectTab: {
         usage: "selectTab <TAB>", description: "Select a <TAB> in existing window",
         arguments: [{ name: "TAB", type: "enum",
-          values: ["apps", "devices", "recording", "configuration", "graph"],
-          summary: "One tab id: apps, devices, recording, configuration or graph" }],
-        examples: ["vb-shell app call audioMixer selectTab devices"]
+          values: ["apps", "devices", "recording", "equalizer", "configuration", "graph"],
+          summary: "One tab id: apps, devices, recording, equalizer, configuration or graph" }],
+        examples: ["vb-shell app call audioSettings selectTab devices"]
       },
-      status: { usage: "status", description: "audioMixer status", literalSummary: true,
-        arguments: [], examples: ["vb-shell app call audioMixer status"] }
+      status: { usage: "status", description: "Audio Settings status", literalSummary: true,
+        arguments: [], examples: ["vb-shell app call audioSettings status"] }
     },
     imageViewer: {
       openPath: {
@@ -77,11 +77,11 @@ Singleton {
   // Notes and page-level examples are static prose: describing an app never
   // demands a controller, loads a plugin or opens a window.
   readonly property var _callHelpProse: ({
-    audioMixer: {
-      notes: ["Valid tab ids are: apps, devices, recording, configuration, graph"],
-      examples: ["vb-shell app call audioMixer openTab configuration",
-        "vb-shell app call audioMixer selectTab devices",
-        "vb-shell app call audioMixer status"]
+    audioSettings: {
+      notes: ["Valid tab ids are: apps, devices, recording, equalizer, configuration, graph"],
+      examples: ["vb-shell app call audioSettings openTab configuration",
+        "vb-shell app call audioSettings selectTab devices",
+        "vb-shell app call audioSettings status"]
     },
     imageViewer: {
       notes: [],
@@ -104,9 +104,9 @@ Singleton {
       "app.toggle": function (a) { return root._toggle(a.ID) },
       "app.call.list": function (a) { return root._callList(a.ID) },
       "app.call.imageViewer.openPath": function (a) { return root._openPath(a.PATH) },
-      "app.call.audioMixer.openTab": function (a) { return root._openTab(a.TAB) },
-      "app.call.audioMixer.selectTab": function (a) { return root._selectTab(a.TAB) },
-      "app.call.audioMixer.status": function () { return root._appStatus("audioMixer") },
+      "app.call.audioSettings.openTab": function (a) { return root._openTab(a.TAB) },
+      "app.call.audioSettings.selectTab": function (a) { return root._selectTab(a.TAB) },
+      "app.call.audioSettings.status": function () { return root._appStatus("audioSettings") },
       "app.call.imageViewer.status": function () { return root._appStatus("imageViewer") },
       "app.status": function () { return root._status() },
       "app.ping": function () { return root._pong() }
@@ -282,16 +282,16 @@ Singleton {
   }
 
   function _openTab(tab) {
-    if (!root._registered("audioMixer")) return _error("unavailable", "mixer facade not registered")
-    const answer = root._call("audioMixer", "openTab", tab)
-    if (answer !== true) return _error("invalid-argument", "unknown mixer tab")
+    if (!root._registered("audioSettings")) return _error("unavailable", "audio settings facade not registered")
+    const answer = root._call("audioSettings", "openTab", tab)
+    if (answer !== true) return _error("invalid-argument", "unknown audio settings tab")
     return _ok()
   }
 
   function _selectTab(tab) {
-    if (!root._visible("audioMixer")) return _error("unavailable", "mixer is not open")
-    if (root._call("audioMixer", "selectTab", tab) !== true) {
-      return _error("invalid-argument", "unknown mixer tab")
+    if (!root._visible("audioSettings")) return _error("unavailable", "Audio Settings is not open")
+    if (root._call("audioSettings", "selectTab", tab) !== true) {
+      return _error("invalid-argument", "unknown audio settings tab")
     }
     return _ok()
   }

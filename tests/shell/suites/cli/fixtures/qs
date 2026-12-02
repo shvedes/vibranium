@@ -84,7 +84,7 @@ if mode == "unknown-route":
 if mode == "validation":
     sys.exit(err("invalid-argument"))
 if mode == "usage":
-    sys.exit(err("usage", "Use 'vb-shell app call audioMixer help' to see available options."))
+    sys.exit(err("usage", "Use 'vb-shell app call audioSettings help' to see available options."))
 if mode == "usage-target":
     sys.exit(err("usage", "Use 'vb-shell app help' to see available options."))
 if mode == "bad-enum":
@@ -128,7 +128,7 @@ if mode in ("app-open-help", "app-toggle-help"):
         "path": ["app", verb], "usage": "vb-shell app " + verb + " <ID>",
         "summary": "", "arguments": [], "options": [], "commands": [],
         "output": None, "notes": [],
-        "examples": ["vb-shell app " + verb + " audioMixer"]
+        "examples": ["vb-shell app " + verb + " audioSettings"]
     }))
 if mode in ("app-open", "app-close", "app-toggle"):
     verb = mode.split("-")[1]
@@ -136,7 +136,7 @@ if mode in ("app-open", "app-close", "app-toggle"):
         "path": ["app", verb], "usage": "vb-shell app " + verb + " <ID>",
         "summary": "A leaf with no Notes, Arguments or Output sections",
         "arguments": [], "options": [], "commands": [], "output": None,
-        "notes": [], "examples": ["vb-shell app " + verb + " audioMixer"]
+        "notes": [], "examples": ["vb-shell app " + verb + " audioSettings"]
     }, {"kind": "help"}))
 if mode == "bar-status-record":
     sys.exit(data({"unit": "bar", "enabled": True, "hidden": False,
@@ -170,7 +170,7 @@ if mode == "golden-app-call":
         "commands": [{"usage": "list <ID>", "summary": "List supported commands for ID"}],
         "output": None,
         "notes": ["Use 'vb-shell app list' to see available apps"],
-        "examples": ["vb-shell app call list audioMixer", "vb-shell app call audioMixer help"]
+        "examples": ["vb-shell app call list audioSettings", "vb-shell app call audioSettings help"]
     }, {"kind": "help"}))
 if mode == "golden-clip-window-open":
     sys.exit(data({
@@ -300,19 +300,19 @@ if mode == "golden-audio-stream":
     }, {"kind": "help"}))
 if mode == "golden-app-mixer":
     sys.exit(data({
-        "path": ["app", "call", "audioMixer"], "usage": "vb-shell app call audioMixer",
-        "summary": "Audio mixer: native Pavucontrol replacement, with Pipewire node graph included",
+        "path": ["app", "call", "audioSettings"], "usage": "vb-shell app call audioSettings",
+        "summary": "Audio Settings: native Pavucontrol replacement, with Pipewire node graph included",
         "arguments": [], "options": [],
         "commands": [
-            {"usage": "openTab <TAB>", "summary": "Open audioMixer with <TAB> focused"},
+            {"usage": "openTab <TAB>", "summary": "Open Audio Settings with <TAB> focused"},
             {"usage": "selectTab <TAB>", "summary": "Select a <TAB> in existing window"},
-            {"usage": "status", "summary": "audioMixer status", "literalSummary": True},
+            {"usage": "status", "summary": "Audio Settings status", "literalSummary": True},
         ],
         "output": None,
-        "notes": ["Valid tab ids are: apps, devices, recording, configuration, graph"],
-        "examples": ["vb-shell app call audioMixer openTab configuration",
-                     "vb-shell app call audioMixer selectTab devices",
-                     "vb-shell app call audioMixer status"]
+        "notes": ["Valid tab ids are: apps, devices, recording, equalizer, configuration, graph"],
+        "examples": ["vb-shell app call audioSettings openTab configuration",
+                     "vb-shell app call audioSettings selectTab devices",
+                     "vb-shell app call audioSettings status"]
     }, {"kind": "help"}))
 if mode == "golden-app-viewer":
     sys.exit(data({
@@ -340,23 +340,23 @@ if mode == "instant-help":
     sys.exit(data(desc, {"kind": "help"}))
 if mode == "app-help":
     desc = {
-        "usage": "vb-shell app call audioMixer",
-        "summary": "Audio mixer: per-device and per-application volume with stream routing",
+        "usage": "vb-shell app call audioSettings",
+        "summary": "Audio Settings: per-device and per-application volume with stream routing",
         "arguments": [], "options": [],
         "commands": [
-            {"id": "app.call.audioMixer.openTab", "usage": "openTab <TAB>",
-             "summary": "Open the mixer focused on a named tab",
+            {"id": "app.call.audioSettings.openTab", "usage": "openTab <TAB>",
+             "summary": "Open Audio Settings focused on a named tab",
              "arguments": [{"name": "TAB", "type": "enum",
-                            "values": ["apps", "devices", "recording", "configuration", "graph"],
-                            "summary": "One tab id: apps, devices, recording, configuration or graph"}],
-             "examples": ["vb-shell app call audioMixer openTab apps"]},
-            {"id": "app.call.audioMixer.selectTab", "usage": "selectTab <TAB>",
-             "summary": "Select a tab in an already open mixer",
-             "arguments": [], "examples": ["vb-shell app call audioMixer selectTab devices"]}
+                            "values": ["apps", "devices", "recording", "equalizer", "configuration", "graph"],
+                            "summary": "One tab id: apps, devices, recording, equalizer, configuration or graph"}],
+             "examples": ["vb-shell app call audioSettings openTab apps"]},
+            {"id": "app.call.audioSettings.selectTab", "usage": "selectTab <TAB>",
+             "summary": "Select a tab in an already open Audio Settings window",
+             "arguments": [], "examples": ["vb-shell app call audioSettings selectTab devices"]}
         ],
         "notes": ["Valid tab ids are apps, devices, recording, configuration and graph"],
-        "examples": ["vb-shell app call audioMixer openTab apps",
-                     "vb-shell app call audioMixer selectTab devices"]
+        "examples": ["vb-shell app call audioSettings openTab apps",
+                     "vb-shell app call audioSettings selectTab devices"]
     }
     sys.exit(data(desc, {"kind": "help"}))
 if mode == "unavailable":
@@ -515,7 +515,7 @@ if kind == "describe" and rkind == "help":
         sys.exit(page([], meta={"path": path, "usage": "vb-shell app toggle <ID>",
                                 "summary": "Toggle ID window",
                                 "arguments": [], "options": [], "output": None,
-                                "notes": [], "examples": ["vb-shell app toggle audioMixer"]}))
+                                "notes": [], "examples": ["vb-shell app toggle audioSettings"]}))
     if path == ["audio", "volume", "toggle"]:
         sys.exit(page([], meta={"path": path, "usage": "vb-shell audio volume toggle",
                                 "summary": "Mute or unmute the default output",

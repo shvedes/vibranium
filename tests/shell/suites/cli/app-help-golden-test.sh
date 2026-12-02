@@ -64,27 +64,27 @@ Notes:
   Use 'vb-shell app list' to see available apps
 
 Examples:
-  vb-shell app call list audioMixer
-  vb-shell app call audioMixer help
+  vb-shell app call list audioSettings
+  vb-shell app call audioSettings help
 EOF
 
 cat >"$WORK/golden3" <<'EOF'
-Usage: vb-shell app call audioMixer
+Usage: vb-shell app call audioSettings
 
-Audio mixer: native Pavucontrol replacement, with Pipewire node graph included
+Audio Settings: native Pavucontrol replacement, with Pipewire node graph included
 
 Commands:
-  openTab   <TAB>  Open audioMixer with <TAB> focused
+  openTab   <TAB>  Open Audio Settings with <TAB> focused
   selectTab <TAB>  Select a <TAB> in existing window
-  status           audioMixer status
+  status           Audio Settings status
 
 Notes:
-  Valid tab ids are: apps, devices, recording, configuration, graph
+  Valid tab ids are: apps, devices, recording, equalizer, configuration, graph
 
 Examples:
-  vb-shell app call audioMixer openTab configuration
-  vb-shell app call audioMixer selectTab devices
-  vb-shell app call audioMixer status
+  vb-shell app call audioSettings openTab configuration
+  vb-shell app call audioSettings selectTab devices
+  vb-shell app call audioSettings status
 EOF
 
 cat >"$WORK/golden4" <<'EOF'
@@ -108,8 +108,8 @@ t_not_contains "a target root never prints Examples" "Examples:" "$(cat "$WORK/o
 t_section "snapshot 2 - vb-shell app call"
 check_page "the call branch" golden-app-call "$WORK/golden2"
 
-t_section "snapshot 3 - vb-shell app call audioMixer"
-check_page "the audio mixer page" golden-app-mixer "$WORK/golden3"
+t_section "snapshot 3 - vb-shell app call audioSettings"
+check_page "the audio settings page" golden-app-mixer "$WORK/golden3"
 
 t_section "snapshot 4 - vb-shell app call imageViewer"
 check_page "the image viewer page" golden-app-viewer "$WORK/golden4"
@@ -316,7 +316,7 @@ for verb in open toggle; do
   t_contains "app $verb help shows Usage" "Usage: vb-shell app $verb <ID>" "$(cat "$WORK/out")"
   t_contains "app $verb help shows Examples" "Examples:" "$(cat "$WORK/out")"
   t_contains "app $verb help has the concrete example" \
-    "vb-shell app $verb audioMixer" "$(cat "$WORK/out")"
+    "vb-shell app $verb audioSettings" "$(cat "$WORK/out")"
   t_not_contains "app $verb help has no summary or notes" "Notes:" "$(cat "$WORK/out")"
   t_not_contains "app $verb help has no Arguments" "Arguments:" "$(cat "$WORK/out")"
   t_not_contains "app $verb help has no Output" "Output:" "$(cat "$WORK/out")"
@@ -325,7 +325,7 @@ done
 t_section "the removed sections on app open, close and toggle"
 for mode in app-open app-close app-toggle; do
   FAKE_QS_MODE="$mode"
-  python3 -B "$CLIENT" app open audioMixer >"$WORK/leaf" 2>"$WORK/err"
+  python3 -B "$CLIENT" app open audioSettings >"$WORK/leaf" 2>"$WORK/err"
   t_not_contains "$mode has no Notes section" "Notes:" "$(cat "$WORK/leaf")"
   t_not_contains "$mode has no Arguments section" "Arguments:" "$(cat "$WORK/leaf")"
   t_not_contains "$mode has no Output section" "Output:" "$(cat "$WORK/leaf")"
@@ -333,13 +333,13 @@ done
 
 t_section "a close with nothing open is a silent success"
 FAKE_QS_MODE=app-close-noopen
-python3 -B "$CLIENT" app close audioMixer >"$WORK/out" 2>"$WORK/err"
-t_status "no open apps exits zero" 0 python3 -B "$CLIENT" app close audioMixer
+python3 -B "$CLIENT" app close audioSettings >"$WORK/out" 2>"$WORK/err"
+t_status "no open apps exits zero" 0 python3 -B "$CLIENT" app close audioSettings
 t_empty "no open apps prints nothing on stdout" "$(cat "$WORK/out")"
 t_empty "no open apps prints nothing on stderr" "$(cat "$WORK/err")"
 FAKE_QS_MODE=app-close-unknown
-python3 -B "$CLIENT" app close audioMixer >"$WORK/out" 2>"$WORK/err"
-t_status "an unknown id still exits non-zero" 1 python3 -B "$CLIENT" app close audioMixer
+python3 -B "$CLIENT" app close audioSettings >"$WORK/out" 2>"$WORK/err"
+t_status "an unknown id still exits non-zero" 1 python3 -B "$CLIENT" app close audioSettings
 t_contains "an unknown id still reports the diagnostic" "unknown app" "$(cat "$WORK/err")"
 
 t_summary

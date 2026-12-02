@@ -47,6 +47,9 @@ Item {
   property int minThumb: 24
   property int radius: RoundingPolicy.radius
   property bool autoHide: true
+  // Thumb ink. The default keeps the shell's faint foreground hairline and
+  // its press brightening; a semantic caller can point it at an accent.
+  property color thumbColor: Ui.tint("foreground_1", bar.pressed ? 0.65 : 0.42)
 
   width: thickness
   clip: false
@@ -96,7 +99,7 @@ Item {
     minimumSize: root.height > 0 ? Math.min(1, root.minThumb / root.height) : 0
     contentItem: Rectangle {
       radius: root.radius
-      color: Ui.tint("foreground_1", bar.pressed ? 0.65 : 0.42)
+      color: root.thumbColor
 
       Behavior on color { ColorAnimation { duration: Ui.fastMs } }
     }

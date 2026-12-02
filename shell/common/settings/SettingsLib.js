@@ -1096,17 +1096,22 @@ function resolve(schema, userData) {
   const validOverrides = {}
   const rawOverrides = extractOverrides(schema, userData)
   for (const key in rawOverrides) {
-    // Migration (01B): the volume right-click defaults used to name the app's
-    // old toggle spelling. Substitute only the two full-namespace keys and
-    // only an override that is EXACTLY the retired string: a custom command
-    // is the user's own and stays untouched. The substituted value is used
-    // for both `values` and `validOverrides`, so a read reports the new
-    // command without writing anything back to the user's file.
+    // Migration: the volume right-click defaults used to name the app before
+    // it was renamed, in both its shorthand and toggle forms. Substitute only
+    // the two full-namespace keys and only an override that is EXACTLY one of
+    // those retired strings: a custom command is the user's own and stays
+    // untouched. The substituted value is used for both `values` and
+    // `validOverrides`, so a read reports the new command without writing
+    // anything back to the user's file.
     let override = rawOverrides[key]
-    if ((key === "shell.statusbar.volumeRightClick"
-      || key === "shell.statusbar.volumeMicRightClick")
-      && override === "vb-shell app audioMixer") {
-      override = "vb-shell app toggle audioMixer"
+    if (key === "shell.statusbar.volumeRightClick"
+      || key === "shell.statusbar.volumeMicRightClick") {
+      // Two retired spellings, both from before the app was renamed: the old
+      // shorthand and its toggle form. A custom command stays untouched.
+      if (override === "vb-shell app audioMixer"
+          || override === "vb-shell app toggle audioMixer") {
+        override = "vb-shell app toggle audioSettings"
+      }
     }
     const check = validateValue(schema.byKey[key], override)
     if (check.ok) {

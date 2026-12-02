@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Audio Settings
+Icon=multimedia-volume-control
+TryExec=vb-shell
+Exec=vb-shell app open audioSettings
+Comment=Open the shell's Audio Settings
+Categories=Settings;
+OnlyShowIn=Hyprland;

@@ -7,13 +7,13 @@ import qs.services as Core
 import "MixerModel.js" as Model
 import "GraphModel.js" as Graph
 
-// Demand-loaded child of the AudioMixer facade. Everything the mixer reads
+// Demand-loaded child of the AudioSettings facade. Everything the mixer reads
 // off the graph and everything the window draws is built here and goes with
 // it, so a shell that never opens the mixer never pays for any of it.
 //
 // Two subscriptions live for exactly as long as this object:
 //
-//   AudioNodes.observeSet("audioMixer")   the ONE object tracker over the
+//   AudioNodes.observeSet("audioSettings")   the ONE object tracker over the
 //                                         whole node set. Without it a node's
 //                                         `audio.volume` and `audio.muted`
 //                                         are invalid reads, which is a
@@ -102,17 +102,23 @@ Item {
       if (seq !== root._routeRequestSeq) return
       if (root.routingBusy) return
       // Dead or replaced objects cannot be mapped: their ids would name a
-      // different node in the current routing table.
+      // different node in the current routing table. Every refusal has to
+      // report through the one pending slot; a bare return left the facade
+      // thinking a route was still in flight and the lease never released.
       try {
-        if (node.isStream !== (capture !== true)) return
-        if (device.isStream !== false) return
-        if (typeof node.id !== "number" && typeof node.id !== "string") return
-        if (typeof device.id !== "number" && typeof device.id !== "string") return
+        if (node.isStream !== (capture !== true)
+            || device.isStream !== false
+            || (typeof node.id !== "number" && typeof node.id !== "string")
+            || (typeof device.id !== "number" && typeof device.id !== "string")) {
+          root._refuseIpcMove(done)
+          return
+        }
       } catch (ignored) {
-        root._finishIpcMove(false)
+        root._refuseIpcMove(done)
         return
       }
-      root.moveBusy = true
+      // routeStream arms moveBusy only after it validates and spawns; setting
+      // it here would make the call refuse itself as a second route.
       // routeStream reports a refused job through this same callback, so the
       // slot is finished on both paths and no second report is made.
       root.routeStream(node, device, capture, done)
@@ -128,6 +134,15 @@ Item {
     root._moveDone = null
     root._routeWaiter = null
     if (typeof done === "function") done(ok)
+  }
+
+  // Refuse a route before a move has been armed. This clears the waiter as
+  // well as answering the caller: leaving the closure installed would let the
+  // next routing refresh try the same dead objects again.
+  function _refuseIpcMove(done) {
+    if (typeof done !== "function") return
+    root._routeWaiter = null
+    done(false)
   }
 
   // A routing read that just landed: hand the waiting IPC request the first
@@ -272,8 +287,11 @@ Item {
       root._outputDevices, root.nodesOfKind(nodes, "outputDevice"))
     root._inputDevices = Model.stableList(
       root._inputDevices, root.nodesOfKind(nodes, "inputDevice"))
+    // The shell's EQ chain has a playback leg of its own; it is graph plumbing,
+    // not an app the user started, so it never becomes a row in Apps.
     root._playbackStreams = Model.stableList(
-      root._playbackStreams, root.nodesOfKind(nodes, "playbackStream"))
+      root._playbackStreams,
+      root.nodesOfKind(nodes, "playbackStream").filter(n => !Model.isVirtualFilterNode(n)))
     root._captureStreams = Model.stableList(
       root._captureStreams, root.nodesOfKind(nodes, "captureStream"))
     root._graphNodes = Model.stableList(
@@ -420,8 +438,8 @@ Item {
     Model.pulseStreamTargets(root.routes, root.pulse),
     Model.streamTargets(root.deviceLinks))
 
-  readonly property string routeOwner: "audioMixer:routing"
-  readonly property string moveOwner: "audioMixer:move"
+  readonly property string routeOwner: "audioSettings:routing"
+  readonly property string moveOwner: "audioSettings:move"
   readonly property int routeTimeoutMs: 5000
 
   // One refresh: a single `pactl list`, with the parse and the publish in the
@@ -528,19 +546,32 @@ Item {
   // the daemon's and the link topology this app draws from follows it a beat
   // later.
   function routeStream(node, device, capture, done) {
+    // One move at a time is the controller's contract, not only the facade's:
+    // a row action can land while the IPC slot is waiting for a routing read.
+    if (root.moveBusy) {
+      root._refuseIpcMove(done)
+      return false
+    }
     const streamKey = Model.nodeKey(node)
     const deviceKey = Model.nodeKey(device)
-    if (streamKey === "" || deviceKey === "") return false
+    if (streamKey === "" || deviceKey === "") {
+      root._refuseIpcMove(done)
+      return false
+    }
     const streamIndex = Model.pulseIndex(
       capture === true ? root.pulse.sourceOutputs : root.pulse.sinkInputs, streamKey)
     const deviceIndex = Model.pulseIndex(
       capture === true ? root.pulse.sources : root.pulse.sinks, deviceKey)
     if (streamIndex < 0 || deviceIndex < 0) {
       root.routingError = "no pulse index"
+      root._refuseIpcMove(done)
       return false
     }
     const argv = Model.moveArgv(capture === true, streamIndex, deviceIndex)
-    if (argv.length === 0) return false
+    if (argv.length === 0) {
+      root._refuseIpcMove(done)
+      return false
+    }
     if (typeof done === "function") root._moveDone = done
     // UI route actions and the IPC slot share this one owner: a move already
     // in flight makes a new IPC request `busy` rather than a second job.
@@ -551,11 +582,13 @@ Item {
     })
     if (job === null || job === undefined) {
       root.routingError = "move refused"
-      // A job the registry refused has no completion: report the failure
-      // through the caller's callback now instead of leaving its slot pending.
+      // A job the registry refused has no completion. Clear the busy gate even
+      // for a row action with no callback; otherwise the first refused move
+      // wedges every later route. The IPC slot, when there is one, is answered
+      // through the same path.
+      root.moveBusy = false
       if (typeof done === "function") {
         root._moveDone = done
-        root.moveBusy = false
         root._finishIpcMove(false)
       }
       return false
@@ -575,11 +608,13 @@ Item {
       root.routingError = ""
     } else if (result !== null && result !== undefined
       && (result.cancelled === true || result.destroyed === true)) {
-      // The controller went away mid-move. It is not a failure to report to a
-      // user who is no longer looking.
+      // A cancelled child reports nothing about the daemon, so the row keeps
+      // its quiet error line. The IPC slot still has to be answered: the
+      // facade holds its lease on that callback, and a teardown that waits for
+      // it would otherwise never run.
       root.routingError = ""
-      root._moveDone = null
-      root.moveBusy = false
+      if (typeof root._moveDone === "function") root._finishIpcMove(false)
+      else root.moveBusy = false
       return
     } else {
       root.routingError = "move failed"
@@ -633,8 +668,8 @@ Item {
   // exhaustion of a failure that has since been answered.
   property int _configTries: 0
 
-  readonly property string configOwner: "audioMixer:config"
-  readonly property string profileOwner: "audioMixer:profile"
+  readonly property string configOwner: "audioSettings:config"
+  readonly property string profileOwner: "audioSettings:profile"
   readonly property int configTimeoutMs: 5000
 
   // One read of the whole card map, cached. Refreshed on the open, on demand
@@ -937,8 +972,8 @@ Item {
   readonly property var outputPorts: root._outputPorts
   readonly property var inputPorts: root._inputPorts
 
-  readonly property string portOwner: "audioMixer:ports"
-  readonly property string linkOwner: "audioMixer:graphLink"
+  readonly property string portOwner: "audioSettings:ports"
+  readonly property string linkOwner: "audioSettings:graphLink"
   readonly property int linkTimeoutMs: 5000
 
   // APP-3: teardown-safe next-turn hop for the port re-read (see the group at
@@ -1249,11 +1284,11 @@ Item {
   // reader who starts here is stopped at the second file too. Do not restore
   // `monitor_` on the source side: it reads correctly and refuses forever.
   //
-  // The sink is NOT the default output verbatim. The default output on this
-  // machine is `eq_input`, a Parametric EQ sink inside a `filter-chain-*` group,
-  // and "hear my voice" through a filter leg is not hearing my voice - it is
-  // hearing whatever the graph happens to play. MixerModel.resolveMonitorSink
-  // is the rule and skips virtual/filter sinks for the hardware behind them;
+  // The sink is NOT the default output verbatim. A default output can be a
+  // Parametric EQ sink inside a `filter-chain-*` group, and "hear my voice"
+  // through a filter leg is not hearing my voice - it is hearing whatever the
+  // graph happens to play. MixerModel.resolveMonitorSink is the rule and skips
+  // virtual/filter sinks for the hardware behind them;
   // it degrades to the default when there is no hardware to prefer and refuses
   // only when the graph has no output sink at all.
   //
@@ -1265,7 +1300,7 @@ Item {
   // controller being released. The state is cleared the moment a removal is ASKED
   // FOR rather than when it lands, because a toggle that still reads "on" while
   // the route is on its way out is worse than no toggle at all.
-  readonly property string monitorOwner: "audioMixer:monitor"
+  readonly property string monitorOwner: "audioSettings:monitor"
 
   // The device being monitored, "" for none. The whole of the toggle's state,
   // and per-device rather than a flag on the window: two microphones may be on
@@ -1581,7 +1616,7 @@ Item {
   // Whether the window is up, read off the facade rather than owned here: the
   // close settle and the lease both live there, and a second copy of the flag
   // is a second thing that can disagree with the window.
-  readonly property bool wanted: AudioMixer.visible
+  readonly property bool wanted: AudioSettings.visible
 
   Component.onCompleted: {
     // One Component.onCompleted in this object, so the two construction steps
@@ -1593,7 +1628,7 @@ Item {
       // The node-set observation FIRST: every volume read in this app is
       // invalid without it, and a row that opened before it would draw a
       // dead level for a frame.
-      root._nodeSet = AudioNodes.observeSet("audioMixer")
+      root._nodeSet = AudioNodes.observeSet("audioSettings")
       root.refreshRouting()
       root.refreshConfiguration()
       // The port enumeration is not seeded from a subscription, because there
@@ -1706,7 +1741,7 @@ Item {
     // Required rather than defaulted: the window is handed the controller so it
     // reads the graph through one owner instead of reaching for a second
     // reference of its own.
-    AudioMixerWindow {
+    AudioSettingsWindow {
       controller: root
     }
   }

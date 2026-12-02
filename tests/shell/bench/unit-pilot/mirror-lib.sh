@@ -133,7 +133,7 @@ pilot_build_inert_mirror() {
     "features/lock|Lockscreen"
     "services|IdleDaemon Inhibitor Session Privacy Audio MediaArt Keyboard Timer Recording Update SystemUpdates PowerProfile Printers PowerPolicy BatteryAlert Connectivity Screenshots Tools"
     "features/apps|AppHost"
-    "features/apps/audioMixer|AudioMixer"
+    "features/apps/audioSettings|AudioSettings"
     "features/apps/imageViewer|ImageViewer"
     "features/clipboard|Clipboard"
     "features/launcher|AppLauncher"

@@ -58,7 +58,7 @@ for key in common.Log common.Paths common.Watch common.Settings \
            services.PowerProfile services.Screenshots services.Session \
            services.Audio services.SystemUpdates \
            features.launcher.AppLauncher features.pass.Pass \
-           features.clipboard.Clipboard features.apps.audioMixer.AudioMixer \
+           features.clipboard.Clipboard features.apps.audioSettings.AudioSettings \
            features.notifications.Notifications; do
   t_eq "initial $key = 0" "0" "$(kv "initial.$key")"
 done
@@ -102,7 +102,7 @@ t_eq "hook refresh calls reached the boot bridge" "0" "$(kv boot.refresh.calls)"
 t_section "no cross-provider construction leaked"
 for key in common.Watch common.Settings services.Session services.Audio \
            services.SystemUpdates features.clipboard.Clipboard \
-           features.apps.audioMixer.AudioMixer features.notifications.Notifications; do
+           features.apps.audioSettings.AudioSettings features.notifications.Notifications; do
   t_eq "final $key stayed at 0" "0" "$(kv "final.$key")"
 done
 for key in common.Log common.Paths services.PowerProfile services.Screenshots \

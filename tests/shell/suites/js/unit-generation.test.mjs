@@ -178,7 +178,7 @@ eq('production declarations cover all 52 golden ids',
   productionGolden.units.map((u) => u.id).sort())
 eq('production declaration order and digest match the structural golden',
   effectiveDigest(insertDeclarations(PRODUCTION_IDS)), productionGolden.unitsDigest)
-eq('the production digest is the pinned migration value', productionGolden.unitsDigest, 'aeab88b1')
+eq('the production digest is the pinned migration value', productionGolden.unitsDigest, '2df2e35f')
 eq('production declarations use all five providers',
   [...new Set(PRODUCTION_IDS.map((d) => d.provider))].sort(), [...PROVIDERS].sort())
 const PROD_HOOKS = PRODUCTION_IDS.filter((d) => d.hooks)

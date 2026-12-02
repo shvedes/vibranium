@@ -35,20 +35,20 @@ t_eq "the call branch shows only its own list verb" '["list <ID>"]' "$(qp_get ca
 t_eq "the index shows the generic call branch" "true" "$(qp_get index.genericCall)"
 t_eq "the index hides every app verb" "true" "$(qp_get index.noDeep)"
 
-t_section "audio mixer help teaches the real tabs"
-t_eq "usage names the app" "vb-shell app call audioMixer" "$(qp_get mixer.usage)"
+t_section "audio settings help teaches the real tabs"
+t_eq "usage names the app" "vb-shell app call audioSettings" "$(qp_get mixer.usage)"
 t_eq "summary is the authoritative snapshot line" \
-  "Audio mixer: native Pavucontrol replacement, with Pipewire node graph included" "$(qp_get mixer.summary)"
-t_eq "only mixer verbs are listed" '["app.call.audioMixer.openTab","app.call.audioMixer.selectTab","app.call.audioMixer.status"]' \
+  "Audio Settings: native Pavucontrol replacement, with Pipewire node graph included" "$(qp_get mixer.summary)"
+t_eq "only audio settings verbs are listed" '["app.call.audioSettings.openTab","app.call.audioSettings.selectTab","app.call.audioSettings.status"]' \
   "$(qp_get mixer.commands)"
 t_eq "openTab has a placeholder" "true" "$(qp_get mixer.usages | grep -q 'openTab <TAB>' && echo true)"
 t_eq "selectTab has a placeholder" "true" "$(qp_get mixer.usages | grep -q 'selectTab <TAB>' && echo true)"
-t_eq "the tab ids are the real five" '["apps","devices","recording","configuration","graph"]' "$(qp_get mixer.tabIds)"
+t_eq "the tab ids are the real six" '["apps","devices","recording","equalizer","configuration","graph"]' "$(qp_get mixer.tabIds)"
 t_contains "the argument summary names every tab" "configuration" "$(qp_get mixer.tabSummary)"
 t_eq "an openTab example is present" "true" "$(qp_get mixer.openTabExample)"
 t_eq "a selectTab example is present" "true" "$(qp_get mixer.selectTabExample)"
-t_eq "the mixer note is the exact snapshot line" \
-  '["Valid tab ids are: apps, devices, recording, configuration, graph"]' "$(qp_get mixer.notes)"
+t_eq "the audio settings note is the exact snapshot line" \
+  '["Valid tab ids are: apps, devices, recording, equalizer, configuration, graph"]' "$(qp_get mixer.notes)"
 
 t_section "image viewer help teaches openPath"
 t_eq "viewer usage names the app" "vb-shell app call imageViewer" "$(qp_get viewer.usage)"
@@ -62,7 +62,7 @@ t_section "one descriptor, two spellings"
 t_eq "call list succeeds" "true" "$(qp_get list.ok)"
 t_eq "call list is a help-kind result" "help" "$(qp_get list.format)"
 t_eq "call list publishes the same verbs" \
-  '["app.call.audioMixer.openTab","app.call.audioMixer.selectTab","app.call.audioMixer.status"]' \
+  '["app.call.audioSettings.openTab","app.call.audioSettings.selectTab","app.call.audioSettings.status"]' \
   "$(qp_get list.dataCommands)"
 t_eq "call list and describe are the same page" "true" "$(qp_get list.sameAsHelp)"
 t_eq "an unknown app is an invalid ID" "invalid-argument" "$(qp_get list.unknown)"

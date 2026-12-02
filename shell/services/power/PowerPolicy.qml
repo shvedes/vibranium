@@ -69,7 +69,7 @@ Singleton {
     // claim that the unit answers `qs ipc call` on verbs of its own - and
     // this one has none, because the adapter drives it and the settings
     // store configures it. The two sets are deliberately different:
-    // AudioMixer is the same shape, and `Update` is the same shape in this
+    // AudioSettings is the same shape, and `Update` is the same shape in this
     // module.
     //
     // An empty `verbNames` is not the way to say "no verbs". `Boot._audit()`

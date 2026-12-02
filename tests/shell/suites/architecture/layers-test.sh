@@ -363,7 +363,9 @@ for layer in boot common features services; do
 done
 t_true "the composition root shell.qml exists" test -f "$SHELL_DIR/shell.qml"
 # features/ gained AppHostUnitHooks, NotificationsUnitHooks and PassUnitHooks.
-t_count "features/ holds 187 baseline files plus three authored hook modules" "190" "$(layer_files features)"
+# The equalizer adds EqualizerModel.js, EqualizerBand.qml and EqualizerTab.qml;
+# the non-hook count is 193 and the three hook modules bring the total to 196.
+t_count "features/ holds 193 non-hook files plus three authored hook modules" "196" "$(layer_files features)"
 # services/ gained Login1Sleep.js when grace began closing on the logind
 # sleep boundary rather than on the wall clock alone, then ScreenshotsUnitHooks.
 t_count "services/ holds 30 baseline files plus one authored hook module" "31" "$(layer_files services)"

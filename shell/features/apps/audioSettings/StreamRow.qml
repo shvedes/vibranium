@@ -366,8 +366,8 @@ Item {
     if (row.peak !== null) return
     const node = row.node
     const audio = Model.nodeAudio(node)
-    if (audio === null || !Model.channelsKnown(audio.channels)) return
-    const handle = Core.PipeWireState.acquirePeaks("audioMixer/stream", node)
+    if (audio === null || !Model.channelsMonitorable(audio.channels)) return
+    const handle = Core.PipeWireState.acquirePeaks("audioSettings/stream", node)
     if (handle === null) return
     row.peak = handle
     row._peakNode = node
@@ -590,6 +590,10 @@ Item {
           anchors.verticalCenter: parent.verticalCenter
           level: 5
           text: row.pickerText
+          // The marquee runs under the pointer only: a chip at rest is a
+          // label, and a name scrolling where nothing is pointing at it is
+          // motion on every row at once.
+          scrolling: pickerMouse.containsMouse
           color: row.open ? Theme.color("accent") : Ui.solid("foreground_1")
         }
 

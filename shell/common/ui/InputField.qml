@@ -34,6 +34,10 @@ Rectangle {
   id: root
 
   property string placeholder: ""
+  // Ink for the rendered text and its caps echo. Defaults to the shell's
+  // normal field text; a consumer showing a provisional value can mute it
+  // without changing the field's chrome or its border state.
+  property color textColor: Theme.color("foreground_0")
   // Rendered text; alias to the inner input for full control.
   property alias text: input.text
   // Guarded bridge from the owner that holds the canonical string (the power
@@ -174,6 +178,11 @@ Rectangle {
   // Base horizontal padding when chip is hidden; menu uses Ui.s (8),
   // launcher historically used Ui.l (16).
   property int basePadding: Ui.s
+  // Extra space a consumer reserves inside either edge for chrome it paints
+  // itself, such as UnitField's stepper and suffix. 0 leaves every current
+  // field unchanged.
+  property real leadingInset: 0
+  property real trailingInset: 0
 
   // The ghost show rule replicates the native placeholder item exactly
   // (empty text, no composition, plus the ghostWhileFocused
@@ -317,7 +326,7 @@ Rectangle {
       width: 1
       height: Math.max(1, input.cursorRectangle.height)
       visible: input.cursorVisible
-      color: Theme.color("foreground_0")
+      color: root.textColor
     }
   }
 
@@ -373,7 +382,9 @@ Rectangle {
 
   // Insets the text yields to the chip (left) and counter/clear/eye (right).
   // Chip and text Glide together so the caret never overlaps the traveling chip.
-  readonly property real leadInset: root.effectiveChipActive ? Ui.s + chip.width + Ui.s : root.basePadding
+  readonly property real leadInset: root.effectiveChipActive
+    ? Ui.s + chip.width + Ui.s
+    : (root.leadingInset > 0 ? root.leadingInset : root.basePadding)
   // Right chrome slot widths: the reveal eye reserves its slot whenever the
   // field is revealable - with or without text, so the caret never shifts
   // as typing starts; the clear affordance only while there is something
@@ -383,7 +394,7 @@ Rectangle {
   readonly property real clearSlot: root.clearable && !root.counterVisible && input.text !== ""
     ? clearButton.width + root.clearGap : 0
   readonly property real rightInset: root.counterVisible ? counterRow.width + Ui.s + eyeSlot
-    : Math.max(root.basePadding, root.clearSlot + eyeSlot)
+    : Math.max(root.basePadding, root.trailingInset, root.clearSlot + eyeSlot)
 
   // The text's full width at the field's own type size, independent of the
   // control's current width: the idle scroll needs to know how much is cut
@@ -508,6 +519,10 @@ Rectangle {
       color: Ui.tint("foreground_1", 0.4)
       fontSize: root.fontSize
       fontFamily: Ui.fontFamily
+      // The hint has to sit exactly where the value will land. A centered
+      // numeric field with a left-aligned dash put the hint beside the
+      // leading chevrons instead of under the number it replaces.
+      horizontalAlignment: input.horizontalAlignment
     }
   }
 
@@ -573,7 +588,7 @@ Rectangle {
       height: parent.height
       verticalAlignment: TextInput.AlignVCenter
       clip: true
-      color: root._capsPaint ? "transparent" : Theme.color("foreground_0")
+      color: root._capsPaint ? "transparent" : root.textColor
       cursorDelegate: root._capsPaint ? capsCaret : null
       selectionColor: Theme.color("accent")
       selectedTextColor: Theme.color("background_0")
@@ -810,7 +825,7 @@ Rectangle {
               anchors.centerIn: parent
               text: root.passwordCharacter
               opacity: capsCell.masked ? 1 : 0
-              color: Theme.color("foreground_0")
+              color: root.textColor
               font.pixelSize: root.fontSize
               font.family: Ui.fontFamily
 
@@ -829,7 +844,7 @@ Rectangle {
               anchors.centerIn: parent
               text: capsCell.plainText
               opacity: capsCell.masked ? 0 : 1
-              color: Theme.color("foreground_0")
+              color: root.textColor
               font.pixelSize: root.fontSize
               font.family: Ui.fontFamily
 

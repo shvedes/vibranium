@@ -27,6 +27,12 @@ Singleton {
 
   // Shell-managed settings, edited by components themselves.
   readonly property string settingsFile: root.configHome + "/vibranium/settings.json"
+  // The mixer's equalizer presets, one curve per *.json file, plus the
+  // session document beside them. The hidden state file carries the active
+  // curve, selected preset, physical output and power state; the visible files
+  // are the presets the user saves and loads.
+  readonly property string equalizerDir: root.configHome + "/vibranium/equalizer"
+  readonly property string equalizerStateFile: root.equalizerDir + "/.state.json"
 
   // Schema-driven settings catalog: single source of truth for every
   // managed option and its generated menu pages. One file next to the

@@ -9,7 +9,7 @@ import "../../../../common/text/Format.js" as Format
 import qs.features.bar.control
 
 // Volume module: single volume icon with the microphone pill folded into
-// the same slot. Right-click toggles the shell's audio mixer over IPC
+// the same slot. Right-click toggles the shell's audio settings over IPC
 // (shell.statusbar.volumeRightClick, falling back to the same command),
 // left-click opens the island with output, input and per-app sliders. The mic
 // icon lives in its own pill to the LEFT of the volume icon: when the
@@ -103,6 +103,11 @@ BarModule {
 
   // Preferred device label for the tooltip.
   readonly property string sinkLabel: Model.nodeLabel(root.sink)
+  // The node's graph identity, not its printed label. Two devices can share a
+  // description, and the EQ tap resolving back to the hardware it filters can
+  // leave the label unchanged while the backend's default moved; the name is
+  // what tells those cases apart.
+  readonly property string sinkKey: root.sink ? String(root.sink.name ?? "") : ""
 
   // Playback app rows for the tooltip count: the shared filter, so this
   // number and the island's own "N apps" counter always agree.
@@ -207,9 +212,17 @@ BarModule {
     sinkFlash.pulse()
   }
 
+  // The last device identity the pill announced. A backend change that
+  // resolves to the same node - the EQ tap becoming the raw default while
+  // Audio keeps naming the hardware behind it - is not a new output and must
+  // not flash one. Identity rather than the label: two devices are allowed to
+  // share a description, and a real switch between them must still announce.
+  property string _lastSinkKey: ""
   property bool _sinkFlashPending: false
   function _fireSinkFlash() {
-    if (root.sinkLabel === "" || root.sinkLabel === "Unknown") return
+    if (root.sinkKey === "" || root.sinkLabel === "" || root.sinkLabel === "Unknown") return
+    if (root.sinkKey === root._lastSinkKey) return
+    root._lastSinkKey = root.sinkKey
     if (root.fullscreenActive) {
       root._sinkFlashPending = true
       return
@@ -259,6 +272,7 @@ BarModule {
   Component.onCompleted: {
     root._audioTrack = AudioNodes.observe("bar/volume", root.source)
     root._lastSinkChangeSeq = Core.PipeWireState.sinkChangeSeq
+    root._lastSinkKey = root.sinkKey
   }
   // A device switch follows the observation: the handle is re-pointed at
   // the new default source, which moves it onto that node's single shared
@@ -317,7 +331,7 @@ BarModule {
             return
           }
           if (mouse.button === Qt.RightButton) {
-            root.clickCommand("micRightClick", "vb-shell app toggle audioMixer")
+            root.clickCommand("micRightClick", "vb-shell app toggle audioSettings")
             return
           }
           Core.Audio.toggleSourceMute()
@@ -399,7 +413,7 @@ BarModule {
             return
           }
           if (mouse.button === Qt.RightButton) {
-            root.clickCommand("rightClick", "vb-shell app toggle audioMixer")
+            root.clickCommand("rightClick", "vb-shell app toggle audioSettings")
             return
           }
           root.openIsland()

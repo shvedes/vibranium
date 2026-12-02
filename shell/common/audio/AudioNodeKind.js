@@ -107,9 +107,13 @@ function isMonitorName(name) {
 function monitor(node) { return isMonitorName(nodeName(node)) }
 
 // `media.class` containing "/Virtual" or `node.virtual` being true (either
-// the boolean or the string "true") marks a virtual device. Real and virtual
-// devices are both listed; the flag distinguishes them without naming a
-// path or a property dump.
+// the boolean or the string "true") marks a virtual device. A filter-chain
+// leg is virtual too when a tool omitted the flag: its group is the one answer
+// for the chain WirePlumber and the shell both created. Real and virtual
+// devices are both listed; this distinguishes them without naming a path or a
+// property dump.
+var FILTER_GROUP_PREFIX = "filter-chain-"
+
 function virtual(node) {
   const cls = propText(node, "media.class")
   if (cls.indexOf("/Virtual") >= 0) return true
@@ -119,9 +123,11 @@ function virtual(node) {
   const pv = props(node)
   if (Object.prototype.hasOwnProperty.call(pv, "node.virtual")) {
     const raw = pv["node.virtual"]
-    return raw === true || (typeof raw === "string" && raw.trim().toLowerCase() === "true")
+    if (raw === true) return true
+    if (typeof raw === "string" && raw.trim().toLowerCase() === "true") return true
   }
-  return false
+  const group = text(pv["node.group"]) || text(pv["node.link-group"])
+  return group.slice(0, FILTER_GROUP_PREFIX.length) === FILTER_GROUP_PREFIX
 }
 
 function isShellOwnName(name) {

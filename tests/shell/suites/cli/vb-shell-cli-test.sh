@@ -227,18 +227,18 @@ t_empty "an error prints nothing on stdout" "$(cat "$WORK/out")"
 t_status "a validation failure exits 2" 2 cli "$WORK/out" "$WORK/err" validation state ping
 t_contains "the validation code" "invalid-argument" "$(cat "$WORK/err")"
 
-t_status "a discoverable branch usage hint exits 2" 2 cli "$WORK/out" "$WORK/err" usage app call audioMixer
+t_status "a discoverable branch usage hint exits 2" 2 cli "$WORK/out" "$WORK/err" usage app call audioSettings
 t_contains "the usage hint code" "usage" "$(cat "$WORK/err")"
 t_contains "the usage hint names the branch help page" \
-  "Use 'vb-shell app call audioMixer help' to see available options." "$(cat "$WORK/err")"
-t_status "a JSON usage hint also exits 2" 2 cli "$WORK/out" "$WORK/err" usage --json app call audioMixer
+  "Use 'vb-shell app call audioSettings help' to see available options." "$(cat "$WORK/err")"
+t_status "a JSON usage hint also exits 2" 2 cli "$WORK/out" "$WORK/err" usage --json app call audioSettings
 t_status "a bare target usage hint also exits 2" 2 cli "$WORK/out" "$WORK/err" usage-target app
 t_contains "the bare target hint names its help page" \
   "Use 'vb-shell app help' to see available options." "$(cat "$WORK/err")"
 t_not_contains "no bare no-command diagnostic" "no command" "$(cat "$WORK/err")"
-cli "$WORK/out" "$WORK/err" usage --json app call audioMixer
+cli "$WORK/out" "$WORK/err" usage --json app call audioSettings
 t_eq "the JSON usage hint keeps its code and message" \
-  "usage|Use 'vb-shell app call audioMixer help' to see available options." \
+  "usage|Use 'vb-shell app call audioSettings help' to see available options." \
   "$(python3 - "$WORK/err" <<'PY'
 import json, sys
 e = json.loads(open(sys.argv[1]).read())['error']

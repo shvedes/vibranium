@@ -1024,6 +1024,29 @@ group('resolve: a rejected override lands in issues and nowhere else', () => {
   eq('a bool refused from a truthy string falls back', SL.resolve(sch, { shell: { debug: 'yes' } }).values['shell.debug'], false)
 })
 
+group('resolve migrates both retired volume right-click commands', () => {
+  const volumeCatalog = catalog('{"pages":[{"id":"main","label":"Main","options":[' +
+    '{"key":"shell.statusbar.volumeRightClick","type":"string","default":"vb-shell app toggle audioSettings"},' +
+    '{"key":"shell.statusbar.volumeMicRightClick","type":"string","default":"vb-shell app toggle audioSettings"}' +
+    ']}]}')
+  const sch = SL.buildSchema(volumeCatalog.sections, 0, '')
+  const user = { shell: { statusbar: {
+    volumeRightClick: 'vb-shell app audioMixer',
+    volumeMicRightClick: 'vb-shell app toggle audioMixer',
+  } } }
+  const r = SL.resolve(sch, user)
+  eq('the shorthand form becomes the new toggle', r.values['shell.statusbar.volumeRightClick'], 'vb-shell app toggle audioSettings')
+  eq('the old toggle form becomes the new toggle', r.values['shell.statusbar.volumeMicRightClick'], 'vb-shell app toggle audioSettings')
+  eq('both migrated values are valid overrides', r.validOverrides, {
+    'shell.statusbar.volumeRightClick': 'vb-shell app toggle audioSettings',
+    'shell.statusbar.volumeMicRightClick': 'vb-shell app toggle audioSettings',
+  })
+  eq('the migrated read is not a fault', r.issues, [])
+  const custom = SL.resolve(sch, { shell: { statusbar: { volumeRightClick: 'pavucontrol' } } })
+  eq('a custom command stays untouched', custom.values['shell.statusbar.volumeRightClick'], 'pavucontrol')
+  eq('only the retired spellings are rewritten', custom.values['shell.statusbar.volumeMicRightClick'], 'vb-shell app toggle audioSettings')
+})
+
 group('parseUserSource: an empty source is not a fault, a broken one is', () => {
   eq('an empty file', SL.parseUserSource(''), { raw: {}, fault: '' })
   eq('a whitespace-only file', SL.parseUserSource('   '), { raw: {}, fault: '' })

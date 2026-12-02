@@ -49,19 +49,19 @@ function match(id, argv) {
 }
 
 group('apps', () => {
-  eq('app open validates the enum', match('app.open', ['open', 'audioMixer']).args.ID, 'audioMixer')
-  eq('a misspelled app is refused', match('app.open', ['open', 'AudioMixer']).ok, false)
+  eq('app open validates the enum', match('app.open', ['open', 'audioSettings']).args.ID, 'audioSettings')
+  eq('a misspelled app is refused', match('app.open', ['open', 'AudioSettings']).ok, false)
   eq('close consumes every id in order',
-    match('app.close', ['close', 'audioMixer', 'imageViewer']).args.ID,
-    ['audioMixer', 'imageViewer'])
+    match('app.close', ['close', 'audioSettings', 'imageViewer']).args.ID,
+    ['audioSettings', 'imageViewer'])
   eq('call list keeps its fixed keyword', match('app.call.list', ['call', 'list', 'imageViewer']).ok, true)
   eq('openPath takes the path as one ref',
     match('app.call.imageViewer.openPath', ['call', 'imageViewer', 'openPath', '/a b.png']).args.PATH,
     '/a b.png')
-  eq('openTab validates the five tabs',
-    match('app.call.audioMixer.openTab', ['call', 'audioMixer', 'openTab', 'graph']).ok, true)
+  eq('openTab validates the six tabs',
+    match('app.call.audioSettings.openTab', ['call', 'audioSettings', 'openTab', 'graph']).ok, true)
   eq('an unknown tab is refused',
-    match('app.call.audioMixer.openTab', ['call', 'audioMixer', 'openTab', 'other']).ok, false)
+    match('app.call.audioSettings.openTab', ['call', 'audioSettings', 'openTab', 'other']).ok, false)
 })
 
 group('audio steps and setters', () => {
@@ -205,18 +205,18 @@ group('the app exemplar matches the authoritative snapshots', () => {
   eq('call branch note', app.branches.call.notes, ["Use 'vb-shell app list' to see available apps"])
   eq('call branch usage is required', app.branches.call.usage, 'vb-shell app call <ID>')
   eq('call branch examples', app.branches.call.examples,
-    ['vb-shell app call list audioMixer', 'vb-shell app call audioMixer help'])
+    ['vb-shell app call list audioSettings', 'vb-shell app call audioSettings help'])
   eq('call list command summary', C.findRow('app.call.list').summary,
     'List supported commands for ID')
   eq('call list is a help-kind reply', C.findRow('app.call.list').output.kind, 'help')
   for (const id of ['app.list', 'app.open', 'app.close', 'app.toggle', 'app.call.list',
-    'app.call.audioMixer.openTab', 'app.call.audioMixer.selectTab',
-    'app.call.audioMixer.status', 'app.call.imageViewer.openPath',
+    'app.call.audioSettings.openTab', 'app.call.audioSettings.selectTab',
+    'app.call.audioSettings.status', 'app.call.imageViewer.openPath',
     'app.call.imageViewer.status']) {
     eq(`${id}: no Output prose`, C.findRow(id).output.summary, '')
   }
   for (const id of ['app.open', 'app.close', 'app.toggle',
-    'app.call.audioMixer.openTab', 'app.call.audioMixer.selectTab',
+    'app.call.audioSettings.openTab', 'app.call.audioSettings.selectTab',
     'app.call.imageViewer.openPath']) {
     eq(`${id}: silent success`, C.findRow(id).output.kind, 'none')
   }
@@ -247,12 +247,12 @@ group('the app exemplar matches the authoritative snapshots', () => {
   eq('the describe seam cannot fabricate pages',
     host.includes('if (!rest || rest.length !== 2 || rest[0] !== "call") return null'), true)
   const exact = [
-    'Audio mixer: native Pavucontrol replacement, with Pipewire node graph included',
-    'Open audioMixer with <TAB> focused',
+    'Audio Settings: native Pavucontrol replacement, with Pipewire node graph included',
+    'Open Audio Settings with <TAB> focused',
     'Select a <TAB> in existing window',
-    'audioMixer status',
-    'Valid tab ids are: apps, devices, recording, configuration, graph',
-    'vb-shell app call audioMixer openTab configuration',
+    'Audio Settings status',
+    'Valid tab ids are: apps, devices, recording, equalizer, configuration, graph',
+    'vb-shell app call audioSettings openTab configuration',
     'A simple, Vibranium-native image viewer',
     'Open an image in <PATH>',
     'ImageViewer status',
@@ -261,7 +261,7 @@ group('the app exemplar matches the authoritative snapshots', () => {
   for (const text of exact) {
     eq(`AppHost publishes the exact string: ${text}`, host.includes(text), true)
   }
-  eq('the mixer status summary is literal', host.includes('literalSummary: true'), true)
+  eq('the audio settings status summary is literal', host.includes('literalSummary: true'), true)
 })
 
 section('owner registration')

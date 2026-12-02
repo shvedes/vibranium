@@ -175,6 +175,12 @@ Item {
   readonly property bool silent: card.audio !== null
     && Core.Audio.silentFor(card.volume, card.muted)
   readonly property string kind: Model.classify(card.node)
+  // The two kinds whose own glyph is a microphone rather than a speaker: a
+  // capture stream and an input device. Their mute control follows that glyph
+  // instead of the volume one, so a source card never offers to "unmute
+  // speakers" it does not have.
+  readonly property bool sourceNode: card.kind === "inputDevice"
+    || card.kind === "captureStream"
 
   // The kind's own glyph, through the model's media-class map rather than a
   // second table here: `Audio/Sink` is a speaker and `Stream/Output/Audio` is a
@@ -479,8 +485,8 @@ Item {
     const node = card.node
     if (node === null || node === undefined || node.audio === null
       || node.audio === undefined) return
-    if (!Model.channelsKnown(node.audio.channels)) return
-    const handle = Core.PipeWireState.acquirePeaks("audioMixer/graph", node)
+    if (!Model.channelsMonitorable(node.audio.channels)) return
+    const handle = Core.PipeWireState.acquirePeaks("audioSettings/graph", node)
     if (handle === null) return
     card.peak = handle
     card._peakNode = node
@@ -527,7 +533,12 @@ Item {
 
     anchors.fill: parent
     visible: false
-    radius: RoundingPolicy.radius
+    // The card is a node in a graph, not a floating pill: its top edge is the
+    // stripe and stays square, while the bottom follows the global rounding.
+    topLeftRadius: 0
+    topRightRadius: 0
+    bottomLeftRadius: RoundingPolicy.radius
+    bottomRightRadius: RoundingPolicy.radius
     color: "#000000"
   }
 
@@ -544,7 +555,10 @@ Item {
     id: plate
 
     anchors.fill: parent
-    radius: RoundingPolicy.radius
+    topLeftRadius: 0
+    topRightRadius: 0
+    bottomLeftRadius: RoundingPolicy.radius
+    bottomRightRadius: RoundingPolicy.radius
     // The card's own surface, not the window's: the canvas has no rows, so a
     // card that borrowed a row's background would read as a row that happened
     // to land on a canvas.
@@ -587,7 +601,10 @@ Item {
   // names the wrong card.
   Rectangle {
     anchors.fill: parent
-    radius: RoundingPolicy.radius
+    topLeftRadius: 0
+    topRightRadius: 0
+    bottomLeftRadius: RoundingPolicy.radius
+    bottomRightRadius: RoundingPolicy.radius
     color: "transparent"
     border.width: 2
     border.color: Ui.tint("accent", 0.85)
@@ -755,11 +772,17 @@ Item {
 
       Icon {
         anchors.centerIn: parent
+        // A source shows the microphone pair, a sink the tiered volume glyph.
+        // mic-off carries its crossing slash as class="indicator", so the one
+        // tinted mark is the slash and the microphone keeps the foreground -
+        // the same treatment the bar's mic pill uses.
         name: card.audio === null ? "volume-off"
-          : Core.Audio.volumeIconFor(card.volume, card.muted)
-        colorKey: card.silent ? "red" : "foreground_1"
+          : card.sourceNode
+            ? (card.silent ? "mic-off" : "mic-on")
+            : Core.Audio.volumeIconFor(card.volume, card.muted)
+        colorKey: card.sourceNode || !card.silent ? "foreground_1" : "red"
         accentKey: card.silent ? "red" : ""
-        dimTiers: card.audio === null ? 0
+        dimTiers: card.sourceNode || card.audio === null ? 0
           : Core.Audio.volumeDimTiersFor(card.volume, card.muted)
         size: 15
       }

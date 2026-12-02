@@ -517,7 +517,8 @@ t_ne "the resolver found member reads through an alias" "0" "$ALIAS_READS"
 # declarations, so their number moves with the declaration set. The authored
 # tree is pinned; every generated alias still goes through the same
 # declaration check below, so a new alias cannot hide in the moving figure.
-t_count "the authored tree has 32 aliased \`import qs.* as Alias\` lines" "32" \
+# The equalizer facade is the newest authored alias: `qs.services as Core`.
+t_count "the authored tree has 35 aliased \`import qs.* as Alias\` lines" "35" \
   "$AUTHORED_ALIAS_IMPORTS"
 t_note "$GENERATED_ALIAS_IMPORTS aliased imports come from the five generated provider types; \
 all resolve through the module table below"

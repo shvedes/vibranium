@@ -78,7 +78,7 @@ Item {
       "services.PowerProfile", "services.Screenshots", "services.Session",
       "services.Audio", "services.SystemUpdates",
       "features.launcher.AppLauncher", "features.pass.Pass",
-      "features.clipboard.Clipboard", "features.apps.audioMixer.AudioMixer",
+      "features.clipboard.Clipboard", "features.apps.audioSettings.AudioSettings",
       "features.notifications.Notifications"
     ]
   }

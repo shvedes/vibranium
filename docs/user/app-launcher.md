@@ -549,10 +549,10 @@ without a second `help` command. Genuinely unknown words still answer
 `unknown-command` (exit 2), and a bad typed token answers `invalid-argument`.
 
 The same layout is used by `app call list <APP>`: it returns a help page,
-not a bare table, so `vb-shell app call audioMixer openTab apps` and
-`vb-shell app call audioMixer selectTab devices` are taught with their real
-tab ids (`apps`, `devices`, `recording`, `configuration`, `graph`).
-`vb-shell app call audioMixer help` is the same page.
+not a bare table, so `vb-shell app call audioSettings openTab apps` and
+`vb-shell app call audioSettings selectTab devices` are taught with their real
+tab ids (`apps`, `devices`, `recording`, `equalizer`, `configuration`, `graph`).
+`vb-shell app call audioSettings help` is the same page.
 
 ### CLI migration
 

@@ -49,6 +49,12 @@ group('shell taps and application streams', () => {
 group('flags and labels', () => {
   eq('a virtual media class', K.virtual(node({}, { 'media.class': 'Audio/Sink/Virtual' })), true)
   eq('a virtual node property string', K.virtual(node({}, { 'node.virtual': 'true' })), true)
+  eq('a virtual node property boolean', K.virtual(node({}, { 'node.virtual': true })), true)
+  // A filter leg written by another tool may carry the chain group and omit
+  // `node.virtual`. The same answer has to hold for both group spellings.
+  eq('a filter-chain group', K.virtual(node({}, { 'node.group': 'filter-chain-7-1' })), true)
+  eq('a filter-chain link group', K.virtual(node({}, { 'node.link-group': 'filter-chain-7-1' })), true)
+  eq('a real device in another group', K.virtual(node({}, { 'node.group': 'alsa' })), false)
   eq('a real device', K.virtual(node()), false)
   eq('a monitor is only a suffix', K.monitor(node({ name: 'alsa_output.monitor' })), true)
   eq('an id never becomes a label', K.label(node({ name: '', description: '', id: 9 })), '')

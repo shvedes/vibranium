@@ -30,7 +30,7 @@ import "../../../../common/math/Range.js" as Range
 // F toggles fullscreen, Esc returns to tiled, Q closes the window. Clicking
 // the enlarged artwork leaves that view.
 //
-// A regular toplevel, not a layer surface, like the audio mixer and the image
+// A regular toplevel, not a layer surface, like the audio settings and the image
 // viewer. The transcript is an app-like view: it seeks, it takes keys and can
 // be sent fullscreen, so a window the compositor lists is one the user can
 // reach from a switcher and leave with the same verbs as any other window.
@@ -40,7 +40,7 @@ import "../../../../common/math/Range.js" as Range
 // parent - so the window
 // below is a plain QtQuick `Window`. The root is a holder because a `Window`
 // created inside a QQuickItem renders into that item instead of reaching the
-// compositor (see AudioMixerWindow.qml for the measured case).
+// compositor (see AudioSettingsWindow.qml for the measured case).
 QtObject {
   id: root
 

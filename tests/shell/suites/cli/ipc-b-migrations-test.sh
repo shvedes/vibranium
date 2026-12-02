@@ -25,11 +25,11 @@ t_section "volume clicks and settings fallbacks"
 VOLUME="$SHELL_DIR/features/bar/modules/Volume/Volume.qml"
 CATALOG="$SHELL_DIR/common/settings/catalog.jsonc"
 t_eq "both volume clicks use the toggle spelling" "2" \
-  "$(grep -c 'vb-shell app toggle audioMixer' "$VOLUME" || true)"
+  "$(grep -c 'vb-shell app toggle audioSettings' "$VOLUME" || true)"
 t_eq "both settings fallbacks use the toggle spelling" "2" \
-  "$(grep -c 'vb-shell app toggle audioMixer' "$CATALOG" || true)"
+  "$(grep -c 'vb-shell app toggle audioSettings' "$CATALOG" || true)"
 t_eq "no old fallback remains in either" "0" \
-  "$(grep -c 'vb-shell app audioMixer' "$VOLUME" "$CATALOG" | awk -F: '{ s += $2 } END { print s + 0 }')"
+  "$(grep -c 'vb-shell app audioSettings' "$VOLUME" "$CATALOG" | awk -F: '{ s += $2 } END { print s + 0 }')"
 t_contains "SettingsLib substitutes only the two full keys" \
   'shell.statusbar.volumeMicRightClick' \
   "$(cat "$SHELL_DIR/common/settings/SettingsLib.js")"
@@ -60,7 +60,7 @@ const fs = require('fs')
 const dir = process.argv[2]
 const src = fs.readFileSync(path.join(dir, 'common/text/IpcCatalog.js'), 'utf8')
 const ids = ['app.list', 'app.open', 'app.close', 'app.toggle', 'app.call.list',
-  'app.call.imageViewer.openPath', 'app.call.audioMixer.openTab',
+  'app.call.imageViewer.openPath', 'app.call.audioSettings.openTab',
   'audio.volume.up', 'audio.volume.down', 'audio.volume.set', 'audio.sink.list',
   'audio.stream.route', 'audio.stream.route-status', 'appLauncher.plugin.list', 'appLauncher.history.show',
   'appLauncher.plugin.command.calc.eval',

@@ -40,6 +40,7 @@ Item {
   property alias fontFamily: label.font.family
   property alias fontSize: label.font.pixelSize
   property alias fontBold: label.font.bold
+  property alias fontItalic: label.font.italic
   property alias fontUnderline: label.font.underline
   property alias fontStrikeout: label.font.strikeout
   property alias fontFeatures: label.font.features

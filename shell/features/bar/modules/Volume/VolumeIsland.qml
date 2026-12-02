@@ -11,6 +11,7 @@ import "Model.js" as Model
 import "../../../../common/text/Format.js" as Format
 import "../../../../common/math/Range.js" as Range
 import "../../../../common/audio/LevelBand.js" as LevelBand
+import "../../../../common/audio/AudioNodeKind.js" as Kind
 
 // Volume island: output and input sliders plus per-application mixers.
 // Mirrors the Network/Bluetooth islands: Card chrome from the shared
@@ -96,6 +97,7 @@ Item {
       var n = list[i]
       if (!n || n.isStream || !n.isSink) continue
       if (!n.audio) continue
+      if (Kind.virtual(n)) continue
       if (String(n.name || "").indexOf(".monitor") !== -1) continue
       out.push(n)
     }
@@ -140,6 +142,16 @@ Item {
   // in-flow slot under them). Exactly one list may be unfolded at a time;
   // this names which, or "" when both are closed.
   property string popOpen: ""
+
+  // A selector that drops to one choice is hidden at its call site, so its
+  // stale open key must be dropped with it: otherwise the row could vanish
+  // while its list is open, and reopen by itself if a second device returns.
+  onCandidateSinksChanged: {
+    if (root.candidateSinks.length <= 1 && root.popOpen === "sink") root.popOpen = ""
+  }
+  onCandidateSourcesChanged: {
+    if (root.candidateSources.length <= 1 && root.popOpen === "source") root.popOpen = ""
+  }
 
   // The list reads the live stream projection directly; there is no snapshot
   // step at creation. Teardown gives up the node-set observation, and the
@@ -280,7 +292,9 @@ Item {
   // next change, and the trackers that follow it are the service's one pair.
   function setDefaultSink(node) {
     if (!node) return
-    Core.PipeWireState.setDefaultSink(node)
+    // Through the audio service: the smart filter keeps the hardware as the
+    // default, so the service writes it and tells the active filter to follow.
+    Core.Audio.setDefaultSink(node)
     root.popOpen = ""
   }
 
@@ -564,8 +578,8 @@ Item {
 
     // Chip: active device name + caret, inset by the spacing token on both
     // sides so the hover band breathes around the label instead of touching
-    // its edges. A single candidate is still shown (it names the device)
-    // but is not clickable - nothing to choose.
+    // its edges. The caller hides the row entirely at one candidate: a
+    // selector with nothing to switch to is dead chrome, not a label.
     // The trigger is the list's first row in everything that can be seen:
     // the same height, the same inset from the plate's edge, the same text
     // position. So opening cannot move the name - it fades this copy out
@@ -633,10 +647,11 @@ Item {
         // owns the pointer: a live trigger would swallow the click meant for
         // the first option.
         enabled: !sel.expanded
-        // Soft gate: a single-candidate selector is a refusal, not an
-        // invisible surface, so the area stays in hover delivery and the
-        // click guards itself.
-        cursorShape: sel.interactive ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+        // Soft gate: the row is hidden by the caller at one candidate, so
+        // this guard is only the fallback for a transient short list. It is
+        // still an ordinary pointer there, not a refusal cursor: the short
+        // list is a state, not an error the user caused.
+        cursorShape: sel.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
         onClicked: if (sel.interactive) root.popOpen = sel.expanded ? "" : sel.popKey
       }
     }
@@ -929,10 +944,12 @@ Item {
       }
 
       // Output device selector - in-place chip with an overlay dropdown.
+      // Only a real choice earns the row; with one sink the volume slider is
+      // the whole output section and the unused selector would push it up.
       DeviceSelector {
         anchors.left: parent.left
         anchors.right: parent.right
-        visible: root.sink
+        visible: !!root.sink && root.candidateSinks.length > 1
         deviceListOpen: root.popOpen
         popKey: "sink"
         candidates: root.candidateSinks
@@ -1017,10 +1034,11 @@ Item {
       }
 
       // Input device selector - in-place chip with an overlay dropdown.
+      // Same rule as the output selector: no row when there is one source.
       DeviceSelector {
         anchors.left: parent.left
         anchors.right: parent.right
-        visible: root.source
+        visible: !!root.source && root.candidateSources.length > 1
         deviceListOpen: root.popOpen
         popKey: "source"
         candidates: root.candidateSources

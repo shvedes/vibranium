@@ -1,0 +1,18 @@
+[Unit]
+Description=Vibranium Equalizer
+PartOf=graphical-session.target
+After=graphical-session.target pipewire.service
+Requisite=graphical-session.target
+Wants=pipewire.service
+ConditionPathExists=%t/vibranium/eq-chain.conf
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/pipewire -c %t/vibranium/eq-chain.conf
+Restart=on-failure
+RestartSec=1s
+
+[Install]
+WantedBy=graphical-session.target
+
+# vim:ft=systemd

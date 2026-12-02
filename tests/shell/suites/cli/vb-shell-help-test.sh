@@ -412,24 +412,24 @@ help_text --json help audio volume up
 t_eq "-j help and --json help are byte-identical" "0" "$(cmp -s "$WORK/j-help" "$WORK/out"; echo $?)"
 
 t_section "a help-kind data reply uses the same layout"
-FAKE_QS_MODE=app-help python3 -B "$CLIENT" app call list audioMixer >"$WORK/out" 2>"$WORK/err"
+FAKE_QS_MODE=app-help python3 -B "$CLIENT" app call list audioSettings >"$WORK/out" 2>"$WORK/err"
 FAKE_QS_MODE=app-help
-t_status "app call list succeeds" 0 python3 -B "$CLIENT" app call list audioMixer
-t_eq "the help-kind usage is rendered" "Usage: vb-shell app call audioMixer" "$(head -1 "$WORK/out")"
+t_status "app call list succeeds" 0 python3 -B "$CLIENT" app call list audioSettings
+t_eq "the help-kind usage is rendered" "Usage: vb-shell app call audioSettings" "$(head -1 "$WORK/out")"
 t_contains "the commands section is present" "Commands:" "$(cat "$WORK/out")"
 t_eq "openTab is columnized with its argument" "1" \
-  "$(grep -Ec '^  openTab +<TAB>  Open the mixer' "$WORK/out")"
+  "$(grep -Ec '^  openTab +<TAB>  Open Audio Settings' "$WORK/out")"
 t_contains "selectTab is documented" "selectTab <TAB>" "$(cat "$WORK/out")"
 t_contains "the real tab ids are taught" "configuration and graph" "$(cat "$WORK/out")"
 t_contains "examples are rendered" "Examples:" "$(cat "$WORK/out")"
 t_contains "a concrete openTab example is rendered" \
-  "vb-shell app call audioMixer openTab apps" "$(cat "$WORK/out")"
+  "vb-shell app call audioSettings openTab apps" "$(cat "$WORK/out")"
 t_not_contains "no raw table header is printed" "Verb | Usage | Description" "$(cat "$WORK/out")"
 t_eq "help text has no trailing blanks" "0" "$(grep -c '[[:blank:]]$' "$WORK/out")"
 
-FAKE_QS_MODE=app-help python3 -B "$CLIENT" --json app call list audioMixer >"$WORK/out" 2>"$WORK/err"
+FAKE_QS_MODE=app-help python3 -B "$CLIENT" --json app call list audioSettings >"$WORK/out" 2>"$WORK/err"
 t_eq "JSON mode keeps the descriptor unchanged" \
-  "vb-shell app call audioMixer|2|app.call.audioMixer.openTab" \
+  "vb-shell app call audioSettings|2|app.call.audioSettings.openTab" \
   "$(python3 - "$WORK/out" <<'PY'
 import json, sys
 v = json.load(open(sys.argv[1]))

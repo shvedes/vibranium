@@ -5,7 +5,7 @@ import qs.common
 import "../math/Range.js" as Range
 
 // Live level meter: the shell's one peak bar. The volume island's two inline
-// meters and the audio mixer's row meters are this same type, so their
+// meters and the audio settings' row meters are this same type, so their
 // smoothing, clip threshold and paint cannot drift apart into two languages
 // for the same signal.
 //
@@ -18,7 +18,7 @@ Rectangle {
 
   // Optional peak handle (PipeWireState) and gain. When a handle is given the
   // meter computes its own level from it (scaled by gain); otherwise `peak`
-  // is used directly. This lets the audio mixer use the shared meter without
+  // is used directly. This lets the audio settings use the shared meter without
   // a feature-local wrapper.
   property var peakHandle: null
   property real gain: 1

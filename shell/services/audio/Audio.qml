@@ -111,14 +111,68 @@ Singleton {
   // (pre-ready objects are documented as incomplete), which every read and
   // write below already survives: a null device is a state this file has
   // always handled.
-  // qmllint disable unresolved-type missing-property
-  // (the singleton line for PipeWireState in shell/services/qmldir is
-  // spec 09's registration; until it is in, qmllint cannot resolve the type
-  // and reports every member of it as missing. The disable covers those two
-  // rules for these two lines only and can go with the registration.)
-  readonly property var sink: Core.PipeWireState.sink
+  // The shell's equalizer is a WirePlumber smart filter, so the hardware stays
+  // the backend's default and `sink` already names it. The mixer publishes the
+  // physical target here for the old tap fallback below and for the island's
+  // output picker, which has to retarget the filter instead of switching the
+  // default past it. One answer for every consumer keeps the bar, the island,
+  // the OSD and the output slider on the device the user hears.
+  property string equalizerTargetName: ""
+  // True only while the EQ is switched on. Off unlinks the smart filter but
+  // leaves its unit resident, so a default change then is an ordinary device
+  // change.
+  property bool equalizerActive: false
+  readonly property string equalizerTapName: "vibranium_eq"
+  readonly property var equalizerPhysicalSink: root._physicalSink(Core.PipeWireState.sink)
+  readonly property var sink: root.equalizerPhysicalSink !== null
+    ? root.equalizerPhysicalSink : Core.PipeWireState.sink
   readonly property var source: Core.PipeWireState.source
-  // qmllint enable unresolved-type missing-property
+
+  // Legacy fallback for a session still running the old default-sink tap: the
+  // physical node behind it has to be bound by the shell's one object tracker,
+  // or its volume/mute are the unbound reads the PwNode documentation warns
+  // about. The smart filter never makes `vibranium_eq` the default, so this is
+  // null in the normal path; a stale tap still gets the right device.
+  Binding {
+    target: Core.PipeWireState
+    property: "tappedSink"
+    value: root.equalizerPhysicalSink
+  }
+
+  // The island's device picker writes through here rather than straight at
+  // PipeWireState. The default is written normally - the hardware is the
+  // default under a smart filter - and the active filter is told to follow it.
+  // The signal is that follow-up, not a replacement for the write: moving the
+  // default without retargeting would leave the EQ on the old device.
+  signal equalizerOutputRequested(var node)
+
+  function setDefaultSink(node) {
+    if (node === null || node === undefined) return false
+    const changed = Core.PipeWireState.setDefaultSink(node)
+    // The equalizer targets a physical output. A virtual default (a loopback
+    // or another filter) is a valid sink but not a valid EQ target; following
+    // it would persist an output the EQ selector cannot show and point the
+    // chain at a route it cannot filter.
+    if (changed && root.equalizerActive && !Kind.virtual(node)) {
+      root.equalizerOutputRequested(node)
+    }
+    return changed
+  }
+
+  function _physicalSink(raw) {
+    if (raw === null || raw === undefined) return null
+    if (String(raw.name ?? "") !== root.equalizerTapName) return null
+    if (root.equalizerTargetName === "") return null
+    const nodes = root.nodes
+    if (nodes === null || nodes === undefined) return null
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i]
+      if (node === null || node === undefined) continue
+      if (node.isStream || !node.isSink) continue
+      if (String(node.name ?? "") === root.equalizerTargetName) return node
+    }
+    return null
+  }
 
   // --- read-only state for bindings ---
 
@@ -842,7 +896,7 @@ Singleton {
     const pref = isSink ? Pipewire.preferredDefaultAudioSink : Pipewire.preferredDefaultAudioSource
     if (pref === found.node) return _ok()
     const changed = isSink
-      ? Core.PipeWireState.setDefaultSink(found.node)
+      ? root.setDefaultSink(found.node)
       : Core.PipeWireState.setDefaultSource(found.node)
     if (!changed) return _error("unavailable", "default device could not be set")
     return _ok()
@@ -906,7 +960,7 @@ Singleton {
     if (Kind.monitor(target.node)) return _error("invalid-argument", "monitor is not a route target")
     // The UI's own move and a routing read in flight both mean the slot may
     // not start yet. Ask the facade before accepting anything.
-    const busy = Registry.call("audioMixer", "routeBusy")
+    const busy = Registry.call("audioSettings", "routeBusy")
     if (busy === true) return _error("busy", "mixer routing is busy")
 
     root._routeSeq++
@@ -917,7 +971,7 @@ Singleton {
     try {
       // One fixed in-process call: the method name and the callback below are
       // constants in this file; neither comes from client argv.
-      accepted = Registry.call("audioMixer", "routeFromIpc",
+      accepted = Registry.call("audioSettings", "routeFromIpc",
         found.node, target.node, capture, function (ok) {
           if (root._routeSlot === null || root._routeSlot.id !== id) return
           root._finishRoute(ok === true, ok === true ? null : "backend")

@@ -1,5 +1,6 @@
 .pragma library
 
+.import "../../../../common/audio/AudioNodeKind.js" as Kind
 .import "../../../../common/theme/DeviceIcons.js" as DeviceIcons
 
 // Helpers for the volume bar module. Not a blind copy of the omarchy
@@ -38,7 +39,10 @@ function playbackStreams(list) {
     let n = list[i]
     if (!n || !n.isStream) continue
     if (!isPlaybackStream(n)) continue
-    if (String(n.name || "").indexOf("eq_") === 0) continue
+    // The graph's own marker for a node it created rather than an app: a
+    // filter leg, an equalizer tap, a virtual sink. One predicate owns every
+    // spelling, and the bar never lists such a stream as an app.
+    if (Kind.virtual(n)) continue
     if (!n.audio) continue
     out.push(n)
   }

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Suite: features/apps/audioMixer/MixerModel.js - what a node IS, what a row is
+// Suite: features/apps/audioSettings/MixerModel.js - what a node IS, what a row is
 // CALLED, what a level prints as, and the Pulse `list` parser that turns the
 // daemon's own indices into PipeWire node ids.
 //
@@ -42,7 +42,7 @@ import {
 // tests/shell/lib and lands beside the repo rather than in it, so a suite that
 // used it would not find the library at all.
 const SHELL = path.resolve(import.meta.dirname, '..', '..', '..', '..', 'shell')
-const M = loadLib(path.join(SHELL, 'features', 'apps', 'audioMixer', 'MixerModel.js'))
+const M = loadLib(path.join(SHELL, 'features', 'apps', 'audioSettings', 'MixerModel.js'))
 
 // A node with both boolean flags present and nothing else. classify() is
 // documented as reading those two fields only, so this is the whole input the
@@ -50,7 +50,7 @@ const M = loadLib(path.join(SHELL, 'features', 'apps', 'audioMixer', 'MixerModel
 const NODE = (sink, stream, extra) => ({ isSink: sink, isStream: stream, ...extra })
 
 suite(
-  'features/apps/audioMixer/MixerModel',
+  'features/apps/audioSettings/MixerModel',
   'node classification, labels, levels, the Pulse list parser',
 )
 
@@ -1098,6 +1098,68 @@ group('the volume half of a node reads one way for both mixer rows', () => {
   eq('an explicit unmute is not', M.nodeMuted({ audio: { muted: false } }), false)
   eq('a truthy non-boolean is not a mute', M.nodeMuted({ audio: { muted: 1 } }), false)
   eq('a node with no audio is not muted', M.nodeMuted({}), false)
+})
+
+section('targetDevice - a route through the equalizer names the device behind it')
+group('a chain target resolves to the hardware it filters', () => {
+  // The route map is keyed by PipeWire id, so the chain arrives here as its
+  // numeric id. The row must name the physical device the chain taps, not the
+  // node WirePlumber inserted between it and the stream.
+  const physical = { id: 69, name: 'alsa_output.pci-0000_2f_00.4.analog-stereo' }
+  const chain = { id: 1905, name: 'vibranium_eq' }
+  const devices = [physical, chain]
+  is('a chain id resolves to the physical node',
+    M.targetDevice(devices, '1905', 'vibranium_eq', physical), (v) => v === physical, 'physical node')
+  // The older shape carried the chain's name in the map instead of its id.
+  is('a chain name resolves to the physical node too',
+    M.targetDevice(devices, 'vibranium_eq', 'vibranium_eq', physical), (v) => v === physical, 'physical node')
+  // The facade's adopted node id is the same key the route map carries, and it
+  // resolves even when the node is not in the device list at all.
+  is('the adopted chain id resolves to the physical node',
+    M.targetDevice([physical], '1905', 'vibranium_eq', physical, '1905'),
+    (v) => v === physical, 'physical node')
+  // An ordinary hardware id is not special and is returned as itself.
+  is('a hardware id resolves to that hardware node',
+    M.targetDevice(devices, '69', 'vibranium_eq', physical), (v) => v === physical, 'hardware node')
+  // A caller with no resolved physical answer gets null, not the chain: the row
+  // prints "choose device" rather than claiming the plumbing is the device.
+  eq('a chain target without physical hardware is null',
+    M.targetDevice(devices, '1905', 'vibranium_eq', null), null)
+  eq('a chain name without physical hardware is null',
+    M.targetDevice(devices, 'vibranium_eq', 'vibranium_eq', null), null)
+  eq('an adopted chain id without physical hardware is null',
+    M.targetDevice([physical], '1905', 'vibranium_eq', null, '1905'), null)
+})
+
+group('an absent or unreadable target is null, never a guess', () => {
+  const physical = { id: 69, name: 'alsa_output.x' }
+  const devices = [null, { id: 1905, name: 'vibranium_eq' }, physical]
+  eq('a key no device carries', M.targetDevice(devices, '404', 'vibranium_eq', physical), null)
+  eq('an empty key', M.targetDevice(devices, '', 'vibranium_eq', physical), null)
+  eq('an undefined key', M.targetDevice(devices, undefined, 'vibranium_eq', physical), null)
+  eq('a non-string key', M.targetDevice(devices, 69, 'vibranium_eq', physical), null)
+  eq('no device list', M.targetDevice(null, '69', 'vibranium_eq', physical), null)
+  eq('an object that is not a device list', M.targetDevice({}, '69', 'vibranium_eq', physical), null)
+  // A node with no usable id cannot be looked up, so it does not claim the key.
+  eq('a node without an id', M.targetDevice([{ name: 'alsa_output.x' }], '69', 'vibranium_eq', physical), null)
+})
+
+section('channelsMonitorable - a peak monitor needs a count, not named positions')
+
+group('count is the whole question', () => {
+  // Spotify publishes its stream with `position = [ UNK UNK ]`, which the API
+  // reports as two Unknown channels. The per-channel rows cannot name those,
+  // but the peak monitor captures the same unpositioned stream and matches
+  // Unknown to Unknown, so the meter works. Refusing on 0 is what made
+  // Spotify's meter dead while Chromium's worked.
+  eq('unpositioned stereo is monitorable', M.channelsMonitorable([0, 0]), true)
+  eq('positioned stereo is monitorable', M.channelsMonitorable([1, 2]), true)
+  eq('no channels is not', M.channelsMonitorable([]), false)
+  eq('null is not', M.channelsMonitorable(null), false)
+  eq('undefined is not', M.channelsMonitorable(undefined), false)
+  // The stricter question keeps its own answer: those positions are not
+  // nameable, so device channel rows still report unknown.
+  eq('but the same list is not channelsKnown', M.channelsKnown([0, 0]), false)
 })
 
 finish()

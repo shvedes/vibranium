@@ -190,7 +190,7 @@ BOOT_EXCLUDED="qs.boot${KEY_TAB}Boot"
 # from the installed quickshell-*.qmltypes and the root object of each entry's
 # file - so the pin is what stops a new C++ root from quietly widening the set.
 #
-# EXPECTED_NEEDS_ENVIRONMENT is 123 of the 279 declared types, and every one of them
+# EXPECTED_NEEDS_ENVIRONMENT is 125 of the 281 declared types, and every one of them
 # fails through the same door. Under QT_QPA_PLATFORM=offscreen Quickshell loads no
 # PanelWindow backend, so any type that reaches a window - directly as a
 # PanelWindow root, or through a singleton that builds one while it is being
@@ -221,17 +221,19 @@ qs.features.annotations.AnnotationEditor
 qs.features.annotations.AnnotationOverlay
 qs.features.annotations.CapturePicker
 qs.features.annotations.WindowPicker
-qs.features.apps.audioMixer.AudioMixer
-qs.features.apps.audioMixer.AudioMixerController
-qs.features.apps.audioMixer.AudioMixerWindow
-qs.features.apps.audioMixer.DeviceRow
-qs.features.apps.audioMixer.GraphCanvas
-qs.features.apps.audioMixer.GraphChrome
-qs.features.apps.audioMixer.GraphLegend
-qs.features.apps.audioMixer.GraphNode
-qs.features.apps.audioMixer.GraphTab
-qs.features.apps.audioMixer.StreamRow
-qs.features.apps.audioMixer.VolumeSlider
+qs.features.apps.audioSettings.AudioSettings
+qs.features.apps.audioSettings.AudioSettingsController
+qs.features.apps.audioSettings.AudioSettingsWindow
+qs.features.apps.audioSettings.DeviceRow
+qs.features.apps.audioSettings.EqualizerBand
+qs.features.apps.audioSettings.EqualizerTab
+qs.features.apps.audioSettings.GraphCanvas
+qs.features.apps.audioSettings.GraphChrome
+qs.features.apps.audioSettings.GraphLegend
+qs.features.apps.audioSettings.GraphNode
+qs.features.apps.audioSettings.GraphTab
+qs.features.apps.audioSettings.StreamRow
+qs.features.apps.audioSettings.VolumeSlider
 qs.features.apps.imageViewer.ImageViewer
 qs.features.apps.imageViewer.ImageViewerController
 qs.features.apps.imageViewer.ImageViewerWindow
@@ -369,7 +371,7 @@ supplied.qs.common.LyricsPane=player: null"
 # Batch A declared qs.common.IpcRouter in common/qmldir, so the tree published
 # 274 entries rather than 273. Phase 1 declares qs.boot.BootPump in boot/qmldir,
 # raising the published surface to 275; Phase 2 adds qs.boot.AsyncLoader for 276.
-EXPECTED_DECLARED_COUNT=279
+EXPECTED_DECLARED_COUNT=281
 # qs.common.AppIcons is a clean type: it resolves icon names through the
 # static Quickshell.iconPath and BoundedCache, with no window and no
 # environment behind it.
@@ -404,7 +406,12 @@ EXPECTED_DECLARED_COUNT=279
 # qs.boot.AsyncLoader (Phase 2) is a clean QtObject: it holds one URL load and
 # an injectable factory, with no window, timer or environment behind it.
 EXPECTED_CLEAN_COUNT=146
-EXPECTED_NEEDS_COUNT=123
+# The equalizer pair is in the needs-environment bucket through its MODULE
+# rather than through a window of its own: qs.features.apps.audioSettings declares
+# the AudioSettings singleton, and importing that module compiles the singleton,
+# which reaches AudioSettingsWindow through the controller and then a PanelWindow.
+# A band and a tab are plain Items and would otherwise build headlessly.
+EXPECTED_NEEDS_COUNT=125
 EXPECTED_UNCREATABLE_COUNT=9
 
 # --------------------------------------------------------------------------

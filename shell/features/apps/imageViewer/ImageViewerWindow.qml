@@ -757,7 +757,7 @@ QtObject {
     // Quickshell one, so the two cannot be assigned across: binding the latter
     // straight in logs "Unable to assign QuickshellScreenInfo to
     // QQuickScreenInfo" and leaves the window on whichever output Qt picked.
-    // `WindowScreen` is the name-matching bridge, shared with the audio mixer.
+    // `WindowScreen` is the name-matching bridge, shared with the audio settings.
     screen: WindowScreen.forScreen(Ui.primaryScreen)
 
     // Not "transparent": this surface IS the window, so its own color is the

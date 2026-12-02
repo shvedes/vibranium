@@ -10,7 +10,7 @@ import qs.features.notifications
 import qs.features.pass
 import qs.features.annotations
 import qs.features.apps
-import qs.features.apps.audioMixer
+import qs.features.apps.audioSettings
 import qs.features.apps.imageViewer
 import qs.features.pickers.theme
 import qs.features.pickers.emoji

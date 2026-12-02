@@ -12,7 +12,7 @@ import qs.common
 // draws. This module keeps the viewer and drops those three.
 //
 // A resident facade over a demand-loaded controller, the same shape as
-// features/apps/audioMixer. The singleton cannot be unloaded, so the split is
+// features/apps/audioSettings. The singleton cannot be unloaded, so the split is
 // not "hide the singleton": UnitGate leases the unit, a Loader holds the
 // controller, and the facade releases both after the close has settled. A shell
 // that never opens a picture pays for none of the viewer's work - no window, no

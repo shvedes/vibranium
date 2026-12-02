@@ -616,42 +616,42 @@ var targets = [
       notes: [],
       examples: ["vb-shell app list"]
     }),
-    gateway("app.open", ["open", arg("ID", "enum", { values: ["audioMixer", "imageViewer"] })],
+    gateway("app.open", ["open", arg("ID", "enum", { values: ["audioSettings", "imageViewer"] })],
       "", {
         labelSummary: "Open an app by ID",
         arguments: [],
         output: { kind: "none", summary: "" },
         notes: [],
-        examples: ["vb-shell app open audioMixer"]
+        examples: ["vb-shell app open audioSettings"]
       }),
-    gateway("app.close", ["close", rep("ID", "enum", { values: ["audioMixer", "imageViewer"] })],
+    gateway("app.close", ["close", rep("ID", "enum", { values: ["audioSettings", "imageViewer"] })],
       "Close apps by ID", {
         arguments: [],
         output: { kind: "none", summary: "" },
         notes: [],
-        examples: ["vb-shell app close audioMixer", "vb-shell app close audioMixer imageViewer"]
+        examples: ["vb-shell app close audioSettings", "vb-shell app close audioSettings imageViewer"]
       }),
-    gateway("app.toggle", ["toggle", arg("ID", "enum", { values: ["audioMixer", "imageViewer"] })],
+    gateway("app.toggle", ["toggle", arg("ID", "enum", { values: ["audioSettings", "imageViewer"] })],
       "", {
         labelSummary: "Toggle an app window",
         arguments: [],
         output: { kind: "none", summary: "" },
         notes: [],
-        examples: ["vb-shell app toggle audioMixer"]
+        examples: ["vb-shell app toggle audioSettings"]
       }),
-    gateway("app.call.list", ["call", "list", arg("ID", "enum", { values: ["audioMixer", "imageViewer"] })],
+    gateway("app.call.list", ["call", "list", arg("ID", "enum", { values: ["audioSettings", "imageViewer"] })],
       "List supported commands for ID", {
         parentHidden: true,
         output: { kind: "help", summary: "" },
         notes: [],
-        examples: ["vb-shell app call list audioMixer", "vb-shell app call list imageViewer"]
+        examples: ["vb-shell app call list audioSettings", "vb-shell app call list imageViewer"]
       }),
     // One placeholder at the parent level; the concrete verbs stay below it.
     gateway("app.call", ["call", opt([arg("ID", "ref")])],
       "Run an app's own IPC commands", {
         helpOnly: true,
         notes: [],
-        examples: ["vb-shell app call list audioMixer", "vb-shell app call audioMixer help"]
+        examples: ["vb-shell app call list audioSettings", "vb-shell app call audioSettings help"]
       }),
     gateway("app.call.imageViewer.openPath",
       ["call", "imageViewer", "openPath", arg("PATH", "ref")],
@@ -661,32 +661,32 @@ var targets = [
         notes: [],
         examples: ["vb-shell app call imageViewer openPath /home/user/Pictures/one.png"]
       }),
-    gateway("app.call.audioMixer.openTab",
-      ["call", "audioMixer", "openTab", arg("TAB", "enum", {
-        values: ["apps", "devices", "recording", "configuration", "graph"]
+    gateway("app.call.audioSettings.openTab",
+      ["call", "audioSettings", "openTab", arg("TAB", "enum", {
+        values: ["apps", "devices", "recording", "equalizer", "configuration", "graph"]
       })],
-      "Open the mixer on a named tab", {
+      "Open Audio Settings on a named tab", {
         parentHidden: true,
         output: { kind: "none", summary: "" },
         notes: [],
-        examples: ["vb-shell app call audioMixer openTab configuration"]
+        examples: ["vb-shell app call audioSettings openTab configuration"]
       }),
-    gateway("app.call.audioMixer.selectTab",
-      ["call", "audioMixer", "selectTab", arg("TAB", "enum", {
-        values: ["apps", "devices", "recording", "configuration", "graph"]
+    gateway("app.call.audioSettings.selectTab",
+      ["call", "audioSettings", "selectTab", arg("TAB", "enum", {
+        values: ["apps", "devices", "recording", "equalizer", "configuration", "graph"]
       })],
-      "Select a tab in the already open mixer", {
+      "Select a tab in the already open Audio Settings window", {
         parentHidden: true,
         output: { kind: "none", summary: "" },
         notes: [],
-        examples: ["vb-shell app call audioMixer selectTab devices"]
+        examples: ["vb-shell app call audioSettings selectTab devices"]
       }),
-    gateway("app.call.audioMixer.status", ["call", "audioMixer", "status"],
-      "Show the audio mixer's status, including its tab", {
+    gateway("app.call.audioSettings.status", ["call", "audioSettings", "status"],
+      "Show Audio Settings status, including its tab", {
         parentHidden: true,
         output: { kind: "record", summary: "" },
         notes: [],
-        examples: ["vb-shell app call audioMixer status"]
+        examples: ["vb-shell app call audioSettings status"]
       }),
     gateway("app.call.imageViewer.status", ["call", "imageViewer", "status"],
       "Show the image viewer's status", {
@@ -700,12 +700,12 @@ var targets = [
       usage: "vb-shell app call <ID>",
       summary: "Explicit per-app commands",
       notes: ["Use 'vb-shell app list' to see available apps"],
-      examples: ["vb-shell app call list audioMixer", "vb-shell app call audioMixer help"],
+      examples: ["vb-shell app call list audioSettings", "vb-shell app call audioSettings help"],
       commands: ["app.call.list"]
     },
-    "call.audioMixer": {
-      summary: "Audio mixer commands",
-      examples: ["vb-shell app call audioMixer openTab apps", "vb-shell app call audioMixer status"]
+    "call.audioSettings": {
+      summary: "Audio Settings commands",
+      examples: ["vb-shell app call audioSettings openTab apps", "vb-shell app call audioSettings status"]
     },
     "call.imageViewer": {
       summary: "Image viewer commands",

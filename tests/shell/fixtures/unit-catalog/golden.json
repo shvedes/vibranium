@@ -218,34 +218,34 @@
         },
         {
           "helpOnly": false,
-          "id": "app.call.audioMixer.openTab",
+          "id": "app.call.audioSettings.openTab",
           "route": "gateway",
-          "summary": "Open the mixer on a named tab",
+          "summary": "Open Audio Settings on a named tab",
           "words": [
             "call",
-            "audioMixer",
+            "audioSettings",
             "openTab"
           ]
         },
         {
           "helpOnly": false,
-          "id": "app.call.audioMixer.selectTab",
+          "id": "app.call.audioSettings.selectTab",
           "route": "gateway",
-          "summary": "Select a tab in the already open mixer",
+          "summary": "Select a tab in the already open Audio Settings window",
           "words": [
             "call",
-            "audioMixer",
+            "audioSettings",
             "selectTab"
           ]
         },
         {
           "helpOnly": false,
-          "id": "app.call.audioMixer.status",
+          "id": "app.call.audioSettings.status",
           "route": "gateway",
-          "summary": "Show the audio mixer's status, including its tab",
+          "summary": "Show Audio Settings status, including its tab",
           "words": [
             "call",
-            "audioMixer",
+            "audioSettings",
             "status"
           ]
         },
@@ -5284,7 +5284,7 @@
       ],
       "hasReady": true,
       "hasTeardown": true,
-      "id": "audioMixer",
+      "id": "audioSettings",
       "owner": "features",
       "phase": "early",
       "retry": {
@@ -5513,6 +5513,6 @@
       }
     }
   ],
-  "unitsDigest": "aeab88b1",
+  "unitsDigest": "2df2e35f",
   "version": 1
 }

@@ -26,18 +26,20 @@ import "../../../common/ui/ScrollMath.js" as ScrollMath
 // and needs a parent toplevel it would have to be. A QtQuick `Window` is an
 // xdg_toplevel, and an xdg_toplevel is what `hyprctl clients` lists.
 //
-// Five tabs rather than one column, in the order a user arrives with: APPS
+// Six tabs rather than one column, in the order a user arrives with: APPS
 // first, because that is what somebody opens a mixer for. Then the DEVICES they
 // pick once and forget, the streams RECORDING (the capture half of the same
 // kind of row as Apps, split out because a machine that is playing and a
-// machine that is recording are two different questions), CONFIGURATION,
-// which is the part wiremix and pavucontrol offer and this app could not do:
-// card profiles, the disable profile, and per-channel levels; and GRAPH, which
-// answers what the other four cannot - not "what is playing" but "what is
-// playing through what" - and is the one place this app writes to the link
-// topology. The Graph tab's body is a SIBLING of the body Flickable rather than
-// a column inside it, because a canvas the user pans and zooms inside a
-// Flickable is two scroll owners over one viewport.
+// machine that is recording are two different questions), the EQUALIZER, whose
+// fixed 32-band ladder is a control surface over the values the facade loads at
+// shell start, CONFIGURATION, which is the part wiremix and pavucontrol offer
+// and this app could not do: card profiles, the disable profile, and
+// per-channel levels; and GRAPH, which answers what the other five cannot - not
+// "what is playing" but "what is playing through what" - and is the one place
+// this app writes to the link topology. The Equalizer and Graph tab bodies are
+// SIBLINGS of the body Flickable rather than columns inside it: vertical faders
+// and a pan-and-zoom canvas are each a gesture that a scroll owner would fight
+// for, and one owner is the answer in both cases.
 //
 // The window has no `title` of its own and no Reload and no Close button. The
 // compositor names a real window, and it closes through the same `app close`
@@ -55,8 +57,8 @@ import "../../../common/ui/ScrollMath.js" as ScrollMath
 // native platform window, so it never reaches the compositor's window list.
 // `Loader` is a QQuickItem - `QQuickLoader` derives from
 // `QQuickImplicitSizeItem` in QtQuick's own type description - and
-// `AudioMixerController.qml` builds this file through
-// `Loader { sourceComponent: Component { AudioMixerWindow { ... } } }`. Measured
+// `AudioSettingsController.qml` builds this file through
+// `Loader { sourceComponent: Component { AudioSettingsWindow { ... } } }`. Measured
 // on this machine, a `Window` root loaded that way never mapped at all:
 // `visible: true` left `visibility` at 0 and `hyprctl clients` stayed empty,
 // while the same window held by a non-Item object mapped normally. Declaring
@@ -101,9 +103,9 @@ QtObject {
   // The tab set, in order, and the one place the order is written: Apps first
   // because it is what the window is opened for. Each tab carries the icon
   // its chip draws ahead of the label - the tab's empty-state glyph, so a tab
-  // reads the same with rows and without. Recording is the one deliberate
-  // exception: its empty state uses "recording", which is a video camera,
-  // while the tab lists audio capture streams and gets the microphone.
+  // reads the same with rows and without. Recording lists audio capture
+  // streams, so both its chip and its empty state use the microphone; the
+  // empty one is the muted glyph, with the same red slash as every other mute.
   readonly property var tabs: Tabs.tabs
 
   // Left/Right walk the set rather than naming two tabs, so the arrow keys and
@@ -140,34 +142,36 @@ QtObject {
 
   // --- geometry ---
   //
-  // 900x560 is the size at which the four LIST tabs read at a glance: enough
-  // width for a caret, a boost toggle, an icon, a two-line label, a meter, a
-  // slider, the level affordances and a percentage on one device row, and enough
-  // height for a device tab whose stream lists are unfolded. The Graph tab has
-  // its own reason to want the room - a canvas is mostly empty and the pan is
-  // what fills it - so it shares the size rather than asking for another.
-  // Clamped to the screen with the spacing token as the margin, so a small panel
-  // gets a smaller mixer rather than one that runs off it.
-  readonly property int baseW: 900
+  // 1280x560 is the size at which the four LIST tabs read at a glance and the
+  // equalizer's 32 one-line labels fit under their bars. The list tabs do not
+  // need the extra width, but they share one window and a wider row is not a
+  // worse one. The Graph tab has its own reason to want the room - a canvas is
+  // mostly empty and the pan is what fills it. Clamped to the screen with the
+  // spacing token as the margin, so a small panel gets a smaller mixer rather
+  // than one that runs off it.
+  readonly property int baseW: 1280
   readonly property int baseH: 560
-  // The floor is the width of the widest row, not a round number: a device row
-  // is nine slots plus a label, and a minimum below that would clip controls
-  // rather than shrink them.
-  readonly property int minW: 640
-  readonly property int minH: 240
+  // The floor is the width at which 32 one-line labels and the EQ header still
+  // fit without overlapping or clipping a control. At 1240 the plot leaves
+  // 36.6px per label, and the longest ISO print ("12.5KHz") is about 36px with
+  // the label's slight negative tracking. A device row is nine slots plus a
+  // label, and the EQ header carries the output chip, the preset picker and
+  // Save, the Hz/Q, limiter and preamp fields, Flat and power, with a faint
+  // rule between the preset and curve actions. The height floor leaves the
+  // plot and its single label row room under the tab bar.
+  readonly property int minW: 1240
+  readonly property int minH: 360
   readonly property int margin: Ui.xl
-  // The tab chip's height: `Chip`'s own implicit height - its label's line
-  // plus the component's fixed 4px padding a side - taken as is. It used to
-  // carry half a spacing unit less, which left 2px of padding around a bare
-  // label; beside an icon that reads as a cramped strip rather than a tab.
-  // Read from the component rather than written as a number so the chip
-  // cannot go shorter than the text inside it when the font scale moves: a
-  // hardcoded height is a height that clips its own label at some other
-  // user's font size, and a tab row whose labels are cut in half is a tab bar
-  // nobody can read.
+  // The tab chip's height. `Chip`'s own implicit height - its label's line
+  // plus 4px padding a side - is the floor; the bar tops it up to the same
+  // button height the equalizer header uses, so the two top rows do not read as
+  // unrelated sizes. Read from the component rather than written as a number
+  // so the chip cannot go shorter than the text inside it when the font scale
+  // moves; a hardcoded height is a height that clips its own label at some
+  // other user's font size.
   readonly property int chipNatH: tabBar.children.length > 0
     ? tabBar.children[0].implicitHeight : 0
-  readonly property int chipH: chipNatH
+  readonly property int chipH: Math.max(chipNatH, Ui.buttonHeight)
   // The air the bar keeps above the chip row: one full spacing unit, so the
   // chips sit inside the bar rather than forming its top edge. The row is
   // ANCHORED at this margin rather than centred in the bar, and that is the
@@ -194,7 +198,41 @@ QtObject {
   // handler that needs it belongs to the content item, two levels down.
   readonly property bool active: mixer.win !== null && mixer.win.active === true
 
-  function requestClose() { AudioMixer.close() }
+  function requestClose() { AudioSettings.close() }
+
+  function setEqualizerGain(index, gain) {
+    return AudioSettings.setEqualizerGain(index, gain)
+  }
+  function toggleEqualizerFavorite(name) {
+    return AudioSettings.toggleEqualizerFavorite(name)
+  }
+
+  function setEqualizerLimiter(value) {
+    return AudioSettings.setEqualizerLimiter(value)
+  }
+
+  function setEqualizerPreamp(value) {
+    return AudioSettings.setEqualizerPreamp(value)
+  }
+  function flatEqualizer() { return AudioSettings.flatEqualizer() }
+  function setEqualizerFrequency(index, hz) {
+    return AudioSettings.setEqualizerFrequency(index, hz)
+  }
+  function setEqualizerQuality(index, q) {
+    return AudioSettings.setEqualizerQuality(index, q)
+  }
+  function selectEqualizerPreset(name) {
+    return AudioSettings.selectEqualizerPreset(name)
+  }
+  function saveEqualizerPreset(name) {
+    return AudioSettings.saveEqualizerPreset(name)
+  }
+  function deleteEqualizerPreset(name) {
+    return AudioSettings.deleteEqualizerPreset(name)
+  }
+  function refreshEqualizerPresets() {
+    return AudioSettings.refreshEqualizerPresets()
+  }
 
   // --- the lists this window draws ---
   //
@@ -217,7 +255,108 @@ QtObject {
   // tab: the canvas gets the controller itself, and it reads these through it.
   readonly property var graphNodes: mixer.controller.graphNodes
   readonly property var graphLinks: mixer.controller.graphLinks
+  // The equalizer band gains, read off the resident facade: the ladder is
+  // loaded with the shell and written back there, so the tab opens on the
+  // stored curve rather than on a fresh flat one.
+  readonly property var equalizerGains: AudioSettings.equalizerBands
+  readonly property real equalizerLimiter: AudioSettings.equalizerLimiter
+  readonly property real equalizerPreamp: AudioSettings.equalizerPreamp
+  readonly property var equalizerFavorites: AudioSettings.equalizerFavorites
+  readonly property var equalizerFrequencies: AudioSettings.equalizerFrequencies
+  readonly property var equalizerQualities: AudioSettings.equalizerQualities
+  readonly property var equalizerPresets: AudioSettings.equalizerPresets
+  readonly property string equalizerPreset: AudioSettings.equalizerPreset
+  readonly property bool equalizerPresetDirty: AudioSettings.equalizerPresetDirty
+  readonly property string equalizerPresetError: AudioSettings.equalizerPresetError
+  readonly property string equalizerOutput: AudioSettings.equalizerOutput
+  readonly property string equalizerOutputLabel: AudioSettings.equalizerOutputLabel
+  readonly property bool equalizerLive: AudioSettings.equalizerLive
+  readonly property bool equalizerStarting: AudioSettings.equalizerStarting
+  readonly property bool equalizerEnabled: AudioSettings.equalizerEnabled
 
+  // The outputs an app row may be routed to. The chain is not one: a stream
+  // sent straight at the tap would bypass the routing the EQ tab owns, and the
+  // hardware behind it is already in the list. A virtual node is not one
+  // either - it is graph plumbing, not a speaker the user chose.
+  readonly property var routableOutputs: {
+    const list = mixer.outputDevices
+    const out = []
+    for (let i = 0; i < list.length; i++) {
+      const node = list[i]
+      if (Model.isVirtualFilterNode(node)) continue
+      if (Model.nodeName(node) === AudioSettings.equalizerChainSink) continue
+      out.push(node)
+    }
+    return out
+  }
+
+  // The physical sinks the EQ can be pointed at. A filter sink is excluded even
+  // though it looks like a sink: a chain whose playback leg targeted another
+  // chain would feed one filter into the next, and the list already contains
+  // the hardware device that leg should end on. Hardware evidence is required
+  // as well as the absence of a virtual marker, so a null sink or a monitor
+  // published as a sink cannot be mistaken for speakers.
+  readonly property var physicalOutputs: {
+    const list = mixer.controller.outputDevices
+    const out = []
+    for (let i = 0; i < list.length; i++) {
+      const node = list[i]
+      if (!Model.isHardwareDevice(node)) continue
+      if (Model.isVirtualFilterNode(node)) continue
+      if (Model.nodeName(node) === AudioSettings.equalizerChainSink) continue
+      out.push(node)
+    }
+    return out
+  }
+
+  // The selector's entries, built once per list or selection change rather than
+  // per gesture, in the shape the window's one popover consumes.
+  readonly property var equalizerChoices: {
+    const list = mixer.physicalOutputs
+    const out = []
+    for (let i = 0; i < list.length; i++) {
+      const name = Model.nodeName(list[i])
+      if (name === "") continue
+      const description = Model.propText(list[i], "node.description")
+      out.push({
+        key: name,
+        text: description !== "" ? description : name,
+        // The device already being processed is not a choice while the filter
+        // is resident: selecting it could only reapply the same target. A
+        // saved device whose chain is starting, or has died, stays selectable
+        // - that row is how the user retries it without cycling the power.
+        // With one physical output the row is the forced selection, so it stays
+        // enabled: the selector has nothing else to offer and must not be a
+        // dead control.
+        enabled: list.length <= 1
+          || !(name === AudioSettings.equalizerOutput && AudioSettings.equalizerLive),
+        active: name === AudioSettings.equalizerOutput,
+        index: i,
+        value: list[i]
+      })
+    }
+    return out
+  }
+
+  // The physical node the EQ is tapping over, for the one place the Apps tab
+  // would otherwise name the chain: a stream routed into the tap is heard on
+  // this device, so the row names the device rather than the graph plumbing.
+  readonly property var equalizerPhysicalNode: {
+    if (AudioSettings.equalizerOutput === "") return null
+    const list = mixer.controller.allDevices
+    for (let i = 0; i < list.length; i++) {
+      if (Model.nodeName(list[i]) === AudioSettings.equalizerOutput) return list[i]
+    }
+    return null
+  }
+
+  function chooseEqualizerOutput(name, label) {
+    return AudioSettings.selectEqualizerOutput(name, label)
+  }
+
+  function toggleEqualizer() {
+    return AudioSettings.toggleEqualizer()
+  }
 
   // One row's identity: the node's PipeWire id, or the card key a card with no
   // node carries. The row reads it the same way (see DeviceRow.nodeKey), so the
@@ -232,14 +371,16 @@ QtObject {
   // device and a stream the user has just moved has not settled yet; both are
   // null rather than a guessed device, which is what the row's chip prints as
   // "choose device".
+  //
+  // A stream routed through the equalizer is named by the chain's id in the
+  // routing map, so the lookup resolves that chain to the physical device it
+  // taps. The row names what the user hears, not the node WirePlumber inserted
+  // between them.
   function deviceOf(node) {
     const key = mixer.controller.streamTargets[Model.nodeKey(node)]
-    if (key === undefined) return null
-    const devices = mixer.controller.allDevices
-    for (let i = 0; i < devices.length; i++) {
-      if (Model.nodeKey(devices[i]) === key) return devices[i]
-    }
-    return null
+    return Model.targetDevice(mixer.controller.allDevices, key,
+      AudioSettings.equalizerChainSink, mixer.equalizerPhysicalNode,
+      AudioSettings.equalizerNodeId)
   }
 
   function toggleDevice(key) {
@@ -291,19 +432,25 @@ QtObject {
   // whose MouseArea is disabled and therefore cannot own a hover of its own.
   property var tipAnchor: null
   property string tipText: ""
+  // Separate from the content so hiding can fade the current bubble out
+  // before its anchor and text are retired.
+  property bool tipOpen: false
 
   function showTip(item, text) {
-    if (item === null || item === undefined || text === "") return
+    if (item === null || item === undefined || item.enabled === false
+      || text === "") return
     mixer.tipAnchor = item
     mixer.tipText = text
+    mixer.tipOpen = true
   }
 
   // Only the served control may take the bubble down: a row losing its hover
-  // must not empty a bubble another row is still pointing at.
+  // must not empty a bubble another row is still pointing at. The content is
+  // kept until the fade-out finishes, so the bubble does not jump or resize on
+  // its way out.
   function hideTip(item) {
     if (mixer.tipAnchor !== item) return
-    mixer.tipText = ""
-    mixer.tipAnchor = null
+    mixer.tipOpen = false
   }
 
   // The unconditional clear, for the one path where the served control stops
@@ -311,8 +458,22 @@ QtObject {
   // anchored to a destroyed item measures against nothing, which is a position
   // warning on every frame the window stays open.
   function clearTip() {
+    mixer.tipOpen = false
     mixer.tipText = ""
     mixer.tipAnchor = null
+  }
+
+  // An anchored control can become disabled without its hover handing back the
+  // bubble. Drop the request at that edge rather than leaving a stale hint
+  // attached to a control that can no longer act. The window has no default
+  // property to hold a child, so the watch is an explicit object property.
+  property Connections tipEnabledWatch: Connections {
+    target: mixer.tipAnchor
+
+    function onEnabledChanged() {
+      if (mixer.tipAnchor === null || mixer.tipAnchor === undefined) return
+      if (mixer.tipAnchor.enabled === false) mixer.hideTip(mixer.tipAnchor)
+    }
   }
 
   // Where this selector currently points, as an index into its own list, or -1
@@ -393,10 +554,28 @@ QtObject {
   // hands them over while its list is up. Without that a commit landing with the
   // list still open - which is what Enter does, and what a click would if it did
   // not close - would leave the "you are here" mark on the entry just left.
+  // The highlight follows the entry's key across the rebuild: an index alone
+  // points at whatever moved into that slot, so Enter would commit a device
+  // the user never highlighted. If that entry is gone, seat the highlight on
+  // the current selection instead of on an unrelated row.
   function refreshPop(key, entries) {
     if (key === "" || entries === null || entries === undefined) return
     if (!mixer.isPopOpen(key)) return
+    const current = mixer.popItems[mixer.popIndex]
+    const currentKey = current !== null && current !== undefined
+      && current.key !== undefined ? String(current.key) : ""
     mixer.popItems = entries
+    if (currentKey !== "") {
+      for (let i = 0; i < entries.length; i++) {
+        if (entries[i] !== null && entries[i] !== undefined
+          && entries[i].key !== undefined
+          && String(entries[i].key) === currentKey) {
+          mixer.popIndex = i
+          return
+        }
+      }
+    }
+    mixer.popIndex = mixer.activeIndex(entries)
   }
 
   // Home and End: the same refusal-skipping walk, aimed at one end rather than
@@ -427,7 +606,10 @@ QtObject {
     mixer.clearTip()
   }
   onActiveChanged: {
-    if (!mixer.active) mixer.closePop()
+    if (!mixer.active) {
+      mixer.closePop()
+      mixer.clearTip()
+    }
   }
 
   // The keyboard handoff, both edges. The popover is the only thing on screen
@@ -526,26 +708,28 @@ QtObject {
     // owns the highlight, so a hover and a key cannot end up on two entries.
     signal pointed(int index)
 
-    // A dropdown row, slimmer than Ui.rowMinH (34) which is for full-width
-    // list rows. The bar's device selector draws its options at this height.
-    readonly property int rowH: 26
-    // The frame's own padding, ONE token on all four sides: `Ui.s / 2`. It used
-    // to be two - a `Ui.m` at the sides and half a unit top and bottom - and a
-    // box whose sides carry three times the air of its top reads as lopsided
-    // rather than as padded. One number is what stops that drifting back into
-    // two, and this one is the value the top and bottom already had, so evening
-    // the sides in costs the frame no height.
+    // An entry is exactly as tall as the button that opened it, so the list
+    // reads as the same control unfolded rather than a denser menu that
+    // happens to hang under it. The fallback is only for a popover built with
+    // no anchor (the construction suite does that).
+    readonly property int rowH: pop.anchorItem === null
+      ? 26 : Math.max(20, Math.round(pop.anchorItem.height))
+    // The frame's own padding: `Ui.s / 2` at the sides, where the border needs
+    // air around a label, and only the hairline top and bottom. A vertical
+    // inset is height the panel adds over the button that opened it - one
+    // entry with a padding token above and below was taller than its trigger,
+    // which reads as a menu hanging under a control rather than the control
+    // unfolded - so the row is the trigger's own height and the frame adds
+    // nothing but its border.
     readonly property int pad: Ui.s / 2
-    readonly property int dotW: 10
+    readonly property int insetY: 1
     // The internal scrollbar's slot, reserved whether or not the list
     // overflows, so the popover does not change width when it starts
     // scrolling: a list that grows sideways under the pointer is a list whose
     // entries move as you read them. It is chrome and not padding: it sits on
-    // top of `pad` on the right and keeps the frame's four insets equal.
+    // top of `pad` on the right and keeps the frame's horizontal insets equal.
     readonly property int gutter: 8
-    // The border plus that one padding token, on every side. One derived number
-    // for all four margins, so the frame's insets are four reads of the same
-    // thing rather than four spellings of it.
+    // The border plus that one padding token, on the left and the right.
     readonly property int inset: 1 + pop.pad
     // The window's breathing room, kept on every edge the list can reach. A
     // list clamped flush to the edge it was clamped against reads as part of the
@@ -553,17 +737,58 @@ QtObject {
     // trigger near the right margin is the case that shows it. One token, so it
     // is the shell's spacing rather than a number this file invented.
     readonly property real edge: Ui.m
-    // The widest a label may be here: the window less its own margin, this
-    // popover's chrome and the scrollbar's reserved slot. It is what a very
-    // long name elides against, and the window's own floor is 640 wide, so
-    // reaching it takes a name longer than any this shell prints. The three
-    // spacing units are the entry's own end margin and the two gaps inside it.
-    readonly property real maxLabelW: {
-      if (pop.host === null) return 0
-      const room = pop.host.width - 2 * pop.edge - 2 * (pop.inset + pop.gutter)
-        - pop.dotW - 3 * Ui.s
-      return Math.max(60, room)
+
+    // The widest entry label, measured off the one face below. The trigger's
+    // width is the list's FLOOR, not its width any more: a device name the
+    // button had to elide is printed in full in the list, which is what opening
+    // the list is for. The window edge is still the cap.
+    property real widestLabel: 0
+    // What those labels need around them: the entry's start inset and the gap
+    // before the scrollbar inside, the frame's sides and border outside, and
+    // the scrollbar's reserved gutter. One number, so the measurement and the
+    // geometry cannot disagree about what "fits" means.
+    readonly property real labelChrome: 2 * Ui.s + 2 * pop.inset + pop.gutter + 2
+    readonly property real listW: pop.anchorItem === null || pop.host === null
+      ? 220 : Math.min(Math.max(pop.anchorItem.width,
+          Math.ceil(pop.widestLabel) + pop.labelChrome), pop.host.width - 2 * pop.edge)
+    // What an entry has to draw its label in: the list's width less the frame's
+    // insets, the scrollbar's reserved gutter and the border.
+    readonly property real contentW: Math.max(0,
+      pop.listW - 2 * pop.inset - pop.gutter - 2)
+    // The widest a label may be here. One spacing unit at each end: the entry's
+    // start inset and the clear space before the scrollbar.
+    readonly property real maxLabelW: Math.max(20, pop.contentW - 2 * Ui.s)
+
+    // One measuring face for every entry, rather than one invisible Text per
+    // row: the label level is Ui.fontS and the active entry is bold, so bold is
+    // what is measured - sizing the list for the regular face would make the
+    // current entry the one that elides.
+    TextMetrics {
+      id: entryMetrics
+
+      font.family: Ui.fontFamily
+      font.pixelSize: Ui.fontS
+      font.bold: true
     }
+
+    // Re-measured when the fed list changes, never per frame: `advanceWidth`
+    // answers for one string, so the widest is a loop over the entries and the
+    // result is published in `widestLabel`, which is what the width binds to.
+    function measureEntries() {
+      // A feed during construction can land before this child exists; the
+      // completion handler measures again once the tree is whole.
+      if (entryMetrics === null) return
+      let widest = 0
+      const entries = pop.items || []
+      for (let i = 0; i < entries.length; i++) {
+        entryMetrics.text = String(entries[i].text ?? "")
+        if (entryMetrics.advanceWidth > widest) widest = entryMetrics.advanceWidth
+      }
+      pop.widestLabel = widest
+    }
+
+    onItemsChanged: pop.measureEntries()
+    Component.onCompleted: pop.measureEntries()
 
     radius: RoundingPolicy.radius
     // One step off the window's own plate, not two. `background_2` put the list
@@ -583,31 +808,24 @@ QtObject {
 
     // --- geometry ---
     //
-    // Width follows the CONTENT, measured by the entry column rather than by a
-    // second pass over the same strings: each entry states the width of its own
-    // label and a positioner's implicit width is the widest of its children.
-    // That is the whole of "sized to its content" - no fixed column, no text
-    // measuring pass, and a long device name gets room instead of an ellipsis.
-    //
-    // `entryW` is that width PLUS one spacing unit at each end, which is the box
-    // every entry is laid out in: the background spans the box rather than
-    // hugging its own label, so the highlight under the pointer is the same
-    // shape on every row instead of a ladder that follows the text.
-    readonly property real entryW: listCol.implicitWidth
+    // The width starts at the TRIGGER's and grows to the widest entry needs: the
+    // button and the list share one edge, and a name the button had to elide is
+    // printed whole in the list instead of inheriting the elide. The window is
+    // the cap, and only a label wider than that still elides.
     readonly property real contentH: listCol.implicitHeight
 
-    // The trigger's top-left in the layer's coordinates, and its height. Those
-    // two ARE the anchor: the list hangs off the chip's bottom edge and slides
-    // along the chip's left edge, so nothing here needs the chip's width - and
-    // not reading it is what keeps a stale measurement out of the geometry.
+    // The trigger's top-left in the layer's coordinates, its height and its
+    // width. The list hangs off the chip's bottom edge and slides along the
+    // chip's left edge; the width it takes is the chip's own, read by `listW`.
+    // The trigger is fully laid out by the time a list opens (it is the item
+    // the pointer just clicked), so this is a settled measurement rather than
+    // one taken mid-layout.
     //
     // `mapToItem` is a method call rather than a property read, so a binding
     // over it tracks the anchor ITEM and not the anchor's geometry. That is
     // enough here and deliberately so: the body is frozen for as long as a list
     // is open, so the chip cannot move after the popover opens and there is
-    // nothing for a binding to re-read. (The four-argument overload, which
-    // also reads the anchor's width, picked up a width the layout had not
-    // settled yet - which is why the width is not read at all.)
+    // nothing for a binding to re-read.
     readonly property point origin: pop.anchorItem === null || pop.host === null
       ? Qt.point(0, 0)
       : pop.anchorItem.mapToItem(pop.host, 0, 0)
@@ -637,8 +855,8 @@ QtObject {
     // and the one that keeps the list against the chip it belongs to.
     readonly property bool openDown: pop.roomBelow >= pop.listH || pop.roomBelow >= pop.roomAbove
 
-    width: pop.entryW + 2 * pop.inset + pop.gutter + 2
-    height: pop.listH + 2 * pop.inset
+    width: pop.listW
+    height: pop.listH + 2 * pop.insetY
     // Slid along the trigger's left edge and stopped one spacing token short of
     // the window's right edge, so a list opened from a chip in the right margin
     // opens leftwards rather than hanging outside - and leaves a margin rather
@@ -652,7 +870,7 @@ QtObject {
       : Range.clamp(pop.openDown
         ? pop.origin.y + pop.anchorH + pop.gap
         : pop.origin.y - pop.gap - pop.height,
-        0, Math.max(0, pop.host.height - pop.edge - pop.height))
+        pop.edge, Math.max(pop.edge, pop.host.height - pop.edge - pop.height))
 
     Flickable {
       id: list
@@ -663,9 +881,9 @@ QtObject {
       anchors.bottom: parent.bottom
       anchors.leftMargin: pop.inset
       anchors.rightMargin: pop.inset + pop.gutter
-      anchors.topMargin: pop.inset
-      anchors.bottomMargin: pop.inset
-      contentWidth: listCol.implicitWidth
+      anchors.topMargin: pop.insetY
+      anchors.bottomMargin: pop.insetY
+      contentWidth: pop.contentW
       contentHeight: listCol.implicitHeight
       boundsBehavior: Flickable.StopAtBounds
       clip: true
@@ -680,17 +898,10 @@ QtObject {
         Repeater {
           model: pop.items
 
-          // Every entry is drawn and clicked across the SAME width: the widest
-          // entry's own content plus a spacing unit at each end. A background
-          // sized to its own text is a list whose hover is a ragged ladder and
-          // whose click target is as wide as the word under the pointer.
-          //
-          // The delegate states its own content as its width and the background
-          // and the click target read `entryW`, the positioner's own implicit
-          // width, which is the widest of those. The width is NOT bound back to
-          // `entryW` - a child whose width is the positioner's implicit width is
-          // a cycle, and the measured result of writing it was a list with no
-          // width at all.
+          // Every entry is drawn and clicked across the SAME width: the list's
+          // content width. A background sized to its own text is a list whose
+          // hover is a ragged ladder and whose click target is as wide as the word
+          // under the pointer.
           delegate: Item {
             id: opt
 
@@ -700,16 +911,13 @@ QtObject {
             readonly property bool usable: opt.modelData.enabled === true
             readonly property bool marked: opt.index === pop.highlight
 
-            // Own content: the dot, the gap, a spacing unit of margin at each
-            // end, and the label capped by what the window can hold. The cap is
-            // what a very long name elides against.
-            width: pop.dotW + 3 * Ui.s + Math.min(optLabel.implicitWidth, pop.maxLabelW)
+            width: pop.contentW
             height: pop.rowH
             opacity: opt.usable ? 1 : Ui.disabledOpacity
 
             Rectangle {
 
-              width: pop.entryW
+              width: pop.contentW
               height: parent.height
 
               color: opt.marked ? Ui.tint("foreground_1", 0.08) : "transparent"
@@ -727,17 +935,9 @@ QtObject {
               anchors.verticalCenter: parent.verticalCenter
               spacing: Ui.s
 
-              // The active entry is an accent dot and a bright label; the
-              // highlighted entry is the row tint. Two facts and two marks, so
-              // a hover can never be mistaken for a selection.
-              Title {
-                width: pop.dotW
-                anchors.verticalCenter: parent.verticalCenter
-                horizontalAlignment: Text.AlignLeft
-                text: opt.modelData.active === true ? "\u2022" : ""
-                color: Theme.color("accent")
-              }
-
+              // The active entry is the accent NAME, not a dot beside a normal
+              // one: the row already has a highlight for hover, and a second
+              // mark competing with it made a hovered active row read twice.
               Title {
                 id: optLabel
 
@@ -747,7 +947,7 @@ QtObject {
                 text: opt.modelData.text
                 elide: Text.ElideRight
                 color: opt.modelData.active === true
-                  ? Ui.solid("foreground_0") : Ui.solid("foreground_1")
+                  ? Theme.color("accent") : Ui.solid("foreground_1")
                 font.bold: opt.modelData.active === true
               }
             }
@@ -775,7 +975,7 @@ QtObject {
               // that routed on hover would fire a `pactl` move every time the
               // pointer crossed a row - and on a refused row it would fire the
               // move that row exists to prevent.
-              width: pop.entryW
+              width: pop.contentW
               height: parent.height
               hoverEnabled: true
               cursorShape: opt.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
@@ -802,9 +1002,9 @@ QtObject {
       anchors.right: parent.right
       anchors.rightMargin: 3
       anchors.top: parent.top
-      anchors.topMargin: pop.inset
+      anchors.topMargin: pop.insetY
       anchors.bottom: parent.bottom
-      anchors.bottomMargin: pop.inset
+      anchors.bottomMargin: pop.insetY
       thickness: 3
       // Not auto-hiding: the popover is a transient surface and a thumb that
       // fades while it is open has to be woken to tell the list scrolls.
@@ -901,7 +1101,7 @@ QtObject {
     // A `Window` is unmapped until `visible` goes true, so this binding is the
     // whole of the map/unmap lifecycle: it shows the mixer when the facade
     // claims it and hides it when the facade releases the claim.
-    visible: AudioMixer.visible
+    visible: AudioSettings.visible
     screen: mixer._targetScreen
     // Not "transparent": this surface IS the window, so its own color is the
     // ground the rows are drawn on, and a transparent toplevel is a hole with a
@@ -940,10 +1140,28 @@ QtObject {
     // measure, so an `implicitWidth` here leaves the surface at Qt's own default
     // size and the clamp would size nothing. The screen's width/height are
     // logical pixels, the same unit as the base size.
+    //
+    // The layout's floor is a floor for a normal output, not a promise to run
+    // off a smaller one: on a panel narrower than the floor, the screen less
+    // its margin wins and the labels elide. `minimumWidth` reads the same
+    // number, so a compositor that honors the hint cannot trap the window
+    // larger than the output either.
+    readonly property int floorW: geo.width <= 0
+      ? mixer.minW : Math.min(mixer.minW, Math.max(320, geo.width - 2 * mixer.margin))
+    readonly property int floorH: geo.height <= 0
+      ? mixer.minH : Math.min(mixer.minH, Math.max(240, geo.height - 2 * mixer.margin))
     width: geo.width <= 0 ? mixer.baseW
-      : Range.clamp(geo.width - 2 * mixer.margin, mixer.minW, mixer.baseW)
+      : Range.clamp(geo.width - 2 * mixer.margin, floorW, mixer.baseW)
     height: geo.height <= 0 ? mixer.baseH
-      : Range.clamp(geo.height - 2 * mixer.margin, mixer.minH, mixer.baseH)
+      : Range.clamp(geo.height - 2 * mixer.margin, floorH, mixer.baseH)
+    // The clamp above is only the initial size: a toplevel can be resized by
+    // the compositor or the pointer after the map, and without these hints
+    // the EQ header and the labels are the first things a user can shrink
+    // into each other. A Wayland client states the floor; a tiling compositor
+    // is still free to ignore the hint, which is why the layout above also
+    // elides and truncates rather than assuming the floor is honored.
+    minimumWidth: floorW
+    minimumHeight: floorH
 
     // Where the window asks to be: the centre of the output. Unlike the
     // layer-shell placement block, x/y are real settable properties on a
@@ -993,7 +1211,7 @@ QtObject {
     // A toplevel is closeable from outside this file - a keybinding, a
     // windowrule, a switcher - and a layer-shell surface never was. Routing the
     // compositor's close back through the facade is what keeps
-    // `AudioMixer.visible` from staying true over a window that is gone, and it
+    // `AudioSettings.visible` from staying true over a window that is gone, and it
     // is the same close the Escape handler and the `app close` IPC verb perform.
     onClosing: function(close) { mixer.requestClose() }
 
@@ -1030,6 +1248,18 @@ QtObject {
       anchors.top: parent.top
       height: mixer.tabBarH
 
+      // The bar's own ground, behind the chips. A click anywhere on the bar
+      // takes the EQ's keyboard focus back; a chip click does the same below.
+      MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+        onPressed: {
+          equalizerTab.releaseInputFocus()
+          tabBar.keyboardFocus = false
+          tabBar.forceActiveFocus()
+        }
+      }
+
       Row {
         id: tabBar
 
@@ -1045,16 +1275,28 @@ QtObject {
         // may sit slightly outboard of the content titles.
         spacing: Ui.s / 2
         focus: true
+        // The underline is shown only after a keyboard action. A pointer click
+        // also focuses the bar so Left/Right keep working, but a focus ring left
+        // under the tabs after every click read as a second selected state.
+        property bool keyboardFocus: false
+        // A Tab stop in its own right. The bar holds the initial focus, but
+        // without this a keyboard that moved into the content had no way back
+        // to switch tabs.
+        activeFocusOnTab: true
+        onActiveFocusChanged: if (!activeFocus) keyboardFocus = false
 
         // Left/Right walk the tabs, so the whole window is reachable from the
         // bar alone: no tab control in this tree is a focus scope, which is why
-        // the keys are owned one level up.
+        // the keys are owned one level up. The first arrow is also the moment
+        // the keyboard focus indication appears.
         Keys.onLeftPressed: function(event) {
           event.accepted = true
+          tabBar.keyboardFocus = true
           mixer.stepTab(-1)
         }
         Keys.onRightPressed: function(event) {
           event.accepted = true
+          tabBar.keyboardFocus = true
           mixer.stepTab(1)
         }
 
@@ -1081,7 +1323,7 @@ QtObject {
             // One step dimmer than the shell's own chip, in the dimming idiom
             // the rows and the tree use: a foreground tint rather than a second
             // background, so the active chip's accent fill is the only fill on
-            // the bar and the inactive three read as the same surface. One
+            // the bar and the inactive five read as the same surface. One
             // value, not a hover ramp - the whole point is that the bar is
             // quiet and the selected tab is the thing on it.
             color: tabChip.selected ? Ui.tint("accent", 0.12) : Ui.tint("foreground_1", 0.05)
@@ -1089,10 +1331,32 @@ QtObject {
             MouseArea {
               anchors.fill: parent
               cursorShape: Qt.PointingHandCursor
-              onClicked: mixer.tab = tabChip.modelData.key
+              onClicked: {
+                equalizerTab.releaseInputFocus()
+                // A pointer tab change still leaves the keyboard on the bar,
+                // so Left/Right keep working without a second click. The
+                // pointer did not ask for the keyboard ring, though.
+                tabBar.keyboardFocus = false
+                tabBar.forceActiveFocus()
+                mixer.tab = tabChip.modelData.key
+              }
             }
           }
         }
+      }
+
+      // The bar's keyboard focus indication. It sits under the strip rather
+      // than around every chip: the selected tab already owns the accent fill,
+      // and a second rectangle on each pill read as another selected state.
+      // Pointer focus never raises it; only an arrow from the keyboard does.
+      Rectangle {
+        x: tabBar.x
+        y: tabBar.y + tabBar.height + 2
+        width: tabBar.width
+        height: 1
+        radius: 0.5
+        color: Ui.solid("accent")
+        visible: tabBar.activeFocus && tabBar.keyboardFocus
       }
 
       // The one status line, anchored from the right so it grows leftward into
@@ -1133,15 +1397,18 @@ QtObject {
     // peak handle; PipeWireState's peak bound is the documented answer to that,
     // and a row that cannot get one draws a dead track rather than the mixer
     // refusing to list it.
-    // The Graph tab's body, and it is NOT this Flickable.
+    // The Graph and Equalizer bodies are the two that are not this Flickable.
     //
     // The other four tabs are a bounded list, which is what that Flickable is
     // for. The Graph tab is a canvas the user pans and zooms, and a Flickable
     // nested inside one is two scroll owners over one viewport: Qt decides
-    // which of them gets a drag, not this file. So the canvas is a sibling of
-    // the body, and this Flickable is collapsed while it is up - collapsed
-    // rather than detached, because its four tab columns are gated on their own
-    // key and would contribute nothing anyway.
+    // which of them gets a drag, not this file. The Equalizer tab has the same
+    // conflict in the other axis - a vertical drag on a band and a vertical
+    // scroll of the body are one gesture - so its faders are a sibling too.
+    // Both bodies are siblings of the Flickable, and this Flickable is
+    // collapsed while either is up - collapsed rather than detached, because
+    // its four tab columns are gated on their own key and would contribute
+    // nothing anyway.
     Flickable {
       id: body
 
@@ -1153,7 +1420,7 @@ QtObject {
       contentWidth: width
       contentHeight: columns.implicitHeight
       boundsBehavior: Flickable.StopAtBounds
-      visible: mixer.tab !== "graph"
+      visible: mixer.tab !== "graph" && mixer.tab !== "equalizer"
       // Frozen while a popover is open. Its anchor is a rect in the layer's
       // coordinates, and a body that scrolls under an open list moves that
       // rect: the list would hang where the chip used to be, which is the one
@@ -1202,7 +1469,7 @@ QtObject {
               width: columns.width
               node: modelData
               capture: false
-              candidates: mixer.outputDevices
+              candidates: mixer.routableOutputs
               target: mixer.deviceOf(modelData)
               pulse: mixer.controller.pulse
               controller: mixer.controller
@@ -1412,6 +1679,58 @@ QtObject {
       active: mixer.tab === "graph"
     }
 
+    // --- the Equalizer tab body ---
+    //
+    // A sibling of the body Flickable, for the reason written on that item. The
+    // ladder itself is the facade's: this file only hands it the current gains,
+    // the physical outputs, and the writes back, so a closed mixer never holds
+    // a curve of its own and two windows could not disagree about one. The
+    // holder is passed for the selector for the same reason a device row gets
+    // it: one popover owns what is open, not one per trigger.
+    EqualizerTab {
+      id: equalizerTab
+
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: parent.top
+      anchors.topMargin: mixer.tabBarH
+      anchors.bottom: parent.bottom
+      visible: mixer.tab === "equalizer"
+      active: mixer.tab === "equalizer"
+      windowActive: mixer.active
+      gains: mixer.equalizerGains
+      limiter: mixer.equalizerLimiter
+      preamp: mixer.equalizerPreamp
+      frequencies: mixer.equalizerFrequencies
+      qualities: mixer.equalizerQualities
+      presets: mixer.equalizerPresets
+      favorites: mixer.equalizerFavorites
+      preset: mixer.equalizerPreset
+      presetDirty: mixer.equalizerPresetDirty
+      presetError: mixer.equalizerPresetError
+      choices: mixer.equalizerChoices
+      output: mixer.equalizerOutput
+      outputLabel: mixer.equalizerOutputLabel
+      live: mixer.equalizerLive
+      starting: mixer.equalizerStarting
+      powered: mixer.equalizerEnabled
+      mixerRef: mixer
+      onGainMoved: function(index, gain) { mixer.setEqualizerGain(index, gain) }
+      onLimiterEdited: function(value) { mixer.setEqualizerLimiter(value) }
+      onPresetFavoriteToggled: function(name) { mixer.toggleEqualizerFavorite(name) }
+      onPreampEdited: function(value) { mixer.setEqualizerPreamp(value) }
+      onFlatRequested: mixer.flatEqualizer()
+      onOutputPicked: function(name, label) { mixer.chooseEqualizerOutput(name, label) }
+      onFrequencyEdited: function(index, hz) { mixer.setEqualizerFrequency(index, hz) }
+      onQualityEdited: function(index, q) { mixer.setEqualizerQuality(index, q) }
+      onPresetSelected: function(name) { mixer.selectEqualizerPreset(name) }
+      onPresetSaved: function(name) { mixer.saveEqualizerPreset(name) }
+      onPresetReverted: function(name) { mixer.selectEqualizerPreset(name) }
+      onPresetDeleted: function(name) { mixer.deleteEqualizerPreset(name) }
+      onPresetListOpened: mixer.refreshEqualizerPresets()
+      onPowerToggled: mixer.toggleEqualizer()
+    }
+
     // --- the empty states ---
     //
     // Outside the Flickable and over the body area, so a tab with no rows
@@ -1467,7 +1786,11 @@ QtObject {
       anchors.topMargin: mixer.tabBarH + Ui.m
       anchors.bottom: parent.bottom
       visible: mixer.tab === "recording" && mixer.recordingStreams.length === 0
-      iconName: "recording"
+      iconName: "mic-off"
+      // The slash is the asset's class="indicator" sub-shape, so it is the one
+      // part that turns red - the same muted microphone the bar and the device
+      // rows draw.
+      iconAccentKey: "red"
       text: "Nothing is recording"
       spacing: Ui.m
       iconSize: 32
@@ -1548,7 +1871,10 @@ QtObject {
         anchors.fill: parent
         enabled: mixer.popKey !== ""
         acceptedButtons: Qt.LeftButton
-        onClicked: mixer.closePop()
+        onClicked: {
+          equalizerTab.releaseInputFocus()
+          mixer.closePop()
+        }
       }
 
       // The reason a control could not act, anchored to that control.
@@ -1564,13 +1890,30 @@ QtObject {
       SoftShadow {
         host: tipBox
         blur: 8
+        opacity: tipBox.opacity
       }
 
       Rectangle {
         id: tipBox
 
-        visible: mixer.tipText !== "" && mixer.tipAnchor !== null
+        readonly property bool requested: mixer.tipOpen
+          && mixer.tipAnchor !== null && mixer.tipAnchor !== undefined
+          && mixer.tipAnchor.enabled !== false
+
+        // Content survives the closing fade; only the opacity follows the
+        // request, and a fully faded-out bubble retires its snapshot.
+        opacity: requested ? 1 : 0
+        visible: opacity > 0
         color: Ui.solid("background_1")
+        Behavior on opacity {
+          enabled: MotionPolicy.enabled
+          NumberAnimation { duration: Ui.fastMs }
+        }
+        onOpacityChanged: {
+          if (opacity > 0 || mixer.tipOpen) return
+          mixer.tipText = ""
+          mixer.tipAnchor = null
+        }
         // Corners follow RoundingPolicy (hypr.decoration.rounding).
         radius: RoundingPolicy.radius
         border.width: 1

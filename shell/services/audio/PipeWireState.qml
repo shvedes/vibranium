@@ -20,7 +20,9 @@ import "../../common/collections/EntryMap.js" as EntryMap
 //
 // What it owns, and what it builds on:
 //
-//   PwObjectTracker        ONE, over the default devices. PwNodeAudio.volume
+//   PwObjectTracker        ONE, over the default devices and - while a shell
+//                          filter tap is the default - the hardware behind it.
+//                          PwNodeAudio.volume
 //                          and .muted and PwNode.properties are documented as
 //                          invalid unless the object is bound through a
 //                          PwObjectTracker, so the default devices must be
@@ -192,8 +194,15 @@ Singleton {
   // Null-filtered and deduplicated by the backend's own node identity, so a
   // device change that briefly reports the same device twice binds it once.
   // An object with no usable identity cannot be deduplicated and is bound as
-  // it came; there are at most two entries, so that is bounded by
-  // construction rather than by a cap.
+  // it came; there are at most three entries (sink, source, tap target), so
+  // that is bounded by construction rather than by a cap.
+  // The physical device behind a shell filter tap. When the tap is the
+  // default sink the hardware stops being one of the two defaults, and its
+  // volume/mute would no longer be bound by the tracker below. Audio hands the
+  // resolved target here so the bar can still read and drive the device it
+  // names. Null when no tap is in front of a default.
+  property var tappedSink: null
+
   readonly property var _boundDevices: {
     const out = []
     const seen = {}
@@ -208,6 +217,7 @@ Singleton {
     }
     add(root.sinkNode)
     add(root.sourceNode)
+    add(root.tappedSink)
     return out
   }
 

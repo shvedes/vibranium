@@ -7,7 +7,7 @@ import QtQuick
 import qs.common
 import qs.features.launcher
 import qs.features.pass
-import qs.features.apps.audioMixer
+import qs.features.apps.audioSettings
 import qs.features.apps.imageViewer
 import "boot/Units.catalog.js" as Units
 
@@ -25,7 +25,7 @@ Item {
   // All four resident facades are observed through decline and replay. Only
   // AppLauncher exposes a public demand seam (_demandTransient), so the full
   // admitted-demand/teardown cycle below is exercised on that facade.
-  property var facades: ["appLauncher", "pass", "audioMixer", "imageViewer"]
+  property var facades: ["appLauncher", "pass", "audioSettings", "imageViewer"]
   // Every services/features id in the shipped catalog (except the five
   // already registered explicitly above) is observed through the same
   // decline/stash/replay path in one compact record per point.
@@ -85,7 +85,7 @@ Item {
         function () { return probe.services }, "resident", false))
       UnitGate.register("appLauncher", descriptor("appLauncher",
         function () { return probe.features }, "facade", true))
-      const extraFacades = ["pass", "audioMixer", "imageViewer"]
+      const extraFacades = ["pass", "audioSettings", "imageViewer"]
       for (let i = 0; i < extraFacades.length; i++) {
         UnitGate.register(extraFacades[i], descriptor(extraFacades[i],
           function () { return probe.features }, "facade", true))
@@ -95,7 +95,7 @@ Item {
       // the identical decline/stash/replay path. The catalog is byte-identical
       // between baseline and candidate, so both sides enumerate the same ids.
       const explicit = { powerProfile: 1, appLauncher: 1, pass: 1,
-        audioMixer: 1, imageViewer: 1 }
+        audioSettings: 1, imageViewer: 1 }
       for (let i = 0; i < Units.catalog.length; i++) {
         const row = Units.catalog[i]
         if (row.provider !== "services" && row.provider !== "features") continue
@@ -132,8 +132,8 @@ Item {
       }
       kv("decline.pass.controller", Pass.controllerState)
       kv("decline.pass.constructions", Pass.constructions)
-      kv("decline.audioMixer.controller", AudioMixer.controllerState)
-      kv("decline.audioMixer.constructions", AudioMixer.constructions)
+      kv("decline.audioSettings.controller", AudioSettings.controllerState)
+      kv("decline.audioSettings.constructions", AudioSettings.constructions)
       kv("decline.imageViewer.controller", ImageViewer.controllerState)
       kv("decline.imageViewer.constructions", ImageViewer.constructions)
       const declineAll = ({})
@@ -173,8 +173,8 @@ Item {
       }
       kv("replay.pass.controller", Pass.controllerState)
       kv("replay.pass.constructions", Pass.constructions)
-      kv("replay.audioMixer.controller", AudioMixer.controllerState)
-      kv("replay.audioMixer.constructions", AudioMixer.constructions)
+      kv("replay.audioSettings.controller", AudioSettings.controllerState)
+      kv("replay.audioSettings.constructions", AudioSettings.constructions)
       kv("replay.imageViewer.controller", ImageViewer.controllerState)
       kv("replay.imageViewer.constructions", ImageViewer.constructions)
       const replayAll = ({})

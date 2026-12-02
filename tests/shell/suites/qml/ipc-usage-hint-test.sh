@@ -50,7 +50,7 @@ assert_help_page "bare.bar" "vb-shell bar" none
 assert_help_page "bare.colorPicker" "vb-shell colorPicker" none
 
 t_section "known branches print their help pages"
-assert_help_page "app.call" "vb-shell app call audioMixer"
+assert_help_page "app.call" "vb-shell app call audioSettings"
 assert_help_page "bar.module" "vb-shell bar module volume"
 assert_help_page "launcher.plugin" "vb-shell appLauncher plugin command calc"
 assert_help_page "menu.item" "vb-shell menu item r1.1.1.2"

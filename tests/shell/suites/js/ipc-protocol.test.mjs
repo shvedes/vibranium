@@ -212,8 +212,8 @@ group('opaque cursors', () => {
 })
 
 group('failed argument names travel with the verdict', () => {
-  const row = C.findRow('app.call.audioMixer.openTab')
-  const bad = P.match(row.words, ['call', 'audioMixer', 'openTab', 'bogus'])
+  const row = C.findRow('app.call.audioSettings.openTab')
+  const bad = P.match(row.words, ['call', 'audioSettings', 'openTab', 'bogus'])
   eq('an enum miss is invalid-argument', bad.error, 'invalid-argument')
   eq('the failed label is TAB', bad.badName, 'TAB')
   eq('the failed type is enum', bad.badType, 'enum')
@@ -224,7 +224,7 @@ group('failed argument names travel with the verdict', () => {
 
 group('help is a declared output kind', () => {
   eq('help is in the renderer vocabulary', P.OUTPUT_KINDS.includes('help'), true)
-  const descriptor = { usage: 'vb-shell app call audioMixer', commands: [] }
+  const descriptor = { usage: 'vb-shell app call audioSettings', commands: [] }
   eq('formatOf keeps the help kind', P.formatOf({ output: { kind: 'help' } }, descriptor).kind, 'help')
   eq('an unknown kind falls back to value', P.formatOf({ output: { kind: 'bogus' } }, []).kind, 'value')
   eq('an alternate help kind is accepted',

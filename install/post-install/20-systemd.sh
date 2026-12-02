@@ -9,6 +9,7 @@ system_services=(
 
 user_services=(
 	"vibranium-shell"
+	"vibranium-equalizer"
 )
 
 if [[ "$CHASSIS_TYPE" != vm ]]; then

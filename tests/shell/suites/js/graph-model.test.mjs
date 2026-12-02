@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Suite: shell/features/apps/audioMixer/GraphModel.js - the graph canvas's
+// Suite: shell/features/apps/audioSettings/GraphModel.js - the graph canvas's
 // view geometry.
 //
 // The pan clamp, the pointer-anchored zoom, the content bounds and the
@@ -14,7 +14,7 @@ import {
   suite, section, group, eq, approx, finish, SHELL_DIR,
 } from '../../lib/assert.mjs'
 
-const GM = loadLib(path.join(SHELL_DIR, 'features/apps/audioMixer/GraphModel.js'))
+const GM = loadLib(path.join(SHELL_DIR, 'features/apps/audioSettings/GraphModel.js'))
 
 suite('graph-model', 'GraphModel view geometry: clamp, zoom, bounds, fit')
 

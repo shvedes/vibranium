@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 // qmllint disable signal-handler-parameters
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Widgets
 import qs.common
 import qs.services as Core
 import "MixerModel.js" as Model
@@ -27,7 +28,7 @@ import "../../../common/ui/PickerChipKeys.js" as PickerChipKeys
 // key, the entries and the highlight, and this row says only which trigger it
 // is, what the card offers, and where its chip is. That is what keeps two
 // lists from being open at once, and it is why the list is an overlay in the
-// window sized to its own content rather than an in-flow block under the chip.
+// window at the trigger's own width rather than an in-flow block under the chip.
 //
 // Everything on the live half is read live off the node rather than
 // snapshotted: `node.audio.volume` and `node.audio.muted` are the device's own
@@ -38,11 +39,11 @@ import "../../../common/ui/PickerChipKeys.js" as PickerChipKeys
 // without it every value here reads 0 and nothing is raised.
 //
 // "Set default" is the one write this app does not own end to end: the
-// default device is PipeWire's own preference and PipeWireState is its
-// documented entry point. Whether this row IS the default is read from the
-// same state owner's published devices, so a default the daemon changed by
-// itself - an unplugged device, a profile switch - is reflected here without
-// this file writing anything.
+// default device is PipeWire's own preference, and the sink write goes through
+// Audio so an active equalizer retargets the filter in the same action. Whether
+// this row IS the default is read from the same resolved answer, so a default
+// the daemon changed by itself - an unplugged device, a profile switch - is
+// reflected here without this file writing anything.
 Item {
   id: row
 
@@ -52,6 +53,17 @@ Item {
   // owns one handle per device for as long as the device is in the set.
   property var linkHandle: null
   property bool expanded: false
+  // The disclosure body's one-way lifetime latch. The first expansion builds
+  // the stream delegates and their icon loads; collapsing keeps them so the
+  // closing animation still has a body to slide. The latch breaks the
+  // dependency between the body's lifetime and the current open state on
+  // purpose, is set only by the first expansion, and clears only when this row
+  // object is rebuilt.
+  property bool _streamsBuilt: false
+  readonly property bool streamsBuilt: row.expanded || row._streamsBuilt
+  onExpandedChanged: {
+    if (row.expanded) row._streamsBuilt = true
+  }
   // The controller, for the configuration half only. Null leaves that half
   // reporting what it cannot do rather than drawing controls with nothing
   // behind them.
@@ -92,10 +104,23 @@ Item {
 
   // Two defaults (a sink and a source) and two writes, so the row asks the
   // state owner which side it is on rather than inferring it from the icon.
+  // The sink goes through Audio's resolved answer: if a legacy tap is the raw
+  // default, the hardware it filters is the device the user hears and the row
+  // that should wear "default".
   readonly property bool input: Model.classify(row.node) === "inputDevice"
   readonly property bool isDefault: row.input
-    ? Model.nodeKey(Core.PipeWireState.source) === row.nodeKey
-    : Model.nodeKey(Core.PipeWireState.sink) === row.nodeKey
+    ? Model.nodeKey(Core.Audio.source) === row.nodeKey
+    : Model.nodeKey(Core.Audio.sink) === row.nodeKey
+
+  // A node the graph made rather than one backed by hardware: filters,
+  // loopbacks and the EQ tap. A virtual output is drawn with the link glyph
+  // instead of a speaker, and the hover text says what that means: a list of
+  // sinks otherwise leaves the user to answer "is this real hardware" from
+  // names alone.
+  readonly property bool virtualNode: Model.isVirtualFilterNode(row.node)
+  readonly property bool virtualSink: row.virtualNode && !row.input
+  readonly property bool virtualInput: row.virtualNode && row.input
+  readonly property string virtualLabel: row.virtualInput ? "virtual input" : "virtual output"
 
   // The cap the slider range matches, read from the same place the bar's
   // volume island reads it: a boosted device offers the same range in the
@@ -159,9 +184,9 @@ Item {
   readonly property string monitorTip: {
     if (!row.noteMine) return ""
     if (row.monitorBlock === Model.MONITOR_UNAVAILABLE) {
-      return "This input cannot be heard on the output: " + row.monitorNote + "."
+      return "This input cannot be heard on the output: " + row.monitorNote
     }
-    return "The monitor did not start: " + row.monitorNote + "."
+    return "The monitor did not start: " + row.monitorNote
   }
 
   // A refusal taken down while the pointer is resting on the toggle: the bubble
@@ -223,6 +248,16 @@ Item {
   readonly property var attached: Model.attachedStreams(
     row.linkHandle === null || row.linkHandle === undefined
       ? [] : row.linkHandle.links, row.nodeKey)
+
+  // The icon URL for one stream in the disclosure. The same two-step lookup
+  // the stream rows use, so an app listed under a device wears the same glyph
+  // it wears in Apps; a node with no application identity gets the shell's
+  // generic music mark rather than the checker an unresolved theme name paints.
+  function appIconSource(node) {
+    const name = Model.appIconName(node)
+    if (name === "") return Icons.url("music", "foreground_1")
+    return AppIcons.url(name, "audio-x-generic")
+  }
 
   // The disclosure's two sentences: a definition of the list, and the state of
   // it when the list is empty. "Currently routed through" is what the
@@ -325,7 +360,9 @@ Item {
   function _blockedLabel() {
     if (row.profileState === "ready") return ""
     if (row.profiles === null || row.profiles === undefined) return "not read yet"
-    if (row.profileState === "no-card") return "no card"
+    if (row.profileState === "no-card") {
+      return row.virtualNode ? row.virtualLabel : "no card"
+    }
     return String(row.profiles.error) === Model.PROFILE_UNREAD
       ? "not read yet" : "read failed"
   }
@@ -333,21 +370,21 @@ Item {
   function _blockedTip() {
     if (row.profileState === "ready") return ""
     if (row.profiles === null || row.profiles === undefined) {
-      return "Nothing has read this device's card, so there are no profiles to pick."
+      return "Nothing has read this device's card, so there are no profiles to pick"
     }
     if (row.profileState === "no-card") {
       // A virtual node is a node the graph made: no ALSA card sits behind it,
       // so the daemon publishes no profiles for it. That is a fact about the
-      // graph rather than a fault, and on a machine whose default sink is an
-      // equalizer tap it is the ordinary case rather than the exceptional one.
-      if (Model.isVirtualNode(row.node)) {
-        return "A virtual node in the audio graph. It has no card of its own,"
-          + " so it has no profiles to pick."
+      // graph rather than a fault, and an equalizer tap or a loopback in the
+      // graph is the ordinary case rather than the exceptional one.
+      if (row.virtualNode) {
+        return "A virtual node in the audio graph with no card of its own,"
+          + " so it has no profiles to pick"
       }
-      return "No card on this device, so there are no profiles to pick."
+      return "No card on this device, so there are no profiles to pick"
     }
     if (String(row.profiles.error) === Model.PROFILE_UNREAD) {
-      return "The card profile list has not been read yet."
+      return "The card profile list has not been read yet"
     }
     return "Reading the card profile list failed: " + String(row.profiles.error)
   }
@@ -515,10 +552,14 @@ Item {
   function setDefault() {
     if (row.node === null || row.node === undefined) return
     if (row.input) Core.PipeWireState.setDefaultSource(row.node)
-    else Core.PipeWireState.setDefaultSink(row.node)
+    else Core.Audio.setDefaultSink(row.node)
   }
 
   Component.onCompleted: {
+    // A row can be rebuilt for a device whose disclosure was already open.
+    // The one-way latch must start built in that case, or the first collapse
+    // would tear the body out from under its own animation.
+    if (row.expanded) row._streamsBuilt = true
     row._rebuild()
     row._syncPeak()
   }
@@ -585,7 +626,7 @@ Item {
     const node = row.node
     const audio = Model.nodeAudio(node)
     if (audio === null || !Model.channelsKnown(audio.channels)) return
-    const handle = Core.PipeWireState.acquirePeaks("audioMixer/device", node)
+    const handle = Core.PipeWireState.acquirePeaks("audioSettings/device", node)
     if (handle === null) return
     row.peak = handle
     row._peakNode = node
@@ -631,8 +672,8 @@ Item {
   // takes (`Model.CHIP_W`): preferred and minimum carry one number, in the same
   // two steps the stream row uses, so the two tabs' dropdowns line up instead
   // of one tab's being a ragged column of its own. A label wider than the slot
-  // elides inside it; the list the chip opens is sized to its own content, so a
-  // profile name too long for the chip is printed in full one click away.
+  // elides inside it; the list the chip opens grows to the label's own width,
+  // so a profile name too long for the chip is printed in full there.
   //
   // No `Layout.fillWidth` here either: a filler claims slack in proportion to
   // (preferred - minimum), and these two are equal, so a chip that filled would
@@ -846,22 +887,57 @@ Item {
         visible: row.monitorable
       }
 
-      Icon {
+      Item {
+        id: typeIcon
 
         Layout.preferredWidth: row.iconW
         Layout.preferredHeight: row.iconW
         Layout.alignment: Qt.AlignVCenter
-        name: row.input ? (row.muted ? "mic-off" : "mic-on") : "speaker"
-        colorKey: row.input || !row.muted ? "foreground_1" : "red"
-        // Muted output: only the X goes red, the speaker keeps the
-        // foreground - the X paths carry class="indicator".
-        accentKey: !row.input && row.muted ? "red" : ""
-        size: row.iconW
 
-        // Not clickable, and that is the consolidation: this glyph answers
-        // "which kind of device is this", and the level glyph below answers
-        // "how loud, and is it muted". A row whose two glyphs both toggle the
-        // mute has two answers to one question.
+        Icon {
+          anchors.centerIn: parent
+          // A virtual output is a route in the graph, not a speaker; the link
+          // glyph is the same one the Graph and the monitor control use. It
+          // replaces the speaker rather than riding on top of it, so the icon
+          // answers one question: what kind of node is this?
+          name: row.virtualSink ? "link"
+            : (row.input ? (row.muted ? "mic-off" : "mic-on") : "speaker")
+          // Normal ink, not the accent: the old badge used the accent to call
+          // itself out, and a whole link glyph in that color would read as a
+          // live action rather than a node type. A muted virtual output keeps
+          // the normal ink too; its mute is already on the level glyph and the
+          // readout beside it.
+          colorKey: row.virtualSink ? "foreground_1"
+            : (row.input || !row.muted ? "foreground_1" : "red")
+          // Muted output: only the X goes red, the speaker keeps the
+          // foreground - the X paths carry class="indicator".
+          accentKey: row.virtualSink ? "" : (!row.input && row.muted ? "red" : "")
+          size: row.iconW
+
+          // Not clickable, and that is the consolidation: this glyph answers
+          // "which kind of device is this", and the level glyph below answers
+          // "how loud, and is it muted". A row whose two glyphs both toggle the
+          // mute has two answers to one question.
+        }
+
+        // The explanation lives on the icon itself, so the glyph is not a
+        // symbol the user has to decode from the rest of the row. The window
+        // owns the one bubble; this only names the node and the sentence.
+        HoverHandler {
+          id: virtualHover
+
+          enabled: row.virtualSink
+          cursorShape: Qt.ArrowCursor
+
+          onHoveredChanged: {
+            if (row.mixerWindow === null) return
+            if (hovered) {
+              row.mixerWindow.showTip(typeIcon, "Virtual output route")
+            } else {
+              row.mixerWindow.hideTip(typeIcon)
+            }
+          }
+        }
       }
 
       Column {
@@ -1010,9 +1086,10 @@ Item {
       // is arbitrary length and a pill that centres its label would run the
       // text under its own caret.
       //
-      // The width is the label's own plus the chrome, and the list it opens is an
-      // overlay in the window sized to its own content - so this chip reserves
-      // neither a slot for the list nor a fixed column for the description.
+      // The width is the label's own plus the chrome, capped at the shared slot.
+      // The list it opens is an overlay in the window sized to its widest entry,
+      // so this chip reserves neither a slot for the list nor a fixed column for
+      // the description.
       Rectangle {
         id: profileChip
 
@@ -1049,6 +1126,14 @@ Item {
           anchors.verticalCenter: parent.verticalCenter
           level: 5
           text: row.profileChipText
+          // The marquee runs under the pointer only: a chip at rest is a
+          // label, and a name scrolling where nothing is pointing at it is
+          // motion on every row at once.
+          scrolling: profileMouse.containsMouse
+          // A virtual node's reason is a statement about the graph rather
+          // than a shortened label, so it is set in italic: "virtual output"
+          // is what this entry IS, not a profile this card could be put on.
+          fontItalic: row.virtualNode && row.profileState === "no-card"
           color: row.open ? Theme.color("accent") : Ui.solid("foreground_1")
         }
 
@@ -1093,7 +1178,12 @@ Item {
         // control that CAN act does not owe an explanation, and the sentence
         // under a working chip is one more line of chrome over the fader row.
         HoverHandler {
-          enabled: row.profileState !== "ready" && row.mixerWindow !== null
+          // A virtual node says why it has no profiles on the chip itself - the
+          // italic "virtual input"/"virtual output" - so the bubble would only
+          // repeat a label already on screen, over a control with nothing to
+          // explain about the user's own graph.
+          enabled: row.profileState !== "ready" && !row.virtualNode
+            && row.mixerWindow !== null
 
           onHoveredChanged: {
             if (hovered) row.mixerWindow.showTip(profileChip, row.profileBlockedTip)
@@ -1210,44 +1300,105 @@ Item {
       }
     }
 
-    // What the list is, named on the row rather than only implied by the caret:
-    // a disclosure holding rows of streams with no heading is a list nobody can
-    // work out what it is a list OF, which is the whole question the disclosure
-    // raises. One line rather than a tooltip, because the answer has to be
-    // there when the list is not empty as well.
-    Title {
-      level: 5
+    // The disclosure's body, on its own clip so it can slide: the height goes
+    // to the content's measure and back to nothing, and the body rides above
+    // the top edge on the way out. A body that only turned invisible would
+    // pop - the list is there one frame and gone the next. The rows are built
+    // on the first expansion and kept after it, so a closed row carries no
+    // stream delegates or icon loads while a collapse still has a body to
+    // animate.
+    Item {
+      id: expansion
+
       width: col.width
-      x: Ui.m
-      font.bold: true
-      visible: row.expanded
-      text: row.linkedCaption
-    }
+      height: row.expanded ? expansionBody.implicitHeight : 0
+      visible: height > 0
+      clip: true
 
-    // The streams this device is carrying. Gated on `expanded`, not merely
-    // hidden: an unfolded-but-invisible list would keep a StreamRow - and
-    // therefore a peak monitor - alive for every device on the graph.
-    Repeater {
-      model: row.expanded ? row.attached : []
-
-      delegate: StreamRow {
-        required property var modelData
-
-        x: Ui.m
-        width: col.width - Ui.m
-        node: modelData
-        // Nested: the device this stream plays through IS the row above it, so
-        // the picker that row already offers is not repeated here.
-        nested: true
+      Behavior on height {
+        enabled: MotionPolicy.enabled
+        NumberAnimation {
+          duration: Ui.expandMs
+          easing.type: Easing.OutCubic
+        }
       }
-    }
 
-    Title {
-      level: 5
-      width: col.width
-      x: Ui.m
-      visible: row.expanded && row.attached.length === 0
-      text: row.linkedEmpty
+      Column {
+        id: expansionBody
+
+        width: parent.width
+        spacing: Ui.s / 2
+        // Slid out the way it came in: up and behind the row's header, so the
+        // rows leave together instead of being uncovered by a shrinking window.
+        y: row.expanded ? 0 : -height
+
+        Behavior on y {
+          enabled: MotionPolicy.enabled
+          NumberAnimation {
+            duration: Ui.expandMs
+            easing.type: Easing.OutCubic
+          }
+        }
+
+        // What the list is, named on the row rather than only implied by the
+        // caret: a disclosure holding rows of streams with no heading is a list
+        // nobody can work out what it is a list OF, which is the whole question
+        // the disclosure raises. One line rather than a tooltip, because the
+        // answer has to be there when the list is not empty as well.
+        Title {
+          level: 5
+          width: col.width - typeIcon.x
+          x: typeIcon.x
+          font.bold: true
+          text: row.linkedCaption
+        }
+
+        // What the disclosure holds is a READING of the device, not a second
+        // mixer: an icon and a name per stream, with no fader, meter, route chip
+        // or press target. The full rows belong to Apps, where a gesture has one
+        // meaning; here the list answers "what is routed through this?" and takes
+        // nothing. Aligned to the device's type icon so the two read as one
+        // column rather than a block introduced by a heading.
+        Repeater {
+          model: row.streamsBuilt ? row.attached : 0
+
+          delegate: RowLayout {
+            id: appRow
+
+            required property var modelData
+
+            x: typeIcon.x
+            width: col.width - typeIcon.x
+            spacing: Ui.s
+            // Not a control: the list is read-only, so it must not claim hover.
+            enabled: false
+
+            IconImage {
+              Layout.preferredWidth: 16
+              Layout.preferredHeight: 16
+              Layout.alignment: Qt.AlignVCenter
+              source: row.appIconSource(appRow.modelData)
+              asynchronous: true
+            }
+
+            Title {
+              Layout.fillWidth: true
+              level: 4
+              text: Model.appName(appRow.modelData)
+              elide: Text.ElideRight
+              color: Ui.tint("foreground_1", 0.75)
+            }
+          }
+        }
+
+        Title {
+          level: 5
+          width: col.width - typeIcon.x
+          x: typeIcon.x
+          visible: row.attached.length === 0
+          text: row.linkedEmpty
+        }
+      }
     }
   }
 
