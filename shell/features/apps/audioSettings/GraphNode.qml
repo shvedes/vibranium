@@ -49,7 +49,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Effects
-import QtQuick.Shapes
 import qs.common
 import qs.services as Core
 import "MixerModel.js" as Model
@@ -857,17 +856,18 @@ Item {
   // AT the edge, and a mark drawn inside the card would not be where the line's
   // end is.
   //
-  // Shape carries the SIDE and color says the same thing again. An input is a
-  // ring and an output is a solid disc, because two identical dots give the user
-  // nothing to aim at and nothing to tell them which way a wire runs, and the
-  // difference has to survive the smallest zoom - so it is in the shape rather
-  // than in a hue that four screen pixels would swallow. The ring keeps a hole
-  // at every zoom because its thickness scales with the mark.
+  // The EDGE says the direction, and it is the edge the line actually meets; the
+  // color says it a second time for a pointer that has not found the edge yet.
+  // The GLYPH says the state: `circle-dashed` is an open port and `circle` is a
+  // port a line already stands on. They are shipped icons rather than paths
+  // drawn here, so each is rasterised once at device resolution and scaled as a
+  // texture - the old pair of thin hand-built rings stair-stepped along its rim
+  // at the fit zoom.
   //
   // The COLORS, and the discipline they are chosen under:
   //
-  //   input    purple    hollow ring
-  //   output   orange    solid disc
+  //   input    purple
+  //   output   orange
   //
   // Four palette keys are already the four node KINDS and a card shows its own in
   // its stripe and its glyph - green a playback stream, red a capture stream,
@@ -882,23 +882,19 @@ Item {
   // collision is not a collision: the mark is a mark on the card's edge and the
   // kind is a stripe along its top.
   //
-  // LINKED is a third thing a mark says, and it is the one a user acts on: this
-  // port already has a line on it, so a press here takes hold of that line rather
-  // than starting a new one. It is drawn as a rim OUTSIDE the mark, so the mark's
-  // own shape still says the side and the tab still reads with no color at all.
-  //
-  // ANTI-ALIASING is why the mark is a `Shape` and not a rounded `Rectangle`. A
-  // Rectangle's rounded corners are drawn as a shader edge with no coverage
-  // filtering, so a sixteen-unit circle stair-steps along its rim at 1x and
-  // reads as a blob of pixels - which is what a port mark must not be, because it
-  // is a thing to aim at. A `ShapePath` is rasterised through the antialiasing
-  // pass, so the same circle is a circle at 2x and a soft dot at 0.35x.
+  // LINKED is the one thing a user acts on: this port already has a line on it,
+  // so a press here takes hold of that line rather than starting a new one. The
+  // solid glyph says exactly that, and an open port keeps the dashed one, so the
+  // two states are the two shipped assets rather than a third mark added round
+  // them.
   //
   // A mark LIGHTS UP under the pointer and under a wire in flight. Both are the
   // same question - what would this press, or this release, take hold of - and
   // the pick region around a mark is wider than the mark, so the answer has to
-  // be shown before the button goes down. It grows and gains a ring of the
-  // side's own hue; the card it belongs to is what decides which mark that is.
+  // be shown before the button goes down. It gains a ring of the side's own hue,
+  // drawn from `circle` at the halo's size, because the mark is a thing to aim
+  // at and the halo is what widens it; the card it belongs to decides which mark
+  // that is.
   //
   // Painted last, so a mark is never half hidden by the name behind it, and
   // sized in this card's own units like everything else on the card.
@@ -925,8 +921,8 @@ Item {
     // True for an input on the left edge, false for an output on the right.
     required property bool input
     // Whether a drawn line meets the card on this mark. From the canvas's edge
-    // answer rather than from "this edge has a line", which would put a rim on
-    // every mark of an edge when only one of them carries one.
+    // answer rather than from "this edge has a line", which would put a solid
+    // ring on every mark of an edge when only one of them carries one.
     required property bool linked
     // A mark the pointer is on, or one a wire in flight would land on. See the
     // note above: the pick region is the mark plus ten screen pixels, so the
@@ -935,43 +931,32 @@ Item {
     // The side's own palette key, from the mapping above. Two keys and not the
     // card's kind key: what this mark is FOR and what this card IS are two
     // different facts, and the kind has a color of its own already.
-    readonly property string sideKey: grip.input ? "purple" : "orange"
-    // The ring's stroke: a ninth of the mark, so the hole it leaves is seven
-    // ninths of it. A quarter-wide stroke at this size is a four-pixel donut
-    // round a ten-pixel hole, which at every zoom reads as a blocky pip; the
-    // thin ring's own edge is one antialiased pixel instead of a staircase.
-    readonly property real ringW: Math.max(1.5, grip.diameter / 9)
-    // The rim's stroke, outside the mark. This is also the slack the grip keeps
-    // around the mark, so the mark's CENTRE - what `portHandles` placed and what
-    // the press tolerance is measured from - does not move when the mark grows
-    // or the rim appears.
-    readonly property real rimW: Math.max(1, grip.diameter / 12)
-    // A highlighted mark grows by a third. Growth is the mark's own radius and
-    // not an item `scale`, because the geometry below is what the antialiasing
-    // pass rasterises and a scaled shape is a resampled one.
-    readonly property real bodyR: grip.diameter / 2 * (grip.highlighted ? 1.34 : 1)
-    // Where the body's stroke is centred: an input's ring is inset by half its
-    // own width so the ring stays inside the mark's box, and an output is filled
-    // to the mark's edge because a disc has no stroke to seat.
-    readonly property real ringR: grip.input ? grip.bodyR - grip.ringW / 2 : grip.bodyR
-    // The rim just outside the body, and the highlight ring just outside that.
-    readonly property real rimR: grip.bodyR + grip.rimW / 2 + 1
-    readonly property real haloR: grip.bodyR + grip.rimW + 2.5
-    // Half the item: the largest ring plus its stroke plus a unit of slack, so
-    // the highlight is not clipped by the item that carries it.
-    readonly property real half: grip.haloR + 1.5
+    readonly property string sideKey: Model.portColorKey(grip.input)
+    // The glyph's shipped name. The two assets are the same optical size, so a
+    // link arriving changes the mark's outline without changing where it is.
+    readonly property string glyph: Model.portGlyph(grip.linked)
+    // The painted diameter, in screen pixels: the item is counter-scaled by
+    // `markScale`, so this is what the pointer sees at any zoom.
+    readonly property int glyphSize: grip.diameter
+    // The highlight ring: wide enough to read around the glyph and still
+    // narrower than the old halo, so two fanned marks do not trade rings.
+    readonly property int haloSize: Math.round(grip.glyphSize * 1.45)
 
-    width: 2 * grip.half
+    // The item is the halo plus a unit of slack a side, so the highlight is not
+    // clipped by the item that carries it.
+    width: grip.haloSize + 2
     height: width
     // Counter-scale about the CENTRE: the mark's painted size is a screen
-    // measurement, while its place is the canvas's.
+    // measurement, while its place is the canvas's. The centre is also what
+    // `portHandles` placed and what the press tolerance is measured from, so it
+    // does not move when the halo appears.
     scale: card.markScale
     transformOrigin: Item.Center
 
     // What this mark is, in words: which edge it is on and what a drag from it
-    // does. It restates the shape and the rim rather than adding a third answer,
-    // and it is the only place that can say what the mark DOES - a ring and a
-    // disc describe the shape and nothing else.
+    // does. It restates the glyph and the edge rather than adding a third
+    // answer, and it is the only place that can say what the mark DOES - a
+    // dashed or solid ring describes only what it looks like.
     readonly property string side: grip.input
       ? "input port on the left edge; drag it onto another node to link that node into this one"
       : "output port on the right edge; drag it onto another node to link this node into that one"
@@ -979,95 +964,25 @@ Item {
       ? "A link is attached here, so a drag from this mark moves that link's end."
       : "Nothing is attached here yet."
 
-    // The mark itself, as a path.
-    //
-    // The circle is TWO half-arcs and not one 360-degree sweep: a full sweep
-    // starts and ends on the same point, which is the degenerate case an arc
-    // command is allowed to drop.
-    Shape {
-      id: markShape
+    // The halo first, so the glyph paints over it. `circle` at low opacity is a
+    // ring rather than a fill, so the glyph inside it stays its own mark. It is
+    // always instantiated and only its opacity changes: loading an icon on the
+    // first hover is a frame of missing feedback in the one moment the mark is
+    // being aimed at.
+    Icon {
+      anchors.centerIn: parent
+      name: "circle"
+      colorKey: grip.sideKey
+      size: grip.haloSize
+      opacity: grip.highlighted ? 0.55 : 0
+    }
 
-      anchors.fill: parent
-      antialiasing: true
-
-      readonly property real cx: markShape.width / 2
-      readonly property real cy: markShape.height / 2
-
-      // The body: a hollow ring for an input, a solid disc for an output.
-      ShapePath {
-        fillColor: grip.input ? "transparent" : Ui.solid(grip.sideKey)
-        strokeColor: grip.input ? Ui.tint(grip.sideKey, 0.9) : "transparent"
-        strokeWidth: grip.input ? grip.ringW : 0
-
-        PathAngleArc {
-          centerX: markShape.cx
-          centerY: markShape.cy
-          radiusX: grip.ringR
-          radiusY: grip.ringR
-          sweepAngle: 180
-        }
-
-        PathAngleArc {
-          centerX: markShape.cx
-          centerY: markShape.cy
-          radiusX: grip.ringR
-          radiusY: grip.ringR
-          startAngle: 180
-          sweepAngle: 180
-        }
-      }
-
-      // The rim, outside the body and drawn only on a mark a line stands on. Its
-      // own color is the side's at a lower weight: the rim is a second fact
-      // about the same mark, not a third hue.
-      ShapePath {
-        fillColor: "transparent"
-        strokeColor: grip.linked ? Ui.tint(grip.sideKey, 0.6) : "transparent"
-        strokeWidth: grip.rimW
-
-        PathAngleArc {
-          centerX: markShape.cx
-          centerY: markShape.cy
-          radiusX: grip.rimR
-          radiusY: grip.rimR
-          sweepAngle: 180
-        }
-
-        PathAngleArc {
-          centerX: markShape.cx
-          centerY: markShape.cy
-          radiusX: grip.rimR
-          radiusY: grip.rimR
-          startAngle: 180
-          sweepAngle: 180
-        }
-      }
-
-      // The highlight, on the mark the pointer or a wire in flight is on. The
-      // side's own hue at full weight, because it is the one thing on this
-      // canvas that has to be found while the hand is moving.
-      ShapePath {
-        fillColor: "transparent"
-        strokeColor: grip.highlighted ? Ui.tint(grip.sideKey, 0.95) : "transparent"
-        strokeWidth: 2
-
-        PathAngleArc {
-          centerX: markShape.cx
-          centerY: markShape.cy
-          radiusX: grip.haloR
-          radiusY: grip.haloR
-          sweepAngle: 180
-        }
-
-        PathAngleArc {
-          centerX: markShape.cx
-          centerY: markShape.cy
-          radiusX: grip.haloR
-          radiusY: grip.haloR
-          startAngle: 180
-          sweepAngle: 180
-        }
-      }
+    // The mark itself.
+    Icon {
+      anchors.centerIn: parent
+      name: grip.glyph
+      colorKey: grip.sideKey
+      size: grip.glyphSize
     }
 
     Accessible.role: Accessible.Graphic
@@ -1102,7 +1017,10 @@ Item {
       linked: modelData.linked === true
       highlighted: (card.hoverSide === 0 && Number(modelData.y) === card.hoverY)
         || (card.dropSide === 0 && Number(modelData.y) === card.dropY)
-      x: 0
+      // Centred ON the left edge, like an output on the right: the line's own
+      // endpoint is the edge, so a mark inset from it would leave the line's end
+      // outside the ring it is supposed to meet.
+      x: -width / 2
       y: Number(modelData.y) - height / 2
     }
   }

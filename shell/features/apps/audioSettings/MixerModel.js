@@ -166,6 +166,13 @@ function kindColorKey(kind) {
   return "foreground_1"
 }
 
+// The two facts a port mark carries, shared by the canvas and its legend: the
+// side picks the hue, and the link state picks the shipped glyph. One
+// derivation, so a card's mark and the picture that explains it cannot talk
+// about different assets.
+function portColorKey(input) { return input === true ? "purple" : "orange" }
+function portGlyph(linked) { return linked === true ? "circle" : "circle-dashed" }
+
 // Whether a drawn link is the mixer's OWN "hear my voice" route, from the kinds
 // of the two cards it joins - and the direction is the whole of it.
 //
@@ -1120,6 +1127,16 @@ var OFF_DESCRIPTION = "Off (disabled)"
 // different shells. A label longer than this elides in the chip; the list the
 // chip opens is sized to its own content, so the full text is one click away.
 var CHIP_W = 200
+
+// The profile chip's responsive slot: the same floor, a share of the row while
+// it has room, and a cap so an ultrawide window does not hand the picker most of
+// the row. The empty configuration page draws this same chip, so the derivation
+// lives here rather than being copied into the skeleton's row.
+function profileChipWidth(rowWidth) {
+  const w = Number(rowWidth)
+  if (!isFinite(w) || w <= 0) return CHIP_W
+  return Math.round(Math.max(CHIP_W, Math.min(w * 0.30, 400)))
+}
 
 // Key prefixes. The form is what makes a key safe to index by: "analog-stereo"
 // is an input profile on one card and an output profile on another, while

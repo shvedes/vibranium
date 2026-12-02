@@ -1,12 +1,12 @@
 // The canvas's legend.
 //
 // The canvas's whole language is a mark and a gesture, and neither can say
-// what it is: a hollow ring and a solid disc are the two ends of a wire and
-// nothing in the picture says which is which, a hue names a kind only to
-// someone who already knows the four, and "drag from here to there" is not
-// written on a drag. So the tab says it, in the tab, and only while it is
-// asked for: the panel lies over the canvas rather than beside it, because it
-// is read once and the canvas is what the user came for.
+// what it is: a dashed mark is an open port and a solid one already carries a
+// link, the edge a wire runs from is a position nobody has explained, a hue
+// names a kind only to someone who already knows the four, and "drag from here
+// to there" is not written on a drag. So the tab says it, in the tab, and only
+// while it is asked for: the panel lies over the canvas rather than beside it,
+// because it is read once and the canvas is what the user came for.
 //
 // Every kind color here is READ from `MixerModel.kindColorKey`, which is the
 // one place that pairing is written down, so a legend that disagreed with the
@@ -21,7 +21,6 @@
 // the row's sibling, and an anchor can only name a parent or a sibling.
 
 import QtQuick
-import QtQuick.Shapes
 import qs.common
 import "MixerModel.js" as Model
 
@@ -40,76 +39,32 @@ Rectangle {
   // leaves the panel unanchored, which is what a construction probe gets.
   property Item anchorItem: null
 
-  // A port mark as the legend draws it: the same two shapes with the same two
+  // A port mark as the legend draws it: the same two glyphs with the same two
   // palette keys as the cards' marks, at label size. A picture of the mark and
   // not the mark itself - the canvas's marks are sized against a press
-  // tolerance and grow under the pointer, neither of which a legend row needs.
+  // tolerance and gain a halo under the pointer, neither of which a legend row
+  // needs.
   //
   // Declared INSIDE the root: an inline component is a member of the object it
   // is declared in, and a `component` at the top level of a file is a syntax
   // error rather than a file-scoped type.
-  component LegendPort: Shape {
+  component LegendPort: Item {
     id: legendPort
 
     property bool input: true
     property bool linked: false
 
-    readonly property int size: 14
-    readonly property string sideKey: legendPort.input ? "purple" : "orange"
-    readonly property real ringW: Math.max(1.5, legendPort.size / 4.5)
-    readonly property real bodyR: legendPort.size / 2
-    readonly property real ringR: legendPort.input
-      ? legendPort.bodyR - legendPort.ringW / 2 : legendPort.bodyR
-    readonly property real rimR: legendPort.bodyR + 1.5
+    readonly property int size: 16
+    readonly property string sideKey: Model.portColorKey(legendPort.input)
 
     width: legendPort.size + 6
     height: width
-    antialiasing: true
 
-    ShapePath {
-      fillColor: legendPort.input ? "transparent" : Ui.solid(legendPort.sideKey)
-      strokeColor: legendPort.input ? Ui.tint(legendPort.sideKey, 0.9) : "transparent"
-      strokeWidth: legendPort.input ? legendPort.ringW : 0
-
-      PathAngleArc {
-        centerX: legendPort.width / 2
-        centerY: legendPort.height / 2
-        radiusX: legendPort.ringR
-        radiusY: legendPort.ringR
-        sweepAngle: 180
-      }
-
-      PathAngleArc {
-        centerX: legendPort.width / 2
-        centerY: legendPort.height / 2
-        radiusX: legendPort.ringR
-        radiusY: legendPort.ringR
-        startAngle: 180
-        sweepAngle: 180
-      }
-    }
-
-    ShapePath {
-      fillColor: "transparent"
-      strokeColor: legendPort.linked ? Ui.tint(legendPort.sideKey, 0.6) : "transparent"
-      strokeWidth: 1.5
-
-      PathAngleArc {
-        centerX: legendPort.width / 2
-        centerY: legendPort.height / 2
-        radiusX: legendPort.rimR
-        radiusY: legendPort.rimR
-        sweepAngle: 180
-      }
-
-      PathAngleArc {
-        centerX: legendPort.width / 2
-        centerY: legendPort.height / 2
-        radiusX: legendPort.rimR
-        radiusY: legendPort.rimR
-        startAngle: 180
-        sweepAngle: 180
-      }
+    Icon {
+      anchors.centerIn: parent
+      name: Model.portGlyph(legendPort.linked)
+      colorKey: legendPort.sideKey
+      size: legendPort.size
     }
   }
 
@@ -184,14 +139,19 @@ Rectangle {
       spacing: Ui.s
 
       LegendPort { input: true }
-      LegendText { text: "input, drag to link" }
+      LegendText { text: "input port, drag to link" }
     }
 
     Row {
       spacing: Ui.s
 
       LegendPort { input: false }
-      LegendText { text: "output, drag to link" }
+      LegendText { text: "output port, drag to link" }
+    }
+
+    LegendText {
+      width: helpBody.width
+      text: "Dashed marks are open ports."
     }
 
     Row {
@@ -201,7 +161,7 @@ Rectangle {
         input: true
         linked: true
       }
-      LegendText { text: "a ring means a link is attached" }
+      LegendText { text: "a solid ring means a link is attached" }
     }
 
     Title {

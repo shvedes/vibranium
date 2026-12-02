@@ -395,6 +395,7 @@ Item {
     tab.presetNotice = ""
   }
   onPresetDirtyChanged: {
+    tab.refreshPresetTip()
     if (!tab.presetDirty) tab.presetSaveArmed = false
   }
   // A new query is a new list, so a pending row confirmation cannot survive
@@ -411,6 +412,7 @@ Item {
       tab.presetRowDeleteName = ""
   }
   onPresetMenuOpenChanged: {
+    tab.refreshPresetTip()
     if (!tab.presetMenuOpen) return
     Qt.callLater(function() {
       if (!tab.presetMenuOpen) return
@@ -640,6 +642,23 @@ Item {
     tab.mixerRef.togglePop("equalizer-output", tab.choices, outputControl)
   }
 
+  // The preset chip's hover bubble. The asterisk is one glyph and easy to miss;
+  // a curve with unsaved edits says so in words. `presetDirty` is the facade's
+  // fact, so this surface keeps no second copy of it. Every edge that can change
+  // either the state or the pointer calls this one reader, so a bubble that is
+  // already up follows an edit or a save without waiting for a second hover.
+  function refreshPresetTip() {
+    if (tab.mixerRef === null || tab.mixerRef === undefined) return
+    if (presetControl === null || presetControl === undefined) return
+    if (presetHover === null || presetHover === undefined) return
+    if (!presetHover.hovered || !tab.powered || !tab.presetDirty
+      || tab.presetMenuOpen) {
+      tab.mixerRef.hideTip(presetControl)
+      return
+    }
+    tab.mixerRef.showTip(presetControl, "Preset modified; not saved yet")
+  }
+
   // The chip's hover bubble. Only an inert chip has something to explain; an
   // active one is already answered by its list.
   function showOutputTip(show) {
@@ -708,6 +727,7 @@ Item {
   }
 
   onPoweredChanged: {
+    tab.refreshPresetTip()
     if (outputHover !== null && outputHover !== undefined && outputHover.hovered) {
       tab.showOutputTip(true)
     }
@@ -1506,6 +1526,7 @@ Item {
         id: presetHover
 
         cursorShape: tab.powered ? Qt.PointingHandCursor : Qt.ArrowCursor
+        onHoveredChanged: tab.refreshPresetTip()
       }
     }
 

@@ -26,7 +26,7 @@ import "../../../common/ui/ScrollMath.js" as ScrollMath
 // and needs a parent toplevel it would have to be. A QtQuick `Window` is an
 // xdg_toplevel, and an xdg_toplevel is what `hyprctl clients` lists.
 //
-// Six tabs rather than one column, in the order a user arrives with: APPS
+// Six tabs, in the order a user arrives with, on a rail down the left edge: APPS
 // first, because that is what somebody opens a mixer for. Then the DEVICES they
 // pick once and forget, the streams RECORDING (the capture half of the same
 // kind of row as Apps, split out because a machine that is playing and a
@@ -40,6 +40,14 @@ import "../../../common/ui/ScrollMath.js" as ScrollMath
 // SIBLINGS of the body Flickable rather than columns inside it: vertical faders
 // and a pan-and-zoom canvas are each a gesture that a scroll owner would fight
 // for, and one owner is the answer in both cases.
+//
+// The rail is structural too: it is `railW` wide at rest and shows the glyphs
+// alone; the pointer on it opens it to `railOpenW` OVER the body, so the
+// content is laid out for the resting width and a hover never reflows the tab
+// on screen. Its foot carries a lock that keeps it shut, so a pointer can cross
+// the rail to change tabs by icon without the labels covering the body. The
+// open state is one width tween, and the labels are clipped and faded by that
+// same width rather than by a second clock.
 //
 // The window has no `title` of its own and no Reload and no Close button. The
 // compositor names a real window, and it closes through the same `app close`
@@ -92,40 +100,36 @@ QtObject {
   // The facade's pending tab is published on the controller before this
   // holder is built, so an IPC openTab survives a cold window map: the first
   // read of `tab` is the requested one, not a default that is then written
-  // over. Once mapped, the chips own the property as before.
+  // over. Once mapped, the rail's rows own the property as before.
   property string tab: mixer.controller.initialTab !== ""
     && Tabs.isValid(mixer.controller.initialTab)
     ? mixer.controller.initialTab : "apps"
   // Device keys whose stream list is unfolded. A set rather than a single
   // key so folding one row does not have to fold every other one.
   property var expandedDevices: []
+  // The incoming page's presentation clock, 1 at rest. `onTabChanged` restarts
+  // it from 0; every page layer reads this one value, so the body, the graph,
+  // the equalizer and the empty page cannot fade on separate clocks.
+  property real tabFade: 1
 
   // The tab set, in order, and the one place the order is written: Apps first
   // because it is what the window is opened for. Each tab carries the icon
-  // its chip draws ahead of the label - the tab's empty-state glyph, so a tab
-  // reads the same with rows and without. Recording lists audio capture
-  // streams, so both its chip and its empty state use the microphone; the
+  // its rail row draws ahead of the label - the tab's empty-state glyph, so a
+  // tab reads the same with rows and without. Recording lists audio capture
+  // streams, so both its row and its empty state use the microphone; the
   // empty one is the muted glyph, with the same red slash as every other mute.
   readonly property var tabs: Tabs.tabs
 
-  // Left/Right walk the set rather than naming two tabs, so the arrow keys and
-  // the chips cannot disagree about what the neighbours are. The keys are
-  // projected off the same list the chips are drawn from, so the set has exactly
-  // one definition.
+  // The arrow keys walk the set rather than naming two tabs, so the keyboard
+  // and the rail rows cannot disagree about what the neighbours are. The keys
+  // are projected off the same list the rows are drawn from, so the set has
+  // exactly one definition.
   readonly property var tabKeys: mixer._tabKeys()
 
   function _tabKeys() {
     const keys = []
     for (let i = 0; i < mixer.tabs.length; i++) keys.push(mixer.tabs[i].key)
     return keys
-  }
-
-  function stepTab(delta) {
-    const keys = mixer.tabKeys
-    if (keys.length === 0) return
-    let at = keys.indexOf(mixer.tab)
-    if (at === -1) at = 0
-    mixer.tab = keys[Range.clamp(at + delta, 0, keys.length - 1)]
   }
 
   // --- the output this window opens on ---
@@ -142,54 +146,76 @@ QtObject {
 
   // --- geometry ---
   //
-  // 1280x560 is the size at which the four LIST tabs read at a glance and the
-  // equalizer's 32 one-line labels fit under their bars. The list tabs do not
-  // need the extra width, but they share one window and a wider row is not a
-  // worse one. The Graph tab has its own reason to want the room - a canvas is
-  // mostly empty and the pan is what fills it. Clamped to the screen with the
-  // spacing token as the margin, so a small panel gets a smaller mixer rather
-  // than one that runs off it.
-  readonly property int baseW: 1280
+  // 1336x560 is the size at which the four LIST tabs read at a glance and the
+  // equalizer's 32 one-line labels fit under their bars. The rail owns 56px of
+  // the left edge, so both sizes carry that width on top of the content they
+  // measured before: the body sees the same numbers it used to and the rail
+  // never eats into the EQ ladder. The list tabs do not need the extra width,
+  // but they share one window and a wider row is not a worse one. The Graph tab
+  // has its own reason to want the room - a canvas is mostly empty and the pan
+  // is what fills it. Clamped to the screen with the spacing token as the
+  // margin, so a small panel gets a smaller mixer rather than one that runs off
+  // it.
+  readonly property int baseW: 1336
   readonly property int baseH: 560
   // The floor is the width at which 32 one-line labels and the EQ header still
-  // fit without overlapping or clipping a control. At 1240 the plot leaves
-  // 36.6px per label, and the longest ISO print ("12.5KHz") is about 36px with
-  // the label's slight negative tracking. A device row is nine slots plus a
-  // label, and the EQ header carries the output chip, the preset picker and
-  // Save, the Hz/Q, limiter and preamp fields, Flat and power, with a faint
-  // rule between the preset and curve actions. The height floor leaves the
-  // plot and its single label row room under the tab bar.
-  readonly property int minW: 1240
+  // fit without overlapping or clipping a control. At 1240 of body the plot
+  // leaves 36.6px per label, and the longest ISO print ("12.5KHz") is about
+  // 36px with the label's slight negative tracking; `railW` is added on top of
+  // that. A device row is nine slots plus a label, and the EQ header carries
+  // the output chip, the preset picker and Save, the Hz/Q, limiter and preamp
+  // fields, Flat and power, with a faint rule between the preset and curve
+  // actions. The height floor leaves the plot and its single label row room
+  // below the window's own top inset.
+  readonly property int minW: 1296
   readonly property int minH: 360
   readonly property int margin: Ui.xl
-  // The tab chip's height. `Chip`'s own implicit height - its label's line
-  // plus 4px padding a side - is the floor; the bar tops it up to the same
-  // button height the equalizer header uses, so the two top rows do not read as
-  // unrelated sizes. Read from the component rather than written as a number
-  // so the chip cannot go shorter than the text inside it when the font scale
-  // moves; a hardcoded height is a height that clips its own label at some
-  // other user's font size.
-  readonly property int chipNatH: tabBar.children.length > 0
-    ? tabBar.children[0].implicitHeight : 0
-  readonly property int chipH: Math.max(chipNatH, Ui.buttonHeight)
-  // The air the bar keeps above the chip row: one full spacing unit, so the
-  // chips sit inside the bar rather than forming its top edge. The row is
-  // ANCHORED at this margin rather than centred in the bar, and that is the
-  // load-bearing half: a centred row drops by half of every pixel the bar
-  // grows, so the room given to the separator below would be paid for out of
-  // the air above the chips.
-  readonly property int chipAir: Ui.s
-  // The separator's own breathing room, one token either side of the hairline
-  // - `sepAir` under the line and `sepAir` above it, the latter coming out of
-  // the bar's height below. A margin on the line only exists where there is
-  // space behind it, which is why the bar carries it: `+ 1` is the line itself.
-  readonly property int sepAir: Ui.s / 2
-  // The tab bar's own height, published because the body, the graph canvas and
-  // the empty states all start below it and none of them may read the bar's
-  // geometry. The chip, the air above it, and the separator with its own air on
-  // both sides - the row follows the chip rather than a fixed height the chips
-  // then have to be padded to fit, and the bar follows the separator.
-  readonly property int tabBarH: mixer.chipAir + mixer.chipH + 2 * mixer.sepAir + 1
+
+  // --- the tab rail ---
+  //
+  // `railW` is the resting width and the body's left inset in one number: the
+  // collapsed rail shows the glyphs alone and never covers a control, and the
+  // body keeps its geometry while the panel opens over it. The glyph column is
+  // placed in the RAIL's frame rather than in a row's, so the icons stand still
+  // while the labels are uncovered, and `railLabelX` starts one spacing token
+  // past the glyph. The labels are laid out at the open width and clipped by the
+  // rail's moving edge, so the reveal does not reflow their text; `openness`
+  // keeps the resting panel to icons alone.
+  readonly property int railW: 56
+  readonly property int railOpenW: 196
+  readonly property int railIconSize: 18
+  readonly property int railIconX: Math.round((mixer.railW - mixer.railIconSize) / 2)
+  readonly property int railLabelX: mixer.railIconX + mixer.railIconSize + Ui.m
+  // One row's box and the air between rows. The selection surface steps by
+  // their sum, so the row and the surface that marks it cannot disagree about
+  // where a tab starts.
+  readonly property int navRowH: 36
+  readonly property int navRowGap: 2
+  // Whether the rail is held shut. While set, `railHover` is ignored: the rail
+  // stays at `railW`, the labels stay clipped, and every tab is an icon target.
+  // The lock row at the rail's foot is the only writer.
+  property bool railLocked: false
+
+  // --- empty states ---
+  //
+  // The five tab placeholders are proportional to the body rather than to the
+  // dense-list type a menu uses: the glyph is the tab's own mark at rest and
+  // has to hold the body on its own, so it grows with the shorter side of the
+  // area it is centred in. The floor keeps the mark readable in a small
+  // window; the ceiling stops it from becoming a second control in a tall one.
+  // Text, gap and wrap width follow the glyph rather than each carrying a
+  // formula of its own.
+  readonly property real emptyScale: mixer.win === null ? mixer.baseH
+    : Math.max(240, Math.min(mixer.win.width - mixer.railW, mixer.win.height))
+  readonly property real emptyIconSize: Math.round(
+    Range.clamp(mixer.emptyScale * 0.12, 40, 96))
+  readonly property real emptyTextSize: Math.round(
+    Range.clamp(mixer.emptyIconSize * 0.26, 13, 24))
+  readonly property int emptyGap: Math.round(
+    Range.clamp(mixer.emptyIconSize * 0.22, Ui.s, Ui.xl))
+  readonly property int emptyTextW: Math.round(
+    Range.clamp(mixer.emptyIconSize * 7, 260, 560))
+
 
   // Whether the compositor has given this window the keyboard. A toplevel is
   // mapped unfocused and whether it gets the keyboard is not a client
@@ -273,6 +299,48 @@ QtObject {
   readonly property bool equalizerLive: AudioSettings.equalizerLive
   readonly property bool equalizerStarting: AudioSettings.equalizerStarting
   readonly property bool equalizerEnabled: AudioSettings.equalizerEnabled
+
+  // Which tab has nothing to list. The placeholder and the tab's section
+  // titles read the same flags, so a heading cannot survive over a body that
+  // says it has no rows. Each set is the one its tab actually draws: the
+  // configuration tab includes the disabled cards, which are rows there,
+  // while the devices tab draws only the node lists.
+  readonly property bool emptyPlaybackTab: mixer.playbackStreams.length === 0
+  readonly property bool emptyRecordingTab: mixer.recordingStreams.length === 0
+  readonly property bool emptyDevicesTab: mixer.outputDevices.length === 0
+    && mixer.inputDevices.length === 0
+  readonly property bool emptyConfigurationTab: mixer.outputDevices.length === 0
+    && mixer.inputDevices.length === 0
+    && mixer.disabledOutputDevices.length === 0
+    && mixer.disabledInputDevices.length === 0
+  readonly property bool emptyGraphTab: mixer.graphNodes.length === 0
+
+  // The one empty page on screen, or null when the active tab has rows. The
+  // placeholder and the ghost skeleton both read this, so the five emptiness
+  // tests and their copy have one owner instead of two lists that can drift.
+  readonly property var emptyPage: {
+    if (mixer.tab === "apps" && mixer.emptyPlaybackTab) {
+      return { icon: "music", text: "Nothing is playing", accent: "" }
+    }
+    if (mixer.tab === "devices" && mixer.emptyDevicesTab) {
+      return { icon: "speaker", text: "No audio devices on this graph", accent: "" }
+    }
+    if (mixer.tab === "recording" && mixer.emptyRecordingTab) {
+      return { icon: "mic-off", text: "Nothing is recording", accent: "red" }
+    }
+    if (mixer.tab === "configuration" && mixer.emptyConfigurationTab) {
+      return { icon: "settings-general", text: "No devices to configure", accent: "" }
+    }
+    if (mixer.tab === "graph" && mixer.emptyGraphTab) {
+      return { icon: "link", text: "No audio nodes on this graph", accent: "" }
+    }
+    return null
+  }
+
+  // The weight of a page drawn under an empty-state message: dark enough to
+  // recede, present enough to read as the page that is not there. The skeleton
+  // and the graph canvas both use it, so the two empty pages recede together.
+  readonly property real ghostOpacity: 0.6
 
   // The outputs an app row may be routed to. The chain is not one: a stream
   // sent straight at the tap would bypass the routing the EQ tab owns, and the
@@ -604,6 +672,29 @@ QtObject {
   onTabChanged: {
     mixer.closePop()
     mixer.clearTip()
+    // The window can be constructed with a tab already selected, before this
+    // tween exists. The first paint then stays at full weight rather than
+    // being held at zero.
+    if (tabFadeIn === null || tabFadeIn === undefined) return
+    if (!MotionPolicy.enabled) {
+      mixer.tabFade = 1
+      return
+    }
+    mixer.tabFade = 0
+    tabFadeIn.restart()
+  }
+
+  // One incoming-page tween. The tab state is committed first, so the old page
+  // is retired and its models stop; this only fades the new page in. A
+  // crossfade would need either the outgoing tree kept live (the inactive-tab
+  // gate) or a snapshot texture; both are more than this switch needs.
+  property NumberAnimation tabFadeIn: NumberAnimation {
+    target: mixer
+    property: "tabFade"
+    from: 0
+    to: 1
+    duration: MotionPolicy.duration(Ui.fastMs)
+    easing.type: Easing.OutCubic
   }
   onActiveChanged: {
     if (!mixer.active) {
@@ -614,7 +705,7 @@ QtObject {
 
   // The keyboard handoff, both edges. The popover is the only thing on screen
   // that answers a key while it is open, so it takes the window's focus on the
-  // open; the tab bar takes it back on the close, which is the same handoff the
+  // open; the rail takes it back on the close, which is the same handoff the
   // window makes when the compositor grants it focus. `Qt.callLater` because
   // the focus move has to happen after the open's bindings have settled.
   //
@@ -640,7 +731,7 @@ QtObject {
     if (!mixer.active) return
     Qt.callLater(function() {
       if (mixer._popFocusSeq === seq && mixer.popKey === "" && mixer.active)
-        tabBar.forceActiveFocus()
+        navList.forceActiveFocus()
     })
   }
 
@@ -649,7 +740,7 @@ QtObject {
   // Two reads, one line: the routing map and the card map are both `pactl`
   // children, and a mixer that is up is running both. Each failure takes away
   // one kind of control - the stream pickers or the profile pickers - and
-  // nothing else, so it is a hint on the bar rather than a dialog.
+  // nothing else, so it is a hint over the body rather than a dialog.
   //
   // A read that is RUNNING says nothing. "Reading profiles" is the shell
   // telling the user it is working, and a line that appears and vanishes in the
@@ -714,22 +805,19 @@ QtObject {
     // no anchor (the construction suite does that).
     readonly property int rowH: pop.anchorItem === null
       ? 26 : Math.max(20, Math.round(pop.anchorItem.height))
-    // The frame's own padding: `Ui.s / 2` at the sides, where the border needs
-    // air around a label, and only the hairline top and bottom. A vertical
-    // inset is height the panel adds over the button that opened it - one
-    // entry with a padding token above and below was taller than its trigger,
-    // which reads as a menu hanging under a control rather than the control
-    // unfolded - so the row is the trigger's own height and the frame adds
-    // nothing but its border.
-    readonly property int pad: Ui.s / 2
-    readonly property int insetY: 1
-    // The internal scrollbar's slot, reserved whether or not the list
-    // overflows, so the popover does not change width when it starts
-    // scrolling: a list that grows sideways under the pointer is a list whose
-    // entries move as you read them. It is chrome and not padding: it sits on
-    // top of `pad` on the right and keeps the frame's horizontal insets equal.
-    readonly property int gutter: 8
-    // The border plus that one padding token, on the left and the right.
+    // The frame's own padding, the same on every side. The entries sit inside
+    // the border by one spacing token all round; a hairline top and bottom
+    // against a token at the sides made the highlight touch the frame on two
+    // edges and float off it on the other two. The panel is taller than one
+    // entry by twice this inset, which is the frame a dropdown should have: the
+    // first and last rows must not run into the border.
+    readonly property int pad: Ui.s
+    // The internal scrollbar is drawn INSIDE the right padding rather than
+    // added to it. The entries keep the same inset on both sides whether or not
+    // the list scrolls, and the bar's 3px width sits in the 8px padding with
+    // air on both sides.
+    //
+    // The border plus that one padding token, on every side.
     readonly property int inset: 1 + pop.pad
     // The window's breathing room, kept on every edge the list can reach. A
     // list clamped flush to the edge it was clamped against reads as part of the
@@ -743,20 +831,20 @@ QtObject {
     // button had to elide is printed in full in the list, which is what opening
     // the list is for. The window edge is still the cap.
     property real widestLabel: 0
-    // What those labels need around them: the entry's start inset and the gap
-    // before the scrollbar inside, the frame's sides and border outside, and
-    // the scrollbar's reserved gutter. One number, so the measurement and the
-    // geometry cannot disagree about what "fits" means.
-    readonly property real labelChrome: 2 * Ui.s + 2 * pop.inset + pop.gutter + 2
+    // What those labels need around them: the entry's start inset and the clear
+    // space before the frame inside, the frame's sides and border outside, and
+    // the two pixels that absorb an advance width's fraction. One number, so the
+    // measurement and the geometry cannot disagree about what "fits" means.
+    readonly property real labelChrome: 2 * Ui.s + 2 * pop.inset + 2
     readonly property real listW: pop.anchorItem === null || pop.host === null
       ? 220 : Math.min(Math.max(pop.anchorItem.width,
           Math.ceil(pop.widestLabel) + pop.labelChrome), pop.host.width - 2 * pop.edge)
     // What an entry has to draw its label in: the list's width less the frame's
-    // insets, the scrollbar's reserved gutter and the border.
-    readonly property real contentW: Math.max(0,
-      pop.listW - 2 * pop.inset - pop.gutter - 2)
+    // equal insets. The scrollbar is drawn in the right inset, not taken out of
+    // the entry.
+    readonly property real contentW: Math.max(0, pop.listW - 2 * pop.inset)
     // The widest a label may be here. One spacing unit at each end: the entry's
-    // start inset and the clear space before the scrollbar.
+    // start inset and the clear space before the frame.
     readonly property real maxLabelW: Math.max(20, pop.contentW - 2 * Ui.s)
 
     // One measuring face for every entry, rather than one invisible Text per
@@ -847,16 +935,20 @@ QtObject {
     // The taller side is the cap, so the list is never taller than the space a
     // flip could reach and the popover can never grow past the window.
     readonly property real room: Math.max(pop.rowH, Math.max(pop.roomBelow, pop.roomAbove))
-    readonly property real listH: Math.min(pop.contentH, pop.room)
+    // The frame's padding is part of the popover's height, so the room the
+    // window offers is what the LIST may take, not what the whole panel may.
+    readonly property real listH: Math.min(pop.contentH,
+      Math.max(pop.rowH, pop.room - 2 * pop.inset))
     readonly property bool overflows: pop.contentH > pop.listH + 0.5
 
     // Downward when the room under the trigger holds the whole list, upward
     // when it does not and the room above it does - the browser's own rule,
     // and the one that keeps the list against the chip it belongs to.
-    readonly property bool openDown: pop.roomBelow >= pop.listH || pop.roomBelow >= pop.roomAbove
+    readonly property bool openDown: pop.roomBelow >= pop.listH + 2 * pop.inset
+      || pop.roomBelow >= pop.roomAbove
 
     width: pop.listW
-    height: pop.listH + 2 * pop.insetY
+    height: pop.listH + 2 * pop.inset
     // Slid along the trigger's left edge and stopped one spacing token short of
     // the window's right edge, so a list opened from a chip in the right margin
     // opens leftwards rather than hanging outside - and leaves a margin rather
@@ -865,7 +957,8 @@ QtObject {
       : Range.clamp(pop.origin.x, 0, Math.max(0, pop.host.width - pop.edge - pop.width))
     // The same token on the bottom edge, which is the one an unflipped list runs
     // into on a full window; the top is already clear by the gap plus the edge,
-    // because the list hangs from a chip that is always below the tab bar.
+    // because the list hangs from a control that is always below the window's
+    // top inset.
     y: pop.host === null ? 0
       : Range.clamp(pop.openDown
         ? pop.origin.y + pop.anchorH + pop.gap
@@ -880,9 +973,9 @@ QtObject {
       anchors.top: parent.top
       anchors.bottom: parent.bottom
       anchors.leftMargin: pop.inset
-      anchors.rightMargin: pop.inset + pop.gutter
-      anchors.topMargin: pop.insetY
-      anchors.bottomMargin: pop.insetY
+      anchors.rightMargin: pop.inset
+      anchors.topMargin: pop.inset
+      anchors.bottomMargin: pop.inset
       contentWidth: pop.contentW
       contentHeight: listCol.implicitHeight
       boundsBehavior: Flickable.StopAtBounds
@@ -995,16 +1088,16 @@ QtObject {
     }
 
     // Canonical placement: the bar belongs to the list and is drawn inside the
-    // popover's own viewport edge, over the reserved gutter.
+    // popover's right padding, clear of the entries on both sides of it.
     ScrollBar {
       flickable: list
 
       anchors.right: parent.right
       anchors.rightMargin: 3
       anchors.top: parent.top
-      anchors.topMargin: pop.insetY
+      anchors.topMargin: pop.inset
       anchors.bottom: parent.bottom
-      anchors.bottomMargin: pop.insetY
+      anchors.bottomMargin: pop.inset
       thickness: 3
       // Not auto-hiding: the popover is a transient surface and a thumb that
       // fades while it is open has to be woken to tell the list scrolls.
@@ -1197,15 +1290,16 @@ QtObject {
     }
     onActiveChanged: {
       if (!mixer.active) return
-      // Focus goes to the tab bar rather than staying on the root item: the tab
-      // bar is the only thing on the window that does something with a key, and a
-      // focused item nobody can see the focus in is a keyboard that appears dead.
+      // Focus goes to the tab rail rather than staying on the root item: the
+      // rail is the only thing on the window that does something with a key, and
+      // a focused item nobody can see the focus in is a keyboard that appears
+      // dead.
       // Qt.callLater because the compositor grants keyboard focus a beat after the
       // map, and a forceActiveFocus before that is a request recorded against a
       // surface that does not hold focus yet. The live re-check above it is what
       // retires a claim whose window was torn down in that beat.
       Qt.callLater(function() {
-        if (mixer.active && visible) tabBar.forceActiveFocus()
+        if (mixer.active && visible) navList.forceActiveFocus()
       })
     }
     // A toplevel is closeable from outside this file - a keybinding, a
@@ -1221,10 +1315,55 @@ QtObject {
       anchors.fill: parent
       // The window's content item is this Item, so `focus: true` makes it the
       // holder of the keyboard focus the compositor granted the window, and the
-      // Keys handler below the one place that answers a key. The handoff of that
-      // focus to the tab bar is on the window's `onActiveChanged`, because that
+      // Keys handlers below are the place that answers keys. The handoff of that
+      // focus to the rail is on the window's `onActiveChanged`, because that
       // is where the compositor's answer arrives.
       focus: true
+
+      // The one tab switch. Pointer, arrows and Alt+N all land here, so the
+      // state write and the focus it leaves behind cannot name two different
+      // tabs. `fromKeyboard` is presentation only: a click keeps the keyboard
+      // on the rail without raising its focus ring, a key raises it.
+      function activateTab(key, fromKeyboard) {
+        if (mixer.tabKeys.indexOf(key) === -1) return
+        equalizerTab.releaseInputFocus()
+        root.focusRail(fromKeyboard)
+        mixer.tab = key
+      }
+
+      // Move the keyboard to the rail. The ring is presentation: a pointer or a
+      // focus grant leaves it off, a key raises it. Shared by tab switches and
+      // the rail's non-tab clicks so none of them can leave focus elsewhere.
+      function focusRail(fromKeyboard) {
+        rail.keyboardFocus = fromKeyboard
+        navList.forceActiveFocus()
+      }
+
+      // The arrow walk, in the order `MixerTabs` defines. The ends stop rather
+      // than wrapping, and an unknown current key starts from the first tab.
+      function stepTab(delta) {
+        const keys = mixer.tabKeys
+        if (keys.length === 0) return
+        let at = keys.indexOf(mixer.tab)
+        if (at === -1) at = 0
+        root.activateTab(keys[Range.clamp(at + delta, 0, keys.length - 1)], true)
+      }
+
+      // Select a tab by its 1-based place in the rail. Two focus states answer
+      // Alt+N and both call this one adapter, so they cannot disagree about the
+      // mapping: the root answers while a tab body or a field owns the keyboard,
+      // and the rail answers once a shortcut has handed focus back to the rail.
+      function selectTabShortcut(event) {
+        if ((event.modifiers & Qt.AltModifier) === 0) return
+        const index = event.key - Qt.Key_1
+        if (index < 0 || index >= mixer.tabs.length) return
+        event.accepted = true
+        root.activateTab(mixer.tabs[index].key, true)
+      }
+
+      Keys.onPressed: function(event) {
+        root.selectTabShortcut(event)
+      }
 
       Keys.onEscapePressed: function(event) {
         // Escape closes the window. It is on the root item and not on each
@@ -1236,154 +1375,6 @@ QtObject {
         if (!mixer.active) return
         event.accepted = true
         mixer.requestClose()
-      }
-    }
-
-    // --- the tab bar ---
-    Item {
-      id: bar
-
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.top: parent.top
-      height: mixer.tabBarH
-
-      // The bar's own ground, behind the chips. A click anywhere on the bar
-      // takes the EQ's keyboard focus back; a chip click does the same below.
-      MouseArea {
-        anchors.fill: parent
-        acceptedButtons: Qt.AllButtons
-        onPressed: {
-          equalizerTab.releaseInputFocus()
-          tabBar.keyboardFocus = false
-          tabBar.forceActiveFocus()
-        }
-      }
-
-      Row {
-        id: tabBar
-
-        anchors.left: parent.left
-        anchors.leftMargin: Ui.s
-        anchors.top: parent.top
-        anchors.topMargin: mixer.chipAir
-        // Half a spacing unit between the chips, and the bar's own side
-        // inset is one unit: the chips already carry Ui.s of padding
-        // inside their own boxes, so a full outerPad outside them stacked
-        // the two and left the first tab reading detached from the frame.
-        // The body keeps its wider inset; pills belong to the frame and
-        // may sit slightly outboard of the content titles.
-        spacing: Ui.s / 2
-        focus: true
-        // The underline is shown only after a keyboard action. A pointer click
-        // also focuses the bar so Left/Right keep working, but a focus ring left
-        // under the tabs after every click read as a second selected state.
-        property bool keyboardFocus: false
-        // A Tab stop in its own right. The bar holds the initial focus, but
-        // without this a keyboard that moved into the content had no way back
-        // to switch tabs.
-        activeFocusOnTab: true
-        onActiveFocusChanged: if (!activeFocus) keyboardFocus = false
-
-        // Left/Right walk the tabs, so the whole window is reachable from the
-        // bar alone: no tab control in this tree is a focus scope, which is why
-        // the keys are owned one level up. The first arrow is also the moment
-        // the keyboard focus indication appears.
-        Keys.onLeftPressed: function(event) {
-          event.accepted = true
-          tabBar.keyboardFocus = true
-          mixer.stepTab(-1)
-        }
-        Keys.onRightPressed: function(event) {
-          event.accepted = true
-          tabBar.keyboardFocus = true
-          mixer.stepTab(1)
-        }
-
-        Repeater {
-          model: mixer.tabs
-
-          delegate: Chip {
-            id: tabChip
-
-            required property var modelData
-
-            text: tabChip.modelData.label
-            iconName: tabChip.modelData.icon
-            // The icon follows the label's own state color, so the glyph reads
-            // as part of the tab rather than as a separate muted mark beside
-            // an accent one.
-            iconColorKey: tabChip.selected ? "accent" : "foreground_1"
-            selected: mixer.tab === tabChip.modelData.key
-            // The holder's chip height: `Chip`'s own implicit height, published
-            // there because the bar's height is this number plus the margin
-            // either side of it and the body starts below the bar - one
-            // measurement, three readers.
-            height: mixer.chipH
-            // One step dimmer than the shell's own chip, in the dimming idiom
-            // the rows and the tree use: a foreground tint rather than a second
-            // background, so the active chip's accent fill is the only fill on
-            // the bar and the inactive five read as the same surface. One
-            // value, not a hover ramp - the whole point is that the bar is
-            // quiet and the selected tab is the thing on it.
-            color: tabChip.selected ? Ui.tint("accent", 0.12) : Ui.tint("foreground_1", 0.05)
-
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
-              onClicked: {
-                equalizerTab.releaseInputFocus()
-                // A pointer tab change still leaves the keyboard on the bar,
-                // so Left/Right keep working without a second click. The
-                // pointer did not ask for the keyboard ring, though.
-                tabBar.keyboardFocus = false
-                tabBar.forceActiveFocus()
-                mixer.tab = tabChip.modelData.key
-              }
-            }
-          }
-        }
-      }
-
-      // The bar's keyboard focus indication. It sits under the strip rather
-      // than around every chip: the selected tab already owns the accent fill,
-      // and a second rectangle on each pill read as another selected state.
-      // Pointer focus never raises it; only an arrow from the keyboard does.
-      Rectangle {
-        x: tabBar.x
-        y: tabBar.y + tabBar.height + 2
-        width: tabBar.width
-        height: 1
-        radius: 0.5
-        color: Ui.solid("accent")
-        visible: tabBar.activeFocus && tabBar.keyboardFocus
-      }
-
-      // The one status line, anchored from the right so it grows leftward into
-      // the bar's slack and never moves the tabs.
-      Title {
-        id: statusNote
-
-        anchors.right: parent.right
-        anchors.rightMargin: Ui.s
-        anchors.verticalCenter: parent.verticalCenter
-        visible: mixer.statusNote !== ""
-        text: mixer.statusNote
-        color: Ui.solid("yellow")
-        elide: Text.ElideRight
-        width: Range.clamp(implicitWidth, 0, 240)
-      }
-
-      Divider {
-        // The hairline between the bar and the body, held a token off the bar's
-        // bottom so the space below the line belongs to the line: flush against
-        // the frame, it welded the two into one edge and the row above it read
-        // as a strip of the body rather than as a bar. The token above it comes
-        // out of `tabBarH` instead, which is why the bar carries it.
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: mixer.sepAir
       }
     }
 
@@ -1413,14 +1404,16 @@ QtObject {
       id: body
 
       anchors.left: parent.left
+      anchors.leftMargin: mixer.railW
       anchors.right: parent.right
       anchors.top: parent.top
-      anchors.topMargin: mixer.tabBarH
+      anchors.topMargin: Ui.m
       anchors.bottom: parent.bottom
       contentWidth: width
       contentHeight: columns.implicitHeight
       boundsBehavior: Flickable.StopAtBounds
       visible: mixer.tab !== "graph" && mixer.tab !== "equalizer"
+      opacity: mixer.tabFade
       // Frozen while a popover is open. Its anchor is a rect in the layer's
       // coordinates, and a body that scrolls under an open list moves that
       // rect: the list would hang where the chip used to be, which is the one
@@ -1454,6 +1447,7 @@ QtObject {
           Title {
             level: 2
             text: "PLAYBACK"
+            visible: !mixer.emptyPlaybackTab
           }
 
           Repeater {
@@ -1493,6 +1487,7 @@ QtObject {
           Title {
             level: 2
             text: "OUTPUT DEVICES"
+            visible: !mixer.emptyDevicesTab
           }
 
           Repeater {
@@ -1512,6 +1507,7 @@ QtObject {
           Title {
             level: 2
             text: "INPUT DEVICES"
+            visible: !mixer.emptyDevicesTab
           }
 
           Repeater {
@@ -1539,6 +1535,7 @@ QtObject {
           Title {
             level: 2
             text: "RECORDING"
+            visible: !mixer.emptyRecordingTab
           }
 
           Repeater {
@@ -1577,6 +1574,7 @@ QtObject {
           Title {
             level: 2
             text: "OUTPUT DEVICES"
+            visible: !mixer.emptyConfigurationTab
           }
 
           Repeater {
@@ -1620,6 +1618,7 @@ QtObject {
           Title {
             level: 2
             text: "INPUT DEVICES"
+            visible: !mixer.emptyConfigurationTab
           }
 
           Repeater {
@@ -1670,11 +1669,15 @@ QtObject {
     GraphTab {
 
       anchors.left: parent.left
+      anchors.leftMargin: mixer.railW
       anchors.right: parent.right
       anchors.top: parent.top
-      anchors.topMargin: mixer.tabBarH
       anchors.bottom: parent.bottom
       visible: mixer.tab === "graph"
+      // The graph's own chrome is part of the page, so it dims with the ghost
+      // when there is no graph to show; the placeholder is a sibling above it
+      // and is not dimmed with the ghost.
+      opacity: (mixer.emptyGraphTab ? mixer.ghostOpacity : 1) * mixer.tabFade
       controller: mixer.controller
       active: mixer.tab === "graph"
     }
@@ -1691,12 +1694,13 @@ QtObject {
       id: equalizerTab
 
       anchors.left: parent.left
+      anchors.leftMargin: mixer.railW
       anchors.right: parent.right
       anchors.top: parent.top
-      anchors.topMargin: mixer.tabBarH
       anchors.bottom: parent.bottom
       visible: mixer.tab === "equalizer"
       active: mixer.tab === "equalizer"
+      opacity: mixer.tabFade
       windowActive: mixer.active
       gains: mixer.equalizerGains
       limiter: mixer.equalizerLimiter
@@ -1731,111 +1735,469 @@ QtObject {
       onPowerToggled: mixer.toggleEqualizer()
     }
 
-    // --- the empty states ---
+    // --- the empty-state skeletons ---
+    //
+    // The ghost page behind each placeholder. One instance, because only one
+    // tab is on screen and only one placeholder can be up; `mode` names the
+    // page and `visible` is the same emptiness test the placeholder uses.
+    // Painted under the placeholders and dimmed as a whole, so the one crisp
+    // thing in an empty body is the icon and its line. No Behavior: a skeleton
+    // is a still picture of a page, not a loading state.
+    EmptySkeleton {
+      anchors.left: parent.left
+      anchors.leftMargin: mixer.railW
+      anchors.right: parent.right
+      anchors.top: parent.top
+      anchors.bottom: parent.bottom
+      mode: mixer.tab
+      ghostOpacity: mixer.ghostOpacity
+      fade: mixer.tabFade
+      visible: mixer.emptyPage !== null
+    }
+
+    // --- the empty state ---
     //
     // Outside the Flickable and over the body area, so a tab with no rows
-    // centres its glyph in the window rather than at the top of a column. They
-    // are laid out over the body but paint nothing and accept no input when the
+    // centres its glyph in the body area rather than at the top of a column. It
+    // is laid out over the body but paints nothing and accepts no input when the
     // tab has rows, so a click reaches the rows underneath.
     //
-    // The shared qs.common.EmptyState carries the old local look through
-    // per-instance overrides: tighter gap, smaller and dimmer glyph, a
-    // non-italic Title-tinted line, and centred content inside the stretched
-    // body area (the old component was an Item hosting a centred Column).
+    // One instance: `emptyPage` is the one derivation of which tab is empty, and
+    // the shared qs.common.EmptyState carries this app's look through the
+    // overrides below: a dimmed background glyph, a non-italic line in the
+    // section tint, and centred content inside the stretched body area. Glyph,
+    // type, gap and wrap width come from the scale properties above, so the mark
+    // holds the body at any window size instead of staying at the dense-list
+    // size it would have as a fixed hint.
     EmptyState {
       anchors.left: parent.left
+      anchors.leftMargin: mixer.railW
       anchors.right: parent.right
       anchors.top: parent.top
-      anchors.topMargin: mixer.tabBarH + Ui.m
+      anchors.topMargin: Ui.m
       anchors.bottom: parent.bottom
-      visible: mixer.tab === "apps" && mixer.playbackStreams.length === 0
-      iconName: "music"
-      text: "Nothing is playing"
-      spacing: Ui.m
-      iconSize: 32
+      visible: mixer.emptyPage !== null
+      opacity: mixer.tabFade
+      iconName: mixer.emptyPage === null ? "" : mixer.emptyPage.icon
+      // The recording glyph's slash is the asset's class="indicator" sub-shape,
+      // so it is the one part that turns red - the same muted microphone the bar
+      // and the device rows draw. Every other page has no accent.
+      iconAccentKey: mixer.emptyPage === null ? "" : mixer.emptyPage.accent
+      text: mixer.emptyPage === null ? "" : mixer.emptyPage.text
+      spacing: mixer.emptyGap
+      iconSize: mixer.emptyIconSize
+      textSize: mixer.emptyTextSize
       iconOpacity: 0.22
       italic: false
       textColor: Ui.tint("foreground_1", 0.45)
       centerContent: true
-      maxTextWidth: width - 2 * Ui.xl
+      maxTextWidth: Math.max(0, Math.min(mixer.emptyTextW, width - 2 * Ui.xl))
     }
 
-    EmptyState {
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.top: parent.top
-      anchors.topMargin: mixer.tabBarH + Ui.m
-      anchors.bottom: parent.bottom
-      visible: mixer.tab === "devices"
-        && mixer.outputDevices.length === 0 && mixer.inputDevices.length === 0
-      iconName: "speaker"
-      text: "No audio devices on this graph"
-      spacing: Ui.m
-      iconSize: 32
-      iconOpacity: 0.22
-      italic: false
-      textColor: Ui.tint("foreground_1", 0.45)
-      centerContent: true
-      maxTextWidth: width - 2 * Ui.xl
+    // --- the tab rail ---
+    //
+    // A vertical rail down the left edge: the six destinations read as a list,
+    // and the full window height belongs to the tab body. At rest the rail is
+    // `railW` wide and shows the glyphs alone; the pointer on it opens it to
+    // `railOpenW` from the same left edge, OVER the body rather than pushing
+    // it, so the open tab does not reflow under a hover and the content keeps
+    // the geometry it had while the panel was shut. The lock row at the foot
+    // holds it shut: while that is on, the pointer no longer opens the panel
+    // and the tabs stay icon-only.
+    //
+    // One tween drives the panel: the width. Everything else about the open
+    // state reads it - the labels' opacity is the expansion itself and their
+    // text is clipped by the moving edge - so the fade cannot finish a frame
+    // before the panel or after it. OutCubic is the shell's motion language,
+    // and the Behavior is gated so reduced motion gets the two widths with no
+    // motion between them.
+    //
+    // Declared after the four bodies: the rail paints over the content it
+    // covers. The popover layer comes after it, so a list opened from a row
+    // still paints over the rail.
+    SoftShadow {
+      host: rail
+      blur: 14
+      spread: 0
+      radius: 0
+      // Faint: a full-height surface at the shell's default halo strength read
+      // as a dark band down the window instead of an elevation.
+      color: "#33000000"
     }
 
-    EmptyState {
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.top: parent.top
-      anchors.topMargin: mixer.tabBarH + Ui.m
-      anchors.bottom: parent.bottom
-      visible: mixer.tab === "recording" && mixer.recordingStreams.length === 0
-      iconName: "mic-off"
-      // The slash is the asset's class="indicator" sub-shape, so it is the one
-      // part that turns red - the same muted microphone the bar and the device
-      // rows draw.
-      iconAccentKey: "red"
-      text: "Nothing is recording"
-      spacing: Ui.m
-      iconSize: 32
-      iconOpacity: 0.22
-      italic: false
-      textColor: Ui.tint("foreground_1", 0.45)
-      centerContent: true
-      maxTextWidth: width - 2 * Ui.xl
-    }
+    Item {
+      id: rail
 
-    EmptyState {
       anchors.left: parent.left
-      anchors.right: parent.right
       anchors.top: parent.top
-      anchors.topMargin: mixer.tabBarH + Ui.m
       anchors.bottom: parent.bottom
-      visible: mixer.tab === "configuration"
-        && mixer.outputDevices.length === 0 && mixer.inputDevices.length === 0
-      iconName: "settings-general"
-      text: "No devices to configure"
-      spacing: Ui.m
-      iconSize: 32
-      iconOpacity: 0.22
-      italic: false
-      textColor: Ui.tint("foreground_1", 0.45)
-      centerContent: true
-      maxTextWidth: width - 2 * Ui.xl
-    }
+      clip: true
+      // Open while the pointer is on the panel and the lock is off, shut when
+      // it leaves or the lock is on. One input and one output; the Behavior
+      // below is the whole animation.
+      width: railHover.hovered && !mixer.railLocked ? mixer.railOpenW : mixer.railW
+      Behavior on width {
+        enabled: MotionPolicy.enabled
+        NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
+      }
 
-    EmptyState {
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.top: parent.top
-      anchors.topMargin: mixer.tabBarH + Ui.m
-      anchors.bottom: parent.bottom
-      visible: mixer.tab === "graph" && mixer.graphNodes.length === 0
-      iconName: "link"
-      text: "No audio nodes on this graph"
-      spacing: Ui.m
-      iconSize: 32
-      iconOpacity: 0.22
-      italic: false
-      textColor: Ui.tint("foreground_1", 0.45)
-      centerContent: true
-      maxTextWidth: width - 2 * Ui.xl
+      // How far the panel is open, 0 at rest and 1 fully out. The labels bind
+      // their opacity to this rather than to a second tween.
+      readonly property real openness: Math.max(0, Math.min(1,
+        (rail.width - mixer.railW) / (mixer.railOpenW - mixer.railW)))
+
+      // The row the current tab occupies, -1 when no key matches. The moving
+      // selection surface and the keyboard ring read this one answer.
+      readonly property int selectedIndex: {
+        const list = mixer.tabs
+        for (let i = 0; i < list.length; i++) {
+          if (list[i].key === mixer.tab) return i
+        }
+        return -1
+      }
+      // The nav column's top inset. The selection surface is a sibling of the
+      // column, so it reads this instead of the column's own `y`: a forward
+      // geometry read during construction would animate the first layout into
+      // place.
+      readonly property int navTop: Ui.m
+      // The focus ring is raised only after a keyboard action. A pointer click
+      // also focuses the list so Up/Down keep working, but a ring left on the
+      // selected row after every click read as a second selected state.
+      property bool keyboardFocus: false
+
+      // The panel's own surface, a step off the window plate. A mix rather than
+      // a tint keeps it opaque over the rows it covers.
+      Rectangle {
+        anchors.fill: parent
+        color: Ui.mix("background_0", "background_1", 0.55)
+      }
+
+      // The faint edge between the panel and the body. A hairline rather than
+      // the rectangle's own border, which would also paint a line against the
+      // window's frame where there is nothing to separate.
+      Rectangle {
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: 1
+        color: Ui.tint("foreground_1", 0.12)
+      }
+
+      HoverHandler {
+        id: railHover
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+      }
+
+      // Empty rail space takes the keyboard back from the EQ's fields, so a
+      // click on the panel never leaves a caret live in a field the pointer has
+      // left. The nav rows draw above this and answer their own clicks.
+      MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+        onPressed: {
+          equalizerTab.releaseInputFocus()
+          root.focusRail(false)
+        }
+      }
+
+      // One selection surface for the whole rail rather than a fill on each
+      // row: the pill and its accent mark travel to the chosen row, so a tab
+      // change reads as a move instead of a blink. `y` is the only animated
+      // value; a jump across several rows takes the same OutCubic path and the
+      // same duration, passing over the rows between rather than cutting to
+      // the destination. The row boxes paint above it and their hover fill is
+      // transparent on the selected row, so the accent fill is not dimmed by
+      // the pointer resting on the tab it already marks.
+      Item {
+        id: navSelection
+
+        x: Ui.s / 2
+        y: rail.navTop + Math.max(0, rail.selectedIndex)
+          * (mixer.navRowH + mixer.navRowGap)
+        width: Math.max(0, rail.width - Ui.s)
+        height: mixer.navRowH
+        visible: rail.selectedIndex >= 0
+        Behavior on y {
+          enabled: MotionPolicy.enabled
+          NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
+        }
+
+        Rectangle {
+          anchors.fill: parent
+          radius: RoundingPolicy.radius
+          color: Ui.tint("accent", 0.12)
+          // The keyboard's ring rides with the fill, so the two can never point
+          // at different rows. A pointer does not raise it.
+          border.width: rail.keyboardFocus ? 1 : 0
+          border.color: Ui.tint("accent", 0.45)
+        }
+
+        // The accent mark, on the pill's moving left edge. Two fixed pixels, so
+        // the eye lands on the tab even while the labels are still clipped in.
+        Rectangle {
+          anchors.left: parent.left
+          anchors.verticalCenter: parent.verticalCenter
+          width: 2
+          height: 16
+          radius: 1
+          color: Ui.solid("accent")
+        }
+      }
+
+      Column {
+        id: navList
+
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.topMargin: rail.navTop
+        width: rail.width
+        spacing: mixer.navRowGap
+        focus: true
+        // A Tab stop in its own right: the list holds the window's initial
+        // focus, and without this a keyboard that moved into the content had no
+        // way back to switch tabs.
+        activeFocusOnTab: true
+        onActiveFocusChanged: if (!activeFocus) rail.keyboardFocus = false
+
+        // The rail holds the keyboard after the first shortcut or a tab click,
+        // so it answers Alt+N here as well as at the window root. This generic
+        // handler accepts only an Alt+digit; the specific arrow handlers below
+        // still see their keys.
+        Keys.onPressed: function(event) {
+          root.selectTabShortcut(event)
+        }
+
+        // Up/Down walk the tabs, so the whole window is reachable from the rail
+        // alone: no tab control in this tree is a focus scope, which is why the
+        // keys are owned one level up. Left/Right stay as aliases - the set is
+        // the same, and a keyboard that learned the old horizontal pair should
+        // not lose it to a layout change. The first arrow is also the moment
+        // the focus ring appears.
+        Keys.onDownPressed: function(event) {
+          event.accepted = true
+          root.stepTab(1)
+        }
+        Keys.onUpPressed: function(event) {
+          event.accepted = true
+          root.stepTab(-1)
+        }
+        Keys.onRightPressed: function(event) {
+          event.accepted = true
+          root.stepTab(1)
+        }
+        Keys.onLeftPressed: function(event) {
+          event.accepted = true
+          root.stepTab(-1)
+        }
+
+        Repeater {
+          model: mixer.tabs
+
+          delegate: Item {
+            id: navRow
+
+            required property var modelData
+            required property int index
+
+            readonly property bool selected: rail.selectedIndex === navRow.index
+            readonly property bool hovered: navRowHover.hovered
+
+            width: navList.width
+            height: mixer.navRowH
+
+            // Hover only. The selected row's fill is the one glider above,
+            // so the row under the pointer cannot paint over a surface that
+            // has already arrived there.
+            Rectangle {
+              anchors.fill: parent
+              anchors.leftMargin: Ui.s / 2
+              anchors.rightMargin: Ui.s / 2
+              radius: RoundingPolicy.radius
+              color: navRow.hovered && !navRow.selected
+                ? Ui.tint("foreground_1", 0.06) : "transparent"
+              Behavior on color { ColorAnim {} }
+            }
+
+            Icon {
+              x: mixer.railIconX
+              anchors.verticalCenter: parent.verticalCenter
+              name: navRow.modelData.icon
+              size: mixer.railIconSize
+              // The glyph follows the label's own state color, so the icon
+              // reads as part of the tab rather than as a separate mark beside
+              // an accent one.
+              colorKey: navRow.selected ? "accent" : "foreground_1"
+            }
+
+            Title {
+              x: mixer.railLabelX
+              anchors.verticalCenter: parent.verticalCenter
+              // Laid out at the open width rather than the live one: the rail's
+              // clip is what reveals the text, so a 180ms expansion does not
+              // re-elide six labels on every frame.
+              width: Math.max(0, mixer.railOpenW - x - Ui.m)
+              level: 3
+              text: navRow.modelData.label
+              font.bold: navRow.selected
+              color: navRow.selected
+                ? Ui.solid("foreground_0") : Ui.tint("foreground_1", 0.75)
+              elide: Text.ElideRight
+              opacity: rail.openness
+            }
+
+            HoverHandler { id: navRowHover }
+
+            MouseArea {
+              anchors.fill: parent
+              cursorShape: Qt.PointingHandCursor
+              // A pointer tab change still leaves the keyboard on the rail, so
+              // Up/Down keep working without a second click; the action keeps
+              // the focus ring off because the pointer did not ask for it.
+              onClicked: root.activateTab(navRow.modelData.key, false)
+            }
+          }
+        }
+      }
+
+      // The rail's one non-tab row: a push toggle at the panel's foot. While it
+      // is on, the rail is locked shut and the pointer no longer opens it, so
+      // every tab is reachable by its icon without the label panel covering the
+      // body. The glyph is accent-colored while the lock is on, and the title
+      // states which state the next click leaves behind.
+      Item {
+        id: railLock
+
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Ui.m
+        height: mixer.navRowH
+
+        Rectangle {
+          anchors.fill: parent
+          anchors.leftMargin: Ui.s / 2
+          anchors.rightMargin: Ui.s / 2
+          radius: RoundingPolicy.radius
+          // The lock is a state on the glyph, not a selected surface: no accent
+          // fill while it is on. The row takes the same neutral hover fill as
+          // the tab rows and paints nothing at rest.
+          color: lockHover.hovered
+            ? Ui.tint("foreground_1", 0.06) : "transparent"
+          Behavior on color { ColorAnim {} }
+        }
+
+        Icon {
+          x: mixer.railIconX
+          anchors.verticalCenter: parent.verticalCenter
+          name: mixer.railLocked ? "lock" : "lock-keyhole-open"
+          size: mixer.railIconSize
+          colorKey: mixer.railLocked ? "accent" : "foreground_1"
+        }
+
+        Title {
+          x: mixer.railLabelX
+          anchors.verticalCenter: parent.verticalCenter
+          // The same open-width layout as the tab labels: the rail's clip
+          // reveals it, and its opacity keeps it out of the resting rail.
+          width: Math.max(0, mixer.railOpenW - x - Ui.m)
+          level: 3
+          text: mixer.railLocked ? "Locked" : "Unlocked"
+          color: Ui.tint("foreground_1", 0.75)
+          elide: Text.ElideRight
+          opacity: rail.openness
+        }
+
+        // The one sentence this row can say, and the one place that decides
+        // when it appears. The lock's click calls the same function after the
+        // toggle, because the label it replaces is clipped in the same click.
+        function refreshTip() {
+          if (mixer.railLocked) {
+            mixer.showTip(railLock, "Sidebar locked; click to unlock")
+          } else {
+            mixer.hideTip(railLock)
+          }
+        }
+
+        HoverHandler {
+          id: lockHover
+          cursorShape: Qt.PointingHandCursor
+          // With the rail locked, the title beside the glyph is clipped away:
+          // the glyph and the accent are the state, and this bubble is the one
+          // place the word is still readable. Unlocked keeps the label on
+          // screen whenever the rail is open, so it needs no bubble.
+          onHoveredChanged: {
+            if (hovered) railLock.refreshTip()
+            else mixer.hideTip(railLock)
+          }
+        }
+
+        MouseArea {
+          anchors.fill: parent
+          cursorShape: Qt.PointingHandCursor
+          onClicked: {
+            equalizerTab.releaseInputFocus()
+            root.focusRail(false)
+            mixer.railLocked = !mixer.railLocked
+            // The label disappears with the collapse in the same click, so the
+            // state is said once more where the click landed.
+            railLock.refreshTip()
+          }
+        }
+
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: "Lock the sidebar"
+        Accessible.description: mixer.railLocked
+          ? "The sidebar stays closed; click to let it open on hover."
+          : "The sidebar opens on hover; click to keep it closed."
+        Accessible.checked: mixer.railLocked
+      }
+
+      // The status line lives above the lock rather than over the body: a
+      // routing or profile failure describes a control in the content, and a
+      // floating line over a row covers the thing it is explaining. At rest the
+      // rail keeps a dot, so the failure is still visible with the labels shut,
+      // and the sentence is one hover away.
+      Item {
+        id: railStatus
+
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: railLock.top
+        anchors.leftMargin: Ui.s
+        anchors.rightMargin: Ui.s
+        anchors.bottomMargin: Ui.s
+        visible: mixer.statusNote !== ""
+        height: Math.max(railDot.height, railStatusText.implicitHeight)
+
+        Rectangle {
+          id: railDot
+
+          x: mixer.railIconX + Math.round((mixer.railIconSize - railDot.width) / 2) - Ui.s
+          anchors.verticalCenter: parent.verticalCenter
+          width: 6
+          height: 6
+          radius: 3
+          color: Ui.solid("yellow")
+        }
+
+        Title {
+          id: railStatusText
+
+          x: mixer.railLabelX - Ui.s
+          anchors.verticalCenter: parent.verticalCenter
+          // The open panel's text column, held while the panel is shut: a
+          // wrapped line laid out at the live width would report a height for
+          // every word and drag the dot off the foot. The rail's clip is what
+          // hides it at rest, and `openness` is what fades it in.
+          width: Math.max(0, mixer.railOpenW - mixer.railLabelX - Ui.s)
+          level: 4
+          text: mixer.statusNote
+          color: Ui.solid("yellow")
+          wrapMode: Text.WordWrap
+          elide: Text.ElideNone
+          opacity: rail.openness
+        }
+      }
     }
 
     // --- the popover layer ---
@@ -1999,5 +2361,395 @@ QtObject {
 
   component DeviceConfigRow: DeviceTabRow {
     configuration: true
+  }
+
+  // --- the empty-state skeleton pieces ---
+  //
+  // A skeleton is a still picture of the page that is not there: the same rows,
+  // controls and columns, painted in the foreground's ink at a low weight. It
+  // exists only under an empty-state placeholder and is dimmed as a whole, so
+  // the placeholder stays the one crisp thing in the body. No animation: these
+  // are not loading states and nothing here is waiting for a frame.
+  //
+  // Inline rather than a file beside this one: it is this window's picture of
+  // its own tabs, and every .qml beside a qmldir must be declared in that
+  // qmldir - a module member for one window's decoration is a wider surface
+  // than the picture needs.
+  component SkeletonBar: Rectangle {
+    property real barW: 80
+    property real barH: 8
+    width: barW
+    height: barH
+    radius: Math.min(2, height / 2)
+    color: Ui.tint("foreground_1", 0.20)
+  }
+
+  component SkeletonChip: Rectangle {
+    property real chipW: 26
+    property real chipH: 22
+    width: chipW
+    height: chipH
+    radius: RoundingPolicy.radius
+    color: Ui.tint("foreground_1", 0.05)
+    border.width: 1
+    border.color: Ui.tint("foreground_1", 0.14)
+  }
+
+  component SkeletonSection: Item {
+    width: parent ? parent.width : 0
+    height: 16
+
+    SkeletonBar {
+      x: 0
+      y: 5
+      barW: 92
+      barH: 7
+      color: Ui.tint("foreground_1", 0.18)
+    }
+  }
+
+  // One ghost row. The three modes are the three row shapes the window draws:
+  // a stream (icon, name, fader, level glyph, readout, device chip), a device
+  // (disclosure, boost, monitor on an input, icon, name, fader, level glyph,
+  // readout, default button) and a configuration row (disclosure, icon, name,
+  // profile chip). The name bar does not fill the row: a real name is a
+  // sentence, not a ruler, and the space beside it is what the page looks like.
+  component SkeletonRow: Item {
+    id: skelRow
+    required property string kind
+    property bool monitor: false
+
+    width: parent ? parent.width : 0
+    height: 30
+
+    readonly property bool stream: skelRow.kind === "stream"
+    readonly property bool config: skelRow.kind === "config"
+    readonly property int chipW: Model.profileChipWidth(skelRow.width)
+    // Fixed slots before and after the name, so the right-hand controls land
+    // where the real row's do instead of at a second, invented partition.
+    readonly property int lead: skelRow.stream ? 32
+      : skelRow.config ? 58 : (skelRow.monitor ? 134 : 96)
+    readonly property int tail: skelRow.stream ? 508
+      : skelRow.config ? skelRow.chipW + 12 : 392
+    readonly property int nameW: Math.max(40,
+      skelRow.width - skelRow.lead - skelRow.tail)
+
+    SkeletonBar {
+      visible: !skelRow.stream
+      x: 0
+      y: 13
+      barW: 6
+      barH: 6
+      radius: 1
+      rotation: 45
+      color: Ui.tint("foreground_1", 0.10)
+    }
+
+    SkeletonChip {
+      visible: skelRow.kind === "device"
+      x: 28
+      y: 4
+      chipW: 26
+      chipH: 22
+    }
+
+    SkeletonChip {
+      visible: skelRow.kind === "device" && skelRow.monitor
+      x: 66
+      y: 4
+      chipW: 26
+      chipH: 22
+    }
+
+    Rectangle {
+      x: skelRow.stream ? 0 : skelRow.config ? 28
+        : (skelRow.monitor ? 104 : 66)
+      y: 6
+      width: skelRow.stream ? 20 : 18
+      height: width
+      radius: 4
+      color: Ui.tint("foreground_1", 0.12)
+    }
+
+    SkeletonBar {
+      x: skelRow.lead
+      y: 7
+      barW: Math.min(skelRow.nameW, skelRow.config ? 260 : 230)
+      barH: 7
+    }
+
+    SkeletonBar {
+      x: skelRow.lead
+      y: 19
+      barW: Math.min(skelRow.nameW, skelRow.config ? 170 : 110)
+      barH: 5
+      color: Ui.tint("foreground_1", 0.12)
+    }
+
+    Rectangle {
+      visible: !skelRow.config
+      x: skelRow.width - (skelRow.stream ? 496 : 380)
+      y: 13
+      width: 200
+      height: 3
+      radius: 1.5
+      color: Ui.tint("foreground_1", 0.10)
+    }
+
+    Rectangle {
+      visible: !skelRow.config
+      x: skelRow.width - (skelRow.stream ? 496 : 380) + 124
+      y: 10
+      width: 9
+      height: 9
+      radius: 4.5
+      color: Ui.tint("foreground_1", 0.18)
+    }
+
+    Rectangle {
+      visible: !skelRow.config
+      x: skelRow.width - (skelRow.stream ? 284 : 168)
+      y: 7
+      width: 16
+      height: 16
+      radius: 4
+      color: Ui.tint("foreground_1", 0.12)
+    }
+
+    SkeletonBar {
+      visible: !skelRow.config
+      x: skelRow.width - (skelRow.stream ? 256 : 140)
+      y: 12
+      barW: 30
+      barH: 6
+      color: Ui.tint("foreground_1", 0.12)
+    }
+
+    SkeletonChip {
+      visible: skelRow.stream
+      x: skelRow.width - 200
+      y: 3
+      chipW: 200
+      chipH: 24
+    }
+
+    SkeletonChip {
+      visible: skelRow.kind === "device"
+      x: skelRow.width - 84
+      y: 4
+      chipW: 84
+      chipH: 22
+    }
+
+    SkeletonChip {
+      visible: skelRow.config
+      x: skelRow.width - skelRow.chipW
+      y: 3
+      chipW: skelRow.chipW
+      chipH: 24
+    }
+  }
+
+  // The ghost page. Only the branch for `mode` paints; the others are still
+  // children, which is cheaper than a Loader and keeps every page's picture in
+  // one place. The list pages start at the same inset as the real columns; the
+  // graph page is a canvas and uses its own frame.
+  component EmptySkeleton: Item {
+    id: emptySkeleton
+
+    property string mode: ""
+    // Owned by the window, because the Graph tab's canvas dims by the same
+    // weight when it has no nodes; a second literal here would let the two
+    // empty pages recede by different amounts.
+    required property real ghostOpacity
+    // The incoming-page clock, owned by the window: the ghost draws under the
+    // same tab switch as the live page it stands in for.
+    required property real fade
+    // The list pages share one column geometry, so the ghost rows cannot drift
+    // from each other at a different width.
+    readonly property real listW: Math.max(0,
+      emptySkeleton.width - 2 * Ui.outerPad - 4)
+
+    // The whole picture, dimmed. The placeholder above it is a sibling at full
+    // weight; this one property is what "the page is dimmed but the empty state
+    // is not" means. The tab's fade multiplies in so the ghost, the live page
+    // and the placeholder all arrive together.
+    opacity: emptySkeleton.ghostOpacity * emptySkeleton.fade
+
+    Column {
+      visible: emptySkeleton.mode === "apps"
+        || emptySkeleton.mode === "recording"
+
+      x: Ui.outerPad
+      y: 2 * Ui.m
+      width: emptySkeleton.listW
+      spacing: Ui.s / 2
+
+      SkeletonSection {}
+      SkeletonRow { kind: "stream" }
+      SkeletonRow { kind: "stream" }
+      SkeletonRow { kind: "stream" }
+      SkeletonRow { kind: "stream" }
+    }
+
+    Column {
+      visible: emptySkeleton.mode === "devices"
+
+      x: Ui.outerPad
+      y: 2 * Ui.m
+      width: emptySkeleton.listW
+      spacing: Ui.s / 2
+
+      SkeletonSection {}
+      SkeletonRow { kind: "device" }
+      SkeletonRow { kind: "device" }
+      SkeletonRow { kind: "device" }
+
+      Item {
+        width: 1
+        height: Ui.s
+      }
+
+      SkeletonSection {}
+      SkeletonRow {
+        kind: "device"
+        monitor: true
+      }
+      SkeletonRow {
+        kind: "device"
+        monitor: true
+      }
+    }
+
+    Column {
+      visible: emptySkeleton.mode === "configuration"
+
+      x: Ui.outerPad
+      y: 2 * Ui.m
+      width: emptySkeleton.listW
+      spacing: Ui.s / 2
+
+      SkeletonSection {}
+      SkeletonRow { kind: "config" }
+      SkeletonRow { kind: "config" }
+      SkeletonRow { kind: "config" }
+      SkeletonRow { kind: "config" }
+
+      Item {
+        width: 1
+        height: Ui.s
+      }
+
+      SkeletonSection {}
+      SkeletonRow { kind: "config" }
+    }
+
+    // The graph page: three ghost cards and the two wires that join them. The
+    // cards sit above and below the centre so the placeholder has a clear band,
+    // and the wires run between edges rather than across the empty state.
+    Item {
+      id: graphGhost
+
+      visible: emptySkeleton.mode === "graph"
+      anchors.fill: parent
+
+      // The card anchors, shared by the repeater and the two wires. The wires
+      // used to repeat these fractions, so moving a card left one of them
+      // pointing at where it used to be.
+      readonly property var cards: [
+        { fx: 0.06, fy: 0.22 },
+        { fx: 0.44, fy: 0.22 },
+        { fx: 0.44, fy: 0.58 }
+      ]
+      readonly property real cardW: Math.max(150,
+        Math.min(graphGhost.width * 0.18, 210))
+      readonly property real cardH: 76
+      readonly property real c1x: graphGhost.width * graphGhost.cards[0].fx
+      readonly property real c1y: graphGhost.height * graphGhost.cards[0].fy
+      readonly property real c2x: graphGhost.width * graphGhost.cards[1].fx
+      readonly property real c2y: graphGhost.height * graphGhost.cards[1].fy
+      readonly property real c3y: graphGhost.height * graphGhost.cards[2].fy
+
+      Rectangle {
+        x: graphGhost.c1x + graphGhost.cardW
+        y: graphGhost.c1y + graphGhost.cardH / 2
+        width: Math.max(0,
+          graphGhost.c2x - (graphGhost.c1x + graphGhost.cardW))
+        height: 2
+        color: Ui.tint("foreground_1", 0.16)
+      }
+
+      Rectangle {
+        x: graphGhost.c2x + graphGhost.cardW / 2
+        y: graphGhost.c2y + graphGhost.cardH
+        width: 2
+        height: Math.max(0,
+          graphGhost.c3y - (graphGhost.c2y + graphGhost.cardH))
+        color: Ui.tint("foreground_1", 0.16)
+      }
+
+      Repeater {
+        model: graphGhost.cards
+
+        delegate: Rectangle {
+          required property var modelData
+
+          x: graphGhost.width * modelData.fx
+          y: graphGhost.height * modelData.fy
+          width: graphGhost.cardW
+          height: graphGhost.cardH
+          radius: RoundingPolicy.radius
+          color: Ui.tint("foreground_1", 0.035)
+          border.width: 1
+          border.color: Ui.tint("foreground_1", 0.10)
+
+          Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            height: 3
+            color: Ui.tint("foreground_1", 0.16)
+          }
+
+          SkeletonBar {
+            x: 10
+            y: 14
+            barW: 70
+            barH: 7
+          }
+          SkeletonBar {
+            x: 10
+            y: 28
+            barW: 46
+            barH: 5
+            color: Ui.tint("foreground_1", 0.12)
+          }
+          SkeletonBar {
+            x: 10
+            y: 46
+            barW: 92
+            barH: 5
+            color: Ui.tint("foreground_1", 0.10)
+          }
+
+          Rectangle {
+            x: -4
+            y: parent.height / 2 - 4
+            width: 8
+            height: 8
+            radius: 4
+            color: Ui.tint("foreground_1", 0.18)
+          }
+          Rectangle {
+            x: parent.width - 4
+            y: parent.height / 2 - 4
+            width: 8
+            height: 8
+            radius: 4
+            color: Ui.tint("foreground_1", 0.18)
+          }
+        }
+      }
+    }
   }
 }

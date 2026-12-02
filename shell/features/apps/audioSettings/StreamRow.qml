@@ -219,8 +219,9 @@ Item {
   // 131px label, which is inside the 170px of text this leaves.
   //
   // The number itself lives in MixerModel.CHIP_W rather than here: the
-  // Configuration tab's profile chip is this same control in another tab, and a
-  // second literal is how the two tabs drift apart.
+  // Configuration tab's profile chip takes this as its floor and widens with
+  // its own row, so the two tabs meet at the narrow size they must agree on and
+  // only the configuration chip spends a wide window on its label.
   readonly property int pickerShare: Model.CHIP_W
   // The fader's length is `VolumeSlider.implicitWidth` and nothing else - a
   // hardcoded 200 that this row reads rather than restates, so a device row, a

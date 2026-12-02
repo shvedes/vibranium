@@ -668,19 +668,28 @@ Item {
   // longer device name rather than a longer bar.
   readonly property int textReserve: 240
 
-  // The profile chip's slot, and the SAME slot the Apps tab's device picker
-  // takes (`Model.CHIP_W`): preferred and minimum carry one number, in the same
-  // two steps the stream row uses, so the two tabs' dropdowns line up instead
-  // of one tab's being a ragged column of its own. A label wider than the slot
-  // elides inside it; the list the chip opens grows to the label's own width,
-  // so a profile name too long for the chip is printed in full there.
+  // The profile chip's slot. The configuration rows have no fader to spend a
+  // wide window on, so the chip takes a share of the row rather than staying a
+  // fixed 200px control at the far edge with the empty middle growing beside
+  // it. The row's own width is what changes while the window is resized, which
+  // is why the share is measured from it; a window's height does not make a
+  // dropdown wider. `Model.CHIP_W` is the floor, so a narrow window keeps the
+  // shared slot the Apps tab's picker uses, and the cap stops an ultrawide one
+  // from handing the picker most of the row. The derivation lives in
+  // `Model.profileChipWidth`, because the empty state's ghost configuration
+  // rows draw this same slot.
+  //
+  // Preferred and minimum carry one number, in the same two steps the stream
+  // row uses: a chip that could shrink would let a label decide its width, and
+  // a chip that could grow as a filler would take the row. The label elides
+  // inside the slot; the list the chip opens grows to the label's own width, so
+  // a profile name too long for the chip is printed in full there.
   //
   // No `Layout.fillWidth` here either: a filler claims slack in proportion to
-  // (preferred - minimum), and these two are equal, so a chip that filled would
-  // take the row's width rather than its own slot. Nothing here decides the
+  // (preferred - minimum), and these two are equal. Nothing here decides the
   // level column's width either - this chip is in the configuration mode, which
   // draws no fader and no meter at all.
-  readonly property int profileShare: Model.CHIP_W
+  readonly property int profileShare: Model.profileChipWidth(row.width)
   readonly property int profileChrome: 2 * Ui.s + 12 + 2
 
   // The bar volume island's 200% boost toggle, lifted rather than reinvented.

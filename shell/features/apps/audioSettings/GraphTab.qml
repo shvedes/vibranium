@@ -72,8 +72,8 @@ pragma ComponentBehavior: Bound
 //
 // The viewport is BOUNDED, and that is a structural answer rather than a z-order
 // one. Two nested boxes, both clipped: the tab itself, so nothing reaches the
-// window's tab strip above it, and the `canvas` inside it, whose top edge IS the
-// bottom of the chrome row. The chrome is a child of the tab and therefore
+// rail beside it or the window frame, and the `canvas` inside it, whose top edge
+// IS the bottom of the chrome row. The chrome is a child of the tab and therefore
 // inside the tab's own rectangle, so a tab-level clip cannot keep the canvas
 // away from the hint line and the buttons - a card dragged up under them is
 // still a card that clip lets through, and the user reads that as a card painted
@@ -95,7 +95,6 @@ pragma ComponentBehavior: Bound
 // chrome). Lines are Shape paths, never Canvas repaints.
 
 import QtQuick
-import QtQuick.Shapes
 import qs.common
 import "MixerModel.js" as Model
 import "GraphModel.js" as Graph
@@ -103,8 +102,8 @@ import "GraphModel.js" as Graph
 Item {
   id: tab
 
-  // The outer bound: nothing this tab draws reaches the window's own tab strip
-  // above it or the window edge beside it. See the note above.
+  // The outer bound: nothing this tab draws reaches the rail beside it or the
+  // window edge. See the note above.
   clip: true
 
   // A panel action: a label in a chip that is also a button.
