@@ -123,33 +123,33 @@ BarModule {
           visible: !slot.urgent
         }
 
-        Title {
+        // Focused workspace: the filled squircle icon from the shipped set
+        // (assets/icons/squircle.svg), recolored like every other bar icon.
+        Icon {
           id: focusIcon
 
-          level: 3
           anchors.centerIn: parent
-          // Title nudges text down for optical centring; keep the glyph at
-          // zero offset so it sits where the single-layer swap placed it.
+          // The icon carries no text optical nudge; keep it at zero offset
+          // so it sits where the single-layer swap placed it.
           anchors.verticalCenterOffset: 0
-          font.pixelSize: Math.round(Ui.fontS / 1.2)
-          text: "\uDB85\uDCFB"
-          color: Ui.solid("foreground_0")
+          name: "squircle"
+          colorKey: "foreground_0"
+          size: Math.round(Ui.fontS * 1.1)
           opacity: slot.focusK
           visible: !slot.urgent
         }
 
         // Urgency flashes on its own layer so the animation owns this opacity,
         // not the glyph layers'. Ending urgency only hides the wash; no handler
-        // has to correct a value the stopped animation left behind.
-        Title {
+        // has to correct a value the stopped animation left behind. The flash
+        // mirrors whatever the cell currently shows: the squircle on the
+        // focused workspace, the number otherwise.
+        Item {
           id: urgentWash
 
-          level: 3
           anchors.centerIn: parent
-          anchors.verticalCenterOffset: slot.focused ? 0 : Math.round(Ui.fontS * 0.08)
-          font.pixelSize: slot.focused ? focusIcon.font.pixelSize : label.font.pixelSize
-          text: slot.focused ? focusIcon.text : label.text
-          color: Ui.solid("red")
+          width: root.cellWidth
+          height: BarControl.height
           visible: slot.urgent
           opacity: 0
 
@@ -164,6 +164,24 @@ BarModule {
               to: 1.0
               duration: 800
             }
+          }
+
+          Title {
+            level: 3
+            anchors.centerIn: parent
+            anchors.verticalCenterOffset: Math.round(Ui.fontS * 0.08)
+            font.pixelSize: label.font.pixelSize
+            text: label.text
+            color: Ui.solid("red")
+            visible: !slot.focused
+          }
+
+          Icon {
+            anchors.centerIn: parent
+            name: "squircle"
+            colorKey: "red"
+            size: focusIcon.size
+            visible: slot.focused
           }
         }
 
