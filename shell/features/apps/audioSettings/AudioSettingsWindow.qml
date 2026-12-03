@@ -193,8 +193,10 @@ QtObject {
   readonly property int navRowGap: 2
   // Whether the rail is held shut. While set, `railHover` is ignored: the rail
   // stays at `railW`, the labels stay clipped, and every tab is an icon target.
-  // The lock row at the rail's foot is the only writer.
-  property bool railLocked: false
+  // The lock row at the rail's foot is the only writer; it persists through
+  // ShellState ("audioSettings".railLocked) so the choice survives a relaunch.
+  readonly property bool railLocked:
+    ShellState.section("audioSettings")?.railLocked === true
 
   // --- empty states ---
   //
@@ -2137,7 +2139,8 @@ QtObject {
           onClicked: {
             equalizerTab.releaseInputFocus()
             root.focusRail(false)
-            mixer.railLocked = !mixer.railLocked
+            ShellState.updateSection("audioSettings",
+              { railLocked: !mixer.railLocked })
             // The label disappears with the collapse in the same click, so the
             // state is said once more where the click landed.
             railLock.refreshTip()
