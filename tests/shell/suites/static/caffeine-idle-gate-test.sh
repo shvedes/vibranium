@@ -26,7 +26,7 @@ t_section "the Utilities row binds the store condition"
 CAFFEINE_ROW="$(grep -A16 '"id": "caffeine",' "$CATALOG")"
 t_contains "the gate lives on the Caffeine row" '"disabledIf": [' "$CAFFEINE_ROW"
 t_contains "it names the owning setting" '"var": "shell.idle.enabled",' "$CAFFEINE_ROW"
-t_contains "and the disabling verdict" '"arg": false' "$CAFFEINE_ROW"
+t_contains "the condition passes only while the daemon is enabled" '"arg": true' "$CAFFEINE_ROW"
 t_eq "no row reads the setting through IPC" "0" \
   "$(grep -c 'settings get shell.idle.enabled' "$CATALOG")"
 

@@ -6228,14 +6228,13 @@
                     "sub": "Block system sleep",
                     "icon": "caffeine",
                     // Caffeine only holds back the idle daemon's timers; with
-                    // the daemon off there is nothing to inhibit. This is a
-                    // store condition, not a shell guard: Settings owns the
-                    // fact and both surfaces bind to it directly.
+                    // the daemon off there is nothing to inhibit. The menu
+                    // disables the row when this store condition fails.
                     "disabledIf": [
                         {
                             "var": "shell.idle.enabled",
                             "op": "eq",
-                            "arg": false
+                            "arg": true
                         }
                     ],
                     "value": "300",
