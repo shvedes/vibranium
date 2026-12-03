@@ -97,13 +97,6 @@
                     "sub": "Edit session environment variables",
                     "icon": "file",
                     "command": "vb-launch-terminal --app-id=org.vb.term -- ${EDITOR:-nvim} $XDG_CONFIG_HOME/vibranium/environment"
-                },
-                {
-                    "type": "action",
-                    "label": "User wallpapers",
-                    "sub": "View and manage wallpapers",
-                    "icon": "file-image",
-                    "call": "wallpaperPicker open"
                 }
             ],
             "options": [

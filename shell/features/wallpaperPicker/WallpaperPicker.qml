@@ -1078,9 +1078,7 @@ Singleton {
         root._rawFiles = root._rawFiles.filter(f => f !== record.file)
         root._applyGitFilter()
         root.finishDelete(record.file)
-        // The count, not the basename. This is the "User wallpapers" row in
-        // Settings > General, and the file it removed is a picture the user
-        // put there; what a reader wants from the line is that one is gone.
+        // A count is enough to confirm the removal without logging a filename.
         Log.info("deleted user wallpaper, total " + root._userFiles.length)
         // Step 2: check if deleted file was the current wallpaper
         const cur = Wallpaper.current

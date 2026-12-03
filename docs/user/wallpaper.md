@@ -41,11 +41,7 @@ If you really want to reuse a wallpaper, the file sits in `~/.config/vibranium/t
 
 ## Managing your wallpapers
 
-**Vibranium Menu** -> **Settings** -> **Misc** -> **User wallpapers** opens the management options:
-
-- **Open the folder** — where your custom wallpapers live
-- **Open** — open selected file
-- **Delete** — remove wallpapers
+Open the wallpaper picker with ++ctrl+alt+w++ or `vb-shell wallpaperPicker open`. Select a wallpaper, press ++delete++, and confirm with ++enter++.
 
 The picker lists the theme's shipped wallpapers too. A shipped image cannot be removed from the installation, so deleting one records it as disabled in `$VIBRANIUM_STATE/hidden-wallpapers.json` (`~/.local/state/vibranium` by default) and every wallpaper surface then treats it as absent. Deleting a wallpaper you added removes the file instead.
 

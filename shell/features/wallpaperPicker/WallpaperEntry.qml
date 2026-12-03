@@ -180,7 +180,7 @@ Rectangle {
       anchors.margins: Ui.s
       implicitWidth: badgeLabel.implicitWidth + Ui.s * 2
       implicitHeight: Math.round(Ui.fontS * 2)
-      radius: Math.round(implicitHeight / 2)
+      radius: Math.min(RoundingPolicy.radius, height / 2)
       color: Ui.tint("background_0", 0.78)
       border.width: 1
       border.color: Ui.tint("foreground_1", 0.35)
