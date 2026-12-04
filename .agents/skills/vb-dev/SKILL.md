@@ -326,8 +326,9 @@ check, use it when relevant, and state clearly when none exists.
   project scope: `type(scope): subject`.
 - Keep the subject short and focused. Do not put a paragraph or Markdown
   formatting in the subject.
-- The body is unrestricted: use it for technical context, rationale, and
-  verification details.
+- Use the body for technical context and rationale.
+- Do not include `Checks:` or `Verification:` paragraphs in the commit message;
+  those belong in the final response.
 - Keep body lines at 70-80 characters; paragraph count is unrestricted.
 - Before committing, inspect the worktree, diff, and recent log, and stage only
   the files belonging to the requested change.
