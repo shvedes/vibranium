@@ -8,6 +8,7 @@ import Quickshell.Hyprland
 import Qt.labs.folderlistmodel
 import qs.common
 import "SettingsLib.js" as SL
+import "ShardStore.js" as ShardStore
 import "HyprlandEditor.js" as HE
 import "../text/IpcCatalog.js" as IpcCatalog
 import "../text/IpcProtocol.js" as Protocol
@@ -96,57 +97,24 @@ Singleton {
     // table, not state a binding observes.
     property var _shardMemo: Object.create(null)
 
+    // The store itself is ShardStore.js, shared with Settings.qml: the
+    // sharding rule, the per-shard map and its republish, and the whole-set
+    // replace. These four forwarders keep every call site in this file
+    // spelled the same as before.
     function _shardOf(key) {
-      const s = String(key)
-      const hit = root._shardMemo[s]
-      if (hit !== undefined) return hit
-      let h = 0
-      for (let i = 0; i < s.length; i++)
-        h = (h * 31 + s.charCodeAt(i)) & 7
-      root._shardMemo[s] = h
-      return h
+      return ShardStore.shardOf(root._shardMemo, key)
     }
 
-    // Reading the shard a key lives in is what a caller's binding ends up
-    // depending on - no separate touch is needed, because the read that
-    // fetches the value is the dependency.
     function _shardOfMap(key) {
-      const s = root._shardOf(key)
-      if (s === 0) return root._shard0
-      if (s === 1) return root._shard1
-      if (s === 2) return root._shard2
-      if (s === 3) return root._shard3
-      if (s === 4) return root._shard4
-      if (s === 5) return root._shard5
-      if (s === 6) return root._shard6
-      return root._shard7
+      return ShardStore.shardMap(root, root._shardMemo, key)
     }
 
     function _putShard(key, v) {
-      const s = root._shardOf(key)
-      const m = Object.assign({}, root._shardOfMap(key))
-      m[key] = v
-      if (s === 0) root._shard0 = m
-      else if (s === 1) root._shard1 = m
-      else if (s === 2) root._shard2 = m
-      else if (s === 3) root._shard3 = m
-      else if (s === 4) root._shard4 = m
-      else if (s === 5) root._shard5 = m
-      else if (s === 6) root._shard6 = m
-      else root._shard7 = m
+      ShardStore.put(root, root._shardMemo, key, v)
     }
 
     function _replaceAllShards(map) {
-      const s = [ {}, {}, {}, {}, {}, {}, {}, {} ]
-      for (const k in map) s[root._shardOf(k)][k] = map[k]
-      root._shard0 = s[0]
-      root._shard1 = s[1]
-      root._shard2 = s[2]
-      root._shard3 = s[3]
-      root._shard4 = s[4]
-      root._shard5 = s[5]
-      root._shard6 = s[6]
-      root._shard7 = s[7]
+      ShardStore.replaceAll(root, root._shardMemo, map)
     }
 
     property var _schema: null

@@ -63,6 +63,7 @@ import {
 
 const SETTINGS = path.join(SHELL_DIR, 'common/settings')
 const SL = loadLib(path.join(SETTINGS, 'SettingsLib.js'))
+const SS = loadLib(path.join(SETTINGS, 'ShardStore.js'))
 const HE = loadLib(path.join(SETTINGS, 'HyprlandEditor.js'))
 const SU = loadLib(path.join(SHELL_DIR, 'common/text/StringUtils.js'))
 
@@ -2977,6 +2978,66 @@ group('_replaceBoundOptions stays a thin bridge over the new record', () => {
   contains('the bridge reads the current indexed record', BRIDGE_BODY, 'root._byKey[key]')
   contains('the bridge calls OptionHost', BRIDGE_BODY, 'OptionHost.replaceBoundOptions(')
   notContains('the bridge owns no cache', BRIDGE_BODY, 'Cache')
+})
+
+// ======================================================================
+section('ShardStore - the option store both settings singletons publish')
+
+const shardOwner = () => ({
+  _shard0: {}, _shard1: {}, _shard2: {}, _shard3: {},
+  _shard4: {}, _shard5: {}, _shard6: {}, _shard7: {},
+})
+const shardTotal = (owner) => [0, 1, 2, 3, 4, 5, 6, 7]
+  .reduce((n, i) => n + Object.keys(owner['_shard' + i]).length, 0)
+
+group('a key always lands in one of the eight shards', () => {
+  const memo = Object.create(null)
+  for (const k of ['shell.statusbar.position', 'shell.audio.volume', '', 'a']) {
+    const s = SS.shardOf(memo, k)
+    eq(`"${k}" is in range`, s >= 0 && s <= 7, true)
+  }
+  eq('and the same key answers the same shard',
+    SS.shardOf(memo, 'shell.audio.volume'),
+    SS.shardOf(Object.create(null), 'shell.audio.volume'))
+})
+
+group('a shard is read through the key\'s map', () => {
+  const memo = Object.create(null)
+  const owner = shardOwner()
+  eq('an unknown key reads an empty map', Object.keys(SS.shardMap(owner, memo, 'k')).length, 0)
+  owner['_shard' + SS.shardOf(memo, 'k')] = { k: 1 }
+  eq('and the stored value comes back', SS.shardMap(owner, memo, 'k').k, 1)
+})
+
+group('a write copies its own shard and leaves the others alone', () => {
+  const memo = Object.create(null)
+  const owner = shardOwner()
+  const old = SS.shardMap(owner, memo, 'k')
+  const shard = SS.shardOf(memo, 'k')
+  SS.put(owner, memo, 'k', 1)
+  eq('the key is stored', SS.shardMap(owner, memo, 'k').k, 1)
+  eq('the map it replaced is untouched', old.k, undefined)
+  eq('the write republished its shard', owner['_shard' + shard] === old, false)
+  eq('and stored nothing else', shardTotal(owner), 1)
+})
+
+group('a whole-set replace refills every key into its shard', () => {
+  const memo = Object.create(null)
+  const owner = shardOwner()
+  SS.replaceAll(owner, memo, { a: 1, b: 2 })
+  eq('a', SS.shardMap(owner, memo, 'a').a, 1)
+  eq('b', SS.shardMap(owner, memo, 'b').b, 2)
+  eq('exactly the new entries', shardTotal(owner), 2)
+})
+
+group('a replace drops a key the new set no longer carries', () => {
+  const memo = Object.create(null)
+  const owner = shardOwner()
+  SS.replaceAll(owner, memo, { a: 1, b: 2 })
+  SS.replaceAll(owner, memo, { a: 3 })
+  eq('the surviving key', SS.shardMap(owner, memo, 'a').a, 3)
+  eq('the dropped one', SS.shardMap(owner, memo, 'b').b, undefined)
+  eq('one entry left', shardTotal(owner), 1)
 })
 
 finish()
