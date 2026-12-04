@@ -4352,12 +4352,13 @@ const ADOPT_BODY = hwBody('_adopt')
 const NORMALIZE_BODY = hwBody('_normalize')
 const ASLIST_BODY = hwBody('_asList')
 
-group('hide/show write only the adapter and return', () => {
+group('hide/show persist the adapter and publish through _adopt', () => {
   for (const [label, body] of [['hide', HIDE_BODY], ['show', SHOW_BODY]]) {
     notContains(`${label} does not write the mirror`, body, 'root._hidden =')
     notContains(`${label} does not bump rev`, body, 'root.rev++')
     contains(`${label} assigns the adapter`, body, 'storeAdapter.hidden =')
     contains(`${label} calls writeAdapter`, body, 'storeView.writeAdapter()')
+    contains(`${label} publishes the edit before returning`, body, 'root._adopt(next)')
     contains(`${label} returns`, body, 'return true')
   }
   contains('hide computes the next array before writing', HIDE_BODY, 'const next =')
@@ -4365,7 +4366,7 @@ group('hide/show write only the adapter and return', () => {
 })
 
 group('_adopt is the only writer of the mirror, and only on a real change', () => {
-  contains('_adopt normalizes the adapter', ADOPT_BODY, 'root._normalize(storeAdapter.hidden)')
+  contains('_adopt normalizes both local and loaded keys', ADOPT_BODY, 'root._normalize(keys)')
   contains('_adopt compares against the current mirror', ADOPT_BODY, 'root._hidden')
   contains('_adopt publishes the mirror', ADOPT_BODY, 'root._hidden = next')
   match('_adopt bumps rev once', ADOPT_BODY, /root\.rev\+\+/)

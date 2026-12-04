@@ -22,9 +22,7 @@ Singleton {
 
   readonly property string tag: "hiddenWallpapers"
 
-  // Sorted, unique keys. The file is canonical: hide()/show() write it and
-  // _adopt() is the only publisher of this mirror. A listing built from it
-  // recomputes on the replacement, which happens only on a real key change.
+  // Sorted, unique keys. _adopt() publishes both local edits and disk loads.
   property var _hidden: []
 
   // Bumped once by _adopt() when the normalized keys really change.
@@ -70,15 +68,15 @@ Singleton {
   }
 
   // Records one disabled wallpaper. False means the key was already there or
-  // could not be built, so a caller never announces a change that did not
-  // happen. The file is the source: the watch publishes the mirror through
-  // _adopt() when the write lands.
+  // could not be built. Publish in the same turn so the picker and a
+  // subsequent edit both see the change before the file watcher runs.
   function hide(theme, file): bool {
     const k = root.key(theme, file)
     if (k === "" || root._hidden.indexOf(k) >= 0) return false
     const next = root._hidden.concat([k]).sort()
     storeAdapter.hidden = next
     storeView.writeAdapter()
+    root._adopt(next)
     return true
   }
 
@@ -94,14 +92,15 @@ Singleton {
     next.splice(at, 1)
     storeAdapter.hidden = next
     storeView.writeAdapter()
+    root._adopt(next)
     return true
   }
 
   // One publisher for the mirror. A watch echo carries the same keys that are
   // already published (and a hand edit of unrelated fields does the same), so
   // publishing on every load would bump rev without a change behind it.
-  function _adopt() {
-    const next = root._normalize(storeAdapter.hidden)
+  function _adopt(keys = storeAdapter.hidden) {
+    const next = root._normalize(keys)
     const cur = root._hidden
     let same = next.length === cur.length
     if (same) {
