@@ -199,6 +199,10 @@ PanelCard {
         // cancels the close settle before it recomputes, so the confirmation
         // would otherwise greet the next open on a row it may not even name.
         panel.closeDelete()
+        // A pending fit belongs to the summon that is closing. Retire it on
+        // the same edge that hides the region, but keep the last committed
+        // height so the next open still paints at its resting size.
+        panel.queueFit(false, true)
         // Arm the open-time snap while hidden: the next open's first
         // sizing instant lands in the same turn as the show gate closing,
         // and a Behavior reads the gate's pre-turn value - so a height
@@ -222,7 +226,9 @@ PanelCard {
       panel.show()
       panel._openSeat = true
       panel.syncRowsNow()
-      panel.queueFit()
+      // The open edge is the authority, not the latch's binding turn: force
+      // the first fit so a stale true cannot swallow the summon.
+      panel.queueFit(true)
       searchField.text = ""
       // List-first: the list holds the seat, so Delete/Ctrl-D work from
       // the first key. The first printable flips into filter mode via
@@ -459,8 +465,17 @@ PanelCard {
     return resting ? 2 : 0
   }
 
+  // Latch broken: the fit derives from the card's live list region, which is
+  // zero while the retained tree is closed. Measuring then re-enters the
+  // row/layout edges at boot (a binding loop plus a stalled frame) and no one
+  // can see the result. Set by the close edge; cleared by the open edge,
+  // which re-arms the fit. Adapted rather than read directly so headless
+  // slices can evaluate the fit functions without the launcher singleton.
+  readonly property bool fitSuspended: !AppLauncher.visible
+
   readonly property bool _fitReady: panel._fitReadyEval()
   function _fitReadyEval() {
+    if (panel.fitSuspended) return false
     const ws = panel._fitWaiters
     if (ws.length === 0) return false
     const rows = panel.rows || []
@@ -506,6 +521,14 @@ PanelCard {
     Qt.callLater(panel._drainFit)
   }
 
+  // Retire a pending fit without discarding the last committed height: the
+  // card keeps its resting size across a close, and the open edge re-arms.
+  function _suspendFit() {
+    panel._fitWaiters = []
+    panel._fitPending = false
+    fitFallback.stop()
+  }
+
   function _fitGiveUp() {
     panel._fitWaiters = []
     panel._fitPending = false
@@ -537,7 +560,16 @@ PanelCard {
     panel._latchRestingBuffer()
   }
 
-  function queueFit() {
+  // `force` is the open edge's authority over a latch whose binding turn has
+  // not landed yet; `suspend` is the close edge's explicit retirement.
+  function queueFit(force, suspend) {
+    // A closed panel keeps its tree for the next summon, but a fit armed
+    // now is measured against a zero-height card and only spins the
+    // fallback. The open edge calls this again once the list has a region.
+    if (suspend === true || (panel.fitSuspended && force !== true)) {
+      panel._suspendFit()
+      return
+    }
     const rows = panel.rows || []
     if (rows.length === 0) {
       panel._fitGiveUp()

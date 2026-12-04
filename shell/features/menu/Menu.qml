@@ -620,23 +620,47 @@ Singleton {
   }
 
   function _startIconPrewarm(bundles) {
+    // A fresh warm set retires any schedule from the previous one.
+    iconWarmTimer.stop()
     root._iconWarmRequests = root._collectIconRequests(bundles)
     root._iconWarmIdx = 0
     root._pumpIconPrewarm()
   }
 
+  // One batch per frame, on a timer rather than a Qt.callLater chain.
+  //
+  // A callLater stream is serviced back to back before the render loop gets
+  // its turn (the same stall BootPump exists to avoid): the 213-glyph boot
+  // warm ran as 16 consecutive turns and held the GUI thread for ~340ms in
+  // one stretch right after boot. The timer gives the render loop the frame
+  // in between, so the warm costs a handful of milliseconds per frame
+  // instead of one long freeze. The work and its total are unchanged.
+  property Qml.Timer iconWarmTimer: Qml.Timer {
+    interval: 16
+    repeat: false
+
+    onTriggered: root._pumpIconPrewarm()
+  }
+
   function _pumpIconPrewarm() {
-    if (!root._iconWarmReady) return
+    if (!root._iconWarmReady) {
+      iconWarmTimer.stop()
+      return
+    }
     const panel = root.probeSource
     const end = Math.min(root._iconWarmIdx + root.iconWarmBatch, root._iconWarmRequests.length)
     if (end <= root._iconWarmIdx) return
     panel.prewarmIcons(root._iconWarmRequests.slice(root._iconWarmIdx, end))
     root._iconWarmIdx = end
-    if (root._iconWarmIdx < root._iconWarmRequests.length) Qt.callLater(root._pumpIconPrewarm)
+    if (root._iconWarmIdx < root._iconWarmRequests.length) iconWarmTimer.restart()
   }
   // Defer off the binding edge: the pump mutates requests/probe state that the
   // gate reads, so calling it inline re-enters evaluation as a binding loop.
-  on_IconWarmReadyChanged: if (root._iconWarmReady) Qt.callLater(root._pumpIconPrewarm)
+  // Losing the live prerequisite (panel, milestone) retires the schedule too.
+  on_IconWarmReadyChanged: {
+    if (root._iconWarmReady) iconWarmTimer.restart()
+    else iconWarmTimer.stop()
+  }
 
   // Boot-time prewarm for the two most-opened bundles (see onCompleted).
   // Builds each container into the repeat-summon cache and runs its guard

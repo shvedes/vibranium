@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQml.Models
 import qs.common
 
 // Decodes themed icon rasters ahead of first paint, using MediaArt's warmer
@@ -23,14 +24,11 @@ import qs.common
 Item {
   id: root
 
-  // Triple list: [{ name, colorKey, accentKey }, ...]. A bare string is the
-  // ordinary foreground row glyph.
-  property var requests: []
   // Logical side of the consuming Icon. Menu rows render at Ui.rowIconW.
   property real side: Ui.rowIconW
   // Bound on live warmers, independent of Icons' recolor-string cache.
   readonly property int capacity: 256
-  readonly property int size: root.requests.length
+  readonly property int size: warms.count
   readonly property int refused: root._refused
 
   // Exact sourceSize an Icon of `side` builds in this window (Icon.qml:188).
@@ -54,9 +52,13 @@ Item {
 
   // Add requests to the warm set without dropping earlier ones: Menu warms
   // more than one bundle, and each call must leave the previous glyphs alone.
+  // Appends to the live ListModel instead of reassigning an array, so the
+  // Repeater creates only this call's new Images. A fresh array per call made
+  // every batch rebuild the whole warm set (O(n^2) delegate churn during the
+  // boot warm, and a frame stall every few batches).
   function warm(list) {
     const src = Array.isArray(list) ? list : []
-    const next = Object.assign({}, root._entries)
+    const fresh = []
     for (let i = 0; i < src.length; i++) {
       const raw = src[i]
       const name = typeof raw === "string"
@@ -70,39 +72,45 @@ Item {
           accentKey: String(raw.accentKey ?? "")
         }
       const key = root._key(req)
-      if (next[key] === undefined) next[key] = req
+      if (root._entries[key] === true) continue
+      if (warms.count + fresh.length >= root.capacity) {
+        root._refused++
+        continue
+      }
+      root._entries[key] = true
+      fresh.push(req)
     }
-    const keys = Object.keys(next)
-    const kept = keys.slice(0, root.capacity)
-    const out = []
-    for (let i = 0; i < kept.length; i++) out.push(next[kept[i]])
-    root._refused = Math.max(0, keys.length - kept.length)
-    root._entries = next
-    root.requests = out
+    if (fresh.length > 0) warms.append(fresh)
   }
 
   // Warmers are observable for the probe and for diagnostics: one live Image
-  // per admitted request, in the same order as `requests`.
+  // per admitted request, in the same order as the warm set.
   function warmerAt(index) { return rep.itemAt(index) }
   function urlAt(index) {
-    return index >= 0 && index < root.requests.length ? root._url(root.requests[index]) : ""
+    if (index < 0 || index >= warms.count) return ""
+    const req = warms.get(index)
+    return req ? root._url(req) : ""
   }
+
+  ListModel { id: warms }
 
   Repeater {
     id: rep
 
     // An URL cannot be produced before the boot scan publishes _raw; an empty
-    // source would only make an Image idle until the scan lands.
-    model: Icons.ready ? root.requests : []
+    // model would only make an Image idle until the scan lands.
+    model: Icons.ready ? warms : 0
 
     Image {
-      required property var modelData
+      required property string name
+      required property string colorKey
+      required property string accentKey
 
       visible: false
       asynchronous: true
       cache: true
       sourceSize: root.rasterSize
-      source: root._url(modelData)
+      source: root._url({ name: name, colorKey: colorKey, accentKey: accentKey })
     }
   }
 }
