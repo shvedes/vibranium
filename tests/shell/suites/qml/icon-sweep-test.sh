@@ -20,8 +20,10 @@ fi
 t_eq "the probe ran without throwing" "" "$(qp_get probe.error)"
 t_eq "the canvas is the bar glyph canvas" "16" "$(qp_get sweep.canvas)"
 t_eq "the band is a fraction of the canvas" "4.8" "$(qp_get sweep.band)"
-t_true "the cadence is two to three frames per second" awk \
-  -v ms="$(qp_get sweep.frameMs)" 'BEGIN { exit !(ms >= 300 && ms <= 400) }'
+t_true "the default cadence is two to three frames per second" awk \
+  -v ms="$(qp_get sweep.baseFrameMs)" 'BEGIN { exit !(ms >= 300 && ms <= 400) }'
+t_eq "the step interval follows the motion pace" \
+  "$(qp_get sweep.expectedFrameMs)" "$(qp_get sweep.frameMs)"
 t_eq "the inactive sweep hides itself" "false" "$(qp_get sweep.visibleInactive)"
 t_eq "the stopped phase parks at the top" "0" "$(qp_get sweep.parkedDelta)"
 

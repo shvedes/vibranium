@@ -62,9 +62,10 @@ Item {
   }
 
   // Behavior animations drive the layer's opacity on the GPU. The
-  // "blink" convention matches the Timer gauge (600ms halves,
-  // InOutQuad) but with a 0.5 floor - the attention swap is solid ->
-  // 50% transparent, not a hard blackout. "pulse" is the pending breathe.
+  // "blink" convention is one Ui.blinkMs half per fade (InOutQuad), so
+  // it follows the motion pace, but keeps a 0.5 floor - the attention
+  // swap is solid -> 50% transparent, not a hard blackout. "pulse" is
+  // the pending breathe.
   // Both stop when the layer disappears (running binds through visible),
   // and the snap-back resets mid-phase opacity so re-activation starts
   // from full. Cross-item target: the `on` property syntax only reaches

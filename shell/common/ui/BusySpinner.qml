@@ -14,6 +14,8 @@ Icon {
 
   // Drives the loop. Callers pass the busy predicate, optionally &&ed with
   // MotionPolicy.enabled when the glyph is decoration rather than status.
+  // The rotation itself is paced but never gated: a running job keeps its
+  // spinner even with shell animations off, it just turns at the set pace.
   property bool running: false
 
   // Islands ask for the update glyph almost everywhere; a caller may still
@@ -24,7 +26,7 @@ Icon {
   RotationAnimation on rotation {
     from: 0
     to: 360
-    duration: 1000
+    duration: MotionPolicy.scaled(1000)
     loops: Animation.Infinite
     running: root.running
     onRunningChanged: if (!running) root.rotation = 0

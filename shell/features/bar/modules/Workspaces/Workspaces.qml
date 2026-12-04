@@ -158,11 +158,11 @@ BarModule {
             loops: Animation.Infinite
             NumberAnimation {
               to: 0.35
-              duration: 800
+              duration: MotionPolicy.scaled(800)
             }
             NumberAnimation {
               to: 1.0
-              duration: 800
+              duration: MotionPolicy.scaled(800)
             }
           }
 

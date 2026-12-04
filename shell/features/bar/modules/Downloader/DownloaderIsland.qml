@@ -1347,13 +1347,13 @@ Item {
             NumberAnimation {
               from: 0
               to: 1
-              duration: 900
+              duration: MotionPolicy.scaled(900)
               easing.type: Easing.InOutSine
             }
             NumberAnimation {
               from: 1
               to: 0
-              duration: 900
+              duration: MotionPolicy.scaled(900)
               easing.type: Easing.InOutSine
             }
           }
@@ -1624,7 +1624,7 @@ Item {
               // global animations are off: this is the progress indicator.
               from: -root._poleTile
               to: 0
-              duration: 1200
+              duration: MotionPolicy.scaled(1200)
               loops: Animation.Infinite
               running: root.downloading
             }

@@ -490,9 +490,15 @@ group('the QML wiring cannot fall back to the clipboard or the island', () => {
   is('the island demands and releases the preview warmer', island,
     s => s.includes('requestPreview(') && s.includes('releasePreview('),
     'preview demand')
-  is('the shared spinner owns the rotation and takes running from its caller',
+  // The spinner must keep turning with the motion switch off; only its speed
+  // follows the pace, so the assertion is about the absence of a gate, not
+  // the absence of the policy name.
+  is('the shared spinner paces its rotation without gating on the motion switch',
     spinnerRotation(SPINNER),
-    s => /running: root\.running/.test(s) && !s.includes('MotionPolicy'),
+    s => /running: root\.running/.test(s)
+      && s.includes('MotionPolicy.scaled(1000)')
+      && !s.includes('MotionPolicy.enabled')
+      && !s.includes('MotionPolicy.duration'),
     'shared spinner running')
   eq('the island spinner ignores the global motion switch', spinnerRun(island),
     'root.downloading')

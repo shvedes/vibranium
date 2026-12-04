@@ -43,7 +43,9 @@ Rectangle {
 
   // Indeterminate sweep: one token for the full left-right-left period, so
   // both legs derive their clock from it instead of each carrying a copy.
-  property int sweepMs: 1800
+  // The default follows the motion pace; a caller's explicit override is
+  // taken as written.
+  property int sweepMs: MotionPolicy.scaled(1800)
   readonly property int sweepLegMs: sweepMs / 2
   // The block is this share of the track. The travel derives from the live
   // width, so a resized card sweeps the new distance on its next leg.

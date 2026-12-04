@@ -39,7 +39,7 @@ WlSessionLockSurface {
   Behavior on autohideK {
     enabled: surface.anims
     NumberAnimation {
-      duration: 600
+      duration: MotionPolicy.scaled(600)
       easing.type: Easing.Linear
     }
   }
@@ -49,7 +49,7 @@ WlSessionLockSurface {
   Behavior on clockIdleK {
     enabled: surface.anims
     NumberAnimation {
-      duration: 600
+      duration: MotionPolicy.scaled(600)
       easing.type: Easing.OutCubic
     }
   }
@@ -226,7 +226,7 @@ WlSessionLockSurface {
       property: "appearK"
       from: 0
       to: 1
-      duration: 500
+      duration: MotionPolicy.scaled(500)
       easing.type: Easing.OutCubic
     }
 
@@ -235,7 +235,7 @@ WlSessionLockSurface {
       property: "appearFade"
       from: 0
       to: 1
-      duration: 1300
+      duration: MotionPolicy.scaled(1300)
       easing.type: Easing.OutCubic
     }
   }
@@ -352,7 +352,7 @@ WlSessionLockSurface {
         Behavior on opacity {
           enabled: surface.anims
           NumberAnimation {
-            duration: 500
+            duration: MotionPolicy.scaled(500)
             easing.type: Easing.OutCubic
           }
         }
@@ -380,7 +380,7 @@ WlSessionLockSurface {
           property: "scale"
           from: 1.05
           to: 1
-          duration: 700
+          duration: MotionPolicy.scaled(700)
           easing.type: Easing.OutCubic
         }
 
@@ -579,7 +579,7 @@ WlSessionLockSurface {
 
       Behavior on opacity {
         NumberAnimation {
-          duration: 150
+          duration: MotionPolicy.scaled(150)
         }
       }
     }

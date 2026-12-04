@@ -192,7 +192,7 @@ Item {
     property: "progressAppear"
     from: 0
     to: 1
-    duration: 600
+    duration: MotionPolicy.scaled(600)
     easing.type: Easing.OutCubic
   }
 
@@ -225,7 +225,7 @@ Item {
     Behavior on opacity {
       enabled: MotionPolicy.enabled
       NumberAnimation {
-        duration: 200
+        duration: MotionPolicy.scaled(200)
       }
     }
 
@@ -281,7 +281,7 @@ Item {
 
               Behavior on opacity {
                 NumberAnimation {
-                  duration: 400
+                  duration: MotionPolicy.scaled(400)
                   easing.type: Easing.OutCubic
                 }
               }

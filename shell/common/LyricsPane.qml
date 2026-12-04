@@ -673,7 +673,7 @@ Item {
         Behavior on scale {
           enabled: root.animOn && line.index !== 0
           NumberAnimation {
-            duration: 320
+            duration: MotionPolicy.scaled(320)
             easing.type: Easing.InOutCubic
           }
         }

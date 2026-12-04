@@ -24,11 +24,14 @@ Item {
   // download into a static accent glyph.
   readonly property bool animOn: true
   readonly property real bandH: Math.max(2, root.canvas * 0.3)
-  // Discrete cadence: ~3 frames per second instead of a per-frame tween.
-  // A tiny bar glyph does not need smooth motion, and the stepped phase keeps
-  // the scene-graph work to a handful of updates per second.
+  // Discrete cadence: ~3 frames per second at the default pace instead of a
+  // per-frame tween. A tiny bar glyph does not need smooth motion, and the
+  // stepped phase keeps the scene-graph work to a handful of updates per
+  // second. The pace stretches the step interval; the step count does not
+  // change, so the wave stays stepped at every pace.
   readonly property int steps: 7
-  readonly property int frameMs: 350
+  readonly property int baseFrameMs: 350
+  readonly property int frameMs: MotionPolicy.scaled(root.baseFrameMs)
   property int step: 0
   readonly property real phase: -root.bandH
     + root.step * ((root.canvas + root.bandH) / root.steps)

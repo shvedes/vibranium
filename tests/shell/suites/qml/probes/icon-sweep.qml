@@ -4,6 +4,7 @@
 // offscreen backend can construct it (unlike the bar module itself).
 
 import QtQuick
+import qs.common
 import qs.features.bar.modules.Downloader
 
 Item {
@@ -39,6 +40,8 @@ Item {
       if (root.step === 10) {
         root.kv("sweep.canvas", sweep.canvas)
         root.kv("sweep.band", sweep.bandH)
+        root.kv("sweep.baseFrameMs", sweep.baseFrameMs)
+        root.kv("sweep.expectedFrameMs", MotionPolicy.scaled(sweep.baseFrameMs))
         root.kv("sweep.frameMs", sweep.frameMs)
         root.kv("sweep.motion", sweep.animOn)
         root.kv("sweep.first", root.first)

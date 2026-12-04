@@ -72,7 +72,8 @@
                         "shell.menu.dimBackground",
                         "shell.menu.dimLevel",
                         "shell.menu.dropShadow",
-                        "shell.menu.shadowIntensity"
+                        "shell.menu.shadowIntensity",
+                        "shell.menu.animationSpeed"
                     ]
                 },
                 {
@@ -223,6 +224,28 @@
                     "unit": "%",
                     "showIf": {
                         "key": "shell.menu.dropShadow",
+                        "eq": true
+                    }
+                },
+                {
+                    "key": "shell.menu.animationSpeed",
+                    "type": "string",
+                    "default": "default",
+                    "label": "Animations",
+                    "sub": "Motion speed across the shell",
+                    "desc": "Scales how long menus, dropdowns, islands, pickers, notifications, apps and the lockscreen take to move.",
+                    "values": [
+                        "fast",
+                        "default",
+                        "slow"
+                    ],
+                    "valueLabels": {
+                        "fast": "Fast",
+                        "default": "Default",
+                        "slow": "Slow"
+                    },
+                    "showIf": {
+                        "key": "hypr.animations.enabled",
                         "eq": true
                     }
                 },

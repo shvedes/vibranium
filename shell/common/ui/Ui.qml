@@ -72,7 +72,7 @@ Singleton {
   // Control heights.
   readonly property int buttonHeight: 28
   readonly property int inputHeight: 32
-  readonly property int expandMs: 140
+  readonly property int expandMs: MotionPolicy.scaled(140)
   // One refresh per burst of bus events: logind emits several signals for a
   // single state change, and a CUPS submit fires JobCreated + JobState +
   // printer events. Shared so both services coalesce at the same cadence.
@@ -115,7 +115,7 @@ Singleton {
   readonly property int outerPad: 14
   readonly property int listTopGap: 10
   readonly property int emptyMinH: 140
-  readonly property int resizeMs: 160
+  readonly property int resizeMs: MotionPolicy.scaled(160)
   readonly property int defWidth: 420
   // Card width floor. A content-sized card stops being a card somewhere
   // below this: the filter field and a row's own chrome lose the room that
@@ -138,8 +138,10 @@ Singleton {
   // the first frames, no convergence through estimate updates.
   readonly property int listFullBuffer: 100000
 
-  // Durations shared by press/expansion feedback.
-  readonly property int fastMs: 120
+  // Durations shared by press/expansion feedback. The numbers are the designed
+  // default rhythm; MotionPolicy.scaled applies the user's motion pace to each
+  // token without touching the curves.
+  readonly property int fastMs: MotionPolicy.scaled(120)
   // Grace beat for view-driven glides whose end is not an observable edge:
   // ListView's add/remove-displaced transitions and the menu's opacity
   // slides. The panel's row-motion latch waits this long as well, so the
@@ -151,14 +153,17 @@ Singleton {
   // in at the fastMs floor while a 400px option wall takes the slowMs
   // cap. Same OutCubic language as every other tween; the List content
   // tween already works this way (scrollVpx), slots just never got one.
-  readonly property int slotVpx: 1000
-  readonly property int normalMs: 180
-  readonly property int slowMs: 260
+  // The pace divides into the velocity: Fast raises it, Slow lowers it, and
+  // the fastMs/slowMs clamps remain paced with the rest of the tokens.
+  readonly property int slotVpx: Math.round(1000 / MotionPolicy.speedScale)
+  readonly property int normalMs: MotionPolicy.scaled(180)
+  readonly property int slowMs: MotionPolicy.scaled(260)
 
   // Indicator-layer animation periods (Icons/Icon indicator framework).
-  // Blink is a hard attention flash, pulse is a slow pending breathe.
-  readonly property int blinkMs: 600
-  readonly property int pulseMs: 1400
+  // Blink is a hard attention flash, pulse is a slow pending breathe. Both
+  // ride the same motion pace as the transition tokens; neither is gated.
+  readonly property int blinkMs: MotionPolicy.scaled(600)
+  readonly property int pulseMs: MotionPolicy.scaled(1400)
 
   // Visual helpers.
   readonly property real disabledOpacity: 0.45

@@ -33,10 +33,11 @@ SequentialAnimation {
   property int offset: 0
 
   // One cadence for every skeleton in the shell. A site tunes its place in
-  // the block with `index`/`offset`, never with its own numbers.
-  readonly property int stepMs: 90
-  readonly property int cycleMs: 320
-  readonly property int fadeMs: 750
+  // the block with `index`/`offset`, never with its own numbers. The pace
+  // scales the whole cadence together, so the stagger stays proportional.
+  readonly property int stepMs: MotionPolicy.scaled(90)
+  readonly property int cycleMs: MotionPolicy.scaled(320)
+  readonly property int fadeMs: MotionPolicy.scaled(750)
   readonly property real lowOpacity: Ui.dimmedOpacity
 
   // A non-integer or absent index is a zero, not a NaN duration: this runs

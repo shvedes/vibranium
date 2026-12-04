@@ -229,7 +229,7 @@ Variants {
         // supersedes a still-running exit fade resumes from wherever the
         // hide tween had got to instead of snapping to 0 first.
         to: 1
-        duration: 200
+        duration: MotionPolicy.scaled(200)
         easing.type: Easing.OutCubic
       }
     }
@@ -241,7 +241,7 @@ Variants {
         target: win
         property: "showK"
         to: 0
-        duration: 170
+        duration: MotionPolicy.scaled(170)
         easing.type: Easing.InCubic
       }
       // Real edge: teardown is released from the GROUP's finished signal,
@@ -334,7 +334,7 @@ Variants {
       property: "vigK"
       from: 0
       to: win.vignetteK
-      duration: 1000
+      duration: MotionPolicy.scaled(1000)
       easing.type: Easing.OutCubic
     }
 
