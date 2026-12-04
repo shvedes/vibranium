@@ -679,6 +679,7 @@
                     "right": [
                         "tray",
                         "keyboardLayout",
+                        "notifications",
                         "caffeine",
                         "timer",
                         "update",
@@ -708,7 +709,8 @@
                         "printers",
                         "privacy",
                         "nowPlaying",
-                        "downloader"
+                        "downloader",
+                        "notifications"
                     ]
                 },
                 "visibility": "internal"
@@ -1205,6 +1207,11 @@
                             "id": "bar-nowPlaying",
                             "type": "toggle",
                             "label": "Now Playing"
+                        },
+                        {
+                            "id": "bar-notifications",
+                            "type": "toggle",
+                            "label": "Notifications"
                         },
                         {
                             "id": "bar-downloader",

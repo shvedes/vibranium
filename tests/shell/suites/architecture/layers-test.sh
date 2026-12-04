@@ -365,14 +365,15 @@ done
 t_true "the composition root shell.qml exists" test -f "$SHELL_DIR/shell.qml"
 # features/ gained AppHostUnitHooks, NotificationsUnitHooks and PassUnitHooks.
 # The equalizer adds EqualizerModel.js, EqualizerBand.qml and EqualizerTab.qml;
-# the viewer's MediaInfo panel and parser bring the non-hook count to 197,
-# and the three hook modules bring the total to 200.
-t_count "features/ holds 197 non-hook files plus three authored hook modules" "200" "$(layer_files features)"
+# the viewer's MediaInfo panel and parser, the notification bar module and its
+# island, and the shared BarSlots facts bring the non-hook count to 205, and the
+# three hook modules bring the total to 208.
+t_count "features/ holds 205 non-hook files plus three authored hook modules" "208" "$(layer_files features)"
 # services/ gained Login1Sleep.js when grace began closing on the logind
 # sleep boundary rather than on the wall clock alone, then ScreenshotsUnitHooks.
 t_count "services/ holds 30 baseline files plus one authored hook module" "31" "$(layer_files services)"
 # common/ gained seven authored hook modules beside their owner declarations.
-t_count "common/ holds 180 baseline files plus seven authored hook modules" "187" "$(layer_files common)"
+t_count "common/ holds 181 baseline files plus seven authored hook modules" "188" "$(layer_files common)"
 # The two boot-owned hook modules are counted separately from the pinned 13 so
 # an extra generated file and an extra authored hook cannot hide each other.
 t_count "boot/ holds the 4 published files, Phase 0-3 records, and all five generated handler types" "13" \

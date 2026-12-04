@@ -221,6 +221,13 @@ Rectangle {
     return root.entry.invokeAction(String(identifier))
   }
 
+  // Manual handling is not history. The service suppresses the record and
+  // removes its row; this card only needs to name the notification it was
+  // clicked for, including on the synchronous close an action can cause.
+  function _markHandled() {
+    Notifications.markHandled(root.entry ? root.entry.notifId : -1)
+  }
+
   color: root.fill
   border.width: 2
   border.color: root.urgent ? Theme.color("red") : Theme.color("accent")
@@ -527,11 +534,15 @@ Rectangle {
       // through `_invokeAction`; the list behind them differs on purpose (see
       // `defaultAction`). Falls back to focusing the sender when the entry is
       // already gone.
-      if (root.defaultAction && root._invokeAction(root.defaultAction.identifier)) return
+      if (root.defaultAction && root._invokeAction(root.defaultAction.identifier)) {
+        root._markHandled()
+        return
+      }
       // The snapshot carries appName, appIcon and desktopEntry, which is the
       // whole of what the matcher reads - so the card never has to hold the
       // live notification to identify its sender.
       WindowFocus.activateSender(root.shot)
+      root._markHandled()
     }
   }
 
@@ -691,7 +702,10 @@ Rectangle {
         wrapMode: Text.WordWrap
         maximumLineCount: 6
         elide: Text.ElideRight
-        onLinkActivated: link => Qt.openUrlExternally(link)
+        onLinkActivated: link => {
+          root._markHandled()
+          Qt.openUrlExternally(link)
+        }
 
         // The pointer over a link, and the link that says so.
         //
@@ -916,7 +930,9 @@ Rectangle {
             id: cellMouse
 
             anchors.fill: parent
-            onClicked: root._invokeAction(actionCell.identifier)
+            onClicked: {
+              if (root._invokeAction(actionCell.identifier)) root._markHandled()
+            }
           }
 
           HoverHandler {

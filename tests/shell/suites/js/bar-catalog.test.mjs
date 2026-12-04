@@ -42,6 +42,7 @@ group('all shipped ids are present with real names', () => {
     colorPicker: ['Color picker', 'Pick colors and revisit samples', true],
     nightLight: ['Night light', 'Toggle warm color temperature', false],
     nowPlaying: ['Now playing', 'Media controls and track info', true],
+    notifications: ['Notifications', 'Notification history and do-not-disturb', true],
     volume: ['Volume', 'Output and microphone levels', true],
     session: ['Session', 'Open the session power menu', false],
     tray: ['System tray', 'Status notifier items', false],
@@ -52,7 +53,7 @@ group('all shipped ids are present with real names', () => {
     caffeine: ['Caffeine', 'Idle and sleep inhibit indicator', false],
     update: ['Update', 'Running update indicator', false],
   }
-  eq('twenty-three shipped ids', Object.keys(B.metadata).length, 23)
+  eq('twenty-four shipped ids', Object.keys(B.metadata).length, 24)
   for (const id of Object.keys(expected)) {
     const rec = B.metadata[id]
     eq(`${id}: prettyName`, rec && rec.prettyName, expected[id][0])

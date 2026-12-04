@@ -190,7 +190,7 @@ BOOT_EXCLUDED="qs.boot${KEY_TAB}Boot"
 # from the installed quickshell-*.qmltypes and the root object of each entry's
 # file - so the pin is what stops a new C++ root from quietly widening the set.
 #
-# EXPECTED_NEEDS_ENVIRONMENT is 122 of the 289 declared types, and every one of them
+# EXPECTED_NEEDS_ENVIRONMENT is 124 of the 293 declared types, and every one of them
 # fails through the same door. Under QT_QPA_PLATFORM=offscreen Quickshell loads no
 # PanelWindow backend, so any type that reaches a window - directly as a
 # PanelWindow root, or through a singleton that builds one while it is being
@@ -244,6 +244,8 @@ qs.features.bar.modules.KeyboardLayout.KeyboardLayout
 qs.features.bar.modules.Network.Network
 qs.features.bar.modules.Network.NetworkIsland
 qs.features.bar.modules.Network.NetworkQrOverlay
+qs.features.bar.modules.Notifications.Notifications
+qs.features.bar.modules.Notifications.NotificationsIsland
 qs.features.bar.modules.NowPlaying.LyricsFullscreenOverlay
 qs.features.bar.modules.NowPlaying.NowPlaying
 qs.features.bar.modules.NowPlaying.NowPlayingIsland
@@ -368,7 +370,7 @@ supplied.qs.common.LyricsPane=player: null"
 # Batch A declared qs.common.IpcRouter in common/qmldir, so the tree published
 # 274 entries rather than 273. Phase 1 declares qs.boot.BootPump in boot/qmldir,
 # raising the published surface to 275; Phase 2 adds qs.boot.AsyncLoader for 276.
-EXPECTED_DECLARED_COUNT=289
+EXPECTED_DECLARED_COUNT=293
 # qs.common.AppIcons is a clean type: it resolves icon names through the
 # static Quickshell.iconPath and BoundedCache, with no window and no
 # environment behind it.
@@ -408,7 +410,7 @@ EXPECTED_CLEAN_COUNT=157
 # the AudioSettings singleton, and importing that module compiles the singleton,
 # which reaches AudioSettingsWindow through the controller and then a PanelWindow.
 # A band and a tab are plain Items and would otherwise build headlessly.
-EXPECTED_NEEDS_COUNT=122
+EXPECTED_NEEDS_COUNT=124
 EXPECTED_UNCREATABLE_COUNT=9
 
 # --------------------------------------------------------------------------
@@ -456,7 +458,7 @@ CASE_COUNT="$(grep -c '^    \["' "$WORKLIST")"
 
 t_section "the work list comes from the qmldir files, not from a hand-written list"
 
-t_eq "the number of qmldir files" "51" "$QMLDIR_COUNT"
+t_eq "the number of qmldir files" "52" "$QMLDIR_COUNT"
 
 # The declared surface itself, held still. Every count below is measured
 # against a list that moved, so without this the suite would stay green while

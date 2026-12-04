@@ -64,8 +64,8 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-qmldir.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
 # The two numbers shell/README.md:139 publishes.
-DOC_QMLDIRS=51
-DOC_FEATURES_QMLDIRS=48
+DOC_QMLDIRS=52
+DOC_FEATURES_QMLDIRS=49
 
 # shell/README.md:147 - the wrapper names an unaliased QtQuick.Controls import
 # would shadow.
@@ -518,7 +518,7 @@ t_ne "the resolver found member reads through an alias" "0" "$ALIAS_READS"
 # tree is pinned; every generated alias still goes through the same
 # declaration check below, so a new alias cannot hide in the moving figure.
 # The equalizer facade is the newest authored alias: `qs.services as Core`.
-t_count "the authored tree has 35 aliased \`import qs.* as Alias\` lines" "35" \
+t_count "the authored tree has 37 aliased \`import qs.* as Alias\` lines" "37" \
   "$AUTHORED_ALIAS_IMPORTS"
 t_note "$GENERATED_ALIAS_IMPORTS aliased imports come from the five generated provider types; \
 all resolve through the module table below"

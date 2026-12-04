@@ -47,6 +47,10 @@ Item {
     return "transparent"
   }
   property real radius: RoundingPolicy.radius
+  // Optional palette-key border for an outline-style control whose edge has
+  // to stay visible while inert. Empty keeps the variant's own edge (the
+  // accent outline, or no edge for primary/ghost).
+  property string borderKey: ""
   // Horizontal padding either side of the icon/label row, which is what sets
   // the implicit width. Ui.l is the panel-row answer; a dense surface holding
   // short labels of its own (a notification card's action buttons) lowers it.
@@ -128,9 +132,12 @@ Item {
     background: Rectangle {
       color: root.color
       radius: root.radius
-      border.width: root.variant === "outline" ? 1 : 0
-      border.color: !root.live || root.variant !== "outline"
-        ? "transparent" : (root.hovered ? Ui.tint("accent", 0.7) : Ui.tint("accent", 0.45))
+      border.width: root.borderKey !== "" || root.variant === "outline" ? 1 : 0
+      border.color: root.borderKey !== ""
+        ? Ui.tint(root.borderKey, root.hovered ? 0.65 : 0.4)
+        : !root.live || root.variant !== "outline"
+          ? "transparent"
+          : (root.hovered ? Ui.tint("accent", 0.7) : Ui.tint("accent", 0.45))
 
       Behavior on color {
         enabled: root.animationsEnabled

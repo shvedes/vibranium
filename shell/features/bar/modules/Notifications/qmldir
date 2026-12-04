@@ -1,0 +1,4 @@
+module qs.features.bar.modules.Notifications
+
+Notifications 1.0 Notifications.qml
+NotificationsIsland 1.0 NotificationsIsland.qml

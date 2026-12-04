@@ -16,6 +16,7 @@ import qs.common
 // resolved before this singleton reads it.
 import qs.services as Core
 import "NotificationsLib.js" as NotificationsLib
+import "../../common/text/IpcProtocol.js" as Protocol
 import "../../common/text/UnitIpc.js" as UnitIpc
 
 // Notification daemon and pile. Owns the tracked notifications, the deadline
@@ -196,11 +197,36 @@ Singleton {
   // this order, and the visual order is a second question answered separately.
   property var _tracked: []
   // Newest first, bounded, and one record per notification id - a replacement
-  // overwrites its entry rather than appending a second one. A record exists for
-  // as long as the notification does: it is written when the notification is
-  // admitted, refreshed on every content change, and only its `closedReason` is
-  // filled in when the notification closes.
+  // overwrites its entry rather than appending a second one. A record is
+  // written when the notification is admitted and refreshed on every content
+  // change, and it gets its `closedReason` when the notification closes.
+  // Manual handling (dismiss, activation, an action) removes it, so the list
+  // holds the session's automatic trail rather than what the user already
+  // answered.
   property var _history: []
+  // Epoch for consumers that key measured rows by history identity. The
+  // records are plain values, so every write replaces the whole array; a
+  // consumer's height table needs a stamp whenever the id sequence changes,
+  // which is what a tag replacement does in place.
+  property int historyRevision: 0
+
+  // The session history, newest first, as plain records. Exposed for the bar
+  // module's island; a record is a value and never a live Notification.
+  readonly property var history: root._history
+
+  // History records whose notification has closed. A record is written at
+  // admission, so `historyCount` also counts cards that are still up; the
+  // bell's dot is about what is no longer there, which is what `closedReason`
+  // distinguishes (0 while open, 1/2/3 once closed). Manual handling removes
+  // the record outright, so those never light the dot.
+  readonly property int settledHistoryCount: {
+    let n = 0
+    const rows = root._history
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i] && Number(rows[i].closedReason) > 0) n++
+    }
+    return n
+  }
 
   // The visual order the view draws: arrival order when the pile grows upward
   // toward a bottom bar, reversed when it grows downward from the top.
@@ -259,6 +285,11 @@ Singleton {
 
   readonly property int trackedCount: root._tracked.length
   readonly property int historyCount: root._history.length
+  // One availability rule for every Clear entry point. DND hides the history
+  // list, so clearing then would act on rows the user cannot see; both the
+  // island's button and the bar's right click bind to this instead of spelling
+  // the rule twice.
+  readonly property bool historyClearable: !root.dnd && root.historyCount > 0
   // The single global motion switch, wired at library level like
   // PanelCard/OverlayWindow so the card's Behaviors need not bind it.
   readonly property bool animationsEnabled: MotionPolicy.enabled
@@ -472,7 +503,9 @@ Singleton {
       // keeps its pin decision and therefore its slot. It drifts toward the
       // bar end on its own as transient cards above it leave.
       root._arm(entry)
-      root._publishHistory(snapshot)
+      // A manually handled entry is not in history any more, so a later content
+      // update must not write its row back.
+      if (!entry.historySuppressed) root._publishHistory(snapshot)
     }
     root._armDeadline()
     return snapshot
@@ -500,14 +533,42 @@ Singleton {
     root._armDeadline()
   }
 
-  // The one write to `_history`, shared by admission, refresh and close, so the
-  // three cannot disagree about the bound or the ordering. pushHistory owns the
-  // overwrite-by-id rule and the bound; this owns nothing else.
+  // True when the row identities are the same position for position. The
+  // revision is only for consumers whose measured heights are keyed by row
+  // identity; a content refresh or a `closedReason` update keeps the same ids
+  // and must not look like a new row set.
+  function _sameHistoryIds(a, b) {
+    if (a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) {
+      const left = a[i] ? String(a[i].id ?? "") : ""
+      const right = b[i] ? String(b[i].id ?? "") : ""
+      if (left !== right) return false
+    }
+    return true
+  }
+
+  // Every write to `_history` goes through here. The rows are plain values, so
+  // the array is replaced wholesale; the identity stamp is bumped only when
+  // the sequence actually moved.
+  function _commitHistory(next) {
+    const prev = root._history
+    root._history = next
+    if (!root._sameHistoryIds(prev, next)) root.historyRevision++
+  }
+
+  // The snapshot path shared by admission, refresh and close, so the three
+  // cannot disagree about the bound or the ordering. pushHistory owns the
+  // overwrite-by-id rule and the bound; _commitHistory owns the revision.
   function _publishHistory(snapshot) {
-    root._history = NotificationsLib.pushHistory(root._history, snapshot, root.historyLimit)
+    root._commitHistory(
+      NotificationsLib.pushHistory(root._history, snapshot, root.historyLimit))
   }
 
   function _remember(entry, reason) {
+    // The user already answered this notification (dismissed it, activated it,
+    // or ran one of its actions): its row is gone and its close must not bring
+    // it back.
+    if (!entry || entry.historySuppressed) return
     const snapshot = root._snapshotOf(entry)
     // NotificationCloseReason is 1-BASED: Expired 1, Dismissed 2,
     // CloseRequested 3. Zero is the "not closing" sentinel `close()` uses, and
@@ -894,12 +955,23 @@ Singleton {
     return entry.invokeAction(identifier)
   }
 
+  // A manual dismissal is the user answering a notification, so it is not
+  // history: suppress the close-time record and drop the row. Automatic closes
+  // (expiry, a sender's own close) still go through `_remember` and stay.
+  function _dismissManual(entry) {
+    if (!entry) return
+    entry.historySuppressed = true
+    const id = Number(entry.notifId)
+    root._dismiss(entry)
+    root.forgetHistory(id)
+  }
+
   // Dismiss one notification by id. A right click on a card and the `dismiss`
   // verb are this one call, so both are answered by the same handler.
   function dismiss(id): bool {
     const entry = root._entryById(id)
     if (!entry) return false
-    root._dismiss(entry)
+    root._dismissManual(entry)
     return true
   }
 
@@ -908,7 +980,7 @@ Singleton {
   // what they dismissed.
   function dismissAll(): int {
     const shown = root._shown()
-    for (let i = 0; i < shown.length; i++) root._dismiss(shown[i])
+    for (let i = 0; i < shown.length; i++) root._dismissManual(shown[i])
     return shown.length
   }
 
@@ -917,12 +989,63 @@ Singleton {
   // whether it emptied anything.
   function clear(): int {
     const all = root._tracked.slice()
-    for (let i = 0; i < all.length; i++) root._dismiss(all[i])
+    for (let i = 0; i < all.length; i++) root._dismissManual(all[i])
     return all.length
   }
 
   function clearHistory(): void {
-    root._history = []
+    // Clearing the log also retires the future record of every notification
+    // still tracked: a card that stays on screen must not write its row back
+    // when it closes, or the row the user just cleared reappears a few seconds
+    // later.
+    for (let i = 0; i < root._tracked.length; i++) {
+      const entry = root._tracked[i]
+      if (entry) entry.historySuppressed = true
+    }
+    root._commitHistory([])
+  }
+
+  // Forget one history record without touching a notification that is still
+  // alive. The island's row action goes through dismissHistory below; this is
+  // the half that only forgets, for a caller that has already closed the card.
+  function forgetHistory(id): bool {
+    const n = Number(id)
+    let found = false
+    const next = []
+    const rows = root._history
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i]
+      if (row && Number(row.id) === n) {
+        found = true
+        continue
+      }
+      next.push(row)
+    }
+    if (!found) return false
+    root._commitHistory(next)
+    return true
+  }
+
+  // Clear one history row. A record whose notification is still open is
+  // dismissed through the same manual path as a card click, so its close
+  // cannot republish the row after it was forgotten; a closed record only
+  // loses its row.
+  function dismissHistory(id): bool {
+    const n = Number(id)
+    if (root._entryById(n)) return root.dismiss(n)
+    return root.forgetHistory(n)
+  }
+
+  // A click that activates a notification is the user handling it: its history
+  // row goes now and a later content update or close will not write it back.
+  // Separate from `forgetHistory` because a row whose notification has already
+  // closed has no live entry left to suppress.
+  function markHandled(id): bool {
+    const n = Number(id)
+    const entry = root._entryById(n)
+    if (entry) entry.historySuppressed = true
+    const forgot = root.forgetHistory(n)
+    return entry !== null || forgot
   }
 
   function setDnd(on): bool {
@@ -1093,10 +1216,8 @@ Singleton {
       "notifications.dismiss.visible": function () { return ipc.dismissAll() },
       "notifications.dismiss.all": function () { return ipc.clear() },
       "notifications.dismiss.id": function (a) {
-        if (root.dismiss(a.id)) return { v: 1, ok: true }
-        return { v: 1, ok: false, error: {
-          code: "not-found", message: "no notification with id " + a.id
-        } }
+        if (root.dismiss(a.id)) return Protocol.ok(undefined)
+        return Protocol.error("not-found", "no notification with id " + a.id)
       },
       "notifications.status": function () { return ipc.status() },
       "notifications.ping": function () { return ipc.ping() }

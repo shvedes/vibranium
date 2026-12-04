@@ -81,6 +81,11 @@ QtObject {
   // not start an exit fade (the replacement is atomic, no flicker) - it only
   // frees the QML object.
   property bool superseded: false
+  // True once the user handled this notification by hand - a right-click
+  // dismiss, a left-click activation, an action, or a dismiss-all. Its history
+  // row is removed at that moment and the close handler must not write it back.
+  // Automatic expiry and sender-driven closes are not manual and stay.
+  property bool historySuppressed: false
   // The synchronous replace tag this entry carries, copied from the
   // notification's hints at admission and kept current on every content
   // change. "" when the sender sent none. Read by the controller's tag

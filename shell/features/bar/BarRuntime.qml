@@ -28,8 +28,10 @@ import qs.features.bar.modules.Weather
 import qs.features.bar.modules.Tray
 import qs.features.bar.modules.Printers
 import qs.features.bar.modules.NowPlaying
+import qs.features.bar.modules.Notifications
 import qs.features.bar.modules.Workspaces
 import qs.features.bar.modules.Downloader
+import "BarSlots.js" as Slots
 import "../../common/math/Range.js" as Range
 import "BarLib.js" as BarLib
 import "BarIpc.js" as BarIpc
@@ -307,27 +309,13 @@ Item {
   // slots in directly before the session button). General enablement
   // ordering without per-module special cases.
   property var _placeBefore: ({})
-  // Always-on slots: no settings toggle, kept in their zone at boot. Empty
-  // today - a slot listed here is force-enabled even when the user's file
-  // predates it, which is also what makes it undisableable.
-  property var _permanent: ({})
-  // Slot ids that carry no toggle but are not part of _permanent: they are
-  // always enabled without being force-enabled at boot. Held as data so the
-  // layout normalizer (a pure library) never names a module itself.
-  readonly property var _alwaysOnIds: ["workspaces"]
-  // Slot ids no registry entry serves. The "microphone" id is carried by
-  // older default layouts but no registry slot serves it; it is dropped
-  // on every write so an upgraded file heals instead of leaking a dead
-  // entry. See _normalizeLayout for why an id is on this list.
-  readonly property var _staleSlotIds: ["microphone"]
-  // Old persisted slot ids and their current names. The island module was
-  // renamed from VideoDownloader to Downloader; the layout key is the only
-  // thing that still carries the old name in a user's file.
-  readonly property var _renamedSlotIds: ({ videoDownloader: "downloader" })
-  // Pinned slots: map of slot id -> zone it is pinned to. A pinned slot is
-  // non-rearrangeable and always resolves to the end of its pinned zone.
-  // Empty today: session and tray are ordinary draggable slots.
-  property var _pinned: ({})
+  // Shared static slot facts. See BarSlots.js: the resident control writes
+  // layout from the same table this runtime renders.
+  property var _permanent: Slots.permanent
+  readonly property var _alwaysOnIds: Slots.alwaysOn
+  readonly property var _staleSlotIds: Slots.stale
+  readonly property var _renamedSlotIds: Slots.renamed
+  property var _pinned: Slots.pinned
 
   function isGroup(id) {
     return BarLib.isGroup(root._groups, id)
@@ -1082,12 +1070,12 @@ Item {
     root._ipcMeta = meta
     // Every registered id is a standalone layout slot; there are no group
     // members to expand, so the layout holds exactly the ids below.
-    root._components = { workspaces: workspacesComp, privacy: privacyComp, clock: clockComp, weather: weatherComp, keyboardLayout: keyboardLayoutComp, bluetooth: bluetoothComp, battery: batteryComp, network: networkComp, printers: printersComp, powerProfile: powerProfileComp, systemUpdates: systemUpdatesComp, colorPicker: colorPickerComp, nightLight: nightLightComp, nowPlaying: nowPlayingComp, volume: volumeComp, session: sessionComp, tray: trayComp, downloader: downloaderComp }
+    root._components = { workspaces: workspacesComp, privacy: privacyComp, clock: clockComp, weather: weatherComp, keyboardLayout: keyboardLayoutComp, bluetooth: bluetoothComp, battery: batteryComp, network: networkComp, printers: printersComp, powerProfile: powerProfileComp, systemUpdates: systemUpdatesComp, colorPicker: colorPickerComp, nightLight: nightLightComp, nowPlaying: nowPlayingComp, notifications: notificationsComp, volume: volumeComp, session: sessionComp, tray: trayComp, downloader: downloaderComp }
     // Tray and session are independent slots. The tray owns its chevron
     // trigger and slides leftward from wherever the user puts it; the power
     // button is a plain module with no coupling to it.
     root._groups = ({})
-    root._zones = { workspaces: "left", privacy: "right", clock: "center", weather: "right", keyboardLayout: "right", bluetooth: "right", battery: "right", network: "right", printers: "right", powerProfile: "right", systemUpdates: "right", colorPicker: "right", nightLight: "right", nowPlaying: "right", volume: "right", session: "right", tray: "right", downloader: "right" }
+    root._zones = Slots.zones
     // Right-zone default order: the keyboard layout indicator, bluetooth,
     // battery and the network module join the zone ahead of the session
     // button, in toggle order - bluetooth and battery slot in directly before
@@ -1095,15 +1083,12 @@ Item {
     // the shipped layout keeps it at the far left of the group. Privacy
     // is a right-zone launcher because the dots live on the overlay, and
     // anchors on `battery` to sit where the default layout puts it.
-    root._placeBefore = { tray: "keyboardLayout", privacy: "battery", weather: "session", keyboardLayout: "session", bluetooth: "network", battery: "network", network: "volume", printers: "session", downloader: "powerProfile", powerProfile: "session", systemUpdates: "session", colorPicker: "session", nightLight: "session", nowPlaying: "session", volume: "session" }
-    // Empty: every static slot is toggleable today. The map stays because
-    // BarLib.normalizeLayout takes it as an input, and it is where a future
-    // always-on slot (one the user may not switch off) is declared.
-    root._permanent = ({})
+    root._placeBefore = Slots.placeBefore
     // No reserved corners: every layout slot, session and tray included, is
-    // draggable and may be dropped in any zone. The map stays because the
-    // layout library takes it as an input; nothing is pinned today.
-    root._pinned = ({})
+    // draggable and may be dropped in any zone. The shared map stays because
+    // the layout library takes it as an input; nothing is pinned today.
+    root._permanent = Slots.permanent
+    root._pinned = Slots.pinned
     // `found` for the static catalog. One call per slot, which is also one
     // call per rendered module now that every id owns its own slot.
     //
@@ -1274,6 +1259,14 @@ Item {
     id: updateComp
 
     Update {}
+  }
+
+  // Notification bell: the daemon owns history and DND; the module and its
+  // island only read them and forward the pointer actions.
+  Component {
+    id: notificationsComp
+
+    Notifications {}
   }
 
   Component {
@@ -1521,7 +1514,7 @@ Item {
   // with a consumer outside the bar has no business on the list. A slot that is
   // not gated still resolves normally - _gateResolve answers false and the
   // loader builds the module off _components either way.
-  readonly property var _gatedIds: ["systemUpdates", "printers"]
+  readonly property var _gatedIds: Slots.gated
 
   function _isGated(id) {
     return root._gatedIds.indexOf(id) >= 0

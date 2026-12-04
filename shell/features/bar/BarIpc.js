@@ -38,6 +38,7 @@ var metadata = {
   colorPicker: { prettyName: "Color picker", description: "Pick colors and revisit samples", hasIsland: true },
   nightLight: { prettyName: "Night light", description: "Toggle warm color temperature", hasIsland: false },
   nowPlaying: { prettyName: "Now playing", description: "Media controls and track info", hasIsland: true },
+  notifications: { prettyName: "Notifications", description: "Notification history and do-not-disturb", hasIsland: true },
   volume: { prettyName: "Volume", description: "Output and microphone levels", hasIsland: true },
   session: { prettyName: "Session", description: "Open the session power menu", hasIsland: false },
   tray: { prettyName: "System tray", description: "Status notifier items", hasIsland: false },

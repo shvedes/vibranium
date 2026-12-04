@@ -6,6 +6,7 @@ import qs.common
 import qs.features.lyrics
 import "../BarLib.js" as BarLib
 import "../BarIpc.js" as BarIpc
+import "../BarSlots.js" as Slots
 import "../../../common/text/IpcCatalog.js" as Catalog
 
 // The resident half of the bar. It owns the persisted demand for the bar
@@ -120,31 +121,20 @@ Singleton {
 
   // --- static slot table ----------------------------------------------------
   //
-  // The single data table for slot ids, zones, default order and the always-on,
-  // stale, fixed and migration rules. The visual runtime maps these ids to
-  // components; everything that writes persisted layout data uses this table
-  // through the same normalization path.
-  readonly property var _zones: ({
-    workspaces: "left", privacy: "right", clock: "center", weather: "right",
-    keyboardLayout: "right", bluetooth: "right", battery: "right",
-    network: "right", printers: "right", powerProfile: "right",
-    systemUpdates: "right", colorPicker: "right", nightLight: "right",
-    nowPlaying: "right", volume: "right", session: "right", tray: "right",
-    downloader: "right"
-  })
-  readonly property var _placeBefore: ({
-    tray: "keyboardLayout", privacy: "battery", weather: "session",
-    keyboardLayout: "session", bluetooth: "network", battery: "network",
-    network: "volume", printers: "session", downloader: "powerProfile",
-    powerProfile: "session", systemUpdates: "session", colorPicker: "session",
-    nightLight: "session", nowPlaying: "session", volume: "session"
-  })
-  readonly property var _permanent: ({})
-  readonly property var _pinned: ({})
-  readonly property var _alwaysOnIds: ["workspaces"]
-  readonly property var _staleSlotIds: ["microphone"]
-  readonly property var _renamedSlotIds: ({ videoDownloader: "downloader" })
-  readonly property var _gatedIds: ["systemUpdates", "printers"]
+  // The shared static slot table (BarSlots.js) is the single source for slot
+  // ids, zones, default order and the always-on, stale, fixed and migration
+  // rules. The visual runtime maps these ids to components and writes its
+  // layout through the same facts; neither side may grow a private copy.
+  readonly property var _zones: Slots.zones
+  readonly property var _placeBefore: Slots.placeBefore
+  readonly property var _permanent: Slots.permanent
+  readonly property var _pinned: Slots.pinned
+  readonly property var _alwaysOnIds: Slots.alwaysOn
+  readonly property var _staleSlotIds: Slots.stale
+  readonly property var _renamedSlotIds: Slots.renamed
+  readonly property var _gatedIds: Slots.gated
+  // Service-registered slots are runtime facts, not static layout facts; the
+  // runtime answers them from its component map.
   readonly property var _ownedIds: ["readingMode", "recording", "timer", "caffeine", "update"]
 
   function _isOwned(id) { return root._ownedIds.indexOf(id) >= 0 }
