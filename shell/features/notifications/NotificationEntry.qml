@@ -60,6 +60,14 @@ QtObject {
   // the entry when the fade lands, which is what lets the rest of the pile
   // slide into the gap instead of jumping.
   property bool leaving: false
+
+  // An entry can close without a card or an opacity change to finish its exit.
+  property Timer exitFallback: Timer {
+    interval: Notifications.exitFallbackMs
+    running: root.leaving
+    onTriggered: Notifications.noteExitDone(root)
+  }
+
   // True once the card is half-way through its exit fade and has given its slot
   // back to the pile while it finishes disappearing. The layout walk stops
   // counting this entry's height at that edge, so the cards after it glide into
