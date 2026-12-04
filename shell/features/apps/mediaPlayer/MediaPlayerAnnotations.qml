@@ -42,6 +42,11 @@ Item {
   property real photoHeight: root.docHeight
   property string blurPlateSource: ""
   property real blurPlateK: 1
+  // True while the ordered compositor has painted a frame that replaces the
+  // ordinary photo + ink layers. Kept separate from the canvas's own visible
+  // flag: a Canvas that is invisible does not paint, so the surface has to be
+  // visible (and transparent until ready) for the first frame to exist at all.
+  property bool composited: false
 
   // History is the committed document. The eraser carries its own draft
   // until release, so cancelling a drag simply drops that projection.
@@ -82,7 +87,7 @@ Item {
   readonly property bool hasBlur: root.blurRects.length > 0
   readonly property bool orderedBlur: root.photoSource.toString() !== ""
     && root._blurFollowsInk(root.strokes, root.preview)
-  readonly property bool compositedPhotoReady: orderedInk.visible
+  readonly property bool compositedPhotoReady: root.visible && root.composited
   readonly property bool exportOrderedBlur: root._blurFollowsInk(root._committed, null)
 
   readonly property real displayW: root.docWidth * root.viewScale
@@ -118,7 +123,7 @@ Item {
     scale: root.viewScale
     transformOrigin: Item.TopLeft
     clip: true
-    visible: !orderedInk.visible && root.blurPlateSource !== ""
+    visible: !root.composited && root.blurPlateSource !== ""
       && (root.blurRects.length > 0 || root.previewBlurRect !== null)
 
     Repeater {
@@ -204,14 +209,24 @@ Item {
     }
   }
 
-  InkLayer { marks: orderedInk.visible ? [] : root.strokes.filter(stroke => stroke.tool !== "blur") }
-  InkLayer { draft: orderedInk.visible || root.preview?.tool === "blur" ? null : root.preview }
+  InkLayer { marks: root.composited ? [] : root.strokes.filter(stroke => stroke.tool !== "blur") }
+  InkLayer { draft: root.composited || root.preview?.tool === "blur" ? null : root.preview }
 
   Canvas {
     id: orderedInk
 
     readonly property real rasterScale: Math.min(1, 960 / root._longEdge)
     readonly property url source: root.orderedBlur ? root.photoSource : ""
+    // The cached pixels are a crop of one exact source rectangle. Every input
+    // to that cache has to invalidate it, not only the canvas's rounded size:
+    // a crop restored at the same extent but a different origin changes no
+    // width, yet must not keep the old pixels under the new frame.
+    readonly property real documentWidth: root.docWidth
+    readonly property real documentHeight: root.docHeight
+    readonly property real documentOffsetX: root.docOffsetX
+    readonly property real documentOffsetY: root.docOffsetY
+    readonly property real documentPhotoWidth: root.photoWidth
+    readonly property real documentPhotoHeight: root.photoHeight
     property url loadedSource
     property var committedPixels: null
     readonly property var history: root.strokes
@@ -223,7 +238,10 @@ Item {
       xScale: root.displayW / orderedInk.width
       yScale: root.displayH / orderedInk.height
     }
-    visible: false
+    // Visible so the first paint can run; opacity keeps it out of the picture
+    // until that paint has actually replaced the ordinary layers.
+    visible: root.visible
+    opacity: root.composited ? 1 : 0
     contextType: "2d"
 
     function repaint() {
@@ -237,15 +255,22 @@ Item {
 
     onSourceChanged: {
       committedPixels = null
+      root.composited = false
       if (String(loadedSource) !== "") unloadImage(loadedSource)
       loadedSource = source
-      visible = false
       if (available && String(source) !== "") loadImage(source)
     }
     onAvailableChanged: {
       if (available && String(source) !== "") loadImage(source)
     }
+    onVisibleChanged: repaint()
     onImageLoaded: repaint()
+    onDocumentWidthChanged: invalidateComposition()
+    onDocumentHeightChanged: invalidateComposition()
+    onDocumentOffsetXChanged: invalidateComposition()
+    onDocumentOffsetYChanged: invalidateComposition()
+    onDocumentPhotoWidthChanged: invalidateComposition()
+    onDocumentPhotoHeightChanged: invalidateComposition()
     onWidthChanged: invalidateComposition()
     onHeightChanged: invalidateComposition()
     onHistoryChanged: invalidateComposition()
@@ -254,6 +279,7 @@ Item {
     onPaint: {
       if (String(source) === "" || !isImageLoaded(source)) return
       const ctx = getContext("2d")
+      if (ctx === null) return
       const sx = width / root.docWidth
       const sy = height / root.docHeight
       ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -269,7 +295,7 @@ Item {
         ctx.setTransform(sx, 0, 0, sy, 0, 0)
       }
       if (draft !== null) root._paintOrdered(ctx, [draft], sx, sy, 0)
-      visible = true
+      root.composited = true
     }
   }
 
@@ -687,6 +713,7 @@ Item {
     onAccepted: root._finishText(true)
     onVisibleChanged: {
       if (visible) forceActiveFocus()
+      else focus = false
     }
     Keys.onEscapePressed: function(event) {
       event.accepted = true

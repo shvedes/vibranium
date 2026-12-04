@@ -197,8 +197,8 @@ Item {
       || player.playbackState === MM.MediaPlayer.PausedState)))
   property real controlsReveal: root.controlsShown ? 1 : 0
   // The inset is animated rather than switched with `autoHideControls`: a
-  // mode change used to move the video a whole bar height in one frame, which
-  // read as a jump next to every other tween in the viewer.
+  // bare mode change moves the video a whole bar height in one frame, which
+  // reads as a jump next to every other tween in the viewer.
   property real controlsReservation: !root.autoHideControls && root.chromeAllowed ? 1 : 0
   readonly property real controlsInset: controls.height * root.controlsReservation
   readonly property real transportHoverHeight: root.chromeAllowed ? Math.max(28, controls.height) : 0
@@ -228,10 +228,10 @@ Item {
 
   Behavior on controlsReveal {
     enabled: MotionPolicy.enabled
-    // The reveal is a deliberate arrival, not a press response: the bar used
-    // to appear at the 120ms press beat, which read as a pop beside the rest
-    // of the viewer. The inset shares the clock so the picture does not slide
-    // out from under a bar that is still arriving.
+    // The reveal is a deliberate arrival, not a press response: the bar
+    // arrives on the viewer's own beat instead of a short press pop. The inset
+    // shares the clock so the picture does not slide out from under a bar that
+    // is still arriving.
     Glide { duration: MotionPolicy.duration(Ui.slowMs) }
   }
   Behavior on controlsReservation {
@@ -369,9 +369,15 @@ Item {
     stderr: StdioCollector {}
     onExited: {
       // A process that started for the previous file must not paste its cover
-      // over the one the user just opened.
+      // over the one the user just opened. If it did finish, its cover is an
+      // orphan this player will never show: retire it here rather than leaving
+      // one JPEG per fast source change in the runtime directory.
       if (artworkProbe.seq !== root._artworkSeq
-          || root._artworkSource !== root.previewPath || !root.audioOnly) return
+          || root._artworkSource !== root.previewPath || !root.audioOnly) {
+        const stale = String(artworkOut.text ?? "").trim()
+        if (stale !== "" && stale !== root.artworkPath) Exec.rm(stale)
+        return
+      }
       const path = String(artworkOut.text ?? "").trim()
       root.artworkPath = path
       // The cache directory can contain spaces or URL-reserved characters;
@@ -531,6 +537,12 @@ Item {
   Component.onCompleted: {
     root._audioSet = AudioNodes.observeSet("mediaPlayer/video")
     root.applyVolume()
+    // The eraser is only meaningful while ink exists. A preference saved
+    // after erasing the last stroke would otherwise open on a disabled tool.
+    if (root.markupTool === "eraser" && !videoMarkup.hasInk) {
+      root.markupTool = "brush"
+      root.saveMarkupPreferences()
+    }
   }
   Component.onDestruction: {
     pulseRetry.stop()
@@ -558,9 +570,9 @@ Item {
       player.pause()
       return
     }
-    // A play request is valid while the source is still loading. Gating this
-    // on `ready` used to make the button inert on files whose hasAudio /
-    // hasVideo flags had not landed yet even though the backend would play.
+    // A play request is valid while the source is still loading. Gating it
+    // on `ready` makes the button inert on files whose hasAudio / hasVideo
+    // flags have not landed yet even though the backend would play.
     if (player.error !== MM.MediaPlayer.NoError
         || player.mediaStatus === MM.MediaPlayer.InvalidMedia) return
     const restart = root.videoEnded
@@ -648,6 +660,22 @@ Item {
     return root.clock(ms) + "." + String(ms % 1000).padStart(3, "0")
   }
 
+  // A popover anchor in the player's own coordinates. `mapToItem()` is a C++
+  // helper, so a binding that calls it does not see the x/y reads inside and
+  // keeps its first point when the lane moves. Summing the live offsets makes
+  // the anchor follow a resize and the controls' own layout.
+  function _controlsPoint(item, x, y) {
+    let px = x
+    let py = y
+    let node = item
+    while (node !== null && node !== undefined && node !== controls) {
+      px += node.x
+      py += node.y
+      node = node.parent
+    }
+    return Qt.point(controls.x + px, controls.y + py)
+  }
+
   function cycleSpeed(direction) {
     const step = direction < 0 ? -1 : 1
     const index = root.speeds.indexOf(player.playbackRate)
@@ -731,6 +759,21 @@ Item {
     root.videoPanY = 0
   }
 
+  // Reset view returns the whole transform, including the turn the rotate
+  // control reports through `videoViewModified`. Taking the nearest upright
+  // angle keeps the reset from spinning the long way around.
+  function resetVideoTransform() {
+    const angle = root.videoRotationShown
+    const normalized = ((angle % 360) + 360) % 360
+    if (normalized !== 0) {
+      const down = angle - normalized
+      const up = down + 360
+      root._rotationTurn = (angle - down <= up - angle) ? down : up
+      root.videoRotationShown = root._rotationTurn
+    }
+    root.resetVideoView()
+  }
+
   function rotateVideo(direction) {
     if (root.trimOpen || !root.hasVideo) return
     // Keep an unwrapped turn counter: 270° -> 0° must still animate forwards
@@ -758,17 +801,26 @@ Item {
     root._artworkSource = root.previewPath
     root.artworkPath = ""
     root.artworkUrl = ""
-    const out = root._artworkDir + "/vb-artwork-" + Quickshell.processId + "-" + Date.now() + ".jpg"
+    // The sequence is part of the name, not only the guard: two sources picked
+    // inside the same millisecond would otherwise share an output path and the
+    // loser could overwrite or delete the winner's cover.
+    const seq = ++root._artworkSeq
+    const out = root._artworkDir + "/vb-artwork-" + Quickshell.processId + "-"
+      + Date.now() + "-" + seq + ".jpg"
     const script = [
       'old=$1',
       'src=$2',
       'out=$3',
       '[ -z "$old" ] || rm -f -- "$old"',
+      // A probe killed by a source change may have a partially written JPEG
+      // behind it. The trap owns that file on every exit; success disarms it
+      // just before publishing the path.
+      "trap 'rm -f -- \"$out\"' EXIT",
       'if ffmpeg -nostdin -loglevel error -y -i "$src" -map 0:v:0 -frames:v 1 \\',
       '  -vf "scale=768:768:force_original_aspect_ratio=decrease" -c:v mjpeg -q:v 4 \\',
-      '  -an -sn -dn "$out" 2>/dev/null; then printf "%s" "$out"; else rm -f -- "$out"; fi'
+      '  -an -sn -dn "$out" 2>/dev/null; then trap - EXIT; printf "%s" "$out"; else rm -f -- "$out"; fi'
     ].join("\n")
-    artworkProbe.seq = ++root._artworkSeq
+    artworkProbe.seq = seq
     artworkProbe.command = ["timeout", "8s", "sh", "-c", script, "art", old, root.previewPath, out]
     artworkProbe.running = true
   }
@@ -1018,6 +1070,13 @@ Item {
     lyricsProbe.running = false
     frameRateProbe.running = false
     artworkProbe.running = false
+    // The previous cover belongs to the previous source and this player is
+    // about to be reused. Retire it now rather than keeping a runtime JPEG per
+    // file until the window closes.
+    if (root.artworkPath !== "") {
+      Exec.rm(root.artworkPath)
+      root.artworkPath = ""
+    }
     root.artworkUrl = ""
     root._artworkSource = ""
     // The player keeps one sink across files, but a re-open can recreate it;
@@ -1054,6 +1113,18 @@ Item {
   }
   onLyricsIndexChanged: {
     if (root.lyricsSynced) Qt.callLater(root._followLyrics)
+  }
+  Connections {
+    target: videoMarkup
+    // Erasing the last mark removes the eraser's only subject. Switching the
+    // selected tool back to the brush here keeps the panel's lit tool and the
+    // surface's active tool one fact; the old surface-level fallback changed
+    // to the eraser the instant a new brush stroke created the first mark.
+    function onHasInkChanged() {
+      if (root.markupTool !== "eraser" || videoMarkup.hasInk) return
+      root.markupTool = "brush"
+      root.saveMarkupPreferences()
+    }
   }
   onAudioOnlyChanged: {
     if (root.audioOnly) {
@@ -1256,7 +1327,13 @@ Item {
       active: root.canGrade && output.contentRect.width > 0
         && output.contentRect.height > 0
         && (output.contentRect.width < output.width - 1
-          || output.contentRect.height < output.height - 1)
+          || output.contentRect.height < output.height - 1
+          // A non-square picture turned 90 degrees leaves the same bare bars
+          // even when it fills the frame unrotated. Without this term the
+          // backdrop retired on the first turn and exposed the window behind
+          // the picture.
+          || (Math.abs(((root.videoRotationShown % 180) + 180) % 180) > 0.01
+            && Math.abs(output.contentRect.width - output.contentRect.height) > 1))
 
       sourceComponent: Item {
         id: backdrop
@@ -1347,7 +1424,7 @@ Item {
         centerY: output.contentRect.y + output.contentRect.height / 2
         viewScale: docWidth > 0 ? output.contentRect.width / docWidth : 1
         interactive: adjustDock.enabled && !root.trimOpen
-        tool: root.markupTool === "eraser" && !hasInk ? "brush" : root.markupTool
+        tool: root.markupTool
         ink: root.markupInk
         penWidth: root.markupWidth
         fontSize: root.markupFontSize
@@ -2169,8 +2246,8 @@ Item {
   TimelinePreview {
     id: seekPreview
     parent: transportOverlays
-    anchorX: seek.mapToItem(root, seek.hoverX, 0).x
-    anchorY: controls.y + seek.mapToItem(controls, 0, 0).y
+    anchorX: root._controlsPoint(seek, seek.hoverX, 0).x
+    anchorY: root._controlsPoint(seek, 0, 0).y
     visible: root.hasVideo && seek.hovered && seek.pointerMoved
       && seek.interactive && !seek.busy && root.controlsShown && seekSlot.reveal > 0.9
     z: 20
@@ -2185,8 +2262,8 @@ Item {
   TimelinePreview {
     id: trimPreview
     parent: transportOverlays
-    anchorX: trimBar.mapToItem(root, trimBar.activeX, 0).x
-    anchorY: controls.y + trimBar.mapToItem(controls, 0, 0).y
+    anchorX: root._controlsPoint(trimBar, trimBar.activeX, 0).x
+    anchorY: root._controlsPoint(trimBar, 0, 0).y
     readonly property bool held: root.trimOpen && trimBar.dragging !== ""
     visible: held && root.hasVideo && root.controlsShown
     z: 20

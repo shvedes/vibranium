@@ -78,6 +78,10 @@ Item {
 
   onRequestKeyChanged: { if (!root.stripMode) root.refresh() }
   onWindowKeyChanged: { if (root.stripMode) root.refresh() }
+  // A parent can bind the queue after construction. Without this edge the
+  // first request made while the queue was still null is never repeated, so
+  // the preview stays blank even though its consumer is visible.
+  onQueueChanged: { if (root.requested) root.refresh() }
   onRequestedChanged: {
     if (!root.requested) {
       // A card that left the viewport is not a request any more: drop the

@@ -26,6 +26,12 @@ Rectangle {
   // the old groups cannot be shown as if they described this file, and an
   // empty skeleton table is noise where a single sentence is enough.
   readonly property var groups: root.info !== null ? Info.sections(root.info) : []
+  // The dock keeps this panel mounted behind an animated clip. `visible` on
+  // the panel stays true in that state, so the marquee and the row delegates
+  // would keep working while the rail is fully off screen. Follow the parent
+  // dock's own visibility instead.
+  readonly property bool onScreen: root.visible
+    && (root.parent === null || root.parent.visible === true)
 
   // The dock clamps wheel input and forwards it here. Keeping the scroll
   // position on the Flickable (instead of duplicating it in the window) lets
@@ -111,7 +117,7 @@ Rectangle {
       ScrollLabel {
         width: parent.width
         height: implicitHeight
-        scrolling: root.visible
+        scrolling: root.onScreen
         text: root.fileName === "" ? "No file" : root.fileName
         textFormat: Text.PlainText
         color: Ui.solid("foreground_0")
@@ -210,7 +216,7 @@ Rectangle {
       }
 
       Repeater {
-        model: root.visible ? root.groups : null
+        model: root.onScreen ? root.groups : null
 
         delegate: Column {
           id: group

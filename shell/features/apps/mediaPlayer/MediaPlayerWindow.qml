@@ -35,13 +35,11 @@ import "../../../common/math/Range.js" as Range
 // be, because a picture viewer that the compositor does not list is a picture
 // viewer nobody can raise, move or switch to.
 //
-// The chrome is the source's own and is kept as it is: an ambient gradient on
-// the window ground, two translucent bars sampled out of the picture behind
-// them, and the viewer's own flat buttons. What changed in the port is where
-// the values come from, not what the window looks like - the source's private
-// `theme` object is gone and every color, and every font family, is a shell
-// token, so the window follows a palette change without this file being read
-// again.
+// The chrome is an ambient gradient on the window ground, two translucent
+// bars sampled out of the picture behind them, and the viewer's own flat
+// buttons. Every color and font family is a shell token rather than a private
+// theme object, so the window follows a palette change without this file
+// being read again.
 //
 // The root object is a holder, not the window, and that is not decoration. Qt
 // builds a `Window` created inside a QQuickItem as a rendered surface inside
@@ -295,11 +293,18 @@ QtObject {
     ? root.folderModel.get(root.currentIndex, "fileSize") : 0)
   readonly property string filePositionText: root.annotateSession ? ""
     : Meta.position(root.currentIndex, root.folderModel.count)
+  // One source-size answer for both the fit and the status bar. Image's
+  // `sourceSize` is the requested decode size, not the landed one: for a
+  // raster decoded at natural size it stays 0, so reading it here blanked the
+  // resolution exactly where `img.sourceW/H` already had the fallback rule.
+  // The extent is only true once a decoder has said so; `sourceW/H` themselves
+  // fall back to 1 so the fit stays finite, which must not print as "1x1".
+  readonly property bool _sourceSized: root.isVector
+    ? vectorProbe.implicitWidth > 0 && vectorProbe.implicitHeight > 0
+    : img.status === Image.Ready
   readonly property string dimensionsText: root.isMedia
     ? Meta.dimensions(videoPlayback.item?.frameSize.width, videoPlayback.item?.frameSize.height)
-    : Meta.dimensions(
-    root.isVector ? vectorProbe.implicitWidth : img.sourceSize.width,
-    root.isVector ? vectorProbe.implicitHeight : img.sourceSize.height)
+    : root._sourceSized ? Meta.dimensions(img.sourceW, img.sourceH) : ""
 
   // View transform. `fitToWindow` is the mode and `zoomFactor` is what it
   // overrides: dragging an image breaks the fit at the current scale, so a pan
@@ -539,7 +544,8 @@ QtObject {
   function beginAnnotation(url, savePath, flowId) {
     const id = Number(flowId)
     const path = root.pathOf(root._normalizeInput(url))
-    if (!(id > 0) || path === "" || Meta.isMedia(path) || root._destroying || root.exportBusy) return false
+    if (!(id > 0) || path === "" || Meta.isMedia(path) || root._destroying
+        || root.exportBusy || root.copyBusy) return false
     if (root.annotateSession) {
       if (root.annotateFlowId === id) return false
       root._finishAnnotation("")
@@ -838,33 +844,43 @@ QtObject {
     if (typeof blurPlateTimer !== "undefined") blurPlateTimer.restart()
   }
 
+  // A wait armed by _startExport owns the busy state until the plate lands.
+  // Every way the plate can fail must land here: releasing the wait without
+  // this would leave Save or Copy spinning forever, and the close prompt that
+  // asked for the save would never return.
+  function _failBlurExport(message, waiting) {
+    const target = waiting === undefined ? root._blurWaitExport : String(waiting)
+    if (target === "") return false
+    root._blurWaitExport = ""
+    root._blurPlatePending = false
+    root.exportBusy = false
+    const closeAfter = root._closeAfterSave
+    const homeAfter = root._homeAfterSave
+    root._closeAfterSave = false
+    root._homeAfterSave = false
+    if (root._copyAfterExport) {
+      root._copyAfterExport = false
+      root.copyBusy = false
+      Exec.notify("Media Player", "Could not copy the edited image", {
+        app: "Media Player", replaceId: 7, timeoutMs: 3000
+      })
+    } else {
+      Exec.notify("Media Player", message, {
+        app: "Media Player", replaceId: 7, timeoutMs: 3000
+      })
+    }
+    if (closeAfter) root._requestClosePrompt()
+    else if (homeAfter) {
+      root._homePending = true
+      root.dialogMode = "close"
+    }
+    return true
+  }
+
   function _retryBlurPlate() {
     if (root._blurPlateTries >= 20) {
       root._blurPlatePending = false
-      if (root._blurWaitExport !== "") {
-        root._blurWaitExport = ""
-        root.exportBusy = false
-        const closeAfter = root._closeAfterSave
-        root._closeAfterSave = false
-        if (root._copyAfterExport) {
-          root._copyAfterExport = false
-          root.copyBusy = false
-          Exec.notify("Media Player", "Could not copy the edited image", {
-            app: "Media Player", replaceId: 7, timeoutMs: 3000
-          })
-          if (closeAfter) root._requestClosePrompt()
-          return
-        }
-        Exec.notify("Media Player", "Could not save: blur layer unavailable", {
-          app: "Media Player", replaceId: 7, timeoutMs: 3000
-        })
-        if (closeAfter) root._requestClosePrompt()
-        else if (root._homeAfterSave) {
-          root._homeAfterSave = false
-          root._homePending = true
-          root.dialogMode = "close"
-        }
-      }
+      root._failBlurExport("Could not save: blur layer unavailable")
       return
     }
     root._blurPlateTries++
@@ -872,10 +888,20 @@ QtObject {
   }
 
   function _grabBlurPlate() {
-    if (root._destroying || root._blurPlatePending || root._blurPlateDone
-      || root.blurPlateW < 16 || root.blurPlateH < 16) return
+    if (root._destroying || root._blurPlatePending || root._blurPlateDone) return
     if (!root.editMode && root._blurWaitExport === "") return
-    if (typeof blurSource === "undefined" || typeof blurPlate === "undefined") return
+    // A blur narrower than the effect's useful kernel cannot make a plate at
+    // all. Retrying cannot change that, so an export waiting on one has to
+    // fail now instead of holding the busy state through twenty timer ticks.
+    if (root.blurPlateW < 16 || root.blurPlateH < 16) {
+      root._blurPlatePending = false
+      root._failBlurExport("Could not save: image is too small to blur")
+      return
+    }
+    if (typeof blurSource === "undefined" || typeof blurPlate === "undefined") {
+      root._failBlurExport("Could not save the edited image")
+      return
+    }
     if (blurSource.status !== Image.Ready
       || blurSource.sourceSize.width !== root.blurPlateW
       || blurSource.sourceSize.height !== root.blurPlateH) {
@@ -909,31 +935,18 @@ QtObject {
         root._blurWaitExport = ""
         root.exportBusy = false
         if (root._startExport(target)) return
-        // The plate is ready but the export could not start. Clear the busy
-        // state the wait installed instead of leaving Copy or Save stuck.
-        const closeAfter = root._closeAfterSave
-        const homeAfter = root._homeAfterSave
-        root._closeAfterSave = false
-        root._homeAfterSave = false
-        if (root._copyAfterExport) {
-          root._copyAfterExport = false
-          root.copyBusy = false
-          Exec.notify("Media Player", "Could not copy the edited image", {
-            app: "Media Player", replaceId: 7, timeoutMs: 3000
-          })
-        } else {
-          Exec.notify("Media Player", "Could not save the edited image", {
-            app: "Media Player", replaceId: 7, timeoutMs: 3000
-          })
-        }
-        if (closeAfter) root._requestClosePrompt()
-        else if (homeAfter) {
-          root._homePending = true
-          root.dialogMode = "close"
-        }
+        // The plate is ready but the export could not start. The failure
+        // path still owns the wait's busy state and the close prompt.
+        root._failBlurExport("Could not save the edited image", target)
       }
     }, Qt.size(root.blurPlateW, root.blurPlateH))
-    if (!grabbed) root._retryBlurPlate()
+    if (!grabbed) {
+      // The grab never started, so no completion is coming. Release the
+      // pending slot before arming the retry; otherwise the guard at the top
+      // of this function swallows every later attempt.
+      root._blurPlatePending = false
+      root._retryBlurPlate()
+    }
   }
 
   property bool exportBusy: false
@@ -1111,9 +1124,10 @@ QtObject {
   function _noteRecent() {
     // A folder opened from the welcome is a browsing session: the first frame
     // and every neighbour the arrows or the strip visit belong to that
-    // folder, not to the welcome's one-file-per-thumbnail shelf. A screenshot
-    // annotation is a capture flow, not a picture the user chose to reopen.
-    if (root._folderSession || root.annotateSession) return
+    // folder, not to the welcome's one-file-per-thumbnail shelf. A slideshow
+    // is the same kind of session on a timer, and a screenshot annotation is a
+    // capture flow, not a picture the user chose to reopen.
+    if (root._folderSession || root.slideActive || root.annotateSession) return
     const path = root.currentPath
     if (path === "") return
     // Pasted pictures and other working files live under the runtime dir and
@@ -1450,8 +1464,15 @@ QtObject {
       : (root._usingSecondListing ? firstListing : secondListing)
     const request = { dir, model, url, slideshow }
     root._folderRequest = request
-    if (String(model.folder) !== url) model.folder = url
-    root._settleFolderRequest(request)
+    // A listing already aimed at this folder has no load edge left to wait
+    // for. A listing that has to change folders does: settle on its Ready or
+    // count edge, never on the status the outgoing folder happened to leave
+    // behind.
+    if (String(model.folder) === url) {
+      root._settleFolderRequest(request)
+      return
+    }
+    model.folder = url
   }
 
   function _settleFolderRequest(request) {
@@ -2270,6 +2291,9 @@ QtObject {
     onCountChanged: {
       if (listing === root.folderModel && status === FolderListModel.Ready)
         root._syncCurrentIndex()
+      const request = root._folderRequest
+      if (request?.model === listing)
+        Qt.callLater(root._settleFolderRequest, request)
     }
   }
 
@@ -2380,21 +2404,19 @@ QtObject {
       && path === root._pasteSource
     root._resetBlurPlate()
     root.discardEdits()
-    // Arm the switch BEFORE the source changes. This used to run after the
-    // assignment, and a cached decode could reach Ready in between: the latch
-    // was then set after the only status change it was waiting for, leaving
-    // the fit snap on for the whole fallback window (wheel zoom lost its
-    // tween) and letting the first fit change play as a zoom-in.
+    // Arm the switch BEFORE the source changes. A cached decode can reach
+    // Ready in the same turn as the assignment; arming afterwards would miss
+    // the only status change the latch waits for, leaving the fit snap on for
+    // the whole fallback window and playing the first fit change as a zoom-in.
     root.resetView()
     root.currentIndex = -1
     root.currentFile = normalized
     root._noteSwitchLanded()
     // The folder is the source's own path, so it is already set when a file in
     // the SAME folder is opened - reopening a neighbour, or a drop. Assigning
-    // the identical value is not a change, so no status transition follows and
-    // `pendingFileName` would sit unclaimed with `currentIndex` at -1. Claiming
-    // the index against the rows already loaded is therefore the whole job here;
-    // the handler below is only for the first load into a NEW folder.
+    // the identical value is not a change and produces no status transition;
+    // claiming the index against the rows already loaded is the whole job
+    // here. The model's status handler covers a first load into a new folder.
     //
     // `file:` url, not the bare path: `FolderListModel.folder` takes a url, and
     // handed a plain path it never leaves `Loading` with a count of 0, so
@@ -2825,7 +2847,7 @@ QtObject {
     // offset by the pan, so the photo path's fitToWindow/rotation would move
     // the chrome but leave the video where it was.
     if (root.isMedia) {
-      videoPlayback.item?.resetVideoView()
+      videoPlayback.item?.resetVideoTransform()
       return true
     }
     root._zoomCommit()
@@ -2938,6 +2960,10 @@ QtObject {
         ? "MediaInfo is not installed" : exitCode === 0
           ? "No readable metadata" : "Could not read file info"
       root.infoBusy = false
+      // The cache path is also the in-flight key. A failed probe is not a
+      // result to reuse: opening the rail again should ask once more rather
+      // than pinning the error until the next file.
+      if (parsed === null) root._infoPath = ""
     })
     proc.running = true
   }
@@ -3026,8 +3052,8 @@ QtObject {
     return false
   }
 
-  // No menu over an empty viewer: all three entries would have nothing to act
-  // on, and a menu of dead rows is worse than no menu.
+  // No menu over an empty viewer: every entry would have nothing to act on,
+  // and a menu of dead rows is worse than no menu.
   function openMenuAt(x, y) {
     if (!root.hasFile || root.hasEdits()) return
     root.menuX = x
@@ -3371,6 +3397,13 @@ QtObject {
       root._closeAfterSave = true
       return false
     }
+    // The export has finished but the clipboard process is still publishing
+    // the document. Answer the close once that half lands, exactly as the
+    // export half does; prompting now could save over a copy in flight.
+    if (root.copyBusy) {
+      root._closeAfterCopy = true
+      return false
+    }
     // A live crop frame is a draft that has not entered the document yet.
     // Closing must not silently discard it just because no mark or grade has
     // been committed; the same three-way prompt owns that decision.
@@ -3396,6 +3429,7 @@ QtObject {
     root._closeAfterSave = false
     root._homeAfterSave = false
     root._homePending = false
+    root._closeAfterCopy = false
     MediaPlayerApp.hide()
   }
 
@@ -3414,7 +3448,7 @@ QtObject {
   // take the same three-way prompt as a window close; only the landing place
   // of Save and Discard differs.
   function requestHome() {
-    if (!root.hasFile || root.exportBusy || root._destroying
+    if (!root.hasFile || root.exportBusy || root.copyBusy || root._destroying
         || root.annotateSession || root.cropActive || root._homeTransition) return false
     root._abortSaveProbe()
     root.pendingOverwriteTarget = ""
@@ -3534,7 +3568,11 @@ QtObject {
     // The annotation contract never overwrites a directly opened source: a
     // reserved capture target writes there, and a direct open offers Save As.
     if (root.annotateSession) {
-      if (root.annotateSavePath !== "") return root._startExport(root.annotateSavePath)
+      if (root.annotateSavePath !== "") {
+        if (root._startExport(root.annotateSavePath)) return true
+        root._saveStartFailed()
+        return false
+      }
       return root.openSaveDialog()
     }
     if (root.currentPath === "" || /\.svgz?$/i.test(root.currentPath))
@@ -6382,7 +6420,11 @@ QtObject {
         anchors.topMargin: 6
         width: 300
         x: {
-          const mid = slideBtn.mapToItem(parent, slideBtn.width / 2, 0).x
+          // The button is a direct child of the toolbar row. Summing the live
+          // offsets keeps the panel under it when the toolbar's presence
+          // changes; `mapToItem()` here would capture the first layout point
+          // because its x/y reads happen inside C++.
+          const mid = toolbar.x + toolbarRow.x + slideBtn.x + slideBtn.width / 2
           return Math.max(12, Math.min(parent.width - width - 12,
             mid - width / 2))
         }

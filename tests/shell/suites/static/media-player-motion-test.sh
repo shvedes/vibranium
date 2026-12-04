@@ -1228,7 +1228,7 @@ t_contains "the shelf is capped at eight previews" \
 t_contains "the file shelf wraps into rows" "columns: Math.min(4, Math.max(1, root.recentFiles.length))" "$SRC"
 t_not_contains "recent entries have no delete glyph" 'name: "remove"' "$SRC"
 t_contains "a folder session stays out of the file shelf" \
-  "if (root._folderSession || root.annotateSession) return" "$SRC"
+  "if (root._folderSession || root.slideActive || root.annotateSession) return" "$SRC"
 t_contains "opening a folder starts a folder session" \
   "root._folderSession = true" "$SRC"
 t_contains "the folder shelf reads an incremental projection of saved state" \
@@ -1733,7 +1733,7 @@ t_contains "the holder hands the computed floor to the window" \
 t_section "the slideshow popover hangs from its own icon"
 t_contains "the icon is addressable" "id: slideBtn" "$SRC"
 t_contains "the panel maps to the button's centre" \
-  "slideBtn.mapToItem(parent, slideBtn.width / 2, 0).x" "$SRC"
+  "toolbar.x + toolbarRow.x + slideBtn.x + slideBtn.width / 2" "$SRC"
 SLIDE_PANEL_BLOCK="$(awk '/id: slidePanel/ { inside = 1 } inside { print } inside && /^      }$/ { exit }' "$WINDOW")"
 t_not_contains "the panel no longer hugs the window's right edge" \
   "anchors.right: parent.right" "$SLIDE_PANEL_BLOCK"

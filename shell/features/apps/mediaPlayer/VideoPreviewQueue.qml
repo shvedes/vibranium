@@ -156,6 +156,7 @@ QtObject {
   // Retire old work when playback changes source. Ready sheets remain in the
   // cache and only paint when their path matches the current video.
   function cancelTimeline() {
+    root._deferTimeline = false
     root._stripWanted = ""
     root._stripPending = null
     if (root._stripActive !== null) decoder.running = false
@@ -266,6 +267,7 @@ QtObject {
   function _finishFrame(code, output) {
     const request = root._active
     root._active = null
+    if (request === null) return
     const frame = code === 0 && output !== "" ? "data:image/jpeg;base64," + output : ""
     // A failed or retired decode is not an answer. Caching its empty frame
     // would make every later request for the same second paint a blank card
@@ -286,10 +288,13 @@ QtObject {
       Cache.put(root._stripCache, request.key, url)
       if (request.key === root._stripWanted)
         root._publishStrip(url, request.path, request.start)
-    } else if (request !== null && request.key === root._stripWanted) {
+    } else if (request !== null && request.key === root._stripWanted
+        && root._stripPending?.key !== request.key) {
       // A failed decode must not claim the window forever: clearing the key
       // lets the next hover over the same window ask again instead of being
-      // short-circuited as already wanted.
+      // short-circuited as already wanted. A decode interrupted for a seek is
+      // still wanted and was requeued; its key must survive until that retry
+      // lands.
       root._stripWanted = ""
     }
     Qt.callLater(root._pump)
@@ -304,7 +309,8 @@ QtObject {
       Cache.put(root._overviewCache, request.key, url)
       if (request.key === root._overviewWanted)
         root._publishOverview(url, request.path, request.duration)
-    } else if (request !== null && request.key === root._overviewWanted) {
+    } else if (request !== null && request.key === root._overviewWanted
+        && root._overviewPending?.key !== request.key) {
       root._overviewWanted = ""
     }
     Qt.callLater(root._pump)

@@ -13,6 +13,13 @@ Item {
 
   property bool processReady: false
 
+  // `processReady` belongs to the live process, not to the last one. A
+  // disabled publisher has no stdin to accept a snapshot even if its exit has
+  // not been observed yet.
+  onActiveChanged: {
+    if (!root.active) root.processReady = false
+  }
+
   function publish() {
     if (!root.active || !root.processReady) return
     const positionMs = Number(root.positionMs)

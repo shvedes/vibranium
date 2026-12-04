@@ -19,11 +19,10 @@
 const EXTENSIONS = ["png", "jpg", "jpeg", "jfif", "bmp", "gif", "webp",
                     "avif", "heic", "heif", "svg", "svgz", "ico", "tif", "tiff"]
 const VIDEO_EXTENSIONS = ["mp4", "m4v", "mov", "mkv", "webm", "avi", "mpeg", "mpg", "ogv"]
-// Qt Multimedia already plays these containers; the viewer had simply never
-// listed them, so a folder of music was invisible even though the player and
-// its audio stage were ready. Keep the two lists separate: `isMedia` means
-// "opens in the media stage", which includes audio-only files, while
-// `isAudio` is what the icon and artwork paths ask.
+// Qt Multimedia plays these containers, and the media stage handles
+// audio-only files as well as video. Keep the two lists separate: `isMedia`
+// means "opens in the media stage", while `isAudio` is what the icon and
+// artwork paths ask.
 const AUDIO_EXTENSIONS = ["mp3", "flac", "wav", "ogg", "oga", "opus", "m4a",
                          "aac", "wma", "aif", "aiff", "alac"]
 const MEDIA_EXTENSIONS = EXTENSIONS.concat(VIDEO_EXTENSIONS, AUDIO_EXTENSIONS)

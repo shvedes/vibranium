@@ -39,11 +39,10 @@ Item {
   // crossfades it into the underlined "Reset" action; the track and the
   // readout never summon it, so dragging or adjusting the value does not turn
   // the title into a button under the pointer. The track's own pointer area is
-  // untouched, so dragging still starts where it always did.
-  // The label IS the reset affordance. A titleless row has no text to turn
-  // into "Reset", so it must not reserve a blank hit target that still shows
-  // the action on hover; the track's own double-click and middle-click reset
-  // remain available.
+  // untouched, so dragging still starts where it always did. A titleless row
+  // has no text to turn into "Reset", so it must not reserve a blank hit
+  // target that still shows the action on hover; the track's own double-click
+  // and middle-click reset remain available.
   readonly property bool hasResetLabel: root.label !== ""
   readonly property bool resetHovered: root.hasResetLabel && labelHover.hovered
     && root.interactive && !root.atReset

@@ -151,8 +151,8 @@ Rectangle {
     root._codeEditing = false
     inkCode.text = root._codeText()
     // Release unconditionally: the wrapper is not the focus owner (its inner
-    // TextField is), and a stale `focused` read here used to leave the hidden
-    // field holding the keyboard after the card closed.
+    // TextField is), and a stale `focused` read here can leave the hidden
+    // field holding the keyboard after the card closes.
     inkCode.releaseFocus()
     root.keyboardReleased()
   }
@@ -192,10 +192,10 @@ Rectangle {
   // The tile's position in panel coordinates, summed by hand. `mapToItem()`
   // cannot be used in this binding: it is a C++ helper, so the QML binding
   // engine does not see the x/y reads inside it and the point is captured
-  // once, before the rows lay out (the old picker opened at the panel's
-  // top-left). Reading x/y on every ancestor makes the anchor reactive to
-  // layout and the bar insets; the Flickable's contentY is part of the sum
-  // too, or scrolling the controls leaves the card where the tile used to be.
+  // once, before the rows lay out. Reading x/y on every ancestor makes the
+  // anchor reactive to layout and the bar insets. The chain already contains
+  // the Flickable's contentItem, whose y is -contentY, so subtracting
+  // contentY here as well would move the card twice as far as the scroll.
   function _tilePoint() {
     let x = 0
     let y = 0
@@ -203,7 +203,6 @@ Rectangle {
     while (node && node !== root) {
       x += node.x
       y += node.y
-      if (node === flick) y -= flick.contentY
       node = node.parent
     }
     return Qt.point(x, y)
