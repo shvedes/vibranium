@@ -5856,23 +5856,6 @@
                             "sub": "Uninstall font packages",
                             "icon": "font",
                             "command": "vb-launch-terminal --app-id=org.vb.term.float --title=vb-font-remove -- vb-pkg-font-remove"
-                        },
-                        {
-                            "type": "separator"
-                        },
-                        {
-                            "type": "action",
-                            "label": "PWA",
-                            "sub": "Uninstall web apps",
-                            "icon": "webapp-remove",
-                            "command": "vb-launch-terminal --app-id=org.vb.term.float --title=vb-webapp-remove -- vb-webapp-remove"
-                        },
-                        {
-                            "type": "action",
-                            "label": "TUI",
-                            "sub": "Uninstall terminal apps",
-                            "icon": "tui-remove",
-                            "command": "vb-launch-terminal --app-id=org.vb.term.float --title=vb-tui-remove -- vb-tui-remove"
                         }
                     ]
                 },
