@@ -51,15 +51,18 @@ details, plus the time it was copied on the right:
 | Credentials | `Sensitive content` - payload never rendered or searched | `Credentials • Hidden` |
 
 The preview pane on the right shows the full text of text entries and renders
-images as stills. Folders show an info card (name, file count, total size)
-built from the already-captured metadata - nothing is walked. A folder that
-is a git checkout additionally lists branch, working-tree status, sync state,
-last commit with date, author, and remote, gathered in the background when
-the folder is copied and persisted per entry (revalidated each session), so
-the rows are already there on first open. Binary files
-show their name and path with no skeleton. Remaining non-previewable content
-(file lists, videos, GIF animation, documents, databases) shows a placeholder
-- the manager will not try to render them. Moving through entries fades the
+images as stills. Folders show an info card (name, file count) built from the
+already-captured metadata - nothing is walked. A folder that is a git
+checkout additionally lists branch, working-tree status, sync state, last
+commit with date, author, and remote, gathered in the background when the
+folder is copied and persisted per entry (revalidated each session), so the
+rows are already there on first open. File and folder cards also show a
+generic section below a faint divider: creation and modification dates and
+size, read from a single stat call at capture time.
+Media files show their tags and stream facts above that same divider. Binary
+files show their name and path with no skeleton. Remaining non-previewable
+content (file lists, videos, GIF animation, documents, databases) shows a
+placeholder - the manager will not try to render them. Moving through entries fades the
 pane from one contents to the next instead of swapping in one frame, and row
 subtext swaps the same way.
 

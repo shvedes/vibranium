@@ -71,6 +71,13 @@ Rectangle {
                 label: "File", value: String(d.summary.ext).toUpperCase() }]
     return []
   }
+  // The type's own facts (media tags, folder anatomy, git state) stay in
+  // their original section. Generic filesystem metadata renders below the
+  // divider, shared by files and folders.
+  readonly property var originalRows: root.isFolderInfo
+    ? root.folderRows.concat(root.gitRows)
+    : root.miRows
+  readonly property var genericRows: CL.fileInfoRows(root._paint)
   readonly property bool hasSelection: root._paint != null
   property bool mediaFailed: false
 
@@ -278,6 +285,43 @@ Rectangle {
     }
   }
 
+  // One generic metadata row, in the same geometry and type ramp as the
+  // feature-specific rows above the divider.
+  component InfoRow: Item {
+    id: metaRow
+    required property var modelData
+
+    height: Math.max(16, valLbl.implicitHeight)
+
+    Icon {
+      name: metaRow.modelData ? String(metaRow.modelData.icon || "") : ""
+      colorKey: "foreground_1"
+      size: 16
+      anchors.left: parent.left
+      anchors.verticalCenter: parent.verticalCenter
+    }
+    Text {
+      x: Ui.l + Ui.s
+      width: 56
+      text: metaRow.modelData ? String(metaRow.modelData.label || "") : ""
+      color: Ui.tint("foreground_1", 0.5)
+      font.pixelSize: Ui.fontS
+      font.family: Ui.fontFamily
+      anchors.verticalCenter: parent.verticalCenter
+    }
+    Text {
+      id: valLbl
+      x: Ui.l + Ui.s + 56 + Ui.s
+      width: parent.width - x
+      text: metaRow.modelData ? String(metaRow.modelData.value || "") : ""
+      color: Ui.tint("foreground_1", 0.9)
+      font.pixelSize: Ui.fontS
+      font.family: Ui.fontFamily
+      elide: Text.ElideRight
+      anchors.verticalCenter: parent.verticalCenter
+    }
+  }
+
   // Outer gutter - guarantees the right margin.
   Item {
     id: gutter
@@ -432,41 +476,25 @@ Rectangle {
 
         // metadata rows: icon + label + value, donated proportions
         Repeater {
-          model: root.isFolderInfo ? root.folderRows.concat(root.gitRows) : root.miRows
-          // Delegate root is a plain Item (explicit geometry) so its
-          // children may use anchors; Column-positioner children must not.
-          delegate: Item {
-            required property var modelData
+          model: root.originalRows
+          delegate: InfoRow {
             width: infoCol.width
-            height: Math.max(16, valLbl.implicitHeight)
-            Icon {
-              name: modelData.icon
-              colorKey: "foreground_1"
-              size: 16
-              anchors.left: parent.left
-              anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {
-              // -> 16 is Ui.l, so the offsets below read tokens verbatim.
-              x: Ui.l + Ui.s
-              width: 56
-              text: modelData.label
-              color: Ui.tint("foreground_1", 0.5)
-              font.pixelSize: Ui.fontS
-              font.family: Ui.fontFamily
-              anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {
-              id: valLbl
-              x: Ui.l + Ui.s + 56 + Ui.s
-              width: parent.width - x
-              text: modelData.value
-              color: Ui.tint("foreground_1", 0.9)
-              font.pixelSize: Ui.fontS
-              font.family: Ui.fontFamily
-              elide: Text.ElideRight
-              anchors.verticalCenter: parent.verticalCenter
-            }
+          }
+        }
+
+        // Faint divider between the type's own metadata and the generic
+        // filesystem fields below it. Column spacing is the only gutter.
+        Rectangle {
+          visible: root.originalRows.length > 0 && root.genericRows.length > 0
+          width: parent.width
+          height: 1
+          color: Ui.tint("foreground_1", 0.12)
+        }
+
+        Repeater {
+          model: root.genericRows
+          delegate: InfoRow {
+            width: infoCol.width
           }
         }
       }

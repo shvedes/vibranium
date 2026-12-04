@@ -182,7 +182,7 @@ function tableKeys(name) {
   return m[1].split(',').map((s) => s.trim().split(':')[0].trim().replace(/^["']|["']$/g, '')).filter((s) => s !== '')
 }
 
-suite('clipboard', 'ClipboardLib.js (106 fns)')
+suite('clipboard', 'ClipboardLib.js (107 fns)')
 
 if (!CL || typeof CL.detectType !== 'function') {
   blocked('ClipboardLib.js did not load')
@@ -821,32 +821,34 @@ group('buildDimCmd - identify with the first frame only', () => {
 
 group('buildFileInfoCmd - one path, markerless', () => {
   const frag = body(CL.buildFileInfoCmd(['/a/b']))
-  eq('exact fragment', frag, "if [ -d '/a/b' ]; then echo DIR; timeout 10 find '/a/b' -xdev -type f -printf '%s\n' 2>/dev/null | awk 'BEGIN{c=0;s=0;big=0} {c++; s+=$1; if(c>20000){print \"TOOBIG\"; big=1; exit}} END{if(!big) print c\" \"s}'; elif [ -f '/a/b' ]; then echo FILE; stat -c %s '/a/b' 2>/dev/null || echo 0; else echo MISSING; fi")
+  eq('exact fragment', frag, "stat -c 'META|%W|%Y' -- '/a/b' 2>/dev/null || true; if [ -d '/a/b' ]; then echo DIR; timeout 10 find '/a/b' -xdev -type f -printf '%s\n' 2>/dev/null | awk 'BEGIN{c=0;s=0;big=0} {c++; s+=$1; if(c>20000){print \"TOOBIG\"; big=1; exit}} END{if(!big) print c\" \"s}'; elif [ -f '/a/b' ]; then echo FILE; stat -c %s '/a/b' 2>/dev/null || echo 0; else echo MISSING; fi")
   contains('a directory is walked with find', frag, "timeout 10 find '/a/b' -xdev -type f -printf '%s\n'")
   contains('the walk stays on one filesystem', frag, '-xdev')
   contains('the walk is time-bounded', frag, 'timeout 10 find')
   contains('the walk is awk-summed', frag, "| awk 'BEGIN{c=0;s=0;big=0}")
   contains('a capped walk reports TOOBIG instead of a sum', frag, 'print "TOOBIG"')
+  contains('generic stat metadata precedes the type branch', frag, "stat -c 'META|%W|%Y' -- '/a/b'")
   contains('a file is stat-ed', frag, "stat -c %s '/a/b'")
   contains('a missing path is named', frag, 'echo MISSING')
   contains('a stat failure still emits a number', frag, '|| echo 0')
   // The single-path protocol is markerless by design: the parser infers a
   // directory from the line count, so no DIR/FILE token is emitted.
   eq('no chunk marker is emitted for one path', frag.indexOf('ENDDIR'), -1)
-  eq('the skeleton is fixed', skeleton(frag), `if [ -d ${SPAN} ]; then echo DIR; timeout 10 find ${SPAN} -xdev -type f -printf ${SPAN} 2>/dev/null | awk ${SPAN}; elif [ -f ${SPAN} ]; then echo FILE; stat -c %s ${SPAN} 2>/dev/null || echo 0; else echo MISSING; fi`)
-  // Six quoted slots: the path three times plus the fixed find -printf
-  // format and the fixed awk sum, both spans of the library's own and never
-  // a payload.
-  eq('six quoted slots', scan(frag).spans.length, 6)
-  eq('the third slot is the fixed printf format', posixUnquote(scan(frag).spans[2]).value, '%s\n')
-  eq('the fourth slot is the fixed awk sum', posixUnquote(scan(frag).spans[3]).value, 'BEGIN{c=0;s=0;big=0} {c++; s+=$1; if(c>20000){print "TOOBIG"; big=1; exit}} END{if(!big) print c" "s}')
+  eq('the skeleton is fixed', skeleton(frag), `stat -c ${SPAN} -- ${SPAN} 2>/dev/null || true; if [ -d ${SPAN} ]; then echo DIR; timeout 10 find ${SPAN} -xdev -type f -printf ${SPAN} 2>/dev/null | awk ${SPAN}; elif [ -f ${SPAN} ]; then echo FILE; stat -c %s ${SPAN} 2>/dev/null || echo 0; else echo MISSING; fi`)
+  // Eight quoted slots: the fixed META format, the five path slots, the
+  // fixed find -printf format and the fixed awk sum. Only the path slots
+  // carry user data.
+  eq('eight quoted slots', scan(frag).spans.length, 8)
+  eq('the first slot is the fixed META format', posixUnquote(scan(frag).spans[0]).value, 'META|%W|%Y')
+  eq('the fifth slot is the fixed printf format', posixUnquote(scan(frag).spans[4]).value, '%s\n')
+  eq('the sixth slot is the fixed awk sum', posixUnquote(scan(frag).spans[5]).value, 'BEGIN{c=0;s=0;big=0} {c++; s+=$1; if(c>20000){print "TOOBIG"; big=1; exit}} END{if(!big) print c" "s}')
   for (const [label, p] of INJECTIONS) {
     const f2 = body(CL.buildFileInfoCmd([p]))
     eq(`the single-path skeleton survives ${label}`, skeleton(f2), skeleton(frag))
     notContains(`${label} does not reach unquoted text`, skeleton(f2), p.replace(/\n/g, ''))
-    eq(`all four path slots unquote to the path for ${label}`, scan(f2).spans.map((s) => posixUnquote(s).value), [p, p, '%s\n', 'BEGIN{c=0;s=0;big=0} {c++; s+=$1; if(c>20000){print "TOOBIG"; big=1; exit}} END{if(!big) print c" "s}', p, p])
+    eq(`all five path slots unquote to the path for ${label}`, scan(f2).spans.map((s) => posixUnquote(s).value), ['META|%W|%Y', p, p, p, '%s\n', 'BEGIN{c=0;s=0;big=0} {c++; s+=$1; if(c>20000){print "TOOBIG"; big=1; exit}} END{if(!big) print c" "s}', p, p])
   }
-  eq('a quote in the path is spliced into all four path slots', body(CL.buildFileInfoCmd(["/a/b';id"])).split("'/a/b'\\'';id'").length - 1, 4)
+  eq('a quote in the path is spliced into all five path slots', body(CL.buildFileInfoCmd(["/a/b';id"])).split("'/a/b'\\'';id'").length - 1, 5)
 })
 
 group('buildFileInfoCmd - many paths, marker-delimited chunks', () => {
@@ -869,7 +871,7 @@ group('buildFileInfoCmd - many paths, marker-delimited chunks', () => {
     eq(`both path slots unquote to the path for ${label}`, scan(f2).spans.map((s) => posixUnquote(s).value), [p, p, '%s\n', 'BEGIN{c=0;s=0;big=0} {c++; s+=$1; if(c>20000){print "TOOBIG"; big=1; exit}} END{if(!big) print c" "s}'])
   }
   eq('a quote in one path is spliced', body(CL.buildFileInfoCmd(["/b';id", '/c'])).startsWith("for p in '/b'\\'';id' '/c'; do "), true)
-  eq('a single path takes the branch form, not the loop', body(CL.buildFileInfoCmd(["/b';id"])).startsWith('if [ -d'), true)
+  eq('a single path takes the branch form, not the loop', body(CL.buildFileInfoCmd(["/b';id"])).startsWith('stat -c'), true)
 })
 
 group('buildFileInfoCmd - the degenerate list', () => {
@@ -880,7 +882,7 @@ group('buildFileInfoCmd - the degenerate list', () => {
   // an empty `sh -c ""` would still spawn a shell to do nothing.
   eq('the no-op fragment is a single word', body(CL.buildFileInfoCmd([])), 'true')
   eq('two identical paths still take the loop form', body(CL.buildFileInfoCmd(['/a', '/a'])).startsWith('for p in'), true)
-  eq('one path takes the branch form', body(CL.buildFileInfoCmd(['/a'])).startsWith('if [ -d'), true)
+  eq('one path takes the branch form', body(CL.buildFileInfoCmd(['/a'])).startsWith('stat -c'), true)
 })
 
 group('buildTextProbeCmd', () => {
@@ -1131,10 +1133,9 @@ group('openPathsFor - what Enter opens instead of re-copying', () => {
 })
 
 group('folderInfoRows - the folder card, free off the probe fields', () => {
-  eq('a probed folder yields three rows', CL.folderInfoRows({ type: 'folder', filePaths: ['/home/u/docs'], folderCount: 4, fileSize: 1024 }), [
+  eq('a probed folder yields two rows', CL.folderInfoRows({ type: 'folder', filePaths: ['/home/u/docs'], folderCount: 4, fileSize: 1024 }), [
     { icon: 'file-folder', label: 'Folder', value: 'docs' },
     { icon: 'files', label: 'Files', value: '4 files' },
-    { icon: 'save', label: 'Size', value: '1 KB' },
   ])
   eq('a singular file count reads file', CL.folderInfoRows({ type: 'folder', filePaths: ['/a'], folderCount: 1 })[1], { icon: 'files', label: 'Files', value: '1 file' })
   eq('a zero count still prints', CL.folderInfoRows({ type: 'folder', filePaths: ['/a'], folderCount: 0 })[1], { icon: 'files', label: 'Files', value: '0 files' })
@@ -1143,14 +1144,33 @@ group('folderInfoRows - the folder card, free off the probe fields', () => {
   eq('a pending folder shows only its name', CL.folderInfoRows({ type: 'folder', filePaths: ['/home/u/docs'] }), [
     { icon: 'file-folder', label: 'Folder', value: 'docs' },
   ])
-  eq('a null count omits the row', CL.folderInfoRows({ type: 'folder', filePaths: ['/a'], folderCount: null, fileSize: 10 }).length, 2)
-  eq('a zero size omits the row, not zero', CL.folderInfoRows({ type: 'folder', filePaths: ['/a'], folderCount: 2, fileSize: 0 }).length, 2)
+  eq('a null count omits the row', CL.folderInfoRows({ type: 'folder', filePaths: ['/a'], folderCount: null, fileSize: 10 }).length, 1)
+  eq('a zero size is not part of the folder card', CL.folderInfoRows({ type: 'folder', filePaths: ['/a'], folderCount: 2, fileSize: 0 }).length, 2)
   eq('a root path falls back to itself', CL.folderInfoRows({ type: 'folder', filePaths: ['/'] }), [
     { icon: 'file-folder', label: 'Folder', value: '/' },
   ])
   eq('null yields nothing', CL.folderInfoRows(null), [])
   eq('undefined yields nothing', CL.folderInfoRows(undefined), [])
   eq('a row with no path yields nothing', CL.folderInfoRows({ type: 'text', raw: 'x' }), [])
+})
+
+group('fileInfoRows - the generic section below the divider', () => {
+  const meta = { created: 1724596325, modified: 1728998400 }
+  eq('a file yields the full generic card', CL.fileInfoRows({
+    type: 'file', filePaths: ['/a'], fileSize: 2048, fileMeta: meta
+  }), [
+    { icon: 'clock', label: 'Created', value: CL.formatGitTime(meta.created) },
+    { icon: 'clock', label: 'Modified', value: CL.formatGitTime(meta.modified) },
+    { icon: 'save', label: 'Size', value: '2 KB' },
+  ])
+  eq('a zero-byte file still prints 0 B', CL.fileInfoRows({ type: 'file', filePaths: ['/a'], fileSize: 0 })[0], { icon: 'save', label: 'Size', value: '0 B' })
+  eq('an unknown birth time omits Created', CL.fileInfoRows({ type: 'file', filePaths: ['/a'], fileMeta: { modified: 1728998400 } }).map(r => r.label), ['Modified'])
+  eq('a folder uses the same rows', CL.fileInfoRows({ type: 'folder', filePaths: ['/a'], fileSize: 1024 }).map(r => r.label), ['Size'])
+  eq('a multi-selection has no single-file metadata', CL.fileInfoRows({ type: 'files', filePaths: ['/a', '/b'], fileSize: 2 }), [])
+  eq('a snapshot with no path renders nothing', CL.fileInfoRows({ type: 'image', filePaths: [], fileSize: 2 }), [])
+  eq('a secret never renders generic metadata', CL.fileInfoRows({ type: 'secret', filePaths: ['/a'], fileSize: 2 }), [])
+  eq('a non-object fileMeta is ignored', CL.fileInfoRows({ type: 'file', filePaths: ['/a'], fileMeta: 'x' }), [])
+  eq('null and undefined render nothing', [CL.fileInfoRows(null), CL.fileInfoRows(undefined)], [[], []])
 })
 
 group('openMissingText - the notice copy for a failed existence probe', () => {
@@ -1581,6 +1601,18 @@ group('parseFileInfoReport - the current DIR/FILE/MISSING protocol', () => {
 group('parseFileInfoReport - old "d"/"f" lines are not a protocol', () => {
   eq('a d/f dump names nothing', CL.parseFileInfoReport('d 3 100\nf 20\nf 5', true), null)
   eq('an f only dump names nothing', CL.parseFileInfoReport('f 20', true), null)
+})
+
+group('parseFileInfoReport - the META line', () => {
+  const meta = 'META|1724596325|1728998400'
+  eq('a file carries its generic metadata', CL.parseFileInfoReport(meta + '\nFILE /a/b\n30\nENDFILE', true), {
+    folders: 0, files: 1, innerFiles: 0, bytes: 30,
+    meta: { created: 1724596325, modified: 1728998400 },
+  })
+  eq('a zero birth time becomes absent', CL.parseFileInfoReport('META|0|1728998400\nFILE /a\n5\nENDFILE', true).meta.created, undefined)
+  eq('a malformed META line is ignored', CL.parseFileInfoReport('META|nope\nFILE /a\n5\nENDFILE', true), { folders: 0, files: 1, innerFiles: 0, bytes: 5 })
+  eq('metadata alone names no row', CL.parseFileInfoReport(meta, true), null)
+  eq('the old report has no meta key', 'meta' in CL.parseFileInfoReport('FILE /a\n1\nENDFILE', true), false)
 })
 
 group('parseFileInfoReport - the unlabelled single-path fallback', () => {
@@ -2137,15 +2169,15 @@ section('ClipboardLib - the entry model and its projections')
 
 group('newEntry - every field a row may carry', () => {
   const e = CL.newEntry('id1', 1000, 'raw body', 'text/plain', 'text', [], 'prev')
-  eq('29 fields', Object.keys(e).length, 29)
+  eq('30 fields', Object.keys(e).length, 30)
   is('every documented field is present', Object.keys(e), (k) => [
     'id', 'ts', 'raw', 'mime', 'type', 'icon', 'title', 'subLeft', 'hay', 'words', 'pinned', 'preview',
-    'filePaths', 'fileSize', 'totalSize', 'folderCount', 'foldersCount', 'allFolders', 'imageW', 'imageH',
+    'filePaths', 'fileSize', 'fileMeta', 'totalSize', 'folderCount', 'foldersCount', 'allFolders', 'imageW', 'imageH',
     'imageFile', 'imageDataFile', 'imageSha', 'git', 'pathLike', 'secretHandle', 'unavailable',
     'missing', 'missingText',
-  ].every((n) => k.indexOf(n) >= 0), 'all 29 documented names present')
+  ].every((n) => k.indexOf(n) >= 0), 'all 30 documented names present')
   eq('the field order matches the declaration order', Object.keys(e).join(','),
-    'id,ts,raw,mime,type,icon,title,subLeft,hay,words,pinned,preview,filePaths,fileSize,totalSize,folderCount,foldersCount,allFolders,imageW,imageH,imageFile,imageDataFile,imageSha,git,pathLike,secretHandle,unavailable,missing,missingText')
+    'id,ts,raw,mime,type,icon,title,subLeft,hay,words,pinned,preview,filePaths,fileSize,fileMeta,totalSize,folderCount,foldersCount,allFolders,imageW,imageH,imageFile,imageDataFile,imageSha,git,pathLike,secretHandle,unavailable,missing,missingText')
   eq('raw is stringified', CL.newEntry('a', 1, 42, 'm', 't').raw, '42')
   eq('an undefined raw is the empty string', CL.newEntry('a', 1, undefined, 'm', 't').raw, '')
   // The ternary tests `raw === undefined`, so a null (or any other value)
@@ -2173,6 +2205,7 @@ group('newEntry - every field a row may carry', () => {
   // The three size fields start *undefined*, not 0: "absent means pending,
   // never fake" is the buildSubLeft contract, and 0 would read as measured.
   eq('fileSize starts undefined', CL.newEntry('a', 1, 'x').fileSize, undefined)
+  eq('fileMeta starts null', CL.newEntry('a', 1, 'x').fileMeta, null)
   eq('totalSize starts undefined', CL.newEntry('a', 1, 'x').totalSize, undefined)
   eq('folderCount starts undefined', CL.newEntry('a', 1, 'x').folderCount, undefined)
   eq('foldersCount starts 0', CL.newEntry('a', 1, 'x').foldersCount, 0)
@@ -2430,10 +2463,12 @@ group('exportEntry - a credential is written only as a tombstone', () => {
   // The projection is a fixed field list, not a dump: no title, no icon, no
   // hay, no words, no secretHandle, no pathLike, no timeStr.
   eq('the projection is exactly the persisted field list', Object.keys(CL.exportEntry(t)).sort(), [
-    'allFolders', 'filePaths', 'fileSize', 'folderCount', 'folderItems', 'foldersCount', 'git', 'id', 'imageDataFile',
+    'allFolders', 'fileMeta', 'filePaths', 'fileSize', 'folderCount', 'folderItems', 'foldersCount', 'git', 'id', 'imageDataFile',
     'imageFile', 'imageH', 'imageSha', 'imageW', 'mime', 'missing', 'missingText', 'pinned', 'preview', 'raw', 'totalSize', 'ts', 'type',
   ])
-  eq('22 fields in the projection', Object.keys(CL.exportEntry(t)).length, 22)
+  eq('23 fields in the projection', Object.keys(CL.exportEntry(t)).length, 23)
+  eq('a fresh row exports a null fileMeta', CL.exportEntry(t).fileMeta, null)
+  eq('a metadata object is carried', CL.exportEntry(Object.assign(CL.newEntry('fm', 6, 'x', 'm', 'file'), { fileMeta: { created: 1 } })).fileMeta, { created: 1 })
   notContains('the projection never carries the title', JSON.stringify(CL.exportEntry(t)), '"title"')
   notContains('the projection never carries the haystack', JSON.stringify(CL.exportEntry(t)), '"hay"')
   notContains('the projection never carries the words', JSON.stringify(CL.exportEntry(t)), '"words"')
@@ -2497,6 +2532,10 @@ group('projectFileInfo - the anatomy a file info report lands on', () => {
   eq('a plain file keeps its type', f2.type, 'file')
   eq('and takes the byte total', f2.fileSize, 99)
   eq('and takes no folder count', f2.folderCount, undefined)
+  const fmeta = CL.newEntry('fb', 1, '', 'text/uri-list', 'file', ['/a/b'])
+  const meta = { created: 1724596325, modified: 1728998400 }
+  CL.projectFileInfo(fmeta, { folders: 1, files: 0, innerFiles: 2, bytes: 10, meta: meta })
+  eq('generic stat metadata lands on the entry', fmeta.fileMeta, meta)
   // "bytes > 0 ? bytes : undefined" - a zero-byte folder is "absent means
   // pending, never fake" rather than "0 B".
   eq('a zero-byte folder has no size', CL.projectFileInfo(CL.newEntry('c', 1, '', 'x', 'file', ['/a']), { folders: 1, files: 0, innerFiles: 0, bytes: 0 }).fileSize, undefined)
@@ -2573,6 +2612,7 @@ group('entryFromStored - the persisted row back into the in-memory shape', () =>
   const text = CL.entryFromStored({
     id: 4, ts: 9, raw: 'body', mime: 'text/plain', type: 'text', pinned: true,
     filePaths: ['/a'], imageW: 12, imageH: 8, foldersCount: 2, allFolders: true,
+    fileMeta: { created: 1, modified: 2 },
   }, 7, '', false, CL.decryptSecret, 100)
   eq('the persisted id wins', text.entry.id, 4)
   eq('the persisted timestamp wins', text.entry.ts, 9)
@@ -2584,6 +2624,7 @@ group('entryFromStored - the persisted row back into the in-memory shape', () =>
   eq('the dimensions', [text.entry.imageW, text.entry.imageH], [12, 8])
   eq('the folder count', text.entry.foldersCount, 2)
   eq('the all-folders flag', text.entry.allFolders, true)
+  eq('the generic file metadata', text.entry.fileMeta, { created: 1, modified: 2 })
   eq('nothing was stranded', text.stranded, 0)
   eq('and no plaintext is handed back for a text row', text.plain, '')
   eq('the display fields are derived', text.entry.title !== '', true)
@@ -2603,6 +2644,7 @@ group('entryFromStored - id, timestamp and preview fallbacks', () => {
   const odd = CL.entryFromStored(null, 8, '', false, CL.decryptSecret, 1)
   eq('a null row still produces the empty entry', odd.entry.raw, '')
   eq('with the caller id', odd.entry.id, 8)
+  eq('a non-object fileMeta is dropped', CL.entryFromStored({ fileMeta: 'x' }, 1, '', false, CL.decryptSecret, 1).entry.fileMeta, null)
 })
 
 group('entryFromStored - the secret decode and its stranded case', () => {
@@ -2709,7 +2751,7 @@ group('the library reads no host global and no clock of its own', () => {
   // Batch C adds five pure gateway helpers (ipcIndex, isIpcProtected,
   // safePreview, ipcContent, ipcProject) to the library surface; the bucket
   // clear adds bucketEntries.
-  eq('a fresh load of the clipboard lib has 111 names', Object.keys(loadLib(path.join(SHELL_DIR, 'features/clipboard/ClipboardLib.js'))).length, 111)
+  eq('a fresh load of the clipboard lib has 112 names', Object.keys(loadLib(path.join(SHELL_DIR, 'features/clipboard/ClipboardLib.js'))).length, 112)
   // The clipboard lib never calls Math.random outside generateKey.
   eq('and the clipboard lib only has it in generateKey', (SRC.match(/Math\.random/g) || []).length, 1)
 })

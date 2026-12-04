@@ -977,11 +977,13 @@ function buildDimCmd(path) {
   return ["sh", "-c", "identify -format '%w %h\\n' " + sq(path + "[0]") + " 2>/dev/null || true"]
 }
 
-// File info - shell emits raw sizes only, JS aggregates.
+// File info - shell emits sizes and generic stat metadata; JS aggregates.
 // For a single path:
+//   stat -> one META line: birth time, mtime
 //   dir  -> timeout-bounded find, awk-summed to "<count> <bytes>"
 //   file -> stat -c %s
-// For multiple: loop, prefix each chunk with marker so JS can group.
+// For multiple: loop, prefix each chunk with marker so JS can group. META is
+// single-path only: a selection has no one creation date to show.
 // The find stays on one filesystem (-xdev) and dies after 10s; walks past
 // 20000 files print TOOBIG instead of a sum so a home-directory copy can
 // never wedge the probe.
@@ -989,10 +991,15 @@ function buildFileInfoCmd(paths) {
   if (!paths || paths.length === 0)
     return ["sh", "-c", "true"]
   const awkSum = "awk 'BEGIN{c=0;s=0;big=0} {c++; s+=$1; if(c>20000){print \"TOOBIG\"; big=1; exit}} END{if(!big) print c\" \"s}'"
+  // Fixed format, no payload interpolation. %W is 0 on a filesystem without
+  // a birth timestamp; the row layer omits that field rather than printing
+  // 1970.
+  const statMeta = "stat -c 'META|%W|%Y' -- "
   if (paths.length === 1) {
     const q = sq(paths[0])
     return ["sh", "-c",
-      "if [ -d " + q + " ]; then "
+      statMeta + q + " 2>/dev/null || true; "
+      + "if [ -d " + q + " ]; then "
       + "echo DIR; timeout 10 find " + q + " -xdev -type f -printf '%s\n' 2>/dev/null | " + awkSum + "; "
       + "elif [ -f " + q + " ]; then "
       + "echo FILE; stat -c %s " + q + " 2>/dev/null || echo 0; "
@@ -1194,10 +1201,11 @@ function cleanGitRemote(url) {
   return u
 }
 
-// A commit timestamp (unix seconds, %ct) as local YYYY-MM-DD HH:MM.
-// Numeric fields only, so the output is identical under every locale -
-// the whole reason the probe reads %ct instead of a preformatted date.
-// Anything outside the valid range answers "" and the row is omitted.
+// A unix timestamp (seconds) as local YYYY-MM-DD HH:MM. Used by the git
+// commit date and the generic file metadata rows. Numeric fields only, so
+// the output is identical under every locale - the whole reason the probes
+// emit epochs instead of preformatted dates. Anything outside the valid
+// range answers "" and the row is omitted.
 function formatGitTime(ts) {
   const n = parseInt(String(ts === undefined || ts === null ? "" : ts).trim(), 10)
   if (isNaN(n) || n <= 0) return ""
@@ -1488,7 +1496,8 @@ function mediaInfoRows(mi) {
 // Folder card rows from the entry's own probe fields - no spawn, no
 // walk: the capture-time file-info report already counted the files
 // inside and their bytes, so the card is free. A field the probe has
-// not delivered yet omits its row instead of faking one.
+// not delivered yet omits its row instead of faking one. The size lives
+// in fileInfoRows with the rest of the generic fields.
 function folderInfoRows(entry) {
   const rows = []
   // Multiple folders (allFolders): reuse the card shape with an aggregate
@@ -1516,9 +1525,32 @@ function folderInfoRows(entry) {
   const n = entry ? entry.folderCount : undefined
   if (typeof n === "number" && n >= 0)
     rows.push({ icon: "files", label: "Files", value: n + (n === 1 ? " file" : " files") })
-  const b = entry ? entry.fileSize : undefined
-  if (typeof b === "number" && b > 0)
-    rows.push({ icon: "save", label: "Size", value: formatSize(b) })
+  return rows
+}
+
+// Generic filesystem metadata shared by the single-path file and folder
+// cards. `fileMeta` arrives from the capture-time stat line; `fileSize` from
+// the same report's aggregate. Every field is optional, so a probe that has
+// not answered yet leaves its row out rather than printing a placeholder.
+// Size accepts 0 B here, unlike the row subtext: the card is where a
+// zero-byte file's truth belongs.
+function fileInfoRows(entry) {
+  const rows = []
+  if (!entry || entry.type === "secret") return rows
+  const paths = StoreGuards.asList(entry.filePaths)
+  if (paths.length !== 1) return rows
+  const meta = (entry.fileMeta && typeof entry.fileMeta === "object"
+    && !Array.isArray(entry.fileMeta)) ? entry.fileMeta : null
+  if (meta !== null) {
+    const created = formatGitTime(meta.created)
+    if (created !== "") rows.push({ icon: "clock", label: "Created", value: created })
+    const modified = formatGitTime(meta.modified)
+    if (modified !== "") rows.push({ icon: "clock", label: "Modified", value: modified })
+  }
+  if (typeof entry.fileSize === "number" && entry.fileSize >= 0) {
+    rows.push({ icon: "save", label: "Size",
+      value: entry.fileSize === 0 ? "0 B" : formatSize(entry.fileSize) })
+  }
   return rows
 }
 
@@ -1631,6 +1663,7 @@ function parseFileInfoReport(text, entryKnown) {
   const lines = body.split("\n").map(s => s.trim())
   let folders = 0, files = 0, innerFiles = 0, bytes = 0
   let mode = ""
+  let meta = null
   let curCount = 0, curSum = 0
   const flush = () => {
     if (mode === "DIR") { folders++; innerFiles += curCount; bytes += curSum }
@@ -1640,6 +1673,20 @@ function parseFileInfoReport(text, entryKnown) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
     if (line === "") continue
+    // Generic stat line, emitted before the DIR/FILE chunk for a single
+    // path. A malformed line is ignored: the size report still stands.
+    if (line.indexOf("META|") === 0) {
+      const fields = line.split("|")
+      if (fields.length >= 3) {
+        const created = parseInt(fields[1], 10)
+        const modified = parseInt(fields[2], 10)
+        meta = {
+          created: created > 0 ? created : undefined,
+          modified: modified > 0 ? modified : undefined
+        }
+      }
+      continue
+    }
     if (line === "DIR" || line.startsWith("DIR ")) { flush(); mode = "DIR"; continue }
     if (line === "FILE" || line.startsWith("FILE ")) { flush(); mode = "FILE"; continue }
     if (line.startsWith("MISSING") || line === "ENDDIR" || line === "ENDFILE" || line === "ENDMISSING") {
@@ -1675,7 +1722,9 @@ function parseFileInfoReport(text, entryKnown) {
     }
   }
   if (folders === 0 && files === 0) return null
-  return { folders, files, innerFiles, bytes }
+  const report = { folders, files, innerFiles, bytes }
+  if (meta !== null) report.meta = meta
+  return report
 }
 
 // The persisted history document. Accepted shapes: a bare array, an
@@ -1731,6 +1780,7 @@ function newEntry(id, ts, raw, mime, type, filePaths, preview) {
     preview: preview === undefined ? "" : String(preview),
     filePaths: filePaths || [],
     fileSize: undefined,
+    fileMeta: null,
     totalSize: undefined,
     folderCount: undefined,
     foldersCount: 0,
@@ -1800,6 +1850,8 @@ function entryFromStored(o, id, fileKey, use12h, decrypt, now) {
   e.imageW = src.imageW || 0
   e.imageH = src.imageH || 0
   e.folderItems = src.folderItems
+  e.fileMeta = (src.fileMeta && typeof src.fileMeta === 'object' && !Array.isArray(src.fileMeta))
+    ? src.fileMeta : null
   e.git = (src.git && typeof src.git === 'object' && !Array.isArray(src.git)) ? src.git : null
   e.missing = src.missing === true
   e.missingText = String(src.missingText == null ? '' : src.missingText)
@@ -1854,6 +1906,8 @@ function exportEntry(e) {
     imageDataFile: e.imageDataFile || "", imageSha: e.imageSha || "",
     git: (e.git && typeof e.git === "object") ? e.git : null,
     fileSize: e.fileSize,
+    fileMeta: (e.fileMeta && typeof e.fileMeta === "object" && !Array.isArray(e.fileMeta))
+      ? e.fileMeta : null,
     totalSize: e.totalSize, folderCount: e.folderCount,
     foldersCount: e.foldersCount || 0, allFolders: e.allFolders === true,
     imageW: e.imageW || 0, imageH: e.imageH || 0, folderItems: e.folderItems,
@@ -1975,6 +2029,7 @@ function exportEntries(history) {
 function projectFileInfo(entry, report) {
   const n = entry.filePaths.length
   if (n === 1) {
+    if (report.meta && typeof report.meta === "object") entry.fileMeta = report.meta
     if (report.folders === 1) {
       entry.type = "folder"
       entry.folderCount = report.innerFiles
