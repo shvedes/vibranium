@@ -12,6 +12,7 @@ import "../../common/text/UnitIpc.js" as UnitIpc
 import "PrivacyLib.js" as PrivacyLib
 import "../../common/process/JobResult.js" as Job
 import "../../common/collections/EntryMap.js" as EntryMap
+import "../../common/audio/AudioNodeKind.js" as Kind
 
 // Privacy service - single source of truth for capture indicators (mic,
 // camera, screenshare). Owns the per-app usage ledger, the severed-link
@@ -121,9 +122,19 @@ Singleton {
       if (!includeSinkSide && n.isSink) continue
       if (!n.audio) continue
       if (!root._isCaptureStream(n)) continue
+      if (root._isInternalNode(n)) continue
       list.push(n)
     }
     return list
+  }
+
+  // A node is internal plumbing, not an application holding the mic, when
+  // it is one of the shell's own capture taps (the peak meters' quickshell
+  // streams) or a virtual filter node (the equalizer's leg); the same tests
+  // the audio mixer applies keep those out of its rows. The classification
+  // itself lives in AudioNodeKind.
+  function _isInternalNode(n) {
+    return !Kind.isApplicationStream(n) || Kind.virtual(n)
   }
 
   readonly property var captureStreams: root._captureNodes(false)
