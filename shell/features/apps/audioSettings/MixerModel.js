@@ -31,15 +31,10 @@ function text(value) {
 // `ready`: a pre-ready node publishes a possibly incomplete map, which is the
 // right answer for a label (the next candidate covers the gap) where a
 // half-read volume would not be.
+// The shared reader is AudioNodeKind.props; this name stays because every
+// caller here spells it locally, the way nodeKey and label already delegate.
 function props(node) {
-  if (node === null || node === undefined) return ({})
-  try {
-    const p = node.properties
-    if (p !== null && typeof p === "object") return p
-  } catch (ignored) {
-    return ({})
-  }
-  return ({})
+  return Kind.props(node)
 }
 
 // The decimal PipeWire node id, as the string every lookup here is keyed by.
@@ -58,8 +53,7 @@ function nodeKey(node) {
 // null all mean "no controls", which is a different answer from a zero
 // level and must not be rendered as one.
 function nodeAudio(node) {
-  if (node === null || node === undefined) return null
-  return node.audio === undefined ? null : node.audio
+  return Kind.nodeAudio(node)
 }
 
 // The node's level fraction. A node with no controls, or one whose audio
@@ -79,21 +73,14 @@ function nodeMuted(node) {
 }
 
 function propText(node, key) {
-  const p = props(node)
-  if (!Object.prototype.hasOwnProperty.call(p, key)) return ""
-  return text(p[key])
+  return Kind.propText(node, key)
 }
 
 // The node's own name, or "". Guarded like every other read here, because a
 // filter that tests `node.name` must answer "no name" rather than take the
 // binding down with it when the accessor faults.
 function nodeName(node) {
-  if (node === null || node === undefined) return ""
-  try {
-    return text(node.name)
-  } catch (ignored) {
-    return ""
-  }
+  return Kind.nodeName(node)
 }
 
 // An id or a count carried as a property, as its decimal text. The PipeWire
@@ -159,11 +146,7 @@ function isDeviceKind(kind) {
 // fallback for a bug: it is the honest answer for a node that is none of the
 // four, and grey is a color that claims no membership.
 function kindColorKey(kind) {
-  if (kind === "playbackStream") return "green"
-  if (kind === "captureStream") return "red"
-  if (kind === "outputDevice") return "blue"
-  if (kind === "inputDevice") return "yellow"
-  return "foreground_1"
+  return Kind.kindColorKey(kind)
 }
 
 // The two facts a port mark carries, shared by the canvas and its legend: the
@@ -213,9 +196,7 @@ function portGlyph(linked) { return linked === true ? "circle" : "circle-dashed"
 // Nothing here can turn a dashed line on, only recognise one the controller
 // already wrote.
 function isMonitorLeg(sourceKind, targetKind) {
-  if (sourceKind === "inputDevice") return targetKind === "outputDevice"
-  if (sourceKind === "outputDevice") return targetKind === "inputDevice"
-  return false
+  return Kind.isMonitorLeg(sourceKind, targetKind)
 }
 
 // A source monitor is a Source whose name ends in `.monitor`: PipeWire makes
@@ -315,11 +296,7 @@ function label(node) {
 // is playing, as opposed to who is playing it. Same fallback order as
 // label(), restricted to the stream-shaped keys first.
 function appName(node) {
-  const app = propText(node, "application.name")
-  if (app !== "") return app
-  const media = propText(node, "media.name")
-  if (media !== "") return media
-  return label(node)
+  return Kind.appName(node)
 }
 
 function mediaName(node) {
