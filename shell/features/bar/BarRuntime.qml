@@ -1751,8 +1751,8 @@ Item {
   // status/help request constructs a delegate or opens a view.
 
   function ipcSetEnabled(desired) {
-    const want = desired === true
-    if (root.enabled !== want) root.setOption("enabled", want)
+    const want = BarLib.enabledChange(root.enabled, desired)
+    if (want !== null) root.setOption("enabled", want)
     return BarIpc.silent()
   }
 
@@ -1764,10 +1764,10 @@ Item {
   }
 
   function ipcSetPosition(value) {
-    if (value === "toggle") value = root.position === "top" ? "bottom" : "top"
-    if (value !== "top" && value !== "bottom")
+    const next = BarLib.positionTarget(root.position, value)
+    if (next === null)
       return BarIpc.fail("invalid-argument", "position must be top, bottom or toggle")
-    if (root.position !== value) root.setOption("position", value)
+    if (root.position !== next) root.setOption("position", next)
     return BarIpc.silent()
   }
 

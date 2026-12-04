@@ -513,3 +513,25 @@ function positionCandidateHeld(y, screenH, current) {
   if (current !== "top" && current !== "bottom") return y <= screenH / 2 ? "top" : "bottom"
   return current
 }
+
+// --- the IPC write policy ---
+//
+// The bar answer comes from two hosts: the resident control singleton holds
+// the persisted option, and the live runtime holds the drawn one. Both serve
+// the same `bar` verb, so the write policy lives here once - a second copy
+// is how one host accepts a position the other refuses.
+
+// The value an enable request stores, or null when it is already met. Only
+// `true` enables: an argv value is a string, and a missing one is not an
+// instruction to disable.
+function enabledChange(enabled, desired) {
+  const want = desired === true
+  return enabled === want ? null : want
+}
+
+// The position a request names, with `toggle` resolved against the current
+// one, or null when the argument is not a position at all.
+function positionTarget(position, value) {
+  if (value === "toggle") return position === "top" ? "bottom" : "top"
+  return value === "top" || value === "bottom" ? value : null
+}

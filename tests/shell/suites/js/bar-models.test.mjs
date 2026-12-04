@@ -104,7 +104,10 @@ group('the five libraries load and publish a function surface', () => {
   for (const [label, lib] of [['BarLib', B], ['SystemUpdates/Model', AU], ['Volume/Model', VO], ['Workspaces/Model', WSM], ['common/NowPlaying', CN]]) {
     is(`${label} loaded`, lib, (v) => v && typeof v === 'object' && Object.keys(v).length > 0, 'a non-empty namespace')
   }
-  eq('BarLib publishes the twenty layout helpers plus the shared insert rule', Object.keys(B).length, 21)
+  // The count grows with the write policy the two bar hosts share: an
+  // addition here is meant to be a visible change to the surface, not a
+  // silent one.
+  eq('BarLib publishes twenty-one layout helpers plus the pair of write rules', Object.keys(B).length, 23)
   eq('SystemUpdates/Model publishes the eighteen model functions plus four table vars', Object.keys(AU).length, 22)
   eq('Volume/Model publishes thirteen functions', Object.keys(VO).length, 13)
   eq('Workspaces/Model publishes the number-strip helpers', Object.keys(WSM).length, 3)
@@ -901,6 +904,40 @@ group('the band is absolute, so a short screen makes the hysteresis wider', () =
   eq('a held bottom at the top of a 20px screen', B.positionCandidateHeld(0, 20, 'bottom'), 'bottom')
   eq('a held top past the band on a tall screen', B.positionCandidateHeld(1100, 2000, 'top'), 'bottom')
   eq('a held top inside the band on a tall screen', B.positionCandidateHeld(700, 2000, 'top'), 'top')
+})
+
+section('BarLib.enabledChange - the enable write, or none at all')
+group('only an explicit true enables', () => {
+  eq('true on a disabled bar', B.enabledChange(false, true), true)
+  eq('the string "true" is not an enable', B.enabledChange(false, 'true'), null)
+  eq('the number 1 is not an enable', B.enabledChange(false, 1), null)
+  eq('a missing value is not an enable', B.enabledChange(false, undefined), null)
+})
+group('a request that is already met writes nothing', () => {
+  eq('true on an enabled bar', B.enabledChange(true, true), null)
+  eq('false on a disabled bar', B.enabledChange(false, false), null)
+})
+group('false on an enabled bar is a real write', () => {
+  eq('disabling', B.enabledChange(true, false), false)
+  eq('disabling through the string', B.enabledChange(true, 'false'), false)
+})
+
+section('BarLib.positionTarget - toggle resolution and validation')
+group('a plain position is its own answer', () => {
+  eq('top', B.positionTarget('bottom', 'top'), 'top')
+  eq('bottom', B.positionTarget('top', 'bottom'), 'bottom')
+  eq('the current position', B.positionTarget('top', 'top'), 'top')
+})
+group('toggle flips the current one', () => {
+  eq('from top', B.positionTarget('top', 'toggle'), 'bottom')
+  eq('from bottom', B.positionTarget('bottom', 'toggle'), 'top')
+  eq('from nothing', B.positionTarget(undefined, 'toggle'), 'top')
+})
+group('anything else is refused', () => {
+  eq('a side', B.positionTarget('top', 'left'), null)
+  eq('an empty value', B.positionTarget('top', ''), null)
+  eq('a missing value', B.positionTarget('top', undefined), null)
+  eq('a number', B.positionTarget('top', 1), null)
 })
 
 // ======================================================================
