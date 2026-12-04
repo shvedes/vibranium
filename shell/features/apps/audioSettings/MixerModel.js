@@ -463,6 +463,12 @@ function linkPair(source, target) {
 // so both ends are checked rather than assuming an orientation. Only the far
 // end that is itself a stream is returned: a device-to-device pair is
 // topology, not a mixer row.
+//
+// The shell's own nodes are dropped by the same tests the Apps tab applies. A
+// peak tap captures from the device it meters, and the equalizer's playback leg
+// plays into the hardware behind the filter, so both are linked to a device and
+// would otherwise be listed under it as applications - the disclosure says who
+// plays over the device, and the shell's plumbing is not one of its apps.
 function attachedStreams(links, deviceKey) {
   const key = typeof deviceKey === "string" ? deviceKey : ""
   if (key === "" || !Array.isArray(links) || links.length === 0) return []
@@ -483,7 +489,9 @@ function attachedStreams(links, deviceKey) {
 }
 
 // The far end of one link, when this device is one of its ends and the other
-// is a stream. null for every other case.
+// is a stream the disclosure lists: not one of the shell's peak taps, and not
+// a virtual filter node such as the equalizer's own playback leg. null for
+// every other case.
 function peerStreamNode(link, deviceKey) {
   if (link === null || link === undefined) return null
   const source = link.source
@@ -501,7 +509,9 @@ function streamNode(node) {
   } catch (ignored) {
     return null
   }
-  return stream === true ? node : null
+  if (stream !== true) return null
+  if (!Kind.isApplicationStream(node)) return null
+  return Kind.virtual(node) ? null : node
 }
 
 // One `source -> target` pair's identity, by node id rather than by object

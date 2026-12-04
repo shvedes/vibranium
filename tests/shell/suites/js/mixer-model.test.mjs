@@ -1100,6 +1100,87 @@ group('the volume half of a node reads one way for both mixer rows', () => {
   eq('a node with no audio is not muted', M.nodeMuted({}), false)
 })
 
+section('attachedStreams - the streams a device disclosure lists')
+
+group('the far end of a device link is a row, in either orientation', () => {
+  // A stream's audio travels INTO a sink and a microphone's INTO a source, and
+  // PipeWire expresses both as a link whose ends are the two nodes, so the
+  // device is recognised at whichever end it sits.
+  const device = { id: 95, isSink: true, isStream: false }
+  const stream = { id: 310, isSink: true, isStream: true, properties: { 'application.name': 'Chromium' } }
+  is('a stream feeding the device',
+    M.attachedStreams([{ source: stream, target: device }], '95'),
+    (out) => out.length === 1 && out[0] === stream, 'the stream itself')
+  is('a stream fed by the device',
+    M.attachedStreams([{ source: device, target: stream }], '95'),
+    (out) => out.length === 1 && out[0] === stream, 'the stream itself')
+  // A device-to-device pair is topology. The disclosure answers who plays over
+  // the device, and the other device is not a player.
+  eq('a device-to-device link contributes no row',
+    M.attachedStreams([{ source: device, target: { id: 128, isSink: false, isStream: false } }], '95').length, 0)
+  eq('a link that does not touch the device contributes nothing',
+    M.attachedStreams([{ source: { id: 400, isSink: true, isStream: true }, target: { id: 401, isSink: true, isStream: false } }], '95').length, 0)
+})
+
+group("the shell's own peak taps are not applications of the device", () => {
+  // A tap captures from the device it meters, so it is linked to that device.
+  // The disclosure lists who plays over the device, and the shell's meter is
+  // not an application there - the same test the Apps tab applies keeps it out.
+  const device = { id: 128, isSink: false, isStream: false }
+  const tap = {
+    id: 501,
+    name: 'quickshell',
+    isSink: false,
+    isStream: true,
+    properties: { 'application.name': 'Quickshell Peak Detect', 'media.class': 'Stream/Input/Audio' },
+  }
+  eq('a peak tap linked to the device is not listed',
+    M.attachedStreams([{ source: tap, target: device }], '128').length, 0)
+  // An application's own capture stream carries the same media class and is
+  // kept, so the test is the tap's identity rather than the class.
+  const recorder = { id: 502, name: 'firefox', isSink: false, isStream: true, properties: { 'application.name': 'Firefox', 'media.class': 'Stream/Input/Audio' } }
+  is('a real capture stream is listed',
+    M.attachedStreams([{ source: device, target: recorder }], '128'),
+    (out) => out.length === 1 && out[0] === recorder, 'the recorder')
+})
+
+group("the equalizer's own playback leg is plumbing, not a player", () => {
+  // The filter chain plays into the hardware sink behind it, so its output leg
+  // is linked to the device. The Apps tab refuses it as a virtual filter node;
+  // the disclosure has to agree, or the shell's own equalizer reads as an app.
+  const device = { id: 95, isSink: true, isStream: false }
+  const filterLeg = {
+    id: 1906,
+    name: 'vibranium_eq_output',
+    isSink: true,
+    isStream: true,
+    properties: { 'media.class': 'Stream/Output/Audio', 'node.virtual': true, 'media.name': 'Vibranium Equalizer' },
+  }
+  eq('a virtual filter leg linked to the device is not listed',
+    M.attachedStreams([{ source: filterLeg, target: device }], '95').length, 0)
+  // The chain group is the same answer when `node.virtual` is not published.
+  const grouped = { ...filterLeg, properties: { 'media.class': 'Stream/Output/Audio', 'node.group': 'filter-chain-1906-1' } }
+  eq('a filter-chain group is not listed either',
+    M.attachedStreams([{ source: grouped, target: device }], '95').length, 0)
+  // A stream that carries the same label but is not virtual is a real player.
+  const plain = { ...filterLeg, properties: { 'media.class': 'Stream/Output/Audio', 'media.name': 'Vibranium Equalizer' } }
+  is('a plain playback stream is listed',
+    M.attachedStreams([{ source: plain, target: device }], '95'),
+    (out) => out.length === 1 && out[0] === plain, 'the stream itself')
+})
+
+group('a device with no readable links answers an empty list', () => {
+  const stream = { id: 310, isSink: true, isStream: true }
+  const link = { source: stream, target: { id: 95, isSink: true, isStream: false } }
+  eq('no links', M.attachedStreams([], '95').length, 0)
+  eq('null links', M.attachedStreams(null, '95').length, 0)
+  eq('undefined links', M.attachedStreams(undefined, '95').length, 0)
+  eq('an object that is not a link list', M.attachedStreams({}, '95').length, 0)
+  eq('an empty device key', M.attachedStreams([link], '').length, 0)
+  eq('a non-string device key', M.attachedStreams([link], 95).length, 0)
+  eq('a null link member', M.attachedStreams([null], '95').length, 0)
+})
+
 section('targetDevice - a route through the equalizer names the device behind it')
 group('a chain target resolves to the hardware it filters', () => {
   // The route map is keyed by PipeWire id, so the chain arrives here as its
