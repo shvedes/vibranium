@@ -1381,6 +1381,61 @@ group('a live drag consumes picker shortcuts until release', () => {
   eq('Enter confirms again after release', confirmed, 1)
 })
 
+section('CapturePicker - a frozen region owns its bar offset')
+
+group('the region offset is latched and window mode follows live', () => {
+  const setMode = new Function('picker', 'mode',
+    bracedBody(CAPTURE_PICKER_QML, 'function _setMode(mode) {', '_setMode'))
+  const activate = new Function('picker', 'i',
+    bracedBody(CAPTURE_PICKER_QML, 'function _activate(i) {', '_activate'))
+  const chosen = []
+  const picker = {
+    _entranceStarted: true,
+    activeMode: 'region',
+    modes: ['region', 'window', 'screen'],
+    focusIndex: 0,
+    _frozenBarTop: 28,
+    liveBarRevealTop: 0,
+    modeEnabledAt() { return true },
+    chosen(mode) { chosen.push(mode) },
+    _setMode: null,
+  }
+  picker._setMode = mode => setMode(picker, mode)
+  const top = () => picker.activeMode === 'region'
+    ? picker._frozenBarTop : picker.liveBarRevealTop
+
+  activate(picker, 0)
+  eq('clicking the active region mode does not relatch it', picker._frozenBarTop, 28)
+
+  activate(picker, 1)
+  eq('window mode becomes active', picker.activeMode, 'window')
+  eq('window mode drops the frozen offset', top(), 0)
+  picker.liveBarRevealTop = 40
+  eq('window mode follows a live bar change', top(), 40)
+
+  activate(picker, 0)
+  eq('returning to region latches the live offset', picker._frozenBarTop, 40)
+  eq('region shows the latched offset', top(), 40)
+  picker.liveBarRevealTop = 0
+  eq('a bar change while frozen does not move the chrome', top(), 40)
+
+  activate(picker, 1)
+  eq('window mode animates to the pending live offset', top(), 0)
+  activate(picker, 2)
+  eq('screen mode still resolves immediately', chosen, ['screen'])
+})
+
+group('the freeze is mode-scoped, not picker-scoped', () => {
+  contains('window active does not wait for a region frame', CAPTURE_PICKER_QML,
+    'readonly property bool windowActive: picker.activeMode === "window"')
+  contains('the region holds its frame only in region mode', CAPTURE_PICKER_QML,
+    'frameActive: picker.activeMode === "region"')
+  contains('the picker entrance is one-shot', CAPTURE_PICKER_QML,
+    'if (picker._entranceStarted) return')
+  contains('a refreeze hides the picker chrome it would photograph',
+    CAPTURE_PICKER_QML, 'visible: picker._slide > 0 && !picker._refreezing')
+})
+
 section('WindowPicker - pointer hover and IJKL selection')
 
 group('the overlap follows the front window in both selection states', () => {

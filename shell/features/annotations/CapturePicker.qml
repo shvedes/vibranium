@@ -31,8 +31,15 @@ LayerSurface {
   readonly property int buttonShadowBlur: 8
   readonly property int buttonSize: 52
   readonly property int iconSize: Math.round(picker.buttonSize * 27 / 46)
-  readonly property real barRevealTop: DesktopLayoutState.barEnabled
+  // The live offset, used in window mode. A transient IPC hide keeps
+  // barEnabled true but must not reserve the bar's height.
+  readonly property real liveBarRevealTop: DesktopLayoutState.barVisible
     && DesktopLayoutState.barPosition === "top" ? DesktopLayoutState.barHeight : 0
+  // Region mode shows a frame frozen before the bar changed, so its chrome
+  // keeps the offset from the freeze. Window mode is live and follows the bar.
+  property real _frozenBarTop: 0
+  readonly property real barRevealTop: picker.activeMode === "region"
+    ? picker._frozenBarTop : picker.liveBarRevealTop
   readonly property real veilOpacity: 0.55
   readonly property int barWidth: picker.modes.length * picker.buttonSize
     + (picker.modes.length - 1) * picker.barSpacing
@@ -52,7 +59,7 @@ LayerSurface {
     }
     // A mode that can no longer be shot cannot stay active.
     if (picker.activeMode === "window" && !picker.windowEnabled) {
-      picker.activeMode = "region"
+      picker._setMode("region")
     }
   }
 
@@ -69,10 +76,23 @@ LayerSurface {
   // cannot paint the bar at its resting position.
   property real _dim: 0
   property real _slide: 0
-  readonly property bool windowActive: region.frameReady && picker.activeMode === "window"
+  // The first y binding must not animate in from zero; live bar visibility
+  // changes after construction do.
+  property bool _placed: false
+  // The entrance belongs to the picker, not to one freeze: returning to
+  // region recaptures its frame without replaying the bar's entrance.
+  property bool _entranceStarted: false
+  readonly property bool windowActive: picker.activeMode === "window"
   readonly property bool regionActive: region.frameReady && picker.activeMode === "region"
+  // A return from window mode takes a fresh region freeze. The toolbar is
+  // picker chrome, not desktop content, so hide it until that frame lands;
+  // _slide keeps its landing value, so the entrance is not replayed.
+  readonly property bool _refreezing: picker.activeMode === "region"
+    && picker._entranceStarted && !region.frameReady
 
   function _startEntrance() {
+    if (picker._entranceStarted) return
+    picker._entranceStarted = true
     if (picker.animOn) entrance.start()
     else {
       picker._dim = picker.veilOpacity
@@ -102,11 +122,21 @@ LayerSurface {
     }
   }
 
+  // Latch the freeze's bar offset before the mode edit lands, so a bar that
+  // changed while the live window view was up does not make the frozen chrome
+  // slide when region mode returns.
+  function _setMode(mode) {
+    if (mode === "region" && picker.activeMode !== "region")
+      picker._frozenBarTop = picker.liveBarRevealTop
+    picker.activeMode = mode
+  }
+
   function _activate(i) {
-    if (!region.frameReady || !picker.modeEnabledAt(i)) return
+    if (!picker._entranceStarted || !picker.modeEnabledAt(i)) return
     picker.focusIndex = i
-    picker.activeMode = picker.modes[i]
-    if (picker.activeMode === "screen") picker.chosen("screen")
+    const mode = picker.modes[i]
+    picker._setMode(mode)
+    if (mode === "screen") picker.chosen("screen")
   }
 
   function _confirm() {
@@ -169,6 +199,8 @@ LayerSurface {
     screen: picker.screen
     devicePixelRatio: picker.devicePixelRatio
     immediate: true
+    // Hold the still frame only in region mode: window mode is live.
+    frameActive: picker.activeMode === "region"
     interactive: picker.regionActive
     keyboardSelection: false
     preserveFrame: true
@@ -201,8 +233,12 @@ LayerSurface {
     width: parent.width
     height: picker.barTopMargin + picker.barHeight + picker.buttonShadowBlur
     y: picker.barRevealTop
+    Behavior on y {
+      enabled: picker.animOn && picker._placed
+      Glide { duration: Ui.slowMs }
+    }
     clip: true
-    visible: picker._slide > 0
+    visible: picker._slide > 0 && !picker._refreezing
 
     Row {
       width: picker.barWidth
@@ -291,6 +327,11 @@ LayerSurface {
         }
       }
     }
+  }
+
+  Component.onCompleted: {
+    picker._frozenBarTop = picker.liveBarRevealTop
+    picker._placed = true
   }
 
   FocusScope {

@@ -2,8 +2,10 @@
 // Suite: AnnotationOverlay's grab frame identity and capture fallback (OVL-4/5).
 //
 //   shell/features/annotations/RegionSelection.qml   onVisibleChanged,
+//                                                      onFrameActiveChanged,
 //                                                      onHasContentChanged,
 //                                                      view.onStopped, capTimer,
+//                                                      _releaseFrame, _startCapture,
 //                                                      _screenSelection, _reframe
 //
 // Limitation: AnnotationOverlay is a LayerSurface backed by a real screencopy;
@@ -72,8 +74,11 @@ function grabCallback(src) {
 }
 
 const ON_VISIBLE = extractHandler(OVERLAY_QML, 'onVisibleChanged')
+const ON_FRAME_ACTIVE = extractHandler(OVERLAY_QML, 'onFrameActiveChanged')
 const ON_CONTENT = extractHandler(OVERLAY_QML, 'onHasContentChanged')
 const ON_STOPPED = extractHandler(OVERLAY_QML, 'onStopped')
+const RELEASE_FRAME = extractFunction(OVERLAY_QML, '_releaseFrame')
+const START_CAPTURE = extractFunction(OVERLAY_QML, '_startCapture')
 const SCREEN_SELECTION = extractFunction(OVERLAY_QML, '_screenSelection')
 const REFRAME = extractFunction(OVERLAY_QML, '_reframe')
 const CAP_TIMER = timerBlock(OVERLAY_QML, 'capTimer')
@@ -87,7 +92,7 @@ suite('annotation overlay capture', 'OVL-4 frame identity, OVL-5 retry edge')
 // 1.2) and whose next show is on a 2560x1440 output.
 function makeSim() {
   const state = {
-    visible: true, seeded: false, immediate: true,
+    visible: true, seeded: false, immediate: true, frameActive: true,
     screen: { width: 2560, height: 1440 },
     width: 1600, height: 900, reportedDpr: 1.2,
     seedUrl: "", seedFrameW: 0, seedFrameH: 0,
@@ -122,6 +127,12 @@ function makeSim() {
   }
   let deferred = null
   const Qt = { callLater(fn) { deferred = fn }, size: (w, h) => ({ w, h }) }
+  const release = new Function('overlay', 'view', 'grabWatchdog', 'frameImg',
+    'capTimer', RELEASE_FRAME)
+  state._releaseFrame = () => release(state, view, watchdog, frameImg, capTimer)
+  const start = new Function('overlay', 'view', 'frameImg', 'capTimer', 'Qt',
+    START_CAPTURE)
+  state._startCapture = () => start(state, view, frameImg, capTimer, Qt)
   return {
     state, view, capTimer, watchdog, frameImg, Qt,
     get deferred() { return deferred },
@@ -132,6 +143,12 @@ function runVisible(s, visible) {
   new Function('overlay', 'view', 'visible', 'grabWatchdog', 'frameImg',
     'capTimer', 'Qt', ON_VISIBLE)(
     s.state, s.view, visible, s.watchdog, s.frameImg, s.capTimer, s.Qt)
+}
+
+function runFrameActive(s, active) {
+  s.state.frameActive = active
+  new Function('overlay', 'view', 'frameImg', 'capTimer', 'Qt',
+    ON_FRAME_ACTIVE)(s.state, s.view, s.frameImg, s.capTimer, s.Qt)
 }
 
 function runHasContent(s) {
@@ -171,11 +188,53 @@ function intervalFor(hasContent, immediate) {
 section('OVL-4 - the frame size belongs to one grab epoch')
 
 group('the show edge clears the size with the grab result', () => {
-  contains('the root show handler is the one lifted', ON_VISIBLE, 'grabAttempt++')
-  contains('show clears grabFrameW', ON_VISIBLE, 'grabFrameW = 0')
-  contains('show clears grabFrameH', ON_VISIBLE, 'grabFrameH = 0')
+  contains('the root show handler is the one lifted', ON_VISIBLE, '_releaseFrame()')
+  contains('show releases the old grab epoch', RELEASE_FRAME, 'grabAttempt++')
+  contains('release clears grabFrameW', RELEASE_FRAME, 'grabFrameW = 0')
+  contains('release clears grabFrameH', RELEASE_FRAME, 'grabFrameH = 0')
+  contains('show starts a fresh freeze', ON_VISIBLE, '_startCapture()')
   contains('reframe clears grabFrameW', REFRAME, 'grabFrameW = 0')
   contains('reframe clears grabFrameH', REFRAME, 'grabFrameH = 0')
+})
+
+group('the frame lifetime is separate from the selector lifetime', () => {
+  contains('the capture source follows frameActive', OVERLAY_QML,
+    'overlay.visible && overlay.frameActive && !overlay.seeded')
+  contains('frameReady follows frameActive', OVERLAY_QML,
+    'overlay.frameActive && frameImg.status === Image.Ready')
+  contains('the capture start refuses an inactive frame', START_CAPTURE,
+    '!overlay.frameActive')
+  contains('release clears the decoded image', RELEASE_FRAME,
+    'frameImg.source = ""')
+  contains('window mode releases', OVERLAY_QML,
+    'else overlay._releaseFrame()')
+  contains('region mode refreezes', OVERLAY_QML,
+    'if (overlay.frameActive) overlay._startCapture()')
+})
+
+group('window mode releases the freeze and region recaptures', () => {
+  const s = makeSim()
+  runVisible(s, true)
+  s.view.hasContent = true
+  runHasContent(s)
+  runGrabCallback(s, s.view.grabAttempt, { width: 1920, height: 1080 },
+    { url: 'file:///region.png' })
+  eq('the first freeze decoded', s.frameImg.source, 'file:///region.png')
+
+  runFrameActive(s, false)
+  eq('window mode drops the decoded frame', s.frameImg.source, '')
+  eq('window mode clears the frame width', s.state.grabFrameW, 0)
+  eq('window mode clears the frame height', s.state.grabFrameH, 0)
+  eq('window mode clears the grab result', s.state._grabResult, null)
+  eq('window mode releases the screencopy context', s.view.hasContent, false)
+
+  s.view.captureCalls = 0
+  runFrameActive(s, true)
+  const fresh = s.deferred
+  is('region entry schedules a fresh freeze', fresh,
+    (v) => typeof v === 'function', 'a deferred capture')
+  fresh()
+  eq('region mode requests exactly one new frame', s.view.captureCalls, 1)
 })
 
 group('an embedded selector retains its clean frame when the picker resizes', () => {
@@ -303,8 +362,8 @@ group('the stopped edge re-requests and the fallback is bounded once', () => {
 })
 
 group('the immediate deferral carries a show token', () => {
-  contains('the show mints a token', ON_VISIBLE, '++overlay._showToken')
-  contains('the deferral checks the token', ON_VISIBLE,
+  contains('the capture start mints a token', START_CAPTURE, '++overlay._showToken')
+  contains('the deferral checks the token', START_CAPTURE,
     'show !== overlay._showToken')
 
   const s = makeSim()

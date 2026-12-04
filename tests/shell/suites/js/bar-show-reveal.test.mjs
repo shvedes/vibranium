@@ -103,9 +103,10 @@ group('the boot gate is not re-armed', () => {
   contains('boot played milestone stays', BAR, 'noteBootEntrancePlayed')
 })
 
-
 section('a transient hide is not a disabled bar')
 group('space consumers follow actual visibility', () => {
+  const PICKER = fs.readFileSync(
+    path.join(SHELL_DIR, 'features/annotations/CapturePicker.qml'), 'utf8')
   const NOTIF_VIEW = fs.readFileSync(
     path.join(SHELL_DIR, 'features/notifications/NotificationsView.qml'), 'utf8')
   const NOTIF = fs.readFileSync(
@@ -113,6 +114,10 @@ group('space consumers follow actual visibility', () => {
   const WALLPAPER = fs.readFileSync(
     path.join(SHELL_DIR, 'features/wallpaper/WallpaperView.qml'), 'utf8')
 
+  contains('the screenshot picker clears the bar offset', PICKER,
+    'DesktopLayoutState.barVisible')
+  notContains('the screenshot picker is not keyed on the master switch', PICKER,
+    'DesktopLayoutState.barEnabled')
   contains('the notification pile reserves a visible bar', NOTIF_VIEW,
     'DesktopLayoutState.barVisible')
   contains('wallpaper drag feedback clears the hidden bar', WALLPAPER,
@@ -121,6 +126,14 @@ group('space consumers follow actual visibility', () => {
     'DesktopLayoutState.barVisible')
   contains('the notification side still follows the master switch', NOTIF,
     'DesktopLayoutState.barEnabled')
+  contains('the screenshot picker glides a live bar change', PICKER,
+    'Behavior on y')
+  contains('the picker arms its glide after the first placement', PICKER,
+    'picker._placed = true')
+  contains('the frozen region keeps its own bar offset', PICKER,
+    'picker._frozenBarTop')
+  contains('region uses the frozen offset and window the live one', PICKER,
+    '? picker._frozenBarTop : picker.liveBarRevealTop')
   contains('the notification dock insets glide', NOTIF_VIEW,
     'Behavior on _topInset')
   contains('the pile follows the gliding dock', NOTIF_VIEW,

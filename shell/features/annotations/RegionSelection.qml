@@ -23,7 +23,11 @@ Item {
   property bool keyboardSelection: true
   property bool preserveFrame: false
   property real dimOpacity: 0.35
-  readonly property bool frameReady: frameImg.status === Image.Ready
+  // Whether this selector currently holds its frozen frame. The capture
+  // picker clears this for window mode so the live desktop shows through,
+  // then raises it again to take a fresh freeze on the way back.
+  property bool frameActive: true
+  readonly property bool frameReady: overlay.frameActive && frameImg.status === Image.Ready
 
   signal accepted(real x, real y, real w, real h)
   signal cancelled()
@@ -130,7 +134,8 @@ Item {
     }
 
     anchors.fill: parent
-    captureSource: overlay.visible && !overlay.seeded ? overlay.screen : null
+    captureSource: overlay.visible && overlay.frameActive && !overlay.seeded
+      ? overlay.screen : null
     live: false
     paintCursor: false
     // NOT visible: false. An invisible item is skipped by the scene
@@ -144,7 +149,7 @@ Item {
     visible: true
     opacity: 0
     onHasContentChanged: {
-      if (!hasContent) return
+      if (!hasContent || !overlay.frameActive) return
       if (overlay.seeded) {
         grabWatchdog.stop()
         overlay._grabPending = false
@@ -164,7 +169,8 @@ Item {
       overlay._grabPending = true
       grabWatchdog.restart()
       const grabbed = view.grabToImage(r => {
-        if (attempt !== view.grabAttempt || overlay.seeded || !overlay.visible) return
+        if (attempt !== view.grabAttempt || overlay.seeded || !overlay.visible
+          || !overlay.frameActive) return
         grabWatchdog.stop()
         overlay._grabPending = false
         const url = r && r.url !== undefined ? String(r.url) : ""
@@ -194,7 +200,7 @@ Item {
     // closes the overlay. Its re-request spends no attempt of its own, so
     // capTimer's count keeps its meaning for the failure message.
     onStopped: {
-      if (overlay.visible && !view.hasContent) view.captureFrame()
+      if (overlay.visible && overlay.frameActive && !view.hasContent) view.captureFrame()
     }
   }
 
@@ -206,7 +212,8 @@ Item {
 
     interval: 2500
     onTriggered: {
-      if (!overlay._grabPending || overlay.seeded || !overlay.visible) return
+      if (!overlay._grabPending || overlay.seeded || !overlay.visible
+        || !overlay.frameActive) return
       overlay._grabPending = false
       overlay.failed("region preview capture timed out")
     }
@@ -217,7 +224,7 @@ Item {
     id: frameImg
 
     anchors.fill: parent
-    visible: overlay.interactive && status === Image.Ready
+    visible: overlay.interactive && overlay.frameActive && status === Image.Ready
     cache: false
     source: ""
     fillMode: Image.Stretch
@@ -226,39 +233,66 @@ Item {
     }
   }
 
-  onVisibleChanged: {
-    view.grabAttempt++
+  // Drop the frozen frame and its grab epoch. Window mode is still the same
+  // mapped surface, so nothing of the region still may show through or answer
+  // a late grab.
+  function _releaseFrame() {
+    capTimer.stop()
     grabWatchdog.stop()
+    overlay._showToken++
+    view.grabAttempt++
     overlay._grabPending = false
+    overlay._grabResult = null
+    overlay.grabFrameW = 0
+    overlay.grabFrameH = 0
+    frameImg.source = ""
+    if (view.hasContent) view.destroyContextWithUpdate()
+  }
+
+  // Start the one freeze this selector owns. Seeded selectors already have
+  // their frame; a live one defers a single request until the layer surface
+  // is configured. The show token retires a request from an earlier freeze.
+  function _startCapture() {
+    if (!overlay.visible || !overlay.frameActive) return
+    if (overlay.seeded) {
+      frameImg.source = overlay.seedUrl
+      return
+    }
+    view.attempts = 0
+    const show = ++overlay._showToken
+    if (overlay.immediate) {
+      capTimer.stop()
+      // The layer surface has no mapped edge here, so one deferred request
+      // after configure is the only grace. Capture the show token: a hide
+      // or window-mode switch leaves `visible` true when this callback runs.
+      Qt.callLater(() => {
+        if (show !== overlay._showToken || !overlay.visible
+          || !overlay.frameActive || overlay.seeded) return
+        view.captureFrame()
+        capTimer.restart()
+      })
+    } else {
+      capTimer.restart()
+    }
+  }
+
+  onVisibleChanged: {
+    overlay._releaseFrame()
     overlay.cursorX = overlay.visible && overlay.width > 0 ? overlay.width / 2 : -1
     overlay.cursorY = overlay.visible && overlay.height > 0 ? overlay.height / 2 : -1
     overlay.keyboardAnchor = null
     overlay.keyboardMode = false
     overlay.shiftDown = false
-    overlay._grabResult = null
-    overlay.grabFrameW = 0
-    overlay.grabFrameH = 0
-    frameImg.source = overlay.seeded ? overlay.seedUrl : ""
     overlay._clearSelection()
-    if (visible && !overlay.seeded) {
-      view.attempts = 0
-      const show = ++overlay._showToken
-      if (overlay.immediate) {
-        capTimer.stop()
-        // The layer surface has no mapped edge here, so one deferred request
-        // after configure is the only grace. Capture the show token: a hide
-        // and re-show leaves `visible` true when this callback runs.
-        Qt.callLater(() => {
-          if (show !== overlay._showToken || !overlay.visible || overlay.seeded) return
-          view.captureFrame()
-          capTimer.restart()
-        })
-      } else {
-        capTimer.restart()
-      }
-    } else {
-      capTimer.stop()
-    }
+    if (visible) overlay._startCapture()
+  }
+
+  // Region mode holds a still frame; window mode shares this surface but
+  // shows the live desktop. Failure to retire the old freeze here is what
+  // leaves a window selection dimming a screenshot instead of the desktop.
+  onFrameActiveChanged: {
+    if (overlay.frameActive) overlay._startCapture()
+    else overlay._releaseFrame()
   }
 
   // The one bounded capture fallback. The real re-request is view.onStopped;
@@ -276,7 +310,7 @@ Item {
     repeat: true
     running: false
     onTriggered: {
-      if (!overlay.visible || view.hasContent) {
+      if (!overlay.visible || !overlay.frameActive || view.hasContent) {
         capTimer.stop()
         return
       }
@@ -358,7 +392,8 @@ Item {
   // Re-grab for sharpness while no frame is ready yet and nothing is
   // selected - never disturb a finished selection.
   function _reframe() {
-    if (!overlay.visible || overlay.seeded || overlay.hasSelection) return
+    if (!overlay.visible || !overlay.frameActive || overlay.seeded
+      || overlay.hasSelection) return
     // A shared picker paints chrome once the first clean frame lands.
     if (overlay.preserveFrame && view.hasContent) return
     const expected = ShotLib.grabItemSize(overlay.width, overlay.height, view.dpr)
@@ -397,7 +432,8 @@ Item {
   // A seeded selector is exempt for a reason of its own: its preview is a
   // frame the service grabbed before this surface existed, so there is no
   // request to be inside of, and it dims from the moment its seed decodes.
-  readonly property bool capturing: overlay.visible && !overlay.seeded && !view.hasContent
+  readonly property bool capturing: overlay.visible && overlay.frameActive
+    && !overlay.seeded && !view.hasContent
 
   // Dim everything outside the selection with four plain rectangles - no
   // shader, no layer mask - and, while no rect is up, with a fifth
