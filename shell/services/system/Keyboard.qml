@@ -54,8 +54,6 @@ Singleton {
   readonly property string layout: root._layoutFact.value
   readonly property string layoutCode: root._layoutFact.code
   readonly property int layoutCount: root._layoutFact.count
-  readonly property int layoutIndex: root._layoutFact.index
-  readonly property int layoutStep: root._layoutFact.step
 
   // Reply buffer for the in-flight j/devices request.
   property string deviceBuf: ""

@@ -8,6 +8,7 @@ import Quickshell.Services.Pipewire
 import qs.common
 import qs.services as Core
 import "../../common/text/IpcCatalog.js" as Catalog
+import "../../common/text/IpcProtocol.js" as Protocol
 import "../../common/audio/AudioNodeKind.js" as Kind
 import "../../common/audio/AudioLoopback.js" as Loopback
 import "../../common/theme/DeviceIcons.js" as DeviceIcons
@@ -718,15 +719,8 @@ Singleton {
   // No human-readable reply is parsed, no PipeWire id or property dump is
   // published, and no tracker, window or wpctl child is created by a read.
 
-  function _ok(data, format) {
-    const frame = { v: 1, ok: true }
-    if (data !== undefined) frame.data = data
-    if (format) frame.format = format
-    return frame
-  }
-  function _error(code, message) {
-    return { v: 1, ok: false, error: { code: code, message: message } }
-  }
+  function _ok(data, format) { return Protocol.ok(data, format) }
+  function _error(code, message) { return Protocol.error(code, message) }
 
   // Opaque live references. A QML identity Map mints `n<incarnation>.<seq>`
   // per object; the reverse index resolves only currently live objects. A

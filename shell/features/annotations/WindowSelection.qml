@@ -230,22 +230,21 @@ Item {
 
     anchors.fill: parent
 
-    property real cutX: picker.holeX
-    property real cutY: picker.holeY
-    property real cutW: picker.holeW
-    property real cutH: picker.holeH
     property real cutRadius: RoundingPolicy.radius
     property real cutFade: picker._fade
     property var cutFrom: picker._fadeFrom
     property var windowRects: picker.windows
     property color outlineColor: Ui.solid("accent")
+    // The target can move or resize without changing selection. A single
+    // geometry signature keeps the canvas on that edge without four parallel
+    // properties whose only job was to request the same repaint.
+    property string cutGeometry: {
+      const s = picker.selected
+      return s === null ? "" : s.x + "," + s.y + "," + s.w + "," + s.h
+    }
 
-    // The target can move or resize without changing selection.
     onCutFadeChanged: requestPaint()
-    onCutXChanged: requestPaint()
-    onCutYChanged: requestPaint()
-    onCutWChanged: requestPaint()
-    onCutHChanged: requestPaint()
+    onCutGeometryChanged: requestPaint()
     onCutRadiusChanged: requestPaint()
     onWindowRectsChanged: requestPaint()
     onOutlineColorChanged: requestPaint()

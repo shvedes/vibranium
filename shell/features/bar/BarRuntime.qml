@@ -1318,12 +1318,6 @@ Item {
         if (norm === null) return false
         return Settings.setOption("shell.statusbar.layout", norm)
       }
-      case "hideToggle":
-        // Transient IPC-only hide: flips no persisted key, touches no file.
-        // `value === true` hides (unmaps + releases the exclusive zone),
-        // anything else shows again. Only reachable through IPC `set`.
-        root.hideToggle = value === true
-        return true
     }
     return false
   }
@@ -1345,20 +1339,6 @@ Item {
       right: next.right,
       disabled: disabled === undefined ? root.disabledModules.slice() : disabled
     })
-  }
-
-  // Toggle the bar itself (shell.statusbar.enabled). Returns the commit
-  // result: true when the new value was accepted and flushed.
-  function toggleBar(): bool {
-    return Settings.toggleOption("shell.statusbar.enabled")
-  }
-
-  // Flip the transient IPC-only hide. Never persisted: only unmaps the
-  // windows and releases the exclusive zone until flipped back or the
-  // shell restarts. Always succeeds.
-  function toggleHide(): bool {
-    root.hideToggle = !root.hideToggle
-    return true
   }
 
   // A standalone slot id is draggable and occupy-able in the layout: a

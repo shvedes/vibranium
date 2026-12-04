@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Io
 import qs.common
 import "../../common/text/IpcCatalog.js" as Catalog
+import "../../common/text/IpcProtocol.js" as Protocol
 
 // App host: the `app` gateway and the host's declared two-app registry. The
 // shell's public surface is the catalog, not an arbitrary member of a
@@ -123,15 +124,8 @@ Singleton {
 
   // Gateway owners answer complete v1 frames: typed data, never a human
   // reply to parse. Errors carry only a code and a fixed message.
-  function _ok(data, format) {
-    const frame = { v: 1, ok: true }
-    if (data !== undefined) frame.data = data
-    if (format) frame.format = format
-    return frame
-  }
-  function _error(code, message) {
-    return { v: 1, ok: false, error: { code: code, message: message } }
-  }
+  function _ok(data, format) { return Protocol.ok(data, format) }
+  function _error(code, message) { return Protocol.error(code, message) }
 
   // The table row an id names, or null when no row claims it. Case-sensitive:
   // a padded or differently cased name is a typo rather than an app.

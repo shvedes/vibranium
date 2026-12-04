@@ -248,49 +248,6 @@ Singleton {
     if (wasActive) pam.abort()
   }
 
-  // --- typed gateway --------------------------------------------------------
-
-  function _ok(data, format) {
-    const frame = { v: 1, ok: true }
-    if (data !== undefined) frame.data = data
-    if (format) frame.format = format
-    return frame
-  }
-  function _record() { return { kind: "record" } }
-
-  function _ipcLock() {
-    root.lock("verb")
-    // Distinguish the request from the compositor's actual hold.
-    return _ok({ requested: root.requested, secure: sessionLock.secure }, _record())
-  }
-
-  function _ipcIsLocked() {
-    return _ok(root.requested || sessionLock.secure, { kind: "bool" })
-  }
-
-  function _ipcStatus() {
-    return _ok({
-      locked: root.locked,
-      requested: root.requested,
-      secure: sessionLock.secure,
-      releasing: root.releasing,
-      authenticating: root.authenticating,
-      failedAttempts: root.failedAttempts,
-      capsLock: Keyboard.capsOn,
-      layout: Keyboard.layout,
-      animations: MotionPolicy.enabled,
-      backgroundMode: Settings.lockscreenBackgroundMode,
-      vignette: Settings.lockscreenVignette,
-      blurBackground: Settings.blurBackground,
-      dim: Settings.lockscreenDim,
-      nowPlaying: Settings.lockscreenNowPlaying,
-      blurPower: Settings.lockscreenBlurPower,
-      pauseMusic: Settings.lockscreenPauseMusic,
-      grace: Settings.lockscreenGraceSeconds,
-      graceArmed: root._graceDeadlineMs > 0 && Date.now() < root._graceDeadlineMs
-    }, _record())
-  }
-
   // Field text flows input -> here -> sibling inputs; guards break the loop.
   // The only function in the component that receives what the user typed, so
   // it stores the value and returns.

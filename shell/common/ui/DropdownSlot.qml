@@ -157,7 +157,6 @@ Item {
   // sit on top of this and remain the focus indicator.
   property bool background: false
   property color backgroundColor: Ui.tint("background_1", 0.45)
-  property color backgroundBorder: Ui.tint("background_3", 0.5)
 
   Rectangle {
     id: slotBackground

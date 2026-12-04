@@ -244,8 +244,6 @@ Item {
     ? row.slotCeilingH
     : (ListView.view && ListView.view.slotCeilingH > 0
       ? ListView.view.slotCeilingH : -1)
-  // The host reads this to grow its selection bar and push the neighbours.
-  readonly property real nestedSlotH: descSlot.height + expandSlot.height
   // Breathing room below an open slot, scaled by the slot's live height. The
   // full pad is owed once the slot has grown past it and retracts with the
   // fold, so the row's height stays continuous across both edges. Reading
@@ -2367,8 +2365,6 @@ Item {
       width: parent.width
       spacing: Ui.m
 
-      readonly property bool editorView: row.editorOpen
-      readonly property bool confirmView: row.confirmOpen
       readonly property bool showDesc: (row.descInShell || row._shellClosing)
         && row.descText !== ""
       // Warning rides the same expansion shell, always BELOW the
@@ -2714,7 +2710,6 @@ Item {
         }
       }
 
-      readonly property bool dropdownView: row.dropdownOpen
 
       // Validation error: red-tinted box fading in/out.
       Notice {
@@ -2912,8 +2907,8 @@ Item {
       // shared fixed height. The cursor follows the live delegate. Holding the
       // last item while itemAt is null mid-reveal keeps the bar off the row
       // above; childIndex < 0 is the only clear.
-      property Item cursorItem: null
       property int cursorIndex: row.childIndex
+      property Item cursorItem: null
       function trackCursor() {
         // Collapse clears childIndex, but the bar must keep reading its last
         // row while the slot folds - otherwise y and height snap to zero and

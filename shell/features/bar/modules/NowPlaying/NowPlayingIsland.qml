@@ -60,8 +60,6 @@ Item {
   readonly property int percentColumnWidth: Math.ceil(percentColumn.advanceWidth)
   readonly property int seekLaneWidth: Math.max(0, root.metaColumnWidth
     - 2 * root.timeColumnWidth - 2 * root.laneGap)
-  readonly property int volumeLaneWidth: Math.max(0, root.metaColumnWidth - root.muteSlot
-    - root.percentColumnWidth - 2 * root.laneGap)
   property int islandContentWidth: root.artColumnWidth + root.artColumnGap + root.metaColumnWidth + 2 * Ui.outerPad
   property int islandContentHeight: Math.ceil(contentRoot.bodyHeight) + 2 * Ui.outerPad
   property bool islandSelfAnimating: false

@@ -49,14 +49,6 @@ Singleton {
     ? String(root.activePlayer.trackArtUrl ?? "")
     : ""
 
-  // A client that has stopped is still in the MPRIS set, but it has no track
-  // for a lyrics view to open. Playing and paused are the two states that
-  // carry one; the head of the sorted set is the client surfaces should use.
-  readonly property bool hasActivePlayer: {
-    const p = root.activePlayer
-    return p !== null && p !== undefined && p.playbackState !== MprisPlaybackState.Stopped
-  }
-
   // --- external volume control -------------------------------------------
   //
   // Whether a player takes a volume write is the player's own declaration:

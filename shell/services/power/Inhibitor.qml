@@ -9,6 +9,7 @@ import "../../common/bus/Busctl.js" as Busctl
 import "../../common/process/CommandSpec.js" as CommandSpec
 import "../../common/text/Duration.js" as Duration
 import "../../common/text/IpcCatalog.js" as IpcCatalog
+import "../../common/text/IpcProtocol.js" as Protocol
 import "../../common/text/UnitIpc.js" as UnitIpc
 import "../../common/math/Range.js" as Range
 import "../../common/process/JobResult.js" as Job
@@ -204,15 +205,8 @@ Singleton {
 
   // --- typed gateway --------------------------------------------------------
 
-  function _ok(data, format) {
-    const frame = { v: 1, ok: true }
-    if (data !== undefined) frame.data = data
-    if (format) frame.format = format
-    return frame
-  }
-  function _error(code, message) {
-    return { v: 1, ok: false, error: { code: code, message: message } }
-  }
+  function _ok(data, format) { return Protocol.ok(data, format) }
+  function _error(code, message) { return Protocol.error(code, message) }
   // JSON null while off, 0 only for an active infinite lock, otherwise whole
   // seconds left floored at one until the owner's expiry edge moves `active`.
   function _remainingValue() {

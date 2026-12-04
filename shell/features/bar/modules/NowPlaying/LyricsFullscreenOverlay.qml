@@ -571,7 +571,6 @@ QtObject {
     // Transport pads fill the space between the cover and the lane, sized
     // from the cover column so the whole left group keeps one scale.
     readonly property real padSlot: Math.round(Range.clamp(coverW * 0.115, 48, 88))
-    readonly property real padIcon: Math.round(padSlot * 0.5)
     // The top-left chrome is smaller than the transport pads so three slots
     // fit without cutting into the cover column.
     readonly property real chromeSlot: Math.round(Range.clamp(padSlot * 0.7, 32, 56))

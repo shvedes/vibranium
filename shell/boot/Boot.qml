@@ -565,7 +565,6 @@ Item {
   // waits for the feature half because the entrance and deferred queues
   // resolve types that live there.
   property var _lateBar: null
-  property var _lateBarComponent: null
   property var _lateServices: null
   property var _lateFeatures: null
   // Each late half is one URL load owned by this Boot. The loader compiles the

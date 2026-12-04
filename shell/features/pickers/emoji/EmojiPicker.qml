@@ -9,6 +9,7 @@ import Quickshell.Io
 import qs.common
 import qs.features.menu
 import "../../../common/text/IpcCatalog.js" as Catalog
+import "../../../common/text/IpcProtocol.js" as Protocol
 import "../../menu/MenuLib.js" as MenuLib
 
 // Emoji picker service. The entry page lists the face emojis only; the rest
@@ -54,16 +55,9 @@ Singleton {
     IpcRouter.unregister("emojiPicker", root)
   }
 
-  function _ok(data, format) {
-    const frame = { v: 1, ok: true }
-    if (data !== undefined) frame.data = data
-    if (format) frame.format = format
-    return frame
-  }
+  function _ok(data, format) { return Protocol.ok(data, format) }
 
-  function fail(code, message) {
-    return { v: 1, ok: false, error: { code: code, message: String(message || code) } }
-  }
+  function fail(code, message) { return Protocol.error(code, message) }
 
   // One parse of both shipped catalogs, on first `copy` only. Entries and
   // companion share one glyph-indexed table so source order breaks ties.

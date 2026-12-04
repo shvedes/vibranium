@@ -11,6 +11,7 @@ import Quickshell.Wayland
 import qs.common
 import qs.services
 import "../../common/text/IpcCatalog.js" as IpcCatalog
+import "../../common/text/IpcProtocol.js" as Protocol
 
 // Internal idle daemon. Config lives in the settings store under
 // shell.idle (validated and persisted by Settings); this singleton owns
@@ -891,15 +892,8 @@ Singleton {
   // surface. Every row here is registered by exact catalog id in
   // Component.onCompleted and returns either an ok frame or a fixed error.
 
-  function _ok(data, format) {
-    const frame = { v: 1, ok: true }
-    if (data !== undefined) frame.data = data
-    if (format) frame.format = format
-    return frame
-  }
-  function _error(code, message) {
-    return { v: 1, ok: false, error: { code: code, message: message } }
-  }
+  function _ok(data, format) { return Protocol.ok(data, format) }
+  function _error(code, message) { return Protocol.error(code, message) }
   function _record() { return { kind: "record" } }
 
   // The projected row uses zero-based displayed ids and null for absent

@@ -3238,7 +3238,6 @@ Singleton {
   // shell source.
 
   function _ok(data) { return data === undefined ? MenuIpc.silent() : MenuIpc.ok(data) }
-  function _err(code, message) { return MenuIpc.fail(code, message === undefined ? code : message) }
 
   function _pendingQuery() {
     // A generation counter is not a pending flag: it grows with every guard

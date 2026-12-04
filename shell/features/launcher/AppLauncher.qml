@@ -13,6 +13,7 @@ import qs.services as Core
 import "LauncherLib.js" as LauncherLib
 import "PluginPolicy.js" as PluginPolicy
 import "../../common/text/IpcCatalog.js" as Catalog
+import "../../common/text/IpcProtocol.js" as Protocol
 import "../../common/text/UnitIpc.js" as UnitIpc
 import "../../common/collections/BoundedCache.js" as BoundedCache
 import "../../common/process/PanelList.js" as PanelList
@@ -482,15 +483,8 @@ Singleton {
   // --- the appLauncher gateway -------------------------------------------
   // Public commands are explicit typed operations on this facade. No plugin
   // export is treated as a verb, and help/list never load plugin code.
-  function _ok(data, format) {
-    const frame = { v: 1, ok: true }
-    if (data !== undefined) frame.data = data
-    if (format) frame.format = format
-    return frame
-  }
-  function _error(code, message) {
-    return { v: 1, ok: false, error: { code: code, message: message } }
-  }
+  function _ok(data, format) { return Protocol.ok(data, format) }
+  function _error(code, message) { return Protocol.error(code, message) }
 
   function _knownPlugin(id) {
     if (!root.pluginsKnown) return false

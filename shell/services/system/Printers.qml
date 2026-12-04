@@ -7,6 +7,7 @@ import QtCore as QtCore
 import Quickshell
 import Quickshell.Io
 import qs.common
+import "../../common/text/IpcProtocol.js" as Protocol
 import "../../common/text/UnitIpc.js" as UnitIpc
 import "PrintersLib.js" as Model
 import "../../common/collections/EntryMap.js" as EntryMap
@@ -993,10 +994,8 @@ Singleton {
       "printers.remove": function (a) { return ipc.remove(a.name) },
       "printers.config": function (a) {
         const name = a.name === undefined ? "" : a.name
-        if (root.openPrinterConfig(name)) return { v: 1, ok: true }
-        return { v: 1, ok: false, error: {
-          code: "unavailable", message: "system-config-printer is not installed"
-        } }
+        if (root.openPrinterConfig(name)) return Protocol.ok(undefined)
+        return Protocol.error("unavailable", "system-config-printer is not installed")
       },
       "printers.status": function () { return ipc.status() },
       "printers.ping": function () { return ipc.ping() }
