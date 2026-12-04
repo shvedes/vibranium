@@ -1,11 +1,11 @@
 #!/bin/bash
-# Suite: themes/ - the 44 shipped palettes, the files each one carries, and
+# Suite: themes/ - the 51 shipped palettes, the files each one carries, and
 # the color keys the shell and the theme engine actually read.
 #
 # Nothing in the tree tests this surface. The settings suites cover
 # shell/common/settings/catalog.jsonc, the assets suite covers shell/assets/, and the
-# theme surfaces are only probed with a synthetic /tmp tree, so the 44 real
-# themes, their 14-color palettes and their 249 wallpapers are untested data
+# theme surfaces are only probed with a synthetic /tmp tree, so the 51 real
+# themes, their 14-color palettes and their 279 wallpapers are untested data
 # that a single dropped `colors.list` key silently degrades.
 #
 # The required color set is DERIVED, not copied. Four independent sources in
@@ -36,7 +36,7 @@
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
 
-t_init "themes" "the 44 shipped palettes: required files, the derived color set, neovim.lua, backgrounds"
+t_init "themes" "the 51 shipped palettes: required files, the derived color set, neovim.lua, backgrounds"
 
 require_tools awk sed grep sort paste tr wc find md5sum cut comm iconv
 
@@ -127,7 +127,7 @@ theme_dirs() {
 # "=", with the quotes and spaces vb-theme-set-templates:91 strips, and a
 # comment line (a leading #) and a blank line are dropped.
 #
-# Memoised per file: the sections below read the same 44 palettes a dozen times
+# Memoised per file: the sections below read the same 51 palettes a dozen times
 # each, and the parse is a while-read loop rather than a cheap builtin.
 declare -A PALETTE_KEYS_CACHE=()
 palette_keys() {
@@ -238,8 +238,8 @@ lua_ends() {
 mapfile -t THEMES < <(theme_dirs)
 NT="${#THEMES[@]}"
 
-t_section "the inventory: 44 real directories, all discoverable"
-t_count "themes/ holds 44 theme directories" "44" "$NT"
+t_section "the inventory: 51 real directories, all discoverable"
+t_count "themes/ holds 51 theme directories" "51" "$NT"
 t_sorted "the directory listing is already in sorted order" "$(printf '%s\n' "${THEMES[@]}")"
 t_unique "no theme name is a case-insensitive duplicate of another" \
   "$(printf '%s\n' "${THEMES[@]}" | tr '[:upper:]' '[:lower:]')"
@@ -292,13 +292,13 @@ for theme in "${THEMES[@]}"; do
 done
 t_eq "every theme carries colors.list, theme.info and a non-empty backgrounds/" \
   "" "$MISSING_FILES"
-t_count "and 31 of the 44 also carry a hand-authored neovim.lua" "31" "$THEMED_THEMES"
+t_count "and 31 of the 51 also carry a hand-authored neovim.lua" "31" "$THEMED_THEMES"
 t_file "the template that renders the ones that do not" "$THEMED_DIR/neovim.lua.tpl"
 t_contains "and vb-theme-set-templates writes it only when absent" \
   'should_write=true' "$(<"$THEME_TEMPLATES")"
 t_contains "so a theme that ships its own wins over the generated one" \
   'if [[ ! -f $output_path ]]; then' "$(<"$THEME_TEMPLATES")"
-t_note "13 themes carry no neovim.lua (osaka-jade, vibranium and 11 community palettes), so they get the prism.nvim palette rendered from default/themed/neovim.lua.tpl. neovim.lua is therefore NOT part of the required set: apply_theme copies the directory and the renderer fills the gaps, and the four components docs/understanding/making-your-own-theme.md:14-18 names are colors.list, theme.info and one background image"
+t_note "20 themes carry no neovim.lua (osaka-jade, vibranium, impasto, tyrian, verdigris, lapis, mosaic, kintsugi and 11 community palettes), so they get the prism.nvim palette rendered from default/themed/neovim.lua.tpl. neovim.lua is therefore NOT part of the required set: apply_theme copies the directory and the renderer fills the gaps, and the four components docs/understanding/making-your-own-theme.md:14-18 names are colors.list, theme.info and one background image"
 t_note "the 4 themes that ship a hand-authored hyprland.lua (lumon, nightfox-carbonfox, tokyonight-moon, tokyonight-night) override the generated one the same way; 2 ship no other override, so every theme's applied tree is its own files plus the rendered templates"
 
 # --------------------------------------------------------------------------
@@ -355,14 +355,14 @@ for theme in "${THEMES[@]}"; do
       grep -vxE 'FAMILY|VARIANT|LIGHT' | paste -sd' ' -)"
 done
 t_eq "every theme declares a non-empty VARIANT" "" "$VARIANT_MISSING"
-t_eq "15 of the 44 themes are standalone, with an empty FAMILY" "15" "$FAMILY_EMPTY"
+t_eq "22 of the 51 themes are standalone, with an empty FAMILY" "22" "$FAMILY_EMPTY"
 t_eq "and the project's own theme is one of them" "vibranium" \
   "$(for theme in "${THEMES[@]}"; do
     family="$(info_field "$THEMES_DIR/$theme/theme.info" FAMILY || printf 'absent')"
     [[ -z "${family//[[:space:]]/}" ]] && printf '%s\n' "$theme"
   done | grep -x vibranium)"
-t_eq "5 of the 44 themes declare LIGHT=true" "5" "$INFO_LIGHT"
-t_note "the picker falls back to a folder-name heuristic when theme.info has no LIGHT (ThemePicker.qml, /(light|latte|dawn)\$/i) and vb-theme-set-templates resolves it to dark instead (bin/vb-theme-set-templates:39); all 44 declare the field, so the two fallbacks are never reached and a future theme that omits it would get the heuristic from one tool and dark from the other"
+t_eq "5 of the 51 themes declare LIGHT=true" "5" "$INFO_LIGHT"
+t_note "the picker falls back to a folder-name heuristic when theme.info has no LIGHT (ThemePicker.qml, /(light|latte|dawn)\$/i) and vb-theme-set-templates resolves it to dark instead (bin/vb-theme-set-templates:39); all 51 declare the field, so the two fallbacks are never reached and a future theme that omits it would get the heuristic from one tool and dark from the other"
 
 # --------------------------------------------------------------------------
 # colors.list
@@ -459,9 +459,9 @@ done <<<"$TEMPLATE_TOKENS"
 TEMPLATE_KEYS="$(printf '%s' "$TEMPLATE_KEYS" | LC_ALL=C sort -u | grep -c .)"
 
 t_eq "every placeholder in every template resolves to a palette key" "" "$UNRESOLVED"
-t_count "and the 21 shipped templates hold 181 distinct color placeholders" \
+t_count "and the 22 shipped templates hold 181 distinct color placeholders" \
   "181" "$TOKENS_N"
-t_count "default/themed/ holds 21 templates, the whole render set" "21" \
+t_count "default/themed/ holds 22 templates, the whole render set" "22" \
   "$(printf '%s\n' "$THEMED_DIR"/*.tpl | grep -c .)"
 t_contains "and the renderer globs that set rather than naming it" \
   'for tpl in "$tpl_dir"/*.tpl; do' "$(<"$THEME_TEMPLATES")"
@@ -526,8 +526,8 @@ t_note "with the shades computed there is no unreachable palette entry left: the
 
 t_section "the palette every theme declares, checked key by key"
 # "Every theme declares the same color names" is one fact about the tree, so
-# the digest of all 44 name sets is computed once. Inside the loop it was 44
-# identical 44-theme digests, which is the quadratic part of this suite.
+# the digest of all 51 name sets is computed once. Inside the loop it was 51
+# identical 51-theme digests, which is the quadratic part of this suite.
 NAME_SET_VARIANTS="$(for theme in "${THEMES[@]}"; do
   palette_keys "$THEMES_DIR/$theme/colors.list" | LC_ALL=C sort -u |
     md5sum | cut -d' ' -f1
@@ -536,7 +536,7 @@ MISSING_COLOR=""
 for theme in "${THEMES[@]}"; do
   keys="$(palette_keys "$THEMES_DIR/$theme/colors.list")"
   # One associative lookup per name in each direction, instead of a grep per
-  # name: 44 themes x 14 names x 2 is most of the process spawns this suite
+  # name: 51 themes x 14 names x 2 is most of the process spawns this suite
   # makes, and the membership test is the same one.
   declare -A HAVE=() WANT=()
   while read -r key; do
@@ -735,7 +735,7 @@ for theme in "${THEMES[@]}"; do
   done < <(bg_files "$THEMES_DIR/$theme")
 done
 t_eq "every theme declares at least one background" "0" "$BG_THEME"
-t_count "the 44 themes ship 249 wallpapers" "249" "$BG_TOTAL"
+t_count "the 51 themes ship 284 wallpapers" "284" "$BG_TOTAL"
 t_eq "every background's extension is one ImageExts.ok() accepts" "" "$BG_BADEXT"
 t_eq "no background is a zero-byte file" "" "$BG_EMPTY_FILE"
 t_eq "the wallpapers are only jpg and png" "jpg png" \
@@ -791,9 +791,9 @@ for theme in "${THEMES[@]}"; do
 done
 t_eq "every family-variant key is unique, so no theme is shadowed in the picker" "0" \
   "$(printf '%s' "$DISPLAY_KEYS" | LC_ALL=C sort | uniq -d | grep -c .)"
-t_eq "and every picker label is unique too, so the 44 rows are 44 distinct rows" "0" \
+t_eq "and every picker label is unique too, so the 51 rows are 51 distinct rows" "0" \
   "$(printf '%s' "$DISPLAY_KEYS" | tr '-' ' ' | tr -s ' ' | LC_ALL=C sort | uniq -d | grep -c .)"
-t_eq "43 of the 44 directory names match their declared family and variant" \
+t_eq "50 of the 51 directory names match their declared family and variant" \
   "catppuccin-frappe" "$(printf '%s' "$NAME_MISMATCH" | tr -d '\n')"
 t_note "catppuccin-frappe is the one mismatch and is deliberate rather than broken: theme.info spells VARIANT=Frappe with a grave accent, and the directory is the ASCII catppuccin-frappe. Nothing depends on the accent - vb-theme-set takes a folder name directly (bin/vb-theme-set:534) before it ever parses family/variant, and the picker label is built from the same field either way - but the tree's own convention is an ASCII directory name, so the assertion pins the exception by name rather than widening the rule to accept it anywhere"
 t_contains "and the doc states the family may be left empty for a standalone theme" \
@@ -808,7 +808,7 @@ for theme in "${THEMES[@]}"; do
   digest="$(theme_digest "$THEMES_DIR/$theme" | md5sum | cut -d' ' -f1)"
   DIGEST["$digest"]+="$theme "
 done
-t_eq "all 44 themes hash to 44 distinct digests" "0" \
+t_eq "all 51 themes hash to 51 distinct digests" "0" \
   "$(for d in "${!DIGEST[@]}"; do
     set -- ${DIGEST[$d]}
     (($# > 1)) && printf '%s ' "$d"
@@ -820,7 +820,7 @@ for d in "${!DIGEST[@]}"; do
   fi
 done
 t_eq "so no two themes are the same tree" "" "$DUPLICATES"
-t_eq "the digests cover colors.list, theme.info and every wallpaper" "44" \
+t_eq "the digests cover colors.list, theme.info and every wallpaper" "51" \
   "$(for theme in "${THEMES[@]}"; do
     find "$THEMES_DIR/$theme" -type f -not -path '*/.git/*' -not -path '*/.github/*' |
       grep -c .
@@ -857,7 +857,7 @@ for theme in "${THEMES[@]}"; do
     UNREACHABLE=$((UNREACHABLE + 1))
   fi
 done
-t_eq "all 44 directories are reachable by both listings" "44" "$UNREACHABLE"
+t_eq "all 51 directories are reachable by both listings" "51" "$UNREACHABLE"
 # Direction two: a rename invalidates the persisted name, because the two tools
 # record the FOLDER name, not the display key. The name rule above is what
 # keeps the two in step, and it is asserted there.
@@ -869,7 +869,7 @@ t_contains "and the picker accepts a folder name only if the listing contains it
   'function apply(folder) {' "$(<"$THEME_PICKER")"
 t_contains "so a theme dropped from disk leaves a stale theme.name nothing resolves to" \
   '!root._contained(name)' "$(grep -m1 '!root._contained(name)' "$THEME_PICKER")"
-t_note "the .uninstalled marker is written by vb-theme-remove for an archived community theme and hides it from both the picker and vb-theme-set; no shipped theme carries one, so the 44 directories and the 44 listed names are the same set in both directions. There is no static manifest to go stale - a rename is caught by the directory-name rule above, and a deletion by this marker check"
+t_note "the .uninstalled marker is written by vb-theme-remove for an archived community theme and hides it from both the picker and vb-theme-set; no shipped theme carries one, so the 51 directories and the 51 listed names are the same set in both directions. There is no static manifest to go stale - a rename is caught by the directory-name rule above, and a deletion by this marker check"
 t_note "vb_hidden_themes in ~/.config/vibranium/settings.advanced can hide any of them from the picker at runtime (bin/vb-theme-set:80). That is a user file outside the repo, so it is not asserted here"
 
 t_summary
