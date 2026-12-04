@@ -100,16 +100,22 @@ Singleton {
   // so the daemon stays decoupled from the lock feature (same pattern as
   // Screenshots.sessionLocked).
   //
-  // None may clear a DND the user set by hand, and none clearing may
-  // clear it either - hence the manual flag, the forced flags, and the
-  // effective state as their disjunction.
+  // An explicit disable can override the current fullscreen or share
+  // session. The next session gets automatic DND again.
   property bool dndManual: false
   readonly property bool dndForcedFullscreen: FullscreenProbe.anyActive
   readonly property bool dndForcedShare: Core.Privacy.shareOn
   readonly property var _lockState: Bus.latest("lockscreen.state")
   readonly property bool dndForcedLock: root._lockState !== null && root._lockState.locked === true
-  readonly property bool dndForced: root.dndForcedFullscreen || root.dndForcedShare || root.dndForcedLock
+  property bool _overrideFullscreenDnd: false
+  property bool _overrideShareDnd: false
+  readonly property bool dndForced: root.dndForcedLock
+    || (root.dndForcedFullscreen && !root._overrideFullscreenDnd)
+    || (root.dndForcedShare && !root._overrideShareDnd)
   readonly property bool dnd: root.dndManual || root.dndForced
+
+  onDndForcedFullscreenChanged: if (!root.dndForcedFullscreen) root._overrideFullscreenDnd = false
+  onDndForcedShareChanged: if (!root.dndForcedShare) root._overrideShareDnd = false
 
   // --- placement ----------------------------------------------------------
   //
@@ -920,13 +926,20 @@ Singleton {
   }
 
   function setDnd(on): bool {
-    root.dndManual = on !== false
+    if (on !== false) {
+      root.dndManual = true
+      root._overrideFullscreenDnd = false
+      root._overrideShareDnd = false
+    } else {
+      root._overrideFullscreenDnd = root.dndForcedFullscreen
+      root._overrideShareDnd = root.dndForcedShare
+      root.dndManual = false
+    }
     return root.dnd
   }
 
   function toggleDnd(): bool {
-    root.dndManual = !root.dndManual
-    return root.dnd
+    return root.setDnd(!root.dnd)
   }
 
   // Do not disturb takes down what is already up, not only what arrives after
@@ -1125,9 +1138,7 @@ Singleton {
     function ping(): string { return "pong" }
 
     // "enable" / "disable" / "toggle" / "get"; any other word is an error.
-    // `get` answers the EFFECTIVE state, so a fullscreen-forced DND answers
-    // "on" even after "disable" - the honest answer is the one the pile is
-    // acting on.
+    // `get` reports whether the pile is currently suppressed.
     //
     // The argument is declared rather than optional because Quickshell 0.3.1
     // checks a verb's arity and refuses a mismatch: a default value is
