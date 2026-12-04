@@ -3,7 +3,6 @@
 //
 //   shell/features/notifications/NotificationsView.qml   input mask box
 //   shell/common/ui/IslandHost.qml                       notification clearance
-//   shell/features/annotations/AnnotationEditor.qml      crop veil canvas
 //   shell/common/LyricsPane.qml                          deferred cue follow
 //
 // These QML surfaces cannot be constructed under QT_QPA_PLATFORM=offscreen, so
@@ -20,18 +19,15 @@ import {
 const read = (...parts) => fs.readFileSync(path.join(SHELL_DIR, ...parts), 'utf8')
 const NOTIFS = read('features', 'notifications', 'NotificationsView.qml')
 const ISLAND = read('common', 'ui', 'IslandHost.qml')
-const EDITOR = read('features', 'annotations', 'AnnotationEditor.qml')
 const LYRICS = read('common', 'LyricsPane.qml')
 
 const mask = (NOTIFS.match(/  mask: Region \{([\s\S]*?)\n  \}/) || [])[1] || ''
 const publish = (ISLAND.match(/DesktopLayoutState\.publishIsland\(islandName, root\.open,[^\n]+/) || [])[0] || ''
-const veil = (EDITOR.match(/    Canvas \{\n      id: veilCanvas([\s\S]*?)\n    \}/) || [])[1] || ''
-const boardPaint = (EDITOR.match(/    Canvas \{\n      id: board([\s\S]*?)\n    \}/) || [])[1] || ''
 const centre = (LYRICS.match(/  function _centre\(index\) \{([\s\S]*?)\n  \}/) || [])[1] || ''
 
 suite('shell/per-frame-sync', 'animated geometry stays off frame-critical state')
 
-section('the four fixes')
+section('the three fixes')
 
 group('the notification mask uses the settled box height', () => {
   contains('the mask is explicit scalars, not the animating Item', NOTIFS, 'mask: Region {')
@@ -46,15 +42,6 @@ group('the island publishes the settled footprint', () => {
   notMatch('the publish no longer uses the live tween height', publish, /parkH/)
   match('clearY is derived from the destination height', ISLAND, /clearY = Range\.clamp\([\s\S]*?barH - h - root\.margin/)
   contains('the live card still parks from its own height', ISLAND, 'cardItem.height > 0')
-})
-
-group('the crop veil paints on its own canvas', () => {
-  match('a veil canvas exists', EDITOR, /Canvas \{\s*\n\s*id: veilCanvas/)
-  contains('the veil is cheap fillRects', veil, 'ctx.fillRect(')
-  contains('the veil still uses the document transform', veil, 'editor._boardPaintK')
-  contains('the veil clears before bailing at zero opacity', veil, 'ctx.clearRect(')
-  contains('the opacity change repaints only the veil', EDITOR, 'onCropDimOpacityChanged: veilCanvas.requestPaint()')
-  notMatch('the ink canvas no longer fills the dim veil', boardPaint, /editor\._cropDimRect !== null/)
 })
 
 group('the lyrics follow is coalesced and re-aims', () => {

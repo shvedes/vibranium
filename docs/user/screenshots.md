@@ -16,7 +16,7 @@ To put a direct capture on `super+shift+s` itself, unbind the stock picker bind 
 
 `vb-shell screenshots capture window` skips the three-mode picker and opens the window selector directly; it exits 1 when there is no selectable window. Add `current` (`vb-shell screenshots capture window current`) to skip the selector as well and capture the focused window, including a fullscreen one. The focused-window query is asynchronous, so a missing window produces a notification rather than an immediate exit code.
 
-`capture` also accepts `plain`, `copy` and `save` before the target, in any order: `plain` skips the annotator, `copy` always copies to the clipboard, and `save` always writes a file, each regardless of the stored setting. They apply to `screen`, `region` and `window current`; the `window` selector uses the stored settings. For example, `vb-shell screenshots capture plain save screen` takes a clean shot and writes it to disk.
+`capture` also accepts `plain`, `copy` and `save` before the target, in any order: `plain` skips annotation, `copy` always copies to the clipboard, and `save` always writes a file, each regardless of the stored setting. They apply to `screen`, `region` and `window current`; the `window` selector uses the stored settings. For example, `vb-shell screenshots capture plain save screen` takes a clean shot and writes it to disk.
 
 The picker overlay (`super+shift+s` by default) still takes an exclusive claim and dismisses open overlays before it appears. Use `capture screen` or `capture region` when you need them in the shot.
 
@@ -24,7 +24,7 @@ Because nothing is dismissed, anything open is recorded. Leave the pass and clip
 
 Capture uses Quickshell screencopy for the frozen frame and Qt for PNG/JPEG encoding. ImageMagick performs the exact physical-pixel crop for selected regions, and `wl-copy` offers the finished image as raw `image/png` data, transcoding JPEG captures on the way out so browsers and Electron apps accept the paste. Region selection crops the same pre-overlay frame the user selected, including at fractional display scales.
 
-With **Save to disk** on, a screenshot without auto-annotate is saved to `~/Pictures/Screenshots` (respects `XDG_PICTURES_DIR`) and copied to the clipboard. Its notification carries **Annotate** and **Open** buttons: Annotate opens the editor on that file, and Open hands it to the default viewer. With **Save to disk** off, it is kept only for the clipboard offer and the toast's actions, then removed when the toast expires without a choice. With auto-annotate, no final file is created up front: Save always writes to the screenshots folder while auto-annotate is on, and the clipboard offer still applies. Cancelling drops it silently. **Save to disk** is listed under **Auto-annotate** in the settings and is disabled while auto-annotate is on; the stored choice applies again once auto-annotate is turned off.
+With **Save to disk** on, a screenshot without auto-annotate is saved to `~/Pictures/Screenshots` (respects `XDG_PICTURES_DIR`) and copied to the clipboard. Its notification carries **Annotate** and **Open** buttons: Annotate opens that file in the Media Player's editor, and Open hands it to the default viewer. With **Save to disk** off, it is kept only for the clipboard offer and the toast's actions, then removed when the toast expires without a choice. With auto-annotate, no final file is created up front: Save always writes to the screenshots folder while auto-annotate is on, and the clipboard offer still applies. Cancelling drops it silently. **Save to disk** is listed under **Auto-annotate** in the settings and is disabled while auto-annotate is on; the stored choice applies again once auto-annotate is turned off.
 
 ## Settings
 
@@ -34,7 +34,7 @@ With **Save to disk** on, a screenshot without auto-annotate is saved to `~/Pict
 |---|---|
 | File type | `png` (default), `jpeg` |
 | Notification | Notify when taking screenshots |
-| Auto-annotate | Open the annotation overlay after every capture (see below) |
+| Auto-annotate | Open the Media Player editor after every capture (see below) |
 | Save to disk | On by default. Off = clipboard only. Listed under Auto-annotate and disabled while it is on, where Save always writes to the screenshots folder |
 | Capture cursor | Include the cursor in the image |
 
@@ -42,16 +42,17 @@ JPEG quality and PPM are retired: the native encoder writes JPEG at its default 
 
 Clipboard images are normal Vibranium clipboard-history entries: their bytes are snapshotted to the clipboard cache for previewing, and they can be copied again and pinned. If `wl-copy` cannot publish the image data, Vibranium falls back to a local `file://` URI in the shell's own clipboard.
 
-Screenshots and annotation are unavailable while the session is locked. Locking the session also closes any active picker, selector, capture, or annotator.
+Screenshots and annotation are unavailable while the session is locked. Locking the session also closes any active picker, selector, capture, or annotation window.
 
 ## Annotation
 
-Toggle **Auto-annotate** in the settings, and after every capture the native annotation overlay opens with the screenshot loaded: a dimmed fullscreen overlay with the shot centered and a floating tool panel at the bottom.
+Toggle **Auto-annotate** in the settings, and after every capture the Media Player opens with the screenshot loaded and the Edit dock active. The same player and editor are used for ordinary images; there is no separate fullscreen annotator anymore.
 
-Tools: brush, line, eraser, arrow, elbow arrow, rectangle, ellipse, text, pixelate, crop, select, undo, and redo.
+Tools: move, brush, line, eraser, arrow, elbow arrow, rectangle, ellipse, text, and blur.
 
 | Key | Tool |
 |---|---|
+| ++h++ | Move |
 | ++b++ | Brush |
 | ++e++ | Eraser |
 | ++l++ | Line |
@@ -60,17 +61,18 @@ Tools: brush, line, eraser, arrow, elbow arrow, rectangle, ellipse, text, pixela
 | ++g++ | Rectangle |
 | ++o++ | Ellipse |
 | ++t++ | Text |
-| ++d++ | Pixelate |
-| ++c++ | Crop |
-| ++v++ | Select (move placed strokes, ++del++ removes) |
-| ++u++ / ++r++ | Undo / redo |
+| ++d++ | Blur |
 
-`Ctrl+Z` / `Ctrl+Shift+Z` (or `Ctrl+Y`) undo/redo. `Ctrl+S` saves, and `Ctrl+C` copies the current image as raw image data through `wl-copy`. Enter applies the staged crop as a resizable frame. Escape walks back through text, crop, selection, the discard guard, and finally close.
+`Ctrl+Z` / `Ctrl+Shift+Z` (or `Ctrl+Y`) undo/redo, `Ctrl+S` saves, `Ctrl+Shift+S` opens Save As, and `Ctrl+C` copies the edited image through `wl-copy`. Escape closes the open dialog or cancels an active crop. R restores the opening fit.
 
-Text can be placed with a click or an aspect-locked drag box; the box height sets the text size. The toolbar provides colors, pen width, tools, Clear all, Copy, Save, rotation, and Cancel. Tool buttons and color swatches support Return or Space; the pen-width slider uses arrow keys and Page Up/Down. Wheel zooms, middle-drag pans, and `0` restores the opening view. The annotator opens one wheel step zoomed out.
+Text can be placed with a click or a drag box; the box height sets the text size. The dock provides colors, a custom HSV picker, pen and text size, Clear, undo/redo, rotation, Save, Save as, Copy, Reset all, and Done. The color palette is centered in the pane.
 
-Edited output is exported at source-document resolution. Monitor scale, preview zoom, and window placement do not reduce the saved image. Crop and 90-degree rotation are applied during export.
+**Crop** is a full-width button below the color selectors. Press it to put a frame over the picture, drag the frame or any of its eight square handles, then press **Apply crop** (or the same full-width button again). The part outside the frame is cut away for the session: the view refits to the cropped area, annotations move with it, and Save/Copy export only that part. The frame itself is not drawn after it is applied. `Ctrl+Z` restores the uncropped view and its annotation state; `Ctrl+Shift+Z` reapplies it. **Reset all** also restores the full image.
 
-`vb-shell screenshots annotate <absolute-path>` opens an existing image without changing it. Save opens Save As, while Copy offers the current image. A directly opened source is never overwritten in place.
+Edited output is exported at source-document resolution. Monitor scale, preview zoom, and window placement do not reduce the saved image, and 90-degree rotation is applied while exporting.
+
+`vb-shell screenshots annotate <absolute-path>` opens that image in the viewer's editor without changing the source. Save offers Save As, while Copy offers the current image. A directly opened source is never overwritten in place.
+
+Starting a capture while an annotation is already open is allowed. The open Media Player session stays behind the capture; choosing **Annotate** on the new shot replaces it, including its unsaved edits, while Open or letting the toast expire leaves that session untouched.
 
 Notifications come from the shell's own notification daemon, so the toast follows DND and fullscreen-hold rules like any other card. When auto-annotate is off, the toast also offers **Annotate** and **Open**; both work on the saved file or the clipboard-only temp.

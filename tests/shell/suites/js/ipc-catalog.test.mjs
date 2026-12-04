@@ -114,7 +114,7 @@ group('the refactored targets keep their requested descriptions', () => {
   eq('pass manages password-store entries', C.findTarget('pass').summary,
     'Manage password-store entries')
   eq('screenshots captures and annotates', C.findTarget('screenshots').summary,
-    'Capture and annotate screenshots')
+    'Capture and edit screenshots')
   eq('session lists its power actions', C.findTarget('session').summary,
     'Lock, log out, suspend, reboot or power off')
   eq('powerProfile chooses the system profile', C.findTarget('powerProfile').summary,

@@ -138,17 +138,14 @@ var SPECS = {
   // The capture surfaces. The selectors keep separate classes because the
   // capture flow tells them apart by namespace: it waits for a selector's
   // `closelayer` event before it grabs the frame, and one shared name would let
-  // the region selector's unmap settle the picker's handoff. The annotator is
-  // the one visit overlay allowed to share the screen with another - it is the
-  // last step of a capture the user asked for - so its rule orders it above the
-  // modal band.
+  // the region selector's unmap settle the picker's handoff. Annotation runs
+  // in the Media Player's toplevel window, so it has no layer class here.
   "vibranium:capture-region": { layer: OVERLAY, focus: "exclusive", exclusion: "ignore", mask: "none", mapped: "open", order: 0, rule: true, clients: ["region-selector"] },
   "vibranium:capture-picker": { layer: OVERLAY, focus: "exclusive", exclusion: "ignore", mask: "none", mapped: "open", order: 0, rule: true, clients: ["target-picker"] },
   "vibranium:capture-window": { layer: OVERLAY, focus: "exclusive", exclusion: "ignore", mask: "none", mapped: "open", order: 0, rule: true, clients: ["window-picker"] },
-  "vibranium:annotate": { layer: OVERLAY, focus: "exclusive", exclusion: "ignore", mask: "none", mapped: "open", order: -1, rule: true, clients: ["annotation-editor"] },
 
-  // The color pick samples pixels, so it has to sit above the annotator's
-  // board: -2 is one step over the annotator's -1 and two over the modal band.
+  // The color pick samples pixels, so it sits at -2, above the modal band and
+  // the ambient overlays it must be able to read.
   "vibranium:color-pick": { layer: OVERLAY, focus: "exclusive", exclusion: "ignore", mask: "none", mapped: "open", order: -2, rule: true, clients: ["color-picker"] }
 }
 

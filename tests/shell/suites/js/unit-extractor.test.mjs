@@ -97,7 +97,7 @@ eq('declaration ids match the structural golden', production.map((d) => d.id).so
   golden.units.map((u) => u.id).sort())
 eq('declaration order and digest are the pinned ones',
   effectiveDigest(insertDeclarations(production)), golden.unitsDigest)
-eq('the digest is 2df2e35f', golden.unitsDigest, '2df2e35f')
+eq('the digest is 286ed08d', golden.unitsDigest, '286ed08d')
 eq('all five providers are represented', [...new Set(production.map((d) => d.provider))].sort(),
   [...PROVIDERS].sort())
 eq('hasReady flags match the golden', production.filter((d) => d.hasReady).length,
@@ -140,9 +140,9 @@ const bar = generated('bar')
 const demand = generated('demand')
 
 group('facade pair: the four facades keep ready and teardown', () => {
-  for (const id of ['appLauncher', 'audioSettings', 'imageViewer']) {
+  for (const [id, type] of [['appLauncher', 'AppLauncher'],
+    ['audioSettings', 'AudioSettings'], ['mediaPlayer', 'MediaPlayerApp']]) {
     const body = row(features, id)
-    const type = id[0].toUpperCase() + id.slice(1)
     contains(`${id} resolves lazily`, body, `void ${type}.tag`)
     contains(`${id} readiness is the facade flag`, body, `${type}.facadeReady === true`)
     contains(`${id} teardown releases the controller`, body, `${type}.teardownController()`)

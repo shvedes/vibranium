@@ -134,7 +134,7 @@ pilot_build_inert_mirror() {
     "services|IdleDaemon Inhibitor Session Privacy Audio MediaArt Keyboard Timer Recording Update SystemUpdates PowerProfile Printers PowerPolicy BatteryAlert Connectivity Screenshots Tools"
     "features/apps|AppHost"
     "features/apps/audioSettings|AudioSettings"
-    "features/apps/imageViewer|ImageViewer"
+    "features/apps/mediaPlayer|MediaPlayerApp"
     "features/clipboard|Clipboard"
     "features/launcher|AppLauncher"
     "features/menu|Menu"

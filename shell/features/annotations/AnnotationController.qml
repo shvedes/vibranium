@@ -4,13 +4,16 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.common
 
-// Demand-loaded owner of the annotation surfaces. Constructed on first
+// Demand-loaded owner of the capture selection surfaces. Constructed on first
 // use and gone again on teardown, so a shell that never annotates pays for
-// none of it: the region selector, the capture picker and the editor are
-// built here and destroyed with this object. The capture service is not
-// allowed to name any of them, so every request arrives through the
-// neutral AnnotationActions contract and every outcome goes back through
-// it.
+// none of it: the region selector, the capture picker and the window picker
+// are built here and destroyed with this object. The capture service is not
+// allowed to name any of them, so every request arrives through the neutral
+// AnnotationActions contract and every outcome goes back through it.
+//
+// Annotation itself is the Media Player's edit session now, not a second
+// fullscreen editor; the screenshots service hands it the file directly and
+// receives noteSaved/noteCancelled from that window.
 //
 // The controller holds no policy: the flow identity, the region crop
 // pipeline, the runtime temp files and the lastPath bookkeeping all live
@@ -20,10 +23,9 @@ import qs.common
 // request id.
 //
 // One view per kind at a time, which is also the surface invariant the
-// service enforces through its flow identity: a second overlay, picker or
-// editor would stack exclusive surfaces that fight for focus. A refused
-// second open is answered "busy" so the caller can tell a refusal from a
-// failure.
+// service enforces through its flow identity: a second overlay or picker
+// would stack exclusive surfaces that fight for focus. A refused second open
+// is answered "busy" so the caller can tell a refusal from a failure.
 Item {
   id: root
 
@@ -41,8 +43,6 @@ Item {
   property int _pickerId: 0
   property var _overlay: null
   property int _overlayId: 0
-  property var _editor: null
-  property int _editorId: 0
   property var _window: null
   property int _windowId: 0
 
@@ -59,12 +59,6 @@ Item {
   }
 
   Component {
-    id: editorComp
-
-    AnnotationEditor {}
-  }
-
-  Component {
     id: windowComp
 
     WindowPicker {}
@@ -78,14 +72,15 @@ Item {
   // requests go with the views - a record left behind would let a settled
   // answer reach a flow that has already moved on.
   Component.onDestruction: {
+    AnnotationActions.settle(root._pickerId, { code: "cancelled" })
+    AnnotationActions.settle(root._overlayId, { code: "cancelled" })
+    AnnotationActions.settle(root._windowId, { code: "cancelled" })
     AnnotationActions.close(root._pickerId)
     AnnotationActions.close(root._overlayId)
-    AnnotationActions.close(root._editorId)
     AnnotationActions.close(root._windowId)
     AnnotationActions.release(root.viewCommand)
     root._destroyPicker()
     root._destroyOverlay()
-    root._destroyEditor()
     root._destroyWindow()
   }
 
@@ -102,12 +97,6 @@ Item {
       root._destroy(String(command.kind), Number(command.id))
       return true
     }
-    if (code === "abandon") {
-      // The view already answered and is closing itself; only the slot
-      // goes, so its own teardown path stays in charge of the object.
-      root._forget(String(command.kind), Number(command.id))
-      return true
-    }
     return null
   }
 
@@ -118,7 +107,6 @@ Item {
     if (kind === "picker") return root._openPicker(id, request)
     if (kind === "window") return root._openWindow(id, request)
     if (kind === "region") return root._openRegion(id, request)
-    if (kind === "editor") return root._openEditor(id, request)
     return false
   }
 
@@ -128,7 +116,10 @@ Item {
     if (view === null) return false
     root._picker = view
     root._pickerId = id
-    view.visible = true
+    // Let the caller store the request ID before a view can answer.
+    Qt.callLater(() => {
+      if (root._pickerId === id && root._picker === view) view.visible = true
+    })
     return true
   }
 
@@ -137,10 +128,13 @@ Item {
   // rather than handed anywhere directly.
   function _openWindow(id, request) {
     if (root._window !== null) return "busy"
-    const view = windowComp.createObject(root, { screen: request.screen, visible: true })
+    const view = windowComp.createObject(root, { screen: request.screen, visible: false })
     if (view === null) return false
     root._window = view
     root._windowId = id
+    Qt.callLater(() => {
+      if (root._windowId === id && root._window === view) view.visible = true
+    })
     return true
   }
 
@@ -162,30 +156,9 @@ Item {
     if (view === null) return false
     root._overlay = view
     root._overlayId = id
-    view.visible = true
-    return true
-  }
-
-  // The editor keeps the flow id it was opened with as its answer id: it
-  // calls the service's registered noteSaved/noteCancelled with it, which
-  // is the one-directional half of the boundary.
-  function _openEditor(id, request) {
-    if (root._editor !== null) return "busy"
-    const view = editorComp.createObject(root, {
-      shotPath: String(request.shotPath ?? ""),
-      savePath: String(request.savePath ?? ""),
-      saveToDisk: request.saveToDisk === true,
-      fileType: String(request.fileType ?? "png"),
-      showNotification: request.showNotification !== false,
-      runtimeDir: String(request.runtimeDir ?? ""),
-      directSource: request.directSource === true,
-      screen: request.screen,
-      _uid: Number(request.flowId) || 0,
-      visible: true
+    Qt.callLater(() => {
+      if (root._overlayId === id && root._overlay === view) view.visible = true
     })
-    if (view === null) return false
-    root._editor = view
-    root._editorId = id
     return true
   }
 
@@ -204,7 +177,6 @@ Item {
       root._window.screen = screen
       return
     }
-    if (root._editorId === id && root._editor !== null) root._editor.screen = screen
   }
 
   // --- teardown ---
@@ -212,81 +184,46 @@ Item {
     if (kind === "picker") root._destroyPicker(id)
     else if (kind === "window") root._destroyWindow(id)
     else if (kind === "region") root._destroyOverlay(id)
-    else if (kind === "editor") root._destroyEditor(id)
-  }
-
-  function _forget(kind, id) {
-    if (kind === "picker" && root._pickerId === id) {
-      root._picker = null
-      root._pickerId = 0
-      return
-    }
-    if (kind === "region" && root._overlayId === id) {
-      root._overlay = null
-      root._overlayId = 0
-      return
-    }
-    if (kind === "window" && root._windowId === id) {
-      root._window = null
-      root._windowId = 0
-      return
-    }
-    if (kind === "editor" && root._editorId === id) {
-      root._editor = null
-      root._editorId = 0
-    }
   }
 
   // The picker is a modal cut, not a fade: dismiss() drops the veil and the
   // surface in one turn, so a dismiss and the destruction below share the
   // same tick by design. The id defaults to 0 so destruction, which has no
   // request left to name, still tears the view down.
+  //
+  // A late close for a released id must not clear the slot a newer request
+  // holds: tracking belongs to the live id, and an unrelated teardown that
+  // dropped it would strand that newer view with no owner.
   function _destroyPicker(id = 0) {
+    if (id > 0 && root._pickerId !== id) return
     const view = root._picker
-    if (view !== null && (id <= 0 || root._pickerId === id)) {
+    root._picker = null
+    root._pickerId = 0
+    if (view !== null) {
       view.dismiss()
       view.destroy()
     }
-    root._picker = null
-    root._pickerId = 0
   }
 
   function _destroyOverlay(id = 0) {
+    if (id > 0 && root._overlayId !== id) return
     const view = root._overlay
-    if (view !== null && (id <= 0 || root._overlayId === id)) view.destroy()
     root._overlay = null
     root._overlayId = 0
+    if (view !== null) {
+      view.visible = false
+      view.destroy()
+    }
   }
 
   function _destroyWindow(id = 0) {
+    if (id > 0 && root._windowId !== id) return
     const view = root._window
-    if (view !== null && (id <= 0 || root._windowId === id)) view.destroy()
     root._window = null
     root._windowId = 0
-  }
-
-  // A cancel from the service plays the editor's reverse entrance before it
-  // goes, so a dismissed overlay closes like it opened instead of cutting.
-  function _destroyEditor(id = 0) {
-    const view = root._editor
-    if (view !== null && (id <= 0 || root._editorId === id)) view._close()
-    root._editor = null
-    root._editorId = 0
-  }
-
-  // The editor's window closed. The service hears it first, because the
-  // cancel bookkeeping belongs to the flow that owns the editor; the
-  // teardown here covers a window closed from the outside, since the
-  // editor's own _close() already stopped its children and is gone.
-  function _editorWindowClosed() {
-    const view = root._editor
-    if (view === null) return
-    const id = root._editorId
-    AnnotationActions.settle(id, { code: "closed" })
-    if (view._closing !== true) view._close()
-    if (root._editor === view) {
-      root._editor = null
-      root._editorId = 0
+    if (view !== null) {
+      view.visible = false
+      view.destroy()
     }
   }
 
@@ -390,12 +327,4 @@ Item {
     }
   }
 
-  Connections {
-    target: root._editor
-    ignoreUnknownSignals: true
-
-    function onClosed() {
-      root._editorWindowClosed()
-    }
-  }
 }

@@ -410,7 +410,7 @@ suite, so the drift is visible in the test output:
 `hypr-shadow`, `hypr-touchpad`, `power-balanced`.
 
 Ten are the themed-`hypr/` settings set, of which only `hypr-blur` is selected
-(by `features/annotations/AnnotationEditor.qml:148`). The eleventh,
+(by `common/image/AnnotationCatalog.js:25`). The eleventh,
 `power-balanced`, is not selected by
 `features/bar/modules/PowerProfile/PowerProfile.qml:56-57`. None has a
 provenance row, so the icons README's own "every new icon needs a provenance

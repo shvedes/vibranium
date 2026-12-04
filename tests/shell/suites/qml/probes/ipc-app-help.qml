@@ -58,12 +58,12 @@ Item {
         probe._dispatch.selectTab = { TAB: a.TAB }
         return frame({ TAB: a.TAB })
       },
-      "app.call.imageViewer.openPath": function (a) {
+      "app.call.mediaPlayer.openPath": function (a) {
         probe._dispatch.openPath = { PATH: a.PATH }
         return frame({ PATH: a.PATH })
       },
       "app.call.audioSettings.status": function () { return frame({ tab: null }) },
-      "app.call.imageViewer.status": function () { return frame({ open: false }) },
+      "app.call.mediaPlayer.status": function () { return frame({ open: false }) },
       "app.status": function () { return frame({ ready: true }) },
       "app.ping": function () { return frame("pong") }
     }
@@ -96,11 +96,11 @@ Item {
     }))
     show("mixer.notes", mixer.meta.notes)
 
-    var viewer = help(["app", "call", "imageViewer"])
+    var viewer = help(["app", "call", "mediaPlayer"])
     kv("viewer.usage", viewer.meta.usage)
     show("viewer.commands", viewer.items.map(function (i) { return i.id }))
     kv("viewer.openPathExample", viewer.meta.examples.some(function (e) {
-      return e === "vb-shell app call imageViewer openPath /home/user/Pictures/my-image.png"
+      return e === "vb-shell app call mediaPlayer openPath /home/user/Pictures/my-image.png"
     }))
 
     var unknown = help(["app", "call", "nope"])
@@ -122,7 +122,7 @@ Item {
     show("dispatch.openTab.args", probe._dispatch.openTab)
     show("dispatch.selectTab", data(invoke(["app", "call", "audioSettings", "selectTab", "devices"])))
     show("dispatch.selectTab.args", probe._dispatch.selectTab)
-    show("dispatch.openPath", data(invoke(["app", "call", "imageViewer", "openPath", "/tmp/a.png"])))
+    show("dispatch.openPath", data(invoke(["app", "call", "mediaPlayer", "openPath", "/tmp/a.png"])))
     show("dispatch.openPath.args", probe._dispatch.openPath)
 
     var index = data(IpcRouter.describe(env({ v: 1, kind: "index" })))

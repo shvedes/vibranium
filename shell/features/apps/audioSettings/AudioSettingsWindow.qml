@@ -139,7 +139,7 @@ QtObject {
   // across: binding `Ui.primaryScreen` straight into `screen` logs
   // "Unable to assign QuickshellScreenInfo to QQuickScreenInfo" and leaves the
   // window on whichever output Qt picked. `WindowScreen` is the name-matching
-  // bridge between the two, shared with the image viewer, and returns null when
+  // bridge between the two, shared with the media player, and returns null when
   // the names do not meet - which leaves the window on the primary output
   // rather than on none.
   readonly property var _targetScreen: WindowScreen.forScreen(Ui.primaryScreen)

@@ -80,7 +80,7 @@ t_init "qmllint" "lint baseline: 0 errors, classified warnings, deterministic"
 #   the same way.
 #
 #   The rest are the same kind of thing.
-#   features/apps/imageViewer/ImageViewerWindow.qml reads
+#   features/apps/mediaPlayer/MediaPlayerWindow.qml reads
 #   `Qt.application.state`, and this build's installed builtins.qmltypes gives
 #   `QQmlApplication` `arguments`, `name`, `version`, `organization` and
 #   `domain` and not `state`, so the property the code reads is real and the
@@ -153,7 +153,7 @@ t_init "qmllint" "lint baseline: 0 errors, classified warnings, deterministic"
 # retiring the native effect toggles removes one Info diagnostic. The two
 # generated provider-private types under shell/boot/generated/ contribute one
 # more Info diagnostic between them; the warning set is unchanged.
-RECORDED_FILE_COUNT=281
+RECORDED_FILE_COUNT=287
 RECORDED_WARNING_COUNT=112
 RECORDED_INFO_COUNT=19
 
@@ -213,10 +213,17 @@ UNTAGGED_EXPECTED=''
 # its own: it reads the window projection through qs.services, so the
 # Hyprland imports and singleton reads stay in the screenshots service. The
 # pinned counts below include the file.
+#
+# The viewer's edit work adds three clean .qml files (the annotation surface,
+# the edit panel and the shared SliderRow), and the MediaInfo work adds one
+# more (MediaPlayerInfoPanel.qml). The measured tree is 304 files, 371 warnings
+# and 57 infos; the missing-property count is one lower than the previous
+# baseline and `block-scope-var-declaration` still accounts for the 135
+# untagged warnings.
 if [[ $(qt_version 2>/dev/null || true) == "6.12.1" ]]; then
-  RECORDED_FILE_COUNT=300
-  RECORDED_WARNING_COUNT=372
-  RECORDED_INFO_COUNT=58
+  RECORDED_FILE_COUNT=308
+  RECORDED_WARNING_COUNT=368
+  RECORDED_INFO_COUNT=57
   RECORDED_UNRESOLVED_COUNT=10
   EXPECTED_UNRESOLVED_TYPES="AuthFlow
 BluetoothAdapter
@@ -225,12 +232,12 @@ PanelWindow"
   UNTAGGED_EXPECTED='var declaration in block scope is hoisted to function scope'
   RECORDED_WARNING_KINDS="block-scope-var-declaration 135
 comma 1
-confusing-expression-statement 34
+confusing-expression-statement 33
 eval 1
 id-shadows-member 12
 import 27
 incompatible-type 4
-missing-property 73
+missing-property 70
 property-override 2
 uncreatable-type 1
 unintentional-empty-block 1

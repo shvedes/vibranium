@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Media Player
+Icon=multimedia-player
+Comment=Play videos and audio, and view or edit photos
+TryExec=vb-shell
+Exec=vb-shell app call mediaPlayer openPath %f
+MimeType=image/jpeg;image/png;image/webp;image/gif;image/avif;image/heif;image/heic;image/svg+xml;image/svg+xml-compressed;image/bmp;image/vnd.microsoft.icon;image/x-icon;image/tiff;video/mp4;video/x-m4v;video/quicktime;video/x-matroska;video/webm;video/x-msvideo;video/mpeg;video/ogg;audio/mpeg;audio/flac;audio/x-flac;audio/wav;audio/x-wav;audio/ogg;audio/opus;audio/mp4;audio/x-m4a;audio/aac;audio/x-ms-wma;audio/aiff;audio/x-aiff;audio/x-alac;
+Categories=AudioVideo;Player;Viewer;
+Keywords=video;audio;music;player;image;photo;viewer;editor;
+OnlyShowIn=Hyprland;

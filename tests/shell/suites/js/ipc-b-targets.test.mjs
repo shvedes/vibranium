@@ -52,12 +52,14 @@ group('apps', () => {
   eq('app open validates the enum', match('app.open', ['open', 'audioSettings']).args.ID, 'audioSettings')
   eq('a misspelled app is refused', match('app.open', ['open', 'AudioSettings']).ok, false)
   eq('close consumes every id in order',
-    match('app.close', ['close', 'audioSettings', 'imageViewer']).args.ID,
-    ['audioSettings', 'imageViewer'])
-  eq('call list keeps its fixed keyword', match('app.call.list', ['call', 'list', 'imageViewer']).ok, true)
+    match('app.close', ['close', 'audioSettings', 'mediaPlayer']).args.ID,
+    ['audioSettings', 'mediaPlayer'])
+  eq('call list keeps its fixed keyword', match('app.call.list', ['call', 'list', 'mediaPlayer']).ok, true)
   eq('openPath takes the path as one ref',
-    match('app.call.imageViewer.openPath', ['call', 'imageViewer', 'openPath', '/a b.png']).args.PATH,
+    match('app.call.mediaPlayer.openPath', ['call', 'mediaPlayer', 'openPath', '/a b.png']).args.PATH,
     '/a b.png')
+  eq('openPath with no path opens the welcome screen',
+    match('app.call.mediaPlayer.openPath', ['call', 'mediaPlayer', 'openPath']).ok, true)
   eq('openTab validates the six tabs',
     match('app.call.audioSettings.openTab', ['call', 'audioSettings', 'openTab', 'graph']).ok, true)
   eq('an unknown tab is refused',
@@ -211,13 +213,13 @@ group('the app exemplar matches the authoritative snapshots', () => {
   eq('call list is a help-kind reply', C.findRow('app.call.list').output.kind, 'help')
   for (const id of ['app.list', 'app.open', 'app.close', 'app.toggle', 'app.call.list',
     'app.call.audioSettings.openTab', 'app.call.audioSettings.selectTab',
-    'app.call.audioSettings.status', 'app.call.imageViewer.openPath',
-    'app.call.imageViewer.status']) {
+    'app.call.audioSettings.status', 'app.call.mediaPlayer.openPath',
+    'app.call.mediaPlayer.status']) {
     eq(`${id}: no Output prose`, C.findRow(id).output.summary, '')
   }
   for (const id of ['app.open', 'app.close', 'app.toggle',
     'app.call.audioSettings.openTab', 'app.call.audioSettings.selectTab',
-    'app.call.imageViewer.openPath']) {
+    'app.call.mediaPlayer.openPath']) {
     eq(`${id}: silent success`, C.findRow(id).output.kind, 'none')
   }
   eq('app open returns the silent frame',
@@ -253,10 +255,10 @@ group('the app exemplar matches the authoritative snapshots', () => {
     'Audio Settings status',
     'Valid tab ids are: apps, devices, recording, equalizer, configuration, graph',
     'vb-shell app call audioSettings openTab configuration',
-    'A simple, Vibranium-native image viewer',
-    'Open an image in <PATH>',
-    'ImageViewer status',
-    'vb-shell app call imageViewer openPath /home/user/Pictures/my-image.png'
+    'A simple, Vibranium-native media player and editor',
+    'Open a media file in <PATH>',
+    'Media Player status',
+    'vb-shell app call mediaPlayer openPath /home/user/Pictures/my-image.png'
   ]
   for (const text of exact) {
     eq(`AppHost publishes the exact string: ${text}`, host.includes(text), true)

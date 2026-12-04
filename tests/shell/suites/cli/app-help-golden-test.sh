@@ -88,17 +88,17 @@ Examples:
 EOF
 
 cat >"$WORK/golden4" <<'EOF'
-Usage: vb-shell app call imageViewer
+Usage: vb-shell app call mediaPlayer
 
-A simple, Vibranium-native image viewer
+A simple, Vibranium-native media player and editor
 
 Commands:
-  openPath <PATH>  Open an image in <PATH>
-  status           ImageViewer status
+  openPath [<PATH>]  Open a media file in <PATH>
+  status             Media Player status
 
 Examples:
-  vb-shell app call imageViewer openPath /home/user/Pictures/my-image.png
-  vb-shell app call imageViewer status
+  vb-shell app call mediaPlayer openPath /home/user/Pictures/my-image.png
+  vb-shell app call mediaPlayer status
 EOF
 
 t_section "snapshot 1 - vb-shell app"
@@ -111,8 +111,8 @@ check_page "the call branch" golden-app-call "$WORK/golden2"
 t_section "snapshot 3 - vb-shell app call audioSettings"
 check_page "the audio settings page" golden-app-mixer "$WORK/golden3"
 
-t_section "snapshot 4 - vb-shell app call imageViewer"
-check_page "the image viewer page" golden-app-viewer "$WORK/golden4"
+t_section "snapshot 4 - vb-shell app call mediaPlayer"
+check_page "the media player page" golden-app-viewer "$WORK/golden4"
 
 t_section "audio volume options share one column (no placeholder on toggle/get)"
 cat >"$WORK/golden-volume" <<'EOF'

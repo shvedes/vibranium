@@ -9,16 +9,25 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
 
 t_init "ipc-b-migrations" "callers and defaults follow the new app and audio verbs"
 
-t_section "the image viewer wrapper"
+t_section "the media player desktop entry"
 
-VIEWER="$VIBRANIUM_DIR/bin/vb-app-imageviewer"
-t_file "the wrapper is present" "$VIEWER"
-t_status "the wrapper parses" 0 bash -n "$VIEWER"
-t_contains "one literal path to the public CLI" \
-  'vb-shell app call "$APP_ID" "$APP_VERB" "$absolute"' "$(cat "$VIEWER")"
-t_not_contains "no JSON payload wrapping" 'jq -n' "$(cat "$VIEWER")"
-t_not_contains "no parsed human reply" 'opened:*)' "$(cat "$VIEWER")"
-t_contains "the exit status is the verdict" 'status=$?' "$(cat "$VIEWER")"
+OLD_WRAPPER="$VIBRANIUM_DIR/bin/vb-app-imageviewer"
+DESKTOP="$VIBRANIUM_DIR/applications/media-player.desktop"
+t_eq "the old zenity wrapper is gone" "false" \
+  "$([ -e "$OLD_WRAPPER" ] && echo true || echo false)"
+t_file "the desktop entry is present" "$DESKTOP"
+t_file "the desktop rename migration is installed" \
+  "$VIBRANIUM_DIR/migrations/1796306000.sh"
+t_contains "the entry is named Media Player" 'Name=Media Player' "$(cat "$DESKTOP")"
+t_contains "the entry launches the public IPC verb" \
+  'Exec=vb-shell app call mediaPlayer openPath %f' "$(cat "$DESKTOP")"
+t_contains "TryExec resolves to the CLI" 'TryExec=vb-shell' "$(cat "$DESKTOP")"
+t_contains "the entry is a media player, not a photo viewer" 'Categories=AudioVideo;Player;Viewer;' "$(cat "$DESKTOP")"
+t_contains "the entry advertises images" 'image/png' "$(cat "$DESKTOP")"
+t_contains "the entry advertises video" 'video/mp4' "$(cat "$DESKTOP")"
+t_contains "the entry advertises audio" 'audio/mpeg' "$(cat "$DESKTOP")"
+t_not_contains "the entry does not name the wrapper" 'vb-app-imageviewer' "$(cat "$DESKTOP")"
+t_not_contains "the entry does not open a chooser itself" 'zenity' "$(cat "$DESKTOP")"
 
 t_section "volume clicks and settings fallbacks"
 
@@ -60,7 +69,7 @@ const fs = require('fs')
 const dir = process.argv[2]
 const src = fs.readFileSync(path.join(dir, 'common/text/IpcCatalog.js'), 'utf8')
 const ids = ['app.list', 'app.open', 'app.close', 'app.toggle', 'app.call.list',
-  'app.call.imageViewer.openPath', 'app.call.audioSettings.openTab',
+  'app.call.mediaPlayer.openPath', 'app.call.audioSettings.openTab',
   'audio.volume.up', 'audio.volume.down', 'audio.volume.set', 'audio.sink.list',
   'audio.stream.route', 'audio.stream.route-status', 'appLauncher.plugin.list', 'appLauncher.history.show',
   'appLauncher.plugin.command.calc.eval',

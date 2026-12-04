@@ -12,6 +12,7 @@
 .import "../math/Range.js" as Range
 
 var SHELL_OWN_NAME = "quickshell"
+var OUTPUT_CLASS = "Stream/Output/Audio"
 var CAPTURE_CLASS = "Stream/Input/Audio"
 
 function text(value) {
@@ -143,8 +144,15 @@ function isShellOwnName(name) {
 // no application, or carry the capture class. An application's own capture
 // stream has the same class and is kept, so the class alone is never the
 // test.
+//
+// A shell-named PLAYBACK stream is not a tap: it is the shell's own media
+// player (the media player's video audio), which publishes no application
+// name because Qt's pulse layer leaves the shell's own identity on the node.
+// Taps are the capture streams the mixer's meters open, so the playback class
+// is a positive reason to keep the row, not to drop it.
 function isShellTap(node) {
   if (!isShellOwnName(nodeName(node))) return false
+  if (propText(node, "media.class") === OUTPUT_CLASS) return false
   if (propText(node, "application.name") === "") return true
   return propText(node, "media.class") === CAPTURE_CLASS
 }

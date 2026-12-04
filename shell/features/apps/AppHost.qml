@@ -31,11 +31,14 @@ Singleton {
       verbs: ["openTab", "selectTab", "status"]
     },
     {
-      id: "imageViewer",
-      title: "Image viewer",
-      description: "single-image browser with zoom, rotate and a folder picker",
-      helpSummary: "A simple, Vibranium-native image viewer",
-      verbs: ["openPath", "status"]
+      id: "mediaPlayer",
+      title: "Media Player",
+      description: "media player and editor with playback, crop, markup and a folder picker",
+      helpSummary: "A simple, Vibranium-native media player and editor",
+      verbs: ["openPath", "status"],
+      // Closing is not a plain hide for a document app: its facade asks before
+      // discarding unsaved edits. Other apps answer hide() and need no field.
+      closeVerb: "close"
     }
   ]
 
@@ -62,15 +65,16 @@ Singleton {
       status: { usage: "status", description: "Audio Settings status", literalSummary: true,
         arguments: [], examples: ["vb-shell app call audioSettings status"] }
     },
-    imageViewer: {
+    mediaPlayer: {
       openPath: {
-        usage: "openPath <PATH>", description: "Open an image in <PATH>",
-        arguments: [{ name: "PATH", type: "ref", summary:
-          "One absolute path or `file:` URL, passed as a single argv word" }],
-        examples: ["vb-shell app call imageViewer openPath /home/user/Pictures/my-image.png"]
+        usage: "openPath [<PATH>]", description: "Open a media file in <PATH>",
+        arguments: [{ name: "PATH", type: "ref", optional: true, summary:
+          "One absolute path or `file:` URL; omit it to open the welcome screen" }],
+        examples: ["vb-shell app call mediaPlayer openPath /home/user/Pictures/my-image.png",
+          "vb-shell app call mediaPlayer openPath"]
       },
-      status: { usage: "status", description: "ImageViewer status",
-        arguments: [], examples: ["vb-shell app call imageViewer status"] }
+      status: { usage: "status", description: "Media Player status",
+        arguments: [], examples: ["vb-shell app call mediaPlayer status"] }
     }
   })
 
@@ -83,10 +87,10 @@ Singleton {
         "vb-shell app call audioSettings selectTab devices",
         "vb-shell app call audioSettings status"]
     },
-    imageViewer: {
+    mediaPlayer: {
       notes: [],
-      examples: ["vb-shell app call imageViewer openPath /home/user/Pictures/my-image.png",
-        "vb-shell app call imageViewer status"]
+      examples: ["vb-shell app call mediaPlayer openPath /home/user/Pictures/my-image.png",
+        "vb-shell app call mediaPlayer status"]
     }
   })
 
@@ -103,11 +107,11 @@ Singleton {
       "app.close": function (a) { return root._close(a.ID) },
       "app.toggle": function (a) { return root._toggle(a.ID) },
       "app.call.list": function (a) { return root._callList(a.ID) },
-      "app.call.imageViewer.openPath": function (a) { return root._openPath(a.PATH) },
+      "app.call.mediaPlayer.openPath": function (a) { return root._openPath(a.PATH) },
       "app.call.audioSettings.openTab": function (a) { return root._openTab(a.TAB) },
       "app.call.audioSettings.selectTab": function (a) { return root._selectTab(a.TAB) },
       "app.call.audioSettings.status": function () { return root._appStatus("audioSettings") },
-      "app.call.imageViewer.status": function () { return root._appStatus("imageViewer") },
+      "app.call.mediaPlayer.status": function () { return root._appStatus("mediaPlayer") },
       "app.status": function () { return root._status() },
       "app.ping": function () { return root._pong() }
     }, root._describeApp)
@@ -203,7 +207,8 @@ Singleton {
     if (open === 0) return _ok()
     for (let i = 0; i < wanted.length; i++) {
       if (!root._registered(wanted[i])) continue
-      root._call(wanted[i], "hide")
+      const row = root._row(wanted[i])
+      root._call(wanted[i], row.closeVerb || "hide")
     }
     return _ok()
   }
@@ -214,12 +219,15 @@ Singleton {
     if (root._row(id) === null) return _error("not-found", "unknown app")
     if (!root._registered(id)) return _error("unavailable", "app facade not registered")
     const open = root._visible(id)
-    const answer = open ? root._call(id, "hide") : root._call(id, "present")
-    if (answer !== true && answer !== false && answer !== undefined) {
-      // hide() answers undefined; present() answers true. Anything else is a
-      // facade that refused the operation.
-      if (answer !== undefined) return _error("unavailable", "app refused to toggle")
-    }
+    const row = root._row(id)
+    const answer = open ? root._call(id, row.closeVerb || "hide")
+      : root._call(id, "present")
+    // hide() answers undefined; close() answers false when its unsaved-work
+    // prompt holds the window open. Neither refuses the toggle. A present that
+    // answers false is a facade that could not build its window, not a
+    // successful toggle.
+    const ok = open ? answer === undefined || answer === false : answer === true
+    if (!ok) return _error("unavailable", "app refused to toggle")
     return _ok()
   }
 
@@ -271,13 +279,18 @@ Singleton {
   // Path validation reuses the facade's own `_asUrl` wrapper; it demands no
   // controller and constructs no window on a refused path. Success is silent.
   function _openPath(path) {
-    if (!root._registered("imageViewer")) return _error("unavailable", "viewer facade not registered")
-    const url = root._call("imageViewer", "asUrl", path)
+    if (!root._registered("mediaPlayer")) return _error("unavailable", "player facade not registered")
+    // The desktop entry passes `%f`, which expands to nothing when the app is
+    // launched from the menu. No path is not an error: it is the welcome
+    // screen, reached through the same present verb `app open` uses.
+    if (path === undefined || path === null || String(path).trim() === "")
+      return root._open("mediaPlayer")
+    const url = root._call("mediaPlayer", "asUrl", path)
     if (typeof url !== "string" || url === "") return _error("invalid-argument", "absolute path or file: URL required")
-    const answer = root._call("imageViewer", "openPath", path)
-    if (!answer || typeof answer !== "object") return _error("unavailable", "viewer did not accept the path")
-    if (answer.error === "unavailable") return _error("unavailable", "viewer unavailable")
-    if (answer.error) return _error("refused", "viewer refused the path")
+    const answer = root._call("mediaPlayer", "openPath", path)
+    if (!answer || typeof answer !== "object") return _error("unavailable", "media player did not accept the path")
+    if (answer.error === "unavailable") return _error("unavailable", "media player unavailable")
+    if (answer.error) return _error("refused", "media player refused the path")
     return _ok()
   }
 

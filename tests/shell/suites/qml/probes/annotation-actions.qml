@@ -94,7 +94,18 @@ Item {
     kv("edge.calls", failed)
     kv("edge.ok", after.ok)
     kv("edge.code", after.code)
-    if (after.ok) AnnotationActions.close(after.id)
+    if (after.ok) {
+      let answers = 0
+      const onSettled = (id, _) => {
+        if (id === after.id) answers++
+      }
+      AnnotationActions.settled.connect(onSettled)
+      kv("settle.first", AnnotationActions.settle(after.id, { code: "cancelled" }))
+      kv("settle.second", AnnotationActions.settle(after.id, { code: "closed" }))
+      kv("settle.answers", answers)
+      AnnotationActions.close(after.id)
+      AnnotationActions.settled.disconnect(onSettled)
+    }
     AnnotationActions.release(h)
 
     // A genuinely different hook still resets the verdict, as before.

@@ -332,7 +332,8 @@ t_section "the four layers exist, and the README's file counts still hold"
 # recorder, Phase 1 pump, Phase 2 loader, Phase 3 catalog/adapter, and all five
 # generator-owned handler types under boot/generated/), plus two boot-owned
 # authored hook modules beside their declarations. features 190, services 31,
-# common 182: the migration added three, one and seven authored hook modules
+# common 186: the migration added three, one and seven authored hook modules;
+# the shared image helpers (three JS libraries) and SliderRow add four more.
 # beside their owners. layer_files counts .qml and .js, so declarations do not
 # move these numbers; hook modules do, and each count is pinned with its reason.
 # Batch E added MenuIpc.js and batch C added BarIpc.js under features/.
@@ -364,13 +365,14 @@ done
 t_true "the composition root shell.qml exists" test -f "$SHELL_DIR/shell.qml"
 # features/ gained AppHostUnitHooks, NotificationsUnitHooks and PassUnitHooks.
 # The equalizer adds EqualizerModel.js, EqualizerBand.qml and EqualizerTab.qml;
-# the non-hook count is 193 and the three hook modules bring the total to 196.
-t_count "features/ holds 193 non-hook files plus three authored hook modules" "196" "$(layer_files features)"
+# the viewer's MediaInfo panel and parser bring the non-hook count to 197,
+# and the three hook modules bring the total to 200.
+t_count "features/ holds 197 non-hook files plus three authored hook modules" "200" "$(layer_files features)"
 # services/ gained Login1Sleep.js when grace began closing on the logind
 # sleep boundary rather than on the wall clock alone, then ScreenshotsUnitHooks.
 t_count "services/ holds 30 baseline files plus one authored hook module" "31" "$(layer_files services)"
 # common/ gained seven authored hook modules beside their owner declarations.
-t_count "common/ holds 175 baseline files plus seven authored hook modules" "182" "$(layer_files common)"
+t_count "common/ holds 180 baseline files plus seven authored hook modules" "187" "$(layer_files common)"
 # The two boot-owned hook modules are counted separately from the pinned 13 so
 # an extra generated file and an extra authored hook cannot hide each other.
 t_count "boot/ holds the 4 published files, Phase 0-3 records, and all five generated handler types" "13" \

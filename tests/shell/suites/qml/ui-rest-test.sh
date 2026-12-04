@@ -18,7 +18,7 @@
 # asserting here is only true on a later turn:
 #
 #   * Icon's boot scan (a Quickshell Process filling Icons._raw) is empty at
-#     Component.onCompleted and holds 194 assets on the first turn. A
+#     Component.onCompleted and publishes its indexed assets on completion. A
 #     snapshot taken at boot would "prove" that no icon name resolves.
 #   * Font metrics move too: the same label measures 187px wide at
 #     Component.onCompleted and 249px a few hundred milliseconds later, which
@@ -103,12 +103,12 @@ t_note "offscreen gives a window but no screens: Quickshell.screens is empty, so
 # ---------------------------------------------------------------------
 t_section "Icon: the boot scan is what makes a name resolvable at all"
 # At Component.onCompleted Icons._raw is empty, so every icon's source is the
-# empty string. This is the reason the whole name-resolution section below
-# has to be read on the first event-loop turn rather than at construction.
+# empty string. The probe waits for scan readiness before reading the icon
+# sources and continuing through the remaining phases.
 t_eq "the icon set is still empty at Component.onCompleted" "0" "$(qp_get icon.scan.bootIndexed)"
 t_eq "so the scan has not reported yet" "false" "$(qp_get icon.scan.bootReady)"
 t_eq "and a known name resolves to nothing yet" "0" "$(qp_get icon.url.bootLength)"
-t_eq "on the first turn the scan is in" "194" "$(qp_get icon.scan.indexed)"
+t_eq "the completed scan indexed the shipped SVG set" "213" "$(qp_get icon.scan.indexed)"
 t_eq "and reports ready" "true" "$(qp_get icon.scan.ready)"
 
 t_section "Icon: a known name resolves to a recolored data URL"

@@ -1,6 +1,6 @@
 {
   "id": "annotations",
-  "after": "imageViewer",
+  "after": "mediaPlayer",
   "provider": "demand",
   "phase": "first_use",
   "activation": "first_use",

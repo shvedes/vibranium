@@ -11,7 +11,7 @@ import qs.features.pass
 import qs.features.annotations
 import qs.features.apps
 import qs.features.apps.audioSettings
-import qs.features.apps.imageViewer
+import qs.features.apps.mediaPlayer
 import qs.features.pickers.theme
 import qs.features.pickers.emoji
 import qs.features.pickers.keybindings

@@ -53,7 +53,7 @@ THEME_ROOTS="$SHELL_DIR/features/pickers/theme/ThemeRoots.qml"
 # invisible to the other.
 THEME_SCAN="$SHELL_DIR/features/pickers/theme/ThemeScan.js"
 IMAGE_EXTS="$SHELL_DIR/common/text/ImageExts.js"
-IMAGEVIEWER_META="$SHELL_DIR/features/apps/imageViewer/ImageViewerMeta.js"
+MEDIAPLAYER_META="$SHELL_DIR/features/apps/mediaPlayer/MediaPlayerMeta.js"
 THEME_SET="$VIBRANIUM_DIR/bin/vb-theme-set"
 THEME_TEMPLATES="$VIBRANIUM_DIR/bin/vb-theme-set-templates"
 THEME_DOC="$VIBRANIUM_DIR/docs/understanding/making-your-own-theme.md"
@@ -596,15 +596,15 @@ t_note "4 of the 16 are background_1/2/3 and foreground_1, which no palette decl
 # The status dot reads its color through Ui.solid(key). A key the shell does
 # not bind resolves to the black fallback, which looks like an unreserved dot
 # rather than a missing palette entry, so keep the viewer's keys inside QS_KEYS.
-IV_KEYS="$(grep -oE 'key: *"[a-z_0-9]+"' "$IMAGEVIEWER_META" |
+MP_KEYS="$(grep -oE 'key: *"[a-z_0-9]+"' "$MEDIAPLAYER_META" |
   sed 's/.*"\(.*\)"/\1/' | LC_ALL=C sort -u)"
-t_ne "the image viewer names at least one status-dot key" "0" \
-  "$(printf '%s\n' "$IV_KEYS" | grep -c .)"
-t_eq "every image-viewer status-dot key is a shell palette key" "" \
+t_ne "the media player names at least one status-dot key" "0" \
+  "$(printf '%s\n' "$MP_KEYS" | grep -c .)"
+t_eq "every media-player status-dot key is a shell palette key" "" \
   "$(while read -r key; do
     [[ -n $key ]] || continue
     printf '%s\n' "$QS_KEYS" | grep -qxF -- "$key" || printf '%s ' "$key"
-  done <<<"$IV_KEYS")"
+  done <<<"$MP_KEYS")"
 t_note "Ui.solid answers an unknown key with #000000 (Theme.qml's fallback), so a format whose dot key is absent from qs.json.tpl paints black instead of its reserved hue"
 SWATCH_KEYS="$(grep -m1 '^const PALETTE_KEYS' "$THEME_SCAN" |
   grep -o '"[a-z]*"' | tr -d '"' | LC_ALL=C sort -u)"

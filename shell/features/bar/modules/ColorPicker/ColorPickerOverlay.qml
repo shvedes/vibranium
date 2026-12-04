@@ -156,8 +156,8 @@ LayerSurface {
   // grab - keeps it, and the pick then sees no pointer at all: the lens stops
   // following the cursor and the right click that should cancel never
   // arrives. Exclusive is what every other full-screen pick surface in the
-  // shell asks for (the capture picker, the annotation overlay, the QR
-  // overlay), and it is released on close with the surface.
+  // shell asks for (the capture picker, the Media Player's edit surface, the
+  // QR overlay), and it is released on close with the surface.
   WlrLayershell.keyboardFocus: overlay.visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
   // One still frame of the source screen. Captures only ever run while

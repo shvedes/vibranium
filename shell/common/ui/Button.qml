@@ -63,6 +63,9 @@ Item {
   // their own row traversal, so the default matches the native button's old
   // behavior; standalone surfaces opt in explicitly.
   property bool tabStop: false
+  // A player's transport row owns Space. Buttons there opt out of click
+  // focus so a speed change cannot turn the next Space into a second click.
+  property bool takesFocus: true
 
   // Two gates, mirroring IconButton. `enabled` is the hard lock: it drops the
   // whole subtree out of the hit-test chain, which also means a disabled
@@ -114,6 +117,7 @@ Item {
     // items replace the style's, so no style padding may sit between them.
     padding: 0
     enabled: root.live
+    focusPolicy: root.takesFocus ? Qt.StrongFocus : Qt.NoFocus
     // Panels own Tab for their own row traversal (MenuPanel, PowerMenuPanel,
     // LauncherPanel and ClipboardPanel all route it to a selection move), so
     // the button is not a tab stop by default: a click still focuses it and

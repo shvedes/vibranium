@@ -35,7 +35,7 @@ WEATHER_MODEL="$SHELL_DIR/services/weather/Model.js"
 
 # Recorded inventories. These move when a glyph is added, which is a real
 # change and should show up in a diff rather than be absorbed.
-RECORDED_SVG_COUNT=209
+RECORDED_SVG_COUNT=211
 RECORDED_SUBDIRS="battery file hypr player weather"
 RECORDED_SYMLINKS=4
 RECORDED_BATTERY="battery-0
@@ -81,6 +81,8 @@ t_contains "with a name filter" "-name '*.svg'" "$ICONS_SRC"
 t_contains "and keys each entry on the basename" 'b=${f##*/}' "$ICONS_SRC"
 t_contains "and strips the .svg extension from that key" '${b%.svg}' "$ICONS_SRC"
 t_contains "url() returns empty for an unknown name" 'if (raw === undefined) return ""' "$ICONS_SRC"
+t_contains "the scan publishes the indexed set reactively" \
+  "root._raw = Object.assign({}, root._raw)" "$ICONS_SRC"
 
 # The same scan, reimplemented here from the rule above. If the rule in
 # Icons.qml ever changes, this set stops matching what the resolver produces
@@ -196,6 +198,9 @@ t_eq "no shipped svg is an orphan" "$RECORDED_ORPHANS" "$ORPHANS"
 
 # ---------------------------------------------------------------------------
 # 3. Loadability: the scan must survive every file it reads.
+# ---------------------------------------------------------------------------
+t_file "the welcome's Open folder glyph is shipped" "$ICONS_DIR/file-folder.svg"
+
 # ---------------------------------------------------------------------------
 t_section "every svg is loadable"
 ZERO_BYTE="$(find "$ICONS_DIR" -type f -name '*.svg' -size 0 -printf '%P ' || true)"

@@ -75,7 +75,7 @@ function basename(path) {
 
 // Lowercased extension of a path, without the dot, "" when it has none.
 // A dot in a directory is not an extension, and a leading dot in the name
-// is one - the full-path contract FileIcons, ImageExts and the image viewer
+// is one - the full-path contract FileIcons, ImageExts and the media player
 // share (".png" -> "png").
 function extname(path) {
   const p = String(path ?? "")

@@ -66,8 +66,8 @@ Item {
   // gate - the button stays in the chain so an inert one can still show
   // the forbidden cursor and still clears its own hover chrome; the
   // HoverHandler below is what puts that cursor on the pointer. The guard
-  // on `live` is what makes the button inert. Same split the annotator's
-  // ToolBtn uses.
+  // on `live` is what makes the button inert. Same split the annotation
+  // tool grid's buttons use.
   property bool actionable: true
   readonly property bool live: root.enabled && root.actionable
   // Hover hint, opt-in: a small bubble above the button while the cursor
@@ -78,6 +78,11 @@ Item {
   // Force the hovered look without a cursor (two-press confirms show
   // their armed state this way). Never triggers the hover bubble.
   property bool forceHover: false
+  // Transport buttons in a player must not retain keyboard focus after a
+  // click: Space belongs to the player, not to the button the pointer left
+  // behind. NoFocus keeps a press from parking focus while leaving the
+  // button's mouse edge untouched.
+  property bool takesFocus: true
 
   readonly property bool iconMode: root.name !== ""
 
@@ -147,6 +152,7 @@ Item {
     // items replace the style's, so no style padding may sit between them.
     padding: 0
     enabled: root.enabled
+    focusPolicy: root.takesFocus ? Qt.StrongFocus : Qt.NoFocus
     // Panels own Tab for their own row traversal, so the button takes focus
     // but is not a tab stop: a click still focuses it and Space/Enter
     // activate it.

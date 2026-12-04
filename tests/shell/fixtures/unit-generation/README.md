@@ -42,5 +42,5 @@ Baseline layout:
 
 The fixture golden is synthetic (`unitsDigest: 7599bc3a`), never the production
 one. Production compatibility is asserted in the suites: 52 declaration ids,
-the pinned `2df2e35f` digest and all five providers must match the structural
+the pinned `286ed08d` digest and all five providers must match the structural
 golden. The production golden itself is never edited from here.

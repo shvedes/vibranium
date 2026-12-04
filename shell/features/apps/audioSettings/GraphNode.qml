@@ -522,9 +522,9 @@ Item {
   property bool cutting: false
 
   // A slight drop shadow under the card: a hidden source rect, so the blur is
-  // rendered once and cached rather than repainted on every meter tick - the
-  // AnnotationEditor board's idiom, where the shadow item sits behind the
-  // content it lifts. Declared before the plate so it paints beneath it.
+  // rendered once and cached rather than repainted on every meter tick. The
+  // shadow item sits behind the content it lifts. Declared before the plate so
+  // it paints beneath it.
   // Auto padding (the default) keeps the blur and the downward offset inside
   // the effect's own area, so nothing here clips against the card's rect.
   Rectangle {

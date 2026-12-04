@@ -1367,7 +1367,7 @@
                     "default": false,
                     "label": "Auto-annotate",
                     "sub": "Auto-annotate screenshots",
-                    "desc": "Open the annotation overlay after every capture."
+                    "desc": "Open the Media Player editor after every capture."
                 },
                 {
                     "key": "shell.screenshots.saveToDisk",

@@ -79,7 +79,7 @@ Singleton {
   readonly property int coalesceMs: 250
 
   // The rhythm of every pointer-driven menu in the tree: the tray's DBusMenu,
-  // the wallpaper's context menu and the image viewer's, all three drawn by
+  // the wallpaper's context menu and the media player's, all three drawn by
   // the shared ContextMenu type. 26px leaves a 16px glyph and a 12px label
   // room above and below without the text touching the row's edges; `menuPad`
   // is the inset from the card's own edge to the rows - 8px, because that edge

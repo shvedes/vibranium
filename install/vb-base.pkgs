@@ -15,6 +15,8 @@ adw-gtk-theme
 gnome-keyring
 wl-clipboard
 imagemagick
+qt6-multimedia
+qt6-multimedia-ffmpeg
 qrencode
 chromium
 app2unit

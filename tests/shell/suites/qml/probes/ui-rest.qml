@@ -664,7 +664,7 @@ Item {
     id: pump
     interval: 12
     repeat: true
-    running: true
+    running: Icons.ready && root.phase < 50
     onTriggered: {
       root.phase++
       if (root.phase === 1) turn1()
@@ -902,8 +902,7 @@ Item {
     kv("env.rootHasWindow", root.window === null ? "no" : "yes")
 
     // The icon set is empty at this point on purpose: the boot scan is a
-    // Process that has not reported yet. Pinned so "the URL resolves on the
-    // first turn" is a claim about the scan landing, not about luck.
+    // Process that has not reported yet. Read later phases on its ready edge.
     kv("icon.scan.bootIndexed", Icons.indexedCount)
     kv("icon.scan.bootReady", Icons.ready)
     kv("icon.url.bootLength", String(Icons.url("mic-off", "foreground_0", "", "", 0)).length)

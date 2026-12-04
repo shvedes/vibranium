@@ -1,0 +1,13 @@
+module qs.features.apps.mediaPlayer
+
+singleton MediaPlayerApp 1.0 MediaPlayerApp.qml
+MediaPlayerController 1.0 MediaPlayerController.qml
+MediaPlayerWindow 1.0 MediaPlayerWindow.qml
+MediaPlayerAnnotations 1.0 MediaPlayerAnnotations.qml
+MediaPlayerCropOverlay 1.0 MediaPlayerCropOverlay.qml
+MediaPlayerEditPanel 1.0 MediaPlayerEditPanel.qml
+MediaPlayerInfoPanel 1.0 MediaPlayerInfoPanel.qml
+VideoPlayback 1.0 VideoPlayback.qml
+VideoPreview 1.0 VideoPreview.qml
+VideoPreviewQueue 1.0 VideoPreviewQueue.qml
+MprisPublisher 1.0 MprisPublisher.qml

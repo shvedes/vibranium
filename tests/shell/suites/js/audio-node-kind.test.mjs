@@ -38,6 +38,13 @@ group('shell taps and application streams', () => {
   eq('a shell-named tap with the capture class is filtered', K.isShellTap(node({
     name: 'quickshell.1', isSink: false, isStream: true
   }, { 'application.name': 'Quickshell Peak Detect', 'media.class': 'Stream/Input/Audio' })), true)
+  // Qt's pulse layer leaves the shell's own name on the media player's
+  // playback node and publishes no application.name, a shape a rule keyed on
+  // "shell name, no application" reads as a peak tap. The playback class is
+  // the positive test that keeps it in Apps; the taps above stay filtered.
+  eq('a shell playback stream is an application stream', K.isApplicationStream(node({
+    name: 'quickshell', isSink: true, isStream: true
+  }, { 'media.class': 'Stream/Output/Audio' })), true)
   eq('an application capture stream is kept', K.isApplicationStream(node({
     name: 'firefox', isSink: false, isStream: true
   }, { 'media.class': 'Stream/Input/Audio' })), true)

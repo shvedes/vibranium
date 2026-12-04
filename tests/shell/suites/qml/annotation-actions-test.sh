@@ -46,6 +46,11 @@ qp_assert "the next demand calls the hook again" "edge.calls" "2"
 qp_assert "a request after the edge opens" "edge.ok" "true"
 qp_assert "and carries the opened code" "edge.code" "opened"
 
+t_section "a request answers once, even before release"
+qp_assert "the first valid answer settles" "settle.first" "true"
+qp_assert "a second answer is refused" "settle.second" "false"
+qp_assert "only one signal reached consumers" "settle.answers" "1"
+
 t_section "a different hook still resets the verdict"
 qp_assert "a new hook is called on demand" "bind.different.calls" "1"
 qp_assert "its not-ready answer is retryable" "bind.different.reason" "pending"

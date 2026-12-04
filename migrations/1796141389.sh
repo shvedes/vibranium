@@ -63,8 +63,8 @@ else
 	echo "${GREEN}[MIGRATION|$SELF]${RESET} Installed vibranium-equalizer.service and linked it into graphical-session.target"
 fi
 
-# The image viewer and Audio Settings are shell apps, but their launcher
-# entries still belong on disk: the image entry owns the MIME associations and
+# The media player and Audio Settings are shell apps, but their launcher
+# entries still belong on disk: the media entry owns the MIME associations and
 # both ids are used by the app launcher. Fresh installs copy
 # applications/*.desktop; existing installs get the same files here. The old
 # hand-installed copies used filenames with spaces, which made the desktop id
@@ -73,21 +73,29 @@ fi
 data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
 apps_dir="$data_dir/applications"
 source_apps="$VIBRANIUM/applications"
+image_entry="$source_apps/image-viewer.desktop"
+# Later migrations change the desktop ID. Keep this step runnable on upgrades
+# that still have older migrations pending, including the current source name.
+if [[ ! -f "$image_entry" ]]; then
+	image_entry="$source_apps/media-viewer.desktop"
+fi
+if [[ ! -f "$image_entry" ]]; then
+	image_entry="$source_apps/media-player.desktop"
+fi
 
 mkdir -p "$apps_dir" || exit 1
 
 # Validate every source before removing anything: a partial install must not
 # leave the user with neither the old entry nor the new one.
-for entry in image-viewer.desktop audio-settings.desktop; do
-	if [[ ! -f "$source_apps/$entry" ]]; then
-		echo "${GREEN}[MIGRATION|$SELF]${RESET} Missing $source_apps/$entry" >&2
+for entry in "$image_entry" "$source_apps/audio-settings.desktop"; do
+	if [[ ! -f "$entry" ]]; then
+		echo "${GREEN}[MIGRATION|$SELF]${RESET} Missing $entry" >&2
 		exit 1
 	fi
 done
 
-for entry in image-viewer.desktop audio-settings.desktop; do
-	cp -a --no-preserve=ownership "$source_apps/$entry" "$apps_dir/$entry" || exit 1
-done
+cp -a --no-preserve=ownership "$image_entry" "$apps_dir/image-viewer.desktop" || exit 1
+cp -a --no-preserve=ownership "$source_apps/audio-settings.desktop" "$apps_dir/audio-settings.desktop" || exit 1
 
 # The hand-installed copies used filenames with spaces, which made their
 # desktop ids differ from the new entries. Remove them only after both new
@@ -109,4 +117,4 @@ if command -v xdg-mime &> /dev/null; then
 	done
 fi
 
-echo "${GREEN}[MIGRATION|$SELF]${RESET} Installed Image Viewer and Audio Settings desktop entries"
+echo "${GREEN}[MIGRATION|$SELF]${RESET} Installed the media viewer and Audio Settings desktop entries"

@@ -193,21 +193,6 @@ hl.layer_rule({
   order = 1,
 })
 
--- The annotation editor is the one visit overlay allowed to share the screen
--- with another: it is the last step of a capture the user asked for, so it
--- draws above the menus, the pickers and the ambient surfaces rather than
--- closing them. The color pick keeps -2, one step above it, because a pick
--- that samples pixels must not sample the editor's board.
--- The editor owns its arrival in QML, where it can wait for the image to
--- decode instead of starting when the surface maps. A compositor layer-in on
--- the same surface would be a second, faster motion over that same entrance.
-hl.layer_rule({
-  name = "Vibranium Annotation Editor",
-  match = { namespace = "^vibranium:annotate$" },
-  no_anim = true,
-  order = -1,
-})
-
 -- The screenshot target picker is a fullscreen dim layer, and the frame the
 -- capture pipeline grabs is requested right after the picker is destroyed.
 -- A `layersOut` fade keeps the compositor painting the surface it is
@@ -276,7 +261,7 @@ hl.window_rule({
   match = {
   title = "(?i)^("
     .. "Save\\s+as|"
-    .. "(Open|Choose|All|Select|Save)\\s(?:\\w+\\s)?(?:Image|Folder.*|(?:All\\s)?Files?)|"
+    .. "(Open|Choose|All|Select|Save|Slideshow)\\s(?:\\w+\\s)?(?:Image|Media|Video\\s+clip|Folder.*|(?:All\\s)?Files?)|"
     .. "(Image|Video)\\sfile|"
     .. "Local\\sfile|"
     .. "File\\supload(.*)?|"

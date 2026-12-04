@@ -420,14 +420,14 @@ var targets = [
 
   target("privacy", "Privacy indicators", "Check microphone, camera and screen sharing", [], {}),
 
-  target("screenshots", "Screenshots", "Capture and annotate screenshots", [
+  target("screenshots", "Screenshots", "Capture and edit screenshots", [
     action("screenshots.capture", ["capture", flags(["plain", "copy", "save"]),
       arg("TARGET", "enum", { values: ["screen", "region", "window"] }),
       arg("SUBTARGET", "enum", { values: ["current"], optional: true })],
       "Capture the screen, a region, or a window", {
         usage: "capture [plain|copy|save] screen|region|window [current]",
         output: { kind: "none", summary: "" },
-        notes: ["'plain' skips the annotator even when auto-annotate is on",
+        notes: ["'plain' skips annotation even when auto-annotate is on",
           "'copy' always copies the capture to the clipboard",
           "'save' always saves the capture to disk",
           "'window' opens the window selector; 'window current' captures the focused window, fullscreen included",
@@ -439,7 +439,7 @@ var targets = [
           "vb-shell screenshots capture window current"]
       }),
     action("screenshots.picker", ["picker"], "Choose region, screen or window"),
-    action("screenshots.annotate", ["annotate", arg("path", "string")], "Open the annotation editor"),
+    action("screenshots.annotate", ["annotate", arg("path", "string")], "Open the Media Player for annotation"),
     query("screenshots.last", ["last"], "Show the path of the last capture",
       { kind: "text", summary: "Pathname" }, "text")
   ], {}),
@@ -616,7 +616,7 @@ var targets = [
       notes: [],
       examples: ["vb-shell app list"]
     }),
-    gateway("app.open", ["open", arg("ID", "enum", { values: ["audioSettings", "imageViewer"] })],
+    gateway("app.open", ["open", arg("ID", "enum", { values: ["audioSettings", "mediaPlayer"] })],
       "", {
         labelSummary: "Open an app by ID",
         arguments: [],
@@ -624,14 +624,14 @@ var targets = [
         notes: [],
         examples: ["vb-shell app open audioSettings"]
       }),
-    gateway("app.close", ["close", rep("ID", "enum", { values: ["audioSettings", "imageViewer"] })],
+    gateway("app.close", ["close", rep("ID", "enum", { values: ["audioSettings", "mediaPlayer"] })],
       "Close apps by ID", {
         arguments: [],
         output: { kind: "none", summary: "" },
         notes: [],
-        examples: ["vb-shell app close audioSettings", "vb-shell app close audioSettings imageViewer"]
+        examples: ["vb-shell app close audioSettings", "vb-shell app close audioSettings mediaPlayer"]
       }),
-    gateway("app.toggle", ["toggle", arg("ID", "enum", { values: ["audioSettings", "imageViewer"] })],
+    gateway("app.toggle", ["toggle", arg("ID", "enum", { values: ["audioSettings", "mediaPlayer"] })],
       "", {
         labelSummary: "Toggle an app window",
         arguments: [],
@@ -639,12 +639,12 @@ var targets = [
         notes: [],
         examples: ["vb-shell app toggle audioSettings"]
       }),
-    gateway("app.call.list", ["call", "list", arg("ID", "enum", { values: ["audioSettings", "imageViewer"] })],
+    gateway("app.call.list", ["call", "list", arg("ID", "enum", { values: ["audioSettings", "mediaPlayer"] })],
       "List supported commands for ID", {
         parentHidden: true,
         output: { kind: "help", summary: "" },
         notes: [],
-        examples: ["vb-shell app call list audioSettings", "vb-shell app call list imageViewer"]
+        examples: ["vb-shell app call list audioSettings", "vb-shell app call list mediaPlayer"]
       }),
     // One placeholder at the parent level; the concrete verbs stay below it.
     gateway("app.call", ["call", opt([arg("ID", "ref")])],
@@ -653,13 +653,13 @@ var targets = [
         notes: [],
         examples: ["vb-shell app call list audioSettings", "vb-shell app call audioSettings help"]
       }),
-    gateway("app.call.imageViewer.openPath",
-      ["call", "imageViewer", "openPath", arg("PATH", "ref")],
-      "Open one absolute path or local file: URL in the image viewer", {
+    gateway("app.call.mediaPlayer.openPath",
+      ["call", "mediaPlayer", "openPath", opt([arg("PATH", "ref")])],
+      "Open one absolute path or local file: URL in the Media Player", {
         parentHidden: true,
         output: { kind: "none", summary: "" },
         notes: [],
-        examples: ["vb-shell app call imageViewer openPath /home/user/Pictures/one.png"]
+        examples: ["vb-shell app call mediaPlayer openPath /home/user/Pictures/one.png"]
       }),
     gateway("app.call.audioSettings.openTab",
       ["call", "audioSettings", "openTab", arg("TAB", "enum", {
@@ -688,12 +688,12 @@ var targets = [
         notes: [],
         examples: ["vb-shell app call audioSettings status"]
       }),
-    gateway("app.call.imageViewer.status", ["call", "imageViewer", "status"],
-      "Show the image viewer's status", {
+    gateway("app.call.mediaPlayer.status", ["call", "mediaPlayer", "status"],
+      "Show the Media Player's status", {
         parentHidden: true,
         output: { kind: "record", summary: "" },
         notes: [],
-        examples: ["vb-shell app call imageViewer status"]
+        examples: ["vb-shell app call mediaPlayer status"]
       })
   ], {
     call: {
@@ -707,9 +707,9 @@ var targets = [
       summary: "Audio Settings commands",
       examples: ["vb-shell app call audioSettings openTab apps", "vb-shell app call audioSettings status"]
     },
-    "call.imageViewer": {
-      summary: "Image viewer commands",
-      examples: ["vb-shell app call imageViewer openPath /tmp/one.png"]
+    "call.mediaPlayer": {
+      summary: "Media Player commands",
+      examples: ["vb-shell app call mediaPlayer openPath /tmp/one.png"]
     }
   }, {
     notes: ["Use 'vb-shell app call help' to see available per-app calls"]

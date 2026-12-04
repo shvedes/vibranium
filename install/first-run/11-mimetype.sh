@@ -11,26 +11,6 @@ declare -A mime_apps=(
 
   [inode/directory]=thunar.desktop
 
-  [image/jpeg]=image-viewer.desktop
-  [image/png]=image-viewer.desktop
-  [image/tiff]=image-viewer.desktop
-  [image/webp]=image-viewer.desktop
-  [image/gif]=image-viewer.desktop
-  [image/avif]=image-viewer.desktop
-  [image/heif]=image-viewer.desktop
-  [image/heic]=image-viewer.desktop
-  [image/svg+xml]=image-viewer.desktop
-  [image/vnd.adobe.photoshop]=image-viewer.desktop
-  [image/x-psd]=image-viewer.desktop
-  [image/x-canon-cr2]=image-viewer.desktop
-  [image/x-nikon-nef]=image-viewer.desktop
-
-  [video/mp4]=mpv.desktop
-  [video/webm]=mpv.desktop
-  [video/x-matroska]=mpv.desktop
-  [video/avi]=mpv.desktop
-  [video/mpeg]=mpv.desktop
-
   [audio/mpeg]=mpv.desktop
   [audio/flac]=mpv.desktop
   [audio/wav]=mpv.desktop
@@ -46,6 +26,20 @@ declare -A mime_apps=(
   [application/x-bittorrent]=org.qbittorrent.qBittorrent.desktop
   [x-scheme-handler/magnet]=org.qbittorrent.qBittorrent.desktop
 )
+
+# The desktop entry owns the formats handled by the media player. A format
+# that already names an explicit default above keeps that default: audio is
+# listed by the player so it can be chosen in a file manager, but installing
+# the shell must not silently replace the configured music player.
+IFS=';' read -r -a media_types < <(sed -n 's/^MimeType=//p' "$VIBRANIUM/applications/media-player.desktop")
+for mime in "${media_types[@]}"; do
+  # Audio is offered by the player's desktop entry but never made the default
+  # here: a user who already chose a music player keeps it, and an explicit
+  # mpv row above still wins on a fresh install.
+  [[ "$mime" == audio/* ]] && continue
+  [[ -n "${mime_apps[$mime]}" ]] && continue
+  mime_apps["$mime"]=media-player.desktop
+done
 
 for mime in "${!mime_apps[@]}"; do
   xdg-mime default "${mime_apps[$mime]}" "$mime"

@@ -83,7 +83,7 @@ group('orderedNames is exactly the rows with an order to carry', () => {
     .map(([name]) => name)
     .sort()
   eq('orderedNames', orderedNames().sort(), expected)
-  eq('five classes are ordered by a rule', expected.length, 5)
+  eq('four classes are ordered by a rule', expected.length, 4)
 })
 
 group('needsRule follows the rule flag, not the order', () => {

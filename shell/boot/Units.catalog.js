@@ -465,7 +465,7 @@ var catalog = [
     hasTeardown: true
   },
   {
-    id: "imageViewer",
+    id: "mediaPlayer",
     provider: "features",
     phase: "early",
     activation: "facade",

@@ -50,9 +50,9 @@ t_eq "a selectTab example is present" "true" "$(qp_get mixer.selectTabExample)"
 t_eq "the audio settings note is the exact snapshot line" \
   '["Valid tab ids are: apps, devices, recording, equalizer, configuration, graph"]' "$(qp_get mixer.notes)"
 
-t_section "image viewer help teaches openPath"
-t_eq "viewer usage names the app" "vb-shell app call imageViewer" "$(qp_get viewer.usage)"
-t_eq "only viewer verbs are listed" '["app.call.imageViewer.openPath","app.call.imageViewer.status"]' "$(qp_get viewer.commands)"
+t_section "media player help teaches openPath"
+t_eq "viewer usage names the app" "vb-shell app call mediaPlayer" "$(qp_get viewer.usage)"
+t_eq "only viewer verbs are listed" '["app.call.mediaPlayer.openPath","app.call.mediaPlayer.status"]' "$(qp_get viewer.commands)"
 t_eq "an openPath example is present" "true" "$(qp_get viewer.openPathExample)"
 
 t_section "unknown ids do not fabricate a page"

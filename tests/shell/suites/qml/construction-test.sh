@@ -190,7 +190,7 @@ BOOT_EXCLUDED="qs.boot${KEY_TAB}Boot"
 # from the installed quickshell-*.qmltypes and the root object of each entry's
 # file - so the pin is what stops a new C++ root from quietly widening the set.
 #
-# EXPECTED_NEEDS_ENVIRONMENT is 125 of the 281 declared types, and every one of them
+# EXPECTED_NEEDS_ENVIRONMENT is 122 of the 289 declared types, and every one of them
 # fails through the same door. Under QT_QPA_PLATFORM=offscreen Quickshell loads no
 # PanelWindow backend, so any type that reaches a window - directly as a
 # PanelWindow root, or through a singleton that builds one while it is being
@@ -217,7 +217,6 @@ qs.common.IslandHost
 qs.common.OverlayWindow
 qs.common.ScrimWindow
 qs.features.annotations.AnnotationController
-qs.features.annotations.AnnotationEditor
 qs.features.annotations.AnnotationOverlay
 qs.features.annotations.CapturePicker
 qs.features.annotations.WindowPicker
@@ -234,9 +233,7 @@ qs.features.apps.audioSettings.GraphNode
 qs.features.apps.audioSettings.GraphTab
 qs.features.apps.audioSettings.StreamRow
 qs.features.apps.audioSettings.VolumeSlider
-qs.features.apps.imageViewer.ImageViewer
-qs.features.apps.imageViewer.ImageViewerController
-qs.features.apps.imageViewer.ImageViewerWindow
+qs.features.apps.mediaPlayer.MediaPlayerWindow
 qs.features.bar.BarRuntime
 qs.features.bar.BarView
 qs.features.bar.MoveWindow
@@ -371,7 +368,7 @@ supplied.qs.common.LyricsPane=player: null"
 # Batch A declared qs.common.IpcRouter in common/qmldir, so the tree published
 # 274 entries rather than 273. Phase 1 declares qs.boot.BootPump in boot/qmldir,
 # raising the published surface to 275; Phase 2 adds qs.boot.AsyncLoader for 276.
-EXPECTED_DECLARED_COUNT=281
+EXPECTED_DECLARED_COUNT=289
 # qs.common.AppIcons is a clean type: it resolves icon names through the
 # static Quickshell.iconPath and BoundedCache, with no window and no
 # environment behind it.
@@ -405,13 +402,13 @@ EXPECTED_DECLARED_COUNT=281
 # through an explicit default child list, so it builds headlessly.
 # qs.boot.AsyncLoader (Phase 2) is a clean QtObject: it holds one URL load and
 # an injectable factory, with no window, timer or environment behind it.
-EXPECTED_CLEAN_COUNT=146
+EXPECTED_CLEAN_COUNT=157
 # The equalizer pair is in the needs-environment bucket through its MODULE
 # rather than through a window of its own: qs.features.apps.audioSettings declares
 # the AudioSettings singleton, and importing that module compiles the singleton,
 # which reaches AudioSettingsWindow through the controller and then a PanelWindow.
 # A band and a tab are plain Items and would otherwise build headlessly.
-EXPECTED_NEEDS_COUNT=125
+EXPECTED_NEEDS_COUNT=122
 EXPECTED_UNCREATABLE_COUNT=9
 
 # --------------------------------------------------------------------------

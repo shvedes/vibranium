@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 // qmllint disable signal-handler-parameters
 import QtQuick
-import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Services.Mpris
@@ -152,7 +151,7 @@ QtObject {
   }
 
   // The compositor owns the fullscreen mode; visibility is the request and
-  // the state at once, as in the image viewer. No visibility is assigned at
+  // the state at once, as in the media player. No visibility is assigned at
   // construction - a non-windowed state maps the Window at shell startup.
   function toggleFullscreen() {
     if (root.win === null) return
@@ -1039,17 +1038,7 @@ QtObject {
           id: pane
 
           anchors.fill: parent
-          // The pane answers "no lyrics" in one small line of its own; an empty
-          // state above it says the same thing at presentation scale. With a
-          // translucent backdrop that line would read through the cover, so the
-          // pane steps out of the way while a cover is over it.
-          //
-          // A ready transcript is painted by the effect passes below: the pane
-          // is their capture source, kept at zero opacity so the sharp and
-          // blurred copies are the only transcript on screen. Zero (not
-          // invisible): the item still renders for the capture, with its input
-          // handlers off. Loading and error text stay on the pane itself.
-          opacity: pane.ready ? 0 : (pane.status === "none" || !root.hasTrack ? 0 : 1)
+          opacity: pane.status === "none" || !root.hasTrack ? 0 : 1
           // The placeholder carries its own fade, but this host hides the whole
           // pane on an answer: without a tween here "Getting lyrics..." leaves
           // on the frame the sheet arrives instead of fading with it.
@@ -1150,150 +1139,12 @@ QtObject {
         }
       }
 
-      // Edge blur: the transcript is painted from the pane (its capture source,
-      // see its opacity) in four passes. The sharp copy fills the centre; the
-      // three blurred copies stack toward each screen edge with a different
-      // radius, each masked to a shorter band than the one below it. The result
-      // is a gradient of blur strength: light where the transcript meets the
-      // sharp centre, heavy at the edge, with no sharp text left underneath.
-      // The masks are the house MultiEffect idiom: hidden rectangles whose
-      // alpha ramps, softened by the threshold spread.
-      MultiEffect {
-
+      LyricsEdgeEffect {
         anchors.fill: lyricsSide
-        visible: root.opened && pane.ready
-        opacity: lyricsSide.opacity
-        source: pane
-        autoPaddingEnabled: false
-        maskEnabled: true
-        maskSource: lyricsSharpMask
-        maskThresholdMin: 0.5
-        maskSpreadAtMin: 0.5
-      }
-
-      MultiEffect {
-
-        anchors.fill: lyricsSide
-        visible: root.opened && pane.ready
-        opacity: lyricsSide.opacity
-        source: pane
-        autoPaddingEnabled: false
-        blurEnabled: true
-        blur: 0.3
-        blurMax: 32
-        maskEnabled: true
-        maskSource: lyricsBlurLightMask
-        maskThresholdMin: 0.5
-        maskSpreadAtMin: 0.5
-      }
-
-      MultiEffect {
-
-        anchors.fill: lyricsSide
-        visible: root.opened && pane.ready
-        opacity: lyricsSide.opacity
-        source: pane
-        autoPaddingEnabled: false
-        blurEnabled: true
-        blur: 0.6
-        blurMax: 32
-        maskEnabled: true
-        maskSource: lyricsBlurMediumMask
-        maskThresholdMin: 0.5
-        maskSpreadAtMin: 0.5
-      }
-
-      MultiEffect {
-
-        anchors.fill: lyricsSide
-        visible: root.opened && pane.ready
-        opacity: lyricsSide.opacity
-        source: pane
-        autoPaddingEnabled: false
-        blurEnabled: true
-        blur: 0.95
-        blurMax: 32
-        maskEnabled: true
-        maskSource: lyricsBlurHeavyMask
-        maskThresholdMin: 0.5
-        maskSpreadAtMin: 0.5
-      }
-
-      // Sharp centre: full between the bands, gone where the light blur takes
-      // over.
-      Rectangle {
-        id: lyricsSharpMask
-
-        anchors.fill: lyricsSide
-        visible: false
-        layer.enabled: true
-        layer.smooth: true
-
-        gradient: Gradient {
-          GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0) }
-          GradientStop { position: content.blurTop * 0.7; color: Qt.rgba(1, 1, 1, 0) }
-          GradientStop { position: content.blurTop; color: Qt.rgba(1, 1, 1, 1) }
-          GradientStop { position: content.blurBottom; color: Qt.rgba(1, 1, 1, 1) }
-          GradientStop { position: content.blurBottom + (1 - content.blurBottom) * 0.3; color: Qt.rgba(1, 1, 1, 0) }
-          GradientStop { position: 1; color: Qt.rgba(1, 1, 1, 0) }
-        }
-      }
-
-      // Light blur: the whole band, handing over from the sharp copy.
-      Rectangle {
-        id: lyricsBlurLightMask
-
-        anchors.fill: lyricsSide
-        visible: false
-        layer.enabled: true
-        layer.smooth: true
-
-        gradient: Gradient {
-          GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 1) }
-          GradientStop { position: content.blurTop * 0.7; color: Qt.rgba(1, 1, 1, 1) }
-          GradientStop { position: content.blurTop; color: Qt.rgba(1, 1, 1, 0) }
-          GradientStop { position: content.blurBottom; color: Qt.rgba(1, 1, 1, 0) }
-          GradientStop { position: content.blurBottom + (1 - content.blurBottom) * 0.3; color: Qt.rgba(1, 1, 1, 1) }
-          GradientStop { position: 1; color: Qt.rgba(1, 1, 1, 1) }
-        }
-      }
-
-      // Medium blur: the outer two-thirds of the band.
-      Rectangle {
-        id: lyricsBlurMediumMask
-
-        anchors.fill: lyricsSide
-        visible: false
-        layer.enabled: true
-        layer.smooth: true
-
-        gradient: Gradient {
-          GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 1) }
-          GradientStop { position: content.blurTop * 0.3; color: Qt.rgba(1, 1, 1, 1) }
-          GradientStop { position: content.blurTop * 0.65; color: Qt.rgba(1, 1, 1, 0) }
-          GradientStop { position: content.blurBottom + (1 - content.blurBottom) * 0.35; color: Qt.rgba(1, 1, 1, 0) }
-          GradientStop { position: content.blurBottom + (1 - content.blurBottom) * 0.7; color: Qt.rgba(1, 1, 1, 1) }
-          GradientStop { position: 1; color: Qt.rgba(1, 1, 1, 1) }
-        }
-      }
-
-      // Heavy blur: the outer edge, where the transcript leaves the screen.
-      Rectangle {
-        id: lyricsBlurHeavyMask
-
-        anchors.fill: lyricsSide
-        visible: false
-        layer.enabled: true
-        layer.smooth: true
-
-        gradient: Gradient {
-          GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 1) }
-          GradientStop { position: content.blurTop * 0.12; color: Qt.rgba(1, 1, 1, 1) }
-          GradientStop { position: content.blurTop * 0.45; color: Qt.rgba(1, 1, 1, 0) }
-          GradientStop { position: content.blurBottom + (1 - content.blurBottom) * 0.55; color: Qt.rgba(1, 1, 1, 0) }
-          GradientStop { position: content.blurBottom + (1 - content.blurBottom) * 0.88; color: Qt.rgba(1, 1, 1, 1) }
-          GradientStop { position: 1; color: Qt.rgba(1, 1, 1, 1) }
-        }
+        visible: root.opened && pane.ready && supported
+        sourceItem: pane
+        blurTop: content.blurTop
+        blurBottom: content.blurBottom
       }
 
       // The fade itself. The script leg clears the transcript in place; the

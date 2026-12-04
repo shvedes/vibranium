@@ -1,5 +1,5 @@
 {
-  "id": "imageViewer",
+  "id": "mediaPlayer",
   "after": "audioSettings",
   "provider": "features",
   "phase": "early",
@@ -12,5 +12,6 @@
     "maxBackoffMs": 800
   },
   "hasReady": true,
-  "hasTeardown": true
+  "hasTeardown": true,
+  "ref": "MediaPlayerApp.tag"
 }

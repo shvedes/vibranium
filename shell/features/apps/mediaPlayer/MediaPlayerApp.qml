@@ -5,18 +5,23 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import qs.common
+import "../../../common/collections/BoundedCache.js" as BoundedCache
 
-// The viewer is the one from `apps/ImageViewer.qml`, a standalone QML
-// application that read a private palette, resolved icons itself and took its
-// file off argv - three things the shell already does once for everything it
-// draws. This module keeps the viewer and drops those three.
+// The media player began as a standalone QML application that read a private
+// palette, resolved icons itself and took its file off argv - three things the
+// shell already does once for everything it draws. This module keeps the
+// player and drops those three.
+//
+// The facade type is MediaPlayerApp rather than MediaPlayer because
+// QtMultimedia already exports a MediaPlayer type; VideoPlayback imports that
+// module as MM so the two names cannot collide.
 //
 // A resident facade over a demand-loaded controller, the same shape as
 // features/apps/audioSettings. The singleton cannot be unloaded, so the split is
 // not "hide the singleton": UnitGate leases the unit, a Loader holds the
 // controller, and the facade releases both after the close has settled. A shell
 // that never opens a picture pays for none of the viewer's work - no window, no
-// decode, no frosted toolbar - which is what the unit's facade activation
+// decode, no toolbar - which is what the unit's facade activation
 // in the catalog is for.
 //
 // This file holds no IpcHandler and no `Registry.offer`. Both belong to the
@@ -24,12 +29,48 @@ import qs.common
 // reached through and which dispatches with `Registry.call(name, verb, ...)`;
 // an app that also declared its own socket would be a second surface for the
 // same window. What this singleton registers is its id and its five verbs,
-// which is what `Registry.call("imageViewer", ...)` needs.
+// which is what `Registry.call("mediaPlayer", ...)` needs.
 Singleton {
   id: root
 
-  readonly property string tag: "imageViewer"
-  readonly property string unitId: "imageViewer"
+  readonly property string tag: "mediaPlayer"
+  readonly property string unitId: "mediaPlayer"
+
+  // Adopt the sections this app wrote before it was renamed. The old keys are
+  // read once and copied only into an absent section, so a live mediaPlayer
+  // section always wins and the legacy object is left untouched.
+  function _migrateState() {
+    const legacyViewer = ShellState.section("imageViewer")
+    if (legacyViewer !== null && typeof legacyViewer === "object"
+        && ShellState.section("mediaPlayer") === null)
+      ShellState.setSection("mediaPlayer", legacyViewer)
+    const legacyVideo = ShellState.section("videoViewer")
+    if (legacyVideo !== null && typeof legacyVideo === "object"
+        && ShellState.section("mediaPlayerVideo") === null)
+      ShellState.setSection("mediaPlayerVideo", legacyVideo)
+  }
+
+  // The Qt pixmap cache outlives the window. Keep saved-file revision keys
+  // across a close and reopen so a cached preview of the old bytes cannot win.
+  property var _thumbnailRevisions: null
+  property int _thumbnailRevisionSeq: 0
+
+  function _invalidateThumbnail(path) {
+    const url = Paths.toFileUrl(path)
+    if (url === "") return
+    const revisions = root._thumbnailRevisions ?? BoundedCache.create(64)
+    BoundedCache.put(revisions, url, Date.now() + "-" + root._thumbnailRevisionSeq)
+    root._thumbnailRevisions = revisions
+    root._thumbnailRevisionSeq++
+  }
+
+  function _thumbnailUrl(source) {
+    if (source === "" || root._thumbnailRevisionSeq === 0) return source
+    const url = Paths.normalizeFileUrl(source)
+    const revision = BoundedCache.get(root._thumbnailRevisions, url)
+    // The local reader ignores the query; the pixmap cache includes it.
+    return revision === undefined ? source : url + "?vb-thumbnail=" + revision
+  }
 
   // `visible` is the state, and it is deliberately NOT persisted. The mixer
   // keeps its flag across a shell reload through PersistentProperties; this one
@@ -48,17 +89,11 @@ Singleton {
   // window maps as an xdg_toplevel, appears under `hyprctl clients` and is meant
   // to sit beside a file manager while both are open. A real window must stay
   // out of that protocol rather than hold a claim it does not need.
-  onVisibleChanged: {
-    // Either direction hands the controller's lifetime to the window: an open
-    // cancels a release the grace had pending, and a close is already
-    // closeSettle's, so the idle timer has nothing left to decide.
-    idleRelease.stop()
-  }
 
   // --- controller lifecycle ---
   // The lease, the state and the Loader are the shared UnitLease; what each
   // facade keeps is when to give the controller back.
-  readonly property string gateOwner: "imageViewer-facade"
+  readonly property string gateOwner: "mediaPlayer-facade"
 
   UnitLease {
     id: lease
@@ -83,17 +118,19 @@ Singleton {
   // longer exists.
   readonly property string currentPath: root._currentPath()
 
-  Component.onCompleted: Registry.register("imageViewer", root)
+  Component.onCompleted: {
+    root._migrateState()
+    Registry.register("mediaPlayer", root)
+  }
 
   Component.onDestruction: {
     closeSettle.stop()
-    idleRelease.stop()
     // The controller goes before the lease does, so no gate observer ever sees
     // the unit released while its child is still alive. The controller's own
     // destruction takes its Loader with it, and the window and the whole image
     // tree under it go with that.
     lease.teardown()
-    Registry.unregister("imageViewer")
+    Registry.unregister("mediaPlayer")
   }
 
   // --- open / close ---
@@ -108,25 +145,27 @@ Singleton {
     if (root.visible) return true
     // Demand first: without a controller there is no window to show, so
     // `visible` must not be set either.
-    if (lease.demand() === null) return false
+    const controller = lease.demand()
+    if (controller === null || controller.startupError !== "") return false
     closeSettle.stop()
     root.visible = true
-    return true
+    return controller.startupError === ""
   }
   function hide() {
     if (!root.visible) return
     root.visible = false
-    // The window is gone the tick the facade hides it; the settle outlasts that
-    // by a frame and a half so nothing is torn down under a surface the
-    // compositor is still unmapping. A window that opens again inside the
-    // settle stops it.
+    lease.controller?.retireRequest()
+    // The window unmaps the tick the facade hides it, while its holder stays
+    // loaded through the settle; teardown retires it after the compositor has
+    // taken the surface down. A window that opens again inside the settle
+    // stops it and reuses the holder.
     closeSettle.restart()
   }
-  // The three verbs the `app` host dispatches. Each answers whether the window
-  // is up afterwards rather than a bare true, so a caller that reached an
-  // unavailable unit learns it from the verb and not only from `status()`.
-  // `present` is the idempotent operation the app host calls: an already
-  // open viewer is focused, never toggled shut.
+  function windowFailed(controller) {
+    if (controller === lease.controller) root.hide()
+  }
+  // `present` accepts a request for the window. The controller loads the
+  // window on demand and focuses it immediately if it is already open.
   function present() {
     if (root.visible) {
       if (lease.controller !== null) lease.controller.focusWindow()
@@ -134,23 +173,25 @@ Singleton {
     }
     return root.show()
   }
-  // Wrapper kept for the in-process Registry callers.
-  function open() { return root.present() }
-  function close() { root.hide(); return !root.visible }
-  function toggle() {
-    if (root.visible) {
-      root.hide()
-      return false
+  // The public close verb goes through the window's own guard, so an IPC or
+  // launcher close asks before discarding unsaved marks just like the
+  // compositor's close event. The window's accepted path calls hide(), which
+  // is the force verb this function falls back to.
+  function close() {
+    if (root.visible && lease.controller !== null) {
+      const holder = lease.controller.window
+      if (holder !== null && holder !== undefined
+          && typeof holder.requestClose === "function"
+          && holder.requestClose() === false) return false
     }
-    return root.show()
+    root.hide()
+    return !root.visible
   }
 
   // --- paths ---
   //
-  // The one verb that carries an argument, and it carries a path. The order is
-  // the contract and it is the mixer's: demand, show, hand over, answer - a
-  // caller learns whether the window is up from the answer and does not have to
-  // follow every open with a `status()` to find out.
+  // Hand the path to the controller before presenting. It can queue the
+  // request until the window is ready.
   //
   // The input is validated before anything is demanded, so a refused path costs
   // no unit lease, no controller and no window: a refusal is not an open that
@@ -166,20 +207,42 @@ Singleton {
     return root._asUrl(raw)
   }
 
-  // The typed result behind `app call imageViewer openPath`. A refused path
+  // The typed result behind `app call mediaPlayer openPath`. A refused path
   // or an unavailable unit is reported as a record by the host; no human
   // string is parsed to decide the reply.
   function openPath(path) {
     const url = root.asUrl(path)
     if (url === "") return { error: "invalid-argument" }
-    if (lease.demand() === null) return { error: "unavailable" }
-    // The show arms the controller's screen gate. The controller publishes
-    // the URL as live state (`requestedPath`) before it looks for a window,
-    // and the window derives its initial content from it when the screen gate
-    // finally lets it build. An already open window is focused by present.
+    const controller = lease.demand()
+    if (controller === null || controller.startupError !== "") return { error: "unavailable" }
+    if (controller.openPath(url) !== true) return { error: "refused" }
     if (root.present() !== true) return { error: "unavailable" }
-    if (lease.controller.openPath(url) !== true) return { error: "refused" }
     return { state: "accepted", url: url }
+  }
+
+  // In-process handoff from the screenshots service. It is deliberately not
+  // an IPC verb: only the capture flow knows the reserved save path and flow
+  // id, and both are answered through the service's noteSaved/noteCancelled
+  // callbacks. The public `app call mediaPlayer openPath` surface stays a
+  // plain viewer open.
+  function annotatePath(path, savePath, flowId) {
+    const url = root.asUrl(path)
+    if (url === "") return { error: "invalid-argument" }
+    const controller = lease.demand()
+    if (controller === null || controller.startupError !== "") return { error: "unavailable" }
+    if (controller.annotatePath(url, String(savePath ?? ""),
+      Number(flowId) || 0) !== true) return { error: "refused" }
+    if (root.present() !== true) return { error: "unavailable" }
+    return { state: "accepted", url: url }
+  }
+
+  function cancelAnnotation(flowId) {
+    const id = Number(flowId)
+    if (!(id > 0) || lease.controller?.cancelAnnotation(id) !== true) return false
+    // The flow is already cancelled; finish the close rather than re-entering
+    // the save prompt the cancelled annotation mode may still look dirty to.
+    root.hide()
+    return !root.visible
   }
 
   // The URL a named absolute path or `file:` URL becomes, or "" when the input
@@ -189,26 +252,18 @@ Singleton {
   // fragment/query/escape delimiter in a URL: concatenating "file://" + path
   // truncates "a#b.png" to "a" and the Image never loads.
   //
-  // A relative path is refused rather than resolved. The superseded source
-  // resolved argv with `Qt.resolvedUrl` (apps/ImageViewer.qml:1891`), which
-  // resolves against the QML file's OWN directory - a base that means something
-  // only because the viewer is a file on disk beside its own window, and that
-  // has no meaning at all for an argument arriving over IPC, where the caller's
-  // working directory is not this process's. Guessing a base here would open
-  // whatever happened to sit next to the source file, so the answer refuses and
-  // names the reason instead.
+  // A relative path is refused rather than resolved. The superseded standalone
+  // viewer resolved argv with `Qt.resolvedUrl`, which resolves against the QML
+  // file's OWN directory - a base that means something only because the viewer
+  // was a file on disk beside its own window, and that has no meaning at all
+  // for an argument arriving over IPC, where the caller's working directory is
+  // not this process's. Guessing a base here would open whatever happened to
+  // sit next to the source file, so the answer refuses and names the reason
+  // instead.
   function _asUrl(asked) {
     if (asked.startsWith("file:")) return Paths.normalizeFileUrl(asked)
     if (asked.startsWith("/")) return Paths.toFileUrl(asked)
     return ""
-  }
-
-  // What a demand that could not build reports. The gate's own code is the
-  // reason and the controller state is the fallback, so a caller learns which of
-  // the two happened from the one string rather than from a second call.
-  function _refusal() {
-    if (root.controllerError !== "") return root.controllerError
-    return root.controllerState
   }
 
   // The window's file, or "" for no controller, no window or no image. Every
@@ -226,22 +281,8 @@ Singleton {
   // Boot's unit teardown hook calls this by name on every facade, so the shared
   // lease teardown is republished under the name the hook owns.
   function teardownController() {
-    return lease.teardown()
-  }
-
-  // --- idle release ---
-  // The close settle only runs when a window was opened, so the one demand that
-  // opens nothing - a `status` verb arriving first - had no way back to
-  // teardown: the window's own tree stayed resident with no window and visible
-  // false. The release is armed where the controller is built, so no demand
-  // site has to remember to give it back.
-  function _releaseIfIdle() {
-    // Only a controller the facade accepted: a refused or failed demand reports
-    // its own state to the next caller, and a timer landing on it would restate
-    // that as "unloaded". A window that is up owns its controller outright - the
-    // close settle is the path that gives it back.
-    if (root.controllerState !== "ready" || lease.controller === null) return false
-    if (root.visible) return false
+    root.hide()
+    closeSettle.stop()
     return lease.teardown()
   }
 
@@ -274,7 +315,7 @@ Singleton {
   Component {
     id: controllerComp
 
-    ImageViewerController {}
+    MediaPlayerController {}
   }
 
   // The settle outlasts the window's own disappearance by a frame and a half.
@@ -286,15 +327,4 @@ Singleton {
     onTriggered: lease.teardown()
   }
 
-  // The grace a demand that opened no window keeps its controller for. Long
-  // enough that an open immediately behind a status call reuses the tree the
-  // first demand already paid for, short enough that the residue is gone
-  // within a second. Bounded and one-shot: a later demand re-arms it and the
-  // window's own open or close stops it.
-  Timer {
-    id: idleRelease
-    interval: Ui.slowMs
-    repeat: false
-    onTriggered: root._releaseIfIdle()
-  }
 }

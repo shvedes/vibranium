@@ -1,7 +1,7 @@
 import QtQml
 import qs.features.apps
 import qs.features.apps.audioSettings
-import qs.features.apps.imageViewer
+import qs.features.apps.mediaPlayer
 import qs.features.clipboard
 import qs.features.launcher
 import qs.features.menu
@@ -80,10 +80,10 @@ QtObject {
       ready: function() { return AudioSettings.facadeReady === true },
       teardown: function() { AudioSettings.teardownController() }
     },
-    "imageViewer": {
-      resolve: function() { void ImageViewer.tag },
-      ready: function() { return ImageViewer.facadeReady === true },
-      teardown: function() { ImageViewer.teardownController() }
+    "mediaPlayer": {
+      resolve: function() { void MediaPlayerApp.tag },
+      ready: function() { return MediaPlayerApp.facadeReady === true },
+      teardown: function() { MediaPlayerApp.teardownController() }
     },
     "powerMenu": {
       resolve: function() { void PowerMenu.tag }

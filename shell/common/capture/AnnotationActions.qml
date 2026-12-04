@@ -17,11 +17,11 @@ import "../runtime/HandlerSlot.js" as HandlerSlot
 //   AnnotationActions.close(res.id)                    // service teardown
 //
 // The adopted handler takes one typed command record and answers
-// true, "busy" or a refusal for an open; the other three commands carry
+// true, "busy" or a refusal for an open; the other commands carry
 // the request id and are resolved from the same slots the open filled, so
 // a command can never name a view the controller does not hold.
 //
-// Ids only move forward and a settled outcome fires synchronously inside
+// Ids only move forward and each outcome fires once, synchronously inside
 // settle(), so a capture flow continues on the same tick it asked for the
 // view and an answer for a superseded id is refused instead of
 // overwriting a newer one. Every entry point answers a defined value: an
@@ -47,7 +47,7 @@ Singleton {
   // a request that arrives during the grace period keeps the controller.
   signal drained()
 
-  readonly property var kinds: Object.freeze(["picker", "region", "editor", "window"])
+  readonly property var kinds: Object.freeze(["picker", "region", "window"])
 
   // The layer-shell namespace the picker maps with. The capture service
   // waits for the compositor to report this surface unmapped before a
@@ -65,8 +65,7 @@ Singleton {
   // what keeps a re-adopt of the same controller idempotent.
   property var _handler: null
   property int _generation: 0
-  // id -> frozen request record. A plain object, not a reactive property:
-  // nothing binds to the map, every read goes through spec().
+  // id -> request and answer status. Every public read goes through spec().
   property var _requests: Object.create(null)
   // The demand hook. The composition root binds a function that builds the
   // controller; common never names an annotation type, so this is a
@@ -192,7 +191,7 @@ Singleton {
     }
     const id = root._generation + 1
     root._generation = id
-    root._requests[id] = normalized
+    root._requests[id] = { spec: normalized, answered: false }
     const answer = root._command({ code: "open", id: id, request: normalized })
     if (answer === true) return { ok: true, code: "opened", id: id }
     // The controller did not take the view, so nothing is tracking it.
@@ -208,7 +207,7 @@ Singleton {
     const key = root._key(id)
     if (key === null) return null
     const record = root._requests[key]
-    return record === undefined ? null : record
+    return record === undefined ? null : record.spec
   }
 
   // The controller's answer. Normalized against the id's kind before the
@@ -218,9 +217,10 @@ Singleton {
     const key = root._key(id)
     if (key === null) return false
     const record = root._requests[key]
-    if (record === undefined) return false
-    const outcome = root._outcome(record.kind, raw)
+    if (record === undefined || record.answered) return false
+    const outcome = root._outcome(record.spec.kind, raw)
     if (outcome === null) return false
+    record.answered = true
     root.settled(key, outcome)
     return true
   }
@@ -232,8 +232,7 @@ Singleton {
     if (key === null) return false
     const record = root._requests[key]
     if (record === undefined || screen === null || screen === undefined) return false
-    const next = Object.freeze(Object.assign({}, record, { screen: screen }))
-    root._requests[key] = next
+    record.spec = Object.freeze(Object.assign({}, record.spec, { screen: screen }))
     root._command({ code: "retarget", id: key, screen: screen })
     return true
   }
@@ -242,22 +241,12 @@ Singleton {
   // teardown that races a settled outcome is a no-op rather than a double
   // destroy.
   function close(id) {
-    return root._release(id, "close")
-  }
-
-  // The view is closing itself (it already answered), so only the tracking
-  // is dropped - the controller keeps the object until it is gone.
-  function abandon(id) {
-    return root._release(id, "abandon")
-  }
-
-  function _release(id, code) {
     const key = root._key(id)
     if (key === null) return false
     const record = root._requests[key]
     if (record === undefined) return false
     delete root._requests[key]
-    root._command({ code: code, id: key, kind: record.kind })
+    root._command({ code: "close", id: key, kind: record.spec.kind })
     // The last release is what lets a demand-loaded controller go. It is
     // only ever a hint: the demand side re-reads liveRequests() when its
     // grace period expires, so a request that opened in between keeps the
@@ -308,20 +297,16 @@ Singleton {
   }
 
   function _fields(kind) {
-    if (kind === "picker") return []
-    if (kind === "window") return []
-    if (kind === "region") {
-      return ["url", "frameW", "frameH", "immediate", "jobId", "flowId", "silent"]
-    }
-    return ["shotPath", "savePath", "saveToDisk", "fileType", "runtimeDir",
-      "directSource", "flowId", "showNotification"]
+    if (kind === "picker" || kind === "window") return []
+    // The only field-bearing kind left is the region selector. Annotation
+    // itself is the Media Player's edit session, not a contract view.
+    return ["url", "frameW", "frameH", "immediate", "jobId", "flowId", "silent"]
   }
 
   function _codes(kind) {
     if (kind === "picker") return ["chosen", "windowShot", "regionShot", "failed", "cancelled", "closed"]
     if (kind === "window") return ["chosen", "cancelled", "closed"]
-    if (kind === "region") return ["accepted", "cancelled", "failed"]
-    return ["closed"]
+    return ["accepted", "cancelled", "failed"]
   }
 
   function _outcomes(kind) {
@@ -338,17 +323,14 @@ Singleton {
       // Geometry is output-local. The toplevel address crosses by value.
       return { chosen: ["x", "y", "w", "h", "address"], cancelled: [], closed: [] }
     }
-    if (kind === "region") {
-      // grab/grabFrameW/grabFrameH carry the accepted frame the capture
-      // pipeline still has to save; they are in-process handles, dropped
-      // with the request record.
-      return {
-        accepted: ["x", "y", "w", "h", "grab", "grabFrameW", "grabFrameH"],
-        cancelled: [],
-        failed: ["reason"]
-      }
+    // grab/grabFrameW/grabFrameH carry the accepted frame the capture
+    // pipeline still has to save; they are in-process handles, dropped
+    // with the request record.
+    return {
+      accepted: ["x", "y", "w", "h", "grab", "grabFrameW", "grabFrameH"],
+      cancelled: [],
+      failed: ["reason"]
     }
-    return { closed: [] }
   }
 
   function _key(id) {

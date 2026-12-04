@@ -137,7 +137,7 @@
         },
         {
           "id": "screenshots",
-          "summary": "Capture and annotate screenshots",
+          "summary": "Capture and edit screenshots",
           "title": "Screenshots"
         },
         {
@@ -251,23 +251,23 @@
         },
         {
           "helpOnly": false,
-          "id": "app.call.imageViewer.openPath",
+          "id": "app.call.mediaPlayer.openPath",
           "route": "gateway",
-          "summary": "Open one absolute path or local file: URL in the image viewer",
+          "summary": "Open one absolute path or local file: URL in the Media Player",
           "words": [
             "call",
-            "imageViewer",
+            "mediaPlayer",
             "openPath"
           ]
         },
         {
           "helpOnly": false,
-          "id": "app.call.imageViewer.status",
+          "id": "app.call.mediaPlayer.status",
           "route": "gateway",
-          "summary": "Show the image viewer's status",
+          "summary": "Show the Media Player's status",
           "words": [
             "call",
-            "imageViewer",
+            "mediaPlayer",
             "status"
           ]
         },
@@ -3062,7 +3062,7 @@
           "helpOnly": false,
           "id": "screenshots.annotate",
           "route": "compat",
-          "summary": "Open the annotation editor",
+          "summary": "Open the Media Player for annotation",
           "words": [
             "annotate"
           ]
@@ -5304,7 +5304,7 @@
       ],
       "hasReady": true,
       "hasTeardown": true,
-      "id": "imageViewer",
+      "id": "mediaPlayer",
       "owner": "features",
       "phase": "early",
       "retry": {
@@ -5513,6 +5513,6 @@
       }
     }
   ],
-  "unitsDigest": "2df2e35f",
+  "unitsDigest": "286ed08d",
   "version": 1
 }

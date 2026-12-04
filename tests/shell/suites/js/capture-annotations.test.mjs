@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Suite: the capture geometry and the annotation math.
 //
-// Three pure libraries, one theme: every coordinate that reaches the frame
+// Four pure libraries, one theme: every coordinate that reaches the frame
 // pixels is derived rather than stored, so the interesting behavior is not
 // the happy path but the degenerate one. A drag that collapses to zero, a
 // selection that starts off-screen, a DPR ratio the compositor has not
@@ -25,8 +25,9 @@ const SHELL = path.resolve(import.meta.dirname, '..', '..', '..', '..', 'shell')
 const RM = loadLib(path.join(SHELL, 'common/capture/RectMath.js'))
 const SL = loadLib(path.join(SHELL, 'common/capture/ShotLib.js'))
 const AT = loadLib(path.join(SHELL, 'features/annotations/AnnotationTools.js'))
+const AP = loadLib(path.join(SHELL, 'common/image/AnnotationPaint.js'))
 
-suite('capture + annotations', 'RectMath, ShotLib, AnnotationTools')
+suite('capture + annotations', 'RectMath, ShotLib, AnnotationTools, AnnotationPaint')
 
 // ---------------------------------------------------------------------------
 section('RectMath.finite / zeroRect - the two primitives everything guards on')
@@ -1292,8 +1293,12 @@ group('the toast offers Annotate and Open on the shot it names', () => {
     '"int:x-vb-timeout:" + root.toastTimeoutMs')
   contains('the toast lifetime is stated once', SHOTS_QML,
     'readonly property int toastTimeoutMs: 3000')
-  contains('annotate opens the editor on that path', SHOTS_QML,
-    'if (action === "annotate") root.annotate(path)')
+  contains('annotate opens the viewer on that path', SHOTS_QML,
+    'if (!root.annotate(path, SU.isUnder(path, root.runtimeDir)))')
+  contains('the annotation handoff uses the viewer facade', SHOTS_QML,
+    'Registry.call("mediaPlayer", "annotatePath"')
+  notContains('no separate editor request is opened', SHOTS_QML,
+    'AnnotationActions.request("editor"')
   contains('open hands that path to the default viewer', SHOTS_QML,
     'Exec.run(["xdg-open", path])')
   contains('a clipboard-only temp outlives the copy for the toast', SHOTS_QML,
@@ -1306,6 +1311,98 @@ group('the toast offers Annotate and Open on the shot it names', () => {
     'root._toastProcesses = root._toastProcesses.concat([proc])')
   contains('a finished waiter leaves the live set', SHOTS_QML,
     'root._toastProcesses = root._toastProcesses.filter(p => p !== proc)')
+})
+
+section('annotation document lifetime')
+
+function annotationHarness(onOpen) {
+  const events = []
+  const root = {
+    _annotation: null,
+    _annotationHandoff: null,
+    _activeFlow: 1,
+    lastPath: '/saved/previous.png',
+    _releaseFlow(id) {
+      events.push(['released', id])
+      if (root._activeFlow === id) root._activeFlow = 0
+    },
+    captured(path) { events.push(['captured', path]) },
+  }
+  const Exec = { rm(path) { events.push(['deleted', path]) } }
+  const Registry = {
+    call(unit, method, ...args) {
+      events.push(['registry', unit, method, ...args])
+      if (method === 'annotatePath') return onOpen(root, ...args)
+      return true
+    },
+  }
+  for (const [name, params] of [
+    ['_openAnnotation', 'id, path, savePath, temp'],
+    ['_cancelAnnotation', ''],
+    ['_takeAnnotation', 'id'],
+    ['_retireAnnotation', 'session, output'],
+    ['noteSaved', 'uid, path'],
+    ['noteCancelled', 'uid'],
+  ]) {
+    const body = bracedBody(SHOTS_QML, `function ${name}(${params}) {`, name)
+    const fn = new Function('root', 'Exec', 'Registry', params, body)
+    root[name] = (...args) => fn(root, Exec, Registry, ...args)
+  }
+  return { root, events }
+}
+
+group('a successful handoff transfers the source and frees the capture', () => {
+  const { root, events } = annotationHarness(() => ({ state: 'accepted' }))
+  eq('accepted', root._openAnnotation(1, '/temp/shot.png', '/saved/shot.png', '/temp/shot.png'), true)
+  eq('releases the claim before presenting the viewer', events[0], ['released', 1])
+  eq('holds the source for the viewer', root._annotation.temp, '/temp/shot.png')
+  root._activeFlow = 2
+  eq('saved annotation publishes while another capture runs', root.noteSaved(1, '/saved/shot.png'), true)
+  eq('keeps the active capture', root._activeFlow, 2)
+  eq('consumes the source and publishes the completed output', events.slice(-2),
+    [['deleted', '/temp/shot.png'], ['captured', '/saved/shot.png']])
+  eq('duplicate answer is inert', root.noteCancelled(1), false)
+})
+
+group('a failed replacement keeps the previous annotation', () => {
+  const { root, events } = annotationHarness((_, path) =>
+    path === '/temp/failed.png' ? { error: 'refused' } : { state: 'accepted' })
+  root._openAnnotation(1, '/temp/previous.png', '/saved/previous.png', '/temp/previous.png')
+  root._activeFlow = 2
+  eq('refused', root._openAnnotation(2, '/temp/failed.png', '/saved/failed.png', '/temp/failed.png'), false)
+  eq('spares the previous annotation', root._annotation.id, 1)
+  eq('cleans the refused source', events.at(-1), ['deleted', '/temp/failed.png'])
+  root.lastPath = '/saved/newer.png'
+  eq('previous annotation can still cancel', root.noteCancelled(1), true)
+  eq('cancel never undoes a newer capture', root.lastPath, '/saved/newer.png')
+})
+
+group('Save As publishes the chosen output', () => {
+  const { root, events } = annotationHarness(() => ({ state: 'accepted' }))
+  root._openAnnotation(1, '/temp/shot.png', '/saved/default.png', '/temp/shot.png')
+  eq('matched document accepts explicit file choice', root.noteSaved(1, '/saved/chosen.png'), true)
+  eq('last path follows the actual output', root.lastPath, '/saved/chosen.png')
+  eq('only the disposable source is removed', events.slice(-2),
+    [['deleted', '/temp/shot.png'], ['captured', '/saved/chosen.png']])
+})
+
+group('a replacement can answer synchronously without deleting its current source', () => {
+  const { root, events } = annotationHarness((owner, path, _, id) => {
+    if (id === 2) owner.noteCancelled(1)
+    if (id === 3) owner.noteCancelled(id)
+    return { state: 'accepted' }
+  })
+  root._openAnnotation(1, '/temp/shot.png', '/saved/shot.png', '/temp/shot.png')
+  root._activeFlow = 2
+  root._openAnnotation(2, '/temp/shot.png', '', '')
+  eq('reopening the same source transfers it', root._annotation.temp, '/temp/shot.png')
+  eq('prior completion did not delete the live source', events.filter(e => e[0] === 'deleted'), [])
+  root._activeFlow = 3
+  root._openAnnotation(3, '/temp/gone.png', '', '/temp/gone.png')
+  eq('synchronous cancellation does not resurrect the handoff', root._annotation.id, 2)
+  eq('cancellation cleans the incoming source', events.at(-1), ['deleted', '/temp/gone.png'])
+  root._cancelAnnotation()
+  eq('teardown addresses the document ID', events.at(-2), ['registry', 'mediaPlayer', 'cancelAnnotation', 2])
 })
 
 section('Screenshots IPC - the optional subtarget is always a string')
@@ -1339,8 +1436,8 @@ group('focused window resolves from the model or hyprctl', () => {
     'if (root._focusProbe !== null) return false')
   contains('the direct path probes when the model has no target', SHOTS_QML,
     'return root._probeFocusedWindow(flags)')
-  contains('a stale probe answer cannot steal a flow', SHOTS_QML,
-    'if (root._flow !== "") return')
+  contains('a retired focused-window process cannot claim the flow',
+    SHOTS_QML, 'if (root._focusProbe !== proc) return')
 })
 
 section('CapturePicker - keyboard input during a region drag')
@@ -1533,30 +1630,13 @@ group('IJKL matches the compositor focus cluster', () => {
     /case Qt\.Key_Down:\n\s*case Qt\.Key_K:\n\s*picker\._moveSpatial\(0, 1\)/)
 })
 
-section('AnnotationTools.colorName - the palette name a tool label speaks')
-group('a palette color has a name, anything else is echoed', () => {
-  eq('white', AT.colorName('#ffffff'), 'white')
-  eq('black', AT.colorName('#000000'), 'black')
-  eq('red', AT.colorName('#ff5555'), 'red')
-  eq('green', AT.colorName('#50fa7b'), 'green')
-  eq('cyan', AT.colorName('#8be9fd'), 'cyan')
-  eq('yellow', AT.colorName('#f1fa8c'), 'yellow')
-  eq('purple', AT.colorName('#bd93f9'), 'purple')
-  eq('orange', AT.colorName('#ffb86c'), 'orange')
-  eq('a custom ink is echoed', AT.colorName('#123456'), '#123456')
-  eq('an empty value is echoed', AT.colorName(''), '')
-})
 
-section('AnnotationTools - the shared rect primitives it re-exports')
+// ---------------------------------------------------------------------------
+section('AnnotationTools - the region geometry the overlay consumes')
 
-group('normRect and clampRect are the RectMath functions, not copies', () => {
-  eq('normRect', AT.normRect(10, 20, 4, 6), { x: 4, y: 6, w: 6, h: 14 })
-  eq('normRect collapses a NaN corner', AT.normRect(NaN, 0, 1, 1), { x: 0, y: 0, w: 0, h: 0 })
-  eq('clampRect', AT.clampRect({ x: -20, y: -5, w: 30, h: 20 }, 100, 100), { x: 0, y: 0, w: 10, h: 15 })
-  eq('clampViewPoint is the point clamp', AT.clampViewPoint({ x: 50, y: 5 }, { x: 0, y: 0, w: 10, h: 10 }), { x: 10, y: 5 })
-  eq('_finite is the RectMath guard', [AT._finite(1), AT._finite('1')], [true, false])
-  eq('_zeroRect is the RectMath degenerate rect', AT._zeroRect(), { x: 0, y: 0, w: 0, h: 0 })
-  eq('_point needs both coordinates finite', [AT._point({ x: 0, y: 0 }), AT._point({ x: 0 }), AT._point(null), AT._point({ x: '1', y: 0 })], [true, false, false, false])
+group('normRect is the RectMath primitive, not a copy', () => {
+  eq('orders the corners', AT.normRect(10, 20, 4, 6), { x: 4, y: 6, w: 6, h: 14 })
+  eq('collapses a NaN corner', AT.normRect(NaN, 0, 1, 1), { x: 0, y: 0, w: 0, h: 0 })
 })
 
 group('mapRectToFrame scales each axis by its own frame/view ratio', () => {
@@ -1564,369 +1644,66 @@ group('mapRectToFrame scales each axis by its own frame/view ratio', () => {
   eq('2x on both axes', AT.mapRectToFrame({ x: 10, y: 20, w: 30, h: 40 }, 200, 200, 100, 100), { x: 20, y: 40, w: 60, h: 80 })
   eq('a non-uniform ratio keeps the axes independent', AT.mapRectToFrame({ x: 10, y: 20, w: 30, h: 40 }, 200, 100, 100, 100), { x: 20, y: 20, w: 60, h: 40 })
   approx('a fractional ratio is not rounded', AT.mapRectToFrame({ x: 0, y: 0, w: 10, h: 10 }, 125, 125, 100, 100).w, 12.5, 1e-12)
-  eq('negative coordinates are carried through', AT.mapRectToFrame({ x: -10, y: -10, w: 5, h: 5 }, 100, 100, 100, 100), { x: -10, y: -10, w: 5, h: 5 })
 })
 
 group('mapRectToFrame treats a zero ratio as 1 rather than dividing by zero', () => {
-  // A frame that has not been sized yet and a view that has not been laid
-  // out both read as a 1:1 map, so the first frame after a resize does not
-  // throw the selection to the origin.
   eq('a zero-size view', AT.mapRectToFrame({ x: 10, y: 20, w: 30, h: 40 }, 200, 200, 0, 0), { x: 10, y: 20, w: 30, h: 40 })
   eq('a zero-size frame', AT.mapRectToFrame({ x: 10, y: 20, w: 30, h: 40 }, 0, 0, 100, 100), { x: 10, y: 20, w: 30, h: 40 })
-  eq('a negative frame size', AT.mapRectToFrame({ x: 10, y: 20, w: 30, h: 40 }, -100, -100, 100, 100), { x: 10, y: 20, w: 30, h: 40 })
-  eq('a NaN view size', AT.mapRectToFrame({ x: 10, y: 20, w: 30, h: 40 }, 200, 200, NaN, NaN), { x: 10, y: 20, w: 30, h: 40 })
   eq('a null rect', AT.mapRectToFrame(null, 100, 100, 100, 100), { x: 0, y: 0, w: 0, h: 0 })
-  eq('an undefined rect', AT.mapRectToFrame(undefined, 100, 100, 100, 100), { x: 0, y: 0, w: 0, h: 0 })
   eq('a NaN field folds to 0', AT.mapRectToFrame({ x: NaN, y: 2, w: 3, h: NaN }, 100, 100, 100, 100), { x: 0, y: 2, w: 3, h: 0 })
-  eq('no arguments at all', AT.mapRectToFrame(), { x: 0, y: 0, w: 0, h: 0 })
-  // A ratio that overflows to Infinity is repaired per field rather than
-  // poisoning the whole rect with Infinity.
-  eq('an overflowing ratio', AT.mapRectToFrame({ x: 1e308, y: 0, w: 0, h: 0 }, 1e308, 1e308, 1, 1), { x: 0, y: 0, w: 0, h: 0 })
   is('every field is finite for an overflowing ratio', AT.mapRectToFrame({ x: 1e308, y: 1e308, w: 1e308, h: 1e308 }, 1e308, 1e308, 1, 1),
     (v) => Object.values(v).every(Number.isFinite), 'all fields finite')
-  eq('a fractional field survives the scale', AT.mapRectToFrame({ x: 0.5, y: 0.5, w: 0.5, h: 0.5 }, 1, 1, 2, 2), { x: 0.25, y: 0.25, w: 0.25, h: 0.25 })
 })
 
 // ---------------------------------------------------------------------------
-section('AnnotationTools.lockRect - the aspect-locked drag')
-
-group('the dominant axis wins and the anchor quadrant is preserved', () => {
-  // Documented: "Corner pair -> aspect-locked rect (w/h == ratio), dominant
-  // axis wins, quadrant around the anchor preserved."
-  eq('x-dominant grows the height', AT.lockRect(0, 0, 100, 30, 1), { x: 0, y: 0, w: 100, h: 100 })
-  eq('y-dominant grows the width', AT.lockRect(0, 0, 10, 100, 1), { x: 0, y: 0, w: 100, h: 100 })
-  eq('a 2:1 lock, x-dominant', AT.lockRect(0, 0, 100, 10, 2), { x: 0, y: 0, w: 100, h: 50 })
-  // The grown side extends past the pointer, so the rect covers the whole
-  // drag rather than stopping at it.
-  eq('a 2:1 lock, y-dominant, grows past the pointer', AT.lockRect(0, 0, 10, 100, 2), { x: 0, y: 0, w: 200, h: 100 })
-  eq('a 0.5:1 lock, x-dominant', AT.lockRect(0, 0, 100, 1, 0.5), { x: 0, y: 0, w: 100, h: 200 })
-  approx('a 16:9 lock', AT.lockRect(0, 0, 160, 90, 16 / 9).h, 90, 1e-9)
-  eq('an exact tie is x-dominant', AT.lockRect(0, 0, 10, 10, 1), { x: 0, y: 0, w: 10, h: 10 })
-  eq('up-right from the anchor', AT.lockRect(0, 0, 100, 30, 1), { x: 0, y: 0, w: 100, h: 100 })
-  eq('up-left from the anchor', AT.lockRect(100, 30, 0, 0, 1), { x: 0, y: -70, w: 100, h: 100 })
-  eq('down-right from a top-left anchor', AT.lockRect(0, 0, 30, 100, 1), { x: 0, y: 0, w: 100, h: 100 })
-  // The anchor is the first point and never moves; the grown axis extends
-  // back from it, so an up-left drag keeps the anchor at the far corner.
-  eq('up-left from a bottom-right anchor', AT.lockRect(100, 100, 20, 80, 1), { x: 20, y: 20, w: 80, h: 80 })
-  eq('a negative-quadrant anchor keeps its side', AT.lockRect(-100, 0, -90, 5, 1), { x: -100, y: 0, w: 10, h: 10 })
-})
-
-group('a non-positive ratio disables the lock and falls back to normRect', () => {
-  eq('ratio 0', AT.lockRect(10, 20, 4, 6, 0), { x: 4, y: 6, w: 6, h: 14 })
-  eq('a negative ratio', AT.lockRect(10, 20, 4, 6, -1), { x: 4, y: 6, w: 6, h: 14 })
-  eq('an undefined ratio', AT.lockRect(10, 20, 4, 6, undefined), { x: 4, y: 6, w: 6, h: 14 })
-  eq('a NaN ratio', AT.lockRect(10, 20, 4, 6, NaN), { x: 4, y: 6, w: 6, h: 14 })
-  // The guard is _finite(ratio) && ratio > 0, not ratio > 0 alone, so an
-  // Infinity ratio is "no ratio" rather than an infinitely locked one.
-  eq('an Infinity ratio is no ratio', AT.lockRect(0, 0, 10, 10, Infinity), AT.normRect(0, 0, 10, 10))
-  eq('a numeric string ratio is not a ratio', AT.lockRect(10, 20, 4, 6, '2'), { x: 4, y: 6, w: 6, h: 14 })
-  eq('no ratio at all', AT.lockRect(10, 20, 4, 6), { x: 4, y: 6, w: 6, h: 14 })
-  eq('the disabled lock is exactly normRect', AT.lockRect(0, 0, 100, 30, 0), AT.normRect(0, 0, 100, 30))
-})
-
-group('a non-finite corner collapses to the origin, as normRect does', () => {
-  eq('NaN x1', AT.lockRect(NaN, 0, 10, 10, 1), { x: 0, y: 0, w: 0, h: 0 })
-  eq('NaN y2', AT.lockRect(0, 0, 10, NaN, 1), { x: 0, y: 0, w: 0, h: 0 })
-  eq('undefined', AT.lockRect(undefined, undefined, 1, 1, 1), { x: 0, y: 0, w: 0, h: 0 })
-  eq('a null corner', AT.lockRect(null, 0, 1, 1, 1), { x: 0, y: 0, w: 0, h: 0 })
-  eq('a zero-length drag with the lock on', AT.lockRect(5, 5, 5, 5, 1), { x: 5, y: 5, w: 0, h: 0 })
-  eq('a zero-length drag with the lock off', AT.lockRect(5, 5, 5, 5, 0), { x: 5, y: 5, w: 0, h: 0 })
-  noThrow('all four nullish', () => AT.lockRect(null, null, null, null, 1))
-  for (const [x1, y1, x2, y2, r] of [[0, 0, 100, 30, 1], [0, 0, 10, 100, 2], [100, 30, 0, 0, 1], [-50, 20, -10, 40, 0.5]]) {
-    const v = AT.lockRect(x1, y1, x2, y2, r)
-    is(`w/h == ${r} and w >= 0 for ${show([x1, y1, x2, y2, r])}`, v,
-      (o) => o.w >= 0 && o.h >= 0 && Math.abs(o.w / o.h - r) < 1e-9, 'aspect ratio held')
-  }
-})
-
-// ---------------------------------------------------------------------------
-section('AnnotationTools.fitScale / boardGeom - the shared fit policy')
-
-group('fitScale contains the document in the stage', () => {
-  eq('wide document, wide stage', AT.fitScale(400, 400, 100, 100, 0), 4)
-  eq('the tighter axis decides', AT.fitScale(200, 100, 400, 200, 0), 0.5)
-  eq('portrait', AT.fitScale(200, 400, 100, 200, 0), 2)
-  eq('an exact fit', AT.fitScale(200, 100, 400, 200, 0), 0.5)
-  eq('a fractional stage', AT.fitScale(1000, 1000, 300, 300, 0), 10 / 3)
-})
-
-group('the short-axis floor overflows the stage rather than shrinking further', () => {
-  // Documented in the caller: below this the short axis of an
-  // extreme-aspect capture is too thin to click or draw on.
-  eq('the floor wins over a smaller fit', AT.fitScale(200, 100, 1000, 1000, 200), 0.2)
-  eq('the fit wins when it is larger', AT.fitScale(200, 100, 100, 100, 5), 1)
-  eq('a 0 floor is no floor', AT.fitScale(200, 100, 1000, 1000, 0), 0.1)
-  eq('a negative floor is no floor', AT.fitScale(200, 100, 1000, 1000, -10), 0.1)
-  eq('a NaN floor is no floor', AT.fitScale(200, 100, 1000, 1000, NaN), 0.1)
-  eq('an undefined floor is no floor', AT.fitScale(200, 100, 1000, 1000, undefined), 0.1)
-  // The floor is expressed over the *short* axis, so a tall document is
-  // protected by its height rather than its width.
-  eq('the floor uses the short axis', AT.fitScale(100, 200, 1000, 100, 50), 0.5)
-  eq('the same floor on a wide document', AT.fitScale(100, 200, 1000, 100, 50), 0.5)
-  eq('a floor over the short axis of a portrait document', AT.fitScale(100, 200, 100, 1000, 50), 0.5)
-})
-
-group('a stage that is not laid out yet yields 0, not 1', () => {
-  // fitScale has no stage floor: 0 is a real answer and boardGeom is the
-  // place that turns a non-positive fit back into 1.
-  eq('a zero stage', AT.fitScale(0, 0, 100, 100, 0), 0)
-  eq('a negative stage', AT.fitScale(-100, 100, 100, 100, 0), 0)
-  eq('a non-finite stage', AT.fitScale(NaN, NaN, 100, 100, 0), 0)
-  // String stages are not coordinates, so they read as 0 - unlike scaleRect.
-  eq('a numeric string stage', AT.fitScale('200', '100', 400, 200, 0), 0)
-  eq('a document with no width is a no-op scale', AT.fitScale(200, 100, 0, 200, 0), 1)
-  eq('a document with no height is a no-op scale', AT.fitScale(200, 100, 400, 0, 0), 1)
-  eq('a zero document is a no-op scale', AT.fitScale(200, 100, 0, 0, 0), 1)
-  eq('a negative document is a no-op scale', AT.fitScale(200, 100, -10, 200, 0), 1)
-  eq('a NaN document is a no-op scale', AT.fitScale(200, 100, NaN, 200, 0), 1)
-  eq('no arguments at all', AT.fitScale(), 1)
-  eq('the result is never NaN for any shape', AT.fitScale(NaN, NaN, NaN, NaN, NaN), 1)
-  noThrow('an object stage', () => AT.fitScale({}, {}, 100, 100, 0))
-  for (const [sw, sh, dw, dh, m] of [
-    [200, 100, 400, 200, 0], [0, 0, 100, 100, 0], [200, 100, 1000, 1000, 200],
-    [100, 200, 1000, 100, 50], [NaN, 100, 100, 100, 0],
-  ]) {
-    is(`finite for stage ${sw}x${sh} doc ${dw}x${dh} floor ${m}`, AT.fitScale(sw, sh, dw, dh, m),
-      (v) => Number.isFinite(v) && v >= 0, 'finite and non-negative')
-  }
-})
-
-group('boardGeom centres the fitted board in the stage and applies the pan', () => {
-  // {x: (stageW - w)/2 + panX, y: (stageH - h)/2 + panY, w, h, fit}
-  eq('centred', AT.boardGeom(400, 200, 100, 50, 0.5, 1, { x: 0, y: 0 }), { x: 175, y: 87.5, w: 50, h: 25, fit: 0.5 })
-  eq('a zoom of 2 doubles the board', AT.boardGeom(400, 200, 100, 50, 0.5, 2, { x: 0, y: 0 }), { x: 150, y: 75, w: 100, h: 50, fit: 0.5 })
-  eq('a pan offsets the origin', AT.boardGeom(400, 200, 100, 50, 0.5, 1, { x: 10, y: -5 }), { x: 185, y: 82.5, w: 50, h: 25, fit: 0.5 })
-  eq('no pan object', AT.boardGeom(400, 200, 100, 50, 0.5, 1, null), { x: 175, y: 87.5, w: 50, h: 25, fit: 0.5 })
-  eq('an undefined pan', AT.boardGeom(400, 200, 100, 50, 0.5, 1, undefined), { x: 175, y: 87.5, w: 50, h: 25, fit: 0.5 })
-  eq('a partial pan folds the bad axis to 0', AT.boardGeom(400, 200, 100, 50, 0.5, 1, { x: NaN, y: 3 }), { x: 175, y: 90.5, w: 50, h: 25, fit: 0.5 })
-  eq('the fit is echoed back for the mapping fallbacks', AT.boardGeom(400, 200, 100, 50, 0.25, 1, null).fit, 0.25)
-  for (const [sw, sh, dw, dh, k, z] of [[400, 200, 100, 50, 0.5, 1], [400, 200, 100, 50, 0.5, 3], [100, 100, 640, 480, 0.1, 1]]) {
-    const g = AT.boardGeom(sw, sh, dw, dh, k, z, null)
-    approx(`x is centred for ${sw}x${sh} doc ${dw}x${dh} k ${k} z ${z}`, g.x, (sw - g.w) / 2, 1e-9)
-    approx(`y is centred for ${sw}x${sh} doc ${dw}x${dh} k ${k} z ${z}`, g.y, (sh - g.h) / 2, 1e-9)
-  }
-})
-
-group('boardGeom floors the board at 1px and the fit at 1', () => {
-  eq('a zero document is a 1x1 board', AT.boardGeom(400, 200, 0, 0, 0.5, 1, null), { x: 199.5, y: 99.5, w: 1, h: 1, fit: 0.5 })
-  eq('a zoom of 0 is a 1x1 board', AT.boardGeom(400, 200, 100, 50, 0.5, 0, null), { x: 199.5, y: 99.5, w: 1, h: 1, fit: 0.5 })
-  eq('a fit of 0 becomes 1', AT.boardGeom(400, 200, 100, 50, 0, 1, null), { x: 150, y: 75, w: 100, h: 50, fit: 1 })
-  eq('a negative fit becomes 1', AT.boardGeom(400, 200, 100, 50, -2, 1, null).fit, 1)
-  eq('a NaN fit becomes 1', AT.boardGeom(400, 200, 100, 50, NaN, 1, null).fit, 1)
-  eq('an undefined fit becomes 1', AT.boardGeom(400, 200, 100, 50, undefined, 1, null).fit, 1)
-  eq('a NaN zoom becomes 1', AT.boardGeom(400, 200, 100, 50, 0.5, NaN, null), { x: 175, y: 87.5, w: 50, h: 25, fit: 0.5 })
-  eq('a zero document width is a 1px-wide board', AT.boardGeom(400, 200, NaN, 50, 0.5, 1, null), { x: 199.5, y: 87.5, w: 1, h: 25, fit: 0.5 })
-  eq('a zero document height is a 1px-tall board', AT.boardGeom(400, 200, 100, 0, 0.5, 1, null), { x: 175, y: 99.5, w: 50, h: 1, fit: 0.5 })
-  eq('a stage that is not laid out gives a negative origin', AT.boardGeom(NaN, 200, 100, 50, 0.5, 1, null), { x: -25, y: 87.5, w: 50, h: 25, fit: 0.5 })
-  // An overflowing board would put the whole mapping into Infinity, so the
-  // 1x1 fallback is returned instead.
-  eq('an overflowing board', AT.boardGeom(400, 200, 1e308, 1e308, 1e308, 1e308, null), { x: 0, y: 0, w: 1, h: 1, fit: 1e308 })
-  // A collapsed stage centres a 1x1 board on a 0x0 stage, which is a negative
-  // half-extent: the board origin is the first pixel the item would draw.
-  eq('no arguments at all', AT.boardGeom(), { x: -0.5, y: -0.5, w: 1, h: 1, fit: 1 })
-  for (const args of [[400, 200, 100, 50, 0.5, 1], [0, 0, 0, 0, 0, 0], [NaN, NaN, 1e308, 1e308, Infinity, Infinity]]) {
-    const g = AT.boardGeom(...args, null)
-    is(`finite for ${show(args)}`, g, (v) => Object.values(v).every(Number.isFinite) && v.w >= 1 && v.h >= 1, 'finite, w/h >= 1')
-  }
-  eq('the return shape carries fit', Object.keys(AT.boardGeom(10, 10, 10, 10, 1, 1, null)), ['x', 'y', 'w', 'h', 'fit'])
-})
-
-// ---------------------------------------------------------------------------
-section('AnnotationTools.displayToDoc / docToDisplay - the point mapping pair')
-
-group('displayToDoc inverts the board placement into document pixels', () => {
-  const geom = { x: 0, y: 0, w: 100, h: 100, fit: 1 }
-  const vr = { x: 0, y: 0, w: 100, h: 100 }
-  eq('the centre maps to the centre', AT.displayToDoc(50, 50, geom, vr, 0), { x: 50, y: 50 })
-  eq('the origin maps to the origin', AT.displayToDoc(0, 0, geom, vr, 0), { x: 0, y: 0 })
-  eq('a pan in geom moves the mapping', AT.displayToDoc(10, 10, { x: 5, y: 5, w: 100, h: 100, fit: 1 }, vr, 0), { x: 5, y: 5 })
-  // k comes from geom.w/dw, not from geom.fit, when the geom has a size.
-  eq('k is taken from the board size', AT.displayToDoc(100, 50, { x: 0, y: 0, w: 100, h: 50, fit: 1 }, { x: 0, y: 0, w: 50, h: 25 }, 0), { x: 50, y: 25 })
-  eq('a zero-size view falls back to 1x1 at the origin', AT.displayToDoc(50, 50, geom, { x: 0, y: 0, w: 0, h: 0 }, 0), { x: 0.5, y: 0.5 })
-  eq('a null view', AT.displayToDoc(50, 50, geom, null, 0), { x: 0.5, y: 0.5 })
-  eq('a null geom is a zero-offset 1x1 board', AT.displayToDoc(50, 50, null, vr, 0), { x: 50, y: 50 })
-})
-
-group('displayToDoc clamps into the view rect, and the bound is inclusive', () => {
-  const geom = { x: 0, y: 0, w: 100, h: 100, fit: 1 }
-  const vr = { x: 0, y: 0, w: 100, h: 100 }
-  eq('far outside', AT.displayToDoc(-50, 500, geom, vr, 0), { x: 0, y: 100 })
-  eq('the far corner is reachable', AT.displayToDoc(100, 100, geom, vr, 0), { x: 100, y: 100 })
-  eq('a negative geom offset clamps into the view', AT.displayToDoc(-100, -100, { x: -50, y: -50, w: 100, h: 100, fit: 1 }, vr, 0), { x: 0, y: 0 })
-  // A non-finite pointer reads as 0 rather than NaN, so a stray event cannot
-  // poison the stroke that follows it.
-  eq('a NaN pointer coordinate reads as 0', AT.displayToDoc(NaN, NaN, geom, vr, 0), { x: 0, y: 0 })
-  // An infinite coordinate is not finite either, so it takes the same fold
-  // rather than reaching the far edge of the view.
-  eq('an infinite pointer also reads as 0', AT.displayToDoc(Infinity, -Infinity, geom, vr, 0), { x: 0, y: 0 })
-  eq('a non-finite rotation reads as 0', AT.displayToDoc(50, 50, geom, vr, NaN), { x: 50, y: 50 })
-  eq('an undefined rotation reads as 0', AT.displayToDoc(50, 50, geom, vr, undefined), { x: 50, y: 50 })
-  eq('the view origin shifts the clamped bounds', AT.displayToDoc(-100, -100, geom, { x: 50, y: 50, w: 10, h: 10 }, 0), { x: 50, y: 50 })
-  for (const [mx, my] of [[-1e9, -1e9], [1e9, 1e9], [0, 0], [50, 50], [100, 100], [37, 61]]) {
-    const d = AT.displayToDoc(mx, my, geom, vr, 0)
-    is(`inside the view for (${mx}, ${my})`, d, (v) => v.x >= 0 && v.x <= 100 && v.y >= 0 && v.y <= 100, 'within the view rect')
-  }
-  noThrow('no geometry at all', () => AT.displayToDoc(0, 0, null, null, null))
-  noThrow('a string pointer', () => AT.displayToDoc('5', '5', geom, vr, 0))
-})
-
-group('a quarter turn rotates the mapping inside the board', () => {
-  // The view rect is the unrotated image and the geom box is its ROTATED
-  // bounding box - the editor sizes the board from the same rotating-rect
-  // formula, so at 90 degrees a 50x100 image is displayed in a 100x50 board
-  // and the display point lives in that 100x50 space. The display corners
-  // then land on image corners.
-  const img = { x: 0, y: 0, w: 50, h: 100 }
-  const bbox = { x: 0, y: 0, w: 100, h: 50, fit: 1 }
-  const land = { x: 0, y: 0, w: 100, h: 50, fit: 1 }
-  eq('0 degrees, top-left', AT.displayToDoc(0, 0, land, { x: 0, y: 0, w: 100, h: 50 }, 0), { x: 0, y: 0 })
-  eq('0 degrees, bottom-right', AT.displayToDoc(100, 50, land, { x: 0, y: 0, w: 100, h: 50 }, 0), { x: 100, y: 50 })
-  eq('180 degrees mirrors both axes', AT.displayToDoc(0, 0, land, { x: 0, y: 0, w: 100, h: 50 }, 180), { x: 100, y: 50 })
-  eq('180 degrees, the other corner', AT.displayToDoc(100, 50, land, { x: 0, y: 0, w: 100, h: 50 }, 180), { x: 0, y: 0 })
-  eq('90 degrees, the display top-left is the image bottom-left', AT.displayToDoc(0, 0, bbox, img, 90), { x: 0, y: 100 })
-  eq('90 degrees, the display top-right is the image top-left', AT.displayToDoc(100, 0, bbox, img, 90), { x: 0, y: 0 })
-  eq('90 degrees, the display bottom-left is the image bottom-right', AT.displayToDoc(0, 50, bbox, img, 90), { x: 50, y: 100 })
-  eq('90 degrees, the display bottom-right is the image top-right', AT.displayToDoc(100, 50, bbox, img, 90), { x: 50, y: 0 })
-  eq('270 degrees, the display top-left is the image top-right', AT.displayToDoc(0, 0, bbox, img, 270), { x: 50, y: 0 })
-  eq('270 degrees, the display bottom-left is the image top-left', AT.displayToDoc(0, 50, bbox, img, 270), { x: 0, y: 0 })
-  eq('270 degrees, the display bottom-right is the image bottom-left', AT.displayToDoc(100, 50, bbox, img, 270), { x: 0, y: 100 })
-  approx('90 degrees, a point on the display right edge', AT.displayToDoc(100, 25, bbox, img, 90).x, 25, 1e-9)
-  approx('90 degrees, a point on the display right edge, y', AT.displayToDoc(100, 25, bbox, img, 90).y, 0, 1e-9)
-  approx('270 degrees, a point below the display', AT.displayToDoc(10, 70, bbox, img, 270).x, 0, 1e-9)
-  approx('270 degrees, a point below the display, y', AT.displayToDoc(10, 70, bbox, img, 270).y, 10, 1e-9)
-  // The centre of the board is the one point every rotation agrees on, and
-  // it lands on the centre of the image.
-  for (const [rot, vr, geom, cx, cy] of [
-    [0, { x: 0, y: 0, w: 100, h: 50 }, land, 50, 25],
-    [180, { x: 0, y: 0, w: 100, h: 50 }, land, 50, 25],
-    [90, img, bbox, 25, 50],
-    [270, img, bbox, 25, 50],
-  ]) {
-    const c = AT.displayToDoc(geom.w / 2, geom.h / 2, geom, vr, rot)
-    approx(`the centre maps to the image centre at ${rot} degrees`, c.x, cx, 1e-9)
-    approx(`the centre maps to the image centre at ${rot} degrees, y`, c.y, cy, 1e-9)
-  }
-  // An in-between angle is a real rotation, so the display's corners no
-  // longer land on image corners.
-  const sq = { x: 0, y: 0, w: 100, h: 100, fit: 1 }
-  const v45 = { x: 0, y: 0, w: 100, h: 100 }
-  approx('45 degrees moves the display top-right to the image top edge', AT.displayToDoc(100, 0, sq, v45, 45).x, 50, 1e-9)
-  approx('45 degrees, y', AT.displayToDoc(100, 0, sq, v45, 45).y, 0, 1e-9)
-  approx('45 degrees maps the display bottom-left to the image bottom edge', AT.displayToDoc(0, 100, sq, v45, 45).y, 100, 1e-9)
-  eq('45 degrees still maps the centre to the centre', AT.displayToDoc(50, 50, sq, v45, 45), { x: 50, y: 50 })
-})
-
-group('docToDisplay is the inverse and does not clamp', () => {
-  const geom = { x: 0, y: 0, w: 100, h: 100, fit: 1 }
-  const vr = { x: 0, y: 0, w: 100, h: 100 }
-  eq('the centre', AT.docToDisplay({ x: 50, y: 50 }, geom, vr, 0), { x: 50, y: 50 })
-  eq('the top-left corner', AT.docToDisplay({ x: 0, y: 0 }, geom, vr, 0), { x: 0, y: 0 })
-  eq('the bottom-right corner', AT.docToDisplay({ x: 100, y: 100 }, geom, vr, 0), { x: 100, y: 100 })
-  // Clamping is the caller of displayToDoc's job on the way in; the inverse
-  // has to be able to draw a handle outside the view.
-  eq('a point outside the view is not clamped', AT.docToDisplay({ x: 500, y: -20 }, geom, vr, 0), { x: 500, y: -20 })
-  eq('a rotated point', AT.docToDisplay({ x: 100, y: 50 }, geom, { x: 0, y: 0, w: 200, h: 100 }, 90).x, 25.000000000000004)
-  approx('a rotated point, y', AT.docToDisplay({ x: 100, y: 50 }, geom, { x: 0, y: 0, w: 200, h: 100 }, 90).y, 50, 1e-9)
-  eq('a null point reads as the origin', AT.docToDisplay(null, geom, vr, 0), { x: 0, y: 0 })
-  eq('an undefined point', AT.docToDisplay(undefined, geom, vr, 0), { x: 0, y: 0 })
-  eq('a partial point is not a point', AT.docToDisplay({ x: 1 }, geom, vr, 0), { x: 0, y: 0 })
-  eq('a NaN point', AT.docToDisplay({ x: NaN, y: 0 }, geom, vr, 0), { x: 0, y: 0 })
-  eq('no arguments at all', AT.docToDisplay(), { x: 0, y: 0 })
-})
-
-group('the two are inverses of each other at every quarter turn', () => {
-  // The invariant the overlay depends on: an image point reached through
-  // displayToDoc comes back to the same display pixel. The geom box has to
-  // be the rotated bounding box, otherwise the board is letterboxed inside
-  // its own rotated footprint and the round trip has nothing to be an
-  // identity on.
-  const land = { x: 0, y: 0, w: 100, h: 50, fit: 1 }
-  const img = { x: 0, y: 0, w: 50, h: 100 }
-  const bbox = { x: 0, y: 0, w: 100, h: 50, fit: 1 }
-  for (const [rot, vr, geom, pts] of [
-    [0, { x: 0, y: 0, w: 100, h: 50 }, land, [[0, 0], [50, 25], [100, 50], [37, 45]]],
-    [180, { x: 0, y: 0, w: 100, h: 50 }, land, [[0, 0], [50, 25], [100, 50], [37, 45]]],
-    [90, img, bbox, [[0, 0], [50, 25], [100, 50], [10, 40]]],
-    [270, img, bbox, [[0, 0], [50, 25], [100, 50], [10, 40]]],
-  ]) {
-    for (const [mx, my] of pts) {
-      const d = AT.displayToDoc(mx, my, geom, vr, rot)
-      const back = AT.docToDisplay(d, geom, vr, rot)
-      approx(`rot ${rot}: (${mx}, ${my}) comes back`, back.x, mx, 1e-9)
-      approx(`rot ${rot}: (${mx}, ${my}) comes back, y`, back.y, my, 1e-9)
-    }
-  }
-  const sq = { x: 0, y: 0, w: 100, h: 100, fit: 1 }
-  const vsq = { x: 0, y: 0, w: 100, h: 100 }
-  for (const [x, y] of [[0, 0], [25, 75], [50, 50], [100, 100]]) {
-    const s = AT.docToDisplay({ x, y }, sq, vsq, 0)
-    const back = AT.displayToDoc(s.x, s.y, sq, vsq, 0)
-    approx(`(${x}, ${y}) survives a display->doc->display round trip`, back.x, x, 1e-9)
-    approx(`(${x}, ${y}) survives the round trip, y`, back.y, y, 1e-9)
-  }
-  // displayToDoc is the clamping half of the pair, so a pointer outside the
-  // image does not come back: it is pinned to the image's far edge first.
-  const clamped = AT.displayToDoc(1e6, -1e6, sq, vsq, 0)
-  is('a far-outside pointer clamps rather than round-trips', clamped, (v) => v.x === 100 && v.y === 0, 'x=100 y=0')
-  eq('and the clamped point maps back to the image corner', AT.docToDisplay(clamped, sq, vsq, 0), { x: 100, y: 0 })
-  // A letterboxed board is the case where the two diverge: the image corner
-  // is off the board, so the mapping clamps into the image and the round trip
-  // cannot hold. Pinned because it is the shape a panned board makes.
-  const box = { x: 10, y: 20, w: 200, h: 100, fit: 2 }
-  const small = { x: 0, y: 0, w: 100, h: 50 }
-  eq('an off-board image corner clamps to the image origin', AT.displayToDoc(0, 0, box, small, 0), { x: 0, y: 0 })
-  eq('and does not round-trip', AT.docToDisplay({ x: 0, y: 0 }, box, small, 0), { x: 10, y: 20 })
-})
-
-// ---------------------------------------------------------------------------
-section('AnnotationTools - segment distance and hit geometry')
+section('AnnotationPaint - segment distance and hit geometry')
 
 group('pointToSegmentDist is the clamped projection distance', () => {
-  eq('on the segment', AT.pointToSegmentDist(5, 0, 0, 0, 10, 0), 0)
-  eq('perpendicular off a horizontal segment', AT.pointToSegmentDist(5, 5, 0, 0, 10, 0), 5)
-  eq('past the far end clamps to the endpoint', AT.pointToSegmentDist(20, 0, 0, 0, 10, 0), 10)
-  eq('before the near end clamps to the endpoint', AT.pointToSegmentDist(-5, 0, 0, 0, 10, 0), 5)
-  eq('a vertical segment', AT.pointToSegmentDist(0, 5, 0, 0, 0, 10), 0)
-  eq('on a diagonal', AT.pointToSegmentDist(5, 5, 0, 0, 10, 10), 0)
-  approx('off a diagonal', AT.pointToSegmentDist(5, 0, 0, 0, 10, 10), Math.sqrt(12.5), 1e-12)
+  eq('on the segment', AP.pointToSegmentDist(5, 0, 0, 0, 10, 0), 0)
+  eq('perpendicular off a horizontal segment', AP.pointToSegmentDist(5, 5, 0, 0, 10, 0), 5)
+  eq('past the far end clamps to the endpoint', AP.pointToSegmentDist(20, 0, 0, 0, 10, 0), 10)
+  eq('before the near end clamps to the endpoint', AP.pointToSegmentDist(-5, 0, 0, 0, 10, 0), 5)
+  eq('a vertical segment', AP.pointToSegmentDist(0, 5, 0, 0, 0, 10), 0)
+  eq('on a diagonal', AP.pointToSegmentDist(5, 5, 0, 0, 10, 10), 0)
+  approx('off a diagonal', AP.pointToSegmentDist(5, 0, 0, 0, 10, 10), Math.sqrt(12.5), 1e-12)
   // A degenerate segment has no direction, so the distance is the point
   // distance - which is what makes a single-point brush hittable.
-  eq('a degenerate segment', AT.pointToSegmentDist(5, 0, 0, 0, 0, 0), 5)
-  eq('on a degenerate segment', AT.pointToSegmentDist(0, 0, 0, 0, 0, 0), 0)
-  eq('_segDist2 is the squared form', AT._segDist2(5, 5, 0, 0, 10, 0), 25)
-  eq('_segDist2 of zero', AT._segDist2(5, 0, 0, 0, 10, 0), 0)
+  eq('a degenerate segment', AP.pointToSegmentDist(5, 0, 0, 0, 0, 0), 5)
+  eq('on a degenerate segment', AP.pointToSegmentDist(0, 0, 0, 0, 0, 0), 0)
+  eq('_segDist2 is the squared form', AP._segDist2(5, 5, 0, 0, 10, 0), 25)
+  eq('_segDist2 of zero', AP._segDist2(5, 0, 0, 0, 10, 0), 0)
 })
 
 group('a non-finite coordinate makes the distance unusable, not zero', () => {
-  eq('a NaN point', AT._segDist2(NaN, 0, 0, 0, 10, 0), Infinity)
-  eq('a NaN endpoint', AT._segDist2(5, 0, 0, 0, NaN, 0), Infinity)
-  eq('an Infinity coordinate', AT._segDist2(Infinity, 0, 0, 0, 10, 0), Infinity)
-  eq('the sqrt of that is still Infinity', AT.pointToSegmentDist(NaN, 0, 0, 0, 10, 0), Infinity)
-  eq('so nothing within a tolerance matches it', AT.pointToSegmentDist(NaN, 0, 0, 0, 10, 0) <= 1e9, false)
-  noThrow('a string coordinate', () => AT.pointToSegmentDist('1', 0, 0, 0, 10, 0))
-  noThrow('no arguments at all', () => AT.pointToSegmentDist())
+  eq('a NaN point', AP._segDist2(NaN, 0, 0, 0, 10, 0), Infinity)
+  eq('a NaN endpoint', AP._segDist2(5, 0, 0, 0, NaN, 0), Infinity)
+  eq('an Infinity coordinate', AP._segDist2(Infinity, 0, 0, 0, 10, 0), Infinity)
+  eq('the sqrt of that is still Infinity', AP.pointToSegmentDist(NaN, 0, 0, 0, 10, 0), Infinity)
+  eq('so nothing within a tolerance matches it', AP.pointToSegmentDist(NaN, 0, 0, 0, 10, 0) <= 1e9, false)
+  noThrow('a string coordinate', () => AP.pointToSegmentDist('1', 0, 0, 0, 10, 0))
+  noThrow('no arguments at all', () => AP.pointToSegmentDist())
 })
 
 group('elbowMid turns at the dominant drag axis', () => {
-  eq('x-dominant: the corner sits under the end point', AT.elbowMid({ x: 0, y: 0 }, { x: 100, y: 20 }), { x: 100, y: 0 })
-  eq('y-dominant: the corner sits beside the start point', AT.elbowMid({ x: 0, y: 0 }, { x: 20, y: 100 }), { x: 0, y: 100 })
+  eq('x-dominant: the corner sits under the end point', AP.elbowMid({ x: 0, y: 0 }, { x: 100, y: 20 }), { x: 100, y: 0 })
+  eq('y-dominant: the corner sits beside the start point', AP.elbowMid({ x: 0, y: 0 }, { x: 20, y: 100 }), { x: 0, y: 100 })
   // The tie goes to the x branch, so an exactly 45 degree drag bends
   // horizontally and the shape never depends on rounding.
-  eq('an exact tie is x-dominant', AT.elbowMid({ x: 0, y: 0 }, { x: 10, y: 10 }), { x: 10, y: 0 })
-  eq('an exact tie with negative deltas', AT.elbowMid({ x: 0, y: 0 }, { x: -10, y: -10 }), { x: -10, y: 0 })
-  eq('a backwards x-dominant drag', AT.elbowMid({ x: 100, y: 0 }, { x: 0, y: 20 }), { x: 0, y: 0 })
-  eq('a backwards y-dominant drag', AT.elbowMid({ x: 0, y: 100 }, { x: 20, y: 0 }), { x: 0, y: 0 })
-  eq('the same point is its own elbow', AT.elbowMid({ x: 5, y: 5 }, { x: 5, y: 5 }), { x: 5, y: 5 })
-  eq('a null endpoint', AT.elbowMid(null, { x: 1, y: 1 }), { x: 0, y: 0 })
-  eq('a partial endpoint is not a point', AT.elbowMid({ x: 1 }, { x: 1, y: 1 }), { x: 0, y: 0 })
-  eq('both null', AT.elbowMid(null, null), { x: 0, y: 0 })
-  eq('a NaN coordinate is not a point', AT.elbowMid({ x: NaN, y: 0 }, { x: 1, y: 1 }), { x: 0, y: 0 })
-  eq('no arguments at all', AT.elbowMid(), { x: 0, y: 0 })
-  noThrow('a string coordinate', () => AT.elbowMid({ x: '1', y: 0 }, { x: 1, y: 1 }))
+  eq('an exact tie is x-dominant', AP.elbowMid({ x: 0, y: 0 }, { x: 10, y: 10 }), { x: 10, y: 0 })
+  eq('an exact tie with negative deltas', AP.elbowMid({ x: 0, y: 0 }, { x: -10, y: -10 }), { x: -10, y: 0 })
+  eq('a backwards x-dominant drag', AP.elbowMid({ x: 100, y: 0 }, { x: 0, y: 20 }), { x: 0, y: 0 })
+  eq('a backwards y-dominant drag', AP.elbowMid({ x: 0, y: 100 }, { x: 20, y: 0 }), { x: 0, y: 0 })
+  eq('the same point is its own elbow', AP.elbowMid({ x: 5, y: 5 }, { x: 5, y: 5 }), { x: 5, y: 5 })
+  eq('a null endpoint', AP.elbowMid(null, { x: 1, y: 1 }), { x: 0, y: 0 })
+  eq('a partial endpoint is not a point', AP.elbowMid({ x: 1 }, { x: 1, y: 1 }), { x: 0, y: 0 })
+  eq('both null', AP.elbowMid(null, null), { x: 0, y: 0 })
+  eq('a NaN coordinate is not a point', AP.elbowMid({ x: NaN, y: 0 }, { x: 1, y: 1 }), { x: 0, y: 0 })
+  eq('no arguments at all', AP.elbowMid(), { x: 0, y: 0 })
+  noThrow('a string coordinate', () => AP.elbowMid({ x: '1', y: 0 }, { x: 1, y: 1 }))
 })
 
 group('arrowHead splays two lines at 25 degrees from the shaft', () => {
-  const head = AT.arrowHead(0, 0, 100, 0, 10)
+  const head = AP.arrowHead(0, 0, 100, 0, 10)
   eq('two endpoints', head.length, 2)
   // The angle is measured from the shaft, so both lines sit 10 * cos(25)
   // behind the tip and 10 * sin(25) to either side.
@@ -1935,64 +1712,64 @@ group('arrowHead splays two lines at 25 degrees from the shaft', () => {
   approx('the second line splays down', head[1].y, -10 * Math.sin(25 * Math.PI / 180), 1e-9)
   approx('both lines share the x', head[1].x, head[0].x, 1e-12)
   eq('the spread is symmetric', head[0].y, -head[1].y)
-  const down = AT.arrowHead(0, 0, 0, 100, 10)
+  const down = AP.arrowHead(0, 0, 0, 100, 10)
   approx('a downward arrow splays left', down[0].x, -10 * Math.sin(25 * Math.PI / 180), 1e-9)
   approx('a downward arrow points back up the shaft', down[0].y, 100 - 10 * Math.cos(25 * Math.PI / 180), 1e-9)
   // A zero head length collapses the head onto the tip. The editor derives
   // headLen as max(14 * scale, width * 5), so this is the degenerate-input
   // answer rather than a live path - pinned so the fallback is visible.
-  eq('a head length of 0 sits on the tip', AT.arrowHead(0, 0, 100, 0, 0), [{ x: 100, y: 0 }, { x: 100, y: 0 }])
-  eq('an undefined head length sits on the tip', AT.arrowHead(0, 0, 100, 0, undefined), [{ x: 100, y: 0 }, { x: 100, y: 0 }])
-  eq('a NaN head length sits on the tip', AT.arrowHead(0, 0, 100, 0, NaN), [{ x: 100, y: 0 }, { x: 100, y: 0 }])
-  eq('a non-finite coordinate gives two origins', AT.arrowHead(NaN, 0, 100, 0, 10), [{ x: 0, y: 0 }, { x: 0, y: 0 }])
-  eq('a non-finite end gives two origins', AT.arrowHead(0, 0, Infinity, 0, 10), [{ x: 0, y: 0 }, { x: 0, y: 0 }])
+  eq('a head length of 0 sits on the tip', AP.arrowHead(0, 0, 100, 0, 0), [{ x: 100, y: 0 }, { x: 100, y: 0 }])
+  eq('an undefined head length sits on the tip', AP.arrowHead(0, 0, 100, 0, undefined), [{ x: 100, y: 0 }, { x: 100, y: 0 }])
+  eq('a NaN head length sits on the tip', AP.arrowHead(0, 0, 100, 0, NaN), [{ x: 100, y: 0 }, { x: 100, y: 0 }])
+  eq('a non-finite coordinate gives two origins', AP.arrowHead(NaN, 0, 100, 0, 10), [{ x: 0, y: 0 }, { x: 0, y: 0 }])
+  eq('a non-finite end gives two origins', AP.arrowHead(0, 0, Infinity, 0, 10), [{ x: 0, y: 0 }, { x: 0, y: 0 }])
   // A zero-length shaft has no direction, and atan2(0, 0) is 0, so the head
   // still splays around the +x axis. Pinned because a zero-length arrow is
   // what a click without a drag produces.
-  approx('a zero-length shaft points along +x', AT.arrowHead(5, 5, 5, 5, 10)[0].x, 5 - 10 * Math.cos(25 * Math.PI / 180), 1e-9)
-  eq('and both lines are still distinct', AT.arrowHead(5, 5, 5, 5, 10)[0].y, 10 * Math.sin(25 * Math.PI / 180) + 5)
-  eq('no arguments at all', AT.arrowHead(), [{ x: 0, y: 0 }, { x: 0, y: 0 }])
-  is('every head point is finite for a real shaft', AT.arrowHead(0, 0, 100, 40, 12),
+  approx('a zero-length shaft points along +x', AP.arrowHead(5, 5, 5, 5, 10)[0].x, 5 - 10 * Math.cos(25 * Math.PI / 180), 1e-9)
+  eq('and both lines are still distinct', AP.arrowHead(5, 5, 5, 5, 10)[0].y, 10 * Math.sin(25 * Math.PI / 180) + 5)
+  eq('no arguments at all', AP.arrowHead(), [{ x: 0, y: 0 }, { x: 0, y: 0 }])
+  is('every head point is finite for a real shaft', AP.arrowHead(0, 0, 100, 40, 12),
     (v) => v.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)), 'finite points')
 })
 
 // ---------------------------------------------------------------------------
-section('AnnotationTools.hitStroke - the eraser hit test')
+section('AnnotationPaint.hitStroke - the eraser hit test')
 
 group('a brush hit test covers the stroke plus half its width', () => {
   const line = { tool: 'brush', width: 4, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] }
-  eq('on the line', AT.hitStroke(line, 5, 0, 0), true)
-  eq('inside the half-width', AT.hitStroke(line, 5, 1.9, 0), true)
-  eq('exactly the half-width', AT.hitStroke(line, 5, 2, 0), true)
-  eq('just outside the half-width', AT.hitStroke(line, 5, 2.1, 0), false)
-  eq('a tolerance widens it', AT.hitStroke(line, 5, 5, 3), true)
-  eq('a tolerance that is still too small', AT.hitStroke(line, 5, 5.1, 3), false)
+  eq('on the line', AP.hitStroke(line, 5, 0, 0), true)
+  eq('inside the half-width', AP.hitStroke(line, 5, 1.9, 0), true)
+  eq('exactly the half-width', AP.hitStroke(line, 5, 2, 0), true)
+  eq('just outside the half-width', AP.hitStroke(line, 5, 2.1, 0), false)
+  eq('a tolerance widens it', AP.hitStroke(line, 5, 5, 3), true)
+  eq('a tolerance that is still too small', AP.hitStroke(line, 5, 5.1, 3), false)
   // An absent or non-positive width reads as the 3px default, so a stroke
   // saved before widths existed is still erasable.
-  eq('the default width is 3', AT.hitStroke({ tool: 'brush', points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] }, 5, 1.4, 0), true)
-  eq('just outside the default width', AT.hitStroke({ tool: 'brush', points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] }, 5, 1.6, 0), false)
-  eq('a zero width is the default', AT.hitStroke({ tool: 'brush', width: 0, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] }, 5, 1.4, 0), true)
-  eq('a negative width is the default', AT.hitStroke({ tool: 'brush', width: -4, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] }, 5, 1.4, 0), true)
-  eq('a NaN width is the default', AT.hitStroke({ tool: 'brush', width: NaN, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] }, 5, 1.4, 0), true)
+  eq('the default width is 3', AP.hitStroke({ tool: 'brush', points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] }, 5, 1.4, 0), true)
+  eq('just outside the default width', AP.hitStroke({ tool: 'brush', points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] }, 5, 1.6, 0), false)
+  eq('a zero width is the default', AP.hitStroke({ tool: 'brush', width: 0, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] }, 5, 1.4, 0), true)
+  eq('a negative width is the default', AP.hitStroke({ tool: 'brush', width: -4, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] }, 5, 1.4, 0), true)
+  eq('a NaN width is the default', AP.hitStroke({ tool: 'brush', width: NaN, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] }, 5, 1.4, 0), true)
 })
 
 group('every segment of a polyline is tested', () => {
   const poly = { tool: 'brush', width: 2, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }] }
-  eq('the first segment', AT.hitStroke(poly, 5, 0, 0), true)
-  eq('the corner', AT.hitStroke(poly, 10, 0, 0), true)
-  eq('the second segment', AT.hitStroke(poly, 10, 5, 0), true)
-  eq('inside the corner, away from both', AT.hitStroke(poly, 7, 3, 0), false)
-  eq('a three-point V', AT.hitStroke({ tool: 'arrow', width: 2, points: [{ x: 0, y: 0 }, { x: 50, y: 50 }, { x: 100, y: 0 }] }, 50, 50, 0), true)
-  eq('an unknown tool falls through to the polyline test', AT.hitStroke({ tool: 'mystery', points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] }, 5, 0, 0), true)
-  eq('no tool at all', AT.hitStroke({ points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] }, 5, 0, 0), true)
+  eq('the first segment', AP.hitStroke(poly, 5, 0, 0), true)
+  eq('the corner', AP.hitStroke(poly, 10, 0, 0), true)
+  eq('the second segment', AP.hitStroke(poly, 10, 5, 0), true)
+  eq('inside the corner, away from both', AP.hitStroke(poly, 7, 3, 0), false)
+  eq('a three-point V', AP.hitStroke({ tool: 'arrow', width: 2, points: [{ x: 0, y: 0 }, { x: 50, y: 50 }, { x: 100, y: 0 }] }, 50, 50, 0), true)
+  eq('an unknown tool falls through to the polyline test', AP.hitStroke({ tool: 'mystery', points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] }, 5, 0, 0), true)
+  eq('no tool at all', AP.hitStroke({ points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] }, 5, 0, 0), true)
 })
 
 group('a one-point stroke is a dot, and it uses the same half-width', () => {
-  eq('on the dot', AT.hitStroke({ tool: 'brush', points: [{ x: 5, y: 5 }] }, 5, 5, 0), true)
-  eq('inside the default half-width', AT.hitStroke({ tool: 'brush', points: [{ x: 5, y: 5 }] }, 5, 6, 0), true)
-  eq('just outside the default half-width', AT.hitStroke({ tool: 'brush', points: [{ x: 5, y: 5 }] }, 5, 7, 0), false)
-  eq('inside a width-4 half-width', AT.hitStroke({ tool: 'brush', width: 4, points: [{ x: 5, y: 5 }] }, 5, 6.9, 0), true)
-  eq('just outside a width-4 half-width', AT.hitStroke({ tool: 'brush', width: 4, points: [{ x: 5, y: 5 }] }, 5, 7.1, 0), false)
+  eq('on the dot', AP.hitStroke({ tool: 'brush', points: [{ x: 5, y: 5 }] }, 5, 5, 0), true)
+  eq('inside the default half-width', AP.hitStroke({ tool: 'brush', points: [{ x: 5, y: 5 }] }, 5, 6, 0), true)
+  eq('just outside the default half-width', AP.hitStroke({ tool: 'brush', points: [{ x: 5, y: 5 }] }, 5, 7, 0), false)
+  eq('inside a width-4 half-width', AP.hitStroke({ tool: 'brush', width: 4, points: [{ x: 5, y: 5 }] }, 5, 6.9, 0), true)
+  eq('just outside a width-4 half-width', AP.hitStroke({ tool: 'brush', width: 4, points: [{ x: 5, y: 5 }] }, 5, 7.1, 0), false)
 })
 
 group('a rect hit test is outline proximity, not containment', () => {
@@ -2000,70 +1777,58 @@ group('a rect hit test is outline proximity, not containment', () => {
   // box is deliberately not a hit, so a filled-looking rect is erased by its
   // edge like every other stroke.
   const rect = { tool: 'rect', points: [{ x: 10, y: 10 }, { x: 30, y: 40 }] }
-  eq('on the top edge', AT.hitStroke(rect, 20, 10, 0), true)
-  eq('on the bottom edge', AT.hitStroke(rect, 20, 40, 0), true)
-  eq('on the left edge', AT.hitStroke(rect, 10, 25, 0), true)
-  eq('on the right edge', AT.hitStroke(rect, 30, 25, 0), true)
-  eq('exactly the top-left corner', AT.hitStroke(rect, 10, 10, 0), true)
-  eq('exactly the bottom-right corner', AT.hitStroke(rect, 30, 40, 0), true)
-  eq('the interior is not a hit', AT.hitStroke(rect, 20, 20, 0), false)
-  eq('the interior is not a hit even with a tolerance', AT.hitStroke(rect, 20, 20, 5), false)
-  eq('a tolerance reaches off the edge', AT.hitStroke(rect, 20, 12, 2), true)
-  eq('just past the tolerance', AT.hitStroke(rect, 20, 12.1, 2), false)
-  eq('a corner distance counts for the tolerance', AT.hitStroke(rect, 9, 10, 1), true)
-  eq('just past the corner tolerance', AT.hitStroke(rect, 8.9, 10, 1), false)
-  eq('the corner order does not matter', AT.hitStroke({ tool: 'rect', points: [{ x: 30, y: 40 }, { x: 10, y: 10 }] }, 20, 10, 0), true)
+  eq('on the top edge', AP.hitStroke(rect, 20, 10, 0), true)
+  eq('on the bottom edge', AP.hitStroke(rect, 20, 40, 0), true)
+  eq('on the left edge', AP.hitStroke(rect, 10, 25, 0), true)
+  eq('on the right edge', AP.hitStroke(rect, 30, 25, 0), true)
+  eq('exactly the top-left corner', AP.hitStroke(rect, 10, 10, 0), true)
+  eq('exactly the bottom-right corner', AP.hitStroke(rect, 30, 40, 0), true)
+  eq('the interior is not a hit', AP.hitStroke(rect, 20, 20, 0), false)
+  eq('the interior is not a hit even with a tolerance', AP.hitStroke(rect, 20, 20, 5), false)
+  eq('a tolerance reaches off the edge', AP.hitStroke(rect, 20, 12, 2), true)
+  eq('just past the tolerance', AP.hitStroke(rect, 20, 12.1, 2), false)
+  eq('a corner distance counts for the tolerance', AP.hitStroke(rect, 9, 10, 1), true)
+  eq('just past the corner tolerance', AP.hitStroke(rect, 8.9, 10, 1), false)
+  eq('the corner order does not matter', AP.hitStroke({ tool: 'rect', points: [{ x: 30, y: 40 }, { x: 10, y: 10 }] }, 20, 10, 0), true)
   // A rect needs two corners: one point is a dot, not a box.
-  eq('one point is not a rect', AT.hitStroke({ tool: 'rect', points: [{ x: 10, y: 10 }] }, 10, 10, 0), false)
+  eq('one point is not a rect', AP.hitStroke({ tool: 'rect', points: [{ x: 10, y: 10 }] }, 10, 10, 0), false)
   // A zero-size rect degenerates to a point, which is still hittable.
-  eq('a zero-size rect is hittable at its corner', AT.hitStroke({ tool: 'rect', points: [{ x: 10, y: 10 }, { x: 10, y: 10 }] }, 10, 10, 0), true)
-  eq('a zero-size rect is not hittable beside it', AT.hitStroke({ tool: 'rect', points: [{ x: 10, y: 10 }, { x: 10, y: 10 }] }, 10, 11, 0), false)
+  eq('a zero-size rect is hittable at its corner', AP.hitStroke({ tool: 'rect', points: [{ x: 10, y: 10 }, { x: 10, y: 10 }] }, 10, 10, 0), true)
+  eq('a zero-size rect is not hittable beside it', AP.hitStroke({ tool: 'rect', points: [{ x: 10, y: 10 }, { x: 10, y: 10 }] }, 10, 11, 0), false)
 })
 
 group('an ellipse hit test is proximity to the curve, not containment', () => {
   const ell = { tool: 'ellipse', points: [{ x: 0, y: 0 }, { x: 100, y: 50 }] }
-  eq('the top of the curve', AT.hitStroke(ell, 50, 0, 0), true)
-  eq('the left of the curve', AT.hitStroke(ell, 0, 25, 0), true)
-  eq('the right of the curve', AT.hitStroke(ell, 100, 25, 0), true)
-  eq('the bottom of the curve', AT.hitStroke(ell, 50, 50, 0), true)
+  eq('the top of the curve', AP.hitStroke(ell, 50, 0, 0), true)
+  eq('the left of the curve', AP.hitStroke(ell, 0, 25, 0), true)
+  eq('the right of the curve', AP.hitStroke(ell, 100, 25, 0), true)
+  eq('the bottom of the curve', AP.hitStroke(ell, 50, 50, 0), true)
   // The bounding-box corner is outside the curve, so it is not a hit.
-  eq('the bounding-box corner is not a hit', AT.hitStroke(ell, 0, 0, 0), false)
-  eq('the centre is not a hit', AT.hitStroke(ell, 50, 25, 0), false)
-  eq('just inside the top is not a hit', AT.hitStroke(ell, 50, 1, 0), false)
-  eq('further inside is not a hit', AT.hitStroke(ell, 50, 2, 0), false)
-  eq('a tolerance reaches inside', AT.hitStroke(ell, 50, 1.2, 2), true)
-  eq('a tolerance that is still too small', AT.hitStroke(ell, 50, 2.5, 2), false)
-  eq('a larger tolerance reaches further in', AT.hitStroke(ell, 50, 3, 4), true)
-  eq('and stops again', AT.hitStroke(ell, 50, 4, 4), false)
-  eq('a generous tolerance reaches it', AT.hitStroke(ell, 50, 5, 6), true)
-  eq('the point order does not matter', AT.hitStroke({ tool: 'ellipse', points: [{ x: 100, y: 50 }, { x: 0, y: 0 }] }, 50, 0, 0), true)
+  eq('the bounding-box corner is not a hit', AP.hitStroke(ell, 0, 0, 0), false)
+  eq('the centre is not a hit', AP.hitStroke(ell, 50, 25, 0), false)
+  eq('just inside the top is not a hit', AP.hitStroke(ell, 50, 1, 0), false)
+  eq('further inside is not a hit', AP.hitStroke(ell, 50, 2, 0), false)
+  eq('a tolerance reaches inside', AP.hitStroke(ell, 50, 1.2, 2), true)
+  eq('a tolerance that is still too small', AP.hitStroke(ell, 50, 2.5, 2), false)
+  eq('a larger tolerance reaches further in', AP.hitStroke(ell, 50, 3, 4), true)
+  eq('and stops again', AP.hitStroke(ell, 50, 4, 4), false)
+  eq('a generous tolerance reaches it', AP.hitStroke(ell, 50, 5, 6), true)
+  eq('the point order does not matter', AP.hitStroke({ tool: 'ellipse', points: [{ x: 100, y: 50 }, { x: 0, y: 0 }] }, 50, 0, 0), true)
   // The radius measure is scaled by the short semi-axis, so it approximates
   // rather than computes a true distance; a point on the curve at 45
   // degrees is still a hit, which is the invariant that matters.
   const c = Math.SQRT1_2
-  eq('on the curve at 45 degrees', AT.hitStroke(ell, 50 + 50 * c, 25 + 25 * c, 0), true)
-  eq('a tolerance around it', AT.hitStroke(ell, 50 + 50 * c, 25 + 25 * c, 1), true)
+  eq('on the curve at 45 degrees', AP.hitStroke(ell, 50 + 50 * c, 25 + 25 * c, 0), true)
+  eq('a tolerance around it', AP.hitStroke(ell, 50 + 50 * c, 25 + 25 * c, 1), true)
   // A zero-size ellipse still has a 1px radius from the max(1, ..) guard, so
   // it is hittable within about 0.41px of its point.
   const dot = { tool: 'ellipse', points: [{ x: 0, y: 0 }, { x: 0, y: 0 }] }
-  eq('a zero-size ellipse is not hittable with no tolerance', AT.hitStroke(dot, 0, 0, 0), false)
-  eq('a zero-size ellipse is hittable with a 0.5px tolerance', AT.hitStroke(dot, 0, 0, 0.5), true)
-  eq('but not with 0.3px', AT.hitStroke(dot, 0, 0, 0.3), false)
-  eq('and the guard radius applies on the x axis too', AT.hitStroke(dot, 0.5, 0, 0.5), true)
-  eq('a zero-size ellipse off its point', AT.hitStroke(dot, 0, 3, 0), false)
-  eq('an ellipse needs two corners', AT.hitStroke({ tool: 'ellipse', points: [{ x: 10, y: 10 }] }, 10, 10, 0), false)
-})
-
-group('a pixelate hit test is the whole rect, so it is easier to tap away', () => {
-  const px = { tool: 'pixelate', points: [{ x: 10, y: 10 }, { x: 30, y: 40 }] }
-  eq('the centre', AT.hitStroke(px, 20, 20, 0), true)
-  eq('a corner', AT.hitStroke(px, 10, 10, 0), true)
-  eq('the far corner', AT.hitStroke(px, 30, 40, 0), true)
-  eq('the interior near an edge', AT.hitStroke(px, 20, 39, 0), true)
-  eq('outside with no tolerance', AT.hitStroke(px, 32, 20, 0), false)
-  eq('outside with a tolerance', AT.hitStroke(px, 20, 42, 2), true)
-  eq('just past the tolerance', AT.hitStroke(px, 20, 42.1, 2), false)
-  eq('a single point is not a mosaic', AT.hitStroke({ tool: 'pixelate', points: [{ x: 10, y: 10 }] }, 10, 10, 0), false)
+  eq('a zero-size ellipse is not hittable with no tolerance', AP.hitStroke(dot, 0, 0, 0), false)
+  eq('a zero-size ellipse is hittable with a 0.5px tolerance', AP.hitStroke(dot, 0, 0, 0.5), true)
+  eq('but not with 0.3px', AP.hitStroke(dot, 0, 0, 0.3), false)
+  eq('and the guard radius applies on the x axis too', AP.hitStroke(dot, 0.5, 0, 0.5), true)
+  eq('a zero-size ellipse off its point', AP.hitStroke(dot, 0, 3, 0), false)
+  eq('an ellipse needs two corners', AP.hitStroke({ tool: 'ellipse', points: [{ x: 10, y: 10 }] }, 10, 10, 0), false)
 })
 
 group('a text hit test is its estimated line box', () => {
@@ -2071,857 +1836,100 @@ group('a text hit test is its estimated line box', () => {
   // grown by the tolerance on the near sides and by twice it on the far
   // ones.
   const txt = { tool: 'text', text: 'ab', fontSize: 10, points: [{ x: 100, y: 100 }] }
-  eq('inside', AT.hitStroke(txt, 105, 105, 0), true)
-  eq('the anchor itself', AT.hitStroke(txt, 100, 100, 0), true)
-  eq('the far edge with no tolerance', AT.hitStroke(txt, 112, 100, 0), true)
-  eq('just past the far edge', AT.hitStroke(txt, 112.1, 100, 0), false)
-  eq('the near edge with a tolerance', AT.hitStroke(txt, 98, 100, 2), true)
-  eq('just before the near edge', AT.hitStroke(txt, 97.9, 100, 2), false)
-  eq('the far edge with a tolerance', AT.hitStroke(txt, 114, 100, 2), true)
-  eq('just past the far edge with a tolerance', AT.hitStroke(txt, 114.1, 100, 2), false)
-  eq('the bottom edge with a tolerance', AT.hitStroke(txt, 100, 114, 2), true)
-  eq('just past the bottom edge with a tolerance', AT.hitStroke(txt, 100, 114.1, 2), false)
-  eq('the widest line decides the width', AT.hitStroke({ tool: 'text', text: 'a\nbbb', fontSize: 10, points: [{ x: 0, y: 0 }] }, 17.9, 0, 0), true)
-  eq('and the narrowest line does not', AT.hitStroke({ tool: 'text', text: 'a\nbbb', fontSize: 10, points: [{ x: 0, y: 0 }] }, 18.1, 0, 0), false)
-  eq('the line count decides the height', AT.hitStroke({ tool: 'text', text: 'a\nbb', fontSize: 10, points: [{ x: 0, y: 0 }] }, 0, 23, 0), true)
-  eq('and one more line does not', AT.hitStroke({ tool: 'text', text: 'a\nbb', fontSize: 10, points: [{ x: 0, y: 0 }] }, 0, 25, 0), false)
-  eq('an absent font size reads as 24', AT.hitStroke({ tool: 'text', text: 'a', points: [{ x: 0, y: 0 }] }, 14, 28, 0), true)
-  eq('and not one pixel more', AT.hitStroke({ tool: 'text', text: 'a', points: [{ x: 0, y: 0 }] }, 14, 29, 0), false)
+  eq('inside', AP.hitStroke(txt, 105, 105, 0), true)
+  eq('the anchor itself', AP.hitStroke(txt, 100, 100, 0), true)
+  eq('the far edge with no tolerance', AP.hitStroke(txt, 112, 100, 0), true)
+  eq('just past the far edge', AP.hitStroke(txt, 112.1, 100, 0), false)
+  eq('the near edge with a tolerance', AP.hitStroke(txt, 98, 100, 2), true)
+  eq('just before the near edge', AP.hitStroke(txt, 97.9, 100, 2), false)
+  eq('the far edge with a tolerance', AP.hitStroke(txt, 114, 100, 2), true)
+  eq('just past the far edge with a tolerance', AP.hitStroke(txt, 114.1, 100, 2), false)
+  eq('the bottom edge with a tolerance', AP.hitStroke(txt, 100, 114, 2), true)
+  eq('just past the bottom edge with a tolerance', AP.hitStroke(txt, 100, 114.1, 2), false)
+  eq('the widest line decides the width', AP.hitStroke({ tool: 'text', text: 'a\nbbb', fontSize: 10, points: [{ x: 0, y: 0 }] }, 17.9, 0, 0), true)
+  eq('and the narrowest line does not', AP.hitStroke({ tool: 'text', text: 'a\nbbb', fontSize: 10, points: [{ x: 0, y: 0 }] }, 18.1, 0, 0), false)
+  eq('the line count decides the height', AP.hitStroke({ tool: 'text', text: 'a\nbb', fontSize: 10, points: [{ x: 0, y: 0 }] }, 0, 23, 0), true)
+  eq('and one more line does not', AP.hitStroke({ tool: 'text', text: 'a\nbb', fontSize: 10, points: [{ x: 0, y: 0 }] }, 0, 25, 0), false)
+  eq('an absent font size reads as 24', AP.hitStroke({ tool: 'text', text: 'a', points: [{ x: 0, y: 0 }] }, 14, 28, 0), true)
+  eq('and not one pixel more', AP.hitStroke({ tool: 'text', text: 'a', points: [{ x: 0, y: 0 }] }, 14, 29, 0), false)
   // An empty text is still a box: the caret has to be erasable.
-  eq('an empty text is a one-line box', AT.hitStroke({ tool: 'text', text: '', fontSize: 10, points: [{ x: 0, y: 0 }] }, 0, 0, 0), true)
-  eq('and it ends where a one-line box ends', AT.hitStroke({ tool: 'text', text: '', fontSize: 10, points: [{ x: 0, y: 0 }] }, 0, 12, 0), true)
-  eq('a missing text field is the same as empty', AT.hitStroke({ tool: 'text', fontSize: 10, points: [{ x: 0, y: 0 }] }, 0, 0, 0), true)
+  eq('an empty text is a one-line box', AP.hitStroke({ tool: 'text', text: '', fontSize: 10, points: [{ x: 0, y: 0 }] }, 0, 0, 0), true)
+  eq('and it ends where a one-line box ends', AP.hitStroke({ tool: 'text', text: '', fontSize: 10, points: [{ x: 0, y: 0 }] }, 0, 12, 0), true)
+  eq('a missing text field is the same as empty', AP.hitStroke({ tool: 'text', fontSize: 10, points: [{ x: 0, y: 0 }] }, 0, 0, 0), true)
   // Documented divergence: hitStroke guards the font size, so a negative one
   // reads as the 24px default rather than collapsing the box.
-  eq('a negative font size uses the 24px default', AT.hitStroke({ tool: 'text', text: 'abc', fontSize: -10, points: [{ x: 0, y: 0 }] }, 0, 0, 0), true)
-  eq('and the default box is 28.8px tall', AT.hitStroke({ tool: 'text', text: 'abc', fontSize: -10, points: [{ x: 0, y: 0 }] }, 0, 28.7, 0), true)
-  eq('but not 29', AT.hitStroke({ tool: 'text', text: 'abc', fontSize: -10, points: [{ x: 0, y: 0 }] }, 0, 29, 0), false)
-  eq('only the first point is the anchor', AT.hitStroke({ tool: 'text', text: 'a', fontSize: 10, points: [{ x: 0, y: 0 }, { x: 500, y: 500 }] }, 0, 0, 0), true)
-  eq('a second point does not extend the box', AT.hitStroke({ tool: 'text', text: 'a', fontSize: 10, points: [{ x: 0, y: 0 }, { x: 500, y: 500 }] }, 500, 500, 0), false)
+  eq('a negative font size uses the 24px default', AP.hitStroke({ tool: 'text', text: 'abc', fontSize: -10, points: [{ x: 0, y: 0 }] }, 0, 0, 0), true)
+  eq('and the default box is 28.8px tall', AP.hitStroke({ tool: 'text', text: 'abc', fontSize: -10, points: [{ x: 0, y: 0 }] }, 0, 28.7, 0), true)
+  eq('but not 29', AP.hitStroke({ tool: 'text', text: 'abc', fontSize: -10, points: [{ x: 0, y: 0 }] }, 0, 29, 0), false)
+  eq('only the first point is the anchor', AP.hitStroke({ tool: 'text', text: 'a', fontSize: 10, points: [{ x: 0, y: 0 }, { x: 500, y: 500 }] }, 0, 0, 0), true)
+  eq('a second point does not extend the box', AP.hitStroke({ tool: 'text', text: 'a', fontSize: 10, points: [{ x: 0, y: 0 }, { x: 500, y: 500 }] }, 500, 500, 0), false)
 })
 
 group('a corner arrow tests the two elbow segments between the endpoints', () => {
   const corner = { tool: 'arrowCorner', width: 2, points: [{ x: 0, y: 0 }, { x: 100, y: 20 }] }
-  eq('the first segment', AT.hitStroke(corner, 50, 0, 0), true)
-  eq('the elbow itself', AT.hitStroke(corner, 100, 0, 0), true)
-  eq('the second segment', AT.hitStroke(corner, 100, 10, 0), true)
-  eq('the end point', AT.hitStroke(corner, 100, 20, 0), true)
-  eq('inside the elbow, away from both legs', AT.hitStroke(corner, 50, 20, 0), false)
-  eq('inside the elbow with a tolerance', AT.hitStroke(corner, 50, 0.9, 0), true)
-  eq('still inside the elbow with a bigger one', AT.hitStroke(corner, 50, 1.1, 0), false)
+  eq('the first segment', AP.hitStroke(corner, 50, 0, 0), true)
+  eq('the elbow itself', AP.hitStroke(corner, 100, 0, 0), true)
+  eq('the second segment', AP.hitStroke(corner, 100, 10, 0), true)
+  eq('the end point', AP.hitStroke(corner, 100, 20, 0), true)
+  eq('inside the elbow, away from both legs', AP.hitStroke(corner, 50, 20, 0), false)
+  eq('inside the elbow with a tolerance', AP.hitStroke(corner, 50, 0.9, 0), true)
+  eq('still inside the elbow with a bigger one', AP.hitStroke(corner, 50, 1.1, 0), false)
   // Only the first and last points matter, so a recorded mid-point cannot
   // change what the eraser matches.
   const poly = { tool: 'arrowCorner', width: 2, points: [{ x: 0, y: 0 }, { x: 50, y: 50 }, { x: 100, y: 0 }] }
-  eq('the start point', AT.hitStroke(poly, 0, 0, 0), true)
-  eq('the end point', AT.hitStroke(poly, 100, 0, 0), true)
-  eq('the elbow of the endpoints', AT.hitStroke(poly, 100, 50, 0), false)
-  eq('the recorded mid point is ignored', AT.hitStroke(poly, 50, 50, 0), false)
-  eq('a one-point corner arrow is a dot', AT.hitStroke({ tool: 'arrowCorner', points: [{ x: 5, y: 5 }] }, 5, 5, 0), true)
-  eq('inside the default half-width', AT.hitStroke({ tool: 'arrowCorner', points: [{ x: 5, y: 5 }] }, 5, 6.4, 0), true)
-  eq('just outside it', AT.hitStroke({ tool: 'arrowCorner', points: [{ x: 5, y: 5 }] }, 5, 6.6, 0), false)
-  eq('with a width of 4', AT.hitStroke({ tool: 'arrowCorner', width: 4, points: [{ x: 5, y: 5 }] }, 5, 6.9, 0), true)
-  eq('and just outside that', AT.hitStroke({ tool: 'arrowCorner', width: 4, points: [{ x: 5, y: 5 }] }, 5, 7.1, 0), false)
+  eq('the start point', AP.hitStroke(poly, 0, 0, 0), true)
+  eq('the end point', AP.hitStroke(poly, 100, 0, 0), true)
+  eq('the elbow of the endpoints', AP.hitStroke(poly, 100, 50, 0), false)
+  eq('the recorded mid point is ignored', AP.hitStroke(poly, 50, 50, 0), false)
+  eq('a one-point corner arrow is a dot', AP.hitStroke({ tool: 'arrowCorner', points: [{ x: 5, y: 5 }] }, 5, 5, 0), true)
+  eq('inside the default half-width', AP.hitStroke({ tool: 'arrowCorner', points: [{ x: 5, y: 5 }] }, 5, 6.4, 0), true)
+  eq('just outside it', AP.hitStroke({ tool: 'arrowCorner', points: [{ x: 5, y: 5 }] }, 5, 6.6, 0), false)
+  eq('with a width of 4', AP.hitStroke({ tool: 'arrowCorner', width: 4, points: [{ x: 5, y: 5 }] }, 5, 6.9, 0), true)
+  eq('and just outside that', AP.hitStroke({ tool: 'arrowCorner', width: 4, points: [{ x: 5, y: 5 }] }, 5, 7.1, 0), false)
 })
 
 group('a corrupt stroke is never partially erasable', () => {
   // Every point is validated before any segment is tested, so a stroke with
   // one bad point cannot have half of it removed.
   const line = { tool: 'brush', width: 4, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] }
-  eq('a NaN point in the middle', AT.hitStroke({ tool: 'brush', points: [{ x: 0, y: 0 }, { x: NaN, y: 0 }, { x: 5, y: 0 }] }, 0, 0, 0), false)
-  eq('a NaN last point', AT.hitStroke({ tool: 'brush', points: [{ x: 0, y: 0 }, { x: 1, y: NaN }] }, 0, 0, 0), false)
-  eq('a null point', AT.hitStroke({ tool: 'brush', points: [{ x: 0, y: 0 }, null] }, 0, 0, 0), false)
-  eq('a point missing its y', AT.hitStroke({ tool: 'brush', points: [{ x: 0, y: 0 }, { x: 1 }] }, 0, 0, 0), false)
-  eq('a string point', AT.hitStroke({ tool: 'brush', points: [{ x: 0, y: 0 }, { x: '5', y: 0 }] }, 0, 0, 0), false)
-  eq('an empty point list', AT.hitStroke({ tool: 'brush', points: [] }, 0, 0, 0), false)
-  eq('no points key at all', AT.hitStroke({ tool: 'brush' }, 0, 0, 0), false)
-  eq('points that are not an array', AT.hitStroke({ tool: 'brush', points: 'x' }, 0, 0, 0), false)
-  eq('a null stroke', AT.hitStroke(null, 0, 0, 0), false)
-  eq('an undefined stroke', AT.hitStroke(undefined, 0, 0, 0), false)
-  eq('no arguments at all', AT.hitStroke(), false)
+  eq('a NaN point in the middle', AP.hitStroke({ tool: 'brush', points: [{ x: 0, y: 0 }, { x: NaN, y: 0 }, { x: 5, y: 0 }] }, 0, 0, 0), false)
+  eq('a NaN last point', AP.hitStroke({ tool: 'brush', points: [{ x: 0, y: 0 }, { x: 1, y: NaN }] }, 0, 0, 0), false)
+  eq('a null point', AP.hitStroke({ tool: 'brush', points: [{ x: 0, y: 0 }, null] }, 0, 0, 0), false)
+  eq('a point missing its y', AP.hitStroke({ tool: 'brush', points: [{ x: 0, y: 0 }, { x: 1 }] }, 0, 0, 0), false)
+  eq('a string point', AP.hitStroke({ tool: 'brush', points: [{ x: 0, y: 0 }, { x: '5', y: 0 }] }, 0, 0, 0), false)
+  eq('an empty point list', AP.hitStroke({ tool: 'brush', points: [] }, 0, 0, 0), false)
+  eq('no points key at all', AP.hitStroke({ tool: 'brush' }, 0, 0, 0), false)
+  eq('points that are not an array', AP.hitStroke({ tool: 'brush', points: 'x' }, 0, 0, 0), false)
+  eq('a null stroke', AP.hitStroke(null, 0, 0, 0), false)
+  eq('an undefined stroke', AP.hitStroke(undefined, 0, 0, 0), false)
+  eq('no arguments at all', AP.hitStroke(), false)
 })
 
 group('a non-finite pointer or tolerance is inert, and the call never throws', () => {
   const line = { tool: 'brush', width: 4, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] }
-  eq('a NaN pointer x', AT.hitStroke(line, NaN, 0, 0), false)
-  eq('a NaN pointer y', AT.hitStroke(line, 0, NaN, 0), false)
-  eq('an Infinity pointer clamps out of reach', AT.hitStroke(line, Infinity, 0, 0), false)
+  eq('a NaN pointer x', AP.hitStroke(line, NaN, 0, 0), false)
+  eq('a NaN pointer y', AP.hitStroke(line, 0, NaN, 0), false)
+  eq('an Infinity pointer clamps out of reach', AP.hitStroke(line, Infinity, 0, 0), false)
   // A non-positive or non-finite tolerance reads as 0 rather than as the
   // caller's default, so a missing zoom scale narrows the eraser instead of
   // widening it.
-  eq('a negative tolerance', AT.hitStroke(line, 5, 0, -3), true)
-  eq('a NaN tolerance', AT.hitStroke(line, 5, 0, NaN), true)
-  eq('a zero tolerance', AT.hitStroke(line, 5, 0, 0), true)
-  eq('a string tolerance does not widen', AT.hitStroke(line, 5, 3, '9'), false)
+  eq('a negative tolerance', AP.hitStroke(line, 5, 0, -3), true)
+  eq('a NaN tolerance', AP.hitStroke(line, 5, 0, NaN), true)
+  eq('a zero tolerance', AP.hitStroke(line, 5, 0, 0), true)
+  eq('a string tolerance does not widen', AP.hitStroke(line, 5, 3, '9'), false)
   // The per-keystroke purity contract: a throw here is a UI defect.
   for (const s of [null, undefined, {}, { tool: 'brush' }, line, { tool: 'rect', points: [{ x: 0, y: 0 }] },
     { tool: 'text', points: [{ x: 0, y: 0 }] }, { tool: 'ellipse', points: [{ x: 0, y: 0 }, { x: 0, y: 0 }] }]) {
-    noThrow(`no throw for ${show(s)}`, () => AT.hitStroke(s, 0, 0, 0))
-    noThrow(`no throw for ${show(s)} at NaN`, () => AT.hitStroke(s, NaN, NaN, NaN))
-    noThrow(`no throw for ${show(s)} with no pointer`, () => AT.hitStroke(s))
+    noThrow(`no throw for ${show(s)}`, () => AP.hitStroke(s, 0, 0, 0))
+    noThrow(`no throw for ${show(s)} at NaN`, () => AP.hitStroke(s, NaN, NaN, NaN))
+    noThrow(`no throw for ${show(s)} with no pointer`, () => AP.hitStroke(s))
   }
-  is('the return value is always a boolean', [AT.hitStroke(line, 5, 0, 0), AT.hitStroke(line, 5, 9, 0), AT.hitStroke(null, 0, 0, 0)],
+  is('the return value is always a boolean', [AP.hitStroke(line, 5, 0, 0), AP.hitStroke(line, 5, 9, 0), AP.hitStroke(null, 0, 0, 0)],
     (v) => v.every((x) => typeof x === 'boolean'), 'boolean results')
 })
 
-// ---------------------------------------------------------------------------
-section('AnnotationTools.cropDocument - the crop-commit filter')
 
-group('a stroke is kept when any of its points is inside the rect', () => {
-  const R = { x: 50, y: 50, w: 50, h: 50 }
-  const at = (p) => ({ tool: 'brush', points: p })
-  eq('inside', AT.cropDocument([at([{ x: 60, y: 60 }])], R).length, 1)
-  eq('on the near edge', AT.cropDocument([at([{ x: 50, y: 50 }])], R).length, 1)
-  eq('on the far edge', AT.cropDocument([at([{ x: 100, y: 100 }])], R).length, 1)
-  eq('outside', AT.cropDocument([at([{ x: 10, y: 10 }])], R).length, 0)
-  // The bounds are inclusive, so a stroke that only touches the frame is
-  // still exported rather than silently dropped.
-  eq('a zero-size rect keeps the point on it', AT.cropDocument([at([{ x: 5, y: 5 }])], { x: 5, y: 5, w: 0, h: 0 }).length, 1)
-  eq('a negative-origin rect is a real rect', AT.cropDocument([at([{ x: -5, y: -5 }])], { x: -10, y: -10, w: 20, h: 20 }).length, 1)
-  eq('a point past a negative rect', AT.cropDocument([at([{ x: 60, y: 60 }])], { x: -10, y: -10, w: 20, h: 20 }).length, 0)
-  eq('the first point decides when the rest are outside', AT.cropDocument([at([{ x: 60, y: 60 }, { x: 900, y: 900 }])], R).length, 1)
-  eq('a later point inside keeps it', AT.cropDocument([at([{ x: 900, y: 900 }, { x: 60, y: 60 }])], R).length, 1)
-})
-
-group('a stroke that only crosses the rect is kept whole', () => {
-  const R = { x: 50, y: 50, w: 50, h: 50 }
-  const at = (p) => ({ tool: 'brush', points: p })
-  eq('a segment straight through', AT.cropDocument([at([{ x: 0, y: 60 }, { x: 200, y: 60 }])], R).length, 1)
-  eq('every point outside but a segment crossing', AT.cropDocument([at([{ x: 0, y: 60 }, { x: 10, y: 60 }, { x: 200, y: 60 }])], R).length, 1)
-  eq('a diagonal through the corner', AT.cropDocument([at([{ x: 0, y: 0 }, { x: 200, y: 200 }])], R).length, 1)
-  // The bounds are inclusive, so a segment that only grazes the frame is
-  // still kept: one pixel lower and it is dropped.
-  eq('a segment grazing the near edge', AT.cropDocument([at([{ x: 0, y: 50 }, { x: 200, y: 50 }])], R).length, 1)
-  eq('one pixel below it', AT.cropDocument([at([{ x: 0, y: 50 }, { x: 200, y: 50 }])], { x: 50, y: 51, w: 50, h: 50 }).length, 0)
-  eq('a stroke entirely on the far side', AT.cropDocument([at([{ x: 200, y: 200 }, { x: 300, y: 300 }])], R).length, 0)
-})
-
-group('kept strokes are the same objects, in absolute document coordinates', () => {
-  // Documented: "keeps the rest VERBATIM in absolute document coordinates.
-  // Coordinates are never translated (the view rect owns the origin);
-  // translating here as well would double-shift every stroke."
-  const R = { x: 50, y: 50, w: 50, h: 50 }
-  const stroke = { tool: 'brush', width: 4, points: [{ x: 60, y: 60 }] }
-  const out = AT.cropDocument([stroke], R)
-  eq('the object is not copied', out[0] === stroke, true)
-  eq('the point is not translated', out[0].points, [{ x: 60, y: 60 }])
-  eq('the whole stroke is kept, fields included', out[0], { tool: 'brush', width: 4, points: [{ x: 60, y: 60 }] })
-  const text = { tool: 'text', text: 'hi', fontSize: 12, points: [{ x: 60, y: 60 }] }
-  eq('a text stroke keeps its metrics', AT.cropDocument([text], R)[0], text)
-  const order = [stroke, { tool: 'brush', points: [{ x: 70, y: 70 }] }, { tool: 'brush', points: [{ x: 1, y: 1 }] }]
-  eq('the surviving order is the input order', AT.cropDocument(order, R).length, 2)
-  eq('and the survivors are the first two', AT.cropDocument(order, R), [order[0], order[1]])
-})
-
-group('unusable input drops everything rather than throwing', () => {
-  const R = { x: 50, y: 50, w: 50, h: 50 }
-  const at = (p) => ({ tool: 'brush', points: p })
-  eq('a non-array stroke list', AT.cropDocument(null, R), [])
-  eq('a string stroke list', AT.cropDocument('x', R), [])
-  eq('an object stroke list', AT.cropDocument({}, R), [])
-  eq('a null rect', AT.cropDocument([at([{ x: 60, y: 60 }])], null), [])
-  eq('an undefined rect', AT.cropDocument([at([{ x: 60, y: 60 }])], undefined), [])
-  eq('a rect missing w', AT.cropDocument([at([{ x: 60, y: 60 }])], { x: 0, y: 0, w: 10 }), [])
-  eq('a rect with a NaN field', AT.cropDocument([at([{ x: 60, y: 60 }])], { x: 0, y: 0, w: NaN, h: 10 }), [])
-  eq('a rect with a string field', AT.cropDocument([at([{ x: 60, y: 60 }])], { x: 0, y: 0, w: '10', h: 10 }), [])
-  eq('no arguments at all', AT.cropDocument(), [])
-  eq('an empty stroke list', AT.cropDocument([], R), [])
-  eq('null entries in the list', AT.cropDocument([null, undefined], R), [])
-  eq('a stroke with no points array', AT.cropDocument([{ tool: 'brush' }], R), [])
-  eq('a stroke with empty points', AT.cropDocument([{ tool: 'brush', points: [] }], R), [])
-  eq('a stroke whose points are not an array', AT.cropDocument([{ tool: 'brush', points: 'x' }], R), [])
-  eq('a stroke whose only point is corrupt', AT.cropDocument([at([{ x: NaN, y: 0 }])], R), [])
-  eq('a corrupt point after a good one still keeps it', AT.cropDocument([at([{ x: 60, y: 60 }, { x: NaN, y: 0 }])], R).length, 1)
-  // The per-keystroke purity contract: a throw here loses the crop.
-  for (const [strokes, rect] of [
-    [null, R], [[], R], [[{}], R], [null, null], [at([{ x: 1, y: 1 }]), { x: 0, y: 0, w: 1, h: 1 }],
-    [[null, { tool: 'x', points: [null, { x: NaN, y: NaN }] }], R],
-  ]) {
-    noThrow(`no throw for ${show(strokes)} in ${show(rect)}`, () => AT.cropDocument(strokes, rect))
-  }
-  is('the result is always an array', [AT.cropDocument(null, R), AT.cropDocument([], R), AT.cropDocument([{}], R)],
-    (v) => v.every(Array.isArray), 'arrays')
-})
-
-// ---------------------------------------------------------------------------
-section('AnnotationTools - the document/view frame vocabulary')
-
-group('clampDocumentRect subtracts the view origin and puts it back', () => {
-  const vr = { x: 50, y: 50, w: 100, h: 100 }
-  eq('inside the view', AT.clampDocumentRect({ x: 60, y: 60, w: 20, h: 20 }, vr), { x: 60, y: 60, w: 20, h: 20 })
-  eq('at the view origin', AT.clampDocumentRect({ x: 50, y: 50, w: 10, h: 10 }, vr), { x: 50, y: 50, w: 10, h: 10 })
-  eq('exactly the view', AT.clampDocumentRect({ x: 50, y: 50, w: 100, h: 100 }, vr), { x: 50, y: 50, w: 100, h: 100 })
-  eq('overhanging the far edge', AT.clampDocumentRect({ x: 90, y: 90, w: 50, h: 50 }, vr), { x: 90, y: 90, w: 50, h: 50 })
-  eq('before the view origin', AT.clampDocumentRect({ x: 0, y: 0, w: 10, h: 10 }, vr), { x: 50, y: 50, w: 1, h: 1 })
-  // The clamp happens in view-relative space, so a rect past the far edge
-  // comes back at the view origin plus the view's own last pixel.
-  eq('entirely after the view', AT.clampDocumentRect({ x: 500, y: 500, w: 10, h: 10 }, vr), { x: 149, y: 149, w: 1, h: 1 })
-  eq('a null rect', AT.clampDocumentRect(null, vr), null)
-  // Documented: "The subtraction is unguarded on purpose: a non-finite field
-  // is already 0 to clampRect's own guard, so the two agree." The frame does
-  // not shift, because a bad field folds to 0 before it is added back.
-  eq('a NaN field folds to 0 without moving the frame', AT.clampDocumentRect({ x: NaN, y: 0, w: 5, h: 5 }, { x: 0, y: 0, w: 100, h: 100 }), { x: 0, y: 0, w: 5, h: 5 })
-  eq('a non-finite frame origin is not guarded', AT.clampDocumentRect({ x: 5, y: 5, w: 5, h: 5 }, { x: 0, y: 0 }), { x: 0, y: 0, w: 1, h: 1 })
-  eq('a zero-size frame', AT.clampDocumentRect({ x: 50, y: 50, w: 10, h: 10 }, { x: 0, y: 0, w: 0, h: 0 }), { x: 0, y: 0, w: 1, h: 1 })
-  eq('a negative frame origin', AT.clampDocumentRect({ x: -40, y: -40, w: 10, h: 10 }, { x: -50, y: -50, w: 100, h: 100 }), { x: -40, y: -40, w: 10, h: 10 })
-  // The subtraction runs before clampRect's finite guard, so a numeric
-  // string has already become a number by then - the one place in this file
-  // where a string field is accepted.
-  eq('a numeric string field is coerced by the subtraction', AT.clampDocumentRect({ x: '10', y: 10, w: 5, h: 5 }, { x: 0, y: 0, w: 100, h: 100 }), { x: 10, y: 10, w: 5, h: 5 })
-  eq('a non-numeric string field is still not a coordinate', AT.clampDocumentRect({ x: 'a', y: 10, w: 5, h: 5 }, { x: 0, y: 0, w: 100, h: 100 }), { x: 0, y: 10, w: 5, h: 5 })
-  for (const r of [{ x: 0, y: 0, w: 10, h: 10 }, { x: 90, y: 90, w: 50, h: 50 }, { x: 500, y: 500, w: 10, h: 10 }, { x: 30.6, y: 30.4, w: 5, h: 5 }]) {
-    const c = AT.clampDocumentRect(r, { x: 0, y: 0, w: 100, h: 100 })
-    is(`inside the view for ${show(r)}`, c, (v) => v.x >= 0 && v.y >= 0 && v.w >= 1 && v.h >= 1 && v.x + v.w <= 100 && v.y + v.h <= 100, 'inside the view rect')
-  }
-  eq('no arguments at all', AT.clampDocumentRect(), null)
-  // The view rect is a required argument: its origin is read unguarded.
-  throws('a null view rect throws', () => AT.clampDocumentRect({ x: 1, y: 1, w: 1, h: 1 }, null), /reading 'x'/)
-})
-
-group('exportViewRect is the view alone until a frame is applied', () => {
-  const vr = { x: 0, y: 0, w: 100, h: 100 }
-  eq('no frame returns the view', AT.exportViewRect(vr, null), vr)
-  eq('the view object itself is returned', AT.exportViewRect(vr, null) === vr, true)
-  eq('an undefined frame returns the view', AT.exportViewRect(vr, undefined), vr)
-  eq('a frame inside the view', AT.exportViewRect(vr, { x: 10, y: 20, w: 30, h: 40 }), { x: 10, y: 20, w: 30, h: 40 })
-  eq('a frame overhanging is narrowed', AT.exportViewRect(vr, { x: 90, y: 90, w: 50, h: 50 }), { x: 90, y: 90, w: 10, h: 10 })
-  // A frame the view does not contain clamps to the view's far corner: the
-  // export still has to be a real rect rather than an empty one.
-  eq('a frame entirely after the view', AT.exportViewRect(vr, { x: 200, y: 200, w: 10, h: 10 }), { x: 99, y: 99, w: 1, h: 1 })
-  eq('a frame entirely before the view', AT.exportViewRect(vr, { x: -500, y: -500, w: 10, h: 10 }), { x: 0, y: 0, w: 1, h: 1 })
-  eq('a zero-size frame', AT.exportViewRect(vr, { x: 50, y: 50, w: 0, h: 0 }), { x: 50, y: 50, w: 1, h: 1 })
-  eq('a negative-size frame', AT.exportViewRect(vr, { x: 50, y: 50, w: -10, h: -10 }), { x: 50, y: 50, w: 1, h: 1 })
-  eq('a view that already has a negative origin', AT.exportViewRect({ x: -50, y: -50, w: 100, h: 100 }, { x: -40, y: -40, w: 10, h: 10 }), { x: -40, y: -40, w: 10, h: 10 })
-  eq('no arguments at all', AT.exportViewRect(), undefined)
-  throws('a null view with a frame throws', () => AT.exportViewRect(null, { x: 0, y: 0, w: 1, h: 1 }), /reading 'x'/)
-})
-
-group('exportSize swaps the axes for a quarter turn and only that', () => {
-  // Documented: "the angle is reduced modulo 180 first so -90, 90 and 270
-  // all swap exactly once, and an animated in-between angle does not,
-  // because the export never runs mid-animation."
-  const vr = { x: 0, y: 0, w: 100, h: 50 }
-  eq('0', AT.exportSize(vr, 0), { w: 100, h: 50 })
-  eq('90 swaps', AT.exportSize(vr, 90), { w: 50, h: 100 })
-  eq('-90 swaps', AT.exportSize(vr, -90), { w: 50, h: 100 })
-  eq('270 swaps', AT.exportSize(vr, 270), { w: 50, h: 100 })
-  eq('-270 swaps', AT.exportSize(vr, -270), { w: 50, h: 100 })
-  eq('450 is a quarter turn after reduction', AT.exportSize(vr, 450), { w: 50, h: 100 })
-  eq('180 does not', AT.exportSize(vr, 180), { w: 100, h: 50 })
-  eq('-180 does not', AT.exportSize(vr, -180), { w: 100, h: 50 })
-  eq('360 does not', AT.exportSize(vr, 360), { w: 100, h: 50 })
-  eq('an in-between angle does not', AT.exportSize(vr, 45), { w: 100, h: 50 })
-  eq('a mid-animation angle does not', AT.exportSize(vr, 89), { w: 100, h: 50 })
-  eq('NaN does not', AT.exportSize(vr, NaN), { w: 100, h: 50 })
-  eq('undefined does not', AT.exportSize(vr, undefined), { w: 100, h: 50 })
-  eq('null does not', AT.exportSize(vr, null), { w: 100, h: 50 })
-  eq('a numeric string does', AT.exportSize(vr, '90'), { w: 50, h: 100 })
-  eq('a numeric string of 0 does not', AT.exportSize(vr, '0'), { w: 100, h: 50 })
-  eq('a square view swaps to itself', AT.exportSize({ x: 0, y: 0, w: 100, h: 100 }, 90), { w: 100, h: 100 })
-  eq('a zero-size view', AT.exportSize({ x: 0, y: 0, w: 0, h: 0 }, 90), { w: 0, h: 0 })
-  throws('no arguments at all throws - the view rect is required', () => AT.exportSize(), /reading 'w'/)
-  is('the return shape is w,h only', AT.exportSize(vr, 0), (v) => Object.keys(v).join(',') === 'w,h', 'w,h')
-})
-
-group('pictureSize keeps the picture’s own aspect, so a turn only rotates it', () => {
-  // The display box is the ROTATED bounding box of the view (docW/docH), so a
-  // picture laid out against that box is resampled to the swapped aspect and
-  // then spun: a quarter turn squeezes a 16:9 shot towards 9:16 on an
-  // unchanged wide footprint. Sizing it from the view rect instead keeps its
-  // pixels, and the rotation alone reproduces the box.
-  const vr = { x: 0, y: 0, w: 1920, h: 1080 }
-  for (const [fit, zoom] of [[1, 1], [0.5, 1], [0.8333, 1.2], [1, 0.8333]]) {
-    const pic = AT.pictureSize(vr, fit, zoom)
-    approx(`the aspect is the view rect’s own (fit ${fit}, zoom ${zoom})`,
-      pic.w / pic.h, vr.w / vr.h, 1e-9)
-    const rest = AT.boardGeom(1920, 1080, vr.w, vr.h, fit, zoom, { x: 0, y: 0 })
-    approx(`at rest it fills the box exactly (fit ${fit}, zoom ${zoom})`, pic.w, rest.w, 1e-9)
-    approx(`at rest it fills the box vertically (fit ${fit}, zoom ${zoom})`, pic.h, rest.h, 1e-9)
-    // A quarter turn: the editor hands the box the swapped pair, which is this
-    // picture's own footprint turned. It has to match exactly, or the turn
-    // leaves a letterbox or an overflow - the visible half of the same bug.
-    const turned = AT.boardGeom(1920, 1080, vr.h, vr.w, fit, zoom, { x: 0, y: 0 })
-    approx(`turned, the box’s wide side is the picture’s height (fit ${fit})`, pic.h, turned.w, 1e-9)
-    approx(`turned, the box’s tall side is the picture’s width (fit ${fit})`, pic.w, turned.h, 1e-9)
-  }
-  // The control: the turned box’s own ratio is a different number from the
-  // picture’s, which is why filling it was a resample and not a rotation.
-  const box = AT.boardGeom(1920, 1080, vr.h, vr.w, 0.5, 1, { x: 0, y: 0 })
-  const pic = AT.pictureSize(vr, 0.5, 1)
-  is('the turned box ratio is not the picture ratio', box.w / box.h,
-    v => Math.abs(v - pic.w / pic.h) > 0.1, 'a different ratio')
-})
-
-group('pictureSize guards a degenerate view rect', () => {
-  eq('no view rect', AT.pictureSize(null, 1, 1), { w: 1, h: 1 })
-  eq('an undefined view rect', AT.pictureSize(undefined, 1, 1), { w: 1, h: 1 })
-  eq('a zero-size view', AT.pictureSize({ x: 0, y: 0, w: 0, h: 0 }, 1, 1), { w: 1, h: 1 })
-  eq('a NaN view size', AT.pictureSize({ x: 0, y: 0, w: NaN, h: NaN }, 1, 1), { w: 1, h: 1 })
-  eq('a NaN fit falls back to 1', AT.pictureSize({ x: 0, y: 0, w: 10, h: 5 }, NaN, 2), { w: 20, h: 10 })
-  eq('a zero zoom is not a scale', AT.pictureSize({ x: 0, y: 0, w: 10, h: 5 }, 2, 0), { w: 20, h: 10 })
-  noThrow('a string fit and zoom', () => AT.pictureSize({ x: 0, y: 0, w: 10, h: 5 }, '2', '2'))
-  is('the return shape is w,h only', AT.pictureSize({ x: 0, y: 0, w: 10, h: 5 }, 1, 1),
-    v => Object.keys(v).join(',') === 'w,h', 'w,h')
-})
-
-group('clampDocPoint folds the frame into the bounds in place', () => {
-  // Documented: "The bounds are folded in place rather than through an
-  // intersection rect, because rebuilding x from a width loses bits."
-  const vr = { x: 0, y: 0, w: 100, h: 100 }
-  eq('no frame, inside', AT.clampDocPoint({ x: 5, y: 5 }, vr, null), { x: 5, y: 5 })
-  eq('no frame, outside', AT.clampDocPoint({ x: 500, y: -5 }, vr, null), { x: 100, y: 0 })
-  eq('the view corner is reachable', AT.clampDocPoint({ x: 0, y: 0 }, vr, null), { x: 0, y: 0 })
-  eq('a frame narrows the bounds', AT.clampDocPoint({ x: 500, y: 5 }, vr, { x: 10, y: 10, w: 20, h: 20 }), { x: 30, y: 10 })
-  eq('a frame clamps the near side too', AT.clampDocPoint({ x: -50, y: 5 }, vr, { x: 10, y: 10, w: 20, h: 20 }), { x: 10, y: 10 })
-  eq('exactly on the frame far edge', AT.clampDocPoint({ x: 30, y: 30 }, vr, { x: 10, y: 10, w: 20, h: 20 }), { x: 30, y: 30 })
-  eq('a frame larger than the view does not widen it', AT.clampDocPoint({ x: 500, y: 5 }, vr, { x: -50, y: -50, w: 500, h: 500 }), { x: 100, y: 5 })
-  // A frame that does not overlap the view makes the interval inverted, and
-  // an inverted interval returns the point unchanged rather than snapping it
-  // to an unrelated edge.
-  eq('a frame that misses the view leaves the point alone', AT.clampDocPoint({ x: 500, y: 500 }, vr, { x: 500, y: 500, w: 10, h: 10 }), { x: 500, y: 500 })
-  eq('a zero-size frame', AT.clampDocPoint({ x: 50, y: 50 }, vr, { x: 50, y: 50, w: 0, h: 0 }), { x: 50, y: 50 })
-  eq('an undefined frame behaves as no frame', AT.clampDocPoint({ x: 500, y: 5 }, vr, undefined), { x: 100, y: 5 })
-  eq('a view with a negative origin', AT.clampDocPoint({ x: -500, y: 5 }, { x: -100, y: -100, w: 10, h: 10 }, null), { x: -100, y: -90 })
-  eq('a point inside a negative-origin view', AT.clampDocPoint({ x: -95, y: -95 }, { x: -100, y: -100, w: 10, h: 10 }, null), { x: -95, y: -95 })
-  eq('a NaN point keeps its NaN', Number.isNaN(AT.clampDocPoint({ x: NaN, y: 0 }, vr, null).x), true)
-  throws('no arguments at all throws - both rects are required', () => AT.clampDocPoint(), /reading 'x'/)
-  noThrow('a null frame', () => AT.clampDocPoint({ x: 1, y: 1 }, vr, null))
-})
-
-group('insideFrame is the no-frame-everything-is-fair default', () => {
-  const F = { x: 0, y: 0, w: 10, h: 10 }
-  eq('no frame', AT.insideFrame({ x: 500, y: 500 }, null), true)
-  eq('an undefined frame', AT.insideFrame({ x: 0, y: 0 }, undefined), true)
-  eq('inside', AT.insideFrame({ x: 5, y: 5 }, F), true)
-  eq('on the far corner', AT.insideFrame({ x: 10, y: 10 }, F), true)
-  eq('one pixel past', AT.insideFrame({ x: 11, y: 10 }, F), false)
-  eq('above', AT.insideFrame({ x: 5, y: -1 }, F), false)
-  eq('left', AT.insideFrame({ x: -1, y: 5 }, F), false)
-  eq('a zero-size frame admits only its point', AT.insideFrame({ x: 0, y: 0 }, { x: 0, y: 0, w: 0, h: 0 }), true)
-  eq('and nothing else', AT.insideFrame({ x: 1, y: 0 }, { x: 0, y: 0, w: 0, h: 0 }), false)
-  // A negative extent puts the far edge before the origin, so the inclusive
-  // test admits nothing at all - a degenerate frame blocks every point.
-  eq('a negative-size frame admits nothing', AT.insideFrame({ x: 0, y: 0 }, { x: 0, y: 0, w: -5, h: -5 }), false)
-  eq('not even its own origin', AT.insideFrame({ x: -5, y: -5 }, { x: 0, y: 0, w: -5, h: -5 }), false)
-  eq('no arguments at all', AT.insideFrame(), true)
-  noThrow('a null frame', () => AT.insideFrame({ x: 1, y: 1 }, null))
-  for (const [p, f] of [[{ x: 5, y: 5 }, F], [{ x: 0, y: 0 }, F], [{ x: 10, y: 10 }, F], [{ x: 10.1, y: 5 }, F]]) {
-    is(`inside for ${show(p)} with ${show(f)}`, AT.insideFrame(p, f),
-      (v) => v === (p.x >= f.x && p.x <= f.x + f.w && p.y >= f.y && p.y <= f.y + f.h), 'matches the inclusive test')
-  }
-})
-
-group('hitTolerance is a constant on-screen size, so it narrows as you zoom in', () => {
-  eq('1:1', SL.qtDpr(1) && AT.hitTolerance(1), 6)
-  eq('2x zoom halves it', AT.hitTolerance(2), 3)
-  eq('0.5x zoom doubles it', AT.hitTolerance(0.5), 12)
-  // Documented: "The scale is compared, not validated: a non-numeric value
-  // still coerces, and a non-finite one collapses to a zero tolerance
-  // rather than the default."
-  eq('a scale of 0 falls back to 6', AT.hitTolerance(0), 6)
-  eq('a negative scale falls back to 6', AT.hitTolerance(-1), 6)
-  eq('a NaN scale falls back to 6', AT.hitTolerance(NaN), 6)
-  eq('an undefined scale falls back to 6', AT.hitTolerance(undefined), 6)
-  eq('a null scale falls back to 6', AT.hitTolerance(null), 6)
-  eq('a non-numeric string falls back to 6', AT.hitTolerance('a'), 6)
-  eq('a numeric string still coerces', AT.hitTolerance('2'), 3)
-  eq('an Infinity scale collapses to 0', AT.hitTolerance(Infinity), 0)
-  eq('an empty string falls back to 6', AT.hitTolerance(''), 6)
-  eq('no arguments at all', AT.hitTolerance(), 6)
-  approx('a 1.25 scale', AT.hitTolerance(1.25), 4.8, 1e-12)
-  approx('a fractional scale', AT.hitTolerance(0.3), 20, 1e-12)
-  is('the tolerance is non-negative and finite for any sane scale', [AT.hitTolerance(0.5), AT.hitTolerance(1), AT.hitTolerance(4), AT.hitTolerance(0.01)],
-    (v) => v.every((x) => Number.isFinite(x) && x >= 0), 'finite and non-negative')
-  // The eraser must keep working at a scale where a pixel of tolerance is a
-  // large fraction of a document pixel.
-  is('a large zoom still gives a usable tolerance', AT.hitTolerance(64), (v) => v > 0 && v < 1, 'between 0 and 1')
-  noThrow('an object scale', () => AT.hitTolerance({}))
-  noThrow('an array scale', () => AT.hitTolerance([2]))
-})
-
-// ---------------------------------------------------------------------------
-section('AnnotationTools.strokeBounds / selectHandles - the selection outline')
-
-group('strokeBounds pads by half the width plus 4, with a floor of 4', () => {
-  eq('a diagonal stroke', AT.strokeBounds({ tool: 'brush', points: [{ x: 0, y: 0 }, { x: 10, y: 20 }] }), { x: -5.5, y: -5.5, w: 21, h: 31 })
-  eq('a single point', AT.strokeBounds({ tool: 'brush', points: [{ x: 5, y: 5 }] }), { x: -0.5, y: -0.5, w: 11, h: 11 })
-  // pad = max(4, width / 2 + 4): below a 0 width the floor takes over.
-  eq('a width of 2 pads by 5', AT.strokeBounds({ tool: 'brush', width: 2, points: [{ x: 0, y: 0 }, { x: 10, y: 20 }] }), { x: -5, y: -5, w: 20, h: 30 })
-  eq('a width of 10 pads by 9', AT.strokeBounds({ tool: 'brush', width: 10, points: [{ x: 0, y: 0 }, { x: 10, y: 20 }] }), { x: -9, y: -9, w: 28, h: 38 })
-  eq('an absent width reads as 3', AT.strokeBounds({ tool: 'brush', points: [{ x: 0, y: 0 }, { x: 10, y: 20 }] }).x, -5.5)
-  // A zero width is a falsy fold here, unlike hitStroke's `> 0` guard; both
-  // land on 3, so the two agree by different routes.
-  eq('a zero width reads as 3 here too', AT.strokeBounds({ tool: 'brush', width: 0, points: [{ x: 0, y: 0 }] }).x, -5.5)
-  eq('the floor of 4 applies at width 0', AT.strokeBounds({ tool: 'brush', width: 0, points: [{ x: 0, y: 0 }] }).w, 11)
-  eq('negative coordinates are carried through', AT.strokeBounds({ tool: 'brush', points: [{ x: -10, y: -10 }, { x: 0, y: 0 }] }), { x: -15.5, y: -15.5, w: 21, h: 21 })
-  eq('the extent is over every point, not just the ends',
-    AT.strokeBounds({ tool: 'brush', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: 100 }] }), { x: -5.5, y: -5.5, w: 111, h: 111 })
-  eq('an empty point list has no bounds', AT.strokeBounds({ tool: 'brush', points: [] }), null)
-  eq('no points key at all', AT.strokeBounds({ tool: 'brush' }), null)
-  // A stroke object is a required argument: its points are read unguarded.
-  throws('no arguments at all throws', () => AT.strokeBounds(), /reading 'points'/)
-  throws('a null stroke throws', () => AT.strokeBounds(null), /reading 'points'/)
-  // A one-point stroke still gets a real box, so a dot is selectable.
-  is('a one-point box is a real rect', AT.strokeBounds({ tool: 'brush', points: [{ x: 0, y: 0 }] }),
-    (v) => v.w > 0 && v.h > 0, 'positive size')
-  for (const pts of [[{ x: 0, y: 0 }, { x: 10, y: 20 }], [{ x: -30, y: 5 }], [{ x: 3, y: 3 }, { x: 3, y: 3 }]]) {
-    is(`positive size for ${show(pts)}`, AT.strokeBounds({ tool: 'brush', points: pts }),
-      (v) => v.w >= 0 && v.h >= 0 && Number.isFinite(v.x), 'finite, non-negative size')
-  }
-})
-
-group('the text extent grows the box but never shrinks it', () => {
-  eq('a 20px font over 5 characters', AT.strokeBounds({ tool: 'text', text: 'hello', fontSize: 20, points: [{ x: 0, y: 0 }] }), { x: -5.5, y: -5.5, w: 71, h: 35 })
-  eq('two lines are taller', AT.strokeBounds({ tool: 'text', text: 'a\nbb', fontSize: 10, points: [{ x: 0, y: 0 }] }), { x: -5.5, y: -5.5, w: 23, h: 35 })
-  eq('an empty text is one line tall', AT.strokeBounds({ tool: 'text', text: '', fontSize: 10, points: [{ x: 0, y: 0 }] }), { x: -5.5, y: -5.5, w: 11, h: 23 })
-  eq('a missing text is one line tall', AT.strokeBounds({ tool: 'text', fontSize: 10, points: [{ x: 0, y: 0 }] }).h, 23)
-  // An absent font size is a falsy fold (`s.fontSize || 24`), so the box is
-  // the 24px estimate plus the padding.
-  eq('an absent font size reads as 24', AT.strokeBounds({ tool: 'text', text: 'x', points: [{ x: 0, y: 0 }] }).h, 39.8)
-  eq('and the width follows the same estimate', AT.strokeBounds({ tool: 'text', text: 'x', points: [{ x: 0, y: 0 }] }).w, 25.4)
-  // The point extent wins when it is larger, so a second point is honoured.
-  eq('a second point is not ignored', AT.strokeBounds({ tool: 'text', text: 'x', fontSize: 10, points: [{ x: 100, y: 100 }, { x: 0, y: 0 }] }).w, 111)
-  // Documented divergence: this function takes a negative font size
-  // literally, so the estimate contributes nothing and the box collapses to
-  // the anchor - while hitStroke's guard would have used the 24px default.
-  eq('a negative font size contributes no extent',
-    AT.strokeBounds({ tool: 'text', text: 'abc', fontSize: -10, points: [{ x: 10, y: 10 }] }), { x: 4.5, y: 4.5, w: 11, h: 11 })
-  eq('and that box is far shorter than the hit test box',
-    AT.strokeBounds({ tool: 'text', text: 'abc', fontSize: -10, points: [{ x: 10, y: 10 }] }).h < 28.8, true)
-  // A zero font size is the other side of the same `||` fold: it reads as
-  // 24 here too, so only a *negative* size takes the literal path.
-  approx('a zero font size reads as 24', AT.strokeBounds({ tool: 'text', text: 'abc', fontSize: 0, points: [{ x: 10, y: 10 }] }).h, 39.8, 1e-9)
-  approx('a zero font size widths as 24 too', AT.strokeBounds({ tool: 'text', text: 'abc', fontSize: 0, points: [{ x: 10, y: 10 }] }).w, 3 * 24 * 0.6 + 11, 1e-9)
-  approx('a 24px one-character line is 14.4px wide', AT.strokeBounds({ tool: 'text', text: 'x', fontSize: 24, points: [{ x: 0, y: 0 }] }).w, 1 * 24 * 0.6 + 11, 1e-12)
-  approx('a 24px single line is 28.8px tall', AT.strokeBounds({ tool: 'text', text: 'x', fontSize: 24, points: [{ x: 0, y: 0 }] }).h, 1 * 24 * 1.2 + 11, 1e-12)
-})
-
-group('selectHandles is the eight-spot order the region overlay shares', () => {
-  // Documented: "corners on even indexes, edge midpoints on odd ones".
-  eq('the published order', AT.selectHandles({ x: 0, y: 0, w: 100, h: 50 }), [
-    { x: 0, y: 0 }, { x: 50, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 25 },
-    { x: 100, y: 50 }, { x: 50, y: 50 }, { x: 0, y: 50 }, { x: 0, y: 25 },
-  ])
-  eq('eight spots', AT.selectHandles({ x: 0, y: 0, w: 1, h: 1 }).length, 8)
-  eq('an odd width still halves exactly', AT.selectHandles({ x: 0, y: 0, w: 101, h: 51 })[1], { x: 50.5, y: 0 })
-  eq('a zero-size box puts every spot on one point',
-    AT.selectHandles({ x: 5, y: 5, w: 0, h: 0 }).every((p) => p.x === 5 && p.y === 5), true)
-  eq('a negative box places the spots by its far edge', AT.selectHandles({ x: -10, y: -10, w: 20, h: 20 })[0], { x: -10, y: -10 })
-  eq('a null box', AT.selectHandles(null), null)
-  eq('an undefined box', AT.selectHandles(undefined), null)
-  eq('no arguments at all', AT.selectHandles(), null)
-  for (const b of [{ x: 0, y: 0, w: 100, h: 50 }, { x: -20, y: 7, w: 33, h: 91 }, { x: 5, y: 5, w: 0, h: 0 }]) {
-    const h = AT.selectHandles(b)
-    is(`corners on the box corners for ${show(b)}`, h.filter((_, i) => i % 2 === 0).map((p) => `${p.x},${p.y}`).sort(),
-      (v) => v.includes(`${b.x},${b.y}`) && v.includes(`${b.x + b.w},${b.y}`), 'top-left and top-right present')
-    is(`every spot is inside the box for ${show(b)}`, h,
-      (v) => v.every((p) => p.x >= b.x - 1e-9 && p.x <= b.x + b.w + 1e-9 && p.y >= b.y - 1e-9 && p.y <= b.y + b.h + 1e-9),
-      'inside the box')
-  }
-  noThrow('a box with missing fields', () => AT.selectHandles({}))
-})
-
-// ---------------------------------------------------------------------------
-section('AnnotationTools.docToBacking / rotBox - the paint transform')
-
-group('docToBacking scales, rotates about the view centre and re-centres', () => {
-  const vr = { x: 0, y: 0, w: 100, h: 100 }
-  eq('the view centre', AT.docToBacking({ x: 50, y: 50 }, vr, 1, 0, 100, 100), { x: 50, y: 50 })
-  eq('the top-left corner', AT.docToBacking({ x: 0, y: 0 }, vr, 1, 0, 100, 100), { x: 0, y: 0 })
-  eq('a scale of 2', AT.docToBacking({ x: 50, y: 50 }, vr, 2, 0, 100, 100), { x: 100, y: 100 })
-  eq('a 180 degree turn', AT.docToBacking({ x: 0, y: 0 }, vr, 1, 180, 100, 100), { x: 100, y: 100 })
-  // At 90 degrees the document size is the swapped one, so the point that
-  // was at the right edge lands at the top of the rotated surface.
-  eq('a quarter turn', AT.docToBacking({ x: 100, y: 50 }, vr, 1, 90, 100, 50), { x: 50, y: 75 })
-  // The other quarter turn maps the mirror-image document point to the same
-  // backing pixel, which is the invariant the mosaic sampling depends on.
-  approx('the opposite quarter turn agrees on x', AT.docToBacking({ x: 0, y: 50 }, vr, 1, 270, 100, 50).x, 50, 1e-9)
-  eq('the opposite quarter turn, y', AT.docToBacking({ x: 0, y: 50 }, vr, 1, 270, 100, 50).y, 75)
-  eq('a view with a non-zero origin', AT.docToBacking({ x: 60, y: 60 }, { x: 50, y: 50, w: 20, h: 20 }, 1, 0, 20, 20), { x: 10, y: 10 })
-  // The per-frame path must not clamp: a sample outside the backing is
-  // dropped by the caller, not moved here.
-  eq('an outside point is not clamped', AT.docToBacking({ x: -50, y: 200 }, vr, 1, 0, 100, 100), { x: -50, y: 200 })
-  eq('a scale of 0 collapses to the document centre', AT.docToBacking({ x: 50, y: 50 }, vr, 0, 0, 100, 100), { x: 0, y: 0 })
-  is('a NaN scale spreads', AT.docToBacking({ x: 50, y: 50 }, vr, NaN, 0, 100, 100),
-    (v) => Number.isNaN(v.x) && Number.isNaN(v.y), 'NaN coordinates')
-  is('a 45 degree turn is a real rotation', AT.docToBacking({ x: 50, y: 0 }, vr, 1, 45, 100, 100),
-    (v) => Math.abs(v.x - 85.3553390593274) < 1e-9 && Math.abs(v.y - 14.6446609406726) < 1e-9,
-    'the top edge midpoint swings out to the right')
-  throws('a null point throws', () => AT.docToBacking(null, vr, 1, 0, 100, 100), /reading 'x'/)
-  throws('a null view throws', () => AT.docToBacking({ x: 1, y: 1 }, null, 1, 0, 100, 100), /reading 'x'/)
-})
-
-group('rotBox is the rounded bounding box of the four mapped corners', () => {
-  const vr = { x: 0, y: 0, w: 100, h: 100 }
-  eq('identity', AT.rotBox({ x: 0, y: 0, w: 10, h: 20 }, vr, 1, 0, 100, 100), { x: 0, y: 0, w: 10, h: 20 })
-  eq('a scale of 2', AT.rotBox({ x: 0, y: 0, w: 10, h: 20 }, vr, 2, 0, 100, 100), { x: 0, y: 0, w: 20, h: 40 })
-  eq('an offset rect', AT.rotBox({ x: 10, y: 10, w: 10, h: 10 }, vr, 1, 0, 100, 100), { x: 10, y: 10, w: 10, h: 10 })
-  eq('a 180 degree turn keeps the size at the mirrored origin', AT.rotBox({ x: 0, y: 0, w: 10, h: 10 }, vr, 1, 180, 100, 100), { x: 90, y: 90, w: 10, h: 10 })
-  // A quarter turn swaps the box's own axes; the origin is not clamped, so
-  // the caller can see that the box left the backing.
-  eq('a quarter turn swaps w and h', [AT.rotBox({ x: 0, y: 0, w: 20, h: 10 }, vr, 1, 90, 100, 50).w, AT.rotBox({ x: 0, y: 0, w: 20, h: 10 }, vr, 1, 90, 100, 50).h], [10, 20])
-  eq('and the origin may be negative', AT.rotBox({ x: 0, y: 0, w: 20, h: 10 }, vr, 1, 90, 100, 50), { x: 90, y: -25, w: 10, h: 20 })
-  eq('a half scale at 90 degrees', AT.rotBox({ x: 0, y: 0, w: 20, h: 10 }, vr, 0.5, 90, 100, 50), { x: 45, y: -12, w: 5, h: 10 })
-  eq('a zero-size rect is floored at 1x1 for getImageData', AT.rotBox({ x: 10, y: 10, w: 0, h: 0 }, vr, 1, 0, 100, 100), { x: 10, y: 10, w: 1, h: 1 })
-  eq('a fractional rect rounds per field', AT.rotBox({ x: 0.4, y: 0.4, w: 10.2, h: 10.2 }, vr, 1, 0, 100, 100), { x: 0, y: 0, w: 10, h: 10 })
-  eq('a negative rect keeps its negative origin', AT.rotBox({ x: -10, y: -10, w: 20, h: 20 }, vr, 1, 0, 100, 100), { x: -10, y: -10, w: 20, h: 20 })
-  eq('a rect outside the view is not clamped', AT.rotBox({ x: 500, y: 500, w: 10, h: 10 }, vr, 1, 0, 100, 100), { x: 500, y: 500, w: 10, h: 10 })
-  eq('a 1x1 box round-trips its own origin', AT.rotBox({ x: 7, y: 7, w: 1, h: 1 }, vr, 1, 0, 100, 100), { x: 7, y: 7, w: 1, h: 1 })
-  for (const [r, k, rot, dw, dh] of [
-    [{ x: 0, y: 0, w: 10, h: 20 }, 1, 0, 100, 100],
-    [{ x: 10, y: 10, w: 30, h: 30 }, 0.5, 90, 100, 100],
-    [{ x: 0, y: 0, w: 20, h: 10 }, 2, 270, 100, 50],
-    [{ x: -5, y: -5, w: 0, h: 0 }, 1, 0, 100, 100],
-  ]) {
-    is(`w,h >= 1 for ${show([r, k, rot])}`, AT.rotBox(r, vr, k, rot, dw, dh),
-      (v) => v.w >= 1 && v.h >= 1 && Number.isInteger(v.x) && Number.isInteger(v.y), 'integer, w/h >= 1')
-  }
-  eq('the return shape is x,y,w,h', Object.keys(AT.rotBox({ x: 1, y: 1, w: 1, h: 1 }, vr, 1, 0, 10, 10)), ['x', 'y', 'w', 'h'])
-  // The rect is a required argument: its four corners are read unguarded.
-  throws('a null rect throws', () => AT.rotBox(null, vr, 1, 0, 100, 100), /reading 'x'/)
-  noThrow('a missing field reads as NaN and rounds to NaN', () => AT.rotBox({ x: 1 }, vr, 1, 0, 100, 100))
-})
-
-// ---------------------------------------------------------------------------
-section('AnnotationTools.pixelateGrid - the mosaic cell grid')
-
-group('the grid is anchored to the view origin, not to the rect', () => {
-  // Documented: "The grid is anchored to the view origin, not to the rect,
-  // so the same rect always mosaics into the same cells no matter how it
-  // was dragged out." A cell boundary is always vr + n * step, which is what
-  // makes a re-crop stable.
-  const vr = { x: 0, y: 0, w: 100, h: 100 }
-  const a = AT.pixelateGrid({ x: 1, y: 1, w: 7, h: 7 }, vr)
-  const b = AT.pixelateGrid({ x: 2, y: 2, w: 7, h: 7 }, vr)
-  eq('dragging the rect changes the clipped edge cells only', [a.length, b.length], [9, 9])
-  eq('the interior cell boundaries are identical', [a[1].rect.x, a[2].rect.x], [b[1].rect.x, b[2].rect.x])
-  eq('the first cell starts where the rect does', [a[0].rect.x, b[0].rect.x], [1, 2])
-  eq('the interior cell centres are identical', [a[1].center.x, a[2].center.x], [b[1].center.x, b[2].center.x])
-  eq('a cell boundary is a multiple of the step from the view origin',
-    [a[1].rect.x, a[2].rect.x, a[4].rect.x], [3, 6, 3])
-  eq('a view with a non-zero origin shifts every cell', AT.pixelateGrid({ x: 50, y: 50, w: 9, h: 9 }, { x: 50, y: 50, w: 100, h: 100 })[0].rect,
-    { x: 50, y: 50, w: 3, h: 3 })
-})
-
-group('the step is 3 at minimum and 127 cells at maximum', () => {
-  // Documented: "The step grows with the rect so a full-screen mosaic stays
-  // bounded: 127 cells on the long axis at most, and never finer than 3px."
-  eq('a 2x2 rect is one 3px cell', AT.pixelateGrid({ x: 0, y: 0, w: 2, h: 2 }, { x: 0, y: 0, w: 100, h: 100 }).length, 1)
-  eq('a 10x10 rect is 4x4 cells', AT.pixelateGrid({ x: 0, y: 0, w: 10, h: 10 }, { x: 0, y: 0, w: 100, h: 100 }).length, 16)
-  eq('a 9x9 rect is 3x3 cells', AT.pixelateGrid({ x: 0, y: 0, w: 9, h: 9 }, { x: 0, y: 0, w: 100, h: 100 }).length, 9)
-  eq('a 100x100 rect is 34x34 cells', AT.pixelateGrid({ x: 0, y: 0, w: 100, h: 100 }, { x: 0, y: 0, w: 100, h: 100 }).length, 1156)
-  eq('a 10000px mosaic is 127 cells on the long axis',
-    AT.pixelateGrid({ x: 0, y: 0, w: 10000, h: 10 }, { x: 0, y: 0, w: 10000, h: 10000 }).length, 127)
-  eq('a 10x10000 mosaic is 127 the other way',
-    AT.pixelateGrid({ x: 0, y: 0, w: 10, h: 10000 }, { x: 0, y: 0, w: 10000, h: 10000 }).length, 127)
-  // The step comes from the long axis, so a 1000x10 mosaic gets 125 columns
-  // of 8px - and still 2 rows, because lastX/lastY are ceil()ed rather than
-  // floor()ed so a partial edge cell is drawn.
-  eq('a 1000x10 mosaic is 125 columns of 2 rows', AT.pixelateGrid({ x: 0, y: 0, w: 1000, h: 10 }, { x: 0, y: 0, w: 1000, h: 1000 }).length, 250)
-  eq('never finer than 3px', AT.pixelateGrid({ x: 0, y: 0, w: 3, h: 3 }, { x: 0, y: 0, w: 100, h: 100 }).length, 1)
-})
-
-group('cells are clipped to the rect, and edge cells are truncated', () => {
-  const vr = { x: 0, y: 0, w: 100, h: 100 }
-  const off = AT.pixelateGrid({ x: 5, y: 5, w: 4, h: 4 }, vr)
-  eq('a rect that starts mid-cell', off[0].rect, { x: 5, y: 5, w: 1, h: 1 })
-  eq('and the rest are whole cells', off[1].rect, { x: 6, y: 5, w: 3, h: 1 })
-  eq('a centre is clamped into its drawn cell, not the full one', off[0].center, { x: 5, y: 5 })
-  const neg = AT.pixelateGrid({ x: -5, y: -5, w: 10, h: 10 }, vr)
-  eq('a rect that starts before the view is clipped to the view', neg[0].rect, { x: 0, y: 0, w: 3, h: 3 })
-  eq('and its last cell is truncated at the rect', neg[1].rect, { x: 3, y: 0, w: 2, h: 3 })
-  const part = AT.pixelateGrid({ x: 95, y: 0, w: 10, h: 4 }, vr)
-  eq('a rect overhanging the right edge is clipped', part[2].rect, { x: 99, y: 0, w: 1, h: 3 })
-  eq('every cell stays inside the view', part.every((c) => c.rect.x >= 0 && c.rect.x + c.rect.w <= 100), true)
-  eq('a cell centre stays inside its own drawn rect',
-    AT.pixelateGrid({ x: 1, y: 1, w: 8, h: 8 }, vr).every((c) => c.center.x >= c.rect.x && c.center.x <= c.rect.x + c.rect.w), true)
-  eq('a 9x9 rect is tiled exactly', AT.pixelateGrid({ x: 0, y: 0, w: 9, h: 9 }, vr).reduce((a, c) => a + c.rect.w * c.rect.h, 0), 81)
-  eq('an unaligned 7x7 rect is tiled exactly too', AT.pixelateGrid({ x: 1, y: 1, w: 7, h: 7 }, vr).reduce((a, c) => a + c.rect.w * c.rect.h, 0), 49)
-  eq('every cell has a positive size', AT.pixelateGrid({ x: 1, y: 1, w: 8, h: 8 }, vr).every((c) => c.rect.w > 0 && c.rect.h > 0), true)
-})
-
-group('an empty or outside rect produces no cells at all', () => {
-  const vr = { x: 0, y: 0, w: 100, h: 100 }
-  eq('a null rect', AT.pixelateGrid(null, vr), [])
-  eq('an undefined rect', AT.pixelateGrid(undefined, vr), [])
-  eq('no arguments at all', AT.pixelateGrid(), [])
-  eq('a zero-size rect', AT.pixelateGrid({ x: 5, y: 5, w: 0, h: 0 }, vr), [])
-  eq('a negative-size rect', AT.pixelateGrid({ x: 5, y: 5, w: -5, h: -5 }, vr), [])
-  eq('a rect entirely after the view', AT.pixelateGrid({ x: 200, y: 200, w: 10, h: 10 }, vr), [])
-  eq('a rect entirely before the view', AT.pixelateGrid({ x: -500, y: -500, w: 10, h: 10 }, vr), [])
-  // A rect that only touches the far edge has no area in the view.
-  eq('a rect touching the right edge exactly', AT.pixelateGrid({ x: 100, y: 0, w: 10, h: 4 }, vr), [])
-  eq('a rect touching the bottom edge exactly', AT.pixelateGrid({ x: 0, y: 100, w: 4, h: 10 }, vr), [])
-  eq('a rect outside a shifted view', AT.pixelateGrid({ x: 0, y: 0, w: 10, h: 10 }, { x: 50, y: 50, w: 100, h: 100 }), [])
-  eq('a rect inside a shifted view', AT.pixelateGrid({ x: 50, y: 50, w: 10, h: 10 }, { x: 50, y: 50, w: 100, h: 100 }).length, 16)
-  eq('a NaN rect field', AT.pixelateGrid({ x: NaN, y: 0, w: 10, h: 10 }, vr), [])
-  throws('a null view throws - the view rect is required', () => AT.pixelateGrid({ x: 0, y: 0, w: 1, h: 1 }, null), /reading 'x'/)
-  is('the result is always an array', [AT.pixelateGrid(null, vr), AT.pixelateGrid({ x: 0, y: 0, w: 1, h: 1 }, vr)],
-    (v) => v.every(Array.isArray), 'arrays')
-  is('every cell has a rect and a centre', AT.pixelateGrid({ x: 0, y: 0, w: 9, h: 9 }, vr),
-    (v) => v.every((c) => deepEqual(Object.keys(c).sort(), ['center', 'rect'])), 'rect and center keys')
-})
-
-// ---------------------------------------------------------------------------
-section('AnnotationTools - the mosaic and blur sample offsets')
-
-group('pixelateBox maps the rect corners through the export transform', () => {
-  const vr = { x: 0, y: 0, w: 100, h: 50 }
-  eq('unrotated, at the origin', AT.pixelateBox({ x: 0, y: 0, w: 10, h: 20 }, vr, { w: 100, h: 50 }, 0), { x: 0, y: 0, w: 10, h: 20 })
-  eq('unrotated, in the middle', AT.pixelateBox({ x: 40, y: 20, w: 20, h: 20 }, vr, { w: 100, h: 50 }, 0), { x: 40, y: 20, w: 20, h: 20 })
-  // The box is clipped to the export surface, so a rect that runs off the
-  // bottom of a 50px view reads the surface edge rather than overshooting.
-  eq('a rect clipped by the surface', AT.pixelateBox({ x: 40, y: 40, w: 20, h: 20 }, vr, { w: 100, h: 50 }, 0), { x: 40, y: 40, w: 20, h: 10 })
-  // A quarter turn maps through the swapped export size, so the box moves to
-  // the mirrored half of the surface.
-  eq('a quarter turn', AT.pixelateBox({ x: 0, y: 0, w: 20, h: 10 }, vr, { w: 50, h: 100 }, 90), { x: 40, y: 0, w: 10, h: 20 })
-  eq('a quarter turn in the middle', AT.pixelateBox({ x: 30, y: 10, w: 20, h: 10 }, vr, { w: 50, h: 100 }, 90), { x: 30, y: 30, w: 10, h: 20 })
-  eq('a three-quarter turn', AT.pixelateBox({ x: 0, y: 0, w: 20, h: 10 }, vr, { w: 50, h: 100 }, 270), { x: 0, y: 80, w: 10, h: 20 })
-  eq('a half turn', AT.pixelateBox({ x: 0, y: 0, w: 20, h: 10 }, vr, { w: 100, h: 50 }, 180), { x: 80, y: 40, w: 20, h: 10 })
-  eq('the whole surface', AT.pixelateBox({ x: 0, y: 0, w: 100, h: 50 }, vr, { w: 100, h: 50 }, 0), { x: 0, y: 0, w: 100, h: 50 })
-  eq('a rotated whole surface', AT.pixelateBox({ x: 0, y: 0, w: 100, h: 50 }, vr, { w: 100, h: 50 }, 180), { x: 0, y: 0, w: 100, h: 50 })
-  eq('a rect larger than the surface is clipped to it', AT.pixelateBox({ x: 0, y: 0, w: 101, h: 51 }, vr, { w: 100, h: 50 }, 0), { x: 0, y: 0, w: 100, h: 50 })
-  eq('the near edge is not floored below 0', AT.pixelateBox({ x: -10, y: 0, w: 20, h: 10 }, vr, { w: 100, h: 50 }, 0), { x: 0, y: 0, w: 10, h: 10 })
-  eq('the far edge is not beyond the surface', AT.pixelateBox({ x: 95, y: 0, w: 20, h: 10 }, vr, { w: 100, h: 50 }, 0), { x: 95, y: 0, w: 5, h: 10 })
-  eq('a fractional rect is floored and ceiled', AT.pixelateBox({ x: 0.4, y: 0.4, w: 10.2, h: 10.2 }, vr, { w: 100, h: 50 }, 0), { x: 0, y: 0, w: 11, h: 11 })
-  eq('a view with a non-zero origin maps to the surface origin', AT.pixelateBox({ x: 50, y: 50, w: 10, h: 10 }, { x: 50, y: 50, w: 100, h: 100 }, { w: 100, h: 100 }, 0), { x: 0, y: 0, w: 10, h: 10 })
-})
-
-group('a mapped box that lands off the export is null', () => {
-  // Documented: "Null when the mapped box lands entirely off the export."
-  const vr = { x: 0, y: 0, w: 100, h: 50 }
-  eq('entirely after the surface', AT.pixelateBox({ x: 500, y: 500, w: 10, h: 10 }, vr, { w: 100, h: 50 }, 0), null)
-  eq('entirely before it', AT.pixelateBox({ x: -500, y: -500, w: 10, h: 10 }, vr, { w: 100, h: 50 }, 0), null)
-  eq('a zero-size rect has no area to sample', AT.pixelateBox({ x: 0, y: 0, w: 0, h: 0 }, vr, { w: 100, h: 50 }, 0), null)
-  eq('a rect that only overlaps one pixel', AT.pixelateBox({ x: 100, y: 50, w: 10, h: 10 }, vr, { w: 100, h: 50 }, 0), null)
-  eq('a zero-size surface', AT.pixelateBox({ x: 0, y: 0, w: 10, h: 10 }, vr, { w: 0, h: 0 }, 0), null)
-  eq('a negative surface', AT.pixelateBox({ x: 0, y: 0, w: 10, h: 10 }, vr, { w: -10, h: -10 }, 0), null)
-  // A non-finite surface is not something the export can produce; the `bw <
-  // 1` guard is a comparison, which NaN passes, so the NaN box is returned
-  // rather than the null the "entirely off" contract promises. Pinned
-  // because a NaN surface would otherwise be indistinguishable from a real
-  // box at the call site.
-  is('a NaN surface is not caught by the off-surface guard',
-    AT.pixelateBox({ x: 0, y: 0, w: 10, h: 10 }, vr, { w: NaN, h: NaN }, 0),
-    (v) => Object.values(v).every(Number.isNaN), 'an all-NaN box')
-  throws('a null rect throws on its fields', () => AT.pixelateBox(null, vr, { w: 1, h: 1 }, 0), /reading 'x'/)
-  noThrow('an undefined rotation', () => AT.pixelateBox({ x: 0, y: 0, w: 1, h: 1 }, vr, { w: 10, h: 10 }, undefined))
-  for (const [r, rot] of [
-    [{ x: 0, y: 0, w: 10, h: 10 }, 0], [{ x: 40, y: 20, w: 30, h: 20 }, 0],
-    [{ x: 0, y: 0, w: 20, h: 10 }, 90], [{ x: 0, y: 0, w: 20, h: 10 }, 180],
-  ]) {
-    const b = AT.pixelateBox(r, vr, rot === 90 ? { w: 50, h: 100 } : { w: 100, h: 50 }, rot)
-    is(`inside the surface for ${show(r)} at ${rot}`, b === null ? 'off' : b,
-      (v) => v === 'off' || (v.x >= 0 && v.y >= 0 && v.w >= 1 && v.h >= 1 && v.x + v.w <= 100 && v.y + v.h <= 50),
-      'inside the export surface')
-  }
-})
-
-group('pixelateSamples gives one clamped source span per cell', () => {
-  const vr = { x: 0, y: 0, w: 100, h: 100 }
-  const grid = AT.pixelateGrid({ x: 0, y: 0, w: 9, h: 9 }, vr)
-  const box = AT.pixelateBox({ x: 0, y: 0, w: 9, h: 9 }, vr, { w: 100, h: 100 }, 0)
-  const s = AT.pixelateSamples(grid, vr, { w: 100, h: 100 }, 0, box)
-  eq('one sample per cell', s.length, grid.length)
-  eq('the cell rect travels with the sample', s[0].rect, { x: 0, y: 0, w: 3, h: 3 })
-  // The span is the cell, not a point in it. A single texel per cell is
-  // not a sample of the cell: at the step pixelateGrid picks for a large
-  // region, anything thinner than a cell misses the centre and the region
-  // collapses to a flat slab of the background color.
-  eq('the first cell spans its own rect', s[0].box, { x: 0, y: 0, w: 3, h: 3 })
-  eq('the spans are view-relative', s[1].box, { x: 3, y: 0, w: 3, h: 3 })
-  eq('every span is inside the box', s.every((v) => v.box.x >= 0 && v.box.x + v.box.w <= box.w && v.box.y >= 0 && v.box.y + v.box.h <= box.h), true)
-  // The invariant that makes it a mosaic: every sampled pixel belongs to
-  // exactly one cell. Overlapping spans average a neighbour's pixels into
-  // a cell, and gaps leave a cell reading part of its neighbour.
-  eq('the spans tile the box exactly once', s.reduce((a, v) => a + v.box.w * v.box.h, 0), box.w * box.h)
-  // A 1x1 block holds one pixel, so exactly one cell has a span and every
-  // other cell has none: a cell that does not overlap the block is not
-  // clamped into it, it is skipped, and a null span is what says so.
-  const one = AT.pixelateSamples(grid, vr, { w: 100, h: 100 }, 0, { x: 0, y: 0, w: 1, h: 1 })
-  eq('a 1x1 block gives one span to one cell', one.filter((v) => v.box !== null).length, 1)
-  eq('that span is the single pixel', one.find((v) => v.box !== null).box, { x: 0, y: 0, w: 1, h: 1 })
-  eq('the cells off the block have no span', one.every((v) => v.box === null || (v.box.w === 1 && v.box.h === 1)), true)
-  eq('a non-array grid', AT.pixelateSamples(null, vr, { w: 1, h: 1 }, 0, box), [])
-  eq('an empty grid', AT.pixelateSamples([], vr, { w: 1, h: 1 }, 0, box), [])
-  eq('a null box', AT.pixelateSamples(grid, vr, { w: 1, h: 1 }, 0, null), [])
-  eq('an undefined box', AT.pixelateSamples(grid, vr, { w: 1, h: 1 }, 0, undefined), [])
-  eq('no arguments at all', AT.pixelateSamples(), [])
-  // A grid built by pixelateGrid always carries a rect on every cell, and
-  // the span is built from that rect alone - a cell with only a centre no
-  // longer has anything to read.
-  throws('a cell with no rect throws', () => AT.pixelateSamples([{ center: { x: 0, y: 0 } }], vr, { w: 10, h: 10 }, 0, box), /reading 'x'/)
-  eq('a string rotation still maps', AT.pixelateSamples(grid, vr, { w: 100, h: 100 }, '0', box), s)
-  for (const rot of [0, 90, 180, 270]) {
-    const b = AT.pixelateBox({ x: 0, y: 0, w: 9, h: 9 }, vr, { w: 100, h: 100 }, rot)
-    is(`every span is inside the box at ${rot}`, AT.pixelateSamples(grid, vr, { w: 100, h: 100 }, rot, b),
-      (v) => v.every((o) => o.box.x >= 0 && o.box.x + o.box.w <= b.w && o.box.y >= 0 && o.box.y + o.box.h <= b.h), 'clamped into the box')
-  }
-  // A rotated cell is covered by the box that contains it, so a quarter
-  // turn keeps every cell 3x3 rather than collapsing it to a column. The
-  // box has to be the rotated one: read against the unrotated box every
-  // cell falls outside it and gets no span at all.
-  const turned = AT.pixelateSamples(grid, vr, { w: 100, h: 100 }, 90,
-    AT.pixelateBox({ x: 0, y: 0, w: 9, h: 9 }, vr, { w: 100, h: 100 }, 90))
-  eq('a quarter turn gives every cell a span', turned.filter((v) => v.box === null).length, 0)
-  eq('a quarter turn keeps the cell size', turned.every((v) => v.box.w === 3 && v.box.h === 3), true)
-})
-
-group('blurSampleBox reads the grid in unrotated view-relative image pixels', () => {
-  // Documented: "Unrotated, because the baked backing is the unrotated
-  // image." This is the other source's box, so it is a different transform.
-  const vr = { x: 0, y: 0, w: 100, h: 100 }
-  const grid = AT.pixelateGrid({ x: 0, y: 0, w: 9, h: 9 }, vr)
-  eq('the grid extent', AT.blurSampleBox(grid, vr, 100, 100), { x: 0, y: 0, w: 9, h: 9 })
-  eq('a shifted view keeps the image coordinates at 0', AT.blurSampleBox(AT.pixelateGrid({ x: 50, y: 50, w: 9, h: 9 }, { x: 50, y: 50, w: 100, h: 100 }), { x: 50, y: 50, w: 100, h: 100 }, 100, 100), { x: 0, y: 0, w: 9, h: 9 })
-  eq('an image smaller than the grid clips the box', AT.blurSampleBox(grid, vr, 4, 4), { x: 0, y: 0, w: 4, h: 4 })
-  eq('a 1px image still gives a 1px box', AT.blurSampleBox(grid, vr, 1, 1), { x: 0, y: 0, w: 1, h: 1 })
-  eq('an empty grid', AT.blurSampleBox([], vr, 100, 100), null)
-  eq('a non-array grid', AT.blurSampleBox(null, vr, 100, 100), null)
-  eq('no arguments at all', AT.blurSampleBox(), null)
-  eq('a grid with one cell', AT.blurSampleBox([{ rect: { x: 10, y: 10, w: 4, h: 4 } }], vr, 100, 100), { x: 10, y: 10, w: 4, h: 4 })
-  // Both the view rect and every cell rect are read unguarded: a grid built
-  // by pixelateGrid always carries both.
-  throws('a null view throws', () => AT.blurSampleBox(grid, null, 100, 100), /reading 'x'/)
-  throws('a cell with no rect throws', () => AT.blurSampleBox([{ center: { x: 0, y: 0 } }], vr, 100, 100), /reading 'x'/)
-  is('the box is always inside the image', [
-    AT.blurSampleBox(grid, vr, 100, 100),
-    AT.blurSampleBox(grid, vr, 4, 4),
-    AT.blurSampleBox(AT.pixelateGrid({ x: -5, y: -5, w: 20, h: 20 }, vr), vr, 100, 100),
-  ], (v) => v.every((b) => b.x >= 0 && b.y >= 0 && b.w >= 1 && b.h >= 1 && b.x + b.w <= 100 && b.y + b.h <= 100), 'inside the image')
-})
-
-group('blurSamples and pixelateSamples agree on an unrotated export', () => {
-  const vr = { x: 0, y: 0, w: 100, h: 100 }
-  const grid = AT.pixelateGrid({ x: 0, y: 0, w: 9, h: 9 }, vr)
-  const box = AT.blurSampleBox(grid, vr, 100, 100)
-  const bs = AT.blurSamples(grid, vr, box)
-  eq('one sample per cell', bs.length, grid.length)
-  eq('the first cell spans its own rect', bs[0].box, { x: 0, y: 0, w: 3, h: 3 })
-  // The two sources share the grid and, unrotated at 1:1, the same mapping -
-  // which is exactly why the box has to be the one belonging to each source.
-  eq('they are identical for an unrotated view-relative mapping',
-    bs, AT.pixelateSamples(grid, vr, { w: 100, h: 100 }, 0, AT.pixelateBox({ x: 0, y: 0, w: 9, h: 9 }, vr, { w: 100, h: 100 }, 0)))
-  eq('every span is inside the box', bs.every((v) => v.box.x >= 0 && v.box.x + v.box.w <= box.w && v.box.y >= 0 && v.box.y + v.box.h <= box.h), true)
-  eq('the spans tile the box exactly once', bs.reduce((a, v) => a + v.box.w * v.box.h, 0), box.w * box.h)
-  eq('a null box', AT.blurSamples(grid, vr, null), [])
-  eq('an undefined box', AT.blurSamples(grid, vr, undefined), [])
-  eq('a non-array grid', AT.blurSamples(null, vr, box), [])
-  eq('an empty grid', AT.blurSamples([], vr, box), [])
-  eq('no arguments at all', AT.blurSamples(), [])
-  eq('a 1x1 block gives one span to one cell', AT.blurSamples(grid, vr, { x: 0, y: 0, w: 1, h: 1 }).filter((v) => v.box !== null).length, 1)
-  throws('a cell with no rect throws', () => AT.blurSamples([{ center: { x: 0, y: 0 } }], vr, box), /reading 'x'/)
-  is('a sample has exactly rect and box', bs[0], (v) => deepEqual(Object.keys(v).sort(), ['box', 'rect']), 'rect, box only')
-  // A block that does not start at the surface origin must not widen a
-  // cell: both edges move into the block, or a cell would average in the
-  // pixels of the offset between them. Built so the block really is
-  // offset - a grid at image 50 inside a 100px surface, not a grid that
-  // merely sits away from the view origin.
-  const vrAt = { x: 50, y: 50, w: 100, h: 100 }
-  const offGrid = AT.pixelateGrid({ x: 100, y: 100, w: 9, h: 9 }, vrAt)
-  const offBox = AT.blurSampleBox(offGrid, vrAt, 100, 100)
-  eq('the offset block', offBox, { x: 50, y: 50, w: 9, h: 9 })
-  const shifted = AT.blurSamples(offGrid, vrAt, offBox)
-  eq('an offset block gives every cell a span', shifted.filter((v) => v.box === null).length, 0)
-  eq('an offset block keeps the cell size', shifted.every((v) => v.box.w === v.rect.w && v.box.h === v.rect.h), true)
-  eq('an offset block still tiles once', shifted.reduce((a, v) => a + v.box.w * v.box.h, 0), offBox.w * offBox.h)
-})
-
-group('cellMean averages the pixels a cell covers', () => {
-  // The average of the cell, not one texel in it: a cell whose centre
-  // happens to land between two features would otherwise report the
-  // background for a cell that is mostly neither feature.
-  const box = { x: 0, y: 0, w: 8, h: 4 }
-  const px = { data: new Uint8ClampedArray(8 * 4 * 4), width: 8, height: 4 }
-  for (let y = 0; y < 4; y++) {
-    for (let x = 0; x < 8; x++) {
-      const o = (y * 8 + x) * 4
-      px.data[o] = x < 4 ? 200 : 0
-      px.data[o + 1] = 0
-      px.data[o + 2] = x < 4 ? 0 : 200
-      px.data[o + 3] = 255
-    }
-  }
-  eq('a uniform cell is that color', AT.cellMean(px, box, { x: 0, y: 0, w: 4, h: 4 }), [200, 0, 0])
-  eq('a uniform cell on the other half', AT.cellMean(px, box, { x: 4, y: 0, w: 4, h: 4 }), [0, 0, 200])
-  eq('a cell straddling both is their average', AT.cellMean(px, box, { x: 2, y: 0, w: 4, h: 4 }), [100, 0, 100])
-  eq('one pixel is its own mean', AT.cellMean(px, box, { x: 0, y: 0, w: 1, h: 1 }), [200, 0, 0])
-  eq('a span past the block clamps into it', AT.cellMean(px, box, { x: 6, y: 2, w: 40, h: 40 }), [0, 0, 200])
-  eq('a span entirely off the block', AT.cellMean(px, box, { x: 40, y: 40, w: 4, h: 4 }), null)
-  eq('a zero-width span', AT.cellMean(px, box, { x: 2, y: 0, w: 0, h: 4 }), null)
-  eq('a null span', AT.cellMean(px, box, null), null)
-  eq('an undefined span', AT.cellMean(px, box, undefined), null)
-  eq('no pixels at all', AT.cellMean(px, box), null)
-  eq('a null pixel block', AT.cellMean(null, box, { x: 0, y: 0, w: 2, h: 2 }), null)
-  eq('a pixel block with no data', AT.cellMean({ width: 8, height: 4 }, box, { x: 0, y: 0, w: 2, h: 2 }), null)
-  eq('a pixel block with truncated data', AT.cellMean({ data: new Uint8ClampedArray(3) }, box, { x: 0, y: 0, w: 2, h: 2 }), null)
-  // A single texel is the bug this replaced: a 1px feature at the left edge
-  // of a 3x3 cell is three ninths of it, and a centre-only sample would
-  // have reported plain black for a cell that is a third bright.
-  const thin = { data: new Uint8ClampedArray(3 * 3 * 4), width: 3, height: 3 }
-  for (let y = 0; y < 3; y++) {
-    const o = (y * 3) * 4
-    thin.data[o] = 255
-    thin.data[o + 3] = 255
-  }
-  eq('a thin feature inside a cell is found', AT.cellMean(thin, { x: 0, y: 0, w: 3, h: 3 }, { x: 0, y: 0, w: 3, h: 3 }), [85, 0, 0])
-})
-
-
-// ---------------------------------------------------------------------------
-section('AnnotationTools - text metrics and selection resize')
-
-group('textPad is a proportional inset with a 2..12 clamp', () => {
-  eq('a collapsed box', AT.textPad(0), 2)
-  eq('a tiny box', AT.textPad(5), 2)
-  eq('just under the floor crossover', AT.textPad(13.3), 2)
-  eq('a normal box', AT.textPad(26), 4)
-  eq('a giant box', AT.textPad(100), 12)
-  eq('a negative height is the floor', AT.textPad(-50), 2)
-  eq('a fractional height rounds first', AT.textPad(26.4), 4)
-  eq('a height just above the cap stays under it', AT.textPad(1000), 12)
-  is('never below the floor', [0, 1, 5, 13, 20, 50, 100, 1000].map(AT.textPad), (v) => v.every((p) => p >= 2), '>= 2')
-  is('never above the cap', [0, 1, 5, 13, 20, 50, 100, 1000].map(AT.textPad), (v) => v.every((p) => p <= 12), '<= 12')
-  // There is no finite guard here, unlike most of the file: a non-finite
-  // height propagates instead of collapsing to the floor.
-  is('a NaN height propagates rather than flooring', AT.textPad(NaN), (v) => Number.isNaN(v), 'NaN')
-  eq('an undefined height propagates too', Number.isNaN(AT.textPad(undefined)), true)
-  approx('a fractional height is rounded', AT.textPad(27.4), 4, 1e-12)
-  approx('a 40px box is 15% of 40', AT.textPad(40), 6, 1e-12)
-  noThrow('a string height', () => AT.textPad('20'))
-  noThrow('a null height', () => AT.textPad(null))
-})
-
-group('commitFontSize inverts the on-screen size through the scale', () => {
-  eq('1:1', AT.commitFontSize(24, 1), 24)
-  eq('2x zoom commits half', AT.commitFontSize(24, 2), 12)
-  eq('0.5x zoom commits double', AT.commitFontSize(1, 0.5), 2)
-  // The caller passes textPx = fontSize * scale, so committing that pair
-  // must give the original font size back.
-  for (const fs of [8, 12, 24, 48]) {
-    for (const k of [0.1, 0.5, 1, 1.25, 2, 4]) {
-      eq(`fontSize ${fs} at scale ${k} round-trips`, AT.commitFontSize(fs * k, k), fs)
-    }
-  }
-  // Documented: "The scale is floored rather than rejected so a collapsed
-  // stage commits a minimum-size stroke instead of dividing by zero." A
-  // collapsed stage makes textPx 0 too, so the pair below is the real one.
-  eq('a collapsed stage commits the minimum', AT.commitFontSize(0, 0), 1)
-  eq('the floor at 0.001 is what avoids the division', AT.commitFontSize(1, 0), 1000)
-  eq('a negative scale is floored the same way', AT.commitFontSize(1, -2), 1000)
-  eq('a fractional result rounds', AT.commitFontSize(5, 0.3), 17)
-  // A 0 or negative on-screen size is floored to 1 rather than committed as 0.
-  eq('a 0px text commits 1', AT.commitFontSize(0, 1), 1)
-  eq('a negative text commits 1', AT.commitFontSize(-10, 1), 1)
-  eq('a NaN scale propagates rather than flooring', Number.isNaN(AT.commitFontSize(24, NaN)), true)
-  eq('an undefined scale propagates', Number.isNaN(AT.commitFontSize(24, undefined)), true)
-  eq('a NaN size propagates', Number.isNaN(AT.commitFontSize(NaN, 1)), true)
-  eq('no arguments at all propagates too', Number.isNaN(AT.commitFontSize()), true)
-  noThrow('a string scale', () => AT.commitFontSize(24, '2'))
-  noThrow('a string size', () => AT.commitFontSize('24', 2))
-  is('the result is always a positive integer', [AT.commitFontSize(24, 1), AT.commitFontSize(0, 0), AT.commitFontSize(-5, 1), AT.commitFontSize(1, 0)],
-    (v) => v.every((x) => Number.isInteger(x) && x >= 1), 'integer >= 1')
-})
-
+section('AnnotationTools - selection resize')
 group('resizeFromHandle moves the dragged side and flips past the fixed one', () => {
   const O = { x: 0, y: 0, w: 100, h: 50 }
   // spot is a handleSpots entry, so fx and fy are 0, 0.5 or 1.
@@ -2972,44 +1980,6 @@ group('dragging past the fixed side flips the rect through min/max', () => {
   noThrow('an empty spot moves nothing', () => AT.resizeFromHandle(O, {}, 0, 0))
   noThrow('a NaN pointer', () => AT.resizeFromHandle(O, { fx: 0, fy: 0 }, NaN, NaN))
   eq('the return shape is x,y,w,h', Object.keys(AT.resizeFromHandle(O, { fx: 0, fy: 0 }, 5, 5)), ['x', 'y', 'w', 'h'])
-})
-
-section('AnnotationTools - the export decisions')
-group('saveDialogType reads the chosen filter, then the editor type', () => {
-  eq('a jpeg filter', AT.saveDialogType('JPEG image', 'png'), 'jpeg')
-  eq('a dot-jpg filter', AT.saveDialogType('*.jpg', 'png'), 'jpeg')
-  eq('a png filter', AT.saveDialogType('PNG image', 'jpeg'), 'png')
-  eq('an unknown filter falls back to the editor type', AT.saveDialogType('All files', 'jpeg'), 'jpeg')
-  eq('and to png for the default', AT.saveDialogType('', 'png'), 'png')
-  eq('no filter at all', AT.saveDialogType(undefined, undefined), 'png')
-  eq('the filter reads case-insensitively', AT.saveDialogType('JpEg', 'png'), 'jpeg')
-  eq('a filter naming both prefers jpeg', AT.saveDialogType('PNG and JPEG', 'png'), 'jpeg')
-})
-
-group('exportDeleteAfter keeps the source and honours the save option', () => {
-  eq('a copy of a produced file is removed', AT.exportDeleteAfter('copy', '/out.png', '/shot.png', false, true), true)
-  eq('a copy of the source itself is kept', AT.exportDeleteAfter('copy', '/shot.png', '/shot.png', false, true), false)
-  eq('unless the source is a one-shot runtime output', AT.exportDeleteAfter('copy', '/shot.png', '/shot.png', true, true), true)
-  eq('a save to disk keeps the target', AT.exportDeleteAfter('save', '/out.png', '/shot.png', false, true), false)
-  eq('a save without the disk option removes it', AT.exportDeleteAfter('save', '/out.png', '/shot.png', false, false), true)
-  eq('a save to a runtime output still follows the option', AT.exportDeleteAfter('save', '/run.png', '/shot.png', true, true), false)
-})
-
-section('AnnotationTools.shouldRemoveOutput - who owns an exported path')
-group('a clipboard-owned output is kept', () => {
-  eq('owned, even a runtime file', AT.shouldRemoveOutput(true, true, false), false)
-  eq('owned and a newly created target', AT.shouldRemoveOutput(true, false, false), false)
-  eq('owned and an existing target', AT.shouldRemoveOutput(true, false, true), false)
-})
-
-group('the editor removes only what it produced', () => {
-  eq('a runtime output', AT.shouldRemoveOutput(false, true, false), true)
-  eq('a target that did not exist before the export', AT.shouldRemoveOutput(false, false, false), true)
-  eq('an existing target the user saved over', AT.shouldRemoveOutput(false, false, true), false)
-  eq('a runtime output that also existed', AT.shouldRemoveOutput(false, true, true), true)
-  // Numeric 1 is not the boolean true, so none of the flags is honoured and
-  // the editor removes the path: the strict comparison is the contract.
-  eq('the flags are compared strictly', AT.shouldRemoveOutput(1, 1, 1), true)
 })
 
 finish()

@@ -56,6 +56,7 @@ CapsChip 1.0 ui/CapsChip.qml
 LayerSurface 1.0 ui/LayerSurface.qml
 ScrimWindow 1.0 ui/ScrimWindow.qml
 ScrollBar 1.0 ui/ScrollBar.qml
+SliderRow 1.0 ui/SliderRow.qml
 BodyText 1.0 ui/BodyText.qml
 Button 1.0 ui/Button.qml
 Chip 1.0 ui/Chip.qml
@@ -80,6 +81,7 @@ GlassPill 1.0 ui/GlassPill.qml
 ContextMenu 1.0 ui/ContextMenu.qml
 Notice 1.0 ui/Notice.qml
 SoftShadow 1.0 ui/SoftShadow.qml
+ToolTip 1.0 ui/ToolTip.qml
 MenuOverlayShadow 1.0 ui/MenuOverlayShadow.qml
 ProgressBar 1.0 ui/ProgressBar.qml
 RowHeightProbe 1.0 ui/RowHeightProbe.qml
@@ -111,4 +113,5 @@ LiveMeter 1.0 ui/LiveMeter.qml
 FlashReveal 1.0 ui/FlashReveal.qml
 Vignette 1.0 ui/Vignette.qml
 LyricsPane 1.0 LyricsPane.qml
+LyricsEdgeEffect 1.0 LyricsEdgeEffect.qml
 UnitLease 1.0 runtime/UnitLease.qml

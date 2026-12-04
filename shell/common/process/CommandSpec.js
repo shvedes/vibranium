@@ -226,10 +226,10 @@ function templateWord(word) {
 // The fixed argv[0] vocabulary a helper-built command may carry: the
 // setsid/timeout wrapper pair, the file verbs the rm/cp/mkdir helpers
 // emit, the magick convert pipeline the capture paths drive, the sh
-// probe tails, and the realpath/stat identity probes. Everything else
+// probe tails, the realpath/stat identity probes, and image metadata. Everything else
 // resolves through an explicit absolute path at the call site or not at
 // all, so a helper can never be steered onto an arbitrary binary.
-const ALLOWED_ARGV0 = ["setsid", "timeout", "rm", "cp", "mkdir", "magick", "sh", "realpath", "stat"]
+const ALLOWED_ARGV0 = ["setsid", "timeout", "rm", "cp", "mkdir", "magick", "sh", "realpath", "stat", "mediainfo"]
 
 function isAllowedArgv0(name) {
   return ALLOWED_ARGV0.indexOf(String(name)) >= 0

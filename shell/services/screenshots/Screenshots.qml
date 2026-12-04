@@ -11,10 +11,10 @@ import qs.common
 import qs.services as Services
 import "../../common/capture/ShotLib.js" as ShotLib
 import "../../common/process/ProcControl.js" as ProcControl
+import "../../common/process/JobResult.js" as JobResult
 import "../../common/capture/RectMath.js" as RectMath
 import "../../common/text/UnitIpc.js" as UnitIpc
 import "../../common/text/StringUtils.js" as SU
-import "../../common/collections/EntryMap.js" as EntryMap
 
 // Headless capture protocol, IPC and state owner. A mode resolves its
 // target, grabs one physical frame, probes its decoded size, saves it
@@ -28,38 +28,29 @@ import "../../common/collections/EntryMap.js" as EntryMap
 // once, in the clipboard offer; neither is on the path that produces the
 // frame.
 //
-// The annotation surfaces are not ours: the region selector, the capture
-// picker, the native window selector and the editor are demanded on demand
-// through the neutral
-// AnnotationActions contract and owned by an on-demand controller, so
-// this file holds no annotation type and constructs no view. What crosses
-// the boundary is a request record and a request id, which is also the
-// identity every flow check below validates against.
+// The selection surfaces are not ours: the region selector, the capture
+// picker and the native window selector are demanded through the neutral
+// AnnotationActions contract and owned by an on-demand controller, so this
+// file holds no selection type and constructs no view. Annotation itself is
+// the Media Player's edit session, reached through the player facade and
+// answered by its noteSaved/noteCancelled callbacks.
 //
 // SPLIT MAP (one owner each, no behavior change): Flow (capture flow:
-// mode resolve, target screen, frame grab, attempts, _flow/_activeFlow
+// mode resolve, target screen, frame grab, attempts, _activeFlow
 // guards), Delivery (persist + offer: save, clipboard copy, daemon
-// toast, emit, crop), AnnotateBridge (annotation handoff: request
-// records + ids over the AnnotationActions contract, editor/picker
-// demand).
+// toast, emit, crop), AnnotateBridge (annotation handoff: the reserved
+// target and flow id, plus picker demand through AnnotationActions).
 Singleton {
   id: root
 
   readonly property string tag: "screenshots"
 
-  // Schema options, rev-captured so settings edits apply live.
-  readonly property string fileType: {
-    Settings.rev
-    const v = Settings.value("shell.screenshots.fileType")
-    return v === "jpeg" ? "jpeg" : "png"
-  }
+  readonly property string fileType:
+    Settings.value("shell.screenshots.fileType") === "jpeg" ? "jpeg" : "png"
   // Auto-annotate owns the only write: its Save must produce a file, so the
   // stored choice is ignored while it is on (the settings row is disabled).
-  // The stored save preference, independent of the annotator's forced save.
-  readonly property bool _saveSetting: {
-    const v = Settings.value("shell.screenshots.saveToDisk")
-    return Settings.rev >= 0 && v !== false
-  }
+  // The stored save preference, independent of auto-annotate's forced save.
+  readonly property bool _saveSetting: Settings.value("shell.screenshots.saveToDisk") !== false
   readonly property bool saveToDisk: root.autoAnnotate || root._saveSetting
   readonly property bool showNotification: Settings.value("shell.screenshots.showNotification") !== false
   // How long a completion toast lives. One number, because the action toast
@@ -80,26 +71,19 @@ Singleton {
   property var _queuedStart: null
   property var _activeDelivery: null
   property var _ownedPaths: []
-  property string _flow: ""
   property int _flowSeq: 0
   property int _activeFlow: 0
   // Token for the exclusive-surface claim the running flow holds, released
   // by _releaseFlow() and by Component.onDestruction.
   property var _claimToken: null
-  // True while the running flow asked to keep the screen as it stands, in
-  // which case it holds no claim and nothing it does dismisses an open
-  // overlay. Flow state rather than an argument because the stages that
-  // continue an already-claimed flow inherit it from the claim instead.
-  property bool _flowKeep: false
   // True from the window selector's request until the flow that grabbed its
   // frame is released. The privacy dots key off this so they cannot land in
   // a window shot; every other capture mode leaves them alone.
   property bool windowCaptureActive: false
-  // Annotation request ids (0 = no view). They are the only handle this
-  // service keeps on the annotation surfaces: the request record behind an
-  // id carries the screen and the job/flow identity each check needs, and
-  // releasing the id is what tears the view down.
-  property int _editorRequest: 0
+  // Picker, window and region request ids (0 = no view). They are the only
+  // handle this service keeps on the selection surfaces: the request record
+  // behind an id carries the screen and the job/flow identity each check
+  // needs, and releasing the id is what tears the view down.
   property int _pickerRequest: 0
   property int _windowRequest: 0
   property int _regionRequest: 0
@@ -112,7 +96,6 @@ Singleton {
   property var _cropJob: null
   property var _mkdirProcess: null
   property var _startupProcess: null
-  property var _sourceStatProcess: null
   // The waiting notify-send children behind the completion toasts, one per
   // toast. An array rather than one slot because a second capture gets its own
   // notification instead of replacing the first, so the earlier waiter is
@@ -122,31 +105,13 @@ Singleton {
   property var _copyProcesses: []
   property int _jobSeq: 0
   property int _activeJob: 0
-  property int _editorUid: -1
 
   onSessionLockedChanged: {
     if (sessionLocked) root._cancelActiveFlow("session-locked")
   }
 
-  // Per-stage wall clock. A capture is a sequence of asynchronous hops and
-  // each stage stamps itself on the way in. The marks are replaced wholesale
-  // rather than mutated so a capture that is cancelled mid-flight leaves
-  // nothing for the next one to read.
-  property var _marks: ({})
-  property double _t0: 0
-
-  function _mark(name) {
-    root._marks = EntryMap.withEntry(root._marks, name, Date.now())
-  }
-
-  function _armClock() {
-    root._t0 = Date.now()
-    root._marks = ({})
-  }
-
   // Raised when a capture completes (file path, "" when clipboard-only or
-  // when the annotator path saved over it). The annotation editor (spec
-  // 11) and any future bar module bind this.
+  // when the viewer path saved over it). Any future bar module binds this.
   signal captured(string path)
 
   // Last completed shot's path ("" before the first one).
@@ -225,7 +190,8 @@ Singleton {
         root._releaseFlow(flowId)
         return
       }
-      root._pendingPick.screen = current
+      if (root._pendingPick.screen !== current)
+        root._pendingPick = Object.assign({}, root._pendingPick, { screen: current })
     }
     if (root._regionRequest !== 0) {
       const request = Services.Tools.regionSpec(root._regionRequest)
@@ -245,7 +211,8 @@ Singleton {
         root._daemonNotify("Screenshot", "Screen disconnected")
         return
       }
-      root._liveRegion.screen = current
+      if (root._liveRegion.screen !== current)
+        root._liveRegion = Object.assign({}, root._liveRegion, { screen: current })
     }
     if (root._regionSeed !== null) {
       const current = root._matchingScreen(root._regionSeed.screen)
@@ -254,18 +221,8 @@ Singleton {
         root._daemonNotify("Screenshot", "Screen disconnected")
         return
       }
-      root._regionSeed.screen = current
-    }
-    if (root._editorRequest !== 0) {
-      const request = AnnotationActions.spec(root._editorRequest)
-      const current = request !== null ? root._matchingScreen(request.screen) : null
-      if (current === null) {
-        root._cancelActiveFlow("screen-disconnected")
-        return
-      }
-      if (current !== request.screen) {
-        AnnotationActions.retarget(root._editorRequest, current)
-      }
+      if (root._regionSeed.screen !== current)
+        root._regionSeed = Object.assign({}, root._regionSeed, { screen: current })
     }
     if (root._shotScreen !== null) {
       const current = root._matchingScreen(root._shotScreen)
@@ -441,11 +398,11 @@ Singleton {
   }
 
   // An external cropper, and deliberately so. The shell-native equivalent is
-  // a QImage-backed Canvas - AnnotationEditor's exportCanvas does exactly this
-  // on save, measured at 18ms against magick's 88ms here - but a Canvas only
-  // reaches onPaint inside a MAPPED window, and a region capture's window
-  // belongs to the annotation overlay, which the headless service cannot
-  // reach. Hosting the canvas in this file's own shotWin does not help either:
+  // a QImage-backed Canvas - the Media Player's export canvas uses exactly
+  // this on save - but a Canvas only reaches onPaint inside a MAPPED window,
+  // and a region capture's window belongs to the selection overlay, which
+  // the headless service cannot reach. Hosting the canvas in this file's own
+  // shotWin does not help either:
   // that window is only mapped for a fullscreen capture, which is the one mode
   // that never crops. So the cut stays a process until either the overlay
   // performs it (a contract change - the service hands it the rect and the
@@ -498,9 +455,8 @@ Singleton {
       root._deferAnnotate(job)
       return
     }
-    root._pendingAnnotate = null
     const delivery = {
-      mode: job.mode, path: job.path, prev: root.lastPath,
+      mode: job.mode, path: job.path,
       config: job.config, flowId: job.flowId,
       w: job.crop !== null && job.crop !== undefined
         ? (job.crop.w || 0) : (job.frameW || 0),
@@ -516,32 +472,16 @@ Singleton {
       () => root._failDelivery(delivery, "Clipboard image copy failed"))
   }
 
-  // The annotate step of a deferred capture: the temp stays owned by the
-  // pending record until the editor answers.
+  // A capture transfers its temp to the viewer handoff. The accepted
+  // document can stay open while subsequent captures own the screen.
   function _deferAnnotate(job) {
-    root._pendingAnnotate = {
-      temp: job.path, final: job.finalPath, prev: root.lastPath,
-      config: job.config, flowId: job.flowId, screen: job.screen
-    }
-    if (!root.annotate(job.path, job.flowId)) {
-      root._abortPendingAnnotate("Annotator unavailable")
-    }
-    gc()
+    root._forgetPath(job.path)
+    if (!root._openAnnotation(job.flowId, job.path, job.finalPath, job.path))
+      root._daemonNotify("Screenshot", "Media Player unavailable")
   }
 
-  // Deferred-annotation handshake (unique temp file, see _finishTail).
-  // Set only by a deferred tail; a direct annotate/save leaves it null so
-  // stray callbacks can never resurrect ancient paths.
-  property var _pendingAnnotate: null
-
-  // True while an annotator window is open. New capture flows are
-  // refused while set: overlapping a fresh capture onto an open editor
-  // clobbers _pendingAnnotate (leaking temps, confusing lastPath and
-  // the clipboard), stacks Exclusive overlays that fight for focus
-  // and configure, and interleaves logs beyond readability. Cleared
-  // by every editor exit, which all funnel through noteSaved /
-  // noteCancelled below.
-  property bool _editorOpen: false
+  property var _annotation: null
+  property var _annotationHandoff: null
 
   // One flow at a time, and the refusal is the interesting half: a second
   // capture keypress during a live flow is dropped here, which looks to a
@@ -554,24 +494,18 @@ Singleton {
   // because the shot window contributes nothing to what the compositor
   // hands back: transparent color, an empty input mask, no keyboard focus,
   // and a screencopy child at opacity 0.
-  function _claimFlow(kind, keepSurfaces) {
+  function _claimFlow(keepSurfaces) {
     if (root.sessionLocked) {
       root._daemonNotify("Screenshot", "Screenshots are unavailable while locked")
       return 0
     }
-    if (root._flow !== "") return 0
-    root._flowSeq++
-    root._activeFlow = root._flowSeq
-    root._flow = kind
-    root._flowKeep = keepSurfaces === true
-    if (!root._flowKeep) {
-      // `keepOnWorkspace`: an annotation in progress is a document, not a
-      // menu, so a workspace switch must not throw the capture away. Every
-      // other claimant is dismissed by the switch.
+    if (root._activeFlow !== 0) return 0
+    root._stopFocusProbe()
+    root._activeFlow = ++root._flowSeq
+    if (keepSurfaces !== true) {
       root._claimToken = SurfaceClaim.claim("screenshots", root._cancelActiveFlow, root,
         { keepOnWorkspace: true })
     }
-    root._armClock()
     return root._activeFlow
   }
 
@@ -584,13 +518,10 @@ Singleton {
     pickerUnmapTimer.stop()
     root._pickerUnmapFlow = 0
     root._pickerUnmapNamespace = ""
-    root._activeFlow = 0
-    root._flow = ""
-    root._flowKeep = false
-    SurfaceClaim.release(root._claimToken)
+    const token = root._claimToken
     root._claimToken = null
-    root._t0 = 0
-    root._marks = ({})
+    SurfaceClaim.release(token)
+    root._activeFlow = 0
   }
 
   // The set of files this flow owns and will delete. Reported at release so
@@ -629,15 +560,14 @@ Singleton {
     if (delivery === null || root._activeDelivery !== delivery) return
     if (delivery.flowId !== root._activeFlow) return
     root._activeDelivery = null
-    // A saved file is the user's and leaves this flow's ownership. A
-    // clipboard-only temp stays owned while the toast can still use it; the
-    // toast callback deletes it when it expires without an action.
-    if (delivery.config.saveToDisk) root._forgetPath(delivery.path)
+    // The delivery transfers a clipboard-only temp to its toast. A
+    // subsequent capture's teardown must not delete that toast's source.
+    root._forgetPath(delivery.path)
     if (delivery.config.showNotification) root._notifyDone(delivery)
-    root.lastPath = delivery.config.saveToDisk ? delivery.path : ""
-    root.captured(root.lastPath)
+    const path = delivery.config.saveToDisk ? delivery.path : ""
+    root.lastPath = path
     root._releaseFlow(delivery.flowId)
-    gc()
+    root.captured(path)
   }
 
   function _failDelivery(delivery, reason) {
@@ -651,27 +581,6 @@ Singleton {
     else root._removeJobPaths(delivery.path, "")
     root._daemonNotify("Screenshot", reason)
     root._releaseFlow(delivery.flowId)
-    gc()
-  }
-
-  function _abortPendingAnnotate(reason) {
-    const pending = root._pendingAnnotate
-    if (pending === null) return false
-    root._pendingAnnotate = null
-    // The deferred temp is discarded and lastPath rolls back, so the shot
-    // is gone even though a file was written.
-    if (pending.temp !== "") Exec.rm(pending.temp)
-    root._forgetPath(pending.temp)
-    root.lastPath = pending.prev
-    root._releaseFlow(pending.flowId)
-    if (reason !== "") root._daemonNotify("Screenshot", reason)
-    return true
-  }
-
-  function _abortSuppliedFlow(id) {
-    if (ShotLib.flowLive(Number(id) || 0, root._activeFlow)) {
-      root._cancelActiveFlow("abandoned-by-caller")
-    }
   }
 
   // SIGKILL to the process group, then the object. A child that outlives a
@@ -697,6 +606,11 @@ Singleton {
 
   function _cancelActiveFlow(reason) {
     const id = root._activeFlow
+    if (reason === "session-locked" || reason === "shutdown") {
+      root._queuedStart = null
+      root._stopFocusProbe()
+      root._cancelAnnotation()
+    }
     if (id === 0) return
     root._stopFlowTimers()
     root._activeJob = 0
@@ -712,36 +626,13 @@ Singleton {
       ProcControl.kill(root._mkdirProcess, "mkdir")
       root._mkdirProcess = null
     }
-    if (root._sourceStatProcess !== null) {
-      ProcControl.kill(root._sourceStatProcess, "sourceStat")
-      root._sourceStatProcess = null
-    }
+    ProcessRegistry.cancelOwner(root.tag + ":annotate-stat")
     const copies = root._copyProcesses.slice()
     root._copyProcesses = []
     for (let i = 0; i < copies.length; i++) ProcControl.kill(copies[i], "copy")
-    if (root._editorRequest !== 0) {
-      const request = root._editorRequest
-      root._editorRequest = 0
-      // The view goes before the bookkeeping: noteCancelled() forgets the
-      // request itself, and a forgotten request is no longer releasable,
-      // so a cancel that ran the bookkeeping first would leave an editor
-      // mapped with nothing tracking it.
-      AnnotationActions.close(request)
-      Registry.call("screenshots", "noteCancelled", root._editorUid)
-    }
-    if (root._pendingAnnotate !== null) {
-      const pending = root._pendingAnnotate
-      root._pendingAnnotate = null
-      Exec.rm(pending.temp)
-      root._forgetPath(pending.temp)
-      root.lastPath = pending.prev
-    }
     root._destroyPicker()
     root._destroyWindow()
-    if (root._regionRequest !== 0) {
-      Services.Tools.closeRegion(root._regionRequest)
-      root._regionRequest = 0
-    }
+    root._closeRegion(root._regionRequest)
     root._liveRegion = null
     root._pendingPick = null
     root._pendingCrop = null
@@ -754,80 +645,53 @@ Singleton {
     root._releaseFlow(id)
   }
 
-  // Editor callbacks through the Registry (the coupling stays
-  // service <- editor one-directional: the editor calls in, the service
-  // never calls out). Either way the deferred runtime temp is consumed
-  // and deleted: annotated saves keep the final file, everything else
-  // restores the previous shot. Either answer also drops the request: the
-  // editor closes itself from here, so the controller is told to abandon
-  // the tracking rather than to destroy a view that is already on its way
-  // out.
-  function _forgetEditorRequest() {
-    if (!ShotLib.requestLive(root._editorRequest, root._editorRequest)) return
-    AnnotationActions.abandon(root._editorRequest)
-    root._editorRequest = 0
+  function _takeAnnotation(id) {
+    if (root._annotationHandoff !== null && root._annotationHandoff.id === id) {
+      const session = root._annotationHandoff
+      root._annotationHandoff = null
+      return session
+    }
+    if (root._annotation === null || root._annotation.id !== id) return null
+    const session = root._annotation
+    root._annotation = null
+    return session
   }
 
-  // Whether `uid` is the editor answer this flow is still waiting for.
-  function _ownsEditorAnswer(uid) {
-    return Number(uid) === root._editorUid && root._editorUid >= 0
+  function _retireAnnotation(session, output) {
+    if (session.temp === "" || session.temp === output) return
+    const handoff = root._annotationHandoff
+    if (handoff !== null && handoff.path === session.temp) {
+      // Reopening the disposable source transfers it to the new document.
+      root._annotationHandoff = Object.assign({}, handoff, { temp: session.temp })
+      return
+    }
+    Exec.rm(session.temp)
   }
 
-  // The editor answered. Four outcomes, all of them transitions, and they
-  // are the difference between "the user has a screenshot" and "the user
-  // dismissed a dialog": a save with a path, a save with no path (the
-  // editor closed without writing), a save somewhere other than the path
-  // this flow reserved, and a cancel. Only the first publishes.
+  function _cancelAnnotation() {
+    const session = root._annotation
+    if (session === null) return
+    root._annotation = null
+    Registry.call("mediaPlayer", "cancelAnnotation", session.id)
+    root._retireAnnotation(session, "")
+  }
+
   function noteSaved(uid, path) {
-    if (!root._ownsEditorAnswer(uid)) return false
-    const p = String(path ?? "")
-    const pend = root._pendingAnnotate
-    root._pendingAnnotate = null
-    root._editorOpen = false
-    root._forgetEditorRequest()
-    root._editorUid = -1
-    if (pend !== null) {
-      Exec.rm(pend.temp)
-      root._forgetPath(pend.temp)
-    }
-    if (p === "") {
-      // An empty path is an editor that closed over its own Save As. The
-      // file was never written, so `lastPath` keeps whatever it was and no
-      // `captured` fires - the deferred temp is already gone.
-      root._releaseFlow(Number(uid))
-      return pend !== null
-    }
-    if (pend !== null && p !== pend.final) {
-      // Saved somewhere the flow did not reserve. The file exists and is
-      // the user's, so nothing is deleted; the flow still releases, because
-      // the reserved temp has been consumed and there is nothing left to
-      // wait for.
-      root._releaseFlow(Number(uid))
-      return false
-    }
-    root.lastPath = p
-    root.captured(p)
-    root._releaseFlow(Number(uid))
+    const session = root._takeAnnotation(Number(uid))
+    if (session === null) return false
+    const output = String(path ?? "")
+    root._retireAnnotation(session, output)
+    // Save As is an explicit choice of destination for the same document.
+    if (!output.startsWith("/")) return false
+    root.lastPath = output
+    root.captured(output)
     return true
   }
 
   function noteCancelled(uid) {
-    if (!root._ownsEditorAnswer(uid)) return false
-    const pend = root._pendingAnnotate
-    root._pendingAnnotate = null
-    root._editorOpen = false
-    root._forgetEditorRequest()
-    const flowId = Number(uid)
-    root._editorUid = -1
-    if (pend !== null) {
-      Exec.rm(pend.temp)
-      root._forgetPath(pend.temp)
-    }
-    // A discard is a user action, not a failure: the deferred temp is dropped
-    // and lastPath rolls back, which is the difference between "the user has a
-    // screenshot" and "the user dismissed a dialog".
-    root.lastPath = pend !== null ? pend.prev : root.lastPath
-    root._releaseFlow(flowId)
+    const session = root._takeAnnotation(Number(uid))
+    if (session === null) return false
+    root._retireAnnotation(session, "")
     return true
   }
 
@@ -946,18 +810,20 @@ Singleton {
   }
 
   function _destroyPicker() {
-    if (!ShotLib.requestLive(root._pickerRequest, root._pickerRequest)) return
-    AnnotationActions.close(root._pickerRequest)
+    const id = root._pickerRequest
+    if (id === 0) return
     root._pickerRequest = 0
+    AnnotationActions.close(id)
   }
 
   // The window selector is released the same way the picker is: the request
   // id is the only handle this service keeps, and closing it is what tears
   // the surface down.
   function _destroyWindow() {
-    if (!ShotLib.requestLive(root._windowRequest, root._windowRequest)) return
-    AnnotationActions.close(root._windowRequest)
+    const id = root._windowRequest
+    if (id === 0) return
     root._windowRequest = 0
+    AnnotationActions.close(id)
   }
 
   // The seed frame is on disk and the selector is opening over it. This is
@@ -989,7 +855,7 @@ Singleton {
     root._regionRequest = opened.id
   }
 
-  // Resolve one capture's delivery choices. `plain` suppresses the annotator,
+  // Resolve one capture's delivery choices. `plain` suppresses the annotation step,
   // `save` forces a disk file, and `copy` is accepted even though a capture is
   // always published to the clipboard. Everything else follows the stored
   // settings.
@@ -1019,6 +885,7 @@ Singleton {
     })
     if (!opened.ok) {
       root._activeJob = 0
+      root._daemonNotify("Screenshot", "Region selector unavailable")
       root._releaseFlow(root._activeFlow)
       return false
     }
@@ -1029,9 +896,6 @@ Singleton {
     root._regionRequest = opened.id
     return true
   }
-
-  // Editor instance sequence: pairs annotate() opens with editor requests.
-  property int _editorSeq: 0
 
   // The picker is a toggle, so a second call is a dismissal rather than a
   // second capture. The region selector is the same: either entry point
@@ -1065,7 +929,7 @@ Singleton {
       return true
     }
     if (root._debounced("picker")) return false
-    const flowId = root._claimFlow("picker")
+    const flowId = root._claimFlow()
     if (flowId === 0) return false
     const s = root._targetScreen()
     if (!s) {
@@ -1093,7 +957,6 @@ Singleton {
     if (id === root._pickerRequest) root._pickerOutcome(id, outcome)
     else if (id === root._windowRequest) root._windowOutcome(id, outcome)
     else if (id === root._regionRequest) root._regionOutcome(id, outcome)
-    else if (id === root._editorRequest) root._editorOutcome(id, outcome)
   }
 
   // A choice arms the next step rather than running it: the picker goes
@@ -1118,7 +981,6 @@ Singleton {
         root._releaseFlow(pending.flowId)
         return
       }
-      root._pendingAnnotate = null
       root._armShot(pending.screen, "window", true, null, source)
     }
   }
@@ -1155,6 +1017,11 @@ Singleton {
       const address = String(outcome.address ?? "")
       if (screen === null || screen === undefined || !root._screenValid(screen)
         || address === "" || flowId === 0) {
+        // The selector has already answered, so leaving it mapped would keep
+        // the flow claimed over a surface with nothing left to choose.
+        root._destroyPicker()
+        root._releaseFlow(flowId)
+        root._daemonNotify("Screenshot", "Selected window is unavailable")
         return
       }
       root._pendingPick = { mode: "window-shot", screen: screen, flowId: flowId, address: address }
@@ -1425,10 +1292,11 @@ Singleton {
     root._focusProbe = proc
     focusProbeWatchdog.restart()
     proc.exited.connect((code) => {
+      if (root._focusProbe !== proc) return
       focusProbeWatchdog.stop()
       const out = proc.stdout ? String(proc.stdout.text || "") : ""
+      root._focusProbe = null
       proc.destroy()
-      if (root._focusProbe === proc) root._focusProbe = null
       if (code !== 0) {
         root._daemonNotify("Screenshot", "Focused-window query failed")
         return
@@ -1437,11 +1305,10 @@ Singleton {
       try { info = JSON.parse(out) } catch (ignored) { info = null }
       const target = root._focusedWindowTargetFromIpc(info)
       if (target === null) {
+        root._daemonNotify("Screenshot", "No focused window")
         return
       }
-      // A different capture may have claimed the flow while the query ran.
-      if (root._flow !== "") return
-      const flowId = root._claimFlow("window", true)
+      const flowId = root._claimFlow(true)
       if (flowId === 0) return
       root._beginWindowShot(target.screen, flowId, target.rect, flags)
     })
@@ -1458,11 +1325,11 @@ Singleton {
       if (root._runtimeFailed) return false
       return root._queueStart(() => root.captureFocusedWindow(flags))
     }
-    if (root._flow !== "") return false
+    if (root._activeFlow !== 0) return false
     root._refreshWindowChoices()
     const target = root._focusedWindowTarget()
     if (target !== null) {
-      const flowId = root._claimFlow("window", true)
+      const flowId = root._claimFlow(true)
       if (flowId === 0) return false
       return root._beginWindowShot(target.screen, flowId, target.rect, flags)
     }
@@ -1477,7 +1344,7 @@ Singleton {
       if (root._runtimeFailed) return false
       return root._queueStart(() => root.openWindowSelect(screen))
     }
-    if (root._flow !== "") return false
+    if (root._activeFlow !== 0) return false
     const target = screen !== null && screen !== undefined ? screen : root._targetScreen()
     if (!root._screenValid(target)) return false
     // The compositor only refreshes a toplevel's geometry on demand. An IPC
@@ -1485,7 +1352,7 @@ Singleton {
     // workspace that has windows.
     root._refreshWindowChoices()
     if (root.windowChoices(target).state !== "select") return "no-window"
-    const flowId = root._claimFlow("window")
+    const flowId = root._claimFlow()
     if (flowId === 0) return false
     return root._openWindowPicker(target, flowId)
   }
@@ -1511,7 +1378,7 @@ Singleton {
     return true
   }
 
-  // Keep selector teardown ahead of screenshot delivery and the editor.
+  // Keep selector teardown ahead of screenshot delivery and annotation.
   function _windowOutcome(id, outcome) {
     if (id !== root._windowRequest) return
     const code = String(outcome.code)
@@ -1577,12 +1444,14 @@ Singleton {
     interval: root.focusProbeTimeoutMs
     repeat: false
     running: false
-    onTriggered: {
-      if (root._focusProbe !== null) {
-        ProcControl.kill(root._focusProbe, "focus probe")
-        root._focusProbe = null
-      }
-    }
+    onTriggered: root._stopFocusProbe()
+  }
+
+  function _stopFocusProbe() {
+    const proc = root._focusProbe
+    root._focusProbe = null
+    focusProbeWatchdog.stop()
+    ProcControl.kill(proc)
   }
 
   function _awaitPickerUnmap(flowId, namespace) {
@@ -1621,128 +1490,67 @@ Singleton {
     }
   }
 
-  // Open the annotator over a finished shot. File mode (path given) or
-  // last-shot mode (path empty). The editor is a fullscreen overlay, so
-  // it needs the target screen like the region selector does. Deferred
-  // captures hand it the final save path plus the disk flag; direct
-  // opens use Save As. One editor at a time: a second
-  // Exclusive overlay fights the first for focus and configure.
-  //
-  // The probe below is a child because Quickshell 0.3.1 has no stat
-  // primitive: `test -f && test -r` answers "is this a readable regular
-  // file" in one fork, and a non-zero exit here becomes the user's "Image
-  // not found" toast. A file that is present but unreadable also exits
-  // non-zero, which is why `readable` and not only the code are the
-  // answer - the two are different mistakes with the same symptom.
+  // Check a user-supplied path without reading its contents on the UI thread.
   function _statRegularFile(path, done) {
-    const argv = Exec.setsidTimeoutCmd(["sh", "-c",
-      "test -f \"$1\" && test -r \"$1\"", "sh", path], 2)
-    const proc = jobComp.createObject(root, { command: argv })
-    if (proc === null) {
-      done(false)
-      return
-    }
-    root._sourceStatProcess = proc
-    proc.exited.connect(code => {
-      if (root._sourceStatProcess !== proc) {
-        proc.destroy()
-        return
-      }
-      proc.destroy()
-      root._sourceStatProcess = null
-      done(code === 0)
+    const argv = ["sh", "-c", "test -f \"$1\" && test -r \"$1\"", "sh", path]
+    const job = ProcessRegistry.start(argv, root.tag + ":annotate-stat", {
+      timeoutMs: 2000,
+      onFinished: result => done(JobResult.succeeded(result)),
+      onFailed: () => done(false)
     })
-    proc.running = true
+    if (job === null) done(false)
   }
 
-  function _createEditor(target, flowId) {
-    const pend = root._pendingAnnotate
-    if (pend !== null && Number(pend.flowId) !== flowId) {
-      root._releaseFlow(flowId)
+  function _openAnnotation(id, path, savePath, temp) {
+    const session = { id: id, path: path, temp: temp }
+    root._annotationHandoff = session
+    // Release the capture before presenting the ordinary toplevel. Its
+    // answer is matched against the document ID, independent of newer captures.
+    root._releaseFlow(id)
+    let accepted = false
+    try {
+      const opened = Registry.call("mediaPlayer", "annotatePath", path, savePath, id)
+      accepted = opened?.state === "accepted"
+    } catch (e) {
+      console.warn("Screenshot annotation handoff failed", String(e))
+    }
+    if (accepted && root._annotation !== null && root._annotationHandoff !== null) {
+      const previous = root._annotation
+      root._annotation = null
+      root._retireAnnotation(previous, "")
+    }
+    const handoff = root._takeAnnotation(id)
+    if (handoff === null) return accepted
+    if (!accepted) {
+      root._retireAnnotation(handoff, "")
       return false
     }
-    const s = pend !== null ? pend.screen : root._targetScreen()
-    if (!root._screenValid(s)) {
-      root._releaseFlow(flowId)
-      return false
-    }
-    const direct = pend === null
-    const savePath = !direct && pend.temp === target ? pend.final : ""
-    const config = pend !== null ? pend.config : {
-      fileType: root.fileType, saveToDisk: true,
-      autoAnnotate: root.autoAnnotate, showNotification: root.showNotification
-    }
-    root._editorSeq++
-    const opened = AnnotationActions.request("editor", {
-      shotPath: target, savePath: savePath, saveToDisk: direct ? true : config.saveToDisk,
-      fileType: config.fileType, runtimeDir: root.runtimeDir, directSource: direct,
-      screen: s, flowId: flowId, showNotification: config.showNotification === true
-    })
-    if (!opened.ok) {
-      if (root._activeFlow === flowId) root._cancelActiveFlow("editor-unavailable")
-      else root._releaseFlow(flowId)
-      return false
-    }
-    root._editorRequest = opened.id
-    root._editorUid = flowId
-    root._editorOpen = true
+    root._annotation = handoff
     return true
   }
 
-  // The annotator entry point. Two shapes: a path (annotate this file) and
-  // no path (annotate the last shot). The path form runs two probes
-  // before the editor opens - a `FileView` read and then the child `test`
-  // - and both refusals report separately, because "the file is not
-  // there" and "the file is there and unreadable" produce the same toast
-  // and are different problems.
-  function annotate(path, existingFlow) {
+  function annotate(path, disposable = false) {
     if (!root._runtimeReady) {
-      if (root._runtimeFailed || Number(existingFlow) > 0) return false
-      return root._queueStart(() => root.annotate(path, existingFlow))
+      if (root._runtimeFailed) return false
+      return root._queueStart(() => root.annotate(path, disposable))
     }
-    if (root.sessionLocked) {
-      root._daemonNotify("Screenshot", "Screenshots are unavailable while locked")
-      root._abortSuppliedFlow(existingFlow)
-      return false
-    }
-    if (root._flow !== "" && Number(existingFlow) !== root._activeFlow) return false
-    const p = String(path === undefined ? "" : path)
-    const target = p !== "" ? p : root.lastPath
-    if (target === "") {
-      root._abortSuppliedFlow(existingFlow)
-      return false
-    }
-    if (p !== "" && !target.startsWith("/")) {
-      root._notifyError("Image path")
-      root._abortSuppliedFlow(existingFlow)
-      return false
-    }
-    if (p !== "") {
-      sourceProbe.path = ""
-      sourceProbe.path = target
-      const ok = sourceProbe.waitForJob()
-      if (!ok || !sourceProbe.loaded) {
-        sourceProbe.path = ""
-        root._notifyError("Image")
-        root._abortSuppliedFlow(existingFlow)
-        return false
-      }
-    }
-    const suppliedFlow = Number(existingFlow) || 0
-    const flowId = suppliedFlow > 0 ? suppliedFlow : root._claimFlow("editor")
-    if (flowId === 0 || root._activeFlow !== flowId) {
-      root._abortSuppliedFlow(suppliedFlow)
-      return false
-    }
-    if (p === "") return root._createEditor(target, flowId)
+    const target = String(path || root.lastPath)
+    if (!target.startsWith("/")) return false
+    const id = root._claimFlow(true)
+    if (id === 0) return false
+    const temp = disposable ? target : ""
+    if (temp !== "") root._ownPath(temp)
     root._statRegularFile(target, ok => {
-      if (flowId !== root._activeFlow) return
+      if (id !== root._activeFlow) return
+      if (temp !== "") root._forgetPath(temp)
       if (!ok) {
+        root._discardToastTemp(temp)
+        root._releaseFlow(id)
         root._notifyError("Image")
-        root._releaseFlow(flowId)
         return
       }
-      root._createEditor(target, flowId)
+      if (!root._openAnnotation(id, target, "", temp))
+        root._daemonNotify("Screenshot", "Media Player unavailable")
     })
     return true
   }
@@ -1764,7 +1572,7 @@ Singleton {
       return true
     }
     if (Number(existingFlow) === 0 && immediate !== true && root._debounced("region")) return false
-    const flowId = Number(existingFlow) > 0 ? Number(existingFlow) : root._claimFlow("region", keepSurfaces)
+    const flowId = Number(existingFlow) > 0 ? Number(existingFlow) : root._claimFlow(keepSurfaces)
     if (flowId === 0) return false
     const target = screen !== undefined && screen !== null ? screen : root._targetScreen()
     if (!root._screenValid(target)) {
@@ -1776,33 +1584,18 @@ Singleton {
     return true
   }
 
-  // A window closed from outside the editor's own save and cancel paths.
-  // The editor answers those through the Registry, so what is left here is
-  // the cancel half of the bookkeeping plus the release of the request.
-  function _editorOutcome(id, outcome) {
-    if (id !== root._editorRequest) return
-    if (String(outcome.code) !== "closed") return
-    Registry.call("screenshots", "noteCancelled", root._editorUid)
-    AnnotationActions.close(id)
-    root._editorRequest = 0
-  }
-
   function _discardRegionSeed() {
     const seed = root._regionSeed
     root._regionSeed = null
     if (seed !== null) root._removeJobPaths(seed.path, "")
   }
 
-  function _captureSeedRegion(x, y, w, h, seed, expectedJobId) {
-    if (seed === null) {
-      root._discardRegionSeed()
-      root._releaseFlow(root._activeFlow)
-      return false
-    }
+  function _captureSeedRegion(x, y, w, h, expectedJobId) {
+    const seed = root._regionSeed
+    if (seed === null) return false
     const flowId = Number(seed.flowId) || 0
     const jobId = Number(expectedJobId) || 0
-    if (root._regionSeed !== seed
-      || !ShotLib.jobLive(jobId, root._activeJob, flowId, root._activeFlow)) return false
+    if (!ShotLib.jobLive(jobId, root._activeJob, flowId, root._activeFlow)) return false
     if (w <= 1 || h <= 1) {
       // A click rather than a drag. `RectMath.clampRect` below floors a
       // sub-2px rect to 1x1, so the unclamped request is what tells "the
@@ -1851,10 +1644,10 @@ Singleton {
     }
   }
 
-  // The one place an annotation answer enters this file. The contract
+  // The one place a selector answer enters this file. The contract
   // fires it synchronously from the controller's own signal handler, so
   // the crop pipeline and the flow bookkeeping below still run on the tick
-  // the selector or the editor produced.
+  // the selector produced.
   Connections {
     target: AnnotationActions
 
@@ -1878,9 +1671,9 @@ Singleton {
   // Releasing the request is what tears the selector down, so every
   // terminal path ends here and none of them references a view.
   function _closeRegion(id) {
-    if (!ShotLib.requestLive(id, id)) return
+    if (!ShotLib.requestLive(id, root._regionRequest)) return
+    root._regionRequest = 0
     Services.Tools.closeRegion(id)
-    if (root._regionRequest === id) root._regionRequest = 0
   }
 
   function _regionOutcome(id, outcome) {
@@ -1937,7 +1730,7 @@ Singleton {
     const jobId = root._jobSeq
     root._activeJob = jobId
     root._ensureOutputDir(
-      () => root._captureSeedRegion(x, y, w, h, seed, jobId), seed.config.saveToDisk,
+      () => root._captureSeedRegion(x, y, w, h, jobId), seed.config.saveToDisk,
       seed.flowId, jobId, seed.screen)
   }
 
@@ -1983,7 +1776,7 @@ Singleton {
       return
     }
     root._ensureOutputDir(
-      () => root._captureSeedRegion(x, y, w, h, liveSeed, live.jobId),
+      () => root._captureSeedRegion(x, y, w, h, live.jobId),
       live.config.saveToDisk, live.flowId, live.jobId, live.screen)
   }
 
@@ -2077,7 +1870,7 @@ Singleton {
     const supplied = Number(existingFlow) || 0
     if (supplied > 0 && root._activeFlow !== supplied) return false
     if (supplied === 0 && immediate !== true && root._debounced("capture")) return false
-    const flowId = supplied > 0 ? supplied : root._claimFlow("capture", keepSurfaces)
+    const flowId = supplied > 0 ? supplied : root._claimFlow(keepSurfaces)
     if (flowId === 0) return false
     const targetScreen = screen !== undefined && screen !== null
       ? screen : root._targetScreen()
@@ -2085,7 +1878,6 @@ Singleton {
       root._releaseFlow(flowId)
       return false
     }
-    root._pendingAnnotate = null
     root._armShot(targetScreen, mode, immediate === true, flags)
     return true
   }
@@ -2252,9 +2044,8 @@ Singleton {
       root._pendingFinish = {
         win: win, mode: mode, url: url, jobId: jobId, flowId: flowId
       }
-      root._mark("decode")
-      win.frameProbe.source = url
       decodeTimer.restart()
+      win.frameProbe.source = url
     }, Qt.size(target.width, target.height))
     if (!grab) {
       // Refused synchronously: nothing was scheduled and the watchdog is
@@ -2326,7 +2117,6 @@ Singleton {
     const finalPath = defer && config.saveToDisk
       ? SU.joinPath(Paths.screenshotsDir, stem + "." + suffix) : ""
     return {
-      suffix: suffix, dir: dir, isSeed: isSeed, isRegion: isRegion,
       defer: defer, cropDst: cropDst, fullTemp: fullTemp,
       path: path, finalPath: finalPath
     }
@@ -2353,7 +2143,6 @@ Singleton {
     const fw = Math.round(probeImage.implicitWidth)
     const fh = Math.round(probeImage.implicitHeight)
     const pendingCrop = root._pendingCrop
-    const previousPath = root.lastPath
     // The ratio this window's logical pixels map onto the frame that was
     // just decoded, measured from the two. win.dpr is the monitor's
     // configured compositor scale, which is not the same number once Qt's
@@ -2375,7 +2164,7 @@ Singleton {
     const path = plan.path
     const finalPath = plan.finalPath
     // The save plan, before the write. The destination decides the rest of the
-    // flow - a deferred temp is consumed by the editor, a clipboard file is
+    // flow - a deferred temp is consumed by the viewer, a clipboard file is
     // deleted after the URI is published, and a seed is deleted when the
     // region is chosen or dismissed. `dpr` above is the measured ratio the
     // crop rect is mapped through.
@@ -2410,12 +2199,12 @@ Singleton {
         return
       }
       // The transition: the frame is on disk. Everything after it (crop,
-      // clipboard, editor) can still fail.
+      // clipboard, viewer) can still fail.
       root._finishTail({
         id: stem, jobId: jobId, win: win, mode: mode,
         path: path, crop: crop, cropTo: cropDst,
         defer: defer, finalPath: finalPath, frameW: fw, frameH: fh,
-        prev: previousPath, screen: screen, config: config, flowId: flowId
+        screen: screen, config: config, flowId: flowId
       })
     }, config.saveToDisk, flowId, jobId, screen)
   }
@@ -2479,8 +2268,10 @@ Singleton {
         action = proc.stdout ? String(proc.stdout.text || "").trim() : ""
       } catch (e) {}
       proc.destroy()
-      if (action === "annotate") root.annotate(path)
-      else if (action === "open") Exec.run(["xdg-open", path])
+      if (action === "annotate") {
+        if (!root.annotate(path, SU.isUnder(path, root.runtimeDir)))
+          root._discardToastTemp(path)
+      } else if (action === "open") Exec.run(["xdg-open", path])
       else root._discardToastTemp(path)
     })
     proc.running = true
@@ -2552,13 +2343,6 @@ Singleton {
     if (expectedJob > 0 && expectedJob !== root._activeJob) return
     root._stopFlowTimers()
     root._pendingCrop = null
-    if (root._pendingAnnotate !== null) {
-      const pending = root._pendingAnnotate
-      root._pendingAnnotate = null
-      Exec.rm(pending.temp)
-      root._forgetPath(pending.temp)
-      root.lastPath = pending.prev
-    }
     root._activeDelivery = null
     root._activeJob = 0
     root._releaseShot()
@@ -2573,14 +2357,9 @@ Singleton {
     root._daemonNotify("Screenshot", label + " not found")
   }
 
-  // ~/Pictures/Screenshots may not exist on first run (bash ran mkdir -p).
-  // Quickshell has no directory primitive; probe with FileView and create
-  // via mkdir -p exactly once per session when needed.
+  // The first save creates the output directory off the UI thread.
   property bool _dirChecked: false
 
-  // The first capture of a session pays for a directory probe and
-  // possibly a `mkdir`. Both are one-shot and cached in `_dirChecked`, so
-  // every later capture avoids that cost.
   function _ensureOutputDir(cb, saveToDisk, expectedFlow, expectedJob, expectedScreen) {
     const needed = saveToDisk === undefined ? root.saveToDisk : saveToDisk
     const requestedFlow = Number(expectedFlow) || 0
@@ -2588,18 +2367,7 @@ Singleton {
     const flowId = requestedFlow > 0 ? requestedFlow : Number(root._activeFlow) || 0
     const jobId = requestedJob > 0 ? requestedJob : Number(root._activeJob) || 0
     const screen = expectedScreen !== undefined ? expectedScreen : null
-    if (!needed) {
-      cb()
-      return
-    }
-    if (root._dirChecked) {
-      cb()
-      return
-    }
-    dirProbe.path = Paths.screenshotsDir
-    dirProbe.waitForJob()
-    if (dirProbe.loaded) {
-      root._dirChecked = true
+    if (!needed || root._dirChecked) {
       cb()
       return
     }
@@ -2639,20 +2407,6 @@ Singleton {
     proc.running = true
   }
 
-  FileView {
-    id: sourceProbe
-
-    path: ""
-    printErrors: false
-  }
-
-  FileView {
-    id: dirProbe
-
-    path: ""
-    printErrors: false
-  }
-
   // One process template for every one-shot job this service runs. The exit
   // code is the answer, so each createObject call gets its own Process and
   // there is no reason to declare the same wrapper six times.
@@ -2673,7 +2427,7 @@ Singleton {
       return UnitIpc.help("screenshots", "Screenshots", "Manage screenshots & annotations", [
         { name: "capture", usage: " [plain] [copy] [save] screen|region|window [current]", help: "capture the active screen, a picked region, or a window; current skips the selector" },
         { name: "picker", help: "choose region, screen or window" },
-        { name: "annotate", help: "(path) open the annotation editor" },
+        { name: "annotate", help: "(path) open the Media Player for annotation" },
         { name: "last", help: "pathname of the last capture" },
       ], command)
     }
@@ -2681,7 +2435,7 @@ Singleton {
     function status(): string {
       return JSON.stringify({
         unit: "screenshots",
-        busy: root._flow !== "" || root._queuedStart !== null,
+        busy: root._activeFlow !== 0 || root._queuedStart !== null,
         fileType: root.fileType,
         lastPath: root.lastPath
       })

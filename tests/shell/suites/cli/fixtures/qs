@@ -316,16 +316,16 @@ if mode == "golden-app-mixer":
     }, {"kind": "help"}))
 if mode == "golden-app-viewer":
     sys.exit(data({
-        "path": ["app", "call", "imageViewer"], "usage": "vb-shell app call imageViewer",
-        "summary": "A simple, Vibranium-native image viewer",
+        "path": ["app", "call", "mediaPlayer"], "usage": "vb-shell app call mediaPlayer",
+        "summary": "A simple, Vibranium-native media player and editor",
         "arguments": [], "options": [],
         "commands": [
-            {"usage": "openPath <PATH>", "summary": "Open an image in <PATH>"},
-            {"usage": "status", "summary": "ImageViewer status"},
+            {"usage": "openPath [<PATH>]", "summary": "Open a media file in <PATH>"},
+            {"usage": "status", "summary": "Media Player status"},
         ],
         "output": None, "notes": [],
-        "examples": ["vb-shell app call imageViewer openPath /home/user/Pictures/my-image.png",
-                     "vb-shell app call imageViewer status"]
+        "examples": ["vb-shell app call mediaPlayer openPath /home/user/Pictures/my-image.png",
+                     "vb-shell app call mediaPlayer status"]
     }, {"kind": "help"}))
 if mode == "instant-help":
     desc = {
