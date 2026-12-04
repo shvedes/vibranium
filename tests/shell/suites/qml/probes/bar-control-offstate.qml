@@ -62,6 +62,19 @@ Item {
     kv("show.clear", code(["bar", "show"]))
     kv("show.state", data(["bar", "status"]).hidden)
 
+    // A transient hide is not a disabled bar: the master switch stays on while
+    // the neutral layout's visibility flag goes off. Consumers that reserve
+    // space read barVisible; the ones choosing a side read barEnabled.
+    Settings.setOption("shell.statusbar.enabled", true)
+    kv("layout.enabledOn", DesktopLayoutState.barEnabled)
+    kv("layout.visibleOn", DesktopLayoutState.barVisible)
+    kv("hide.enabled.set", code(["bar", "hide"]))
+    kv("layout.enabledHidden", DesktopLayoutState.barEnabled)
+    kv("layout.visibleHidden", DesktopLayoutState.barVisible)
+    kv("show.enabled.clear", code(["bar", "show"]))
+    kv("layout.visibleShown", DesktopLayoutState.barVisible)
+    Settings.setOption("shell.statusbar.enabled", false)
+
     // Live operations report unavailable instead of creating UI.
     kv("island.unavailable", code(["bar", "module", "clock", "island", "is-open"]))
     kv("trigger.unavailable", code(["bar", "module", "nowPlaying", "trigger", "flashTrack"]))

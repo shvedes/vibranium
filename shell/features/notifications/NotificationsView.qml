@@ -83,9 +83,11 @@ LayerSurface {
   // that most notifications spent a line on nothing.
   readonly property real cardWidth: Range.clamp(win.width - 2 * win.margin, 200, 330)
 
-  // Vertical dock. The bar's height is reserved only when the bar is actually
-  // on the side the pile chose: "follow statusbar" always is, and an explicit
-  // corner is when it names the bar's side. A corner on the opposite side gets
+  // Vertical dock. The bar's height is reserved only when the bar is both
+  // actually on screen and on the side the pile chose: "follow statusbar"
+  // always is, and an explicit corner is when it names the bar's side. A
+  // transient IPC hide makes barVisible false, so the pile drops the reserved
+  // band without changing sides. A corner on the opposite side gets
   // just the margin - reserving the bar there left a bar-sized empty band
   // between the cards and the screen edge. The two insets are written as one
   // question rather than two, so the pile cannot end up docked to the top while
@@ -99,7 +101,7 @@ LayerSurface {
   // edge with the pile but not its column. Not held until the island closes -
   // shifted past it - and following resizes live, because the edge below is
   // plain data republished on every park.
-  readonly property bool barOnPileSide: DesktopLayoutState.barEnabled
+  readonly property bool barOnPileSide: DesktopLayoutState.barVisible
     && DesktopLayoutState.barPosition === (Notifications.atTop ? "top" : "bottom")
   readonly property real barDock: (win.barOnPileSide ? DesktopLayoutState.barHeight : 0) + win.margin
   // The island host serving this screen, if any: one IslandHost per bar
@@ -147,6 +149,30 @@ LayerSurface {
     ? win.margin
     : NotificationsLib.pileDock(win.barDock, win.islandSharing && !Notifications.atTop, win.islandEdge, win.margin)
 
+  // Animated copies of the dock insets. `topInset` and `bottomInset` remain the
+  // settled targets the input mask reads; these feed the pile's y so a live bar
+  // hide/show slides the whole box instead of snapping it. The construction
+  // pass must not animate the first binding into place.
+  property bool _dockSettled: false
+  property real _topInset: win.topInset
+  property real _bottomInset: win.bottomInset
+  Behavior on _topInset {
+    enabled: win._dockSettled && !Notifications.snapReflow
+      && Notifications.animationsEnabled
+    Glide {
+      duration: Notifications.motionMs
+      easing.type: Notifications.motionEasing
+    }
+  }
+  Behavior on _bottomInset {
+    enabled: win._dockSettled && !Notifications.snapReflow
+      && Notifications.animationsEnabled
+    Glide {
+      duration: Notifications.motionMs
+      easing.type: Notifications.motionEasing
+    }
+  }
+
   // The pile's box, not a Column of cards. A Column would lay the cards out,
   // and a Column assigns y itself: its Behavior never sees that assignment and
   // it re-asserts it on every polish, so the slide the requirement asks for
@@ -183,7 +209,9 @@ LayerSurface {
     // `height` rather than against `pileHeight()` again. That is what makes the
     // bar edge the box's bottom edge at every frame rather than only once the
     // pile has stopped moving: `y + height` reduces to `win.height -
-    // bottomInset`, which no animation state can change. Written the other way -
+    // _bottomInset`, which the height animation cannot change; the inset glide
+    // is the one motion that moves the edge, and that is the dock change
+    // itself. Written the other way -
     // two bindings each naming `pileHeight()`, one on `y` and one on `height` -
     // the sum only holds while both animations are in step from a settled
     // start, and a pile that is still moving when a new card lands breaks that:
@@ -191,7 +219,11 @@ LayerSurface {
     // drifted the edge through 410.8, 575.7 and 694.3 on its way back to 860,
     // which left the whole pile floating clear of the bar for the best part of
     // a second.
-    y: Notifications.atTop ? win.topInset : win.height - win.bottomInset - height
+    //
+    // The insets are the animated copies above, so a live bar hide/show glides
+    // the whole box. The input mask keeps reading the settled targets, so its
+    // region is posted once per dock change rather than on every frame.
+    y: Notifications.atTop ? win._topInset : win.height - win._bottomInset - height
 
     // The height glides with the cards so a bottom-docked pile grows upward
     // out of the bar instead of snapping. `y` is still the bar edge minus this
@@ -312,7 +344,10 @@ LayerSurface {
   property var applied: []
 
   onPileChanged: win.syncRows()
-  Component.onCompleted: win.syncRows()
+  Component.onCompleted: {
+    win.syncRows()
+    win._dockSettled = true
+  }
 
   // Input only over the cards. An empty region while the pile is down, which
   // is the same answer a window with no mask gives for a surface nothing is

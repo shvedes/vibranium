@@ -13,14 +13,20 @@ Singleton {
   // path. No boot module is imported here.
   property var milestoneObserver: null
 
+  // `enabled` is the persistent master switch; `visible` is the bar actually
+  // on screen (enabled and not transiently hidden through IPC). Consumers that
+  // reserve space ask `barVisible`; consumers that only choose a side can keep
+  // following `barEnabled` while the bar is hidden.
   property var _barLayout: ({
     owner: null,
     enabled: false,
+    visible: false,
     position: "top",
     height: 0
   })
 
   readonly property bool barEnabled: root._barLayout.enabled
+  readonly property bool barVisible: root._barLayout.visible
   readonly property string barPosition: root._barLayout.position
   readonly property real barHeight: root._barLayout.height
   readonly property bool wallpaperEnabled: Settings.ready && Settings.wallpaperEnabled
@@ -266,10 +272,16 @@ Singleton {
   // dependency change - so the call arrives two or three times for one
   // state, and a caller that cannot tell the difference prints its own line
   // two or three times.
-  function publishBarLayout(owner, enabled, position, height): bool {
+  // `enabled` is the persistent switch; `visible` says the surface is
+  // actually on screen. A transient hide changes only the second, and both are
+  // published so a consumer can drop the bar's reserved space without losing
+  // which edge the bar is docked to.
+  function publishBarLayout(owner, enabled, visible, position, height): bool {
     if (owner === null || owner === undefined) return false
     if (root._barLayout.owner !== null && root._barLayout.owner !== owner) return false
 
+    const nextEnabled = Boolean(enabled)
+    const nextVisible = nextEnabled && Boolean(visible)
     const nextPosition = String(position)
     if (nextPosition === "") return false
     const nextHeight = Number(height)
@@ -280,12 +292,14 @@ Singleton {
     // re-evaluate.
     const prev = root._barLayout
     const changed = prev.owner !== owner
-      || prev.enabled !== Boolean(enabled)
+      || prev.enabled !== nextEnabled
+      || prev.visible !== nextVisible
       || prev.position !== nextPosition
       || prev.height !== nextHeight
     root._barLayout = {
       owner: owner,
-      enabled: Boolean(enabled),
+      enabled: nextEnabled,
+      visible: nextVisible,
       position: nextPosition,
       height: nextHeight
     }
@@ -303,12 +317,14 @@ Singleton {
     // moment this prints. The shell announcing its own bookkeeping is not an
     // event a reader can act on.
     Log.debug("bar layout published by " + root._ownerName(owner) + ": "
-      + (Boolean(enabled) ? "on" : "off") + " at " + nextPosition + ", "
+      + (nextEnabled ? "enabled" : "disabled") + ", "
+      + (nextVisible ? "visible" : "hidden") + " at " + nextPosition + ", "
       + nextHeight + "px")
     // The half of the transition the line above cannot carry: a position is
     // only a change if the reader knows where it came from.
     Log.debug("bar layout was " + root._ownerName(prev.owner) + ": "
-      + (prev.enabled ? "on" : "off") + " at " + prev.position + ", "
+      + (prev.enabled ? "enabled" : "disabled") + ", "
+      + (prev.visible ? "visible" : "hidden") + " at " + prev.position + ", "
       + prev.height + "px")
     return true  // changed: the only path that reaches here after a write
   }
@@ -320,6 +336,7 @@ Singleton {
     root._barLayout = {
       owner: null,
       enabled: false,
+      visible: false,
       position: "top",
       height: 0
     }

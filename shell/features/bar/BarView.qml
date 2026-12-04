@@ -255,9 +255,9 @@ LayerSurface {
   DropArea {
     id: wallpaperDrop
     anchors.fill: parent
-    enabled: DesktopLayoutState.barEnabled && DesktopLayoutState.wallpaperEnabled
+    enabled: DesktopLayoutState.barVisible && DesktopLayoutState.wallpaperEnabled
     onEntered: drag => {
-      if (!DesktopLayoutState.wallpaperEnabled || !DesktopLayoutState.barEnabled) return
+      if (!DesktopLayoutState.wallpaperEnabled || !DesktopLayoutState.barVisible) return
       // The same filter forwardWallpaperDrop applies, so the slab cannot
       // appear for a drag this half is about to refuse.
       if (DropPayload.supported(drag)) {
@@ -268,7 +268,7 @@ LayerSurface {
     onExited: win.wallpaperDropHover = false
     onDropped: drop => {
       win.wallpaperDropHover = false
-      if (!DesktopLayoutState.wallpaperEnabled || !DesktopLayoutState.barEnabled) return
+      if (!DesktopLayoutState.wallpaperEnabled || !DesktopLayoutState.barVisible) return
       win.forwardWallpaperDrop(drop)
     }
   }

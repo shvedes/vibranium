@@ -567,7 +567,11 @@ Singleton {
   }
 
   function _publishLayout() {
-    DesktopLayoutState.publishBarLayout(root, root.effectiveEnabled, root.position, root.height)
+    // Read the raw hide flag here. `effectiveEnabled` is a binding, and inside
+    // the hideToggle change edge it can still carry its pre-hide value; using
+    // that would leave the neutral layout reporting a bar that is already gone.
+    DesktopLayoutState.publishBarLayout(root, root.enabled,
+      root.enabled && !root._hideToggle, root.position, root.height)
   }
 
   Component.onCompleted: {
@@ -627,4 +631,7 @@ Singleton {
   }
 
   onHideToggleChanged: root._publishLayout()
+  // The derived visibility can settle a turn after the raw flag; publish that
+  // edge too so a stale first evaluation cannot outlive it.
+  onEffectiveEnabledChanged: root._publishLayout()
 }

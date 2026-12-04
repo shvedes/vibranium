@@ -702,8 +702,8 @@ LayerSurface {
   // under the top-layer bar (which lives above Background).
   Rectangle {
     anchors.fill: parent
-    anchors.topMargin: DesktopLayoutState.barEnabled && DesktopLayoutState.barPosition === "top" ? DesktopLayoutState.barHeight : 0
-    anchors.bottomMargin: DesktopLayoutState.barEnabled && DesktopLayoutState.barPosition === "bottom" ? DesktopLayoutState.barHeight : 0
+    anchors.topMargin: DesktopLayoutState.barVisible && DesktopLayoutState.barPosition === "top" ? DesktopLayoutState.barHeight : 0
+    anchors.bottomMargin: DesktopLayoutState.barVisible && DesktopLayoutState.barPosition === "bottom" ? DesktopLayoutState.barHeight : 0
     visible: dropArea.dragOk
     color: Ui.tint("accent", 0.12)
     border.color: Ui.solid("accent")

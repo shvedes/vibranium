@@ -103,4 +103,28 @@ group('the boot gate is not re-armed', () => {
   contains('boot played milestone stays', BAR, 'noteBootEntrancePlayed')
 })
 
+
+section('a transient hide is not a disabled bar')
+group('space consumers follow actual visibility', () => {
+  const NOTIF_VIEW = fs.readFileSync(
+    path.join(SHELL_DIR, 'features/notifications/NotificationsView.qml'), 'utf8')
+  const NOTIF = fs.readFileSync(
+    path.join(SHELL_DIR, 'features/notifications/Notifications.qml'), 'utf8')
+  const WALLPAPER = fs.readFileSync(
+    path.join(SHELL_DIR, 'features/wallpaper/WallpaperView.qml'), 'utf8')
+
+  contains('the notification pile reserves a visible bar', NOTIF_VIEW,
+    'DesktopLayoutState.barVisible')
+  contains('wallpaper drag feedback clears the hidden bar', WALLPAPER,
+    'DesktopLayoutState.barVisible')
+  contains('bar drag feedback follows visibility', VIEW,
+    'DesktopLayoutState.barVisible')
+  contains('the notification side still follows the master switch', NOTIF,
+    'DesktopLayoutState.barEnabled')
+  contains('the notification dock insets glide', NOTIF_VIEW,
+    'Behavior on _topInset')
+  contains('the pile follows the gliding dock', NOTIF_VIEW,
+    'win._topInset')
+})
+
 finish()

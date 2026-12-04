@@ -116,7 +116,9 @@ Singleton {
   // Position is a Settings > General option. "follow-statusbar" is the rule
   // this pile originally had: the vertical side comes from the bar, the
   // horizontal side is always right, and a disabled bar falls back to top
-  // right. The four corners pin both sides outright, independent of the bar.
+  // right. A bar that is enabled but transiently hidden still owns its side;
+  // only the reserved space goes away (NotificationsView's barVisible). The
+  // four corners pin both sides outright, independent of the bar.
   readonly property string _rawPosition: String(Settings.value("shell.notifications.position") ?? "follow-statusbar")
   readonly property string _position: {
     const known = ["top-right", "top-left", "bottom-right", "bottom-left", "follow-statusbar"]
