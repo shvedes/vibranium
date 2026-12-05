@@ -6,4 +6,5 @@ TryExec=vb-shell
 Exec=vb-shell app open audioSettings
 Comment=Open the shell's Audio Settings
 Categories=Settings;System;
+Keywords=Pipewire;Pulse;Equalizer;Microphone;Graph;
 OnlyShowIn=Hyprland;
