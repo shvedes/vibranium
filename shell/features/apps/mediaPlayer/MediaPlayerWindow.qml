@@ -6467,12 +6467,10 @@ QtObject {
               font.pixelSize: Ui.fontM
               font.family: Ui.fontFamily
             }
-            Text {
+            Dot {
               id: slideFolderDot
-              text: "·"
+              anchors.verticalCenter: parent.verticalCenter
               color: Ui.tint("foreground_0", 0.58)
-              font.pixelSize: Ui.fontM
-              font.family: Ui.fontFamily
             }
             Text {
               width: parent.width - slideFolderCaption.implicitWidth

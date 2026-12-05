@@ -1654,7 +1654,6 @@ Item {
             // visibility flag.
             text: row.subText === "" ? ""
               : MenuLib.styledMarkup(row.subText)
-                + (subTail.implicitWidth > 0 ? " •" : "")
             // Search hits read the default muted copy: the group header
             // above already carries the section in accent.
             color: Ui.tint("foreground_1", 0.55)
@@ -1665,6 +1664,13 @@ Item {
             clip: true
             opacity: row.textReveal
             textFormat: Text.StyledText
+          }
+
+          // Trailing accent separator: shared faint Dot (was in-string " •").
+          Dot {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: subTail.implicitWidth > 0
+            opacity: row.textReveal
           }
 
           SlideSwap {

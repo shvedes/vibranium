@@ -816,11 +816,9 @@ Item {
                       loading: root.fetching
                     }
 
-                    SkelTitle {
-                      level: 4
-                      loadedColor: Ui.tint("foreground_1", 0.45)
-                      text: "·"
-                      loading: root.fetching
+                    Dot {
+                      anchors.verticalCenter: parent.verticalCenter
+                      color: Ui.tint("foreground_1", 0.45)
                     }
 
                     SkelTitle {

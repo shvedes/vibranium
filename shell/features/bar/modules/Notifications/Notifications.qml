@@ -65,13 +65,11 @@ BarModule {
     // The unread mark. Its inset puts it on the bell's upper-right shoulder
     // rather than on the slot's corner: the glyph paints inside the optical
     // canvas, so the canvas inset is the glyph's own edge.
-    Rectangle {
+    Dot {
       id: dot
 
       visible: root.hasSettled
-      width: 6
-      height: 6
-      radius: width / 2
+      size: 6
       color: Ui.solid("red")
       // A ring of the bar's own ground separates the dot from the bell's
       // stroke without adding a second shape.

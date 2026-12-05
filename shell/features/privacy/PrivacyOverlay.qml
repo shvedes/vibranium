@@ -151,7 +151,7 @@ LayerSurface {
   // An inline component gets its own scope and cannot read `root`, so the two
   // geometry numbers and the gate come in as properties: the use site is in
   // the enclosing scope and is where `root` is read.
-  component Dot: Rectangle {
+  component CaptureDot: Rectangle {
     id: dot
 
     required property bool on
@@ -167,10 +167,8 @@ LayerSurface {
       NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
     }
 
-    Rectangle {
-      width: dot.dotSize
-      height: dot.dotSize
-      radius: dot.dotSize / 2
+    Dot {
+      size: dot.dotSize
       color: Ui.solid(dot.colorKey)
       opacity: dot.on ? 1 : 0
       Behavior on opacity {
@@ -235,21 +233,21 @@ LayerSurface {
         NumberAnimation { duration: Ui.fastMs }
       }
 
-      Dot {
+      CaptureDot {
         on: Privacy.micOn
         colorKey: "green"
         dotSize: root.dotSize
         dotGap: root.dotGap
       }
 
-      Dot {
+      CaptureDot {
         on: Privacy.camOn
         colorKey: "purple"
         dotSize: root.dotSize
         dotGap: root.dotGap
       }
 
-      Dot {
+      CaptureDot {
         on: Privacy.shareOn
         colorKey: "orange"
         dotSize: root.dotSize
