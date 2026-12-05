@@ -5110,9 +5110,20 @@ group('time: the plugin decides the zone, the service supplies the clock', () =>
   })
   eq('a resolved city with a cached reading is the real row', impl.items('time in madrid')[0], {
     kind: 'time', uid: 'time:Europe/Madrid', label: 'Madrid — 14:32 CEST',
-    sub: 'Europe/Madrid - Fri 11 Sept', desc: '', icon: 'preferences-system-time',
+    sub: 'Europe/Madrid • Fri 11 Sept', subParts: ['Europe/Madrid', 'Fri 11 Sept'],
+    desc: '', icon: 'preferences-system-time',
     timeValue: '14:32', timeExpr: 'Madrid', timeInvalid: false, item: { copyValue: '14:32' },
   })
+  // The raw UTC+- offset code (date %z, e.g. +0200 / -0500 / +0545) rides in
+  // subtext alongside the zone; a reading without one shows nothing extra.
+  eq('the raw UTC+- code is shown in subtext', (() => {
+    const off = shippedApi({ cached: { 'Europe/Madrid': { time: '14:32', code: 'CEST', offset: '+0200', date: 'Fri 11 Sept' } } })
+    return loadPlugin(path.join(PLUGIN_ROOT, 'time', 'main.js'), off.api).items('time in madrid')[0].sub
+  })(), 'Europe/Madrid • +0200 • Fri 11 Sept')
+  eq('a negative raw UTC- code is shown verbatim', (() => {
+    const off = shippedApi({ cached: { 'America/New_York': { time: '08:32', code: 'EST', offset: '-0500', date: 'Fri 11 Sept' } } })
+    return loadPlugin(path.join(PLUGIN_ROOT, 'time', 'main.js'), off.api).items('time in new york')[0].sub
+  })(), 'America/New_York • -0500 • Fri 11 Sept')
   // "The plugin decides which zone; the controller decides what the clock
   // says." So the plugin asks for the probe and reads the cache - it never
   // formats a time itself.

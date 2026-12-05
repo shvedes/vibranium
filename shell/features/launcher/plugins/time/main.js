@@ -512,7 +512,9 @@ function tryTime(query, now) {
 // shows the same instant in the local zone. The city path resolves the zone
 // and reads the live clock (api.requestTime + api.cachedTime); the
 // conversion path is pure Date arithmetic (no Intl, no probe) so it answers
-// synchronously. The IIFE below only adapts them.
+// synchronously. The IIFE below only adapts them. The city row's subtext
+// carries the zone, its raw UTC+- offset code (cached.offset, date %z, e.g.
+// "+0200" / "-0500") and the date.
 (function() {
   let TZ_ABBR_OFFSETS = {
       "utc": 0, "ut": 0, "z": 0, "gmt": 0,
@@ -908,12 +910,22 @@ function tryTime(query, now) {
         }]
       }
       const code = cached.code !== "" ? " " + cached.code : ""
-      const day = cached.date !== "" ? " - " + cached.date : ""
+      // Raw UTC+- offset code (date %z, e.g. "+0200" / "-0500") in subtext.
+      const offsetRaw = _str(cached.offset).trim()
+      // Subtext segments separated by a bullet dot: zone, offset, date. The
+      // sub line renders at Ui.tint("foreground_1", 0.55), so the middle
+      // bullet inherits the same faint ink as the rest of the line.
+      const subParts = [tz]
+      if (offsetRaw !== "") subParts.push(offsetRaw)
+      if (cached.date !== "") subParts.push(cached.date)
       return [{
         kind: "time",
         uid: "time:" + tz,
         label: disp + " — " + cached.time + code,
-        sub: tz + day,
+        sub: subParts.join(" • "),
+        // Same segments, structured, for rows that render a shared Dot
+        // separator between them instead of an in-string bullet.
+        subParts: subParts.slice(),
         desc: "",
         icon: icon,
         timeValue: cached.time,

@@ -59,6 +59,22 @@ Item {
   readonly property string subSwapText: row.noticeActive && row.showDescriptions
     ? row.noticeText : row.subText
   readonly property string labelText: modelData ? String(modelData.label ?? "") : ""
+  // Structured sub segments (e.g. the time row's zone/offset/date): when a
+  // row carries >1 and no notice has taken the line, render parts separated
+  // by the shared faint Dot instead of an in-string bullet. Otherwise fall
+  // back to the plain `subSwapText` line.
+  readonly property var subParts: {
+    if (!row.modelData) return []
+    // QML hands a plugin's JS array back as a V4Sequence, which
+    // Array.isArray rejects; accept any indexed object (see badgeList).
+    const raw = row.modelData.subParts
+    if (raw === null || raw === undefined || typeof raw !== "object"
+        || typeof raw.length !== "number") return []
+    const out = []
+    for (let i = 0; i < raw.length; i++) out.push(String(raw[i] ?? ""))
+    return out
+  }
+  readonly property bool useSubParts: !row.noticeActive && row.subParts.length > 1
 
   // Color travels with the string, not with the swap event: resolving from
   // the layer's own text keeps the outgoing normal copy in its resting
@@ -432,7 +448,7 @@ Item {
         id: subMarquee
 
         width: parent.width
-        height: subText.implicitHeight
+        height: row.useSubParts ? row.subLineH : subText.implicitHeight
         clip: true
         visible: row.subSwapText !== ""
 
@@ -444,7 +460,7 @@ Item {
         SlideSwap {
           id: subSwap
 
-          visible: !subText.scrollable
+          visible: !subText.scrollable && !row.useSubParts
           anchors.fill: parent
           text: row.subSwapText
           // Alert rows (an offline fx row) and the refused-delete notice
@@ -468,7 +484,7 @@ Item {
         ScrollLabel {
           id: subText
 
-          visible: subText.scrollable
+          visible: subText.scrollable && !row.useSubParts
           width: parent.width
           scrolling: subMarquee.current
           text: row.subSwapText
@@ -478,6 +494,50 @@ Item {
           fontFeatures: ({ "calt": 0, "liga": 0, "clig": 0, "dlig": 0, "hlig": 0 })
           textFormat: Text.PlainText
           opticalCenter: false
+        }
+
+        // Structured subtext: parts in a Row with a shared faint Dot between.
+        // `subSwapText` keeps carrying the flat `•`-joined string for the
+        // plain path; this renders the same parts with a real drawn dot.
+        Row {
+          id: subPartsRow
+
+          visible: row.useSubParts
+          anchors.fill: parent
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: 8
+
+          Repeater {
+            model: row.useSubParts ? row.subParts : []
+
+            Row {
+              required property var modelData
+              required property int index
+
+              anchors.verticalCenter: parent.verticalCenter
+              spacing: 8
+
+              Dot {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: index > 0
+                // Invisible leading dots must not consume layout space.
+                width: visible ? size : 0
+                height: visible ? size : 0
+              }
+
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: String(modelData ?? "")
+                color: row.subColorFor(row.subSwapText)
+                font.pixelSize: Ui.fontXs
+                font.family: Ui.fontFamily
+                font.features: ({ "calt": 0, "liga": 0, "clig": 0, "dlig": 0, "hlig": 0 })
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                wrapMode: Text.NoWrap
+              }
+            }
+          }
         }
       }
     }
