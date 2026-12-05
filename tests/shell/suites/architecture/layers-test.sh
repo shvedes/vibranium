@@ -367,8 +367,10 @@ t_true "the composition root shell.qml exists" test -f "$SHELL_DIR/shell.qml"
 # The equalizer adds EqualizerModel.js, EqualizerBand.qml and EqualizerTab.qml;
 # the viewer's MediaInfo panel and parser, the notification bar module and its
 # island, and the shared BarSlots facts bring the non-hook count to 205, and the
-# three hook modules bring the total to 208.
-t_count "features/ holds 205 non-hook files plus three authored hook modules" "208" "$(layer_files features)"
+# three hook modules bring the total to 208. InternalNotification.qml publishes
+# the in-process sender's object, taking the non-hook count to 206 and the total
+# to 209.
+t_count "features/ holds 206 non-hook files plus three authored hook modules" "209" "$(layer_files features)"
 # services/ gained Login1Sleep.js when grace began closing on the logind
 # sleep boundary rather than on the wall clock alone, then ScreenshotsUnitHooks.
 t_count "services/ holds 30 baseline files plus one authored hook module" "31" "$(layer_files services)"

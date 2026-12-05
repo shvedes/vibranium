@@ -284,6 +284,7 @@ qs.features.menu.MenuWidth
 qs.features.menu.NumberPicker
 qs.features.menu.OptionRow
 qs.features.menu.RowGeometry
+qs.features.notifications.InternalNotification
 qs.features.notifications.NotificationCard
 qs.features.notifications.NotificationEntry
 qs.features.notifications.Notifications
@@ -370,7 +371,9 @@ supplied.qs.common.LyricsPane=player: null"
 # Batch A declared qs.common.IpcRouter in common/qmldir, so the tree published
 # 274 entries rather than 273. Phase 1 declares qs.boot.BootPump in boot/qmldir,
 # raising the published surface to 275; Phase 2 adds qs.boot.AsyncLoader for 276.
-EXPECTED_DECLARED_COUNT=293
+# qs.features.notifications.InternalNotification publishes the in-process
+# sender's object, raising the surface to 294.
+EXPECTED_DECLARED_COUNT=294
 # qs.common.AppIcons is a clean type: it resolves icon names through the
 # static Quickshell.iconPath and BoundedCache, with no window and no
 # environment behind it.
@@ -410,7 +413,7 @@ EXPECTED_CLEAN_COUNT=157
 # the AudioSettings singleton, and importing that module compiles the singleton,
 # which reaches AudioSettingsWindow through the controller and then a PanelWindow.
 # A band and a tab are plain Items and would otherwise build headlessly.
-EXPECTED_NEEDS_COUNT=124
+EXPECTED_NEEDS_COUNT=125
 EXPECTED_UNCREATABLE_COUNT=9
 
 # --------------------------------------------------------------------------

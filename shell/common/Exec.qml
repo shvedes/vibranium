@@ -76,8 +76,25 @@ Singleton {
   // wallpaper picker each spelled out. `options` carries app, replaceId,
   // timeoutMs and urgency; a key left out keeps notify-send's own default
   // rather than inventing one here.
+  //
+  // The notification daemon is the shell's own unit, so the in-process send
+  // answers first: it posts the notice without a child process and without a
+  // D-Bus round trip through the server the shell itself owns. Answers the
+  // tracked notification id, or 0 when there is nothing to show. Only a shell
+  // without that unit (boot, or a build that gated it out) falls back to the
+  // external client and answers its Process.
   function notify(summary, body, options) {
     const o = options || {}
+    const request = {
+      summary: String(summary ?? ""),
+      body: body === undefined || body === null ? "" : String(body),
+      appName: o.app === undefined ? "Vibranium" : String(o.app)
+    }
+    if (o.urgency !== undefined) request.urgency = o.urgency
+    if (o.replaceId !== undefined) request.replaceId = o.replaceId
+    if (o.timeoutMs !== undefined) request.timeoutMs = o.timeoutMs
+    const id = Registry.call("notifications", "send", request)
+    if (typeof id === "number") return id
     const cmd = ["notify-send", "-a", o.app === undefined ? "Vibranium" : String(o.app)]
     if (o.urgency !== undefined) cmd.push("-u", String(o.urgency))
     if (o.replaceId !== undefined) cmd.push("-r", String(o.replaceId))

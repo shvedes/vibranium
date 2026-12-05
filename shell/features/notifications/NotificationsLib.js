@@ -289,6 +289,52 @@ function replaceTagOf(hints) {
   return ""
 }
 
+// The urgency an in-process send asks for, as the D-Bus enum number.
+//
+// The three wire words are accepted in any case, because a caller spelling
+// `-u critical` should not have to know the integer. Numbers pass through
+// only inside the enum; anything else is Normal, which is notify-send's own
+// default and the value the card reads when a client sent no urgency.
+function urgencyOf(value) {
+  if (typeof value === "number") {
+    if (value === 0 || value === 1 || value === 2) return value
+    return 1
+  }
+  if (typeof value === "string") {
+    const word = value.trim().toLowerCase()
+    if (word === "low") return 0
+    if (word === "critical") return 2
+  }
+  return 1
+}
+
+// The hint map an in-process send carries.
+//
+// `hints` is the caller's own map, copied rather than adopted: the daemon keeps
+// the map on the notification for as long as the card lives, and a caller that
+// reuses one object for a stream of sends must not mutate a card that is still
+// on screen. The named options are the same hints in a plainer spelling - the
+// progress bar, the volume lane, the tone, the preview, the meta line - and
+// they win over an identical key in `hints` because they are the more direct
+// statement. An absent option adds no key at all, so the card keeps its own
+// default rather than reading a fabricated one.
+function hintsFor(options) {
+  const o = options && typeof options === "object" ? options : {}
+  const source = o.hints && typeof o.hints === "object" && !Array.isArray(o.hints) ? o.hints : {}
+  const hints = {}
+  const keys = Object.keys(source)
+  for (let i = 0; i < keys.length; i++) hints[keys[i]] = source[keys[i]]
+  if (o.progress !== undefined && o.progress !== null) hints.value = o.progress
+  if (o.vol !== undefined && o.vol !== null) hints["x-vb-vol"] = o.vol
+  if (o.volMuted !== undefined && o.volMuted !== null) hints["x-vb-vol-muted"] = o.volMuted
+  if (o.hideMeta !== undefined && o.hideMeta !== null) hints["x-vb-hide-meta"] = o.hideMeta
+  if (o.preview !== undefined && o.preview !== null) hints["x-vb-preview"] = String(o.preview)
+  if (o.iconColor !== undefined && o.iconColor !== null) hints["x-vb-icon-color"] = String(o.iconColor)
+  const tag = o.tag === undefined || o.tag === null ? "" : String(o.tag).trim()
+  if (tag !== "") hints["x-vb-tag"] = tag
+  return hints
+}
+
 // The card's clock, canonicalized in common/text/Clock.js so the card
 // and the bar clock share one format instead of two that look alike.
 function clockLabel(atMs, use12h) {

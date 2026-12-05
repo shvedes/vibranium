@@ -53,6 +53,13 @@ import "../../common/text/UnitIpc.js" as UnitIpc
 //      without a new delegate: the bar glides from the old value instead of
 //      re-animating, and nothing fades.
 //
+//   3. Not every notification this daemon holds came over the bus. `send()`
+//      admits an in-process notice through the same path, so the tracking,
+//      DND buffer, slot bound, deadline clock, history and dismissal verbs
+//      answer for it unchanged; only the object behind the entry differs
+//      (InternalNotification.qml, which publishes the Notification surface
+//      without a D-Bus client to own it).
+//
 // Deadlines live on the entries and are fired by the single timer below: the
 // pile is a Column over a JS array, so any state that lived in a card would
 // restart every time anything else was dismissed.
@@ -480,6 +487,15 @@ Singleton {
     id: entryComp
 
     NotificationEntry {}
+  }
+
+  // The in-process sender's object. Engine-owned rather than server-owned,
+  // and shaped like a Notification so the entry and the snapshot path do not
+  // branch on where a notification came from.
+  Component {
+    id: internalComp
+
+    InternalNotification {}
   }
 
   // The entry reports a content change and the controller answers it, because
@@ -937,6 +953,105 @@ Singleton {
   // that edge (constructed and torn down inside one turn); it is a labelled
   // fallback, not the drop trigger.
   readonly property int exitFallbackMs: root.motionMs + Ui.fastMs
+
+  // --- in-process sends ---------------------------------------------------
+  //
+  // The daemon is also the shell's own notification poster. A notice raised
+  // by a feature or a service goes through here instead of `notify-send`: no
+  // child process, no D-Bus round trip through the server this same singleton
+  // owns, and the result is a tracked notification like any other - DND holds
+  // it, the slot bound applies, the deadline policy arms it, history records
+  // it, and `dismiss()` / `clear()` answer for it.
+  //
+  // `options` mirrors the notify-send argv the callers used to build:
+  // summary, body, appName, appIcon, desktopEntry, image, urgency (a wire
+  // word or the enum number), timeoutMs (milliseconds; -1 server default, 0
+  // never expires), replaceId (a stable slot that updates one card in place),
+  // tag (adopted by the live card carrying it, like a D-Bus stack tag), hints
+  // (the D-Bus hint map), plus progress / vol / volMuted / hideMeta / preview
+  // / iconColor as the plain spellings of the common hints.
+  //
+  // Answers the tracked id, or 0 when there is nothing to show. Ids come from
+  // a private positive range: the server's own ids are small, and the card
+  // reads a non-positive id as "no entry".
+  readonly property int internalIdBase: 1000000000
+  property int _internalSeq: 0
+
+  function send(options) {
+    const o = options || {}
+    const summary = String(o.summary ?? "")
+    const body = String(o.body ?? "")
+    if (summary === "" && body === "") return 0
+
+    // A timeout is a number or a non-empty numeric string; null, "" and a
+    // boolean are "no timeout given" (the D-Bus -1 default) rather than a
+    // synthesized 0, which would mean "never expire".
+    const rawTimeout = o.timeoutMs
+    const hasTimeout = typeof rawTimeout === "number"
+      || (typeof rawTimeout === "string" && rawTimeout.trim() !== "")
+    const timeout = hasTimeout ? Number(rawTimeout) : NaN
+    const content = {
+      summary: summary,
+      body: body,
+      appName: String(o.appName ?? "Vibranium"),
+      appIcon: String(o.appIcon ?? ""),
+      desktopEntry: String(o.desktopEntry ?? ""),
+      image: String(o.image ?? ""),
+      hints: NotificationsLib.hintsFor(o),
+      urgency: NotificationsLib.urgencyOf(o.urgency),
+      expireTimeout: isFinite(timeout) ? Math.trunc(timeout) : -1,
+      actions: []
+    }
+
+    // `replaceId` is a slot, not the server's replaces_id: the server answers
+    // an unknown id with a fresh one, which is why a fixed `-r 3` never
+    // stabilised. Matching here is exact, so a slot keeps one card for the
+    // life of that card and a send after it leaves starts a new one.
+    // A slot is a number or a non-empty numeric string, the same reading as a
+    // timeout. A boolean would otherwise become slot 1 and "" slot 0 by an
+    // accident of Number(), and neither is a caller asking to replace a card.
+    const rawReplace = o.replaceId
+    const hasReplace = typeof rawReplace === "number"
+      || (typeof rawReplace === "string" && rawReplace.trim() !== "")
+    const replaceId = hasReplace ? Number(rawReplace) : NaN
+    const slot = isFinite(replaceId) && replaceId !== 0 ? Math.trunc(replaceId) : 0
+    const keeper = root._internalEntryFor(slot)
+    if (keeper !== null) {
+      keeper.notif.adopt(content)
+      // The clock restarts on the caller's replacement intent even when every
+      // field is byte-identical: a "still running" repeat is exactly the case
+      // that needs the deadline to move.
+      keeper.touch()
+      return keeper.notifId
+    }
+
+    root._internalSeq++
+    const notification = internalComp.createObject(null, {
+      id: root.internalIdBase + root._internalSeq,
+      slot: slot
+    })
+    if (!notification) return 0
+    notification.adopt(content)
+    root._admit(notification)
+    return notification.id
+  }
+
+  // The live in-process entry a replacement slot names, or null. Both the
+  // slot and the tracked id are accepted, so a caller can keep the returned id
+  // and replace by it later. A leaving entry is not a target: its card is
+  // already on the way out, and reviving it would paint new content into a
+  // fade.
+  function _internalEntryFor(slot) {
+    if (!isFinite(slot) || slot === 0) return null
+    for (let i = 0; i < root._tracked.length; i++) {
+      const entry = root._tracked[i]
+      if (!entry || !entry.alive || entry.leaving || entry.superseded) continue
+      const n = entry.notif
+      if (!n || n.internal !== true) continue
+      if (Number(n.slot) === slot || Number(entry.notifId) === slot) return entry
+    }
+    return null
+  }
 
   // --- public actions -----------------------------------------------------
 

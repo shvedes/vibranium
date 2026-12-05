@@ -377,4 +377,165 @@ group('critical urgency is persistent whatever the hint says', () => {
   eq('the hint does not outrank urgency', NL.deadlineMs(0, true, 5000, { 'x-vb-timeout': 3000 }), 0)
 })
 
+// ---------------------------------------------------------------------------
+section('urgencyOf - the urgency an in-process send asks for')
+// ---------------------------------------------------------------------------
+group('the three wire words, in any case', () => {
+  eq('low', NL.urgencyOf('low'), 0)
+  eq('normal', NL.urgencyOf('normal'), 1)
+  eq('critical', NL.urgencyOf('critical'), 2)
+  eq('spaces and capitals', NL.urgencyOf(' CRITICAL '), 2)
+})
+
+group('numbers pass through only inside the enum', () => {
+  eq('0 low', NL.urgencyOf(0), 0)
+  eq('1 normal', NL.urgencyOf(1), 1)
+  eq('2 critical', NL.urgencyOf(2), 2)
+  eq('outside the enum is normal', NL.urgencyOf(7), 1)
+  eq('a fraction is not an urgency', NL.urgencyOf(1.5), 1)
+})
+
+group('nothing else is a claim, so the default answers', () => {
+  eq('undefined', NL.urgencyOf(undefined), 1)
+  eq('null', NL.urgencyOf(null), 1)
+  eq('an unknown word', NL.urgencyOf('urgent'), 1)
+  eq('a boolean', NL.urgencyOf(true), 1)
+  eq('an object', NL.urgencyOf({}), 1)
+  eq('an array', NL.urgencyOf([]), 1)
+})
+
+// ---------------------------------------------------------------------------
+section('hintsFor - the hint map an in-process send carries')
+// ---------------------------------------------------------------------------
+group('an absent options object is no hints', () => {
+  eq('null', NL.hintsFor(null), {})
+  eq('undefined', NL.hintsFor(undefined), {})
+  eq('no options', NL.hintsFor({}), {})
+  eq('a non-object options value', NL.hintsFor('hints'), {})
+})
+
+group('the caller map is copied, never adopted', () => {
+  const source = { value: 0.5, 'x-vb-vol': 20 }
+  const hints = NL.hintsFor({ hints: source })
+  eq('the values', hints, { value: 0.5, 'x-vb-vol': 20 })
+  hints.value = 0.9
+  eq('the caller map did not move', source.value, 0.5)
+})
+
+group('named options map onto the hint names the card reads', () => {
+  eq('progress is value', NL.hintsFor({ progress: 0.4 }), { value: 0.4 })
+  eq('vol is x-vb-vol', NL.hintsFor({ vol: 42 }), { 'x-vb-vol': 42 })
+  eq('mute is x-vb-vol-muted', NL.hintsFor({ volMuted: false }), { 'x-vb-vol-muted': false })
+  eq('hideMeta is x-vb-hide-meta', NL.hintsFor({ hideMeta: true }), { 'x-vb-hide-meta': true })
+  eq('preview is a string', NL.hintsFor({ preview: 7 }), { 'x-vb-preview': '7' })
+  eq('iconColor is a palette key', NL.hintsFor({ iconColor: 'orange' }), { 'x-vb-icon-color': 'orange' })
+  eq('tag is trimmed into x-vb-tag', NL.hintsFor({ tag: ' slot ' }), { 'x-vb-tag': 'slot' })
+})
+
+group('a named option wins over the same key in the caller map', () => {
+  eq('progress', NL.hintsFor({ hints: { value: 0.1 }, progress: 0.9 }), { value: 0.9 })
+  eq('vol', NL.hintsFor({ hints: { 'x-vb-vol': 10 }, vol: 60 }), { 'x-vb-vol': 60 })
+})
+
+group('an absent option adds no key', () => {
+  eq('a blank tag is no tag', NL.hintsFor({ tag: '   ' }), {})
+  eq('explicit nulls add nothing', NL.hintsFor({ progress: null, vol: null }), {})
+  eq('a non-object hints value', NL.hintsFor({ hints: 'value' }), {})
+  eq('an array hints value', NL.hintsFor({ hints: [1, 2] }), {})
+})
+
+// ---------------------------------------------------------------------------
+section('urgencyOf - the enumeration edges')
+// ---------------------------------------------------------------------------
+group('the enum boundaries are exact', () => {
+  eq('-0 is Low, not "no urgency"', NL.urgencyOf(-0), 0)
+  eq('0.0 is Low', NL.urgencyOf(0.0), 0)
+  eq('3 is outside the enum', NL.urgencyOf(3), 1)
+  eq('-1 is outside the enum', NL.urgencyOf(-1), 1)
+  eq('2.0000001 is not Critical', NL.urgencyOf(2.0000001), 1)
+  eq('NaN is not an urgency', NL.urgencyOf(NaN), 1)
+  eq('Infinity is not an urgency', NL.urgencyOf(Infinity), 1)
+  eq('-Infinity is not an urgency', NL.urgencyOf(-Infinity), 1)
+})
+
+group('the words are trimmed and case-folded', () => {
+  eq('tab and newline around low', NL.urgencyOf('\tlow\n'), 0)
+  eq('mixed-case critical', NL.urgencyOf('CrItIcAl'), 2)
+  eq('normal is Normal', NL.urgencyOf('normal'), 1)
+  eq('"NORMAL" is Normal', NL.urgencyOf(' NORMAL '), 1)
+  eq('a numeric string is not an enum number', NL.urgencyOf('2'), 1)
+  eq('an empty string is Normal', NL.urgencyOf(''), 1)
+  eq('a blank string is Normal', NL.urgencyOf('   '), 1)
+})
+
+group('non-primitive values never claim an urgency', () => {
+  eq('a boxed Number', NL.urgencyOf(new Number(2)), 1)
+  eq('a one-element array', NL.urgencyOf([2]), 1)
+  eq('an array of all three', NL.urgencyOf([0, 1, 2]), 1)
+  eq('a function', NL.urgencyOf(() => 2), 1)
+  eq('a symbol does not throw', NL.urgencyOf(Symbol('critical')), 1)
+})
+
+// ---------------------------------------------------------------------------
+section('hintsFor - copy, precedence and the option edges')
+// ---------------------------------------------------------------------------
+group('the copy is shallow and own-key only', () => {
+  const source = Object.create({ inherited: 1 })
+  source.own = 2
+  eq('inherited keys are not copied', NL.hintsFor({ hints: source }), { own: 2 })
+  const sym = Symbol('hidden')
+  const withSymbol = { own: 1, [sym]: 2 }
+  eq('symbol keys are not hint names', NL.hintsFor({ hints: withSymbol }), { own: 1 })
+  const nested = { deep: { a: 1 } }
+  const copy = NL.hintsFor({ hints: nested })
+  eq('a nested value keeps its reference', copy.deep === nested.deep, true)
+  copy.deep.a = 2
+  eq('so the documented copy is shallow', nested.deep.a, 2)
+})
+
+group('every named option has a zero/false spelling', () => {
+  eq('progress 0', NL.hintsFor({ progress: 0 }), { value: 0 })
+  eq('vol 0', NL.hintsFor({ vol: 0 }), { 'x-vb-vol': 0 })
+  eq('volMuted false', NL.hintsFor({ volMuted: false }), { 'x-vb-vol-muted': false })
+  eq('hideMeta false', NL.hintsFor({ hideMeta: false }), { 'x-vb-hide-meta': false })
+  eq('preview empty is still a key', NL.hintsFor({ preview: '' }), { 'x-vb-preview': '' })
+  eq('iconColor empty is still a key', NL.hintsFor({ iconColor: '' }), { 'x-vb-icon-color': '' })
+  eq('preview 0 stringifies', NL.hintsFor({ preview: 0 }), { 'x-vb-preview': '0' })
+  eq('iconColor 0 stringifies', NL.hintsFor({ iconColor: 0 }), { 'x-vb-icon-color': '0' })
+})
+
+group('the tag is stringified and trimmed', () => {
+  eq('a number', NL.hintsFor({ tag: 0 }), { 'x-vb-tag': '0' })
+  eq('a boolean', NL.hintsFor({ tag: false }), { 'x-vb-tag': 'false' })
+  eq('a padded word', NL.hintsFor({ tag: '\n vol \t' }), { 'x-vb-tag': 'vol' })
+  eq('null adds nothing', NL.hintsFor({ tag: null }), {})
+  eq('undefined adds nothing', NL.hintsFor({ tag: undefined }), {})
+})
+
+group('the source and the options object are not mutated', () => {
+  const source = { value: 0.1, 'x-vb-vol': 10, extra: 'kept' }
+  const options = { hints: source, progress: 0.9, vol: 60, tag: ' slot ' }
+  const hints = NL.hintsFor(options)
+  eq('the caller map keeps its own value', source.value, 0.1)
+  eq('the caller map keeps its own volume', source['x-vb-vol'], 10)
+  eq('the caller map keeps its unrelated key', source.extra, 'kept')
+  eq('the options object keeps its keys', Object.keys(options).sort(), ['hints', 'progress', 'tag', 'vol'])
+  eq('the result keeps the unrelated hint', hints.extra, 'kept')
+  eq('the result carries both overrides', [hints.value, hints['x-vb-vol'], hints['x-vb-tag']], [0.9, 60, 'slot'])
+})
+
+group('a null-prototype hint map is copied normally', () => {
+  const source = Object.create(null)
+  source.value = 0.25
+  source.custom = 'x'
+  eq('null-prototype keys', NL.hintsFor({ hints: source }), { value: 0.25, custom: 'x' })
+})
+
+group('a hostile __proto__ key cannot pollute Object.prototype', () => {
+  const source = JSON.parse('{"__proto__":{"polluted":true},"safe":1}')
+  const hints = NL.hintsFor({ hints: source })
+  eq('the global prototype is untouched', ({}).polluted, undefined)
+  eq('the safe own key survives', hints.safe, 1)
+})
+
 finish()
