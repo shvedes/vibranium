@@ -28,7 +28,7 @@ declare -A THEME_LIGHT=()
 declare -A THEME_SOURCE=()
 
 CURRENT_THEME_PATH="$VIBRANIUM_STATE/theme"
-NEXT_THEME_PATH="$VIBRANIUM_CACHE/next-theme"
+NEXT_THEME_PATH=""
 THEME_NAME_FILE="$VIBRANIUM_STATE/theme.name"
 USER_THEMES_PATH="$XDG_CONFIG_HOME/vibranium/themes"
 HOOK_DIR="$XDG_CONFIG_HOME/vibranium/hooks/theme"
@@ -304,24 +304,26 @@ apply_theme() {
     exit 1
   fi
 
-  # Build the replacement under NEXT_THEME_PATH. The rm+mv commit removes the
-  # current directory first and therefore has a visibility gap.
-  rm -rf "$NEXT_THEME_PATH"
-  mkdir -p "$NEXT_THEME_PATH" "$NEXT_THEME_PATH/backgrounds" "$CURRENT_THEME_PATH"
+  # Stage beside the live directory so the kernel can exchange them in one
+  # rename, even when XDG_CACHE_HOME is on a different filesystem.
+  NEXT_THEME_PATH=$(mktemp -d -- "$VIBRANIUM_STATE/.next-theme.XXXXXXXX") || return 1
+  trap 'rm -rf -- "$NEXT_THEME_PATH"' EXIT
+  mkdir -- "$NEXT_THEME_PATH/backgrounds" || return 1
 
   # Base layer: official theme (or the user-only theme when there is no official counterpart).
   # Exclude backgrounds/ from the synchronous pass - it's the only thing that's ever slow.
   local files=("$src_path"/!(backgrounds))
 
   if ((${#files[@]} > 0)); then
-    cp -a -- "${files[@]}" "$NEXT_THEME_PATH/"
+    cp -a -- "${files[@]}" "$NEXT_THEME_PATH/" || return 1
   fi
 
   # Wallpapers are hard-linked to avoid copying large files. The staged and
   # source paths share an inode until one path is replaced; in-place edits are
   # visible through both paths.
   if [[ -d "$src_path/backgrounds" ]]; then
-    cp -rl "$src_path/backgrounds/." "$NEXT_THEME_PATH/backgrounds/"
+    cp -alf -- "$src_path/backgrounds/." "$NEXT_THEME_PATH/backgrounds/" 2>/dev/null ||
+      cp -a --remove-destination -- "$src_path/backgrounds/." "$NEXT_THEME_PATH/backgrounds/" || return 1
   fi
 
   # Overlay layer: user customisations on top of an official base.
@@ -332,11 +334,12 @@ apply_theme() {
     files=("$USER_THEMES_PATH/$folder_name"/!(backgrounds))
 
     if ((${#files[@]} > 0)); then
-      cp -a -- "${files[@]}" "$NEXT_THEME_PATH/"
+      cp -a -- "${files[@]}" "$NEXT_THEME_PATH/" || return 1
     fi
 
     if [[ -d "$USER_THEMES_PATH/$folder_name/backgrounds" ]]; then
-      cp -rl "$USER_THEMES_PATH/$folder_name/backgrounds/." "$NEXT_THEME_PATH/backgrounds/"
+      cp -alf -- "$USER_THEMES_PATH/$folder_name/backgrounds/." "$NEXT_THEME_PATH/backgrounds/" 2>/dev/null ||
+        cp -a --remove-destination -- "$USER_THEMES_PATH/$folder_name/backgrounds/." "$NEXT_THEME_PATH/backgrounds/" || return 1
     fi
   fi
 
@@ -354,17 +357,23 @@ apply_theme() {
   export NEXT_THEME_NAME="$folder_name"
 
   # Create missing config files from templates
-  vb-theme-set-templates
+  VB_THEME_STAGE="$NEXT_THEME_PATH" vb-theme-set-templates || return 1
 
-  # Commit the fully built staging directory. Removing the current directory
-  # first creates a short visibility gap; the subsequent rename installs it.
-  rm -rf "$CURRENT_THEME_PATH"
-  mv "$NEXT_THEME_PATH" "$CURRENT_THEME_PATH"
+  if [[ ! -s "$NEXT_THEME_PATH/colors.lua" || ! -s "$NEXT_THEME_PATH/hyprland.lua" ]]; then
+    log Error "staged theme is missing its Hyprland configuration"
+    return 1
+  fi
+
+  if [[ -e "$CURRENT_THEME_PATH" || -L "$CURRENT_THEME_PATH" ]]; then
+    mv -T --exchange --no-copy -- "$NEXT_THEME_PATH" "$CURRENT_THEME_PATH" || return 1
+  else
+    mv -T --no-copy -- "$NEXT_THEME_PATH" "$CURRENT_THEME_PATH" || return 1
+  fi
 
   # The wallpaper watcher receives theme.name through Watch.subscribe. Writing
   # the name once the new backgrounds tree is in place orders the event after
   # the tree commit.
-  printf "%s" "$folder_name" > "$THEME_NAME_FILE"
+  printf "%s" "$folder_name" > "$THEME_NAME_FILE" || return 1
 
   if $is_light; then
     local icon_theme="Papirus-Light"
@@ -393,8 +402,8 @@ apply_theme() {
 
   # These gsettings writes are detached and unjoined, so they are best effort;
   # the committed directory does not guarantee desktop-setting convergence.
-  gsettings set org.gnome.desktop.interface icon-theme "$icon_theme" &
-  gsettings set org.gnome.desktop.interface color-scheme "$color_scheme" &
+  gsettings set org.gnome.desktop.interface icon-theme "$icon_theme" 9>&- &
+  gsettings set org.gnome.desktop.interface color-scheme "$color_scheme" 9>&- &
 }
 
 usage() {
@@ -555,7 +564,15 @@ if [[ ! -d "$VIBRANIUM/themes/$FOLDER_NAME" && ! -d "$USER_THEMES_PATH/$FOLDER_N
   exit 1
 fi
 
-apply_theme "$CHOSEN" "$FOLDER_NAME"
+mkdir -p -- "$VIBRANIUM_STATE" || exit 1
+exec 9> "$VIBRANIUM_STATE/.theme-set.lock" || exit 1
+# Keep the theme name, compositor reload and setter dispatch ordered with
+# the exchange. Detached children must not inherit the lock descriptor.
+flock -x 9 || exit 1
+if ! apply_theme "$CHOSEN" "$FOLDER_NAME"; then
+  log Error "could not apply $CHOSEN"
+  exit 1
+fi
 log Info "theme files staged, applying wallpaper and reloading config"
 vb-shell wallpaper refresh
 touch "$XDG_CONFIG_HOME/alacritty/alacritty.toml"
@@ -571,7 +588,7 @@ for f in "$VIBRANIUM"/bin/vb-theme-set-*; do
   fi
 
   log Info "running '${f##*/}'"
-  setsid -f "$f"
+  setsid -f "$f" 9>&-
 done
 
 # Apply custom user hooks
@@ -587,6 +604,6 @@ if [[ -d "$HOOK_DIR" ]]; then
 
   for hook in "${HOOK_FILES[@]}"; do
     log Info "running user hook '${hook##*/}'"
-    env THEME="$FOLDER_NAME" setsid -f bash "$hook"
+    env THEME="$FOLDER_NAME" setsid -f bash "$hook" 9>&-
   done
 fi

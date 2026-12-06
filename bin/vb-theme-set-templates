@@ -6,12 +6,10 @@ source vb-lib-cli
 # the external awk engine, and writes user or built-in outputs according to
 # precedence and force rules.
 
-# When invoked by vb-theme-set, rendering targets NEXT_THEME_DIR and leaves
-# the committed theme untouched until the caller swaps directories. The awk
-# status is not propagated here, so a failed or partial render can be committed.
+# When invoked by vb-theme-set, rendering targets its private staging tree.
 TEMPLATES_DIR="$VIBRANIUM/default/themed"
 USER_TEMPLATES_DIR="$XDG_CONFIG_HOME/vibranium/themed"
-NEXT_THEME_DIR="$VIBRANIUM_CACHE/next-theme"
+NEXT_THEME_DIR="${VB_THEME_STAGE:-$VIBRANIUM_CACHE/next-theme}"
 COLORS_FILE="$NEXT_THEME_DIR/colors.list"
 
 # Scoped force entries use NEXT_THEME_NAME from vb-theme-set because the
@@ -84,7 +82,10 @@ if [[ ${#color_sources[@]} -gt 0 ]]; then
   # Flatten color files into key<SOH>value records for awk. SOH is expected to
   # be absent from keys and values; this delimiter choice is not independently
   # validated.
-  subs_file="$VIBRANIUM_RUNTIME/${0##*/}.subs"
+  mkdir -p -- "$VIBRANIUM_RUNTIME" || exit 1
+  render_dir=$(mktemp -d -- "$VIBRANIUM_RUNTIME/theme-render.XXXXXXXX") || exit 1
+  trap 'rm -rf -- "$render_dir"' EXIT
+  subs_file="$render_dir/subs"
 
   for src in "${color_sources[@]}"; do
     while IFS='=' read -r key value; do
@@ -105,16 +106,16 @@ if [[ ${#color_sources[@]} -gt 0 ]]; then
 
       printf '%s\x01%s\n' "$key" "$value"
     done < "$src"
-  done > "$subs_file"
+  done > "$subs_file" || exit 1
 
   # Add is_light as an ordinary substitution record; the awk engine's mode-
   # relative operations and block directives consume that key directly.
-  printf 'is_light\x01%s\n' "$is_light" >> "$subs_file"
+  printf 'is_light\x01%s\n' "$is_light" >> "$subs_file" || exit 1
 
   shopt -s nullglob
 
   # Map each selected template to its output path; tpl_files is the render set.
-  outmap_file="$VIBRANIUM_RUNTIME/${0##*/}.outmap"
+  outmap_file="$render_dir/outmap"
   declare -A seen_outputs
   tpl_files=()
 
@@ -188,7 +189,7 @@ if [[ ${#color_sources[@]} -gt 0 ]]; then
         fi
       done
     done
-  } > "$outmap_file"
+  } > "$outmap_file" || exit 1
 
   # Hand the color table, output map, and selected templates to one awk
   # process. The argument order preloads both maps; temporary maps are removed
@@ -196,11 +197,10 @@ if [[ ${#color_sources[@]} -gt 0 ]]; then
   if ((${#tpl_files[@]} > 0)); then
     log Info "rendering ${#tpl_files[@]} templates via awk"
     awk -f "$VIBRANIUM/awk/vb-theme-set-templates.awk" \
-      "$subs_file" "$outmap_file" "${tpl_files[@]}"
+      "$subs_file" "$outmap_file" "${tpl_files[@]}" || exit 1
   else
     log Info "no templates to render (all outputs already exist or forced)"
   fi
 
-  rm -f "$outmap_file" "$subs_file"
   log Info "template processing complete"
 fi

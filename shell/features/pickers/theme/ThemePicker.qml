@@ -122,20 +122,16 @@ Singleton {
   // nothing else, and it is handed to vb-theme-set as one argv element, so
   // no quoting step can drop or split it.
   function apply(folder) {
+    // The search field can deliver a queued acceptance after the deck's key
+    // handler has already applied the selection and closed this visit.
+    if (!root.visible) return "ok"
     const name = String(folder ?? "")
     if (name === "" || !root._contained(name)) return "error: not a theme name"
-    // Selecting the theme that is already applied is a no-op. The backend has
-    // its own guard, but making the decision here means the picker never
-    // launches it for a same-theme click - no wallpaper refresh, hook or
-    // notification can ride along with an action that has nothing to do.
-    if (name.toLowerCase() === root.activeFolder) {
-      root.close()
-      return "ok"
-    }
-    Exec.run([Paths.vibraniumHome + "/bin/vb-theme-set", name])
+    root.close()
     // The state file is written by the backend, so the marker follows its
     // watcher rather than an optimistic stamp here.
-    root.close()
+    if (name.toLowerCase() !== root.activeFolder)
+      Exec.run([Paths.vibraniumHome + "/bin/vb-theme-set", name])
     return "ok"
   }
 

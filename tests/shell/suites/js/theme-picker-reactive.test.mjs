@@ -75,6 +75,38 @@ function runFinish(queued) {
 
 suite('theme-picker-reactive', 'WAL-3 focus writer + WAL-4 queued scan retirement')
 
+section('one theme application per picker visit')
+group('a queued second acceptance cannot launch another theme setter', () => {
+  const calls = []
+  const root = {
+    visible: true,
+    activeFolder: 'gruvbox-hard',
+    _contained: (folder) => folder !== '../invalid',
+    close() { this.visible = false },
+  }
+  const apply = new Function('root', 'Paths', 'Exec', 'folder',
+    liftFunction(PICKER, 'apply'))
+  const accept = (folder) => apply(root, { vibraniumHome: '/project' }, {
+    run: (argv) => calls.push(argv),
+  }, folder)
+
+  eq('an invalid selection leaves the visit open', accept('../invalid'), 'error: not a theme name')
+  eq('the next valid selection succeeds', accept('gruvbox-medium'), 'ok')
+  eq('the selection closes the visit immediately', root.visible, false)
+  accept('gruvbox-medium')
+  eq('only one setter launches', calls, [
+    ['/project/bin/vb-theme-set', 'gruvbox-medium'],
+  ])
+  root.activeFolder = 'gruvbox-medium'
+  root.visible = true
+  accept('gruvbox-medium')
+  eq('an already-active selection also closes the visit', root.visible, false)
+  eq('an already-active selection launches no setter', calls.length, 1)
+  root.visible = true
+  accept('gruvbox-hard')
+  eq('a new visit can launch a different theme', calls.length, 2)
+})
+
 // ======================================================================
 section('WAL-4 - a queued scan must not publish the interrupted scan rows')
 group('the real _finishScan body is present and runnable', () => {
