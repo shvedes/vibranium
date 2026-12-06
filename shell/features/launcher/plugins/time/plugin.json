@@ -1,6 +1,6 @@
 {
   "name": "Time in city",
-  "description": "Time lookup: time in city shows one clock row",
+  "description": "Time lookup: a city or a UTC offset code shows one clock row",
   "keyword": "",
   "type": "engine"
 }

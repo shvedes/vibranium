@@ -3861,6 +3861,37 @@ group('parseTimeQuery is total and never throws', () => {
   eq('a long city is returned whole', TL.parseTimeQuery('time in ' + 'a'.repeat(500)).length, 500)
 })
 
+group('parseUtcOffset reads a fixed UTC/GMT code, not bare arithmetic', () => {
+  // The second trigger: the zone code itself. A fixed offset is plain
+  // arithmetic, so this parser only has to spell it canonically and bound it.
+  eq('plus hours', TL.parseUtcOffset('UTC+3'), { display: 'UTC+3', offsetMin: 180 })
+  eq('minus hours', TL.parseUtcOffset('UTC-5'), { display: 'UTC-5', offsetMin: -300 })
+  eq('half hours', TL.parseUtcOffset('UTC+5:30'), { display: 'UTC+5:30', offsetMin: 330 })
+  eq('quarter hours on GMT', TL.parseUtcOffset('GMT-3:45'), { display: 'GMT-3:45', offsetMin: -225 })
+  eq('zero needs no sign', TL.parseUtcOffset('UTC'), { display: 'UTC', offsetMin: 0 })
+  eq('GMT is the same zero', TL.parseUtcOffset('gmt'), { display: 'GMT', offsetMin: 0 })
+  eq('a signed zero canonicalises to the bare prefix', TL.parseUtcOffset('UTC-0'), { display: 'UTC', offsetMin: 0 })
+  eq('leading zeroes are dropped', TL.parseUtcOffset('UTC+05:30'), { display: 'UTC+5:30', offsetMin: 330 })
+  eq('space around the sign is accepted', TL.parseUtcOffset('  utc + 3  '), { display: 'UTC+3', offsetMin: 180 })
+  // The parser accepts the same range the typed-time converter does:
+  // -12:00 to +14:00.
+  eq('the eastern edge', TL.parseUtcOffset('UTC+14'), { display: 'UTC+14', offsetMin: 840 })
+  eq('the western edge', TL.parseUtcOffset('UTC-12'), { display: 'UTC-12', offsetMin: -720 })
+  // The trigger is the zone code, not a bare offset: the converter's "+3"
+  // and "-0500" spellings stay its own.
+  for (const q of ['UTC+15', 'UTC-13', 'UTC+14:30', 'UTC-12:30', 'UTC+5:60',
+    'UTC+5:5', '+3', '-0500', 'GMT 3', 'UT+3', 'time in UTC+3', 'UTC+3 extra',
+    '', '   ']) {
+    eq(`${JSON.stringify(q)} is not an offset code`, TL.parseUtcOffset(q), null)
+  }
+  eq('nullish', TL.parseUtcOffset(null), null)
+  eq('undefined', TL.parseUtcOffset(undefined), null)
+  eq('a number is text', TL.parseUtcOffset(42), null)
+  // parseTimeQuery keeps its own contract: the bare code is handled by the
+  // plugin as a second trigger, not folded into the "time in" detector.
+  eq('the code is not a "time in" query', TL.parseTimeQuery('UTC+3'), null)
+})
+
 // =========================================================================
 section('TimeLib - zone resolution')
 // =========================================================================
@@ -5125,8 +5156,9 @@ group('time: the plugin decides the zone, the service supplies the clock', () =>
     return loadPlugin(path.join(PLUGIN_ROOT, 'time', 'main.js'), off.api).items('time in new york')[0].sub
   })(), 'America/New_York • -0500 • Fri 11 Sept')
   // "The plugin decides which zone; the controller decides what the clock
-  // says." So the plugin asks for the probe and reads the cache - it never
-  // formats a time itself.
+  // says." For a named zone the plugin asks for the probe and reads the
+  // cache - it never formats that reading itself. A fixed offset has no zone
+  // rules, so its row is the one place the plugin does the arithmetic.
   eq('it asked the service for the zone it resolved', rec.calls.filter((c) => c[0] === 'requestTime').map((c) => c[1]),
     ['Europe/Madrid'])
   // Detection accepts the frequent "tiem in" transposition as "time in": the
@@ -5153,6 +5185,74 @@ group('time: the plugin decides the zone, the service supplies the clock', () =>
     const off = shippedApi({ settings: { 'shell.launcher.showIcons': false }, cached: { 'Europe/Madrid': { time: '14:32', code: '', date: '' } } })
     return loadPlugin(path.join(PLUGIN_ROOT, 'time', 'main.js'), off.api).items('time in madrid')[0].icon
   })(), '')
+})
+
+group('time: a fixed UTC offset is its own trigger, answered without a probe', () => {
+  const { api, rec } = shippedApi({})
+  const impl = loadPlugin(path.join(PLUGIN_ROOT, 'time', 'main.js'), api)
+  // A bare code and the same code after "time in" are the same fixed-offset
+  // row. It is synchronous - the clock is Date arithmetic - so there is no
+  // pending state and no requestTime call to wait for.
+  const row = impl.items('UTC+3')[0]
+  eq('the bare code is the row', row.kind, 'time')
+  eq('and is named by the code', row.uid, 'time:UTC+3')
+  // The title is just the clock: the canonical code already leads the
+  // subtext, so repeating it above the reading would be noise.
+  eq('the title is the clock alone', row.label, row.timeValue)
+  match('the default shell dial is 24-hour', row.label, /^\d{2}:\d{2}$/)
+  eq('the sub is three segments', row.subParts.length, 3)
+  eq('the first is the canonical code', row.subParts[0], 'UTC+3')
+  eq('the second is the raw offset', row.subParts[1], '+0300')
+  match('the third is the date', row.subParts[2],
+    /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/)
+  eq('the sub is those segments joined', row.sub, row.subParts.join(' • '))
+  eq('copy carries the reading', row.item.copyValue, row.timeValue)
+  eq('the row is live, not pending', row.timeInvalid, false)
+  eq('and asks for no zone probe', rec.calls.filter((c) => c[0] === 'requestTime'), [])
+  // The arithmetic, not just a placeholder: the reading is UTC now plus the
+  // offset, minute for minute. A one-minute allowance absorbs a tick between
+  // the row call and this check.
+  const now = new Date()
+  const want = (now.getUTCHours() * 60 + now.getUTCMinutes() + 180) % 1440
+  const got = Number(row.timeValue.slice(0, 2)) * 60 + Number(row.timeValue.slice(3))
+  const delta = Math.min((got - want + 1440) % 1440, (want - got + 1440) % 1440)
+  is('the reading is the fixed offset', delta, (v) => v <= 1, 'at most one minute off')
+  // The same code after the keyword is the same row; the code is the trigger
+  // wherever it appears.
+  eq('"time in UTC+3" lands on the same row', impl.items('time in UTC+3')[0].uid, row.uid)
+  eq('and the same subtext', impl.items('time in UTC+3')[0].subParts.slice(0, 2), ['UTC+3', '+0300'])
+  // Negative and fractional offsets are real codes, and canonical spelling
+  // does not change the offset.
+  const half = impl.items('utc-5:30')[0]
+  eq('lowercase and a half hour canonicalise', half.timeExpr, 'UTC-5:30')
+  eq('and the offset follows the sign', half.subParts[1], '-0530')
+  eq('GMT keeps its prefix', impl.items('GMT+05:30')[0].timeExpr, 'GMT+5:30')
+  eq('zero reads as UTC', impl.items('UTC')[0].timeExpr, 'UTC')
+  eq('zero has a zero offset', impl.items('UTC+0')[0].subParts[1], '+0000')
+  // A fixed offset has no country convention of its own, so it follows the
+  // shell-wide 12/24-hour switch - the bar clock's setting - rather than
+  // pinning itself to 24 hours. The hour is zero-padded like the bar clock.
+  const twelve = shippedApi({ settings: { 'shell.time.format': '12' } })
+  const twelveImpl = loadPlugin(path.join(PLUGIN_ROOT, 'time', 'main.js'), twelve.api)
+  const t12 = twelveImpl.items('UTC+3')[0]
+  match('the 12-hour dial carries the meridiem', t12.label, /^\d{2}:\d{2} [AP]M$/)
+  eq('and is still the clock alone', t12.label, t12.timeValue)
+  eq('and the copied reading does too', t12.item.copyValue, t12.timeValue)
+  const twentyFour = shippedApi({ settings: { 'shell.time.format': '24' } })
+  const t24 = loadPlugin(path.join(PLUGIN_ROOT, 'time', 'main.js'), twentyFour.api).items('UTC+3')[0]
+  match('an explicit 24-hour dial has no meridiem', t24.label, /^\d{2}:\d{2}$/)
+  eq('and is just the clock too', t24.label, t24.timeValue)
+  // Bare arithmetic is not the trigger, and an out-of-range code is not a
+  // code: both fall through without a row.
+  for (const q of ['+3', '-0500', 'UTC+15', 'UTC-13', 'UTC+14:30', 'UTC+5:60']) {
+    eq(`time claims nothing for ${JSON.stringify(q)}`, impl.items(q), [])
+  }
+  // The code row is fixed-offset arithmetic, so it does not depend on the
+  // service's cache - even an empty one answers immediately.
+  const bare = shippedApi({ cached: {} })
+  const bareImpl = loadPlugin(path.join(PLUGIN_ROOT, 'time', 'main.js'), bare.api)
+  eq('an empty cache still answers', bareImpl.items('UTC+3')[0].kind, 'time')
+  eq('because it never asked the service', bare.rec.calls.filter((c) => c[0] === 'requestTime'), [])
 })
 
 // The rate table every fx assertion runs against. A fixture rather than a
@@ -6980,7 +7080,7 @@ group('the shared function names are the same set on both sides', () => {
   // left one of the two copies.
   eq('color shares thirty-seven functions', TWINNED.find((p) => p.name === 'color').sharedFns.length, 37)
   eq('unit shares thirty-nine', TWINNED.find((p) => p.name === 'unit').sharedFns.length, 39)
-  eq('time shares nine', TWINNED.find((p) => p.name === 'time').sharedFns.length, 9)
+  eq('time shares ten', TWINNED.find((p) => p.name === 'time').sharedFns.length, 10)
   eq('fx shares thirty', TWINNED.find((p) => p.name === 'fx').sharedFns.length, 30)
 })
 
@@ -7475,6 +7575,9 @@ const PARITY_CORPUS = {
     ['parseTimeQuery', [null]], ['parseTimeQuery', ['']], ['parseTimeQuery', ['time in Madrid']],
     ['parseTimeQuery', ['time in']], ['parseTimeQuery', ['time']], ['parseTimeQuery', ['TIME IN BANGKOK']],
     ['parseTimeQuery', ['time in new york tomorrow']], ['parseTimeQuery', ['time in a b c']],
+    ['parseUtcOffset', ['UTC+3']], ['parseUtcOffset', ['utc-5:30']], ['parseUtcOffset', ['GMT+14']],
+    ['parseUtcOffset', ['UTC+14:30']], ['parseUtcOffset', ['UTC']], ['parseUtcOffset', ['+3']],
+    ['parseUtcOffset', [null]], ['parseUtcOffset', ['']], ['parseUtcOffset', [42]],
     ['resolveTimezone', [null]], ['resolveTimezone', ['']], ['resolveTimezone', ['madrid']],
     ['resolveTimezone', ['MADRID']], ['resolveTimezone', ['new-york']], ['resolveTimezone', ['beijing']],
     ['resolveTimezone', ['notazone']], ['resolveTimezone', ['buenos aires']], ['resolveTimezone', ['  ']],
@@ -7611,7 +7714,7 @@ group('every exported function in the four libraries was exercised by this run',
   }
   // The counts, so a library growing or losing a function is a visible diff.
   eq('PluginPolicy exports twelve functions', EXPORTED.PluginPolicy.length, 12)
-  eq('TimeLib exports nine functions', EXPORTED.TimeLib.length, 9)
+  eq('TimeLib exports ten functions', EXPORTED.TimeLib.length, 10)
   eq('FxLib exports thirty functions', EXPORTED.FxLib.length, 30)
   is('LauncherLib exports at least thirty functions', EXPORTED.LauncherLib,
     (v) => v.length >= 30, 'thirty or more')

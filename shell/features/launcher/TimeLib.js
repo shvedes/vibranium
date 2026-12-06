@@ -5,16 +5,19 @@
 // so everything the shell path touches is plain string matching plus Date
 // arithmetic).
 //
-// NOTE: live clock formatting lives in AppLauncher.qml via `TZ=<zone> date`
-// (Process), not here, and the format that probe asks for is the zone's own
-// dial rather than the OS's (LauncherLib.timeProbeFormat) - so the readings
-// formatTimeIn() returns below, pinned to 24 hours for a stable test, are not
-// the shape a row shows. formatTimeIn()/tryTime() are Node/test-only helpers
-// that need Intl and are never called from QML. tryConvert() needs no Intl
-// and runs on both paths.
+// NOTE: live clock formatting for NAMED zones lives in AppLauncher.qml via
+// `TZ=<zone> date` (Process), not here, and the format that probe asks for is
+// the zone's own dial rather than the OS's (LauncherLib.timeProbeFormat) - so
+// the readings formatTimeIn() returns below, pinned to 24 hours for a stable
+// test, are not the shape a city row shows. A fixed UTC/GMT offset has no
+// zone rules to probe, so the plugin formats that row itself with Date
+// arithmetic on the shell-wide `shell.time.format` dial. formatTimeIn() and
+// tryTime() are Node/test-only helpers that need Intl and are never called
+// from QML. tryConvert() needs no Intl and runs on both paths.
 //
 // Usage (QML + tests):
 //   TimeLib.parseTimeQuery(query) -> null | city string ("" when empty)
+//   TimeLib.parseUtcOffset(text) -> null | { display, offsetMin }
 //   TimeLib.resolveTimezone(city) -> IANA string | null
 //   TimeLib.toDisplayName(city) -> title-cased display string
 //   TimeLib.zoneContinent(tz) -> "Europe" for "Europe/Madrid"
@@ -27,7 +30,9 @@
 // "time in chicago" all resolve, as do "7:55pm cst" and "7:55PM CST".
 // The "tiem in" transposition is accepted as "time in" too. Unknown cities
 // return ok:false so the caller can render an error entry; a query that is
-// neither "time in ..." nor "<time> <tz>" claims nothing.
+// neither "time in ...", a fixed "UTC+3"/"GMT-5:30" code, nor a typed
+// "<time> <tz>" claims nothing. A fixed offset has no zone rules, so the
+// plugin reads it with plain Date arithmetic instead of the TZ probe.
 
 // Explicit city -> IANA map (keys are normalized: lowercased, underscores
 // and dashes folded to spaces, whitespace collapsed). Covers capitals,
@@ -392,6 +397,32 @@ function parseTimeQuery(query) {
     let m = t.match(/^(?:time|tiem)\s+in\s+(.+?)\s*$/i)
     if (!m) return null
     return _str(m[1]).trim()
+}
+
+// Fixed UTC/GMT offset code, case-insensitive: "UTC+3", "utc - 5",
+// "GMT+05:30", or a bare "UTC"/"GMT" for zero. Returns
+// { display: "UTC+3", offsetMin: 180 } with a canonical display (uppercase
+// prefix, no leading zero, minutes only when nonzero), or null when the text
+// is not an offset code. Bare arithmetic ("+3", "-0500") is deliberately
+// not a code: the trigger is the zone name itself, not a number the
+// converter already understands.
+function parseUtcOffset(text) {
+    let t = _str(text).trim()
+    if (t === "") return null
+    let m = t.match(/^(UTC|GMT)(?:\s*([+-])\s*(\d{1,2})(?::(\d{2}))?)?$/i)
+    if (!m) return null
+    let sign = m[2] === "-" ? -1 : 1
+    let hh = m[3] !== undefined ? parseInt(m[3], 10) : 0
+    let mm = m[4] !== undefined ? parseInt(m[4], 10) : 0
+    if (mm > 59) return null
+    let offsetMin = sign * (hh * 60 + mm)
+    if (offsetMin < -720 || offsetMin > 840) return null
+    let display = m[1].toUpperCase()
+    if (offsetMin !== 0) {
+        display += (offsetMin < 0 ? "-" : "+") + hh
+        if (mm !== 0) display += ":" + (mm < 10 ? "0" : "") + mm
+    }
+    return { display: display, offsetMin: offsetMin }
 }
 
 function getAllTimeZones() {

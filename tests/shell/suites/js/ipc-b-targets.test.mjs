@@ -369,6 +369,27 @@ group('query plugins answer typed data and never activate', () => {
   const missTime = loadPlugin(dir('time/main.js'), missApi)
   eq('cache miss is accepted', missTime.ipc.lookup('Berlin').state, 'accepted')
   eq('cache miss requests once', misses.length, 1)
+  // A fixed offset is a zone code too: the lookup answers synchronously and
+  // never asks the clock probe, because a fixed offset needs no zone rules.
+  const offsetMisses = []
+  const offsetTime = loadPlugin(dir('time/main.js'), Object.assign({}, api, {
+    cachedTime: () => null, requestTime: zone => offsetMisses.push(zone)
+  }))
+  const fixed = offsetTime.ipc.lookup('UTC+3')
+  eq('fixed offset city', fixed.city, 'UTC+3')
+  eq('fixed offset timezone', fixed.timezone, 'UTC+3')
+  eq('fixed offset code is its %z', fixed.code, '+0300')
+  eq('fixed offset time', /^\d{2}:\d{2}$/.test(fixed.time), true)
+  eq('fixed offset date', /^\w{3} \d{1,2} \w{3}$/.test(fixed.date), true)
+  eq('fixed offset needs no probe', offsetMisses, [])
+  eq('the prefixed spelling is the same lookup', offsetTime.ipc.lookup('time in UTC+3').timezone, 'UTC+3')
+  eq('the half-hour offset keeps its sign', offsetTime.ipc.lookup('GMT-5:30').code, '-0530')
+  eq('an out-of-range code is not-found', offsetTime.ipc.lookup('UTC+15'), { error: 'not-found' })
+  const twelveApi = Object.assign({}, api, {
+    setting: key => key === 'shell.time.format' ? '12' : false
+  })
+  const twelveTime = loadPlugin(dir('time/main.js'), twelveApi)
+  eq('fixed offset follows the shell 12h dial', /\s(AM|PM)$/.test(twelveTime.ipc.lookup('UTC+3').time), true)
   const conv = time.ipc.convert('7:55pm cst')
   eq('time conversion fields', Object.keys(conv),
     ['sourceTime', 'sourceDate', 'sourceOffset', 'localTime', 'localDate', 'localOffset'])

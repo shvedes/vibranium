@@ -4,16 +4,19 @@
 // so everything the shell path touches is plain string matching plus Date
 // arithmetic).
 //
-// NOTE: live clock formatting lives in AppLauncher.qml via `TZ=<zone> date`
-// (Process), not here, and the format that probe asks for is the zone's own
-// dial rather than the OS's (LauncherLib.timeProbeFormat) - so the readings
-// formatTimeIn() returns below, pinned to 24 hours for a stable test, are not
-// the shape a row shows. formatTimeIn()/tryTime() are Node/test-only helpers
-// that need Intl and are never called from QML. tryConvert() needs no Intl
-// and runs on both paths.
+// NOTE: live clock formatting for NAMED zones lives in AppLauncher.qml via
+// `TZ=<zone> date` (Process), not here, and the format that probe asks for is
+// the zone's own dial rather than the OS's (LauncherLib.timeProbeFormat) - so
+// the readings formatTimeIn() returns below, pinned to 24 hours for a stable
+// test, are not the shape a city row shows. A fixed UTC/GMT offset has no
+// zone rules to probe, so the plugin formats that row itself with Date
+// arithmetic on the shell-wide `shell.time.format` dial. formatTimeIn() and
+// tryTime() are Node/test-only helpers that need Intl and are never called
+// from QML. tryConvert() needs no Intl and runs on both paths.
 //
 // Usage (QML + tests):
 //   TimeLib.parseTimeQuery(query) -> null | city string ("" when empty)
+//   TimeLib.parseUtcOffset(text) -> null | { display, offsetMin }
 //   TimeLib.resolveTimezone(city) -> IANA string | null
 //   TimeLib.toDisplayName(city) -> title-cased display string
 //   TimeLib.zoneContinent(tz) -> "Europe" for "Europe/Madrid"
@@ -26,7 +29,9 @@
 // "time in chicago" all resolve, as do "7:55pm cst" and "7:55PM CST".
 // The "tiem in" transposition is accepted as "time in" too. Unknown cities
 // return ok:false so the caller can render an error entry; a query that is
-// neither "time in ..." nor "<time> <tz>" claims nothing.
+// neither "time in ...", a fixed "UTC+3"/"GMT-5:30" code, nor a typed
+// "<time> <tz>" claims nothing. A fixed offset has no zone rules, so the
+// plugin reads it with plain Date arithmetic instead of the TZ probe.
 
 // Explicit city -> IANA map (keys are normalized: lowercased, underscores
 // and dashes folded to spaces, whitespace collapsed). Covers capitals,
@@ -393,6 +398,32 @@ function parseTimeQuery(query) {
     return _str(m[1]).trim()
 }
 
+// Fixed UTC/GMT offset code, case-insensitive: "UTC+3", "utc - 5",
+// "GMT+05:30", or a bare "UTC"/"GMT" for zero. Returns
+// { display: "UTC+3", offsetMin: 180 } with a canonical display (uppercase
+// prefix, no leading zero, minutes only when nonzero), or null when the text
+// is not an offset code. Bare arithmetic ("+3", "-0500") is deliberately
+// not a code: the trigger is the zone name itself, not a number the
+// converter already understands.
+function parseUtcOffset(text) {
+    let t = _str(text).trim()
+    if (t === "") return null
+    let m = t.match(/^(UTC|GMT)(?:\s*([+-])\s*(\d{1,2})(?::(\d{2}))?)?$/i)
+    if (!m) return null
+    let sign = m[2] === "-" ? -1 : 1
+    let hh = m[3] !== undefined ? parseInt(m[3], 10) : 0
+    let mm = m[4] !== undefined ? parseInt(m[4], 10) : 0
+    if (mm > 59) return null
+    let offsetMin = sign * (hh * 60 + mm)
+    if (offsetMin < -720 || offsetMin > 840) return null
+    let display = m[1].toUpperCase()
+    if (offsetMin !== 0) {
+        display += (offsetMin < 0 ? "-" : "+") + hh
+        if (mm !== 0) display += ":" + (mm < 10 ? "0" : "") + mm
+    }
+    return { display: display, offsetMin: offsetMin }
+}
+
 function getAllTimeZones() {
     try {
         if (typeof Intl !== "undefined" && Intl.supportedValuesOf) {
@@ -507,14 +538,16 @@ function tryTime(query, now) {
 // GST is Gulf (+0400), AST is Atlantic (-0400). Generic ET/CT/MT/PT read
 // as their standard offsets (EST/CST/MST/PST). A time with no date means
 // today in the SOURCE zone, derived from `now`.
-// Time engine plugin: "time in <city>" shows one clock row, and a typed
-// time with a zone ("7:55pm cst", case-insensitive, plus an optional date)
-// shows the same instant in the local zone. The city path resolves the zone
-// and reads the live clock (api.requestTime + api.cachedTime); the
-// conversion path is pure Date arithmetic (no Intl, no probe) so it answers
-// synchronously. The IIFE below only adapts them. The city row's subtext
-// carries the zone, its raw UTC+- offset code (cached.offset, date %z, e.g.
-// "+0200" / "-0500") and the date.
+// Time engine plugin: "time in <city>" shows one clock row, a bare
+// "UTC+3"/"GMT-5:30" code shows that fixed offset, and a typed time with a
+// zone ("7:55pm cst", case-insensitive, plus an optional date) shows the
+// same instant in the local zone. The city path resolves the zone and reads
+// the live clock (api.requestTime + api.cachedTime); the fixed-offset and
+// conversion paths are pure Date arithmetic (no Intl, no probe) so they
+// answer synchronously, and the fixed-offset row takes its 12/24-hour dial
+// from the shell's own time format. The IIFE below only adapts them. A city
+// row's subtext carries the zone, its raw UTC+- offset code (cached.offset,
+// date %z, e.g. "+0200" / "-0500") and the date.
 (function() {
   let TZ_ABBR_OFFSETS = {
       "utc": 0, "ut": 0, "z": 0, "gmt": 0,
@@ -712,6 +745,32 @@ function tryTime(query, now) {
       return WD_SHORT[wd] + ", " + d + " " + MO_SHORT[m - 1]
   }
 
+  // Fixed offset -> the clock reading it shows, from pure Date arithmetic. A
+  // fixed offset has no DST and no zone table to consult, so the plugin
+  // answers this row itself instead of asking the TZ probe. Its dial is the
+  // shell-wide `shell.time.format` switch - the same one the bar clock reads -
+  // because a code like UTC+3 has no country whose 12/24-hour habit it could
+  // borrow. The date is shaped like the probe's ("Sun 6 Dec"), not
+  // formatDateShort's comma form, so a UTC row and a city row read alike.
+  function offsetReading(offset, use12h) {
+      let d = new Date(Date.now() + offset.offsetMin * 60000)
+      let hh = d.getUTCHours()
+      let mi = d.getUTCMinutes()
+      let time
+      if (use12h === true) {
+          let h12 = hh % 12
+          if (h12 === 0) h12 = 12
+          time = pad2(h12) + ":" + pad2(mi) + (hh < 12 ? " AM" : " PM")
+      } else {
+          time = pad2(hh) + ":" + pad2(mi)
+      }
+      return {
+          time: time,
+          date: WD_SHORT[d.getUTCDay()] + " " + d.getUTCDate() + " " + MO_SHORT[d.getUTCMonth()],
+          offset: formatOffset(offset.offsetMin)
+      }
+  }
+
   // Null when the query is not a conversion; otherwise
   // { time, date|null, tz } with time from parseTimeString,
   // date from parseDateString (or null) and tz from parseTzToken.
@@ -845,8 +904,37 @@ function tryTime(query, now) {
       // keystroke a new identity while typing, so the panel rebuilt the
       // delegate and replayed the entry animation per press instead of
       // updating the live row's bindings in place.
-      const city = parseTimeQuery(query)
+      const raw = _str(query).trim()
+      const city = parseTimeQuery(raw)
       const icon = api.setting("shell.launcher.showIcons") !== false ? "preferences-system-time" : ""
+      // A fixed offset is its own trigger: a bare "UTC+3"/"GMT-5:30" (or the
+      // same after "time in") reads that offset's clock. It is pure Date
+      // arithmetic - no zone table, no probe, no pending state - so the row is
+      // live on the keystroke and the 10s tick keeps it fresh. The uid names
+      // the canonical code, the way a city row names its zone.
+      const codeText = city === "" ? "" : (city === null ? raw : city)
+      const offset = codeText === "" ? null : parseUtcOffset(codeText)
+      if (offset !== null) {
+        const read = offsetReading(offset, api.setting("shell.time.format") === "12")
+        if (read !== null) {
+          const subParts = [offset.display, read.offset, read.date]
+          return [{
+            kind: "time",
+            uid: "time:" + offset.display,
+            // The zone code already leads the subtext, so the title is just
+            // the clock reading rather than repeating "UTC+3 — " above it.
+            label: read.time,
+            sub: subParts.join(" • "),
+            subParts: subParts.slice(),
+            desc: "",
+            icon: icon,
+            timeValue: read.time,
+            timeExpr: offset.display,
+            timeInvalid: false,
+            item: { copyValue: read.time }
+          }]
+        }
+      }
       if (city === null) {
         // Typed-time conversion: "7:55pm cst" (case-insensitive) plus an
         // optional date. Pure Date arithmetic, so the row is synchronous.
@@ -947,6 +1035,17 @@ function tryTime(query, now) {
         let city = parseTimeQuery(raw)
         if (city === null) city = raw
         if (city === "") return null
+        // A fixed UTC/GMT offset is answered from the clock directly: there
+        // is no zone to ask the probe about, and the reading is synchronous.
+        const offset = parseUtcOffset(city)
+        if (offset !== null) {
+          const read = offsetReading(offset, api.setting("shell.time.format") === "12")
+          if (read === null) return { error: "not-found" }
+          return {
+            city: offset.display, timezone: offset.display,
+            time: read.time, date: read.date, code: read.offset
+          }
+        }
         const tz = resolveTimezone(city)
         if (!tz) return { error: "not-found" }
         const cached = api.cachedTime(tz)
