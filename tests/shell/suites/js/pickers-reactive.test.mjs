@@ -1,16 +1,6 @@
 #!/usr/bin/env node
-// Suite: picker landing/scans that must retire superseded intents (OVL-10, OVL-11).
-//
-//   shell/features/pickers/keybindings/Keybindings.qml   open() landing deferral
-//   shell/features/pickers/cursor/CursorPicker.qml      size scan answers
-//
-// Limitation: both are QML singletons driven by Menu, hyprctl/vb-cursor-set
-// processes and a watched state file, none of which exist in this node-only
-// suite. The real function bodies are lifted out of the shipped QML by brace
-// matching and run against stubs, so what is pinned is the retire/publish
-// decision and the single-writer shape, not the live process or file reads.
-// No frame-level probe is possible offscreen; the deferred landing and the
-// stale size answer are asserted at the decision, not at the compositor.
+// Lift the picker functions from QML to exercise their state changes without
+// a compositor or process runner.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -52,74 +42,73 @@ function liftSizeExit(src) {
   return liftBraced(src, src.indexOf('{', ex))
 }
 
-function liftKeyExit(src) {
-  const ex = src.indexOf('onExited:')
-  return liftBraced(src, src.indexOf('{', ex))
-}
+suite('pickers-reactive', 'keybindings window lifecycle and cursor size answers')
 
-suite('pickers-reactive', 'OVL-10 landing generation + OVL-11 size answer generation')
+section('Keybindings window lifecycle')
 
-// ======================================================================
-section('OVL-10 - a stale open landing must not push over newer UI')
-const OPEN_BODY = liftFunction(KEY, 'open')
-const KEY_EXIT_BODY = liftKeyExit(KEY)
-
-function runOpen() {
-  const later = []
+group('a scan can finish after close without reopening the window', () => {
   const calls = []
   const root = {
-    pageId: 'keybindings',
-    _landingGen: 0,
-    _cached: [],
-    _compose: () => { calls.push('compose') },
-    _scan: (show) => { calls.push('scan:' + show) },
+    _window: null,
+    _scan: () => { calls.push('scan') },
+    _modName: () => 'Super',
   }
-  const Menu = {
-    open: false,
-    frame: null,
-    openFile: (p) => { calls.push('openFile:' + p) },
-    hasDynamicPage: () => true,
-    push: (id) => { calls.push('push:' + id) },
+  const windowComponent = {
+    createObject: () => ({
+      visible: false,
+      show() { this.visible = true },
+      hide() { this.visible = false },
+      requestActivate() { calls.push('activate') },
+    }),
   }
-  const Qt = { callLater: (fn) => { later.push(fn) } }
-  const Paths = { settingsCatalogPath: '/catalog' }
-  const fn = new Function('root', 'Menu', 'Qt', 'Paths', OPEN_BODY) // eslint-disable-line no-new-func
-  fn(root, Menu, Qt, Paths)
-  return { root, later, calls }
-}
+  root._bindingWarning = new Function('submap', 'dispatcher', 'description',
+    liftFunction(KEY, '_bindingWarning'))
+  const open = new Function('root', 'windowComponent', liftFunction(KEY, 'open'))
+  const close = new Function('root', liftFunction(KEY, 'close'))
+  const applyScan = new Function('root', 'text', liftFunction(KEY, '_applyScan'))
 
-group('the real open() body carries a captured landing generation', () => {
-  contains('Keybindings declares _landingGen', KEY, 'property int _landingGen: 0')
-  contains('open() captures it before the deferral', OPEN_BODY, 'const g = root._landingGen')
-  contains('the callback retires a superseded landing', OPEN_BODY,
-    'if (g !== root._landingGen) return')
-  contains('the live frame.id guard is still there', OPEN_BODY,
-    'Menu.frame.id === root.pageId')
-  // open(), close(), refresh() each bump: a newer intent retires the landing.
-  const bumps = KEY.match(/root\._landingGen\+\+/g) || []
-  eq('three verbs bump the generation', bumps.length, 3)
+  open(root, windowComponent)
+  eq('the window opens immediately and starts a scan', calls, ['scan', 'activate'])
+  eq('the window is visible', root._window.visible, true)
+  close(root)
+  applyScan(root, JSON.stringify([
+    { key: 'XF86AudioMute', description: 'Mute audio', submap: 'media' },
+    { key: 'switch:Lid Switch', description: 'Handle lid switch' },
+  ]))
+  eq('the scan leaves the window closed', root._window.visible, false)
+  eq('media and switch binds are displayed', root.rows, [
+    {
+      keys: ['Super', 'switch:Lid Switch'],
+      combo: 'Super + switch:Lid Switch',
+      action: 'Handle lid switch',
+      submap: '',
+      warning: '',
+      specialKey: '',
+    },
+    {
+      keys: ['Super', 'XF86AudioMute'],
+      combo: 'Super + XF86AudioMute',
+      action: 'Mute audio',
+      submap: 'media',
+      warning: 'This shortcut requires media submap mode',
+      specialKey: 'XF86AudioMute',
+    },
+  ])
 })
-group('draining a superseded landing does nothing', () => {
-  const r = runOpen()
-  eq('open queued one landing', r.later.length, 1)
-  r.root._landingGen++ // a close/new open landed after this callback was queued
-  r.later[0]()
-  eq('no page was pushed', r.calls.filter((c) => c === 'push:keybindings').length, 0)
-  eq('no refresh scan was started behind it', r.calls.filter((c) => c === 'scan:true').length, 0)
+
+group('warning text distinguishes modal binds and window groups', () => {
+  const warning = new Function('submap', 'dispatcher', 'description',
+    liftFunction(KEY, '_bindingWarning'))
+  eq('submap binds name their mode', warning('resize', '__lua', 'Resize left'),
+    'This shortcut requires resize submap mode')
+  contains('Lua group descriptions identify contextual actions',
+    warning('', '__lua', 'Group: next tab'), 'requires an active window group')
+  contains('legacy group dispatchers are recognized',
+    warning('', 'changegroupactive', ''), 'requires an active window group')
+  contains('group creation remains available in normal mode',
+    warning('', 'togglegroup', 'Toggle group'), 'available in normal mode')
+  eq('ordinary shortcuts have no warning', warning('', '__lua', 'Open terminal'), '')
 })
-group('a live landing still lands and refreshes', () => {
-  const r = runOpen()
-  r.later[0]()
-  eq('the page is pushed once', r.calls.filter((c) => c === 'push:keybindings').length, 1)
-  eq('a refresh scan follows it', r.calls.filter((c) => c === 'scan:true').length, 1)
-})
-group('the failed first scan reads the captured request, not a cleared slot', () => {
-  contains('the failure branch uses the captured show', KEY_EXIT_BODY, 'if (show === "open")')
-  notMatch('no dead test of _pendingShow after clearing it', KEY_EXIT_BODY,
-    /_pendingShow\s*===\s*"open"/)
-})
-skip('a real open/close/open across two event-loop turns',
-  'needs Menu, hyprctl and a compositor; the captured-generation decision is pinned above')
 
 // ======================================================================
 section('OVL-11 - a stale size answer must not publish over newer UI')

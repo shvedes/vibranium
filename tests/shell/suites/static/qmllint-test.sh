@@ -227,10 +227,18 @@ UNTAGGED_EXPECTED=''
 # six Hyprland import warnings (the module and focus-grab diagnostics each
 # carried). qmllint's module cache then reports IslandHost.qml's two module
 # imports again, so the net is 358 and the import kind is 21.
+# The Paint app adds four clean .qml types and the shared ColorPicker is the
+# fifth new file; PaintWindow's unresolved Hyprland import accounts for the two
+# extra `import` warnings and its native monitor read for the two extra
+# `unqualified` ones. The Process exit handler declares its signal argument, so
+# the other two warnings Paint would have added are not here.
 if [[ $(qt_version 2>/dev/null || true) == "6.12.1" ]]; then
-  RECORDED_FILE_COUNT=323
-  RECORDED_WARNING_COUNT=358
-  RECORDED_INFO_COUNT=56
+  RECORDED_FILE_COUNT=329
+  RECORDED_WARNING_COUNT=345
+  # Measured after Theme's fallback table became one readonly object, which
+  # retired fifteen net unqualified reads, and Paint's state owner changes.
+  # One Info disappeared in the earlier Paint chrome refactor.
+  RECORDED_INFO_COUNT=57
   RECORDED_UNRESOLVED_COUNT=10
   EXPECTED_UNRESOLVED_TYPES="AuthFlow
 BluetoothAdapter
@@ -242,13 +250,13 @@ comma 1
 confusing-expression-statement 30
 eval 1
 id-shadows-member 12
-import 21
+import 23
 incompatible-type 4
-missing-property 70
+missing-property 68
 property-override 2
 uncreatable-type 1
 unintentional-empty-block 1
-unqualified 71
+unqualified 58
 unresolved-type 9"
 fi
 
