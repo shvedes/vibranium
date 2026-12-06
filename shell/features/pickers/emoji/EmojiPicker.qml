@@ -38,9 +38,6 @@ Singleton {
       description: "Search for and copy emoji",
       verbNames: Catalog.topLevelVerbs("emojiPicker")
     })
-    // The menu reads this at its late idle prewarm, so boot order does not
-    // matter: the bundle path belongs to the picker that owns the data.
-    Registry.register("lazySearchBundles", { paths: [root.bundlePath] })
     root._ipcRegistered = IpcRouter.register("emojiPicker", root, {
       "emojiPicker.open": function () { return root._ipcOpen() },
       "emojiPicker.close": function () { return root._ipcClose() },

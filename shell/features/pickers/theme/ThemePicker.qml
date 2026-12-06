@@ -30,9 +30,9 @@ import "../../../common/text/StringUtils.js" as SU
 //
 // Performance: one FolderListModel per source (already async) and two file
 // reads per theme. The singleton warms the listing and colors cache when it
-// is constructed at boot, so the first summon already has rows and the panel
-// has built its previews instead of showing an empty deck while the scan
-// runs. Results stay cached for the session, the directory watcher keeps them
+// is constructed at boot, so the first summon already has rows. The panel
+// builds previews near the visible deck. Results stay cached for the
+// session, the directory watcher keeps them
 // current, and the active marker follows the stored theme name without
 // rescanning after a theme switch.
 Singleton {
@@ -466,6 +466,8 @@ Singleton {
     const out = st.out
     out.sort((a, b) => root._compareAlpha(a.label, b.label))
 
+    // An unchanged scan keeps the live deck and its incubated previews.
+    if (root._cached !== null && JSON.stringify(out) === JSON.stringify(root._cached)) return
     root._cached = out
     root.rows = root._buildRows(out)
   }
@@ -493,7 +495,6 @@ Singleton {
     root.visible = true
     root._claimToken = SurfaceClaim.claim("themePicker", root.close, root)
     if (root._cached !== null) {
-      root.rows = root._buildRows(root._cached)
       // The themes roots are external state: a folder added/removed while
       // the picker was closed leaves this cache stale. Re-aim (picks up a
       // root created since the arming) and refresh in the background; the

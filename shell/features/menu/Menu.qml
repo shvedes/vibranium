@@ -351,12 +351,6 @@ Singleton {
     root.rev++
     SurfaceClaim.release(root._claimToken)
     root._claimToken = null
-    // A preload that found the menu open skipped itself; the close edge is
-    // the next safe moment to build the companion without disturbing a fit.
-    if (!root._lazyPreloaded && !root._lazyPreloadScheduled) {
-      root._lazyPreloadScheduled = true
-      Idle.run(root._preloadLazySearches)
-    }
   }
 
   // Build (or reuse cached) containers for `path` WITHOUT touching any
@@ -507,36 +501,6 @@ Singleton {
     return true
   }
 
-  // Late prewarm: units register their lazy bundle paths on the Registry at
-  // boot; once the entrance is over and the loop is idle, build those bundles
-  // into the cache and merge their companions. The first query then finds a
-  // merged cached container and pays no parse at all.
-  function _preloadLazySearches() {
-    root._lazyPreloadScheduled = false
-    // Building a bundle installs its containers even when the caller restores
-    // them afterwards. Doing that under an open picker refits the card mid
-    // summon - the cold-boot first-open flicker. Wait for a closed surface;
-    // until then an ordinary first query loads the companion on demand.
-    if (root.open) return
-    const paths = Registry.get("lazySearchBundles", "paths")
-    if (!Array.isArray(paths) || paths.length === 0) return
-    const priorBundle = root.bundle
-    const priorIndex = root._builtinIndex
-    const priorFamily = root._settingsFamily
-    for (let i = 0; i < paths.length; i++) {
-      const path = paths[i]
-      if (!root._buildFromFile(path)) continue
-      const entry = root._lazySearchPaths[path]
-      if (entry === undefined) continue
-      root._mergeLazyCompanion(root._bundleCache[path], entry.companion)
-    }
-    root.bundle = priorBundle
-    root._builtinIndex = priorIndex
-    root._settingsFamily = priorFamily
-    root._rebuildSearchIndex()
-    root._lazyPreloaded = true
-  }
-
   // The external pages - the idle timer list, the font rows - belong to the
   // settings family. The surface drops its page table on every container
   // reload and the owners republish after the drop, but a cached reload does
@@ -561,8 +525,6 @@ Singleton {
   property string _lastInline: ""
   property var _bundleCache: ({})
   property bool _prewarmed: false
-  property bool _lazyPreloaded: false
-  property bool _lazyPreloadScheduled: false
 
   // Icon raster prewarm, fed from the warm bundles in _maybePrewarm. The
   // panel's IconWarmer decodes each (glyph, tone) into Qt's shared pixmap
@@ -676,26 +638,42 @@ Singleton {
     && !root.open
     && Settings.ready === true && HyprlandSettings.ready === true
     && MiscSettings.ready === true
-  // Defer off the binding edge: the build mutates store/menu state that the
-  // gate reads, so running it inline re-enters evaluation as a binding loop.
-  on_PrewarmCanRunChanged: if (root._prewarmCanRun) {
-    Qt.callLater(root._maybePrewarm)
-    // The lazy companion parse is deferred again to the next idle turn, so it
-    // never lands in the same frame as the prewarm's guard batches.
-    if (!root._lazyPreloaded && !root._lazyPreloadScheduled) {
-      root._lazyPreloadScheduled = true
-      Idle.run(root._preloadLazySearches)
+  // Normalize one store per frame before assembling the warm bundles.
+  // The synchronous open path uses the same identity cache if it wins the
+  // race with this background work.
+  property int _prewarmStep: 0
+  property Qml.Timer bundleWarmTimer: Qml.Timer {
+    interval: 32
+    repeat: false
+    onTriggered: root._advancePrewarm()
+  }
+
+  on_PrewarmCanRunChanged: {
+    if (root._prewarmCanRun) bundleWarmTimer.start()
+    else bundleWarmTimer.stop()
+  }
+
+  function _advancePrewarm() {
+    if (!root._prewarmCanRun) return
+
+    if (root._prewarmStep === 0) {
+      root._normalizedStorePages("settings", Settings.menuPages())
+    } else if (root._prewarmStep === 1) {
+      root._normalizedStorePages("hypr", HyprlandSettings.menuPages())
+    } else {
+      root._maybePrewarm()
+      return
     }
+
+    root._prewarmStep++
+    bundleWarmTimer.restart()
   }
 
   function _maybePrewarm() {
     if (root._prewarmed) return
-    // The two bundle builds, their guard batches and the index rebuild are
-    // tens of milliseconds on the GUI thread, and the boot entrance is drawing
-    // through it - measured as a 100ms frame in the middle of the entrance
-    // (see DesktopLayoutState.bootEntrancePlayed). The readiness gate re-fires
-    // on the milestone; a summon before it builds the bundle it needs on its
-    // own, so nothing waits on this prewarm.
+    // Bundle assembly and guard batches run on the GUI thread. The
+    // milestone keeps them out of the entrance animation. A summon before
+    // it builds the bundle it needs, so nothing waits on this prewarm.
     if (!DesktopLayoutState.bootEntrancePlayed) return
     if (root.open) return
     if (Settings.ready !== true || HyprlandSettings.ready !== true
@@ -766,8 +744,8 @@ Singleton {
   // a re-normalization of every row. Two entries and two stores - a store's
   // entry is replaced when its generation moves, never accumulated.
   property var _normCache: ({})
-  function _mergeStorePages(base, key, payload) {
-    if (payload === null || payload === undefined) return base
+  function _normalizedStorePages(key, payload) {
+    if (payload === null || payload === undefined) return null
     let hit = root._normCache[key]
     if (hit === undefined || hit.src !== payload) {
       const list = Array.isArray(payload) ? payload : payload.pages
@@ -786,7 +764,12 @@ Singleton {
       next[key] = hit
       root._normCache = next
     }
-    return MenuLib.mergePages(base, hit.pages)
+    return hit.pages
+  }
+
+  function _mergeStorePages(base, key, payload) {
+    const pages = root._normalizedStorePages(key, payload)
+    return pages === null ? base : MenuLib.mergePages(base, pages)
   }
 
   // Does any submenu row in `base` point at a page that store owns? The one

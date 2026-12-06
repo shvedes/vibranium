@@ -683,10 +683,17 @@ Item {
         readonly property bool selected: rowCard.matched && rowCard.rel === 0
         readonly property var primary: panel._primaryOf(rowCard.modelData)
 
+        readonly property real targetX: rowCard.matched ? panel.tileX(rowCard.rel)
+          : Math.round(panel.centerX - panel.sliceW / 2)
+        readonly property bool nearStage: rowCard.x + rowCard.width > -panel.sliceStep
+          && rowCard.x < stage.width + panel.sliceStep
+        readonly property bool comingOnstage: rowCard.matched
+          && rowCard.targetX + (rowCard.selected ? panel.bigW : panel.sliceW) > -panel.sliceStep
+          && rowCard.targetX < stage.width + panel.sliceStep
+
         // An unmatched card glides to the centre, shrinks to a slice and
         // fades; a card that becomes a hit grows back out of that same place.
-        x: rowCard.matched ? panel.tileX(rowCard.rel)
-          : Math.round(panel.centerX - panel.sliceW / 2)
+        x: rowCard.targetX
         y: rowCard.matched ? panel.tileY(rowCard.rel) : 0
         width: rowCard.matched ? (rowCard.selected ? panel.bigW : panel.sliceW) : panel.sliceW
         height: rowCard.matched ? (rowCard.selected ? panel.bigH : panel.sliceH) : panel.sliceH
@@ -741,12 +748,14 @@ Item {
             anchors.margins: rowFrame.border.width
             clip: true
 
-            // A filtered-out card keeps its preview while it fades, but an
-            // inactive variant owns none: the model is wide enough to hold
-            // every variant without paying for every skeleton all the time.
+            // Keep the shell of every card for deck transitions. Incubate
+            // previews only near the visible stage, keeping both sides of
+            // an animated move alive until the outgoing card is clipped.
             Loader {
               anchors.fill: parent
-              active: rowCard.matched || rowCard.opacity > 0.01
+              asynchronous: true
+              active: (ThemePicker.visible || panel.opacity > 0.01)
+                && (rowCard.comingOnstage || (rowCard.nearStage && rowCard.opacity > 0.01))
               sourceComponent: rowPreview
             }
 
