@@ -6681,7 +6681,6 @@ QtObject {
 
       ContextMenu {
         objectName: "mediaContextMenu"
-        managed: true
         // The viewer owns the open flag and every entry closes it explicitly,
         // so activation must not break the `open` binding with its own close.
         autoClose: false

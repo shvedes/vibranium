@@ -2,7 +2,7 @@
 # Suite: the shared context-menu library's source contract.
 #
 # Placement arithmetic is covered by suites/js/context-menu-placement.test.mjs;
-# the managed card's layout and activation by suites/qml/context-menu-test.sh.
+# the shared card's layout and activation by suites/qml/context-menu-test.sh.
 # This suite reads the contracts that cannot be driven offscreen: one styling
 # owner, the motion gate, wheel containment, the activation guard and the
 # surface host's claim/net/focus responsibilities.
@@ -48,15 +48,17 @@ t_contains "themed icons and image sources share one row" \
 t_contains "submenu rows wear the trailing chevron" \
   "visible: entryRow.hasChildren" "$CM_SRC"
 
-t_section "managed mode owns open, placement and fade"
-t_contains "managed mode is explicit" "property bool managed: false" "$CM_SRC"
+t_section "the card owns open, placement and fade"
+t_not_contains "no unmanaged switch remains" "property bool managed" "$CM_SRC"
+t_contains "the card starts faded out" "property real _fadeOpacity: 0" "$CM_SRC"
 t_contains "the card opens at a point" "function openAt(x, y)" "$CM_SRC"
 t_contains "or hangs off an anchor rectangle" "function openFor(rect)" "$CM_SRC"
 t_contains "placement is the shared engine" "Place.place({" "$CM_SRC"
-t_contains "point and anchor modes are both wired" \
-  'return Place.place({' "$CM_SRC"
+t_contains "anchor placement reads its rectangle" "anchor: root.anchorRect" "$CM_SRC"
 t_contains "the card is clamped inside its bounds" \
   "bounds: { width: root.boundWidth, height: root.boundHeight }" "$CM_SRC"
+t_contains "the card's own opacity is the fade" "opacity: root._fadeOpacity" "$CM_SRC"
+t_contains "and its position is always placed" "x: root._placeResult.x" "$CM_SRC"
 t_contains "the fade follows the shared fast token" \
   "duration: Ui.fastMs" "$CM_SRC"
 t_contains "the fade respects the global motion policy" \
@@ -99,7 +101,7 @@ t_contains "anchor placement reads the anchor's parent origin" \
   "item.parent.mapToItem(content, item.x, item.y)" "$SURFACE_SRC"
 t_contains "a point menu opens through the same host" \
   "function openAt(x, y)" "$SURFACE_SRC"
-t_contains "the host owns the managed card" "managed: true" "$SURFACE_SRC"
+t_not_contains "the host no longer passes a mode switch" "managed:" "$SURFACE_SRC"
 t_contains "the card's open binding is never self-closed" \
   "autoClose: false" "$SURFACE_SRC"
 t_contains "activation still reaches the consumer" \
@@ -119,7 +121,7 @@ TRAY_SRC="$(<"$TRAY")"
 
 t_contains "the canvas declares the shared card" \
   "objectName: \"canvasContextMenu\"" "$CANVAS_SRC"
-t_contains "and turns on managed placement" "managed: true" "$CANVAS_SRC"
+t_not_contains "and has no legacy mode switch" "managed:" "$CANVAS_SRC"
 t_contains "with the canvas action table as its records" \
   "entries: root.contextActions()" "$CANVAS_SRC"
 t_contains "the canvas owns activation, so it owns the close" \
@@ -131,7 +133,7 @@ t_not_contains "and so is its local shadow" \
 
 t_contains "the viewer declares the shared card" \
   "objectName: \"mediaContextMenu\"" "$MEDIA_SRC"
-t_contains "and turns on managed placement" "managed: true" "$MEDIA_SRC"
+t_not_contains "and has no legacy mode switch" "managed:" "$MEDIA_SRC"
 t_contains "with the viewer action table as its records" \
   "entries: root.menuEntries" "$MEDIA_SRC"
 t_contains "the viewer closes through its own action flag" \

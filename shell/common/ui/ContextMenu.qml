@@ -18,11 +18,10 @@ import "ContextMenuPlace.js" as Place
 // into the record shape below and handles `activated(entry)`, so the menu is
 // usable for a static list and for a remote menu without growing two modes.
 //
-// Managed mode (`managed: true`) adds the shared interaction: open/close, the
-// motion-policy fade, point or anchor placement clamped inside `boundWidth` /
-// `boundHeight`, wheel containment and activation. A surface-backed host sets
-// the same mode and adds the screen claim, outside-click net, focus scope and
-// screen geometry on top of it.
+// The type owns the interaction: open/close, the motion-policy fade, point or
+// anchor placement clamped inside `boundWidth` / `boundHeight`, wheel
+// containment and activation. A surface-backed host adds the screen claim,
+// outside-click net, focus scope and screen geometry on top of that.
 //
 //   { label: "...",              // the row's text
 //     icon: "image",             // themed icon name (optional)
@@ -45,10 +44,6 @@ Item {
   // Rows, in the order they draw. See the record shape above.
   property var entries: []
 
-  // Managed mode: the library owns open/close, fade, placement and pointer
-  // activation. A caller that positions and fades the card itself leaves this
-  // false while it is being migrated.
-  property bool managed: false
   property bool open: false
   // Top-left of the card in the bounds' coordinates, for "point" placement.
   property point point: Qt.point(-1, -1)
@@ -105,7 +100,6 @@ Item {
     ? Math.min(root.contentHeight, root.maxHeight) : root.contentHeight
 
   readonly property var _placeResult: {
-    if (!root.managed) return ({ x: 0, y: 0, side: "" })
     return Place.place({
       mode: root.placement,
       point: { x: root.point.x, y: root.point.y },
@@ -119,10 +113,9 @@ Item {
     })
   }
 
-  // A managed card owns its own fade instead of a consumer Behavior. The
-  // explicit animation leaves a caller's external opacity/Behavior alone while
-  // managed mode is off.
-  property real _fadeOpacity: root.managed ? 0 : 1
+  // The card owns its fade instead of a consumer Behavior. Starting at zero
+  // keeps a closed menu from painting while its first layout settles.
+  property real _fadeOpacity: 0
   NumberAnimation {
     id: fade
     target: root
@@ -132,7 +125,6 @@ Item {
   }
 
   function _syncOpen() {
-    if (!root.managed) return
     const wanted = root.open && root.hasEntries
     fade.stop()
     if (!MotionPolicy.enabled) {
@@ -174,18 +166,17 @@ Item {
 
   onOpenChanged: root._syncOpen()
   onEntriesChanged: root._syncOpen()
-  Component.onCompleted: if (root.managed) root._syncOpen()
+  Component.onCompleted: root._syncOpen()
 
-  opacity: root.managed ? root._fadeOpacity : 1
-  visible: root.managed
-    ? (root.open && root.hasEntries) || root._fadeOpacity > 0.001 : true
+  opacity: root._fadeOpacity
+  visible: (root.open && root.hasEntries) || root._fadeOpacity > 0.001
 
   implicitWidth: root.contentWidth + 2 * root.padding
   implicitHeight: root.shownHeight + 2 * root.padding
   width: implicitWidth
   height: implicitHeight
-  x: root.managed ? root._placeResult.x : 0
-  y: root.managed ? root._placeResult.y : 0
+  x: root._placeResult.x
+  y: root._placeResult.y
 
   // A slight drop shadow lifts the card off whatever sits behind it, giving
   // the menu the volume a flat rectangle lacks. It is a sibling of the card

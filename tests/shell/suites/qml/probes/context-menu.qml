@@ -1,4 +1,4 @@
-// Probe: managed ContextMenu layout, clamping, disabled/separator guards and
+// Probe: shared ContextMenu layout, clamping, disabled/separator guards and
 // activation. The placement arithmetic is covered by the JS suite; this drives
 // the real QML card and its row contract in an event loop.
 import QtQuick
@@ -19,7 +19,6 @@ Item {
   ContextMenu {
     id: menu
 
-    managed: true
     boundWidth: probe.width
     boundHeight: probe.height
     entries: [

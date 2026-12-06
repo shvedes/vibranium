@@ -1,5 +1,5 @@
 #!/bin/bash
-# Suite: managed ContextMenu in a real event loop.
+# Suite: the shared ContextMenu in a real event loop.
 #
 # Layout, clamping, the disabled/separator guard and auto-close are QML
 # behavior, so they are driven through the real card. The pure geometry is
@@ -9,7 +9,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
 
-t_init "context-menu" "the managed card places, guards and closes"
+t_init "context-menu" "the shared card places, guards and closes"
 
 require_qs
 trap qp_teardown EXIT

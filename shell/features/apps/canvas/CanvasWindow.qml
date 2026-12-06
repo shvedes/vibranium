@@ -3309,7 +3309,6 @@ QtObject {
         id: contextMenu
         objectName: "canvasContextMenu"
 
-        managed: true
         // The canvas owns the open flag and runContext closes it explicitly,
         // so activation must not break the `open` binding with its own close.
         autoClose: false

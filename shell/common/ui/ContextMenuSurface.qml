@@ -166,7 +166,6 @@ LayerSurface {
   ContextMenu {
     id: menu
 
-    managed: true
     open: root.open
     entries: root.entries
     maxHeight: root.maxHeight
