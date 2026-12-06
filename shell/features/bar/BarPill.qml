@@ -24,12 +24,12 @@ Rectangle {
   // glyph uses. Right is the time-module default; Recording holds the left.
   property bool alignRight: true
 
-  anchors.verticalCenter: parent.verticalCenter
+  y: (parent.height - height) / 2
   anchors.right: root.alignRight ? parent.right : undefined
   anchors.left: root.alignRight ? undefined : parent.left
   anchors.rightMargin: root.alignRight ? BarControl.slotInset : 0
   anchors.leftMargin: root.alignRight ? 0 : BarControl.slotInset
-  width: label.implicitWidth + 8
+  width: Math.ceil(label.implicitWidth) + 8
   height: label.implicitHeight
   radius: RoundingPolicy.radius
   color: Ui.solid(root.backgroundKey)
@@ -39,12 +39,24 @@ Rectangle {
     Glide { duration: Ui.slowMs }
   }
 
+  TextMetrics {
+    id: metrics
+
+    font: label.font
+    text: label.text
+  }
+
   Title {
     id: label
 
-    anchors.centerIn: parent
+    // Ink bounds are relative to the baseline. Bias the label up half a
+    // pixel to compensate for the text rasterizer's baseline rounding.
+    x: (root.width - metrics.tightBoundingRect.width) / 2 - metrics.tightBoundingRect.x
+    y: (root.height - metrics.tightBoundingRect.height) / 2
+      - metrics.tightBoundingRect.y - baselineOffset - 0.5
     level: 3
     font.pixelSize: BarControl.pillFontSize
+    font.features: ({ "tnum": 1 })
     color: root.foreground
     text: root.text
   }

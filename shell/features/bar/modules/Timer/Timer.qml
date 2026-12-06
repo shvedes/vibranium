@@ -43,12 +43,11 @@ CollapsibleSlot {
   Icon {
     id: glyph
 
-    anchors.left: parent.left
-    anchors.leftMargin: (BarControl.iconSlot - 15) / 2
-    anchors.verticalCenter: parent.verticalCenter
+    x: (BarControl.iconSlot - width) / 2
+    y: (parent.height - height) / 2
     name: "timer"
     colorKey: "foreground_0"
-    size: 15
+    size: BarControl.iconCanvas
     opacity: root.fade
     visible: opacity > 0
   }

@@ -56,9 +56,8 @@ CollapsibleSlot {
   Icon {
     // Docked left ahead of the pill: the slot grows rightward from the
     // glyph, so the glyph rides left while the pill holds the right edge.
-    anchors.left: parent.left
-    anchors.leftMargin: (BarControl.iconSlot - 15) / 2
-    anchors.verticalCenter: parent.verticalCenter
+    x: (BarControl.iconSlot - width) / 2
+    y: (parent.height - height) / 2
     name: "caffeine"
     // Mug stays in theme foreground in every state; the steam (the only
     // class="indicator" element in the asset) carries the state color:
@@ -66,7 +65,7 @@ CollapsibleSlot {
     // while a finite countdown runs.
     colorKey: "foreground_0"
     accentKey: root.infinite ? "red" : (root.finiteShown ? "yellow" : "")
-    size: 15
+    size: BarControl.iconCanvas
     opacity: root.fade
     visible: opacity > 0
   }
