@@ -100,8 +100,70 @@ t_contains "anchor placement reads the anchor's parent origin" \
 t_contains "a point menu opens through the same host" \
   "function openAt(x, y)" "$SURFACE_SRC"
 t_contains "the host owns the managed card" "managed: true" "$SURFACE_SRC"
-t_contains "and forwards activation unchanged" \
-  "onActivated: entry => root.activated(entry)" "$SURFACE_SRC"
+t_contains "the card's open binding is never self-closed" \
+  "autoClose: false" "$SURFACE_SRC"
+t_contains "activation still reaches the consumer" \
+  "root.activated(entry)" "$SURFACE_SRC"
+t_contains "and only then applies the host's autoClose" \
+  "if (root.autoClose) root.close()" "$SURFACE_SRC"
+
+t_section "every consumer uses the shared library"
+CANVAS="$SHELL_DIR/features/apps/canvas/CanvasWindow.qml"
+CANVAS_SRC="$(<"$CANVAS")"
+MEDIA="$SHELL_DIR/features/apps/mediaPlayer/MediaPlayerWindow.qml"
+MEDIA_SRC="$(<"$MEDIA")"
+WALLPAPER="$SHELL_DIR/features/wallpaper/WallpaperView.qml"
+WALLPAPER_SRC="$(<"$WALLPAPER")"
+TRAY="$SHELL_DIR/features/bar/modules/Tray/TrayMenu.qml"
+TRAY_SRC="$(<"$TRAY")"
+
+t_contains "the canvas declares the shared card" \
+  "objectName: \"canvasContextMenu\"" "$CANVAS_SRC"
+t_contains "and turns on managed placement" "managed: true" "$CANVAS_SRC"
+t_contains "with the canvas action table as its records" \
+  "entries: root.contextActions()" "$CANVAS_SRC"
+t_contains "the canvas owns activation, so it owns the close" \
+  "autoClose: false" "$CANVAS_SRC"
+t_not_contains "the hand-rolled canvas column is gone" \
+  "id: contextColumn" "$CANVAS_SRC"
+t_not_contains "and so is its local shadow" \
+  "SoftShadow { host: contextMenu" "$CANVAS_SRC"
+
+t_contains "the viewer declares the shared card" \
+  "objectName: \"mediaContextMenu\"" "$MEDIA_SRC"
+t_contains "and turns on managed placement" "managed: true" "$MEDIA_SRC"
+t_contains "with the viewer action table as its records" \
+  "entries: root.menuEntries" "$MEDIA_SRC"
+t_contains "the viewer closes through its own action flag" \
+  "autoClose: false" "$MEDIA_SRC"
+t_not_contains "the viewer's clamp arithmetic is gone" \
+  "Range.clamp(root.menuX" "$MEDIA_SRC"
+
+t_contains "the desktop menu is the shared surface host" \
+  "ContextMenuSurface {" "$WALLPAPER_SRC"
+t_contains "and keeps its wallpaper claim" \
+  "claimId: \"wallpaperMenu\"" "$WALLPAPER_SRC"
+t_contains "the desktop point menu opens through the host" \
+  "menu.openAt(x, y)" "$WALLPAPER_SRC"
+t_not_contains "the desktop surface's local claim is gone" \
+  "SurfaceClaim.claim(\"wallpaperMenu\"" "$WALLPAPER_SRC"
+t_not_contains "and its local focus scope is gone" \
+  "id: menuKeyScope" "$WALLPAPER_SRC"
+
+t_contains "the tray menu is the shared surface host" \
+  "ContextMenuSurface {" "$TRAY_SRC"
+t_contains "and keeps its tray claim" \
+  "claimId: \"trayMenu\"" "$TRAY_SRC"
+t_contains "the tray maps DBus entries into shared records" \
+  "payload: { entry: e }" "$TRAY_SRC"
+t_contains "and lets the host carry its submenu back request" \
+  "onBackRequested: root.popSubmenu()" "$TRAY_SRC"
+t_not_contains "the tray's old layer surface is gone" \
+  "LayerSurface {" "$TRAY_SRC"
+t_not_contains "and its old claim token is gone" \
+  "_claimToken" "$TRAY_SRC"
+t_not_contains "and its old parking code is gone" \
+  "requestPark" "$TRAY_SRC"
 
 t_section "consumer-facing metrics stay tokens"
 t_contains "the row token exists" "readonly property int menuRowH: 26" "$UI"

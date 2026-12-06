@@ -350,7 +350,7 @@ t_section "the four layers exist, and the README's file counts still hold"
 # sortable, then IconWarmer (the decoded-raster warmer) for the menu's
 # first-frame icon paint, then BootGate (the shared boot-milestone gate).
 # features/ lost TrayMenuRow and common/ gained ContextMenu when the tray menu
-# moved onto the shared context menu the three menus now use; features/ then
+# moved onto the shared context menu; features/ then
 # gained MenuIndex and MenuSpawnProbe when the menu's index and spawn-probe
 # rules moved out of Menu.qml and MenuPanel. common/ gained MoonPhaseLib and
 # SunLib, features/ gained MoonDisc, when the clock's calendar island grew a

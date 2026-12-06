@@ -221,16 +221,15 @@ UNTAGGED_EXPECTED=''
 # baseline and `block-scope-var-declaration` still accounts for the 135
 # untagged warnings.
 #
-# The shared context-menu surface adds one clean .qml file. Its own Hyprland
-# import diagnostics are suppressed because the host cannot be compiled without
-# the compositor, and qmllint caches a module's first import diagnostic: that
-# suppression also removes IslandHost.qml's two module-import warnings while
-# leaving its HyprlandFocusGrab warning in place. The file count rises by one
-# and the import kind falls by two, which is why the total is 362 rather than
-# 364.
+# The shared context-menu surface adds one clean .qml file and suppresses its
+# own Hyprland import diagnostics because the host cannot be compiled without
+# the compositor. Migrating the tray and wallpaper menus onto it removes their
+# six Hyprland import warnings (the module and focus-grab diagnostics each
+# carried). qmllint's module cache then reports IslandHost.qml's two module
+# imports again, so the net is 358 and the import kind is 21.
 if [[ $(qt_version 2>/dev/null || true) == "6.12.1" ]]; then
   RECORDED_FILE_COUNT=323
-  RECORDED_WARNING_COUNT=362
+  RECORDED_WARNING_COUNT=358
   RECORDED_INFO_COUNT=56
   RECORDED_UNRESOLVED_COUNT=10
   EXPECTED_UNRESOLVED_TYPES="AuthFlow
@@ -243,7 +242,7 @@ comma 1
 confusing-expression-statement 30
 eval 1
 id-shadows-member 12
-import 25
+import 21
 incompatible-type 4
 missing-property 70
 property-override 2

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Suite: BAR-11 - the bar's two full-screen popup hosts retire stale
-// placements. ToolTipHost and TrayMenu are LayerSurfaces, which have no
-// offscreen backend, so the placement itself cannot be driven headlessly.
-// This probe reads their sources and pins the mechanism instead: one deferred
-// funnel, one coalescer, and a generation captured at scheduling that a newer
-// election / logical menu change retires before the callback writes geometry.
+// Suite: BAR-11 - the bar's tooltip host retires stale placements. ToolTipHost
+// is a LayerSurface, which has no offscreen backend, so the placement itself
+// cannot be driven headlessly. This probe reads its source and pins the
+// mechanism instead: one deferred funnel, one coalescer, and a generation
+// captured at scheduling that a newer election retires before the callback
+// writes geometry. TrayMenu is now a ContextMenuSurface consumer; its contract
+// is pinned to the shared host rather than to the parking code it replaced.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -59,42 +60,34 @@ group('the election and snapshot contract is preserved', () => {
 })
 
 // ---------------------------------------------------------------------------
-section('TrayMenu: one deferred park, captured epoch')
+section('TrayMenu: the shared surface owns placement')
 // ---------------------------------------------------------------------------
 
-group('every deferred park goes through one coalescer', () => {
-  eq('one coalescer declaration', (TRAY.match(/property bool _parkQueued/g) || []).length, 1)
-  eq('one epoch declaration', (TRAY.match(/property int _parkEpoch/g) || []).length, 1)
-  eq('one requestPark funnel', (TRAY.match(/function requestPark\(/g) || []).length, 1)
-  eq('all eleven deferred sites use it', (TRAY.match(/root\.requestPark\(\)/g) || []).length, 11)
-  notContains('no bare deferred park remains', TRAY, 'Qt.callLater(root.positionCard)')
+group('the layer host and its parking code are gone', () => {
+  contains('the shared surface is the root', TRAY, 'ContextMenuSurface {')
+  notContains('no local layer surface remains', TRAY, 'LayerSurface {')
+  notContains('no local focus grab remains', TRAY, 'HyprlandFocusGrab')
+  notContains('no local dismissal net remains', TRAY, 'DismissNet {')
+  notContains('no local parking coalescer remains', TRAY, '_parkQueued')
+  notContains('no local placement arithmetic remains', TRAY, 'card.x = Math.round')
 })
 
-group('positionCard refuses a pass captured for a replaced menu', () => {
-  contains('park takes the captured epoch', TRAY, 'function positionCard(epoch)')
-  contains('and checks it before writing geometry', TRAY,
-    'if (epoch !== undefined && epoch !== root._parkEpoch) return')
-  const guardAt = TRAY.indexOf('epoch !== root._parkEpoch) return')
-  const xAt = TRAY.indexOf('card.x = Math.round(x)')
-  const yAt = TRAY.indexOf('card.y = Math.round(y)')
-  contains('the x write stays', TRAY, 'card.x = Math.round(x)')
-  contains('the y write stays', TRAY, 'card.y = Math.round(y)')
-  eq('the guard precedes both writes', guardAt > 0 && guardAt < xAt && guardAt < yAt, true)
+group('the host is given the tray claim and the bar anchor', () => {
+  contains('the claim id names the tray role', TRAY, 'claimId: "trayMenu"')
+  contains('opening attaches the pressed item', TRAY, 'root.anchorItem = anchor')
+  contains('and opens the shared host', TRAY, 'root.open = true')
+  contains('each level starts at the top', TRAY, 'root.contentY = 0')
 })
 
-group('the epoch is retired on every logical menu change', () => {
-  eq('one epoch bump helper', (TRAY.match(/function _bumpParkEpoch\(/g) || []).length, 1)
-  eq('open, close and both level changes bump it',
-    (TRAY.match(/root\._bumpParkEpoch\(\)/g) || []).length, 4)
-  contains('the callback rechecks the captured epoch', TRAY,
-    'if (epoch !== root._parkEpoch) return')
-})
-
-group('the open-time synchronous park is preserved', () => {
-  contains('the anchor is still parked before the surface maps', TRAY, 'root.positionCard()')
-  contains('the parked latch stays', TRAY, 'property bool _parked: false')
-  contains('the claim token stays', TRAY, 'property var _claimToken: null')
-  contains('the surface claim stays', TRAY, 'SurfaceClaim.claim("trayMenu"')
+group('the tray keeps only its DBusMenu policy', () => {
+  contains('a parent row opens a submenu', TRAY, 'if (target.hasChildren === true)')
+  contains('a leaf forwards the remote trigger', TRAY, 'target.triggered()')
+  contains('a leaf then closes the visit', TRAY, 'root.close()')
+  contains('the back row pops one level', TRAY, 'root.popSubmenu()')
+  contains('Escape backs out through the host', TRAY, 'onBackRequested: root.popSubmenu()')
+  contains('activation does not pre-close the card', TRAY, 'autoClose: false')
+  contains('the host can report a back request', TRAY,
+    'canGoBack: root.stack.length > 0')
 })
 
 finish()

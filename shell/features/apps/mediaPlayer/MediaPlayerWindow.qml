@@ -17,7 +17,6 @@ import "../../../common/process/ProcControl.js" as ProcControl
 import "../../../common/capture/ShotLib.js" as ShotLib
 import "../../../common/text/StringUtils.js" as SU
 import "../../../common/text/Format.js" as Format
-import "../../../common/math/Range.js" as Range
 
 // The media player window: one image, its neighbours in the folder, a
 // full-width toolbar that can auto-hide, and a status bar over the bottom of
@@ -6681,13 +6680,17 @@ QtObject {
       }
 
       ContextMenu {
-        visible: root.menuOpen
+        objectName: "mediaContextMenu"
+        managed: true
+        // The viewer owns the open flag and every entry closes it explicitly,
+        // so activation must not break the `open` binding with its own close.
+        autoClose: false
+        open: root.menuOpen
+        point: Qt.point(root.menuX, root.menuY)
+        boundWidth: content.width
+        boundHeight: content.height
         z: 21
         entries: root.menuEntries
-        // Clamped against the content item, measured after layout, so the card
-        // opens fully inside the window whichever edge the pointer is near.
-        x: Range.clamp(root.menuX, 8, content.width - width - 8)
-        y: Range.clamp(root.menuY, 8, content.height - height - 8)
 
         onActivated: entry => root.runMenuEntry(entry.action)
       }

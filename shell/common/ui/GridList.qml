@@ -18,8 +18,8 @@ import "../math/Range.js" as Range
 // seat - keyboard step, page, settle, reveal, jump and the wrap release -
 // goes through seatTo, the one funnel for the view position.
 //
-// Keep-bespoke, not Grid adopters: TrayMenu pointer-only Repeater,
-// WeatherIsland suggestion Repeater. Neither is a grid page.
+// Keep-bespoke, not Grid adopters: WeatherIsland suggestion Repeater.
+// It is not a grid page.
 GridView {
   id: root
 

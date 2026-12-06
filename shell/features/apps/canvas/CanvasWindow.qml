@@ -2339,7 +2339,6 @@ QtObject {
   }
 
   function requestContextMenu(x, y, world) {
-    root.contextOpen = true
     root.contextWorld = world
     const p = surface.mapToItem(content, x, y)
     root.contextX = p.x
@@ -2348,6 +2347,7 @@ QtObject {
       const hit = Model.hitTest(root.doc, root.pageId, world, Math.max(4, 8 / root.zoom))
       if (hit !== null) root.select([hit], false)
     }
+    root.contextOpen = true
   }
 
   function runContext(id) {
@@ -3305,83 +3305,22 @@ QtObject {
         }
       }
 
-      SoftShadow { host: contextMenu; z: 269; opacity: contextMenu.opacity }
-
-      Card {
+      ContextMenu {
         id: contextMenu
         objectName: "canvasContextMenu"
 
-        visible: root.contextOpen || contextMenu.opacity > 0.001
-        opacity: root.contextOpen ? 1 : 0
+        managed: true
+        // The canvas owns the open flag and runContext closes it explicitly,
+        // so activation must not break the `open` binding with its own close.
+        autoClose: false
+        open: root.contextOpen
+        point: Qt.point(root.contextX, root.contextY)
+        boundWidth: content.width
+        boundHeight: content.height
         z: 270
-        Behavior on opacity {
-          enabled: MotionPolicy.enabled
-          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-        }
-        x: Math.max(8, Math.min(root.contextX, content.width - contextMenu.width - 8))
-        y: Math.max(8, Math.min(root.contextY, content.height - contextMenu.height - 8))
-        width: 198
-        height: contextColumn.implicitHeight + 16
+        entries: root.contextActions()
 
-        WheelHandler { onWheel: wheel => wheel.accepted = true }
-
-        Column {
-          id: contextColumn
-
-          anchors.fill: parent
-          anchors.margins: 8
-          spacing: 1
-
-          Repeater {
-            model: root.contextActions()
-
-            delegate: Item {
-              id: contextRow
-
-              required property var modelData
-              width: contextColumn.width
-              height: 28
-              enabled: contextRow.modelData.enabled !== false
-
-              Rectangle {
-                anchors.fill: parent
-                radius: RoundingPolicy.radius
-                color: contextMouse.containsMouse && contextRow.enabled
-                  ? Ui.tint("foreground_1", 0.08) : "transparent"
-              }
-
-              Icon {
-                anchors.left: parent.left
-                anchors.leftMargin: 6
-                anchors.verticalCenter: parent.verticalCenter
-                name: contextRow.modelData.icon
-                size: 13
-                colorKey: "foreground_1"
-                opacity: contextRow.enabled ? 1 : Ui.disabledOpacity
-              }
-
-              Text {
-                anchors.left: parent.left
-                anchors.leftMargin: 26
-                anchors.verticalCenter: parent.verticalCenter
-                text: contextRow.modelData.label
-                color: contextRow.enabled
-                  ? Ui.solid("foreground_0") : Ui.tint("foreground_1", 0.42)
-                font.family: Ui.fontFamily
-                font.pixelSize: Ui.fontXs
-              }
-
-              MouseArea {
-                id: contextMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                enabled: contextRow.enabled
-                cursorShape: contextRow.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                onClicked: root.runContext(contextRow.modelData.id)
-              }
-            }
-          }
-        }
+        onActivated: entry => root.runContext(entry.id)
       }
 
       SoftShadow { host: helpCard; z: 299; opacity: helpCard.opacity }

@@ -82,7 +82,7 @@ t_empty "no other file sets a namespace by hand" \
   "$(grep -rl "WlrLayershell\.namespace:" "$SHELL_DIR" --include=*.qml | grep -v "^$PRIMITIVE$")"
 
 SURFACES="$(grep -rho "LayerSurface {" "$SHELL_DIR" --include=*.qml | wc -l)"
-t_eq "the scan covers eighteen declarations" "18" "$SURFACES"
+t_eq "the scan covers seventeen declarations" "17" "$SURFACES"
 
 # ScrimWindow is the family's base and declares no key of its own; OverlayWindow
 # names the key its seven consumers set. Both are structural, not surfaces.
@@ -235,15 +235,17 @@ t_contains "and drops the claim if it is destroyed while open" \
 # The two context menus are visits too. A popup left mapped under a visit's dim
 # is invisible but still there, and it reappears when the visit closes.
 TRAY_MENU="$SHELL_DIR/features/bar/modules/Tray/TrayMenu.qml"
-t_contains "the tray menu claims the screen while open" \
-  'SurfaceClaim.claim("trayMenu", root.close, root)' "$(<"$TRAY_MENU")"
-t_contains "and gives it back when it closes" \
-  "SurfaceClaim.release(root._claimToken)" "$(<"$TRAY_MENU")"
+t_contains "the tray menu is hosted by the shared surface" \
+  'ContextMenuSurface {' "$(<"$TRAY_MENU")"
+t_contains "and names the tray claim" 'claimId: "trayMenu"' "$(<"$TRAY_MENU")"
+t_not_contains "the tray no longer owns a layer surface" \
+  'LayerSurface {' "$(<"$TRAY_MENU")"
 WALLPAPER_VIEW="$SHELL_DIR/features/wallpaper/WallpaperView.qml"
-t_contains "the desktop menu claims the screen while open" \
-  'SurfaceClaim.claim("wallpaperMenu", win.closeMenu, win)' "$(<"$WALLPAPER_VIEW")"
-t_contains "and gives it back when it closes" \
-  "SurfaceClaim.release(win._menuClaim)" "$(<"$WALLPAPER_VIEW")"
+t_contains "the desktop menu is hosted by the shared surface" \
+  'ContextMenuSurface {' "$(<"$WALLPAPER_VIEW")"
+t_contains "and names the wallpaper claim" 'claimId: "wallpaperMenu"' "$(<"$WALLPAPER_VIEW")"
+t_not_contains "the desktop menu no longer owns a second surface" \
+  'id: menuWin' "$(<"$WALLPAPER_VIEW")"
 
 t_section "the island is an overlay that unmaps on close"
 

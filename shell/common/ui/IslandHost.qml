@@ -62,11 +62,9 @@ import "../math/Range.js" as Range
 // (TrayMenu, ColorPickerOverlay, NetworkQrOverlay) are separate
 // layer-shell surfaces on WlrLayer.Overlay and stay independent of this
 // host; each is incompatible for a specific, verifiable reason.
-//   - TrayMenu: a structural clone of this host (full-screen transparent
-//     window, card parked under the clicked item, focus-grab dismissal). It
-//     is on the same Overlay layer, ordered above the island by its own layer
-//     rule, so migrating it would only move one surface's geometry into
-//     another's file.
+//   - TrayMenu: a ContextMenuSurface consumer, not an island. It needs a
+//     full-screen popup anchored to a bar item, so it remains a separate
+//     Overlay surface; the shared host owns its claim, focus and dismissal.
 //   - ColorPickerOverlay: a full-screen opaque ScreencopyView still
 //     frame whose magnifier lens reads real pixels, and whose
 //     captureItem the module grabs. This host's card is themed, clipped

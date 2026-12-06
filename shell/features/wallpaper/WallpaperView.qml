@@ -3,12 +3,10 @@ pragma ComponentBehavior: Bound
 // qmllint disable uncreatable-type
 import QtQuick
 import QtQuick.Effects
-import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.common
 import qs.features.wallpaper
 import "../../common/capture/ShotLib.js" as ShotLib
-import "../../common/math/Range.js" as Range
 import "WallpaperTrans.js" as Trans
 
 // Per-screen wallpaper surface living on the background layer. Swaps run
@@ -536,40 +534,14 @@ LayerSurface {
   ]
 
   // Open at the click point, in the surfaced window's coordinates (the menu
-  // surface covers the same screen, so the two agree).
-  property bool menuOpen: false
-  // The claim the context menu holds while open, null while closed.
-  property var _menuClaim: null
-  property real menuX: 0
-  property real menuY: 0
-
-  // The workspace rule lives in SurfaceClaim, with the claim this menu takes:
-  // every visit belongs to the desktop it was summoned on, and one place
-  // dismisses them all.
-
+  // surface covers the same screen, so the two agree). The shared host owns
+  // the claim, focus, dismissal and screen-edge placement.
   function openMenu(x, y) {
-    win.menuX = x
-    win.menuY = y
-    win.menuOpen = true
-    // A context menu is a visit of its own: it claims the screen so a menu or
-    // a picker opened afterwards puts it away, and so summoning it closes
-    // whatever held the screen. Without the claim the card stayed mapped under
-    // a visit's dim and came back when the visit closed.
-    if (win._menuClaim === null) {
-      win._menuClaim = SurfaceClaim.claim("wallpaperMenu", win.closeMenu, win)
-    }
-    // On the next tick, when the surface is mapped: the key scope is what
-    // makes Escape reach the menu.
-    Qt.callLater(menuKeyScope.forceActiveFocus)
+    menu.openAt(x, y)
   }
 
   function closeMenu() {
-    if (!win.menuOpen) return
-    win.menuOpen = false
-    if (win._menuClaim !== null) {
-      SurfaceClaim.release(win._menuClaim)
-      win._menuClaim = null
-    }
+    menu.close()
   }
 
   function runMenuAction(action) {
@@ -610,61 +582,20 @@ LayerSurface {
     }
   }
 
-  // The menu surface. A window of its own rather than a card drawn on this
-  // one: the wallpaper sits on the Background layer, where anything painted is
-  // behind every window on screen. Overlay is the layer above them, and the
-  // full-screen transparent net beneath the card is the outside-click
-  // dismissal.
-  LayerSurface {
-    id: menuWin
+  // The menu surface: the wallpaper sits on the Background layer, where
+  // anything painted is behind every window on screen. The shared host owns
+  // the Overlay surface, its screen claim, outside-click net, Escape scope and
+  // point placement.
+  ContextMenuSurface {
+    id: menu
 
+    claimId: "wallpaperMenu"
+    // The wallpaper surface IS the screen: it is mapped from boot, so its
+    // geometry is real before this menu's own surface has been configured.
     screen: win.screen
-    visible: win.menuOpen
-    surface: "vibranium:popup"
-    // OnDemand only while open, so Escape can reach the key scope; the
-    // wallpaper surface itself never takes the keyboard.
-    WlrLayershell.keyboardFocus: win.menuOpen ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    entries: win.menuEntries
 
-    // A click the compositor routes anywhere but here clears the grab, which
-    // closes the card.
-    HyprlandFocusGrab {
-      active: win.menuOpen
-      windows: [menuWin]
-      onCleared: win.closeMenu()
-    }
-
-    DismissNet {
-      gate: win.menuOpen
-      onDismissed: win.closeMenu()
-    }
-
-    // The card, its rows and their rhythm are the shared ContextMenu; what
-    // stays here is the anchoring - clamped against the surface after layout,
-    // so a click near an edge still opens the whole card on screen.
-    ContextMenu {
-
-      entries: win.menuEntries
-      // The wallpaper surface IS the screen: it is mapped from boot, so its
-      // geometry is real before this menu's own surface has been configured.
-      // Clamping against menuWin.width put the card at the top-left corner for
-      // the first frame, because a mapping surface is 100x100.
-      x: Range.clamp(Math.round(win.menuX), Ui.m, win.width - width - Ui.m)
-      y: Range.clamp(Math.round(win.menuY), Ui.m, win.height - height - Ui.m)
-
-      onActivated: entry => win.runMenuAction(entry.action)
-    }
-
-    FocusScope {
-      id: menuKeyScope
-
-      anchors.fill: parent
-      focus: win.menuOpen
-
-      Keys.onEscapePressed: event => {
-        win.closeMenu()
-        event.accepted = true
-      }
-    }
+    onActivated: entry => win.runMenuAction(entry.action)
   }
 
   DropArea {
