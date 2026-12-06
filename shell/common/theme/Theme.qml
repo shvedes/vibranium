@@ -22,28 +22,8 @@ import qs.common
 Singleton {
   id: root
 
-  // Live palette, bound straight off the JsonAdapter: each key is one
-  // palette leaf, missing keys keep the built-in defaults below. The
-  // file is read-only for the shell (written by vb-theme-set), so the
-  // adapter never writes back.
-  readonly property var colors: ({
-    background_0: paletteAdapter.background_0,
-    background_1: paletteAdapter.background_1,
-    background_2: paletteAdapter.background_2,
-    background_3: paletteAdapter.background_3,
-    foreground_0: paletteAdapter.foreground_0,
-    foreground_1: paletteAdapter.foreground_1,
-    accent: paletteAdapter.accent,
-    red: paletteAdapter.red,
-    green: paletteAdapter.green,
-    yellow: paletteAdapter.yellow,
-    blue: paletteAdapter.blue,
-    cyan: paletteAdapter.cyan,
-    orange: paletteAdapter.orange,
-    purple: paletteAdapter.purple,
-    pink: paletteAdapter.pink,
-    white: paletteAdapter.white
-  })
+  property var _colors: root.fallbacks
+  readonly property var colors: root._colors
   readonly property string tag: "theme"
 
   // Minimal defaults matching qs.json; keep in sync with theme generation.
@@ -70,6 +50,18 @@ Singleton {
     white: "#e1cdb7"
   })
 
+  function _publishPalette() {
+    const current = root._colors
+    const next = {}
+    let changed = false
+    for (const key of Object.keys(root.fallbacks)) {
+      const value = paletteAdapter[key]
+      next[key] = value
+      if (value !== current[key]) changed = true
+    }
+    if (changed) root._colors = next
+  }
+
   function color(key) {
     const v = root.colors[key]
     // Fallback to avoid "Unable to assign [undefined] to QColor" during
@@ -91,7 +83,9 @@ Singleton {
     printErrors: false
 
     onFileChanged: paletteFile.reload()
-    onLoadFailed: ; // mid-swap miss: keep last known palette
+    // The adapter assigns each property separately during a load. Read it
+    // after those assignments so observers see one complete palette.
+    onLoaded: Qt.callLater(root._publishPalette)
 
     JsonAdapter {
       id: paletteAdapter
