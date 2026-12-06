@@ -258,12 +258,7 @@ Rectangle {
   property real expiryFraction: 0
 
   function _syncExpiryLine() {
-    expiryTween.stop()
-    const remaining = root._sampleExpiryLine()
-    if (remaining > 0 && root.expiryMotion && !root.expiryPaused) {
-      expiryTween.duration = remaining
-      expiryTween.start()
-    }
+    root._sampleExpiryLine()
   }
 
   function _sampleExpiryLine() {
@@ -331,15 +326,29 @@ Rectangle {
     }
   }
 
-  NumberAnimation {
-    id: expiryTween
-
-    target: root
-    property: "expiryFraction"
-    to: 0
-    easing.type: Easing.Linear
+  // The countdown is a wall-clock readout, not an animation.
+  //
+  // It used to be a NumberAnimation from the remaining time to zero, and on
+  // this build the animation clock runs ahead of wall time (measured live: a
+  // 5000 ms deadline elapsed in ~4400 ms, and a 2000 ms one in ~1790 ms), so
+  // the line emptied 200-600 ms before the controller's deadline. The card
+  // then sat with no countdown until the deadline timer caught up - the
+  // visible stall between the line reaching its end and the card leaving.
+  // The controller's deadline is wall time (`Notifications._now()`), and
+  // `_sampleExpiryLine` reads it, so a frame ticker keeps the line on the
+  // deadline the notification actually expires on. FrameAnimation is only
+  // the repaint trigger here, not the clock: every value comes from
+  // `Date.now()`.
+  FrameAnimation {
+    // Only while there is a line to draw: no deadline, an already departing
+    // card and a paused deadline all leave the last sample standing.
+    running: root.expiryAt > 0 && !root.departing && !root.expiryPaused && root.expiryMotion
+    onTriggered: root._sampleExpiryLine()
   }
 
+  // With motion off there is no frame ticker and the line steps instead of
+  // gliding. Its cadence does not matter: the value sampled is still wall
+  // time, so the line lands on the deadline rather than on a clock of its own.
   Timer {
     interval: 250
     repeat: true
