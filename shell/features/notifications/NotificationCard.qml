@@ -244,12 +244,9 @@ Rectangle {
   // reads cardHeight back off the entry to place the cards below. The
   // six-line body cap is what stops a corner pile growing to screen height.
   //
-  // The frame is what the content is inset by: `border.width` at the top (the
-  // countdown is drawn ON that border, not in a band of its own) and at the
-  // bottom (where the action bar stops above it). Reserving exactly what the
-  // content column is offset by keeps the countdown's one-pixel overdraw from
-  // growing the card.
-  implicitHeight: body.implicitHeight + 2 * root.padV + root.border.width
+  // Reserve space inside the top frame for the countdown.
+  readonly property int expiryLineWidth: 2
+  implicitHeight: body.implicitHeight + 2 * root.padV + root.border.width + root.expiryLineWidth
     + (root.hasActions ? actionBar.height + root.border.width : 0)
   height: root.implicitHeight
 
@@ -285,77 +282,52 @@ Rectangle {
   onExpiryMotionChanged: Qt.callLater(root._syncExpiryLine)
   onDepartingChanged: Qt.callLater(root._syncExpiryLine)
 
-  // The countdown, flush with the card's top border: it starts at the top-left
-  // border start and drains to the right.
-  //
-  // One QtQuick.Shapes element on the card's own border band - no overlay, no
-  // mask. `strokeWidth` is exactly `border.width`, the same band the card's
-  // border occupies, so the line never overdraws onto the notification body
-  // and never changes the card's height; `root.border.color` is the same
-  // color the border uses. The recolored segment sits on the border centerline
-  // inset by `border.width / 2`, so its width matches the border's. `_endBlend`
-  // fades the countdown color into the border color over a few pixels at both
-  // ends (`strokeGradient`), meeting the continuing border without a hard seam.
+  // The top stroke sits inside the frame. A square corner meets the side
+  // border at the flat cap, while a rounded corner meets it along the arc.
   Shape {
     id: expiryLine
 
     anchors.fill: parent
     visible: root.expiryAt > 0 && !root.departing && root.expiryFraction > 0
 
-    readonly property real _borderWidth: root.border.width
-    readonly property real _inset: root.border.width / 2
-    readonly property real _cornerRadius: Math.max(0, root.radius - root.border.width / 2)
-    // Seamless end blending only on rounded cards; square borders keep harsh joints.
-    readonly property bool _fadeEnds: root.radius > 0
-    // Rounded cards recolor the straight top segment plus the corner arc;
-    // square cards recolor the whole inside top bar with harsh joints.
-    readonly property real _lineLength: root.radius > 0
-      ? (width - 2 * root.radius) * root.expiryFraction
-      : (width - 2 * expiryLine._inset) * root.expiryFraction
-    readonly property color _lineColor: Ui.solid(root.urgent ? "accent" : "red")
+    readonly property real _top: root.border.width + root.expiryLineWidth / 2
+    readonly property real _cornerRadius: Math.max(0, root.radius - expiryLine._top)
+    readonly property real _startX: expiryLine._cornerRadius > 0 ? root.radius : root.border.width
+    readonly property real _topSpan: Math.max(0, width - 2 * expiryLine._startX)
+    readonly property real _length: (expiryLine._topSpan + Math.PI / 2 * expiryLine._cornerRadius)
+      * root.expiryFraction
+    readonly property real _endX: expiryLine._startX + Math.min(expiryLine._topSpan, expiryLine._length)
+    readonly property real _rightAngle: expiryLine._cornerRadius > 0
+      ? Math.max(0, expiryLine._length - expiryLine._topSpan) / expiryLine._cornerRadius
+      : 0
 
     ShapePath {
-      id: expiryPath
-
-      strokeColor: expiryLine._lineColor
-      strokeWidth: expiryLine._borderWidth
+      strokeColor: Ui.solid(root.urgent ? "accent" : "red")
+      strokeWidth: root.expiryLineWidth
       fillColor: "transparent"
       capStyle: ShapePath.FlatCap
       joinStyle: ShapePath.RoundJoin
 
-      // Follow the border's curve at the left start, then run straight along
-      // the top border; `_endBlend` fades at both ends, and the recolored arc
-      // meets the continuing border at the corner.
-      PathMove { x: expiryLine._inset; y: expiryLine._inset + expiryLine._cornerRadius }
+      PathMove {
+        x: expiryLine._startX - expiryLine._cornerRadius
+        y: expiryLine._top + expiryLine._cornerRadius
+      }
       PathArc {
-        x: expiryLine._inset + expiryLine._cornerRadius
-        y: expiryLine._inset
+        x: expiryLine._startX
+        y: expiryLine._top
         radiusX: expiryLine._cornerRadius
         radiusY: expiryLine._cornerRadius
       }
       PathLine {
-        x: expiryLine._inset + expiryLine._cornerRadius + expiryLine._lineLength
-        y: expiryLine._inset
+        x: expiryLine._endX
+        y: expiryLine._top
       }
-
-      // Seamless joints: blend countdown color into border color at both ends.
-      strokeGradient: LinearGradient {
-        x1: expiryLine._inset
-        y1: expiryLine._inset + expiryLine._cornerRadius
-        x2: expiryLine._inset + expiryLine._cornerRadius + expiryLine._lineLength
-        y2: expiryLine._inset
-
-        GradientStop { position: 0; color: expiryLine._fadeEnds ? root.border.color : expiryLine._lineColor }
-        GradientStop { position: expiryPath._endBlend; color: expiryLine._lineColor }
-        GradientStop { position: 1 - expiryPath._endBlend; color: expiryLine._lineColor }
-        GradientStop { position: 1; color: expiryLine._fadeEnds ? root.border.color : expiryLine._lineColor }
+      PathArc {
+        x: expiryLine._endX + expiryLine._cornerRadius * Math.sin(expiryLine._rightAngle)
+        y: expiryLine._top + expiryLine._cornerRadius * (1 - Math.cos(expiryLine._rightAngle))
+        radiusX: expiryLine._cornerRadius
+        radiusY: expiryLine._cornerRadius
       }
-
-      // Blend width in position units; a short line blends over its half.
-      readonly property real _endBlend: expiryPath._endBlendPx > 0 && expiryLine._fadeEnds
-        && (expiryLine._cornerRadius + expiryLine._lineLength) > 0
-        ? Math.min(0.5, expiryPath._endBlendPx / (expiryLine._cornerRadius + expiryLine._lineLength)) : 0
-      readonly property real _endBlendPx: 2 * Ui.s
     }
   }
 
@@ -567,7 +539,7 @@ Rectangle {
     anchors.top: parent.top
     anchors.leftMargin: root.padH
     anchors.rightMargin: root.padH
-    anchors.topMargin: root.padV + root.border.width
+    anchors.topMargin: root.padV + root.border.width + root.expiryLineWidth
     spacing: root.gap
 
     // --- header: app icon, app name, time ---
