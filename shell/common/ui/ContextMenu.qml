@@ -122,7 +122,7 @@ Item {
   // A managed card owns its own fade instead of a consumer Behavior. The
   // explicit animation leaves a caller's external opacity/Behavior alone while
   // managed mode is off.
-  property real _fadeOpacity: 1
+  property real _fadeOpacity: root.managed ? 0 : 1
   NumberAnimation {
     id: fade
     target: root

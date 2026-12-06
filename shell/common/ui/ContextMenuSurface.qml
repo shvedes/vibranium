@@ -44,7 +44,7 @@ LayerSurface {
   signal backRequested()
   signal closed()
 
-  readonly property alias contentY: menu.contentY
+  property alias contentY: menu.contentY
 
   // The screen can be bound by the consumer (the wallpaper already has one) or
   // inherited from the bar window that owns the anchor (the tray).
@@ -170,7 +170,10 @@ LayerSurface {
     open: root.open
     entries: root.entries
     maxHeight: root.maxHeight
-    autoClose: root.autoClose
+    // The card never closes itself: the host owns the one open flag, so an
+    // activation cannot break the card's binding to it. The host applies
+    // `autoClose` after the consumer has seen the activation.
+    autoClose: false
     placement: root.anchorItem !== null && root.anchorWindow !== null
       ? "anchor" : "point"
     point: root.point
@@ -179,7 +182,10 @@ LayerSurface {
     boundHeight: root._screenH
     preferred: root.barPosition === "bottom" ? "top" : "bottom"
     edge: Ui.s
-    onActivated: entry => root.activated(entry)
+    onActivated: entry => {
+      root.activated(entry)
+      if (root.autoClose) root.close()
+    }
   }
 
   FocusScope {
