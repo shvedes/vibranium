@@ -52,8 +52,8 @@ QtObject {
   // changes are a real resize and may re-anchor the camera.
   property bool _viewSized: false
 
-  property bool grid: false
-  property string themeMode: "light"
+  property bool grid: true
+  property string themeMode: "system"
   readonly property color systemBackground: Theme.color("background_0")
   readonly property bool systemDark: 0.2126 * systemBackground.r
     + 0.7152 * systemBackground.g + 0.0722 * systemBackground.b < 0.5
@@ -591,10 +591,11 @@ QtObject {
       "image", "line", "highlight", "laser", "frame", "geo"]
     if (tools.indexOf(String(state.tool)) !== -1) root.tool = String(state.tool)
     if (CanvasTheme.geos.indexOf(String(state.geo)) !== -1) root.geo = String(state.geo)
-    root.grid = state.grid === true
+    root.grid = state.grid === undefined || state.grid === null
+      ? true : state.grid === true
     const modes = ["light", "dark", "system"]
     root.themeMode = modes.indexOf(String(state.themeMode)) !== -1
-      ? String(state.themeMode) : (state.dark === true ? "dark" : "light")
+      ? String(state.themeMode) : (state.dark === true ? "dark" : "system")
     root.minimap = state.minimap === true
     root.toolLocked = state.toolLocked === true
     const next = Object.assign({}, root.defaults)
@@ -638,7 +639,7 @@ QtObject {
 
   function setThemeMode(mode) {
     const next = String(mode)
-    root.themeMode = ["light", "dark", "system"].indexOf(next) !== -1 ? next : "light"
+    root.themeMode = ["light", "dark", "system"].indexOf(next) !== -1 ? next : "system"
     root._persistPreferences()
   }
 
