@@ -71,6 +71,7 @@ const src = fs.readFileSync(path.join(dir, 'common/text/IpcCatalog.js'), 'utf8')
 const ids = ['app.list', 'app.open', 'app.close', 'app.kill', 'app.toggle', 'app.call.list',
   'app.call.mediaPlayer.openPath', 'app.call.audioSettings.openTab',
   'app.call.canvas.openPath', 'app.call.canvas.new', 'app.call.canvas.status',
+  'app.call.paint.new', 'app.call.paint.status',
   'audio.volume.up', 'audio.volume.down', 'audio.volume.set', 'audio.sink.list',
   'audio.stream.route', 'audio.stream.route-status', 'appLauncher.plugin.list', 'appLauncher.history.show',
   'appLauncher.plugin.command.calc.eval',

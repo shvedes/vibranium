@@ -63,6 +63,12 @@ group('apps', () => {
     match('app.close', ['close', 'canvas', 'audioSettings']).args.ID,
     ['canvas', 'audioSettings'])
   eq('app call list acceptscanvas', match('app.call.list', ['call', 'list', 'canvas']).ok, true)
+  eq('app open accepts paint', match('app.open', ['open', 'paint']).args.ID, 'paint')
+  eq('app close accepts paint among the ids',
+    match('app.close', ['close', 'paint', 'canvas']).args.ID, ['paint', 'canvas'])
+  eq('app call list accepts paint', match('app.call.list', ['call', 'list', 'paint']).ok, true)
+  eq('paint new is a fixed word', match('app.call.paint.new', ['call', 'paint', 'new']).ok, true)
+  eq('paint status is a fixed word', match('app.call.paint.status', ['call', 'paint', 'status']).ok, true)
   eq('canvas openPath takes the path as one ref',
     match('app.call.canvas.openPath', ['call', 'canvas', 'openPath', '/a plan.json']).args.PATH,
     '/a plan.json')
@@ -232,12 +238,13 @@ group('the app exemplar matches the authoritative snapshots', () => {
     'app.call.audioSettings.openTab', 'app.call.audioSettings.selectTab',
     'app.call.audioSettings.status', 'app.call.mediaPlayer.openPath',
     'app.call.mediaPlayer.status', 'app.call.canvas.openPath', 'app.call.canvas.new',
-    'app.call.canvas.status']) {
+    'app.call.canvas.status', 'app.call.paint.new', 'app.call.paint.status']) {
     eq(`${id}: no Output prose`, C.findRow(id).output.summary, '')
   }
   for (const id of ['app.open', 'app.close', 'app.kill', 'app.toggle',
     'app.call.audioSettings.openTab', 'app.call.audioSettings.selectTab',
-    'app.call.mediaPlayer.openPath', 'app.call.canvas.openPath', 'app.call.canvas.new']) {
+    'app.call.mediaPlayer.openPath', 'app.call.canvas.openPath', 'app.call.canvas.new',
+    'app.call.paint.new']) {
     eq(`${id}: silent success`, C.findRow(id).output.kind, 'none')
   }
   eq('app open returns the silent frame',

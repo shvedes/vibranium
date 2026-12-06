@@ -1,0 +1,6 @@
+module qs.features.apps.paint
+
+singleton PaintApp 1.0 PaintApp.qml
+PaintController 1.0 PaintController.qml
+PaintWindow 1.0 PaintWindow.qml
+PaintSurface 1.0 PaintSurface.qml

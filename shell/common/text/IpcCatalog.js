@@ -149,7 +149,7 @@ var IPC_OPTION_KEYS = [
 // literal UnitIpc help descriptions of the installed handlers; summaries that
 // were inaccurate in those blocks are corrected here.
 
-var appIds = ["audioSettings", "mediaPlayer", "canvas"]
+var appIds = ["audioSettings", "mediaPlayer", "canvas", "paint"]
 
 var targets = [
   target("shell", "Shell", "Inspect the shell and run diagnostics", [
@@ -726,6 +726,20 @@ var targets = [
         output: { kind: "record", summary: "" },
         notes: [],
         examples: ["vb-shell app call canvas status"]
+      }),
+    gateway("app.call.paint.new", ["call", "paint", "new"],
+      "Open Paint with a blank canvas", {
+        parentHidden: true,
+        output: { kind: "none", summary: "" },
+        notes: ["The new canvas is sized to the largest connected monitor"],
+        examples: ["vb-shell app call paint new"]
+      }),
+    gateway("app.call.paint.status", ["call", "paint", "status"],
+      "Show Paint's status", {
+        parentHidden: true,
+        output: { kind: "record", summary: "" },
+        notes: [],
+        examples: ["vb-shell app call paint status"]
       })
   ], {
     call: {
@@ -747,6 +761,10 @@ var targets = [
       summary: "Canvas commands",
       examples: ["vb-shell app call canvas openPath /tmp/plan.canvas",
         "vb-shell app call canvas new"]
+    },
+    "call.paint": {
+      summary: "Paint commands",
+      examples: ["vb-shell app call paint new", "vb-shell app call paint status"]
     }
   }, {
     notes: ["Use 'vb-shell app call help' to see available per-app calls"]

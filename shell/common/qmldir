@@ -75,6 +75,7 @@ IconButton 1.0 ui/IconButton.qml
 IconIndicatorLayer 1.0 ui/IconIndicatorLayer.qml
 IconDebugBounds 1.0 ui/IconDebugBounds.qml
 InputField 1.0 ui/InputField.qml
+ColorPicker 1.0 ui/ColorPicker.qml
 List 1.0 ui/List.qml
 GridList 1.0 ui/GridList.qml
 Card 1.0 ui/Card.qml

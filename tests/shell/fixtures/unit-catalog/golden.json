@@ -316,6 +316,28 @@
         },
         {
           "helpOnly": false,
+          "id": "app.call.paint.new",
+          "route": "gateway",
+          "summary": "Open Paint with a blank canvas",
+          "words": [
+            "call",
+            "paint",
+            "new"
+          ]
+        },
+        {
+          "helpOnly": false,
+          "id": "app.call.paint.status",
+          "route": "gateway",
+          "summary": "Show Paint's status",
+          "words": [
+            "call",
+            "paint",
+            "status"
+          ]
+        },
+        {
+          "helpOnly": false,
           "id": "app.close",
           "route": "gateway",
           "summary": "Close apps by ID",

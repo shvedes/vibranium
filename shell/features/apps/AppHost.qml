@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Io
 import qs.common
 import qs.features.apps.canvas
+import qs.features.apps.paint
 import "../../common/text/IpcCatalog.js" as Catalog
 import "../../common/text/IpcProtocol.js" as Protocol
 
@@ -24,6 +25,7 @@ Singleton {
   // the facade's readiness materializes the singleton, which registers the id
   // before any `app` verb can look it up.
   readonly property bool canvasFacadeReady: CanvasApp.facadeReady
+  readonly property bool paintFacadeReady: PaintApp.facadeReady
 
   // The host's claim about every app it can dispatch to. Ids are
   // case-sensitive. `verbs` is the public allowlist published by
@@ -53,6 +55,14 @@ Singleton {
       description: "native drawing and diagramming with shapes, arrows, frames and export",
       helpSummary: "Canvas: native tldraw-style canvas with plain-JSON documents",
       verbs: ["openPath", "new", "status"],
+      closeVerb: "close"
+    },
+    {
+      id: "paint",
+      title: "Paint",
+      description: "simple raster painting with brush, shapes, fill and four image formats",
+      helpSummary: "Paint: native raster painting on a monitor-sized canvas",
+      verbs: ["new", "status"],
       closeVerb: "close"
     }
   ]
@@ -103,6 +113,12 @@ Singleton {
         arguments: [], examples: ["vb-shell app call canvas new"] },
       status: { usage: "status", description: "Canvas status",
         arguments: [], examples: ["vb-shell app call canvas status"] }
+    },
+    paint: {
+      "new": { usage: "new", description: "Open Paint with a blank canvas",
+        arguments: [], examples: ["vb-shell app call paint new"] },
+      status: { usage: "status", description: "Paint status",
+        arguments: [], examples: ["vb-shell app call paint status"] }
     }
   })
 
@@ -124,6 +140,10 @@ Singleton {
       notes: ["Canvas documents are plain JSON with format 'vibranium.canvas' and version 1; every position, size and binding is written out"],
       examples: ["vb-shell app call canvas openPath /home/user/Drawings/plan.canvas",
         "vb-shell app call canvas new", "vb-shell app call canvas status"]
+    },
+    paint: {
+      notes: ["A new drawing is sized to the largest connected monitor; Paint saves PNG, JPEG, WebP or PPM"],
+      examples: ["vb-shell app call paint new", "vb-shell app call paint status"]
     }
   })
 
@@ -149,6 +169,8 @@ Singleton {
       "app.call.audioSettings.status": function () { return root._appStatus("audioSettings") },
       "app.call.mediaPlayer.status": function () { return root._appStatus("mediaPlayer") },
       "app.call.canvas.status": function () { return root._appStatus("canvas") },
+      "app.call.paint.new": function () { return root._newPaint() },
+      "app.call.paint.status": function () { return root._appStatus("paint") },
       "app.status": function () { return root._status() },
       "app.ping": function () { return root._pong() }
     }, root._describeApp)
@@ -352,6 +374,14 @@ Singleton {
       return _error("unavailable", "canvas facade not registered")
     if (root._call("canvas", "newDocument") !== true)
       return _error("unavailable", "canvas refused to open")
+    return _ok()
+  }
+
+  function _newPaint() {
+    if (!root.paintFacadeReady || !root._registered("paint"))
+      return _error("unavailable", "paint facade not registered")
+    if (root._call("paint", "newDocument") !== true)
+      return _error("unavailable", "paint refused to open")
     return _ok()
   }
 

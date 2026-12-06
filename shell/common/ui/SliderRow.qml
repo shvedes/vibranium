@@ -26,6 +26,14 @@ Item {
   property real resetValue: 0
   property bool bipolar: false
   property bool interactive: true
+  // A one-tile-high variant for dense bars: the readout sits above the track
+  // at the start instead of on a second line, and the whole row is 22px. The
+  // slider vocabulary (track, fill, moved()) is unchanged.
+  property bool compact: false
+  // A track-only 22px lane for grids that own their readout in a separate
+  // row. The track fills the lane like a swatch and the pointer target covers
+  // it edge to edge.
+  property bool trackOnly: false
   // Readout override. Empty falls back to displayScale + displaySuffix.
   property string valueText: ""
   property real displayScale: 1
@@ -75,7 +83,7 @@ Item {
   readonly property string readout: root.valueText !== ""
     ? root.valueText : root._readout()
 
-  implicitHeight: 42
+  implicitHeight: (root.compact || root.trackOnly) ? 22 : 42
   implicitWidth: 220
   activeFocusOnTab: root.interactive
   opacity: root.interactive ? 1 : Ui.disabledOpacity
@@ -85,6 +93,7 @@ Item {
 
     anchors.left: parent.left
     anchors.top: parent.top
+    visible: root.label !== "" && !root.compact
     width: Math.max(name.implicitWidth,
       root.hasResetLabel ? resetLabel.implicitWidth : 0)
     height: Math.max(name.implicitHeight, resetLabel.implicitHeight)
@@ -135,12 +144,16 @@ Item {
 
   Text {
     id: readout
+    objectName: "sliderReadout"
 
+    visible: !root.trackOnly
     anchors.right: parent.right
     anchors.top: parent.top
+    width: root.compact ? parent.width : implicitWidth
     text: root.readout
+    horizontalAlignment: root.compact ? Text.AlignLeft : Text.AlignRight
     color: root.atReset ? Ui.tint("foreground_0", 0.55) : Ui.solid("accent")
-    font.pixelSize: Ui.fontM
+    font.pixelSize: root.compact ? Ui.fontS : Ui.fontM
     font.family: Ui.fontFamily
     font.weight: Font.DemiBold
   }
@@ -150,13 +163,14 @@ Item {
   // the fill edge is the value and the whole row is the target.
   Rectangle {
     id: track
+    objectName: "sliderTrack"
 
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.top: parent.top
-    anchors.topMargin: 26
-    height: 8
-    radius: 4
+    anchors.topMargin: root.trackOnly ? 0 : (root.compact ? 16 : 26)
+    height: root.trackOnly ? root.height : (root.compact ? 4 : 8)
+    radius: root.trackOnly ? RoundingPolicy.radius : (root.compact ? 2 : 4)
     color: Ui.solid("background_2")
   }
 
@@ -223,8 +237,11 @@ Item {
     anchors.right: parent.right
     anchors.top: track.top
     anchors.bottom: parent.bottom
-    anchors.topMargin: -10
-    anchors.bottomMargin: -2
+    anchors.topMargin: root.trackOnly
+      ? -Math.round((root.height - track.height) / 2)
+      : (root.compact ? -4 : -10)
+    anchors.bottomMargin: root.trackOnly
+      ? -Math.round((root.height - track.height) / 2) : -2
     hoverEnabled: true
     enabled: root.interactive
     acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton

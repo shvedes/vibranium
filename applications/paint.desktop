@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Paint
+GenericName=Paint
+Icon=draw-brush
+Comment=Draw and paint on a simple raster canvas
+TryExec=vb-shell
+Exec=vb-shell app call paint new
+Categories=Graphics;2DGraphics;RasterGraphics;
+Keywords=paint;drawing;sketch;doodle;raster;brush;image;png;jpg;webp;ppm;
+OnlyShowIn=Hyprland;
