@@ -990,6 +990,23 @@ group('copyImageCmd offers image/png to every paste target', () => {
   eq('a null path still yields a command', SL.copyImageCmd(null).length, 3)
 })
 
+group('copyFileUriCmd offers the saved file as a file:// URI', () => {
+  eq('a png path becomes one uri-list payload', SL.copyFileUriCmd('/tmp/a.png'),
+    ['sh', '-c', "printf %s 'file:///tmp/a.png' | wl-copy --type text/uri-list"])
+  eq('a path with a space is percent-encoded inside the quoted word', SL.copyFileUriCmd('/tmp/a b.png')[2],
+    "printf %s 'file:///tmp/a%20b.png' | wl-copy --type text/uri-list")
+  eq('a quote in the path stays and is shell-escaped', SL.copyFileUriCmd("/tmp/it's.png")[2],
+    "printf %s 'file:///tmp/it'\\''s.png' | wl-copy --type text/uri-list")
+  eq('a hash is encoded', SL.copyFileUriCmd('/tmp/a#b.png')[2],
+    "printf %s 'file:///tmp/a%23b.png' | wl-copy --type text/uri-list")
+  eq('exactly three argv entries', SL.copyFileUriCmd('/tmp/a.png').length, 3)
+  eq('it runs through sh -c', SL.copyFileUriCmd('/tmp/a.png').slice(0, 2), ['sh', '-c'])
+  contains('the offer is a uri-list', SL.copyFileUriCmd('/tmp/a.png')[2], '--type text/uri-list')
+  contains('the payload is a file uri', SL.copyFileUriCmd('/tmp/a.png')[2], 'file:///tmp/a.png')
+  eq('one pipe carries the payload', SL.copyFileUriCmd('/tmp/a.png')[2].split('|').length - 1, 1)
+  eq('an empty path still yields a command', SL.copyFileUriCmd('').length, 3)
+})
+
 group('notifyBody produces the published label strings', () => {
   // The header calls this the bash tool's notify() case list. That bash list
   // is no longer in the tree, so the strings are pinned here as the shell's

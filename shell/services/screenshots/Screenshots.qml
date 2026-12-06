@@ -464,12 +464,19 @@ Singleton {
         ? (job.crop.h || 0) : (job.frameH || 0)
     }
     root._activeDelivery = delivery
-    // A toast with actions still needs the image after the clipboard copy, so
-    // the runtime temp outlives this call until the notification answers.
+    // A toast with actions still needs its source after the clipboard copy,
+    // so a runtime temp outlives this call until the notification answers.
+    const saved = job.config.saveToDisk === true
     const keepForToast = job.config.showNotification === true
-    root._copyImage(job.path, !job.config.saveToDisk && !keepForToast, delivery,
+    // A saved shot is already a durable file, so the clipboard gets its
+    // address: a file:// URI pastes the file where that is understood and the
+    // URI as text everywhere else. A clipboard-only shot has no file to name,
+    // so its image data is offered instead.
+    root._copyToClipboard(saved ? ShotLib.copyFileUriCmd(job.path)
+      : ShotLib.copyImageCmd(job.path), job.path, !saved && !keepForToast, delivery,
       () => root._finishDelivery(delivery),
-      () => root._failDelivery(delivery, "Clipboard image copy failed"))
+      () => root._failDelivery(delivery, saved
+        ? "Clipboard path copy failed" : "Clipboard image copy failed"))
   }
 
   // A capture transfers its temp to the viewer handoff. The accepted
@@ -2295,14 +2302,13 @@ Singleton {
     root._copyProcesses = root._copyProcesses.filter(p => p !== proc)
   }
 
-  // The paste itself: `sh -c 'wl-copy --type <mime> < file'`. wl-copy
-  // buffers stdin before it claims the selection, so a zero exit means the
-  // bytes are its own and a one-shot source can be removed here.
-  function _copyImage(path, deleteAfter, owner, done, failed) {
+  // The paste itself: `sh -c 'wl-copy --type <mime> ...'`. wl-copy buffers
+  // stdin before it claims the selection, so a zero exit means the payload is
+  // its own and a one-shot source can be removed here.
+  function _copyToClipboard(argv, path, deleteAfter, owner, done, failed) {
     if (owner !== null && root._activeDelivery !== owner) return
     if (!SU.isUnder(String(path), root.runtimeDir)) root._forgetPath(path)
-    const argv = Exec.setsidTimeoutCmd(ShotLib.copyImageCmd(path), 10)
-    const proc = jobComp.createObject(root, { command: argv })
+    const proc = jobComp.createObject(root, { command: Exec.setsidTimeoutCmd(argv, 10) })
     if (proc === null) {
       if (typeof failed === "function") failed()
       return

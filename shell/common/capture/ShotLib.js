@@ -268,6 +268,14 @@ function copyImageCmd(path) {
   return ["sh", "-c", "magick " + sq(path) + " png:- | wl-copy --type image/png"]
 }
 
+// A saved file's address as text: one file:// URI is the whole payload of a
+// text/uri-list offer, so file-aware targets paste the file while text
+// targets paste the URI. No -n: wl-copy forks once it owns the payload, and
+// the caller treats that exit as the completed copy.
+function copyFileUriCmd(path) {
+  return ["sh", "-c", "printf %s " + sq(fileUri(path)) + " | wl-copy --type text/uri-list"]
+}
+
 // Label map identical to the bash tool's notify() case list.
 function notifyBody(mode, saved) {
   const label = mode === "region" ? "Selected region"
