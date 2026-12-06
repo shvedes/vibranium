@@ -138,6 +138,7 @@ Singleton {
       "app.list": function () { return root._list() },
       "app.open": function (a) { return root._open(a.ID) },
       "app.close": function (a) { return root._close(a.ID) },
+      "app.kill": function (a) { return root._kill(a.ID) },
       "app.toggle": function (a) { return root._toggle(a.ID) },
       "app.call.list": function (a) { return root._callList(a.ID) },
       "app.call.mediaPlayer.openPath": function (a) { return root._openPath(a.PATH) },
@@ -239,6 +240,18 @@ Singleton {
       const row = root._row(wanted[i])
       root._call(wanted[i], row.closeVerb || "hide")
     }
+    return _ok()
+  }
+
+  // The force verb behind `app kill`: hide, never the document app's
+  // closeVerb. close() may put up an unsaved-changes prompt and refuse; hide()
+  // is the facade's unconditional path, so a headless caller can close the
+  // window and discard the edits. Unknown ids keep the normal diagnostic; an
+  // app that is already closed is success.
+  function _kill(id) {
+    if (root._row(id) === null) return _error("not-found", "unknown app")
+    if (!root._visible(id)) return _ok()
+    root._call(id, "hide")
     return _ok()
   }
 

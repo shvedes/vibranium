@@ -334,6 +334,15 @@
         },
         {
           "helpOnly": false,
+          "id": "app.kill",
+          "route": "gateway",
+          "summary": "Force-close an app by ID",
+          "words": [
+            "kill"
+          ]
+        },
+        {
+          "helpOnly": false,
           "id": "app.list",
           "route": "gateway",
           "summary": "List all known apps",

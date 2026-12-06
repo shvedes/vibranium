@@ -68,7 +68,7 @@ const fs = require('fs')
 // router even when the owner has registered its closure.
 const dir = process.argv[2]
 const src = fs.readFileSync(path.join(dir, 'common/text/IpcCatalog.js'), 'utf8')
-const ids = ['app.list', 'app.open', 'app.close', 'app.toggle', 'app.call.list',
+const ids = ['app.list', 'app.open', 'app.close', 'app.kill', 'app.toggle', 'app.call.list',
   'app.call.mediaPlayer.openPath', 'app.call.audioSettings.openTab',
   'app.call.canvas.openPath', 'app.call.canvas.new', 'app.call.canvas.status',
   'audio.volume.up', 'audio.volume.down', 'audio.volume.set', 'audio.sink.list',

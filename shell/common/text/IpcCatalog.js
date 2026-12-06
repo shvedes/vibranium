@@ -633,6 +633,13 @@ var targets = [
         notes: [],
         examples: ["vb-shell app close audioSettings", "vb-shell app close audioSettings mediaPlayer"]
       }),
+    gateway("app.kill", ["kill", arg("ID", "enum", { values: appIds })],
+      "Force-close an app by ID", {
+        arguments: [],
+        output: { kind: "none", summary: "" },
+        notes: ["Discards unsaved changes without prompting; use 'close' to ask first"],
+        examples: ["vb-shell app kill mediaPlayer"]
+      }),
     gateway("app.toggle", ["toggle", arg("ID", "enum", { values: appIds })],
       "", {
         labelSummary: "Toggle an app window",

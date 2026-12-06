@@ -54,6 +54,9 @@ group('apps', () => {
   eq('close consumes every id in order',
     match('app.close', ['close', 'audioSettings', 'mediaPlayer']).args.ID,
     ['audioSettings', 'mediaPlayer'])
+  eq('kill validates the enum', match('app.kill', ['kill', 'mediaPlayer']).args.ID, 'mediaPlayer')
+  eq('a misspelled kill target is refused', match('app.kill', ['kill', 'MediaPlayer']).ok, false)
+  eq('kill takes one id', match('app.kill', ['kill', 'canvas', 'mediaPlayer']).ok, false)
   eq('call list keeps its fixed keyword', match('app.call.list', ['call', 'list', 'mediaPlayer']).ok, true)
   eq('app open acceptscanvas', match('app.open', ['open', 'canvas']).args.ID, 'canvas')
   eq('app close acceptscanvas among the ids',
@@ -214,6 +217,7 @@ group('the app exemplar matches the authoritative snapshots', () => {
   eq('open label', C.findRow('app.open').labelSummary, 'Open an app by ID')
   eq('open verb help has no summary', C.findRow('app.open').summary, '')
   eq('close label', C.findRow('app.close').labelSummary || C.findRow('app.close').summary, 'Close apps by ID')
+  eq('kill label', C.findRow('app.kill').summary, 'Force-close an app by ID')
   eq('toggle label', C.findRow('app.toggle').labelSummary, 'Toggle an app window')
   eq('toggle verb help has no summary', C.findRow('app.toggle').summary, '')
   eq('call branch summary', app.branches.call.summary, 'Explicit per-app commands')
@@ -224,14 +228,14 @@ group('the app exemplar matches the authoritative snapshots', () => {
   eq('call list command summary', C.findRow('app.call.list').summary,
     'List supported commands for ID')
   eq('call list is a help-kind reply', C.findRow('app.call.list').output.kind, 'help')
-  for (const id of ['app.list', 'app.open', 'app.close', 'app.toggle', 'app.call.list',
+  for (const id of ['app.list', 'app.open', 'app.close', 'app.kill', 'app.toggle', 'app.call.list',
     'app.call.audioSettings.openTab', 'app.call.audioSettings.selectTab',
     'app.call.audioSettings.status', 'app.call.mediaPlayer.openPath',
     'app.call.mediaPlayer.status', 'app.call.canvas.openPath', 'app.call.canvas.new',
     'app.call.canvas.status']) {
     eq(`${id}: no Output prose`, C.findRow(id).output.summary, '')
   }
-  for (const id of ['app.open', 'app.close', 'app.toggle',
+  for (const id of ['app.open', 'app.close', 'app.kill', 'app.toggle',
     'app.call.audioSettings.openTab', 'app.call.audioSettings.selectTab',
     'app.call.mediaPlayer.openPath', 'app.call.canvas.openPath', 'app.call.canvas.new']) {
     eq(`${id}: silent success`, C.findRow(id).output.kind, 'none')
@@ -257,6 +261,13 @@ group('the app exemplar matches the authoritative snapshots', () => {
     eq(`${id}: no Arguments`, C.findRow(id).arguments, [])
     eq(`${id}: no Notes`, C.findRow(id).notes, [])
   }
+  eq('app kill has no Arguments', C.findRow('app.kill').arguments, [])
+  eq('app kill warns about unsaved changes', C.findRow('app.kill').notes,
+    ["Discards unsaved changes without prompting; use 'close' to ask first"])
+  eq('app kill is registered',
+    host.includes('"app.kill": function (a) { return root._kill(a.ID) }'), true)
+  eq('app kill force-hides instead of closing',
+    /function _kill\(id\)[\s\S]*?root\._call\(id, "hide"\)[\s\S]*?return _ok\(\)\n  \}/.test(host), true)
   eq('the owner builds one descriptor for both spellings',
     (host.match(/function _callHelp\(id\)/g) || []).length, 1)
   eq('the describe seam is registered', host.includes('}, root._describeApp)'), true)
