@@ -5869,6 +5869,17 @@ QtObject {
         enabled: root.dialogMode === "" && !root.videoMarkupTextActive
         onActivated: root.autoHideChrome = !root.autoHideChrome
       }
+      // Info rides the same layer as the chrome toggle: a focused slider must
+      // not swallow the letter, and the rail closes from the keyboard the way
+      // the toolbar button opens it. I is free here; no annotation tool
+      // claims it.
+      Shortcut {
+        sequence: "I"
+        enabled: root.hasFile && root.dialogMode === "" && !root.cropActive
+          && !annotations.textActive && !root.videoMarkupTextActive
+          && !(root.editMode && editPanel.pickerOpen && editPanel.codeFocused)
+        onActivated: root.toggleInfo()
+      }
       // Fullscreen is a window verb like the chrome toggles: after a click on
       // the toolbar (or on a video control) focus is parked on a button and a
       // key handler no longer sees the letter. A text surface keeps its own
@@ -6135,14 +6146,14 @@ QtObject {
           // hand last found it, and the dock's section is the live one.
           IconBtn {
             present: !root.isMedia
-            tip: "Rotate left"
+            tip: "Rotate left (Ctrl+Shift+R)"
             enabled: root.imageLoaded && !root.editMode && !root.exportBusy
             onClicked: root.rotateCCW()
             Icon { names: ["rotate-ccw"]; size: 18; anchors.centerIn: parent }
           }
           IconBtn {
             present: !root.isMedia
-            tip: "Rotate right"
+            tip: "Rotate right (Ctrl+R)"
             enabled: root.imageLoaded && !root.editMode && !root.exportBusy
             onClicked: root.rotateCW()
             Icon { names: ["rotate-cw"]; size: 18; anchors.centerIn: parent }
@@ -6295,7 +6306,7 @@ QtObject {
             }
           }
           IconBtn {
-            tip: root.infoOpen ? "Hide file info" : "File info"
+            tip: root.infoOpen ? "Hide file info (I)" : "File info (I)"
             active: root.infoOpen && root.hasFile
             enabled: root.hasFile
             onClicked: root.toggleInfo()

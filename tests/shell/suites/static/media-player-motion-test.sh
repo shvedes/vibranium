@@ -140,12 +140,12 @@ t_contains "fullscreen follows the live compositor state" \
   'names: root.fullscreen ? ["minimize"] : ["maximize"]' "$SRC"
 t_contains "the topbar rotation pair waits for a decoded, idle image" \
   "enabled: root.imageLoaded && !root.editMode && !root.exportBusy" "$SRC"
-t_contains "the topbar info toggle names both states" \
-  'tip: root.infoOpen ? "Hide file info" : "File info"' "$SRC"
+t_contains "the topbar info toggle names both states and its key" \
+  'tip: root.infoOpen ? "Hide file info (I)" : "File info (I)"' "$SRC"
 t_contains "the info toggle is active while the rail is open" \
   "active: root.infoOpen" "$SRC"
 t_contains "the toggle lives beside Edit in the top bar" \
-  'tip: root.infoOpen ? "Hide file info"' "$SRC"
+  'tip: root.infoOpen ? "Hide file info (I)"' "$SRC"
 t_contains "toolbar controls are a reasonable 18px" "size: 18" "$SRC"
 
 t_section "auto-hide and edge hover drive both bars"
@@ -845,7 +845,7 @@ t_contains "crop undo and redo share the tween" \
   'root._animateCropView(fromScale)' "$SRC"
 t_contains "the fit behavior allows the crop tween" \
   '!root._fitDriven || root._cropZoomTransition' "$SRC"
-ROTATE_LINE="$(grep -n 'tip: "Rotate left"' "$WINDOW" | head -1 | cut -d: -f1)"
+ROTATE_LINE="$(grep -n 'tip: "Rotate left (Ctrl+Shift+R)"' "$WINDOW" | head -1 | cut -d: -f1)"
 ZOOM_LINE="$(grep -n 'tip: "Zoom out (-)"' "$WINDOW" | head -1 | cut -d: -f1)"
 t_eq "rotation comes before zoom" "true" \
   "$([ -n "$ROTATE_LINE" ] && [ -n "$ZOOM_LINE" ] && [ "$ROTATE_LINE" -lt "$ZOOM_LINE" ] && echo true || echo false)"
@@ -1106,7 +1106,7 @@ t_contains "the legend keeps the tooltip's motion clock" \
   "Behavior on opacity" "$INFO_PANEL_SRC"
 t_contains "the legend stacks its dots in three columns" \
   "columns: 3" "$INFO_PANEL_SRC"
-INFO_BTN_LINE="$(grep -n 'tip: root.infoOpen ? "Hide file info"' "$WINDOW" | head -1 | cut -d: -f1)"
+INFO_BTN_LINE="$(grep -n 'tip: root.infoOpen ? "Hide file info (I)"' "$WINDOW" | head -1 | cut -d: -f1)"
 t_eq "the info toggle sits beside Edit in the top bar" "true" \
   "$([ -n "$INFO_BTN_LINE" ] && [ -n "$EDIT_LINE" ] && [ "$INFO_BTN_LINE" -gt "$EDIT_LINE" ] && echo true || echo false)"
 STATUS_BLOCK="$(awk '/id: statusbar$/ { inside = 1 } inside { print } inside && /---- in-window prompts/ { exit }' "$WINDOW")"
@@ -1395,8 +1395,13 @@ t_contains "focus returns to the viewer key handler" \
 t_section "chromeless, info and rotation have window shortcuts"
 t_contains "Ctrl+H drives the auto-hide toggle" \
   "onActivated: root.autoHideChrome = !root.autoHideChrome" "$SRC"
-t_not_contains "Info has no keyboard shortcut" \
+t_not_contains "Info keeps Ctrl+I free" \
   'sequence: "Ctrl+I"' "$SRC"
+t_contains "Info toggles from I" 'sequence: "I"' "$SRC"
+t_contains "the rotation tips name their chords" \
+  'tip: "Rotate left (Ctrl+Shift+R)"' "$SRC"
+t_contains "the clockwise turn names Ctrl+R" \
+  'tip: "Rotate right (Ctrl+R)"' "$SRC"
 t_contains "Alt+arrows rotate instead of browsing" \
   "if ((event.modifiers & Qt.AltModifier)" "$SRC"
 t_contains "both turns share the edit rotation verb" \
