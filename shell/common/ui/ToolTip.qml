@@ -2,54 +2,199 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import qs.common
+import "ToolTip.js" as Place
 
-// A one-line hover hint that fades instead of blinking. The shell had a
-// hand-rolled bubble in every surface that needed one, and the ones that got
-// the close edge right were the exception: a hint whose `visible` follows the
-// request disappears in the same frame the pointer leaves, so there is nothing
-// left to animate. This keeps the item mounted until its opacity reaches zero,
-// then retires the copied label.
+// THE shell tooltip. One type owns every hint's content, chrome, fade,
+// placement, hover delay and lifecycle; a consumer says what it contains,
+// where it is anchored, and any intentional deviation.
 //
-// Placement is expressed against the anchored control rather than its own
-// parent, so the same type works for a toolbar button (whose bubble is its
-// child) and for a dock control inside a clipped scroller (whose bubble has to
-// live on a panel-level layer). `host` is the rect the bubble must stay inside
-// and the coordinate space the anchor is mapped into.
+// RENDERING IS DETACHED FROM THE ANCHOR. The bubble reparents itself onto the
+// window's content item (or an explicit `host`) on completion, so an anchor's
+// press scale, hover push, opacity tween or clip never reaches it. Placement
+// reads the anchor's untransformed box - its parent's origin plus its x/y - for
+// the same reason: a button that scales on press must not drag its hint with
+// it. Nothing here animates x/y, so a flip at a window edge is a correction,
+// not a slide.
+//
+// ENVIRONMENT. Placement is the pure engine in ToolTip.js: the preferred side
+// is tried first, then the opposite side, then the perpendicular pair, and the
+// result is clamped inside the bounds. A hint below a toolbar opens below
+// until the window's bottom edge takes that room; then it opens above. Raising
+// `maxWidth` or a longer label re-runs the same decision.
+//
+// CONTENT LIVES THROUGH THE FADE. `open` drives the target opacity, not
+// `visible`; the last label and rows are snapshotted so a consumer that clears
+// its text on the closing edge still has something to paint while the opacity
+// falls. MotionPolicy gates the only Behavior on the type.
 //
 // The bubble takes no pointer input: a hint under the cursor is still a click
 // on whatever is beneath it.
-Rectangle {
+Item {
   id: root
 
+  // ---------------------------------------------------------------- request
+
   property Item anchorItem: null
-  // The control this bubble was last anchored to. Placeholder panels release
-  // their anchor with the hover, but the bubble still has a fade to play: a
-  // null anchor would snap it to the host's top-left corner for those few
-  // frames, which is the flash the snapshot exists to prevent.
+  // The control this bubble was last anchored to. A consumer may release its
+  // anchor on the closing edge, but the bubble still has a fade to play: a null
+  // anchor would snap it to the host's top-left corner for those few frames.
   property Item _placedOn: null
   onAnchorItemChanged: {
     if (root.anchorItem !== null) root._placedOn = root.anchorItem
+    else if (root._shown) {
+      revealTimer.stop()
+      root._shown = false
+    }
   }
   readonly property Item _placeItem: root.anchorItem !== null
     ? root.anchorItem : root._placedOn
-  property string label: ""
-  property bool open: false
-  // Preferred side. It flips when that side has no room, so a toolbar hint
-  // opens below and a status-bar hint above, and neither leaves the window on
-  // a narrow screen.
-  property bool above: false
-  // The clamping rect and coordinate space. Null falls back to the bubble's
-  // own parent.
-  property Item host: null
-  property int maxWidth: 240
-  // False pins the bubble's left edge to the control's left edge instead of
-  // centring it, which is what a wide control wants.
-  property bool centered: true
 
-  readonly property Item bounds: root.host !== null ? root.host : root.parent
-  // mapToItem() reads ancestor geometry internally. Read those properties
-  // here as dependencies so a scroller, layout, or moving dock repositions
-  // the bubble even when the anchor's own coordinates are unchanged.
+  property string text: ""
+  // The historical name for a single-line hint. Kept as an alias so one
+  // request shape has one owner.
+  property alias label: root.text
+
+  // Icon-led rows, when the hint needs more than one line. One
+  // { icon, text } object per row, plus the optional fields the bar's bubbles
+  // use: `colorKey` for the label, `dimTiers` for a tiered glyph, `accentKey`
+  // for indicator elements, `markup` for a StyledText line, and the two-column
+  // forms (`verb` for a name/verb table, `icon2`/`text2` for a metric row).
+  property var lines: []
+  property bool markup: false
+  property int maxWidth: Ui.toolTipMaxWidth
+
+  property bool open: false
+  // False when a host positions this bubble itself (the bar's screen-aware
+  // layer surface). The content and fade are still this type's.
+  property bool autoPlace: true
+  // Whether an external placement has settled. The bar host keeps its surface
+  // off screen until the anchor has been mapped, and this is the latch it
+  // raises at that point. In-window bubbles are placed in the same binding turn
+  // that reveals them, so the default needs no latch.
+  property bool placed: true
+
+  // Preferred side. Empty means `above` decides, which is the older contract.
+  property string side: ""
+  property bool above: false
+  readonly property string _preferred: root.side !== ""
+    ? root.side : (root.above ? "top" : "bottom")
+  // Cross-axis alignment: start, center or end. `centered` is the older
+  // boolean spelling of the same choice.
+  property bool centered: true
+  readonly property string align: root.centered ? "center" : "start"
+
+  property int gap: Ui.toolTipGap
+  property int edge: Ui.toolTipEdge
+  property int delay: Ui.toolTipDelay
+
+  // Bounds and stacking surface. Null resolves to the window's content item.
+  property Item host: null
+
+  // ------------------------------------------------------------ stable layer
+
+  property Item _declaredParent: null
+  readonly property Item _windowContent: Window.window !== null
+    ? Window.window.contentItem : null
+  readonly property Item _surface: root.host !== null
+    ? root.host
+    : (root._windowContent !== null ? root._windowContent : root._declaredParent)
+  readonly property Item bounds: root.host !== null ? root.host : root._surface
+
+  function _reparent() {
+    if (!root.autoPlace) return
+    const surface = root._surface
+    if (surface !== null && root.parent !== surface) root.parent = surface
+  }
+
+  Component.onCompleted: {
+    root._declaredParent = root.parent
+    root._reparent()
+  }
+  onHostChanged: root._reparent()
+  onAutoPlaceChanged: root._reparent()
+
+  z: root.autoPlace ? 1000 : 100
+
+  // ---------------------------------------------------------------- content
+
+  // Snapshots outlive the request: `text` and `lines` may clear on the closing
+  // edge while the fade is still painting them.
+  property string _label: ""
+  property var _lines: []
+  property bool _markup: false
+  readonly property bool _hasLines: root._lines !== null && root._lines.length > 0
+  readonly property bool _hasContent: root._hasLines || root._label !== ""
+
+  readonly property int padX: Ui.m
+  readonly property int padY: Ui.s
+
+  Timer {
+    id: revealTimer
+
+    interval: root.delay
+    onTriggered: root._reveal()
+  }
+
+  function _capture() {
+    root._label = root.text
+    root._lines = root.lines !== null && root.lines !== undefined ? root.lines : []
+    root._markup = root.markup
+  }
+
+  function _reveal() {
+    if (!root.open) return
+    if (root.text === "" && (root.lines === null || root.lines === undefined
+      || root.lines.length === 0)) return
+    root._capture()
+    root._shown = true
+  }
+
+  // The one reader of open + content: a pending delay is armed once, never
+  // restarted by a live text feed, and an already-shown bubble follows the
+  // changing content without re-delaying.
+  function _sync() {
+    const wanted = root.open && (root.text !== ""
+      || (root.lines !== null && root.lines !== undefined && root.lines.length > 0))
+    if (!wanted) {
+      revealTimer.stop()
+      root._shown = false
+      return
+    }
+    if (root._shown) {
+      root._capture()
+      return
+    }
+    if (revealTimer.running) return
+    if (root.delay > 0) revealTimer.restart()
+    else root._reveal()
+  }
+
+  property bool _shown: false
+  onOpenChanged: root._sync()
+  onTextChanged: root._sync()
+  onLinesChanged: root._sync()
+  onMarkupChanged: if (root._shown) root._capture()
+  onDelayChanged: if (root.open && !root._shown) root._sync()
+
+  opacity: root._shown && root._hasContent && root.placed ? 1 : 0
+  visible: opacity > 0
+  Behavior on opacity {
+    enabled: MotionPolicy.enabled
+    NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+  }
+  onOpacityChanged: {
+    if (opacity > 0) return
+    root._label = ""
+    root._lines = []
+    root._placedOn = null
+  }
+
+  // ---------------------------------------------------------------- geometry
+
+  // mapToItem() reads ancestor geometry internally, which a binding does not
+  // see. Reading each ancestor's position and size here makes a scroll, a
+  // layout or a moving dock reposition the bubble even when the anchor's own
+  // coordinates are unchanged.
   function _watchPosition(item, stop) {
     for (let ancestor = item; ancestor !== null && ancestor !== stop;
       ancestor = ancestor.parent) {
@@ -60,94 +205,355 @@ Rectangle {
     return true
   }
 
-  function _pointInBounds(item) {
+  function _pointInBounds(item, x, y) {
     const bounds = root.bounds
-    if (item === null || bounds === null || !root.visible) return Qt.point(0, 0)
+    if (item === null || bounds === null) return Qt.point(0, 0)
     if (!root._watchPosition(item, bounds) || !root._watchPosition(bounds, item))
       return Qt.point(0, 0)
-    return item.mapToItem(bounds, 0, 0)
+    return item.mapToItem(bounds, x, y)
   }
 
-  readonly property point anchorPoint: root._pointInBounds(root._placeItem)
-  readonly property point parentPoint: root._pointInBounds(root.parent)
-  readonly property int gap: 6
-  // Keep the bubble clear of the surface's edge. Two pixels still put a
-  // right-aligned hint under the compositor's window border, which reads as a
-  // clipped card; a real inset lets the outermost toolbar buttons show a whole
-  // bubble.
-  readonly property int edge: 10
-
-  // Content outlives the fade-out. The request may clear its label the same
-  // tick it closes the bubble; the snapshot is what the eye still reads while
-  // the opacity falls.
-  property string _label: ""
-  onLabelChanged: {
-    if (root.open && root.label !== "") root._label = root.label
-  }
-  onOpenChanged: {
-    if (root.open) root._label = root.label
+  // The anchor's parent origin plus its own x/y: the anchor's own scale and
+  // rotation are deliberately excluded, so a press push is not a move.
+  readonly property point anchorPoint: {
+    const item = root._placeItem
+    if (item === null) return Qt.point(0, 0)
+    if (item.parent !== null) return root._pointInBounds(item.parent, item.x, item.y)
+    return root._pointInBounds(item, 0, 0)
   }
 
-  opacity: root.open && root.label !== "" ? 1 : 0
-  visible: opacity > 0
-  z: 100
-  radius: RoundingPolicy.radius
-  color: Ui.tint("background_0", 0.96)
-  border.width: 1
-  border.color: Ui.tint("foreground_0", 0.26)
+  readonly property real _naturalW: root._hasLines
+    ? root._linesW + 2 * root.padX
+    : labelText.implicitWidth + 2 * root.padX
+  readonly property real _naturalH: root._hasLines
+    ? root._linesH + 2 * root.padY
+    : labelText.implicitHeight + 2 * root.padY
 
-  Behavior on opacity {
-    enabled: MotionPolicy.enabled
-    NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+  // Available space is the bounds minus the border inset and this type's own
+  // width cap. A bounds that has not been laid out yet (0 wide) contributes no
+  // limit, so construction never sizes a bubble to nothing.
+  readonly property real _availableW: {
+    const b = root.bounds
+    if (b === null || !(b.width > 0)) return root.maxWidth
+    return Math.max(0, b.width - 2 * root.edge)
   }
-  onOpacityChanged: {
-    if (opacity > 0) return
-    root._label = ""
-    root._placedOn = null
-  }
+  readonly property real _capW: root.maxWidth > 0
+    ? Math.min(root._naturalW, root.maxWidth) : root._naturalW
 
-  readonly property real _availableWidth: root.bounds !== null
-    ? Math.max(0, root.bounds.width - 2 * root.edge) : root.maxWidth
-  implicitWidth: Math.min(labelText.implicitWidth + 16, root.maxWidth, root._availableWidth)
-  implicitHeight: labelText.implicitHeight + 10
+  implicitWidth: root._availableW > 0
+    ? Math.min(root._capW, root._availableW) : root._capW
+  implicitHeight: root._naturalH
   width: implicitWidth
   height: implicitHeight
 
-  readonly property bool placeAbove: root._placeItem === null ? root.above
-    : root.above
-      ? root.anchorPoint.y - root.height - root.gap >= 0
-      : root.bounds !== null
-        && root.anchorPoint.y + root._placeItem.height + root.gap + root.height
-          > root.bounds.height
-
-  x: {
-    if (root._placeItem === null || root.bounds === null) return 0
-    const wanted = root.centered
-      ? root.anchorPoint.x + Math.round((root._placeItem.width - root.width) / 2)
-      : root.anchorPoint.x
-    const maxX = Math.max(root.edge,
-      root.bounds.width - root.width - root.edge)
-    const clamped = Math.max(root.edge, Math.min(wanted, maxX))
-    return clamped - root.parentPoint.x
+  readonly property var _placeResult: {
+    const b = root.bounds
+    const item = root._placeItem
+    if (b === null || item === null || !(b.width > 0) || !(b.height > 0))
+      return ({ side: root._preferred, x: 0, y: 0 })
+    return Place.place({
+      anchor: {
+        x: root.anchorPoint.x,
+        y: root.anchorPoint.y,
+        width: item.width,
+        height: item.height
+      },
+      bounds: { width: b.width, height: b.height },
+      size: { width: root.width, height: root.height },
+      preferred: root._preferred,
+      align: root.align,
+      gap: root.gap,
+      edge: root.edge
+    })
   }
-  readonly property real _wantedY: root._placeItem === null ? 0
-    : root.placeAbove
-      ? root.anchorPoint.y - root.height - root.gap
-      : root.anchorPoint.y + root._placeItem.height + root.gap
-  y: root._placeItem === null || root.bounds === null ? 0
-    : Math.max(root.edge, Math.min(root._wantedY,
-      Math.max(root.edge, root.bounds.height - root.height - root.edge)))
-      - root.parentPoint.y
 
-  Text {
+  x: root.autoPlace ? root._placeResult.x : 0
+  y: root.autoPlace ? root._placeResult.y : 0
+
+  // ---------------------------------------------------------------- chrome
+
+  // The shell's soft halo on the tighter tooltip profile. A child below the
+  // card, so the corner radius agrees and the halo is part of the same fade.
+  SoftShadow {
+    host: card
+    blur: 8
+  }
+
+  Rectangle {
+    id: card
+
+    anchors.fill: parent
+    radius: RoundingPolicy.radius
+    color: Ui.solid("background_0")
+    border.width: 1
+    border.color: Ui.solid("background_3")
+  }
+
+  Title {
     id: labelText
 
-    anchors.centerIn: parent
-    width: Math.max(0, root.width - 16)
+    level: 5
+    visible: !root._hasLines
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.leftMargin: root.padX
+    anchors.rightMargin: root.padX
+    anchors.verticalCenter: parent.verticalCenter
     text: root._label
+    textFormat: root._markup ? Text.StyledText : Text.PlainText
     color: Ui.solid("foreground_0")
-    font.pixelSize: Ui.fontS
-    font.family: Ui.fontFamily
+    wrapMode: Text.WordWrap
     elide: Text.ElideRight
+  }
+
+  // Icon-led rows: one small glyph plus its labeled line, left aligned. Row
+  // width stretches to the column so overlong lines elide once the bubble caps
+  // at maxWidth. implicitWidth is the natural content width the _linesW measure
+  // reads - it never feeds layout, so the bubble/row sizing stays
+  // one-directional.
+  Column {
+    id: linesCol
+
+    visible: root._hasLines
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.leftMargin: root.padX
+    anchors.rightMargin: root.padX
+    anchors.verticalCenter: parent.verticalCenter
+    spacing: 3
+
+    Repeater {
+      id: linesRep
+
+      model: root._lines
+      onItemAdded: root._linesRev++
+      onItemRemoved: root._linesRev++
+
+      Item {
+        id: lineRow
+
+        required property var modelData
+
+        // Optional second column: rows carrying `verb` render `name` + `verb`
+        // with every verb starting on the widest name, so app verbs read as a
+        // table. Rows without `verb` render one icon-led line.
+        readonly property bool twoCol: lineRow.modelData.verb !== undefined
+          && lineRow.modelData.verb !== null && String(lineRow.modelData.verb) !== ""
+        // Two-icon metric row: one line carrying a download + upload value,
+        // each pinned to its own statically sized column so a changing number
+        // or unit never shifts the trailing column.
+        readonly property bool metricRow: lineRow.modelData.icon2 !== undefined
+          && lineRow.modelData.icon2 !== null && String(lineRow.modelData.icon2) !== ""
+        readonly property real nameW: lineRow.twoCol ? nameText.implicitWidth : 0
+        readonly property real verbW: lineRow.twoCol ? verbText.implicitWidth : 0
+        readonly property real metric1W: lineRow.metricRow ? metricText1.implicitWidth : 0
+        readonly property real metric2W: lineRow.metricRow ? metricText2.implicitWidth : 0
+        width: linesCol.width
+        implicitWidth: lineRow.metricRow
+          ? metricRowItem.implicitWidth
+          : (lineIcon.implicitWidth + root._lineGap
+              + (lineRow.twoCol ? root._verbX + root._lineGap + verbText.implicitWidth
+                : lineText.implicitWidth))
+        height: Math.max(lineIcon.implicitHeight, lineRow.twoCol
+          ? Math.max(nameText.implicitHeight, verbText.implicitHeight)
+          : (lineRow.metricRow
+              ? Math.max(metricText1.implicitHeight, metricText2.implicitHeight,
+                root._lineIconSize)
+              : lineText.implicitHeight))
+
+        Icon {
+          id: lineIcon
+
+          visible: !lineRow.metricRow
+          anchors.left: parent.left
+          anchors.verticalCenter: parent.verticalCenter
+          name: String(lineRow.modelData.icon ?? "")
+          colorKey: String(lineRow.modelData.iconColor
+            ?? (lineRow.modelData.colorKey ?? "foreground_0"))
+          // Optional per-row accent for the glyph's indicator elements
+          // (class="indicator" - the volume/mic muted marks): the row mirrors
+          // its module icon, so a muted mark paints red here exactly as it does
+          // in the bar.
+          accentKey: String(lineRow.modelData.accentKey ?? "")
+          size: root._lineIconSize
+          dimTiers: Number(lineRow.modelData.dimTiers ?? 0)
+        }
+
+        Title {
+          id: lineText
+
+          level: 5
+          visible: !lineRow.twoCol && !lineRow.metricRow
+          anchors.left: lineIcon.right
+          anchors.leftMargin: root._lineGap
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          text: String(lineRow.modelData.text ?? "")
+          // StyledText, not RichText: elide is not available for RichText, so a
+          // markup line in this capped bubble could not be truncated.
+          textFormat: lineRow.modelData.markup === true ? Text.StyledText : Text.PlainText
+          color: Ui.solid(String(lineRow.modelData.colorKey ?? "foreground_0"))
+          elide: Text.ElideRight
+        }
+
+        Row {
+          id: metricRowItem
+
+          visible: lineRow.metricRow
+          anchors.left: parent.left
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: root._lineGap
+
+          Icon {
+            anchors.verticalCenter: parent.verticalCenter
+            name: String(lineRow.modelData.icon ?? "")
+            colorKey: String(lineRow.modelData.iconColor ?? "foreground_0")
+            size: root._lineIconSize
+            opacity: Number(lineRow.modelData.iconOpacity ?? 1)
+          }
+          Title {
+            id: metricText1
+
+            level: 5
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.max(48, root._metricCol1W, root._metricReservedW)
+            horizontalAlignment: Text.AlignRight
+            text: String(lineRow.modelData.text ?? "")
+            color: Ui.solid(String(lineRow.modelData.colorKey ?? "foreground_0"))
+            onTextChanged: root._linesRev++
+          }
+          Item { width: root._lineGap; height: 1 }
+          Icon {
+            anchors.verticalCenter: parent.verticalCenter
+            name: String(lineRow.modelData.icon2 ?? "")
+            colorKey: String(lineRow.modelData.iconColor2 ?? "foreground_0")
+            size: root._lineIconSize
+            opacity: Number(lineRow.modelData.iconOpacity2 ?? 1)
+          }
+          Title {
+            id: metricText2
+
+            level: 5
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.max(48, root._metricCol2W, root._metricReservedW)
+            horizontalAlignment: Text.AlignRight
+            text: String(lineRow.modelData.text2 ?? "")
+            color: Ui.solid(String(lineRow.modelData.colorKey ?? "foreground_0"))
+            onTextChanged: root._linesRev++
+          }
+        }
+
+        // Lead column of a two-column row: fixed to the shared verb origin, so
+        // shorter names leave trailing space and every verb starts aligned.
+        // _nameColW is the shared natural width clamped to the capped bubble.
+        Title {
+          id: nameText
+
+          level: 5
+          visible: lineRow.twoCol
+          anchors.left: lineIcon.right
+          anchors.leftMargin: root._lineGap
+          anchors.verticalCenter: parent.verticalCenter
+          width: root._nameColW
+          text: String(lineRow.modelData.name ?? "")
+          textFormat: lineRow.modelData.markup === true ? Text.StyledText : Text.PlainText
+          color: Ui.solid("foreground_0")
+        }
+
+        Title {
+          id: verbText
+
+          level: 5
+          visible: lineRow.twoCol
+          anchors.left: lineIcon.right
+          anchors.leftMargin: root._lineGap + root._nameColW + root._lineGap
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          text: String(lineRow.modelData.verb ?? "")
+          color: Ui.solid("foreground_0")
+          elide: Text.ElideRight
+        }
+      }
+    }
+  }
+
+  // ------------------------------------------------------------- measuring
+
+  // Bumped on every row add/remove so the measures below re-run. They
+  // intentionally do NOT read the column's implicit size: a positioner does not
+  // refresh implicitWidth/Height for children a Repeater adds after creation
+  // (stale 0 = an empty sliver). The walk reads the live delegates, whose own
+  // metrics are always current.
+  property int _linesRev: 0
+
+  // Row geometry shared by the measure passes and the delegates: 14px glyph
+  // plus the gap ahead of the text.
+  readonly property real _lineIconSize: 14
+  readonly property real _lineGap: 6
+
+  // Widest `widthOf` over the live delegates, refreshed by _linesRev.
+  function _maxRowWidth(widthOf) {
+    void root._linesRev
+    let w = 0
+    const n = linesRep.count
+    for (let i = 0; i < n; i++) {
+      const it = linesRep.itemAt(i)
+      if (it && widthOf(it) > w) w = widthOf(it)
+    }
+    return Math.ceil(w)
+  }
+
+  // Widest lead name across two-column rows, so their verbs align on it.
+  readonly property real _verbX: root._maxRowWidth(it => it.nameW)
+
+  // Widest verb across two-column rows: the name column has to leave room for
+  // it inside the capped bubble.
+  readonly property real _verbW: root._maxRowWidth(it => it.verbW)
+
+  // Rendered name column, shared by every two-column row so verbs still align.
+  // Natural widths feed _linesW; this clamps the laid-out column to what the
+  // capped bubble can hold beside the widest verb, so an overlong app name
+  // elides inside its column instead of painting past the bubble.
+  readonly property real _nameColW: {
+    void root._linesRev
+    const cap = root.maxWidth
+    if (cap <= 0) return root._verbX
+    const avail = cap - 2 * root.padX - root._lineIconSize - 2 * root._lineGap
+      - root._verbW
+    return Math.max(0, Math.min(Math.floor(avail), root._verbX))
+  }
+
+  // Reserved space for the widest value the throughput form can produce, so the
+  // bubble never widens as a counter moves between units.
+  TextMetrics {
+    id: metricWideProbe
+    font.family: Ui.fontFamily
+    font.pixelSize: Ui.fontS
+    text: "9999.99 GB/s"
+  }
+  readonly property real _metricReservedW: metricWideProbe.width
+
+  // Widest value in each column of a two-icon metric row: both value columns
+  // stay at least this wide, so a changing number or unit never narrows the
+  // next column's start.
+  readonly property real _metricCol1W: root._maxRowWidth(it => it.metricRow ? it.metric1W : 0)
+  readonly property real _metricCol2W: root._maxRowWidth(it => it.metricRow ? it.metric2W : 0)
+
+  // Widest row (glyph + gap + natural text width). The bubble sizes from this,
+  // never from the rows' laid-out widths: each row stretches to the column so
+  // overlong lines elide, and sizing content from the bubble that sizes from it
+  // settles at zero.
+  readonly property real _linesW: root._maxRowWidth(it => it.implicitWidth)
+
+  // Exact rendered height: row heights plus the column spacing.
+  readonly property real _linesH: {
+    void root._linesRev
+    let h = 0
+    const n = linesRep.count
+    for (let i = 0; i < n; i++) {
+      const it = linesRep.itemAt(i)
+      if (it) h += it.height
+    }
+    return n > 0 ? h + (n - 1) * linesCol.spacing : 0
   }
 }

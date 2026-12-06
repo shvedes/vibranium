@@ -1575,7 +1575,11 @@ t_contains "the bubble mounts until the fade ends" \
 t_contains "a hint never takes the pointer" \
   "The bubble takes no pointer input" "$TOOLTIP_SRC"
 t_contains "a hint stays clear of the compositor border" \
-  "readonly property int edge: 10" "$TOOLTIP_SRC"
+  "property int edge: Ui.toolTipEdge" "$TOOLTIP_SRC"
+t_contains "the bubble owns its stable layer" \
+  "property bool autoPlace: true" "$TOOLTIP_SRC"
+t_contains "and reparents off the anchor" \
+  "root.parent = surface" "$TOOLTIP_SRC"
 t_contains "the toolbar hints use the primitive" "ToolTip {" "$SRC"
 t_contains "the edit panel hint uses the primitive" "ToolTip {" "$PANEL_SRC"
 t_contains "toolbar hints have a window-level layer" "id: tipLayer" "$SRC"
@@ -1711,10 +1715,14 @@ t_contains "the status bar catcher covers the strip" \
 
 t_section "a hint at the window edge stays inside it"
 t_contains "the tooltip keeps clear of the window border" \
-  "readonly property int edge: 10" "$TOOLTIP_SRC"
-t_contains "it clamps against the host width" \
-  "root.bounds.width - root.width - root.edge" "$TOOLTIP_SRC"
-t_contains "it clamps vertically too" "root._wantedY" "$TOOLTIP_SRC"
+  "property int edge: Ui.toolTipEdge" "$TOOLTIP_SRC"
+t_contains "it fits against the live bounds" \
+  "root._availableW" "$TOOLTIP_SRC"
+t_contains "and defers the side decision to the engine" \
+  "preferred: root._preferred" "$TOOLTIP_SRC"
+t_contains "with the same border inset" "edge: root.edge" "$TOOLTIP_SRC"
+t_contains "so a flip is geometric, not animated" "root._placeResult" "$TOOLTIP_SRC"
+t_not_contains "and never animated" "Behavior on x" "$TOOLTIP_SRC"
 
 t_section "the window floor follows the mounted chrome"
 t_contains "the picture keeps a real minimum width" \

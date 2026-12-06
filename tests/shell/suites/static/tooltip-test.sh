@@ -1,0 +1,105 @@
+#!/bin/bash
+# Suite: the shared tooltip library's source contract.
+#
+# The placement arithmetic is covered exhaustively by
+# suites/js/tooltip-placement.test.mjs. What cannot be driven offscreen is the
+# QML half: reparenting off the anchor, the opacity-only fade, the motion gate,
+# the delayed reveal and the content snapshot that outlives a close. This suite
+# reads those contracts out of the real sources so a rewrite that drops one is a
+# failure rather than a visual surprise.
+
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
+
+t_init "tooltip" "one library owns placement, fade, delay, lifecycle and the surface backend"
+
+TIPTIP="$SHELL_DIR/common/ui/ToolTip.qml"
+TIPTIP_SRC="$(<"$TIPTIP")"
+TIPJS="$SHELL_DIR/common/ui/ToolTip.js"
+TIPJS_SRC="$(<"$TIPJS")"
+TIPREQ="$SHELL_DIR/common/ui/ToolTipRequest.qml"
+TIPREQ_SRC="$(<"$TIPREQ")"
+QLDIR="$(<"$SHELL_DIR/common/qmldir")"
+UI="$(<"$SHELL_DIR/common/ui/Ui.qml")"
+
+t_section "the library is a self-contained, registered feature"
+t_file "the tooltip type exists" "$TIPTIP"
+t_file "the placement engine exists" "$TIPJS"
+t_file "the declarative request exists" "$TIPREQ"
+t_contains "the type is exported from qs.common" "ToolTip 1.0 ui/ToolTip.qml" "$QLDIR"
+t_contains "the request is exported too" "ToolTipRequest 1.0 ui/ToolTipRequest.qml" "$QLDIR"
+t_contains "the placement engine is a pure library" ".pragma library" "$TIPJS_SRC"
+
+t_section "rendering is detached from the anchor"
+t_contains "the bubble owns a stable layer" "property bool autoPlace: true" "$TIPTIP_SRC"
+t_contains "the window content is the default surface" \
+  "readonly property Item _windowContent" "$TIPTIP_SRC"
+t_contains "and the bubble reparents onto it" "root.parent = surface" "$TIPTIP_SRC"
+t_contains "placement reads the anchor's parent origin" \
+  "root._pointInBounds(item.parent, item.x, item.y)" "$TIPTIP_SRC"
+t_not_contains "the anchor's own scale is not part of its position" \
+  "item.scale" "$TIPTIP_SRC"
+t_not_contains "the bubble never scales with an anchor" "scale:" "$TIPTIP_SRC"
+t_not_contains "and never rotates with one" "rotation:" "$TIPTIP_SRC"
+
+t_section "visibility is one opacity fade, gated by the motion policy"
+t_contains "the only Behavior is on opacity" "Behavior on opacity" "$TIPTIP_SRC"
+t_contains "gated by the global switch" "enabled: MotionPolicy.enabled" "$TIPTIP_SRC"
+t_contains "the fade follows the shared fast token" \
+  "NumberAnimation { duration: Ui.fastMs" "$TIPTIP_SRC"
+t_contains "the item mounts until the fade ends" "visible: opacity > 0" "$TIPTIP_SRC"
+t_contains "the target is the request plus placement" \
+  "opacity: root._shown && root._hasContent && root.placed" "$TIPTIP_SRC"
+t_not_contains "position is never animated" "Behavior on x" "$TIPTIP_SRC"
+t_not_contains "nor is the other axis" "Behavior on y" "$TIPTIP_SRC"
+t_not_contains "and there is no transform animation" "Behavior on scale" "$TIPTIP_SRC"
+
+t_section "content outlives the closing edge"
+t_contains "the label is snapshotted" "property string _label" "$TIPTIP_SRC"
+t_contains "the rows are snapshotted" "property var _lines" "$TIPTIP_SRC"
+t_contains "the request is captured on reveal" "root._capture()" "$TIPTIP_SRC"
+t_contains "the snapshot retires only at zero opacity" \
+  "if (opacity > 0) return" "$TIPTIP_SRC"
+t_contains "the last anchor is retained through the fade" \
+  "property Item _placedOn: null" "$TIPTIP_SRC"
+t_contains "and read back when the live anchor is gone" \
+  "readonly property Item _placeItem" "$TIPTIP_SRC"
+
+t_section "the reveal delay belongs to the library"
+t_contains "one reveal timer" "id: revealTimer" "$TIPTIP_SRC"
+t_contains "on the shared delay" "interval: root.delay" "$TIPTIP_SRC"
+t_contains "the delay is a token" "property int delay: Ui.toolTipDelay" "$TIPTIP_SRC"
+t_contains "a pending reveal is not restarted by content" \
+  "if (revealTimer.running) return" "$TIPTIP_SRC"
+t_contains "an empty request never opens" "if (!root.open) return" "$TIPTIP_SRC"
+
+t_section "placement is the shared environment-aware engine"
+t_contains "the engine decides the side and the corner" "Place.place({" "$TIPTIP_SRC"
+t_contains "the preference travels with the request" "preferred: root._preferred" "$TIPTIP_SRC"
+t_contains "the bounds are live" "bounds: { width: b.width, height: b.height }" "$TIPTIP_SRC"
+t_contains "the border inset is part of the fit" "edge: root.edge" "$TIPTIP_SRC"
+t_contains "the anchor box is the untransformed one" "width: item.width" "$TIPTIP_SRC"
+t_contains "the available width caps the content" "readonly property real _availableW" "$TIPTIP_SRC"
+t_contains "a consumer can narrow the cap" "property int maxWidth: Ui.toolTipMaxWidth" "$TIPTIP_SRC"
+t_contains "the engine exists" "function place(spec)" "$TIPJS_SRC"
+t_contains "it tries the request first" "var order = candidates(preferred)" "$TIPJS_SRC"
+t_contains "then the opposite side" "var list = [first, opposite(first)]" "$TIPJS_SRC"
+t_contains "and clamps the cross axis" "clamp(point.x, edge, maxX)" "$TIPJS_SRC"
+t_contains "the vertical axis is clamped too" "clamp(point.y, edge, maxY)" "$TIPJS_SRC"
+t_contains "the whole bubble must fit on its axis" \
+  "y >= edge && y + height <= bounds.height - edge" "$TIPJS_SRC"
+
+t_section "the surface backend shares the same request and content"
+t_contains "a request pushes a snapshot" "root.host._serve(root," "$TIPREQ_SRC"
+t_contains "and retires itself on destruction" \
+  "Component.onDestruction: root._drop()" "$TIPREQ_SRC"
+t_contains "the anchor's window travels with it" "window: root.window" "$TIPREQ_SRC"
+t_contains "every content change repushes" "onLinesChanged: if (root.active) root._push()" "$TIPREQ_SRC"
+
+t_section "the shell has one set of tooltip tokens"
+t_contains "the delay is shared" "readonly property int toolTipDelay" "$UI"
+t_contains "so is the gap" "readonly property int toolTipGap" "$UI"
+t_contains "the border inset" "readonly property int toolTipEdge" "$UI"
+t_contains "and the content cap" "readonly property int toolTipMaxWidth" "$UI"
+
+t_summary

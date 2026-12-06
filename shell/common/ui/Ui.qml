@@ -72,6 +72,16 @@ Singleton {
   // Control heights.
   readonly property int buttonHeight: 28
   readonly property int inputHeight: 32
+
+  // Tooltip policy. Every hint in the shell reads these through
+  // common/ui/ToolTip, so the hover delay, the anchor gap, the border inset and
+  // the content cap move together rather than per surface. A consumer with a
+  // legitimate reason (a dense toolbar, a deliberately narrow chip) overrides
+  // one property on its instance; the rest of the system stays on these.
+  readonly property int toolTipDelay: 350
+  readonly property int toolTipGap: 6
+  readonly property int toolTipEdge: 10
+  readonly property int toolTipMaxWidth: 260
   readonly property int expandMs: MotionPolicy.scaled(140)
   // One refresh per burst of bus events: logind emits several signals for a
   // single state change, and a CUPS submit fires JobCreated + JobState +

@@ -83,6 +83,7 @@ ContextMenu 1.0 ui/ContextMenu.qml
 Notice 1.0 ui/Notice.qml
 SoftShadow 1.0 ui/SoftShadow.qml
 ToolTip 1.0 ui/ToolTip.qml
+ToolTipRequest 1.0 ui/ToolTipRequest.qml
 MenuOverlayShadow 1.0 ui/MenuOverlayShadow.qml
 ProgressBar 1.0 ui/ProgressBar.qml
 RowHeightProbe 1.0 ui/RowHeightProbe.qml

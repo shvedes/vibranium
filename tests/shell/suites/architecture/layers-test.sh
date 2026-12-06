@@ -374,8 +374,9 @@ t_count "features/ holds 216 non-hook files plus three authored hook modules" "2
 # services/ gained Login1Sleep.js when grace began closing on the logind
 # sleep boundary rather than on the wall clock alone, then ScreenshotsUnitHooks.
 t_count "services/ holds 30 baseline files plus one authored hook module" "31" "$(layer_files services)"
-# common/ gained seven authored hook modules beside their owner declarations.
-t_count "common/ holds 183 baseline files plus seven authored hook modules" "190" "$(layer_files common)"
+# common/ gained seven authored hook modules beside their owner declarations,
+# plus the tooltip library's placement engine and declarative request.
+t_count "common/ holds 185 baseline files plus seven authored hook modules" "192" "$(layer_files common)"
 # The two boot-owned hook modules are counted separately from the pinned 13 so
 # an extra generated file and an extra authored hook cannot hide each other.
 t_count "boot/ holds the 4 published files, Phase 0-3 records, and all five generated handler types" "13" \

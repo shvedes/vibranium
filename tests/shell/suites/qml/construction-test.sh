@@ -373,7 +373,7 @@ supplied.qs.common.LyricsPane=player: null"
 # raising the published surface to 275; Phase 2 adds qs.boot.AsyncLoader for 276.
 # qs.features.notifications.InternalNotification publishes the in-process
 # sender's object, raising the surface to 294.
-EXPECTED_DECLARED_COUNT=303
+EXPECTED_DECLARED_COUNT=304
 # qs.common.AppIcons is a clean type: it resolves icon names through the
 # static Quickshell.iconPath and BoundedCache, with no window and no
 # environment behind it.
@@ -407,7 +407,7 @@ EXPECTED_DECLARED_COUNT=303
 # through an explicit default child list, so it builds headlessly.
 # qs.boot.AsyncLoader (Phase 2) is a clean QtObject: it holds one URL load and
 # an injectable factory, with no window, timer or environment behind it.
-EXPECTED_CLEAN_COUNT=166
+EXPECTED_CLEAN_COUNT=167
 # The equalizer pair is in the needs-environment bucket through its MODULE
 # rather than through a window of its own: qs.features.apps.audioSettings declares
 # the AudioSettings singleton, and importing that module compiles the singleton,
