@@ -502,48 +502,28 @@ QtObject {
   // whose MouseArea is disabled and therefore cannot own a hover of its own.
   property var tipAnchor: null
   property string tipText: ""
-  // Separate from the content so hiding can fade the current bubble out
-  // before its anchor and text are retired.
-  property bool tipOpen: false
 
   function showTip(item, text) {
     if (item === null || item === undefined || item.enabled === false
       || text === "") return
     mixer.tipAnchor = item
     mixer.tipText = text
-    mixer.tipOpen = true
   }
 
   // Only the served control may take the bubble down: a row losing its hover
-  // must not empty a bubble another row is still pointing at. The content is
-  // kept until the fade-out finishes, so the bubble does not jump or resize on
-  // its way out.
+  // must not empty a bubble another row is still pointing at. The ToolTip
+  // snapshots the text, so the closing fade keeps what the eye is reading.
   function hideTip(item) {
     if (mixer.tipAnchor !== item) return
-    mixer.tipOpen = false
+    mixer.tipAnchor = null
+    mixer.tipText = ""
   }
 
   // The unconditional clear, for the one path where the served control stops
-  // existing without anything else saying so: a tab change. A bubble left
-  // anchored to a destroyed item measures against nothing, which is a position
-  // warning on every frame the window stays open.
+  // existing without anything else saying so: a tab change.
   function clearTip() {
-    mixer.tipOpen = false
-    mixer.tipText = ""
     mixer.tipAnchor = null
-  }
-
-  // An anchored control can become disabled without its hover handing back the
-  // bubble. Drop the request at that edge rather than leaving a stale hint
-  // attached to a control that can no longer act. The window has no default
-  // property to hold a child, so the watch is an explicit object property.
-  property Connections tipEnabledWatch: Connections {
-    target: mixer.tipAnchor
-
-    function onEnabledChanged() {
-      if (mixer.tipAnchor === null || mixer.tipAnchor === undefined) return
-      if (mixer.tipAnchor.enabled === false) mixer.hideTip(mixer.tipAnchor)
-    }
+    mixer.tipText = ""
   }
 
   // Where this selector currently points, as an index into its own list, or -1
@@ -2227,6 +2207,21 @@ QtObject {
       anchors.fill: parent
       clip: true
 
+      // The reason a control could not act, anchored to that control. The
+      // shared ToolTip owns the chrome, the fade, the hover delay and the
+      // window-bounded placement; this window only says which control is
+      // speaking and what it has to say. It takes no pointer input, so a
+      // bubble under the cursor is still a click on what is beneath it.
+      ToolTip {
+        id: windowTip
+
+        anchorItem: mixer.tipAnchor
+        text: mixer.tipText
+        open: mixer.tipAnchor !== null && mixer.tipAnchor !== undefined
+          && mixer.tipAnchor.enabled !== false
+        maxWidth: Ui.toolTipMaxWidth
+      }
+
       // Click-away, under the popover and over everything else, so a click that
       // is not on the list dismisses it rather than reaching the row beneath.
       // A popover whose only dismissal is its own trigger is a popover a user
@@ -2239,81 +2234,6 @@ QtObject {
         onClicked: {
           equalizerTab.releaseInputFocus()
           mixer.closePop()
-        }
-      }
-
-      // The reason a control could not act, anchored to that control.
-      //
-      // Drawn here for the same reason the list is: this layer is the window's
-      // last child and it is clipped, so a bubble paints over the rows and stops
-      // at the window's edge. It is a plain Rectangle, which takes no pointer
-      // input at all, so a bubble under the cursor is still a click on whatever
-      // is beneath it - a tooltip that swallowed the click would be the one
-      // control on this window that takes a gesture and gives nothing back.
-      // The shadow is a sibling declared first: the bubble is a plain
-      // Rectangle that takes no input, and the halo must not dim its text.
-      SoftShadow {
-        host: tipBox
-        blur: 8
-        opacity: tipBox.opacity
-      }
-
-      Rectangle {
-        id: tipBox
-
-        readonly property bool requested: mixer.tipOpen
-          && mixer.tipAnchor !== null && mixer.tipAnchor !== undefined
-          && mixer.tipAnchor.enabled !== false
-
-        // Content survives the closing fade; only the opacity follows the
-        // request, and a fully faded-out bubble retires its snapshot.
-        opacity: requested ? 1 : 0
-        visible: opacity > 0
-        color: Ui.solid("background_1")
-        Behavior on opacity {
-          enabled: MotionPolicy.enabled
-          NumberAnimation { duration: Ui.fastMs }
-        }
-        onOpacityChanged: {
-          if (opacity > 0 || mixer.tipOpen) return
-          mixer.tipText = ""
-          mixer.tipAnchor = null
-        }
-        // Corners follow RoundingPolicy (hypr.decoration.rounding).
-        radius: RoundingPolicy.radius
-        border.width: 1
-        border.color: Ui.tint("foreground_1", 0.4)
-        // `mapToItem` is a method call, so this tracks the anchor ITEM and not
-        // its geometry: the bubble follows the control that owns the reason, and
-        // the row that goes away takes its bubble with it rather than leaving one
-        // over the row that took its place.
-        readonly property point origin: mixer.tipAnchor === null
-          || mixer.tipAnchor === undefined
-          ? Qt.point(0, 0)
-          : mixer.tipAnchor.mapToItem(popLayer, 0, 0)
-        readonly property real anchorH: mixer.tipAnchor === null
-          || mixer.tipAnchor === undefined ? 0 : mixer.tipAnchor.height
-
-        width: Range.clamp(tipLabel.implicitWidth + 2 * Ui.m,
-          0, Math.max(0, popLayer.width - 2 * Ui.m))
-        height: tipLabel.implicitHeight + 2 * Ui.s
-        x: Range.clamp(origin.x, Ui.m, Math.max(Ui.m, popLayer.width - Ui.m - width))
-        // Under the control when there is room for it, over it when there is not:
-        // the chip a window's last row sits on has nothing below it, and a bubble
-        // clamped to the bottom edge reads as a second row of the list rather
-        // than as an aside to the control.
-        y: origin.y + tipBox.anchorH + Ui.s / 2 + height > popLayer.height - Ui.m
-          ? Math.max(Ui.m, origin.y - height - Ui.s / 2)
-          : origin.y + tipBox.anchorH + Ui.s / 2
-
-        Title {
-          id: tipLabel
-
-          anchors.centerIn: parent
-          width: Range.clamp(implicitWidth, 0, Math.max(0, tipBox.width - 2 * Ui.m))
-          level: 5
-          text: mixer.tipText
-          color: Ui.solid("foreground_0")
         }
       }
 

@@ -26,21 +26,40 @@ QtObject {
   property var lines: []
   property bool markup: false
   property int maxWidth: 260
+  // The host this request was last served on. Not the same as `host`: a bar
+  // reload can swap the host while a request is still active, and the old
+  // surface must retire its snapshot or it would keep serving a request that
+  // now belongs elsewhere.
+  property var _lastHost: null
+
+  function _retireFrom(host) {
+    if (!host) return
+    try {
+      if (typeof host._retire === "function") host._retire(root)
+    } catch (e) {}
+  }
 
   function _push() {
-    if (!root.host || typeof root.host._serve !== "function") return
-    root.host._serve(root, {
-      anchor: root.anchor,
-      window: root.window,
-      text: root.text,
-      lines: root.lines,
-      markup: root.markup,
-      maxWidth: root.maxWidth
-    })
+    const host = root.host
+    if (!host || typeof host._serve !== "function") return
+    if (root._lastHost !== null && root._lastHost !== host)
+      root._retireFrom(root._lastHost)
+    root._lastHost = host
+    try {
+      host._serve(root, {
+        anchor: root.anchor,
+        window: root.window,
+        text: root.text,
+        lines: root.lines,
+        markup: root.markup,
+        maxWidth: root.maxWidth
+      })
+    } catch (e) {}
   }
   function _drop() {
-    if (!root.host || typeof root.host._retire !== "function") return
-    root.host._retire(root)
+    const host = root._lastHost !== null ? root._lastHost : root.host
+    root._lastHost = null
+    root._retireFrom(host)
   }
 
   onActiveChanged: root.active ? root._push() : root._drop()
@@ -50,6 +69,10 @@ QtObject {
   onMaxWidthChanged: if (root.active) root._push()
   onAnchorChanged: if (root.active) root._push()
   onWindowChanged: if (root.active) root._push()
-  onHostChanged: if (root.active) root._push()
+  onHostChanged: {
+    if (!root.active) return
+    if (root.host === null) root._drop()
+    else root._push()
+  }
   Component.onDestruction: root._drop()
 }

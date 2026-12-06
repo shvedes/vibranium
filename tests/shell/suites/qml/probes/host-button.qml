@@ -151,7 +151,7 @@ ShellRoot {
     kv("ib.defaults.opacity", bPlain.opacity)
     kv("ib.defaults.scale", bPlain.scale)
     kv("ib.defaults.tipText", JSON.stringify(bPlain.tipText))
-    kv("ib.defaults.tipShown", bPlain._tipShown)
+    kv("ib.defaults.tipShown", bPlain.tipRequested)
     kv("ib.defaults.forceHover", bPlain.forceHover)
     kv("ib.defaults.iconMode", bPlain.iconMode)
     kv("ib.defaults.targetSize", bPlain.targetSize)
@@ -221,7 +221,7 @@ ShellRoot {
     // look without a pointer and must not pop the tip bubble.
     kv("ib.hover.force", bForce.hovered)
     kv("ib.hover.force.nativeStaysFalse", root.innerButton(bForce).hovered)
-    kv("ib.hover.force.tipStaysHidden", bForce._tipShown)
+    kv("ib.hover.force.tipStaysHidden", bForce.tipRequested)
     // The enabled gate: a disabled button must not report itself hovered or
     // pressed even with forceHover set, or a disabled island pad would paint
     // the armed look.
@@ -325,7 +325,7 @@ ShellRoot {
     // No composable hover for the tip: btn.hovered has no way to become true
     // here, so the bubble must stay hidden.
     kv("ib.tip.tipText", bTip.tipText)
-    kv("ib.tip.shown", bTip._tipShown)
+    kv("ib.tip.shown", bTip.tipRequested)
     kv("ib.tip.nativeHovered", root.innerButton(bTip).hovered)
   }
 

@@ -461,19 +461,19 @@ BarModule {
 
   // One tooltip per pill: the active one follows whichever surface the
   // cursor rests on (the mic pill's surface is disabled while hidden).
-  ToolTipBind {
+  ToolTipRequest {
     active: micHover.containsMouse && !root.islandOpen
     lines: root.micTipLines
     anchor: micBox
-    barWindow: root.barWindow
+    window: root.barWindow
     host: root.barWindow ? root.barWindow.toolTipHost : null
   }
 
-  ToolTipBind {
+  ToolTipRequest {
     active: hoverArea.containsMouse && !root.islandOpen
     lines: root.volumeTipLines
     anchor: volumeBox
-    barWindow: root.barWindow
+    window: root.barWindow
     host: root.barWindow ? root.barWindow.toolTipHost : null
   }
 

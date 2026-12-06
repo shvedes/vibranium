@@ -73,11 +73,15 @@ Item {
   // tool grid's buttons use.
   property bool actionable: true
   readonly property bool live: root.enabled && root.actionable
-  // Hover hint, opt-in: a small bubble above the button while the cursor
-  // rests on it (island icon-only buttons). Empty (default) disables it
-  // entirely - no hover tracking, no bubble, no behavior change for
-  // existing consumers.
+  // Hover hint, opt-in: a shared tooltip while the cursor rests on the
+  // button (island icon-only buttons). Empty (default) disables it entirely.
+  // `tipSide` keeps the historical leftward bubble for buttons at the end of
+  // a row; the library flips it when the window edge leaves no room. `tipHost`
+  // selects a stable layer when the button's own subtree is clipped or
+  // transformed - null uses the window's content item.
   property string tipText: ""
+  property string tipSide: "left"
+  property Item tipHost: null
   // Force the hovered look without a cursor (two-press confirms show
   // their armed state this way). Never triggers the hover bubble.
   property bool forceHover: false
@@ -137,11 +141,7 @@ Item {
   }
 
   // The interaction edges. `hovered` and `pressed` are already gated through
-  // `live` above, so these lines report the gated value the chrome used and
-  // not Qt's raw one - which is why a disabled button logs no hover at all.
-  onHoveredChanged: {
-    root._syncTip()
-  }
+  // `live` above, so a disabled button logs no hover at all.
 
   // The wrapper's OWN clicked signal, not the native one: a consumer's
   // handler is attached here, so this is the edge a consumer of the
@@ -240,74 +240,20 @@ Item {
     }
   }
 
-  // Hover-delay state for the bubble below (plain bool, not a Timer
-  // binding, so leaving early cancels and re-entering restarts).
-  property bool _tipShown: false
+  // The hint request. The library owns the delay, fade, placement and
+  // lifetime; this button only says what the hint contains and when it is
+  // requested. The gate is the native hovered rather than root.hovered,
+  // because the armed look is not a cursor: forceHover paints the fill
+  // without popping a bubble.
+  readonly property bool tipRequested: btn.hovered && root.tipText !== ""
+    && root.live
 
-  // Qt's hover signal replaces the hand-rolled pointer watch. The gate is
-  // the native hovered rather than root.hovered, because the armed look is
-  // not a cursor: forceHover must paint the fill without popping a bubble.
-  function _syncTip() {
-    if (btn.hovered && root.tipText !== "" && root.live) tipTimer.restart()
-    else {
-      tipTimer.stop()
-      root._tipShown = false
-    }
-  }
-
-  onEnabledChanged: _syncTip()
-  onActionableChanged: _syncTip()
-  onTipTextChanged: _syncTip()
-
-  Timer {
-    id: tipTimer
-
-    interval: 350
-    onTriggered: root._tipShown = btn.hovered
-  }
-
-  // The bubble: left of the button, vertically centered, growing
-  // leftward into the card. Island buttons live in clipped lists and
-  // under the card edge - a bubble above the button clipped on the
-  // viewport top and the island border. The row band is taller than the
-  // bubble, so the leftward bubble never touches a clip boundary: it
-  // briefly paints over the row's own text instead.
-  // The shared halo on the tighter tooltip profile lifts it off the row;
-  // declared first so it paints behind the surface, and the bubble is rounded
-  // so the two shapes agree.
-  SoftShadow {
-    host: tipBubble
-    blur: 8
-  }
-
-  Rectangle {
-    id: tipBubble
-
-    visible: root._tipShown && root.tipText !== "" && root.live
-    anchors.right: parent.left
-    anchors.rightMargin: 6
-    anchors.verticalCenter: parent.verticalCenter
-    width: Math.min(tipLabel.implicitWidth + 2 * Ui.s, 240)
-    height: tipLabel.implicitHeight + Ui.s
-    z: 100
-    radius: RoundingPolicy.radius
-    color: Ui.solid("background_0")
-    border.width: 1
-    border.color: Ui.solid("background_3")
-
-    Text {
-      id: tipLabel
-
-      anchors.fill: parent
-      anchors.leftMargin: Ui.s
-      anchors.rightMargin: Ui.s
-      verticalAlignment: Text.AlignVCenter
-      text: root.tipText
-      color: Ui.solid("foreground_0")
-      font.pixelSize: Ui.fontS
-      font.family: Ui.fontFamily
-      textFormat: Text.PlainText
-      elide: Text.ElideRight
-    }
+  ToolTip {
+    host: root.tipHost
+    anchorItem: root
+    text: root.tipText
+    side: root.tipSide
+    open: root.tipRequested
+    maxWidth: 240
   }
 }

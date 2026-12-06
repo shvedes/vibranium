@@ -16,9 +16,6 @@ Item {
 
   property var host: null
   property int styleRevision: 0
-  property Item tipHost: null
-  property Item _tipAnchor: null
-  property string _tipLabel: ""
 
   // The free color picker. The palette tiles keep their named document
   // colors; this writes an ordinary #rrggbb value into the same field, so
@@ -28,8 +25,6 @@ Item {
   property real customHue: 0
   property real customSat: 1
   property real customVal: 1
-
-  readonly property Item _tipHost: root.tipHost !== null ? root.tipHost : root.parent
 
   readonly property bool hasSelection: root.host !== null && root.host.selection.length > 0
   readonly property var primary: root.host !== null ? root.host.primaryShape() : null
@@ -608,17 +603,19 @@ Item {
             }
 
             MouseArea {
+              id: fillMouse
               anchors.fill: parent
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
               onClicked: root.host.applyStyle("fill", fillChip.modelData.id)
-              onEntered: {
-                root._tipLabel = fillChip.modelData.label + " fill"
-                root._tipAnchor = fillChip
-              }
-              onExited: {
-                if (root._tipAnchor === fillChip) root._tipAnchor = null
-              }
+            }
+
+            ToolTip {
+              anchorItem: fillChip
+              text: fillChip.modelData.label + " fill"
+              open: fillMouse.containsMouse
+              side: "top"
+              maxWidth: 220
             }
           }
         }
@@ -699,17 +696,19 @@ Item {
             }
 
             MouseArea {
+              id: dashMouse
               anchors.fill: parent
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
               onClicked: root.host.applyStyle("dash", dashChip.modelData.id)
-              onEntered: {
-                root._tipLabel = dashChip.modelData.label + " dash"
-                root._tipAnchor = dashChip
-              }
-              onExited: {
-                if (root._tipAnchor === dashChip) root._tipAnchor = null
-              }
+            }
+
+            ToolTip {
+              anchorItem: dashChip
+              text: dashChip.modelData.label + " dash"
+              open: dashMouse.containsMouse
+              side: "top"
+              maxWidth: 220
             }
           }
         }
@@ -804,17 +803,19 @@ Item {
             }
 
             MouseArea {
+              id: fontMouse
               anchors.fill: parent
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
               onClicked: root.host.applyStyle("font", fontChip.modelData.id)
-              onEntered: {
-                root._tipLabel = fontChip.modelData.label + " font"
-                root._tipAnchor = fontChip
-              }
-              onExited: {
-                if (root._tipAnchor === fontChip) root._tipAnchor = null
-              }
+            }
+
+            ToolTip {
+              anchorItem: fontChip
+              text: fontChip.modelData.label + " font"
+              open: fontMouse.containsMouse
+              side: "top"
+              maxWidth: 220
             }
           }
         }
@@ -1270,14 +1271,14 @@ Item {
               hoverEnabled: true
               cursorShape: actionSlot.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
               onClicked: root.host.applyAction(actionSlot.modelData.id)
-              onEntered: {
-                if (!actionSlot.enabled) return
-                root._tipLabel = actionSlot.modelData.label
-                root._tipAnchor = actionSlot
-              }
-              onExited: {
-                if (root._tipAnchor === actionSlot) root._tipAnchor = null
-              }
+            }
+
+            ToolTip {
+              anchorItem: actionSlot
+              text: actionSlot.modelData.label
+              open: actionMouse.containsMouse
+              side: "top"
+              maxWidth: 220
             }
           }
         }
@@ -1470,12 +1471,4 @@ Item {
     }
   }
 
-  ToolTip {
-    anchorItem: root._tipAnchor
-    host: root._tipHost
-    label: root._tipLabel
-    open: root._tipAnchor !== null && root.visible
-    above: true
-    maxWidth: 220
-  }
 }

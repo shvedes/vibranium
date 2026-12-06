@@ -797,7 +797,7 @@ t_skip "ESC and outside-click dismissal" \
 t_skip "a real press, hover or keyboard focus" \
   "AbstractButton.pressed and .hovered are read-only and set by platform input handling; forceActiveFocus() is accepted but does nothing without a window, so _focused is only observable at its resting value"
 t_skip "the tip bubble" \
-  "_syncTip is gated on the native hovered, so the 350ms timer can never be reached headlessly; only the resting hidden state is asserted"
+  "tipRequested is gated on the native hovered, and the shared ToolTip's reveal then needs the 350ms timer; without a cursor neither edge can be reached headlessly, so only the resting hidden state is asserted"
 t_skip "second-output anchoring" \
   "the shell README records that a second output cannot be created here, so only the single virtual screen's code paths are exercised"
 t_skip "the HyprlandFocusGrab window list contents" \

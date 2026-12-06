@@ -50,9 +50,6 @@ Item {
     ? root.anchorItem : root._placedOn
 
   property string text: ""
-  // The historical name for a single-line hint. Kept as an alias so one
-  // request shape has one owner.
-  property alias label: root.text
 
   // Icon-led rows, when the hint needs more than one line. One
   // { icon, text } object per row, plus the optional fields the bar's bubbles
@@ -73,15 +70,11 @@ Item {
   // that reveals them, so the default needs no latch.
   property bool placed: true
 
-  // Preferred side. Empty means `above` decides, which is the older contract.
-  property string side: ""
-  property bool above: false
-  readonly property string _preferred: root.side !== ""
-    ? root.side : (root.above ? "top" : "bottom")
-  // Cross-axis alignment: start, center or end. `centered` is the older
-  // boolean spelling of the same choice.
-  property bool centered: true
-  readonly property string align: root.centered ? "center" : "start"
+  // Preferred side. The placement engine flips it when the window edge leaves
+  // no room, so this is a request rather than a promise.
+  property string side: "bottom"
+  // Cross-axis alignment: start, center or end.
+  property string align: "center"
 
   property int gap: Ui.toolTipGap
   property int edge: Ui.toolTipEdge
@@ -95,9 +88,14 @@ Item {
   property Item _declaredParent: null
   readonly property Item _windowContent: Window.window !== null
     ? Window.window.contentItem : null
+  // Without a host or a window, an item that is its own anchor must still
+  // escape that anchor: never choose the anchor itself as the visual parent.
   readonly property Item _surface: root.host !== null
     ? root.host
-    : (root._windowContent !== null ? root._windowContent : root._declaredParent)
+    : (root._windowContent !== null
+      ? root._windowContent
+      : (root._placeItem !== null && root._placeItem.parent !== null
+        ? root._placeItem.parent : root._declaredParent))
   readonly property Item bounds: root.host !== null ? root.host : root._surface
 
   function _reparent() {
@@ -112,6 +110,11 @@ Item {
   }
   onHostChanged: root._reparent()
   onAutoPlaceChanged: root._reparent()
+  // The window can appear after this item completed (a delegate built just
+  // before its surface is set), or the anchor can move into another window.
+  // Follow the resolved surface instead of staying on the construction-time
+  // fallback.
+  on_SurfaceChanged: root._reparent()
 
   z: root.autoPlace ? 1000 : 100
 
@@ -123,10 +126,14 @@ Item {
   property var _lines: []
   property bool _markup: false
   readonly property bool _hasLines: root._lines !== null && root._lines.length > 0
-  readonly property bool _hasContent: root._hasLines || root._label !== ""
+  // Whether the snapshot still has something to paint. A surface-backed host
+  // reads this to keep its window mapped through the closing fade.
+  readonly property bool hasContent: root._hasLines || root._label !== ""
 
-  readonly property int padX: Ui.m
-  readonly property int padY: Ui.s
+  // Dense by design: a hint is chrome for the control under the cursor, not a
+  // card of its own. One spacing step across, half a step down.
+  readonly property int padX: Ui.s
+  readonly property int padY: Ui.s / 2
 
   Timer {
     id: revealTimer
@@ -176,7 +183,7 @@ Item {
   onMarkupChanged: if (root._shown) root._capture()
   onDelayChanged: if (root.open && !root._shown) root._sync()
 
-  opacity: root._shown && root._hasContent && root.placed ? 1 : 0
+  opacity: root._shown && root.hasContent && root.placed ? 1 : 0
   visible: opacity > 0
   Behavior on opacity {
     enabled: MotionPolicy.enabled
@@ -250,7 +257,7 @@ Item {
     const b = root.bounds
     const item = root._placeItem
     if (b === null || item === null || !(b.width > 0) || !(b.height > 0))
-      return ({ side: root._preferred, x: 0, y: 0 })
+      return ({ side: root.side, x: 0, y: 0 })
     return Place.place({
       anchor: {
         x: root.anchorPoint.x,
@@ -260,7 +267,7 @@ Item {
       },
       bounds: { width: b.width, height: b.height },
       size: { width: root.width, height: root.height },
-      preferred: root._preferred,
+      preferred: root.side,
       align: root.align,
       gap: root.gap,
       edge: root.edge

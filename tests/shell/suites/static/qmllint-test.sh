@@ -221,8 +221,8 @@ UNTAGGED_EXPECTED=''
 # baseline and `block-scope-var-declaration` still accounts for the 135
 # untagged warnings.
 if [[ $(qt_version 2>/dev/null || true) == "6.12.1" ]]; then
-  RECORDED_FILE_COUNT=323
-  RECORDED_WARNING_COUNT=367
+  RECORDED_FILE_COUNT=322
+  RECORDED_WARNING_COUNT=364
   RECORDED_INFO_COUNT=56
   RECORDED_UNRESOLVED_COUNT=10
   EXPECTED_UNRESOLVED_TYPES="AuthFlow
@@ -232,7 +232,7 @@ PanelWindow"
   UNTAGGED_EXPECTED='var declaration in block scope is hoisted to function scope'
   RECORDED_WARNING_KINDS="block-scope-var-declaration 135
 comma 1
-confusing-expression-statement 33
+confusing-expression-statement 30
 eval 1
 id-shadows-member 12
 import 27

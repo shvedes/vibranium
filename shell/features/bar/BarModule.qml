@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import qs.common
-import qs.features.bar
 import qs.features.bar.control
 
 // Base for every bar module. Owns the pieces a module would otherwise hand-roll:
@@ -82,7 +81,7 @@ Item {
   }
 
   // Tooltip contract: a module declares what the bubble should say while
-  // hovered, and this base owns the single ToolTipBind that reports to the
+  // hovered, and this base owns the single ToolTipRequest that reports to the
   // shared host. Every module used to repeat the anchor/barWindow/host trio
   // and its own hover gate; the gate now defaults to `hovered` and a module
   // only narrows it when the bubble must also follow its own state.
@@ -92,10 +91,10 @@ Item {
   property int barTipMaxWidth: 260
   property bool barTipActive: root.hovered
 
-  ToolTipBind {
+  ToolTipRequest {
     host: root.barWindow ? root.barWindow.toolTipHost : null
     anchor: root
-    barWindow: root.barWindow
+    window: root.barWindow
     active: root.barTipActive
       && (root.barTipText !== "" || root.barTipLines.length > 0)
     text: root.barTipText

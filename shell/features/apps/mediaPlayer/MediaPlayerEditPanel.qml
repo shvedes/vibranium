@@ -24,8 +24,6 @@ Rectangle {
   onActiveChanged: {
     if (root.active) return
     root._closePicker()
-    root._tipAnchor = null
-    root._tipText = ""
   }
   // A switch is still decoding or waiting for its metadata. The panel is on
   // screen but nothing in it can act on the outgoing document.
@@ -33,8 +31,6 @@ Rectangle {
   onLoadingChanged: {
     if (!root.loading) return
     root._closePicker()
-    root._tipAnchor = null
-    root._tipText = ""
   }
   // A save or copy is reading this document across several event turns: the
   // canvas paints, then ImageMagick applies the grade. Letting a slider, an
@@ -43,8 +39,6 @@ Rectangle {
   onBusyChanged: {
     if (!root.busy) return
     root._closePicker()
-    root._tipAnchor = null
-    root._tipText = ""
   }
 
   // The live grade, in the same record the window and the export matrix use.
@@ -76,8 +70,6 @@ Rectangle {
   onCropActiveChanged: {
     if (!root.cropActive) return
     root._closePicker()
-    root._tipAnchor = null
-    root._tipText = ""
   }
 
   readonly property var toolList: Catalog.viewerTools()
@@ -255,20 +247,6 @@ Rectangle {
     width: 1
     color: Ui.tint("foreground_0", 0.14)
   }
-
-  function _showTip(anchor, text) {
-    root._tipAnchor = anchor
-    root._tipText = String(text)
-  }
-
-  function _hideTip(anchor) {
-    if (root._tipAnchor !== anchor) return
-    root._tipAnchor = null
-    root._tipText = ""
-  }
-
-  property Item _tipAnchor: null
-  property string _tipText: ""
 
   // ---- scrolling controls ----
   Flickable {
@@ -942,19 +920,6 @@ Rectangle {
     }
   }
 
-  // One tooltip layer above the scrolling body. Hovering a tool names it;
-  // color tiles lift their own color instead of opening a bubble. The shared
-  // ToolTip keeps the bubble in panel coordinates, so the Flickable's clip
-  // cannot cut it, and fades it instead of toggling it in one frame.
-  ToolTip {
-    id: toolTip
-
-    host: root
-    anchorItem: root._tipAnchor
-    label: root._tipText
-    open: root._tipAnchor !== null && root._tipText !== ""
-  }
-
   // ---- local controls ----
 
   component SectionTitle: Text {
@@ -1064,9 +1029,17 @@ Rectangle {
       enabled: tb.enabled
       hoverEnabled: tb.enabled
       cursorShape: tb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-      onEntered: if (tb.enabled) root._showTip(tb, tb.tip)
-      onExited: root._hideTip(tb)
       onClicked: tb.clicked()
+    }
+
+    // The dock scrolls and clips its body; the shared tooltip reparents to the
+    // window content, so a hint near the fold is not cut by either.
+    ToolTip {
+      anchorItem: tb
+      text: tb.tip
+      open: ma.containsMouse
+      // Below the window's modal, like the hint layer this replaces.
+      z: 30
     }
 
     Accessible.role: Accessible.Button

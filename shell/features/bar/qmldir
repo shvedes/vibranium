@@ -6,7 +6,6 @@ BarPill 1.0 BarPill.qml
 CollapsibleSlot 1.0 CollapsibleSlot.qml
 RevealFlash 1.0 RevealFlash.qml
 BarView 1.0 BarView.qml
-ToolTipBind 1.0 ToolTipBind.qml
 ToolTipHost 1.0 ToolTipHost.qml
 Group 1.0 Group.qml
 Zone 1.0 Zone.qml

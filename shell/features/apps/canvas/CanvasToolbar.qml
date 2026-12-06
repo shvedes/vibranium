@@ -20,15 +20,6 @@ Item {
   property real zoom: 1
   property bool sticky: false
   property bool geoOpen: false
-  // The window content, for tooltips that must escape this rail's bounds.
-  property Item tipHost: null
-  // One bubble lives at rail level rather than inside a delegate, so a later
-  // tool button cannot paint over it.
-  property Item _tipAnchor: null
-  property string _tipLabel: ""
-
-  readonly property Item _tipHost: root.tipHost !== null ? root.tipHost : root.parent
-
   signal toolPicked(string id)
   signal geoPicked(string id)
   signal stickyToggled()
@@ -183,26 +174,20 @@ Item {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: root.activateTool(toolSlot.modelData.id)
-            onEntered: {
-              root._tipLabel = toolSlot.modelData.label
-              root._tipAnchor = toolSlot
-            }
-            onExited: {
-              if (root._tipAnchor === toolSlot) root._tipAnchor = null
-            }
+          }
+
+          // The rail is clipped by its scroller, so the shared tooltip
+          // reparents to the window content and opens above the slot.
+          ToolTip {
+            anchorItem: toolSlot
+            text: toolSlot.modelData.label
+            open: mouse.containsMouse
+            side: "top"
+            maxWidth: 200
           }
         }
       }
     }
-  }
-
-  ToolTip {
-    anchorItem: root._tipAnchor
-    host: root._tipHost
-    label: root._tipLabel
-    open: root._tipAnchor !== null
-    above: true
-    maxWidth: 200
   }
 
   // The sticky-tool marker and the shape palette live at the bottom of the
@@ -265,13 +250,14 @@ Item {
       cursorShape: Qt.PointingHandCursor
       onClicked: root.stickyToggled()
       hoverEnabled: true
-      onEntered: {
-        root._tipLabel = "Sticky tool (Q)"
-        root._tipAnchor = stickySlot
-      }
-      onExited: {
-        if (root._tipAnchor === stickySlot) root._tipAnchor = null
-      }
+    }
+
+    ToolTip {
+      anchorItem: stickySlot
+      text: "Sticky tool (Q)"
+      open: stickyMouse.containsMouse
+      side: "top"
+      maxWidth: 200
     }
   }
 

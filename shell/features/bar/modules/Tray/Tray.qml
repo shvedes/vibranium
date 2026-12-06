@@ -120,18 +120,6 @@ CollapsibleSlot {
   readonly property bool open: !root.dragMode
     && (root.hoverLatch || trayMenu.open)
 
-  // A collapsing tray must not leave its tooltip behind: the collapse can
-  // run without a leave (anchor destroyed, or the clip swallows the exit),
-  // and the host would otherwise keep serving a bubble for a tray that is
-  // already shut. Targeted retire, so other modules' bubbles survive.
-  onOpenChanged: {
-    if (root.open) return
-    try {
-      const host = root.barWindow ? root.barWindow.toolTipHost : null
-      if (host) host.cancelTray()
-    } catch (e) {}
-  }
-
   // Collapsible slot (see CollapsibleSlot.qml, collapseInOut for the easing
   // rationale): 1 expanded, 0 collapsed. The chevron is outside the slide and
   // occupies chevronSlot while there are icons to reveal; with none, the whole
@@ -169,6 +157,9 @@ CollapsibleSlot {
 
         item: modelData
         barWindow: root.barWindow
+        // A collapsing tray or an open DBusMenu is this item's context; in
+        // either case its hint is no longer the thing to show.
+        tipSuppressed: !root.open || trayMenu.open
         // When a custom right-click command is set the fill below takes
         // Right (explicit opt-in) - withhold it here so the press falls
         // through to the fill instead of opening the item DBusMenu.
@@ -187,19 +178,7 @@ CollapsibleSlot {
         }
         onMenuRequested: (handle, anchor) => {
           // The menu replaces the tooltip as this item's context.
-          // Null-guarded: Zone/Group loaders are async so barWindow is null
-          // at binding-eval time, same as every host: binding above.
-          const host = root.barWindow ? root.barWindow.toolTipHost : null
-          if (host) host.hide()
           trayMenu.openFor(handle, anchor)
-        }
-        onTooltipRequested: (anchor, text) => {
-          const host = root.barWindow ? root.barWindow.toolTipHost : null
-          if (host) host.show(anchor, text, root.barWindow)
-        }
-        onTooltipReleased: anchor => {
-          const host = root.barWindow ? root.barWindow.toolTipHost : null
-          if (host) host.cancel(anchor)
         }
       }
     }

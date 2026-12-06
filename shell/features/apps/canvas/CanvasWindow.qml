@@ -2877,7 +2877,6 @@ QtObject {
             id: toolbarHover
             objectName: "canvasToolbarHover"
           }
-          tipHost: content
           tool: root.tool
           geo: root.geo
           activeGeo: root.selectedGeo
@@ -2975,7 +2974,6 @@ QtObject {
 
             anchors.fill: parent
             host: root
-            tipHost: content
             styleRevision: root.styleRevision
           }
         }

@@ -1826,26 +1826,15 @@ QtObject {
     Accessible.role: Accessible.Button
     Accessible.name: ibtn.tip
 
-    // The hover hint is the shared fading primitive, with its shadow. Below
-    // the button, because the toolbar is the top edge of the window.
-    SoftShadow {
-      parent: root.tipLayer ?? null
-      host: ibtnHint
-      blur: 8
-      // The halo follows the bubble's fade; a shadow left at full opacity
-      // would hang under a hint that is already half gone.
-      opacity: ibtnHint.opacity
-    }
+    // The hint belongs to the button for placement but reparents to the
+    // window's content item, so no toolbar or dock can paint over it.
     ToolTip {
-      id: ibtnHint
-      // The hint belongs to the button for placement, but lives on the
-      // window-level hint layer so no toolbar or dock can paint over it.
-      parent: root.tipLayer ?? null
-      host: root.win?.contentItem ?? null
       anchorItem: ibtn
-      label: ibtn.tip
-      above: ibtn.tipAbove
+      text: ibtn.tip
+      side: ibtn.tipAbove ? "top" : "bottom"
       open: ima.containsMouse
+      // Below the modal, like the window-level hint layer this replaces.
+      z: 30
     }
   }
 
@@ -4070,19 +4059,6 @@ QtObject {
           GradientStop { position: 0.0; color: Ui.solid("background_1") }
           GradientStop { position: 1.0; color: Ui.solid("background_0") }
         }
-      }
-
-      // Hints get their own layer above the chrome (and below the modal, z40).
-      // A ToolTip parented to its button inherits that button's place in the
-      // toolbar's stacking order, so a hint dropping below the bar could be
-      // painted under a dock even though the toolbar itself is above it.
-      // Declaring the layer early is fine: z decides paint order, not position
-      // in this file.
-      Item {
-        id: tipLayer
-
-        anchors.fill: parent
-        z: 30
       }
 
       // The pointer's edge proximity is the reveal signal for the auto-hide

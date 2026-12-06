@@ -2274,12 +2274,10 @@ Item {
   }
 
   ToolTip {
-    parent: transportOverlays
     anchorItem: volumeIcon
-    host: transportOverlays
-    above: true
+    side: "top"
     open: root.controlsShown && player.hasAudio && volumeHover.hovered
-    label: audio.muted ? "Muted · " + Format.percent(root.volume) : Format.percent(root.volume)
+    text: audio.muted ? "Muted · " + Format.percent(root.volume) : Format.percent(root.volume)
   }
 
   // One frame-box for both timeline lanes. The seek lane follows the pointer;

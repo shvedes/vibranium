@@ -1,12 +1,14 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.common
 import qs.features.bar.control
 
 // One status notifier icon. Left-click activates (or opens the menu for
 // menu-only items), middle-click secondary-activates, right-click opens
-// the item's DBusMenu, the wheel scrolls it. Hover drives the shared
-// tooltip bubble owned by the host module.
+// the item's DBusMenu, the wheel scrolls it. Its hint is one declarative
+// ToolTipRequest served by the bar's shared surface host; the request retires
+// itself when the item or the tray goes away.
 MouseArea {
   id: root
 
@@ -21,8 +23,10 @@ MouseArea {
   readonly property real _dpr: Window.window ? Window.window.devicePixelRatio : 1
 
   signal menuRequested(var handle, var anchor)
-  signal tooltipRequested(var anchor, string text)
-  signal tooltipReleased(var anchor)
+
+  // The tray suppresses its items' hints while it is collapsing or while one
+  // of their menus is the item's context.
+  property bool tipSuppressed: false
 
   implicitWidth: root._slot
   implicitHeight: root._slot
@@ -84,20 +88,11 @@ MouseArea {
     source: root.item ? root.item.icon || "" : ""
   }
 
-  onHoveredChanged: {
-    if (!root.barWindow) return
-    if (root.containsMouse) root.tooltipRequested(root, root.tooltipText())
-    else root.tooltipReleased(root)
-  }
-
-  // Destroyed while hovered (item removed): no leave fires, so release the
-  // shared bubble directly - otherwise it outlives the icon (and the tray).
-  Component.onDestruction: {
-    try {
-      if (root.containsMouse) {
-        const host = root.barWindow ? root.barWindow.toolTipHost : null
-        if (host) host.cancel(root)
-      }
-    } catch (e) {}
+  ToolTipRequest {
+    host: root.barWindow ? root.barWindow.toolTipHost : null
+    anchor: root
+    window: root.barWindow
+    active: root.containsMouse && !root.tipSuppressed && root.tooltipText() !== ""
+    text: root.tooltipText()
   }
 }

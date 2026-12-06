@@ -747,7 +747,7 @@ t_contains "the exporter clips to the cropped view" "ctx.rect(0, 0, cw, ch)" "$S
 t_contains "the palette row is centered as a group" \
   "anchors.horizontalCenter: parent.horizontalCenter" "$PANEL_SRC"
 t_contains "enabled tool icons have hover names" \
-  "onEntered: if (tb.enabled) root._showTip(tb, tb.tip)" "$PANEL_SRC"
+  "text: tb.tip" "$PANEL_SRC"
 t_contains "the Save action's pointer is disabled with the action" \
   "enabled: ab.enabled" "$PANEL_SRC"
 t_contains "the disabled Save action has no hover" \
@@ -777,10 +777,10 @@ t_contains "the annotation surface counts every committed stroke" \
   "readonly property bool hasInk: root._committed.length > 0" "$ANN_SRC"
 t_contains "a disabled tool fades instead of disappearing" \
   "opacity: tb.enabled ? 1 : Ui.disabledOpacity" "$PANEL_SRC"
-t_contains "a disabled tool shows no tooltip" \
-  "onEntered: if (tb.enabled) root._showTip(tb, tb.tip)" "$PANEL_SRC"
-t_not_contains "color tiles no longer open tooltips" \
-  'root._showTip(swatch' "$PANEL_SRC"
+t_contains "a disabled tool has no hover to request one" \
+  "hoverEnabled: tb.enabled" "$PANEL_SRC"
+t_not_contains "the panel keeps no tooltip state of its own" \
+  "_tipAnchor" "$PANEL_SRC"
 t_contains "color tiles lift their own color on hover" \
   "? Qt.lighter(swatch.modelData, 1.12) : swatch.modelData" "$PANEL_SRC"
 t_contains "color tiles scale slightly on hover" \
@@ -1369,8 +1369,8 @@ t_contains "the dimmed sidebar takes no hover or clicks" \
 t_contains "the picker has one close path" "function _closePicker()" "$PANEL_SRC"
 t_contains "leaving Edit closes the picker" \
   "root._closePicker()" "$PANEL_SRC"
-t_contains "leaving Edit drops the tooltip anchor too" \
-  "root._tipAnchor = null" "$PANEL_SRC"
+t_contains "the editor hint travels with its button" \
+  "anchorItem: tb" "$PANEL_SRC"
 t_contains "the panel follows the edit session" \
   "active: root.editMode" "$SRC"
 t_contains "closing the picker settles the code field" \
@@ -1582,10 +1582,10 @@ t_contains "and reparents off the anchor" \
   "root.parent = surface" "$TOOLTIP_SRC"
 t_contains "the toolbar hints use the primitive" "ToolTip {" "$SRC"
 t_contains "the edit panel hint uses the primitive" "ToolTip {" "$PANEL_SRC"
-t_contains "toolbar hints have a window-level layer" "id: tipLayer" "$SRC"
-t_contains "toolbar hints are reparented above the chrome" \
-  "parent: root.tipLayer" "$SRC"
-t_contains "the hint layer stays below the modal" "z: 30" "$SRC"
+t_contains "toolbar hints anchor to their own button" \
+  "anchorItem: ibtn" "$SRC"
+t_contains "and keep the button's side preference" \
+  "side: ibtn.tipAbove ? \"top\" : \"bottom\"" "$SRC"
 
 t_section "the slideshow has its own clock, folder and button"
 t_contains "the interval is persisted" "property int slideMs" "$SRC"
@@ -1719,7 +1719,7 @@ t_contains "the tooltip keeps clear of the window border" \
 t_contains "it fits against the live bounds" \
   "root._availableW" "$TOOLTIP_SRC"
 t_contains "and defers the side decision to the engine" \
-  "preferred: root._preferred" "$TOOLTIP_SRC"
+  "preferred: root.side" "$TOOLTIP_SRC"
 t_contains "with the same border inset" "edge: root.edge" "$TOOLTIP_SRC"
 t_contains "so a flip is geometric, not animated" "root._placeResult" "$TOOLTIP_SRC"
 t_not_contains "and never animated" "Behavior on x" "$TOOLTIP_SRC"
