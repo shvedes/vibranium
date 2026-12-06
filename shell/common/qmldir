@@ -80,6 +80,7 @@ GridList 1.0 ui/GridList.qml
 Card 1.0 ui/Card.qml
 GlassPill 1.0 ui/GlassPill.qml
 ContextMenu 1.0 ui/ContextMenu.qml
+ContextMenuSurface 1.0 ui/ContextMenuSurface.qml
 Notice 1.0 ui/Notice.qml
 SoftShadow 1.0 ui/SoftShadow.qml
 ToolTip 1.0 ui/ToolTip.qml

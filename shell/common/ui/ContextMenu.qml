@@ -4,18 +4,25 @@ import QtQuick
 import QtQuick.Effects
 import Quickshell.Widgets
 import qs.common
+import "ContextMenuPlace.js" as Place
 
-// One shared context menu: the card, the rows and the pointer behavior that
-// every right-click menu in the tree uses - the wallpaper's, the image
-// viewer's and the tray's DBusMenu. It exists because those three had grown
-// three copies of the same card with three slightly different rhythms; the
+// One shared context menu: the card, the rows, the placement and the pointer
+// behavior that every right-click menu in the tree uses - the wallpaper's, the
+// image viewer's, the canvas's and the tray's DBusMenu. It exists because
+// those had grown copies of the same card with slightly different rhythms; the
 // rows, their height, the space between them and the card's padding are now
 // one implementation, so a menu cannot look like a stranger to the others.
 //
-// The type is layout only: it knows nothing about what a row DOES. A caller
-// maps whatever it has (a wallpaper action, a viewer action, a DBusMenu entry)
+// The type knows nothing about what a row DOES. A caller maps whatever it has
+// (a wallpaper action, a viewer action, a canvas command, a DBusMenu entry)
 // into the record shape below and handles `activated(entry)`, so the menu is
 // usable for a static list and for a remote menu without growing two modes.
+//
+// Managed mode (`managed: true`) adds the shared interaction: open/close, the
+// motion-policy fade, point or anchor placement clamped inside `boundWidth` /
+// `boundHeight`, wheel containment and activation. A surface-backed host sets
+// the same mode and adds the screen claim, outside-click net, focus scope and
+// screen geometry on top of it.
 //
 //   { label: "...",              // the row's text
 //     icon: "image",             // themed icon name (optional)
@@ -37,6 +44,35 @@ Item {
 
   // Rows, in the order they draw. See the record shape above.
   property var entries: []
+
+  // Managed mode: the library owns open/close, fade, placement and pointer
+  // activation. A caller that positions and fades the card itself leaves this
+  // false while it is being migrated.
+  property bool managed: false
+  property bool open: false
+  // Top-left of the card in the bounds' coordinates, for "point" placement.
+  property point point: Qt.point(-1, -1)
+  // "point" starts at `point`; "anchor" hangs off `anchorRect`.
+  property string placement: "point"
+  // { x, y, width, height } in the bounds' coordinates.
+  property var anchorRect: null
+  property string preferred: "bottom"
+  property string align: "center"
+  property int gap: 6
+  property int edge: Ui.s
+  // The size the card must stay inside. Defaults to the parent, but a
+  // surface-backed host binds the screen so the first pre-configure frame is
+  // already placed correctly.
+  property real boundWidth: root.parent !== null ? root.parent.width : 0
+  property real boundHeight: root.parent !== null ? root.parent.height : 0
+  // Close before emitting `activated`. The tray keeps its submenu stack open
+  // after a parent row and opts out.
+  property bool autoClose: true
+
+  signal closed()
+
+  readonly property bool hasEntries: root.entries !== null
+    && root.entries !== undefined && root.entries.length > 0
 
   // The shared compact rhythm. The row height leaves a 12px label and a 16px
   // glyph a little air above and below, and the gap keeps one row's hover fill
@@ -68,10 +104,88 @@ Item {
   readonly property int shownHeight: root.maxHeight > 0
     ? Math.min(root.contentHeight, root.maxHeight) : root.contentHeight
 
+  readonly property var _placeResult: {
+    if (!root.managed) return ({ x: 0, y: 0, side: "" })
+    return Place.place({
+      mode: root.placement,
+      point: { x: root.point.x, y: root.point.y },
+      anchor: root.anchorRect,
+      bounds: { width: root.boundWidth, height: root.boundHeight },
+      size: { width: root.width, height: root.height },
+      preferred: root.preferred,
+      align: root.align,
+      gap: root.gap,
+      edge: root.edge
+    })
+  }
+
+  // A managed card owns its own fade instead of a consumer Behavior. The
+  // explicit animation leaves a caller's external opacity/Behavior alone while
+  // managed mode is off.
+  property real _fadeOpacity: 1
+  NumberAnimation {
+    id: fade
+    target: root
+    property: "_fadeOpacity"
+    duration: Ui.fastMs
+    easing.type: Easing.OutCubic
+  }
+
+  function _syncOpen() {
+    if (!root.managed) return
+    const wanted = root.open && root.hasEntries
+    fade.stop()
+    if (!MotionPolicy.enabled) {
+      root._fadeOpacity = wanted ? 1 : 0
+      return
+    }
+    fade.from = root._fadeOpacity
+    fade.to = wanted ? 1 : 0
+    fade.start()
+  }
+
+  // The one guard every activation goes through, so a disabled or separator
+  // record can never fire a consumer action even if it is reached by keyboard
+  // or by a test helper.
+  function activate(entry) {
+    if (!entry || entry.separator === true || entry.enabled === false) return false
+    if (root.autoClose) root.close()
+    root.activated(entry)
+    return true
+  }
+
+  function close() {
+    if (!root.open) return
+    root.open = false
+    root.closed()
+  }
+
+  function openAt(x, y) {
+    root.placement = "point"
+    root.point = Qt.point(x, y)
+    root.open = true
+  }
+
+  function openFor(rect) {
+    root.placement = "anchor"
+    root.anchorRect = rect
+    root.open = true
+  }
+
+  onOpenChanged: root._syncOpen()
+  onEntriesChanged: root._syncOpen()
+  Component.onCompleted: if (root.managed) root._syncOpen()
+
+  opacity: root.managed ? root._fadeOpacity : 1
+  visible: root.managed
+    ? (root.open && root.hasEntries) || root._fadeOpacity > 0.001 : true
+
   implicitWidth: root.contentWidth + 2 * root.padding
   implicitHeight: root.shownHeight + 2 * root.padding
   width: implicitWidth
   height: implicitHeight
+  x: root.managed ? root._placeResult.x : 0
+  y: root.managed ? root._placeResult.y : 0
 
   // A slight drop shadow lifts the card off whatever sits behind it, giving
   // the menu the volume a flat rectangle lacks. It is a sibling of the card
@@ -88,6 +202,14 @@ Item {
     blur: 10
     spread: 1
     offset: ({ x: 0, y: 2 })
+  }
+
+  // A capped list owns the wheel; an uncapped card must not leak it to the
+  // canvas or image underneath. The Flickable receives it when interactive.
+  WheelHandler {
+    onWheel: wheel => {
+      if (!flick.interactive) wheel.accepted = true
+    }
   }
 
   Card {
@@ -308,10 +430,7 @@ Item {
               // the plain arrow, since it is neither.
               cursorShape: entryRow.isSeparator ? Qt.ArrowCursor
                 : (entryRow.rowEnabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor)
-              onClicked: {
-                if (entryRow.isSeparator || !entryRow.rowEnabled) return
-                root.activated(entryRow.modelData)
-              }
+              onClicked: root.activate(entryRow.modelData)
             }
           }
         }

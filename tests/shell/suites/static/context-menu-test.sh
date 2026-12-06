@@ -1,0 +1,111 @@
+#!/bin/bash
+# Suite: the shared context-menu library's source contract.
+#
+# Placement arithmetic is covered by suites/js/context-menu-placement.test.mjs;
+# the managed card's layout and activation by suites/qml/context-menu-test.sh.
+# This suite reads the contracts that cannot be driven offscreen: one styling
+# owner, the motion gate, wheel containment, the activation guard and the
+# surface host's claim/net/focus responsibilities.
+
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
+
+t_init "context-menu" "one library owns rows, placement, fade, dismissal and the surface host"
+
+CM="$SHELL_DIR/common/ui/ContextMenu.qml"
+CM_SRC="$(<"$CM")"
+PLACE="$SHELL_DIR/common/ui/ContextMenuPlace.js"
+PLACE_SRC="$(<"$PLACE")"
+SURFACE="$SHELL_DIR/common/ui/ContextMenuSurface.qml"
+SURFACE_SRC="$(<"$SURFACE")"
+QLDIR="$(<"$SHELL_DIR/common/qmldir")"
+UI="$(<"$SHELL_DIR/common/ui/Ui.qml")"
+
+t_section "the library is a self-contained, registered feature"
+t_file "the menu type exists" "$CM"
+t_file "the placement engine exists" "$PLACE"
+t_file "the surface host exists" "$SURFACE"
+t_contains "the menu is exported from qs.common" \
+  "ContextMenu 1.0 ui/ContextMenu.qml" "$QLDIR"
+t_contains "the surface host is exported too" \
+  "ContextMenuSurface 1.0 ui/ContextMenuSurface.qml" "$QLDIR"
+t_contains "the placement engine is a pure library" ".pragma library" "$PLACE_SRC"
+t_not_contains "and has no Qt imports" "import Qt" "$PLACE_SRC"
+
+t_section "the card owns one row rhythm and one styling source"
+t_contains "the row height is a shared token" "property int rowHeight: Ui.menuRowH" "$CM_SRC"
+t_contains "the row gap is a shared token" "property int rowGap: Ui.menuRowGap" "$CM_SRC"
+t_contains "the card inset is a shared token" "property int padding: Ui.menuPad" "$CM_SRC"
+t_contains "the row inset is the spacing step" "property int rowPadding: Ui.m" "$CM_SRC"
+t_contains "separators are records, not caller chrome" \
+  "readonly property bool isSeparator" "$CM_SRC"
+t_contains "disabled rows are a record field" \
+  "readonly property bool rowEnabled: modelData.enabled !== false" "$CM_SRC"
+t_contains "check and radio indicators are owned here" \
+  'entryRow.indicator === "radio"' "$CM_SRC"
+t_contains "themed icons and image sources share one row" \
+  "property bool _painted: false" "$CM_SRC"
+t_contains "submenu rows wear the trailing chevron" \
+  "visible: entryRow.hasChildren" "$CM_SRC"
+
+t_section "managed mode owns open, placement and fade"
+t_contains "managed mode is explicit" "property bool managed: false" "$CM_SRC"
+t_contains "the card opens at a point" "function openAt(x, y)" "$CM_SRC"
+t_contains "or hangs off an anchor rectangle" "function openFor(rect)" "$CM_SRC"
+t_contains "placement is the shared engine" "Place.place({" "$CM_SRC"
+t_contains "point and anchor modes are both wired" \
+  'return Place.place({' "$CM_SRC"
+t_contains "the card is clamped inside its bounds" \
+  "bounds: { width: root.boundWidth, height: root.boundHeight }" "$CM_SRC"
+t_contains "the fade follows the shared fast token" \
+  "duration: Ui.fastMs" "$CM_SRC"
+t_contains "the fade respects the global motion policy" \
+  "if (!MotionPolicy.enabled)" "$CM_SRC"
+t_contains "and is a direct write when motion is off" \
+  "root._fadeOpacity = wanted ? 1 : 0" "$CM_SRC"
+t_not_contains "no consumer-facing Behavior is required" \
+  "Behavior on opacity" "$CM_SRC"
+
+t_section "activation and scrolling are guarded here"
+t_contains "all pointer activation goes through one guard" \
+  "onClicked: root.activate(entryRow.modelData)" "$CM_SRC"
+t_contains "the guard refuses separators" \
+  "entry.separator === true || entry.enabled === false" "$CM_SRC"
+t_contains "an accepted row closes before it reports" \
+  "if (root.autoClose) root.close()" "$CM_SRC"
+t_contains "activation closes exactly once" "root.closed()" "$CM_SRC"
+t_contains "the wheel is contained when the list is not scrollable" \
+  "if (!flick.interactive) wheel.accepted = true" "$CM_SRC"
+t_contains "a capped list scrolls instead" \
+  "interactive: root.maxHeight > 0" "$CM_SRC"
+
+t_section "the surface host owns the layer and the interaction"
+t_contains "the host is a layer surface" "LayerSurface {" "$SURFACE_SRC"
+t_contains "on the popup namespace" 'surface: "vibranium:popup"' "$SURFACE_SRC"
+t_contains "it claims the screen while open" \
+  "SurfaceClaim.claim(root.claimId, root.close, root)" "$SURFACE_SRC"
+t_contains "and releases the claim on close" \
+  "SurfaceClaim.release(root._claim)" "$SURFACE_SRC"
+t_contains "it drops a claim left by a dying host" \
+  "SurfaceClaim.releaseOwner(root)" "$SURFACE_SRC"
+t_contains "outside presses are the shared net's job" "DismissNet {" "$SURFACE_SRC"
+t_contains "input is grabbed only while open" "active: root.open" "$SURFACE_SRC"
+t_contains "Escape reaches one scope" "FocusScope {" "$SURFACE_SRC"
+t_contains "and backs out a submenu before closing" \
+  "if (root.canGoBack) root.backRequested()" "$SURFACE_SRC"
+t_contains "the host places against the screen, not itself" \
+  "return s ? s.width : root.width" "$SURFACE_SRC"
+t_contains "anchor placement reads the anchor's parent origin" \
+  "item.parent.mapToItem(content, item.x, item.y)" "$SURFACE_SRC"
+t_contains "a point menu opens through the same host" \
+  "function openAt(x, y)" "$SURFACE_SRC"
+t_contains "the host owns the managed card" "managed: true" "$SURFACE_SRC"
+t_contains "and forwards activation unchanged" \
+  "onActivated: entry => root.activated(entry)" "$SURFACE_SRC"
+
+t_section "consumer-facing metrics stay tokens"
+t_contains "the row token exists" "readonly property int menuRowH: 26" "$UI"
+t_contains "the gap token exists" "readonly property int menuRowGap: 2" "$UI"
+t_contains "the inset token exists" "readonly property int menuPad: 8" "$UI"
+
+t_summary

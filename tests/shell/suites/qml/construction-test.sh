@@ -190,7 +190,7 @@ BOOT_EXCLUDED="qs.boot${KEY_TAB}Boot"
 # from the installed quickshell-*.qmltypes and the root object of each entry's
 # file - so the pin is what stops a new C++ root from quietly widening the set.
 #
-# EXPECTED_NEEDS_ENVIRONMENT is 124 of the 293 declared types, and every one of them
+# EXPECTED_NEEDS_ENVIRONMENT is 125 of the 304 declared types, and every one of them
 # fails through the same door. Under QT_QPA_PLATFORM=offscreen Quickshell loads no
 # PanelWindow backend, so any type that reaches a window - directly as a
 # PanelWindow root, or through a singleton that builds one while it is being
@@ -213,6 +213,7 @@ qs.features.wallpaperPicker.WallpaperPickerView"
 
 EXPECTED_NEEDS_ENVIRONMENT="qs.boot.BootLate
 qs.boot.BootServices
+qs.common.ContextMenuSurface
 qs.common.IslandHost
 qs.common.OverlayWindow
 qs.common.ScrimWindow
@@ -373,7 +374,7 @@ supplied.qs.common.LyricsPane=player: null"
 # raising the published surface to 275; Phase 2 adds qs.boot.AsyncLoader for 276.
 # qs.features.notifications.InternalNotification publishes the in-process
 # sender's object, raising the surface to 294.
-EXPECTED_DECLARED_COUNT=303
+EXPECTED_DECLARED_COUNT=304
 # qs.common.AppIcons is a clean type: it resolves icon names through the
 # static Quickshell.iconPath and BoundedCache, with no window and no
 # environment behind it.
@@ -407,13 +408,15 @@ EXPECTED_DECLARED_COUNT=303
 # through an explicit default child list, so it builds headlessly.
 # qs.boot.AsyncLoader (Phase 2) is a clean QtObject: it holds one URL load and
 # an injectable factory, with no window, timer or environment behind it.
+# qs.common.ContextMenuSurface is not clean: it is a LayerSurface host and
+# therefore needs the same compositor backend as every other window surface.
 EXPECTED_CLEAN_COUNT=166
 # The equalizer pair is in the needs-environment bucket through its MODULE
 # rather than through a window of its own: qs.features.apps.audioSettings declares
 # the AudioSettings singleton, and importing that module compiles the singleton,
 # which reaches AudioSettingsWindow through the controller and then a PanelWindow.
 # A band and a tab are plain Items and would otherwise build headlessly.
-EXPECTED_NEEDS_COUNT=125
+EXPECTED_NEEDS_COUNT=126
 EXPECTED_UNCREATABLE_COUNT=9
 
 # --------------------------------------------------------------------------

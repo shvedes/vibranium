@@ -220,9 +220,17 @@ UNTAGGED_EXPECTED=''
 # and 57 infos; the missing-property count is one lower than the previous
 # baseline and `block-scope-var-declaration` still accounts for the 135
 # untagged warnings.
+#
+# The shared context-menu surface adds one clean .qml file. Its own Hyprland
+# import diagnostics are suppressed because the host cannot be compiled without
+# the compositor, and qmllint caches a module's first import diagnostic: that
+# suppression also removes IslandHost.qml's two module-import warnings while
+# leaving its HyprlandFocusGrab warning in place. The file count rises by one
+# and the import kind falls by two, which is why the total is 362 rather than
+# 364.
 if [[ $(qt_version 2>/dev/null || true) == "6.12.1" ]]; then
-  RECORDED_FILE_COUNT=322
-  RECORDED_WARNING_COUNT=364
+  RECORDED_FILE_COUNT=323
+  RECORDED_WARNING_COUNT=362
   RECORDED_INFO_COUNT=56
   RECORDED_UNRESOLVED_COUNT=10
   EXPECTED_UNRESOLVED_TYPES="AuthFlow
@@ -235,7 +243,7 @@ comma 1
 confusing-expression-statement 30
 eval 1
 id-shadows-member 12
-import 27
+import 25
 incompatible-type 4
 missing-property 70
 property-override 2
