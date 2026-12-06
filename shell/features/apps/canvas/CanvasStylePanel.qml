@@ -564,18 +564,18 @@ Item {
                 if (ctx === null) return
                 ctx.clearRect(0, 0, width, height)
                 // The preview is a plain swatch, not a miniature button: a
-                // square, hairline rectangle reads as the fill itself.
+                // square, hairline rectangle reads as the fill itself. The
+                // half-pixel inset puts the 1px stroke on the pixel grid; a
+                // whole-pixel path would spread it over two rows and read
+                // as a 2px edge.
                 const x = 2, y = 3, w = 32, h = 12
                 function outline() {
                   ctx.beginPath()
-                  ctx.rect(x, y, w, h)
+                  ctx.rect(x + 0.5, y + 0.5, w - 1, h - 1)
                 }
                 ctx.strokeStyle = ink
                 ctx.fillStyle = ink
-                // Filled options carry a bolder edge; empty and hatch previews
-                // stay hairline so they read as strokes, not buttons.
-                const filled = styleId === "solid"
-                ctx.lineWidth = filled ? 2 : 1
+                ctx.lineWidth = 1
                 if (styleId === "semi") {
                   outline()
                   ctx.globalAlpha = 0.28
