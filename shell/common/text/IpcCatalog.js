@@ -149,6 +149,8 @@ var IPC_OPTION_KEYS = [
 // literal UnitIpc help descriptions of the installed handlers; summaries that
 // were inaccurate in those blocks are corrected here.
 
+var appIds = ["audioSettings", "mediaPlayer", "canvas"]
+
 var targets = [
   target("shell", "Shell", "Inspect the shell and run diagnostics", [
     query("shell.doctor", ["doctor"], "Show boot audit warnings as JSON",
@@ -616,7 +618,7 @@ var targets = [
       notes: [],
       examples: ["vb-shell app list"]
     }),
-    gateway("app.open", ["open", arg("ID", "enum", { values: ["audioSettings", "mediaPlayer"] })],
+    gateway("app.open", ["open", arg("ID", "enum", { values: appIds })],
       "", {
         labelSummary: "Open an app by ID",
         arguments: [],
@@ -624,14 +626,14 @@ var targets = [
         notes: [],
         examples: ["vb-shell app open audioSettings"]
       }),
-    gateway("app.close", ["close", rep("ID", "enum", { values: ["audioSettings", "mediaPlayer"] })],
+    gateway("app.close", ["close", rep("ID", "enum", { values: appIds })],
       "Close apps by ID", {
         arguments: [],
         output: { kind: "none", summary: "" },
         notes: [],
         examples: ["vb-shell app close audioSettings", "vb-shell app close audioSettings mediaPlayer"]
       }),
-    gateway("app.toggle", ["toggle", arg("ID", "enum", { values: ["audioSettings", "mediaPlayer"] })],
+    gateway("app.toggle", ["toggle", arg("ID", "enum", { values: appIds })],
       "", {
         labelSummary: "Toggle an app window",
         arguments: [],
@@ -639,7 +641,7 @@ var targets = [
         notes: [],
         examples: ["vb-shell app toggle audioSettings"]
       }),
-    gateway("app.call.list", ["call", "list", arg("ID", "enum", { values: ["audioSettings", "mediaPlayer"] })],
+    gateway("app.call.list", ["call", "list", arg("ID", "enum", { values: appIds })],
       "List supported commands for ID", {
         parentHidden: true,
         output: { kind: "help", summary: "" },
@@ -694,6 +696,29 @@ var targets = [
         output: { kind: "record", summary: "" },
         notes: [],
         examples: ["vb-shell app call mediaPlayer status"]
+      }),
+    gateway("app.call.canvas.openPath",
+      ["call", "canvas", "openPath", opt([arg("PATH", "ref")])],
+      "Open one absolute path or local file: URL as a Canvas document", {
+        parentHidden: true,
+        output: { kind: "none", summary: "" },
+        notes: ["Omit the path to present a blank drawing"],
+        examples: ["vb-shell app call canvas openPath /home/user/Drawings/plan.canvas",
+          "vb-shell app call canvas openPath"]
+      }),
+    gateway("app.call.canvas.new", ["call", "canvas", "new"],
+      "Open Canvas with a blank drawing", {
+        parentHidden: true,
+        output: { kind: "none", summary: "" },
+        notes: [],
+        examples: ["vb-shell app call canvas new"]
+      }),
+    gateway("app.call.canvas.status", ["call", "canvas", "status"],
+      "Show Canvas's status", {
+        parentHidden: true,
+        output: { kind: "record", summary: "" },
+        notes: [],
+        examples: ["vb-shell app call canvas status"]
       })
   ], {
     call: {
@@ -710,6 +735,11 @@ var targets = [
     "call.mediaPlayer": {
       summary: "Media Player commands",
       examples: ["vb-shell app call mediaPlayer openPath /tmp/one.png"]
+    },
+    "call.canvas": {
+      summary: "Canvas commands",
+      examples: ["vb-shell app call canvas openPath /tmp/plan.canvas",
+        "vb-shell app call canvas new"]
     }
   }, {
     notes: ["Use 'vb-shell app call help' to see available per-app calls"]

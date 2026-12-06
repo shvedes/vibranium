@@ -90,3 +90,23 @@ function fromUri(uri) {
   }
   return p
 }
+
+// Accept an absolute path or a local file URL. Only an empty authority or
+// localhost names a local file. Preserve literal percent escapes in paths.
+function localAbsolutePath(value) {
+  let path = String(value ?? "")
+  if (/^file:/i.test(path)) {
+    path = path.slice(5)
+    if (path.startsWith("//")) {
+      const match = /^\/\/(?:localhost)?(\/[\s\S]*)$/i.exec(path)
+      if (match === null) return ""
+      path = match[1]
+    }
+    try {
+      path = decodeURIComponent(path)
+    } catch (error) {
+      return ""
+    }
+  }
+  return path.startsWith("/") && !path.includes("\0") ? path : ""
+}

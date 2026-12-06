@@ -221,7 +221,7 @@ UNTAGGED_EXPECTED=''
 # baseline and `block-scope-var-declaration` still accounts for the 135
 # untagged warnings.
 if [[ $(qt_version 2>/dev/null || true) == "6.12.1" ]]; then
-  RECORDED_FILE_COUNT=314
+  RECORDED_FILE_COUNT=322
   RECORDED_WARNING_COUNT=367
   RECORDED_INFO_COUNT=56
   RECORDED_UNRESOLVED_COUNT=10

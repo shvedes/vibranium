@@ -223,6 +223,11 @@ describe() {
   host-button) printf 'IslandHost open state and frozen footprints; IconButton interaction' ;;
   calendar-graph) printf 'Calendar month grid and FunctionGraph sampling and axis maths' ;;
   construction) printf 'every declared QML type constructs, bucketed by why not' ;;
+  canvas-model) printf 'CanvasModel: shape/layout, bindings, paint and file round trips' ;;
+  canvas-model-deep) printf 'CanvasModel: the deep API, hit testing, transforms, SVG and clipboard' ;;
+  canvas-theme) printf 'CanvasTheme: palettes, swatches, metrics, fonts and dash arrays' ;;
+  canvas-contract) printf 'Canvas registration, AppHost allowlist, desktop/MIME and font assets' ;;
+  canvas) printf 'the Canvas window, tabs, gestures, inspector, file I/O and layout' ;;
   harness) printf 'the assertion kit itself fails when it should' ;;
   modules-wallpaper) printf 'the last pure-JS files: bar module models and WallpaperTrans' ;;
   settings-catalog) printf 'the 32 settings catalog files, run through the real engine' ;;

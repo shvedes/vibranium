@@ -36,6 +36,9 @@ Item {
 
   property string name: ""
   property string colorKey: "foreground_0"
+  // Optional second icon colour for the hovered state. The neutral and hover
+  // rasters crossfade so a cached icon never pops between two colours.
+  property string hoverColorKey: ""
   property string accentKey: ""
   property int dimTiers: 0
   property string glyph: ""
@@ -85,6 +88,16 @@ Item {
   property bool takesFocus: true
 
   readonly property bool iconMode: root.name !== ""
+  // One progress value drives both rasters. Animating the two opacities
+  // independently lets equal-duration tweens drift; deriving both from this
+  // mix keeps the crossfade exact and leaves iconOpacity itself immediate.
+  readonly property bool _hasHoverColor: root.iconMode && root.hoverColorKey !== ""
+  property real _hoverMix: root._hasHoverColor && root.hovered ? 1 : 0
+
+  Behavior on _hoverMix {
+    enabled: root.animationsEnabled && root._hasHoverColor
+    Glide {}
+  }
 
   // The ground. Declared here rather than read off the native control's
   // background so a consumer that assigns `color:` (the history rows do)
@@ -198,7 +211,7 @@ Item {
         accentKey: root.accentKey
         dimTiers: root.dimTiers
         size: root.iconSize
-        opacity: root.iconOpacity
+        opacity: root.iconOpacity * (1 - root._hoverMix)
       }
 
       Text {
@@ -206,9 +219,23 @@ Item {
         visible: !root.iconMode
         text: root.glyph
         color: root.bright ? Theme.color("accent") : Theme.color("foreground_1")
-        font.pixelSize: Ui.fontXs
+        font.pixelSize: root.iconSize > 0 ? root.iconSize : Ui.fontXs
         font.family: Ui.fontFamily
         textFormat: Text.PlainText
+      }
+
+      Loader {
+        active: root._hasHoverColor
+        anchors.centerIn: parent
+        sourceComponent: Icon {
+          objectName: "iconButtonHoverIcon"
+          name: root.name
+          colorKey: root.hoverColorKey
+          accentKey: root.accentKey
+          dimTiers: root.dimTiers
+          size: root.iconSize
+          opacity: root.iconOpacity * root._hoverMix
+        }
       }
     }
   }

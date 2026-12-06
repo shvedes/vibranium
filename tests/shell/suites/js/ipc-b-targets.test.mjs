@@ -33,7 +33,7 @@ group('the three B targets exist with complete metadata', () => {
 })
 
 group('fixed allowlists and no generic dispatch', () => {
-  eq('app ids are an explicit two-app list', L.builtinIpcVerbs('unknown'), [])
+  eq('app ids are an explicit three-app list', L.builtinIpcVerbs('unknown'), [])
   eq('every built-in id has a fixed verb set', L.builtinIpcVerbs('time'), ['lookup', 'convert'])
   eq('binary has no feature verbs', L.builtinIpcVerbs('binary'), [])
   eq('the generic app call row is presentation only', C.findRow('app.call').helpOnly, true)
@@ -55,6 +55,19 @@ group('apps', () => {
     match('app.close', ['close', 'audioSettings', 'mediaPlayer']).args.ID,
     ['audioSettings', 'mediaPlayer'])
   eq('call list keeps its fixed keyword', match('app.call.list', ['call', 'list', 'mediaPlayer']).ok, true)
+  eq('app open acceptscanvas', match('app.open', ['open', 'canvas']).args.ID, 'canvas')
+  eq('app close acceptscanvas among the ids',
+    match('app.close', ['close', 'canvas', 'audioSettings']).args.ID,
+    ['canvas', 'audioSettings'])
+  eq('app call list acceptscanvas', match('app.call.list', ['call', 'list', 'canvas']).ok, true)
+  eq('canvas openPath takes the path as one ref',
+    match('app.call.canvas.openPath', ['call', 'canvas', 'openPath', '/a plan.json']).args.PATH,
+    '/a plan.json')
+  eq('canvas openPath with no path opens a blank drawing',
+    match('app.call.canvas.openPath', ['call', 'canvas', 'openPath']).ok, true)
+  eq('canvas new is a fixed word', match('app.call.canvas.new', ['call', 'canvas', 'new']).ok, true)
+  eq('canvas status is a fixed word', match('app.call.canvas.status', ['call', 'canvas', 'status']).ok, true)
+  eq('an unknown app is refused by call list', match('app.call.list', ['call', 'list', 'nope']).ok, false)
   eq('openPath takes the path as one ref',
     match('app.call.mediaPlayer.openPath', ['call', 'mediaPlayer', 'openPath', '/a b.png']).args.PATH,
     '/a b.png')
@@ -214,12 +227,13 @@ group('the app exemplar matches the authoritative snapshots', () => {
   for (const id of ['app.list', 'app.open', 'app.close', 'app.toggle', 'app.call.list',
     'app.call.audioSettings.openTab', 'app.call.audioSettings.selectTab',
     'app.call.audioSettings.status', 'app.call.mediaPlayer.openPath',
-    'app.call.mediaPlayer.status']) {
+    'app.call.mediaPlayer.status', 'app.call.canvas.openPath', 'app.call.canvas.new',
+    'app.call.canvas.status']) {
     eq(`${id}: no Output prose`, C.findRow(id).output.summary, '')
   }
   for (const id of ['app.open', 'app.close', 'app.toggle',
     'app.call.audioSettings.openTab', 'app.call.audioSettings.selectTab',
-    'app.call.mediaPlayer.openPath']) {
+    'app.call.mediaPlayer.openPath', 'app.call.canvas.openPath', 'app.call.canvas.new']) {
     eq(`${id}: silent success`, C.findRow(id).output.kind, 'none')
   }
   eq('app open returns the silent frame',

@@ -93,6 +93,9 @@ Singleton {
   // $XDG_CACHE_HOME/vibranium/druncache.json.
   readonly property string drunCacheFile: root.cacheHome + "/vibranium/druncache.json"
 
+  // Saved drawings retain references to these imported image assets.
+  readonly property string canvasImagesDir: root.vibraniumState + "/canvas"
+
   // Hyprland native configs (managed by HyprlandSettings via HyprlandEditor.js)
   readonly property string hyprInputFile: root.configHome + "/hypr/hyprland.conf.d/input.lua"
   readonly property string hyprAppearanceFile: root.configHome + "/hypr/hyprland.conf.d/look-and-feel.lua"

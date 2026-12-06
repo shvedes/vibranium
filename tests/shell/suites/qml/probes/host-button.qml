@@ -85,6 +85,8 @@ ShellRoot {
   IconButton { id: bTip; tipText: "hello" }
   IconButton { id: bTier0; name: "volume-max" }
   IconButton { id: bTier1; name: "volume-max"; dimTiers: 1 }
+  IconButton { id: bHover; name: "wifi-3"; hoverColorKey: "red"; forceHover: true }
+  IconButton { id: bHoverRest; name: "wifi-3"; hoverColorKey: "red" }
   // The soft gate: enabled, so the subtree stays in the hit-test chain and a
   // cursor can still reach the user, but not actionable, so the button
   // reports itself inert.
@@ -113,6 +115,10 @@ ShellRoot {
     return root.innerButton(b).contentItem.children[1]
   }
 
+  function hoverIconOf(b) {
+    return root.innerButton(b).contentItem.children[2].item
+  }
+
   // The pressed state cannot be reached: AbstractButton.pressed is read-only
   // and is set by the platform's press handling, so with no compositor and no
   // window there is no API to move it. clicked() is therefore driven by
@@ -128,6 +134,7 @@ ShellRoot {
     const nb = root.innerButton(bPlain)
     kv("ib.defaults.name", JSON.stringify(bPlain.name))
     kv("ib.defaults.colorKey", bPlain.colorKey)
+    kv("ib.defaults.hoverColorKey", JSON.stringify(bPlain.hoverColorKey))
     kv("ib.defaults.accentKey", JSON.stringify(bPlain.accentKey))
     kv("ib.defaults.glyph", JSON.stringify(bPlain.glyph))
     kv("ib.defaults.dimTiers", bPlain.dimTiers)
@@ -203,6 +210,9 @@ ShellRoot {
     kv("ib.mode.iconNameForwards", root.iconOf(bIcon).name)
     kv("ib.mode.colorKeyForwards", root.iconOf(bIcon).colorKey)
     kv("ib.mode.dimTiersForwards", root.iconOf(bFlat).dimTiers)
+    kv("ib.mode.hoverColorKey", bHover.hoverColorKey)
+    kv("ib.mode.hoverIconColor", root.hoverIconOf(bHover).colorKey)
+    kv("ib.mode.hoverIconVisible", root.hoverIconOf(bHover).visible)
   }
 
   function reportIconButtonInteraction() {
@@ -239,6 +249,10 @@ ShellRoot {
     kv("ib.hover.bothHovered", bInertOff.hovered)
     kv("ib.hover.bothDimmed", bInertOff.opacity)
     kv("ib.hover.plainIsLive", bPlain.live)
+    kv("ib.hover.colorBaseOpacity", root.iconOf(bHover).opacity)
+    kv("ib.hover.colorHoverOpacity", root.hoverIconOf(bHover).opacity)
+    kv("ib.hover.colorRestBaseOpacity", root.iconOf(bHoverRest).opacity)
+    kv("ib.hover.colorRestHoverOpacity", root.hoverIconOf(bHoverRest).opacity)
     // color is a three-step ladder, and each rung is checkable through the
     // alpha channel rather than a pinned theme value.
     kv("ib.color.rest", String(bPlain.color))

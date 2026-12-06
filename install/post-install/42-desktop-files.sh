@@ -1,7 +1,10 @@
 #!/bin/bash
 
-# Archive Manager
-cp /usr/share/applications/xarchiver.desktop ~/.local/share/applications
-sed -i '/Name=/s/Name=.*/Name=Archive Manager/' ~/.local/share/applications/xarchiver.desktop
+apps_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+mkdir -p "$apps_dir"
 
-update-desktop-database ~/.local/share/applications
+# Archive Manager
+cp /usr/share/applications/xarchiver.desktop "$apps_dir"
+sed -i '/Name=/s/Name=.*/Name=Archive Manager/' "$apps_dir/xarchiver.desktop"
+
+update-desktop-database "$apps_dir"

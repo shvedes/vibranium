@@ -5,6 +5,7 @@ import QtQml
 import Quickshell
 import Quickshell.Io
 import qs.common
+import qs.features.apps.canvas
 import "../../common/text/IpcCatalog.js" as Catalog
 import "../../common/text/IpcProtocol.js" as Protocol
 
@@ -18,6 +19,11 @@ Singleton {
   id: root
 
   readonly property string tag: "app"
+
+  // Canvas has no boot unit, so the host is its one resident importer. Reading
+  // the facade's readiness materializes the singleton, which registers the id
+  // before any `app` verb can look it up.
+  readonly property bool canvasFacadeReady: CanvasApp.facadeReady
 
   // The host's claim about every app it can dispatch to. Ids are
   // case-sensitive. `verbs` is the public allowlist published by
@@ -39,6 +45,14 @@ Singleton {
       verbs: ["openPath", "status"],
       // Closing is not a plain hide for a document app: its facade asks before
       // discarding unsaved edits. Other apps answer hide() and need no field.
+      closeVerb: "close"
+    },
+    {
+      id: "canvas",
+      title: "Canvas",
+      description: "native drawing and diagramming with shapes, arrows, frames and export",
+      helpSummary: "Canvas: native tldraw-style canvas with plain-JSON documents",
+      verbs: ["openPath", "new", "status"],
       closeVerb: "close"
     }
   ]
@@ -76,6 +90,19 @@ Singleton {
       },
       status: { usage: "status", description: "Media Player status",
         arguments: [], examples: ["vb-shell app call mediaPlayer status"] }
+    },
+    canvas: {
+      openPath: {
+        usage: "openPath [<PATH>]", description: "Open a Canvas document in <PATH>",
+        arguments: [{ name: "PATH", type: "ref", optional: true, summary:
+          "One absolute path or `file:` URL; omit it to open a blank drawing" }],
+        examples: ["vb-shell app call canvas openPath /home/user/Drawings/plan.canvas",
+          "vb-shell app call canvas openPath"]
+      },
+      "new": { usage: "new", description: "Open Canvas with a blank drawing",
+        arguments: [], examples: ["vb-shell app call canvas new"] },
+      status: { usage: "status", description: "Canvas status",
+        arguments: [], examples: ["vb-shell app call canvas status"] }
     }
   })
 
@@ -92,6 +119,11 @@ Singleton {
       notes: [],
       examples: ["vb-shell app call mediaPlayer openPath /home/user/Pictures/my-image.png",
         "vb-shell app call mediaPlayer status"]
+    },
+    canvas: {
+      notes: ["Canvas documents are plain JSON with format 'vibranium.canvas' and version 1; every position, size and binding is written out"],
+      examples: ["vb-shell app call canvas openPath /home/user/Drawings/plan.canvas",
+        "vb-shell app call canvas new", "vb-shell app call canvas status"]
     }
   })
 
@@ -109,10 +141,13 @@ Singleton {
       "app.toggle": function (a) { return root._toggle(a.ID) },
       "app.call.list": function (a) { return root._callList(a.ID) },
       "app.call.mediaPlayer.openPath": function (a) { return root._openPath(a.PATH) },
+      "app.call.canvas.openPath": function (a) { return root._openCanvasPath(a.PATH) },
+      "app.call.canvas.new": function () { return root._newCanvas() },
       "app.call.audioSettings.openTab": function (a) { return root._openTab(a.TAB) },
       "app.call.audioSettings.selectTab": function (a) { return root._selectTab(a.TAB) },
       "app.call.audioSettings.status": function () { return root._appStatus("audioSettings") },
       "app.call.mediaPlayer.status": function () { return root._appStatus("mediaPlayer") },
+      "app.call.canvas.status": function () { return root._appStatus("canvas") },
       "app.status": function () { return root._status() },
       "app.ping": function () { return root._pong() }
     }, root._describeApp)
@@ -216,11 +251,8 @@ Singleton {
     const row = root._row(id)
     const answer = open ? root._call(id, row.closeVerb || "hide")
       : root._call(id, "present")
-    // hide() answers undefined; close() answers false when its unsaved-work
-    // prompt holds the window open. Neither refuses the toggle. A present that
-    // answers false is a facade that could not build its window, not a
-    // successful toggle.
-    const ok = open ? answer === undefined || answer === false : answer === true
+    // A close verb can complete immediately or put up a document prompt.
+    const ok = open ? answer === undefined || typeof answer === "boolean" : answer === true
     if (!ok) return _error("unavailable", "app refused to toggle")
     return _ok()
   }
@@ -285,6 +317,28 @@ Singleton {
     if (!answer || typeof answer !== "object") return _error("unavailable", "media player did not accept the path")
     if (answer.error === "unavailable") return _error("unavailable", "media player unavailable")
     if (answer.error) return _error("refused", "media player refused the path")
+    return _ok()
+  }
+
+  function _openCanvasPath(path) {
+    if (!root.canvasFacadeReady || !root._registered("canvas"))
+      return _error("unavailable", "canvas facade not registered")
+    if (path === undefined || path === null || String(path).trim() === "")
+      return root._open("canvas")
+    const answer = root._call("canvas", "openPath", path)
+    if (!answer || typeof answer !== "object")
+      return _error("unavailable", "canvas did not accept the path")
+    if (answer.error === "invalid-argument")
+      return _error("invalid-argument", "absolute path or file: URL required")
+    if (answer.error) return _error("unavailable", "canvas unavailable")
+    return _ok()
+  }
+
+  function _newCanvas() {
+    if (!root.canvasFacadeReady || !root._registered("canvas"))
+      return _error("unavailable", "canvas facade not registered")
+    if (root._call("canvas", "newDocument") !== true)
+      return _error("unavailable", "canvas refused to open")
     return _ok()
   }
 

@@ -34,10 +34,15 @@ Item {
   // in the background color). Defaults to the theme foreground; overlays
   // on a fixed dark scrim pass white so the label survives any theme.
   property color labelColor: Ui.solid("foreground_0")
+  property bool danger: false
   // The ground. Declared here rather than read off the native control's
   // background so a consumer that assigns `color:` replaces the shell's fill
   // instead of assigning to a property the wrapper does not declare.
   property color color: {
+    if (root.danger) {
+      return root.pressed ? Ui.tint("red", 0.30)
+        : root.hovered ? Ui.tint("red", 0.22) : Ui.tint("red", 0.14)
+    }
     if (root.variant === "primary") {
       return root.pressed ? Qt.darker(root.accentColor, 1.2)
         : root.hovered ? Qt.lighter(root.accentColor, 1.08) : root.accentColor
@@ -132,8 +137,10 @@ Item {
     background: Rectangle {
       color: root.color
       radius: root.radius
-      border.width: root.borderKey !== "" || root.variant === "outline" ? 1 : 0
-      border.color: root.borderKey !== ""
+      border.width: root.danger || root.borderKey !== "" || root.variant === "outline" ? 1 : 0
+      border.color: root.danger
+        ? Ui.tint("red", 0.75)
+        : root.borderKey !== ""
         ? Ui.tint(root.borderKey, root.hovered ? 0.65 : 0.4)
         : !root.live || root.variant !== "outline"
           ? "transparent"
@@ -158,8 +165,10 @@ Item {
         border.width: root._focused && root.focusRing ? 1 : 0
         // The ring belongs to the button, not to the theme: a red Cancel with
         // an accent-green focus ring reads as another control's border.
-        border.color: root.variant === "primary"
-          ? Qt.lighter(root.accentColor, 1.35) : Ui.tint("accent", 0.9)
+        border.color: root.danger
+          ? Qt.lighter(Ui.solid("red"), 1.35)
+          : root.variant === "primary"
+            ? Qt.lighter(root.accentColor, 1.35) : Ui.tint("accent", 0.9)
 
         Behavior on border.color {
           enabled: root.animationsEnabled
@@ -206,10 +215,11 @@ Item {
           anchors.verticalCenter: parent.verticalCenter
           text: root.label
           visible: root.label !== ""
-          color: root.variant === "primary" ? Theme.color("background_0") : root.labelColor
+          color: root.danger ? Ui.solid("red")
+            : root.variant === "primary" ? Theme.color("background_0") : root.labelColor
           font.pixelSize: Ui.fontS
           font.family: Ui.fontFamily
-          font.bold: root.variant === "primary"
+          font.bold: root.variant === "primary" || root.danger
           textFormat: Text.PlainText
         }
       }

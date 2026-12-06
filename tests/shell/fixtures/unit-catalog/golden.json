@@ -251,6 +251,49 @@
         },
         {
           "helpOnly": false,
+          "id": "app.call.canvas.new",
+          "route": "gateway",
+          "summary": "Open Canvas with a blank drawing",
+          "words": [
+            "call",
+            "canvas",
+            "new"
+          ]
+        },
+        {
+          "helpOnly": false,
+          "id": "app.call.canvas.openPath",
+          "route": "gateway",
+          "summary": "Open one absolute path or local file: URL as a Canvas document",
+          "words": [
+            "call",
+            "canvas",
+            "openPath"
+          ]
+        },
+        {
+          "helpOnly": false,
+          "id": "app.call.canvas.status",
+          "route": "gateway",
+          "summary": "Show Canvas's status",
+          "words": [
+            "call",
+            "canvas",
+            "status"
+          ]
+        },
+        {
+          "helpOnly": false,
+          "id": "app.call.list",
+          "route": "gateway",
+          "summary": "List supported commands for ID",
+          "words": [
+            "call",
+            "list"
+          ]
+        },
+        {
+          "helpOnly": false,
           "id": "app.call.mediaPlayer.openPath",
           "route": "gateway",
           "summary": "Open one absolute path or local file: URL in the Media Player",
@@ -269,16 +312,6 @@
             "call",
             "mediaPlayer",
             "status"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.call.list",
-          "route": "gateway",
-          "summary": "List supported commands for ID",
-          "words": [
-            "call",
-            "list"
           ]
         },
         {
@@ -1243,7 +1276,7 @@
           "helpOnly": false,
           "id": "boot.timeline",
           "route": "compat",
-          "summary": "Show the startup event timeline as JSON",
+          "summary": "Show the boot unit timeline as a blame tree",
           "words": [
             "timeline"
           ]
@@ -3071,7 +3104,7 @@
           "helpOnly": false,
           "id": "screenshots.capture",
           "route": "compat",
-          "summary": "Capture the screen or a selected region",
+          "summary": "Capture the screen, a region, or a window",
           "words": [
             "capture"
           ]

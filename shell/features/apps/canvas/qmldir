@@ -1,0 +1,10 @@
+module qs.features.apps.canvas
+
+singleton CanvasApp 1.0 CanvasApp.qml
+CanvasController 1.0 CanvasController.qml
+CanvasWindow 1.0 CanvasWindow.qml
+CanvasSurface 1.0 CanvasSurface.qml
+CanvasToolbar 1.0 CanvasToolbar.qml
+CanvasStylePanel 1.0 CanvasStylePanel.qml
+CanvasMinimap 1.0 CanvasMinimap.qml
+CanvasCropDialog 1.0 CanvasCropDialog.qml
