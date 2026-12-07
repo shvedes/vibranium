@@ -2,7 +2,7 @@
 Type=Application
 Name=Paint
 GenericName=Paint
-Icon=draw-brush
+Icon=com.github.cassidyjames.palette
 Comment=Draw and paint on a simple raster canvas
 TryExec=vb-shell
 Exec=vb-shell app call paint new
