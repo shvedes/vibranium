@@ -172,6 +172,8 @@ qp_assert "the margin column is adjustable" "margin.adjusted" "84"
 qp_assert "the margin does not wrap an unwrapped document" "margin.noWrap" "true"
 qp_assert "the margin does not narrow the editor" "margin.fullWidth" "true"
 qp_assert "the margin stays active without ruled lines" "margin.independent" "true"
+qp_assert "a short unwrapped document hides the horizontal bar" "hbar.hiddenShort" "true"
+qp_assert "an empty unwrapped document hides the horizontal bar" "hbar.hiddenEmpty" "true"
 qp_assert "an unwrapped long line gets a horizontal bar" "hbar.visible" "true"
 
 t_section "find/replace is dimmed and aligned"

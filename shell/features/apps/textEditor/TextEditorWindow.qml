@@ -3348,7 +3348,12 @@ QtObject {
           anchors.right: view.right
           anchors.bottom: view.bottom
           height: visible ? 7 : 0
-          visible: view.contentWidth > view.width + 1
+          // The flickable reserves a trailing inset, so contentWidth is a few
+          // pixels wider than the viewport even for an empty document. Gate
+          // on the text's own unwrapped width instead; with wrap on the
+          // editor is pinned to the viewport and this stays false.
+          visible: !root.wordWrap && editor !== null
+            && editor.width > view.width - 16
           z: 3
 
           Rectangle {

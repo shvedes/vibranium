@@ -205,6 +205,7 @@ t_eq "ruled rows do not use one drifting row step" "0" "$(grep -c 'const rowH = 
 t_contains "ruled rows account for wrapped visual rows" "const rows = Math.max(1, Math.round" "$(<"$WINDOW")"
 t_eq "the Vim prompt drops the redundant sentence" "0" "$(grep -c 'deliberately not shown' "$WINDOW")"
 t_contains "the horizontal bar follows unwrapped content" 'objectName: "textEditorHorizontalScrollBar"' "$(<"$WINDOW")"
+t_contains "the horizontal bar gates on real text overflow" "editor.width > view.width - 16" "$(<"$WINDOW")"
 t_contains "the minimap samples real characters" "text.charAt" "$(<"$WINDOW")"
 t_contains "the minimap paints a faint viewport box" "view.contentY / maxY" "$(<"$WINDOW")"
 t_contains "focus mode hides chrome until the edge is hovered" "readonly property bool topBarShown" "$(<"$WINDOW")"

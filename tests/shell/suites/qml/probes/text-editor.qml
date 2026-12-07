@@ -240,8 +240,15 @@ Item {
         editWin.toggleWordWrap()
         kv("caret.visible", probe.item("textEditorCaret")?.visible ?? false)
         const longInput = probe.item("textEditorInput")
-        longInput.text = longInput.text + "\n" + "x".repeat(240)
-        kv("hbar.visible", probe.item("textEditorHorizontalScrollBar")?.visible ?? false)
+        const hbar = probe.item("textEditorHorizontalScrollBar")
+        // The guide inset is not overflow: a short document and an empty one
+        // both hide the bar, while a line wider than the viewport shows it.
+        kv("hbar.hiddenShort", !(hbar?.visible ?? true))
+        const shortText = longInput.text
+        longInput.text = ""
+        kv("hbar.hiddenEmpty", !(hbar?.visible ?? true))
+        longInput.text = shortText + "\n" + "x".repeat(240)
+        kv("hbar.visible", hbar?.visible ?? false)
         editWin.toggleWordWrap()
         probe.smoothBefore = probe.item("textEditorView").contentY
         // The isolated config leaves shell motion off. Turn it on for this
