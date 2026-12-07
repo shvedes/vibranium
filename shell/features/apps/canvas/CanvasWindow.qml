@@ -5,7 +5,8 @@ import Quickshell.Io
 import qs.common
 import "../../../common/text/FileUri.js" as FileUri
 import "CanvasModel.js" as Model
-import "CanvasTheme.js" as CanvasTheme
+import "../../../common/image/CanvasTheme.js" as CanvasTheme
+import "../../../common/theme/Appearance.js" as Appearance
 
 // A Canvas window. Each tab is one plain Canvas file; the root is a holder
 // rather than the window itself:
@@ -55,10 +56,8 @@ QtObject {
   property bool grid: true
   property string themeMode: "system"
   readonly property color systemBackground: Theme.color("background_0")
-  readonly property bool systemDark: 0.2126 * systemBackground.r
-    + 0.7152 * systemBackground.g + 0.0722 * systemBackground.b < 0.5
-  readonly property bool dark: root.themeMode === "dark"
-    || (root.themeMode === "system" && root.systemDark)
+  readonly property bool systemDark: Appearance.systemDark(root.systemBackground)
+  readonly property bool dark: Appearance.isDark(root.themeMode, root.systemBackground)
   property bool minimap: false
 
   property real _cameraProgress: 1
@@ -593,8 +592,7 @@ QtObject {
     if (CanvasTheme.geos.indexOf(String(state.geo)) !== -1) root.geo = String(state.geo)
     root.grid = state.grid === undefined || state.grid === null
       ? true : state.grid === true
-    const modes = ["light", "dark", "system"]
-    root.themeMode = modes.indexOf(String(state.themeMode)) !== -1
+    root.themeMode = Appearance.MODES.indexOf(String(state.themeMode)) !== -1
       ? String(state.themeMode) : (state.dark === true ? "dark" : "system")
     root.minimap = state.minimap === true
     root.toolLocked = state.toolLocked === true
@@ -639,13 +637,12 @@ QtObject {
 
   function setThemeMode(mode) {
     const next = String(mode)
-    root.themeMode = ["light", "dark", "system"].indexOf(next) !== -1 ? next : "system"
+    root.themeMode = Appearance.normalize(next)
     root._persistPreferences()
   }
 
   function cycleTheme() {
-    root.setThemeMode(root.themeMode === "light" ? "dark"
-      : root.themeMode === "dark" ? "system" : "light")
+    root.setThemeMode(Appearance.next(root.themeMode))
   }
 
   function toggleDark() {

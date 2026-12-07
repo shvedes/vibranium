@@ -69,8 +69,10 @@ t_contains "the pattern hook forwards the shape-scaled tile" \
   'patternFor: (hex, tile) => root._patternFor(ctx, hex, tile)' "$(<"$CANVAS/CanvasSurface.qml")"
 t_contains "the style panel gates actions through actionEnabled" "function actionEnabled(id)" \
   "$(<"$CANVAS/CanvasStylePanel.qml")"
-t_contains "the style panel has one custom color entry point" "function _acceptCode(text)" \
-  "$(<"$CANVAS/CanvasStylePanel.qml")"
+t_contains "the style panel routes color entry through the shared picker" \
+  "ColorPicker {" "$(<"$CANVAS/CanvasStylePanel.qml")"
+t_contains "the shared picker owns the one code entry point" "function _applyCode(text)" \
+  "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
 t_contains "the crop dialog clamps crop fractions" "function _clampCrop()" \
   "$(<"$CANVAS/CanvasCropDialog.qml")"
 
@@ -157,7 +159,7 @@ t_contains "and the SIL Open Font License version" \
   'SIL OPEN FONT LICENSE Version 1.1' "$(<"$OFL")"
 
 t_section "the inspector, crop card, camera and picker polish contracts"
-THEME="$CANVAS/CanvasTheme.js"
+THEME="$SHELL_DIR/common/image/CanvasTheme.js"
 MODEL="$CANVAS/CanvasModel.js"
 STYLE="$CANVAS/CanvasStylePanel.qml"
 CROP="$CANVAS/CanvasCropDialog.qml"
@@ -170,8 +172,13 @@ t_contains "the inspector switches section height in one frame" "implicitHeight:
 t_contains "and opacity without a tween" "opacity: shown ? 1 : 0" "$(<"$STYLE")"
 t_eq "the reveal wrapper has no height tween" "0" "$(grep -c 'Behavior on height' "$STYLE" || true)"
 t_contains "through one reveal wrapper" "component RevealSection: Item" "$(<"$STYLE")"
-t_contains "the hue anchor follows global rounding" 'objectName: "canvasHueAnchor"' "$(<"$STYLE")"
-t_contains "the color preview follows global rounding" 'objectName: "canvasColorPreview"' "$(<"$STYLE")"
+t_contains "the canvas picker uses the shared color editor" 'objectNamePrefix: "canvas"' "$(<"$STYLE")"
+t_contains "the hue anchor follows global rounding" \
+  'objectName: root.objectNamePrefix + "HueAnchor"' \
+  "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
+t_contains "the color preview follows global rounding" \
+  'objectName: root.objectNamePrefix + "ColorPreview"' \
+  "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
 t_contains "the opacity strip uses the foreground ink" 'objectName: "canvasOpacityBarFill"' "$(<"$STYLE")"
 t_contains "the crop handles follow global rounding" "radius: RoundingPolicy.radius" "$(<"$CROP")"
 t_eq "the crop card has no close affordance" "0" \
@@ -213,7 +220,8 @@ t_eq "no Draw option survives in the dash catalog" "0" \
 t_eq "dash gaps no longer track the full stroke width" "0" \
   "$(grep -h 'width \* 2.1' "$THEME" "$MODEL" | wc -l | tr -d ' ')"
 t_contains "legacy Draw documents normalize to Solid" 'if (s.dash === "draw") s.dash = "solid"' "$(<"$MODEL")"
-t_contains "the theme switch has a system choice" '["light", "dark", "system"]' "$(<"$CANVAS/CanvasWindow.qml")"
+t_contains "the theme switch has a system choice" \
+  'Appearance.MODES.indexOf(String(state.themeMode))' "$(<"$CANVAS/CanvasWindow.qml")"
 t_contains "and shows the monitor icon for it" 'root.themeMode === "system" ? "monitor"' "$(<"$CANVAS/CanvasWindow.qml")"
 t_eq "the surface no longer cross-fades two palettes" "0" "$(grep -c 'fadeT\|_fadeFrom\|_paintedOnce' "$SURFACE" || true)"
 t_eq "creation no longer yields to an existing selection" "0" "$(grep -c '_isCreationTool' "$SURFACE" || true)"

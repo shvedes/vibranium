@@ -1,6 +1,6 @@
 .pragma library
 .import "../../../common/math/Range.js" as Range
-.import "CanvasTheme.js" as Theme
+.import "../../../common/image/CanvasTheme.js" as Theme
 
 // The native drawing document. Everything a drawing is lives in one plain
 // JSON object: pages carry their camera, shapes carry their page-space

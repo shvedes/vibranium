@@ -16,7 +16,7 @@ import Quickshell.Io
 import qs.common
 import qs.features.apps.canvas
 import "features/apps/canvas/CanvasModel.js" as Model
-import "features/apps/canvas/CanvasTheme.js" as Theme
+import "common/image/CanvasTheme.js" as Theme
 
 Item {
   id: probe
@@ -612,10 +612,13 @@ Item {
     const blackFill = probe.named(panel, "canvasColorAlphaFill_black")
     kv("panel.colorCheckerVisible", blackChecker !== null && blackChecker.visible)
     kv("panel.colorFillAlpha", blackFill !== null ? Math.round(Number(blackFill.color.a) * 1000) / 1000 : -1)
-    kv("panel.acceptHex", panel._acceptCode("#00ff00"))
+    const canvasPicker = probe.named(panel, "canvasColorPicker")
+    const acceptedHex = canvasPicker !== null && canvasPicker._applyCode("#00ff00")
+    if (acceptedHex) panel._applyCustom()
+    kv("panel.acceptHex", acceptedHex)
     syncPanel()
     kv("panel.hexColor", win.doc.shapes[a.id].color)
-    kv("panel.rejectedHex", panel._acceptCode("not-a-color") === false)
+    kv("panel.rejectedHex", canvasPicker !== null && canvasPicker._applyCode("not-a-color") === false)
     const colorGrid = probe.named(panel, "canvasColorGrid")
     const opacityBar = probe.named(panel, "canvasOpacityBar")
     const customChecker = probe.named(panel, "canvasCustomColorChecker")

@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.common
 import "CanvasModel.js" as Model
-import "CanvasTheme.js" as Theme
+import "../../../common/image/CanvasTheme.js" as Theme
 
 // Page minimap. Shapes are simplified to their axis-aligned bounds, which is
 // what a navigation view needs. The map scales with the live canvas zoom;

@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import qs.common
-import "CanvasTheme.js" as Theme
+import "../../../common/image/CanvasTheme.js" as Theme
 import "CanvasModel.js" as Model
 
 // The left tool rail. The buttons are local because the rail carries selected

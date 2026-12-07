@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Suite: features/apps/canvas/CanvasTheme.js - the document palette and metrics.
+// Suite: common/image/CanvasTheme.js - the document palette and metrics.
 //
 // Canvas colors travel with the document and must not depend on the shell
 // theme. This suite pins every exported lookup: both palettes, every named
@@ -10,7 +10,7 @@ import { loadLib } from '../../lib/qmlloader.mjs'
 import { suite, section, group, eq, is, ne, contains, match, finish } from '../../lib/assert.mjs'
 
 const SHELL = path.resolve(import.meta.dirname, '..', '..', '..', '..', 'shell')
-const T = loadLib(path.join(SHELL, 'features', 'apps', 'canvas', 'CanvasTheme.js'))
+const T = loadLib(path.join(SHELL, 'common', 'image', 'CanvasTheme.js'))
 
 suite('canvas-theme', 'Canvas document colors, swatches and geometric metrics')
 

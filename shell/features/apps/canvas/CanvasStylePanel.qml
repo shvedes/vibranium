@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import qs.common
-import "CanvasTheme.js" as Theme
+import "../../../common/image/CanvasTheme.js" as Theme
 import "CanvasModel.js" as Model
 import "../../../common/math/Color.js" as Color
 
@@ -22,9 +22,6 @@ Item {
   // every renderer reads one color path.
   property bool customOpen: false
   property string customColor: "#ff5555"
-  property real customHue: 0
-  property real customSat: 1
-  property real customVal: 1
 
   readonly property bool hasSelection: root.host !== null && root.host.selection.length > 0
   readonly property var primary: root.host !== null ? root.host.primaryShape() : null
@@ -117,16 +114,9 @@ Item {
     return true
   }
 
-  function _hex2(value) {
-    const n = Math.max(0, Math.min(255, Math.round(Number(value) * 255)))
-    return (n < 16 ? "0" : "") + n.toString(16)
-  }
-
-  function _customFromHsv() {
-    const c = Qt.hsva(root.customHue, root.customSat, root.customVal, 1)
-    return "#" + root._hex2(c.r) + root._hex2(c.g) + root._hex2(c.b)
-  }
-
+  // Seed the shared picker from the live style color. A named palette color
+  // resolves through the current appearance, so the popup opens on the ink
+  // the canvas is actually drawing.
   function _seedCustom() {
     let c = Color.parse(root.style.color)
     if (c === null && root.host !== null) {
@@ -136,10 +126,7 @@ Item {
     if (c === null) c = Color.parse(root.customColor)
     if (c === null) c = Color.parse("#ff5555")
     root.customColor = Color.hex6(c)
-    const hsv = Color.rgbToHsv(c.r, c.g, c.b)
-    if (hsv.s > 0 && hsv.v > 0) root.customHue = hsv.h / 360
-    root.customSat = Math.max(0.001, hsv.s)
-    root.customVal = hsv.v
+    customPicker.seed(root.customColor)
   }
 
   function openCustom() {
@@ -148,7 +135,9 @@ Item {
   }
 
   function closeCustom() {
+    if (!root.customOpen) return
     root.customOpen = false
+    customPicker.settle()
     if (root.host !== null && typeof root.host.restoreFocus === "function") root.host.restoreFocus()
   }
 
@@ -156,31 +145,6 @@ Item {
     if (root.host === null) return
     if (String(root.style.color).toLowerCase() === root.customColor.toLowerCase()) return
     root.host.applyStyle("color", root.customColor)
-  }
-
-  function _pickAt(x, y, w, h) {
-    if (!(w > 0) || !(h > 0)) return
-    root.customSat = Math.max(0, Math.min(1, x / w))
-    root.customVal = 1 - Math.max(0, Math.min(1, y / h))
-    root.customColor = root._customFromHsv()
-  }
-
-  function _pickHueAt(x, w) {
-    if (!(w > 0)) return
-    root.customHue = Math.max(0, Math.min(1, x / w))
-    root.customColor = root._customFromHsv()
-  }
-
-  function _acceptCode(text) {
-    const c = Color.parse(String(text || ""))
-    if (c === null) return false
-    root.customColor = Color.hex6(c)
-    const hsv = Color.rgbToHsv(c.r, c.g, c.b)
-    if (hsv.s > 0 && hsv.v > 0) root.customHue = hsv.h / 360
-    root.customSat = Math.max(0.001, hsv.s)
-    root.customVal = hsv.v
-    root._applyCustom()
-    return true
   }
 
   // Conditional style families share one reveal primitive. The swap is a
@@ -1330,144 +1294,27 @@ Item {
     x: 8
     y: Math.max(8, Math.min(root.height - height - 8, 88))
     width: root.width - 16
-    height: customColumn.implicitHeight + 2 * Ui.outerPad
+    height: customPicker.implicitHeight + 2 * Ui.outerPad
 
     WheelHandler { onWheel: wheel => wheel.accepted = true }
 
-    Column {
-      id: customColumn
+    ColorPicker {
+      id: customPicker
 
+      objectNamePrefix: "canvas"
       anchors.fill: customPopup.contentArea
-      spacing: 9
-
-      Item {
-        id: svField
-
-        width: parent.width
-        height: 104
-        clip: true
-
-        Rectangle {
-          anchors.fill: parent
-          radius: RoundingPolicy.radius
-          color: Qt.hsva(root.customHue, 1, 1, 1)
-        }
-
-        Rectangle {
-          anchors.fill: parent
-          radius: RoundingPolicy.radius
-          gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0.0; color: "#ffffffff" }
-            GradientStop { position: 1.0; color: "#00ffffff" }
-          }
-        }
-
-        Rectangle {
-          anchors.fill: parent
-          radius: RoundingPolicy.radius
-          gradient: Gradient {
-            GradientStop { position: 0.0; color: "#00000000" }
-            GradientStop { position: 1.0; color: "#ff000000" }
-          }
-        }
-
-        Rectangle {
-          width: 14
-          height: 14
-          radius: 7
-          x: Math.max(0, Math.min(svField.width - width, root.customSat * svField.width - width / 2))
-          y: Math.max(0, Math.min(svField.height - height, (1 - root.customVal) * svField.height - height / 2))
-          color: "transparent"
-          border.width: 2
-          border.color: "#ffffff"
-        }
-
-        MouseArea {
-          anchors.fill: parent
-          cursorShape: Qt.CrossCursor
-          onPressed: mouse => root._pickAt(mouse.x, mouse.y, svField.width, svField.height)
-          onPositionChanged: mouse => {
-            if (pressed) root._pickAt(mouse.x, mouse.y, svField.width, svField.height)
-          }
-          onReleased: root._applyCustom()
-        }
+      fieldHeight: 104
+      color: root.customColor
+      onPicked: function(color) { root.customColor = color }
+      onCommitted: function(color) {
+        root.customColor = color
+        root._applyCustom()
       }
-
-      Item {
-        id: hueField
-
-        width: parent.width
-        height: 16
-
-        Rectangle {
-          objectName: "canvasHueSpectrum"
-          anchors.verticalCenter: parent.verticalCenter
-          width: parent.width
-          height: 12
-          radius: RoundingPolicy.radius
-          gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0.000; color: "#ff0000" }
-            GradientStop { position: 0.167; color: "#ffff00" }
-            GradientStop { position: 0.333; color: "#00ff00" }
-            GradientStop { position: 0.500; color: "#00ffff" }
-            GradientStop { position: 0.667; color: "#0000ff" }
-            GradientStop { position: 0.833; color: "#ff00ff" }
-            GradientStop { position: 1.000; color: "#ff0000" }
-          }
-        }
-
-        Rectangle {
-          objectName: "canvasHueAnchor"
-          width: 8
-          height: 16
-          radius: RoundingPolicy.radius
-          anchors.verticalCenter: parent.verticalCenter
-          x: root.customHue * (hueField.width - width)
-          color: Ui.solid("foreground_0")
-          border.width: 1
-          border.color: Ui.solid("background_0")
-        }
-
-        MouseArea {
-          anchors.fill: parent
-          cursorShape: Qt.PointingHandCursor
-          onPressed: mouse => root._pickHueAt(mouse.x, hueField.width)
-          onPositionChanged: mouse => {
-            if (pressed) root._pickHueAt(mouse.x, hueField.width)
-          }
-          onReleased: root._applyCustom()
-        }
+      onKeyboardReleased: {
+        if (root.host !== null && typeof root.host.restoreFocus === "function")
+          root.host.restoreFocus()
       }
-
-      Row {
-        width: parent.width
-        spacing: 8
-
-        Rectangle {
-          objectName: "canvasColorPreview"
-          anchors.verticalCenter: parent.verticalCenter
-          width: 24
-          height: 24
-          radius: RoundingPolicy.radius
-          color: root.customColor
-          border.width: 1
-          border.color: Ui.tint("foreground_1", 0.35)
-        }
-
-        InputField {
-          width: parent.width - 32
-          height: Ui.buttonHeight
-          clearable: false
-          placeholder: "#RRGGBB"
-          fontSize: Ui.fontM
-          value: root.customColor.toUpperCase()
-          onAccepted: text => root._acceptCode(text)
-          onEscaped: root.closeCustom()
-        }
-      }
-
+      onDismissed: root.closeCustom()
     }
   }
 

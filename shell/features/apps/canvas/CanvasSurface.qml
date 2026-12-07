@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.common
 import "CanvasModel.js" as Model
-import "CanvasTheme.js" as Theme
+import "../../../common/image/CanvasTheme.js" as Theme
 
 // The drawing surface. It owns pointer state and paint output; every durable
 // change goes through the host's edit transaction so undo has one owner.
