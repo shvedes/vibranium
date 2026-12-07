@@ -807,8 +807,8 @@ t_contains "dialog hover easing follows the motion policy" \
 
 
 t_section "the adjustment sliders match the bar track and reset on middle/right"
-t_contains "the track is a thicker 8px rounded bed" \
-  "height: 8" "$SLIDER_SRC"
+t_contains "the track is an 8px bed, 4px in the compact variant" \
+  "height: root.trackOnly ? root.height : (root.compact ? 4 : 8)" "$SLIDER_SRC"
 t_contains "the track uses the volume bar's background token" \
   'color: Ui.solid("background_2")' "$SLIDER_SRC"
 t_contains "the fill uses the volume bar's accent" \
@@ -1334,12 +1334,12 @@ t_contains "the panel receives the saved custom slot" \
   "customColor: root.editCustomInk" "$SRC"
 t_contains "the panel reports custom picks on their own signal" \
   "signal customInkSelected(string color)" "$PANEL_SRC"
-t_contains "the picker works in HSV" "property real _pickHue: 0" "$PANEL_SRC"
+t_contains "the picker works in HSV" "property real _hue: 0" "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
 t_contains "the saturation/value field is painted from the hue" \
-  "Qt.hsva(root._pickHue, 1, 1, 1)" "$PANEL_SRC"
-t_contains "the picker carries a hue strip" "id: hueField" "$PANEL_SRC"
-t_contains "a drag reports the picked ink through the custom signal" \
-  "root.customInkSelected(root._inkFromHsv())" "$PANEL_SRC"
+  "Qt.hsva(root._hue, 1, 1, 1)" "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
+t_contains "the picker carries a hue strip" "id: hueField" "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
+t_contains "a drag reports the picked ink" \
+  "root.picked(hex)" "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
 t_contains "the picker sits outside the clipped scroller" \
   "id: colorPicker" "$PANEL_SRC"
 t_contains "the picker anchors to its tile reactively" \
@@ -1347,7 +1347,7 @@ t_contains "the picker anchors to its tile reactively" \
 t_not_contains "the picker no longer maps once" \
   "pickerTile.mapToItem(root, 0, 0)" "$PANEL_SRC"
 t_contains "the marker stays visible on light and dark ends" \
-  'border.color: "#ffffff"' "$PANEL_SRC"
+  'border.color: "#ffffff"' "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
 t_contains "a press elsewhere dismisses the picker" \
   "onClicked: root._closePicker()" "$PANEL_SRC"
 t_contains "the pipette tile wears the stable custom color" \
@@ -1355,11 +1355,11 @@ t_contains "the pipette tile wears the stable custom color" \
 t_contains "the pipette flips to the readable black or white" \
   "colorKey: Color.contrastText(root.customColor)" "$PANEL_SRC"
 t_not_contains "the ink-color title is gone" "INK COLOR" "$PANEL_SRC"
-t_contains "the code is editable in the picker" "id: inkCode" "$PANEL_SRC"
+t_contains "the picker body is the shared color editor" "ColorPicker {" "$PANEL_SRC"
 t_contains "the code accepts every shared color format" \
-  'Color.parse(String(text ?? ""))' "$PANEL_SRC"
+  'Color.parse(String(text ?? ""))' "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
 t_contains "an external ink change keeps the field canonical" \
-  "inkCode.text = root._codeText()" "$PANEL_SRC"
+  "root._code = hex.toUpperCase()" "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
 t_contains "the picker hangs below its button" \
   "Math.min(tilePoint.y + pickerTile.height + 8," "$PANEL_SRC"
 t_contains "the sidebar dims behind the picker" \
@@ -1374,14 +1374,14 @@ t_contains "the editor hint travels with its button" \
 t_contains "the panel follows the edit session" \
   "active: root.editMode" "$SRC"
 t_contains "closing the picker settles the code field" \
-  "root._settleCode()" "$PANEL_SRC"
+  "inkPicker.settle()" "$PANEL_SRC"
 t_contains "the picker returns the keyboard" "signal keyboardReleased()" "$PANEL_SRC"
 t_contains "the picker exposes its code-field focus" \
-  "readonly property bool codeFocused: inkCode.focused" "$PANEL_SRC"
+  "readonly property bool codeFocused: inkPicker.codeFocused" "$PANEL_SRC"
 t_contains "the code field always releases focus" \
-  "inkCode.releaseFocus()" "$PANEL_SRC"
+  "code.releaseFocus()" "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
 t_contains "picking a color leaves a focused code field" \
-  "function _releaseCodeBeforePick()" "$PANEL_SRC"
+  "if (code.focused) root.settle()" "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
 t_contains "R is a window-wide verb" 'sequence: "R"' "$SRC"
 t_contains "a focused picker keeps the letter" \
   "editPanel.pickerOpen && editPanel.codeFocused" "$SRC"

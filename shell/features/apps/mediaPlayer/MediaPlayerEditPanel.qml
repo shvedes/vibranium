@@ -78,8 +78,8 @@ Rectangle {
   readonly property var adjustSliders: PhotoAdjust.SLIDERS
   readonly property bool textMode: root.tool === "text"
 
-  // The custom-ink selector. `_pickerOpen` and the HSV triple are working
-  // state owned by the panel, not the window: the window only hears the color
+  // The custom-ink selector. `_pickerOpen` and the shared ColorPicker's state
+  // are owned by the panel, not the window: the window only hears the color
   // the picker settles on, through `customInkSelected`, while the palette
   // tiles keep using `inkSelected`. The two paths are what keep the ninth tile
   // stable when a preset is clicked.
@@ -88,97 +88,17 @@ Rectangle {
   // can still fire after the picker closes; it stands down only while this
   // card actually owns the letter in a focused code field.
   readonly property bool pickerOpen: root._pickerOpen
-  readonly property bool codeFocused: inkCode.focused
-  // True while the user owns the code field: their text is the one in it, and
-  // the canonical spelling does not overwrite it under the caret.
-  property bool _codeEditing: false
-  // Hue is normalised 0..1, the same scale Qt's color type publishes through
-  // `hsvHue` and `Qt.hsva` takes. The hue strip maps it across its own width.
-  property real _pickHue: 0
-  property real _pickSat: 1
-  property real _pickVal: 1
+  readonly property bool codeFocused: inkPicker.codeFocused
   // Whether the live ink is the color the picker last chose. The selector
   // wears the accent ring in that case, so the custom color never looks like
   // an unselected palette.
   readonly property bool customSelectedInk:
     String(root.ink).toLowerCase() === String(root.customColor).toLowerCase()
 
-  function _hex2(component) {
-    const n = Math.max(0, Math.min(255, Math.round(Number(component) * 255)))
-    return (n < 16 ? "0" : "") + n.toString(16)
-  }
-
-  // The picker's HSV triple as the #rrggbb string the ink properties carry.
-  function _inkFromHsv() {
-    const c = Qt.hsva(root._pickHue, root._pickSat, root._pickVal, 1)
-    return "#" + root._hex2(c.r) + root._hex2(c.g) + root._hex2(c.b)
-  }
-
-  function _commitInk() {
-    root.customInkSelected(root._inkFromHsv())
-  }
-
-  // The code field speaks every format Color.parse understands (hex, rgb,
-  // rgba, hsl, hsv, with or without alpha), the same parser and formatter the
-  // bar's ColorPicker island uses. The ink itself stays #rrggbb.
-  function _codeText() {
-    // The picker edits the custom slot, so it reads that slot even while a
-    // preset is the active ink. Once it closes, the field goes back to the
-    // active ink and is hidden anyway.
-    return String(root._pickerOpen ? root.customColor : root.ink).toUpperCase()
-  }
-
-  function _applyCode(text) {
-    const c = Color.parse(String(text ?? ""))
-    if (c === null) return false
-    root.customInkSelected(Color.hex6(c))
-    const hsv = Color.rgbToHsv(c.r, c.g, c.b)
-    if (hsv.s > 0 && hsv.v > 0) root._pickHue = hsv.h / 360
-    root._pickSat = Math.max(0.001, hsv.s)
-    root._pickVal = hsv.v
-    return true
-  }
-
-  function _settleCode() {
-    root._codeEditing = false
-    inkCode.text = root._codeText()
-    // Release unconditionally: the wrapper is not the focus owner (its inner
-    // TextField is), and a stale `focused` read here can leave the hidden
-    // field holding the keyboard after the card closes.
-    inkCode.releaseFocus()
-    root.keyboardReleased()
-  }
-
   function _closePicker() {
     if (!root._pickerOpen) return
     root._pickerOpen = false
-    root._settleCode()
-  }
-
-  onInkChanged: {
-    if (!root._codeEditing) inkCode.text = root._codeText()
-  }
-
-  // Touching the HSV fields is a color pick, not code entry. Settle a focused
-  // code field first, so R and the tool letters stay live even while the
-  // picker itself is still open.
-  function _releaseCodeBeforePick() {
-    if (inkCode.focused) root._settleCode()
-  }
-
-  function _pickAt(x, y, w, h) {
-    if (!(w > 0) || !(h > 0)) return
-    root._releaseCodeBeforePick()
-    root._pickSat = Math.max(0, Math.min(1, x / w))
-    root._pickVal = 1 - Math.max(0, Math.min(1, y / h))
-    root._commitInk()
-  }
-
-  function _pickHueAt(x, w) {
-    if (!(w > 0)) return
-    root._releaseCodeBeforePick()
-    root._pickHue = Math.max(0, Math.min(1, x / w))
-    root._commitInk()
+    inkPicker.settle()
   }
 
   // The tile's position in panel coordinates, summed by hand. `mapToItem()`
@@ -200,15 +120,11 @@ Rectangle {
     return Qt.point(x, y)
   }
 
-  // Seed the working triple from the live ink. A grey has no hue (Qt answers
-  // -1), so the last chosen hue survives instead of snapping to red.
+  // Seed the shared picker from the live ink. A grey has no hue, so the
+  // picker keeps the last chosen hue instead of snapping to red.
   function _openPicker() {
-    const c = inkProbe.color
-    if (c.hsvHue >= 0) root._pickHue = c.hsvHue
-    root._pickSat = Math.max(0.001, c.hsvSaturation)
-    root._pickVal = c.hsvValue
+    inkPicker.seed(root.ink)
     root._pickerOpen = true
-    inkCode.text = root._codeText()
   }
 
   signal adjustMoved(string key, real value)
@@ -667,16 +583,8 @@ Rectangle {
   // A panel-level popover, not a child of the swatch row: the Flickable clips
   // its body to the visible band, and a picker opened near the bottom of a
   // short window would be cut in half. It is positioned from the tile's own
-  // place in panel coordinates, so scrolling cannot leave it behind.
-  Rectangle {
-    id: inkProbe
-
-    visible: false
-    width: 1
-    height: 1
-    color: root.customColor
-  }
-
+  // place in panel coordinates, so scrolling cannot leave it behind. The body
+  // itself is the shared ColorPicker.
   // Dimming plate between the panel and the picker. It covers the whole
   // sidebar, so opening the picker visibly parks the editing controls; the
   // MouseArea above it takes hover as well as clicks, which is what keeps a
@@ -734,7 +642,7 @@ Rectangle {
     visible: root._pickerOpen
     z: 111
     width: 224
-    height: pickerColumn.implicitHeight + 24
+    height: inkPicker.implicitHeight + 24
     x: Math.max(8, Math.min(root.width - width - 8,
       Math.round(tilePoint.x + pickerTile.width / 2 - width / 2)))
     // Always below its button, as asked. In a very short panel the card is
@@ -747,176 +655,19 @@ Rectangle {
     border.width: 1
     border.color: Ui.tint("foreground_0", 0.26)
 
-    Column {
-      id: pickerColumn
+    ColorPicker {
+      id: inkPicker
 
+      objectNamePrefix: "media"
       x: 12
       y: 12
       width: parent.width - 24
-      spacing: 10
-
-      // Saturation across, value down. Three stacked fills, the same
-      // construction every HSV field uses: the hue as a base, white fading in
-      // from the left, black fading in from the bottom.
-      Item {
-        id: svField
-
-        width: parent.width
-        height: 120
-        clip: true
-
-        Rectangle {
-          anchors.fill: parent
-          radius: 4
-          color: Qt.hsva(root._pickHue, 1, 1, 1)
-        }
-
-        Rectangle {
-          anchors.fill: parent
-          radius: 4
-          gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0.0; color: "#ffffffff" }
-            GradientStop { position: 1.0; color: "#00ffffff" }
-          }
-        }
-
-        Rectangle {
-          anchors.fill: parent
-          radius: 4
-          gradient: Gradient {
-            GradientStop { position: 0.0; color: "#00000000" }
-            GradientStop { position: 1.0; color: "#ff000000" }
-          }
-        }
-
-        // A two-ring marker stays visible over both the white and the black
-        // end of the field, where a single ring would disappear.
-        Rectangle {
-          id: svMarker
-
-          width: 14
-          height: 14
-          radius: 7
-          // Clamped inside the field so the ring is never half-clipped at an
-          // edge, where the chosen color is exactly what it has to show.
-          x: Math.max(0, Math.min(svField.width - width,
-            root._pickSat * svField.width - width / 2))
-          y: Math.max(0, Math.min(svField.height - height,
-            (1 - root._pickVal) * svField.height - height / 2))
-          color: "transparent"
-          border.width: 2
-          border.color: "#ffffff"
-
-          Rectangle {
-            anchors.fill: parent
-            anchors.margins: 1
-            radius: 6
-            color: "transparent"
-            border.width: 1
-            border.color: "#66000000"
-          }
-        }
-
-        MouseArea {
-          anchors.fill: parent
-          acceptedButtons: Qt.LeftButton
-          cursorShape: Qt.CrossCursor
-          onPressed: function(mouse) {
-            root._pickAt(mouse.x, mouse.y, svField.width, svField.height)
-          }
-          onPositionChanged: function(mouse) {
-            if (mouse.buttons & Qt.LeftButton)
-              root._pickAt(mouse.x, mouse.y, svField.width, svField.height)
-          }
-        }
-      }
-
-      Item {
-        id: hueField
-
-        width: parent.width
-        height: 16
-
-        Rectangle {
-          anchors.verticalCenter: parent.verticalCenter
-          width: parent.width
-          height: 12
-          radius: 6
-          gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0.000; color: "#ff0000" }
-            GradientStop { position: 0.167; color: "#ffff00" }
-            GradientStop { position: 0.333; color: "#00ff00" }
-            GradientStop { position: 0.500; color: "#00ffff" }
-            GradientStop { position: 0.667; color: "#0000ff" }
-            GradientStop { position: 0.833; color: "#ff00ff" }
-            GradientStop { position: 1.000; color: "#ff0000" }
-          }
-        }
-
-        Rectangle {
-          width: 8
-          height: 16
-          radius: 4
-          anchors.verticalCenter: parent.verticalCenter
-          x: root._pickHue * (hueField.width - width)
-          color: Ui.solid("foreground_0")
-          border.width: 1
-          border.color: Ui.solid("background_0")
-        }
-
-        MouseArea {
-          anchors.fill: parent
-          acceptedButtons: Qt.LeftButton
-          cursorShape: Qt.PointingHandCursor
-          onPressed: function(mouse) { root._pickHueAt(mouse.x, hueField.width) }
-          onPositionChanged: function(mouse) {
-            if (mouse.buttons & Qt.LeftButton) root._pickHueAt(mouse.x, hueField.width)
-          }
-        }
-      }
-
-      Row {
-        width: parent.width
-        height: inkCode.height
-        spacing: 8
-
-        Rectangle {
-          anchors.verticalCenter: parent.verticalCenter
-          width: 24
-          height: 24
-          radius: 5
-          color: root.customColor
-          border.width: 1
-          border.color: Ui.tint("foreground_0", 0.35)
-        }
-
-        // The code is editable and speaks every format Color.parse knows
-        // (hex, rgb/rgba, hsl/hsla, hsv/hsva): the same parser and the same
-        // field component the bar's ColorPicker island uses. The field owns
-        // the caret while focused; the canonical hex is written back on
-        // Enter, focus loss, or Escape.
-        InputField {
-          id: inkCode
-
-          width: parent.width - 24 - parent.spacing
-          height: Ui.buttonHeight
-          clearable: false
-          placeholder: "Type a color code"
-          fontSize: Ui.fontM
-          text: root._codeText()
-          onEdited: function(text) {
-            root._codeEditing = true
-            root._applyCode(text)
-          }
-          onAccepted: root._settleCode()
-          onEscaped: root._settleCode()
-          onFocusedChanged: {
-            if (!focused && root._codeEditing) root._settleCode()
-          }
-        }
-      }
+      fieldHeight: 120
+      color: root.customColor
+      onPicked: function(color) { root.customInkSelected(color) }
+      onCommitted: function(color) { root.customInkSelected(color) }
+      onKeyboardReleased: root.keyboardReleased()
+      onDismissed: root._closePicker()
     }
   }
 
