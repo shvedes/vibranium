@@ -2,6 +2,9 @@
 # Don't throw errors when a used path is empty.
 setopt null_glob
 
+# TTY ~/.local/bin PATH fallback.
+export PATH="${PATH:+$PATH:}$HOME/.local/bin"
+
 # Get *this* directory.
 # The $ZSH_CONFIG_DIR is defined later.
 script_dir="${(%):-%N}"
