@@ -123,7 +123,7 @@ Item {
   // Icon mode: the embedded icon's neutral default slot. Glyph mode: a
   // fixed 16px micro-button (menu steppers keep their dense size).
   readonly property real targetSize: root.slotSize > 0 ? root.slotSize
-    : root.iconMode ? icon.defaultSlotSize : 16
+    : root.iconMode ? icon.implicitWidth : 16
 
   width: root.targetSize
   height: root.targetSize
@@ -201,7 +201,7 @@ Item {
     }
 
     contentItem: Item {
-      Icon {
+      CrossfadeIcon {
         id: icon
 
         visible: root.iconMode

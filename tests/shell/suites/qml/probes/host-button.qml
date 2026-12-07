@@ -345,7 +345,8 @@ ShellRoot {
     // Image stores `source` as a QUrl, whose string form re-encodes
     // differently from the URL Icons.url returns, so the comparison is on the
     // decoded SVG - which is the thing that differs.
-    const srcOf = b => root.decodeSvg(root.iconOf(b).children[0].source)
+    const srcOf = b => root.decodeSvg(
+      root.iconOf(b).children[0].children[0].source)
     kv("ic.forward.zero", srcOf(bTier0) === root.decodeSvg(Icons.url("volume-max", "foreground_0", "", "", 0)))
     kv("ic.forward.one", srcOf(bTier1) === root.decodeSvg(Icons.url("volume-max", "foreground_0", "", "", 1)))
     kv("ic.forward.differs", srcOf(bTier0) !== srcOf(bTier1))

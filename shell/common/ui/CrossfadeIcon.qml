@@ -183,6 +183,10 @@ Item {
 
   implicitWidth: root.size > 0 ? root.size : Math.max(iconA.implicitWidth, iconB.implicitWidth)
   implicitHeight: root.size > 0 ? root.size : Math.max(iconA.implicitHeight, iconB.implicitHeight)
+  // Layout tokens of the layers, so a consumer sizing a slot around this
+  // icon reads the same values it would from a single Icon.
+  readonly property real defaultSlotSize: iconA.defaultSlotSize
+  readonly property real canvasSize: iconA.canvasSize
   // Empty hides at once (the owner's own fade goes with it). A non-empty name
   // shows the slot once the FRONT layer has something decoded, or has decoded
   // before and is still retaining that raster through a load: on an empty ->
