@@ -27,7 +27,8 @@ import "ContextMenuPlace.js" as Place
 //     icon: "image",             // themed icon name (optional)
 //     iconSource: "file://...",  // image URL instead of a themed name (optional)
 //     enabled: false,            // dimmed, blocked cursor, click refused (default: true)
-//     separator: true,           // a 1px divider instead of a row (default: false)
+//     separator: true,           // a hairline divider with its own breathing
+//                                // instead of a row (default: false)
 //     indicator: "check",        // "check" | "radio" | "" - a leading indicator column
 //     checked: true,             // fills the indicator
 //     partial: true,             // a dash instead of a check (check indicators)
@@ -78,6 +79,12 @@ Item {
   // row's own content.
   property int padding: Ui.menuPad
   property int rowPadding: Ui.m
+  // A separator is a hairline with its own breathing: the row gap alone leaves
+  // it flush against the neighbouring hover fills. The line centers in this
+  // box and stays `separatorInset` off each side, so a divider reads as a
+  // break between groups rather than another row.
+  property int separatorHeight: Ui.menuSepH
+  property int separatorInset: root.rowPadding
 
   // Rows taller than this are scrolled (0 = no cap).
   property int maxHeight: 0
@@ -240,6 +247,7 @@ Item {
 
             required property var modelData
 
+            objectName: entryRow.isSeparator ? "contextMenuSeparator" : "contextMenuRow"
             readonly property bool isSeparator: modelData.separator === true
             readonly property bool rowEnabled: modelData.enabled !== false
             readonly property string iconName: String(modelData.icon ?? "")
@@ -260,14 +268,22 @@ Item {
             // implicit width <- row width <- card width) and Qt breaks it by
             // leaving the list 0x0 - a card with no rows in it.
             width: Math.max(entryRow.implicitWidth, menuCol.width)
-            height: entryRow.isSeparator ? 1 : root.rowHeight
+            height: entryRow.isSeparator ? root.separatorHeight : root.rowHeight
 
             // A divider is not a row: it takes no hover fill, no cursor and no
             // click, and drawing it at one pixel keeps a long menu's groups from
-            // reading as gaps in a list.
+            // reading as gaps in a list. Its own box carries the breathing and
+            // its side inset keeps the hairline clear of the card's edge.
             Rectangle {
-              anchors.fill: parent
+              objectName: "contextMenuSeparatorLine"
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.leftMargin: root.separatorInset
+              anchors.rightMargin: root.separatorInset
+              anchors.verticalCenter: parent.verticalCenter
               visible: entryRow.isSeparator
+              height: 1
+              radius: RoundingPolicy.radius
               color: Ui.solid("background_3")
               opacity: 0.7
             }

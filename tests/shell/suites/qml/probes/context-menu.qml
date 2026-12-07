@@ -16,6 +16,14 @@ Item {
     console.log("##KV## " + key + "=" + String(value).replace(/\n/g, "\\n"))
   }
 
+  function findAll(item, name, out) {
+    if (item === null || item === undefined) return out
+    if (item.objectName === name) out.push(item)
+    const kids = item.children || []
+    for (let i = 0; i < kids.length; i++) probe.findAll(kids[i], name, out)
+    return out
+  }
+
   ContextMenu {
     id: menu
 
@@ -48,6 +56,23 @@ Item {
           && menu.x + menu.width <= probe.width - menu.edge
           && menu.y + menu.height <= probe.height - menu.edge)
         probe.kv("atEdge", menu.x === menu.edge)
+
+        // The separator owns a row's worth of breathing: its own box, the row
+        // gap on both sides, and a hairline inset from both edges.
+        const rows = probe.findAll(menu, "contextMenuRow", [])
+        const seps = probe.findAll(menu, "contextMenuSeparator", [])
+        const sep = seps.length === 1 ? seps[0] : null
+        const line = sep !== null
+          ? probe.findAll(sep, "contextMenuSeparatorLine", [])[0] ?? null : null
+        probe.kv("separatorOwnsHeight", sep !== null
+          && sep.height === menu.separatorHeight && menu.separatorHeight > 1)
+        probe.kv("separatorGaps", sep !== null && rows.length === 2
+          && Math.abs(rows[0].y + rows[0].height + menu.rowGap - sep.y) < 0.51
+          && Math.abs(sep.y + sep.height + menu.rowGap - rows[1].y) < 0.51)
+        probe.kv("separatorInset", line !== null && line.height === 1
+          && line.x > 0
+          && Math.abs(line.x - menu.separatorInset) < 0.51
+          && Math.abs(line.width - (sep.width - 2 * menu.separatorInset)) < 0.51)
 
         probe.kv("enabled", menu.activate(menu.entries[0]))
         probe.kv("activated", probe.activated)

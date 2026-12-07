@@ -99,6 +99,9 @@ Singleton {
   readonly property int menuRowH: 26
   readonly property int menuRowGap: 2
   readonly property int menuPad: 8
+  // A divider's own height: the 1px hairline centered in 10px, with the row
+  // gap on each side as well, so it never sits flush against a hover fill.
+  readonly property int menuSepH: 10
 
   // Row / chrome metrics (merged from MenuUi for single-token source).
   readonly property int rowMinH: 34

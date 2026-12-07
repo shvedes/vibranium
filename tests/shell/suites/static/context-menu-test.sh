@@ -39,6 +39,16 @@ t_contains "the card inset is a shared token" "property int padding: Ui.menuPad"
 t_contains "the row inset is the spacing step" "property int rowPadding: Ui.m" "$CM_SRC"
 t_contains "separators are records, not caller chrome" \
   "readonly property bool isSeparator" "$CM_SRC"
+t_contains "a separator owns its vertical breathing" \
+  "property int separatorHeight: Ui.menuSepH" "$CM_SRC"
+t_contains "and an inset from both edges" \
+  "property int separatorInset: root.rowPadding" "$CM_SRC"
+t_contains "its delegate is taller than the hairline" \
+  "height: entryRow.isSeparator ? root.separatorHeight : root.rowHeight" "$CM_SRC"
+t_contains "the hairline is inset on both sides" \
+  "anchors.leftMargin: root.separatorInset" "$CM_SRC"
+t_contains "and centered in the separator box" \
+  "anchors.verticalCenter: parent.verticalCenter" "$CM_SRC"
 t_contains "disabled rows are a record field" \
   "readonly property bool rowEnabled: modelData.enabled !== false" "$CM_SRC"
 t_contains "check and radio indicators are owned here" \
@@ -171,5 +181,6 @@ t_section "consumer-facing metrics stay tokens"
 t_contains "the row token exists" "readonly property int menuRowH: 26" "$UI"
 t_contains "the gap token exists" "readonly property int menuRowGap: 2" "$UI"
 t_contains "the inset token exists" "readonly property int menuPad: 8" "$UI"
+t_contains "the separator-height token exists" "readonly property int menuSepH: 10" "$UI"
 
 t_summary
