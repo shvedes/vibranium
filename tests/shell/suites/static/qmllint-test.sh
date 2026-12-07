@@ -233,12 +233,12 @@ UNTAGGED_EXPECTED=''
 # `unqualified` ones. The Process exit handler declares its signal argument, so
 # the other two warnings Paint would have added are not here.
 if [[ $(qt_version 2>/dev/null || true) == "6.12.1" ]]; then
-  RECORDED_FILE_COUNT=332
+  RECORDED_FILE_COUNT=333
   RECORDED_WARNING_COUNT=345
   # Measured after Theme's fallback table became one readonly object, which
   # retired fifteen net unqualified reads, and Paint's state owner changes.
   # One Info disappeared in the earlier Paint chrome refactor. The Text
-  # Editor adds three clean .qml files; none of them carries an Info.
+  # Editor adds four clean .qml files; none of them carries an Info.
   RECORDED_INFO_COUNT=57
   RECORDED_UNRESOLVED_COUNT=10
   EXPECTED_UNRESOLVED_TYPES="AuthFlow

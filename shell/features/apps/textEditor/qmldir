@@ -3,3 +3,5 @@ module qs.features.apps.textEditor
 singleton TextEditorApp 1.0 TextEditorApp.qml
 TextEditorController 1.0 TextEditorController.qml
 TextEditorWindow 1.0 TextEditorWindow.qml
+
+internal VirtualTextEdit VirtualTextEdit.qml

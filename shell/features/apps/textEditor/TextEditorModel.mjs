@@ -1,80 +1,112 @@
-.pragma library
-
 // The text editor's pure layer: line geometry, cursor arithmetic, search and
 // the font ladder. Nothing here owns a widget, so the window's status bar and
 // gutter share one definition of a line instead of each counting newlines.
 
-var MIN_FONT_SIZE = 6
-var MAX_FONT_SIZE = 96
-var FONT_STEPS = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24,
+export const MIN_FONT_SIZE = 6
+export const MAX_FONT_SIZE = 96
+export const FONT_STEPS = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24,
   28, 32, 36, 42, 48, 56, 64, 72, 84, 96]
-var FIND_LIMIT = 10000
-var DEFAULT_FONT_FAMILY = "monospace"
-var BOM = "\uFEFF"
+export const FIND_LIMIT = 10000
+export const DEFAULT_FONT_FAMILY = "monospace"
+export const BOM = "\uFEFF"
 
-function textOf(value) {
+export function textOf(value) {
   return value === undefined || value === null ? "" : String(value)
 }
 
 // Files saved on another platform arrive with CRLF or bare CR. The editor
 // stores one newline spelling, so "dirty" is about content rather than the
 // line-ending convention of the file it was read from.
-function normalize(value) {
+export function normalize(value) {
   let text = textOf(value)
   if (text.charAt(0) === BOM) text = text.slice(1)
-  return text.replace(/\r\n/g, "\n").replace(/\r/g, "\n")
+  return text.replace(/\r\n?/g, "\n")
 }
 
 // 1-based line that contains `offset`. `starts` is the array analyze()
 // produced; the window keeps one so a cursor move does not rescan the file.
-function lineForOffset(starts, offset) {
-  const list = Array.isArray(starts) && starts.length > 0 ? starts : [0]
+export function lineOffset(starts, index) {
+  return Array.isArray(starts) ? starts[index] : starts.at(index)
+}
+
+export function lineForOffset(starts, offset) {
+  const list = starts && starts.length > 0 ? starts : [0]
   const position = Math.max(0, Math.floor(Number(offset) || 0))
   let low = 0
   let high = list.length - 1
   while (low < high) {
     const mid = (low + high + 1) >> 1
-    if (list[mid] <= position) low = mid
+    if (lineOffset(list, mid) <= position) low = mid
     else high = mid - 1
   }
   return low + 1
 }
 
-function offsetForLineStarts(starts, line) {
-  const list = Array.isArray(starts) && starts.length > 0 ? starts : [0]
+export function offsetForLineStarts(starts, line) {
+  const list = starts && starts.length > 0 ? starts : [0]
   const wanted = Math.max(1, Math.min(list.length, Math.floor(Number(line) || 1)))
-  return list[wanted - 1]
+  return lineOffset(list, wanted - 1)
 }
 
-function titleForPath(path) {
+export function titleForPath(path) {
   const value = textOf(path).replace(/\/+$/, "")
   const at = value.lastIndexOf("/")
   const name = at >= 0 ? value.slice(at + 1) : value
   return name === "" ? "Untitled" : name
 }
 
-function isModified(value, saved) {
+export function isModified(value, saved) {
   return textOf(value) !== textOf(saved)
 }
 
-// Undo snapshots are persisted per file, so the reader and the writer must
-// agree on what a snapshot is. Unusable rows are dropped rather than written
-// back, the cursor is a non-negative line offset, and only the newest `limit`
-// entries survive.
-function undoSnapshots(list, limit) {
-  if (!Array.isArray(list)) return []
-  const cap = Math.max(1, Math.floor(Number(limit) || 1))
-  const out = []
-  for (let i = 0; i < list.length; i++) {
-    const snap = list[i]
-    if (snap === null || typeof snap !== "object") continue
-    if (typeof snap.text !== "string") continue
-    out.push({
-      text: snap.text,
-      cursor: Math.max(0, Math.floor(Number(snap.cursor) || 0))
-    })
+// Find the single replacement spanning the differences. Compare chunks in
+// the string engine so the unchanged part never needs a JS character loop.
+export function changedRange(before, after) {
+  const limit = Math.min(before.length, after.length)
+  let start = 0
+  for (let step = 16384; step > 0; step >>= 1) {
+    while (start + step <= limit
+        && before.slice(start, start + step) === after.slice(start, start + step)) {
+      start += step
+    }
   }
-  return out.slice(Math.max(0, out.length - cap))
+  if (start === before.length && start === after.length) return null
+
+  let oldEnd = before.length
+  let newEnd = after.length
+  for (let step = 16384; step > 0; step >>= 1) {
+    while (Math.min(oldEnd, newEnd) - step >= start
+        && before.slice(oldEnd - step, oldEnd) === after.slice(newEnd - step, newEnd)) {
+      oldEnd -= step
+      newEnd -= step
+    }
+  }
+  // Keep the boundaries outside surrogate pairs for both Qt's cursor and
+  // the byte count of the replacement.
+  if (splitsSurrogate(before, start) || splitsSurrogate(after, start)) start--
+  if (splitsSurrogate(before, oldEnd) || splitsSurrogate(after, newEnd)) {
+    oldEnd++
+    newEnd++
+  }
+  return { start, oldEnd, newEnd }
+}
+
+function splitsSurrogate(text, at) {
+  const high = text.charCodeAt(at - 1)
+  const low = text.charCodeAt(at)
+  return high >= 0xD800 && high <= 0xDBFF && low >= 0xDC00 && low <= 0xDFFF
+}
+
+export function updateLineStarts(starts, range, inserted) {
+  const first = lineForOffset(starts, range.start)
+  const last = lineForOffset(starts, range.oldEnd)
+  const middle = lineStartsOf(inserted)
+  const shift = range.newEnd - range.oldEnd
+  if (first === last && middle.length === 1 && shift === 0) return starts
+  const next = starts.slice(0, first)
+  for (let i = 1; i < middle.length; i++) next.push(range.start + middle[i])
+  for (let i = last; i < starts.length; i++) next.push(starts[i] + shift)
+  return next
 }
 
 // The gutter marks an edit against the saved document:
@@ -149,7 +181,7 @@ function _backtrace(trace, n, m, offset) {
   return ops
 }
 
-function lineDiff(saved, value) {
+export function lineDiff(saved, value) {
   const beforeText = textOf(saved)
   const afterText = textOf(value)
   const before = beforeText.split("\n")
@@ -221,13 +253,74 @@ function lineDiff(saved, value) {
   return marks
 }
 
-function clampFontSize(value) {
+export function diffRunMark(runs, line) {
+  let low = 0
+  let high = runs.length - 1
+  while (low <= high) {
+    const mid = (low + high) >> 1
+    const run = runs[mid]
+    if (line < run[0]) high = mid - 1
+    else if (line >= run[1]) low = mid + 1
+    else return run[2]
+  }
+  return ""
+}
+
+// Show the affected rows from a splice while the saved-text diff is pending.
+// Both indexes contain the splice start. Leave any intact endpoint lines and
+// their marks in place, shifting the marks below the edit by the row delta.
+export function projectDiffRuns(runs, before, after, edit, length) {
+  const [offset, removed, added] = edit
+  const oldOffset = offset + removed.length
+  const newOffset = offset + added.length
+  let first = lineForOffset(before, offset) - 1
+  let oldEnd = lineForOffset(before, oldOffset)
+  let newEnd = lineForOffset(after, newOffset)
+  if (oldOffset === lineOffset(before, oldEnd - 1)
+      && newOffset === lineOffset(after, newEnd - 1)) {
+    oldEnd--
+    newEnd--
+  } else if (removed === "" && added.startsWith("\n")
+      && (oldOffset === lineOffset(before, first + 1) - 1
+          || oldOffset === length - added.length)) {
+    first++
+  }
+
+  const mark = diffRunMark(runs, first)
+  if (oldEnd === first + 1 && newEnd === oldEnd
+      && (mark === "modified" || mark === "added")) return runs
+
+  const next = []
+  function append(start, end, kind) {
+    if (start >= end) return
+    const last = next[next.length - 1]
+    if (last && last[1] === start && last[2] === kind) last[1] = end
+    else next.push([start, end, kind])
+  }
+  for (const [start, end, kind] of runs) {
+    if (start >= first) break
+    append(start, Math.min(end, first), kind)
+  }
+  const paired = Math.min(oldEnd, newEnd)
+  append(first, paired, oldEnd === first + 1 && mark === "added" ? mark : "modified")
+  append(paired, newEnd, "added")
+  const shift = newEnd - oldEnd
+  if (shift < 0 && newEnd < after.length && diffRunMark(runs, oldEnd) === "") {
+    append(newEnd, newEnd + 1, "deleted")
+  }
+  for (const [start, end, kind] of runs) {
+    if (end > oldEnd) append(Math.max(start, oldEnd) + shift, end + shift, kind)
+  }
+  return next
+}
+
+export function clampFontSize(value) {
   const size = Math.round(Number(value))
   if (!isFinite(size)) return 13
   return Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, size))
 }
 
-function stepFontSize(current, direction) {
+export function stepFontSize(current, direction) {
   const value = clampFontSize(current)
   if (Number(direction) > 0) {
     for (let i = 0; i < FONT_STEPS.length; i++) {
@@ -249,7 +342,7 @@ function _familyList(families) {
     ? families : []
 }
 
-function fontChoices(families) {
+export function fontChoices(families) {
   const available = _familyList(families)
   const out = [DEFAULT_FONT_FAMILY]
   for (let i = 0; i < available.length; i++) {
@@ -267,13 +360,13 @@ function fontChoices(families) {
 // fallback resolver still accepts any installed family for a saved preference.
 const MONOSPACE_HINT = /(mono|code|console|courier|fixed|terminal|iosevka|hack|fira|jetbrains|cascadia|menlo|consolas|inconsolata|anonymous|victor|openmono|monaco|andale|pragmata|geist|maple|commit)/i
 
-function monospaceFontChoices(families) {
+export function monospaceFontChoices(families) {
   return fontChoices(families).filter(function(family) {
     return family === DEFAULT_FONT_FAMILY || MONOSPACE_HINT.test(family)
   })
 }
 
-function resolveFontFamily(value, families) {
+export function resolveFontFamily(value, families) {
   const name = textOf(value)
   if (name === "" || name === DEFAULT_FONT_FAMILY) return DEFAULT_FONT_FAMILY
   const available = _familyList(families)
@@ -283,11 +376,10 @@ function resolveFontFamily(value, families) {
 // UTF-8 byte length without a platform encoder: the status bar reports the
 // document's real on-disk size, and a surrogate pair has to count as four
 // bytes rather than two UTF-16 code units.
-// JavaScript's \s set, as code units. One scan can then produce line starts,
-// words and UTF-8 bytes together; the window used to rescan the whole
-// document three times on every keystroke to fill its status bar. The common
-// ASCII checks stay inline because a helper call costs more than the few extra
-// comparisons in this per-character loop.
+// JavaScript's \s set, as code units. One scan produces line starts, words and
+// UTF-8 bytes together, so filling the status bar costs one pass per edit
+// instead of three. The common ASCII checks stay inline because a helper call
+// costs more than the few extra comparisons in this per-character loop.
 function _isSpaceCode(code) {
   return code === 0x00A0 || code === 0x1680
     || (code >= 0x2000 && code <= 0x200A)
@@ -295,22 +387,32 @@ function _isSpaceCode(code) {
     || code === 0x205F || code === 0x3000 || code === 0xFEFF
 }
 
-function analyze(value) {
+// Line starts, found natively. indexOf walks the document in the engine and
+// reports 29,608 positions for a 2.2 MB file in 4 ms, where reading the same
+// text one character at a time costs 81 ms (measured in this engine).
+export function lineStartsOf(value) {
   const text = textOf(value)
   const starts = [0]
+  let at = -1
+  while ((at = text.indexOf("\n", at + 1)) >= 0) starts.push(at + 1)
+  return starts
+}
+
+export function isAscii(text) {
+  return !/[^\x00-\x7F]/.test(text)
+}
+
+export function byteLength(text) {
+  return isAscii(text) ? text.length : utf8BytesOf(text)
+}
+
+// UTF-8 length of a document that carries at least one non-ASCII character.
+// Pure ASCII is `text.length`, which every caller takes as a fast path; the
+// regex test that decides it is 2 ms on 2.2 MB.
+export function utf8BytesOf(text) {
   let bytes = 0
-  let words = 0
-  let inWord = false
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i)
-    if (code === 10) starts.push(i + 1)
-    const space = code === 32 || (code >= 9 && code <= 13)
-      || (code > 127 && _isSpaceCode(code))
-    if (space) inWord = false
-    else if (!inWord) {
-      words++
-      inWord = true
-    }
     if (code < 0x80) bytes += 1
     else if (code < 0x800) bytes += 2
     else if (code >= 0xD800 && code <= 0xDBFF && i + 1 < text.length) {
@@ -321,10 +423,77 @@ function analyze(value) {
       } else bytes += 3
     } else bytes += 3
   }
-  return { lineStarts: starts, lineCount: starts.length, words: words, bytes: bytes }
+  return bytes
 }
 
-function formatBytes(value) {
+// The line index and the byte count alone: what an editor needs on every
+// keystroke so the gutter and the caret stay true. 6 ms at 2.2 MB, against
+// 205 ms for the whole analysis (measured).
+export function scanLines(value) {
+  const text = textOf(value)
+  const starts = lineStartsOf(text)
+  let longest = 0
+  let columns = 0
+  let tabs = 0
+  let tab = text.indexOf("\t")
+  for (let i = 0; i < starts.length; i++) {
+    const end = i + 1 < starts.length ? starts[i + 1] - 1 : text.length
+    const length = end - starts[i]
+    if (length > longest) longest = length
+    // At most eight columns per tab. Keep the bound per line so tab-heavy
+    // documents do not get a scrollbar wider than their actual content.
+    let extra = 0
+    while (tab >= 0 && tab < end) {
+      extra += 7
+      tabs++
+      tab = text.indexOf("\t", tab + 1)
+    }
+    columns = Math.max(columns, length + extra)
+  }
+  return {
+    lineStarts: starts,
+    longestLine: longest,
+    columns: columns,
+    tabs: tabs,
+    bytes: byteLength(text)
+  }
+}
+
+// Words are the one part of the analysis no native shortcut beats: matching
+// /\S+/g costs 211 ms at 2.2 MB and splitting every whitespace run 78 ms,
+// against 122 ms for this loop, which also keeps the exact definition of a
+// word the status bar has always shown.
+export function countWords(value) {
+  const text = textOf(value)
+  let words = 0
+  let inWord = false
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    const space = code === 32 || (code >= 9 && code <= 13)
+      || (code > 127 && _isSpaceCode(code))
+    if (space) inWord = false
+    else if (!inWord) {
+      words++
+      inWord = true
+    }
+  }
+  return words
+}
+
+export function analyze(value) {
+  const text = textOf(value)
+  const scan = scanLines(text)
+  return {
+    lineStarts: scan.lineStarts,
+    lineCount: scan.lineStarts.length,
+    longestLine: scan.longestLine,
+    tabs: scan.tabs,
+    words: countWords(text),
+    bytes: scan.bytes
+  }
+}
+
+export function formatBytes(value) {
   const bytes = Math.max(0, Math.floor(Number(value) || 0))
   if (bytes < 1024) return bytes + " B"
   const units = ["KB", "MB", "GB", "TB"]
@@ -341,7 +510,7 @@ function formatBytes(value) {
 // The status bar shows the home directory as `~`, the same abbreviation every
 // shell prompt uses. Only a complete path segment is replaced, so `/home/user2`
 // never becomes `~2`.
-function displayPath(path, home) {
+export function displayPath(path, home) {
   const value = textOf(path)
   const base = textOf(home).replace(/\/+$/, "")
   if (base === "") return value
@@ -354,7 +523,7 @@ function displayPath(path, home) {
 // subtract in the caller's unit — the window passes eight text rows per angle
 // detent or a touchpad's pixel stream — and `unit` scales a caller that works
 // in rows rather than pixels.
-function scrollOffset(contentY, contentHeight, viewHeight, delta, unit) {
+export function scrollOffset(contentY, contentHeight, viewHeight, delta, unit) {
   const maxY = Math.max(0, (Number(contentHeight) || 0) - (Number(viewHeight) || 0))
   const travel = Number(delta) * Math.max(1, Number(unit) || 1)
   const next = (Number(contentY) || 0) - travel
@@ -365,7 +534,7 @@ function scrollOffset(contentY, contentHeight, viewHeight, delta, unit) {
 // easing retargets without restarting or overshooting, and the small velocity
 // floor finishes the asymptotic tail. Pure so the burst behavior can be
 // pinned without a live animation.
-function scrollStep(currentY, targetY, seconds, rate, minSpeed) {
+export function scrollStep(currentY, targetY, seconds, rate, minSpeed) {
   const current = Number(currentY) || 0
   const target = Number(targetY) || 0
   const diff = target - current
@@ -381,12 +550,13 @@ function scrollStep(currentY, targetY, seconds, rate, minSpeed) {
   return current + step
 }
 
-// Search returns the match rather than only its index, so the window can
-// select it and tell the user whether the scan wrapped around the document.
-// A regex is used instead of lowercasing the document: lowercasing can change
-// string length (for example `İ`), which would shift every later match index
-// away from the original text and select the wrong rune.
-function _searchRegex(query, matchCase) {
+// A literal needle as a global RegExp. The editor's find and Vim's search
+// both scan through this rule, so a query that looks like pattern syntax
+// matches itself in either surface. A regex is used instead of lowercasing
+// the document: lowercasing can change string length (for example `İ`), which
+// would shift every later match index away from the original text and select
+// the wrong rune.
+export function literalPattern(query, matchCase) {
   const value = textOf(query)
   const specials = "\\^$.*+?()[]{}|"
   let escaped = ""
@@ -397,11 +567,11 @@ function _searchRegex(query, matchCase) {
   return new RegExp(escaped, matchCase === true ? "g" : "gi")
 }
 
-function findNext(value, needle, from, matchCase) {
+export function findNext(value, needle, from, matchCase) {
   const text = textOf(value)
   const query = textOf(needle)
   if (query === "") return null
-  const pattern = _searchRegex(query, matchCase)
+  const pattern = literalPattern(query, matchCase)
   const start = Math.max(0, Math.min(text.length, Math.floor(Number(from) || 0)))
   pattern.lastIndex = start
   let match = pattern.exec(text)
@@ -415,11 +585,11 @@ function findNext(value, needle, from, matchCase) {
     : { start: match.index, length: match[0].length, wrapped: wrapped }
 }
 
-function findPrevious(value, needle, from, matchCase) {
+export function findPrevious(value, needle, from, matchCase) {
   const text = textOf(value)
   const query = textOf(needle)
   if (query === "") return null
-  const pattern = _searchRegex(query, matchCase)
+  const pattern = literalPattern(query, matchCase)
   const before = Math.max(0, Math.min(text.length, Math.floor(Number(from) || 0)))
   let match = null
   let found = null
@@ -439,12 +609,12 @@ function findPrevious(value, needle, from, matchCase) {
 
 // Every non-overlapping match, in document order. Replace-all mutates from
 // the end so an earlier replacement cannot move a later match.
-function findAll(value, needle, matchCase, limit) {
+export function findAll(value, needle, matchCase, limit) {
   const text = textOf(value)
   const query = textOf(needle)
   const out = []
   if (query === "") return out
-  const pattern = _searchRegex(query, matchCase)
+  const pattern = literalPattern(query, matchCase)
   const cap = Math.max(1, Math.floor(Number(limit) || FIND_LIMIT))
   let match = null
   while (out.length < cap && (match = pattern.exec(text)) !== null) {

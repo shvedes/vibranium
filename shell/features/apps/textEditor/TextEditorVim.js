@@ -1,5 +1,8 @@
 .pragma library
 
+.import "../../../common/text/EditUtils.js" as EditUtils
+.import "TextEditorModel.mjs" as Model
+
 // Vim's editing model, separated from the TextEdit that paints it. The window
 // converts key events to the logical names below, applies the returned text
 // and cursor, and owns the undo snapshots and native input sessions. Keeping
@@ -17,24 +20,13 @@ function clamp(value, low, high) {
   return Math.max(low, Math.min(high, value))
 }
 
-function lineStarts(text) {
-  const starts = [0]
-  for (let i = 0; i < text.length; i++) {
-    if (text.charCodeAt(i) === 10) starts.push(i + 1)
-  }
-  return starts
+function linesOf(state) {
+  if (!state.lineIndex) state.lineIndex = Model.lineStartsOf(state.text)
+  return state.lineIndex
 }
 
 function lineFor(starts, offset) {
-  let low = 0
-  let high = starts.length - 1
-  const at = clamp(Number(offset) || 0, 0, starts[starts.length - 1])
-  while (low < high) {
-    const mid = (low + high + 1) >> 1
-    if (starts[mid] <= at) low = mid
-    else high = mid - 1
-  }
-  return low
+  return Model.lineForOffset(starts, offset) - 1
 }
 
 function lineStart(text, offset) {
@@ -57,14 +49,8 @@ function firstNonBlank(text, offset) {
   return at
 }
 
-function lineCount(text) {
-  return lineStarts(text).length
-}
-
-function offsetAtLine(text, line) {
-  const starts = lineStarts(text)
-  const at = clamp(Math.floor(line), 1, starts.length)
-  return starts[at - 1]
+function offsetAtLine(text, line, index) {
+  return Model.offsetForLineStarts(index || Model.lineStartsOf(text), line)
 }
 
 function codeClass(text, at, big) {
@@ -134,17 +120,13 @@ function columnOf(text, offset) {
   return offset - lineStart(text, offset)
 }
 
-function offsetForColumn(text, line, column) {
-  const start = offsetAtLine(text, line)
-  const end = lineEndOffset(text, start)
-  return Math.min(end, start + Math.max(0, column))
-}
-
-function moveLine(text, offset, delta, desired) {
-  const starts = lineStarts(text)
+function moveLine(state, offset, delta, desired) {
+  const starts = linesOf(state)
   const line = clamp(lineFor(starts, offset) + delta, 0, starts.length - 1)
-  const col = desired >= 0 ? desired : columnOf(text, offset)
-  return offsetForColumn(text, line + 1, col)
+  const col = desired >= 0 ? desired : columnOf(state.text, offset)
+  const start = Model.lineOffset(starts, line)
+  const end = line + 1 < starts.length ? Model.lineOffset(starts, line + 1) - 1 : state.text.length
+  return Math.min(end, start + Math.max(0, col))
 }
 
 function paragraphForward(text, offset) {
@@ -228,16 +210,11 @@ function wordUnderCursor(text, offset) {
 function searchIn(text, query, from, direction, matchCase) {
   const needle = textOf(query)
   if (needle === "") return null
+  // A capital in the query asks for a case-sensitive scan, the way Vim's
+  // own smartcase behaves. The pattern itself is the editor's shared literal
+  // rule, which keeps match indices in the original string.
   const sensitive = matchCase === true || /[A-Z]/.test(needle)
-  const specials = "\\^$.*+?()[]{}|"
-  let escaped = ""
-  for (let i = 0; i < needle.length; i++) {
-    if (specials.indexOf(needle.charAt(i)) !== -1) escaped += "\\"
-    escaped += needle.charAt(i)
-  }
-  // Regex matching keeps indices in the original string; lowercasing can
-  // lengthen a character (İ) and shift every later match by a code unit.
-  const pattern = new RegExp(escaped, sensitive ? "g" : "gi")
+  const pattern = Model.literalPattern(needle, sensitive)
   if (direction >= 0) {
     pattern.lastIndex = clamp(from, 0, text.length)
     let match = pattern.exec(text)
@@ -267,6 +244,7 @@ function copyState(state) {
   const base = state || {}
   return {
     text: textOf(base.text),
+    lineIndex: base.lineIndex || null,
     cursor: clamp(Number(base.cursor) || 0, 0, textOf(base.text).length),
     mode: base.mode || "normal",
     count: base.count || "",
@@ -320,6 +298,7 @@ function output(state, edited) {
     action: state.action,
     edited: edited === true,
     snapshot: edited === true,
+    edit: edited === true ? state.edit || null : null,
     beep: false,
     selectionStart: -1,
     selectionEnd: -1,
@@ -356,12 +335,13 @@ function clearCount(state) {
   state.count = ""
 }
 
-function lineRange(text, firstLine, lastLine) {
-  const starts = lineStarts(text)
+function lineRange(state, firstLine, lastLine) {
+  const text = state.text
+  const starts = linesOf(state)
   const a = clamp(firstLine, 0, starts.length - 1)
   const b = clamp(lastLine, 0, starts.length - 1)
-  const start = starts[a]
-  const end = lineEndOffset(text, starts[b])
+  const start = Model.lineOffset(starts, a)
+  const end = lineEndOffset(text, Model.lineOffset(starts, b))
   return { start: start, end: end < text.length ? end + 1 : end }
 }
 
@@ -380,6 +360,8 @@ function normaliseCursor(state) {
 
 function setText(state, text, cursor) {
   state.text = text
+  state.lineIndex = null
+  state.edit = null
   state.cursor = cursor
   normaliseCursor(state)
 }
@@ -389,6 +371,7 @@ function deleteRange(state, start, end) {
   const b = clamp(end, 0, state.text.length)
   if (b <= a) return false
   setText(state, state.text.slice(0, a) + state.text.slice(b), a)
+  state.edit = { start: a, end: b, text: "" }
   return true
 }
 
@@ -452,7 +435,7 @@ function paste(state, before, linewise) {
 
 function indentRange(state, start, end, outdent) {
   const text = state.text
-  const starts = lineStarts(text)
+  const starts = linesOf(state)
   const first = lineFor(starts, start)
   const last = lineFor(starts, Math.max(start, end - 1))
   const lines = text.split("\n")
@@ -531,13 +514,13 @@ function motion(state, key) {
     case "j":
     case "Down":
       if (state.desiredColumn < 0) state.desiredColumn = columnOf(text, at)
-      pos = moveLine(text, at, count, state.desiredColumn)
+      pos = moveLine(state, at, count, state.desiredColumn)
       linewise = true
       break
     case "k":
     case "Up":
       if (state.desiredColumn < 0) state.desiredColumn = columnOf(text, at)
-      pos = moveLine(text, at, -count, state.desiredColumn)
+      pos = moveLine(state, at, -count, state.desiredColumn)
       linewise = true
       break
     case "0":
@@ -576,7 +559,7 @@ function motion(state, key) {
     case "g":
       return null
     case "G":
-      pos = offsetAtLine(text, state.count === "" ? lineCount(text) : count)
+      pos = offsetAtLine(text, state.count === "" ? linesOf(state).length : count, linesOf(state))
       pos = firstNonBlank(text, pos)
       linewise = true
       break
@@ -599,27 +582,27 @@ function motion(state, key) {
     case "PageDown":
     case "C-f":
       if (state.desiredColumn < 0) state.desiredColumn = columnOf(text, at)
-      pos = moveLine(text, at, Math.max(1, Math.floor(state.viewBottomLine - state.viewTopLine)), state.desiredColumn)
+      pos = moveLine(state, at, Math.max(1, Math.floor(state.viewBottomLine - state.viewTopLine)), state.desiredColumn)
       linewise = true
       break
     case "PageUp":
     case "C-b":
       if (state.desiredColumn < 0) state.desiredColumn = columnOf(text, at)
-      pos = moveLine(text, at, -Math.max(1, Math.floor(state.viewBottomLine - state.viewTopLine)), state.desiredColumn)
+      pos = moveLine(state, at, -Math.max(1, Math.floor(state.viewBottomLine - state.viewTopLine)), state.desiredColumn)
       linewise = true
       break
     case "H":
-      pos = offsetAtLine(text, state.viewTopLine)
+      pos = offsetAtLine(text, state.viewTopLine, linesOf(state))
       pos = firstNonBlank(text, pos)
       linewise = true
       break
     case "M":
-      pos = offsetAtLine(text, Math.floor((state.viewTopLine + state.viewBottomLine) / 2))
+      pos = offsetAtLine(text, Math.floor((state.viewTopLine + state.viewBottomLine) / 2), linesOf(state))
       pos = firstNonBlank(text, pos)
       linewise = true
       break
     case "L":
-      pos = offsetAtLine(text, state.viewBottomLine)
+      pos = offsetAtLine(text, state.viewBottomLine, linesOf(state))
       pos = firstNonBlank(text, pos)
       linewise = true
       break
@@ -719,9 +702,9 @@ function applyOperator(state, key, range) {
     const upper = key === "gU" ? true : key === "gu" ? false : null
     const before = state.text
     setText(state, toggleCase(before, a, b, upper), a)
-    // Compare against the text from before setText: comparing with
-    // state.text after the write always said "unchanged", which hid the
-    // edit from the undo stack and the dirty flag.
+    // Compare with the text from before the write: reading it after setText
+    // reports every edit as unchanged, which hides the edit from the undo
+    // stack and the dirty flag.
     return state.text !== before
   }
   return false
@@ -755,15 +738,15 @@ function operatorKey(state, key) {
   const count = countOf(state)
   let range = null
   if (key === state.operator.charAt(state.operator.length - 1)) {
-    const line = lineFor(lineStarts(text), state.cursor)
+    const line = lineFor(linesOf(state), state.cursor)
     const last = line + count * state.opCount - 1
     if (state.operator === "c") {
       // cc keeps the line's newline, so the empty line is what insert mode
       // edits; dd deletes the newline and collapses the line.
-      range = { start: lineStart(text, offsetAtLine(text, line + 1)),
-        end: lineEndOffset(text, offsetAtLine(text, last + 1)), linewise: true }
+      range = { start: lineStart(text, offsetAtLine(text, line + 1, linesOf(state))),
+        end: lineEndOffset(text, offsetAtLine(text, last + 1, linesOf(state))), linewise: true }
     } else {
-      range = lineRange(text, line, last)
+      range = lineRange(state, line, last)
       range.linewise = true
     }
   } else {
@@ -883,8 +866,8 @@ function enterInsert(state, command) {
     target = lineEndOffset(text, at)
   } else if (command === "o") {
     // Always open a real line below: inserting at the next line's start
-    // without a newline only looked like a move, so the empty line vim
-    // creates was missing mid-document.
+    // without a newline moves the caret but does not create the empty line
+    // o opens mid-document.
     const end = lineEndOffset(text, at)
     setText(state, text.slice(0, end) + "\n" + text.slice(end), end + 1)
     target = state.cursor
@@ -1045,7 +1028,7 @@ function substitute(state, command) {
   }
 
   const lines = state.text.split("\n")
-  const currentLine = lineFor(lineStarts(state.text), state.cursor)
+  const currentLine = lineFor(linesOf(state), state.cursor)
   let first = currentLine
   let last = currentLine
   if (parsed[1] === "%") {
@@ -1164,7 +1147,7 @@ function executeCommand(state) {
   }
 
   if (/^\d+$/.test(command)) {
-    state.cursor = firstNonBlank(state.text, offsetAtLine(state.text, parseInt(command, 10)))
+    state.cursor = firstNonBlank(state.text, offsetAtLine(state.text, parseInt(command, 10), linesOf(state)))
     return output(state, false)
   }
   if (/^(%|\d+(?:,\d+)?)?s([^A-Za-z0-9\\])/.test(command)) {
@@ -1205,7 +1188,7 @@ function executeCommand(state) {
     if (numeric !== null) {
       const name = numeric[1] === "so" ? "scrolloff"
         : numeric[1] === "ul" ? "undolevels" : numeric[1]
-      const high = name === "scrolloff" ? 20 : 500
+      const high = name === "scrolloff" ? 50 : 500
       state.action = { type: "option", name: name,
         value: clamp(parseInt(numeric[2], 10), 0, high) }
       return output(state, false)
@@ -1317,11 +1300,11 @@ function normalKey(state, key) {
   }
   if (key === "D" || key === "C") {
     const count = countOf(state)
-    const line = lineFor(lineStarts(state.text), state.cursor)
+    const line = lineFor(linesOf(state), state.cursor)
     // D and C count lines: the range ends at the end of the line count-1
     // rows down, crossing the newlines between them.
     const end = lineEndOffset(state.text,
-      offsetAtLine(state.text, line + count))
+      offsetAtLine(state.text, line + count, linesOf(state)))
     const changed = end > state.cursor
     if (changed) {
       yank(state, state.cursor, end, false)
@@ -1347,13 +1330,13 @@ function normalKey(state, key) {
     return output(state, true)
   }
   if (key === "S") {
-    const line = lineFor(lineStarts(state.text), state.cursor)
+    const line = lineFor(linesOf(state), state.cursor)
     const count = countOf(state)
     // Like cc: replace the line contents a count spans but keep the newline
     // after the last one, so the following line stays on its own row. S on
     // an empty line only enters insert.
-    const range = { start: lineStart(state.text, offsetAtLine(state.text, line + 1)),
-      end: lineEndOffset(state.text, offsetAtLine(state.text, line + count)),
+    const range = { start: lineStart(state.text, offsetAtLine(state.text, line + 1, linesOf(state))),
+      end: lineEndOffset(state.text, offsetAtLine(state.text, line + count, linesOf(state))),
       linewise: true }
     yank(state, range.start, range.end, true)
     const changed = deleteRange(state, range.start, range.end)
@@ -1364,8 +1347,8 @@ function normalKey(state, key) {
     return output(state, changed)
   }
   if (key === "Y") {
-    const line = lineFor(lineStarts(state.text), state.cursor)
-    const range = lineRange(state.text, line, line + countOf(state) - 1)
+    const line = lineFor(linesOf(state), state.cursor)
+    const range = lineRange(state, line, line + countOf(state) - 1)
     yank(state, range.start, range.end, true)
     state.clipboard = state.text.slice(range.start, range.end)
     state.yankSerial = (Number(state.yankSerial) || 0) + 1
@@ -1488,8 +1471,8 @@ function pendingKey(state, key) {
   if (pending === "g") {
     if (key === "g") {
       const line = state.count === "" ? 1 : clamp(parseInt(state.count, 10), 1,
-        lineCount(state.text))
-      state.cursor = firstNonBlank(state.text, offsetAtLine(state.text, line))
+        linesOf(state).length)
+      state.cursor = firstNonBlank(state.text, offsetAtLine(state.text, line, linesOf(state)))
       state.count = ""
       return output(state, false)
     }
@@ -1521,11 +1504,11 @@ function pendingKey(state, key) {
   }
   if (pending === "operatorG") {
     if (state.operator === "d" || state.operator === "c" || state.operator === "y") {
-      const line = lineFor(lineStarts(state.text), state.cursor)
+      const line = lineFor(linesOf(state), state.cursor)
       const count = countOf(state)
-      const lastLine = key === "g" ? 0 : lineCount(state.text) - 1
-      const range = key === "g" ? lineRange(state.text, 0, count * state.opCount - 1)
-        : lineRange(state.text, line, lastLine)
+      const lastLine = key === "g" ? 0 : linesOf(state).length - 1
+      const range = key === "g" ? lineRange(state, 0, count * state.opCount - 1)
+        : lineRange(state, line, lastLine)
       const changed = applyOperator(state, state.operator, range)
       state.operator = ""
       clearCount(state)
@@ -1589,26 +1572,20 @@ function press(state, key) {
       s.commandCursor = s.command.length
       return output(s, false)
     }
+    // The word motions are the same boundary rule every panel field uses, so
+    // the command line and a TextInput agree on where a word starts.
     if (key === "C-w" || key === "C-d") {
-      let start = at
-      while (start > 0 && /\s/.test(s.command.charAt(start - 1))) start--
-      while (start > 0 && !/\s/.test(s.command.charAt(start - 1))) start--
+      const start = EditUtils.boundaryBackward(s.command, at)
       s.command = s.command.slice(0, start) + s.command.slice(at)
       s.commandCursor = start
       return output(s, false)
     }
     if (key === "A-b" || key === "A-a") {
-      let start = at
-      while (start > 0 && /\s/.test(s.command.charAt(start - 1))) start--
-      while (start > 0 && !/\s/.test(s.command.charAt(start - 1))) start--
-      s.commandCursor = start
+      s.commandCursor = EditUtils.boundaryBackward(s.command, at)
       return output(s, false)
     }
     if (key === "A-f") {
-      let end = at
-      while (end < s.command.length && /\s/.test(s.command.charAt(end))) end++
-      while (end < s.command.length && !/\s/.test(s.command.charAt(end))) end++
-      s.commandCursor = end
+      s.commandCursor = EditUtils.boundaryForward(s.command, at)
       return output(s, false)
     }
     if (key.length === 1) {

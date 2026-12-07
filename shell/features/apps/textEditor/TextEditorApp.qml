@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import qs.common
 import "../../../common/text/FileUri.js" as FileUri
 
@@ -17,6 +18,13 @@ Singleton {
   property bool visible: false
   property var _pending: null
   property bool _unloadPending: false
+
+  readonly property string historyPath: Paths.vibraniumState === "" ? ""
+    : Paths.vibraniumState + "/text-editor-history.json"
+  property string pendingHistory: ""
+  property bool _historyQueued: false
+  property bool _historyWriting: false
+  readonly property bool historyWritePending: root._historyQueued || root._historyWriting
 
   readonly property var controller: controllerLoader.item
   readonly property bool facadeReady: true
@@ -52,9 +60,9 @@ Singleton {
 
   function hide() {
     if (!root.visible) return
+    root._unloadPending = true
     root.visible = false
     root._pending = null
-    root._unloadPending = true
     Qt.callLater(root._finishClose)
   }
 
@@ -77,7 +85,7 @@ Singleton {
   }
 
   function newDocument() {
-    if (root.visible && !root._unloadPending && root.controller?.window) {
+    if (root.visible && !root._unloadPending && root.controller?.window?._presented) {
       root.controller.window.newDocument()
       return true
     }
@@ -90,7 +98,7 @@ Singleton {
     const clean = raw.trim() === "" ? "" : root._asPath(raw)
     if (raw.trim() !== "" && clean === "") return { error: "invalid-argument" }
     if (clean === "") return root.present() ? { state: "accepted" } : { error: "unavailable" }
-    if (root.visible && !root._unloadPending && root.controller?.window) {
+    if (root.visible && !root._unloadPending && root.controller?.window?._presented) {
       root.controller.window.openFile(clean)
       return { state: "accepted", path: clean }
     }
@@ -111,7 +119,12 @@ Singleton {
   }
 
   function _finishClose() {
-    // Defer destruction until the window's close handler has returned.
+    // Retire delegates while their window and binding context still exist.
+    root.controller?.window?.prepareForUnload()
+    Qt.callLater(root._unloadController)
+  }
+
+  function _unloadController() {
     controllerLoader.active = false
     root._unloadPending = false
     if (root.visible) controllerLoader.active = true
@@ -136,6 +149,52 @@ Singleton {
       controller: root.controller === null || root.controller === undefined
         ? "idle" : "ready"
     })
+  }
+
+  function queueHistory(text) {
+    root.pendingHistory = text
+    root._historyQueued = true
+    Qt.callLater(root._writeHistory)
+  }
+
+  function _writeHistory() {
+    if (root._historyWriting || !root._historyQueued) return
+    root._historyQueued = false
+    root._historyWriting = true
+    historyWriter.payload = root.pendingHistory
+    historyWriter.stdinEnabled = true
+    historyWriter.running = true
+  }
+
+  function _historyWriteFinished(ok) {
+    root._historyWriting = false
+    if (ok && !root._historyQueued) root.pendingHistory = ""
+    if (!ok) {
+      console.warn("Text Editor could not write its undo history")
+      root.documentWindow?.notify("Could not save undo history")
+    }
+    if (root._historyQueued) Qt.callLater(root._writeHistory)
+  }
+
+  function _checkHistoryWriter() {
+    if (root._historyWriting && !historyWriter.running) root._historyWriteFinished(false)
+  }
+
+  // The facade owns the writer so it can finish a checkpoint after the
+  // window closes. Queued checkpoints coalesce while a write is in flight.
+  Process {
+    id: historyWriter
+    command: ["node", Quickshell.shellDir + "/features/apps/textEditor/TextEditorWriteHistory.mjs",
+      root.historyPath]
+    property string payload: ""
+
+    onStarted: {
+      historyWriter.write(historyWriter.payload)
+      historyWriter.payload = ""
+      historyWriter.stdinEnabled = false
+    }
+    onExited: exitCode => root._historyWriteFinished(exitCode === 0)
+    onRunningChanged: if (!running) Qt.callLater(root._checkHistoryWriter)
   }
 
   Loader {

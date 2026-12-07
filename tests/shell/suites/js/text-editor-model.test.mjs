@@ -1,14 +1,13 @@
 #!/usr/bin/env node
-// Suite: features/apps/textEditor/TextEditorModel.js - the editor's pure layer.
+// Suite: features/apps/textEditor/TextEditorModel.mjs - the editor's pure layer.
 //
 // Line geometry, cursor arithmetic, search and the font ladder are decided
 // without a TextEdit, so they are pinned here rather than in a window probe.
-import path from 'node:path'
-import { loadLib } from '../../lib/qmlloader.mjs'
+import * as H from '../../../../shell/features/apps/textEditor/TextEditorHistory.mjs'
+import * as M from '../../../../shell/features/apps/textEditor/TextEditorModel.mjs'
+import { LineIndex, TextBuffer } from '../../../../shell/features/apps/textEditor/TextEditorBuffer.mjs'
 import { suite, section, group, eq, is, ne, finish } from '../../lib/assert.mjs'
 
-const SHELL = path.resolve(import.meta.dirname, '..', '..', '..', '..', 'shell')
-const M = loadLib(path.join(SHELL, 'features', 'apps', 'textEditor', 'TextEditorModel.js'))
 const startsOf = value => M.analyze(value).lineStarts
 
 suite('text-editor-model', 'Text Editor lines, cursor, search and zoom')
@@ -23,6 +22,32 @@ group('every line-ending convention becomes one newline', () => {
 })
 
 section('line geometry')
+group('block edits preserve content and line offsets across boundaries', () => {
+  let text = 'wide 😀 tab\t line\n'.repeat(2400)
+  const buffer = new TextBuffer(text)
+  let index = new LineIndex(M.lineStartsOf(text))
+  const edits = [
+    [0, 0, 'header\n'],
+    [511 * 18, 514 * 18, 'first\nsecond\n'],
+    [16380, 16398, '😀'],
+    [32768, 32768, '\n'],
+    [15, 32001, ''],
+    [0, null, ''],
+    [0, 0, '\nlast\n']
+  ]
+  for (const [start, maybeEnd, added] of edits) {
+    const end = maybeEnd ?? text.length
+    eq('range slice', buffer.slice(start, end), text.slice(start, end))
+    buffer.replace(start, end, added)
+    index = index.replace(start, end, added)
+    text = text.slice(0, start) + added + text.slice(end)
+    eq('document text', buffer.text(), text)
+    eq('document length', buffer.length, text.length)
+    eq('line starts', Array.from({ length: index.length }, (_, i) => index.at(i)), M.lineStartsOf(text))
+    eq('lookup at end', M.lineForOffset(index, text.length), index.length)
+  }
+})
+
 group('one analysis yields the first character of every line', () => {
   eq('empty document is one line', startsOf(''), [0])
   eq('one line', startsOf('abc'), [0])
@@ -206,23 +231,6 @@ group('a byte-order mark is not document text', () => {
   eq('bom after content is kept', M.normalize('a\uFEFFb'), 'a\uFEFFb')
 })
 
-section('undo snapshots')
-group('the persisted form drops unusable rows', () => {
-  const clean = M.undoSnapshots([
-    { text: 'a', cursor: 3 },
-    { text: 7, cursor: 1 },
-    null,
-    { text: 'b', cursor: -4 }
-  ], 10)
-  eq('two rows survive', clean.length, 2)
-  eq('text is kept', clean[0].text, 'a')
-  eq('a negative cursor clamps', clean[1].cursor, 0)
-  eq('the newest entries survive the cap',
-    M.undoSnapshots([{ text: 'a' }, { text: 'b' }, { text: 'c' }], 2)
-      .map(s => s.text), ['b', 'c'])
-  eq('a missing list is empty', M.undoSnapshots(undefined, 5), [])
-})
-
 section('diff marks')
 group('an unchanged document has no marks', () => {
   eq('identical', M.lineDiff('a\nb', 'a\nb'), ['', ''])
@@ -253,6 +261,76 @@ group('only the changing middle is aligned', () => {
   const marks = M.lineDiff(before, after)
   eq('one edit among many', marks.filter(m => m === 'modified').length, 1)
   eq('its position', marks[20], 'modified')
+})
+
+group('pending marks follow changed rows before the saved diff arrives', () => {
+  function project(text, runs, start, end, added) {
+    const before = new LineIndex(startsOf(text))
+    const after = before.replace(start, end, added)
+    return M.projectDiffRuns(runs, before, after, [start, text.slice(start, end), added],
+      text.length - (end - start) + added.length)
+  }
+  eq('a first keystroke marks its row', project('ab\ncd', [], 1, 1, '!'),
+    [[0, 1, 'modified']])
+  const runs = [[1, 2, 'added'], [2, 4, 'modified']]
+  eq('typing on an added row reuses the marks',
+    project('a\nb\nc\nd', runs, 3, 3, '!') === runs, true)
+  eq('inserting at line start shifts an intact marked row', project('a\nb\nc\nd', runs, 2, 2, 'x\n'),
+    [[1, 3, 'added'], [3, 5, 'modified']])
+  eq('appending after the last row leaves it intact', project('ab', [], 2, 2, '\ncd'),
+    [[1, 2, 'added']])
+  eq('deleting a full row marks the retained boundary', project('a\nb\nc\nd', [[3, 4, 'modified']], 2, 4, ''),
+    [[1, 2, 'deleted'], [2, 3, 'modified']])
+  eq('merging rows splits a run around the deletion boundary', project('ab\ncd\nef\ngh', [[0, 4, 'added']], 1, 5, ''),
+    [[0, 1, 'modified'], [1, 3, 'added']])
+})
+
+group('the line index and byte count stand alone', () => {
+  const text = 'one\ntwo\nthree'
+  const full = M.analyze(text)
+  const scan = M.scanLines(text)
+  eq('the same line starts', scan.lineStarts, full.lineStarts)
+  eq('the same byte count', scan.bytes, full.bytes)
+  eq('the same words', M.countWords(text), full.words)
+  eq('non-ASCII bytes are counted', M.scanLines('a\u00e9').bytes, 3)
+  eq('an astral character is four bytes', M.scanLines('\ud83d\ude00').bytes, 4)
+})
+
+section('undo journal')
+group('undo transactions store and validate exact changes', () => {
+  const change = [1, 4, [[1, "b", "é"], [2, "", "😀"]]]
+  function apply(text, transaction, redo) {
+    const plan = H.replay(transaction, redo, text.length, (a, b) => text.slice(a, b))
+    return plan && text.slice(0, plan[0]) + plan[2] + text.slice(plan[1])
+  }
+  eq('mixed edits redo', apply("abc", change, true), "aé😀c")
+  eq('mixed edits undo', apply("aé😀c", change, false), "abc")
+  eq('a later mismatch rejects the entire group', apply("aéXXc", change, false), null)
+  const replaceAll = [0, 0, [[4, "x", "long"], [0, "x", "long"]]]
+  eq('disjoint edits redo across the gap', apply("x...x", replaceAll, true), "long...long")
+  eq('disjoint edits undo from shifted offsets', apply("long...long", replaceAll, false), "x...x")
+  eq('adjacent inserts coalesce', H.append([0, 1, [[0, "", "a"]]], [1, "", "b"], 2),
+    [0, 2, [[0, "", "ab"]]])
+  eq('adjacent backspaces coalesce', H.append([2, 1, [[1, "b", ""]]], [0, "a", ""], 0),
+    [2, 0, [[0, "ab", ""]]])
+  eq('deleting recently inserted text cancels the transaction',
+    H.append([0, 3, [[0, "", "abc"]]], [0, "abc", ""], 0), [0, 0, []])
+  eq('an invalid transaction is rejected', H.validStack([[0, 1, [[-1, "", "x"]]]]), false)
+})
+
+group('journal budgets keep the nearest undo and redo entries', () => {
+  const edit = [0, 1, [[0, "", "x"]]]
+  const large = [0, 1, [[0, "", "😀".repeat(H.fileLimit)]]]
+  eq('in-memory cap retains nearest operations', H.trim([edit, edit], 1, 1024), [edit])
+  eq('oversized transaction cuts off older undo', H.trim([edit, large], 2, 1024), [])
+  const row = H.checkpoint("/file", "fingerprint", [edit, large, edit], [edit])
+  eq('retains a contiguous suffix on both sides', row.slice(2), [[edit], [edit]])
+  eq('oversized disk record is excluded', H.checkpoint("/file", "fingerprint", [large], []), null)
+  const journal = H.serialize(Array.from({ length: 10 }, (_, i) =>
+    H.checkpoint("/file" + i, "fingerprint", [[0, 1, [[0, "", "x".repeat(500000)]]]], [])))
+  eq('journal is strictly below the global limit', M.byteLength(journal) <= H.diskLimit, true)
+  eq('least recent files are evicted first', JSON.parse(journal).files.map(row => row[0]),
+    Array.from({ length: 8 }, (_, i) => "/file" + i))
 })
 
 finish()

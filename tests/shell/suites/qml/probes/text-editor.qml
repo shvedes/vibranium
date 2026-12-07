@@ -9,6 +9,7 @@ import Quickshell
 import Quickshell.Io
 import qs.common
 import qs.features.apps.textEditor
+import "features/apps/textEditor/TextEditorModel.mjs" as Model
 
 Item {
   id: probe
@@ -23,7 +24,15 @@ Item {
   property real smoothEnd: 0
   property real fadeStart: -1
   property string failure: ""
+  property int largeWords: 0
+  property int analysisWaits: 0
+  property bool largeDiffArrivedSliding: false
   property var tabChip: null
+  property real edgeHighlightY: 0
+  property real edgeScrollY: 0
+  property real edgeDrift: 0
+  property int edgeFrames: 0
+  property bool edgeGlided: false
   property string openPath: Quickshell.env("TEXT_EDITOR_TEST_OPEN")
 
   function kv(key, value) {
@@ -82,8 +91,168 @@ Item {
     return ink
   }
 
+  function parkAtScrolloff(bottom) {
+    const input = probe.item("textEditorInput")
+    const view = probe.item("textEditorView")
+    const cell = input.positionToRectangle(input.cursorPosition)
+    const margin = 3 * editWin.editorLineHeight
+    view.contentY = input.y + cell.y + (bottom ? cell.height + margin - view.height : -margin)
+    editWin._scrollTarget = view.contentY
+    probe.edgeHighlightY = probe.item("textEditorCurrentLine").y
+    probe.edgeScrollY = view.contentY
+    probe.edgeDrift = 0
+    probe.edgeFrames = 0
+    probe.edgeGlided = false
+  }
+
+  function sampleScrolloff(direction) {
+    const distance = direction * (probe.item("textEditorView").contentY - probe.edgeScrollY)
+    probe.edgeDrift = Math.max(probe.edgeDrift,
+      Math.abs(probe.item("textEditorCurrentLine").y - probe.edgeHighlightY))
+    if (distance > 0.5 && distance < editWin.editorLineHeight - 0.5) probe.edgeGlided = true
+    if (++probe.edgeFrames < 15) return null
+    return probe.edgeGlided && probe.edgeDrift < 1
+      && Math.abs(distance - editWin.editorLineHeight) < 1
+  }
+
+  readonly property string historyFixture: Quickshell.env("TEXT_EDITOR_TEST_SAVE") + ".history"
+  readonly property string historyBase: "start\n" + "unchanged text\n".repeat(900)
+  property string editedHistoryText: ""
+
+  function startSharedHistory() {
+    editWin.toggleVim()
+    editWin._writeText(probe.historyFixture, probe.historyBase)
+    editWin._setText(probe.historyBase, probe.historyFixture)
+    const input = probe.item("textEditorInput")
+    input.insert(0, "plain ")
+    editWin._enableVim()
+    editWin.undo()
+    kv("history.vimUndoesPlain", input.text === probe.historyBase)
+    editWin.redo()
+    editWin.vimKey("x")
+    probe.editedHistoryText = input.text
+    editWin.toggleVim()
+    editWin.undo()
+    kv("history.plainUndoesVim", probe.editedHistoryText !== input.text
+      && input.text === "plain " + probe.historyBase)
+    editWin.saveTo(probe.historyFixture)
+    probe.phase = 30
+    stepTimer.start()
+  }
+
+  function checkSavedHistory() {
+    const path = probe.historyFixture
+    const input = probe.item("textEditorInput")
+    const checkpoint = probe.readFixture(editWin._historyPath)
+    kv("history.compact", checkpoint.ok && checkpoint.text.length < 2048
+      && !checkpoint.text.includes("unchanged text"))
+    editWin._historyFiles = null
+    editWin._setText(probe.readFixture(path).text, path)
+    editWin.redo()
+    kv("history.redoReopens", input.text === probe.editedHistoryText)
+    editWin.undo()
+    kv("history.undoReopens", input.text === "plain " + probe.historyBase)
+
+    const other = path + ".other"
+    editWin._writeText(other, probe.historyBase)
+    editWin._setText(probe.historyBase, other)
+    input.insert(0, "other ")
+    editWin.saveTo(other)
+    const external = "external " + probe.historyBase
+    editWin._writeText(path, external)
+    editWin._historyFiles = null
+    editWin._setText(probe.readFixture(path).text, path)
+    kv("history.externalPreserved", !editWin.canUndo && !editWin.canRedo && input.text === external)
+    probe.phase = 31
+    stepTimer.start()
+  }
+
+  function checkExternalHistory() {
+    const path = probe.historyFixture
+    const other = path + ".other"
+    const entries = JSON.parse(probe.readFixture(editWin._historyPath).text).files
+    kv("history.external", !entries.some(row => row[0] === path)
+      && entries.some(row => row[0] === other))
+
+    editWin._setText(probe.readFixture(other).text, other)
+    const input = probe.item("textEditorInput")
+    const before = input.text
+    editWin._undoStack = [[0, 0, [[0, "", "wrong"]]]]
+    kv("history.mismatch", !editWin.undo() && input.text === before
+      && !editWin.canUndo && !editWin.canRedo)
+    probe.phase = 32
+    stepTimer.start()
+  }
+
   function step() {
     try {
+      if (probe.phase >= 30 && TextEditorApp.historyWritePending) {
+        stepTimer.start()
+        return
+      }
+      if (probe.phase === 30) {
+        probe.checkSavedHistory()
+        return
+      }
+      if (probe.phase === 31) {
+        probe.checkExternalHistory()
+        return
+      }
+      if (probe.phase === 32) {
+        const entries = JSON.parse(probe.readFixture(editWin._historyPath).text).files
+        kv("history.mismatchRemoved", !entries.some(row => row[0] === probe.historyFixture + ".other"))
+        // Enter reuses the indentation above the caret; an unindented line is
+        // left to the editor's own newline.
+        editWin._setText("alpha\n    indented", "")
+        let autoInput = probe.item("textEditorInput")
+        autoInput.cursorPosition = autoInput.text.length
+        editWin._autoIndentReturn()
+        kv("autoIndent.copied", autoInput.text === "alpha\n    indented\n    "
+          && autoInput.cursorPosition === autoInput.text.length)
+        editWin._setText("alpha\nplain", "")
+        autoInput = probe.item("textEditorInput")
+        autoInput.cursorPosition = autoInput.text.length
+        const plainBefore = autoInput.text
+        kv("autoIndent.skipped", !editWin._autoIndentReturn()
+          && autoInput.text === plainBefore)
+        // Tab dots are plain items now; a tab on a visible line must produce
+        // one dot with a real size.
+        editWin._setText("alpha\n\tindented", "")
+        editWin.tabIndicators = true
+        editWin._rebuildTabDots()
+        kv("tabs.dotBuilt", editWin._tabDots.length === 1
+          && editWin._tabDots[0].size > 0)
+        editWin.tabIndicators = false
+        // A font change reaches the document layout after the layout-keyed
+        // bindings run. The deferred re-measure must still land on the new
+        // cell, or the caret and its band keep the previous row height.
+        editWin.fontSize = 22
+        probe.phase = 33
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 33) {
+        const layoutInput = probe.item("textEditorInput")
+        const layoutCell = layoutInput.positionToRectangle(0)
+        kv("layout.fontCell", editWin.cursorCell !== null
+          && editWin.cursorCell.height === layoutCell.height)
+        kv("layout.fontBand", probe.item("textEditorCurrentLine")?.height
+          === editWin.cursorCell?.height)
+        kv("layout.fontLineHeight", editWin.editorLineHeight
+          === Math.max(1, Math.round(layoutCell.height)))
+        editWin.fontSize = 13
+        probe.phase = 34
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 34) {
+        const layoutInput = probe.item("textEditorInput")
+        kv("layout.fontRestored", editWin.cursorCell !== null
+          && editWin.cursorCell.height === layoutInput.positionToRectangle(0).height)
+      }
+
       if (probe.phase === 0) {
         probe.phase = 1
         TextEditorApp.visible = true
@@ -137,23 +306,9 @@ Item {
       }
 
       if (probe.phase === 1) {
-        probe.phase = 2
-        // The isolated config leaves shell motion off; force it for the one
-        // call that starts the load fade, then let the running tween finish.
+        probe.phase = 20
         MotionPolicy.debugForceOn = true
         kv("open.result", editWin.openFile(probe.openPath))
-        probe.fadeStart = probe.item("textEditorContentVeil")?.opacity ?? -1
-        MotionPolicy.debugForceOn = false
-        kv("open.path", editWin.currentPath)
-        kv("status.pathText", probe.item("textEditorPath")?.text ?? "")
-        kv("status.pathWide", (probe.item("textEditorPath")?.width ?? 0) > 360)
-        kv("open.lines", editWin.lineCount)
-        kv("open.words", editWin.wordCount)
-        kv("open.dirty", editWin.dirty)
-        kv("open.length", probe.item("textEditorInput").text.length)
-        kv("open.bytes", editWin.documentBytes)
-        kv("save.disabledClean", !probe.item("textEditorSaveButton").enabled)
-        stepTimer.start()
         return
       }
 
@@ -181,6 +336,12 @@ Item {
         editWin.toggleLineNumbers()
         kv("lines.off", editWin.showLineNumbers)
         kv("gutter.offWidth", probe.item("textEditorGutter").width)
+        kv("gutter.numbersHidden", !probe.item("textEditorLineNumbers").visible)
+        kv("gutter.diffVisible", probe.item("textEditorDiffBars").visible
+          && probe.item("textEditorDiffBars").width === 10)
+        input.text = input.text + "zzz\n"
+        kv("diff.gutterOffTracks", editWin._diffMarks.length === editWin._lineStarts.length
+          && editWin._diffMarks.some(mark => mark !== ""))
         editWin.toggleLineNumbers()
         kv("gutter.onWidth", probe.item("textEditorGutter").width)
         editWin.toggleStatusBar()
@@ -325,6 +486,17 @@ Item {
           - input.positionToRectangle(starts[5]).y
         kv("ruled.lineStep", Math.abs(lineStep
           - (60 - 5) * editWin.editorLineHeight) < 1)
+        // The rules are measured from the first line the viewport can show to
+        // the first one below it, not across the whole document.
+        const ruledCanvas = probe.item("textEditorRuledLines")
+        editWin.paintRuledLines(ruledCanvas)
+        const viewportRows = editWin.editorLineHeight > 0
+          ? Math.floor(view.height / editWin.editorLineHeight) : 0
+        kv("ruled.docLines", editWin._lineStarts.length)
+        kv("ruled.viewportRows", viewportRows)
+        kv("ruled.rowsCover", editWin._ruledRows >= viewportRows - 2)
+        kv("ruled.rowsBounded", editWin._ruledRows <= viewportRows + 3)
+        kv("ruled.shortDoc", editWin._lineStarts.length > viewportRows + 10)
         kv("gutter.ink", probe.inkOf("textEditorLineNumbers") > 0)
         editWin.openFind("find")
         kv("find.open", editWin.findOpen)
@@ -386,6 +558,28 @@ Item {
         kv("settings.dockWidth", editWin.settingsDockWidth)
         kv("settings.vimRow", probe.item("textEditorSetting_vim") !== null)
         kv("settings.vimToggle", probe.item("textEditorToggle_vim") !== null)
+        kv("settings.tabsRow", probe.item("textEditorSetting_tabsAsSpaces") !== null)
+        kv("settings.tabsToggle", probe.item("textEditorToggle_tabsAsSpaces") !== null)
+        kv("settings.tabIndicatorsRow", probe.item("textEditorSetting_tabIndicators") !== null)
+        kv("tabs.defaultSpaces", editWin.tabsAsSpaces)
+        editWin.toggleSetting("tabsAsSpaces")
+        kv("tabs.canDisable", !editWin.tabsAsSpaces)
+        editWin.toggleSetting("tabsAsSpaces")
+        kv("tabs.restored", editWin.tabsAsSpaces)
+        kv("tabs.indicatorDefault", editWin.tabIndicators)
+        editWin.toggleSetting("tabIndicators")
+        kv("tabs.indicatorOn", editWin.tabIndicators
+          && probe.item("textEditorTabIndicators")?.visible === true)
+        editWin.toggleSetting("tabIndicators")
+        kv("tabs.indicatorOff", !editWin.tabIndicators
+          && probe.item("textEditorTabIndicators")?.visible === false)
+        kv("settings.autoIndentRow", probe.item("textEditorSetting_autoIndent") !== null)
+        kv("settings.autoIndentToggle", probe.item("textEditorToggle_autoIndent") !== null)
+        kv("autoIndent.default", editWin.autoIndent)
+        editWin.toggleSetting("autoIndent")
+        kv("autoIndent.off", !editWin.autoIndent)
+        editWin.toggleSetting("autoIndent")
+        kv("autoIndent.on", editWin.autoIndent)
         kv("settings.marginRow", probe.item("textEditorMarginRow") !== null)
 
         kv("settings.marginEditable", probe.item("textEditorMarginInput")?.enabled === true)
@@ -478,12 +672,12 @@ Item {
         kv("vim.enable.toast", editWin.toast)
         kv("settings.scrolloffEnabled", probe.item("textEditorScrolloffInput")?.enabled === true)
         kv("settings.undoEnabled", probe.item("textEditorUndoInput")?.enabled === true)
-        kv("vim.undo.value", editWin.vimUndoLimit)
-        editWin.setVimUndoLimit(80)
-        kv("vim.undo.set", editWin.vimUndoLimit)
-        editWin.setVimUndoLimit(999)
-        kv("vim.undo.clamp", editWin.vimUndoLimit)
-        editWin.setVimUndoLimit(50)
+        kv("vim.undo.value", editWin.undoLimit)
+        editWin.setUndoLimit(80)
+        kv("vim.undo.set", editWin.undoLimit)
+        editWin.setUndoLimit(999)
+        kv("vim.undo.clamp", editWin.undoLimit)
+        editWin.setUndoLimit(50)
         editWin.setVimScrolloff(5)
         kv("vim.scrolloff", editWin.vimScrolloff)
         editWin.setVimScrolloff(99)
@@ -543,7 +737,7 @@ Item {
         kv("settings.marginAdjacent", marginRow !== null && marginSetting !== null
           && marginRow.y >= marginSetting.y + marginSetting.height
           && marginRow.y < marginSetting.y + marginSetting.height + marginRow.height + 1)
-        const reloaded = editWin._readText(probe.openPath)
+        const reloaded = probe.readFixture(probe.openPath)
         MotionPolicy.debugForceOn = true
         editWin._setText(reloaded.text, probe.openPath)
         const input = probe.item("textEditorInput")
@@ -631,9 +825,9 @@ Item {
         // a dead undo step behind.
         input.cursorPosition = editWin.lineEndAt(0)
         const noopText = input.text
-        const undoBefore = editWin._vimUndo.length
+        const undoBefore = editWin._undoStack.length
         editWin.vimKey("D")
-        kv("vim.noDeadUndo", editWin._vimUndo.length === undoBefore
+        kv("vim.noDeadUndo", editWin._undoStack.length === undoBefore
           && input.text === noopText)
         input.cursorPosition = 0
         editWin.vimKey("v")
@@ -661,20 +855,21 @@ Item {
         kv("vim.visualLine.cursorLine", editWin.cursorLine)
         editWin.vimKey("Escape")
         editWin._persistUndoNow()
-        const persistedHistory = editWin._readUndoHistory(probe.openPath)
+        const persistedHistory = editWin._readUndoHistory(probe.openPath, input.text)
         kv("vim.undo.persisted", persistedHistory.undo.length > 0
           || persistedHistory.redo.length > 0)
         kv("vim.redo.persisted", persistedHistory.redo.length > 0)
-        kv("vim.undo.limit", editWin.vimUndoLimit)
+        kv("vim.undo.limit", editWin.undoLimit)
         // Reopening the same path is the restart path: the editor text is
-        // rebuilt from disk and the stacks come back from shell state.
-        const reopen = editWin._readText(probe.openPath)
+        // rebuilt from disk and the stacks come back from the editor journal.
+        editWin._historyFiles = null
+        const reopen = probe.readFixture(probe.openPath)
         editWin._setText(reopen.text, probe.openPath)
-        kv("vim.undo.reloaded", editWin._vimUndo.length + editWin._vimRedo.length > 0)
+        kv("vim.undo.reloaded", editWin._undoStack.length + editWin._redoStack.length > 0)
         kv("vim.undo.reloadText", input.text === reopen.text)
-        editWin.setVimUndoLimit(1)
-        kv("vim.undo.capped", editWin._vimUndo.length <= 1)
-        editWin.setVimUndoLimit(50)
+        editWin.setUndoLimit(1)
+        kv("vim.undo.capped", editWin._undoStack.length <= 1)
+        editWin.setUndoLimit(50)
         input.cursorPosition = 1
         editWin.vimKey("i")
         kv("vim.insert.mode", editWin.vimState.mode)
@@ -717,7 +912,7 @@ Item {
 
       if (probe.phase === 5) {
         probe.phase = 6
-        const reloaded = editWin._readText(probe.openPath)
+        const reloaded = probe.readFixture(probe.openPath)
         editWin._setText(reloaded.text, probe.openPath)
         const input = probe.item("textEditorInput")
         input.text = input.text + "delta\n"
@@ -844,6 +1039,182 @@ Item {
         return
       }
 
+      if (probe.phase === 9) {
+        if (editWin._statsStale && ++probe.analysisWaits < 20) {
+          stepTimer.start()
+          return
+        }
+        kv("large.flushed", !editWin._statsStale && editWin.wordCount === probe.largeWords)
+        const path = Quickshell.env("TEXT_EDITOR_TEST_VIRTUAL")
+        TextEditorApp.visible = true
+        editWin.showLineNumbers = false
+        MotionPolicy.debugForceOn = true
+        probe.phase = 21
+        editWin.openFile(path)
+        return
+      }
+
+      if (probe.phase === 10) {
+        kv("virtual.fadeMoved", probe.item("textEditorContentVeil").opacity < probe.fadeStart)
+        const input = probe.item("textEditorInput")
+        const view = probe.item("textEditorView")
+        const at = input.cursorPosition
+        const cell = input.positionToRectangle(at)
+        kv("virtual.reveal", editWin.cursorLine === 14500 && input._start > 0
+          && cell.y + input.y >= view.contentY
+          && cell.y + input.y < view.contentY + view.height
+          && input.getText(at, at + 9) === "Row 14500")
+        input.select(0, at + 9)
+        kv("virtual.selection", input.selectionStart === 0 && input.selectedText.endsWith("Row 14500"))
+        input.deselect()
+        input.insert(at, "é😀\n")
+        kv("virtual.edit", editWin.dirty && editWin.lineCount === 16002
+          && input.getText(at, at + 4) === "é😀\n")
+        probe.phase = 15
+        Qt.callLater(probe.step)
+        return
+      }
+
+      if (probe.phase === 15) {
+        const input = probe.item("textEditorInput")
+        const at = Model.offsetForLineStarts(editWin._lineStarts, 14500)
+        kv("virtual.diffBeforeAnalysis", editWin._statsStale
+          && Model.diffRunMark(editWin._largeDiffRuns, 14499) === "added")
+        kv("virtual.diffSlidesIn", probe.largeDiffArrivedSliding)
+        const runs = editWin._largeDiffRuns
+        input.insert(at + 3, "!")
+        kv("virtual.diffDuringTyping", editWin._statsStale && editWin._largeDiffRuns === runs
+          && editWin._pendingDiffRuns === null)
+        editWin.undo()
+        editWin.undo()
+        kv("virtual.undo", !editWin.dirty && editWin.lineCount === 16001
+          && input.getText(at, at + 9) === "Row 14500")
+        probe.phase = 16
+        Qt.callLater(probe.step)
+        return
+      }
+
+      if (probe.phase === 16) {
+        const input = probe.item("textEditorInput")
+        const at = Model.offsetForLineStarts(editWin._lineStarts, 14500)
+        kv("virtual.diffUndo", editWin._statsStale && editWin._largeDiffRuns.length === 0)
+        editWin.redo()
+        kv("virtual.redo", editWin.dirty && input.getText(at, at + 4) === "é😀\n")
+        probe.phase = 11
+        probe.analysisWaits = 0
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 11) {
+        if (editWin._statsStale && ++probe.analysisWaits < 20) {
+          stepTimer.start()
+          return
+        }
+        kv("virtual.diff", !editWin._statsStale
+          && Model.diffRunMark(editWin._largeDiffRuns, 14499) === "added")
+        kv("virtual.diffWhenNumbersOff", !probe.item("textEditorLineNumbers").visible
+          && probe.item("textEditorDiffBars").visible && probe.item("textEditorGutter").width === 10)
+        editWin._stepDiffSlide(1)
+        const view = probe.item("textEditorView")
+        const line = editWin.cursorLine - 3
+        editWin._setLargeDiffRuns([[0, editWin.lineCount, "modified"]])
+        const slide = editWin._largeDiffSlides[line]
+        kv("virtual.diffBounded", Object.keys(editWin._largeDiffSlides).length > 0
+          && Object.keys(editWin._largeDiffSlides).length <= Math.ceil(view.height / editWin.editorLineHeight) + 2)
+        editWin._stepDiffSlide(0.04)
+        kv("virtual.diffMoves", slide !== undefined && slide.enter > 0 && slide.enter < 1)
+        let barX = -8
+        editWin._paintDiffBar({ fillRect: x => { barX = x } }, "modified", 0, 10, 0.25)
+        kv("virtual.diffVisibleEarly", barX + 3 > 0 && barX < 1)
+        editWin._stepDiffSlide(1)
+        editWin._setLargeDiffRuns([])
+        kv("virtual.diffSlidesOut", editWin._largeDiffSlides[line]?.exit === 1)
+        MotionPolicy.debugForceOn = false
+        editWin._stepDiffSlide()
+        kv("virtual.diffMotionOff", !editWin.diffSlide.running
+          && Object.keys(editWin._largeDiffSlides).length === 0)
+        editWin.toggleLineNumbers()
+        const path = Quickshell.env("TEXT_EDITOR_TEST_SAVE") + ".large"
+        const snapshot = editWin._documentText()
+        kv("virtual.save", editWin.saveTo(path) && !editWin.dirty
+          && probe.readFixture(path).text === snapshot)
+        const tab = editWin.activeTabIndex
+        editWin.newDocument()
+        editWin._activateTab(tab)
+        kv("virtual.switch", editWin._useVirtualEditor && !editWin.dirty
+          && editWin._documentText() === snapshot)
+        editWin.newDocument()
+        const input = probe.item("textEditorInput")
+        input.text = "A short Vim line\n".repeat(160)
+        editWin.highlightCurrentLine = true
+        editWin.setVimScrolloff(3)
+        editWin._enableVim()
+        MotionPolicy.debugForceOn = true
+        editWin.chromeReady = true
+        input.cursorPosition = editWin.lineStartAt(750)
+        probe.phase = 12
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 12) {
+        probe.parkAtScrolloff(true)
+        editWin.vimKey("j")
+        probe.phase = 13
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 13) {
+        const passed = probe.sampleScrolloff(1)
+        if (passed !== null) {
+          probe.kv("scrolloff.down", passed)
+          probe.parkAtScrolloff(false)
+          editWin.vimKey("k")
+          probe.phase = 14
+        }
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 14) {
+        const passed = probe.sampleScrolloff(-1)
+        if (passed === null) {
+          stepTimer.start()
+          return
+        }
+        probe.kv("scrolloff.up", passed)
+        MotionPolicy.debugForceOn = false
+        probe.startSharedHistory()
+        return
+      }
+
+      if (probe.phase === 8) {
+        probe.phase = 9
+        // A large document cannot afford the whole analysis inside every
+        // keystroke: the line index is refreshed at once, and the counters
+        // wait for the flush a typing pause would trigger.
+        const input = probe.item("textEditorInput")
+        const rows = []
+        for (let i = 0; i < 12000; i++) rows.push("line " + i + " with words")
+        editWin.newDocument()
+        input.text = rows.join("\n")
+        kv("large.lines", editWin._lineStarts.length)
+        kv("large.indexFresh", editWin._lineStarts.length === 12000)
+        kv("large.deferred", editWin._statsStale)
+        const before = editWin.wordCount
+        input.insert(0, "extra ")
+        kv("large.heldBack", editWin._statsStale && editWin.wordCount === before)
+        // Let the first worker result race a newer edit. Only the result
+        // for the latest revision may update the status bar.
+        editWin._flushDocumentStats()
+        input.insert(0, "another\n")
+        probe.largeWords = Model.countWords(input.text)
+        kv("large.linesAfterEdit", editWin.lineCount)
+        stepTimer.start()
+        return
+      }
       if (probe.phase === 7) {
         probe.phase = 8
         const input = probe.item("textEditorInput")
@@ -898,9 +1269,60 @@ Item {
     console.log("##DONE##")
   }
 
+  function readFixture(path) {
+    fixtureReader.path = ""
+    fixtureReader.path = path
+    const ok = fixtureReader.waitForJob()
+    return { ok: ok, text: ok ? fixtureReader.text() : "" }
+  }
+
+  FileView {
+    id: fixtureReader
+    printErrors: false
+  }
+
+  Connections {
+    target: editWin
+    function on_LargeDiffSlidesChanged() {
+      if (probe.phase === 15 && editWin._largeDiffRuns.length > 0
+          && Object.values(editWin._largeDiffSlides).some(bar => bar.enter === 0)) {
+        probe.largeDiffArrivedSliding = true
+      }
+    }
+
+    function onFileOpened(path) {
+      if (probe.phase === 20) {
+        probe.phase = 2
+        probe.fadeStart = probe.item("textEditorContentVeil")?.opacity ?? -1
+        MotionPolicy.debugForceOn = false
+        probe.kv("open.path", path)
+        probe.kv("status.pathText", probe.item("textEditorPath")?.text ?? "")
+        probe.kv("status.pathWide", (probe.item("textEditorPath")?.width ?? 0) > 360)
+        probe.kv("open.lines", editWin.lineCount)
+        probe.kv("open.words", editWin.wordCount)
+        probe.kv("open.dirty", editWin.dirty)
+        probe.kv("open.length", probe.item("textEditorInput").text.length)
+        probe.kv("open.bytes", editWin.documentBytes)
+        probe.kv("save.disabledClean", !probe.item("textEditorSaveButton").enabled)
+        stepTimer.start()
+      } else if (probe.phase === 21) {
+        probe.phase = 10
+        const input = probe.item("textEditorInput")
+        probe.fadeStart = probe.item("textEditorContentVeil")?.opacity ?? -1
+        probe.kv("virtual.fadeStart", probe.fadeStart > 0.9)
+        probe.kv("virtual.open", editWin._useVirtualEditor)
+        probe.kv("virtual.lines", editWin.lineCount)
+        probe.kv("virtual.bounded", input._end < input.length / 8)
+        editWin.gotoQuery = "14500"
+        editWin.goToLine()
+        stepTimer.start()
+      }
+    }
+  }
+
   Timer {
     id: stepTimer
-    interval: 130
+    interval: probe.phase === 13 || probe.phase === 14 ? 16 : (probe.phase === 12 ? 220 : 130)
     repeat: false
     onTriggered: probe.step()
   }

@@ -34,7 +34,6 @@ Item {
     asynchronous: true
     active: root._started
     Component.onCompleted: setSource(Qt.resolvedUrl("TextEditorWindow.qml"), { controller: root })
-    onLoaded: root.window.acceptPendingRequest()
     onStatusChanged: {
       if (status === Loader.Error) Qt.callLater(TextEditorApp.windowFailed, root)
     }

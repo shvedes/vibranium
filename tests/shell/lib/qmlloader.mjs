@@ -23,6 +23,9 @@
 import vm from 'node:vm'
 import fs from 'node:fs'
 import path from 'node:path'
+import { createRequire } from 'node:module'
+
+const require = createRequire(import.meta.url)
 
 // `Quickshell.env(name)` is the QML-side environment read. Scripts may also
 // poke `Quickshell.envPath`/`Quickshell.dataPath`; a probe file that wants
@@ -58,6 +61,7 @@ const IMPORT_RE = /^[ \t]*\.import\s+["']([^"']+)["']\s+as\s+([A-Za-z_$][\w$]*)\
 export function loadLib(file) {
   const abs = path.resolve(file)
   if (cache.has(abs)) return cache.get(abs)
+  if (path.extname(abs) === '.mjs') return require(abs)
 
   let src = fs.readFileSync(abs, 'utf8')
   src = src.replace(/^[ \t]*\.pragma\s+library\s*;?\s*$/gm, '')
