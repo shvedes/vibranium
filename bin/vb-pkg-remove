@@ -331,7 +331,7 @@ _load_core_packages() {
 	done
 
 	if [[ "${CHASSIS_TYPE:-}" != vm ]]; then
-		CORE_PKGS+=(bluez bluez-utils bluetui hyprsunset ddcutil wireless-regdb)
+		CORE_PKGS+=(bluez bluez-utils bluetui ddcutil wireless-regdb)
 	fi
 }
 

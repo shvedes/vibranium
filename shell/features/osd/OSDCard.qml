@@ -141,10 +141,7 @@ Card {
           origin.x: barText.width / 2
           xScale: root.mirrored ? -1 : 1
         }
-        // When brightness is negative (gamma dimming) the background is dim red but the
-        // filled part must still show progress. Map -90..0 to 10..100 so bar never looks empty;
-        // use 100 + value (e.g. -30 -> 70% fill) so deeper dim = less fill.
-        value: OSD.kind === "brightness" && OSD.value < 0 ? Math.max(0, 100 + OSD.value) : (OSD.muted ? 0 : OSD.value)
+        value: OSD.muted ? 0 : OSD.value
         dimWhenEmpty: false
         // A payload that starts this flash is placed, not swept to: the card
         // fades in already at the level the keypress produced. A repeat press
@@ -153,7 +150,7 @@ Card {
         glideMs: OSD.fillSnap ? 0 : 150
         fillColor: OSD.muted ? Ui.solid("red") : Theme.color("accent")
         animationsEnabled: OSD.animationsEnabled
-        color: OSD.kind === "brightness" && OSD.value < 0 ? Ui.tint("red", 0.18) : Theme.color("background_2")
+        color: Theme.color("background_2")
       }
 
     }
@@ -235,8 +232,6 @@ Card {
           // the thin 6px text variant while keeping the card low, and the
           // Row centers it vertically with the Icon. The width consumes
           // the remaining card width so the bar feels span-wide.
-          // When brightness is negative, background (not fill) is dim red (0.18) but fill
-          // still shows (100 + value, e.g. -30 -> 70%).
           width: parent.width - iconBoxPlain.width - parent.spacing
           height: 20
           anchors.verticalCenter: parent.verticalCenter
@@ -246,14 +241,14 @@ Card {
             origin.x: barPlain.width / 2
             xScale: root.mirrored ? -1 : 1
           }
-          value: OSD.kind === "brightness" && OSD.value < 0 ? Math.max(0, 100 + OSD.value) : (OSD.muted ? 0 : OSD.value)
+          value: OSD.muted ? 0 : OSD.value
           dimWhenEmpty: false
           // Placed at the level, not swept to it: see the thin bar above and
           // OSD.fillSnap.
           glideMs: OSD.fillSnap ? 0 : 150
           fillColor: OSD.muted ? Ui.solid("red") : Theme.color("accent")
           animationsEnabled: OSD.animationsEnabled
-          color: OSD.kind === "brightness" && OSD.value < 0 ? Ui.tint("red", 0.18) : Theme.color("background_2")
+          color: Theme.color("background_2")
         }
       }
 

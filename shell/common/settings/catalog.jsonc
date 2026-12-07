@@ -1448,7 +1448,42 @@
             "label": "Night Light",
             "icon": "night-light",
             "showItemCount": true,
-            "items": [],
+            "items": [
+                {
+                    "type": "group",
+                    "id": "nightLightDayProfile",
+                    "label": "Day profile",
+                    "sub": "Window start, temperature and gamma",
+                    "icon": "sun",
+                    "after": "shell.nightLight.schedule.enabled",
+                    "showIf": {
+                        "key": "shell.nightLight.schedule.enabled",
+                        "eq": true
+                    },
+                    "children": [
+                        "shell.nightLight.schedule.dayStart",
+                        "shell.nightLight.schedule.dayTemperature",
+                        "shell.nightLight.schedule.dayGamma"
+                    ]
+                },
+                {
+                    "type": "group",
+                    "id": "nightLightNightProfile",
+                    "label": "Night profile",
+                    "sub": "Window start, temperature and gamma",
+                    "icon": "moon",
+                    "after": "shell.nightLight.schedule.enabled",
+                    "showIf": {
+                        "key": "shell.nightLight.schedule.enabled",
+                        "eq": true
+                    },
+                    "children": [
+                        "shell.nightLight.schedule.nightStart",
+                        "shell.nightLight.schedule.nightTemperature",
+                        "shell.nightLight.schedule.nightGamma"
+                    ]
+                }
+            ],
             "options": [
                 {
                     "key": "shell.nightLight.enabled",
@@ -1461,23 +1496,178 @@
                     }
                 },
                 {
-                    "key": "shell.statusbar.nightLightTemperature",
+                    "key": "shell.nightLight.temperature",
                     "type": "int",
-                    "default": 6000,
+                    "default": 3000,
                     "range": {
-                        "min": 2000,
+                        "min": 1000,
                         "max": 20000
                     },
                     "step": 100,
                     "unit": " K",
                     "label": "Temperature",
-                    "sub": "Night light temperature in Kelvin",
+                    "sub": "Colour temperature of the filter in Kelvin",
+                    "desc": "Lower values are warmer. The manual temperature applies\nwhile the schedule is off.",
                     "showIf": [
                         {
                             "key": "shell.nightLight.enabled",
                             "eq": true
+                        },
+                        {
+                            "key": "shell.nightLight.schedule.enabled",
+                            "eq": false
                         }
                     ],
+                    "requires": {
+                        "chassis": "!vm"
+                    }
+                },
+                {
+                    "key": "shell.nightLight.gamma",
+                    "type": "int",
+                    "default": 100,
+                    "range": {
+                        "min": 0,
+                        "max": 200
+                    },
+                    "step": 5,
+                    "unit": "%",
+                    "label": "Gamma",
+                    "sub": "Channel scale applied with the filter",
+                    "desc": "100% leaves the colour channels untouched. Values\nbelow 100 dim the display further, above 100 brighten it.",
+                    "showIf": [
+                        {
+                            "key": "shell.nightLight.enabled",
+                            "eq": true
+                        },
+                        {
+                            "key": "shell.nightLight.schedule.enabled",
+                            "eq": false
+                        }
+                    ],
+                    "requires": {
+                        "chassis": "!vm"
+                    }
+                },
+                {
+                    "key": "shell.nightLight.step",
+                    "type": "int",
+                    "default": 100,
+                    "range": {
+                        "min": 50,
+                        "max": 1000
+                    },
+                    "step": 50,
+                    "unit": " K",
+                    "label": "Adjustment step",
+                    "sub": "Temperature change per wheel notch",
+                    "disabledIf": {
+                        "key": "shell.nightLight.enabled",
+                        "eq": true
+                    },
+                    "requires": {
+                        "chassis": "!vm"
+                    }
+                },
+                {
+                    "key": "shell.nightLight.schedule.enabled",
+                    "type": "bool",
+                    "default": false,
+                    "label": "Schedule",
+                    "sub": "Switch profiles automatically",
+                    "desc": "The day profile runs from its start time until the\nnight profile starts, and the night profile covers the rest of the\nday.",
+                    "showIf": {
+                        "key": "shell.nightLight.enabled",
+                        "eq": true
+                    },
+                    "requires": {
+                        "chassis": "!vm"
+                    }
+                },
+                {
+                    "key": "shell.nightLight.schedule.dayStart",
+                    "type": "string",
+                    "default": "07:00",
+                    "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                    "patternHint": "expected HH:MM",
+                    "label": "Day starts",
+                    "sub": "Start of the day window",
+                    "requires": {
+                        "chassis": "!vm"
+                    }
+                },
+                {
+                    "key": "shell.nightLight.schedule.dayTemperature",
+                    "type": "int",
+                    "default": 6500,
+                    "range": {
+                        "min": 1000,
+                        "max": 20000
+                    },
+                    "step": 100,
+                    "unit": " K",
+                    "label": "Day temperature",
+                    "sub": "Temperature of the day profile",
+                    "requires": {
+                        "chassis": "!vm"
+                    }
+                },
+                {
+                    "key": "shell.nightLight.schedule.dayGamma",
+                    "type": "int",
+                    "default": 100,
+                    "range": {
+                        "min": 0,
+                        "max": 200
+                    },
+                    "step": 5,
+                    "unit": "%",
+                    "label": "Day gamma",
+                    "sub": "Gamma of the day profile",
+                    "requires": {
+                        "chassis": "!vm"
+                    }
+                },
+                {
+                    "key": "shell.nightLight.schedule.nightStart",
+                    "type": "string",
+                    "default": "19:00",
+                    "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                    "patternHint": "expected HH:MM",
+                    "label": "Night starts",
+                    "sub": "Start of the night window",
+                    "requires": {
+                        "chassis": "!vm"
+                    }
+                },
+                {
+                    "key": "shell.nightLight.schedule.nightTemperature",
+                    "type": "int",
+                    "default": 3000,
+                    "range": {
+                        "min": 1000,
+                        "max": 20000
+                    },
+                    "step": 100,
+                    "unit": " K",
+                    "label": "Night temperature",
+                    "sub": "Temperature of the night profile",
+                    "requires": {
+                        "chassis": "!vm"
+                    }
+                },
+                {
+                    "key": "shell.nightLight.schedule.nightGamma",
+                    "type": "int",
+                    "default": 100,
+                    "range": {
+                        "min": 0,
+                        "max": 200
+                    },
+                    "step": 5,
+                    "unit": "%",
+                    "label": "Night gamma",
+                    "sub": "Gamma of the night profile",
                     "requires": {
                         "chassis": "!vm"
                     }

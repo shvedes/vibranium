@@ -1,0 +1,100 @@
+#!/bin/bash
+
+# Build wshift (github.com/shvedes/wshift) from source and install it with its
+# own user unit. Vibranium drives the tool over its control socket, so nothing
+# here touches the daemon: systemd starts the unit.
+
+source vb-lib-cli
+
+SELF="${0##*/}"
+SRC_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/wshift/src"
+BIN_DIR="$HOME/.local/bin"
+UNIT_FILE="$HOME/.local/share/systemd/user/wshift.service"
+REPO="https://github.com/shvedes/wshift"
+FORCE=false
+
+usage() {
+  shcat << EOF
+Usage: $SELF [OPTIONS]
+
+Build wshift and install it with its user unit.
+
+Options:
+  -f, --force     Rebuild even when wshift is already installed
+  -v, --verbose   Enable verbose output
+  -h, --help      Show this help and exit
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -f | --force)
+      FORCE=true
+      shift
+      ;;
+    -v | --verbose)
+      export VERBOSE=true
+      shift
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      log Error "unknown option: $1"
+      log Error "Try '$SELF --help' for more information"
+      exit 1
+      ;;
+  esac
+done
+
+if [[ "${CHASSIS_TYPE:-}" == vm ]]; then
+  log Error "Not available in a VM"
+  exit 1
+fi
+
+if [[ -x "$BIN_DIR/wshift" && -f "$UNIT_FILE" && $FORCE == false ]]; then
+  log Info "wshift is already installed: $BIN_DIR/wshift"
+  exit 0
+fi
+
+for dep in git make g++; do
+  if ! command -v "$dep" > /dev/null; then
+    log Error "Missing build dependency: $dep"
+    log Error "Install base-devel and git, then re-run $SELF"
+    exit 1
+  fi
+done
+
+# A release tarball is not published, so the build runs from the checkout.
+# The clone is shallow: only the working tree is needed to compile.
+mkdir -p "${SRC_DIR%/*}"
+if [[ -d "$SRC_DIR/.git" ]]; then
+  log Info "Updating wshift sources"
+  git -C "$SRC_DIR" pull --ff-only --depth 1 > /dev/null || {
+    log Error "Could not update $SRC_DIR"
+    exit 1
+  }
+else
+  rm -rf "$SRC_DIR"
+  log Info "Cloning $REPO"
+  git clone --depth 1 "$REPO" "$SRC_DIR" > /dev/null || {
+    log Error "Could not clone $REPO"
+    exit 1
+  }
+fi
+
+log Info "Installing wshift"
+if ! make -C "$SRC_DIR" PREFIX="$HOME/.local" install; then
+  log Error "wshift failed to build or install"
+  log Error "Check that json-c and wayland are installed"
+  exit 1
+fi
+
+if [[ ! -x "$BIN_DIR/wshift" || ! -f "$UNIT_FILE" ]]; then
+  log Error "wshift installed an unexpected layout"
+  exit 1
+fi
+
+log Info "Installed wshift: $BIN_DIR/wshift"
+log Info "Installed the wshift user unit: $UNIT_FILE"

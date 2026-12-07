@@ -3497,6 +3497,13 @@ Item {
       onCommit: text => { if (stageEditor.ownsRow()) row.commitEditor(text) }
       onInvalid: msg => row.showEditorError(msg)
       onRecovered: row.clearEditorError()
+      // A stepped picker is a live edit: persist each step so the daemon and
+      // any preview bound to the setting follow a held key, instead of
+      // waiting for Enter to commit the field. Flow stages stay staged.
+      onStepped: value => {
+        if (!stageEditor.ownsRow() || row.isFlow) return
+        Menu.setValue(itm, value)
+      }
       onEscaped: { if (stageEditor.ownsRow() && !row.backFlow()) row.collapse() }
       // The shared field reports Backspace on empty copy. In a wizard that
       // is the previous stage; at stage zero it closes the dropdown.

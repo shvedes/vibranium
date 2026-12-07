@@ -293,13 +293,115 @@ Singleton {
     return root.privacyPositions.indexOf(v) >= 0 ? v : "top-right"
   }
 
-  // --- night light temperature (shell.statusbar.nightLightTemperature) ---
-  // The temperature hyprsunset applies. The schema owns validation
-  // (2000..20000 K inclusive, step 100); a malformed persisted value falls
+  // --- night light (shell.nightLight.*) ---
+  // The filter state lives in wshift, outside the shell, so these projections
+  // carry the settings-side intent that the convergence in _commit pushes into
+  // the daemon. The schema owns validation; a malformed persisted value falls
   // back to the schema default here.
-  readonly property int nightLightTemperature: {
-        const v = root.value("shell.statusbar.nightLightTemperature")
-    return typeof v === "number" && v >= 2000 && v <= 20000 ? Math.round(v) : 6000
+  readonly property bool nightLightEnabled: root.value("shell.nightLight.enabled") === true
+
+  // Kelvin bounds match the daemon's own range (1000..20000), so a value this
+  // store accepts is never refused on the way through the socket.
+  function _kelvin(v, fallback) {
+    return typeof v === "number" && v >= 1000 && v <= 20000 ? Math.round(v) : fallback
+  }
+  function _gamma(v, fallback) {
+    return typeof v === "number" && v >= 0 && v <= 200 ? Math.round(v) : fallback
+  }
+  // HH:MM, the one shape the daemon parses for a profile window.
+  function _clock(v, fallback) {
+    return typeof v === "string" && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v) ? v : fallback
+  }
+
+  readonly property int nightLightTemperature: root._kelvin(root.value("shell.nightLight.temperature"), 3000)
+  readonly property int nightLightGamma: root._gamma(root.value("shell.nightLight.gamma"), 100)
+  readonly property int nightLightStep: {
+    const v = root.value("shell.nightLight.step")
+    return typeof v === "number" && v >= 50 && v <= 1000 ? Math.round(v) : 100
+  }
+  readonly property bool nightLightSchedule: root.value("shell.nightLight.schedule.enabled") === true
+  readonly property string nightLightDayStart: root._clock(root.value("shell.nightLight.schedule.dayStart"), "07:00")
+  readonly property string nightLightNightStart: root._clock(root.value("shell.nightLight.schedule.nightStart"), "19:00")
+  readonly property int nightLightDayTemperature: root._kelvin(root.value("shell.nightLight.schedule.dayTemperature"), 6500)
+  readonly property int nightLightNightTemperature: root._kelvin(root.value("shell.nightLight.schedule.nightTemperature"), 3000)
+  readonly property int nightLightDayGamma: root._gamma(root.value("shell.nightLight.schedule.dayGamma"), 100)
+  readonly property int nightLightNightGamma: root._gamma(root.value("shell.nightLight.schedule.nightGamma"), 100)
+
+  // One convergence request for the whole night-light namespace, built from
+  // the committed values so a burst of slider writes sends one packet per
+  // flush rather than one per tick. The daemon owns the fade, the schedule
+  // clock and the config file; this store never writes wshift's config and
+  // never runs its CLI.
+  function _nightLightRequest() {
+    return {
+      cmd: "nightlight",
+      enabled: root.nightLightEnabled,
+      temperature: root.nightLightTemperature,
+      gamma: root.nightLightGamma,
+      schedule: {
+        enabled: root.nightLightSchedule,
+        dayStart: root.nightLightDayStart,
+        nightStart: root.nightLightNightStart,
+        dayTemperature: root.nightLightDayTemperature,
+        nightTemperature: root.nightLightNightTemperature,
+        dayGamma: root.nightLightDayGamma,
+        nightGamma: root.nightLightNightGamma
+      }
+    }
+  }
+
+  // The convergence is one owned child, not a queued shell command: the reply
+  // is read back so a refusal (a blocked CTM client, a dead daemon) is
+  // reported instead of silently leaving the UI out of step.
+  property string nightLightFault: ""
+  property bool _nightLightPending: false
+  property var _nightLightNext: null
+
+  function _applyNightLight() {
+    // A write landed mid-request: keep only the newest snapshot, so a dragged
+    // slider sends one trailing packet instead of a backlog of stale ones.
+    if (root._nightLightPending) {
+      root._nightLightNext = root._nightLightRequest()
+      return
+    }
+    const request = root._nightLightRequest()
+    root._nightLightPending = true
+    root._nightLightProc = nightLightComponent.createObject(root, {
+      command: ["vb-core-shift", JSON.stringify(request)]
+    })
+    if (root._nightLightProc === null) {
+      root._nightLightSettle(127, "could not start vb-core-shift")
+      return
+    }
+    const proc = root._nightLightProc
+    proc.exited.connect(code => {
+      // The watchdog may have retired this request and started the next one;
+      // a late exit of the retired child must not settle the new request.
+      if (root._nightLightProc !== proc) return
+      root._nightLightSettle(code, String(proc.stderr.text || "").trim())
+    })
+    root._nightLightProc.running = true
+    // A missing executable never reports an exit, so the watchdog is the only
+    // thing that clears the request in that case. The client gives up after
+    // two seconds; a second of slack lets it write its own error first.
+    nightLightWatch.restart()
+  }
+
+  // One terminal transition per request: clear the pending flag, report the
+  // refusal, release the child, then send the coalesced follow-up if any.
+  function _nightLightSettle(code, error) {
+    nightLightWatch.stop()
+    const proc = root._nightLightProc
+    root._nightLightProc = null
+    if (proc !== null) {
+      proc.running = false
+      proc.destroy()
+    }
+    if (!root._nightLightPending) return
+    root._nightLightPending = false
+    root.nightLightFault = code === 0 ? "" : (error !== "" ? error : "wshift refused the request")
+    if (code !== 0) Log.at("settings").warn("night light: " + root.nightLightFault)
+    if (root._nightLightNext !== null) root._applyNightLight()
   }
 
   // Schema-managed key: read the shard-backed option, not the raw map. The
@@ -636,17 +738,12 @@ Singleton {
     root._scheduleRevBump()
 
     if (hook !== "") root._pendingHooks.push(hook)
-    // Night light lives in hyprsunset, outside the shell. Both keys must
-    // converge the unit from EVERY write path: the bar indicator is optional
-    // and absent when hidden or disabled, which left the settings toggle and
-    // the temperature slider inert. Queue the converge on the flush so the
-    // script reads the value already on disk and cannot echo a stale write
-    // back through IPC.
-    if (key === "shell.nightLight.enabled" && typeof v === "boolean")
-      root._pendingHooks.push("vb-cmd-nightshift --set-active " + (v ? "1" : "0"))
-    if (key === "shell.statusbar.nightLightTemperature"
-      && typeof v === "number" && v >= 2000 && v <= 20000)
-      root._pendingHooks.push("vb-cmd-nightshift --set " + v)
+    // Night light lives in wshift, outside the shell. Every key of that
+    // namespace must converge the daemon from EVERY write path: the bar
+    // indicator is optional and absent when hidden or disabled, which left the
+    // settings rows inert. The request is built at flush time from the
+    // committed values, so a burst of writes sends one packet.
+    if (key.indexOf("shell.nightLight.") === 0) root._pendingNightLight = true
     root._scheduleFlush()
   }
 
@@ -976,6 +1073,30 @@ Singleton {
       const hooks = root._pendingHooks.splice(0, root._pendingHooks.length)
       for (let h = 0; h < hooks.length; h++) root.runHook(hooks[h])
     }
+
+    if (root._pendingNightLight) {
+      root._pendingNightLight = false
+      root._applyNightLight()
+    }
+  }
+
+  property bool _pendingNightLight: false
+  property var _nightLightProc: null
+
+  Component {
+    id: nightLightComponent
+
+    Process {
+      stdout: StdioCollector {}
+      stderr: StdioCollector {}
+    }
+  }
+
+  Timer {
+    id: nightLightWatch
+    interval: 3000
+    repeat: false
+    onTriggered: root._nightLightSettle(124, "wshift did not answer")
   }
 
   function runHook(cmd) {

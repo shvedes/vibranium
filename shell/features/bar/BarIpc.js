@@ -103,7 +103,13 @@ function optionKeys(id, table) {
   return Array.isArray(keys) ? keys.slice() : []
 }
 
-function settingKey(id, suffix) { return "shell.statusbar." + id + suffix }
+// Night light keeps its state in its own namespace (the daemon owns the
+// filter, the store owns the intent), so its one exposed knob is remapped
+// instead of living under the statusbar prefix with the other modules.
+function settingKey(id, suffix) {
+  if (id === "nightLight" && suffix === "Temperature") return "shell.nightLight.temperature"
+  return "shell.statusbar." + id + suffix
+}
 
 // The trigger names are a fixed allowlist: no dynamic method/property string
 // is ever built from a caller's word.

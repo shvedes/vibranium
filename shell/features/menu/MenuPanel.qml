@@ -4192,6 +4192,40 @@ Rectangle {
     if (row && row.hasStepper) row.stepBy(direction)
   }
 
+  // Holding +/- steps while the key stays down. The window's own key
+  // auto-repeat is swallowed in the step route below and this one timer owns
+  // the cadence, so the same hold behaves the same on every compositor and
+  // the value moves while the key is down rather than in one jump on release.
+  property int _stepDirection: 0
+
+  Timer {
+    id: stepHoldDelay
+
+    interval: 320
+    repeat: false
+    onTriggered: stepHoldRepeat.start()
+  }
+
+  Timer {
+    id: stepHoldRepeat
+
+    interval: 50
+    repeat: true
+    onTriggered: if (panel._stepDirection !== 0) panel.stepCurrent(panel._stepDirection)
+  }
+
+  function beginStepHold(direction) {
+    panel._stepDirection = direction
+    stepHoldDelay.restart()
+    stepHoldRepeat.stop()
+  }
+
+  function endStepHold() {
+    panel._stepDirection = 0
+    stepHoldDelay.stop()
+    stepHoldRepeat.stop()
+  }
+
   function moveSelection(direction, autoRepeat) {
     if (panel.gridMode) {
       panel.moveGridCell(direction)
@@ -5272,6 +5306,9 @@ Rectangle {
     }
     const r = MenuLib.keyRoute(panel.keyRouteCtx(event))
     if (r === null) return
+    // Any other key ends a held +/- before it is dispatched: a hold must not
+    // keep stepping behind navigation or a commit.
+    if (r.name !== "step" && panel._stepDirection !== 0) panel.endStepHold()
     const arg = r.arg
     switch (r.name) {
       case "info":
@@ -5314,7 +5351,13 @@ Rectangle {
         panel.moveSelection(arg, event.isAutoRepeat === true)
         break
       case "step":
+        // One step per physical press; the two timers above repeat it while
+        // the key is down. Compositor auto-repeat is swallowed so it cannot
+        // double the cadence on platforms that deliver it.
+        event.accepted = true
+        if (event.isAutoRepeat === true) return
         panel.stepCurrent(arg)
+        panel.beginStepHold(arg)
         break
       // An open dropdown takes the side arrow first; a numeric row
       // behind it steps.
@@ -5378,6 +5421,22 @@ Rectangle {
   }
 
   Keys.onPressed: event => panel.handleKey(event)
+
+  Keys.onReleased: event => {
+    const name = panel._keyNames[event.key] || ""
+    if (name === "plus" || name === "equal" || name === "minus" || name === "underscore") {
+      panel.endStepHold()
+      event.accepted = true
+    }
+  }
+
+  onActiveFocusChanged: if (!activeFocus) panel.endStepHold()
+
+  Connections {
+    target: Menu
+
+    function onOpenChanged() { if (!Menu.open) panel.endStepHold() }
+  }
 
   // Focus glue - editor rows always win; otherwise delegate to
   // PanelFocus so list/filter ownership matches other panels.

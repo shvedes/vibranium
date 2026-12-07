@@ -7,10 +7,10 @@ import qs.common
 import qs.features.bar
 
 // Night light indicator. shell.nightLight.enabled is the source of truth:
-// the settings store converges the unit on every write, and this module only
-// binds to the key - so the icon flips instantly on click, from the settings
-// menu, or from any script that toggles through --set-active. Click toggles,
-// wheel steps -i/-d; nothing else.
+// the settings store converges wshift over its control socket on every write,
+// and this module only binds to the key - so the icon flips instantly on
+// click, from the settings menu, or from any script that toggles through
+// --set-active. Click toggles, wheel steps the temperature; nothing else.
 CollapsibleSlot {
   id: root
 
@@ -54,25 +54,54 @@ CollapsibleSlot {
     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
     onWheel: event => {
       if (!root.active) return
-      Exec.shell("vb-cmd-nightshift " + (event.angleDelta.y > 0 ? "-i" : "-d"))
+      root._step(event.angleDelta.y > 0 ? 1 : -1)
     }
   }
 
+  // The temperature the filter is on now: the manual value while the
+  // schedule is off, or the profile that covers the current minute. The
+  // clock ticks at minute precision, so a day/night boundary lands in the
+  // tooltip without polling the daemon.
+  function _clockMinutes(value) {
+    const parts = String(value).split(":")
+    return Number(parts[0]) * 60 + Number(parts[1])
+  }
+
+  readonly property int tipTemperature: {
+    if (!Settings.nightLightSchedule) return Settings.nightLightTemperature
+    const now = tipClock.date.getHours() * 60 + tipClock.date.getMinutes()
+    const day = root._clockMinutes(Settings.nightLightDayStart)
+    const night = root._clockMinutes(Settings.nightLightNightStart)
+    const inDay = day <= night
+      ? (now >= day && now < night)
+      : (now >= day || now < night)
+    return inDay ? Settings.nightLightDayTemperature : Settings.nightLightNightTemperature
+  }
+
+  SystemClock {
+    id: tipClock
+
+    precision: SystemClock.Minutes
+  }
+
   barTipActive: root.shown && root.hovered
-  barTipText: root.active ? "Night Light active" : "Night Light suspended"
+  barTipText: (root.active ? "Night Light active" : "Night Light suspended")
+    + " - " + root.tipTemperature + " K"
 
   function _toggle() {
-    // Optimistic flip - the pill and icon move on frame one; the script
-    // converges the unit to the same state (idempotent --set-active) and
-    // mirrors the key back only if it drifted.
-    const next = !root.active
-    root._apply(next)
+    // Optimistic flip - the pill and icon move on frame one; setOption
+    // validates and writes the key, and the store's convergence pushes the
+    // same state to the daemon (idempotent, so a repeated click is safe).
+    Settings.setOption("shell.nightLight.enabled", !root.active)
   }
 
-  // Converge the unit to `on` and leave the key authoritative in the
-  // store. Idempotent: safe to run repeatedly from any surface.
-  function _apply(on) {
-    Exec.shell("vb-cmd-nightshift --set-active " + (on ? "1" : "0"))
+  // The wheel changes the stored temperature and leaves the daemon to the
+  // store: one write, one packet, no child process per notch. The step is the
+  // user's own step option, clamped to the daemon's Kelvin range.
+  function _step(direction) {
+    const step = Settings.nightLightStep
+    const next = Math.max(1000, Math.min(20000, Settings.nightLightTemperature + direction * step))
+    if (next === Settings.nightLightTemperature) return
+    Settings.setOption("shell.nightLight.temperature", next)
   }
-
 }

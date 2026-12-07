@@ -5,214 +5,280 @@ source vb-lib-cli
 VERBOSE=${VERBOSE:-false}
 
 SELF="${0##*/}"
-CONF="$XDG_CONFIG_HOME/hypr/hyprsunset.conf"
+SETTINGS="$XDG_CONFIG_HOME/vibranium/settings.json"
 LOCKFILE="$VIBRANIUM_RUNTIME/$SELF.lock"
 STEP=100
 
 usage() {
-  shcat << EOF
+	shcat << EOF
 Usage: $SELF [OPTIONS]
 
 Options:
-  -i, --inc, --increase  Increase temperature by STEP (or +)
-  -d, --dec, --decrease  Decrease temperature by STEP (or -)
-  -t, --toggle           Toggle night light
-  -A, --set-active 0|1   Converge night light to the given state
-                         (idempotent, safe to re-run)
-  -s, --set TEMP         Set absolute temperature (in Kelvin)
-  -n, --step N           Use step N (default is $STEP)
-  -v, --verbose          Enable verbose output
-  -h, --help             Show this help and exit
+  -i, --inc, --increase   Increase temperature by STEP (or +)
+  -d, --dec, --decrease   Decrease temperature by STEP (or -)
+  -t, --toggle            Toggle night light
+  -A, --set-active 0|1    Converge night light to the given state
+  -s, --set TEMP          Set absolute temperature (in Kelvin)
+  -g, --gamma PERCENT     Set gamma (0..200, 100 is neutral)
+  -S, --schedule on|off   Enable or disable the day/night schedule
+      --apply             Push the stored settings to wshift
+      --status            Print the daemon state
+  -n, --step N            Use step N (default is $STEP)
+  -v, --verbose           Enable verbose output
+  -h, --help              Show this help and exit
 
 Notes:
   Temperature must be between 1000 and 20000.
+  The daemon is addressed over its control socket; no wshift command is run.\040
 EOF
 }
 
-# Night shift (blue-light filter) is not available inside VMs because
-# hyprsunset may not function correctly on virtualised GPUs.
+# Night light is not available inside VMs because the filter needs a real GPU.
 if [[ "$CHASSIS_TYPE" == vm ]]; then
-  log Error "Not available in a VM"
-  exit 1
+	log Error "Not available in a VM"
+	exit 1
 fi
 
 exec 10> "$LOCKFILE" || {
-  log Error "another instance of $SELF already running!"
-  exit 1
+	log Error "another instance of $SELF already running!"
+	exit 1
 }
 
 flock -n 10 || exit 0
 
-# The descriptor-based lock serializes the synchronous read, config write, and
-# command launch; it does not guarantee completion of detached operations.
-# A failed nonblocking acquisition exits successfully to make repeated key
-# actions harmless.
 if [[ $# -eq 0 ]]; then
-  usage
-  exit 0
+	usage
+	exit 0
 fi
 
 action=""
 ARG_TEMP=""
 ARG_ACTIVE=""
+ARG_GAMMA=""
+ARG_SCHEDULE=""
 
 while [[ $# -gt 0 ]]; do
-  case "$1" in
-    -v | --verbose)
-      export VERBOSE=true
-      shift
-      ;;
-    -h | --help)
-      usage
-      exit 0
-      ;;
-    -t | --toggle)
-      action="toggle"
-      shift
-      ;;
-    -A | --set-active)
-      action="setactive"
-      shift
-      ARG_ACTIVE="$1"
-      shift
-      ;;
-    -i | --inc | --increase | +)
-      action="inc"
-      shift
-      ;;
-    -d | --dec | --decrease | -)
-      action="dec"
-      shift
-      ;;
-    -s | --set)
-      action="set"
-      shift
-      ARG_TEMP="$1"
-      shift
-      ;;
-    -n | --step)
-      shift
-      STEP="$1"
-      shift
-      ;;
-    [0-9]*)
-      action="set"
-      ARG_TEMP="$1"
-      shift
-      ;;
-    *)
-      log Error "Invalid option: $1"
-      log Error "Try --help for more information"
-      exit 1
-      ;;
-  esac
+	case "$1" in
+		-v | --verbose)
+			export VERBOSE=true
+			shift
+			;;
+		-h | --help)
+			usage
+			exit 0
+			;;
+		-t | --toggle)
+			action="toggle"
+			shift
+			;;
+		-A | --set-active)
+			action="setactive"
+			shift
+			ARG_ACTIVE="$1"
+			shift
+			;;
+		-i | --inc | --increase | +)
+			action="inc"
+			shift
+			;;
+		-d | --dec | --decrease | -)
+			action="dec"
+			shift
+			;;
+		-s | --set)
+			action="set"
+			shift
+			ARG_TEMP="$1"
+			shift
+			;;
+		-g | --gamma)
+			action="gamma"
+			shift
+			ARG_GAMMA="$1"
+			shift
+			;;
+		-S | --schedule)
+			action="schedule"
+			shift
+			ARG_SCHEDULE="$1"
+			shift
+			;;
+		--apply)
+			action="apply"
+			shift
+			;;
+		--status)
+			action="status"
+			shift
+			;;
+		-n | --step)
+			shift
+			STEP="$1"
+			shift
+			;;
+		[0-9]*)
+			action="set"
+			ARG_TEMP="$1"
+			shift
+			;;
+		*)
+			log Error "Invalid option: $1"
+			log Error "Try --help for more information"
+			exit 1
+			;;
+	esac
 done
 
-# The config scan runs for toggle, increment, and decrement actions. Only
-# increment and decrement consume CURRENT_TEMP; toggle uses the unit state.
-if [[ $action =~ ^(toggle|inc|dec)$ ]]; then
-  while IFS= read -r line; do
-    case $line in
-      *"temperature = "*)
-        tmp=${line#*temperature = }
-        CURRENT_TEMP=${tmp%%[^0-9]*}
-
-        unset tmp
-        break
-        ;;
-    esac
-  done < "$CONF"
-fi
-
-state="$(systemctl --user is-active hyprsunset)"
-
-# Unit status is sampled once for this invocation; the state branches use that
-# value to avoid issuing redundant enable or disable operations.
-# _sync_key treats settings.json as a best-effort cache only. A mismatch sends
-# the authoritative settings IPC update; the shell's in-memory state and
-# signals drive consumers, and this function does not wait for a file flush.
-_sync_key() {
-  local want="$1" cur
-  local file="${XDG_CONFIG_HOME:-$HOME/.config}/vibranium/settings.json"
-  [[ -f "$file" ]] || return
-  cur="$(jq -r '.shell.nightLight.enabled // false' "$file" 2>/dev/null)"
-  [[ "$cur" == "$want" ]] && return
-  qs -p "$VIBRANIUM/shell" ipc call settings set shell.nightLight.enabled "$want" >/dev/null 2>&1
+# The store is the source of truth for the filter. `_stored` reads one field
+# with the daemon-compatible fallback, so a missing or partial file never
+# produces an unusable request.
+_stored() {
+	local key="$1" fallback="$2" value=""
+	[[ -f "$SETTINGS" ]] &&
+		value="$(jq -r "$key // empty" "$SETTINGS" 2> /dev/null)"
+	printf '%s' "${value:-$fallback}"
 }
 
-# Setactive enables only when ARG_ACTIVE is exactly 1; every other value takes
-# the disable branch, and this parser does not validate a narrower domain.
-if [[ "$action" == "setactive" ]]; then
-  if [[ "$ARG_ACTIVE" == 1 ]]; then
-    [[ "$state" != active ]] && setsid -f systemctl -q --user enable --now hyprsunset
-    _sync_key true
-  else
-    [[ "$state" == active ]] && setsid -f systemctl -q --user disable --now hyprsunset
-    _sync_key false
-  fi
-  exit 0
-fi
+# `_stored_bool` distinguishes false from absent, which `_stored` cannot.
+_stored_bool() {
+	local key="$1" fallback="$2"
+	[[ -f "$SETTINGS" ]] || {
+		printf '%s' "$fallback"
+		return
+	}
+	jq -r "if $key == null then \"$fallback\" else ($key | tostring) end" "$SETTINGS" 2> /dev/null ||
+		printf '%s' "$fallback"
+}
 
-# Toggle changes the user unit through detached systemctl; this branch does
-# not invoke hyprctl directly.
-if [[ "$action" == "toggle" ]]; then
-  if [[ "$state" == "active" ]]; then
-    setsid -f systemctl -q --user disable --now hyprsunset
-    _sync_key false
-  else
-    setsid -f systemctl -q --user enable --now hyprsunset
-    _sync_key true
-  fi
-  exit 0
-fi
+# `_mirror` writes one field back so the settings UI follows a CLI change.
+# It is best-effort: the daemon already holds the value, and a store write
+# from the shell's side converges it again without changing anything.
+_mirror() {
+	local key="$1" value="$2"
+	qs -p "$VIBRANIUM/shell" ipc call settings set "$key" "$value" > /dev/null 2>&1 ||
+		log Warn "Could not mirror $key to the settings UI"
+}
 
-if [[ "$action" == "inc" || "$action" == "dec" ]]; then
-  if [[ "$state" == "inactive" ]]; then
-    log Warn "Night Light is suspended"
-    exit 1
-  fi
+# `_await` runs one request through the native client and fails the command
+# when the daemon refuses it. The reply is printed unless a payload is wanted.
+_send() {
+	local request="$1" reply=""
+	if ! reply="$(vb-core-shift "$request")"; then
+		log Error "wshift refused the request"
+		return 1
+	fi
+	printf '%s' "$reply"
+}
 
-  # Increment and decrement pass CURRENT_TEMP and STEP to Bash arithmetic;
-  # leading-zero forms follow Bash's numeric base rules, and the result is
-  # checked against the Kelvin range below.
-  case "$action" in
-    inc)
-      TEMP=$((CURRENT_TEMP + STEP))
-      ;;
-    dec)
-      TEMP=$((CURRENT_TEMP - STEP))
-      ;;
-  esac
-fi
+# `_converge` pushes the whole filter state, with the caller overriding the
+# enabled bit and optionally one value. It is idempotent, so every branch can
+# re-run it safely.
+_converge() {
+	local enabled="$1" temp="${2:-}" gamma="${3:-}" schedule="${4:-}"
+	local request
 
-if [[ "$action" == "set" ]]; then
-  # The absolute-set path accepts a digit-only string; Bash arithmetic then
-  # interprets its numeric form, including leading-zero base rules, and applies
-  # the Kelvin range check.
-  if ! [[ "$ARG_TEMP" =~ ^[0-9]+$ ]]; then
-    log Error "Invalid temperature: $ARG_TEMP"
-    exit 1
-  fi
-  TEMP="$ARG_TEMP"
-fi
+	[[ -n "$temp" ]] || temp="$(_stored '.shell.nightLight.temperature' 3000)"
+	[[ -n "$gamma" ]] || gamma="$(_stored '.shell.nightLight.gamma' 100)"
+	[[ -n "$schedule" ]] || schedule="$(_stored_bool '.shell.nightLight.schedule.enabled' false)"
 
-if [[ -z "${TEMP:-}" ]]; then
-  log Error "No operation performed"
-  exit 0
-fi
+	request="$(jq -cn \
+		--argjson enabled "$enabled" \
+		--argjson temperature "$temp" \
+		--argjson gamma "$gamma" \
+		--argjson scheduled "$schedule" \
+		--arg dayStart "$(_stored '.shell.nightLight.schedule.dayStart' '07:00')" \
+		--arg nightStart "$(_stored '.shell.nightLight.schedule.nightStart' '19:00')" \
+		--argjson dayTemperature "$(_stored '.shell.nightLight.schedule.dayTemperature' 6500)" \
+		--argjson nightTemperature "$(_stored '.shell.nightLight.schedule.nightTemperature' 3000)" \
+		--argjson dayGamma "$(_stored '.shell.nightLight.schedule.dayGamma' 100)" \
+		--argjson nightGamma "$(_stored '.shell.nightLight.schedule.nightGamma' 100)" \
+		'{
+      cmd: "nightlight",
+      enabled: $enabled,
+      temperature: $temperature,
+      gamma: $gamma,
+      schedule: {
+        enabled: $scheduled,
+        dayStart: $dayStart,
+        nightStart: $nightStart,
+        dayTemperature: $dayTemperature,
+        nightTemperature: $nightTemperature,
+        dayGamma: $dayGamma,
+        nightGamma: $nightGamma
+      }
+    }')" || {
+		log Error "Could not build the request"
+		return 1
+	}
 
-if ((TEMP < 1000 || TEMP > 20000)); then
-  log Error "Temperature must be between 1000K and 20000K"
-  exit 1
-fi
+	_send "$request" > /dev/null
+}
 
-# Write the hyprsunset config with the new temperature. The generated file
-# contains a header and one profile with the temperature field; manual edits
-# are overwritten.
-# The lock serializes cooperating writers, but a reader that ignores it can
-# observe the short interval between truncation and the appended profile.
-printf '# Auto-generated! All changes will be overwritten!\n' > "$CONF"
-printf 'profile {\n\ttemperature = %s\n}\n' "$TEMP" >> "$CONF"
-# Detaching the compositor command lets the CLI return without waiting for
-# hyprctl to finish; the IPC request carries the new temperature.
-exec setsid -f hyprctl -q hyprsunset temperature "$TEMP" &
+case "$action" in
+	status)
+		_send '{"cmd":"status"}' | jq . 2> /dev/null || _send '{"cmd":"status"}'
+		;;
+	apply)
+		_converge "$(_stored_bool '.shell.nightLight.enabled' false)"
+		;;
+	setactive)
+		# Enabling is idempotent; every value other than 1 takes the disable
+		# branch, and the parser does not claim a narrower domain.
+		if [[ "$ARG_ACTIVE" == 1 ]]; then
+			_converge true && _mirror shell.nightLight.enabled true
+		else
+			_converge false && _mirror shell.nightLight.enabled false
+		fi
+		;;
+	toggle)
+		state="$(_send '{"cmd":"status"}' | jq -r '.data.enabled')" || exit 1
+		if [[ "$state" == true ]]; then
+			_converge false && _mirror shell.nightLight.enabled false
+		else
+			_converge true && _mirror shell.nightLight.enabled true
+		fi
+		;;
+	inc | dec)
+		# Increment and decrement carry the step, and the daemon clamps the result
+		# to its own range. The new temperature is mirrored back for the UI.
+		reply="$(_send "$(jq -cn --arg cmd "$action" --argjson step "${STEP:-100}" \
+			'{cmd: $cmd, step: $step}')")" || exit 1
+		TEMP="$(printf '%s' "$reply" | jq -r '.data.temperature')"
+		_mirror shell.nightLight.temperature "$TEMP"
+		;;
+	set)
+		if ! [[ "$ARG_TEMP" =~ ^[0-9]+$ ]]; then
+			log Error "Invalid temperature: $ARG_TEMP"
+			exit 1
+		fi
+		if ((ARG_TEMP < 1000 || ARG_TEMP > 20000)); then
+			log Error "Temperature must be between 1000K and 20000K"
+			exit 1
+		fi
+		_converge true "$ARG_TEMP" && _mirror shell.nightLight.temperature "$ARG_TEMP"
+		;;
+	gamma)
+		if ! [[ "$ARG_GAMMA" =~ ^[0-9]+$ ]] || ((ARG_GAMMA < 0 || ARG_GAMMA > 200)); then
+			log Error "Gamma must be between 0 and 200"
+			exit 1
+		fi
+		_converge true "" "$ARG_GAMMA" && _mirror shell.nightLight.gamma "$ARG_GAMMA"
+		;;
+	schedule)
+		if [[ "$ARG_SCHEDULE" != on && "$ARG_SCHEDULE" != off ]]; then
+			log Error "Schedule must be on or off"
+			exit 1
+		fi
+		if [[ "$ARG_SCHEDULE" == on ]]; then
+			_converge "$(_stored_bool '.shell.nightLight.enabled' false)" "" "" true &&
+				_mirror shell.nightLight.schedule.enabled true
+		else
+			_converge "$(_stored_bool '.shell.nightLight.enabled' false)" "" "" false &&
+				_mirror shell.nightLight.schedule.enabled false
+		fi
+		;;
+	*)
+		log Error "No operation performed"
+		exit 0
+		;;
+esac

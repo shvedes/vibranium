@@ -52,15 +52,19 @@ stays on one page: `APP_LAUNCHER_ALWAYS_FOCUS` (App launcher),
 `PLAYER_FADE_DURATION` (Media controls), `misc.cursorTheme` and
 `misc.cursorSize` (General).
 
-Inventory (193 keys on 42 pages: 22 shell + 2 env + 18 hypr):
+Inventory (279 keys on 42 pages: 113 shell + 2 misc + 11 env + 153 hypr):
 
 | Group | Pages | Keys |
 |---|---|---|
-| `shell` | General, App launcher, Bar, modules, Audio, Screenshots, OSD, Night Light, Color picker, Lock screen, Idle, Media, Power, ... | 73 shell + 2 misc |
+| `shell` | General, App launcher, Bar, modules, Audio, Screenshots, OSD, Night Light, Color picker, Lock screen, Idle, Media, Power, ... | 113 shell + 2 misc |
 | `env` | Recording, Brightness | 11 env |
-| `hypr` | Hyprland, Edit configs, Input, Appearance, Gaps, Blur, Glow, Shadows, Decoration, Dim, Animations, Advanced, Cursor, Scrolling, Dwindle, Master, ... | 103 hypr |
+| `hypr` | Hyprland, Edit configs, Input, Appearance, Gaps, Blur, Glow, Shadows, Decoration, Dim, Animations, Advanced, Cursor, Scrolling, Dwindle, Master, ... | 153 hypr |
 
-By type: bool 91, string 40, int 39, float 21,
+A `string` option may declare `pattern` and `patternHint`; the value has to
+match the declared shape, and the hint is the message a refused write gets.
+Night Light's clock times use it to require `HH:MM`.
+
+By type: bool 116, string 52, int 51, float 58,
 `layout` 1 (bar zone layout), `timers` 1 (idle list). `layout`/`timers`
 are first-class types with schema-side validators, not generic
 object/array passthrough.
@@ -143,6 +147,7 @@ Three layers - pick by what the condition depends on.
 | Layer | Depends on | Form | Evaluated |
 |---|---|---|---|
 | `showIf` | other options' values | `{ "key": X, "eq" \| "neq" \| "in": arg }`, ANDed, transitive + cycle-safe | instantly in UI |
+| `disabledIf` | other options' values | same form as `showIf`; the row stays enabled while they hold | instantly in UI |
 | `requires` | machine reality, fixed vocabulary | `{ "chassis": "laptop" \| "vm" \| "!vm", "binary": "<name>" }` | via batched bash guard |
 | `visibility` | authorship intent | `"visible"` (default) \| `"hidden"` (click hooks) \| `"internal"` (layout, timers) | at parse |
 
@@ -173,6 +178,21 @@ Three layers - pick by what the condition depends on.
 - **UI-only.** Hidden options keep their value and stay projected into the
   env file; scripts never see menu visibility.
 - Self references are pruned at load with a warning.
+
+**`disabledIf` - listed but dimmed.** The same condition vocabulary as
+`showIf`, read as the conditions that must hold for the row to stay enabled:
+
+```jsonc
+{
+  "key": "shell.nightLight.step",
+  "disabledIf": { "key": "shell.nightLight.enabled", "eq": true }
+}
+```
+
+When a condition fails the row keeps its slot, fades to 40% and does not
+activate. Use it for controls that only make sense while another option is on;
+`showIf` removes the row from the usable set entirely. Like `showIf`, it is
+UI-only and gets the same reference check at load.
 
 **`requires` - machine reality.** Structured replacement for free-form
 option `when`/`disabled` (raw action `items` may still carry `when`

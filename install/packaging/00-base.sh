@@ -12,7 +12,8 @@ packages+=(${fonts[@]})
 if [[ "$CHASSIS_TYPE" != vm ]]; then
   packages+=(
     bluez bluez-utils bluetui
-    hyprsunset ddcutil wireless-regdb
+    ddcutil wireless-regdb
+    json-c wayland
   )
 fi
 

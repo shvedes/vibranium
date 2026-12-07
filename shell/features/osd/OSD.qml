@@ -131,8 +131,7 @@ Singleton {
   readonly property bool animationsEnabled: MotionPolicy.enabled
 
   // Show the OSD with the given payload. Restarts the hide timer.
-  // `value` is clamped: brightness allows -90..100 (negative = gamma
-  // dimming, used to tint the bar background dim red), volume/mic 0..100.
+  // `value` is clamped 0..100 for every kind.
   // `label` is kept verbatim (empty means the view hides the text line -
   // used for icon+bar-only displays).
   function show(kind, value, label, icon, muted) {
@@ -142,8 +141,7 @@ Singleton {
     let v = Number(value)
     if (isNaN(v)) v = 0
     v = Math.round(v)
-    if (k === "brightness") v = Range.clamp(v, -90, 100)
-    else v = Range.clamp(v, 0, 100)
+    v = Range.clamp(v, 0, 100)
     const lb = String(label || "")
     const ic = String(icon || "").trim()
     // A new payload owns the window: cancel a pending linger so a show

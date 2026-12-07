@@ -37,7 +37,7 @@ image or a secret copy is ignored.
 | **Hyprland** | The WM itself: appearance, input, keyboard layoyts, advanced options |
 | **Recording** | FPS, quality, container, codec, framerate mode, audio capture |
 | **Brightness** | Step size and notification behavior |
-| **Night Light** | The hyprsunset-based screen temperature controls |
+| **Night Light** | Screen temperature, gamma, wheel step and the day/night schedule |
 | **Screenshots** | File type, save to disk, notifications, auto-annotate, cursor capture |
 | **App Launcher** | Launcher behavior: icons, webapps, auto-select, search engine, PWAs |
 | **Color Picker** | HEX preview, history size, notifications |

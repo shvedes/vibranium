@@ -45,6 +45,8 @@
 // Keys AND together, arrays mean any-of, chains resolve transitively with
 // cycle safety. UI-only - hidden options keep their value and stay
 // projected into the env file. `var` inside showIf kept as shim.
+// `disabledIf` takes the same shapes but inverts the outcome: the row stays
+// listed and dims when its conditions fail.
 .pragma library
 
 .import "../collections/StoreGuards.js" as StoreGuards
@@ -361,6 +363,16 @@ function parseOption(raw, fileNamespace) {
     showIf = res.norm
   }
 
+  // Store-driven disable gate: the same condition vocabulary as showIf, but
+  // the row stays listed and dims while a condition fails. UI-only like
+  // showIf - a disabled row keeps its value.
+  let disabledIf = null
+  if (raw.disabledIf !== undefined && raw.disabledIf !== null) {
+    const res = normalizeShowIf(raw.disabledIf)
+    if (res.error) return { error: key + ": malformed disabledIf - " + res.error }
+    disabledIf = res.norm
+  }
+
   // External-reality conditions on options are structured `requires`
   // ({chassis} and/or {binary}); free bash survives only on raw `items`
   // (actions), which keep `when` verbatim. An option `when` from an
@@ -443,11 +455,17 @@ function parseOption(raw, fileNamespace) {
     visibility: visibility,
     hidden: visibility !== "visible",
     showIf: showIf,
+    disabledIf: disabledIf,
     when: "",
     disabled: "",
     requires: requires,
     hook: typeof raw.hook === "string" ? raw.hook : "",
     allowEmpty: raw.allowEmpty === true,
+    // A string option may declare the shape its value must have (a clock
+    // time, a path, a list). The pattern is anchored by the author, not by
+    // this parser, so a rule that needs a prefix or a lookahead can state it.
+    pattern: typeof raw.pattern === "string" ? raw.pattern : "",
+    patternHint: typeof raw.patternHint === "string" ? raw.patternHint : "",
     flow: flow,
     default: raw.default
   }
@@ -460,7 +478,6 @@ function parseOption(raw, fileNamespace) {
   opt.default = check.value
   return { opt: opt }
 }
-
 // Deterministic menu page id from a section label. Sections carry no id of
 // their own - the label is their identity in the UI and this keeps the
 // generated page ids stable across loads.
@@ -629,18 +646,26 @@ function pruneShowIf(sections, byKey, strict) {
     const opts = sections[s].options
     for (let o = 0; o < opts.length; o++) {
       const opt = opts[o]
-      if (!opt.showIf) continue
-      for (let c = opt.showIf.length - 1; c >= 0; c--) {
-        const k = opt.showIf[c].var
-        if (k === opt.key) {
-          sections[s].errors.push(opt.key + ": showIf references itself - condition dropped")
-          opt.showIf.splice(c, 1)
-        } else if (strict && byKey[k] === undefined) {
-          sections[s].errors.push(opt.key + ": showIf references unknown option '" + k + "' - condition dropped")
-          opt.showIf.splice(c, 1)
+      // Both gates read other options at runtime, so both get the same
+      // reference check: an unknown or self-referencing condition would
+      // silently pin a row's visibility or usability forever.
+      const gates = ["showIf", "disabledIf"]
+      for (let g = 0; g < gates.length; g++) {
+        const field = gates[g]
+        const list = opt[field]
+        if (!list) continue
+        for (let c = list.length - 1; c >= 0; c--) {
+          const k = list[c].var
+          if (k === opt.key) {
+            sections[s].errors.push(opt.key + ": " + field + " references itself - condition dropped")
+            list.splice(c, 1)
+          } else if (strict && byKey[k] === undefined) {
+            sections[s].errors.push(opt.key + ": " + field + " references unknown option '" + k + "' - condition dropped")
+            list.splice(c, 1)
+          }
         }
+        if (list.length === 0) opt[field] = null
       }
-      if (opt.showIf.length === 0) opt.showIf = null
     }
   }
 }
@@ -848,6 +873,20 @@ function validateValue(opt, v) {
       }
       if (opt.values.length > 0 && opt.values.indexOf(t) < 0)
         return { ok: false, error: "expected one of: " + opt.values.join(", ") }
+      // An uncompilable pattern is an authoring error rather than a value
+      // error, and it must not reject every value: the option then behaves
+      // as if it declared no shape at all.
+      if (opt.pattern) {
+        let re = null
+        try {
+          re = new RegExp(opt.pattern)
+        } catch (e) {
+          re = null
+        }
+        if (re !== null && !re.test(t))
+          return { ok: false, error: typeof opt.patternHint === "string" && opt.patternHint !== ""
+            ? opt.patternHint : "expected the declared shape" }
+      }
       return { ok: true, value: t }
     }
     case "layout": {
@@ -1658,6 +1697,7 @@ function buildItem(opt, current) {
   // standard when/disabled pipeline (batched evaluation for free).
   // Structured requires rides alongside showIf; MenuLib emits its guard.
   if (opt.showIf) base.showIf = opt.showIf
+  if (opt.disabledIf) base.disabledIf = opt.disabledIf
   if (opt.when !== "") base.when = opt.when
   if (opt.disabled !== "") base.disabled = opt.disabled
   if (opt.requires) base.requires = opt.requires

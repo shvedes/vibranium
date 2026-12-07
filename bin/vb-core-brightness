@@ -2,7 +2,7 @@
 
 source vb-lib-cli
 
-if [[ "$CHASSIS_TYPE" == "vm" ]]; then
+if [[ "$CHASSIS_TYPE" == vm ]]; then
 	notify-send -r 4 -a "Vibranium" "Vibranium - Brightness" -u critical -t 5000 \
 		"Brightness control is not available inside of a Virtual Machine"
 	exit 1
@@ -25,7 +25,7 @@ Adjust screen brightness.
 Options:
     --up              Increase brightness
     --down            Decrease brightness
-    --set             Set brightness to <-90-100>%
+    --set             Set brightness to <0-100>%
     --calibrate       Re-calibrate DDC timeouts for external monitors
     --monitor         Target one or more monitors (comma-separated: HDMI-A-1,eDP-1)
     -f, --force       Bypass state file, work directly with ddcutil
@@ -64,10 +64,9 @@ while [[ $# -gt 0 ]]; do
 			fi
 			# Strip optional trailing "%" before validation.
 			SET_VALUE="${2%\%}"
-			# --set requires an integer in the range -90..100.
-			# Negative values map to hardware minimum + gamma dimming.
-			if [[ ! "$SET_VALUE" =~ ^-?[0-9]+$ ]] || ((SET_VALUE < -90 || SET_VALUE > 100)); then
-				log Error "--set requires an integer between -90 and 100"
+			# --set requires an integer in the range 0..100.
+			if [[ ! "$SET_VALUE" =~ ^[0-9]+$ ]] || ((SET_VALUE < 0 || SET_VALUE > 100)); then
+				log Error "--set requires an integer between 0 and 100"
 				exit 1
 			fi
 			ACTION="$1"
@@ -151,23 +150,22 @@ log Info "Config: step=$BRIGHTNESS_STEP, notify=$BRIGHTNESS_NOTIFY"
 # These maps hold the current state snapshot; helpers may reload or rewrite
 # the state file when bus discovery or persistence requires it.
 declare -A bus_map=() level_map=() mult_map=()
-GAMMA=100
 
 # One line per monitor in the format:
-#   output:i2c:level:gamma:mult
+#   output:i2c:level:mult
 # where any field may be empty when not yet known (e.g. the level before the
 # first DDC read). The "output" (monitor name) is the key. Both the i2c bus
 # discovery and the brightness cache read/write through these helpers so that
 # updating one field never clobbers the other. The first line is a comment
-# ("#output:i2c:level:gamma:mult") that also acts as a format version marker.
+# ("#output:i2c:level:mult") that also acts as a format version marker.
 STATE_FILE="$VIBRANIUM_STATE/monitors"
-STATE_HEADER="# output:i2c:level:gamma:mult"
+STATE_HEADER="# output:i2c:level:mult"
 
-# Load the unified state into the global bus_map / level_map / mult_map / GAMMA.
+# Load the unified state into the global bus_map / level_map / mult_map.
 # The maps are declared globally once; this function resets and repopulates them.
 # Each call is a full file read, so callers minimise invocations.
 load_state() {
-	local _gamma_seen _first_line
+	local _first_line
 	[[ -f "$STATE_FILE" ]] || return 0
 
 	# Only the first line is checked against the format header. A mismatch
@@ -182,13 +180,10 @@ load_state() {
 	bus_map=()
 	level_map=()
 	mult_map=()
-	GAMMA=100
 
 	log Info "Loading $STATE_FILE"
 
-	# Bash read assigns missing trailing fields as empty strings, which keeps
-	# gamma-only sentinels and monitor rows on the same five-field parser.
-	while IFS=: read -r output i2c level gamma mult; do
+	while IFS=: read -r output i2c level mult; do
 		# Ignore header comment ($STATE_HEADER)
 		[[ "$output" == \#* ]] && continue
 
@@ -203,77 +198,44 @@ load_state() {
 				fi
 			fi
 		fi
-
-		# Sentinel lines (empty output) carry gamma-only state for raw method.
-		if [[ -z "${_gamma_seen+x}" && "$gamma" =~ ^[0-9]+$ ]]; then
-			if ((gamma >= GAMMA_MIN && gamma <= 100)); then
-				GAMMA=$gamma
-				_gamma_seen=true
-			fi
-		fi
 	done < "$STATE_FILE"
 }
 
-# Write the global bus_map / level_map / mult_map / GAMMA back to the state
-# file. The in-memory globals are authoritative, so save_state does not re-read
-# the file before writing.
-# When no monitor entries exist (raw-only session) a sentinel line preserves
-# GAMMA so dimming state survives across invocations.
+# Write the global bus_map / level_map / mult_map back to the state file.
+# The in-memory globals are authoritative, so save_state does not re-read the
+# file before writing.
 save_state() {
 	local content="$STATE_HEADER"$'\n'
 
-	if ((${#bus_map[@]} == 0 && ${#level_map[@]} == 0)); then
-		content+=":::$GAMMA"$'\n'
-	else
-		for output in "${!bus_map[@]}"; do
-			_write_mon content "$output" "${bus_map[$output]}" \
-				"${level_map[$output]}" "$GAMMA" "${mult_map[$output]}"
-		done
+	for output in "${!bus_map[@]}"; do
+		_write_mon content "$output" "${bus_map[$output]}" \
+			"${level_map[$output]}" "${mult_map[$output]}"
+	done
 
-		for output in "${!level_map[@]}"; do
-			[[ -n "${bus_map[$output]+x}" ]] && continue
-			_write_mon content "$output" "" "${level_map[$output]}" \
-				"$GAMMA" "${mult_map[$output]}"
-		done
-	fi
+	for output in "${!level_map[@]}"; do
+		[[ -n "${bus_map[$output]+x}" ]] && continue
+		_write_mon content "$output" "" "${level_map[$output]}" \
+			"${mult_map[$output]}"
+	done
 
 	printf '%s' "$content" > "$STATE_FILE"
-	log Info "State saved: $((${#bus_map[@]})) monitor(s), gamma=$GAMMA"
+	log Info "State saved: $((${#bus_map[@]})) monitor(s)"
 }
 
-# Append one monitor line to $content.  Omits trailing colon when last
-# field is empty so the file never accumulates ":<empty>" cruft.
+# Append one monitor line to $content. Omits trailing colon when last field is
+# empty so the file never accumulates ":<empty>" cruft.
 _write_mon() {
 	local -n _c="$1"
-	local out="$2" i2c="$3" lvl="$4" gam="$5" mlt="$6"
+	local out="$2" i2c="$3" lvl="$4" mlt="$5"
 	if [[ -n "$mlt" ]]; then
-		_c+="$out:$i2c:$lvl:$gam:$mlt"$'\n'
+		_c+="$out:$i2c:$lvl:$mlt"$'\n'
 	else
-		_c+="$out:$i2c:$lvl:$gam"$'\n'
+		_c+="$out:$i2c:$lvl"$'\n'
 	fi
-}
-
-# Gamma dimming. 10-100 where 100 = normal, stored as a 4th colon-separated
-# field on every monitor entry in the state file (output:i2c:level:gamma).
-# Writing all lines keeps gamma in sync across monitors since it is a global
-# GPU property applied via hyprsunset, not per-output.
-GAMMA_MIN=10
-
-# Update gamma in the global GAMMA and persist.  save_state writes every line
-# with the new gamma, so a missing file is handled automatically - the first
-# call to save_state creates it with the then-known monitors.
-save_gamma() {
-	GAMMA="$1"
-	save_state
-}
-
-apply_gamma() {
-	log Info "Apply gamma: $1"
-	hyprctl -q hyprsunset gamma "$1"
 }
 
 # Internal representation: integer hundredths (MULT_HUNDREDTHS = 30 means 0.30).
-# State file stores this as a 5th colon-separated field: output:i2c:level:gamma:mult_hundredths
+# State file stores this as a 4th colon-separated field: output:i2c:level:mult_hundredths
 MULT_HUNDREDTHS_MIN=10
 MULT_HUNDREDTHS_MAX=50
 MULT_HUNDREDTHS_DEFAULT=13
@@ -302,7 +264,7 @@ load_mult() {
 }
 
 # Update sleep-multiplier for the active monitor in the global mult_map and
-# persist.  save_state writes every line, so the active monitor entry gets
+# persist. save_state writes every line, so the active monitor entry gets
 # the new value while others are preserved as-is.
 save_mult() {
 	log Info "Save multiplier for $ACTIVE_MONITOR: $1 (hundredths)"
@@ -325,7 +287,7 @@ _probe_mult() {
 	[[ "$output" =~ current\ value\ =\ +([0-9]+) ]]
 }
 
-# Load sleep-multiplier for the current monitor.  Uses the cached value from
+# Load sleep-multiplier for the current monitor. Uses the cached value from
 # the state file when available - skips the expensive ddcutil probe entirely.
 # When FORCE is set or no cached entry exists, probes and calibrates from
 # scratch, then persists the result for subsequent invocations.
@@ -534,7 +496,7 @@ update_brightness_cache() {
 # Populate the initial state snapshot. Detection can reload it, and writes
 # replace the complete state through save_state.
 load_state
-log Info "State loaded: ${#bus_map[@]} monitor(s), gamma=$GAMMA"
+log Info "State loaded: ${#bus_map[@]} monitor(s)"
 
 if [[ $ACTION == "--calibrate" ]]; then
 	log Info "Starting calibration for all monitors"
@@ -592,42 +554,27 @@ else
 	fi
 fi
 
-# Gamma dimming uses the physical-minimum path and skips calibration for
-# non-set actions; --set still calibrates before its DDC operation.
-# GAMMA is populated by load_state() at the start of the main path.
-
-# GAMMA is global even when the state has per-monitor rows, so a transition
-# from gamma dimming to physical brightness restores the DDC value only when
-# the target reaches the upper bound.
+# The DDC backend resolves its sleep-multiplier before the action runs; the
+# cached value is reused unless --force or a calibration was requested.
 if [[ "$method" == "ddc" ]]; then
-	if ((GAMMA == 100)) || [[ "$ACTION" == "--set" ]]; then
-		calibrate_sleep_mult
-		ddcutil_flags=(
-			--sleep-multiplier "$SLEEP_MULT_FLOAT"
-			--noverify
-			--skip-ddc-checks
-			--maxtries "1,1,1"
-		)
-		log Info "Sleep multiplier: $SLEEP_MULT_FLOAT"
-	else
-		log Info "Gamma dimming active, using fallback sleep-multiplier 0.13"
-		ddcutil_flags=(
-			--sleep-multiplier 0.13
-			--noverify
-			--skip-ddc-checks
-			--maxtries "1,1,1")
-	fi
+	calibrate_sleep_mult
+	ddcutil_flags=(
+		--sleep-multiplier "$SLEEP_MULT_FLOAT"
+		--noverify
+		--skip-ddc-checks
+		--maxtries "1,1,1"
+	)
+	log Info "Sleep multiplier: $SLEEP_MULT_FLOAT"
 fi
 
 step=$BRIGHTNESS_STEP
 log Info "Action: $ACTION, method: $method, step: $step"
 
 # Value flashes go through the shell's OSD, like volume: kind
-# "brightness" takes -90..100, negative painting the gamma-dim bar, so
-# the dim fill matches the old notify-send bar pixel for pixel.
-# `qs ipc call` hands the argument through verbatim, so the payload goes
-# bare and parses to the object on the first try. Empty-valued keys are
-# omitted: the OSD defaults label and icon itself when they are absent.
+# "brightness" takes 0..100. `qs ipc call` hands the argument through
+# verbatim, so the payload goes bare and parses to the object on the first
+# try. Empty-valued keys are omitted: the OSD defaults label and icon
+# itself when they are absent.
 _osd_brightness() {
 	local payload
 	printf -v payload '{"kind":"brightness","value":%d,"muted":false}' "$1"
@@ -667,60 +614,22 @@ case "$method" in
 		log Info "DDC current brightness: $current"
 		case "$ACTION" in
 			"--up")
-				if ((GAMMA < 100)); then
-					new_gamma=$((GAMMA + step))
-					((new_gamma > 100)) && new_gamma=100
-					apply_gamma "$new_gamma"
-					save_gamma "$new_gamma"
-					GAMMA=$new_gamma
-					log Info "Gamma raised to $GAMMA (brightness unchanged at $current)"
-					if ((GAMMA == 100)); then
-						new=$current
-					fi
-				else
-					((current == 100)) && exit 0
-					new=$((current + step))
-					((new > 100)) && new=100
-				fi
+				((current == 100)) && exit 0
+				new=$((current + step))
+				((new > 100)) && new=100
 				;;
 			"--down")
-				if ((current == 0 && GAMMA > GAMMA_MIN)); then
-					new_gamma=$((GAMMA - step))
-					((new_gamma < GAMMA_MIN)) && new_gamma=$GAMMA_MIN
-					apply_gamma "$new_gamma"
-					save_gamma "$new_gamma"
-					GAMMA=$new_gamma
-					log Info "Gamma lowered to $GAMMA (brightness at minimum)"
-				else
-					((current == 0)) && exit 0
-					new=$((current - step))
-					((new < 0)) && new=0
-				fi
+				((current == 0)) && exit 0
+				new=$((current - step))
+				((new < 0)) && new=0
 				;;
 			"--set")
-				if ((SET_VALUE >= 0)); then
-					if ((GAMMA != 100)); then
-						apply_gamma 100
-						save_gamma 100
-						GAMMA=100
-					fi
-					new=$SET_VALUE
-				else
-					new=0
-					new_gamma=$((100 + SET_VALUE))
-					((new_gamma < GAMMA_MIN)) && new_gamma=$GAMMA_MIN
-					if ((GAMMA != new_gamma)); then
-						apply_gamma "$new_gamma"
-						save_gamma "$new_gamma"
-						GAMMA=$new_gamma
-					fi
-				fi
+				new=$SET_VALUE
 				;;
 		esac
 
-		# `new` is optional: gamma-only transitions may leave it unset, and a
-		# gamma-to-100 transition may set it equal to current. The guard suppresses
-		# the DDC command and its single cache update in either case.
+		# `new` is optional: an unchanged value leaves it equal to current.
+		# The guard suppresses the DDC command and its single cache update.
 		if [[ -n "$new" && "$new" != "$current" ]]; then
 			log Info "Setting brightness to $new (current: $current)"
 			ddcutil --bus "$I2C_BUS" "${ddcutil_flags[@]}" setvcp 10 "$new" &> /dev/null &
@@ -736,16 +645,8 @@ case "$method" in
 
 		# The daemon lets the live OSD restack in place, so a brightness
 		# drag reads as one moving bar rather than a pile of stale ones.
-		if ((GAMMA < 100)); then
-			log Info "Gamma dimming active (gamma=$GAMMA), showing dimming OSD"
-			if [[ "$QUIET" == false ]]; then
-				dim_bar=$(((GAMMA - GAMMA_MIN) * 100 / (100 - GAMMA_MIN)))
-				_osd_brightness $((dim_bar - 100))
-			fi
-		elif [[ -n "$new" ]]; then
-			if [[ "$QUIET" == false ]]; then
-				_osd_brightness "$new"
-			fi
+		if [[ -n "$new" ]] && [[ "$QUIET" == false ]]; then
+			_osd_brightness "$new"
 		fi
 		;;
 	"raw")
@@ -759,73 +660,18 @@ case "$method" in
 
 		case "$ACTION" in
 			"--up")
-				if ((GAMMA < 100)); then
-					new_gamma=$((GAMMA + step))
-					if ((new_gamma > 100)); then
-						new_gamma=100
-					fi
-
-					apply_gamma "$new_gamma"
-					save_gamma "$new_gamma"
-
-					GAMMA=$new_gamma
-
-					log Info "Gamma raised to $GAMMA (brightness unchanged at $current)"
-
-					if ((GAMMA == 100)); then
-						new_pct=$current
-						new_raw=$(((new_pct * max_raw + 99) / 100))
-					fi
-				else
-					new_pct=$((current + step))
-					((new_pct > 100)) && new_pct=100
-					new_raw=$(((new_pct * max_raw + 99) / 100))
-				fi
+				new_pct=$((current + step))
+				((new_pct > 100)) && new_pct=100
+				new_raw=$(((new_pct * max_raw + 99) / 100))
 				;;
 			"--down")
-				if ((current == 0 && GAMMA > GAMMA_MIN)); then
-					# Hardware at minimum; transition to gamma dimming.
-					new_gamma=$((GAMMA - step))
-					if ((new_gamma < GAMMA_MIN)); then
-						new_gamma=$GAMMA_MIN
-					fi
-					apply_gamma "$new_gamma"
-					save_gamma "$new_gamma"
-
-					GAMMA=$new_gamma
-
-					log Info "Gamma lowered to $GAMMA (brightness at minimum)"
-				else
-					new_pct=$((current - step))
-					((new_pct < 0)) && new_pct=0
-					new_raw=$(((new_pct * max_raw + 99) / 100))
-				fi
+				new_pct=$((current - step))
+				((new_pct < 0)) && new_pct=0
+				new_raw=$(((new_pct * max_raw + 99) / 100))
 				;;
 			"--set")
-				if ((SET_VALUE >= 0)); then
-					if ((GAMMA != 100)); then
-						apply_gamma 100
-						save_gamma 100
-						GAMMA=100
-					fi
-
-					new_pct=$SET_VALUE
-					new_raw=$(((new_pct * max_raw + 99) / 100))
-				else
-					new_pct=0
-					new_raw=0
-					new_gamma=$((100 + SET_VALUE))
-
-					if ((new_gamma < GAMMA_MIN)); then
-						new_gamma=$GAMMA_MIN
-					fi
-
-					if ((GAMMA != new_gamma)); then
-						apply_gamma "$new_gamma"
-						save_gamma "$new_gamma"
-						GAMMA=$new_gamma
-					fi
-				fi
+				new_pct=$SET_VALUE
+				new_raw=$(((new_pct * max_raw + 99) / 100))
 				;;
 		esac
 
@@ -847,16 +693,8 @@ case "$method" in
 			exit 0
 		fi
 
-		if ((GAMMA < 100)); then
-			log Info "Gamma dimming active (gamma=$GAMMA), raw OSD"
-			if [[ "$QUIET" == false ]]; then
-				dim_bar=$(((GAMMA - GAMMA_MIN) * 100 / (100 - GAMMA_MIN)))
-				_osd_brightness $((dim_bar - 100))
-			fi
-		elif [[ -n "${new_raw+x}" ]]; then
-			if [[ "$QUIET" == false ]]; then
-				_osd_brightness "$new"
-			fi
+		if [[ -n "${new_raw+x}" ]] && [[ "$QUIET" == false ]]; then
+			_osd_brightness "$new"
 		fi
 		;;
 esac

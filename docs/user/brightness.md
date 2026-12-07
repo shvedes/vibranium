@@ -22,14 +22,12 @@ After calibration, brightness adjustments should feel comparable to those of an 
 Vibranium controls the internal laptop display through the kernel's sysfs backlight interface. Utilities such as `brightnessctl` are not used.  
 Brightness values are written directly to the appropriate sysfs device exposed by the kernel.
 
-## Negative brightness
+## Range
 
-Vibranium supports brightness values below 0% by reducing display gamma after the hardware backlight reaches its minimum level.
+Brightness runs from **0%** to **100%**; there is no negative range.  
+Going below the hardware minimum is not a brightness change, and a display dimmed in software can look brighter than its surroundings while still being unreadable, so Vibranium stops at the panel's own floor.
 
-When hardware brightness reaches 0%, further decreases adjust gamma instead.  
-The on-screen brightness indicator resets and displays the current gamma level rather than the hardware brightness level.
-
-The minimum supported gamma level is **-90%**. Lower values would make the display effectively unusable.
+For a warmer or dimmer picture after sunset, use [Night Light](night-light.md) instead.
 
 !!! warning
 

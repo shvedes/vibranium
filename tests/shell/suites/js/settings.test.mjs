@@ -275,6 +275,21 @@ group('range, enum and step normalization', () => {
   eq('a non-object valueLabels is dropped', opt({ key: 'A', type: 'string', default: 'a', valueLabels: 'x' }).valueLabels, null)
 })
 
+group('a string option may declare the shape its value must have', () => {
+  const CLOCK = '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+  eq('a matching default is kept', opt({ key: 'A', type: 'string', default: '07:00', pattern: CLOCK }).default, '07:00')
+  eq('the pattern rides through', opt({ key: 'A', type: 'string', default: '07:00', pattern: CLOCK }).pattern, CLOCK)
+  eq('a non-matching default is rejected', opt({ key: 'A', type: 'string', default: '7:00', pattern: CLOCK, patternHint: 'expected HH:MM' }).error,
+    'A: bad default "7:00" (expected HH:MM)')
+  const o = bare({ pattern: CLOCK, patternHint: 'expected HH:MM' })
+  eq('a matching value passes', SL.validateValue(o, '19:30').ok, true)
+  eq('a non-matching value fails with the hint', SL.validateValue(o, '99:99').error, 'expected HH:MM')
+  eq('without a hint the failure is generic', SL.validateValue(bare({ pattern: CLOCK }), 'x').error, 'expected the declared shape')
+  // An uncompilable pattern is an authoring error, not a value error:
+  // failing closed would reject every write to an otherwise free field.
+  eq('an uncompilable pattern is ignored', SL.validateValue(bare({ pattern: '([' }), 'anything').ok, true)
+})
+
 group('visibility, the object/array type spellings and the derived label', () => {
   const V = (raw) => opt(Object.assign({ key: 'A', type: 'bool', default: false }, raw))
   eq('default is visible', V({}).visibility, 'visible')

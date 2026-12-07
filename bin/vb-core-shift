@@ -1,0 +1,224 @@
+#!/usr/bin/env -S python3 -S
+"""Native client for the wshift control socket.
+
+wshift listens on an AF_UNIX SOCK_SEQPACKET socket and exchanges exactly one
+JSON object per connection. This file is the only place in Vibranium that
+speaks that protocol: callers hand over a request object and read the reply.
+No wshift command is ever spawned.
+
+Usage:
+  vb-core-shift '<json request>'
+  printf '%s' '<json request>' | vb-core-shift -
+
+Every request is forwarded verbatim. The one composite verb is `nightlight`,
+which converges the daemon on the whole filter state in a single call:
+
+  {"cmd":"nightlight","enabled":true,"temperature":3000,"gamma":100,
+   "schedule":{"enabled":true,"dayStart":"07:00","nightStart":"19:00",
+               "dayTemperature":6500,"nightTemperature":3000,
+               "dayGamma":100,"nightGamma":100}}
+
+The day window runs from dayStart to nightStart and the night window covers
+the rest of the day, so the two profiles never overlap. The reply of the last
+step is printed.
+
+Exit status: 0 for a successful reply, 1 for a daemon or transport error,
+2 for an invalid invocation.
+"""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+
+TIMEOUT = 2.0
+MAX_REPLY = 65536
+START_TIMEOUT = 1.0
+DAY_PROFILE = "day"
+NIGHT_PROFILE = "night"
+
+
+def socket_path():
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
+    return os.path.join(runtime, "wshift.sock")
+
+
+def start_daemon():
+    """Ask systemd for the wshift user unit after a refused connection.
+
+    The startup hook restores a disabled Night Light to a stopped unit, so the
+    first write after the user turns it on has to wake the daemon again. This
+    starts the service; it never runs wshift's own command line.
+    """
+    try:
+        subprocess.run(
+            ["systemctl", "--user", "start", "wshift"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=START_TIMEOUT, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+    deadline = time.monotonic() + START_TIMEOUT
+    while time.monotonic() < deadline:
+        probe = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        probe.settimeout(0.1)
+        try:
+            probe.connect(socket_path())
+            return True
+        except OSError:
+            time.sleep(0.05)
+        finally:
+            probe.close()
+    return False
+
+
+def exchange(request):
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    sock.settimeout(TIMEOUT)
+    try:
+        sock.connect(socket_path())
+        sock.send(json.dumps(request, separators=(",", ":")).encode())
+        packet = sock.recv(MAX_REPLY)
+    finally:
+        sock.close()
+    if not packet:
+        raise ValueError("empty reply")
+    return json.loads(packet.decode())
+
+
+class Refused(Exception):
+    def __init__(self, reply):
+        error = reply.get("error") or {}
+        super().__init__(error.get("message") or error.get("code") or "refused")
+        self.reply = reply
+
+
+def send(request):
+    try:
+        reply = exchange(request)
+    except (FileNotFoundError, ConnectionRefusedError):
+        if not start_daemon():
+            raise
+        reply = exchange(request)
+    if reply.get("ok") is not True:
+        raise Refused(reply)
+    return reply
+
+
+def clock(value, fallback):
+    text = str(value if value is not None else fallback)
+    parts = text.split(":")
+    if len(parts) != 2 or not all(part.isdigit() for part in parts):
+        raise ValueError("invalid clock value: " + text)
+    hours, minutes = int(parts[0]), int(parts[1])
+    if hours > 23 or minutes > 59:
+        raise ValueError("invalid clock value: " + text)
+    return "%02d:%02d" % (hours, minutes)
+
+
+def profile_window(start, end):
+    return {"start": start, "end": end}
+
+
+def converge(request):
+    """Apply the whole filter state: base values, then profiles, then schedule.
+
+    The base `set` runs first because the daemon folds it into the active
+    profile while scheduling is on; writing the profiles afterwards makes the
+    schedule windows authoritative for the temperatures they carry.
+    """
+    enabled = request.get("enabled") is True
+    temperature = int(request.get("temperature", 3000))
+    gamma = int(request.get("gamma", 100))
+    schedule = request.get("schedule") or {}
+
+    # Validate the windows before the first write: a refused request must not
+    # leave the daemon half-converged on values the caller cannot correct.
+    windows = ()
+    if schedule:
+        day_start = clock(schedule.get("dayStart"), "07:00")
+        night_start = clock(schedule.get("nightStart"), "19:00")
+        if day_start == night_start:
+            raise ValueError("the day and night windows must start at different times")
+        windows = (
+            (DAY_PROFILE, profile_window(day_start, night_start),
+             int(schedule.get("dayTemperature", 6500)), int(schedule.get("dayGamma", 100))),
+            (NIGHT_PROFILE, profile_window(night_start, day_start),
+             int(schedule.get("nightTemperature", 3000)), int(schedule.get("nightGamma", 100))),
+        )
+
+    last = send({"cmd": "set", "enabled": enabled, "temperature": temperature, "gamma": gamma})
+
+    if windows:
+        existing = set()
+        for profile in (last.get("data", {}).get("schedule", {}).get("profiles") or []):
+            if isinstance(profile, dict) and isinstance(profile.get("name"), str):
+                existing.add(profile["name"])
+        for name, window, kelvin, gamma_value in windows:
+            body = {"cmd": "profile", "action": "set" if name in existing else "add", "name": name}
+            body.update(window)
+            body["temperature"] = kelvin
+            body["gamma"] = gamma_value
+            last = send(body)
+        last = send({"cmd": "schedule", "enabled": schedule.get("enabled") is True})
+
+    return last
+
+
+def fail(message, code=1):
+    print(json.dumps({"ok": False, "error": {"code": "transport", "message": message}}))
+    print("vb-core-shift: " + message, file=sys.stderr)
+    return code
+
+
+def main(argv):
+    if len(argv) == 2 and argv[1] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    if len(argv) == 2 and argv[1] == "-":
+        raw = sys.stdin.read()
+    elif len(argv) == 2:
+        raw = argv[1]
+    else:
+        print("Usage: vb-core-shift '<json request>' | -", file=sys.stderr)
+        return 2
+
+    try:
+        request = json.loads(raw)
+    except ValueError:
+        print("vb-core-shift: request is not JSON", file=sys.stderr)
+        return 2
+    if not isinstance(request, dict):
+        print("vb-core-shift: request must be a JSON object", file=sys.stderr)
+        return 2
+
+    try:
+        if request.get("cmd") == "nightlight":
+            reply = converge(request)
+        else:
+            reply = send(request)
+    except FileNotFoundError:
+        return fail("wshift is not running")
+    except ConnectionRefusedError:
+        return fail("wshift is not running")
+    except socket.timeout:
+        return fail("wshift did not answer")
+    except Refused as error:
+        print(json.dumps(error.reply, separators=(",", ":")))
+        print("wshift: " + str(error), file=sys.stderr)
+        return 1
+    except OSError as error:
+        return fail("control socket: %s" % error.strerror)
+    except ValueError as error:
+        return fail(str(error))
+    except (KeyError, TypeError):
+        return fail("malformed reply from wshift")
+
+    print(json.dumps(reply, separators=(",", ":")))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
