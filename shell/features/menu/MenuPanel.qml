@@ -5425,7 +5425,8 @@ Rectangle {
   Keys.onReleased: event => {
     const name = panel._keyNames[event.key] || ""
     if (name === "plus" || name === "equal" || name === "minus" || name === "underscore") {
-      panel.endStepHold()
+      // Some platforms send a release/press pair for each auto-repeat tick.
+      if (event.isAutoRepeat !== true) panel.endStepHold()
       event.accepted = true
     }
   }
