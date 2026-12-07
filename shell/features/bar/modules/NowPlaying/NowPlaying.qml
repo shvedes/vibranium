@@ -49,7 +49,8 @@ CollapsibleSlot {
   // default album glyph to the direction it moved (play on resume, pause
   // on pause), holds 1s, then slide-fades back. A like reuses the same
   // flash with the heart (added) or heart-off (removed) glyph. The hold is
-  // a dwell, not motion, so it is not gated by MotionPolicy.
+  // a dwell, not motion, so it is not gated by MotionPolicy; the swap itself
+  // is the press's only confirmation, so it runs with the switch off too.
   property string transportIcon: ""
   property bool _transportSeeded: false
   Timer {
@@ -359,6 +360,10 @@ CollapsibleSlot {
         slideX: Ui.s
         durationMs: Ui.slowMs
         fadeEasing: Easing.OutCubic
+        // The transport flash keeps its slidefade with the global animation
+        // switch off, like the launcher badge cycle: the motion is what
+        // confirms the press reached the player.
+        animate: true
       }
     }
 
