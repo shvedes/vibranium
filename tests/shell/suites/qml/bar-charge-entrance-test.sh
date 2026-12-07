@@ -46,6 +46,7 @@ t_section "entrance gate model"
 t_eq "motion on holds modules until the slide lands" "false" "$(qp_get gate.motionBeforeSlide)"
 t_eq "slide completion releases the modules" "true" "$(qp_get gate.motionAfterSlide)"
 t_eq "no motion releases with the strip" "true" "$(qp_get gate.noMotion)"
+t_eq "a later motion-on keeps them released" "true" "$(qp_get gate.motionAfterNoMotionLatch)"
 
 t_section "battery module source"
 
@@ -63,7 +64,8 @@ t_section "bar source"
 t_eq "the probe received Bar.qml" "true" "$(qp_get src.barPresent)"
 t_eq "module readiness is derived from the slide edge" "true" "$(qp_get src.barEntranceDerived)"
 t_eq "no handler writes module readiness" "true" "$(qp_get src.barNoEntranceWrites)"
-t_eq "the slide edge has one writer" "true" "$(qp_get src.barSlideDoneOneWriter)"
+t_eq "the slide edge settles on both paths" "true" "$(qp_get src.barSlideDoneBothPaths)"
+t_eq "the no-motion latch settles the edge" "true" "$(qp_get src.barNoMotionLatchSettles)"
 t_eq "the duplicate PauseAnimation is gone" "true" "$(qp_get src.barNoPause)"
 t_eq "the boot milestones and warm opacity are kept" "true" "$(qp_get src.barBootContractKept)"
 

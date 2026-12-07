@@ -156,6 +156,11 @@ Item {
     const noMotion = { entranceReady: false, entranceSlideDone: false, motionEnabled: false }
     noMotion.entranceReady = true
     root.kv("gate.noMotion", root.gateModulesReady(noMotion))
+    // A no-motion latch settles the strip edge. Toggling motion on afterwards
+    // must not put the boot hold back on the slots.
+    noMotion.entranceSlideDone = true
+    noMotion.motionEnabled = true
+    root.kv("gate.motionAfterNoMotionLatch", root.gateModulesReady(noMotion))
 
     // --- source checks ---------------------------------------------------
     const b = root.batterySrc
@@ -189,8 +194,15 @@ Item {
       s.indexOf("readonly property bool entranceModulesReady:") >= 0
       && s.indexOf("entranceSlideDone || !MotionPolicy.enabled") >= 0)
     root.kv("src.barNoEntranceWrites", root.countOf(s, "root.entranceModulesReady =") === 0)
-    root.kv("src.barSlideDoneOneWriter", root.countOf(s, "root.entranceSlideDone =") === 1
+    const latchAt = s.indexOf("function _latchEntrance()")
+    const playedAt = s.indexOf("// The played milestone", latchAt)
+    const latch = latchAt >= 0 && playedAt > latchAt ? s.slice(latchAt, playedAt) : ""
+    root.kv("src.barSlideDoneBothPaths",
+      root.countOf(s, "root.entranceSlideDone = true") === 2
       && s.indexOf("onFinished: root.entranceSlideDone = true") >= 0)
+    root.kv("src.barNoMotionLatchSettles", latch.length > 0
+      && root.countOf(latch, "root.entranceSlideDone = true") === 1
+      && latch.indexOf("MotionPolicy.enabled") >= 0)
     root.kv("src.barNoPause", s.indexOf("entranceModulesPause") < 0)
     root.kv("src.barBootContractKept", s.indexOf("noteBootEntranceSettled()") >= 0
       && s.indexOf("noteBootEntrancePlayed") >= 0

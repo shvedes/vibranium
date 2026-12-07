@@ -824,10 +824,16 @@ Item {
     // The strip starts at the edge and travels home first; the held slots
     // follow once that travel reports done (entranceSlideAnim.onFinished),
     // so the modules fade onto a bar that is already in place. Without motion
-    // there is no travel and the modules land with the strip, derived above.
+    // there is no travel and the modules land with the strip, derived above;
+    // the same edge must still be settled here, because otherwise a later
+    // motion-on toggle puts entranceModulesReady back to false and the boot
+    // slots (whose _bootHeld is already captured) fall to the warm opacity
+    // with no animation left to release them.
     if (MotionPolicy.enabled) {
       root.entranceSlide = root.entranceSlideFrom
       entranceSlideAnim.restart()
+    } else {
+      root.entranceSlideDone = true
     }
     // Every placed module is built, which is the shell's own answer to "boot
     // construction settled" - the surfaces that play a boot animation (the

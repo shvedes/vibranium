@@ -98,7 +98,13 @@ section('boot keeps its one-shot contract')
 group('the boot gate is not re-armed', () => {
   contains('boot gate stays derived', BAR, 'readonly property bool entranceModulesReady:')
   eq('no writes to the boot gate', (BAR.match(/root\.entranceModulesReady\s*=/g) || []).length, 0)
-  eq('one strip-done writer', (BAR.match(/root\.entranceSlideDone\s*=/g) || []).length, 1)
+  // The strip-done edge has two settle paths: the slide's own finish, and a
+  // motion-off latch (which never starts a slide but must still settle it).
+  const latch = BAR.slice(BAR.indexOf('function _latchEntrance()'),
+    BAR.indexOf('// The played milestone'))
+  eq('two strip-done settle paths', (BAR.match(/root\.entranceSlideDone\s*=\s*true/g) || []).length, 2)
+  contains('the slide finish settles it', BAR, 'onFinished: root.entranceSlideDone = true')
+  eq('a no-motion latch settles it once', (latch.match(/root\.entranceSlideDone\s*=\s*true/g) || []).length, 1)
   contains('boot settled milestone stays', BAR, 'noteBootEntranceSettled()')
   contains('boot played milestone stays', BAR, 'noteBootEntrancePlayed')
 })
