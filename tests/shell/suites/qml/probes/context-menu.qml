@@ -60,8 +60,16 @@ Item {
         // The separator owns a row's worth of breathing: its own box, the row
         // gap on both sides, and a hairline inset from both edges.
         const rows = probe.findAll(menu, "contextMenuRow", [])
+        const flick = probe.findAll(menu, "contextMenuFlick", [])[0] ?? null
         const seps = probe.findAll(menu, "contextMenuSeparator", [])
         const sep = seps.length === 1 ? seps[0] : null
+
+        // A row is at least as wide as its content and the column is exactly
+        // the widest row: truncating that fractional width to an int used to
+        // leave the widest row wider than the Flickable and clip its right
+        // hover border off the card.
+        probe.kv("rowsFitViewport", flick !== null && rows.length > 0
+          && rows.every(row => row.width <= flick.width + 0.001))
         const line = sep !== null
           ? probe.findAll(sep, "contextMenuSeparatorLine", [])[0] ?? null : null
         probe.kv("separatorOwnsHeight", sep !== null

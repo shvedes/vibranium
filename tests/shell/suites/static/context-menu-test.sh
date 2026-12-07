@@ -36,6 +36,8 @@ t_section "the card owns one row rhythm and one styling source"
 t_contains "the row height is a shared token" "property int rowHeight: Ui.menuRowH" "$CM_SRC"
 t_contains "the row gap is a shared token" "property int rowGap: Ui.menuRowGap" "$CM_SRC"
 t_contains "the card inset is a shared token" "property int padding: Ui.menuPad" "$CM_SRC"
+t_contains "the content width rounds the fractional advance up" \
+  "readonly property int contentWidth: Math.ceil(menuCol.implicitWidth)" "$CM_SRC"
 t_contains "the row inset is the spacing step" "property int rowPadding: Ui.m" "$CM_SRC"
 t_contains "separators are records, not caller chrome" \
   "readonly property bool isSeparator" "$CM_SRC"

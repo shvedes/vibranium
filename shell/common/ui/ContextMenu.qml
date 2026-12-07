@@ -101,7 +101,10 @@ Item {
   // The rows' own size. Width follows the widest row and height the sum, so a
   // caller that does not set a size gets a card that fits its content - and one
   // that does set a width still gets the rows stretched to fill it.
-  readonly property int contentWidth: menuCol.implicitWidth
+  // A text advance is fractional. Truncating the widest row's implicit width
+  // left that row wider than the Flickable viewport, so its right hover border
+  // was clipped off the card. Round up: an integer card that holds every row.
+  readonly property int contentWidth: Math.ceil(menuCol.implicitWidth)
   readonly property int contentHeight: menuCol.implicitHeight
   readonly property int shownHeight: root.maxHeight > 0
     ? Math.min(root.contentHeight, root.maxHeight) : root.contentHeight
@@ -213,6 +216,7 @@ Item {
   Card {
     id: card
 
+    objectName: "contextMenuCard"
     anchors.fill: parent
 
     // A pointer menu is a hairline over the desktop rather than a framed panel:
@@ -223,6 +227,7 @@ Item {
     Flickable {
       id: flick
 
+      objectName: "contextMenuFlick"
       anchors.fill: parent
       anchors.margins: root.padding
       contentWidth: width
@@ -289,6 +294,7 @@ Item {
             }
 
             Rectangle {
+              objectName: "contextMenuRowFill"
               anchors.fill: parent
               visible: !entryRow.isSeparator
               // The hover fill is a row's own chrome, so it follows the same
