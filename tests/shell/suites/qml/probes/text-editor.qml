@@ -239,6 +239,12 @@ Item {
         editWin.setMinimapWidth(72)
         editWin.toggleWordWrap()
         kv("caret.visible", probe.item("textEditorCaret")?.visible ?? false)
+        const editorViewItem = probe.item("textEditorView")
+        const caretClip = probe.item("textEditorCaret")?.parent
+        kv("view.notDraggable", editorViewItem?.interactive === false)
+        kv("caret.clipped", caretClip !== null && caretClip.clip === true
+          && Math.abs(caretClip.x - editorViewItem.x) < 0.51
+          && Math.abs(caretClip.width - editorViewItem.width) < 0.51)
         const longInput = probe.item("textEditorInput")
         const hbar = probe.item("textEditorHorizontalScrollBar")
         // The guide inset is not overflow: a short document and an empty one

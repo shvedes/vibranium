@@ -146,6 +146,8 @@ qp_assert "the caret tracks the text while scrolling" "current.caretTracksText" 
 qp_assert "typing snaps the caret instead of gliding" "caret.typingSnap" "true"
 qp_assert "the caret glides again once typing stops" "caret.typingSettled" "true"
 qp_assert "the animated caret is visible in the editor" "caret.visible" "true"
+qp_assert "the caret is clipped to the editor viewport" "caret.clipped" "true"
+qp_assert "the editor view cannot be mouse-dragged" "view.notDraggable" "true"
 qp_assert "the minimap turned on" "minimap.on" "true"
 qp_assert_match "the minimap has a slot" "minimap.width" '^[1-9][0-9]*$'
 qp_assert "the minimap starts at 72px" "minimap.defaultWidth" "72"

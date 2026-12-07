@@ -92,6 +92,8 @@ t_contains "an empty delegate removes the native beam for good" "cursorDelegate:
 t_contains "the custom caret is an overlay" "id: animatedCaret" "$(<"$WINDOW")"
 t_contains "the caret glides horizontally" "Behavior on _cursorDocX" "$(<"$WINDOW")"
 t_contains "the visual caret is an overlay" 'objectName: "textEditorVisualCaret"' "$(<"$WINDOW")"
+t_contains "the carets are clipped to the viewport" "id: caretClip" "$(<"$WINDOW")"
+t_contains "the editor view cannot be mouse-dragged" "interactive: false" "$(<"$WINDOW")"
 t_contains "the Vim caret knows block versus beam" "root.vimCursorBlock" "$(<"$WINDOW")"
 t_contains "the caret glides vertically" "Behavior on _cursorDocY" "$(<"$WINDOW")"
 t_contains "the glide is on document space, not the viewport" "property real _cursorDocY: root.cursorCell" "$(<"$WINDOW")"

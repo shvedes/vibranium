@@ -3145,6 +3145,10 @@ QtObject {
           anchors.bottom: parent.bottom
           clip: true
           boundsBehavior: Flickable.StopAtBounds
+          // Panning belongs to the wheel and to the scrollbar/minimap drags,
+          // never to a plain drag over the text: that gesture is selection
+          // (and in Vim normal/visual it must do nothing at all).
+          interactive: false
           contentWidth: root.wordWrap ? width
             : Math.max(width, editor.x + editor.width + 12)
           contentHeight: Math.max(height, editor.y + editor.height + 12)
@@ -3268,76 +3272,90 @@ QtObject {
           }
         }
 
-        // The one caret for the surface. TextEdit's built-in cursor paints
-        // through a delegate it positions outside the property system, so its
-        // native cursor jumps between cells even with a Behavior attached.
-        // A normal item bound to positionToRectangle() glides in every mode:
-        // beam for insert/default, accent block for Vim normal. Visual keeps
-        // its own overlay below because it has to follow the active end of a
-        // native selection.
-        Rectangle {
-          id: animatedCaret
-          objectName: "textEditorCaret"
+        // The carets are overlays over the viewport, not over the whole
+        // editor surface: clip them horizontally to the flickable so a
+        // horizontally scrolled caret cannot paint over the gutter or the
+        // minimap. The wrapper spans the parent's height, which keeps the
+        // y coordinates anchored where they were.
+        Item {
+          id: caretClip
 
-          visible: editor !== null && editor.visible && editor.activeFocus
-            && !root.vimVisualMode
+          x: view.x
+          y: 0
+          width: view.width
+          height: parent.height
+          clip: true
           z: 2
-          // The document-space position glides; the viewport offset does not,
-          // so a wheel scroll carries the caret with the text.
-          x: view.x + editor.x + root._cursorDocX - view.contentX
-          y: view.y + editor.y + root._cursorDocY - view.contentY
-          width: root.vimCursorBlock
-            ? Math.max(2, Math.round(editorMetrics.averageCharacterWidth)) : 1
-          height: root.cursorCell === null ? 1
-            : Math.max(1, root.cursorCell.height)
-          radius: root.vimCursorBlock ? 1 : 0
-          color: root.vimCursorBlock ? Ui.solid("accent")
-            : Ui.solid("foreground_0")
-          // Vim normal is a block at half opacity; the visual overlay is the
-          // same. Insert and the default editor keep a solid beam, and only
-          // the default editor uses the blink clock.
-          opacity: root.vimCursorBlock ? 0.5
-            : (root.vimEnabled ? 1 : (root._caretBlinkOn ? 1 : 0))
 
-          // The blink is a fade, not a hard on/off. Mode changes are exempt:
-          // the block appears at its own opacity immediately.
-          Behavior on opacity {
-            enabled: MotionPolicy.enabled && root.chromeReady
-              && !root.vimCursorBlock
-            NumberAnimation { duration: Ui.fastMs; easing.type: Easing.InOutQuad }
+          // The one caret for the surface. TextEdit's built-in cursor paints
+          // through a delegate it positions outside the property system, so its
+          // native cursor jumps between cells even with a Behavior attached.
+          // A normal item bound to positionToRectangle() glides in every mode:
+          // beam for insert/default, accent block for Vim normal. Visual keeps
+          // its own overlay below because it has to follow the active end of a
+          // native selection.
+          Rectangle {
+            id: animatedCaret
+            objectName: "textEditorCaret"
+
+            visible: editor !== null && editor.visible && editor.activeFocus
+              && !root.vimVisualMode
+            // The document-space position glides; the viewport offset does not,
+            // so a wheel scroll carries the caret with the text.
+            x: editor.x + root._cursorDocX - view.contentX
+            y: view.y + editor.y + root._cursorDocY - view.contentY
+            width: root.vimCursorBlock
+              ? Math.max(2, Math.round(editorMetrics.averageCharacterWidth)) : 1
+            height: root.cursorCell === null ? 1
+              : Math.max(1, root.cursorCell.height)
+            radius: root.vimCursorBlock ? 1 : 0
+            color: root.vimCursorBlock ? Ui.solid("accent")
+              : Ui.solid("foreground_0")
+            // Vim normal is a block at half opacity; the visual overlay is the
+            // same. Insert and the default editor keep a solid beam, and only
+            // the default editor uses the blink clock.
+            opacity: root.vimCursorBlock ? 0.5
+              : (root.vimEnabled ? 1 : (root._caretBlinkOn ? 1 : 0))
+
+            // The blink is a fade, not a hard on/off. Mode changes are exempt:
+            // the block appears at its own opacity immediately.
+            Behavior on opacity {
+              enabled: MotionPolicy.enabled && root.chromeReady
+                && !root.vimCursorBlock
+              NumberAnimation { duration: Ui.fastMs; easing.type: Easing.InOutQuad }
+            }
+
+            onHeightChanged: root._cursorVisualHeight = height
+            Component.onCompleted: root._cursorVisualHeight = height
+
+            Behavior on width {
+              enabled: MotionPolicy.enabled && root.chromeReady
+              Glide {}
+            }
           }
 
-          onHeightChanged: root._cursorVisualHeight = height
-          Component.onCompleted: root._cursorVisualHeight = height
+          // Visual mode paints its own caret because TextEdit owns only one
+          // selection cursor and collapses the range when it is moved. The
+          // overlay follows the active Vim end, not the anchor.
+          Rectangle {
+            id: visualCaret
+            objectName: "textEditorVisualCaret"
 
-          Behavior on width {
-            enabled: MotionPolicy.enabled && root.chromeReady
-            Glide {}
+            readonly property var cell: editor === null ? null
+              : editor.positionToRectangle(root.vimState.cursor)
+
+            visible: root.vimVisualMode && editor.activeFocus
+            // Visual mode's active end is the same document position the main
+            // caret glides on, so it shares that document-space pair and keeps
+            // moving with the text while the viewport scrolls.
+            x: editor.x + root._cursorDocX - view.contentX
+            y: view.y + editor.y + root._cursorDocY - view.contentY
+            width: Math.max(2, Math.round(editorMetrics.averageCharacterWidth))
+            height: visualCaret.cell === null ? 1
+              : Math.max(1, visualCaret.cell.height)
+            color: root.vimModeColor
+            opacity: 0.5
           }
-        }
-
-        // Visual mode paints its own caret because TextEdit owns only one
-        // selection cursor and collapses the range when it is moved. The
-        // overlay follows the active Vim end, not the anchor.
-        Rectangle {
-          id: visualCaret
-          objectName: "textEditorVisualCaret"
-
-          readonly property var cell: editor === null ? null
-            : editor.positionToRectangle(root.vimState.cursor)
-
-          visible: root.vimVisualMode && editor.activeFocus
-          z: 2
-          // Visual mode's active end is the same document position the main
-          // caret glides on, so it shares that document-space pair and keeps
-          // moving with the text while the viewport scrolls.
-          x: view.x + editor.x + root._cursorDocX - view.contentX
-          y: view.y + editor.y + root._cursorDocY - view.contentY
-          width: Math.max(2, Math.round(editorMetrics.averageCharacterWidth))
-          height: visualCaret.cell === null ? 1
-            : Math.max(1, visualCaret.cell.height)
-          color: root.vimModeColor
-          opacity: 0.5
         }
 
         Item {
