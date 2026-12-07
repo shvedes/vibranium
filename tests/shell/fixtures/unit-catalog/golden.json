@@ -338,6 +338,39 @@
         },
         {
           "helpOnly": false,
+          "id": "app.call.textEditor.new",
+          "route": "gateway",
+          "summary": "Open Text Editor with a blank document",
+          "words": [
+            "call",
+            "textEditor",
+            "new"
+          ]
+        },
+        {
+          "helpOnly": false,
+          "id": "app.call.textEditor.openPath",
+          "route": "gateway",
+          "summary": "Open one absolute path or local file: URL in the Text Editor",
+          "words": [
+            "call",
+            "textEditor",
+            "openPath"
+          ]
+        },
+        {
+          "helpOnly": false,
+          "id": "app.call.textEditor.status",
+          "route": "gateway",
+          "summary": "Show the Text Editor's status",
+          "words": [
+            "call",
+            "textEditor",
+            "status"
+          ]
+        },
+        {
+          "helpOnly": false,
           "id": "app.close",
           "route": "gateway",
           "summary": "Close apps by ID",
@@ -4015,6 +4048,7 @@
           "call",
           "close",
           "help",
+          "kill",
           "list",
           "open",
           "ping",

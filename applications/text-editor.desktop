@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Text Editor
+GenericName=Text Editor
+Icon=accessories-text-editor
+Comment=Write and edit text and source files
+TryExec=vb-shell
+Exec=vb-shell app call textEditor openPath %f
+MimeType=text/plain;text/markdown;text/x-markdown;application/json;application/jsonc;text/xml;application/xml;text/x-python;text/x-shellscript;application/x-shellscript;application/javascript;text/javascript;application/x-yaml;text/yaml;application/toml;text/x-c;text/x-c++;text/x-java;text/x-rust;text/x-go;text/x-lua;text/x-ruby;text/x-perl;text/x-php;text/x-sql;text/x-diff;text/x-patch;text/css;text/html;text/csv;inode/x-empty;
+Categories=Utility;TextEditor;
+Keywords=text;editor;notepad;write;markdown;notes;txt;md;
+OnlyShowIn=Hyprland;

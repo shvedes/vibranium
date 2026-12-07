@@ -376,7 +376,8 @@ supplied.qs.common.LyricsPane=player: null"
 # sender's object, raising the surface to 294.
 # The Paint app publishes four types in a new module and the shared ColorPicker
 # adds one to qs.common, so the surface is 309 entries over 54 modules.
-EXPECTED_DECLARED_COUNT=309
+# The Text Editor publishes three types in a new module: 313 over 55.
+EXPECTED_DECLARED_COUNT=313
 # qs.common.AppIcons is a clean type: it resolves icon names through the
 # static Quickshell.iconPath and BoundedCache, with no window and no
 # environment behind it.
@@ -413,8 +414,9 @@ EXPECTED_DECLARED_COUNT=309
 # qs.common.ContextMenuSurface is not clean: it is a LayerSurface host and
 # therefore needs the same compositor backend as every other window surface.
 # The Paint types and the shared ColorPicker all construct headlessly, so the
-# clean set is 171.
-EXPECTED_CLEAN_COUNT=171
+# clean set is 171. The Text Editor's facade, controller and window join them:
+# 175.
+EXPECTED_CLEAN_COUNT=175
 # The equalizer pair is in the needs-environment bucket through its MODULE
 # rather than through a window of its own: qs.features.apps.audioSettings declares
 # the AudioSettings singleton, and importing that module compiles the singleton,
@@ -468,7 +470,7 @@ CASE_COUNT="$(grep -c '^    \["' "$WORKLIST")"
 
 t_section "the work list comes from the qmldir files, not from a hand-written list"
 
-t_eq "the number of qmldir files" "54" "$QMLDIR_COUNT"
+t_eq "the number of qmldir files" "55" "$QMLDIR_COUNT"
 
 # The declared surface itself, held still. Every count below is measured
 # against a list that moved, so without this the suite would stay green while

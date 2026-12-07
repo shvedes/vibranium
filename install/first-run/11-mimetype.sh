@@ -17,8 +17,9 @@ declare -A mime_apps=(
   [audio/ogg]=mpv.desktop
   [audio/opus]=mpv.desktop
 
-  [text/plain]=nvim.desktop
+  [text/plain]=text-editor.desktop
   [text/markdown]=nvim.desktop
+  [inode/x-empty]=text-editor.desktop
   [text/x-shellscript]=nvim.desktop
   [application/json]=nvim.desktop
   [application/x-yaml]=nvim.desktop

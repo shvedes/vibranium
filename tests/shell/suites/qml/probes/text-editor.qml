@@ -1,0 +1,881 @@
+// Probe: the real Text Editor window, headlessly.
+//
+// The companion suite owns the expected values and the files on disk. This
+// probe drives the window's own functions: file I/O, decorations, Settings,
+// Vim, focus mode and the unsaved-close guard.
+
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import qs.common
+import qs.features.apps.textEditor
+
+Item {
+  id: probe
+  width: 1000
+  height: 700
+
+  property int phase: 0
+  property real smoothBefore: 0
+  property real smoothStart: 0
+  property real revealStart: 0
+  property real firstStep: 0
+  property real smoothEnd: 0
+  property real fadeStart: -1
+  property string failure: ""
+  property var tabChip: null
+  property string openPath: Quickshell.env("TEXT_EDITOR_TEST_OPEN")
+
+  function kv(key, value) {
+    console.log("##KV## " + key + "=" + String(value).replace(/\n/g, "\\n"))
+  }
+
+  function fail(where, error) {
+    if (probe.failure === "") probe.failure = where + ": "
+      + (error && error.message ? error.message : error)
+  }
+
+  function findItem(item, name) {
+    if (item === null || item === undefined) return null
+    if (item.objectName === name) return item
+    const kids = item.children || []
+    for (let i = 0; i < kids.length; i++) {
+      const hit = probe.findItem(kids[i], name)
+      if (hit !== null) return hit
+    }
+    return null
+  }
+
+  function item(name) {
+    return probe.findItem(editWin.window ? editWin.window.contentItem : null, name)
+  }
+
+  // Hover handlers are non-visual children, so they are not in `children`.
+  function resource(name) {
+    function walk(item) {
+      if (item === null || item === undefined) return null
+      const res = item.resources || []
+      for (let i = 0; i < res.length; i++) {
+        if (res[i].objectName === name) return res[i]
+        const hit = walk(res[i])
+        if (hit !== null) return hit
+      }
+      const kids = item.children || []
+      for (let i = 0; i < kids.length; i++) {
+        const hit = walk(kids[i])
+        if (hit !== null) return hit
+      }
+      return null
+    }
+    return walk(editWin.window ? editWin.window.contentItem : null)
+  }
+
+  function inkOf(objectName) {
+    const canvas = probe.item(objectName)
+    if (canvas === null || canvas === undefined) return 0
+    const ctx = canvas.getContext("2d")
+    if (ctx === null) return 0
+    const data = ctx.getImageData(0, 0, Math.max(1, Math.floor(canvas.width)),
+      Math.max(1, Math.floor(canvas.height))).data
+    let ink = 0
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 0) ink++
+    return ink
+  }
+
+  function step() {
+    try {
+      if (probe.phase === 0) {
+        probe.phase = 1
+        TextEditorApp.visible = true
+        kv("window.visible", editWin.window.visible)
+        kv("input.present", probe.item("textEditorInput") !== null)
+        kv("gutter.present", probe.item("textEditorGutter") !== null)
+        kv("gutter.width", probe.item("textEditorGutter")?.width ?? -1)
+        kv("numbers.visible", probe.item("textEditorLineNumbers")?.visible ?? false)
+        kv("status.present", probe.item("textEditorStatusBar") !== null)
+        kv("status.visible", probe.item("textEditorStatusBar")?.visible ?? false)
+        kv("font.available", editWin.availableFonts.length)
+        kv("font.choices", editWin.fontChoices.length)
+        kv("font.menu", editWin.fontMenuEntries.length)
+        kv("defaults.lines", editWin.showLineNumbers)
+        kv("defaults.status", editWin.showStatusBar)
+        kv("defaults.wrap", editWin.wordWrap)
+        kv("defaults.ruled", editWin.showRuledLines)
+        kv("defaults.currentLine", editWin.highlightCurrentLine)
+        kv("defaults.minimap", editWin.showMinimap)
+        kv("defaults.vim", editWin.vimEnabled)
+        kv("defaults.font", editWin.fontFamily)
+        kv("button.save", probe.item("textEditorSaveButton") !== null)
+        kv("button.saveAs", probe.item("textEditorSaveAsButton") !== null)
+        kv("button.zoomOut", probe.item("textEditorZoomOutButton") !== null)
+        kv("button.zoomIn", probe.item("textEditorZoomInButton") !== null)
+        kv("button.zoomReset", probe.item("textEditorZoomResetButton") !== null)
+        kv("button.settings", probe.item("textEditorSettingsButton") !== null)
+        kv("button.openGone", probe.item("textEditorOpenButton") === null)
+        kv("button.find", probe.item("textEditorFindButton") !== null)
+        kv("button.replace", probe.item("textEditorReplaceActionButton") !== null)
+        kv("button.goto", probe.item("textEditorGoToLineButton") !== null)
+        kv("topbar.title", probe.item("textEditorTitle") !== null)
+        kv("menu.settings", editWin.menuEntries.some(e => e.id === "settings"))
+        kv("menu.find", editWin.menuEntries.some(e => e.id === "find"))
+        kv("menu.replace", editWin.menuEntries.some(e => e.id === "replace"))
+        kv("menu.open", editWin.menuEntries.some(e => e.id === "open"))
+        kv("menu.saveAs", editWin.menuEntries.some(e => e.id === "saveAs"))
+        kv("menu.goToLine", editWin.menuEntries.some(e => e.id === "goToLine"))
+        kv("menu.findNext", editWin.menuEntries.some(e => e.id === "findNext"))
+        kv("menu.ellipsis", editWin.menuEntries.some(e => String(e.label || "").indexOf("…") !== -1))
+        kv("tabs.present", probe.item("textEditorTabs") !== null)
+        kv("tabs.count", editWin.tabs.length)
+        kv("tabs.newTab", probe.item("textEditorNewTab") !== null)
+        kv("tabs.labelReadable", (probe.item("textEditorTabLabel")?.font.pixelSize ?? 0) >= 12)
+        kv("save.untitledDisabled", !probe.item("textEditorSaveButton").enabled)
+        kv("button.focus", probe.item("textEditorFocusButton") !== null)
+        kv("dropArea", probe.item("textEditorDropArea") !== null)
+        kv("settings.closed", !editWin.settingsOpen)
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 1) {
+        probe.phase = 2
+        // The isolated config leaves shell motion off; force it for the one
+        // call that starts the load fade, then let the running tween finish.
+        MotionPolicy.debugForceOn = true
+        kv("open.result", editWin.openFile(probe.openPath))
+        probe.fadeStart = probe.item("textEditorContentVeil")?.opacity ?? -1
+        MotionPolicy.debugForceOn = false
+        kv("open.path", editWin.currentPath)
+        kv("status.pathText", probe.item("textEditorPath")?.text ?? "")
+        kv("status.pathWide", (probe.item("textEditorPath")?.width ?? 0) > 360)
+        kv("open.lines", editWin.lineCount)
+        kv("open.words", editWin.wordCount)
+        kv("open.dirty", editWin.dirty)
+        kv("open.length", probe.item("textEditorInput").text.length)
+        kv("open.bytes", editWin.documentBytes)
+        kv("save.disabledClean", !probe.item("textEditorSaveButton").enabled)
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 2) {
+        probe.phase = 3
+        kv("open.fadeStart", probe.fadeStart > 0.9)
+        kv("open.fadeMoved", (probe.item("textEditorContentVeil")?.opacity ?? 1)
+          < probe.fadeStart)
+        const input = probe.item("textEditorInput")
+        probe.tabChip = probe.item("textEditorTab")
+        let many = input.text + "delta\n"
+        for (let i = 0; i < 80; i++) many += "line " + i + "\n"
+        input.text = many
+        // Adding lines renumbers the gutter. It must not restart a fade over
+        // the numbers: that read as the whole panel flickering.
+        kv("gutter.staysVisible",
+          (probe.item("textEditorLineNumbers")?.opacity ?? 0) === 1)
+        kv("tabs.delegateStable", probe.tabChip !== null
+          && probe.item("textEditorTab") === probe.tabChip)
+        kv("caret.typingSnap", editWin._typing)
+        kv("edit.dirty", editWin.dirty)
+        kv("edit.lines", editWin.lineCount)
+        kv("edit.words", editWin.wordCount)
+        kv("save.enabledDirty", probe.item("textEditorSaveButton").enabled)
+        editWin.toggleLineNumbers()
+        kv("lines.off", editWin.showLineNumbers)
+        kv("gutter.offWidth", probe.item("textEditorGutter").width)
+        editWin.toggleLineNumbers()
+        kv("gutter.onWidth", probe.item("textEditorGutter").width)
+        editWin.toggleStatusBar()
+        kv("status.off", editWin.showStatusBar)
+        kv("status.offVisible", probe.item("textEditorStatusBar").visible)
+        editWin.toggleStatusBar()
+        kv("status.on", editWin.showStatusBar)
+        kv("status.onVisible", probe.item("textEditorStatusBar").visible)
+        editWin.toggleWordWrap()
+        kv("wrap.off", editWin.wordWrap)
+        kv("wrap.mode", input.wrapMode === TextEdit.NoWrap)
+        editWin.toggleWordWrap()
+        kv("wrap.on", editWin.wordWrap)
+        kv("wrap.onMode", input.wrapMode === TextEdit.Wrap)
+        editWin.toggleRuledLines()
+        editWin.toggleMargin()
+        kv("margin.on", editWin.showMargin)
+        kv("margin.active", editWin.marginActive)
+        kv("margin.columns", editWin.marginColumns)
+        kv("margin.fieldWidth", probe.item("textEditorMarginInput")?.width ?? -1)
+        kv("margin.fieldMaxLength", probe.item("textEditorMarginInput")?.input.maximumLength ?? -1)
+        kv("margin.fieldClearable", probe.item("textEditorMarginInput")?.clearable ?? true)
+        editWin.setMarginColumns(20)
+        kv("margin.min", editWin.marginColumns)
+        editWin.setMarginColumns(200)
+        kv("margin.max", editWin.marginColumns)
+        editWin.setMarginColumns(80)
+        editWin.adjustMargin(4)
+        kv("margin.adjusted", editWin.marginColumns)
+        // The margin is a guide over the text, not a layout column: turning
+        // wrap off must leave the document unwrapped and full width.
+        editWin.toggleWordWrap()
+        kv("margin.noWrap", input.wrapMode === TextEdit.NoWrap)
+        const marginView = probe.item("textEditorView")
+        kv("margin.fullWidth", input.width >= (marginView?.width ?? 0) - 16)
+        editWin.toggleWordWrap()
+        editWin.toggleMargin()
+        editWin.toggleCurrentLine()
+        editWin.toggleMinimap()
+        kv("ruled.on", editWin.showRuledLines)
+        kv("current.on", editWin.highlightCurrentLine)
+        kv("minimap.on", editWin.showMinimap)
+        kv("minimap.width", probe.item("textEditorMinimap")?.width ?? -1)
+        kv("minimap.defaultWidth", editWin.minimapWidth)
+        kv("minimap.resizeHandle", probe.item("textEditorMinimapResize") !== null)
+        editWin.setMinimapWidth(10)
+        kv("minimap.minWidth", editWin.minimapWidth)
+        editWin.setMinimapWidth(300)
+        kv("minimap.maxWidth", editWin.minimapWidth)
+        editWin.setMinimapWidth(72)
+        editWin.toggleWordWrap()
+        kv("caret.visible", probe.item("textEditorCaret")?.visible ?? false)
+        const longInput = probe.item("textEditorInput")
+        longInput.text = longInput.text + "\n" + "x".repeat(240)
+        kv("hbar.visible", probe.item("textEditorHorizontalScrollBar")?.visible ?? false)
+        editWin.toggleWordWrap()
+        probe.smoothBefore = probe.item("textEditorView").contentY
+        // The isolated config leaves shell motion off. Turn it on for this
+        // one check so the tween is observable in a headless run.
+        MotionPolicy.debugForceOn = true
+        editWin.scrollBy(-120, 0, true)
+        // A smoothed move starts where the view already is and arrives later.
+        // Reading the property in the same tick proves the step was tweened
+        // rather than assigned. Motion only needs to be forced for the call:
+        // the started tween keeps running when the gate goes back off.
+        probe.smoothStart = probe.item("textEditorView").contentY
+        // A distant caret reveal rides the same tween: requesting it must not
+        // jump the viewport in the calling turn.
+        probe.revealStart = probe.item("textEditorView").contentY
+        editWin._revealY(probe.revealStart + 240)
+        MotionPolicy.debugForceOn = false
+        // Offscreen has no compositor frame clock, so drive the first few
+        // frames by hand. The first step must move the view without arriving:
+        // that is the difference between a tween and a jump.
+        editWin._stepScroll(0.016)
+        probe.firstStep = probe.item("textEditorView").contentY
+        for (let i = 0; i < 5; i++) editWin._stepScroll(0.016)
+        probe.smoothEnd = probe.item("textEditorView").contentY
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 3) {
+        probe.phase = 4
+        kv("ruled.visible", probe.item("textEditorRuledLines")?.visible ?? false)
+        kv("ruled.ink", probe.inkOf("textEditorRuledLines") > 0)
+        kv("current.visible", probe.item("textEditorCurrentLine")?.visible ?? false)
+        const view = probe.item("textEditorView")
+        kv("minimap.view", view !== null)
+        // The caret is positioned from document space minus the viewport, so
+        // a wheel scroll moves it with the text instead of gliding after it.
+        const caretNow = probe.item("textEditorCaret")
+        const textCellY = probe.item("textEditorInput")
+          ?.positionToRectangle(editWin.displayCursorPosition).y ?? -1
+        kv("current.caretTracksText", caretNow !== null && textCellY >= 0
+          && Math.abs(caretNow.y - (view.y + probe.item("textEditorInput").y
+            + textCellY - view.contentY)) < 0.51)
+        kv("minimap.contentHeight", view?.contentHeight ?? -1)
+        kv("minimap.height", view?.height ?? -1)
+        // A map drag scrolls the viewport; the caret stays on its line.
+        const caretBeforeMinimap = editWin.displayCursorPosition
+        editWin.scrollMinimap(0.65)
+        kv("minimap.scrolled", view?.contentY > 0)
+        kv("minimap.contentY", view?.contentY ?? -1)
+        kv("minimap.caretHeld",
+          editWin.displayCursorPosition === caretBeforeMinimap)
+        const beforeWheel = view?.contentY ?? 0
+        editWin.scrollBy(-120, 0)
+        kv("wheel.scrolled", (view?.contentY ?? 0) > beforeWheel)
+        const input = probe.item("textEditorInput")
+        kv("ruled.measuredHeight", editWin.editorLineHeight
+          === Math.max(1, Math.round(input.positionToRectangle(0).height)))
+        kv("ruled.rowHeight", editWin.editorLineHeight > 0)
+        const highlight = probe.item("textEditorCurrentLine")
+        const expectedHighlightY = view.y + input.y + editWin._cursorDocY - view.contentY
+        kv("current.scrollTied", highlight !== null
+          && Math.abs(highlight.y - expectedHighlightY) < 0.01)
+        const caret = probe.item("textEditorCaret")
+        kv("current.caretTied", caret !== null && highlight !== null
+          && Math.abs(highlight.y - caret.y) < 0.01)
+        const starts = editWin._lineStarts
+        const lineStep = input.positionToRectangle(starts[60]).y
+          - input.positionToRectangle(starts[5]).y
+        kv("ruled.lineStep", Math.abs(lineStep
+          - (60 - 5) * editWin.editorLineHeight) < 1)
+        kv("gutter.ink", probe.inkOf("textEditorLineNumbers") > 0)
+        editWin.openFind("find")
+        kv("find.open", editWin.findOpen)
+        kv("find.dim", probe.item("textEditorFindScrim") !== null)
+        kv("find.icon", probe.item("textEditorFindField")?.inputRole ?? "")
+        kv("find.heights", probe.item("textEditorReplaceField")?.height ===
+          probe.item("textEditorReplaceButton")?.height)
+        // The tools stay put while the document is used.
+        probe.item("textEditorInput").forceActiveFocus()
+        kv("find.editorLive", probe.item("textEditorInput")?.enabled ?? false)
+        kv("find.staysOpen", editWin.findOpen)
+        editWin.closeFind()
+
+        // Opening the dock must not move the caret or the viewport. The
+        // editor owns the keyboard when Settings opens, the case the live
+        // window reported; Qt's readOnly setter used to send the cursor to
+        // the end of the document here.
+        const settingsInput = probe.item("textEditorInput")
+        const settingsView = probe.item("textEditorView")
+        settingsInput.forceActiveFocus()
+        const settingsCursorBefore = settingsInput.cursorPosition
+        const settingsScrollBefore = settingsView.contentY
+        editWin.openSettings()
+        kv("settings.cursorHeld",
+          settingsInput.cursorPosition === settingsCursorBefore)
+        kv("settings.scrollHeld", settingsView.contentY === settingsScrollBefore)
+        kv("settings.open", editWin.settingsOpen)
+        kv("settings.card", probe.item("textEditorSettings") !== null)
+        const settingsContent = probe.item("textEditorTopBar")?.parent
+        const settingsEditor = probe.item("textEditorEditorArea")
+        kv("settings.scrim", probe.item("textEditorSettingsScrim")?.visible ?? false)
+        const settingsTopBar = probe.item("textEditorTopBar")
+        const settingsScrimItem = probe.item("textEditorSettingsScrim")
+        const settingsShield = probe.item("textEditorSettingsBarShield")
+        kv("settings.scrimBelowBar", settingsScrimItem !== null && settingsTopBar !== null
+          && settingsScrimItem.y >= settingsTopBar.height - 0.5)
+        kv("settings.barShield", settingsShield !== null && settingsShield.visible)
+        kv("settings.barShieldHeight", settingsShield?.height ?? 0)
+        kv("settings.editorInert", probe.item("textEditorInput")?.enabled === false)
+        kv("settings.editorEnabled", probe.item("textEditorInput")?.enabled ?? true)
+        kv("settings.overlayWidth", settingsEditor?.width ?? -1)
+        kv("settings.contentWidth", settingsContent?.width ?? -1)
+        kv("settings.overlay", settingsEditor !== null && settingsContent !== null
+          && settingsEditor.width === settingsContent.width)
+        kv("settings.cardWidth", probe.item("textEditorSettings")?.width ?? -1)
+        kv("settings.cardHeight", probe.item("textEditorSettings")?.height ?? -1)
+        kv("settings.width", probe.item("textEditorSettings")?.width ?? -1)
+        kv("settings.visible", probe.item("textEditorSettings")?.visible ?? false)
+        kv("settings.cardX", probe.item("textEditorSettings")?.x ?? -1)
+        kv("settings.mapX", probe.item("textEditorSettings")?.mapToItem(
+          probe.item("textEditorTopBar")?.parent, 0, 0).x ?? -1)
+        kv("settings.scrollHeight", probe.item("textEditorSettingsBody")?.height ?? -1)
+        kv("settings.contentHeight", probe.item("textEditorSettingsColumn")?.height ?? -1)
+        kv("settings.columnHeight", probe.item("textEditorSettingsColumn")?.height ?? -1)
+        kv("settings.columnImplicit", probe.item("textEditorSettingsColumn")?.implicitHeight ?? -1)
+        kv("settings.rowHeight", probe.item("textEditorSetting_lineNumbers")?.height ?? -1)
+        kv("settings.rowWidth", probe.item("textEditorSetting_lineNumbers")?.width ?? -1)
+        kv("settings.rowY", probe.item("textEditorSetting_lineNumbers")?.y ?? -1)
+        kv("settings.dockWidth", editWin.settingsDockWidth)
+        kv("settings.vimRow", probe.item("textEditorSetting_vim") !== null)
+        kv("settings.vimToggle", probe.item("textEditorToggle_vim") !== null)
+        kv("settings.marginRow", probe.item("textEditorMarginRow") !== null)
+
+        kv("settings.marginEditable", probe.item("textEditorMarginInput")?.enabled === true)
+        kv("settings.scrolloffRow", probe.item("textEditorScrolloffRow") !== null)
+        kv("settings.scrolloffEditable", probe.item("textEditorScrolloffInput")?.enabled === true)
+        kv("settings.undoRow", probe.item("textEditorUndoRow") !== null)
+        kv("settings.undoEditable", probe.item("textEditorUndoInput")?.enabled === true)
+        // The dock's topmost wheel surface steps the numeric row under the
+        // pointer and leaves everything else alone.
+        const wheelSurface = probe.item("textEditorSettingsWheel")
+        kv("settings.wheelSurface", wheelSurface !== null)
+        const marginRow = probe.item("textEditorMarginRow")
+        const marginPoint = marginRow.mapToItem(wheelSurface, marginRow.width / 2,
+          marginRow.height / 2)
+        const marginBefore = editWin.marginColumns
+        kv("settings.wheelMargin", editWin.adjustNumericAt(wheelSurface,
+          marginPoint.x, marginPoint.y, 120)
+          && editWin.marginColumns === marginBefore + 2)
+        const scrolloffRowItem = probe.item("textEditorScrolloffRow")
+        const scrolloffPoint = scrolloffRowItem.mapToItem(wheelSurface,
+          scrolloffRowItem.width / 2, scrolloffRowItem.height / 2)
+        const scrolloffBefore = editWin.vimScrolloff
+        kv("settings.wheelScrolloff", editWin.adjustNumericAt(wheelSurface,
+          scrolloffPoint.x, scrolloffPoint.y, -120)
+          && editWin.vimScrolloff === Math.max(0, scrolloffBefore - 1))
+        kv("settings.wheelOutside",
+          editWin.adjustNumericAt(wheelSurface, 4, 4, 120) === false)
+        editWin.toggleSetting("margin")
+        kv("settings.marginEnabled", probe.item("textEditorMarginInput")?.enabled === true)
+        editWin.toggleSetting("margin")
+        const lineToggleBefore = probe.item("textEditorToggle_lineNumbers")
+        editWin.toggleSetting("lineNumbers")
+        kv("settings.toggleStable", probe.item("textEditorToggle_lineNumbers") === lineToggleBefore)
+        editWin.toggleSetting("lineNumbers")
+        kv("settings.fontField", probe.item("textEditorFontField") !== null)
+        kv("settings.fontOldButton", probe.item("textEditorFontButton") !== null)
+        kv("settings.fontChoices", editWin.fontMenuEntries.length > 1)
+        kv("font.label", editWin.fontLabel)
+        editWin.openFontMenu()
+        kv("font.menu.open", editWin.fontMenuOpen)
+        kv("font.menu.card", probe.item("textEditorFontMenu") !== null)
+        kv("font.dismissOn", probe.item("textEditorFontDismiss")?.enabled === true)
+        editWin.closeFontMenu()
+        kv("font.menu.closed", !editWin.fontMenuOpen)
+        kv("font.dismissOff", probe.item("textEditorFontDismiss")?.enabled === false)
+        // The field is the filter: typed text narrows the list in place, and
+        // clearing it shows every face again.
+        const fontField = probe.item("textEditorFontField")
+        fontField.type("mono")
+        kv("font.typedOpen", editWin.fontMenuOpen)
+        kv("font.typedQuery", editWin.fontFilter)
+        kv("font.typedMatches", editWin.filteredFontEntries.length > 0
+          && editWin.filteredFontEntries.every(function(entry) {
+            return String(entry.label).toLowerCase().indexOf("mono") !== -1 }))
+        fontField.clear()
+        kv("font.clearedAll",
+          editWin.filteredFontEntries.length === editWin.fontMenuEntries.length)
+        // Arrow keys walk the matches while the caret stays in the field,
+        // and Return applies the highlighted row.
+        kv("font.highlightStart", editWin.fontHighlight)
+        fontField.navigationRequested(Qt.Key_Down, 0)
+        kv("font.highlightDown", editWin.fontHighlight)
+        const arrowTarget = editWin.filteredFontEntries[editWin.fontHighlight]
+        fontField.accepted(fontField.text)
+        kv("font.arrowCommit", arrowTarget !== undefined
+          && editWin.fontFamily === arrowTarget.id)
+        kv("font.arrowClosed", !editWin.fontMenuOpen)
+        editWin.closeFontMenu()
+        const installed = editWin.availableFonts.length > 0
+          ? String(editWin.availableFonts[0]) : ""
+        editWin.setFontFamily(installed)
+        kv("font.selected", editWin.fontFamily === installed && installed !== "")
+        editWin.fontFamily = "Not Installed Font"
+        editWin._validateFont()
+        kv("font.fallback", editWin.fontFamily)
+        editWin.toggleSetting("vim")
+        kv("vim.prompt", editWin.vimPromptOpen)
+        kv("vim.prompt.card", probe.item("textEditorVimPrompt") !== null)
+        kv("vim.prompt.noAnswer", probe.item("textEditorVimPromptField")?.placeholder !== ":q!")
+        const vimPromptBefore = probe.item("textEditorVimPromptField")
+        editWin.cancelVimPrompt()
+        kv("vim.prompt.cancelled", !editWin.vimPromptOpen && !editWin.vimEnabled)
+        kv("vim.prompt.backToSettings", editWin.settingsOpen)
+        editWin.toggleSetting("vim")
+        editWin.vimPromptValue = "not a quit command"
+        kv("vim.prompt.invalid", !editWin.confirmVimPrompt() && editWin.vimPromptOpen)
+        editWin.vimPromptValue = ":q!"
+        kv("vim.confirm", editWin.confirmVimPrompt())
+        kv("vim.enabled", editWin.vimEnabled)
+        kv("vim.enable.toast", editWin.toast)
+        kv("settings.scrolloffEnabled", probe.item("textEditorScrolloffInput")?.enabled === true)
+        kv("settings.undoEnabled", probe.item("textEditorUndoInput")?.enabled === true)
+        kv("vim.undo.value", editWin.vimUndoLimit)
+        editWin.setVimUndoLimit(80)
+        kv("vim.undo.set", editWin.vimUndoLimit)
+        editWin.setVimUndoLimit(999)
+        kv("vim.undo.clamp", editWin.vimUndoLimit)
+        editWin.setVimUndoLimit(50)
+        editWin.setVimScrolloff(5)
+        kv("vim.scrolloff", editWin.vimScrolloff)
+        editWin.setVimScrolloff(99)
+        kv("vim.scrolloff.max", editWin.vimScrolloff)
+        editWin.setVimScrolloff(3)
+        // Opening the app menu closes the dock instead of stacking under it.
+        editWin.toggleMenu()
+        kv("settings.menuExclusive", !editWin.settingsOpen && editWin.menuOpen)
+        editWin.toggleMenu()
+        // Escape dismisses the dock, the shortcut the live window lacked.
+        editWin.openSettings()
+        const settingsEscape = probe.resource("textEditorSettingsEscape")
+        kv("settings.escFound", settingsEscape !== null)
+        if (settingsEscape !== null) settingsEscape.activated()
+        kv("settings.escClosed", !editWin.settingsOpen)
+        editWin.closeSettings()
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 4) {
+        probe.phase = 5
+        // Read the tween's recorded result, not the live view: the settings
+        // pass below may reveal the caret again and move it.
+        kv("smooth.start", probe.smoothStart === probe.smoothBefore)
+        kv("smooth.eased", probe.firstStep > probe.smoothBefore
+          && probe.firstStep < probe.revealStart + 240)
+        kv("smooth.scrolled", probe.smoothEnd > probe.smoothBefore)
+        kv("reveal.start", probe.revealStart === probe.smoothStart)
+        kv("reveal.glided", probe.smoothEnd > probe.revealStart + 20)
+        kv("caret.typingSettled", !editWin._typing)
+        // Closing and reopening is the path a user takes repeatedly. The dock
+        // has to rebuild its whole visible surface each time, not only the
+        // first time the window is constructed.
+        editWin.openSettings()
+        const reopened = probe.item("textEditorSettings")
+        kv("settings.reopen", reopened !== null && reopened !== undefined
+          && reopened.visible)
+        kv("settings.reopenContent", (probe.item("textEditorSettingsColumn")?.height ?? 0) > 0)
+        kv("settings.reopenRows", (probe.item("textEditorSetting_vim")?.width ?? 0) > 100)
+        editWin.closeSettings()
+        kv("tab.dirtyAccent", String(probe.item("textEditorTabLabel")?.color)
+          === String(Ui.solid("accent")))
+        const marginRow = probe.item("textEditorMarginRow")
+        const marginSetting = probe.item("textEditorSetting_margin")
+        kv("settings.marginAdjacent", marginRow !== null && marginSetting !== null
+          && marginRow.y >= marginSetting.y + marginSetting.height
+          && marginRow.y < marginSetting.y + marginSetting.height + marginRow.height + 1)
+        const reloaded = editWin._readText(probe.openPath)
+        MotionPolicy.debugForceOn = true
+        editWin._setText(reloaded.text, probe.openPath)
+        const input = probe.item("textEditorInput")
+        kv("load.cursorSnap", Math.abs(editWin._cursorDocY
+          - input.positionToRectangle(editWin.displayCursorPosition).y) < 0.51)
+        MotionPolicy.debugForceOn = false
+        kv("vim.cursor.block", editWin.vimCursorBlock)
+        kv("vim.cursor.visible", probe.item("textEditorCaret")?.visible ?? false)
+        kv("vim.cursor.block.opacity", probe.item("textEditorCaret")?.opacity ?? -1)
+        kv("vim.cursor.nativeHidden",
+          (probe.item("textEditorInput")?.cursorDelegate ?? null) !== null)
+        editWin.vimKey("2")
+        kv("vim.pending.count", editWin.vimPendingKeys)
+        editWin.vimKey("Escape")
+        editWin.vimKey("d")
+        kv("vim.pending.operator", editWin.vimPendingKeys)
+        kv("vim.pending.visible", probe.item("textEditorVimPending")?.visible ?? false)
+        editWin.vimKey("Escape")
+        editWin.vimKey(":")
+        kv("vim.command.mode", editWin.vimCommandMode)
+        kv("vim.command.status", probe.item("textEditorStatusBar")?.visible ?? false)
+        kv("vim.command.oldBar", probe.item("textEditorVimCommand") === null)
+        kv("vim.command.label", editWin.vimModeLabel)
+        const commandColor = String(editWin.vimModeColor)
+        editWin.vimKey("b")
+        editWin.vimKey("e")
+        editWin.vimKey("Backspace")
+        kv("vim.command.backspace", editWin.vimState.command)
+        editWin.vimKey("Escape")
+        probe.item("textEditorView").contentY = 0
+        editWin.vimKey("/")
+        kv("vim.search.label", editWin.vimModeLabel)
+        const searchColor = String(editWin.vimModeColor)
+        kv("vim.modes.distinct", commandColor !== searchColor)
+        editWin.vimKey("b")
+        editWin.vimKey("e")
+        editWin.vimKey("t")
+        editWin.vimKey("a")
+        kv("vim.search.query", editWin.vimSearchQuery)
+        kv("vim.search.canvas", (probe.item("textEditorVimSearch")?.visible ?? false))
+        kv("vim.search.matches", editWin.vimSearchMatches.length > 0)
+        kv("vim.search.count", editWin.vimSearchMatches.length)
+        editWin.vimKey("Enter")
+        kv("vim.search.mode", editWin.vimState.mode)
+        // Accepting keeps the pattern painted until Escape, insert or :noh.
+        kv("vim.search.persist", editWin.vimSearchQuery)
+        kv("vim.search.persistCanvas", probe.item("textEditorVimSearch")?.visible ?? false)
+        kv("search.module", probe.item("textEditorSearchMatches")?.visible ?? false)
+        kv("search.module.current",
+          probe.item("textEditorSearchMatchCurrent")?.text ?? "")
+        kv("search.module.text", probe.item("textEditorSearchMatchLabel")?.text ?? "")
+        editWin.vimKey("S-Enter")
+        kv("vim.search.back", editWin.vimState.mode)
+        editWin.vimKey("Escape")
+        kv("vim.search.cleared", editWin.vimSearchQuery)
+        kv("search.module.cleared", !(probe.item("textEditorSearchMatches")?.visible ?? false))
+        // :noh is the other clearing path, and it keeps the pattern for n.
+        editWin.vimKey("/")
+        editWin.vimKey("b")
+        editWin.vimKey("e")
+        editWin.vimKey("t")
+        editWin.vimKey("a")
+        editWin.vimKey("Enter")
+        editWin.vimKey(":")
+        editWin.vimKey("n")
+        editWin.vimKey("o")
+        editWin.vimKey("h")
+        editWin.vimKey("Enter")
+        kv("vim.search.noh", editWin.vimSearchQuery)
+        kv("vim.search.nohPattern", editWin.vimState.lastSearch)
+        input.cursorPosition = 0
+        editWin.vimKey("l")
+        editWin.vimKey("x")
+        kv("vim.x.text", input.text)
+        kv("vim.undo.available", editWin.canUndo)
+        editWin.undo()
+        kv("vim.undo.text", input.text)
+        kv("vim.redo.available", editWin.canRedo)
+        editWin.vimKey("d")
+        editWin.vimKey("d")
+        kv("vim.dd.text", input.text)
+        editWin.undo()
+        kv("vim.dd.undo", input.text)
+        // A command that changes no bytes (D at the line end) must not leave
+        // a dead undo step behind.
+        input.cursorPosition = editWin.lineEndAt(0)
+        const noopText = input.text
+        const undoBefore = editWin._vimUndo.length
+        editWin.vimKey("D")
+        kv("vim.noDeadUndo", editWin._vimUndo.length === undoBefore
+          && input.text === noopText)
+        input.cursorPosition = 0
+        editWin.vimKey("v")
+        editWin.vimKey("l")
+        kv("vim.visual.selected", input.selectedText)
+        kv("vim.visual.cursor", editWin.vimState.cursor)
+        kv("vim.visual.caret", probe.item("textEditorVisualCaret")?.visible ?? false)
+        kv("vim.visual.caret.opacity", probe.item("textEditorVisualCaret")?.opacity ?? -1)
+        const visualText = input.text
+        editWin.vimKey("y")
+        kv("vim.visual.yank", editWin.vimState.register)
+        kv("vim.visual.yank.leavesText", input.text === visualText)
+        kv("vim.visual.yank.normal", editWin.vimState.mode === "normal")
+        kv("vim.copy.toast", editWin.toast)
+        input.cursorPosition = 0
+        editWin.vimKey("v")
+        editWin.vimKey("l")
+        kv("vim.visual.selected2", input.selectedText)
+        editWin.vimKey("d")
+        kv("vim.visual.text", input.text)
+        editWin.undo()
+        editWin.vimKey("V")
+        editWin.vimKey("j")
+        kv("vim.visualLine.mode", editWin.vimState.mode)
+        kv("vim.visualLine.cursorLine", editWin.cursorLine)
+        editWin.vimKey("Escape")
+        editWin._persistUndoNow()
+        const persistedHistory = editWin._readUndoHistory(probe.openPath)
+        kv("vim.undo.persisted", persistedHistory.undo.length > 0
+          || persistedHistory.redo.length > 0)
+        kv("vim.redo.persisted", persistedHistory.redo.length > 0)
+        kv("vim.undo.limit", editWin.vimUndoLimit)
+        // Reopening the same path is the restart path: the editor text is
+        // rebuilt from disk and the stacks come back from shell state.
+        const reopen = editWin._readText(probe.openPath)
+        editWin._setText(reopen.text, probe.openPath)
+        kv("vim.undo.reloaded", editWin._vimUndo.length + editWin._vimRedo.length > 0)
+        kv("vim.undo.reloadText", input.text === reopen.text)
+        editWin.setVimUndoLimit(1)
+        kv("vim.undo.capped", editWin._vimUndo.length <= 1)
+        editWin.setVimUndoLimit(50)
+        input.cursorPosition = 1
+        editWin.vimKey("i")
+        kv("vim.insert.mode", editWin.vimState.mode)
+        kv("vim.cursor.beam", !editWin.vimCursorBlock)
+        kv("vim.cursor.beam.opacity", probe.item("textEditorCaret")?.opacity ?? -1)
+        const insertColor = String(editWin.vimModeColor)
+        kv("vim.insert.distinct", insertColor !== commandColor
+          && insertColor !== searchColor)
+        input.insert(input.cursorPosition, "Z")
+        editWin.vimKey("Escape")
+        kv("vim.insert.left", editWin.vimState.mode)
+        kv("vim.insert.text", input.text)
+        kv("vim.insert.kept", input.cursorPosition === 2)
+        kv("vim.mode.label", editWin.vimModeLabel)
+        editWin.vimKey(":")
+        editWin.vimKey("n")
+        editWin.vimKey("o")
+        editWin.vimKey("t")
+        editWin.vimKey("a")
+        editWin.vimKey("c")
+        editWin.vimKey("o")
+        editWin.vimKey("m")
+        editWin.vimKey("m")
+        editWin.vimKey("a")
+        editWin.vimKey("n")
+        editWin.vimKey("d")
+        editWin.vimKey("Enter")
+        kv("vim.invalid.status", editWin.statusMessage.indexOf("E492") === 0)
+        editWin.toggleVim()
+        kv("vim.disabled", !editWin.vimEnabled)
+        editWin.toggleVim()
+        kv("vim.confirm.remembered", editWin.vimEnabled && !editWin.vimPromptOpen)
+        kv("vim.confirm.persisted",
+          ShellState.section("textEditor")?.vimConfirmed === true)
+        editWin.toggleVim()
+        kv("vim.disabledAgain", !editWin.vimEnabled)
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 5) {
+        probe.phase = 6
+        const reloaded = editWin._readText(probe.openPath)
+        editWin._setText(reloaded.text, probe.openPath)
+        const input = probe.item("textEditorInput")
+        input.text = input.text + "delta\n"
+        editWin.findQuery = "BETA"
+        kv("find.result", editWin.findNext())
+        kv("find.selected", input.selectedText)
+        kv("find.caseInsensitive", input.selectedText === "beta")
+        kv("find.previous.present", probe.item("textEditorFindPrevious") !== null)
+        kv("find.next.present", probe.item("textEditorFindNext") !== null)
+        kv("find.chevronHeights", probe.item("textEditorFindPrevious")?.height
+          === probe.item("textEditorFindField")?.height)
+        kv("find.chevronSize", (probe.item("textEditorFindPrevious")?.children?.[0]?.width ?? 0)
+          >= 16)
+        kv("find.chevronThickness", (probe.item("textEditorFindPrevious")?.children?.[0]?.thickness ?? 0)
+          >= 2)
+        input.cursorPosition = input.text.length
+        editWin.findQuery = "alpha"
+        editWin.toastActive = false
+        kv("find.wrap.result", editWin.findNext())
+        kv("find.wrap.quiet", !editWin.toastActive)
+        editWin.findQuery = "a"
+        editWin.replaceQuery = "A"
+        kv("replace.count", editWin.replaceAll())
+        kv("replace.text", input.text)
+        editWin.gotoQuery = "2"
+        kv("goto.result", editWin.goToLine())
+        kv("goto.line", editWin.cursorLine)
+        kv("goto.column", editWin.cursorColumn)
+        kv("zoom.before", editWin.fontSize)
+        editWin.zoomBy(1)
+        kv("zoom.after", editWin.fontSize)
+        editWin.zoomBy(1)
+        kv("zoom.after2", editWin.fontSize)
+        editWin.resetZoom()
+        kv("zoom.reset", editWin.fontSize)
+        const previousText = input.text
+        const tabsBefore = editWin.tabs.length
+        editWin.newDocument()
+        kv("tabs.added", editWin.tabs.length === tabsBefore + 1)
+        kv("tabs.untitled", editWin.currentPath === "")
+        editWin._activateTabNumber(1)
+        kv("tabs.altSwitch", editWin.activeTabIndex === 0)
+        editWin._activateTabNumber(2)
+        kv("tabs.altBack", editWin.activeTabIndex === tabsBefore)
+        const newInput = probe.item("textEditorInput")
+        newInput.text = "scratch"
+        kv("tabs.untitledDirty", editWin.dirty)
+        kv("tabs.untitledSaveDisabled", !probe.item("textEditorSaveButton").enabled)
+        editWin.closeTabAt(editWin.activeTabId)
+        kv("tabs.closePrompt", editWin.closePromptOpen)
+        editWin.confirmDiscard()
+        kv("tabs.closed", editWin.tabs.length === tabsBefore)
+        kv("tabs.reactivated", editWin.currentPath === probe.openPath)
+        kv("tabs.previousPreserved", newInput.text === previousText)
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 6) {
+        probe.phase = 7
+        kv("save.result", editWin.saveTo(Quickshell.env("TEXT_EDITOR_TEST_SAVE")))
+        kv("save.path", editWin.currentPath)
+        kv("save.dirty", editWin.dirty)
+        kv("save.disabledSaved", !probe.item("textEditorSaveButton").enabled)
+        kv("save.size", editWin.documentBytes)
+        kv("save.sizeText", probe.item("textEditorFileSize")?.text ?? "")
+        kv("save.tabPath", editWin.tabs.find(t => t.id === editWin.activeTabId)?.path ?? "")
+        const focusArea = probe.item("textEditorEditorArea")
+        // The offscreen pointer sits on the window origin, so every hover
+        // handler reports hovered. Turn them off to reach the parked chrome
+        // a real pointer away from the edges gives.
+        const chromeHover = probe.resource("textEditorChromeHover")
+        const topHover = probe.resource("textEditorTopBarHover")
+        const statusHover = probe.resource("textEditorStatusBarHover")
+        kv("focus.hoverFound", chromeHover !== null && topHover !== null
+          && statusHover !== null)
+        if (chromeHover !== null) chromeHover.enabled = false
+        if (topHover !== null) topHover.enabled = false
+        if (statusHover !== null) statusHover.enabled = false
+        editWin.toggleFocusMode()
+        kv("focus.on", editWin.focusMode)
+        kv("focus.status", editWin.statusBarShown)
+        // Focus mode lets the bars pass over the editor: no layout edge
+        // follows the sliding chrome.
+        kv("focus.areaMargins", focusArea !== null
+          && focusArea.anchors.topMargin === 0
+          && focusArea.anchors.bottomMargin === 0)
+        const focusBar = probe.item("textEditorTopBar")
+        kv("focus.barParked", focusBar !== null
+          && Math.abs(focusBar.y + focusBar.height) < 0.51)
+        // Settings in focus mode: the bar is parked above the window, so the
+        // dock must run from the window's top edge to its bottom edge. It
+        // used to subtract a constant bar height and stop short.
+        editWin.openSettings()
+        const focusCard = probe.item("textEditorSettings")
+        kv("focus.settingsOpen", editWin.settingsOpen && focusCard !== null
+          && focusCard.visible)
+        kv("focus.settingsTop", focusCard?.y ?? -1)
+        kv("focus.settingsFlush", focusCard !== null
+          && focusCard.parent !== null
+          && Math.abs(focusCard.y) < 0.51
+          && Math.abs(focusCard.y + focusCard.height
+            - focusCard.parent.height) < 0.51)
+        // The font list is a Settings control: opening it must not reveal
+        // the parked bar or push the dock down.
+        editWin.openFontMenu()
+        kv("focus.fontMenu", editWin.fontMenuOpen)
+        kv("focus.fontBarParked", focusBar !== null
+          && Math.abs(focusBar.y + focusBar.height) < 0.51)
+        kv("focus.fontDockTop", focusCard !== null
+          && Math.abs(focusCard.y) < 0.51)
+        editWin.closeFontMenu()
+        editWin.closeSettings()
+        if (chromeHover !== null) chromeHover.enabled = true
+        if (topHover !== null) topHover.enabled = true
+        if (statusHover !== null) statusHover.enabled = true
+        editWin.toggleFocusMode()
+        kv("focus.off", !editWin.focusMode)
+        kv("focus.areaSettled", focusArea !== null
+          && focusArea.anchors.topMargin === probe.item("textEditorTopBar").height
+          && focusArea.anchors.bottomMargin
+            === probe.item("textEditorStatusBar").height)
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 7) {
+        probe.phase = 8
+        const input = probe.item("textEditorInput")
+        input.text = input.text + "scratch"
+        // The gutter tracks the edit against the saved copy.
+        kv("diff.tracks", editWin._diffMarks.length === editWin._lineStarts.length
+          && editWin._diffMarks.some(mark => mark !== ""))
+        kv("diff.barsCanvas", probe.item("textEditorDiffBars") !== null)
+        // With motion off a bar is simply there: no timer, no slide.
+        editWin._setDiffMarks([])
+        editWin._setDiffMarks(["", "added", ""])
+        kv("diff.motionOffRest", editWin._diffSlides[1] >= 1
+          && !editWin.diffSlide.running)
+        // Force the gate on to observe the entrance, then release it
+        // mid-slide: the bar must snap to rest and the timer must stop.
+        MotionPolicy.debugForceOn = true
+        editWin._setDiffMarks([])
+        editWin._setDiffMarks(["", "added", ""])
+        kv("diff.slidesIn", editWin._diffSlides[1] < 1)
+        for (let i = 0; i < 24; i++) editWin._stepDiffSlide()
+        kv("diff.slidIn", editWin._diffSlides[1] >= 1)
+        editWin._setDiffMarks([])
+        editWin._setDiffMarks(["", "changed", ""])
+        const midSlide = editWin._diffSlides[1]
+        MotionPolicy.debugForceOn = false
+        editWin._stepDiffSlide()
+        kv("diff.motionOffSnap", midSlide < 1 && editWin._diffSlides[1] >= 1
+          && !editWin.diffSlide.running)
+        editWin._refreshDiff()
+        editWin.newDocument()
+        input.text = "second"
+        kv("diff.untitled", editWin._diffMarks.length === 0)
+        editWin.saveTo(Quickshell.env("TEXT_EDITOR_TEST_SAVE") + ".second")
+        input.text = input.text + "tail"
+        kv("close.twoDirty", editWin.tabs.filter(t => t.dirty).length === 2)
+        kv("close.dirty", editWin.dirty)
+        kv("close.refused", editWin.requestClose())
+        kv("close.prompt", editWin.closePromptOpen)
+        kv("close.saveStarted", editWin.confirmSave())
+        kv("close.nextDirty", editWin.closePromptOpen
+          && editWin.currentPath === Quickshell.env("TEXT_EDITOR_TEST_SAVE"))
+        editWin.confirmDiscard()
+        kv("close.hidden", !TextEditorApp.visible)
+        stepTimer.start()
+        return
+      }
+    } catch (e) {
+      probe.fail("phase " + probe.phase, e)
+    }
+
+    kv("probe.error", probe.failure === "" ? "none" : probe.failure)
+    console.log("##DONE##")
+  }
+
+  Timer {
+    id: stepTimer
+    interval: 130
+    repeat: false
+    onTriggered: probe.step()
+  }
+
+  Component.onCompleted: stepTimer.start()
+
+  TextEditorWindow { id: editWin }
+}

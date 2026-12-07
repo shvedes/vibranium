@@ -149,7 +149,7 @@ var IPC_OPTION_KEYS = [
 // literal UnitIpc help descriptions of the installed handlers; summaries that
 // were inaccurate in those blocks are corrected here.
 
-var appIds = ["audioSettings", "mediaPlayer", "canvas", "paint"]
+var appIds = ["audioSettings", "mediaPlayer", "canvas", "paint", "textEditor"]
 
 var targets = [
   target("shell", "Shell", "Inspect the shell and run diagnostics", [
@@ -740,6 +740,29 @@ var targets = [
         output: { kind: "record", summary: "" },
         notes: [],
         examples: ["vb-shell app call paint status"]
+      }),
+    gateway("app.call.textEditor.openPath",
+      ["call", "textEditor", "openPath", opt([arg("PATH", "ref")])],
+      "Open one absolute path or local file: URL in the Text Editor", {
+        parentHidden: true,
+        output: { kind: "none", summary: "" },
+        notes: ["Omit the path to present a blank document"],
+        examples: ["vb-shell app call textEditor openPath /home/user/notes.txt",
+          "vb-shell app call textEditor openPath"]
+      }),
+    gateway("app.call.textEditor.new", ["call", "textEditor", "new"],
+      "Open Text Editor with a blank document", {
+        parentHidden: true,
+        output: { kind: "none", summary: "" },
+        notes: [],
+        examples: ["vb-shell app call textEditor new"]
+      }),
+    gateway("app.call.textEditor.status", ["call", "textEditor", "status"],
+      "Show the Text Editor's status", {
+        parentHidden: true,
+        output: { kind: "record", summary: "" },
+        notes: [],
+        examples: ["vb-shell app call textEditor status"]
       })
   ], {
     call: {
@@ -765,6 +788,11 @@ var targets = [
     "call.paint": {
       summary: "Paint commands",
       examples: ["vb-shell app call paint new", "vb-shell app call paint status"]
+    },
+    "call.textEditor": {
+      summary: "Text Editor commands",
+      examples: ["vb-shell app call textEditor openPath /tmp/notes.txt",
+        "vb-shell app call textEditor new", "vb-shell app call textEditor status"]
     }
   }, {
     notes: ["Use 'vb-shell app call help' to see available per-app calls"]

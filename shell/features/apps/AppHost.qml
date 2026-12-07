@@ -7,6 +7,7 @@ import Quickshell.Io
 import qs.common
 import qs.features.apps.canvas
 import qs.features.apps.paint
+import qs.features.apps.textEditor
 import "../../common/text/IpcCatalog.js" as Catalog
 import "../../common/text/IpcProtocol.js" as Protocol
 
@@ -26,6 +27,7 @@ Singleton {
   // before any `app` verb can look it up.
   readonly property bool canvasFacadeReady: CanvasApp.facadeReady
   readonly property bool paintFacadeReady: PaintApp.facadeReady
+  readonly property bool textEditorFacadeReady: TextEditorApp.facadeReady
 
   // The host's claim about every app it can dispatch to. Ids are
   // case-sensitive. `verbs` is the public allowlist published by
@@ -63,6 +65,14 @@ Singleton {
       description: "simple raster painting with brush, shapes, fill and four image formats",
       helpSummary: "Paint: native raster painting on a monitor-sized canvas",
       verbs: ["new", "status"],
+      closeVerb: "close"
+    },
+    {
+      id: "textEditor",
+      title: "Text Editor",
+      description: "plain-text editing with line numbers, find and replace, and a status bar",
+      helpSummary: "Text Editor: simple plain-text editing with line numbers, find/replace and zoom",
+      verbs: ["openPath", "new", "status"],
       closeVerb: "close"
     }
   ]
@@ -119,6 +129,19 @@ Singleton {
         arguments: [], examples: ["vb-shell app call paint new"] },
       status: { usage: "status", description: "Paint status",
         arguments: [], examples: ["vb-shell app call paint status"] }
+    },
+    textEditor: {
+      openPath: {
+        usage: "openPath [<PATH>]", description: "Open a text file in <PATH>",
+        arguments: [{ name: "PATH", type: "ref", optional: true, summary:
+          "One absolute path or `file:` URL; omit it to open a blank document" }],
+        examples: ["vb-shell app call textEditor openPath /home/user/notes.txt",
+          "vb-shell app call textEditor openPath"]
+      },
+      "new": { usage: "new", description: "Open Text Editor with a blank document",
+        arguments: [], examples: ["vb-shell app call textEditor new"] },
+      status: { usage: "status", description: "Text Editor status",
+        arguments: [], examples: ["vb-shell app call textEditor status"] }
     }
   })
 
@@ -144,6 +167,11 @@ Singleton {
     paint: {
       notes: ["A new drawing is sized to the largest connected monitor; Paint saves PNG, JPEG, WebP or PPM"],
       examples: ["vb-shell app call paint new", "vb-shell app call paint status"]
+    },
+    textEditor: {
+      notes: ["Text Editor stores UTF-8 text with LF line endings and remembers its line-number, status-bar, wrap, zoom and appearance choices"],
+      examples: ["vb-shell app call textEditor openPath /home/user/notes.txt",
+        "vb-shell app call textEditor new", "vb-shell app call textEditor status"]
     }
   })
 
@@ -171,6 +199,9 @@ Singleton {
       "app.call.canvas.status": function () { return root._appStatus("canvas") },
       "app.call.paint.new": function () { return root._newPaint() },
       "app.call.paint.status": function () { return root._appStatus("paint") },
+      "app.call.textEditor.openPath": function (a) { return root._openTextEditorPath(a.PATH) },
+      "app.call.textEditor.new": function () { return root._newTextEditor() },
+      "app.call.textEditor.status": function () { return root._appStatus("textEditor") },
       "app.status": function () { return root._status() },
       "app.ping": function () { return root._pong() }
     }, root._describeApp)
@@ -382,6 +413,28 @@ Singleton {
       return _error("unavailable", "paint facade not registered")
     if (root._call("paint", "newDocument") !== true)
       return _error("unavailable", "paint refused to open")
+    return _ok()
+  }
+
+  function _openTextEditorPath(path) {
+    if (!root.textEditorFacadeReady || !root._registered("textEditor"))
+      return _error("unavailable", "text editor facade not registered")
+    if (path === undefined || path === null || String(path).trim() === "")
+      return root._open("textEditor")
+    const answer = root._call("textEditor", "openPath", path)
+    if (!answer || typeof answer !== "object")
+      return _error("unavailable", "text editor did not accept the path")
+    if (answer.error === "invalid-argument")
+      return _error("invalid-argument", "absolute path or file: URL required")
+    if (answer.error) return _error("unavailable", "text editor unavailable")
+    return _ok()
+  }
+
+  function _newTextEditor() {
+    if (!root.textEditorFacadeReady || !root._registered("textEditor"))
+      return _error("unavailable", "text editor facade not registered")
+    if (root._call("textEditor", "newDocument") !== true)
+      return _error("unavailable", "text editor refused to open")
     return _ok()
   }
 

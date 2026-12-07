@@ -370,13 +370,13 @@ t_true "the composition root shell.qml exists" test -f "$SHELL_DIR/shell.qml"
 # three hook modules bring the total to 208. InternalNotification.qml publishes
 # the in-process sender's object, taking the non-hook count to 206 and the total
 # to 209. Canvas adds eight QML files and two JavaScript libraries.
-t_count "features/ holds 215 non-hook files plus three authored hook modules" "218" "$(layer_files features)"
+t_count "features/ holds 226 non-hook files plus three authored hook modules" "229" "$(layer_files features)"
 # services/ gained Login1Sleep.js when grace began closing on the logind
 # sleep boundary rather than on the wall clock alone, then ScreenshotsUnitHooks.
 t_count "services/ holds 30 baseline files plus one authored hook module" "31" "$(layer_files services)"
 # common/ gained seven authored hook modules beside their owner declarations,
 # plus the tooltip library's placement engine and declarative request.
-t_count "common/ holds 187 files plus seven authored hook modules" "194" "$(layer_files common)"
+t_count "common/ holds 190 files plus seven authored hook modules" "197" "$(layer_files common)"
 # The two boot-owned hook modules are counted separately from the pinned 13 so
 # an extra generated file and an extra authored hook cannot hide each other.
 t_count "boot/ holds the 4 published files, Phase 0-3 records, and all five generated handler types" "13" \
