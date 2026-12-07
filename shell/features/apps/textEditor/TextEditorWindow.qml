@@ -79,7 +79,7 @@ QtObject {
   readonly property string editorFont: Model.resolveFontFamily(root.fontFamily, root.availableFonts)
   property var availableFonts: []
   readonly property var fontChoices: Model.monospaceFontChoices(root.availableFonts)
-  readonly property bool marginActive: root.showRuledLines && root.showMargin
+  readonly property bool marginActive: root.showMargin
   readonly property real marginWidth: Math.max(1,
     root.marginColumns * editorMetrics.averageCharacterWidth)
   // TextEdit has no lineHeight override. Measure a real cursor cell instead
@@ -954,7 +954,6 @@ QtObject {
   }
 
   function toggleMargin() {
-    if (!root.showRuledLines) return
     root.showMargin = !root.showMargin
     root._persistPreferences()
     root._repaintDecorations()
@@ -1179,8 +1178,11 @@ QtObject {
     return false
   }
 
-  function settingDisabled(id) {
-    return id === "margin" && !root.showRuledLines
+  // A numeric settings field commits on Return and hands the keyboard back
+  // to the panel: the value is done being edited, so the field should not
+  // keep the caret.
+  function _releaseSettingField() {
+    settingsCard.forceActiveFocus()
   }
 
   function toggleSetting(id) {
@@ -1866,7 +1868,7 @@ QtObject {
       // numbers rather than with the document.
       diffCanvas.requestPaint()
     }
-    if (root.showRuledLines) ruledCanvas.requestPaint()
+    if (root.showRuledLines || root.marginActive) ruledCanvas.requestPaint()
     if (root.showMinimap) minimapViewport.requestPaint()
     if (root.vimSearchQuery !== "") vimSearchOverlay.requestPaint()
   }
@@ -1883,38 +1885,40 @@ QtObject {
     const ctx = canvas.getContext("2d")
     if (ctx === null) return
     ctx.clearRect(0, 0, canvas.width, canvas.height)
-    if (!root.showRuledLines) return
+    if (!root.showRuledLines && !root.marginActive) return
 
-    // Every rule is measured from the line it belongs to. A constant row
-    // step accumulates Qt's fractional text metrics at some zoom levels, so
-    // the paper would drift away from the glyphs further down the viewport.
-    // Drawing each line's own bottom edge keeps the rule attached at every
-    // font size and when a line wraps.
-    const starts = root._lineStarts
-    ctx.strokeStyle = Ui.tint("foreground_1", 0.11)
-    ctx.lineWidth = 1
-    for (let i = 0; i < starts.length; i++) {
-      const rect = editor.positionToRectangle(starts[i])
-      if (rect.height <= 0) continue
-      // A wrapped logical line occupies several visual rows. The next logical
-      // line's top is the end of that run; step by the measured cell height so
-      // every visual row receives its rule without assuming a viewport-wide
-      // constant baseline.
-      const startY = editor.y + rect.y - view.contentY
-      const endRect = i + 1 < starts.length
-        ? editor.positionToRectangle(starts[i + 1])
-        : editor.positionToRectangle(editor.text.length)
-      const nextY = i + 1 < starts.length
-        ? editor.y + endRect.y - view.contentY
-        : editor.y + endRect.y + endRect.height - view.contentY
-      const rows = Math.max(1, Math.round((nextY - startY) / rect.height))
-      for (let row = 1; row <= rows; row++) {
-        const y = startY + row * rect.height
-        if (y < -1 || y > canvas.height + 1) continue
-        ctx.beginPath()
-        ctx.moveTo(0, y - 0.5)
-        ctx.lineTo(canvas.width, y - 0.5)
-        ctx.stroke()
+    if (root.showRuledLines) {
+      // Every rule is measured from the line it belongs to. A constant row
+      // step accumulates Qt's fractional text metrics at some zoom levels, so
+      // the paper would drift away from the glyphs further down the viewport.
+      // Drawing each line's own bottom edge keeps the rule attached at every
+      // font size and when a line wraps.
+      const starts = root._lineStarts
+      ctx.strokeStyle = Ui.tint("foreground_1", 0.11)
+      ctx.lineWidth = 1
+      for (let i = 0; i < starts.length; i++) {
+        const rect = editor.positionToRectangle(starts[i])
+        if (rect.height <= 0) continue
+        // A wrapped logical line occupies several visual rows. The next logical
+        // line's top is the end of that run; step by the measured cell height so
+        // every visual row receives its rule without assuming a viewport-wide
+        // constant baseline.
+        const startY = editor.y + rect.y - view.contentY
+        const endRect = i + 1 < starts.length
+          ? editor.positionToRectangle(starts[i + 1])
+          : editor.positionToRectangle(editor.text.length)
+        const nextY = i + 1 < starts.length
+          ? editor.y + endRect.y - view.contentY
+          : editor.y + endRect.y + endRect.height - view.contentY
+        const rows = Math.max(1, Math.round((nextY - startY) / rect.height))
+        for (let row = 1; row <= rows; row++) {
+          const y = startY + row * rect.height
+          if (y < -1 || y > canvas.height + 1) continue
+          ctx.beginPath()
+          ctx.moveTo(0, y - 0.5)
+          ctx.lineTo(canvas.width, y - 0.5)
+          ctx.stroke()
+        }
       }
     }
 
@@ -3108,7 +3112,7 @@ QtObject {
           anchors.top: parent.top
           anchors.bottom: parent.bottom
           z: 0
-          visible: root.showRuledLines
+          visible: root.showRuledLines || root.marginActive
           renderStrategy: Canvas.Immediate
           onPaint: root.paintRuledLines(ruledCanvas)
           onWidthChanged: requestPaint()
@@ -4006,8 +4010,6 @@ QtObject {
         property bool withMarginField: false
         property alias fieldRow: marginRowItem
 
-        readonly property bool rowDisabled: root.settingDisabled(settingBlock.settingId)
-
         width: parent ? parent.width : 0
         spacing: 0
 
@@ -4018,8 +4020,7 @@ QtObject {
           width: settingBlock.width
           height: 30
           radius: RoundingPolicy.radius
-          opacity: settingBlock.rowDisabled ? 0.45 : 1
-          color: settingHover.hovered && !settingBlock.rowDisabled
+          color: settingHover.hovered
             ? Ui.tint("foreground_1", 0.06) : "transparent"
 
           HoverHandler { id: settingHover }
@@ -4045,7 +4046,6 @@ QtObject {
             anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             checked: root.settingChecked(settingBlock.settingId)
-            enabled_: !settingBlock.rowDisabled
             animationsEnabled: MotionPolicy.enabled && root.chromeReady
             onToggled: root.toggleSetting(settingBlock.settingId)
           }
@@ -4056,11 +4056,8 @@ QtObject {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             hoverEnabled: true
-            cursorShape: settingBlock.rowDisabled
-              ? Qt.ForbiddenCursor : Qt.PointingHandCursor
-            onClicked: if (!settingBlock.rowDisabled) {
-              root.toggleSetting(settingBlock.settingId)
-            }
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.toggleSetting(settingBlock.settingId)
           }
         }
 
@@ -4124,6 +4121,7 @@ QtObject {
             }
             onAccepted: function(value) {
               root.setMarginColumns(parseInt(value, 10))
+              root._releaseSettingField()
             }
             onEscaped: root.closeSettings()
             input.onEditingFinished: {
@@ -4370,6 +4368,7 @@ QtObject {
                 input.horizontalAlignment: Qt.AlignHCenter
                 onAccepted: function(value) {
                   root.setVimScrolloff(parseInt(value, 10))
+                  root._releaseSettingField()
                 }
                 onEscaped: root.closeSettings()
                 input.onEditingFinished: {
@@ -4428,6 +4427,7 @@ QtObject {
                 input.horizontalAlignment: Qt.AlignHCenter
                 onAccepted: function(value) {
                   root.setVimUndoLimit(parseInt(value, 10))
+                  root._releaseSettingField()
                 }
                 onEscaped: root.closeSettings()
                 input.onEditingFinished: {

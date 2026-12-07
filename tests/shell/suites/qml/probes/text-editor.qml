@@ -217,6 +217,12 @@ Item {
         const marginView = probe.item("textEditorView")
         kv("margin.fullWidth", input.width >= (marginView?.width ?? 0) - 16)
         editWin.toggleWordWrap()
+        // Ruled lines and the margin are independent guides: turning the rules
+        // off leaves the guide up and its canvas painting.
+        editWin.toggleRuledLines()
+        kv("margin.independent", editWin.marginActive
+          && (probe.item("textEditorRuledLines")?.visible ?? false))
+        editWin.toggleRuledLines()
         editWin.toggleMargin()
         editWin.toggleCurrentLine()
         editWin.toggleMinimap()
@@ -481,12 +487,23 @@ Item {
         if (settingsEscape !== null) settingsEscape.activated()
         kv("settings.escClosed", !editWin.settingsOpen)
         editWin.closeSettings()
+        // InputField defers accepted() one turn, so the dock is reopened with
+        // a focused numeric field and the focus handoff is read next phase.
+        editWin.openSettings()
+        const numericField = probe.item("textEditorMarginInput")
+        numericField.grabFocus()
+        numericField.input.text = "88"
+        numericField.input.accepted()
         stepTimer.start()
         return
       }
 
       if (probe.phase === 4) {
         probe.phase = 5
+        const numericField = probe.item("textEditorMarginInput")
+        kv("settings.numericDefocus", numericField !== null && !numericField.focused
+          && editWin.marginColumns === 88)
+        editWin.closeSettings()
         // Read the tween's recorded result, not the live view: the settings
         // pass below may reveal the caret again and move it.
         kv("smooth.start", probe.smoothStart === probe.smoothBefore)
