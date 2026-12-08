@@ -72,6 +72,7 @@ nav:
       - Screenshots: user/screenshots.md
       - Screen recording: user/screen-recording.md
       - Color picker: user/color-picker.md
+      - File picker: user/file-picker.md
       - Clipboard: user/clipboard.md
       - Brightness: user/brightness.md
       - Night Light: user/night-light.md

@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell.Io
 import qs.common
+import qs.features.pickers.filePicker
 import "../../../common/text/FileUri.js" as FileUri
 import "CanvasModel.js" as Model
 import "../../../common/image/CanvasTheme.js" as CanvasTheme
@@ -155,10 +156,13 @@ QtObject {
   readonly property string _imageAssetDir: Paths.canvasImagesDir
   readonly property bool textEditing: surface.textEditing
   readonly property bool stylePickerOpen: stylePanel.customOpen
-  // A native Zenity picker is a modal part of this app even though its window
-  // lives outside the QML scene: dim the whole Canvas surface and make the
-  // scene inert until the process exits.
-  readonly property bool externalPickerOpen: picker.running
+  // The shared picker is a modal part of this app even though its window lives
+  // outside this scene: dim the whole Canvas surface and make the scene inert
+  // until the visit settles.
+  property int _pickerId: 0
+  property string _pickerKind: ""
+  property var _pickerAccept: null
+  readonly property bool externalPickerOpen: root._pickerId !== 0
   // The geo the rail should draw as its shape key: the selected object's
   // geometry when one is selected, otherwise the armed tool geometry.
   readonly property string selectedGeo: {
@@ -429,9 +433,6 @@ QtObject {
   // switch must not paste into whichever document replaced it.
   property string _clipboardTab: ""
 
-  // Zenity is the desktop's picker. Starting it through the session shell
-  // keeps the dialog themed like the rest of the desktop, instead of the
-  // Qt platform fallback that embeds an unrelated file browser in this app.
   // The tab and document generation a save/export/image picker was opened
   // for. A result that arrives after a tab switch or a same-tab reload must
   // not write or insert into the replacement document.
@@ -439,18 +440,16 @@ QtObject {
   property int _pickerDocEpoch: 0
   property int _docEpoch: 0
 
-  property Process picker: Process {
-    id: picker
-
-    property string kind: ""
-    property var acceptAction: null
-
-    stdout: StdioCollector {
-      id: pickerOut
-      waitForEnd: true
+  property Connections pickerLink: Connections {
+    target: FilePicker
+    function onAccepted(id, paths) {
+      if (id !== root._pickerId) return
+      root._finishPicker(paths[0] ?? "")
     }
-    stderr: StdioCollector {}
-    onExited: root._finishPicker(exitCode)
+    function onDismissed(id) {
+      if (id !== root._pickerId) return
+      root._clearPicker()
+    }
   }
 
   // ---------------------------------------------------------------- requests
@@ -1655,67 +1654,91 @@ QtObject {
     return Paths.home + "/" + name + "." + extension
   }
 
-  function _openPicker(kind, args, accept) {
-    if (picker.running) return false
+  function _pathParts(fullPath) {
+    const target = String(fullPath ?? "")
+    const cut = target.lastIndexOf("/")
+    return {
+      path: cut > 0 ? target.substring(0, cut) : Paths.home,
+      name: cut >= 0 ? target.substring(cut + 1) : ""
+    }
+  }
+
+  function _saveOptions(title, fullPath, filterName, globs) {
+    const parts = root._pathParts(fullPath)
+    return {
+      mode: "save",
+      title: title,
+      path: parts.path,
+      name: parts.name,
+      filters: [{ name: filterName, globs: globs }]
+    }
+  }
+
+  function _openPicker(kind, options, accept) {
+    if (root.externalPickerOpen) return false
     root._pickerTab = root.activeTabId
     root._pickerDocEpoch = root._docEpoch
-    picker.kind = kind
-    picker.acceptAction = accept
-    picker.command = ["sh", "-c",
-      "command -v zenity >/dev/null 2>&1 || exit 127; exec zenity \"$@\"", "zenity",
-      "--file-selection"].concat(args)
-    picker.running = true
+    root._pickerKind = kind
+    root._pickerAccept = accept
+    const id = FilePicker.ask(options, "canvas")
+    if (id === 0) {
+      root._clearPicker()
+      return false
+    }
+    root._pickerId = id
     return true
   }
 
-  function _finishPicker(exitCode) {
-    const kind = picker.kind
-    const accept = picker.acceptAction
-    const targetTab = root._pickerTab
-    const targetEpoch = root._pickerDocEpoch
-    picker.kind = ""
-    picker.acceptAction = null
+  function _clearPicker() {
+    root._pickerId = 0
+    root._pickerKind = ""
+    root._pickerAccept = null
     root._pickerTab = ""
     root._pickerDocEpoch = 0
-    if (exitCode === 127) {
-      root.notify("Zenity is not installed")
+  }
+
+  function _abortPicker() {
+    if (root._pickerId !== 0 && FilePicker.pendingId() === root._pickerId) FilePicker.dismiss()
+    root._clearPicker()
+  }
+
+  function _finishPicker(chosen) {
+    const kind = root._pickerKind
+    const accept = root._pickerAccept
+    const targetTab = root._pickerTab
+    const targetEpoch = root._pickerDocEpoch
+    root._clearPicker()
+    if (typeof accept !== "function") return
+    // Save/export/image pickers target the document they were opened for.
+    // An open picker names a file, so switching tabs while browsing is fine.
+    if (kind !== "open"
+        && (targetTab !== root.activeTabId || targetEpoch !== root._docEpoch)) {
+      root.notify("The document changed; request cancelled")
       return
     }
-    const chosen = String(pickerOut.text === undefined ? "" : pickerOut.text).replace(/\n$/, "")
-    if (exitCode !== 0 || chosen === "") {
-      return
-    }
-    if (typeof accept === "function") {
-      // Save/export/image pickers target the document they were opened for.
-      // An open picker names a file, so switching tabs while browsing is fine.
-      if (kind !== "open"
-          && (targetTab !== root.activeTabId || targetEpoch !== root._docEpoch)) {
-        root.notify("The document changed; request cancelled")
-        return
-      }
-      accept(chosen)
-    }
+    accept(chosen)
   }
 
   function _openSavePicker(after) {
-    return root._openPicker("save", [
-      "--save", "--confirm-overwrite", "--title=Save Canvas",
-      "--filename=" + root._defaultFileName("canvas"),
-      "--file-filter=Canvas | *.canvas"
-    ], function(chosen) {
-      let path = String(chosen)
-      if (!/\.canvas$/i.test(path)) path += ".canvas"
-      if (!root._saveTo(path, after) && root._promptCurrent(after)) root.promptAction = after
-    })
+    return root._openPicker("save", root._saveOptions("Save Canvas",
+      root._defaultFileName("canvas"), "Canvas", ["*.canvas"]),
+      function(chosen) {
+        let path = String(chosen)
+        if (!/\.canvas$/i.test(path)) path += ".canvas"
+        if (!root._saveTo(path, after) && root._promptCurrent(after)) root.promptAction = after
+      })
   }
 
   function _openDrawingPicker() {
-    root._openPicker("open", [
-      "--title=Open Canvas",
-      "--file-filter=Canvas | *.canvas",
-      "--file-filter=Legacy Canvas JSON | *.json",
-      "--file-filter=All files | *"
-    ], function(chosen) { root.openPath(String(chosen)) })
+    root._openPicker("open", {
+      mode: "open",
+      title: "Open Canvas",
+      path: Paths.home,
+      filters: [
+        { name: "Canvas", globs: ["*.canvas"] },
+        { name: "Legacy Canvas JSON", globs: ["*.json"] }
+      ]
+    }, function(chosen) { root.openPath(String(chosen)) })
   }
 
   function save() {
@@ -1979,21 +2002,19 @@ QtObject {
     }
     const pageId = root.pageId
     const extension = kind === "svg" ? "svg" : "png"
-    const filter = kind === "svg" ? "SVG | *.svg" : "PNG | *.png"
-    return root._openPicker("export", [
-      "--save", "--confirm-overwrite",
-      "--title=" + (kind === "svg" ? "Export SVG" : "Export PNG"),
-      "--filename=" + root._defaultFileName(extension),
-      "--file-filter=" + filter
-    ], function(chosen) {
-      let path = String(chosen)
-      if (kind === "svg" && !/\.svg$/i.test(path)) path += ".svg"
-      if (kind === "png" && !/\.png$/i.test(path)) path += ".png"
-      root.exportKind = kind
-      root.exportIds = ids
-      root.exportPageId = pageId
-      root._export(path)
-    })
+    const label = kind === "svg" ? "SVG" : "PNG"
+    return root._openPicker("export", root._saveOptions(
+      kind === "svg" ? "Export SVG" : "Export PNG",
+      root._defaultFileName(extension), label, ["*." + extension]),
+      function(chosen) {
+        let path = String(chosen)
+        if (kind === "svg" && !/\.svg$/i.test(path)) path += ".svg"
+        if (kind === "png" && !/\.png$/i.test(path)) path += ".png"
+        root.exportKind = kind
+        root.exportIds = ids
+        root.exportPageId = pageId
+        root._export(path)
+      })
   }
 
   // A new export replaces any pending one: stop its timers, drop its path and
@@ -2198,11 +2219,13 @@ QtObject {
       return false
     }
     const at = { x: world.x, y: world.y }
-    return root._openPicker("image", [
-      "--title=Insert Image",
-      "--file-filter=Images | *.png *.jpg *.jpeg *.webp *.bmp *.gif *.svg",
-      "--file-filter=All files | *"
-    ], function(chosen) {
+    return root._openPicker("image", {
+      mode: "open",
+      title: "Insert Image",
+      path: Paths.home,
+      filters: [{ name: "Images", globs: ["*.png", "*.jpg", "*.jpeg", "*.webp",
+        "*.bmp", "*.gif", "*.svg"] }]
+    }, function(chosen) {
       root.dropImage(chosen, at)
     })
   }
@@ -2466,7 +2489,7 @@ QtObject {
         surface.cancelGesture()
         root._spaceHeld = false
         root._retireDocumentRequests()
-        if (picker.running) picker.running = false
+        root._abortPicker()
         return
       }
       Qt.callLater(function() { if (win.visible) win.requestActivate() })
@@ -3568,9 +3591,9 @@ QtObject {
         }
       }
 
-      // The app-level modal veil for a native picker. It sits above every
+      // The app-level modal veil for the shared picker. It sits above every
       // Canvas surface, including menus and the crop card, so a click cannot
-      // reach the document while Zenity owns the interaction.
+      // reach the document while the picker owns the interaction.
       Rectangle {
         id: externalPickerShield
         objectName: "canvasExternalPickerShield"

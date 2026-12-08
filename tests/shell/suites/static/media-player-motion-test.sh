@@ -1248,12 +1248,12 @@ t_not_contains "the Image does not read its own source" \
   "source: icon._source" "$ICON_SRC"
 t_contains "Paste is gated by the clipboard state" \
   "enabled: root.canPasteClipboard" "$SRC"
-t_contains "Open uses zenity's file selection" \
-  '"--file-selection"' "$SRC"
-t_contains "the picker offers the viewer's image types" \
-  "Meta.pickerFilter()" "$SRC"
-t_contains "the picker offers all files" \
-  '"--file-filter=All files | *"' "$SRC"
+t_contains "Open uses the shared picker" \
+  "FilePicker.ask" "$SRC"
+t_contains "the picker offers the viewer's media types" \
+  "Meta.nameFilters(true)" "$SRC"
+t_contains "the picker opens in the current folder" \
+  'path: root._currentDirectory()' "$SRC"
 t_contains "clipboard probing asks for the offered types" \
   "exec wl-paste --list-types" "$SRC"
 t_contains "clipboard paths must exist" \
@@ -1609,8 +1609,8 @@ t_contains "advancing wraps the folder" \
   "root.loadIndex(root.currentIndex + 1)" "$SRC"
 t_contains "a configured folder replaces the model folder" \
   "root._requestFolder(dir, true)" "$SRC"
-t_contains "the folder chooser opens zenity's directory mode" \
-  '"--directory"' "$SRC"
+t_contains "the folder chooser opens the picker's folder mode" \
+  'mode: "folder"' "$SRC"
 t_contains "settings ride with the viewer preferences" \
   "slideMs: root.slideMs" "$SRC"
 t_contains "the toolbar carries the button" \
@@ -1702,7 +1702,7 @@ t_file "the home glyph is shipped" "$ICONS/home.svg"
 t_section "the welcome page can open a whole folder"
 t_contains "the shelf has an Open folder action" 'label: "Open folder"' "$SRC"
 t_contains "it opens the directory picker" "onClicked: root.openFolderPicker()" "$SRC"
-t_contains "the picker asks zenity for a directory" "--title=Open Folder" "$SRC"
+t_contains "the folder picker carries its title" 'title: "Open Folder"' "$SRC"
 t_contains "a chosen folder is listed" "function openFolder(dir)" "$SRC"
 t_contains "the ready model opens its first frame" "root._settleFolderRequest" "$SRC"
 t_contains "the first row becomes the picture" "root.loadIndex(0)" "$SRC"

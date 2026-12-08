@@ -1,0 +1,205 @@
+#!/usr/bin/env node
+// Suite: the pure file-picker model. Request normalization, glob and size
+// gates, lexical path math, GTK bookmark round-trips and sorting, with no QML
+// engine and no filesystem.
+import path from 'node:path'
+import { loadLib } from '../../lib/qmlloader.mjs'
+import {
+  suite, section, group, eq, is, finish, SHELL_DIR
+} from '../../lib/assert.mjs'
+
+const M = loadLib(path.join(SHELL_DIR, 'features/pickers/filePicker/FilePickerModel.js'))
+
+suite('file-picker-model', 'requests, filters, paths, bookmarks and sorting')
+
+section('requests')
+group('modes and defaults', () => {
+  eq('open is the default', M.normalizeOptions({}).mode, 'open')
+  eq('dir is folder', M.normalizeOptions({ mode: 'dir' }).mode, 'folder')
+  eq('directory is folder', M.normalizeOptions({ mode: 'directory' }).mode, 'folder')
+  eq('an unknown mode falls back to open', M.normalizeOptions({ mode: 'write' }).mode, 'open')
+  eq('a save title is conventional', M.normalizeOptions({ mode: 'save' }).title, 'Save File')
+  eq('a folder title is conventional', M.normalizeOptions({ mode: 'folder' }).title, 'Select Folder')
+  eq('multiple is ignored for save', M.normalizeOptions({ mode: 'save', multiple: true }).multiple, false)
+  eq('multiple survives an open', M.normalizeOptions({ mode: 'open', multiple: true }).multiple, true)
+})
+
+group('save names and sizes', () => {
+  eq('a leaf name survives', M.normalizeOptions({ mode: 'save', name: 'note.txt' }).name, 'note.txt')
+  eq('a slash is refused', M.normalizeOptions({ mode: 'save', name: 'a/b.txt' }).name, '')
+  eq('a dot name is refused', M.normalizeOptions({ mode: 'save', name: '..' }).name, '')
+  eq('open mode drops a name', M.normalizeOptions({ mode: 'open', name: 'x.txt' }).name, '')
+  const swapped = M.normalizeOptions({ minSize: 900, maxSize: 100 })
+  eq('a reversed range is swapped low', swapped.minSize, 100)
+  eq('a reversed range is swapped high', swapped.maxSize, 900)
+  eq('a negative bound is dropped', M.normalizeOptions({ minSize: -2 }).minSize, null)
+})
+
+section('filters')
+group('glob grammar', () => {
+  is('a star suffix matches', 'report.png', n => M.nameMatchesGlob(n, '*.png'))
+  is('matching ignores case', 'REPORT.PNG', n => M.nameMatchesGlob(n, '*.png'))
+  is('a bare extension matches', 'report.png', n => M.nameMatchesGlob(n, 'png'))
+  is('a dotted extension matches', 'report.png', n => M.nameMatchesGlob(n, '.png'))
+  is('a question mark is one character', 'a1.txt', n => M.nameMatchesGlob(n, 'a?.txt'))
+  eq('a question mark is not two', M.nameMatchesGlob('a12.txt', 'a?.txt'), false)
+  eq('a suffix must sit at the end', M.nameMatchesGlob('report.png.bak', '*.png'), false)
+})
+
+group('filter declarations', () => {
+  const filters = M.normalizeFilters([{ name: 'Images', globs: ['*.png', '*.jpg'] }])
+  eq('the declared filter comes first', filters[0].name, 'Images')
+  eq('its globs are kept', filters[0].globs, ['*.png', '*.jpg'])
+  eq('All files is appended', filters[filters.length - 1].name, 'All files')
+  eq('bare globs make one unnamed filter', M.normalizeFilters(['*.txt'])[0].name, 'Filter 1')
+  eq('extensions are accepted', M.normalizeFilters([{ name: 'Docs', extensions: ['md', 'txt'] }])[0].globs,
+    ['md', 'txt'])
+  eq('an all-files declaration collapses', M.normalizeFilters([{ name: 'All', globs: ['*'] }]).length, 1)
+  eq('an empty list still has All files', M.normalizeFilters([])[0].name, 'All files')
+})
+
+section('paths')
+group('lexical math', () => {
+  eq('dot segments fold', M.normalizePath('/a/./b'), '/a/b')
+  eq('dot-dot pops a real segment', M.normalizePath('/a/b/../c'), '/a/c')
+  eq('a relative path takes its base', M.normalizePath('b/c', '/a'), '/a/b/c')
+  eq('a NUL is refused', M.normalizePath('/a\u0000b'), '')
+  eq('joining a root keeps one slash', M.joinPath('/', 'x'), '/x')
+  eq('joining an empty name keeps the folder', M.joinPath('/tmp', ''), '/tmp')
+  eq('the parent of a top folder is root', M.parentPath('/a'), '/')
+  eq('root is its own parent', M.parentPath('/'), '/')
+  eq('home expands', M.expandHome('~/Pictures', '/home/u'), '/home/u/Pictures')
+  eq('a bare tilde expands', M.expandHome('~', '/home/u'), '/home/u')
+  eq('a leading dot is not an extension', M.leafExtension('.bashrc'), '')
+  eq('an extension is lowercased', M.leafExtension('A.TXT'), 'txt')
+})
+
+group('start resolution', () => {
+  eq('a home path expands', M.resolveStart({ path: '~/Pictures' }, '/tmp', '/home/u').dir,
+    '/home/u/Pictures')
+  eq('a relative path falls back', M.resolveStart({ path: 'Pictures' }, '/tmp', '/home/u').dir, '/tmp')
+  eq('an empty path falls back', M.resolveStart({}, '/tmp', '/home/u').dir, '/tmp')
+  eq('save keeps the name', M.resolveStart({ mode: 'save', name: 'new.txt' }, '/tmp', '/home/u').name,
+    'new.txt')
+  eq('open drops the name', M.resolveStart({ mode: 'open', name: 'new.txt' }, '/tmp', '/home/u').name,
+    '')
+})
+
+section('size gate')
+group('bounds', () => {
+  eq('an unset gate admits the row', M.sizeAllowed(500, null, null), true)
+  eq('the minimum is inclusive', M.sizeAllowed(100, 100, null), true)
+  eq('below the minimum is refused', M.sizeAllowed(99, 100, null), false)
+  eq('the maximum is inclusive', M.sizeAllowed(200, null, 200), true)
+  eq('above the maximum is refused', M.sizeAllowed(201, null, 200), false)
+})
+
+section('bookmarks')
+group('GTK round-trip', () => {
+  const text = 'file:///tmp/a%20b Photos\nsmb://host/share Work\n# comment\n'
+  const rows = M.parseBookmarks(text)
+  eq('two entries parse', rows.length, 2)
+  eq('a local URI decodes', rows[0].path, '/tmp/a b')
+  eq('its label is kept', rows[0].label, 'Photos')
+  eq('a remote entry is not local', rows[1].local, false)
+  const written = M.serializeBookmarks(rows)
+  is('the remote line survives', written, s => s.includes('smb://host/share Work'))
+  is('the local line is encoded', written, s => s.includes('file:///tmp/a%20b Photos'))
+  eq('a root bookmark is refused', M.bookmarkFor('/', 'root'), null)
+})
+
+section('sorting')
+group('folders first, then the key', () => {
+  const rows = [
+    { name: 'b.txt', size: 2, modified: 20, typeLabel: 'TXT file', isDir: false },
+    { name: 'a-dir', size: 0, modified: 5, typeLabel: 'Folder', isDir: true },
+    { name: 'a.txt', size: 1, modified: 10, typeLabel: 'TXT file', isDir: false }
+  ]
+  const byName = M.sortRows(rows, 'name', false).map(r => r.name)
+  eq('folders lead and names sort', byName, ['a-dir', 'a.txt', 'b.txt'])
+  const bySize = M.sortRows(rows, 'size', true).map(r => r.name)
+  eq('descending reverses files but not folders', bySize, ['a-dir', 'b.txt', 'a.txt'])
+  const byModified = M.sortRows(rows, 'modified', false).map(r => r.name)
+  eq('modified sorts oldest first', byModified, ['a-dir', 'a.txt', 'b.txt'])
+})
+
+group('sort options', () => {
+  const rows = [
+    { name: '.hidden', isDir: false, size: 0, modified: 0, typeLabel: 'File' },
+    { name: 'b.txt', isDir: false, size: 2, modified: 20, typeLabel: 'TXT file' },
+    { name: 'a-dir', isDir: true, size: 0, modified: 5, typeLabel: 'Folder' },
+    { name: '.secret-dir', isDir: true, size: 0, modified: 4, typeLabel: 'Folder' },
+    { name: 'a.txt', isDir: false, size: 1, modified: 10, typeLabel: 'TXT file' }
+  ]
+  eq('folders lead by default', M.sortRows(rows, 'name', false).map(r => r.name),
+    ['.secret-dir', 'a-dir', '.hidden', 'a.txt', 'b.txt'])
+  eq('folders can be mixed in', M.sortRows(rows, 'name', false, { foldersFirst: false })
+    .map(r => r.name), ['.hidden', '.secret-dir', 'a-dir', 'a.txt', 'b.txt'])
+  eq('hidden names go last', M.sortRows(rows, 'name', false, { hiddenLast: true })
+    .map(r => r.name), ['a-dir', 'a.txt', 'b.txt', '.secret-dir', '.hidden'])
+  eq('hidden keeps to the end when descending too',
+    M.sortRows(rows, 'name', true, { hiddenLast: true }).map(r => r.name),
+    ['a-dir', 'b.txt', 'a.txt', '.secret-dir', '.hidden'])
+  eq('a non-dot name is visible', M.isHiddenName('plain'), false)
+  eq('a dot name is hidden', M.isHiddenName('.bashrc'), true)
+})
+
+section('mounts')
+group('the Devices list', () => {
+  const text = [
+    '/dev/nvme0n1p2 / btrfs rw,relatime 0 0',
+    'proc /proc proc rw 0 0',
+    'tmpfs /run tmpfs rw 0 0',
+    '/dev/sda /media/samsung btrfs rw 0 0',
+    '/dev/sdb1 /run/media/u/My\\040Drive exfat rw 0 0',
+    'server:/export /mnt/work nfs4 rw 0 0',
+    '/dev/loop0 /snap/core/1 squashfs ro 0 0',
+    '/dev/sdc1 /boot/efi vfat rw 0 0',
+    'gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0',
+    '/dev/sdd1 /media/disk ext4 rw 0 0',
+    '/dev/sdd1 /media/disk ext4 rw 0 0'
+  ].join('\n')
+  const rows = M.parseMounts(text)
+  eq('only real, user-facing mounts survive', rows.map(r => r.path),
+    ['/media/disk', '/run/media/u/My Drive', '/media/samsung', '/mnt/work'])
+  eq('a space in the mount point is decoded', rows[1].label, 'My Drive')
+  eq('the leaf names the row', rows[0].label, 'disk')
+  eq('a network mount is a device row', rows[3].label, 'work')
+  eq('duplicate targets collapse', rows.filter(r => r.path === '/media/disk').length, 1)
+  eq('a missing mount table is empty', M.parseMounts('').length, 0)
+})
+
+section('media summary')
+group('MediaInfo JSON becomes short icon rows', () => {
+  const sample = JSON.stringify({ media: { track: [
+    { '@type': 'General', Duration: '93.4', OverallBitRate: '4821000' },
+    { '@type': 'Video', Format: 'AVC', Width: 1920, Height: 1080, FrameRate: '29.970' },
+    { '@type': 'Audio', Format: 'AAC', Channels: 2, SamplingRate: 48000 }
+  ] } })
+  const rows = M.mediaSummary(sample)
+  eq('duration is clocked', rows[0].value, '1:33')
+  eq('resolution keeps both dimensions', rows[1].value, '1920 x 1080')
+  eq('video codec is shown', rows[2].value, 'AVC')
+  eq('audio codec is shown', rows[3].value, 'AAC')
+  eq('channel count is shown', rows[4].value, '2 ch')
+  eq('sample rate is shown', rows[5].value, '48 kHz')
+  eq('malformed output is empty', M.mediaSummary('{').length, 0)
+  eq('a non-media document is empty', M.mediaSummary('{}').length, 0)
+})
+
+section('JSON requests')
+group('parsing', () => {
+  eq('empty opens the default request', M.requestFromJson('', '/home/u').options.mode, 'open')
+  eq('invalid JSON is an error', M.requestFromJson('{"mode":', '/home/u').error,
+    'invalid JSON request')
+  eq('an array is not an object', M.requestFromJson('[]', '/home/u').error,
+    'request must be a JSON object')
+  eq('a broken array is invalid JSON', M.requestFromJson('[', '/home/u').error,
+    'invalid JSON request')
+  eq('a plain path is a start folder', M.requestFromJson('~/Pictures', '/home/u').options.path,
+    '/home/u/Pictures')
+  eq('a JSON mode survives', M.requestFromJson('{"mode":"folder"}', '/home/u').options.mode,
+    'folder')
+})
+
+finish()

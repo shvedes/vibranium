@@ -29,7 +29,7 @@ Item {
   property bool autoHideControls: false
   property bool adjustmentsOpen: false
   property bool trimOpen: false
-  // The trim lane's Save action opens a zenity picker. The lane keeps the
+  // The trim lane's Save action opens the shared picker. The lane keeps the
   // pending selection, but both export controls go quiet until it settles.
   property bool trimPickerBusy: false
   // The player is one surface with the window's chrome, but the transport is
@@ -2211,7 +2211,7 @@ Item {
             icon: Icons.url("save", trimSave.enabled ? "background_0" : "foreground_0")
             // A disabled primary would keep its accent wash. Switching to
             // the outline variant gives the export the neutral disabled
-            // surface the welcome Open actions use while zenity is open.
+            // surface the welcome Open actions use while the picker is open.
             variant: trimSave.enabled ? "primary" : "outline"
             color: trimSave.enabled
               ? (trimSave.pressed ? Qt.darker(Ui.solid("accent"), 1.2)

@@ -76,6 +76,10 @@ Item {
   // canvas tokens (islands and menus keep bespoke sizes) and renders at
   // exactly this logical size, still DPR-corrected. 0 means "use the tokens".
   property real size: 0
+  // Synchronous decode is for dense file rows whose icon set is tiny and
+  // already cache-warm: a blank slot while a handful of SVG rasters decode is
+  // more visible there than the one-frame cost of decoding it inline.
+  property bool asynchronous: true
 
   // Shared token defaults, scaled by the common font token.
   readonly property real _defaultScale: Ui.barScaleWithFont ? Ui.fontScale : 1
@@ -172,7 +176,7 @@ Item {
     // clears to background. Stated explicitly rather than relying on the
     // data-URL async behavior: every other icon surface in the tree sets
     // it by hand.
-    asynchronous: true
+    asynchronous: root.asynchronous
     retainWhileLoading: true
     // Layered mode: the base image carries only the glyph (indicators
     // forced transparent), so the indicator layer can animate above it.

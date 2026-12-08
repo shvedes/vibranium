@@ -64,8 +64,8 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-qmldir.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
 # The two numbers shell/README.md:139 publishes.
-DOC_QMLDIRS=55
-DOC_FEATURES_QMLDIRS=52
+DOC_QMLDIRS=56
+DOC_FEATURES_QMLDIRS=53
 
 # shell/README.md:147 - the wrapper names an unaliased QtQuick.Controls import
 # would shadow.

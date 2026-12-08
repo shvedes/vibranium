@@ -38,8 +38,11 @@ Rectangle {
   // normal field text; a consumer showing a provisional value can mute it
   // without changing the field's chrome or its border state.
   property color textColor: Theme.color("foreground_0")
+  // Box colour. Consumers on a dimmer strip can sink the field below the
+  // surface around it without cloning the field's chrome.
+  property color fieldColor: Theme.color("background_1")
   // Rendered text; alias to the inner input for full control.
-  property alias text: input.text
+  property alias text: fieldInput.text
   // Guarded bridge from the owner that holds the canonical string (the power
   // menu's query, say) into the control. The owner binds `value` to its source
   // and writes back in edited(); a source write updates the control without
@@ -47,13 +50,18 @@ Rectangle {
   // second imperative store did.
   property string value: ""
   onValueChanged: {
-    if (input.text === value) return
-    input.text = value
+    // The public alias and the control share one object; root.input keeps
+    // the write explicit at the component boundary.
+    if (root.input.text === value) return
+    root.input.text = value
   }
-  readonly property alias input: input
-  readonly property bool focused: input.activeFocus
+  readonly property alias input: fieldInput
+  readonly property bool focused: fieldInput.activeFocus
   // Border hue while the field owns focus.
   property color focusColor: Theme.color("accent")
+  // A host that draws the outline around the field and its popup owns the
+  // edge; the input itself then paints fill only.
+  property bool showBorder: true
   // Force the focus-colored border without taking the keyboard. A consumer
   // that drives the query while another item keeps focus (the theme deck's
   // type-to-filter) sets this so the field still reads as active.
@@ -127,7 +135,7 @@ Rectangle {
   // the two never double-draw. Focus, editing, selection and the caret stay
   // with the control; only its paint yields.
   readonly property bool _capsPaint: root.capsActive && MotionPolicy.enabled
-    && input.text.length > 0 && root._capsField
+    && fieldInput.text.length > 0 && root._capsField
   // PasswordBox's 44px box and 24px echo are the reference motion; a field
   // with less type or height gets proportionally smaller travel and a slower
   // cadence, and a roomier one gets the reverse.
@@ -183,14 +191,19 @@ Rectangle {
   // field unchanged.
   property real leadingInset: 0
   property real trailingInset: 0
+  // A glyph inside the box, before the text. Empty keeps the field unchanged;
+  // a path or search field uses it to name what the box holds.
+  property string leadingIcon: ""
+  property string leadingIconColorKey: "foreground_1"
+  readonly property real leadingIconSlot: root.leadingIcon !== "" ? 16 + Ui.s : 0
 
   // The ghost show rule replicates the native placeholder item exactly
   // (empty text, no composition, plus the ghostWhileFocused
   // contract); the native item itself stays blank because Qt owns it
   // and it can only snap - the library SlideSwap in ghostBox below
   // does the painting.
-  readonly property bool _ghostShown: input.text === "" && input.preeditText === ""
-    && (root.ghostWhileFocused || !input.activeFocus)
+  readonly property bool _ghostShown: fieldInput.text === "" && fieldInput.preeditText === ""
+    && (root.ghostWhileFocused || !fieldInput.activeFocus)
 
   // Accepted is emitted OUTSIDE the key event that produced it. Consumers
   // routinely commit by tearing down whatever owns this field (a dropdown, a
@@ -218,9 +231,13 @@ Rectangle {
   signal cleared()
   // Delete/Ctrl-D while `deleteKeys` is on, taken ahead of text editing.
   signal deleteRequested()
+  // Path fields use Ctrl-W for one path segment, not one readline word. A
+  // path has no spaces to define a word boundary, so the native readline
+  // helper otherwise erases the whole line.
+  property bool pathSegmentKeys: false
 
   function clear() {
-    input.text = ""
+    fieldInput.text = ""
     root.edited("")
   }
 
@@ -235,11 +252,11 @@ Rectangle {
     // leaving it deaf to keys. Refuse up front; every grab path
     // funnels through here.
     if (!root.enabled) return
-    input.forceActiveFocus()
+    fieldInput.forceActiveFocus()
   }
 
   function releaseFocus() {
-    input.focus = false
+    fieldInput.focus = false
   }
 
   // Text the newest clipboard entry offers this field. Only the real text
@@ -264,12 +281,12 @@ Rectangle {
   function pasteText(history) {
     const clip = root.pastableText(history)
     if (clip === "") return false
-    const focused = input.activeFocus
-    const caret = focused ? input.cursorPosition : input.text.length
-    const text = input.text
+    const focused = fieldInput.activeFocus
+    const caret = focused ? fieldInput.cursorPosition : fieldInput.text.length
+    const text = fieldInput.text
     root.type(text.slice(0, caret) + clip + text.slice(caret))
-    input.cursorPosition = focused
-      ? Math.min(caret + clip.length, input.text.length) : input.text.length
+    fieldInput.cursorPosition = focused
+      ? Math.min(caret + clip.length, fieldInput.text.length) : fieldInput.text.length
     return true
   }
 
@@ -283,7 +300,7 @@ Rectangle {
       for (let i = 0; i < pref.length; i++) {
         if (text.startsWith(pref[i])) {
           const rest = text.substring(pref[i].length)
-          if (input.text !== rest) input.text = rest
+          if (fieldInput.text !== rest) fieldInput.text = rest
           root.prefixEntered(pref[i], rest)
           return
         }
@@ -292,27 +309,49 @@ Rectangle {
     // Idempotent assign: onTextEdited already holds the new text, so a
     // redundant write would only risk a second emission path. One call,
     // one edited() signal.
-    if (input.text !== text) input.text = text
+    if (fieldInput.text !== text) fieldInput.text = text
     root.edited(text)
   }
 
   // Readline helpers live inside the field so panels don't duplicate
   // Ctrl-W / Alt-F / Alt-B. Panels simply listen to edited().
   function eraseWord() {
-    const res = EditUtils.eraseWord(input.text, input.cursorPosition)
-    if (res.pos === input.cursorPosition) return false
-    input.text = res.text
-    input.cursorPosition = res.pos
-    root.edited(input.text)
+    const res = EditUtils.eraseWord(fieldInput.text, fieldInput.cursorPosition)
+    if (res.pos === fieldInput.cursorPosition) return false
+    fieldInput.text = res.text
+    fieldInput.cursorPosition = res.pos
+    root.edited(fieldInput.text)
+    return true
+  }
+
+  function erasePathSegment() {
+    const value = fieldInput.text
+    const pos = Math.max(0, Math.min(fieldInput.cursorPosition, value.length))
+    if (value === "" || pos === 0) return false
+    const afterSlash = value.charAt(pos - 1) === "/"
+    let end = afterSlash ? pos - 1 : pos
+    if (!afterSlash) {
+      const nextSlash = value.indexOf("/", pos)
+      end = nextSlash < 0 ? value.length : nextSlash
+    }
+    const slash = value.lastIndexOf("/", end - 1)
+    const start = slash < 0 ? 0 : slash
+    let next = String(value.slice(0, start) + value.slice(end))
+    if (next === "" && value.startsWith("/")) next = "/"
+    else if (end === value.length && start > 0 && !next.endsWith("/")) next += "/"
+    if (next === value) return false
+    fieldInput.text = next
+    fieldInput.cursorPosition = Math.min(String(next).length, start)
+    root.edited(next)
     return true
   }
 
   function wordForward() {
-    input.cursorPosition = EditUtils.boundaryForward(input.text, input.cursorPosition)
+    fieldInput.cursorPosition = EditUtils.boundaryForward(fieldInput.text, fieldInput.cursorPosition)
   }
 
   function wordBackward() {
-    input.cursorPosition = EditUtils.boundaryBackward(input.text, input.cursorPosition)
+    fieldInput.cursorPosition = EditUtils.boundaryBackward(fieldInput.text, fieldInput.cursorPosition)
   }
 
   // The caps echo hides the control's glyphs by making its text color
@@ -324,8 +363,8 @@ Rectangle {
 
     Rectangle {
       width: 1
-      height: Math.max(1, input.cursorRectangle.height)
-      visible: input.cursorVisible
+      height: Math.max(1, fieldInput.cursorRectangle.height)
+      visible: fieldInput.cursorVisible
       color: root.textColor
     }
   }
@@ -336,14 +375,14 @@ Rectangle {
   // without clipping here the glyph run paints across the card behind it.
   clip: true
   radius: RoundingPolicy.radius
-  color: Theme.color("background_1")
-  border.width: 1
+  color: root.fieldColor
+  border.width: root.showBorder ? 1 : 0
   // The blend is a function of the host's handoff, not a second tween: the
   // ColorAnim below still owns the colour's motion, exactly as it does for a
   // focus flip in every other consumer. At handoff 0 this is byte-for-byte
   // the old expression.
   border.color: {
-    const lit = input.activeFocus || root.engaged
+    const lit = fieldInput.activeFocus || root.engaged
       ? root.focusColor : root.idleBorderColor
     const k = Math.min(Math.max(root.handoff * 2, 0), 1)
     if (k <= 0) return lit
@@ -384,14 +423,14 @@ Rectangle {
   // Chip and text Glide together so the caret never overlaps the traveling chip.
   readonly property real leadInset: root.effectiveChipActive
     ? Ui.s + chip.width + Ui.s
-    : (root.leadingInset > 0 ? root.leadingInset : root.basePadding)
+    : (root.leadingInset > 0 ? root.leadingInset : root.basePadding) + root.leadingIconSlot
   // Right chrome slot widths: the reveal eye reserves its slot whenever the
   // field is revealable - with or without text, so the caret never shifts
   // as typing starts; the clear affordance only while there is something
   // to clear. A visible counter takes the right slot instead, and the eye
   // slot stays reserved beside it.
   readonly property real eyeSlot: root.revealable ? eyeButton.width + Ui.s : 0
-  readonly property real clearSlot: root.clearable && !root.counterVisible && input.text !== ""
+  readonly property real clearSlot: root.clearable && !root.counterVisible && fieldInput.text !== ""
     ? clearButton.width + root.clearGap : 0
   readonly property real rightInset: root.counterVisible ? counterRow.width + Ui.s + eyeSlot
     : Math.max(root.basePadding, root.trailingInset, root.clearSlot + eyeSlot)
@@ -404,7 +443,7 @@ Rectangle {
 
     font.pixelSize: root.fontSize
     font.family: Ui.fontFamily
-    text: input.text
+    text: fieldInput.text
   }
 
   // How far the idle marquee has slid the text. The control's x and width
@@ -412,7 +451,7 @@ Rectangle {
   // runs under the clear affordance.
   property real _idleScroll: 0
   readonly property real idleOverflow: {
-    if (!root.scrollWhenIdle || input.activeFocus || !fieldHover.hovered) return 0
+    if (!root.scrollWhenIdle || fieldInput.activeFocus || !fieldHover.hovered) return 0
     const avail = root.width - root.leadInset - root.rightInset
     return Math.max(0, idleMetrics.width - avail)
   }
@@ -450,6 +489,16 @@ Rectangle {
     }
     PauseAnimation { duration: 400 }
     onStopped: root._idleScroll = 0
+  }
+
+  Icon {
+    anchors.left: parent.left
+    anchors.leftMargin: root.basePadding
+    anchors.verticalCenter: parent.verticalCenter
+    visible: root.leadingIcon !== "" && !root.effectiveChipActive
+    size: 16
+    name: root.leadingIcon
+    colorKey: root.leadingIconColorKey
   }
 
   // Mode chip - launcher-style, rendered by the shared ui/Chip component.
@@ -522,7 +571,7 @@ Rectangle {
       // The hint has to sit exactly where the value will land. A centered
       // numeric field with a left-aligned dash put the hint beside the
       // leading chevrons instead of under the number it replaces.
-      horizontalAlignment: input.horizontalAlignment
+      horizontalAlignment: fieldInput.horizontalAlignment
     }
   }
 
@@ -544,17 +593,17 @@ Rectangle {
     clip: true
 
     Ctl.TextField {
-      id: input
+      id: fieldInput
 
       // The idle marquee lays the control out at the text's own width and slides
       // it inside the viewport, so the only offset in play is ours: an
       // overflowing control would scroll its own text to the caret and cancel
       // the slide. Focus hands the geometry back to the control, which then
       // keeps the caret in view itself while the value is being edited.
-      readonly property bool marqueeLay: root.scrollWhenIdle && !input.activeFocus
-      x: input.marqueeLay ? -root._idleScroll : 0
-      width: input.marqueeLay
-        ? Math.max(textViewport.width, Math.ceil(input.contentWidth))
+      readonly property bool marqueeLay: root.scrollWhenIdle && !fieldInput.activeFocus
+      x: fieldInput.marqueeLay ? -root._idleScroll : 0
+      width: fieldInput.marqueeLay
+        ? Math.max(textViewport.width, Math.ceil(fieldInput.contentWidth))
         : textViewport.width
       // The box above is the chrome: the style's own background and its
       // padding would draw a second field inside this one. The control keeps
@@ -583,7 +632,7 @@ Rectangle {
       // (the middle star of `***` jumps to a raised alternate and back as
       // the run grows). Masked text has no legitimate ligatures, so freeze
       // the echo glyphs exactly as designed. Search fields keep defaults.
-      font.features: input.echoMode === TextInput.Password
+      font.features: fieldInput.echoMode === TextInput.Password
         ? ({ "calt": 0, "liga": 0, "clig": 0, "dlig": 0, "hlig": 0 }) : ({})
       height: parent.height
       verticalAlignment: TextInput.AlignVCenter
@@ -635,7 +684,7 @@ Rectangle {
           return
         }
         if (event.matches(StandardKey.SelectAll)) {
-          input.selectAll()
+          fieldInput.selectAll()
           event.accepted = true
           return
         }
@@ -644,6 +693,10 @@ Rectangle {
         if (root.deleteKeys && ((event.key === Qt.Key_D && ctrl) || event.key === Qt.Key_Delete)) {
           event.accepted = true
           root.deleteRequested()
+          return
+        }
+        if (event.key === Qt.Key_W && ctrl && root.pathSegmentKeys) {
+          if (root.erasePathSegment()) event.accepted = true
           return
         }
         if (event.key === Qt.Key_W && ctrl && root.emacsKeys) {
@@ -690,10 +743,10 @@ Rectangle {
       // Ctl.TextField.accepted() carries no payload, so the text must be read
       // from the control itself before the deferred emission.
       onAccepted: {
-        const value = input.text
+        const value = fieldInput.text
         Qt.callLater(() => root.accepted(value))
       }
-      onTextEdited: root.type(input.text)
+      onTextEdited: root.type(fieldInput.text)
     }
 
     // Caps echo: one cell per character, mirroring the control's left-aligned
@@ -718,7 +771,7 @@ Rectangle {
       }
 
       function syncModel() {
-        const len = input.text.length
+        const len = fieldInput.text.length
         while (capsModel.count > len) capsModel.remove(capsModel.count - 1)
         while (capsModel.count < len) capsModel.append({})
       }
@@ -730,7 +783,7 @@ Rectangle {
       }
 
       Connections {
-        target: input
+        target: fieldInput
 
         function onTextChanged() {
           capsEcho.syncModel()
@@ -768,9 +821,15 @@ Rectangle {
 
             required property int index
 
-            readonly property bool masked: input.echoMode === TextInput.Password
-            readonly property string plainText: capsCell.index < input.text.length
-              ? input.text[capsCell.index] : ""
+            readonly property bool masked: fieldInput.echoMode === TextInput.Password
+            // charAt always returns a string; direct indexing of a QML text
+            // value can yield undefined during a model/text update and log a
+            // QString assignment warning.
+            readonly property string plainText: {
+              const value = String(fieldInput.text ?? "")
+              const at = capsCell.index
+              return at >= 0 && at < value.length ? value.charAt(at) : ""
+            }
             readonly property string glyphChar: capsCell.masked
               ? root.passwordCharacter : capsCell.plainText
 
@@ -899,7 +958,7 @@ Rectangle {
     anchors.verticalCenter: parent.verticalCenter
     width: 16
     height: 16
-    visible: root.clearable && !root.counterVisible && input.text !== ""
+    visible: root.clearable && !root.counterVisible && fieldInput.text !== ""
 
     opacity: area.containsPress ? 1 : 0.5
 
@@ -908,7 +967,7 @@ Rectangle {
 
       anchors.fill: parent
       onClicked: {
-        input.text = ""
+        fieldInput.text = ""
         root.edited("")
         root.cleared()
         root.grabFocus()

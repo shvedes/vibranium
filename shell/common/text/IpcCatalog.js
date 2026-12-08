@@ -2221,6 +2221,41 @@ var targets = [
     }
   }),
 
+  target("filePicker", "File picker", "Choose files, folders and save locations", [
+    gateway("filePicker.open", ["open", opt([arg("OPTIONS", "string")])],
+      "Open the picker window", {
+        output: { kind: "record", summary: "{id, pending}" },
+        notes: ["OPTIONS is a JSON object: {mode, title, multiple, filters, path, name, minSize, maxSize}",
+          "mode is open, save or folder; filters is [{name, globs}] or a list of globs",
+          "path names the start directory; name supplies the save-mode file name"],
+        examples: ["vb-shell filePicker open",
+          "vb-shell filePicker open '{\"mode\":\"folder\",\"title\":\"Choose a folder\"}'"]
+      }),
+    gateway("filePicker.close", ["close"], "Close the picker window", {
+      output: { kind: "none", summary: "" },
+      examples: ["vb-shell filePicker close"]
+    }),
+    gateway("filePicker.toggle", ["toggle"], "Toggle the picker window", {
+      output: { kind: "record", summary: "{open}" },
+      examples: ["vb-shell filePicker toggle"]
+    }),
+    gateway("filePicker.cancel", ["cancel"], "Cancel the current pick", {
+      output: { kind: "record", summary: "{cancelled}" },
+      examples: ["vb-shell filePicker cancel"]
+    }),
+    gateway("filePicker.pick", ["pick", opt([arg("OPTIONS", "string")])],
+      "Pick files and print the selected paths", {
+        output: { kind: "lines", summary: "One shell-quoted absolute path per line" },
+        notes: ["Blocks until the visit settles; Escape is a silent exit 1",
+          "OPTIONS is a JSON object: {mode, title, multiple, filters, path, name, minSize, maxSize}",
+          "mode is open, save or folder; save prints the chosen target",
+          "filters is [{name, globs}] or a list of globs; minimum and maximum sizes are bytes"],
+        examples: ["vb-shell filePicker pick",
+          "vb-shell filePicker pick '{\"mode\":\"save\",\"filters\":[{\"name\":\"PNG\",\"globs\":[\"*.png\"]}]}'",
+          "vb-shell filePicker pick '{\"multiple\":true,\"path\":\"/home/user/Pictures\",\"maxSize\":10485760}'"]
+      })
+  ], {}),
+
   target("emojiPicker", "Emoji picker", "Search for and copy emoji", [
     gateway("emojiPicker.open", ["open"], "Open the emoji picker window", {
       output: { kind: "none", summary: "" },

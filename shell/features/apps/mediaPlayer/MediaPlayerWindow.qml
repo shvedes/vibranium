@@ -8,6 +8,7 @@ import Qt.labs.folderlistmodel
 import Quickshell.Io
 import qs.common
 import qs.features.wallpaper
+import qs.features.pickers.filePicker
 import "MediaPlayerMeta.js" as Meta
 import "MediaPlayerInfo.js" as Info
 import "../../../common/image/AnnotationCatalog.js" as AnnotationCatalog
@@ -82,7 +83,7 @@ QtObject {
     ProcControl.kill(root._infoProc)
     ProcControl.kill(root._exportProc)
     ProcControl.kill(root._copyProc)
-    ProcControl.kill(root._picker)
+    root._abortPicker()
     if (root._exportTemp) Exec.rm(root._exportTemp)
     if (root._copyTemp) Exec.rm(root._copyTemp)
     if (root._blurPlatePath) Exec.rm(root._blurPlatePath)
@@ -1376,49 +1377,63 @@ QtObject {
   }
 
   // ---------------------------------------------------------------- picker
-  property var _picker: null
   property string _pickerKind: ""
-  readonly property bool pickBusy: root._picker !== null
+  property int _pickerId: 0
+  property var _pickerAccept: null
+  readonly property bool pickBusy: root._pickerId !== 0
 
-  function _openPicker(kind, args, accept) {
-    if (root.pickBusy || root._destroying) return
-    const command = ["sh", "-c",
-      "command -v zenity >/dev/null 2>&1 || exit 127; exec zenity \"$@\"", "zenity",
-      "--file-selection"].concat(args)
-    const proc = root.jobComp.createObject(root, { command })
-    if (proc === null) return
-    root._picker = proc
-    root._pickerKind = kind
-    proc.exited.connect(function(exitCode) {
-      if (root._destroying || root._picker !== proc) return
-      const chosen = String(proc.stdout.text).replace(/\n$/, "")
+  property Connections pickerLink: Connections {
+    target: FilePicker
+    function onAccepted(id, paths) {
+      if (id !== root._pickerId) return
+      const accept = root._pickerAccept
+      root._pickerId = 0
       root._pickerKind = ""
-      root._picker = null
-      proc.destroy()
-      if (exitCode === 127) {
-        Exec.notify("Media Player", "zenity is not installed", {
-          app: "Media Player", replaceId: 7, timeoutMs: 3000
-        })
-        return
-      }
-      if (exitCode === 0 && chosen !== "" && root.win.visible) accept(chosen)
-    })
-    proc.running = true
+      root._pickerAccept = null
+      if (typeof accept === "function" && root.win.visible) accept(paths[0] ?? "")
+    }
+    function onDismissed(id) {
+      if (id !== root._pickerId) return
+      root._pickerId = 0
+      root._pickerKind = ""
+      root._pickerAccept = null
+    }
+  }
+
+  function _openPicker(kind, options, accept) {
+    if (root.pickBusy || root._destroying) return false
+    root._pickerKind = kind
+    root._pickerAccept = accept
+    const id = FilePicker.ask(options, "mediaPlayer")
+    if (id === 0) {
+      root._pickerKind = ""
+      root._pickerAccept = null
+      return false
+    }
+    root._pickerId = id
+    return true
   }
 
   function _abortPicker() {
-    const picker = root._picker
-    root._picker = null
+    if (root._pickerId !== 0 && FilePicker.pendingId() === root._pickerId) FilePicker.dismiss()
+    root._pickerId = 0
     root._pickerKind = ""
-    ProcControl.kill(picker)
+    root._pickerAccept = null
+  }
+
+  function _currentDirectory() {
+    return root.currentPath !== "" ? SU.parentDir(root.currentPath) : Paths.home
   }
 
   function openImagePicker() {
-    root._openPicker("image", ["--title=Open Media",
-      "--file-filter=" + Meta.pickerFilter(), "--file-filter=All files | *"],
-      function(path) {
-        if (root.openPath(path)) root.win.requestActivate()
-      })
+    root._openPicker("image", {
+      mode: "open",
+      title: "Open Media",
+      path: root._currentDirectory(),
+      filters: [{ name: "Images, video and audio", globs: Meta.nameFilters(true) }]
+    }, function(path) {
+      if (root.openPath(path)) root.win.requestActivate()
+    })
   }
 
   function chooseVideoTrimTarget(startMs, endMs) {
@@ -1426,19 +1441,29 @@ QtObject {
     const path = root.currentPath
     if (!root.isMedia || playback === null || path === "" || startMs >= endMs) return
     const suggested = path.replace(/\.[^/.]+$/, "") + "-trimmed.mp4"
-    root._openPicker("video-trim", ["--save", "--title=Save video clip", "--filename=" + suggested],
-      function(chosen) {
-        if (videoPlayback.item !== playback || root.currentPath !== path || !chosen.startsWith("/")) return
-        const target = /\.mp4$/i.test(chosen) ? chosen : chosen + ".mp4"
-        playback.saveTrim(path, target, startMs, endMs)
-      })
+    const cut = suggested.lastIndexOf("/")
+    root._openPicker("video-trim", {
+      mode: "save",
+      title: "Save video clip",
+      path: cut > 0 ? suggested.substring(0, cut) : root._currentDirectory(),
+      name: cut >= 0 ? suggested.substring(cut + 1) : "clip-trimmed.mp4",
+      filters: [{ name: "MP4 video", globs: ["*.mp4"] }]
+    }, function(chosen) {
+      if (videoPlayback.item !== playback || root.currentPath !== path || !chosen.startsWith("/")) return
+      const target = /\.mp4$/i.test(chosen) ? chosen : chosen + ".mp4"
+      playback.saveTrim(path, target, startMs, endMs)
+    })
   }
 
   // Pending folder requests use the inactive listing. The strip stays on
   // the current document's rows until the new listing can be adopted.
   property var _folderRequest: null
   function openFolderPicker() {
-    root._openPicker("folder", ["--directory", "--title=Open Folder"], root.openFolder)
+    root._openPicker("folder", {
+      mode: "folder",
+      title: "Open Folder",
+      path: root._currentDirectory()
+    }, root.openFolder)
   }
 
   function openFolder(dir) {
@@ -2734,7 +2759,11 @@ QtObject {
   }
 
   function chooseSlideFolder() {
-    root._openPicker("slideshow", ["--directory", "--title=Slideshow Folder"], function(dir) {
+    root._openPicker("slideshow", {
+      mode: "folder",
+      title: "Slideshow Folder",
+      path: root.slideFolder !== "" ? root.slideFolder : root._currentDirectory()
+    }, function(dir) {
       root.slideFolder = dir
       // Changing the folder of a show that is already running moves the show,
       // not just the next start.

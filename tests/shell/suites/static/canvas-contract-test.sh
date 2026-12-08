@@ -193,7 +193,7 @@ t_contains "the grid menu drops the dot qualifier" 'root.grid ? "Hide grid" : "S
 t_eq "Canvas does not keep a recent-document list" "0" \
   "$(grep -c '_recent\|_addRecent\|Recent' "$CANVAS/CanvasWindow.qml" || true)"
 t_contains "the native picker gets an app-wide blocking veil" 'objectName: "canvasExternalPickerShield"' "$(<"$CANVAS/CanvasWindow.qml")"
-t_contains "the veil is tied to the picker process" "externalPickerOpen: picker.running" "$(<"$CANVAS/CanvasWindow.qml")"
+t_contains "the veil is tied to the picker request" "externalPickerOpen: root._pickerId !== 0" "$(<"$CANVAS/CanvasWindow.qml")"
 t_contains "the new-tab glyph uses the larger icon size" "iconSize: 18" "$(<"$CANVAS/CanvasWindow.qml")"
 t_contains "focus mode has an auto-hidden top bar" "readonly property bool topBarShown" "$(<"$CANVAS/CanvasWindow.qml")"
 t_contains "and an auto-hidden tool rail" "readonly property bool toolbarShown" "$(<"$CANVAS/CanvasWindow.qml")"
@@ -253,9 +253,9 @@ t_contains "the reader accepts the legacy vibranium.draw format" \
   'format !== "vibranium.draw"' "$(<"$MODEL")"
 t_contains "a newer version is refused" \
   'document is from a newer Canvas version' "$(<"$MODEL")"
-t_contains "the picker is limited to canvas files" '--file-filter=Canvas | *.canvas' \
+t_contains "the picker is limited to canvas files" '{ name: "Canvas", globs: ["*.canvas"] }' \
   "$(<"$CANVAS/CanvasWindow.qml")"
-t_contains "and offers legacy JSON as a second filter" 'Legacy Canvas JSON | *.json' \
+t_contains "and offers legacy JSON as a second filter" '{ name: "Legacy Canvas JSON", globs: ["*.json"] }' \
   "$(<"$CANVAS/CanvasWindow.qml")"
 
 t_summary

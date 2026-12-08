@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import qs.common
+import qs.features.pickers.filePicker
 import "../../../common/image/CanvasTheme.js" as CanvasTheme
 import "../../../common/math/Color.js" as Color
 import "../../../common/theme/Appearance.js" as Appearance
@@ -75,10 +76,11 @@ QtObject {
   readonly property bool bottomBarShown: !root.focusMode || root.hoverNearBottom
     || root.bottomBarHovered || root.pickerOpen
   property var _pickerAccept: null
+  property int _pickerId: 0
   property string _lastPaper: ""
   property bool _lastDark: false
 
-  readonly property bool externalPickerOpen: picker.running
+  readonly property bool externalPickerOpen: root._pickerId !== 0
   readonly property bool modalOpen: root.closePromptOpen
     || root.pickerOpen || root.menuOpen || root.externalPickerOpen
   readonly property bool shortcutsEnabled: PaintApp.visible && !root.modalOpen
@@ -146,7 +148,30 @@ QtObject {
     toastClock.stop()
     prefsClock.stop()
     root._writePreferences()
-    if (root.picker.running) root.picker.running = false
+    root._cancelPicker()
+  }
+
+  property Connections pickerLink: Connections {
+    target: FilePicker
+    function onAccepted(id, paths) {
+      if (id !== root._pickerId) return
+      const accept = root._pickerAccept
+      root._pickerId = 0
+      root._pickerAccept = null
+      if (typeof accept === "function" && PaintApp.visible) accept(paths[0] ?? "")
+    }
+    function onDismissed(id) {
+      if (id !== root._pickerId) return
+      root._pickerId = 0
+      root._pickerAccept = null
+      if (PaintApp.visible) root._focusCanvas()
+    }
+  }
+
+  function _cancelPicker() {
+    if (root._pickerId !== 0 && FilePicker.pendingId() === root._pickerId) FilePicker.dismiss()
+    root._pickerId = 0
+    root._pickerAccept = null
   }
 
   // ---------------------------------------------------------------- lifecycle
@@ -316,37 +341,42 @@ QtObject {
     return Paths.home + "/" + Model.fileNameFor("Untitled", root.saveFormat)
   }
 
-  function _startPicker(title, filters, filename, save) {
-    const args = ["sh", "-c",
-      "command -v zenity >/dev/null 2>&1 || exit 127; exec zenity \"$@\"", "zenity",
-      "--file-selection"]
-    if (save !== false) args.push("--save", "--confirm-overwrite")
-    args.push("--title=" + title)
-    if (filename !== "") args.push("--filename=" + filename)
-    picker.command = args.concat(filters)
-    picker.running = true
+  function _startPicker(title, filters, filename, save, accept) {
+    if (root.externalPickerOpen) return false
+    const target = String(filename ?? "")
+    const cut = target.lastIndexOf("/")
+    const dir = cut > 0 ? target.substring(0, cut) : Paths.home
+    const name = cut >= 0 ? target.substring(cut + 1) : ""
+    root._pickerAccept = accept
+    const id = FilePicker.ask({
+      mode: save !== false ? "save" : "open",
+      title: title,
+      filters: filters,
+      path: dir,
+      name: name
+    }, "paint")
+    if (id === 0) {
+      root._pickerAccept = null
+      return false
+    }
+    root._pickerId = id
+    return true
   }
 
   function openSavePicker() {
-    if (root.externalPickerOpen) return false
-    root._pickerAccept = function(chosen) { root.saveTo(chosen) }
-    root._startPicker("Save Painting", [
-      "--file-filter=PNG | *.png",
-      "--file-filter=JPEG | *.jpg *.jpeg",
-      "--file-filter=WebP | *.webp",
-      "--file-filter=PPM | *.ppm",
-      "--file-filter=Paint JSON | *.json"
-    ], root._defaultSavePath())
-    return true
+    return root._startPicker("Save Painting", [
+      { name: "PNG", globs: ["*.png"] },
+      { name: "JPEG", globs: ["*.jpg", "*.jpeg"] },
+      { name: "WebP", globs: ["*.webp"] },
+      { name: "PPM", globs: ["*.ppm"] },
+      { name: "Paint JSON", globs: ["*.json"] }
+    ], root._defaultSavePath(), true, function(chosen) { root.saveTo(chosen) })
   }
 
   function openProjectPicker() {
-    if (root.externalPickerOpen) return false
-    root._pickerAccept = function(chosen) { root.loadProjectFrom(chosen) }
-    root._startPicker("Open painting", [
-      "--file-filter=Paint JSON | *.json"
-    ], Paths.home + "/", false)
-    return true
+    return root._startPicker("Open painting", [
+      { name: "Paint JSON", globs: ["*.json"] }
+    ], Paths.home + "/", false, function(chosen) { root.loadProjectFrom(chosen) })
   }
 
   function _defaultProjectPath() {
@@ -428,18 +458,15 @@ QtObject {
   }
 
   function _startJsonSave() {
-    if (root.externalPickerOpen) return false
-    root._pickerAccept = function(chosen) { root.saveProjectTo(chosen) }
-    root._startPicker("Save painting JSON", [
-      "--file-filter=Paint JSON | *.json"
-    ], root._defaultProjectPath())
-    return true
+    return root._startPicker("Save painting JSON", [
+      { name: "Paint JSON", globs: ["*.json"] }
+    ], root._defaultProjectPath(), true, function(chosen) { root.saveProjectTo(chosen) })
   }
 
   function _formatFilter(id) {
     const format = Model.normalizeFormat(id)
-    const pattern = format === "jpg" ? "*.jpg *.jpeg" : "*." + Model.extension(format)
-    return "--file-filter=" + Model.label(format) + " | " + pattern
+    const globs = format === "jpg" ? ["*.jpg", "*.jpeg"] : ["*." + Model.extension(format)]
+    return { name: Model.label(format), globs: globs }
   }
 
   function _defaultExportPath(id) {
@@ -458,12 +485,11 @@ QtObject {
   // alone, matching Canvas. The picker is narrowed to the chosen format so a
   // typo in the name cannot silently produce a different file.
   function exportFormat(id) {
-    if (root.externalPickerOpen || !root.dirty) return false
+    if (!root.dirty) return false
     const format = Model.normalizeFormat(id)
-    root._pickerAccept = function(chosen) { root.exportTo(chosen, format) }
-    root._startPicker("Export " + Model.label(format),
-      [root._formatFilter(format)], root._defaultExportPath(format))
-    return true
+    return root._startPicker("Export " + Model.label(format),
+      [root._formatFilter(format)], root._defaultExportPath(format), true,
+      function(chosen) { root.exportTo(chosen, format) })
   }
 
   function exportTo(path, id) {
@@ -657,24 +683,6 @@ QtObject {
     onSaveFailed: projectWriter.writeOk = false
   }
 
-  property Process picker: Process {
-    id: savePicker
-
-    stdout: StdioCollector { id: pickerOut; waitForEnd: true }
-    stderr: StdioCollector {}
-    onExited: function(exitCode) {
-      const accept = root._pickerAccept
-      root._pickerAccept = null
-      if (exitCode === 127) {
-        root.notify("Zenity is not installed")
-        return
-      }
-      const chosen = String(pickerOut.text === undefined ? "" : pickerOut.text).replace(/\n$/, "")
-      if (exitCode !== 0 || chosen === "") return
-      if (typeof accept === "function") accept(chosen)
-    }
-  }
-
   property Timer toastTimer: Timer {
     id: toastClock
     interval: 2400
@@ -737,10 +745,9 @@ QtObject {
         root.menuOpen = false
         root.closePromptOpen = false
         root.pendingAction = ""
-        // Hiding retires the chooser request; its late exit must not save or
+        // Hiding retires the chooser request; its late answer must not save or
         // open a file after the window is gone.
-        root._pickerAccept = null
-        if (root.picker.running) root.picker.running = false
+        root._cancelPicker()
         return
       }
       // The first layout maps the window from zero height, which would make

@@ -17,6 +17,7 @@ import qs.features.pickers.emoji
 import qs.features.pickers.keybindings
 import qs.features.pickers.cursor
 import qs.features.pickers.font
+import qs.features.pickers.filePicker
 import qs.features.wallpaperPicker
 import qs.features.powerMenu
 import "generated/features" as Generated
@@ -39,8 +40,10 @@ import "generated/features" as Generated
 //
 // Loaded via Qt.createComponent(..., Component.Asynchronous) from Boot, never
 // via `import qs.boot` member access, so no pre-paint import edge reaches this
-// file. Nothing here runs at construction: resolve/ready/teardown are pure
-// dispatches, and the Connections only observe.
+// file. resolve/ready/teardown are pure dispatches and the Connections only
+// observe. The one resident this file constructs is the file-picker host: it
+// owns neither a lifecycle nor a retry, and it builds the picker window on the
+// first demand rather than here.
 Item {
   id: late
 
@@ -85,4 +88,9 @@ Item {
   function annotationComponent() {
     return annotationComp
   }
+
+  // Shared picker host. Constructing this host is what constructs the resident
+  // FilePicker service and registers its IPC target; the window itself stays
+  // unbuilt until the first open.
+  FilePickerHost {}
 }

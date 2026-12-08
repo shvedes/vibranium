@@ -394,10 +394,10 @@ t_section "all four requested save formats exist"
 for format in png jpg webp ppm; do
   t_contains "the $format format is in the catalog" "id: \"$format\"" "$(<"$PAINT/PaintModel.js")"
 done
-t_contains "the save picker offers PNG" "--file-filter=PNG | *.png" "$(<"$PAINT/PaintWindow.qml")"
-t_contains "the save picker offers JPEG" "--file-filter=JPEG | *.jpg *.jpeg" "$(<"$PAINT/PaintWindow.qml")"
-t_contains "the save picker offers WebP" "--file-filter=WebP | *.webp" "$(<"$PAINT/PaintWindow.qml")"
-t_contains "the save picker offers PPM" "--file-filter=PPM | *.ppm" "$(<"$PAINT/PaintWindow.qml")"
+t_contains "the save picker offers PNG" '{ name: "PNG", globs: ["*.png"] }' "$(<"$PAINT/PaintWindow.qml")"
+t_contains "the save picker offers JPEG" '{ name: "JPEG", globs: ["*.jpg", "*.jpeg"] }' "$(<"$PAINT/PaintWindow.qml")"
+t_contains "the save picker offers WebP" '{ name: "WebP", globs: ["*.webp"] }' "$(<"$PAINT/PaintWindow.qml")"
+t_contains "the save picker offers PPM" '{ name: "PPM", globs: ["*.ppm"] }' "$(<"$PAINT/PaintWindow.qml")"
 t_contains "the native picker shield blocks the canvas" \
   'objectName: "paintExternalPickerShield"' "$(<"$PAINT/PaintWindow.qml")"
 

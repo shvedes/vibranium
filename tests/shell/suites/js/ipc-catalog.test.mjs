@@ -64,6 +64,7 @@ const HANDLERS = [
   'features/colorPicker/ColorPickerController.qml',
   'features/clipboard/Clipboard.qml',
   'features/pickers/emoji/EmojiPicker.qml',
+  'features/pickers/filePicker/FilePicker.qml',
 ]
 
 suite('ipc-catalog', 'frozen retained surface: records, grammar, registration')

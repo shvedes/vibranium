@@ -1773,12 +1773,47 @@ def await_picker(
     if words[:3] != ["tools", "picker", "pick"]:
         return payload
     deadline = time.monotonic() + PICKER_WAIT
+    # The transport budget is deliberately short for ordinary commands. A
+    # picker visit is interactive and may legitimately outlive it; the picker
+    # loop owns its own deadline.
+    client.deadline = max(client.deadline, deadline + TRIP_TIMEOUT)
     while True:
         data = payload.get("data")
         if not (isinstance(data, dict) and data.get("pending") is True):
             return payload
         if time.monotonic() >= deadline:
             fail("timeout", "region picker timed out")
+        time.sleep(PICKER_POLL)
+        try:
+            payload = client.call("invoke", request)
+        except IpcError as err:
+            if err.code == "cancelled":
+                raise SystemExit(1)
+            raise
+
+
+def await_file_picker(
+    client: Client, request: dict, payload: dict, words: list[str]
+) -> dict:
+    """Wait for a file picker visit; Escape is a silent RC 1."""
+    if words[:2] != ["filePicker", "pick"]:
+        return payload
+    deadline = time.monotonic() + PICKER_WAIT
+    client.deadline = max(client.deadline, deadline + TRIP_TIMEOUT)
+    while True:
+        data = payload.get("data")
+        if not (isinstance(data, dict) and data.get("pending") is True):
+            return payload
+        if time.monotonic() >= deadline:
+            # The command has given up. Retire the visit as well, so a later
+            # pick cannot consume an answer whose caller already timed out.
+            try:
+                client.deadline = time.monotonic() + TRIP_TIMEOUT
+                client.call("invoke", {"v": VERSION, "kind": "call",
+                  "argv": ["filePicker", "cancel"], "literalFrom": None})
+            except IpcError:
+                pass
+            fail("timeout", "file picker timed out")
         time.sleep(PICKER_POLL)
         try:
             payload = client.call("invoke", request)
@@ -1907,6 +1942,7 @@ def run(argv: list[str]) -> int:
     }
     pages = client.collect("invoke", request)
     payload = await_time_lookup(client, request, pages[0], words)
+    payload = await_file_picker(client, request, payload, words)
     payload = await_picker(client, request, payload, words)
     fmt = payload.get("format")
     sys.stdout.write(render_data(payload, fmt, json_mode))

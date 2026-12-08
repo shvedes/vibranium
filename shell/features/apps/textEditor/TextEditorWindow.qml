@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.common
+import qs.features.pickers.filePicker
 import "../../../common/text/FileUri.js" as FileUri
 import "TextEditorModel.mjs" as Model
 import "TextEditorHistory.mjs" as History
@@ -285,7 +286,8 @@ QtObject {
   // over, so the toolbar leaves only Save As live for it.
   readonly property bool canSave: root.dirty && root.currentPath !== ""
     && !root.externalPickerOpen
-  readonly property bool externalPickerOpen: filePicker.running
+  property int _pickerId: 0
+  readonly property bool externalPickerOpen: root._pickerId !== 0
   readonly property bool modalOpen: root.closePromptOpen
     || root.externalPickerOpen || root.vimPromptOpen
   readonly property bool shortcutsEnabled: TextEditorApp.visible && !root.modalOpen
@@ -447,7 +449,30 @@ QtObject {
   Component.onDestruction: {
     toastClock.stop()
     statusClock.stop()
-    if (filePicker.running) filePicker.running = false
+    root._cancelPicker()
+  }
+
+  property Connections pickerLink: Connections {
+    target: FilePicker
+    function onAccepted(id, paths) {
+      if (id !== root._pickerId) return
+      const accept = root._pickerAccept
+      root._pickerId = 0
+      root._pickerAccept = null
+      if (typeof accept === "function" && TextEditorApp.visible) accept(paths[0] ?? "")
+    }
+    function onDismissed(id) {
+      if (id !== root._pickerId) return
+      root._pickerId = 0
+      root._pickerAccept = null
+      if (TextEditorApp.visible) root._focusEditor()
+    }
+  }
+
+  function _cancelPicker() {
+    if (root._pickerId !== 0 && FilePicker.pendingId() === root._pickerId) FilePicker.dismiss()
+    root._pickerId = 0
+    root._pickerAccept = null
   }
 
   onVimEnabledChanged: {
@@ -884,36 +909,45 @@ QtObject {
     return Paths.home + "/Untitled.txt"
   }
 
-  function _startPicker(title, filters, filename, save) {
-    const args = ["sh", "-c",
-      "command -v zenity >/dev/null 2>&1 || exit 127; exec zenity \"$@\"", "zenity",
-      "--file-selection"]
-    if (save !== false) args.push("--save", "--confirm-overwrite")
-    args.push("--title=" + title)
-    if (filename !== "") args.push("--filename=" + filename)
-    filePicker.command = args.concat(filters)
-    filePicker.running = true
+  function _startPicker(title, filters, filename, save, accept) {
+    if (root.externalPickerOpen) return false
+    const target = String(filename ?? "")
+    const cut = target.lastIndexOf("/")
+    const dir = cut > 0 ? target.substring(0, cut) : Paths.home
+    const name = cut >= 0 ? target.substring(cut + 1) : ""
+    root._pickerAccept = accept
+    const id = FilePicker.ask({
+      mode: save !== false ? "save" : "open",
+      title: title,
+      filters: filters,
+      path: dir,
+      name: name
+    }, "textEditor")
+    if (id === 0) {
+      root._pickerAccept = null
+      return false
+    }
+    root._pickerId = id
+    return true
   }
 
   function _textFilters() {
-    return [
-      "--file-filter=Text and source files | *.txt *.md *.markdown *.xml *.json *.jsonc *.yaml *.yml *.toml *.ini *.conf *.cfg *.sh *.bash *.zsh *.py *.js *.mjs *.ts *.tsx *.jsx *.c *.h *.cpp *.hpp *.cc *.java *.rs *.go *.lua *.rb *.php *.pl *.sql *.css *.scss *.html *.htm *.csv *.log *.diff *.patch *.desktop",
-      "--file-filter=All files | *"
-    ]
+    return [{ name: "Text and source files", globs: ["*.txt", "*.md", "*.markdown",
+      "*.xml", "*.json", "*.jsonc", "*.yaml", "*.yml", "*.toml", "*.ini", "*.conf",
+      "*.cfg", "*.sh", "*.bash", "*.zsh", "*.py", "*.js", "*.mjs", "*.ts", "*.tsx",
+      "*.jsx", "*.c", "*.h", "*.cpp", "*.hpp", "*.cc", "*.java", "*.rs", "*.go",
+      "*.lua", "*.rb", "*.php", "*.pl", "*.sql", "*.css", "*.scss", "*.html", "*.htm",
+      "*.csv", "*.log", "*.diff", "*.patch", "*.desktop"] }]
   }
 
   function openPicker() {
-    if (root.externalPickerOpen) return false
-    root._pickerAccept = function(chosen) { root.openFile(chosen) }
-    root._startPicker("Open Text File", root._textFilters(), Paths.home + "/", false)
-    return true
+    return root._startPicker("Open Text File", root._textFilters(), Paths.home + "/", false,
+      function(chosen) { root.openFile(chosen) })
   }
 
   function openSavePicker() {
-    if (root.externalPickerOpen) return false
-    root._pickerAccept = function(chosen) { root.saveTo(chosen) }
-    root._startPicker("Save Text File", root._textFilters(), root._defaultSavePath())
-    return true
+    return root._startPicker("Save Text File", root._textFilters(), root._defaultSavePath(), true,
+      function(chosen) { root.saveTo(chosen) })
   }
 
   function _writeText(path, text) {
@@ -3109,33 +3143,6 @@ QtObject {
     }
   }
 
-  property Process picker: Process {
-    id: filePicker
-
-    stdout: StdioCollector { id: pickerOut; waitForEnd: true }
-    stderr: StdioCollector {}
-    onExited: function(exitCode) {
-      const accept = root._pickerAccept
-      root._pickerAccept = null
-      if (exitCode === 127) {
-        root.notify("Zenity is not installed")
-        return
-      }
-      const chosen = String(pickerOut.text === undefined ? "" : pickerOut.text).replace(/\r?\n$/, "")
-      if (exitCode !== 0 || chosen === "") return
-      // Process.running is still true while onExited runs. openFile rightly
-      // treats a live picker as modal, so the chosen path must be accepted on
-      // the next turn, after the process has released the window.
-      if (typeof accept === "function") {
-        // The window may have been dismissed before this turn runs; a pending
-        // open must not land in a surface the user has already closed.
-        Qt.callLater(function() {
-          if (TextEditorApp.visible) accept(chosen)
-        })
-      }
-    }
-  }
-
   property Timer toastTimer: Timer {
     id: toastClock
     interval: 2400
@@ -3204,7 +3211,7 @@ QtObject {
         statusClock.stop()
         root.toastActive = false
         toastClock.stop()
-        root._pickerAccept = null
+        root._cancelPicker()
         root.chromeReady = false
         root._typing = false
         typingClock.stop()
@@ -3213,7 +3220,6 @@ QtObject {
         diffSlideAnimation.stop()
         root._exitVimInsert()
         root._persistUndoNow()
-        if (filePicker.running) filePicker.running = false
         return
       }
       Qt.callLater(function() {
