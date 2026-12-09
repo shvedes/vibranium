@@ -103,6 +103,57 @@ function anchorPlace(spec) {
     y: Math.round(_clamp(rawY, edge, maxY)), side: side }
 }
 
+// Cascades share the window's coordinates. The occupied rectangle covers the
+// parent and all open ancestors so flipping a child cannot cover an earlier card.
+function cascadePlace(spec) {
+  if (!spec) return { x: 0, y: 0, width: 0, height: 0, side: "" }
+  const edge = _num(spec.edge, 8)
+  const gap = _num(spec.gap, 6)
+  const parent = spec.parent
+  const ancestors = spec.ancestors
+  const bounds = spec.bounds
+  const size = spec.size
+  const occupied = {
+    left: Math.min(parent.x, ancestors?.left ?? parent.x),
+    top: Math.min(parent.y, ancestors?.top ?? parent.y),
+    right: Math.max(parent.x + parent.width, ancestors?.right ?? parent.x),
+    bottom: Math.max(parent.y + parent.height, ancestors?.bottom ?? parent.y),
+  }
+  const right = bounds.width - edge
+  const bottom = bounds.height - edge
+  const spaces = [
+    { side: "right", left: occupied.right + gap, top: edge, right, bottom },
+    { side: "left", left: edge, top: edge, right: occupied.left - gap, bottom },
+    { side: "bottom", left: edge, top: occupied.bottom + gap, right, bottom },
+    { side: "top", left: edge, top: edge, right, bottom: occupied.top - gap },
+  ]
+
+  let best = spaces[0]
+  let bestArea = -1
+  for (const space of spaces) {
+    const width = Math.max(0, space.right - space.left)
+    const height = Math.max(0, space.bottom - space.top)
+    if (width >= size.width && height >= size.height) {
+      best = space
+      break
+    }
+    const area = Math.min(width, size.width) * Math.min(height, size.height)
+    if (area > bestArea) {
+      best = space
+      bestArea = area
+    }
+  }
+
+  const width = Math.min(size.width, Math.max(0, Math.floor(best.right - best.left)))
+  const height = Math.min(size.height, Math.max(0, Math.floor(best.bottom - best.top)))
+  const side = best.side
+  const x = side === "right" ? best.left : side === "left" ? best.right - width
+    : _clamp(parent.x, best.left, best.right - width)
+  const y = side === "bottom" ? best.top : side === "top" ? best.bottom - height
+    : _clamp(spec.rowY, best.top, best.bottom - height)
+  return { x, y, width, height, side, occupied }
+}
+
 function place(spec) {
   if (!spec) return { x: 0, y: 0, side: "" }
   return String(spec.mode || "point") === "anchor"

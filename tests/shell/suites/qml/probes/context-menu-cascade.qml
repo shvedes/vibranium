@@ -1,0 +1,179 @@
+// Probe: recursive cascades, right-pinned chevrons, 100ms hover, activation
+// propagation and content-sized cards in the shared ContextMenu.
+import QtQuick
+import QtTest
+import qs.common
+
+Window {
+  id: probe
+
+  width: 600
+  height: 400
+  visible: true
+
+  property int activated: 0
+  property var lastPayload: null
+  property double hoverStarted: 0
+  property double hoverElapsed: 0
+
+  function kv(key, value) {
+    console.log("##KV## " + key + "=" + String(value).replace(/\n/g, "\\n"))
+  }
+
+  function findAll(item, name, out) {
+    if (item === null || item === undefined) return out
+    if (item.objectName === name) out.push(item)
+    const kids = item.children || []
+    for (let i = 0; i < kids.length; i++) probe.findAll(kids[i], name, out)
+    return out
+  }
+
+  function rows(menu) {
+    return probe.findAll(menu, "contextMenuRow", [])
+      .filter(row => row.modelData && row.modelData.separator !== true)
+  }
+
+  QtObject {
+    id: childAction
+    readonly property string label: "Child"
+    readonly property int payload: 3
+    property bool enabled: false
+  }
+
+  ContextMenu {
+    id: menu
+
+    boundWidth: probe.width
+    boundHeight: probe.height
+    entries: [
+      { label: "X", payload: 1 },
+      { label: "A much longer parent entry", payload: 2, cascade: [
+        childAction,
+        { label: "Another much longer child", payload: 4, cascade: [
+          { label: "Grandchild", payload: 5 }
+        ] }
+      ] },
+      { label: "Remote chevron", hasChildren: true, payload: 6 }
+    ]
+    on_CascadeOpenChanged: if (_cascadeOpen) probe.hoverElapsed = Date.now() - probe.hoverStarted
+    onActivated: entry => {
+      probe.activated++
+      probe.lastPayload = entry.payload
+    }
+  }
+
+  ContextMenu {
+    id: shortMenu
+
+    boundWidth: 300
+    boundHeight: 300
+    entries: [ { label: "X" } ]
+  }
+
+  ContextMenu {
+    id: longMenu
+
+    boundWidth: 300
+    boundHeight: 300
+    entries: [ { label: "A very long entry label" }, { label: "X" } ]
+  }
+
+  Component.onCompleted: {
+    menu.openAt(20, 20)
+    shortMenu.openAt(20, 200)
+    longMenu.openAt(150, 200)
+    MotionPolicy.debugForceOn = true
+  }
+
+  TestCase {
+    id: pointer
+    when: false
+  }
+
+  Timer {
+    interval: 180
+    running: true
+    onTriggered: probe.checkMenus()
+  }
+
+  function checkMenus() {
+    try {
+      const allRows = probe.rows(menu)
+      const parent = allRows.find(row => row.modelData.payload === 2) ?? null
+      const plain = allRows.find(row => row.modelData.payload === 1) ?? null
+      const remote = allRows.find(row => row.modelData.payload === 6) ?? null
+      probe.kv("chevron", parent !== null
+        && probe.findAll(parent, "contextMenuChevron", []).some(chevron => chevron.visible))
+      probe.kv("remoteChevron", remote !== null
+        && probe.findAll(remote, "contextMenuChevron", []).some(chevron => chevron.visible))
+      probe.kv("plainNoChevron", plain !== null
+        && !probe.findAll(plain, "contextMenuChevron", []).some(chevron => chevron.visible))
+      probe.kv("hasCascade", parent !== null && parent.hasCascade === true)
+
+      let chevronRight = false
+      let chevronInsideContent = false
+      if (parent !== null) {
+        const chevron = probe.findAll(parent, "contextMenuChevron", [])[0] ?? null
+        if (chevron !== null && chevron.parent !== null) {
+          chevronRight = Math.abs(chevron.x + chevron.width - chevron.parent.width) < 0.51
+          chevronInsideContent = chevron.parent.anchors.right !== undefined
+          const renderedRight = chevron.parent.x + chevron.x + chevron.width
+          chevronInsideContent = renderedRight <= parent.width - menu.rowPadding + 0.51
+            && renderedRight >= parent.width - menu.rowPadding - 0.51
+        }
+      }
+      probe.kv("chevronRight", chevronRight)
+      probe.kv("chevronRenderedRight", chevronInsideContent)
+
+      probe.kv("hoverMs", menu.cascadeHoverMs)
+      probe.kv("cascadeOpenBefore", menu._cascadeOpen)
+
+      // Sizing is independent of any hardcoded card width. Height follows the
+      // number of entries; width follows the widest rendered row.
+      probe.kv("shortWidth", shortMenu.width)
+      probe.kv("longWidth", longMenu.width)
+      probe.kv("shortHeight", shortMenu.height)
+      probe.kv("longHeight", longMenu.height)
+      probe.kv("widestRowsFit", probe.rows(longMenu).every(row => {
+        const flick = probe.findAll(longMenu, "contextMenuFlick", [])[0] ?? null
+        return flick !== null && row.width <= flick.width + 0.001
+      }))
+
+      pointer.mouseMove(probe.contentItem, 500, 300)
+      probe.hoverStarted = Date.now()
+      pointer.mouseMove(parent)
+      probe.kv("cascadePending", menu._cascadePendingRow === parent && !menu._cascadeOpen)
+      pointer.tryVerify(() => menu._cascadeOpen, 1800)
+      probe.kv("cascadeWaited", probe.hoverElapsed >= 75)
+
+      const nestedRows = probe.rows(menu)
+      const child = nestedRows.find(row => row.modelData.payload === 3)
+      const grandParent = nestedRows.find(row => row.modelData.payload === 4)
+      const childCard = probe.findAll(menu, "contextMenuCard", [])
+        .find(card => probe.findAll(card, "contextMenuRow", []).includes(child))
+      const innerMenu = childCard?.parent
+      pointer.tryVerify(() => innerMenu?.visible && innerMenu.opacity >= 0.99, 1800)
+      probe.kv("childRendered", child.visible && innerMenu.opacity >= 0.99)
+      const childX = innerMenu.mapToItem(probe.contentItem, 0, 0).x
+      probe.kv("cardsSeparated", childX >= menu.x + menu.width + menu.gap)
+      probe.kv("recursiveChevron", grandParent?.hasCascade === true)
+
+      const disabled = child.rowEnabled === false
+      pointer.mouseMove(child)
+      childAction.enabled = true
+      pointer.wait(200)
+      probe.kv("hoverOverChild", menu._cascadeOpen && innerMenu.pointerInside)
+      probe.kv("updatedLeafInPlace", disabled && child.rowEnabled
+        && probe.rows(menu).find(row => row.modelData.payload === 3) === child)
+
+      pointer.mouseClick(child)
+      probe.kv("activatedCount", probe.activated)
+      probe.kv("activatedPayload", probe.lastPayload)
+      probe.kv("rootOpenAfterActivation", menu.open)
+      probe.kv("cascadeOpenAfterActivation", menu._cascadeOpen)
+    } catch (e) {
+      probe.kv("probe.error", "" + (e && e.message ? e.message : e))
+    }
+    console.log("##DONE##")
+  }
+}

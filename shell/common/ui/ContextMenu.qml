@@ -32,8 +32,15 @@ import "ContextMenuPlace.js" as Place
 //     indicator: "check",        // "check" | "radio" | "" - a leading indicator column
 //     checked: true,             // fills the indicator
 //     partial: true,             // a dash instead of a check (check indicators)
-//     hasChildren: true,         // trailing chevron
+//     hasChildren: true,         // trailing chevron (implied by `cascade`)
+//     cascade: [ {...}, ... ],   // nested entries shown in a hovered cascade
+//                                // (aliases: `children`, `submenu`; optional)
 //     payload: <anything> }      // handed back untouched through `activated`
+//
+// A non-empty `cascade` opens a nested ContextMenu on the row's right after
+// `cascadeHoverMs`. Nested entries use the same record shape. An entry with
+// `hasChildren` but no nested records keeps the chevron and emits `activated`,
+// which lets a remote menu supply its children before opening it.
 //
 // Scrolling: `maxHeight` caps the visible rows (0 = the whole list). A menu
 // that can outgrow the screen - the tray's, whose remote entries are the
@@ -64,11 +71,14 @@ Item {
   // Close before emitting `activated`. The tray keeps its submenu stack open
   // after a parent row and opts out.
   property bool autoClose: true
+  // Hover delay for a nested cascade. The shared default is deliberately short.
+  property int cascadeHoverMs: 100
 
   signal closed()
 
   readonly property bool hasEntries: root.entries !== null
     && root.entries !== undefined && root.entries.length > 0
+  readonly property bool _shown: root.open && root.hasEntries
 
   // The shared compact rhythm. The row height leaves a 12px label and a 16px
   // glyph a little air above and below, and the gap keeps one row's hover fill
@@ -101,15 +111,204 @@ Item {
   // The rows' own size. Width follows the widest row and height the sum, so a
   // caller that does not set a size gets a card that fits its content - and one
   // that does set a width still gets the rows stretched to fill it.
-  // A text advance is fractional. Truncating the widest row's implicit width
-  // left that row wider than the Flickable viewport, so its right hover border
-  // was clipped off the card. Round up: an integer card that holds every row.
-  readonly property int contentWidth: Math.ceil(menuCol.implicitWidth)
+  // Measure intrinsic widths separately so a cascade can shrink its rendered
+  // rows to the available space and grow again when space becomes available.
+  readonly property int contentWidth: {
+    let widest = 0
+    for (const row of menuCol.children) widest = Math.max(widest, row.implicitWidth)
+    return Math.ceil(widest)
+  }
   readonly property int contentHeight: menuCol.implicitHeight
   readonly property int shownHeight: root.maxHeight > 0
     ? Math.min(root.contentHeight, root.maxHeight) : root.contentHeight
 
+  // Internal placement override used by recursive cascades. Normal menus use
+  // ContextMenuPlace; a cascade already receives its clamped local origin.
+  property var _placeOverride: null
+  property point _boundsOrigin: Qt.point(root.x, root.y)
+  property var _ancestorBounds: null
+
+  // The hovered row's entries and geometry. Cascade placement works in the
+  // window's coordinates and is converted back to the parent's coordinates.
+  property bool _cascadeOpen: false
+  property var _cascadeEntries: []
+  property var _cascadeOwner: null
+  property var _cascadePendingRow: null
+  property var _hoveredRow: null
+  readonly property bool pointerInside: menuHover.hovered
+
+  // Aliases are intentionally record-level: consumers can map a native tree,
+  // a DBus tree or their own action table without a wrapper type. QML hands
+  // nested QVariantLists to JS, which are array-like but not Array.isArray().
+  function _asList(value) {
+    if (value === null || value === undefined) return []
+    if (Array.isArray(value)) return value
+    if (typeof value !== "object" || value.length === undefined) return []
+    const out = []
+    const len = Number(value.length) || 0
+    for (let i = 0; i < len; i++) out.push(value[i])
+    return out
+  }
+
+  function _entryCascade(entry) {
+    if (entry === null || entry === undefined) return []
+    if (entry.cascade !== null && entry.cascade !== undefined
+        && _asList(entry.cascade).length > 0) return _asList(entry.cascade)
+    if (entry.children !== null && entry.children !== undefined
+        && _asList(entry.children).length > 0) return _asList(entry.children)
+    if (entry.submenu !== null && entry.submenu !== undefined
+        && _asList(entry.submenu).length > 0) return _asList(entry.submenu)
+    if (entry.childEntries !== null && entry.childEntries !== undefined
+        && _asList(entry.childEntries).length > 0) return _asList(entry.childEntries)
+    return []
+  }
+
+  function _hasCascade(entry) {
+    if (entry === null || entry === undefined) return false
+    return root._entryCascade(entry).length > 0
+  }
+
+  function _canOpenCascade(entry) {
+    if (entry === null || entry === undefined) return false
+    if (entry.separator === true || entry.enabled === false) return false
+    return root._hasCascade(entry)
+  }
+
+  function _sameEntry(a, b) {
+    if (a === b) return true
+    if (a === null || a === undefined || b === null || b === undefined) return false
+    if (a.payload !== null && a.payload !== undefined
+        && b.payload !== null && b.payload !== undefined
+        && a.payload === b.payload) return true
+    return String(a.label ?? "") === String(b.label ?? "")
+      && String(a.icon ?? "") === String(b.icon ?? "")
+      && String(a.iconSource ?? "") === String(b.iconSource ?? "")
+  }
+
+  function _findRow(entry) {
+    const rows = []
+    function walk(item) {
+      if (item === null || item === undefined) return
+      if (item.objectName === "contextMenuRow" && root._sameEntry(item.modelData, entry)) rows.push(item)
+      const kids = item.children || []
+      for (let i = 0; i < kids.length; i++) walk(kids[i])
+    }
+    walk(menuCol)
+    return rows.length > 0 ? rows[0] : null
+  }
+
+  function _cancelCascadeOpen() {
+    if (_cascadeOpenTimer !== null && _cascadeOpenTimer !== undefined) _cascadeOpenTimer.stop()
+    _cascadePendingRow = null
+  }
+
+  function _cancelCascadeClose() {
+    if (_cascadeCloseTimer !== null && _cascadeCloseTimer !== undefined) _cascadeCloseTimer.stop()
+  }
+
+  function _closeCascade() {
+    _cancelCascadeOpen()
+    _cancelCascadeClose()
+    _cascadeOpen = false
+    _cascadeEntries = []
+    _cascadeOwner = null
+  }
+
+  function _openCascade(row) {
+    if (row === null || row === undefined || !root._canOpenCascade(row.modelData)) return false
+    _cancelCascadeOpen()
+    _cancelCascadeClose()
+    _cascadeEntries = root._entryCascade(row.modelData).slice()
+    _cascadeOwner = row
+    _cascadeOpen = true
+    return true
+  }
+
+  function _scheduleCascade(row) {
+    _cancelCascadeOpen()
+    _cancelCascadeClose()
+    if (row === null || row === undefined || !root._canOpenCascade(row.modelData)) {
+      root._closeCascade()
+      return
+    }
+    if (_cascadeOpen && _cascadeOwner === row) return
+    if (_cascadeOpen && _cascadeOwner !== row) root._closeCascade()
+    _cascadePendingRow = row
+    _cascadeOpenTimer.interval = Math.max(0, root.cascadeHoverMs)
+    _cascadeOpenTimer.start()
+  }
+
+  function _scheduleCascadeClose() {
+    _cancelCascadeOpen()
+    if (!_cascadeOpen) return
+    _cascadeCloseTimer.restart()
+  }
+
+  function _cascadeChildPointerInside(): bool {
+    if (cascadeLoader.item === null || cascadeLoader.item === undefined) return false
+    const item = cascadeLoader.item
+    if (item.pointerInside) return true
+    if (typeof item._cascadeChildPointerInside === "function") return item._cascadeChildPointerInside()
+    return false
+  }
+
+  function _onCascadePointerInside(inside) {
+    if (inside) root._cancelCascadeClose()
+    else root._scheduleCascadeClose()
+  }
+
+  function _cascadeActivated(entry) {
+    if (root.autoClose) root.close()
+    else root._closeCascade()
+    root.activated(entry)
+  }
+
+  function _onRowEntered(row) {
+    _hoveredRow = row
+    root._cancelCascadeClose()
+    root._scheduleCascade(row)
+  }
+
+  function _onRowExited(row) {
+    if (_hoveredRow === row) _hoveredRow = null
+    if (_cascadePendingRow === row) root._cancelCascadeOpen()
+    if (_cascadeOwner === row) root._scheduleCascadeClose()
+  }
+
+  readonly property var _cascadeSize: {
+    const item = cascadeLoader.item
+    if (item === null || item === undefined) return ({ width: 0, height: 0 })
+    return ({ width: item.implicitWidth, height: item.implicitHeight })
+  }
+
+  readonly property var _cascadeRenderedPlace: {
+    const rowY = root._cascadeOwner
+      ? flick.y + menuCol.y + root._cascadeOwner.y - flick.contentY : 0
+    return Place.cascadePlace({
+      parent: { x: root._boundsOrigin.x, y: root._boundsOrigin.y,
+        width: root.width, height: root.height },
+      ancestors: root._ancestorBounds,
+      rowY: root._boundsOrigin.y + rowY,
+      size: root._cascadeSize,
+      bounds: { width: root.boundWidth, height: root.boundHeight },
+      edge: root.edge,
+      gap: root.gap
+    })
+  }
+
+  readonly property var _cascadeLocalPlace: {
+    const p = root._cascadeRenderedPlace
+    return ({ x: p.x - root._boundsOrigin.x, y: p.y - root._boundsOrigin.y })
+  }
+
   readonly property var _placeResult: {
+    if (root._placeOverride !== null && root._placeOverride !== undefined) {
+      return ({
+        x: Number(root._placeOverride.x) || 0,
+        y: Number(root._placeOverride.y) || 0,
+        side: "cascade"
+      })
+    }
     return Place.place({
       mode: root.placement,
       point: { x: root.point.x, y: root.point.y },
@@ -135,22 +334,23 @@ Item {
   }
 
   function _syncOpen() {
-    const wanted = root.open && root.hasEntries
     fade.stop()
     if (!MotionPolicy.enabled) {
-      root._fadeOpacity = wanted ? 1 : 0
+      root._fadeOpacity = root._shown ? 1 : 0
       return
     }
     fade.from = root._fadeOpacity
-    fade.to = wanted ? 1 : 0
+    fade.to = root._shown ? 1 : 0
     fade.start()
   }
 
   // The one guard every activation goes through, so a disabled or separator
   // record can never fire a consumer action even if it is reached by keyboard
-  // or by a test helper.
+  // or by a test helper. An entry with its own cascade opens it instead of
+  // emitting a leaf activation.
   function activate(entry) {
     if (!entry || entry.separator === true || entry.enabled === false) return false
+    if (root._hasCascade(entry)) return root._openCascade(root._findRow(entry))
     if (root.autoClose) root.close()
     root.activated(entry)
     return true
@@ -159,6 +359,7 @@ Item {
   function close() {
     if (!root.open) return
     root.open = false
+    root._closeCascade()
     root.closed()
   }
 
@@ -174,12 +375,17 @@ Item {
     root.open = true
   }
 
-  onOpenChanged: root._syncOpen()
-  onEntriesChanged: root._syncOpen()
+  onOpenChanged: {
+    if (root.open) return
+    root._closeCascade()
+    root._hoveredRow = null
+  }
+  onEntriesChanged: root._closeCascade()
+  on_ShownChanged: root._syncOpen()
   Component.onCompleted: root._syncOpen()
 
   opacity: root._fadeOpacity
-  visible: (root.open && root.hasEntries) || root._fadeOpacity > 0.001
+  visible: root._shown || root._fadeOpacity > 0.001
 
   implicitWidth: root.contentWidth + 2 * root.padding
   implicitHeight: root.shownHeight + 2 * root.padding
@@ -213,6 +419,15 @@ Item {
     }
   }
 
+  // The card stays hovered while its row MouseAreas receive the pointer.
+  // Cascade parents use that state to keep the child open over its rows.
+  HoverHandler {
+    id: menuHover
+
+    blocking: false
+    onHoveredChanged: if (!hovered) root._scheduleCascadeClose()
+  }
+
   Card {
     id: card
 
@@ -236,7 +451,7 @@ Item {
       clip: true
       // A capped list drags; an uncapped one is exactly as tall as its rows, so
       // there is nothing to drag and the pointer belongs to the rows.
-      interactive: root.maxHeight > 0 && root.contentHeight > root.shownHeight
+      interactive: root.contentHeight > height
 
       Column {
         id: menuCol
@@ -261,18 +476,11 @@ Item {
             readonly property string indicator: String(modelData.indicator ?? "")
             readonly property bool checked: modelData.checked === true
             readonly property bool partial: modelData.partial === true
-            readonly property bool hasChildren: modelData.hasChildren === true
+            readonly property bool hasCascade: root._hasCascade(modelData)
+            readonly property bool hasChildren: modelData.hasChildren === true || entryRow.hasCascade
 
-            implicitWidth: entryContent.implicitWidth + 2 * root.rowPadding
-            // At least as wide as its own content, and as wide as the column
-            // when a caller stretches the card. The max() is what keeps this
-            // off a binding loop: a row may grow to the column, never shrink to
-            // it, so the column's implicit width stays the widest row's
-            // intrinsic width and the card sizes from that. A plain
-            // `width: menuCol.width` closes the circle (card width <- column
-            // implicit width <- row width <- card width) and Qt breaks it by
-            // leaving the list 0x0 - a card with no rows in it.
-            width: Math.max(entryRow.implicitWidth, menuCol.width)
+            implicitWidth: entryRow.isSeparator ? 0 : entryContent.implicitWidth + 2 * root.rowPadding
+            width: menuCol.width
             height: entryRow.isSeparator ? root.separatorHeight : root.rowHeight
 
             // A divider is not a row: it takes no hover fill, no cursor and no
@@ -311,10 +519,10 @@ Item {
             }
 
             // One row of content: optional indicator, optional icon, label,
-            // optional chevron. The optional columns are hidden rather than
-            // zero-width, because a positioner skips hidden items - a zero-width
-            // column would still take its share of the spacing.
-            Row {
+            // optional right-pinned chevron. The optional columns are hidden
+            // rather than zero-width, because a positioner skips hidden items -
+            // a zero-width column would still take its share of the spacing.
+            Item {
               id: entryContent
 
               visible: !entryRow.isSeparator
@@ -323,105 +531,127 @@ Item {
               anchors.leftMargin: root.rowPadding
               anchors.rightMargin: root.rowPadding
               anchors.verticalCenter: parent.verticalCenter
-              spacing: 9
+              readonly property real leadingWidth: (entryRow.indicator !== "" ? indicatorColumn.width + leadingContent.spacing : 0)
+                + (entryRow.hasIcon ? iconColumn.width + leadingContent.spacing : 0)
+              readonly property real trailingWidth: entryRow.hasChildren
+                ? leadingContent.spacing + cascadeChevron.implicitWidth : 0
+              implicitWidth: entryLabel.implicitWidth + leadingWidth + trailingWidth
               // Dimming rides the whole row, so the glyph and the label stay one
               // weight instead of the icon reading brighter than its word.
               opacity: entryRow.rowEnabled ? 1 : Ui.disabledOpacity
 
-              // Indicator column (check / radio).
-              Item {
-                visible: entryRow.indicator !== ""
-                width: 16
-                height: 16
+              Row {
+                id: leadingContent
 
-                Rectangle {
-                  anchors.centerIn: parent
-                  visible: entryRow.indicator === "radio"
-                  width: 12
-                  height: 12
-                  radius: RoundingPolicy.radius
-                  color: "transparent"
-                  border.width: 1
-                  border.color: Ui.solid("foreground_0")
-                  opacity: entryRow.checked ? 1 : 0.7
-                }
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 9
 
-                Rectangle {
-                  anchors.centerIn: parent
-                  visible: entryRow.indicator === "radio" && entryRow.checked
-                  width: 6
-                  height: 6
-                  radius: RoundingPolicy.radius
-                  color: Ui.solid("foreground_0")
-                }
-
-                Rectangle {
-                  anchors.centerIn: parent
-                  visible: entryRow.indicator === "check"
-                  width: 12
-                  height: 12
-                  radius: RoundingPolicy.radius
-                  color: "transparent"
-                  border.width: 1
-                  border.color: Ui.solid("foreground_0")
-                  opacity: 0.7
-                }
-
-                Title {
-                  level: 5
-                  anchors.centerIn: parent
-                  visible: entryRow.indicator === "check" && entryRow.checked
-                  text: entryRow.partial ? "–" : "✓"
-                  color: Ui.solid("foreground_0")
-                }
-              }
-
-              // Icon column: a themed glyph, or the image URL a remote menu
-              // hands over.
-              Item {
-                visible: entryRow.hasIcon
-                width: 16
-                height: 16
-
-                Icon {
-                  anchors.centerIn: parent
-                  visible: entryRow.iconName !== ""
-                  name: entryRow.iconName
-                  size: 16
-                }
-
-                IconImage {
-                  id: entryIcon
-                  property bool _painted: false
-                  anchors.centerIn: parent
-                  // First paint waits for the decoded frame; the latch then keeps
-                  // the retained raster visible across later source swaps.
-                  visible: entryRow.iconSource !== ""
-                    && (status === Image.Ready || _painted)
+                // Indicator column (check / radio).
+                Item {
+                  id: indicatorColumn
+                  visible: entryRow.indicator !== ""
                   width: 16
                   height: 16
-                  asynchronous: true
-                  // retain/cache are backing-Image properties (IconImage's
-                  // documented extension point), not exposed on IconImage itself.
-                  backer.retainWhileLoading: true
-                  backer.cache: true
-                  onStatusChanged: if (status === Image.Ready) entryIcon._painted = true
-                  // A DBusMenu icon is an Image.source-ready URL (theme-resolved
-                  // or embedded png data), so it needs no themed-name lookup.
-                  source: entryRow.iconSource
+
+                  Rectangle {
+                    anchors.centerIn: parent
+                    visible: entryRow.indicator === "radio"
+                    width: 12
+                    height: 12
+                    radius: RoundingPolicy.radius
+                    color: "transparent"
+                    border.width: 1
+                    border.color: Ui.solid("foreground_0")
+                    opacity: entryRow.checked ? 1 : 0.7
+                  }
+
+                  Rectangle {
+                    anchors.centerIn: parent
+                    visible: entryRow.indicator === "radio" && entryRow.checked
+                    width: 6
+                    height: 6
+                    radius: RoundingPolicy.radius
+                    color: Ui.solid("foreground_0")
+                  }
+
+                  Rectangle {
+                    anchors.centerIn: parent
+                    visible: entryRow.indicator === "check"
+                    width: 12
+                    height: 12
+                    radius: RoundingPolicy.radius
+                    color: "transparent"
+                    border.width: 1
+                    border.color: Ui.solid("foreground_0")
+                    opacity: 0.7
+                  }
+
+                  Title {
+                    level: 5
+                    anchors.centerIn: parent
+                    visible: entryRow.indicator === "check" && entryRow.checked
+                    text: entryRow.partial ? "–" : "✓"
+                    color: Ui.solid("foreground_0")
+                  }
                 }
-              }
 
-              Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: String(entryRow.modelData.label ?? "")
-                color: Ui.solid("foreground_0")
-                font.pixelSize: Ui.fontM
-                font.family: Ui.fontFamily
-              }
+                // Icon column: a themed glyph, or the image URL a remote menu
+                // hands over.
+                Item {
+                  id: iconColumn
+                  visible: entryRow.hasIcon
+                  width: 16
+                  height: 16
 
-              // Submenu chevron.
+                  Icon {
+                    anchors.centerIn: parent
+                    visible: entryRow.iconName !== ""
+                    name: entryRow.iconName
+                    size: 16
+                  }
+
+                  IconImage {
+                    id: entryIcon
+                    property bool _painted: false
+                    anchors.centerIn: parent
+                    // First paint waits for the decoded frame; the latch then keeps
+                    // the retained raster visible across later source swaps.
+                    visible: entryRow.iconSource !== ""
+                      && (status === Image.Ready || _painted)
+                    width: 16
+                    height: 16
+                    asynchronous: true
+                    // retain/cache are backing-Image properties (IconImage's
+                    // documented extension point), not exposed on IconImage itself.
+                    backer.retainWhileLoading: true
+                    backer.cache: true
+                    onStatusChanged: if (status === Image.Ready) entryIcon._painted = true
+                    // A DBusMenu icon is an Image.source-ready URL (theme-resolved
+                    // or embedded png data), so it needs no themed-name lookup.
+                    source: entryRow.iconSource
+                  }
+                }
+
+                Text {
+                  id: entryLabel
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: Math.min(implicitWidth, Math.max(0,
+                    entryContent.width - entryContent.leadingWidth - entryContent.trailingWidth))
+                  elide: Text.ElideRight
+                  text: String(entryRow.modelData.label ?? "")
+                  color: Ui.solid("foreground_0")
+                  font.pixelSize: Ui.fontM
+                  font.family: Ui.fontFamily
+                }
+              } // leading content
+
+              // Submenu chevron, pinned to the row's right side.
               Text {
+                id: cascadeChevron
+
+                objectName: "contextMenuChevron"
+                anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 visible: entryRow.hasChildren
                 text: "›"
@@ -443,11 +673,79 @@ Item {
               // the plain arrow, since it is neither.
               cursorShape: entryRow.isSeparator ? Qt.ArrowCursor
                 : (entryRow.rowEnabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor)
+              onEntered: root._onRowEntered(entryRow)
+              onExited: root._onRowExited(entryRow)
               onClicked: root.activate(entryRow.modelData)
             }
           }
         }
       }
+    }
+  }
+
+  Loader {
+    id: cascadeLoader
+
+    active: root._cascadeOpen && root._cascadeEntries.length > 0
+    source: "ContextMenu.qml"
+    z: 1000
+
+    onLoaded: {
+      const menu = cascadeLoader.item
+      menu.open = true
+      menu.autoClose = false
+      menu.entries = Qt.binding(function() { return root._cascadeEntries })
+      menu.maxHeight = Qt.binding(function() { return root.maxHeight })
+
+      menu.padding = Qt.binding(function() { return root.padding })
+      menu.rowHeight = Qt.binding(function() { return root.rowHeight })
+      menu.rowGap = Qt.binding(function() { return root.rowGap })
+      menu.rowPadding = Qt.binding(function() { return root.rowPadding })
+      menu.separatorHeight = Qt.binding(function() { return root.separatorHeight })
+      menu.separatorInset = Qt.binding(function() { return root.separatorInset })
+
+      menu.placement = "point"
+      menu.boundWidth = Qt.binding(function() { return root.boundWidth })
+      menu.boundHeight = Qt.binding(function() { return root.boundHeight })
+      menu.edge = Qt.binding(function() { return root.edge })
+      menu.gap = Qt.binding(function() { return root.gap })
+      menu.cascadeHoverMs = Qt.binding(function() { return root.cascadeHoverMs })
+      menu._placeOverride = Qt.binding(function() { return root._cascadeLocalPlace })
+      menu._boundsOrigin = Qt.binding(function() {
+        return Qt.point(root._cascadeRenderedPlace.x, root._cascadeRenderedPlace.y)
+      })
+      menu._ancestorBounds = Qt.binding(function() { return root._cascadeRenderedPlace.occupied })
+      menu.width = Qt.binding(function() { return root._cascadeRenderedPlace.width })
+      menu.height = Qt.binding(function() { return root._cascadeRenderedPlace.height })
+
+      menu.activated.connect(function(entry) { root._cascadeActivated(entry) })
+      menu.pointerInsideChanged.connect(function() {
+        root._onCascadePointerInside(menu.pointerInside)
+      })
+    }
+  }
+
+  Timer {
+    id: _cascadeOpenTimer
+
+    interval: Math.max(0, root.cascadeHoverMs)
+    repeat: false
+    onTriggered: {
+      const row = root._cascadePendingRow
+      root._cascadePendingRow = null
+      root._openCascade(row)
+    }
+  }
+
+  Timer {
+    id: _cascadeCloseTimer
+
+    interval: 120
+    repeat: false
+    onTriggered: {
+      if (root._hoveredRow === root._cascadeOwner) return
+      if (root._cascadeChildPointerInside()) return
+      root._closeCascade()
     }
   }
 }

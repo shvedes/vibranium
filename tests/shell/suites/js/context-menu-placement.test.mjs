@@ -158,4 +158,64 @@ group('a missing spec is inert', () => {
   eq('y', r.y, 0)
 })
 
+function cascade(overrides = {}) {
+  return P.cascadePlace({
+    parent: { x: 100, y: 100, width: 140, height: 100 },
+    rowY: 130,
+    size: { width: 100, height: 50 },
+    bounds: BOUNDS,
+    edge: 8,
+    gap: 6,
+    ...overrides,
+  })
+}
+
+section('a cascade stays outside its parent card')
+group('there is room on the right', () => {
+  const r = cascade()
+  eq('opens on the right', r.side, 'right')
+  eq('one gap past the whole card', r.x, 246)
+  eq('top-aligned with the row', r.y, 130)
+})
+
+group('the right side would leave the bounds', () => {
+  const r = cascade({ parent: { x: 150, y: 100, width: 140, height: 100 },
+    bounds: { width: 300, height: 300 } })
+  eq('flips to the left', r.side, 'left')
+  eq('ends one gap before the whole card', r.x + r.width, 144)
+})
+
+group('neither side fits horizontally', () => {
+  const r = cascade({ bounds: { width: 300, height: 350 } })
+  eq('opens below', r.side, 'bottom')
+  eq('one gap below the card', r.y, 206)
+  eq('keeps its full width', r.width, 100)
+})
+
+group('only a partial fit is possible', () => {
+  const r = cascade({ parent: { x: 60, y: 10, width: 100, height: 220 },
+    bounds: { width: 220, height: 240 } })
+  eq('uses the available space beside the parent', r.x, 166)
+  eq('caps the width at the window edge', r.width, 46)
+})
+
+group('the bottom would leave the bounds', () => {
+  const r = cascade({ rowY: 580 })
+  eq('clamps vertically', r.y, BOUNDS.height - 50 - 8)
+})
+
+group('flipping the next level would cover an ancestor', () => {
+  const r = cascade({ parent: { x: 246, y: 100, width: 100, height: 50 },
+    ancestors: { left: 100, top: 100, right: 240, bottom: 200 },
+    bounds: { width: 360, height: 350 } })
+  eq('opens below the occupied rectangle', r.side, 'bottom')
+  eq('keeps clear of both ancestors', r.y, 206)
+})
+
+group('a missing spec is inert', () => {
+  const r = P.cascadePlace(null)
+  eq('x', r.x, 0)
+  eq('y', r.y, 0)
+})
+
 finish()
