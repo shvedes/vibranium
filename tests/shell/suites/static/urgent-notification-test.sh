@@ -73,6 +73,13 @@ t_contains "the card's empty snapshot has the field" "urgency: -1," "$CARD_SRC"
 t_contains "and so does the entry's" "urgency: -1," "$ENTRY_SRC"
 t_contains "the controller copies the urgency into the snapshot" "urgency: Number(n.urgency)" "$CONTROLLER_SRC"
 
+t_section "the frame stays out of the way"
+
+t_contains "the card border is a hairline" "border.width: 1" "$CARD_SRC"
+t_contains "vertical padding leaves one line of air" "readonly property int padV: 8" "$CARD_SRC"
+t_contains "horizontal padding matches it" "readonly property int padH: 8" "$CARD_SRC"
+t_contains "the body sits against that padding" "anchors.topMargin: root.padV + root.border.width + root.expiryLineWidth" "$CARD_SRC"
+
 t_section "the card's first frame is already urgent"
 
 # The pile's change is what creates the card, so the snapshot has to be in

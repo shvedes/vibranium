@@ -127,10 +127,10 @@ Rectangle {
 
   // Padding, one step below the panel's Ui.m: a card is read at a glance and
   // re-read often, so the air that suits a panel costs a notification a whole
-  // line of body. 10 rather than Ui.s because Ui.s (8) put the body flush
-  // against the border on a 2px edge.
-  readonly property int padV: 10
-  readonly property int padH: 10
+  // line of body. The frame is one pixel now, so 8px still leaves real air
+  // between the content and the edge without wasting a body line.
+  readonly property int padV: 8
+  readonly property int padH: 8
   readonly property int iconSize: 20
   // The thumbnail a sender provides (`shot.image`), painted on the right of
   // the body in the macOS-style layout. Larger than the app icon above, since
@@ -229,7 +229,7 @@ Rectangle {
   }
 
   color: root.fill
-  border.width: 2
+  border.width: 1
   border.color: root.urgent ? Theme.color("red") : Theme.color("accent")
   // Corners follow RoundingPolicy (hypr.decoration.rounding): the card
   // inherits the shell's own decoration rounding, so it never disagrees
