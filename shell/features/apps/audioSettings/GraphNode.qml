@@ -82,7 +82,7 @@ Item {
   //
   // The PLACES travel from the canvas rather than being computed here because
   // `PwNode` publishes no `ports` property in Quickshell 0.3.1 - the canvas
-  // enumerates them with `pw-link` - and because the canvas draws the far end of
+  // enumerates them with the backend - and because the canvas draws the far end of
   // every line one of these marks starts. Three readers of one fact is the
   // point: a mark, a line's endpoint and the grip that takes hold of that
   // endpoint. Handing over the marks alone and letting this file place a line's

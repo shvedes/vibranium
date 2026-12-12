@@ -34,65 +34,10 @@ Item {
 
   height: actionRow.height
 
-  component GraphTabAction: Rectangle {
-    id: action
-
-    property string text: ""
-    // The destroying action. Red chrome, so Disconnect does not read as one more
-    // label beside three neutral ones.
-    property bool danger: false
-    property bool hover: false
-    property bool press: false
-
-    signal triggered()
-
-    implicitWidth: actionLabel.implicitWidth + 2 * Ui.s
-    implicitHeight: Math.max(22, actionLabel.implicitHeight + Ui.s)
-    radius: RoundingPolicy.radius
-    color: !action.enabled ? Ui.tint("foreground_1", 0.03)
-      : (action.press ? Ui.tint(action.danger ? "red" : "accent", 0.22)
-        : (action.hover ? Ui.tint(action.danger ? "red" : "accent", 0.12)
-          : Ui.tint("foreground_1", 0.05)))
-    border.width: 1
-    border.color: action.danger
-      ? Ui.tint("red", 0.55)
-      : Ui.tint("background_3", 0.8)
-
-    Behavior on color { ColorAnim {} }
-    Behavior on border.color { ColorAnim {} }
-
-    Title {
-      id: actionLabel
-
-      anchors.centerIn: parent
-      level: 5
-      text: action.text
-      elide: Text.ElideRight
-      font.bold: action.danger
-      color: !action.enabled ? Ui.tint("foreground_1", 0.4)
-        : action.danger ? Ui.solid("red") : Ui.solid("foreground_1")
-    }
-
-    MouseArea {
-      anchors.fill: parent
-      enabled: action.enabled
-      hoverEnabled: action.enabled
-      cursorShape: action.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-      onPressed: action.press = true
-      onReleased: action.press = false
-      onExited: action.press = false
-      onCanceled: action.press = false
-      onClicked: action.triggered()
-    }
-
-    HoverHandler {
-      onHoveredChanged: action.hover = hovered
-    }
-
-    Accessible.role: Accessible.Button
-    Accessible.name: action.text
-  }
-
+  // The tab actions are the shared Button at this row's density: 22px
+  // tall, Ui.s padding either side of the label (the old hand-rolled
+  // action's own inset), neutral border kept visible while inert. Button
+  // owns pressed/hovered/focus from there - no second hover owner here.
   Row {
     id: actionRow
 
@@ -100,26 +45,57 @@ Item {
     anchors.right: parent.right
     spacing: Ui.s
 
-    GraphTabAction {
-      text: "Rescan ports"
-      onTriggered: chromeRoot.rescanRequested()
+    Button {
+      label: "Rescan ports"
+      variant: "outline"
+      borderKey: "background_3"
+      labelColor: Ui.solid("foreground_1")
+      padH: Ui.s
+      height: 22
+      implicitHeight: 22
+      Accessible.role: Accessible.Button
+      Accessible.name: "Rescan ports"
+      onClicked: chromeRoot.rescanRequested()
     }
 
-    GraphTabAction {
-      text: "Reset layout"
-      onTriggered: chromeRoot.layoutResetRequested()
+    Button {
+      label: "Reset layout"
+      variant: "outline"
+      borderKey: "background_3"
+      labelColor: Ui.solid("foreground_1")
+      padH: Ui.s
+      height: 22
+      implicitHeight: 22
+      Accessible.role: Accessible.Button
+      Accessible.name: "Reset layout"
+      onClicked: chromeRoot.layoutResetRequested()
     }
 
-    GraphTabAction {
-      text: "Reset view"
-      onTriggered: chromeRoot.viewResetRequested()
+    Button {
+      label: "Reset view"
+      variant: "outline"
+      borderKey: "background_3"
+      labelColor: Ui.solid("foreground_1")
+      padH: Ui.s
+      height: 22
+      implicitHeight: 22
+      Accessible.role: Accessible.Button
+      Accessible.name: "Reset view"
+      onClicked: chromeRoot.viewResetRequested()
     }
 
-    GraphTabAction {
-      text: "Disconnect"
+    // The destroying action. Red chrome, so Disconnect does not read as one
+    // more label beside three neutral ones.
+    Button {
+      label: "Disconnect"
       danger: true
+      padH: Ui.s
+      height: 22
+      implicitHeight: 22
       enabled: chromeRoot.canDisconnect
-      onTriggered: chromeRoot.disconnectRequested()
+      Accessible.role: Accessible.Button
+      Accessible.name: "Disconnect"
+      onClicked: chromeRoot.disconnectRequested()
     }
 
     // The one control in this row that writes nothing: the shipped `info` mark,

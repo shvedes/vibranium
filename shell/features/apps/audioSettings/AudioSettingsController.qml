@@ -11,44 +11,35 @@ import "GraphModel.js" as Graph
 // off the graph and everything the window draws is built here and goes with
 // it, so a shell that never opens the mixer never pays for any of it.
 //
-// Two subscriptions live for exactly as long as this object:
+// Ownership split, after the native migration:
 //
-//   AudioNodes.observeSet("audioSettings")   the ONE object tracker over the
-//                                         whole node set. Without it a node's
-//                                         `audio.volume` and `audio.muted`
-//                                         are invalid reads, which is a
-//                                         silent 0 rather than an error, so a
-//                                         mixer that skipped it would draw a
-//                                         column of dead rows.
-//   PipeWireState.acquirePeaks(...)       held by the meter rows themselves
-//                                         and released on their destruction.
+//   Row lists (devices, streams, graph nodes) are projected from the shared
+//   AudioNodes node set, exactly as before. They are presentation state over
+//   the shell's one PipeWire observation, published with the same
+//   identity-stability discipline so rows do not rebuild on every tick.
 //
-// What is linked to what is NOT a subscription. It is read off the graph's own
-// link list and projected onto the device set; see the note on `deviceLinks`
-// for why a per-node link tracker is the wrong source for it.
+//   Everything Quickshell's PipeWire surface cannot express - ports, device
+//   profiles and routes, stream routing targets, link creation by port pair,
+//   the monitor route - is owned by the native backend (AudioSettings.backend,
+//   owned by the facade). This controller mirrors the backend's snapshot and
+//   deltas into the shapes the rows already read (port name maps, card map,
+//   stream targets) and sends every such write to the backend. No external
+//   audio command is invoked from here.
 //
-// The routing map is the one thing this app cannot read from the graph:
-// `pactl move-sink-input` addresses objects by the PULSE index, which is
-// numbered independently of the graph's, so one `pactl list` per refresh is
-// the translation table. It is also the fast answer to which device a stream is
-// on, because a sink input names its sink there and in no other place the shell
-// can read without waiting; see `streamTargets`. The card map is the same shape
-// of problem for a different reason: `pactl list cards` is CARD data, and only
-// that child knows which profiles a card offers. Every invocation is an argv
-// list through Exec.runJob, never a shell string, because a node name is
-// client-supplied text. The owner string is this app's own, so a teardown can
-// cancel every child in one call.
+//   Peak meters stay with PipeWireState's Quickshell monitors: already a
+//   native, refcounted mechanism, retained deliberately (see the backend
+//   architecture document). This controller keeps excluding the shell's own
+//   peak taps from every list, which is what breaks the self-observation loop.
 //
 // The four row lists and the link projection are published as properties
 // rather than as bindings over the graph, and all five are the same
 // anti-flicker discipline: the graph republishes its whole node set on any node
-// arriving or leaving, and its whole link list on any link moving, so a
-// binding would rebuild every row several times a second, and rows that
-// rebuild tear their peak holds down and take them again.
-// `MixerModel.stableList` returns the incumbent when the members are
-// unchanged, `MixerModel.deviceLinks` does the same for a device's pairs, and
-// both rebuilds are coalesced behind `Qt.callLater` and a short timer - the
-// pair the bar's volume island uses.
+// arriving or leaving, so a binding would rebuild every row several times a
+// second, and rows that rebuild tear their peak holds down and take them again.
+// `MixerModel.stableList` returns the incumbent when the members are unchanged,
+// `MixerModel.deviceLinks` does the same for a device's pairs, and both rebuilds
+// are coalesced behind `Qt.callLater` and a short timer - the pair the bar's
+// volume island uses.
 Item {
   id: root
 
@@ -89,72 +80,276 @@ Item {
   property var _routeWaiter: null
 
   // One fixed in-process hook for Audio's stream routing. The caller passes
-  // the live node objects and a closure it owns; no data or method name comes
-  // from argv. The refresh is coalesced by refreshRouting's own guard: when a
-  // read is already running we wait for the first result that started after
-  // this request (the queued refresh), then map against a fresh table.
+  // the live node objects and a closure it owns; the move itself is a backend
+  // request keyed by generation-fenced references resolved from those node's
+  // PipeWire ids, so a stale object can never name a different node.
   function routeFromIpc(node, device, capture, done) {
     if (typeof done !== "function") return false
     if (root.moveBusy) return false
     if (node === null || node === undefined || device === null || device === undefined) return false
-    const seq = ++root._routeRequestSeq
-    root._routeWaiter = function () {
-      if (seq !== root._routeRequestSeq) return
-      if (root.routingBusy) return
-      // Dead or replaced objects cannot be mapped: their ids would name a
-      // different node in the current routing table. Every refusal has to
-      // report through the one pending slot; a bare return left the facade
-      // thinking a route was still in flight and the lease never released.
-      try {
-        if (node.isStream !== (capture !== true)
-            || device.isStream !== false
-            || (typeof node.id !== "number" && typeof node.id !== "string")
-            || (typeof device.id !== "number" && typeof device.id !== "string")) {
-          root._refuseIpcMove(done)
-          return
-        }
-      } catch (ignored) {
-        root._refuseIpcMove(done)
-        return
+    try {
+      if (node.isStream !== (capture !== true) || device.isStream !== false
+        || (typeof node.id !== "number" && typeof node.id !== "string")
+        || (typeof device.id !== "number" && typeof device.id !== "string")) {
+        done(false)
+        return false
       }
-      // routeStream arms moveBusy only after it validates and spawns; setting
-      // it here would make the call refuse itself as a second route.
-      // routeStream reports a refused job through this same callback, so the
-      // slot is finished on both paths and no second report is made.
-      root.routeStream(node, device, capture, done)
+    } catch (ignored) {
+      done(false)
+      return false
     }
-    if (root.routingBusy) return true
-    root._routeWaiter()
-    return true
+    return root.routeStream(node, device, capture, done)
   }
 
   function _finishIpcMove(ok) {
     root.moveBusy = false
     const done = root._moveDone
     root._moveDone = null
-    root._routeWaiter = null
     if (typeof done === "function") done(ok)
   }
 
-  // Refuse a route before a move has been armed. This clears the waiter as
-  // well as answering the caller: leaving the closure installed would let the
-  // next routing refresh try the same dead objects again.
+  // Refuse a route before a move has been armed. The one pending slot is
+  // answered through the same path on every refusal.
   function _refuseIpcMove(done) {
     if (typeof done !== "function") return
-    root._routeWaiter = null
     done(false)
-  }
-
-  // A routing read that just landed: hand the waiting IPC request the first
-  // coalesced result after it was scheduled.
-  function _ipcRoutingAdopted() {
-    const waiter = root._routeWaiter
-    if (typeof waiter === "function") waiter()
   }
 
   // --- the graph ---
   readonly property var nodes: AudioNodes.nodes
   readonly property bool graphReady: Core.PipeWireState.graphReady
+
+  // --- native backend mirror ---
+  // The backend's snapshot and deltas, mirrored into lookup maps. References
+  // are the backend's generation-fenced "epoch:id:serial" strings; the join
+  // to a Quickshell node object is by PipeWire global id, which is the one
+  // identity both observations share. A node id with no live backend
+  // reference is unroutable rather than guessed at.
+  property var _refById: ({})
+  property var _nodeNameByRef: ({})
+  property var _linkRefById: ({})
+  property var _portRecordsById: ({})
+  property var _portByPath: ({})
+  property var _backendDevicesById: ({})
+  property var _backendTargets: ({})
+  property double _snapshotAt: 0
+
+  readonly property string backendTag: "audioSettingsBackend"
+
+  function backendRefOfNode(node) {
+    if (node === null || node === undefined) return ""
+    const key = Model.nodeKey(node)
+    if (key === "") return ""
+    return String(root._refById[key] ?? "")
+  }
+
+  function hasBackendRef(nodeKey) {
+    return nodeKey !== "" && String(root._refById[String(nodeKey)] ?? "") !== ""
+  }
+
+  function _requestSnapshot() {
+    AudioSettings.ensureBackend()
+    AudioSettings.backend.request("snapshot", {}, function(result) {
+      if (result !== null && result !== undefined && result.snapshot !== null && result.snapshot !== undefined)
+        root._adoptSnapshot(result.snapshot)
+    }, function() {})
+  }
+
+  function _adoptSnapshot(snap) {
+    const refs = {}
+    const names = {}
+    const targets = {}
+    const nodes = Array.isArray(snap.nodes) ? snap.nodes : []
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i]
+      const id = String(node.id ?? "")
+      if (id === "" || typeof node.ref !== "string") continue
+      refs[id] = node.ref
+      names[node.ref] = String(node.name ?? "")
+      if (typeof node.targetRef === "string" && node.targetRef !== "") {
+        const deviceId = String(node.targetRef).split(":")[1] ?? ""
+        if (deviceId !== "") targets[id] = deviceId
+      }
+    }
+    root._refById = refs
+    root._nodeNameByRef = names
+    root._backendTargets = targets
+    const ports = {}
+    const list = Array.isArray(snap.ports) ? snap.ports : []
+    for (let i = 0; i < list.length; i++) {
+      const port = list[i]
+      if (port !== null && port !== undefined && port.id !== null && port.id !== undefined)
+        ports[String(port.id)] = port
+    }
+    root._portRecordsById = ports
+    const devices = {}
+    const devs = Array.isArray(snap.devices) ? snap.devices : []
+    for (let i = 0; i < devs.length; i++) {
+      const dev = devs[i]
+      if (dev !== null && dev !== undefined && dev.id !== null && dev.id !== undefined)
+        devices[String(dev.id)] = dev
+    }
+    root._backendDevicesById = devices
+    const links = {}
+    const linkList = Array.isArray(snap.links) ? snap.links : []
+    for (let i = 0; i < linkList.length; i++) {
+      const link = linkList[i]
+      if (link !== null && link !== undefined && link.id !== null && link.id !== undefined
+        && typeof link.ref === "string")
+        links[String(link.id)] = link.ref
+    }
+    root._linkRefById = links
+    root._snapshotAt = Date.now()
+    root.routingError = ""
+    root._rebuildPortMaps()
+    root._rebuildCards()
+  }
+
+  function _rebuildPortMaps() {
+    const outs = {}
+    const ins = {}
+    const byPath = {}
+    for (const id in root._portRecordsById) {
+      const port = root._portRecordsById[id]
+      const nodeName = String(root._nodeNameByRef[port.nodeRef] ?? "")
+      const portName = String(port.name ?? "")
+      if (nodeName === "" || portName === "") continue
+      byPath[nodeName + ":" + portName] = port
+      const map = port.direction === "output" ? outs : ins
+      if (map[nodeName] === undefined) map[nodeName] = [portName]
+      else map[nodeName].push(portName)
+    }
+    for (const name in outs) outs[name].sort()
+    for (const name in ins) ins[name].sort()
+    root._portByPath = byPath
+    root._outputPorts = outs
+    root._inputPorts = ins
+    root.portsAt = Date.now()
+    root.portsError = ""
+  }
+
+  function _rebuildCards() {
+    const cards = []
+    const ids = Object.keys(root._backendDevicesById).sort(function(a, b) { return Number(a) - Number(b) })
+    for (let k = 0; k < ids.length; k++) {
+      const device = root._backendDevicesById[ids[k]]
+      const props = device.properties !== null && device.properties !== undefined ? device.properties : {}
+      const profiles = []
+      const raw = Array.isArray(device.profiles) ? device.profiles : []
+      for (let i = 0; i < raw.length; i++) {
+        const p = raw[i]
+        let description = String(p.description ?? "")
+        if (p.name === "off" && Number(p.sinks) === 0 && Number(p.sources) === 0
+          && description.toLowerCase() === "off")
+          description = "Off (disabled)"
+        profiles.push({
+          index: Number(p.index ?? i),
+          name: String(p.name ?? ""),
+          description: description,
+          available: p.available === true,
+          sinks: Number(p.sinks ?? 0),
+          sources: Number(p.sources ?? 0)
+        })
+      }
+      cards.push({
+        index: 0,
+        name: String(props["device.name"] ?? ""),
+        driver: "",
+        description: String(props["device.description"] ?? ""),
+        active: String(device.currentProfileName ?? ""),
+        objectId: String(device.id ?? ""),
+        alsa: String(props["api.alsa.card"] ?? props["alsa.card"] ?? ""),
+        key: "",
+        ref: String(device.ref ?? ""),
+        profiles: profiles
+      })
+    }
+    const out = Model.emptyCardProfiles()
+    out.cards = cards
+    Model.indexCards(out)
+    root._cards = out
+    root.configAt = Date.now()
+    root.configError = ""
+    root._recomputeDisabled()
+  }
+
+  function _onBackendEvent(payload) {
+    if (payload === null || payload === undefined) return
+    const kind = String(payload.event ?? "")
+    if (kind === "graphSnapshot") {
+      root._adoptSnapshot(payload)
+    } else if (kind === "graphState" && payload.state === "disconnected") {
+      root.routingError = String(payload.message ?? "audio backend disconnected")
+      root.configError = root.routingError
+    } else if (kind === "nodeAdded" || kind === "nodeChanged") {
+      const node = payload.node
+      if (node !== null && node !== undefined && node.id !== null && node.id !== undefined && typeof node.ref === "string") {
+        const refs = Object.assign({}, root._refById)
+        refs[String(node.id)] = node.ref
+        root._refById = refs
+        const names = Object.assign({}, root._nodeNameByRef)
+        names[node.ref] = String(node.name ?? "")
+        root._nodeNameByRef = names
+      }
+    } else if (kind === "nodeRemoved") {
+      const refs = Object.assign({}, root._refById)
+      delete refs[String(payload.id ?? "")]
+      root._refById = refs
+    } else if (kind === "portAdded" || kind === "portChanged") {
+      const port = payload.port
+      if (port !== null && port !== undefined && port.id !== null && port.id !== undefined) {
+        const ports = Object.assign({}, root._portRecordsById)
+        ports[String(port.id)] = port
+        root._portRecordsById = ports
+        root._rebuildPortMaps()
+      }
+    } else if (kind === "portRemoved") {
+      const ports = Object.assign({}, root._portRecordsById)
+      delete ports[String(payload.id ?? "")]
+      root._portRecordsById = ports
+      root._rebuildPortMaps()
+    } else if (kind === "deviceAdded" || kind === "deviceChanged") {
+      const device = payload.device
+      if (device !== null && device !== undefined && device.id !== null && device.id !== undefined) {
+        const devices = Object.assign({}, root._backendDevicesById)
+        devices[String(device.id)] = device
+        root._backendDevicesById = devices
+        root._rebuildCards()
+      }
+    } else if (kind === "deviceRemoved") {
+      const devices = Object.assign({}, root._backendDevicesById)
+      delete devices[String(payload.id ?? "")]
+      root._backendDevicesById = devices
+      root._rebuildCards()
+    } else if (kind === "linkAdded" || kind === "linkChanged") {
+      const link = payload.link
+      if (link !== null && link !== undefined && link.id !== null && link.id !== undefined
+        && typeof link.ref === "string") {
+        const links = Object.assign({}, root._linkRefById)
+        links[String(link.id)] = link.ref
+        root._linkRefById = links
+      }
+    } else if (kind === "linkRemoved") {
+      const links = Object.assign({}, root._linkRefById)
+      delete links[String(payload.id ?? "")]
+      root._linkRefById = links
+    } else if (kind === "metadataChanged" && payload.metadataName === "default"
+      && (payload.key === "target.object" || payload.key === "target.node")) {
+      const targets = Object.assign({}, root._backendTargets)
+      const subject = String(payload.subject ?? "")
+      const value = String(payload.value ?? "")
+      if (subject === "") return
+      if (value === "") delete targets[subject]
+      else targets[subject] = value
+      root._backendTargets = targets
+    }
+  }
+
+  Connections {
+    target: AudioSettings.backend
+
+    function onEvent(payload) { root._onBackendEvent(payload) }
+  }
 
   // The four row sets, as functions over a node list rather than inline
   // bindings: the policy is this app's either way, and a projection that is a
@@ -395,365 +590,129 @@ Item {
   // is a precondition for every volume read in this app.
   property var _nodeSet: null
 
-  // --- the routing map ---
+  // --- stream routing ---
   //
-  // { sinks, sources, monitors, sinkInputs, sourceOutputs }, each keyed by the
-  // PipeWire node id and valued with the Pulse index. Empty until the first
-  // `pactl list` lands, and empty objects are what a row reads when it asks
-  // about a node the daemon does not carry - a stream with no Pulse index
-  // cannot be moved, and the picker says so rather than offering a target
-  // that cannot work.
-  property var pulse: Model.emptyPulseObjects()
-  // The same capture's answer to the other half of "which device": a sink
-  // input's own `Sink:` field and a source output's own `Source:` field, keyed
-  // by the STREAM's node id. One child answers both - the block kinds are the
-  // same `pactl list` - so this is parsed beside `pulse` from the same capture
-  // rather than read on its own.
-  property var routes: Model.emptyStreamRoutes()
+  // Which device a stream plays through or records into, answered by the
+  // backend's metadata targets (target.object on the default metadata) with
+  // the link topology as fallback for what metadata does not carry - a
+  // stream the session manager has not placed, a filter leg, a node
+  // registered only to PipeWire. The backend map leads because it is already
+  // resolved; a stream in neither is a stream neither source can place.
+  readonly property var streamTargets: Model.mergeTargets(
+    root._backendTargets, Model.streamTargets(root.deviceLinks))
+
   property bool routingBusy: false
   property string routingError: ""
-  // The map is only as good as its last refresh, so it is stamped: a caller
-  // can tell "no such device" from "we have not asked yet".
   property double routingAt: 0
-  readonly property bool routingReady: root.routingAt > 0
+  readonly property bool routingReady: root._snapshotAt > 0
 
-  // stream node id -> device node id: which device each stream plays through or
-  // records into.
-  //
-  // The routing map answers this on the first capture, and the link topology
-  // answers the same question as the fallback. The map leads because it is
-  // already resolved: it is a property this controller wrote when the `pactl
-  // list` landed, where a link tracker answers only once the daemon has pushed it
-  // a topology - and on a fresh open that left every row's chip with nothing to
-  // print until it did.
-  //
-  // The topology stays for what the map cannot cover at all - a stream the
-  // daemon holds no Pulse object for, a filter leg, a node registered only to
-  // PipeWire - and because it is the source that follows a move the instant the
-  // daemon rewires the graph.
-  //
-  // A stream in neither is a stream neither source can place, which is the
-  // absence a row reads as "no target" once the map has been read at all.
-  readonly property var streamTargets: Model.mergeTargets(
-    Model.pulseStreamTargets(root.routes, root.pulse),
-    Model.streamTargets(root.deviceLinks))
-
-  readonly property string routeOwner: "audioSettings:routing"
-  readonly property string moveOwner: "audioSettings:move"
-  readonly property int routeTimeoutMs: 5000
-
-  // One refresh: a single `pactl list`, with the parse and the publish in the
-  // job's own completion so the window's first frame is never blocked on a
-  // child. Overlapping refreshes are collapsed rather than queued - a stale
-  // second answer would put an older routing map back on screen.
+  // One repaired read: ask the backend for its current snapshot. The reply
+  // (and the event stream behind it) is the map; there is no periodic
+  // refresh, because every change the map cares about arrives as a backend
+  // event.
   function refreshRouting() {
-    if (root.routingBusy) {
-      root._routingQueued = true
-      return false
-    }
+    if (root.routingBusy) return false
     root.routingBusy = true
-    root.routingError = ""
-    const job = Exec.runJob(["pactl", "list"], root.routeOwner, {
-      timeoutMs: root.routeTimeoutMs,
-      onFinished: result => root._adoptRouting(result)
+    const id = AudioSettings.backend.request("snapshot", {}, function(result) {
+      root.routingBusy = false
+      if (result !== null && result !== undefined && result.snapshot !== null && result.snapshot !== undefined) {
+        root._adoptSnapshot(result.snapshot)
+        root.routingAt = Date.now()
+        root.routingError = ""
+      }
+    }, function(error) {
+      root.routingBusy = false
+      root.routingError = String(error !== null && error !== undefined && error.message
+        ? error.message : "routing unavailable")
     })
-    // A job the registry refused is reported by a null and nothing else, and
-    // no completion will ever run: leaving `routingBusy` true would wedge every
-    // later refresh AND the facade's idle release, which declines to hand a
-    // controller back while a routing read is in flight.
-    if (job === null || job === undefined) root._adoptRouting(null)
-    return true
-  }
-
-  function _adoptRouting(result) {
-    root.routingBusy = false
-    if (result === null || result === undefined) {
-      root.routingError = "no result"
-    } else if (result.cancelled === true || result.destroyed === true) {
-      // A teardown cancelled this child. It reported nothing about the
-      // daemon, so it says nothing here either - the error line is the user's
-      // and a cancel is the shell's own doing.
-      root.routingError = ""
-    } else if (result.code !== "ok") {
-      // A timeout and a nonzero exit are the same user-visible fact - the
-      // routing pickers are inert - and the code names the difference for the
-      // status verb without putting the daemon's own stderr on screen.
-      root.routingError = String(result.code || "pactl failed")
-    } else {
-      // One capture, both parses: the two answers are different questions about
-      // the same text, and a second child would be a second fork and a second
-      // moment at which the two could disagree about the same stream.
-      const capture = String(result.stdout || "")
-      const parsed = Model.parsePactl(capture)
-      root.pulse = parsed.pulse
-      root.routes = parsed.routes
-      root.routingAt = Date.now()
-      root.routingError = ""
-    }
-    if (!root._routingQueued) {
-      root._ipcRoutingAdopted()
-      return
-    }
-    root._routingQueued = false
-    // APP-3: defer through a next-turn timer, not a closure. The timer is a
-    // child of this controller, so a teardown destroys it and the queued
-    // refresh dies with its owner instead of forking another pactl child
-    // against a dead controller. The queue-collapse flag above is unchanged.
-    root.routingRefreshTimer.restart()
-  }
-
-  property bool _routingQueued: false
-
-  // The slow refresh, armed only while the window is up. A stream's Pulse
-  // index does not change while it exists, but a stream appearing or a device
-  // arriving does, and both arrive as a daemon event this app is not
-  // subscribed to: the map is the only place that would learn about them.
-  // Slow on purpose - the map is a lookup table, not a level meter, and a
-  // `pactl list` is a fork per tick.
-  Timer {
-    id: routeTimer
-    interval: 5000
-    repeat: true
-    running: false
-    onTriggered: root.refreshRouting()
-  }
-
-  // APP-3 - the three next-turn refresh hops.
-  //
-  // These used to be `Qt.callLater(() => root.refreshX())` in job callbacks.
-  // A callLater closure is owned by the event loop, not by this object, so it
-  // outlives a teardown that cancels the children: the lambda then runs against
-  // a controller that is already gone and can fork a fresh pactl/pw-link child
-  // for a window nobody is looking at. A Timer is a child of this controller,
-  // so destroying it cancels the hop with its owner. `restart()` on a
-  // non-repeating Timer only moves the deadline, so a burst of callbacks still
-  // collapses to one refresh - the same coalescing callLater gave us, without
-  // the retained closure. This is the pattern GraphTab.qml:399-403 uses.
-  Timer {
-    id: routingRefreshTimer
-    interval: 0
-    repeat: false
-    running: false
-    onTriggered: root.refreshRouting()
+    if (id === 0) root.routingBusy = false
+    return id !== 0
   }
 
   // --- routing a stream ---
   //
-  // The one operation that leaves the process. Both numbers are Pulse
-  // indices, so both come out of the map rather than off the node: a node id
-  // handed to `pactl` as an index moves whatever happens to carry that
-  // number. The map is refreshed right after the move, because the change is
-  // the daemon's and the link topology this app draws from follows it a beat
-  // later.
+  // Both references are the backend's generation-fenced refs for the live
+  // nodes, resolved from their PipeWire ids at call time. A node that left
+  // the graph (or whose id was reused) resolves to nothing or to a ref the
+  // backend refuses, and the move is reported failed rather than aimed at
+  // whatever now carries the number. One move at a time, as before.
   function routeStream(node, device, capture, done) {
-    // One move at a time is the controller's contract, not only the facade's:
-    // a row action can land while the IPC slot is waiting for a routing read.
     if (root.moveBusy) {
       root._refuseIpcMove(done)
       return false
     }
-    const streamKey = Model.nodeKey(node)
-    const deviceKey = Model.nodeKey(device)
-    if (streamKey === "" || deviceKey === "") {
-      root._refuseIpcMove(done)
-      return false
-    }
-    const streamIndex = Model.pulseIndex(
-      capture === true ? root.pulse.sourceOutputs : root.pulse.sinkInputs, streamKey)
-    const deviceIndex = Model.pulseIndex(
-      capture === true ? root.pulse.sources : root.pulse.sinks, deviceKey)
-    if (streamIndex < 0 || deviceIndex < 0) {
-      root.routingError = "no pulse index"
-      root._refuseIpcMove(done)
-      return false
-    }
-    const argv = Model.moveArgv(capture === true, streamIndex, deviceIndex)
-    if (argv.length === 0) {
+    const streamRef = root.backendRefOfNode(node)
+    const deviceRef = root.backendRefOfNode(device)
+    if (streamRef === "" || deviceRef === "") {
+      root.routingError = "no native reference"
       root._refuseIpcMove(done)
       return false
     }
     if (typeof done === "function") root._moveDone = done
-    // UI route actions and the IPC slot share this one owner: a move already
-    // in flight makes a new IPC request `busy` rather than a second job.
     root.moveBusy = true
-    const job = Exec.runJob(argv, root.moveOwner, {
-      timeoutMs: root.routeTimeoutMs,
-      onFinished: result => root._afterMove(result)
+    root.routingError = ""
+    const id = AudioSettings.backend.request("routeStream", {
+      streamRef: streamRef, deviceRef: deviceRef, capture: capture === true
+    }, function() {
+      root._finishIpcMove(true)
+    }, function(error) {
+      root.routingError = String(error !== null && error !== undefined && error.message
+        ? error.message : "route failed")
+      root._finishIpcMove(false)
     })
-    if (job === null || job === undefined) {
-      root.routingError = "move refused"
-      // A job the registry refused has no completion. Clear the busy gate even
-      // for a row action with no callback; otherwise the first refused move
-      // wedges every later route. The IPC slot, when there is one, is answered
-      // through the same path.
+    if (id === 0) {
       root.moveBusy = false
-      if (typeof done === "function") {
-        root._moveDone = done
-        root._finishIpcMove(false)
-      }
+      root.routingError = "backend unavailable"
+      if (typeof done === "function") root._finishIpcMove(false)
       return false
     }
     return true
-  }
-
-  // The move reported. A refusal is a fact the user needs: the row's chip has
-  // already closed and the device list has folded away, so a failed move with
-  // no line anywhere reads as a mixer that ignored the click. The refresh runs
-  // either way, because a move the daemon refused still leaves the graph where
-  // it was and the row's "you are here" dot has to agree.
-  function _afterMove(result) {
-    root.moveBusy = false
-    const finished = typeof root._moveDone === "function" ? root._moveDone : null
-    if (result !== null && result !== undefined && result.code === "ok") {
-      root.routingError = ""
-    } else if (result !== null && result !== undefined
-      && (result.cancelled === true || result.destroyed === true)) {
-      // A cancelled child reports nothing about the daemon, so the row keeps
-      // its quiet error line. The IPC slot still has to be answered: the
-      // facade holds its lease on that callback, and a teardown that waits for
-      // it would otherwise never run.
-      root.routingError = ""
-      if (typeof root._moveDone === "function") root._finishIpcMove(false)
-      else root.moveBusy = false
-      return
-    } else {
-      root.routingError = "move failed"
-    }
-    // Only a job that actually exited successfully is a done route.
-    if (finished !== null) {
-      root._finishIpcMove(result !== null && result !== undefined && result.code === "ok")
-    }
-    // `restart()` unconditionally sets the timer running, so it is guarded on
-    // the window: an unconditional restart here would arm a `pactl list` every
-    // five seconds for a closed window, which is exactly the cost the open-gate
-    // exists to avoid.
-    if (root.wanted) routeTimer.restart()
-    // APP-3: teardown-safe deferral (see _adoptRouting). A move the daemon
-    // answered still re-reads the map, but only if this controller is alive to
-    // own the read.
-    root.routingRefreshTimer.restart()
   }
 
   // --- device configuration ---
   //
   // Profile/mode selection, disable, and per-channel levels: the fraction of
   // wiremix and pavucontrol this app could not do before. None of it is a card
-  // operation in the graph API, so it comes from one `pactl list cards` read
+  // operation in the graph API, so it comes from one the backend's card enumeration read
   // plus the node's own channel map, and only the profile WRITE needs a child.
   //
-  // Profile data is CARD data, keyed to a card and not to an index: `pactl`
+  // Profile data is CARD data, keyed to a card and not to an index: the backend
   // numbers its objects independently of the graph's, so a node maps to its
   // card through MixerModel.nodeCardKey() rather than by position. That join is
-  // what makes the index below safe - `wpctl set-profile` reads the index
+  // what makes the index below safe - a backend profile write reads the index
   // against the NODE's own card, so another card's list would set a profile the
   // user never chose.
   property var _cards: Model.emptyCardProfiles()
-  // The facade's idle release watches `routingBusy` and not this, because it
-  // does not know of it: a card read in flight when a controller is handed
-  // back is cancelled by the teardown below rather than waited for, and the
-  // cancelled branch of _adoptConfig() reports nothing, so the cached list is
-  // simply the previous one. That is the whole consequence of being the second
-  // read, and it is why there is only one of them.
+  // The card map is rebuilt from backend device events (see _rebuildCards);
+  // these flags keep the row-facing contract: configReady is "a snapshot
+  // has landed", configError is the last backend refusal, and a failed
+  // WRITE reports through profileError, never through the read error.
   property bool configBusy: false
   property string configError: ""
-  // A failed WRITE is a different fact from a failed READ and gets its own
-  // line: `deviceProfiles().error` echoes the read, and reporting a write
-  // failure from there would name the wrong one.
   property string profileError: ""
   property double configAt: 0
   readonly property bool configReady: root.configAt > 0
-  property bool _configQueued: false
-  // How many retries a failing card read has spent. Reset by a successful
-  // read, so a later failure retries again rather than inheriting the
-  // exhaustion of a failure that has since been answered.
-  property int _configTries: 0
 
-  readonly property string configOwner: "audioSettings:config"
-  readonly property string profileOwner: "audioSettings:profile"
-  readonly property int configTimeoutMs: 5000
-
-  // One read of the whole card map, cached. Refreshed on the open, on demand
-  // through refreshConfiguration(), and after every profile write. Overlapping
-  // refreshes collapse rather than queue: a stale second answer would put an
-  // older profile list back under the row that is on screen.
+  // One repaired read: the backend snapshot carries every device's profile
+  // enumeration. Overlapping refreshes collapse to the in-flight reply plus
+  // the event stream behind it.
   function refreshConfiguration() {
-    if (root.configBusy) {
-      root._configQueued = true
-      return false
-    }
+    if (root.configBusy) return false
     root.configBusy = true
     root.configError = ""
-    const job = Exec.runJob(["pactl", "list", "cards"], root.configOwner, {
-      timeoutMs: root.configTimeoutMs,
-      onFinished: result => root._adoptConfig(result)
+    const id = AudioSettings.backend.request("snapshot", {}, function(result) {
+      root.configBusy = false
+      if (result !== null && result !== undefined && result.snapshot !== null && result.snapshot !== undefined) {
+        root._adoptSnapshot(result.snapshot)
+        root.configError = ""
+      }
+    }, function(error) {
+      root.configBusy = false
+      root.configError = String(error !== null && error !== undefined && error.message
+        ? error.message : "configuration unavailable")
     })
-    if (job === null || job === undefined) root._adoptConfig(null)
-    return true
-  }
-
-  function _adoptConfig(result) {
-    root.configBusy = false
-    if (result === null || result === undefined) {
-      root.configError = "no result"
-      root._armConfigRetry()
-    } else if (result.cancelled === true || result.destroyed === true) {
-      // A teardown cancelled this child. It reported nothing about the daemon,
-      // so it says nothing here either and the cached list stands.
-      root.configError = ""
-    } else if (result.code !== "ok") {
-      root.configError = String(result.code || "pactl failed")
-      root._armConfigRetry()
-    } else {
-      root._cards = Model.parseCardProfiles(String(result.stdout || ""))
-      // A card read is what tells a disabled card apart from one whose nodes
-      // have not arrived, so the Configuration tab's extra rows follow it.
-      root._recomputeDisabled()
-      root.configAt = Date.now()
-      root.configError = ""
-      root._configTries = 0
-    }
-    if (!root._configQueued) return
-    root._configQueued = false
-    // APP-3: teardown-safe deferral - the timer is destroyed with this
-    // controller, so a card read cannot be re-queued after teardown.
-    root.configRefreshTimer.restart()
-  }
-
-  // One retry for a read that finished without an answer. `configReady` is
-  // `configAt > 0`, so a read that never succeeded leaves EVERY chip on the
-  // Configuration tab inert, and the only other trigger for a card read is the
-  // window opening - which the user is already inside. A failure AFTER a good
-  // read leaves the cached map in place and every chip working, so it is not
-  // this path's case. One attempt, not a poll: a daemon this app cannot reach
-  // must not cost a fork every few seconds for as long as the mixer is up,
-  // which is what the routing map's 5s timer is for and this read is not.
-  function _armConfigRetry() {
-    if (root._configTries >= root.configRetryLimit) return
-    root._configTries++
-    configTimer.restart()
-  }
-
-  readonly property int configRetryLimit: 1
-  readonly property int configRetryDelayMs: 800
-
-  Timer {
-    id: configTimer
-
-    interval: root.configRetryDelayMs
-    repeat: false
-    running: false
-    onTriggered: root.refreshConfiguration()
-  }
-
-  // APP-3: teardown-safe next-turn hop for the card re-read (see the group at
-  // routingRefreshTimer). The retry above is a separate, labelled deadline and
-  // is deliberately left as it is.
-  Timer {
-    id: configRefreshTimer
-    interval: 0
-    repeat: false
-    running: false
-    onTriggered: root.refreshConfiguration()
+    if (id === 0) root.configBusy = false
+    return id !== 0
   }
 
   // The card this device belongs to, or null. Every "no card" path is refused
@@ -770,16 +729,6 @@ Item {
   // The profile list of a device's card, as
   // { current, profiles: [{ index, name, description, available, sinks,
   // sources }], readable, error }.
-  //
-  // `current` is the card's own `Active Profile:`, which is the profile the
-  // CARD is on rather than the one this node happens to be on, because
-  // choosing a profile moves the card.
-  //
-  // `readable` is false for every reason a caller cannot have a list and
-  // `error` says which: "this card has no profiles" and "profiles not read
-  // yet" are different things to draw, and an index of 0 against a list nobody
-  // has is not a disable. Both are Model constants rather than literals, so
-  // MixerModel.profileReadState() reads the same words this writes.
   function deviceProfiles(deviceNode) {
     if (!root.configReady) {
       return Model.noCardProfiles(root.configError !== ""
@@ -796,33 +745,23 @@ Item {
   }
 
   // Apply a profile by its card-relative index. Index 0 is legal and is the
-  // profile that disables the device, which is the entry the parser spells out
-  // as such: the daemon's own word for it is "Off", which does not tell a user
-  // they are about to take the device out of the graph.
+  // profile that disables the device. The write goes to the backend, which
+  // validates the index against the device's own enumerated profile list
+  // before setting the device parameter; the observed change arrives back
+  // as a device event, not as an assumption here.
   function setDeviceProfile(deviceNode, index) {
     const list = root.deviceProfiles(deviceNode)
     if (list.readable !== true) {
       root.profileError = list.error
       return false
     }
-    // The id has to be the DEVICE's, not the node's: `wpctl set-profile`
-    // resolves its argument against a device object, and a sink node's own id
-    // is a different object in the graph - the write was refused for every
-    // profile picker on the Configuration tab. The card this list came from
-    // carries the device id (`device.id`, the same join nodeCardKey uses), so
-    // the target is read from there and falls back to the node only when the
-    // card published none.
     const card = root._cardFor(deviceNode)
-    const target = card !== null && String(card.objectId) !== ""
-      ? card.objectId : Model.nodeKey(deviceNode)
-    const argv = Model.setProfileArgv(target, index)
-    if (argv.length === 0) {
-      root.profileError = "no such profile"
+    const ref = card !== null && String(card.ref ?? "") !== ""
+      ? String(card.ref) : root.backendRefOfNode(deviceNode)
+    if (ref === "") {
+      root.profileError = "no native reference"
       return false
     }
-    // The index has to name a profile on THIS card's list. The cached list can
-    // be a beat behind the daemon - a card arriving brings profiles with it -
-    // and an index past the end is a different profile somewhere else.
     let known = false
     for (let i = 0; i < list.profiles.length; i++) {
       if (list.profiles[i].index === index) {
@@ -834,33 +773,17 @@ Item {
       root.profileError = "no such profile"
       return false
     }
-    const job = Exec.runJob(argv, root.profileOwner, {
-      timeoutMs: root.configTimeoutMs,
-      onFinished: result => root._afterProfile(result)
-    })
-    if (job === null || job === undefined) {
-      root.profileError = "wpctl refused"
+    const id = AudioSettings.backend.request("setProfile", { deviceRef: ref, index: index },
+      function() { root.profileError = "" },
+      function(error) {
+        root.profileError = String(error !== null && error !== undefined && error.message
+          ? error.message : "profile change failed")
+      })
+    if (id === 0) {
+      root.profileError = "backend unavailable"
       return false
     }
     return true
-  }
-
-  function _afterProfile(result) {
-    if (result !== null && result !== undefined && result.code === "ok") {
-      root.profileError = ""
-    } else if (result !== null && result !== undefined
-      && (result.cancelled === true || result.destroyed === true)) {
-      // The controller went away mid-write. Nobody is looking at the row that
-      // asked for it, so there is nothing to report.
-      root.profileError = ""
-      return
-    } else {
-      root.profileError = "wpctl failed"
-    }
-    // The daemon owns the result: which profiles exist and which one is active
-    // both move under us, and the read is the only place either is published.
-    // APP-3: teardown-safe deferral (see _adoptConfig).
-    root.configRefreshTimer.restart()
   }
 
   // The node's own `PwNodeAudio`, or null.
@@ -932,229 +855,117 @@ Item {
       return false
     }
     if (!Array.isArray(volumes) || index >= volumes.length) return false
+    const ref = root.backendRefOfNode(deviceNode)
+    if (ref === "") return false
     const next = []
-    for (let i = 0; i < volumes.length; i++) {
+    for (let i = 0; i < volumes.length; i++)
       next.push(i === index ? value : Number(volumes[i]))
-    }
-    try {
-      audio.volumes = next
-      return true
-    } catch (ignored) {
-      return false
-    }
+    const id = AudioSettings.backend.request("setVolume", { ref: ref, channels: next },
+      function() {}, function(error) {
+        root.routingError = String(error !== null && error !== undefined && error.message
+          ? error.message : "volume change failed")
+      })
+    return id !== 0
+  }
+
+  // One node's level, through the backend. The deliberate semantics of the
+  // slider path are preserved here, in the one place both rows share: the
+  // value is clamped to the row's cap, and a positive write to a muted node
+  // lifts the mute (a drag is a request to hear it), while a write to zero
+  // keeps the current mute. Observed state comes back through the shared
+  // node observation every row already binds to.
+  function setNodeVolume(node, value, maximum) {
+    const audio = root._deviceAudio(node)
+    if (audio === null) return false
+    const cap = Number(maximum)
+    const v = Number(value)
+    if (!isFinite(v) || !isFinite(cap) || cap <= 0) return false
+    const next = Math.max(0, Math.min(cap, v))
+    const ref = root.backendRefOfNode(node)
+    if (ref === "") return false
+    const args = { ref: ref, volume: next }
+    if (audio.muted === true && next > 0) args.muted = false
+    const id = AudioSettings.backend.request("setVolume", args,
+      function() {}, function() {})
+    return id !== 0
+  }
+
+  function setNodeMuted(node, muted) {
+    if (root._deviceAudio(node) === null) return false
+    const ref = root.backendRefOfNode(node)
+    if (ref === "") return false
+    const id = AudioSettings.backend.request("setVolume", { ref: ref, muted: muted === true },
+      function() {}, function() {})
+    return id !== 0
+  }
+
+  // Default-device selection through the backend. A sink choice also tells
+  // the facade, which owns the equalizer's follow-the-default rule, so both
+  // default writers (this one and the bar island's) land on the same action.
+  function setDefaultDevice(node, isSink) {
+    const ref = root.backendRefOfNode(node)
+    if (ref === "") return false
+    const id = AudioSettings.backend.request("setDefault", { ref: ref, isSink: isSink === true },
+      function() {
+        if (isSink === true) AudioSettings.followExternalDefault(node)
+      }, function(error) {
+        root.routingError = String(error !== null && error !== undefined && error.message
+          ? error.message : "default change failed")
+      })
+    return id !== 0
   }
 
   // --- ports ---
   //
-  // Quickshell 0.3.1's `PwNode` publishes no `ports` property at all, so a
-  // node's port names cannot be read off the graph and have to be parsed out of
-  // `pw-link`: `-o` for the output direction, `-i` for the input one. Two
-  // children rather than one per node, because the whole graph is two lines of
-  // output each and a per-node child would be a fork per card.
-  //
-  // The parse is Graph.portsByNode over Graph.parsePorts, keyed by the node
-  // NAME - the text on the left of each `node:port` line - which is why a card
-  // and its ports meet through Model.nodeName and not through an id: the two
-  // come from different tools.
-  //
-  // Cached, and read on the open and on demand. Port names do not move under a
-  // window that is idle, and there is no subscription for a node's port set to
-  // be derived from, so a slow timer here would fork twice every tick to learn
-  // nothing. A node that arrives after the last read is answered by the canvas
-  // button, which is the honest way to say "ask again".
+  // A node's ports, as name maps for the rows that read them by name and as
+  // backend records for the writes that need port ids. Both come from the
+  // backend's registry observation (snapshot plus port deltas); there is no
+  // subscription gap and no periodic re-read. Ports that arrive after the
+  // snapshot - a node created while the window is open - land as portAdded
+  // events and rebuild the maps here.
   property var _outputPorts: ({})
   property var _inputPorts: ({})
-  property int _portsPending: 0
-  property bool _portsQueued: false
   property string portsError: ""
   property double portsAt: 0
   readonly property bool portsReady: root.portsAt > 0
   readonly property var outputPorts: root._outputPorts
   readonly property var inputPorts: root._inputPorts
 
-  readonly property string portOwner: "audioSettings:ports"
-  readonly property string linkOwner: "audioSettings:graphLink"
-  readonly property int linkTimeoutMs: 5000
-
-  // APP-3: teardown-safe next-turn hop for the port re-read (see the group at
-  // routingRefreshTimer).
-  Timer {
-    id: portsRefreshTimer
-    interval: 0
-    repeat: false
-    running: false
-    onTriggered: root.refreshPorts()
-  }
-
   function refreshPorts() {
-    if (root._portsPending > 0) {
-      root._portsQueued = true
-      return false
-    }
-    root.portsError = ""
-    root._readPorts(["pw-link", "-o"], true)
-    root._readPorts(["pw-link", "-i"], false)
+    root._requestSnapshot()
     return true
-  }
-
-  // One child, and its own settle path. The in-flight count is incremented
-  // before the spawn and settled in the completion, including the null a
-  // refused job returns: a registry that refuses an argv reports nothing and
-  // runs no completion, so a count that waited for one would leave every later
-  // refresh queued behind a read that will never answer.
-  function _readPorts(argv, outputs) {
-    root._portsPending++
-    const job = Exec.runJob(argv, root.portOwner, {
-      timeoutMs: root.linkTimeoutMs,
-      onFinished: result => root._adoptPorts(result, outputs)
-    })
-    if (job === null || job === undefined) root._adoptPorts(null, outputs)
-  }
-
-  function _adoptPorts(result, outputs) {
-    root._portsPending = Math.max(0, root._portsPending - 1)
-    if (result === null || result === undefined) {
-      root.portsError = "no result"
-    } else if (result.cancelled === true || result.destroyed === true) {
-      // A teardown cancelled this child. It reported nothing about the graph,
-      // so it says nothing here and the cached lists stand.
-      root.portsError = ""
-      return
-    } else if (result.code !== "ok") {
-      root.portsError = String(result.code || "pw-link failed")
-    } else {
-      const parsed = Graph.parsePorts(String(result.stdout || ""))
-      if (outputs === true) root._outputPorts = Graph.portsByNode(parsed)
-      else root._inputPorts = Graph.portsByNode(parsed)
-      root.portsAt = Date.now()
-      root.portsError = ""
-    }
-    if (root._portsPending > 0) return
-    if (!root._portsQueued) return
-    root._portsQueued = false
-    // APP-3: teardown-safe deferral - a queued port re-read dies with this
-    // controller rather than outliving the window that asked for it.
-    root.portsRefreshTimer.restart()
   }
 
   // --- connecting, disconnecting and rerouting ---
   //
-  // Three writes, all of them through `pw-link`, because Quickshell 0.3.1 has
-  // no way to make or destroy a link natively: `PwLink` is read-only, there is
-  // no `PwNode.move`, and neither `org.pipewire` nor `org.pulseaudio.Server`
-  // publishes a `Move*` method. `pw-link <output> <input>` creates one and
-  // `pw-link -d <LINK-ID>` destroys one.
+  // Three writes, all of them backend requests. The backend validates every
+  // pair against its live graph (ports exist, directions and channels meet)
+  // before creating anything, creates the native links through the link
+  // factory, and reports partial failures per pair; a failed multi-link
+  // connect rolls back only the links that operation created. The local
+  // plan below is the synchronous preview the gesture already showed the
+  // user - the same conservative pairing rule, over the backend's port
+  // maps - and execution re-validates in the backend, never trusting it.
   //
   // THE RULE THIS SECTION EXISTS TO KEEP: nothing here runs unless the user
   // asked for that exact pair. Not on a drag, not on a hover, not on the open,
   // not on a layout pass, and not after a write. There is no repair pass, no
   // reconnect on teardown, and no retry: a refused write is reported and stops.
-  //
-  // The ids and the names travel as separate argv elements and never as one
-  // shell string, because a node name is client-supplied text; Graph.safeArg
-  // refuses an element that starts with `-` so a name cannot become an option
-  // of pw-link's own.
-  //
-  // The steps run ONE AT A TIME in the order the pairing made them, and the
-  // queue STOPS at the first failure. A stereo connection is two link objects,
-  // so a first step that failed and a second that succeeded is a half-open
-  // pair left behind - which is the worse outcome, not the safer one.
-  property var _linkQueue: []
-  property int _linkAt: 0
-  property int _linkPending: 0
+  property bool _linkPending: false
   property string graphError: ""
-  // The caller that wants to know how the queue ended, as
-  // `done(ok)`. Null for every write that only has to run: the three graph-tab
-  // writes leave their outcome on screen by redrawing from the graph, and the
-  // monitor is the one write here whose result a control's own state is read
-  // from - a toggle published before the daemon had answered would be a toggle
-  // claiming a route the daemon refused to make.
   property var _linkDone: null
 
-  function _dispatch(steps, done) {
-    if (root._linkPending > 0) return "a graph write is already in flight"
-    if (!Array.isArray(steps) || steps.length === 0) return "nothing to run"
-    root.graphError = ""
-    root._linkQueue = steps
-    root._linkAt = 0
-    root._linkPending = steps.length
-    root._linkDone = typeof done === "function" ? done : null
-    root._nextStep()
-    return true
-  }
-
-  function _nextStep() {
-    const steps = root._linkQueue
-    if (!Array.isArray(steps) || root._linkAt >= steps.length) {
-      root._linkQueue = []
-      root._linkAt = 0
-      root._linkPending = 0
-      root._finishQueue(true)
-      return
-    }
-    const step = steps[root._linkAt]
-    root._linkAt++
-    const job = Exec.runJob(step.argv, root.linkOwner, {
-      timeoutMs: root.linkTimeoutMs,
-      // Stated rather than inherited: this is a write to a live graph, and a
-      // write that is tried twice on a daemon that merely took a moment is a
-      // second link or a second cut the user never asked for.
-      maxAttempts: 1,
-      onFinished: result => root._afterStep(step, result)
-    })
-    if (job === null || job === undefined) root._afterStep(step, null)
-  }
-
-  // The queue's own outcome, handed to the one caller that asked for it and to
-  // nobody else. Every terminal path goes through here - drained, refused,
-  // cancelled - so a caller never has to know which of the three it is looking
-  // at.
   function _finishQueue(ok) {
     const done = root._linkDone
     root._linkDone = null
-    if (done !== null) done(ok)
+    if (done !== null && typeof done === "function") done(ok)
   }
 
-  function _afterStep(step, result) {
-    root._linkPending = Math.max(0, root._linkPending - 1)
-    let failed = false
-    if (result === null || result === undefined) {
-      root.graphError = "no result"
-      failed = true
-    } else if (result.cancelled === true || result.destroyed === true) {
-      // A teardown cancelled this child mid-queue. Nothing else in the queue
-      // runs: the controller is going away, and a queue that kept writing
-      // behind a closing window is the one place this file could surprise.
-      root._linkQueue = []
-      root._linkAt = 0
-      root._linkPending = 0
-      root._finishQueue(false)
-      return
-    } else if (result.code !== "ok") {
-      root.graphError = String(step.fail)
-      failed = true
-    }
-    if (failed) {
-      // Stop, and say what stopped. The canvas redraws from the graph either
-      // way, so a refused link is absent from the next frame rather than
-      // lingering as a line the user drew and the daemon refused.
-      root._linkQueue = []
-      root._linkAt = 0
-      root._linkPending = 0
-      root._finishQueue(false)
-      return
-    }
-    root._nextStep()
-  }
-
-  // What a connect between these two nodes WOULD write, with no child in it.
-  //
+  // What a connect between these two nodes WOULD write, with no backend call.
   // A refusal string when the connect cannot be composed at all, and otherwise
-  // `{ pairs, lines, refusals, sourceKey, targetKey, sourceName, targetName }`.
-  // `lines` is the list the user reads before committing and the list the
-  // children run, in that order; `refusals` is every port that has no
-  // counterpart, named, because a connect that quietly made half its pairs is
-  // worse than one that made none.
+  // `{ pairs, lines, refusals, sourceKey, targetKey, sourceName, targetName,
+  // _backendPairs }`. The pairs are preview records for display; the backend
+  // pairs carry the ids the execution sends.
   function planConnect(sourceNode, targetNode) {
     if (sourceNode === null || sourceNode === undefined) return "no source node"
     if (targetNode === null || targetNode === undefined) return "no target node"
@@ -1172,17 +983,28 @@ Item {
     if (inputs.length === 0) return targetName + " has no input ports"
     const pairing = Graph.pairPorts(outputs, inputs)
     const lines = []
+    const backendPairs = []
     for (let i = 0; i < pairing.pairs.length; i++) {
-      lines.push(Graph.portPath(pairing.pairs[i].output) + " -> "
-        + Graph.portPath(pairing.pairs[i].input))
+      const pair = pairing.pairs[i]
+      lines.push(Graph.portPath(pair.output) + " -> " + Graph.portPath(pair.input))
+      const outRec = root._portByPath[Graph.portPath(pair.output)] ?? null
+      const inRec = root._portByPath[Graph.portPath(pair.input)] ?? null
+      if (outRec !== null && inRec !== null) {
+        backendPairs.push({
+          outputNodeRef: String(outRec.nodeRef ?? ""),
+          outputPortId: Number(outRec.id ?? 0),
+          inputNodeRef: String(inRec.nodeRef ?? ""),
+          inputPortId: Number(inRec.id ?? 0)
+        })
+      }
     }
     const refusals = []
-    for (let i = 0; i < pairing.refused.length; i++) {
+    for (let i = 0; i < pairing.refused.length; i++)
       refusals.push(Graph.refusalText(pairing.refused[i]))
-    }
-    if (pairing.pairs.length === 0) {
+    if (pairing.pairs.length === 0)
       return refusals.length === 0 ? "no port pair to make" : refusals.join("; ")
-    }
+    if (backendPairs.length !== pairing.pairs.length)
+      return "ports not read yet"
     return {
       pairs: pairing.pairs,
       lines: lines,
@@ -1190,32 +1012,85 @@ Item {
       sourceKey: sourceKey,
       targetKey: targetKey,
       sourceName: sourceName,
-      targetName: targetName
+      targetName: targetName,
+      _backendPairs: backendPairs
     }
   }
 
-  // Link two nodes by channel suffix. Returns true when the write was
-  // dispatched, or the refusal string that stopped it. The pairs were already
-  // shown by the caller - planConnect is what it showed them from.
+  // Link two nodes. Returns true when the write was submitted, or the refusal
+  // string that stopped it before anything was sent. The pairs were already
+  // shown by the caller - planConnect is what it showed them from. A
+  // multi-link failure is reported on graphError with the backend's own
+  // per-pair accounting, and the links it created are rolled back there.
   function connectNodes(sourceNode, targetNode) {
     const plan = root.planConnect(sourceNode, targetNode)
     if (typeof plan === "string") return plan
-    return root._dispatch(Graph.connectSteps(plan.pairs))
+    return root._dispatchConnect(plan._backendPairs)
   }
 
-  // Remove one link group. `target` is an entry of graphLinks - the whole
-  // pair, so a stereo connection goes as its two link objects rather than
-  // leaving one channel open on a pair the user believes is gone. A bare array
-  // of ids is accepted too, because that is the other shape a caller holds.
+  function _dispatchConnect(backendPairs) {
+    if (root._linkPending) return "a graph write is already in flight"
+    if (!Array.isArray(backendPairs) || backendPairs.length === 0) return "nothing to run"
+    root.graphError = ""
+    root._linkPending = true
+    const id = AudioSettings.backend.request("connectPorts", { pairs: backendPairs, owner: "graph" },
+      function(result) {
+        root._linkPending = false
+        const failed = result !== null && result !== undefined ? Number(result.failed ?? 0) : 0
+        if (failed > 0 && Array.isArray(result.failures) && result.failures.length > 0)
+          root.graphError = result.failures.join("; ")
+        root._finishQueue(failed === 0)
+      }, function(error) {
+        root._linkPending = false
+        root.graphError = String(error !== null && error !== undefined && error.message
+          ? error.message : "connect failed")
+        root._finishQueue(false)
+      })
+    if (id === 0) {
+      root._linkPending = false
+      root.graphError = "backend unavailable"
+      root._finishQueue(false)
+      return root.graphError
+    }
+    return true
+  }
+
+  // Remove one link group, by the backend references of its link ids. A bare
+  // array of ids is accepted too, because that is the other shape a caller
+  // holds. One backend request removes the whole group: a stereo connection
+  // goes as its link objects rather than leaving one channel open.
   function disconnectLink(target) {
     const ids = root._idsOf(target)
     if (ids.length === 0) return "no link id to remove"
-    const steps = Graph.disconnectSteps(ids)
-    if (steps.length === 0) return "no link id to remove"
-    return root._dispatch(steps)
+    const refs = []
+    for (let i = 0; i < ids.length; i++) {
+      const ref = String(root._linkRefById[String(ids[i])] ?? "")
+      if (ref !== "") refs.push(ref)
+    }
+    if (refs.length === 0) return "no link id to remove"
+    if (root._linkPending) return "a graph write is already in flight"
+    root.graphError = ""
+    root._linkPending = true
+    const id = AudioSettings.backend.request("disconnectLinks", { links: refs },
+      function() {
+        root._linkPending = false
+        root._finishQueue(true)
+      }, function(error) {
+        root._linkPending = false
+        root.graphError = String(error !== null && error !== undefined && error.message
+          ? error.message : "disconnect failed")
+        root._finishQueue(false)
+      })
+    if (id === 0) {
+      root._linkPending = false
+      root.graphError = "backend unavailable"
+      root._finishQueue(false)
+      return root.graphError
+    }
+    return true
   }
 
-  // Reroute: disconnect and connect as ONE queue, so the two halves cannot
+  // Reroute: disconnect and connect as one sequence, so the two halves cannot
   // interleave with another action and the connect is never attempted over a
   // cut that failed. The cut is first, because a reroute that added the new
   // link and failed to remove the old one has left the graph with both.
@@ -1226,9 +1101,41 @@ Item {
     if (ids.length === 0) return "no link id to remove"
     const plan = root.planConnect(sourceNode, targetNode)
     if (typeof plan === "string") return plan
-    const steps = Graph.disconnectSteps(ids).concat(Graph.connectSteps(plan.pairs))
-    if (steps.length === 0) return "nothing to run"
-    return root._dispatch(steps)
+    const refs = []
+    for (let i = 0; i < ids.length; i++) {
+      const ref = String(root._linkRefById[String(ids[i])] ?? "")
+      if (ref !== "") refs.push(ref)
+    }
+    if (refs.length === 0) return "no link id to remove"
+    if (root._linkPending) return "a graph write is already in flight"
+    root.graphError = ""
+    root._linkPending = true
+    AudioSettings.backend.request("disconnectLinks", { links: refs }, function() {
+      const id = AudioSettings.backend.request("connectPorts", { pairs: plan._backendPairs, owner: "graph" },
+        function(result) {
+          root._linkPending = false
+          const failed = result !== null && result !== undefined ? Number(result.failed ?? 0) : 0
+          if (failed > 0 && Array.isArray(result.failures) && result.failures.length > 0)
+            root.graphError = result.failures.join("; ")
+          root._finishQueue(failed === 0)
+        }, function(error) {
+          root._linkPending = false
+          root.graphError = String(error !== null && error !== undefined && error.message
+            ? error.message : "reroute failed")
+          root._finishQueue(false)
+        })
+      if (id === 0) {
+        root._linkPending = false
+        root.graphError = "backend unavailable"
+        root._finishQueue(false)
+      }
+    }, function(error) {
+      root._linkPending = false
+      root.graphError = String(error !== null && error !== undefined && error.message
+        ? error.message : "reroute failed")
+      root._finishQueue(false)
+    })
+    return true
   }
 
   function _idsOf(target) {
@@ -1242,7 +1149,7 @@ Item {
   // own node list. Null rather than the first node that happens to be present:
   // a reroute whose source the canvas cannot name is refused rather than
   // guessed, and a guess here would cut the wrong link's worth of channels and
-  // then connect the pair somewhere else.
+  // connect the pair somewhere else.
   function _sourceOf(target) {
     if (target === null || target === undefined) return null
     const key = String(target.sourceKey || "")
@@ -1256,219 +1163,98 @@ Item {
 
   // --- the monitor ---
   //
-  // Persistent default-device loopback is owned by services/audio/Audio.qml;
-  // this app-local monitor remains tied to its row and controller lifetime.
-  // "Hear my voice" on an input device: this device's own audio routed into the
-  // output so the user can hear the microphone. It is a graph link, not a route
-  // - `pactl` has no verb for it - so it is written the way the canvas writes:
-  // `pw-link <source> <target>` makes one and `pw-link -d <the same two names>`
-  // takes it away, which is the whole reason the removal needs no link id -
-  // pw-link cuts a pair by name, and the pair this route owns is the one the
-  // plan built.
+  // "Hear my voice": the input device's capture ports routed into the output
+  // device's playback ports. It is a graph link, not a route, and the backend
+  // owns it end to end: pairing, creation, and an explicit ownership record
+  // for exactly the links this route made. This controller keeps only the
+  // toggle state the row reads and the refusal the row prints; the route does
+  // not outlive the control that offers it (window close, tab change away from
+  // Devices, controller destruction), and every teardown path here asks the
+  // backend to remove its own monitor links - by recorded link identity in
+  // the backend, never by re-deriving a plan against a graph that has moved.
   //
-  // THE DIRECTION, which is the opposite of the one a reader reaches for
-  // first. The route is the input device's CAPTURE outputs into the sink's
-  // PLAYBACK inputs, paired by channel suffix through Graph.pairPorts. The
-  // obvious alternative - the sink's MONITOR outputs into the device's PLAYBACK
-  // inputs - cannot be composed on this machine at all: a source node in
-  // PipeWire is read-only, so the ALSA microphone carries `capture_*` outputs
-  // and no input port whatsoever (`pw-link -i` prints no line for it,
-  // `pw-cli info 53` reports `input ports: 0/0`), so the plan refused every
-  // click with "has no playback ports to hear it on" and no link was ever
-  // attempted. That is not a device that cannot be monitored; it is a direction
-  // the graph does not carry. This direction needs the device to have outputs
-  // and the sink to have inputs, which is true of every capture device and
-  // every sink, and it is what wiremix's own Monitor writes. The two port maps
-  // are read accordingly - see planMonitor - and
-  // MixerModel.captureOutputs records the same reasoning at the selector, so a
-  // reader who starts here is stopped at the second file too. Do not restore
-  // `monitor_` on the source side: it reads correctly and refuses forever.
-  //
-  // The sink is NOT the default output verbatim. A default output can be a
-  // Parametric EQ sink inside a `filter-chain-*` group, and "hear my voice"
-  // through a filter leg is not hearing my voice - it is hearing whatever the
-  // graph happens to play. MixerModel.resolveMonitorSink is the rule and skips
-  // virtual/filter sinks for the hardware behind them;
-  // it degrades to the default when there is no hardware to prefer and refuses
-  // only when the graph has no output sink at all.
-  //
-  // THE RULE THIS SECTION EXISTS TO KEEP, shared with the three graph writes
-  // above: nothing here runs unless the user asked for that exact pair, and the
-  // route does not outlive the control that offers it. The toggle is off by
-  // construction, and the route is torn down the moment the control is not on
-  // screen - the window closing, the tab moving off the devices tab, or the
-  // controller being released. The state is cleared the moment a removal is ASKED
-  // FOR rather than when it lands, because a toggle that still reads "on" while
-  // the route is on its way out is worse than no toggle at all.
-  readonly property string monitorOwner: "audioSettings:monitor"
-
-  // The device being monitored, "" for none. The whole of the toggle's state,
-  // and per-device rather than a flag on the window: two microphones may be on
-  // the devices tab at once and each row answers for itself.
+  // The direction is the capture device's `capture_*` outputs into the sink's
+  // `playback_*` inputs (see planMonitor for the full reasoning, including why
+  // the sink-monitor direction cannot be composed on a capture-only device).
+  // The sink is resolved by the existing hardware-preference rule, and that
+  // node is handed to the backend by reference; the backend re-validates both
+  // ends against its live graph before linking anything.
   property string monitorKey: ""
-
-  // The sink the live monitor points at, by name, for the row's accessible
-  // description. Cleared with the route: a note naming a sink that is no longer
-  // being listened to is a lie about the graph.
   property string monitorSinkName: ""
-
-  // The port pairs the live monitor is made of, as `[{ source, input }]` with
-  // both halves `node:port` strings, or [] when nothing is owed. This is the
-  // whole of what a removal needs, and emptying it IS the idempotence: a second
-  // teardown path finds nothing owed and writes nothing.
-  //
-  // Teardown cuts the RECORDED pairs and never re-derives the plan, and that is
-  // the rule it rests on. A plan re-derived at teardown would be composed
-  // against a graph that has since moved - another stream, a different default
-  // sink, a device gone - and would cut whatever that plan happens to name now,
-  // which is not the route the user turned on. On the window close there is no
-  // longer a graph to re-derive against at all.
+  // The port pairs the live monitor was made of, kept only as a record of what
+  // the toggle claimed; teardown itself is by backend ownership, so this is
+  // never used to compose a removal.
   property var monitorPairs: []
-
-  // Whether a removal is owed and has not finished. It keeps the paths from
-  // dispatching two removals over one route - the window closing right after a
-  // tab change, which is exactly the pair of paths that arrive together.
   property bool monitorRemoving: false
-
-  // The last refusal this route reported, cleared when a new attempt starts.
-  // One field for the whole controller rather than one per device, for the
-  // reason `profileError` is: this is a refused WRITE, and printing it on every
-  // input row would repeat one complaint beside four microphones.
   property string monitorNote: ""
-
-  // Which of the two refusals this note is: `Model.MONITOR_UNAVAILABLE`,
-  // `Model.MONITOR_FAILED`, or "" when there is no note. "This microphone
-  // exposes no capture ports" and "the shell was busy" reach the row as one
-  // string, and a row that paints the string without this cannot tell the user
-  // which half of it they can act on.
   property string monitorBlocked: ""
-
-  // The device the note belongs to, "" for none. The note is the controller's
-  // and the reason is the row's - the same split `profileError` makes against
-  // `row._attempted`: four microphones and one refusal is one line on one row,
-  // not the same complaint under four controls.
   property string monitorNoteKey: ""
 
-  // Publish a refusal: its text, which of the two kinds it is, and the row it
-  // belongs to. One function so that no path can set the text and leave the
-  // class behind, which would paint a fact about the hardware as a fault.
   function _note(note, blocked, deviceKey) {
     root.monitorNote = String(note === undefined || note === null ? "" : note)
-    root.monitorBlocked = String(blocked === undefined || blocked === null
-      ? "" : blocked)
-    root.monitorNoteKey = String(deviceKey === undefined || deviceKey === null
-      ? "" : deviceKey)
+    root.monitorBlocked = String(blocked === undefined || blocked === null ? "" : blocked)
+    root.monitorNoteKey = String(deviceKey === undefined || deviceKey === null ? "" : deviceKey)
   }
 
-  // Take a refusal down. Called by every path that lands one: a refusal that
-  // outlives the click that produced it is a line describing a route state the
-  // user has already moved past.
   function _clearNote() {
     root.monitorNote = ""
     root.monitorBlocked = ""
     root.monitorNoteKey = ""
   }
 
-  // Whether this device is the one being monitored.
   function monitorOn(deviceKey) {
     const key = String(deviceKey === null || deviceKey === undefined ? "" : deviceKey)
     if (key === "") return false
     return root.monitorKey === key && !root.monitorRemoving
   }
 
-  // The sink a monitor would be pointed at right now, or null. A node object
-  // rather than a name because the plan needs its ports, and its own name is one
-  // read off it.
   function monitorSink() {
     return Model.resolveMonitorSink(Core.PipeWireState.sink, root.outputDevices)
   }
 
-  // A refusal the plan cannot write past, as `{ note, blocked }`. An object
-  // rather than a bare string because the row paints the text and needs the
-  // class beside it, and a class cannot be parsed back out of a sentence.
   function _refuse(note, blocked) {
     return { note: note, blocked: blocked }
   }
 
-  // What a monitor of this device WOULD write, with no child in it. A refusal
-  // object when it cannot be composed, and otherwise the plan the toggle
-  // commits: the pairs, the lines, the refusals and the two node identities.
-  // Every refusal is named, and a refusal writes NOTHING - a plan that cannot be
-  // composed half way is the outcome the pairing exists to prevent.
-  //
-  // WHICH MAP HOLDS WHICH DIRECTION, since reading either of them the other way
-  // round is the mistake this plan has already made once. `_outputPorts` is the
-  // `pw-link -o` parse, so the device's `capture_*` records are in THAT one -
-  // they are the microphone's outputs, a source node having no input port at
-  // all - while `_inputPorts` is the `pw-link -i` parse, so the sink's
-  // `playback_*` records are in the OTHER. Each map is asked about the direction
-  // it was collected for and about nothing else.
+  // What a monitor of this device WOULD refuse, checked locally against the
+  // backend's port maps before anything is sent: only the refusal shapes the
+  // row already prints (wrong kind, no ports, no pairing). The execution -
+  // pairing by channel metadata and link creation - is the backend's, and a
+  // plan that passes here can still be refused there; that refusal is
+  // reported through the same note.
   function planMonitor(deviceNode) {
-    if (deviceNode === null || deviceNode === undefined) {
+    if (deviceNode === null || deviceNode === undefined)
       return root._refuse("no input device", Model.MONITOR_FAILED)
-    }
-    if (Model.classify(deviceNode) !== "inputDevice") {
+    if (Model.classify(deviceNode) !== "inputDevice")
       return root._refuse("only an input device can be monitored", Model.MONITOR_FAILED)
-    }
     const deviceKey = Model.nodeKey(deviceNode)
-    if (deviceKey === "") {
-      return root._refuse("the device has no PipeWire id", Model.MONITOR_FAILED)
-    }
+    if (deviceKey === "") return root._refuse("the device has no PipeWire id", Model.MONITOR_FAILED)
     if (!root.portsReady) return root._refuse("ports not read yet", Model.MONITOR_FAILED)
     const sink = root.monitorSink()
-    if (sink === null) {
+    if (sink === null)
       return root._refuse("no output device to monitor into", Model.MONITOR_UNAVAILABLE)
-    }
     const sinkKey = Model.nodeKey(sink)
-    if (sinkKey === "") {
-      return root._refuse("the output device has no PipeWire id", Model.MONITOR_FAILED)
-    }
+    if (sinkKey === "") return root._refuse("the output device has no PipeWire id", Model.MONITOR_FAILED)
     const sinkName = Model.nodeName(sink)
     const deviceName = Model.nodeName(deviceNode)
-    if (sinkName === "" || deviceName === "") {
+    if (sinkName === "" || deviceName === "")
       return root._refuse("a node has no name to match ports by", Model.MONITOR_FAILED)
-    }
     const outs = Model.captureOutputs(root._outputPorts, deviceName)
     const ins = Model.playbackInputs(root._inputPorts, sinkName)
-    // Both of these are facts about the graph rather than faults: the click was
-    // read, the plan was composed as far as the hardware allows, and no port
-    // exists for the rest of the route. Reported as `failed` they would tell
-    // the user to try again against a graph that answers identically.
-    if (outs.length === 0) {
-      return root._refuse(deviceName + " has no capture ports to hear it from",
-        Model.MONITOR_UNAVAILABLE)
-    }
-    if (ins.length === 0) {
-      return root._refuse(sinkName + " has no playback ports to play it on",
-        Model.MONITOR_UNAVAILABLE)
-    }
+    if (outs.length === 0)
+      return root._refuse(deviceName + " has no capture ports to hear it from", Model.MONITOR_UNAVAILABLE)
+    if (ins.length === 0)
+      return root._refuse(sinkName + " has no playback ports to play it on", Model.MONITOR_UNAVAILABLE)
     const pairing = Graph.pairPorts(outs, ins)
     const lines = []
-    for (let i = 0; i < pairing.pairs.length; i++) {
-      lines.push(Graph.portPath(pairing.pairs[i].output) + " -> "
-        + Graph.portPath(pairing.pairs[i].input))
-    }
+    for (let i = 0; i < pairing.pairs.length; i++)
+      lines.push(Graph.portPath(pairing.pairs[i].output) + " -> " + Graph.portPath(pairing.pairs[i].input))
     const refusals = []
-    for (let i = 0; i < pairing.refused.length; i++) {
+    for (let i = 0; i < pairing.refused.length; i++)
       refusals.push(Graph.refusalText(pairing.refused[i]))
-    }
-    if (pairing.pairs.length === 0) {
+    if (pairing.pairs.length === 0)
       return root._refuse(refusals.length === 0 ? "no port pair to make" : refusals.join("; "),
-        Model.MONITOR_UNAVAILABLE)
-    }
-    // The pattern check, over the WHOLE plan rather than one pair of it: pw-link
-    // matches both of its port arguments as globs, and half a monitor is the
-    // outcome this directory refuses everywhere else. The direction the two
-    // names travel in does not change that - they are the same two glob
-    // patterns whichever end is the source. The refusal is returned rather than
-    // published here: this function decides what a monitor WOULD write and
-    // touches no state of its own.
-    for (let i = 0; i < pairing.pairs.length; i++) {
-      const out = Graph.portPath(pairing.pairs[i].output)
-      const input = Graph.portPath(pairing.pairs[i].input)
-      if (Model.monitorNameSafe(out) && Model.monitorNameSafe(input)) continue
-      return root._refuse(out + " is not a safe pw-link argument", Model.MONITOR_UNAVAILABLE)
-    }
+                          Model.MONITOR_UNAVAILABLE)
     return {
       pairs: pairing.pairs,
       lines: lines,
@@ -1480,12 +1266,11 @@ Item {
     }
   }
 
-  // The toggle's one verb: on if it is off, off if it is on, and a refusal
-  // rather than a state change when neither can be done.
-  //
-  // The state is published from the queue's completion and NOT here. A refused
-  // `pw-link` that still lit the toggle would be a row claiming a route that is
-  // not there, which is the one state this control must never be in.
+  // The toggle's one verb. State is published from the backend's answer, not
+  // optimistically: a refused monitor that still lit the toggle would be a
+  // row claiming a route that is not there - the one state this control must
+  // never be in. Partial creation failure is rolled back in the backend, so
+  // a refused toggle never leaves a half route behind.
   function toggleMonitor(deviceNode) {
     if (root.monitorOn(Model.nodeKey(deviceNode))) return root.clearMonitor()
     const plan = root.planMonitor(deviceNode)
@@ -1493,122 +1278,80 @@ Item {
       root._note(plan.note, plan.blocked, Model.nodeKey(deviceNode))
       return false
     }
-    root._clearNote()
-    const sent = root._dispatch(Graph.connectSteps(plan.pairs),
-      ok => root._afterMonitor(plan, ok))
-    if (typeof sent === "string") {
-      root._note(sent, Model.MONITOR_FAILED, plan.deviceKey)
+    const deviceRef = root.backendRefOfNode(deviceNode)
+    const sink = root.monitorSink()
+    const sinkRef = sink !== null ? root.backendRefOfNode(sink) : ""
+    if (deviceRef === "" || sinkRef === "") {
+      root._note("no native reference for this device", Model.MONITOR_FAILED, plan.deviceKey)
       return false
     }
-    return true
-  }
-
-  // A plan's pairs as the `{ source, input }` strings the teardown paths cut
-  // by. Both halves are `node:port` paths and stay separate argv elements the
-  // whole way down, so nothing here is ever a string a shell could read: a node
-  // name is client-supplied text.
-  function _owedOf(plan) {
-    const pairs = []
-    for (let i = 0; i < plan.pairs.length; i++) {
-      pairs.push({
-        source: Graph.portPath(plan.pairs[i].output),
-        input: Graph.portPath(plan.pairs[i].input)
-      })
-    }
-    return pairs
-  }
-
-  function _afterMonitor(plan, ok) {
-    if (!ok) {
-      root._note("pw-link refused the monitor", Model.MONITOR_FAILED, plan.deviceKey)
-      root.monitorPairs = []
-      // EVERY PAIR GOES OR NONE DOES. The queue stops at the first failure, so a
-      // stereo route whose left channel linked and whose right one did not is a
-      // live half route, and `monitorPairs` is the only record of what this
-      // route is - dropping it there would orphan the other channel for the rest
-      // of the session. The plan's own pairs are cut, one child each, through
-      // the same stop-at-first-failure queue. A cut of a pair that was never
-      // made answers "No such file or directory" and changes nothing, which is
-      // the cheap price of a route that is never left half open.
-      root._dispatch(Model.monitorDisconnectSteps(root._owedOf(plan)))
-      return
-    }
     root._clearNote()
-    root.monitorKey = plan.deviceKey
-    root.monitorSinkName = plan.sinkName
-    root.monitorPairs = root._owedOf(plan)
-    root.monitorRemoving = false
-  }
-
-  // Tear the monitor down, from any path. Idempotent by emptying `monitorPairs`
-  // first: a path that arrives when nothing is owed returns false and writes
-  // nothing, which is what lets a row, a tab change, the window's close and the
-  // controller's own destruction all call this without any of them knowing
-  // whether another already ran.
-  //
-  // The state goes BEFORE the write is queued, and that order is the whole point
-  // of the function: a toggle reading "on" while the route is being taken away
-  // is the state the user must never be left in, and the removal itself is a
-  // child that may take a moment to land.
-  function clearMonitor() {
-    const pairs = root.monitorPairs
-    root.monitorPairs = []
-    root.monitorKey = ""
-    root.monitorSinkName = ""
-    if (root.monitorRemoving) return false
-    if (!Array.isArray(pairs) || pairs.length === 0) return false
-    const steps = Model.monitorDisconnectSteps(pairs)
-    if (steps.length === 0) return false
     root.monitorRemoving = true
-    const sent = root._dispatch(steps, ok => {
+    const id = AudioSettings.backend.request("monitorStart", { deviceRef: deviceRef, sinkRef: sinkRef },
+      function(result) {
+        root.monitorRemoving = false
+        root.monitorKey = plan.deviceKey
+        root.monitorSinkName = result !== null && result !== undefined && result.sinkName
+          ? String(result.sinkName) : plan.sinkName
+        const pairs = []
+        for (let i = 0; i < plan.pairs.length; i++)
+          pairs.push({ source: Graph.portPath(plan.pairs[i].output), input: Graph.portPath(plan.pairs[i].input) })
+        root.monitorPairs = pairs
+        root._clearNote()
+      }, function(error) {
+        root.monitorRemoving = false
+        const blocked = error !== null && error !== undefined && error.code === "unavailable"
+          ? Model.MONITOR_UNAVAILABLE : Model.MONITOR_FAILED
+        root._note(String(error !== null && error !== undefined && error.message
+          ? error.message : "the monitor did not start"), blocked, plan.deviceKey)
+      })
+    if (id === 0) {
       root.monitorRemoving = false
-      // A refused removal leaves the route on the graph, so the note outlives the
-      // toggle going off and says so. A removal that landed clears whatever the
-      // last create said: the note belongs to a click, and a later toggle that
-      // worked must not leave the earlier refusal standing above a route that is
-      // behaving exactly as asked.
-      if (ok) root._clearNote()
-      else {
-        root._note("pw-link refused to remove the monitor", Model.MONITOR_FAILED,
-          root.monitorNoteKey)
-      }
-    })
-    if (typeof sent === "string") {
-      // The queue was busy, so the removal did not go out. The pairs go back:
-      // dropping them here would leave the route on the graph with nothing left
-      // that knows it exists, and the backstop below is then the only thing
-      // that could still take it away.
-      root.monitorPairs = pairs
-      root.monitorRemoving = false
-      root._note(sent, Model.MONITOR_FAILED, root.monitorNoteKey)
+      root._note("backend unavailable", Model.MONITOR_FAILED, plan.deviceKey)
       return false
     }
     return true
   }
 
-  // The last teardown path, and the one that cannot use the queue: by the time
-  // this runs the object that walks a sequential queue is being destroyed, so
-  // there is nothing left to order the steps with. Each owed pair goes out as
-  // its own child instead, and the monitor owner is deliberately NOT cancelled
-  // by the destruction handler - a `pw-link -d` that outlives its controller is
-  // a removal that still lands, and a teardown is the one write whose failure
-  // mode is silence rather than a surprise. Every other path has emptied
-  // `monitorPairs` before this runs, so what is left here is exactly a removal
-  // that never went out.
-  function _backstopMonitor() {
-    const pairs = root.monitorPairs
-    root.monitorPairs = []
+  // Tear the monitor down, from any path. Idempotent: the state is cleared
+  // the moment removal is asked for (a toggle reading "on" while the route
+  // is on its way out is worse than no toggle), and the backend removes
+  // exactly the links it recorded for this route.
+  function clearMonitor() {
+    if (root.monitorKey === "" && root.monitorPairs.length === 0) return false
+    if (root.monitorRemoving) return false
     root.monitorKey = ""
     root.monitorSinkName = ""
-    root.monitorRemoving = false
-    if (!Array.isArray(pairs) || pairs.length === 0) return false
-    const steps = Model.monitorDisconnectSteps(pairs)
-    for (let i = 0; i < steps.length; i++) {
-      Exec.runJob(steps[i].argv, root.monitorOwner, {
-        timeoutMs: root.linkTimeoutMs,
-        maxAttempts: 1
+    root.monitorPairs = []
+    root.monitorRemoving = true
+    const id = AudioSettings.backend.request("monitorStop", {},
+      function() {
+        root.monitorRemoving = false
+        root._clearNote()
+      }, function(error) {
+        root.monitorRemoving = false
+        root._note(String(error !== null && error !== undefined && error.message
+          ? error.message : "could not remove the monitor"), Model.MONITOR_FAILED, root.monitorNoteKey)
       })
+    if (id === 0) {
+      root.monitorRemoving = false
+      root._note("backend unavailable", Model.MONITOR_FAILED, root.monitorNoteKey)
+      return false
     }
+    return true
+  }
+
+  // The last teardown path. The backend is owned by the facade and outlives
+  // this controller, so the removal request still lands: it asks the backend
+  // to destroy its monitor-owned links by identity, which is both safe
+  // against a moved graph and independent of anything this controller holds.
+  function _backstopMonitor() {
+    if (root.monitorKey === "" && root.monitorPairs.length === 0) return false
+    root.monitorKey = ""
+    root.monitorSinkName = ""
+    root.monitorPairs = []
+    root.monitorRemoving = false
+    AudioSettings.backend.request("monitorStop", {}, function() {}, function() {})
     return true
   }
 
@@ -1619,24 +1362,16 @@ Item {
   readonly property bool wanted: AudioSettings.visible
 
   Component.onCompleted: {
-    // One Component.onCompleted in this object, so the two construction steps
-    // that can fail share it. A throw here would leave the facade holding a
-    // controller that never worked, so it is turned into startupError instead
-    // of propagating: a Loader cannot raise a construction error to its
-    // caller.
+    // One Component.onCompleted in this object, so the steps that can fail
+    // share it. A throw here is turned into startupError instead of
+    // propagating: a Loader cannot raise a construction error to its caller.
     try {
       // The node-set observation FIRST: every volume read in this app is
       // invalid without it, and a row that opened before it would draw a
       // dead level for a frame.
       root._nodeSet = AudioNodes.observeSet("audioSettings")
-      root.refreshRouting()
-      root.refreshConfiguration()
-      // The port enumeration is not seeded from a subscription, because there
-      // is none to seed from: a node's port names come from `pw-link` and
-      // nothing on the graph announces a change to them. One read at
-      // construction is what puts ports on the first frame rather than after
-      // the user has clicked a card and been told there are none.
-      root.refreshPorts()
+      AudioSettings.ensureBackend()
+      root._requestSnapshot()
       // The node set is already published by the time a controller is
       // demanded, so nothing would arrive to trigger the first rebuild: the
       // four lists are seeded here instead, deferred for the same reason
@@ -1646,51 +1381,18 @@ Item {
       root._scheduleLinks()
     } catch (ignored) {
       root.startupError = "startup"
-      root.routingError = "pactl list failed"
+      root.routingError = "backend unavailable"
     }
   }
 
   Component.onDestruction: {
-    // Every subscription this controller holds is dropped here, in one place:
-    // the node-set observation, the pending row and link rebuilds, and the
-    // children the routing and configuration calls started. A second
-    // destruction handler elsewhere in the object is the same teardown split
-    // in two, and the first one to be missed is the one that leaks.
-    //
-    // The monitor's backstop goes FIRST, before any cancellation: a route the
-    // user asked for is still on the graph at this point, and everything below
-    // is about stopping this controller's work rather than undoing it.
+    // The monitor's backstop goes FIRST: a route the user asked for is still
+    // on the graph at this point, and everything below is about stopping
+    // this controller's work rather than undoing it. The backend (owned by
+    // the facade) removes its recorded monitor links.
     root._backstopMonitor()
-    routeTimer.stop()
-    configTimer.stop()
-    // APP-3: cancel the next-turn refresh hops too. Child destruction would
-    // stop them anyway; stopping them here keeps every deferred path named in
-    // the one place that owns all teardown.
-    routingRefreshTimer.stop()
-    configRefreshTimer.stop()
-    portsRefreshTimer.stop()
     rowsTimer.stop()
     linksTimer.stop()
-    // cancelOwner covers the routing refresh, the move, the card read, the
-    // profile write, the two port reads and the graph writes: six owners, one
-    // call each, and a child that outlives its owner's teardown is a fork the
-    // shell cannot account for. The graph owner matters most of the six: a
-    // `pw-link` left running behind a closing window is a write to the user's
-    // audio that nothing on screen is there to answer for.
-    //
-    // `monitorOwner` is NOT in that list, and that is the one exception with a
-    // reason: the children it owns are the monitor's REMOVALS, dispatched by
-    // _backstopMonitor() two lines above from a controller that is already
-    // leaving. Cancelling them would leave the route on the graph with nothing
-    // left to take it away, which is the one outcome this path exists to
-    // prevent; the registry outlives the controller and disposes each job as it
-    // settles.
-    ProcessRegistry.cancelOwner(root.routeOwner)
-    ProcessRegistry.cancelOwner(root.moveOwner)
-    ProcessRegistry.cancelOwner(root.configOwner)
-    ProcessRegistry.cancelOwner(root.profileOwner)
-    ProcessRegistry.cancelOwner(root.portOwner)
-    ProcessRegistry.cancelOwner(root.linkOwner)
     if (root._nodeSet !== null) {
       AudioNodes.release(root._nodeSet)
       root._nodeSet = null
@@ -1698,31 +1400,18 @@ Item {
   }
 
   onWantedChanged: {
-    // The routing map and the card map are refreshed on the open, not on every
-    // frame, and the slow timer only runs while the window is up: a closed
-    // window pays nothing, and a stream or a card that appeared while the
-    // window was closed is picked up by the open. The card map has no slow
-    // timer because a profile list does not change under a window that is
-    // idle - a profile write re-reads it, and that is the only thing that
-    // moves it. The port enumeration joins them on the open: a node that was
-    // created while the window was shut brings its ports with it, and a canvas
-    // that listed it with none is a canvas that refuses to connect it.
-    //
-    // The monitor is torn down on the way DOWN and not on the way up: the
-    // window closing is one of the three paths that must stop the route, and it
-    // is the earliest of them - the controller itself is still alive for the
-    // facade's whole close settle, so this is where a full sequential removal
-    // runs rather than the destruction backstop.
+    // The backend snapshot is re-read on the open (a device that arrived
+    // while the window was shut is picked up by the open, and the event
+    // stream covers everything after it). The monitor is torn down on the
+    // way DOWN: the window closing is the earliest of the paths that must
+    // stop the route, and the controller is still alive for the facade's
+    // whole close settle, so the removal runs normally rather than through
+    // the destruction backstop.
     if (!root.wanted) {
-      routeTimer.stop()
-      configTimer.stop()
       root.clearMonitor()
       return
     }
-    root.refreshRouting()
-    root.refreshConfiguration()
-    root.refreshPorts()
-    routeTimer.restart()
+    root._requestSnapshot()
   }
 
   Loader {

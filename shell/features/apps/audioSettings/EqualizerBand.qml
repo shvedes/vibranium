@@ -93,7 +93,7 @@ Item {
     // Same shared OutCubic Glide, just the fast clock: a click has already
     // landed under the pointer, and the drag retargets this tween on each
     // position event so the fill slides with the gesture instead of stepping.
-    Glide { duration: Ui.fastMs }
+    Glide { ms: Ui.fastMs }
   }
   // Both edges of the fill are rounded to whole pixels BEFORE the rectangle is
   // sized. Rounding the y and the HEIGHT independently let the 0 dB end drift

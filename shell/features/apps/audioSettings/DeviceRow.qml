@@ -242,7 +242,7 @@ Item {
     ? "shell.volume.micAllowAboveHundred" : "shell.volume.allowAboveHundred"
 
   // The streams the graph routes through this device, in its own order. The
-  // projection is the authority rather than a second `pactl list`: it is the
+  // projection is the authority rather than a second the backend snapshot: it is the
   // graph's own link list projected once for the whole device set, and it
   // answers "what is routed through here" in the same tick the answer changes.
   readonly property var attached: Model.attachedStreams(
@@ -280,7 +280,7 @@ Item {
   // --- the configuration half ---
   //
   // `deviceProfiles` is the card's own answer: the profile list is CARD data
-  // (`pactl list cards`), and a node reaches its card through the properties on
+  // (the backend's card enumeration), and a node reaches its card through the properties on
   // the node rather than through index order. `readable: false` is not an empty
   // picker, it is the absence of one - an index of 0 against a list nobody has
   // read is not the disable profile - so the chip is disabled, and a control
@@ -541,16 +541,23 @@ Item {
   height: col.implicitHeight
 
   function setVolume(v) {
+    if (row.controller !== null && row.controller.setNodeVolume(row.node, v, row.maximum)) return
     Model.applyVolume(row.audio, v, row.maximum)
   }
 
   function toggleMute() {
     if (row.audio === null) return
+    if (row.controller !== null && row.controller.setNodeMuted(row.node, !row.audio.muted)) return
     row.audio.muted = !row.audio.muted
   }
 
   function setDefault() {
     if (row.node === null || row.node === undefined) return
+    // Through the controller when it has a live backend reference for this
+    // device, so the equalizer follows a mixer default exactly as it follows
+    // the bar island's. The shared-service write is the fallback for a row
+    // with no controller behind it.
+    if (row.controller !== null && row.controller.setDefaultDevice(row.node, !row.input)) return
     if (row.input) Core.PipeWireState.setDefaultSource(row.node)
     else Core.Audio.setDefaultSink(row.node)
   }
@@ -1134,6 +1141,9 @@ Item {
           anchors.rightMargin: Ui.s / 2
           anchors.verticalCenter: parent.verticalCenter
           level: 5
+          // A chip: optically centred against its caret/icon neighbours,
+          // as this label was under ScrollLabel's former default.
+          opticalCenter: true
           text: row.profileChipText
           // The marquee runs under the pointer only: a chip at rest is a
           // label, and a name scrolling where nothing is pointing at it is
@@ -1208,7 +1218,7 @@ Item {
         // There is NO WheelHandler on the chip. A wheel over it is not a claim
         // on the gesture, it is a scroll of the body the chip is a child of, and
         // an item that catches a wheel to walk its candidates is a control that
-        // writes a `wpctl` profile change per notch of a fling.
+        // writes a the backend profile change per notch of a fling.
         activeFocusOnTab: row.profilesReadable
         Keys.onPressed: function(event) {
           if (!row.profilesReadable) return
@@ -1238,7 +1248,7 @@ Item {
     // window with three devices in it.
 
     // The refused write, and only that. It is on the row rather than in
-    // the header because it is this device's answer: a `wpctl` the daemon turned
+    // the header because it is this device's answer: a the backend the daemon turned
     // down belongs beside the chip that asked for it, and a click that appears
     // to have done nothing needs saying so where the click was.
     Title {

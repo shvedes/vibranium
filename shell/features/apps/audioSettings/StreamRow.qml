@@ -26,7 +26,7 @@ import "../../../common/ui/PickerChipKeys.js" as PickerChipKeys
 // The stream's own volume and mute are native reads and writes, exactly like a
 // device's. Routing is the one thing this app cannot do natively:
 // Quickshell 0.3.1's `Quickshell.Services.Pipewire` exposes no link creation,
-// so a move is a `pactl move-sink-input` (playback) or `pactl
+// so a move is a a backend route (playback) or `the backend
 // move-source-output` (capture) child whose two numbers are PULSE indices
 // rather than PipeWire ids. This row never builds that argv: it says which
 // device the user picked and the controller owns the map and the child.
@@ -36,7 +36,7 @@ import "../../../common/ui/PickerChipKeys.js" as PickerChipKeys
 // (nothing to move it TO) and a stream the routing map cannot address (no
 // index to move it FROM, which is what a filter leg or an unregistered virtual
 // stream looks like). Offering a target for the second case would put a
-// `pactl` verb on a node it cannot name. A third case refuses for a moment
+// the backend verb on a node it cannot name. A third case refuses for a moment
 // rather than for a reason: the map is still being read, so there is no index
 // to move from yet, and the chip says so instead of claiming one is missing.
 Item {
@@ -44,7 +44,7 @@ Item {
 
   required property var node
   // true for a capture stream, false for a playback one: it selects both the
-  // device side the picker offers and the `pactl` verb the move uses.
+  // device side the picker offers and the the backend verb the move uses.
   property bool capture: false
   // The devices this stream may be routed to, already filtered to the side
   // that matches `capture`.
@@ -54,10 +54,6 @@ Item {
   // "you are here" dot is keyed on the device and not on a string that two
   // devices can share.
   property var target: null
-  // The controller's routing map. Empty here on purpose: the picker is
-  // disabled when it cannot address this stream, so a row that has no map is
-  // a row that refuses rather than one that guesses.
-  property var pulse: ({})
   // The controller, for the per-channel write below. Null disables the channel
   // block outright rather than rendering controls with nothing behind them.
   property var controller: null
@@ -89,11 +85,11 @@ Item {
   readonly property string nodeKey: Model.nodeKey(row.node)
   readonly property string targetKey: Model.nodeKey(row.target)
 
-  // The routing map's answer for this stream: the Pulse index of its
-  // sink-input (playback) or source-output (capture). -1 means the map cannot
-  // address this node, which is the case the picker reports rather than hides.
-  readonly property int pulseStream: Model.pulseIndex(
-    row.capture ? row.pulse.sourceOutputs : row.pulse.sinkInputs, row.nodeKey)
+  // Whether the backend can address this stream at all: it holds a live
+  // generation-fenced reference for the node. Without one the picker refuses
+  // rather than aiming a route at a guessed identity.
+  readonly property bool routable: row.controller !== null
+    && row.controller.hasBackendRef(row.nodeKey)
 
   // Whether the routing map has been asked about yet. This is what separates
   // "nobody has looked yet" from "the map came back and named no device for this
@@ -115,7 +111,7 @@ Item {
   readonly property string blockedReason: row.nested ? ""
     : (row.candidates.length === 0 ? "no device to route to"
       : (!row.routed ? "reading the routing map"
-        : (row.pulseStream < 0 ? "no Pulse index for this stream" : "")))
+        : (!row.routable ? "no native reference for this stream" : "")))
 
   // Whether the chip is a control at all. A nested row has the device above it,
   // so it offers no device list of its own and its chip has nothing to open -
@@ -272,11 +268,13 @@ Item {
   height: col.implicitHeight
 
   function setVolume(v) {
+    if (row.controller !== null && row.controller.setNodeVolume(row.node, v, row.maximum)) return
     Model.applyVolume(row.audio, v, row.maximum)
   }
 
   function toggleMute() {
     if (row.audio === null) return
+    if (row.controller !== null && row.controller.setNodeMuted(row.node, !row.audio.muted)) return
     row.audio.muted = !row.audio.muted
   }
 
@@ -590,6 +588,9 @@ Item {
           anchors.rightMargin: Ui.s / 2
           anchors.verticalCenter: parent.verticalCenter
           level: 5
+          // A chip: optically centred, as under ScrollLabel's former
+          // default (see DeviceRow's profile chip).
+          opticalCenter: true
           text: row.pickerText
           // The marquee runs under the pointer only: a chip at rest is a
           // label, and a name scrolling where nothing is pointing at it is

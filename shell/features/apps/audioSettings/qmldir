@@ -1,6 +1,7 @@
 module qs.features.apps.audioSettings
 
 singleton AudioSettings 1.0 AudioSettings.qml
+AudioSettingsBackend 1.0 AudioSettingsBackend.qml
 AudioSettingsController 1.0 AudioSettingsController.qml
 AudioSettingsWindow 1.0 AudioSettingsWindow.qml
 EqualizerBand 1.0 EqualizerBand.qml

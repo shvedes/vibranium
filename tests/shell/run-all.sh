@@ -220,7 +220,8 @@ describe() {
   hyprland-editor-cli) printf 'the node CLI over the Hyprland config editor' ;;
   text) printf 'StringUtils, EditUtils, ImageExts' ;;
   collections) printf 'BoundedCache, FrozenFootprint, ZoneGeometry' ;;
-  mixer-model) printf 'MixerModel: node classification, labels, levels, the pactl parser' ;;
+  mixer-model) printf 'MixerModel: node classification, labels, levels, card policy' ;;
+  audio-settings-native) printf 'Audio Settings backend: build, protocol, client wiring, no shell commands' ;;
   window-match) printf 'WindowMatch: notification sender identity to window, three match phases' ;;
   math-calc-color) printf 'FuncLib, CalcLib, ColorMath, ColorLib, UnitLib' ;;
   path-process-runtime) printf 'PathPolicy, CommandSpec' ;;

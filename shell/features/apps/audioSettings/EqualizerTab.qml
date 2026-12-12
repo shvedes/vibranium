@@ -1389,6 +1389,9 @@ Item {
         anchors.rightMargin: Ui.s
         anchors.verticalCenter: parent.verticalCenter
         level: 5
+        // A chip control: optically centred against its icon, as under
+        // ScrollLabel's former default.
+        opticalCenter: true
         text: tab.outputText
         // The marquee runs under the pointer only while the switch is on, and
         // in both output states: with more than one output the name travels
@@ -1492,6 +1495,9 @@ Item {
         anchors.rightMargin: Ui.s / 2
         anchors.verticalCenter: parent.verticalCenter
         level: 5
+        // A chip control: optically centred against its icon, as under
+        // ScrollLabel's former default.
+        opticalCenter: true
         text: tab.presetChipText
         scrolling: presetHover.hovered
         color: tab.presetDirty ? Ui.solid("accent") : Ui.solid("foreground_1")
@@ -2011,6 +2017,21 @@ Item {
         onEscaped: tab.closePresetMenu()
       }
 
+      // Local Flickable, not the shared List: this list is pointer-only
+      // by design and its keyboard route is the search field above, which
+      // owns focus on open and Enter (activateFirstPreset: the first
+      // usable row). A List cursor would need that field to route
+      // Up/Down/Enter to the list while staying focused (forwardNavigation
+      // also traps Tab, which reaches the save-name field below), would
+      // re-seat after every keystroke's model reset (presetResults is a
+      // fresh array per filter character), and would paint a cursor bar
+      // over a surface that has never had one - a second highlight beside
+      // the loaded preset's accent row. Rows also carry favorite/delete
+      // sub-buttons over their click area and variable 28/42px heights
+      // for invalid files, whose mouse click must still explain itself
+      // while keyboard selection must skip them. The ScrollBar below
+      // keeps its manual y for the same nested-column reason either way:
+      // the bar is a sibling of this column, not of the list.
       Flickable {
         id: presetList
 
@@ -2073,6 +2094,9 @@ Item {
                 ScrollLabel {
                   width: parent.width
                   level: 3
+                  // Kept explicit at the former default so flipping
+                  // ScrollLabel's default moves no existing label.
+                  opticalCenter: true
                   text: presetRow.modelData.name
                   color: presetRow.current ? Theme.color("accent")
                     : (presetRow.usable ? Ui.solid("foreground_1")

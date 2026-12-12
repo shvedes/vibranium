@@ -3,7 +3,7 @@
 // The join key between a PipeWire node and everything keyed by it.
 //
 // A node id arrives as a number from the C++ object and as text from the
-// `pw-link`/`pactl` parsers, and both forms name the same node. The graph tab
+// the backend/the backend parsers, and both forms name the same node. The graph tab
 // and the mixer both key their lookups by the decimal string, so the
 // normalization lives here rather than in two functions that must agree for
 // the two views to point at the same stream.

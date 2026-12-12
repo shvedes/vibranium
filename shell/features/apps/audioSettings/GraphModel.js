@@ -16,13 +16,13 @@
 // throw is a warning on stderr and an undefined result on screen.
 //
 // The one thing that cannot be read from QML and has to be parsed out of
-// `pw-link` is here: a node's PORTS (Quickshell 0.3.1's `PwNode` publishes no
+// the backend is here: a node's PORTS (Quickshell 0.3.1's `PwNode` publishes no
 // `ports` property at all). A link's identity comes from `PwLink.id`, which is
-// the global id `pw-link -d` takes.
+// the global id a backend disconnect takes.
 
 // --- ports -------------------------------------------------------------
 //
-// `pw-link -o` and `pw-link -i` print one port per line as
+// the backend's port lists print one port per line as
 // `node.name:port.name`, with a trailing ` (capture)` or ` (playback)` on the
 // ports that are not the ordinary audio direction. Measured on this machine:
 //
@@ -47,7 +47,7 @@ function stripAnnotation(line) {
 
 // One `node:port` line as `{ node, port }`, or null when the line cannot be
 // one: no colon, or an empty half. Null rather than a partial record, because a
-// record with no port name would be offered to `pw-link` as an argument.
+// record with no port name would be offered to the backend as an argument.
 function splitPortLine(line) {
   const raw = stripAnnotation(line)
   const cut = raw.indexOf(":")
@@ -58,24 +58,8 @@ function splitPortLine(line) {
   return { node: node, port: port }
 }
 
-// `pw-link -o` / `pw-link -i` -> `[{ node, port }]`. Blank lines, CRLF endings
-// and lines that are not ports are all skipped rather than turned into a
-// partial record.
-function parsePorts(input) {
-  const out = []
-  if (typeof input !== "string" || input === "") return out
-  const lines = input.split("\n")
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].replace(/\r$/, "").trim()
-    if (line === "") continue
-    const entry = splitPortLine(line)
-    if (entry !== null) out.push(entry)
-  }
-  return out
-}
-
-// The `node:port` spelling `pw-link` takes as an argument, or "" when the
-// record cannot produce one.
+// The `node:port` spelling of a port record, or "" when the record
+// cannot produce one.
 function portPath(entry) {
   if (entry === null || entry === undefined || typeof entry !== "object") return ""
   const node = typeof entry.node === "string" ? entry.node.trim() : ""
@@ -163,8 +147,8 @@ function nodeKeyOf(node) {
   return NodeKey.of(node)
 }
 
-// The link id as a number, or -1. `PwLink.id` is a uint and `pw-link -l -I`
-// prints one as text, and both have to reach `pw-link -d` as the same number.
+// The link id as a number, or -1. `PwLink.id` is a uint and the backend's link list
+// prints one as text, and both have to reach a backend disconnect as the same number.
 function linkIdNumber(value) {
   if (typeof value === "number") {
     if (!isFinite(value) || value < 0) return -1
@@ -196,7 +180,7 @@ function linkIdNumber(value) {
 // because a connect that quietly made half its pairs is a worse outcome than
 // one that made none.
 //
-// Every pairing is one `pw-link` child: a stereo connection is two port pairs
+// Every pairing is one the backend child: a stereo connection is two port pairs
 // and therefore two argv, run one after another rather than in parallel.
 function pairPorts(outputs, inputs) {
   const outs = toRecords(outputs)
@@ -301,70 +285,6 @@ function refusalText(entry) {
   const inp = portPath(entry.input)
   const which = out !== "" ? out : inp
   return which + ": " + String(entry.reason || "no counterpart")
-}
-
-// --- argv --------------------------------------------------------------
-//
-// The two argv this tab composes by hand, as lists. Never a shell string, and
-// never a flag-looking element: a node name is client-supplied text, so an
-// element starting with `-` is refused rather than passed on for `pw-link` to
-// read as an option of its own.
-
-function safeArg(value) {
-  const raw = text(value)
-  if (raw === "") return false
-  if (raw.charAt(0) === "-") return false
-  return raw.indexOf("\u0000") < 0 && raw.indexOf("\n") < 0
-}
-
-function connectArgv(output, input) {
-  const o = text(output)
-  const i = text(input)
-  if (!safeArg(o) || !safeArg(i)) return []
-  return ["pw-link", o, i]
-}
-
-function disconnectArgv(linkId) {
-  const n = linkIdNumber(linkId)
-  if (n < 0) return []
-  return ["pw-link", "-d", String(n)]
-}
-
-// Every connect step for a set of port pairs, as `{ argv, text, fail }` steps
-// in the order the pairs were made. The order is the pairing's own order
-// because that is the order the panel shows them in, so the list the user read
-// and the list the children run are the same list.
-function connectSteps(pairs) {
-  const out = []
-  if (!Array.isArray(pairs)) return out
-  for (let i = 0; i < pairs.length; i++) {
-    const argv = connectArgv(portPath(pairs[i].output), portPath(pairs[i].input))
-    if (argv.length === 0) continue
-    out.push({
-      argv: argv,
-      text: argv.join(" "),
-      fail: "pw-link refused " + argv[1] + " " + argv[2]
-    })
-  }
-  return out
-}
-
-// Every disconnect step for a set of link ids. One child per id: a stereo
-// connection is two link objects, and cutting only one of them would leave a
-// channel open on a pair the user believes is gone.
-function disconnectSteps(ids) {
-  const out = []
-  if (!Array.isArray(ids)) return out
-  for (let i = 0; i < ids.length; i++) {
-    const argv = disconnectArgv(ids[i])
-    if (argv.length === 0) continue
-    out.push({
-      argv: argv,
-      text: argv.join(" "),
-      fail: "pw-link refused to remove link " + argv[2]
-    })
-  }
-  return out
 }
 
 // --- the graph's own links --------------------------------------------
@@ -491,7 +411,7 @@ function sameGroups(current, next) {
 // A slot and NOT the group's place in `ids`, because `ids` are the graph's own
 // GLOBAL link ids, sorted ascending, and no channel suffix travels with them.
 // Measured on this machine's graph: the `spotify -> eq_input` group carries
-// `[126, 128]`, which `pw-link -l -I` names `output_FR -> playback_FR` and
+// `[126, 128]`, which the backend's link list names `output_FR -> playback_FR` and
 // `output_FL -> playback_FL`, while that card's input handles run
 // `playback_FL`, `playback_FR` in enumeration order - so an ids-indexed mark
 // would put the right channel's line on the left channel's mark. Two of this

@@ -480,7 +480,7 @@ Item {
   // not about the node set, so a read that lands after the cards are placed is
   // what has to re-answer it. The controller's stamp is that signal: there is no
   // per-node port signal to subscribe to, because the port names are parsed out
-  // of `pw-link` and nothing on the graph announces them.
+  // of the backend and nothing on the graph announces them.
   readonly property int portsAt: tab.controller === null
     ? 0 : Number(tab.controller.portsAt)
 
@@ -1330,7 +1330,7 @@ Item {
   // handles. The fourth gesture on this canvas and the same write as the
   // Disconnect chip: `controller.disconnectLink`, on the same link group, through
   // the same one-child-per-link-id queue. There is no second route to a
-  // `pw-link -d` and this is why - a right-click is a gesture on a card edge, and
+  // a backend disconnect and this is why - a right-click is a gesture on a card edge, and
   // the pairs it names are the pairs the endpoint-drag reroute would have
   // replaced, so it must remove exactly those and nothing else.
   //

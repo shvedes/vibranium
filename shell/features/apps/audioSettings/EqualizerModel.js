@@ -156,7 +156,7 @@ function clampPreamp(value) {
 }
 
 // The filter graph's linear node takes amplitude, not decibels. Keeping the
-// conversion here means the config writer and the live pw-cli writer cannot
+// conversion here means the config writer and the live the backend writer cannot
 // disagree about what -6 dB means.
 function preampLinear(value) {
   return Math.pow(10, clampPreamp(value) / 20)

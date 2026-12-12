@@ -52,6 +52,11 @@ jq
 ffmpegthumbnailer
 libvips
 tumbler
+# The native media player links the FFmpeg libraries and libmediainfo
+# directly (preview decoding, metadata); the CLI packages above only
+# guarantee the runtimes on some paths.
+ffmpeg
+libmediainfo
 # The native archive service links libarchive/libzip and xz's liblzma. The
 # old external compressors (lrzip, unrar, unzip, lhasa, lzip, lzop, 7zip,
 # arj, zip) are no longer used; the migration removes them once.
@@ -98,6 +103,7 @@ ly
 
 ##### Sound Server
 pipewire
+libpipewire
 pipewire-pulse
 pipewire-jack
 pipewire-alsa

@@ -476,7 +476,6 @@ QtObject {
   // row's candidates change. It is a model built once per open, never a
   // projection of the last mouse position.
   property var popItems: []
-  property Item popAnchorItem: null
   // The highlighted entry: the pointer's or the keyboard's. Hovering an entry
   // names it and a key walks it; the wheel is a scroll and writes nothing here,
   // so this integer only moves for a deliberate act on one entry.
@@ -552,20 +551,77 @@ QtObject {
     return -1
   }
 
+  // The holder's entries in the shared Dropdown's record shape. The rows
+  // build `{ key, text, enabled, active, index, value }` and read those
+  // fields back on commit; the projection keeps every one of them (the
+  // Dropdown hands the activated record back untouched) and adds the
+  // `id`/`label`/`disabled` the list itself reads, with `id` the key the
+  // active entry is marked by. The cursor stays the holder's own
+  // `popIndex`, written to the Dropdown through its external-cursor
+  // binding: `stepIndex`/`seatOpen`/`refreshPop` stay the holder's walk.
+  function _popDropEntries() {
+    const list = mixer.popItems !== null && mixer.popItems !== undefined
+      ? mixer.popItems : []
+    const out = []
+    for (let i = 0; i < list.length; i++) {
+      const entry = list[i]
+      out.push({
+        id: String(entry.key ?? ""),
+        label: String(entry.text ?? ""),
+        disabled: entry.enabled !== true,
+        key: entry.key,
+        text: entry.text,
+        enabled: entry.enabled,
+        active: entry.active === true,
+        index: entry.index,
+        value: entry.value
+      })
+    }
+    return out
+  }
+
+  function _popActiveId() {
+    const list = mixer.popItems !== null && mixer.popItems !== undefined
+      ? mixer.popItems : []
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].active === true) return String(list[i].key ?? "")
+    }
+    return ""
+  }
+
+  // Push the current projection onto the one Dropdown. Imperative rather
+  // than bound: `show()` reads the entry count in the same turn it is
+  // called, and a binding's re-evaluation is not ordered against that
+  // read. `popItems`/`popIndex`/`popKey` remain the only writers, and
+  // this is their one projection write.
+  function _syncDropEntries() {
+    if (selDrop === null || selDrop === undefined) return
+    selDrop.entries = mixer._popDropEntries()
+    selDrop.currentId = mixer._popActiveId()
+  }
+
   function openPop(key, entries, anchor) {
     if (key === "" || entries === null || entries === undefined) return
     mixer.popItems = entries
-    mixer.popAnchorItem = anchor
     mixer.popIndex = mixer.activeIndex(entries)
     mixer.popKey = key
+    mixer._syncDropEntries()
+    if (selDrop !== null && selDrop !== undefined) selDrop.show(anchor)
   }
 
   // The single place the dropdown state empties, so a tab change, a focus loss,
   // Escape, a commit and a window close all leave the same nothing behind.
   function closePop() {
+    // The Dropdown closes first, and its `closed` edge calls back here,
+    // so every dismissal route (Escape, click-away, commit, tab change,
+    // focus loss) lands on this one emptying, idempotently. Closing
+    // first is also what keeps the closing fade intact: the holder's
+    // cleared index and items land after the fade has started, and the
+    // Dropdown's entries are never cleared here at all - its rows are
+    // what the fade paints.
+    if (selDrop !== null && selDrop !== undefined) selDrop.close()
     mixer.popKey = ""
     mixer.popItems = []
-    mixer.popAnchorItem = null
     mixer.popIndex = -1
   }
 
@@ -615,17 +671,23 @@ QtObject {
     const currentKey = current !== null && current !== undefined
       && current.key !== undefined ? String(current.key) : ""
     mixer.popItems = entries
+    let seated = false
     if (currentKey !== "") {
       for (let i = 0; i < entries.length; i++) {
         if (entries[i] !== null && entries[i] !== undefined
           && entries[i].key !== undefined
           && String(entries[i].key) === currentKey) {
           mixer.popIndex = i
-          return
+          seated = true
+          break
         }
       }
     }
-    mixer.popIndex = mixer.activeIndex(entries)
+    if (!seated) mixer.popIndex = mixer.activeIndex(entries)
+    // The key-following seat above is the holder's; re-projecting is what
+    // hands the rebuilt list (and its new current mark) to the Dropdown
+    // without it re-seating anything of its own.
+    mixer._syncDropEntries()
   }
 
   // Home and End: the same refusal-skipping walk, aimed at one end rather than
@@ -685,31 +747,26 @@ QtObject {
     }
   }
 
-  // The keyboard handoff, both edges. The popover is the only thing on screen
-  // that answers a key while it is open, so it takes the window's focus on the
-  // open; the rail takes it back on the close, which is the same handoff the
-  // window makes when the compositor grants it focus. `Qt.callLater` because
-  // the focus move has to happen after the open's bindings have settled.
-  //
-  // The hand-back is gated on the window still being the active one: an unmapped
-  // window has no keyboard to put focus into, and asking an item inside one
-  // that is going away is a request against a tree that is already closing.
-  // APP-2: the guards are re-checked INSIDE the deferred lambda, and each
-  // handoff captures a monotonic generation. A newer popKey - including an ABA
-  // reopen of the same key - retires the older claim (invariant 5), and a close
-  // before the lambda runs leaves neither with a live target. The single-open
-  // path still claims focus exactly once. One writer: this handler.
+  // The keyboard hand-back on the close edge. The open edge is the
+  // Dropdown's own: its list takes the window's focus on (re)open and
+  // re-checks `open` inside its deferred focus, so a close before that
+  // lambda runs leaves it with no live target, and an ABA reopen focuses
+  // the list that is actually up. What stays here is the rail hand-back,
+  // which is the same handoff the window makes when the compositor grants
+  // it focus, and its generation guard: every popKey change bumps the
+  // stamp - an open included - so a queued hand-back is retired by any
+  // newer key, an ABA reopen of the same key included, and the guards are
+  // re-checked INSIDE the deferred lambda. The hand-back is also gated on
+  // the window still being the active one: an unmapped window has no
+  // keyboard to put focus into, and asking an item inside one that is
+  // going away is a request against a tree that is already closing.
+  // `Qt.callLater` because the focus move has to happen after the close's
+  // bindings have settled. One writer: this handler.
   property int _popFocusSeq: 0
 
   onPopKeyChanged: {
     const seq = ++mixer._popFocusSeq
-    const claimed = mixer.popKey
-    if (claimed !== "") {
-      Qt.callLater(function() {
-        if (mixer._popFocusSeq === seq && mixer.popKey === claimed) pop.forceActiveFocus()
-      })
-      return
-    }
+    if (mixer.popKey !== "") return
     if (!mixer.active) return
     Qt.callLater(function() {
       if (mixer._popFocusSeq === seq && mixer.popKey === "" && mixer.active)
@@ -719,7 +776,7 @@ QtObject {
 
   // --- the one status line ---
   //
-  // Two reads, one line: the routing map and the card map are both `pactl`
+  // Two reads, one line: the routing map and the card map are both the backend
   // children, and a mixer that is up is running both. Each failure takes away
   // one kind of control - the stream pickers or the profile pickers - and
   // nothing else, so it is a hint over the body rather than a dialog.
@@ -745,430 +802,6 @@ QtObject {
   readonly property string statusNote: mixer.routingNote !== ""
     ? mixer.routingNote : mixer.configNote
 
-  // The one dropdown list, drawn as an item of THIS window rather than as a
-  // surface of its own. See the layer it is declared in for why that matters.
-  //
-  // One instance, fed by the holder's `popKey`: a second trigger's open
-  // replaces the key, so the first list is gone before the second is drawn and
-  // there is no state in which two of them are open.
-  component SelectorPopover: Rectangle {
-    id: pop
-
-    // The entry list, as { key, text, enabled, active, index, value }.
-    required property var items
-
-    // The layer this popover is drawn in, and the trigger it hangs off, both
-    // handed in rather than read off `parent`: the anchor is a mapToItem into
-    // the layer's coordinate space, and `parent` is the one identifier a
-    // linted file may not read unqualified.
-    property Item host: null
-    property Item anchorItem: null
-    property int highlight: -1
-
-    signal activated(var entry)
-    // Escape: the highlight is dropped and nothing is written.
-    signal reverted()
-    // An arrow moves the highlight and stops there.
-    signal stepped(int delta)
-    // Home/End aim the same walk at one end.
-    signal seated(int at)
-    // The wheel had nothing to scroll here, so it belongs to the page under the
-    // window. The popover is not an ancestor of that Flickable - a wheel event
-    // only ever walks up the parent chain, never sideways into a sibling - so
-    // the gesture is handed on rather than left to propagate into nothing.
-    signal paged(real notches)
-    // The pointer names an entry, -1 when it has left the list. The holder
-    // owns the highlight, so a hover and a key cannot end up on two entries.
-    signal pointed(int index)
-
-    // An entry is exactly as tall as the button that opened it, so the list
-    // reads as the same control unfolded rather than a denser menu that
-    // happens to hang under it. The fallback is only for a popover built with
-    // no anchor (the construction suite does that).
-    readonly property int rowH: pop.anchorItem === null
-      ? 26 : Math.max(20, Math.round(pop.anchorItem.height))
-    // The frame's own padding, the same on every side. The entries sit inside
-    // the border by one spacing token all round; a hairline top and bottom
-    // against a token at the sides made the highlight touch the frame on two
-    // edges and float off it on the other two. The panel is taller than one
-    // entry by twice this inset, which is the frame a dropdown should have: the
-    // first and last rows must not run into the border.
-    readonly property int pad: Ui.s
-    // The internal scrollbar is drawn INSIDE the right padding rather than
-    // added to it. The entries keep the same inset on both sides whether or not
-    // the list scrolls, and the bar's 3px width sits in the 8px padding with
-    // air on both sides.
-    //
-    // The border plus that one padding token, on every side.
-    readonly property int inset: 1 + pop.pad
-    // The window's breathing room, kept on every edge the list can reach. A
-    // list clamped flush to the edge it was clamped against reads as part of the
-    // window's frame rather than as something drawn over the window, and a
-    // trigger near the right margin is the case that shows it. One token, so it
-    // is the shell's spacing rather than a number this file invented.
-    readonly property real edge: Ui.m
-
-    // The widest entry label, measured off the one face below. The trigger's
-    // width is the list's FLOOR, not its width any more: a device name the
-    // button had to elide is printed in full in the list, which is what opening
-    // the list is for. The window edge is still the cap.
-    property real widestLabel: 0
-    // What those labels need around them: the entry's start inset and the clear
-    // space before the frame inside, the frame's sides and border outside, and
-    // the two pixels that absorb an advance width's fraction. One number, so the
-    // measurement and the geometry cannot disagree about what "fits" means.
-    readonly property real labelChrome: 2 * Ui.s + 2 * pop.inset + 2
-    readonly property real listW: pop.anchorItem === null || pop.host === null
-      ? 220 : Math.min(Math.max(pop.anchorItem.width,
-          Math.ceil(pop.widestLabel) + pop.labelChrome), pop.host.width - 2 * pop.edge)
-    // What an entry has to draw its label in: the list's width less the frame's
-    // equal insets. The scrollbar is drawn in the right inset, not taken out of
-    // the entry.
-    readonly property real contentW: Math.max(0, pop.listW - 2 * pop.inset)
-    // The widest a label may be here. One spacing unit at each end: the entry's
-    // start inset and the clear space before the frame.
-    readonly property real maxLabelW: Math.max(20, pop.contentW - 2 * Ui.s)
-
-    // One measuring face for every entry, rather than one invisible Text per
-    // row: the label level is Ui.fontS and the active entry is bold, so bold is
-    // what is measured - sizing the list for the regular face would make the
-    // current entry the one that elides.
-    TextMetrics {
-      id: entryMetrics
-
-      font.family: Ui.fontFamily
-      font.pixelSize: Ui.fontS
-      font.bold: true
-    }
-
-    // Re-measured when the fed list changes, never per frame: `advanceWidth`
-    // answers for one string, so the widest is a loop over the entries and the
-    // result is published in `widestLabel`, which is what the width binds to.
-    function measureEntries() {
-      // A feed during construction can land before this child exists; the
-      // completion handler measures again once the tree is whole.
-      if (entryMetrics === null) return
-      let widest = 0
-      const entries = pop.items || []
-      for (let i = 0; i < entries.length; i++) {
-        entryMetrics.text = String(entries[i].text ?? "")
-        if (entryMetrics.advanceWidth > widest) widest = entryMetrics.advanceWidth
-      }
-      pop.widestLabel = widest
-    }
-
-    onItemsChanged: pop.measureEntries()
-    Component.onCompleted: pop.measureEntries()
-
-    radius: RoundingPolicy.radius
-    // One step off the window's own plate, not two. `background_2` put the list
-    // two steps above `background_0`, which made an overlay that is meant to sit
-    // ON the window read as a separate panel in front of it - bright enough that
-    // the eye went to the list instead of the chip that opened it. `background_1`
-    // is +15 per channel on this palette: enough to lift the list off the rows
-    // beneath it, little enough that the list belongs to the window. The border
-    // is what separates an overlay from its ground, and it is already here.
-    color: Ui.solid("background_1")
-    border.width: 1
-    border.color: Ui.tint("accent", 0.45)
-    // The list is the keyboard's while it is open: nothing else on screen
-    // answers a key, so this is where the focus has to be for the arrows, the
-    // commit and the revert to reach anything.
-    focus: true
-
-    // --- geometry ---
-    //
-    // The width starts at the TRIGGER's and grows to the widest entry needs: the
-    // button and the list share one edge, and a name the button had to elide is
-    // printed whole in the list instead of inheriting the elide. The window is
-    // the cap, and only a label wider than that still elides.
-    readonly property real contentH: listCol.implicitHeight
-
-    // The trigger's top-left in the layer's coordinates, its height and its
-    // width. The list hangs off the chip's bottom edge and slides along the
-    // chip's left edge; the width it takes is the chip's own, read by `listW`.
-    // The trigger is fully laid out by the time a list opens (it is the item
-    // the pointer just clicked), so this is a settled measurement rather than
-    // one taken mid-layout.
-    //
-    // `mapToItem` is a method call rather than a property read, so a binding
-    // over it tracks the anchor ITEM and not the anchor's geometry. That is
-    // enough here and deliberately so: the body is frozen for as long as a list
-    // is open, so the chip cannot move after the popover opens and there is
-    // nothing for a binding to re-read.
-    readonly property point origin: pop.anchorItem === null || pop.host === null
-      ? Qt.point(0, 0)
-      : pop.anchorItem.mapToItem(pop.host, 0, 0)
-    readonly property real anchorH: pop.anchorItem === null
-      ? 0 : pop.anchorItem.height
-
-    readonly property real gap: Ui.listTopGap
-    // The room each SIDE can actually hold, gap included: not where the list's
-    // edge would land but how much of the window is left to put it in. (The
-    // first version of this used the edge coordinates, which made the cap and
-    // the direction read off the same number in opposite senses - the cap
-    // became larger the lower the chip sat, and `openDown` compared the room
-    // under the trigger against a cap that was never larger than it, so the
-    // flip branch was unreachable. Measured: a trigger at y=804 of an 864px
-    // window reported 838 "of room below" with 26px actually below it.)
-    readonly property real roomBelow: pop.host === null ? 0
-      : Math.max(0, pop.host.height - pop.edge - (pop.origin.y + pop.anchorH + pop.gap))
-    readonly property real roomAbove: Math.max(0, pop.origin.y - pop.edge - pop.gap)
-    // The taller side is the cap, so the list is never taller than the space a
-    // flip could reach and the popover can never grow past the window.
-    readonly property real room: Math.max(pop.rowH, Math.max(pop.roomBelow, pop.roomAbove))
-    // The frame's padding is part of the popover's height, so the room the
-    // window offers is what the LIST may take, not what the whole panel may.
-    readonly property real listH: Math.min(pop.contentH,
-      Math.max(pop.rowH, pop.room - 2 * pop.inset))
-    readonly property bool overflows: pop.contentH > pop.listH + 0.5
-
-    // Downward when the room under the trigger holds the whole list, upward
-    // when it does not and the room above it does - the browser's own rule,
-    // and the one that keeps the list against the chip it belongs to.
-    readonly property bool openDown: pop.roomBelow >= pop.listH + 2 * pop.inset
-      || pop.roomBelow >= pop.roomAbove
-
-    width: pop.listW
-    height: pop.listH + 2 * pop.inset
-    // Slid along the trigger's left edge and stopped one spacing token short of
-    // the window's right edge, so a list opened from a chip in the right margin
-    // opens leftwards rather than hanging outside - and leaves a margin rather
-    // than sitting flush against the frame it was clamped to.
-    x: pop.host === null ? 0
-      : Range.clamp(pop.origin.x, 0, Math.max(0, pop.host.width - pop.edge - pop.width))
-    // The same token on the bottom edge, which is the one an unflipped list runs
-    // into on a full window; the top is already clear by the gap plus the edge,
-    // because the list hangs from a control that is always below the window's
-    // top inset.
-    y: pop.host === null ? 0
-      : Range.clamp(pop.openDown
-        ? pop.origin.y + pop.anchorH + pop.gap
-        : pop.origin.y - pop.gap - pop.height,
-        pop.edge, Math.max(pop.edge, pop.host.height - pop.edge - pop.height))
-
-    Flickable {
-      id: list
-
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.top: parent.top
-      anchors.bottom: parent.bottom
-      anchors.leftMargin: pop.inset
-      anchors.rightMargin: pop.inset
-      anchors.topMargin: pop.inset
-      anchors.bottomMargin: pop.inset
-      contentWidth: pop.contentW
-      contentHeight: listCol.implicitHeight
-      boundsBehavior: Flickable.StopAtBounds
-      clip: true
-      // The gesture is taken by the WheelHandler below, which is the only
-      // place that knows whether this list has anything to scroll, so the
-      // Flickable never takes one itself.
-      interactive: false
-
-      Column {
-        id: listCol
-
-        Repeater {
-          model: pop.items
-
-          // Every entry is drawn and clicked across the SAME width: the list's
-          // content width. A background sized to its own text is a list whose
-          // hover is a ragged ladder and whose click target is as wide as the word
-          // under the pointer.
-          delegate: Item {
-            id: opt
-
-            required property var modelData
-            required property int index
-
-            readonly property bool usable: opt.modelData.enabled === true
-            readonly property bool marked: opt.index === pop.highlight
-
-            width: pop.contentW
-            height: pop.rowH
-            opacity: opt.usable ? 1 : Ui.disabledOpacity
-
-            Rectangle {
-
-              width: pop.contentW
-              height: parent.height
-
-              color: opt.marked ? Ui.tint("foreground_1", 0.08) : "transparent"
-
-              // No Behavior on color here: the highlight is the pointer's own
-              // position report, and a tween on it lags behind a moving cursor
-              // so the entry under the pointer never looks fully marked until
-              // the pointer stops. The highlight must track the hover exactly.
-            }
-
-            Row {
-
-              anchors.left: parent.left
-              anchors.leftMargin: Ui.s
-              anchors.verticalCenter: parent.verticalCenter
-              spacing: Ui.s
-
-              // The active entry is the accent NAME, not a dot beside a normal
-              // one: the row already has a highlight for hover, and a second
-              // mark competing with it made a hovered active row read twice.
-              Title {
-                id: optLabel
-
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, pop.maxLabelW)
-                level: 3
-                text: opt.modelData.text
-                elide: Text.ElideRight
-                color: opt.modelData.active === true
-                  ? Theme.color("accent") : Ui.solid("foreground_1")
-                font.bold: opt.modelData.active === true
-              }
-            }
-
-            MouseArea {
-              // The whole row band, not the label's own width. The Column
-              // stacks these vertically, so one entry's band never overlaps its
-              // neighbours' and the wider hit area cannot steal a click from the
-              // row below it.
-              //
-              // This target is enabled for EVERY entry, choosable or not, and it
-              // is the row's hover reporter. A refused row used to switch the
-              // target off, which took the row out of the hit-test chain: no
-              // hover was reported for it, so the highlight stayed on the last
-              // choosable row while the pointer sat on a dimmed one. Handing that
-              // report to a passive handler instead fails the other way - an
-              // enabled mouse target accepts the hover before anything passive
-              // behind it sees the pointer, so the same switch-off that silences
-              // a refused row would then silence every row that has a working
-              // target, which is most of the list.
-              //
-              // So the target answers the pointer for every row and the CLICK is
-              // what distinguishes them. Hover only moves the highlight: nothing
-              // is written until the pointer clicks or Enter commits. A selector
-              // that routed on hover would fire a `pactl` move every time the
-              // pointer crossed a row - and on a refused row it would fire the
-              // move that row exists to prevent.
-              width: pop.contentW
-              height: parent.height
-              hoverEnabled: true
-              cursorShape: opt.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
-              onEntered: pop.pointed(opt.index)
-              // The refusal is not repeated here: `commitPop` rejects any entry
-              // whose `enabled` is not true before it closes the list, so a click
-              // on a refused row closes nothing and commits nothing.
-              onClicked: pop.activated(opt.modelData)
-            }
-
-            Accessible.role: Accessible.MenuItem
-            Accessible.name: opt.modelData.text
-            Accessible.description: opt.usable ? "" : "this entry is unavailable"
-          }
-        }
-      }
-    }
-
-    // Canonical placement: the bar belongs to the list and is drawn inside the
-    // popover's right padding, clear of the entries on both sides of it.
-    ScrollBar {
-      flickable: list
-
-      anchors.right: parent.right
-      anchors.rightMargin: 3
-      anchors.top: parent.top
-      anchors.topMargin: pop.inset
-      anchors.bottom: parent.bottom
-      anchors.bottomMargin: pop.inset
-      thickness: 3
-      // Not auto-hiding: the popover is a transient surface and a thumb that
-      // fades while it is open has to be woken to tell the list scrolls.
-      autoHide: false
-    }
-
-    // The wheel over the open list, and the one place its two cases are
-    // decided. `notches` is the wheel delta measured in rows, positive for a
-    // wheel-up, so a discrete wheel reports whole ones and a trackpad reports
-    // fractions of one.
-    //
-    // A list with something to scroll takes the gesture itself. A list that
-    // fits has nothing to scroll, and the gesture is then the page's: the
-    // selection here is the pointer's and the keyboard's, and a wheel that
-    // moved it would turn every scroll of a short list into a `pactl` move the
-    // user did not ask for. Nothing here can close the list either - a scroll
-    // that is not a choice is not a dismissal.
-    //
-    // A wheel-up carries a positive delta and scrolls the list up, which is a
-    // contentY DECREASE, hence the subtraction: adding it here scrolled the
-    // list down under a wheel-up, the touch-style "natural" direction.
-    function wheelBy(notches) {
-      if (pop.overflows) {
-        list.contentY = ScrollMath.wheelOffset(
-          list.contentY, list.contentHeight, list.height, notches, pop.rowH)
-        return
-      }
-      pop.paged(notches)
-    }
-
-    // The wheel, taken here rather than by the Flickable because the gesture
-    // has two owners and only the popover knows which one applies. `target`
-    // defaults to the popover, which is not a Flickable, so the handler
-    // delivers the gesture here and moves nothing by itself.
-    WheelHandler {
-      acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-      onWheel: function(event) {
-        const d = event.angleDelta.y
-        if (d === 0) return
-        pop.wheelBy(d / 120)
-      }
-    }
-
-    // Leaving the list drops the highlight. A highlight on an entry the
-    // pointer is not over is a stale selection, and Enter would then commit an
-    // entry the user cannot see marked.
-    HoverHandler {
-      onHoveredChanged: {
-        if (!hovered) pop.pointed(-1)
-      }
-    }
-
-    Keys.onPressed: function(event) {
-      if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
-        event.accepted = true
-        pop.stepped(event.key === Qt.Key_Down ? 1 : -1)
-        return
-      }
-      if (event.key === Qt.Key_Home || event.key === Qt.Key_End) {
-        event.accepted = true
-        pop.seated(event.key === Qt.Key_Home ? 0 : pop.items.length - 1)
-        return
-      }
-      if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-        || event.key === Qt.Key_Space) {
-        event.accepted = true
-        if (pop.highlight >= 0 && pop.highlight < pop.items.length) {
-          pop.activated(pop.items[pop.highlight])
-        }
-        return
-      }
-      if (event.key === Qt.Key_Escape) {
-        // Accepted here so the window's own Escape - which closes the mixer -
-        // does not answer a key aimed at the list. The highlight is dropped
-        // rather than committed: Escape on a combo box is a cancel, not a choice.
-        event.accepted = true
-        pop.reverted()
-      }
-    }
-
-    // The list is the container assistive tech is told about, and the role is
-    // `List` rather than `ListView` or `Menu`: `Accessible.ListView` is the QML
-    // LIST ATTACHED PROPERTY and shadows the enum member, so naming it here is
-    // an incompatible-type error rather than an announcement, and `Menu` is not
-    // in the namespace this Qt's type description publishes at all. The
-    // entries under it already carry MenuItem, which is what a reader walks.
-    Accessible.role: Accessible.List
-    Accessible.name: "Selection"
-  }
 
   // The window, held rather than declared as this file's root object. See the
   // note above the root object for why the holder is not decoration.
@@ -1447,7 +1080,6 @@ QtObject {
               capture: false
               candidates: mixer.routableOutputs
               target: mixer.deviceOf(modelData)
-              pulse: mixer.controller.pulse
               controller: mixer.controller
               mixerWindow: mixer
               onRouteRequested: function(n, device, capture) {
@@ -1531,7 +1163,6 @@ QtObject {
               capture: true
               candidates: mixer.inputDevices
               target: mixer.deviceOf(modelData)
-              pulse: mixer.controller.pulse
               controller: mixer.controller
               mixerWindow: mixer
               onRouteRequested: function(n, device, capture) {
@@ -2222,46 +1853,69 @@ QtObject {
         maxWidth: Ui.toolTipMaxWidth
       }
 
-      // Click-away, under the popover and over everything else, so a click that
-      // is not on the list dismisses it rather than reaching the row beneath.
-      // A popover whose only dismissal is its own trigger is a popover a user
-      // has to hunt for. The area is enabled only while something is open, so
-      // a closed mixer routes every click exactly as it did before.
-      MouseArea {
+      // Click-away is the Dropdown's own: its outside net sits under its
+      // panel and over everything else in this layer, so a click that is
+      // not on the list dismisses it (and reaches nothing beneath) with no
+      // second area here to keep in step. This layer stays the panel's
+      // bounds: drawn as an item of this window, the list stops at the
+      // window's edge instead of reaching the shell's bar.
+      Dropdown {
+        id: selDrop
+
         anchors.fill: parent
-        enabled: mixer.popKey !== ""
-        acceptedButtons: Qt.LeftButton
-        onClicked: {
+        // The holder's rules unchanged, in the shared list's modes: the
+        // cursor is external (the holder walks popIndex stop-at-end and
+        // writes it back), disabled rows may be pointed at but refuse
+        // activation, the wheel falls through to the page at the edge,
+        // and the current entry is marked by accent bold text.
+        externalCursor: true
+        externalIndex: mixer.popIndex
+        accentMarking: true
+        hoverDisabled: true
+        wheelFallthrough: true
+        // No floor beyond the trigger and the widest entry: Dropdown's
+        // width-to-widest, with minWidth giving up the generic 240px
+        // floor this chip-sized list never had. The gap is the old one.
+        minWidth: 0
+        gap: Ui.listTopGap
+        // An entry is exactly as tall as the trigger that opened it: the
+        // list reads as the same control unfolded. Read off the Dropdown's
+        // own anchor (retained across the close fade, where the holder's
+        // state is already empty); the fallback is only for the closed
+        // list before any anchor exists.
+        rowHeight: selDrop.anchorItem !== null && selDrop.anchorItem !== undefined
+          ? Math.max(20, Math.round(selDrop.anchorItem.height)) : 26
+        rowSpacing: 0
+        title: "Selection"
+
+        // The key is the one that is open, which is the row being told to
+        // act: the entry alone cannot name it, and a commit without one
+        // is dropped by every row that checks for its own.
+        onActivated: function(entry) { mixer.commitPop(mixer.popKey, entry) }
+        // closed() is the one edge every dismissal crosses (Escape,
+        // click-away, commit, tab change, focus loss). The former
+        // click-away net released the equalizer fields there, and the
+        // release rides this edge now: the fields hold no focus while
+        // the list does, and the paths that already released (a tab
+        // switch, a power-off) simply release again.
+        onClosed: {
           equalizerTab.releaseInputFocus()
           mixer.closePop()
         }
-      }
-
-      SelectorPopover {
-        id: pop
-
-        visible: mixer.popKey !== "" && mixer.popItems.length > 0
-        items: mixer.popItems
-        host: popLayer
-        anchorItem: mixer.popAnchorItem
-        highlight: mixer.popIndex
-        // The key is the one that is open, which is the row being told to act:
-        // the entry alone cannot name it, and a commit without one is dropped by
-        // every row that checks for its own.
-        onActivated: function(entry) { mixer.commitPop(mixer.popKey, entry) }
-        onReverted: mixer.closePop()
-        onStepped: function(delta) { mixer.stepOpen(delta) }
-        onSeated: function(at) { mixer.seatOpen(at) }
         onPointed: function(index) { mixer.pointOpen(index) }
-        // A wheel over a list that fits: the body is the page, and a scroll
-        // belongs to whatever is under the pointer, so the gesture is applied to
-        // it in the same rows the list scrolls itself by. The body stays
-        // non-interactive - its scroll offset is what the open list's anchor is
-        // measured against - so this is the one door a scroll comes through
-        // while a list is up, and the scrollbar is the other.
-        onPaged: function(notches) {
+        onCursorStep: function(delta) { mixer.stepOpen(delta) }
+        onCursorHome: mixer.seatOpen(0)
+        onCursorEnd: mixer.seatOpen(mixer.popItems.length - 1)
+        // A wheel over a list that fits (or at its edge): the body is the
+        // page, and the gesture is applied to it in the same rows the
+        // list scrolls itself by. The body stays non-interactive - its
+        // scroll offset is what the open list's anchor is measured
+        // against - so this is the one door a scroll comes through while
+        // a list is up, and the scrollbar is the other.
+        onWheelAtEdge: function(notches) {
           body.contentY = ScrollMath.wheelOffset(
-            body.contentY, body.contentHeight, body.height, notches, pop.rowH)
+            body.contentY, body.contentHeight, body.height, notches,
+            selDrop.rowHeight + selDrop.rowSpacing)
         }
       }
     }

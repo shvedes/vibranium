@@ -10,14 +10,13 @@ import qs.services as Core
 import "../../common/text/IpcCatalog.js" as Catalog
 import "../../common/text/IpcProtocol.js" as Protocol
 import "../../common/audio/AudioNodeKind.js" as Kind
-import "../../common/audio/AudioLoopback.js" as Loopback
 import "../../common/theme/DeviceIcons.js" as DeviceIcons
 import "../../common/math/Range.js" as Range
 import "AudioIpc.js" as Ipc
 
 // Audio service: volume and microphone policy for the whole shell.
 // Binds Pipewire's default sink/source through the one PipeWire state owner
-// (audio/PipeWireState) - no wpctl, no bash shims, no child processes, and no
+// (audio/PipeWireState) - no backend, no bash shims, no child processes, and no
 // tracker of its own. Owns step/max/mute policy, the OSD triggers, and the
 // `vb-shell audio ...` gateway surface. The bar widgets and the island delegate
 // here; external callers go through IPC.
@@ -56,22 +55,9 @@ Singleton {
   property string _loopbackReported: ""
   property bool _loopbackBusy: false
   property bool _loopbackQueued: false
-  property bool _loopbackSeeded: false
-  property var _loopbackOwned: []
-  property var _loopbackCommands: []
-  property var _loopbackRemovals: []
-  property var _loopbackDesired: []
   property int _loopbackGeneration: 0
-  property string _loopbackLinkText: ""
-  readonly property int loopbackTimeoutMs: 5000
-  readonly property string loopbackOwner: "audio:loopback"
   readonly property var _loopbackSource: Core.PipeWireState.source
   readonly property var _loopbackSink: Core.PipeWireState.sink
-  readonly property string _loopbackSourceId: Loopback.nodeId(root._loopbackSource)
-  readonly property string _loopbackSinkId: Loopback.nodeId(root._loopbackSink)
-  readonly property string _loopbackSourceName: Loopback.nodeName(root._loopbackSource)
-  readonly property string _loopbackSinkName: Loopback.nodeName(root._loopbackSink)
-
   // Boost toggled off while the sink sits above 100%: glide down to the
   // cap instead of snapping (or lingering boosted until the next volume
   // keypress). Boost toggled back on: glide up to the previously saved
@@ -375,7 +361,7 @@ Singleton {
   // the switch stays on, so nothing says the effect never happened. The
   // reason is reported where the user can see it - the log scope and a card -
   // and once per distinct failure, because the reconcile re-runs on every
-  // device change and a pw-link that keeps failing must not keep pinging.
+  // device change and a a backend link request that keeps failing must not keep pinging.
   on_LoopbackErrorChanged: {
     // The raw property, not the `loopbackError` alias: the alias is a
     // binding, and inside a change handler it still holds the value from
@@ -401,168 +387,38 @@ Singleton {
     })
   }
 
+  // The loopback route itself is owned by the native audio backend: it
+  // resolves the current default source and sink from session metadata,
+  // pairs their capture/playback ports, owns the links it creates, and
+  // removes exactly those on disable, device removal or shutdown. This
+  // service keeps only the persisted intention (the setting), the
+  // generation guard that retires superseded reconciles, and the failure
+  // reporting above, so a shell that never enables the loopback never
+  // starts the backend for it.
   function _reconcileLoopback() {
-    if (!root._loopbackSeeded || root._loopbackBusy) return
-    root._loopbackBusy = true
+    if (root._loopbackBusy) return
+    const enabled = root.loopbackEnabled === true
     const generation = ++root._loopbackGeneration
-    root._loopbackDesired = []
-    if (root.loopbackEnabled && root._loopbackSourceId !== ""
-      && root._loopbackSinkId !== "" && root._loopbackSourceName !== ""
-      && root._loopbackSinkName !== "") {
-      root._readLoopbackPorts(generation)
-      return
-    }
-    root._reconcileLinks([], generation)
-  }
-
-  // A reconcile stage whose generation was superseded parks the loop and asks
-  // for another pass. Every async stage exits through this rule.
-  function _loopbackSuperseded(generation) {
-    if (generation === root._loopbackGeneration) return false
-    root._loopbackBusy = false
-    root._scheduleLoopback()
-    return true
-  }
-
-  // The common failure exit for the loopback loop.
-  function _loopbackFail(reason) {
-    root._loopbackBusy = false
-    root._loopbackError = reason
-  }
-
-  function _readLoopbackPorts(generation) {
-    const results = { outputs: null, inputs: null, links: null, pending: 3 }
-    const adopt = (key, result) => {
-      results[key] = result
-      results.pending--
-      if (results.pending !== 0) return
-      if (root._loopbackSuperseded(generation)) return
-      if (results.outputs?.code !== "ok" || results.inputs?.code !== "ok"
-        || results.links?.code !== "ok") {
-        root._loopbackFail("could not read default audio ports or links")
-        return
-      }
-      const plan = Loopback.plan(root._loopbackSourceName, root._loopbackSinkName,
-        String(results.outputs.stdout || ""), String(results.inputs.stdout || ""))
-      if (plan.error !== "") {
-        root._loopbackFail(plan.error)
-        return
-      }
-      const graphLinks = Loopback.identifyLinks(
-        Loopback.parseLinks(String(results.links.stdout || "")), Core.PipeWireState.nodes)
-      root._loopbackLinkText = String(results.links.stdout || "")
-      const desired = root.loopbackEnabled
-        ? Loopback.routesForDefault(plan.pairs, root._loopbackSourceId, root._loopbackSinkId)
-        : []
-      const owned = Loopback.reidentify(root._loopbackOwned, graphLinks,
-        root._loopbackSourceId, root._loopbackSinkId)
-      const adopted = Loopback.adoptExisting(graphLinks, desired, owned)
-      const removed = Loopback.removalSteps(graphLinks, adopted, desired)
-      const connect = { steps: Loopback.connectionSteps(graphLinks, adopted, desired), error: "" }
-      root._loopbackOwned = adopted
-      ShellState.updateSection("audio", { loopbackPairs: Loopback.persistableRoutes(adopted) })
-      root._runLoopbackCommands(removed, connect, desired, generation)
-    }
-    root._readLoopback(["pw-link", "-o"], result => adopt("outputs", result))
-    root._readLoopback(["pw-link", "-i"], result => adopt("inputs", result))
-    root._readLoopback(["pw-link", "-l", "-I"], result => adopt("links", result))
-  }
-
-  function _reconcileLinks(desired) {
     root._loopbackBusy = true
-    root._loopbackGeneration++
-    const generation = root._loopbackGeneration
-    root._readLoopback(["pw-link", "-l", "-I"], result => {
-      if (root._loopbackSuperseded(generation)) return
-      if (result === null || result === undefined || result.code !== "ok") {
-        root._loopbackFail("could not read current audio links")
-        return
-      }
-      const links = Loopback.identifyLinks(
-        Loopback.parseLinks(String(result.stdout || "")), Core.PipeWireState.nodes)
-      root._loopbackLinkText = String(result.stdout || "")
-      const owned = Loopback.reidentify(root._loopbackOwned, links,
-        root._loopbackSourceId, root._loopbackSinkId)
-      root._loopbackOwned = owned
-      ShellState.updateSection("audio", { loopbackPairs: Loopback.persistableRoutes(owned) })
-      const removals = Loopback.removalSteps(links, owned, desired)
-      root._runLoopbackCommands(removals, { steps: [], error: "" }, desired, generation)
-    })
-  }
-
-  function _readLoopback(argv, done) {
-    const job = Exec.runJob(argv, root.loopbackOwner, {
-      timeoutMs: root.loopbackTimeoutMs,
-      maxAttempts: 1,
-      onFinished: result => done(result)
-    })
-    if (job === null || job === undefined) done(null)
-  }
-
-  function _runLoopbackCommands(removals, connection, desired, generation) {
-    if (connection.error !== "") {
-      root._loopbackFail(connection.error)
-      return
-    }
-    root._loopbackRemovals = removals
-    root._loopbackCommands = connection.steps
-    root._loopbackDesired = desired
-    root._sendNextLoopbackRemoval(desired, generation)
-  }
-
-  function _sendNextLoopbackRemoval(desired, generation) {
-    if (root._loopbackSuperseded(generation)) return
-    if (root._loopbackRemovals.length === 0) {
-      root._sendNextLoopbackCommand(desired, generation)
-      return
-    }
-    const command = root._loopbackRemovals[0]
-    root._loopbackRemovals = root._loopbackRemovals.slice(1)
-    const job = Exec.runJob(command.argv, root.loopbackOwner, {
-      timeoutMs: root.loopbackTimeoutMs,
-      maxAttempts: 1,
-      onFinished: result => {
-        if (result === null || result === undefined || result.code !== "ok") {
-          root._loopbackFail("pw-link refused to remove the loopback route")
+    let accepted = false
+    try {
+      accepted = Registry.call("audioSettings", "loopbackSet", enabled, function(ok, message) {
+        if (generation !== root._loopbackGeneration) {
+          root._loopbackBusy = false
+          root._scheduleLoopback()
           return
         }
-        root._loopbackOwned = Loopback.removeFromOwned(root._loopbackOwned, command)
-        ShellState.updateSection("audio", { loopbackPairs: Loopback.persistableRoutes(root._loopbackOwned) })
-        root._sendNextLoopbackRemoval(desired, generation)
-      }
-    })
-    if (job === null || job === undefined) root._loopbackFail("could not start pw-link")
-  }
-
-  function _sendNextLoopbackCommand(desired, generation) {
-    if (root._loopbackSuperseded(generation)) return
-    if (root._loopbackCommands.length === 0) {
-      root._finishLoopback(desired, generation)
-      return
+        root._loopbackBusy = false
+        root._loopbackError = ok === true ? ""
+          : String(message || "could not set up the loopback route")
+      }) === true
+    } catch (ignored) {
+      accepted = false
     }
-    const command = root._loopbackCommands[0]
-    root._loopbackCommands = root._loopbackCommands.slice(1)
-    const job = Exec.runJob(command.argv, root.loopbackOwner, {
-      timeoutMs: root.loopbackTimeoutMs,
-      maxAttempts: 1,
-      onFinished: result => {
-        if (result === null || result === undefined || result.code !== "ok") {
-          root._loopbackFail("pw-link refused to create the loopback route")
-          return
-        }
-        root._loopbackOwned = Loopback.addOwned(root._loopbackOwned, root._loopbackDesired, command)
-        ShellState.updateSection("audio", { loopbackPairs: Loopback.persistableRoutes(root._loopbackOwned) })
-        root._sendNextLoopbackCommand(desired, generation)
-      }
-    })
-    if (job === null || job === undefined) root._loopbackFail("could not start pw-link")
-  }
-
-  function _finishLoopback(desired, generation) {
-    if (root._loopbackSuperseded(generation)) return
-    root._loopbackBusy = false
-    root._loopbackError = ""
-    ShellState.updateSection("audio", { loopbackPairs: Loopback.persistableRoutes(root._loopbackOwned) })
+    if (!accepted) {
+      root._loopbackBusy = false
+      root._loopbackError = enabled ? "audio settings backend unavailable" : ""
+    }
   }
 
   // The card for a loopback that did not land. The reason is the whole body:
@@ -717,7 +573,7 @@ Singleton {
   // --- the audio gateway --------------------------------------------------
   // Every row below is a typed gateway command registered with IpcRouter.
   // No human-readable reply is parsed, no PipeWire id or property dump is
-  // published, and no tracker, window or wpctl child is created by a read.
+  // published, and no tracker, window or backend child is created by a read.
 
   function _ok(data, format) { return Protocol.ok(data, format) }
   function _error(code, message) { return Protocol.error(code, message) }
@@ -1008,8 +864,6 @@ Singleton {
   }
 
   Component.onCompleted: {
-    root._loopbackOwned = Loopback.validPairs(ShellState.section("audio")?.loopbackPairs)
-    root._loopbackSeeded = true
     Qt.callLater(() => root._scheduleLoopback())
     // A shell reload has no live route requests; terminal history is memory.
     root._routeHistory = []
@@ -1049,7 +903,6 @@ Singleton {
   }
   Component.onDestruction: {
     IpcRouter.unregister("audio", root)
-    ProcessRegistry.cancelOwner(root.loopbackOwner)
     Registry.unregister(root.tag)
   }
 

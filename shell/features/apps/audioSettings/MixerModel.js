@@ -7,7 +7,7 @@
 .import "NodeKey.js" as NodeKey
 
 // Pure derivations for Audio Settings: what a node IS, what it is CALLED,
-// what a level prints as, and the `pactl list` parser that turns Pulse
+// what a level prints as, and the backend snapshot that turns Pulse
 // indices into PipeWire node ids.
 //
 // No Qt imports and no host object: every function here is driven by plain
@@ -38,7 +38,7 @@ function props(node) {
 }
 
 // The decimal PipeWire node id, as the string every lookup here is keyed by.
-// This is the join key between the graph and `pactl`: `pactl` addresses
+// This is the join key between the graph and the backend: the backend addresses
 // objects by its OWN index, and every object it prints carries
 // `object.id = "<pipewire node id>"`, so a node and its Pulse index meet
 // here. "" for a node without a usable id, because an unkeyable node cannot
@@ -164,13 +164,13 @@ function portGlyph(linked) { return linked === true ? "circle" : "circle-dashed"
 // only ever writes one of them:
 //
 //   inputDevice  ->  outputDevice   what the mixer writes:
-//                                    `pw-link <device:capture_FL>
+//                                    `<device:capture_FL>
 //                                    <sink:playback_FL>`, the mic's own capture
 //                                    into the speakers. This is the wiremix
 //                                    behavior and the only one that works for
 //                                    a capture-only device.
 //   outputDevice ->  inputDevice    the older shape,
-//                                    `pw-link <sink:monitor_FL>
+//                                    `<sink:monitor_FL>
 //                                    <device:playback_FL>`. The mixer does not
 //                                    write this, because a microphone has no
 //                                    playback ports to receive it - but a user
@@ -610,7 +610,7 @@ function deviceLinks(links, devices, current) {
 
 // stream node id -> device node id, from the projected device link map. A
 // stream's current target is read from the graph's own link topology rather
-// than from a second `pactl list`: the topology is already projected above,
+// than from a second the backend snapshot: the topology is already projected above,
 // and a stream that is not linked anywhere (a filter leg, a stream the user
 // has just moved) is simply absent, which is what "no target" looks like.
 //
@@ -708,326 +708,13 @@ function channelsMonitorable(channels) {
   return typeof n === "number" && n > 0
 }
 
-// --- the pulse map -----------------------------------------------------
+// --- stream targets ---
 
-// `pactl list` block header: "Sink #67", "Sink Input #68", "Module #1". The
-// kind is upper-initial and may carry a space ("Sink Input", "Source Output",
-// "Sink Input"), the index is decimal, and nothing else is on the line.
-var HEADER_RE = /^([A-Z][A-Za-z ]*?) #([0-9]+)$/
-
-// Which of the five maps a block kind feeds. "" for every kind the mixer
-// does not read (Module, Client, Card): those blocks are still walked to the
-// next header, because the walk is what keeps one block's fields out of the
-// next block's record.
-function bucketFor(kind) {
-  const k = String(kind)
-  if (k === "Sink") return "sinks"
-  if (k === "Source") return "sources"
-  if (k === "Sink Input") return "sinkInputs"
-  if (k === "Source Output") return "sourceOutputs"
-  return ""
-}
-
-// The five maps, keyed by PipeWire node id, valued by the Pulse index.
-function emptyPulseObjects() {
-  return {
-    sinks: ({}),
-    sources: ({}),
-    monitors: ({}),
-    sinkInputs: ({}),
-    sourceOutputs: ({})
-  }
-}
-
-// `pactl list` -> { sinks, sources, monitors, sinkInputs, sourceOutputs },
-// each keyed by the object's `object.id` (the PipeWire node id) and valued
-// with the Pulse index from its own header.
-//
-// Monitors are separated from sources because a monitor shares `object.id`
-// with the sink it watches: `Source #1967` and `Sink #1967` are both
-// `object.id = "95"`. There is no id left to tell them apart, so the split is
-// made on the `.monitor` suffix the graph puts on the monitor's node name -
-// which is exactly why monitors are not simply another key of the same map.
-//
-// Robust by construction: a missing block, a CRLF line ending, a blank line
-// and an unrecognised block kind all leave the maps empty rather than
-// throwing, because this parses text a daemon produced inside a QML handler.
-//
-// One walk for both answers. The device maps and the stream routes are two
-// questions about the same `pactl list` capture, and the controller reads both
-// from one read, so walking the text twice was scanning (and regex-testing) a
-// thousand lines twice per refresh. The two walkers below keep their own
-// contracts and read their half of this result.
-function parsePactl(input) {
-  const pulse = emptyPulseObjects()
-  const routes = emptyStreamRoutes()
-  if (typeof input !== "string" || input === "") return { pulse: pulse, routes: routes }
-
-  const lines = input.split("\n")
-  // One block's record, rebuilt at every header. A block's object.id only
-  // arrives in its property tail, so the record is committed at the NEXT
-  // header rather than at its own.
-  let bucket = ""
-  let routeBucket = ""
-  let routeField = ""
-  let pulseIndex = -1
-  let deviceIndex = -1
-  // `nodeId` is the pulse map's key and is read from a property or a field;
-  // `propNodeId` is the route map's key and is read from the property tail
-  // alone, which is where the routes walk has always looked.
-  let nodeId = ""
-  let propNodeId = ""
-  let headerName = ""
-  let propName = ""
-  let inProps = false
-
-  function commit() {
-    if (bucket !== "" && nodeId !== "" && pulseIndex >= 0) {
-      // The `.monitor` suffix on the node name is what separates a monitor
-      // from the sink whose object.id it shares, so the name has to come
-      // from whichever of the two places this block printed it.
-      const name = headerName !== "" ? headerName : propName
-      const key = (bucket === "sources" && isMonitorName(name)) ? "monitors" : bucket
-      pulse[key][nodeId] = pulseIndex
-    }
-    if (routeBucket !== "" && propNodeId !== "" && deviceIndex >= 0) {
-      routes[routeBucket][propNodeId] = deviceIndex
-    }
-    bucket = ""
-    routeBucket = ""
-    routeField = ""
-    pulseIndex = -1
-    deviceIndex = -1
-    nodeId = ""
-    propNodeId = ""
-    headerName = ""
-    propName = ""
-    inProps = false
-  }
-
-  for (let i = 0; i < lines.length; i++) {
-    // No replace for the CRLF case: it scanned and allocated a line that
-    // almost never carries a CR. A charCode test costs one comparison.
-    const rawLine = lines[i]
-    const line = rawLine.charCodeAt(rawLine.length - 1) === 13 ? rawLine.substring(0, rawLine.length - 1) : rawLine
-    // A block header is the only line that starts at column zero with a
-    // capital letter; fields and properties are tab-indented and the rest are
-    // blank. The anchored regex ran on every line of a capture that is mostly
-    // property tails, so the cheap tell now answers "not a header" for them
-    // and the regex still decides the lines that get this far.
-    const first = line.charCodeAt(0)
-    const header = (first >= 65 && first <= 90) ? HEADER_RE.exec(line) : null
-    if (header !== null) {
-      commit()
-      bucket = bucketFor(header[1])
-      routeBucket = bucket === "sinkInputs" || bucket === "sourceOutputs" ? bucket : ""
-      routeField = routeBucket !== "" ? ROUTE_FIELD[routeBucket] : ""
-      pulseIndex = parseInt(header[2], 10)
-      continue
-    }
-    // A Client, Module or Card block feeds neither map, and a real capture is
-    // mostly those blocks - every client on the bus carries its property tail
-    // here. Its lines are skipped as a block: inProps is false until the next
-    // header, which commits and resets the record.
-    if (bucket === "" && routeBucket === "") continue
-    // Fields are tab-indented. A continuation line (`Volume:`'s own
-    // `balance 0.00` tail) is indented deeper and is not a field.
-    if (line.charAt(0) !== "\t") continue
-    let tabs = 0
-    while (line.charCodeAt(tabs) === 9) tabs++
-    const body = line.substring(tabs)
-    if (inProps) {
-      // Property entries are `key = "value"` and carry no colon, which is
-      // what keeps them out of the field branch below. Only two of them are
-      // read: the node name the monitor split needs, and the object id the
-      // whole map is keyed by.
-      const eq = body.indexOf("=")
-      if (eq > 0) {
-        const key = body.substring(0, eq).trim()
-        const value = unquote(body.substring(eq + 1).trim())
-        if (key === "object.id") {
-          nodeId = value
-          propNodeId = value
-        } else if (key === "node.name") propName = value
-      }
-      continue
-    }
-    if (body === "Properties:") {
-      inProps = true
-      continue
-    }
-    const colon = body.indexOf(":")
-    if (colon < 0) continue
-    // The fields that are NOT properties: a Sink Input has no `Name:` line at
-    // all, which is why the property copy of `node.name` exists.
-    const field = body.substring(0, colon).trim()
-    const value = body.substring(colon + 1).trim()
-    if (field === "Name") headerName = value
-    else if (field === "object.id") nodeId = unquote(value)
-    // The route field is matched against the bucket's own word, so a sink's
-    // `Sink Source:` line cannot be read as a sink input's route.
-    if (routeField !== "" && field === routeField && /^\d+$/.test(value)) {
-      deviceIndex = parseInt(value, 10)
-    }
-  }
-  commit()
-  return { pulse: pulse, routes: routes }
-}
-
-function parsePulseObjects(input) {
-  return parsePactl(input).pulse
-}
-
-function unquote(value) {
-  if (value.length < 2) return value
-  if (value.charAt(0) !== '"' || value.charAt(value.length - 1) !== '"') return value
-  return value.substring(1, value.length - 1)
-}
-
-// The Pulse index for one node, or -1 when the map has no entry for it.
-// -1 rather than null so the answer composes with the argv builder below
-// without a second type check at every call site.
-function pulseIndex(map, key) {
-  if (map === null || map === undefined || typeof map !== "object") return -1
-  const k = typeof key === "string" ? key : ""
-  if (k === "") return -1
-  const v = map[k]
-  if (typeof v !== "number" || !isFinite(v)) return -1
-  return v
-}
-
-// The one argv this app builds by hand, as a list.
-//
-// Both numbers are Pulse INDICES, not PipeWire ids: `pactl` numbers its own
-// objects independently of the graph's, and the routing map is the only
-// translation between the two. There is no shell form anywhere on this path,
-// because a node name is client-supplied text and a shell string is where
-// client-supplied text goes to be interpreted.
-function moveArgv(capture, streamIndex, deviceIndex) {
-  if (typeof streamIndex !== "number" || !isFinite(streamIndex)) return []
-  if (typeof deviceIndex !== "number" || !isFinite(deviceIndex)) return []
-  if (streamIndex < 0 || deviceIndex < 0) return []
-  const verb = capture === true ? "move-source-output" : "move-sink-input"
-  return ["pactl", verb, String(Math.round(streamIndex)), String(Math.round(deviceIndex))]
-}
-
-// --- the stream routes --------------------------------------------------
-//
-// `pactl list` names the device a stream plays into on the STREAM's own block: a
-// Sink Input carries `Sink: <pulse sink index>` and a Source Output carries
-// `Source: <pulse source index>`. That is a Pulse index like the header's, so it
-// names nothing the shell holds until a device map turns it back into a
-// PipeWire node id - the same `object.id` join parsePulseObjects() already
-// makes, and for the same reason it is the only reliable one.
-//
-// A second walk of the same capture rather than a sixth map on the first one:
-// the five maps are keyed by DEVICE ids and are keyed that way because
-// everything else reads them that way, while this one is keyed by STREAM ids and
-// valued with a device's index. One walk cannot hold both without changing the
-// shape every other reader of that result depends on.
-
-// Which field of each stream block names its device. Absent for every other
-// bucket, which is why the walk below never asks this map about a block kind it
-// does not keep.
-var ROUTE_FIELD = ({ sinkInputs: "Sink", sourceOutputs: "Source" })
-
-// The pair of maps keyed by STREAM node id and valued with a DEVICE's Pulse
-// index. The same shape as emptyPulseObjects() and the opposite key, because the
-// two answer opposite halves of one question.
-function emptyStreamRoutes() {
-  return {
-    sinkInputs: ({}),
-    sourceOutputs: ({})
-  }
-}
-
-// stream node id -> device node id, from the routing map alone: the stream's own
-// route index becomes a node id by finding the device entry valued with that
-// index. This is the source that answers "which device is this stream on"
-// without waiting, because it is data the controller already published - a link
-// tracker answers only after the daemon has sent it something, and on a fresh
-// open that is a beat after the first frame.
-//
-// A stream the map resolved and named no device for is absent rather than
-// wrong, which is the same absence the link topology reports for a filter leg.
-function pulseStreamTargets(routes, pulse) {
-  const out = ({})
-  if (routes === null || routes === undefined || typeof routes !== "object") return out
-  if (pulse === null || pulse === undefined || typeof pulse !== "object") return out
-  joinRouteMap(out, routes.sinkInputs, pulse.sinks)
-  // `sources` and not `monitors`: a monitor shares its sink's `object.id`, so a
-  // route onto a monitor would resolve to the sink node instead and name a
-  // device the user is not recording into.
-  joinRouteMap(out, routes.sourceOutputs, pulse.sources)
-  return out
-}
-
-// One half of the join: routes keyed by stream id, devices keyed by node id and
-// valued with the same kind of index. The device side is walked rather than
-// indexed, because it is a handful of entries and the walk keeps this a function
-// of two plain maps - there is no reverse index to build here and keep in step
-// with the forward one on the next capture.
-function joinRouteMap(out, routes, devices) {
-  if (routes === null || routes === undefined || typeof routes !== "object") return
-  if (devices === null || devices === undefined || typeof devices !== "object") return
-  for (const streamKey in routes) {
-    const index = routes[streamKey]
-    if (typeof index !== "number" || !isFinite(index)) continue
-    for (const nodeId in devices) {
-      if (devices[nodeId] !== index) continue
-      out[streamKey] = nodeId
-      break
-    }
-  }
-}
-
-// One map out of two sources of the same fact, the first winning wherever it
-// has an answer. The routing map is the resolved one; the link topology covers
-// what it does not carry, which is a stream the daemon holds no Pulse object for
-// at all - a filter leg, or a node registered only to PipeWire.
-function mergeTargets(primary, fallback) {
-  const out = ({})
-  copyTargets(out, fallback)
-  copyTargets(out, primary)
-  return out
-}
-
-// One map over the other, entry by entry. Applied second so the first source
-// wins where both have an answer; a value that is not a node id is dropped rather
-// than stored, because an entry a caller cannot look a node up by is a row that
-// would print no target and give no reason for it.
-function copyTargets(out, source) {
-  if (source === null || source === undefined || typeof source !== "object") return
-  for (const key in source) {
-    const value = source[key]
-    if (typeof value === "string" && value !== "") out[key] = value
-  }
-}
-
-// Whether the routing map has been asked about and its answer is in, which is
-// what a caller needs before an absent target may be called a fact.
-//
-// The controller stamps the capture it accepted and carries the reason a read
-// failed. Both are read, because the map's own shape cannot answer this: an
-// unresolved map and a daemon that answered with nothing are the same five empty
-// buckets, so a caller that looked at the buckets would call the second one a
-// first and leave a row claiming it was still waiting.
-//
-// A failed read counts as answered. No map is coming, so a row that kept saying
-// it was reading would be describing work in flight that stopped, and the
-// controller's routing error is where that failure says itself.
-//
-// Guarded because this runs inside a binding, where a read of a controller on
-// its way out has to answer the question rather than fault it.
-function routingSettled(controller) {
-  if (controller === null || controller === undefined) return false
-  try {
-    if (controller.routingReady === true) return true
-    return text(controller.routingError) !== ""
-  } catch (ignored) {
-    return false
-  }
-}
+// Which device each stream is routed to is answered by the native backend
+// (its metadata targets) and, as fallback, by the link topology projected in
+// `deviceLinks` below. mergeTargets is that merge, kept here because it is
+// presentation policy over plain maps: the backend-collected map wins
+// wherever it has an answer, the topology covers the rest.
 
 // --- channels ----------------------------------------------------------
 //
@@ -1078,25 +765,7 @@ function channelLabel(name) {
 
 // --- the card map ------------------------------------------------------
 
-// The `pactl list cards` block header, "Card #44".
-var CARD_HEADER_RE = /^Card #([0-9]+)$/
 
-// One profile line, indented under `Profiles:`:
-//
-//   off: Off (sinks: 0, sources: 0, priority: 0, available: yes)
-//   output:analog-stereo+input:analog-stereo: Analog Stereo Duplex (sinks: 1,
-//     sources: 1, priority: 6565, available: yes)
-//
-// A profile NAME carries its own colons - `output:` and `input:` are part of
-// the name - so the name is the token up to the first whitespace rather than
-// up to the first colon: no profile name this daemon prints contains a space,
-// and a description is free to contain both colons and spaces. The statistics
-// then come off the tail, which is the only fixed part of the line, and the
-// same tail test is what rejects a port line ("type: Mic, priority: ...")
-// that happens to sit at the same indent.
-var PROFILE_RE = /^([^\s]+): (.*)$/
-var PROFILE_STATS_RE = /\(sinks:\s*(\d+),\s*sources:\s*(\d+)[^)]*\)\s*$/
-var PROFILE_AVAIL_RE = /available:\s*([A-Za-z]+)/
 
 // The profile every card carries at index 0, with 0 sinks and 0 sources. It is
 // not a mode: it is how a device is DISABLED, which the daemon's own
@@ -1169,7 +838,7 @@ function baseProfileName(name) {
 // identifies one.
 //
 // This is the join that keeps a profile write from landing on the wrong card.
-// `wpctl set-profile` reads the index against the NODE's own card, so a key
+// a backend profile write reads the index against the NODE's own card, so a key
 // that named a different card would answer with a profile list whose index
 // means something else, and the user would set a profile they did not choose.
 //
@@ -1187,7 +856,7 @@ function baseProfileName(name) {
 //                         nothing rather than to the wrong card; it is last
 //                         for that reason.
 //
-// Index order is never used: `pactl` numbers its own objects independently of
+// Index order is never used: the backend numbers its own objects independently of
 // the graph's, so node N is not card N.
 function nodeCardKey(node) {
   if (node === null || node === undefined) return ""
@@ -1299,37 +968,6 @@ function cardShape(card) {
   return { output: output, input: input }
 }
 
-// One `Profiles:` line, or null for anything that is not one.
-function parseProfileLine(body) {
-  const head = PROFILE_RE.exec(body)
-  if (head === null) return null
-  const stats = PROFILE_STATS_RE.exec(head[2])
-  if (stats === null) return null
-  const name = head[1]
-  const avail = PROFILE_AVAIL_RE.exec(head[2])
-  const available = avail !== null && avail[1] === "yes"
-  const sinks = parseInt(stats[1], 10)
-  const sources = parseInt(stats[2], 10)
-  let description = head[2].replace(PROFILE_STATS_RE, "").trim()
-  // The disable profile says so. The daemon's own word for it is "Off", which
-  // is not what a user reaching for a way to turn a device off is looking at,
-  // and it is the one profile whose effect is invisible rather than audible.
-  // Only the bare word is replaced: a daemon that described it further has
-  // said more than this does, and that text is kept.
-  if (name === OFF_PROFILE && sinks === 0 && sources === 0
-    && description.toLowerCase() === OFF_PROFILE) {
-    description = OFF_DESCRIPTION
-  }
-  return {
-    index: 0,
-    name: name,
-    description: description,
-    available: available,
-    sinks: sinks,
-    sources: sources
-  }
-}
-
 // The answer `deviceProfiles()` gives when it has none: the same four keys, so
 // a caller reads `readable` and never has to test for an absent object.
 function noCardProfiles(error) {
@@ -1372,155 +1010,12 @@ function indexCards(out) {
   }
 }
 
-// `pactl list cards` -> { cards, byKey, ambiguous }.
-//
-// Each card is `{ index, name, driver, description, active, profiles, key }`,
-// where `index` is the Pulse card number, `active` is the card's
-// `Active Profile:` and each profile is `{ index, name, description,
-// available, sinks, sources }` with `index` being the card-relative ordinal
-// `wpctl set-profile` takes. `byKey` is the index nodeCardKey() resolves
-// against; `ambiguous` names the keys more than one card owns, which resolve
-// to nothing.
-//
-// Robust the same way parsePulseObjects() is: a missing card, a truncated
-// capture, a CRLF line ending and a profile line cut mid-statistics all
-// leave what was readable rather than throwing, because this parses text a
-// daemon produced inside a QML handler.
-function parseCardProfiles(input) {
-  const out = emptyCardProfiles()
-  if (typeof input !== "string" || input === "") return out
-
-  const lines = input.split("\n")
-  let card = null
-  let inProps = false
-  let inProfiles = false
-
-  function commit() {
-    if (card !== null) out.cards.push(card)
-    card = null
-    inProps = false
-    inProfiles = false
-  }
-
-  function newCard(header) {
-    return {
-      index: parseInt(header[1], 10),
-      name: "",
-      driver: "",
-      description: "",
-      active: "",
-      objectId: "",
-      alsa: "",
-      key: "",
-      profiles: []
-    }
-  }
-
-  // A one-tab card field. `Active Profile:` is also the line that CLOSES the
-  // profile block, so the state flags are cleared here.
-  function applyField(body) {
-    const colon = body.indexOf(":")
-    if (colon < 0) return
-    const field = body.substring(0, colon).trim()
-    const value = body.substring(colon + 1).trim()
-    if (field === "Name") card.name = value
-    else if (field === "Driver") card.driver = value
-    else if (field === "Active Profile") {
-      card.active = value
-      inProfiles = false
-      inProps = false
-    }
-  }
-
-  // One profile entry at the profile indent. Its index is its position in the
-  // card's list, which is what `wpctl set-profile` takes.
-  function applyProfile(body) {
-    const profile = parseProfileLine(body)
-    if (profile === null) return
-    profile.index = card.profiles.length
-    card.profiles.push(profile)
-  }
-
-  // A `key = "value"` property entry. Only the four fields the picker reads
-  // are copied; the rest of a real card's property tail is ignored.
-  function applyProperty(body) {
-    const eq = body.indexOf("=")
-    if (eq <= 0) return
-    const key = body.substring(0, eq).trim()
-    const value = unquote(body.substring(eq + 1).trim())
-    if (key === "object.id") card.objectId = value
-    else if (key === "alsa.card") card.alsa = value
-    else if (key === "device.description") card.description = value
-    else if (key === "device.nick") {
-      if (card.description === "") card.description = value
-    }
-  }
-
-  for (let i = 0; i < lines.length; i++) {
-    // No replace for the CRLF case: it scanned and allocated a line that
-    // almost never carries a CR. A charCode test costs one comparison.
-    const rawLine = lines[i]
-    const line = rawLine.charCodeAt(rawLine.length - 1) === 13 ? rawLine.substring(0, rawLine.length - 1) : rawLine
-    const header = CARD_HEADER_RE.exec(line)
-    if (header !== null) {
-      commit()
-      card = newCard(header)
-      continue
-    }
-    if (card === null) continue
-    const indent = line.length - line.replace(/^\t+/, "").length
-    let tabs = 0
-    while (line.charCodeAt(tabs) === 9) tabs++
-    const body = line.substring(tabs)
-    // Indent first, state second, and the order is the whole parse: a card's
-    // own fields are at one tab and its nested blocks at two, and
-    // `Active Profile:` - the line that CLOSES the profile block - is itself a
-    // one-tab field. A state flag consulted before the indent would swallow
-    // the line that ends the block it guards, and the card's active profile
-    // with it.
-    if (indent === 1) {
-      if (body === "Properties:") {
-        inProps = true
-        continue
-      }
-      if (body === "Profiles:") {
-        inProfiles = true
-        // The property block is closed rather than left open: it comes first
-        // in a card, and a property entry sits at the indent a profile line
-        // does.
-        inProps = false
-        continue
-      }
-      applyField(body)
-      continue
-    }
-    if (inProfiles) {
-      // Indent and state, not the regex alone: a port line sits at the same
-      // indent as a profile line and is separated by the statistics test, and
-      // a nested `Properties:` under a port must not be read into the card.
-      if (indent === 2) applyProfile(body)
-      continue
-    }
-    if (inProps && indent >= 2) applyProperty(body)
-  }
-  commit()
-  indexCards(out)
-  return out
-}
-
-// The one argv this app builds for a profile write, as a list. `wpctl` takes a
-// PipeWire NODE id and the index within that node's card - no shell form on
-// this path, because a node id and an index both arrive from a UI row and a
-// shell string is where caller-supplied text goes to be interpreted.
-//
-// Index 0 is a legal answer and is the profile that disables the device.
-function setProfileArgv(nodeId, index) {
-  const k = text(nodeId)
-  if (!/^\d+$/.test(k)) return []
-  if (typeof index !== "number" || !isFinite(index)) return []
-  if (index < 0 || Math.round(index) !== index) return []
-  return ["wpctl", "set-profile", k, String(Math.round(index))]
-}
+// Cards arrive from the native backend already enumerated (profiles per
+// device, parsed from device parameters there). This library keeps only the
+// indexing those cards need: indexCards claims each card under the keys a
+// node can answer with, and a key owned by more than one card indexes
+// NOTHING and is recorded as ambiguous, because a key that resolved to
+// either of two cards would hand a caller the wrong profile list.
 
 // --- the profile picker's three states ---
 //
@@ -1561,7 +1056,7 @@ function profileReadState(profiles) {
 // --- the monitor ---------------------------------------------------------
 //
 // "Hear my voice": the input device's audio routed to the output so the user
-// can hear the microphone. It is a graph link, not a route - `pactl` has no
+// can hear the microphone. It is a graph link, not a route - the backend has no
 // verb for it - and it is made of two halves this directory already knows how
 // to name: the input device's CAPTURE ports (`device:capture_FL`, the only
 // direction a source node carries) into the sink's PLAYBACK ports
@@ -1681,7 +1176,7 @@ function prefixedRecords(portMap, name, prefix) {
 // The input device's PLAYBACK ports: the direction a source node takes audio IN
 // on, as opposed to the `capture_*` ports it records from. Measured on this
 // machine, the ALSA microphone carries no `playback_*` port at all, and
-// `pw-cli info 53` reports `input ports: 0/0` - so on a capture device this
+// the graph reports `input ports: 0/0` - so on a capture device this
 // answers [] and any plan built on it refuses before it writes anything.
 //
 // On a SINK it is one half of the monitor, because a sink does carry
@@ -1691,21 +1186,21 @@ function playbackInputs(portMap, name) {
   return prefixedRecords(portMap, name, "playback_")
 }
 
-// The input device's CAPTURE ports, read off the OUTPUT map (`pw-link -o`) -
+// The input device's CAPTURE ports, read off the OUTPUT map (the backend's output-port list) -
 // and that map is where they belong, because they ARE the device's outputs. A
 // source node in PipeWire is read-only: audio leaves it through `capture_*` and
 // there is no port on it that takes audio in at all. So for a microphone this is
 // the only pair of ports a monitor can be built from, and it is half of the
 // route the controller writes:
 //
-//   pw-link <device:capture_FL> <sink:playback_FL>
+//   <device:capture_FL> <sink:playback_FL>
 //
 // WHY THE MONITOR IS BUILT THIS WAY ROUND, because the other way round is the
 // one a reader restores by reflex. The obvious reading of "hear my voice" is
-// `pw-link <sink:monitor_FL> <device:playback_FL>` - the sink's monitor ports,
+// `<sink:monitor_FL> <device:playback_FL>` - the sink's monitor ports,
 // which publish what it plays, into the device's playback ports. It is
 // unbuildable on this machine, and not for a reason any fix could reach:
-// `pw-link -i` prints three lines and none of them belongs to
+// the backend's input-port list prints three lines and none of them belongs to
 // `alsa_input.usb-HP__Inc_HyperX_SoloCast_2_C1W5240LHN-00.analog-stereo`, so
 // `playbackInputs` answers an empty list for the only microphone here and the
 // plan refuses with "has no playback ports to hear it on" on every click, for
@@ -1731,7 +1226,7 @@ function captureOutputs(portMap, name) {
 //                        it, the user's hardware rather than their click, and
 //                        nothing they did will change it.
 //   MONITOR_FAILED       something did not happen - the port enumeration has
-//                        not landed, `pw-link` refused the write, or the graph
+//                        not landed, the backend refused the write, or the graph
 //                        queue was busy. A fault, and the click is worth making
 //                        again.
 //
@@ -1743,63 +1238,3 @@ function captureOutputs(portMap, name) {
 // drifts from the plan the first time a third case is added.
 var MONITOR_UNAVAILABLE = "unavailable"
 var MONITOR_FAILED = "failed"
-
-// `pw-link` matches BOTH arguments of `pw-link <out> <in>` and of
-// `pw-link -d <out> <in>` as glob patterns - measured on this machine:
-// `pw-link -o 'eq_input:monitor_*'` prints both monitor ports and
-// `pw-link -o 'eq_input:monitor_?'` prints both, while
-// `pw-link -o 'eq_input:monitor_ZZ'` prints none and exits 0. So a port name
-// carrying a wildcard can widen to a port this route never named, and the
-// teardown's cut would take it with it.
-//
-// The leading-dash and control-character rules are the same ones Graph.safeArg
-// applies to a connect, spelled out here because this library does not import
-// the other one and a name that can become an option of pw-link's own is the
-// same hazard in either direction.
-var MONITOR_GLOB_RE = /[*?]/
-
-function monitorNameSafe(path) {
-  const raw = text(path)
-  if (raw === "") return false
-  if (raw.charAt(0) === "-") return false
-  if (raw.indexOf("\u0000") >= 0 || raw.indexOf("\n") >= 0) return false
-  return !MONITOR_GLOB_RE.test(raw)
-}
-
-// The one argv the monitor's removal composes: `pw-link -d <out> <in>` removes
-// the link between those two ports by name.
-//
-// `pw-link -d` also takes a link id, and an id is what the graph tab cuts with -
-// but an id has to be READ first, and a removal that begins with a read is a
-// removal with a window in which the controller can be destroyed before the
-// answer arrives. The pair needs nothing: it is the pair the plan built, and
-// every name in it survived the pattern check above, so the cut is exactly as
-// wide as the create.
-function monitorDisconnectArgv(output, input) {
-  const o = text(output)
-  const i = text(input)
-  if (!monitorNameSafe(o) || !monitorNameSafe(i)) return []
-  return ["pw-link", "-d", o, i]
-}
-
-// One removal step per pair, in the pairing's own order, so the list the plan
-// published and the list the children run are the same list. A pair whose names
-// did not survive the check is dropped rather than guessed at; the plan refuses
-// such a pair before it can be created, so the drop is a defence against a
-// hand-set state rather than a path anything reaches.
-function monitorDisconnectSteps(pairs) {
-  const out = []
-  if (!Array.isArray(pairs)) return out
-  for (let i = 0; i < pairs.length; i++) {
-    const pair = pairs[i]
-    if (pair === null || pair === undefined) continue
-    const argv = monitorDisconnectArgv(pair.source, pair.input)
-    if (argv.length === 0) continue
-    out.push({
-      argv: argv,
-      text: argv.join(" "),
-      fail: "pw-link refused to unlink " + argv[2] + " " + argv[3]
-    })
-  }
-  return out
-}
