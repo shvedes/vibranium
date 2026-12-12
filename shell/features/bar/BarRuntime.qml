@@ -15,7 +15,7 @@ import qs.features.bar.modules.Battery
 import qs.features.bar.modules.Network
 import qs.features.bar.modules.PowerProfile
 import qs.features.bar.modules.SystemUpdates
-import qs.features.bar.modules.ColorPicker
+import qs.features.bar.modules.ColorPicker as BarColorPicker
 import qs.features.bar.modules.NightLight
 import qs.features.bar.modules.Privacy
 import qs.features.bar.modules.ReadingMode
@@ -1210,7 +1210,7 @@ Item {
   Component {
     id: colorPickerComp
 
-    ColorPicker {}
+    BarColorPicker.ColorPicker {}
   }
 
   Component {

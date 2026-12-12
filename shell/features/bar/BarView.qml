@@ -5,7 +5,7 @@ import QtQuick
 import Quickshell.Wayland
 import qs.common
 import qs.features.bar
-import qs.features.bar.modules.ColorPicker
+import qs.features.bar.modules.ColorPicker as BarColorPicker
 import "../../common/text/DropPayload.js" as DropPayload
 import qs.features.bar.control
 import qs.features.colorPicker
@@ -377,7 +377,7 @@ LayerSurface {
     active: win.screen === Ui.primaryScreen
 
     sourceComponent: Component {
-      ColorPicker {
+      BarColorPicker.ColorPicker {
         id: pickerEngine
 
         visible: false
