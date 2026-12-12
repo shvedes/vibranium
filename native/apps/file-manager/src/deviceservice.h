@@ -41,6 +41,10 @@ public:
 
     Reply adminList(const QString &path, bool showHidden, const CancelToken &cancel);
     Reply adminStat(const QString &path, const CancelToken &cancel);
+    // The same capability shape the local and remote answers carry, asked of
+    // the admin mount: root can write unless the filesystem itself is
+    // read-only, which `filesystem::readonly` reports truthfully.
+    Reply adminCapabilities(const QString &path, const CancelToken &cancel);
     Reply adminUsage(const QString &path, const CancelToken &cancel);
     Reply adminSearch(const QString &path, const QString &query, bool showHidden, int limit,
                       const CancelToken &cancel);

@@ -1,10 +1,13 @@
-# Static IPC helper. Include with BUILD_DIR (and optionally OBJ_DIR/LIB_DIR)
+# Static IPC helper. Include with BUILD_DIR (and optionally OBJ_DIR)
 # already set by the component Makefile. Qt6Core remains a dynamic system
 # dependency of the executable; the IPC code itself is linked into it.
+# The archive lives under OBJ_DIR, never the staged LIB_DIR: several
+# components link it, and the generation staging rejects payload
+# collisions between components.
 VB_NATIVE_IPC_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 OBJ_DIR ?= $(BUILD_DIR)/obj
 LIB_DIR ?= $(BUILD_DIR)/lib
-VB_NATIVE_IPC_LIBRARY := $(LIB_DIR)/libvb-native-ipc.a
+VB_NATIVE_IPC_LIBRARY := $(OBJ_DIR)/libvb-native-ipc.a
 VB_NATIVE_IPC_OBJECTS := $(addprefix $(OBJ_DIR)/ipc/,jsonchannel.o reply.o)
 
 CPPFLAGS += -I$(VB_NATIVE_IPC_DIR)/include

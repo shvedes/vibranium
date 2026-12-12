@@ -3,6 +3,8 @@
 #include "remoteservice.h"
 #include "thumbnailwire.h"
 
+#include <vb/worker/supervisedchild.h>
+
 #include <QCryptographicHash>
 #include <QDeadlineTimer>
 #include <QDir>
@@ -31,35 +33,24 @@ constexpr qsizetype fileLimit = 12'000;
 // same rule the remote budget uses.
 constexpr qint64 localThumbnailCeilingBytes = 250 * 1024 * 1024;
 
-void startDecoder(QProcess &process, bool media, bool probe = false)
+QStringList decoderArguments(bool media, bool probe = false)
 {
     QStringList args{QLatin1String(ThumbnailWire::workerOption),
                      media ? QStringLiteral("media") : QStringLiteral("image")};
     if (probe)
         args.append(QStringLiteral("--probe"));
-    // Keep using the running binary even if its path has been replaced.
-    process.start(QStringLiteral("/proc/self/exe"), args);
+    return args;
 }
 
-void stop(QProcess &process)
-{
-    if (process.state() == QProcess::NotRunning)
-        return;
-    process.kill();
-    process.waitForFinished(1000);
-}
-
+// The supervision itself (process start, deadline, cancellation kill,
+// unavailable backoff, idle stop) is the shared vb::worker mechanism; this
+// class only spells the thumbnail wire's request shape.
 class Decoder {
 public:
-    explicit Decoder(bool media) : _media(media)
+    explicit Decoder(bool media)
+        : _media(media), _child(decoderArguments(media))
     {
-        _process.setStandardErrorFile(QProcess::nullDevice());
-        _idle.setSingleShot(true);
-        _idle.setInterval(30'000);
-        QObject::connect(&_idle, &QTimer::timeout, &_process, [this] { stop(_process); });
     }
-
-    ~Decoder() { stop(_process); }
 
     bool isMedia() const { return _media; }
 
@@ -68,35 +59,6 @@ public:
     {
         if (cancel.cancelled())
             return std::nullopt;
-        if (!_unavailable.hasExpired())
-            return QByteArray();
-        if (!_launchRetry.hasExpired())
-            return std::nullopt;
-        _idle.stop();
-        // One deadline covers process start, the request write and the whole
-        // reply. The worker is killed on expiry, so a codec that never answers
-        // cannot pin this lane slot.
-        QDeadlineTimer deadline(6000);
-        const auto fail = [&]() -> std::optional<QByteArray> {
-            stop(_process);
-            return std::nullopt;
-        };
-        if (_process.state() == QProcess::NotRunning) {
-            startDecoder(_process, _media);
-            while (!_process.waitForStarted(20)) {
-                if (cancel.cancelled() || deadline.hasExpired()) {
-                    _launchRetry = QDeadlineTimer(1000);
-                    return fail();
-                }
-                if (_process.state() == QProcess::NotRunning)
-                    break;
-            }
-            if (_process.state() == QProcess::NotRunning) {
-                _launchRetry = QDeadlineTimer(1000);
-                return fail();
-            }
-        }
-
         // The worker opens the path it is given. Sending display text here
         // would decode invalid UTF-8 to U+FFFD and let two different names
         // share one request; the key carries the exact bytes instead.
@@ -104,46 +66,22 @@ public:
                                     QString::fromLatin1(pathKeyOf(path))},
                                   {QStringLiteral("edge"), edge},
                                   {QStringLiteral("kind"), int(kind)}};
-        const QByteArray message = QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n';
-        if (message.size() >= ThumbnailWire::maxMessage || _process.write(message) != message.size())
-            return fail();
-
-        const auto read = [&](QByteArray &data, qsizetype count) {
-            while (data.size() < count && !cancel.cancelled() && !deadline.hasExpired()) {
-                data += _process.read(count - data.size());
-                if (data.size() < count && _process.state() != QProcess::NotRunning)
-                    _process.waitForReadyRead(int(qMin<qint64>(30, deadline.remainingTime())));
-                else
-                    break;
-            }
-            return data.size() == count;
-        };
-
-        QByteArray header;
-        if (!read(header, sizeof(quint32)))
-            return fail();
-        const quint32 length = qFromBigEndian<quint32>(header.constData());
-        if (length == ThumbnailWire::unavailable) {
-            _unavailable = QDeadlineTimer(1000);
-            stop(_process);
+        const QByteArray message =
+            QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n';
+        const auto result = _child.call(
+            message, ThumbnailWire::maxImage, 6000,
+            [&cancel] { return cancel.cancelled(); }, ThumbnailWire::maxMessage);
+        using Status = vb::worker::SupervisedChild::Status;
+        if (result.status == Status::Ok)
+            return result.payload;
+        if (result.status == Status::Unavailable)
             return QByteArray();
-        }
-        if (length > ThumbnailWire::maxImage)
-            return fail();
-        QByteArray image;
-        image.reserve(length);
-        if (!read(image, length))
-            return fail();
-        _idle.start();
-        return image;
+        return std::nullopt;
     }
 
 private:
     bool _media;
-    QProcess _process;
-    QTimer _idle;
-    QDeadlineTimer _launchRetry;
-    QDeadlineTimer _unavailable;
+    vb::worker::SupervisedChild _child;
 };
 
 QByteArray fingerprint(const QByteArray &path, int edge, Kind kind)
@@ -163,6 +101,40 @@ QByteArray fingerprint(const QByteArray &path, int edge, Kind kind)
         hash.addData(QByteArrayView(reinterpret_cast<const char *>(&value), sizeof(value)));
     }
     return hash.result().toHex();
+}
+
+// The Media Player's cache location for this source under its own
+// fingerprint formula (path bytes, params key, then stat fields —
+// previewservice.cpp in media-player). Sharing is read-only
+// cross-reference: each app keeps its own namespace and eviction,
+// and a hit is a raster the Media Player already decoded at the
+// same bucket for the same source version. The formula is
+// duplicated in both binaries (no shared lib links them); the
+// native suites pin both sides against planted files.
+QString mediaPlayerCachePath(const QByteArray &path, const QByteArray &paramsKey,
+                             const QString &subdirectory, const QString &suffix)
+{
+    struct stat source;
+    if (::stat(path.constData(), &source) != 0 || !S_ISREG(source.st_mode))
+        return {};
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    hash.addData(path);
+    hash.addData(paramsKey);
+    for (const qint64 value : {qint64(source.st_dev), qint64(source.st_ino),
+             qint64(source.st_size), qint64(source.st_mtim.tv_sec),
+             qint64(source.st_mtim.tv_nsec), qint64(source.st_ctim.tv_sec),
+             qint64(source.st_ctim.tv_nsec)}) {
+        hash.addData(QByteArrayView(reinterpret_cast<const char *>(&value),
+                                     sizeof(value)));
+    }
+    const QString hex = QString::fromLatin1(hash.result().toHex());
+    const QString configured = qEnvironmentVariable("VIBRANIUM_CACHE");
+    const QString root = QDir::isAbsolutePath(configured)
+        ? configured
+        : QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
+              + QStringLiteral("/vibranium");
+    return QDir(root).filePath(QStringLiteral("media-player/%1/%2/%3%4")
+                                    .arg(subdirectory, hex.left(2), hex, suffix));
 }
 
 Reply imageReply(const Thumbnail &thumbnail = QString())
@@ -232,13 +204,8 @@ bool ThumbnailService::available(bool video, const CancelToken &cancel)
 {
     if (cancel.cancelled())
         return false;
-    QProcess process;
-    process.setStandardErrorFile(QProcess::nullDevice());
-    startDecoder(process, video, true);
-    if (process.waitForStarted(600) && process.waitForFinished(1000))
-        return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
-    stop(process);
-    return false;
+    return vb::worker::SupervisedChild::probe(decoderArguments(video, true),
+                                                {}, 1000);
 }
 
 QString ThumbnailService::rootPath() const
@@ -384,6 +351,28 @@ Thumbnail ThumbnailService::render(const QByteArray &path, int edge, Kind kind,
         if (cached.isFile() && !cached.isSymLink() && cached.size() > 0) {
             remember(path, relative);
             return target;
+        }
+        // Cross-app cache sharing (read-only, see
+        // mediaPlayerCachePath): the Media Player may already hold
+        // this raster — image thumbs at the same bucket (its
+        // "thumb:e<edge>" key), or a 192px untimestamped-still poster
+        // for video (both seek to ~10%) at buckets it covers.
+        {
+            QString foreign;
+            if (kind == Kind::Image)
+                foreign = mediaPlayerCachePath(
+                    encodedPath,
+                    QByteArray("thumb:e") + QByteArray::number(edge),
+                    QStringLiteral("image-thumbs-v1"), QStringLiteral(".jpg"));
+            else if (kind == Kind::Video && edge <= 192)
+                foreign = mediaPlayerCachePath(
+                    encodedPath, QByteArray("still:-1"),
+                    QStringLiteral("previews-v1"), QStringLiteral(".jpg"));
+            if (!foreign.isEmpty()) {
+                const QFileInfo shared(foreign);
+                if (shared.isFile() && !shared.isSymLink() && shared.size() > 0)
+                    return foreign;
+            }
         }
         const auto *failed = _failed.object(key);
         if (failed && !failed->hasExpired())

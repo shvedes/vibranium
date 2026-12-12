@@ -1,5 +1,6 @@
 #include "controlservice.h"
 #include "dispatcher.h"
+#include "filemanager1service.h"
 #include "fsbackend.h"
 #include "jsonchannel.h"
 #include "thumbnaildecoder.h"
@@ -34,6 +35,8 @@ int main(int argc, char **argv)
     app.setApplicationName(QStringLiteral("vb-file-manager"));
     if (argc > 1 && std::strcmp(argv[1], ThumbnailWire::workerOption) == 0)
         return runThumbnailWorker(argc, argv);
+    if (argc > 1 && std::strcmp(argv[1], "--filemanager1") == 0)
+        return runFileManager1Service();
     if (argc > 1 && std::strcmp(argv[1], "--ping") == 0)
         return ControlServer::ping();
 

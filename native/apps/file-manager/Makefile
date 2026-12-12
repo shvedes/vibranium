@@ -14,11 +14,14 @@ BUILD_DIR ?= $(COMPONENT_DIR)/build
 
 QT_CFLAGS := $(shell $(PKG_CONFIG) --cflags Qt6Core 2>/dev/null)
 QT_LIBS := $(shell $(PKG_CONFIG) --libs Qt6Core 2>/dev/null)
+# FileManager1 is served by this same executable in --filemanager1 mode.
+# QtDBus is optional like GIO below: without it the mode is unavailable
+# and browsing works exactly as before.
+QTDBUS_CFLAGS := $(shell $(PKG_CONFIG) --cflags Qt6DBus 2>/dev/null)
+QTDBUS_LIBS := $(shell $(PKG_CONFIG) --libs Qt6DBus 2>/dev/null)
+QTDBUS_FOUND := $(shell $(PKG_CONFIG) --exists Qt6DBus 2>/dev/null && echo yes)
 GIO_CFLAGS := $(shell $(PKG_CONFIG) --cflags gio-2.0 gio-unix-2.0 2>/dev/null)
 GIO_LIBS := $(shell $(PKG_CONFIG) --libs gio-2.0 gio-unix-2.0 2>/dev/null)
-MEDIAINFO_CFLAGS := $(shell $(PKG_CONFIG) --cflags libmediainfo 2>/dev/null)
-MEDIAINFO_LIBS := $(shell $(PKG_CONFIG) --libs libmediainfo 2>/dev/null)
-MEDIAINFO_FOUND := $(shell $(PKG_CONFIG) --exists libmediainfo 2>/dev/null && echo yes)
 CUPS_FOUND := $(shell $(PKG_CONFIG) --exists cups 2>/dev/null && echo yes)
 ARCHIVE_FOUND := $(shell $(PKG_CONFIG) --exists libarchive 2>/dev/null && echo yes)
 ARCHIVE_LZMA_FOUND := $(shell $(PKG_CONFIG) --exists 'liblzma >= 5.4' 2>/dev/null && echo yes)
@@ -48,6 +51,11 @@ ifeq ($(strip $(QT_CFLAGS)),)
 $(error Qt6Core development files were not found. Install qt6-base and pkgconf)
 endif
 
+ifneq ($(strip $(QTDBUS_CFLAGS)),)
+CPPFLAGS += $(QTDBUS_CFLAGS) -DHAVE_QTDBUS=1
+LDLIBS += $(QTDBUS_LIBS)
+endif
+
 CXXFLAGS ?= -O2 -g -std=c++20 -Wall -Wextra -Wpedantic
 # Hardening that costs no measured runtime: stack canaries, full RELRO, immediate
 # binding. _FORTIFY_SOURCE needs an optimized build; a sanitizer or -O0 build
@@ -69,13 +77,9 @@ CPPFLAGS += $(GIO_CFLAGS) -DHAVE_GIO=1
 LDLIBS += $(GIO_LIBS)
 endif
 
-# MediaInfo's shared library gives the preview pane codec, duration and
-# resolution without spawning a process. The binary still builds when the
-# development package is absent; media rows are simply unavailable.
-ifeq ($(MEDIAINFO_FOUND),yes)
-CPPFLAGS += $(MEDIAINFO_CFLAGS) -DHAVE_MEDIAINFO=1
-LDLIBS += $(MEDIAINFO_LIBS)
-endif
+# MediaInfo lives in the shared native/lib/mediainfo archive (see its
+# build.mk for the optional-dependency handling) and worker supervision in
+# native/lib/worker. Both are linked into this executable below.
 
 # Printing calls libcups through dlopen, so the runtime library stays an
 # optional capability: the backend starts and browse works without it. The
@@ -105,22 +109,30 @@ COMPONENT_REQUIRED := 1
 COMPONENT_PROBE := 1
 COMPONENT_EXECUTABLES := vb-file-manager
 COMPONENT_LIBRARIES :=
-COMPONENT_SOURCE_PATHS := . ../../lib/ipc
+COMPONENT_SOURCE_PATHS := . ../../lib/ipc ../../lib/mediainfo ../../lib/worker
 PKG_DEPS := Qt6Core
-PKG_DEPS_OPTIONAL := gio-2.0 gio-unix-2.0 libmediainfo libarchive liblzma libzip vips cups \
+PKG_DEPS_OPTIONAL := Qt6DBus gio-2.0 gio-unix-2.0 libmediainfo libarchive liblzma libzip vips cups \
                      $(MEDIA_THUMB_DEPS)
 VB_FINGERPRINT_CPPFLAGS := $(filter -D%,$(CPPFLAGS) $(THUMB_CPPFLAGS))
 
+# The IPC, MediaInfo and worker archives are build inputs, not installed
+# libraries. They live outside build/lib so two components that link them
+# cannot stage the same payload; the staging step copies every file under
+# lib/ into the generation.
+LIB_DIR := $(BUILD_DIR)/static
+
 include ../../build/component.mk
 include ../../lib/ipc/build.mk
+include ../../lib/mediainfo/build.mk
+include ../../lib/worker/build.mk
 
 TARGET := $(BIN_DIR)/vb-file-manager
 SOURCES := src/main.cpp src/cancel.cpp src/controlservice.cpp src/dispatcher.cpp src/fsbackend.cpp \
            src/deviceservice.cpp src/fileentry.cpp src/filetree.cpp src/filestat.cpp \
-           src/pathkey.cpp src/archiveservice.cpp src/applicationservice.cpp src/mediainfo.cpp \
+           src/pathkey.cpp src/archiveservice.cpp src/applicationservice.cpp \
            src/remoteservice.cpp src/thumbnails.cpp src/thumbnaildecoder.cpp \
            src/bulkrename.cpp src/fileaccess.cpp src/protectednames.cpp \
-           src/cupservice.cpp
+           src/cupservice.cpp src/filemanager1service.cpp
 OBJECTS := $(patsubst src/%.cpp,$(OBJ_DIR)/fm/%.o,$(SOURCES))
 DEPS := $(OBJECTS:.o=.d)
 THUMB_FLAGS_FILE := $(OBJ_DIR)/fm/thumbnail-codecs.flags
@@ -144,11 +156,22 @@ $(THUMB_FLAGS_FILE): Makefile
 $(OBJ_DIR)/fm/thumbnaildecoder.o: $(THUMB_FLAGS_FILE)
 $(OBJ_DIR)/fm/thumbnaildecoder.o: CPPFLAGS += $(THUMB_CPPFLAGS)
 
-# The IPC archive is linked into the executable. Qt6Core and the optional
-# system libraries stay dynamic; there is no private .so to find at runtime.
-$(TARGET): $(OBJECTS) $(VB_NATIVE_IPC_LIBRARY)
+# filemanager1service.cpp includes its moc output for the service and
+# adaptor classes, following the media player's mpris pattern.
+MOC := $(firstword $(wildcard /usr/lib/qt6/moc /usr/lib/qt6/libexec/moc /usr/lib/*/qt6/moc) moc)
+FM1_MOC := $(OBJ_DIR)/fm/filemanager1service.moc
+$(OBJ_DIR)/fm/filemanager1service.o: $(FM1_MOC)
+$(OBJ_DIR)/fm/filemanager1service.o: CPPFLAGS += -I$(OBJ_DIR)/fm
+$(FM1_MOC): src/filemanager1service.h Makefile
 	@mkdir -p $(@D)
-	$(CXX) $(LDFLAGS) -o $@ $(OBJECTS) $(VB_NATIVE_IPC_LIBRARY) $(LDLIBS)
+	$(MOC) -I$(COMPONENT_DIR)/src $(if $(QTDBUS_FOUND),-DHAVE_QTDBUS=1) $(shell $(PKG_CONFIG) --cflags Qt6DBus Qt6Core 2>/dev/null) $< -o $@
+
+# The IPC, MediaInfo and worker archives are linked into the executable.
+# Qt6Core and the optional system libraries stay dynamic; there is no
+# private .so to find at runtime.
+$(TARGET): $(OBJECTS) $(VB_NATIVE_IPC_LIBRARY) $(VB_MEDIAINFO_LIBRARY) $(VB_WORKER_LIBRARY)
+	@mkdir -p $(@D)
+	$(CXX) $(LDFLAGS) -o $@ $(OBJECTS) $(VB_NATIVE_IPC_LIBRARY) $(VB_MEDIAINFO_LIBRARY) $(VB_WORKER_LIBRARY) $(LDLIBS)
 
 $(OBJ_DIR)/fm/%.o: src/%.cpp Makefile
 	@mkdir -p $(@D)

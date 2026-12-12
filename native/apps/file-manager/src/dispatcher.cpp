@@ -195,7 +195,7 @@ Dispatcher::Lane Dispatcher::laneFor(const QString &command, const QJsonObject &
     if (command == QLatin1String("networkUsage"))
         return Network;
     if ((command == QLatin1String("list") || command == QLatin1String("stat")
-         || command == QLatin1String("open"))
+         || command == QLatin1String("capabilities") || command == QLatin1String("open"))
         && RemoteService::isRemoteUri(request.value(QStringLiteral("path")).toString()))
         return Network;
     if (command == QLatin1String("open") || command == QLatin1String("openTerminal"))
@@ -214,6 +214,7 @@ Dispatcher::Lane Dispatcher::laneFor(const QString &command, const QJsonObject &
         || command == QLatin1String("printCancel"))
         return Print;
     if (command == QLatin1String("list") || command == QLatin1String("stat")
+        || command == QLatin1String("capabilities")
         || command == QLatin1String("trashList") || command == QLatin1String("unwatch"))
         return Browse;
     return Files;

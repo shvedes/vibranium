@@ -1,6 +1,7 @@
 """Exercise both optional codecs, cache invalidation, and decoder concurrency."""
 
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -248,6 +249,52 @@ def exercise_delete_cleanup(binary, folder, states):
         print("thumbnail delete cleanup: variants, trash, recursion and missing entries")
 
 
+def exercise_shared_cache(binary, folder):
+    """Media Player cache entries are served verbatim (read-only sharing)."""
+    cache = folder / "shared-cache"
+    image = folder / "image %20 [brackets].png"
+    video = folder / "video.mp4"
+
+    def planted(source, params, subdirectory, suffix):
+        st = source.stat()
+        digest = hashlib.sha256()
+        digest.update(str(source).encode())
+        digest.update(params)
+        for value in [st.st_dev, st.st_ino, st.st_size,
+                      st.st_mtime_ns // 10**9, st.st_mtime_ns % 10**9,
+                      st.st_ctime_ns // 10**9, st.st_ctime_ns % 10**9]:
+            digest.update(struct.pack("<q", value))
+        hexver = digest.hexdigest()
+        target = (cache / "media-player" / subdirectory / hexver[:2]
+                  / f"{hexver}{suffix}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"\xff\xd8shared\xff\xd9")
+        return target
+
+    thumb = planted(image, b"thumb:e96", "image-thumbs-v1", ".jpg")
+    poster = planted(video, b"still:-1", "previews-v1", ".jpg") \
+        if video.stat().st_size else None
+    with backend(binary, cache) as (send, receive, _):
+        def request(identifier, cmd, **fields):
+            send(identifier, cmd, **fields)
+            reply = receive()
+            assert reply["id"] == identifier and reply.get("ok"), reply
+            return reply["result"]
+
+        result = request("shared-image", "thumbnail", path=str(image),
+                         kind="image", edge=96)
+        assert result["path"] == str(thumb), result
+        if poster is not None:
+            result = request("shared-poster", "thumbnail", path=str(video),
+                             kind="video", edge=192)
+            assert result["path"] == str(poster), result
+            # The 192px poster must not be upscaled into a larger bucket.
+            result = request("shared-poster-large", "thumbnail", path=str(video),
+                             kind="video", edge=256)
+            assert result["path"] != str(poster), result
+    print("thumbnail shared cache: media-player image and poster cross-read")
+
+
 def exercise_remote_cache(binary, folder, states):
     if states["libvips"] != "healthy" or subprocess.run(
             ["pkg-config", "--exists", "gio-2.0", "gio-unix-2.0"]).returncode:
@@ -345,8 +392,20 @@ def exercise_parallel_clear(binary, folder, states):
         assert Path(str(timeout) + ".started").is_file()
         assert reply["id"] == "timeout" and reply["result"] == {"path": "", "retry": True}, reply
         (stalled / "release").touch()
-        send("after-timeout", "thumbnail", path=str(timeout), kind=kind, edge=96)
-        assert Path(receive(1)["result"]["path"]).is_file()
+        # A timed-out worker arms a short launch-retry backoff in the shared
+        # supervision, so the first re-ask can still answer retry:true; the
+        # frontend requeues on exactly that signal. Poll within a bounded
+        # window instead of expecting the first re-ask to land.
+        landed = None
+        retry_deadline = time.monotonic() + 15
+        while landed is None and time.monotonic() < retry_deadline:
+            send("after-timeout", "thumbnail", path=str(timeout), kind=kind, edge=96)
+            candidate = Path(receive(3)["result"]["path"])
+            if candidate.is_file():
+                landed = candidate
+            else:
+                time.sleep(.35)
+        assert landed is not None, "thumbnail never landed after the worker timeout"
 
         for case in kinds + (["mixed"] if len(kinds) > 1 else []):
             batch = folder / case
@@ -387,6 +446,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="vb-fm-thumbs-") as directory:
         folder = Path(directory)
         states = exercise_codecs(sys.argv[1], folder)
+        exercise_shared_cache(sys.argv[1], folder)
         exercise_delete_cleanup(sys.argv[1], folder, states)
         exercise_remote_cache(sys.argv[1], folder, states)
         # The pool test only needs a few slots. Each now runs a real codec.

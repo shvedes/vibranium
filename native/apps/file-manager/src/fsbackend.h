@@ -5,14 +5,17 @@
 #include "archiveservice.h"
 #include "cupservice.h"
 #include "deviceservice.h"
+#include "fileentry.h"
 #include "reply.h"
 #include "thumbnails.h"
 
 #include <QJsonObject>
 #include <QString>
+#include <QVector>
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 class DirectoryWatcher;
 class StagedOutputs;
@@ -59,6 +62,17 @@ private:
     ThumbnailService _thumbnails;
     BulkRenameService _bulkRename;
     ArchiveService::ExtractionSession _extraction;
+    // One-entry cache for server-ordered listings (see _list): keyed by
+    // the directory snapshot + sort/filter stamp, so any directory change
+    // invalidates it via the same fingerprint continuations already
+    // validate against. Only the Browse lane touches it.
+    struct OrderedCache {
+        QByteArray path;
+        QString key;
+        QVector<EntryFacts> facts;
+        bool truncated = false;
+    };
+    std::optional<OrderedCache> _orderedCache;
     std::unique_ptr<StagedOutputs> _stagedOutputs;
     DirectoryWatcher *_watcher = nullptr;
     bool _watcherAttached = false;
@@ -66,6 +80,11 @@ private:
     Reply _list(const QJsonObject &request, const CancelToken &cancel,
                 const ChunkSink &stream);
     Reply _stat(const QJsonObject &request, const CancelToken &cancel);
+    // Operation-specific capabilities of one local, remote or admin
+    // location: creating inside it (directories) and renaming/removing it
+    // (entries, judged by the parent). The window caches directory answers
+    // from listings and asks here only for entry-level menu patches.
+    Reply _capabilities(const QJsonObject &request, const CancelToken &cancel);
     Reply _usage(const QJsonObject &request, const CancelToken &cancel);
     Reply _mediaInfo(const QJsonObject &request, const CancelToken &cancel);
     Reply _search(const QJsonObject &request, const CancelToken &cancel,

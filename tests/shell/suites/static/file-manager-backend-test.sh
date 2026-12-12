@@ -33,7 +33,10 @@ else
 fi
 BIN="$TMP/build/bin/vb-file-manager"
 t_file "the binary is produced" "$BIN"
-t_file "the IPC static archive is produced" "$TMP/build/lib/libvb-native-ipc.a"
+t_file "the IPC static archive is produced" "$TMP/build/obj/libvb-native-ipc.a"
+t_file "the MediaInfo static archive is produced" "$TMP/build/obj/libvb-mediainfo.a"
+t_file "the worker static archive is produced" "$TMP/build/obj/libvb-worker.a"
+t_empty "the component installs no library payload" "$(find "$TMP/build/lib" -type f 2>/dev/null)"
 t_eq "the backend is the only executable" "$BIN" "$(find "$TMP/build/bin" -type f)"
 if readelf -d "$BIN" | grep -Eq 'NEEDED.*(libvips|libffmpegthumbnailer|libavformat|libavutil)'; then
   t_no "thumbnail codecs load only in worker mode" "the backend links a thumbnail codec"
@@ -218,7 +221,9 @@ PY
     "$(jq -r 'select(.id == "21") | .result.media | "\(.kind) \(.format) \(.width) \(.height)"' "$TMP/media-replies")"
   t_eq "files MediaInfo cannot describe return no media rows" "null" \
     "$(jq -r 'select(.id == "22") | .result.media' "$TMP/media-replies")"
-  t_not_contains "the media reply is not a full MediaInfo dump" '"track"' "$(<"$TMP/media-replies")"
+  # The projected facts carry an (often empty) "track" string field; a full
+  # MediaInfo dump instead nests a "track" array of per-stream objects.
+  t_not_contains "the media reply is not a full MediaInfo dump" '"track":[' "$(<"$TMP/media-replies")"
 else
   t_ok "MediaInfo integration skipped" "pkg-config has no libmediainfo"
 fi

@@ -1,4 +1,4 @@
-#include "mediainfo.h"
+#include <vb/mediainfo/mediainfo.h>
 
 #include <QFileInfo>
 #include <QString>
@@ -9,6 +9,8 @@
 #include <cstring>
 #include <string>
 #endif
+
+namespace vb::mediainfo {
 
 namespace {
 
@@ -76,7 +78,7 @@ QString yearField(MediaInfoLib::MediaInfo &info)
 
 } // namespace
 
-bool mediaInfoAvailable()
+bool available()
 {
 #ifdef HAVE_MEDIAINFO
     return true;
@@ -112,6 +114,38 @@ bool mediaFactsForPath(const QString &path, MediaFacts *facts)
     facts->album = field(info, MediaInfoLib::Stream_General, "Album");
     facts->year = yearField(info);
     facts->description = field(info, MediaInfoLib::Stream_General, "Description");
+    facts->albumArtist = field(info, MediaInfoLib::Stream_General, "Album_Performer");
+    facts->composer = field(info, MediaInfoLib::Stream_General, "Composer");
+    facts->genre = field(info, MediaInfoLib::Stream_General, "Genre");
+    // The General "Track" field is the track name; the number lives in
+    // Track_Position/Track_Total.
+    {
+        const QString position = field(info, MediaInfoLib::Stream_General, "Track_Position");
+        const QString total = field(info, MediaInfoLib::Stream_General, "Track_Total");
+        facts->track = position != total && !total.isEmpty()
+            ? position + QLatin1Char('/') + total : position;
+    }
+    facts->disc = field(info, MediaInfoLib::Stream_General, "Part");
+    if (facts->disc.isEmpty()) {
+        const QString position = field(info, MediaInfoLib::Stream_General, "Part_Position");
+        const QString total = field(info, MediaInfoLib::Stream_General, "Part_Total");
+        facts->disc = position != total && !total.isEmpty()
+            ? position + QLatin1Char('/') + total : position;
+    }
+    facts->encoder = field(info, MediaInfoLib::Stream_General, "EncodedBy");
+    if (facts->encoder.isEmpty())
+        facts->encoder = field(info, MediaInfoLib::Stream_General, "WritingApplication");
+    facts->comment = field(info, MediaInfoLib::Stream_General, "Comment");
+    facts->copyright = field(info, MediaInfoLib::Stream_General, "Copyright");
+    facts->channelLayout = field(info, MediaInfoLib::Stream_Audio, "ChannelLayout");
+    facts->codecProfile = field(info, MediaInfoLib::Stream_Video, "Profile");
+    facts->scanType = field(info, MediaInfoLib::Stream_Video, "ScanType");
+    facts->hdrFormat = field(info, MediaInfoLib::Stream_Video, "HDR_Format");
+    facts->colorPrimaries = field(info, MediaInfoLib::Stream_Video, "ColorPrimaries");
+    facts->colorTransfer = field(info, MediaInfoLib::Stream_Video, "TransferCharacteristics");
+    facts->colorSpace = field(info, MediaInfoLib::Stream_Image, "ColorSpace");
+    if (facts->colorSpace.isEmpty())
+        facts->colorSpace = field(info, MediaInfoLib::Stream_Video, "ColorSpace");
     if (!facts->video.isEmpty())
         facts->kind = QStringLiteral("video");
     else if (!facts->audio.isEmpty())
@@ -149,9 +183,10 @@ bool mediaFactsForPath(const QString &path, MediaFacts *facts)
 
     facts->channels = qRound(numberField(info, MediaInfoLib::Stream_Audio, "Channels"));
     facts->sampleRate = qRound(numberField(info, MediaInfoLib::Stream_Audio, "SamplingRate"));
+    facts->audioBitDepth = qRound(numberField(info, MediaInfoLib::Stream_Audio, "BitDepth"));
+    facts->videoBitDepth = qRound(numberField(info, MediaInfoLib::Stream_Video, "BitDepth"));
+    facts->imageBitDepth = qRound(numberField(info, MediaInfoLib::Stream_Image, "BitDepth"));
     facts->frameRate = numberField(info, MediaInfoLib::Stream_Video, "FrameRate");
-    // The video stream's own bitrate is the bandwidth; OverallBitRate above
-    // stays the file-wide Bitrate row.
     facts->streamBitRate = qRound64(numberField(info, MediaInfoLib::Stream_Video, "BitRate"));
 
     double bitRate = numberField(info, MediaInfoLib::Stream_General, "OverallBitRate");
@@ -173,3 +208,34 @@ bool mediaFactsForPath(const QString &path, MediaFacts *facts)
     return false;
 #endif
 }
+
+bool mediaInfoFullJson(const QString &path, QByteArray *json, qsizetype maxBytes)
+{
+    if (json == nullptr || path.isEmpty())
+        return false;
+    json->clear();
+#ifdef HAVE_MEDIAINFO
+    if (!QFileInfo(path).isFile())
+        return false;
+    MediaInfoLib::MediaInfo info;
+    // The library spelling of the CLI's `--Full --Output=JSON`: complete
+    // field set, JSON Inform template. This is the detailed dump, so no
+    // ParseSpeed reduction — the caller asks for it explicitly, off the
+    // playback path.
+    info.Option(mediaString("Complete"), mediaString("1"));
+    info.Option(mediaString("Inform"), mediaString("JSON"));
+    info.Option(mediaString("File_TestContinuousFileNames"), mediaString("0"));
+    if (info.Open(mediaPath(path)) == 0)
+        return false;
+    const QByteArray document = fromMediaInfo(info.Inform()).toUtf8();
+    if (document.isEmpty() || document.size() > maxBytes)
+        return false;
+    *json = document;
+    return true;
+#else
+    Q_UNUSED(maxBytes)
+    return false;
+#endif
+}
+
+} // namespace vb::mediainfo

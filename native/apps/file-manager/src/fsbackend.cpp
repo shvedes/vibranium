@@ -7,7 +7,7 @@
 #include "fileentry.h"
 #include "filestat.h"
 #include "filetree.h"
-#include "mediainfo.h"
+#include <vb/mediainfo/mediainfo.h>
 #include "pathkey.h"
 #include "remoteservice.h"
 #include "requestidentity.h"
@@ -37,6 +37,7 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <fnmatch.h>
 #include <mutex>
 #include <optional>
 #include <sys/eventfd.h>
@@ -47,6 +48,10 @@
 #include <utility>
 #include <unistd.h>
 #include <vector>
+
+#ifndef AT_EACCESS
+#define AT_EACCESS 0x200
+#endif
 
 namespace {
 
@@ -145,6 +150,144 @@ QString directorySnapshot(int fd, bool showHidden)
         .arg(qulonglong(status.st_dev)).arg(qulonglong(status.st_ino))
         .arg(qint64(status.st_mtim.tv_sec)).arg(qint64(status.st_mtim.tv_nsec))
         .arg(qint64(status.st_size)).arg(int(showHidden));
+}
+
+// Optional server-side ordering/filtering for `list`, used by the File
+// Picker's portal path: when the request carries sort/filter fields the
+// backend describes, filters and sorts the whole folder in C++ and pages
+// over the result, so the first page is globally correct without the
+// frontend materializing the directory. Absent fields keep the historic
+// name-ordered paging the File Manager window speaks.
+struct ListOrder {
+    QString key = QStringLiteral("name");
+    bool descending = false;
+    bool foldersFirst = true;
+    bool hiddenLast = false;
+    // (0 glob, 1 MIME, 2 legacy case-insensitive glob)
+    QVector<QPair<quint32, QString>> patterns;
+    qint64 minSize = -1;
+    qint64 maxSize = -1;
+    bool active = false;
+    QString stamp() const
+    {
+        QStringList parts{key, descending ? "1" : "0", foldersFirst ? "1" : "0",
+                          hiddenLast ? "1" : "0",
+                          QStringLiteral("%1:%2").arg(minSize).arg(maxSize)};
+        for (const auto &pattern : patterns)
+            parts.append(QStringLiteral("%1:%2").arg(pattern.first).arg(pattern.second));
+        return parts.join("|");
+    }
+};
+
+ListOrder parseListOrder(const QJsonObject &request)
+{
+    ListOrder order;
+    const bool hasSort = request.contains(QStringLiteral("sortKey"))
+        || request.contains(QStringLiteral("sortDescending"))
+        || request.contains(QStringLiteral("foldersFirst"))
+        || request.contains(QStringLiteral("hiddenLast"));
+    const QJsonValue patterns = request.value(QStringLiteral("filterPatterns"));
+    const bool hasSize = request.contains(QStringLiteral("minSize"))
+        || request.contains(QStringLiteral("maxSize"));
+    if (!hasSort && !patterns.isArray() && !hasSize)
+        return order;
+    order.active = true;
+    const QString key = request.value(QStringLiteral("sortKey")).toString();
+    if (key == QLatin1String("size") || key == QLatin1String("modified")
+        || key == QLatin1String("type"))
+        order.key = key;
+    order.descending = request.value(QStringLiteral("sortDescending")).toBool();
+    order.foldersFirst = request.value(QStringLiteral("foldersFirst")).toBool(true);
+    order.hiddenLast = request.value(QStringLiteral("hiddenLast")).toBool();
+    if (hasSize) {
+        order.minSize = request.value(QStringLiteral("minSize")).toInteger(-1);
+        order.maxSize = request.value(QStringLiteral("maxSize")).toInteger(-1);
+    }
+    if (patterns.isArray()) {
+        for (const QJsonValue &entry : patterns.toArray()) {
+            const QJsonObject pattern = entry.toObject();
+            order.patterns.append({quint32(pattern.value(QStringLiteral("type")).toInt()),
+                                   pattern.value(QStringLiteral("pattern")).toString()});
+        }
+    }
+    return order;
+}
+
+bool mimePatternMatches(const QString &mime, const QString &pattern)
+{
+    const QString lowered = pattern.toLower();
+    if (lowered.isEmpty() || lowered == QLatin1String("*") || lowered == QLatin1String("*/*"))
+        return true;
+    if (lowered.endsWith(QStringLiteral("/*")))
+        return mime.toLower().startsWith(lowered.left(lowered.size() - 1));
+    if (lowered.contains('*') || lowered.contains('?'))
+        return ::fnmatch(pattern.toUtf8().constData(), mime.toUtf8().constData(), FNM_NOESCAPE) == 0;
+    return mime.compare(pattern, Qt::CaseInsensitive) == 0;
+}
+
+bool listFilterMatches(const EntryFacts &facts, const ListOrder &order)
+{
+    if (facts.isDir)
+        return true;
+    if (order.minSize >= 0 && qint64(facts.size) < order.minSize)
+        return false;
+    if (order.maxSize >= 0 && qint64(facts.size) > order.maxSize)
+        return false;
+    if (order.patterns.isEmpty())
+        return true;
+    const QByteArray name = facts.name.toUtf8();
+    for (const auto &pattern : order.patterns) {
+        if (pattern.first == 1) {
+            if (mimePatternMatches(facts.mime, pattern.second))
+                return true;
+        } else if (pattern.first == 2) {
+            // Legacy internal-picker glob: the frontend normalized bare
+            // extensions to explicit patterns; matching stays
+            // case-insensitive with literal brackets/backslashes escaped
+            // by the sender, mirroring globToRegExp in FilePickerModel.
+            if (::fnmatch(pattern.second.toUtf8().constData(), name.constData(),
+                          FNM_CASEFOLD | FNM_NOESCAPE) == 0)
+                return true;
+        } else if (::fnmatch(pattern.second.toUtf8().constData(), name.constData(),
+                             FNM_NOESCAPE) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Mirrors FilePickerModel.rowComparator (the sort contract both windows
+// share): hidden-last pinning, folders-first grouping (except for Type,
+// where direction owns the grouping and names inside a type stay
+// ascending), then the key column with a name fallback for collisions.
+int listOrderCompare(const EntryFacts &a, const EntryFacts &b, const ListOrder &order)
+{
+    const auto byName = [](const QString &x, const QString &y) {
+        const int cmp = x.toLower().compare(y.toLower());
+        return cmp < 0 ? -1 : cmp > 0 ? 1 : 0;
+    };
+    if (order.hiddenLast && a.hidden != b.hidden)
+        return a.hidden ? 1 : -1;
+    const bool foldersFirst = order.key != QLatin1String("type") && order.foldersFirst;
+    if (foldersFirst && a.isDir != b.isDir)
+        return a.isDir ? -1 : 1;
+    int result = 0;
+    if (order.key == QLatin1String("size"))
+        result = a.size < b.size ? -1 : a.size > b.size ? 1 : 0;
+    else if (order.key == QLatin1String("modified"))
+        result = a.modified < b.modified ? -1 : a.modified > b.modified ? 1 : 0;
+    else if (order.key == QLatin1String("type")) {
+        const int typeOrder = byName(a.typeLabel, b.typeLabel);
+        if (typeOrder != 0)
+            return order.descending ? -typeOrder : typeOrder;
+        return byName(a.name, b.name);
+    } else {
+        result = byName(a.name, b.name);
+    }
+    if (result == 0 && (order.key == QLatin1String("size")
+                        || order.key == QLatin1String("modified")))
+        result = byName(a.name, b.name);
+    return order.descending ? -result : result;
 }
 
 QByteArray canonicalRaw(const QByteArray &path)
@@ -573,27 +716,46 @@ public:
             ::close(_fd);
     }
 
-    void watch(const QByteArray &path, bool split)
+    // Slots are named by the client ("main"/"split" per window, namespaced
+    // by the window that owns them), so every open window watches its own
+    // two directories on the one inotify instance. An empty path retires
+    // the slot. The kernel hands back the same descriptor for a path
+    // several slots watch, so a descriptor is removed only when its last
+    // slot lets go of it.
+    void watch(const QByteArray &path, const QString &slotName)
     {
         constexpr uint32_t mask = IN_ONLYDIR | IN_CREATE | IN_DELETE | IN_MOVED_FROM
             | IN_MOVED_TO | IN_MOVE_SELF | IN_DELETE_SELF | IN_MODIFY | IN_ATTRIB;
+        const QString key = slotName.isEmpty() ? QStringLiteral("main") : slotName;
         const int descriptor = _fd < 0 || path.isEmpty() ? -1
             : ::inotify_add_watch(_fd, path.constData(), mask);
-        Slot &slot = _slots[split ? 1 : 0];
-        const Slot &other = _slots[split ? 0 : 1];
-        if (slot.descriptor >= 0 && slot.descriptor != descriptor
-            && slot.descriptor != other.descriptor)
+        Slot &slot = _slots[key];
+        bool descriptorShared = false;
+        bool pathShared = false;
+        for (auto it = _slots.cbegin(); it != _slots.cend(); ++it) {
+            if (it.key() == key)
+                continue;
+            if (slot.descriptor >= 0 && it.value().descriptor == slot.descriptor)
+                descriptorShared = true;
+            if (!slot.path.isEmpty() && it.value().path == slot.path)
+                pathShared = true;
+        }
+        if (slot.descriptor >= 0 && slot.descriptor != descriptor && !descriptorShared)
             ::inotify_rm_watch(_fd, slot.descriptor);
-        if (slot.path != path && slot.path != other.path) {
+        if (slot.path != path && !pathShared && !slot.path.isEmpty()) {
             _pending.remove(slot.path);
             if (_publishedOutputs.remove(slot.path))
                 emitOutputs(slot.path, {});
         }
+        if (path.isEmpty()) {
+            _slots.remove(key);
+            return;
+        }
         const QByteArray canonical = slot.path == path && slot.descriptor == descriptor
             ? slot.canonical
-            : path.isEmpty() ? QByteArray() : StagedOutput::canonicalRawPath(path);
+            : StagedOutput::canonicalRawPath(path);
         slot = {path, canonical, descriptor};
-        if (!path.isEmpty() && !_sampleOutputs.isActive())
+        if (!_sampleOutputs.isActive())
             _sampleOutputs.start();
     }
 
@@ -621,7 +783,7 @@ private:
     std::optional<QSocketNotifier> _outputNotifier;
     QTimer _flush{this};
     QTimer _sampleOutputs{this};
-    std::array<Slot, 2> _slots;
+    QHash<QString, Slot> _slots;
     QHash<QByteArray, Changes> _pending;
     QHash<QByteArray, QJsonArray> _publishedOutputs;
     QHash<QString, StagedSample> _stagedSamples;
@@ -677,10 +839,14 @@ private:
         const auto active = _outputs.active();
         QHash<QString, StagedSample> samples;
         bool observing = false;
-        for (size_t i = 0; i < _slots.size(); ++i) {
-            const Slot &slot = _slots[i];
-            if (slot.path.isEmpty() || (i != 0 && slot.path == _slots.front().path))
+        QSet<QByteArray> seenPaths;
+        for (auto it = _slots.cbegin(); it != _slots.cend(); ++it) {
+            const Slot &slot = it.value();
+            // Several windows may watch one folder; its staged rows are
+            // published once per path, not once per slot.
+            if (slot.path.isEmpty() || seenPaths.contains(slot.path))
                 continue;
+            seenPaths.insert(slot.path);
             QJsonArray rows;
             for (const auto &[id, output] : active) {
                 if (slot.path != output->destination
@@ -723,7 +889,8 @@ private:
             const bool retired = event.mask & (IN_MOVE_SELF | IN_DELETE_SELF | IN_UNMOUNT | IN_IGNORED);
             const bool relist = overflow || retired || !event.len
                 || (event.mask & (IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO));
-            for (Slot &slot : _slots) {
+            for (auto slotIt = _slots.begin(); slotIt != _slots.end(); ++slotIt) {
+                Slot &slot = slotIt.value();
                 if (slot.descriptor < 0 || (!overflow && slot.descriptor != event.wd))
                     continue;
                 Changes &changes = _pending[slot.path];
@@ -917,11 +1084,13 @@ Reply FsBackend::handle(const QJsonObject &request, const CancelToken &cancel,
     if (command == QLatin1String("list"))
         return _list(request, cancel, stream);
     if (command == QLatin1String("unwatch")) {
-        _watcher->watch({}, request.value(QStringLiteral("watchSlot")) == QLatin1String("split"));
+        _watcher->watch({}, request.value(QStringLiteral("watchSlot")).toString());
         return Reply::ok();
     }
     if (command == QLatin1String("stat"))
         return _stat(request, cancel);
+    if (command == QLatin1String("capabilities"))
+        return _capabilities(request, cancel);
     if (command == QLatin1String("places"))
         return _devices.places(cancel, [] { return trashHasEntries(); });
     if (command == QLatin1String("locations"))
@@ -1067,8 +1236,12 @@ Reply FsBackend::_list(const QJsonObject &request, const CancelToken &cancel,
                                .arg(displayPathText(path)));
 
     // Validate the cursor against the open directory before scanning. A
-    // continuation cannot change the path spelling or hidden-file policy.
-    const QString snapshot = directorySnapshot(directory.fd(), showHidden);
+    // continuation cannot change the path spelling or hidden-file policy
+    // (server-side sort/filter fields are folded into the snapshot too).
+    const ListOrder order = parseListOrder(request);
+    const QString snapshotBase = directorySnapshot(directory.fd(), showHidden);
+    const QString snapshot = snapshotBase.isEmpty() ? QString()
+        : order.active ? snapshotBase + "|" + order.stamp() : snapshotBase;
     const QJsonValue cursorValue = request.value(QStringLiteral("cursor"));
     QByteArray cursorPath;
     if (!cursorValue.isUndefined() && !cursorValue.isNull()) {
@@ -1080,7 +1253,7 @@ Reply FsBackend::_list(const QJsonObject &request, const CancelToken &cancel,
                                QStringLiteral("The folder or listing cursor changed"));
         }
     }
-    _watcher->watch(path, request.value(QStringLiteral("watchSlot")) == QLatin1String("split"));
+    _watcher->watch(path, request.value(QStringLiteral("watchSlot")).toString());
 
     // A bounded enumeration policy: the window pages through this vector with
     // a cursor instead of receiving only the first 20 000 names with no way to
@@ -1106,8 +1279,53 @@ Reply FsBackend::_list(const QJsonObject &request, const CancelToken &cancel,
                            QStringLiteral("The folder read was cancelled"));
     std::stable_partition(names.begin(), names.end(),
                           [](const DirEntry &entry) { return entry.type == DT_DIR; });
+    // Server-side ordering/filtering: describe everything once, filter,
+    // sort, then page over the result. The default path below keeps the
+    // historic describe-per-page-emission for the File Manager window.
+    QVector<EntryFacts> orderedStorage;
+    const QVector<EntryFacts> *orderedPtr = nullptr;
+    const bool useOrdered = order.active;
+    if (useOrdered) {
+        // Continuations re-walk the same snapshot; reuse the described,
+        // filtered, sorted vector instead of stat-ing the folder again
+        // per page. The cache key is the snapshot (which folds in the
+        // sort/filter stamp), so any directory change rebuilds it.
+        const QString cacheKey = QString::fromLatin1(pathKeyOf(path)) + "|" + snapshot;
+        if (_orderedCache && _orderedCache->path == path && _orderedCache->key == cacheKey) {
+            orderedPtr = &_orderedCache->facts;
+            truncated = _orderedCache->truncated;
+        } else {
+            orderedStorage.reserve(names.size());
+            for (const DirEntry &entry : names) {
+                if (cancel.cancelled())
+                    break;
+                EntryFacts facts;
+                if (!describeAt(directory.fd(), path, entry.name, &facts, nullptr, true))
+                    continue;
+                if (listFilterMatches(facts, order))
+                    orderedStorage.append(facts);
+            }
+            if (cancel.cancelled())
+                return Reply::fail(QStringLiteral("cancelled"),
+                                   QStringLiteral("The folder read was cancelled"));
+            std::stable_sort(orderedStorage.begin(), orderedStorage.end(),
+                             [&order](const EntryFacts &a, const EntryFacts &b) {
+                                 return listOrderCompare(a, b, order) < 0;
+                             });
+            orderedPtr = &orderedStorage;
+            _orderedCache = OrderedCache{path, cacheKey, orderedStorage, truncated};
+        }
+    }
     qsizetype start = 0;
-    if (!cursorPath.isEmpty()) {
+    if (useOrdered && !cursorPath.isEmpty()) {
+        const auto found = std::find_if(orderedPtr->begin(), orderedPtr->end(),
+            [&cursorPath](const EntryFacts &entry) { return entry.pathBytes == cursorPath; });
+        if (found == orderedPtr->end()) {
+            return Reply::fail(QStringLiteral("stale-listing"),
+                               QStringLiteral("The folder changed while it was being read"));
+        }
+        start = (found - orderedPtr->begin()) + 1;
+    } else if (!cursorPath.isEmpty()) {
         const QByteArray lastName = nameRawPath(cursorPath);
         const auto found = std::find_if(names.begin(), names.end(),
             [&lastName](const DirEntry &entry) { return entry.name == lastName; });
@@ -1119,8 +1337,9 @@ Reply FsBackend::_list(const QJsonObject &request, const CancelToken &cancel,
     }
     const qsizetype pageLimit = qsizetype(std::clamp<qint64>(
         request.value(QStringLiteral("limit")).toInteger(20000), 1, 50000));
-    const qsizetype end = std::min(start + pageLimit, names.size());
-    const bool hasMore = end < names.size();
+    const qsizetype totalCount = useOrdered ? orderedPtr->size() : names.size();
+    const qsizetype end = std::min(start + pageLimit, totalCount);
+    const bool hasMore = end < totalCount;
 
     QByteArray result;
     if (!streamed) {
@@ -1152,9 +1371,36 @@ Reply FsBackend::_list(const QJsonObject &request, const CancelToken &cancel,
     };
     int inChunk = 0;
     for (qsizetype index = start; index < end; ++index) {
-        const DirEntry &entry = names[index];
         if (cancel.cancelled())
             break;
+        if (useOrdered) {
+            const EntryFacts &orderedFacts = (*orderedPtr)[index];
+            if (orderedFacts.isDir)
+                ++folders;
+            else {
+                ++files;
+                bytes += qint64(orderedFacts.size);
+            }
+            if (streamed) {
+                if (inChunk > 0)
+                    chunk += ',';
+                appendEntry(chunk, orderedFacts);
+                if (++inChunk < batchSize && chunk.size() < frameBudget)
+                    continue;
+                emitChunk();
+                batchSize = streamBatch;
+                chunk.reserve(batchSize * 420);
+                chunk += chunkPrefix;
+                inChunk = 0;
+            } else {
+                if (!first)
+                    result += ',';
+                first = false;
+                appendEntry(result, orderedFacts);
+            }
+            continue;
+        }
+        const DirEntry &entry = names[index];
         EntryFacts facts;
         // Executables are classified from a 256-byte head so the listing can
         // paint binary/script glyphs without a second request. Only files with
@@ -1195,7 +1441,8 @@ Reply FsBackend::_list(const QJsonObject &request, const CancelToken &cancel,
 
     struct statvfs space;
     const bool haveSpace = ::fstatvfs(directory.fd(), &space) == 0;
-    const bool writable = directoryModifiable(directory.fd()).allowed;
+    const AccessCheck directoryAccess = directoryModifiable(directory.fd());
+    const bool writable = directoryAccess.allowed;
     const qint64 freeBytes = haveSpace ? qint64(space.f_bavail * space.f_frsize) : -1;
     const qint64 totalBytes = haveSpace ? qint64(space.f_blocks * space.f_frsize) : -1;
 
@@ -1229,12 +1476,21 @@ Reply FsBackend::_list(const QJsonObject &request, const CancelToken &cancel,
     appendJsonString(result, snapshot);
     result += ",\"cursor\":";
     appendJsonString(result, hasMore && end > start
-        ? QString::fromLatin1(pathKeyOf(joinRawPath(path, names[end - 1].name)))
+        ? QString::fromLatin1(useOrdered ? pathKeyOf((*orderedPtr)[end - 1].pathBytes)
+                                         : pathKeyOf(joinRawPath(path, names[end - 1].name)))
         : QString());
+    if (useOrdered) {
+        result += ",\"sorted\":true,\"filtered\":";
+        result += order.patterns.isEmpty() ? "false" : "true";
+    }
     result += ",\"showHidden\":";
     result += showHidden ? "true" : "false";
     result += ",\"writable\":";
     result += writable ? "true" : "false";
+    result += ",\"writableReason\":";
+    appendJsonString(result, writable ? QString() : directoryAccess.reason);
+    result += ",\"writableState\":";
+    appendJsonString(result, writable ? QStringLiteral("supported") : QStringLiteral("denied"));
     result += ",\"freeBytes\":";
     result += QByteArray::number(freeBytes);
     result += ",\"totalBytes\":";
@@ -1312,6 +1568,109 @@ Reply FsBackend::_stat(const QJsonObject &request, const CancelToken &cancel)
     }
     result += '}';
     return Reply::okJson(std::move(result));
+}
+
+Reply FsBackend::_capabilities(const QJsonObject &request, const CancelToken &cancel)
+{
+    const QString requested = requestFieldText(request, QStringLiteral("path"));
+    if (RemoteService::isRemoteUri(requested))
+        return RemoteService::capabilities(requested, cancel);
+    QByteArray path;
+    Reply failure;
+    if (!requestPath(request, "path", "pathKey", &path, &failure))
+        return failure;
+    const QString display = displayPathText(path);
+    if (DeviceService::isAdminPath(display))
+        return _devices.adminCapabilities(display, cancel);
+    if (cancel.cancelled())
+        return Reply::fail(QStringLiteral("cancelled"),
+                           QStringLiteral("The capability read was cancelled"));
+
+    // The target as a directory (following a final symlink, as navigation
+    // would) and as an entry in its parent. Both answers ride in one reply:
+    // a folder row needs its own create capability and its parent-judged
+    // rename capability, a file row needs only the latter.
+    FileStat directoryStat;
+    int directoryError = 0;
+    const int directoryFd = openDirectoryFd(path, &directoryStat, &directoryError);
+    const bool isDir = directoryFd >= 0;
+    DirectoryCapabilities dirCaps;
+    if (isDir)
+        dirCaps = directoryCapabilities(directoryFd);
+
+    const QByteArray parent = parentRawPath(path);
+    const QByteArray name = nameRawPath(path);
+    FileStat parentStat;
+    int parentError = 0;
+    const int parentFd = openDirectoryFd(parent, &parentStat, &parentError);
+    FileStat entry;
+    const bool haveEntry = parentFd >= 0 && !name.isEmpty()
+        && statAt(parentFd, name.constData(), false, &entry, nullptr);
+    if (!isDir && !haveEntry) {
+        if (directoryFd >= 0)
+            ::close(directoryFd);
+        if (parentFd >= 0)
+            ::close(parentFd);
+        return Reply::fail(directoryError == ENOENT || parentError == ENOENT
+                               ? QStringLiteral("not-found") : QStringLiteral("unreadable"),
+                           QStringLiteral("This path does not exist"));
+    }
+
+    AccessCheck removable;
+    if (haveEntry && parentFd >= 0) {
+        removable = entryRemovable(parentFd, name.constData(), entry, parentStat);
+    } else {
+        removable.allowed = false;
+        removable.reason = QStringLiteral("The filesystem root cannot be renamed or removed");
+    }
+
+    DirectoryCapabilities parentCaps;
+    if (parentFd >= 0)
+        parentCaps = directoryCapabilities(parentFd);
+
+    bool readable = true;
+    bool entryWritable = removable.allowed;
+    if (!isDir && parentFd >= 0 && !name.isEmpty()) {
+        // A symlink is judged by its parent for removal; its target's
+        // readability only decides whether copying through it can work.
+        readable = ::faccessat(parentFd, name.constData(), R_OK, AT_EACCESS) == 0;
+        entryWritable = entry.isSymlink()
+            ? removable.allowed
+            : ::faccessat(parentFd, name.constData(), W_OK, AT_EACCESS) == 0;
+    }
+
+    // Local answers come from the kernel, so they are always confirmed
+    // one way or the other; the state field keeps the wire shape
+    // identical to the remote tri-state.
+    const auto confirmedState = [](bool allowed) {
+        return allowed ? QStringLiteral("supported") : QStringLiteral("denied");
+    };
+    QJsonObject result{
+        {QStringLiteral("path"), display},
+        {QStringLiteral("isDir"), isDir},
+        {QStringLiteral("readable"), isDir ? dirCaps.readable : readable},
+        {QStringLiteral("readReason"), isDir ? dirCaps.readReason : QString()},
+        {QStringLiteral("traversable"), isDir ? dirCaps.traversable : parentCaps.traversable},
+        {QStringLiteral("traverseReason"),
+         isDir ? dirCaps.traverseReason : parentCaps.traverseReason},
+        {QStringLiteral("create"), isDir && dirCaps.creatable},
+        {QStringLiteral("createState"), confirmedState(isDir && dirCaps.creatable)},
+        {QStringLiteral("createReason"),
+         isDir ? dirCaps.createReason
+                : QStringLiteral("This path is not a folder")},
+        {QStringLiteral("rename"), removable.allowed},
+        {QStringLiteral("renameState"), confirmedState(removable.allowed)},
+        {QStringLiteral("renameReason"), removable.reason},
+        {QStringLiteral("remove"), removable.allowed},
+        {QStringLiteral("removeState"), confirmedState(removable.allowed)},
+        {QStringLiteral("removeReason"), removable.reason},
+        {QStringLiteral("writable"), isDir ? dirCaps.creatable : entryWritable},
+    };
+    if (directoryFd >= 0)
+        ::close(directoryFd);
+    if (parentFd >= 0)
+        ::close(parentFd);
+    return Reply::ok(result);
 }
 
 Reply FsBackend::_usage(const QJsonObject &request, const CancelToken &cancel)
@@ -1392,10 +1751,10 @@ Reply FsBackend::_mediaInfo(const QJsonObject &request, const CancelToken &cance
     // probe reports no media instead of opening the wrong entry.
     const bool addressable = isCanonicalNameText(nameRawPath(path))
         && displayPathText(path).toUtf8() == path;
-    MediaFacts facts;
+    vb::mediainfo::MediaFacts facts;
     const bool found = addressable
         && !DeviceService::isAdminPath(displayPathText(path))
-        && mediaFactsForPath(displayPathText(path), &facts);
+        && vb::mediainfo::mediaFactsForPath(displayPathText(path), &facts);
     if (cancel.cancelled())
         return Reply::fail(QStringLiteral("cancelled"),
                            QStringLiteral("The media probe was cancelled"));
@@ -1424,6 +1783,36 @@ Reply FsBackend::_mediaInfo(const QJsonObject &request, const CancelToken &cance
     appendJsonString(result, facts.year);
     result += ",\"description\":";
     appendJsonString(result, facts.description);
+    result += ",\"albumArtist\":";
+    appendJsonString(result, facts.albumArtist);
+    result += ",\"composer\":";
+    appendJsonString(result, facts.composer);
+    result += ",\"genre\":";
+    appendJsonString(result, facts.genre);
+    result += ",\"track\":";
+    appendJsonString(result, facts.track);
+    result += ",\"disc\":";
+    appendJsonString(result, facts.disc);
+    result += ",\"encoder\":";
+    appendJsonString(result, facts.encoder);
+    result += ",\"comment\":";
+    appendJsonString(result, facts.comment);
+    result += ",\"copyright\":";
+    appendJsonString(result, facts.copyright);
+    result += ",\"channelLayout\":";
+    appendJsonString(result, facts.channelLayout);
+    result += ",\"codecProfile\":";
+    appendJsonString(result, facts.codecProfile);
+    result += ",\"scanType\":";
+    appendJsonString(result, facts.scanType);
+    result += ",\"hdrFormat\":";
+    appendJsonString(result, facts.hdrFormat);
+    result += ",\"colorPrimaries\":";
+    appendJsonString(result, facts.colorPrimaries);
+    result += ",\"colorTransfer\":";
+    appendJsonString(result, facts.colorTransfer);
+    result += ",\"colorSpace\":";
+    appendJsonString(result, facts.colorSpace);
     result += ",\"durationMs\":";
     result += QByteArray::number(qlonglong(facts.durationMs));
     result += ",\"width\":";
@@ -1436,6 +1825,12 @@ Reply FsBackend::_mediaInfo(const QJsonObject &request, const CancelToken &cance
     result += QByteArray::number(facts.sampleRate);
     result += ",\"frameRate\":";
     result += QByteArray::number(facts.frameRate, 'f', 3);
+    result += ",\"audioBitDepth\":";
+    result += QByteArray::number(facts.audioBitDepth);
+    result += ",\"videoBitDepth\":";
+    result += QByteArray::number(facts.videoBitDepth);
+    result += ",\"imageBitDepth\":";
+    result += QByteArray::number(facts.imageBitDepth);
     result += ",\"bitRate\":";
     result += QByteArray::number(qlonglong(facts.bitRate));
     result += ",\"streamBitRate\":";

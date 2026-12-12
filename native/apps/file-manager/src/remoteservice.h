@@ -54,6 +54,10 @@ Reply search(const QString &uri, const QString &query, bool showHidden, int limi
              const CancelToken &cancel, const ChunkSink &stream);
 Reply stat(const QString &uri, bool countChildren, const QString &username,
            const QString &password, const CancelToken &cancel);
+// Operation-specific capabilities of one network location, from the same
+// GIO facts a listing carries: the filesystem's read-only flag wins, then
+// the directory's access::can-write. Removing an entry asks its parent.
+Reply capabilities(const QString &uri, const CancelToken &cancel);
 Reply open(const QString &uri, const QString &username, const QString &password,
            const CancelToken &cancel);
 

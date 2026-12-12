@@ -34,3 +34,27 @@ AccessCheck directoryModifiable(int directoryFd);
 // device node or FIFO is opened to read its flags.
 AccessCheck entryModifiable(int directoryFd, const char *name, const FileStat &entry,
                             const FileStat &directory);
+
+// Operation-specific capabilities of one directory, answered by the kernel
+// rather than by mode arithmetic. `create` is the litter a UI needs before it
+// offers New Folder / New File / Paste into this directory; `readable` and
+// `traversable` describe entering it. Each denied fact carries the kernel's
+// reason, so a disabled action can explain itself instead of guessing.
+struct DirectoryCapabilities {
+    bool readable = true;
+    QString readReason;
+    bool traversable = true;
+    QString traverseReason;
+    bool creatable = true;
+    QString createReason;
+};
+
+DirectoryCapabilities directoryCapabilities(int directoryFd);
+
+// Whether one immediate child may be removed from its parent (rename, trash
+// and delete share this requirement): the parent itself must accept a new
+// entry, a sticky parent must not protect another owner's entry, and the
+// entry must not be immutable. The entry's own write bit is irrelevant here,
+// because unlink never opens the entry.
+AccessCheck entryRemovable(int directoryFd, const char *name, const FileStat &entry,
+                           const FileStat &directory);

@@ -189,6 +189,61 @@ bool hasUid(GFileInfo *info)
     return g_file_info_has_attribute(info, G_FILE_ATTRIBUTE_UNIX_UID);
 }
 
+// Whether this process may create entries in a directory, derived from
+// the two facts GIO already fetched for the listing: the filesystem's
+// read-only flag (a mounted read-only share) and the directory's
+// access::can-write. The answer is tri-state: Supported is a confirmed
+// yes, Denied a confirmed no, and Unknown means the protocol cannot
+// say (no access attribute, or FTP's synthesized bits, which report
+// can-write=false even though STOR/MKD work). Unknown is never silently
+// upgraded to Supported: the wire carries the state, the window keeps
+// the action enabled, and the mutation itself arbitrates.
+struct RemoteWriteAccess {
+    enum class State { Supported, Denied, Unknown };
+    State state = State::Unknown;
+    bool readOnlyMount = false;
+    bool writable() const { return state != State::Denied; }
+    QString stateName() const
+    {
+        return state == State::Supported ? QStringLiteral("supported")
+            : state == State::Denied ? QStringLiteral("denied")
+            : QStringLiteral("unknown");
+    }
+};
+
+RemoteWriteAccess writeAccessFor(const QString &uri, GFileInfo *dirInfo, GFileInfo *fsInfo)
+{
+    RemoteWriteAccess access;
+    if (fsInfo != nullptr
+        && g_file_info_has_attribute(fsInfo, G_FILE_ATTRIBUTE_FILESYSTEM_READONLY)
+        && g_file_info_get_attribute_boolean(fsInfo, G_FILE_ATTRIBUTE_FILESYSTEM_READONLY)) {
+        access.state = RemoteWriteAccess::State::Denied;
+        access.readOnlyMount = true;
+        return access;
+    }
+    if (dirInfo != nullptr
+        && g_file_info_has_attribute(dirInfo, G_FILE_ATTRIBUTE_ACCESS_CAN_WRITE)) {
+        if (g_file_info_get_attribute_boolean(dirInfo, G_FILE_ATTRIBUTE_ACCESS_CAN_WRITE)) {
+            access.state = RemoteWriteAccess::State::Supported;
+            return access;
+        }
+        const QString scheme = QUrl(uri).scheme().toLower();
+        if (scheme == QLatin1String("ftp") || scheme == QLatin1String("ftps"))
+            return access; // Unknown: synthesized bits, writes may work.
+        access.state = RemoteWriteAccess::State::Denied;
+    }
+    return access;
+}
+
+QString writeAccessReason(const RemoteWriteAccess &access)
+{
+    if (access.state != RemoteWriteAccess::State::Denied)
+        return QString();
+    return access.readOnlyMount
+        ? QStringLiteral("This network folder is on a read-only mount")
+        : QStringLiteral("This network folder is read-only for the signed-in account");
+}
+
 EntryFacts factsFor(const QString &uri, const QString &name, GFile *file,
                     GFileInfo *info, const CancelToken &cancel)
 {
@@ -750,13 +805,6 @@ Reply list(const QString &uri, bool showHidden, const QString &username,
     if (readFailed)
         return Reply::fail(QStringLiteral("unreadable"), error);
 
-    // FTP and several other GVfs backends synthesize POSIX mode bits and
-    // report access::can-write=false even though STOR/MKD work. There is no
-    // reliable per-folder write probe in GIO, so network folders stay
-    // writable and the mutation itself reports a server's refusal. Otherwise
-    // every network share would look read-only and no write action would be
-    // offered at all.
-    const bool writable = true;
     QString owner;
     if (g_file_info_has_attribute(rootInfo.get(), G_FILE_ATTRIBUTE_UNIX_UID))
         owner = userName(g_file_info_get_attribute_uint32(
@@ -768,8 +816,14 @@ Reply list(const QString &uri, bool showHidden, const QString &username,
     qint64 freeBytes = -1;
     qint64 totalBytes = -1;
     GInfoPtr space(g_file_query_filesystem_info(file.get(),
-        G_FILE_ATTRIBUTE_FILESYSTEM_SIZE "," G_FILE_ATTRIBUTE_FILESYSTEM_FREE,
+        G_FILE_ATTRIBUTE_FILESYSTEM_SIZE "," G_FILE_ATTRIBUTE_FILESYSTEM_FREE ","
+        G_FILE_ATTRIBUTE_FILESYSTEM_READONLY,
         io, nullptr));
+    // The directory's own write capability, not a blanket yes: a read-only
+    // share or mount must disable creation here exactly as a local
+    // read-only folder does. The FTP exception lives in writeAccessFor.
+    const RemoteWriteAccess writeAccess = writeAccessFor(uri, rootInfo.get(), space.get());
+    const bool writable = writeAccess.writable();
     if (space && g_file_info_has_attribute(space.get(), G_FILE_ATTRIBUTE_FILESYSTEM_SIZE))
         totalBytes = qint64(g_file_info_get_attribute_uint64(
             space.get(), G_FILE_ATTRIBUTE_FILESYSTEM_SIZE));
@@ -802,6 +856,10 @@ Reply list(const QString &uri, bool showHidden, const QString &username,
     result += showHidden ? "true" : "false";
     result += ",\"writable\":";
     result += writable ? "true" : "false";
+    result += ",\"writableReason\":";
+    appendJsonString(result, writeAccessReason(writeAccess));
+    result += ",\"writableState\":";
+    appendJsonString(result, writeAccess.stateName());
     result += ",\"freeBytes\":";
     result += QByteArray::number(freeBytes);
     result += ",\"totalBytes\":";
@@ -1044,6 +1102,81 @@ Reply stat(const QString &uri, bool countChildren, const QString &username,
     if (cancel.cancelled())
         return interrupted();
     return Reply::okJson(std::move(result));
+}
+
+Reply capabilities(const QString &uri, const CancelToken &cancel)
+{
+    if (!isRemoteUri(uri))
+        return Reply::fail(QStringLiteral("invalid-argument"),
+                           QStringLiteral("A network URI is required"));
+    QString error;
+    GFileInfo *probed = nullptr;
+    const MountStatus mount = ensureMounted(uri, QString(), QString(), cancel, &error, &probed);
+    GInfoPtr info(probed);
+    if (mount != MountStatus::Ready)
+        return mountFailure(mount, error);
+    const auto interrupted = [] {
+        return Reply::fail(QStringLiteral("cancelled"), QStringLiteral("The read was cancelled"));
+    };
+    if (cancel.cancelled())
+        return interrupted();
+
+    GFilePtr file(fileForLocation(uri));
+    if (!info)
+        info.reset(queryInfo(file.get(), cancel, &error));
+    if (!info)
+        return cancel.cancelled() ? interrupted() : Reply::fail(QStringLiteral("not-found"), error);
+
+    bool isDir = g_file_info_get_file_type(info.get()) == G_FILE_TYPE_DIRECTORY;
+    if (g_file_info_get_is_symlink(info.get())) {
+        if (GFileInfo *target = g_file_query_info(file.get(), G_FILE_ATTRIBUTE_STANDARD_TYPE,
+                                                  G_FILE_QUERY_INFO_NONE, cancel.gio(), nullptr)) {
+            isDir = g_file_info_get_file_type(target) == G_FILE_TYPE_DIRECTORY;
+            g_object_unref(target);
+        }
+    }
+
+    GInfoPtr space(g_file_query_filesystem_info(file.get(),
+        G_FILE_ATTRIBUTE_FILESYSTEM_READONLY, cancel.gio(), nullptr));
+    const RemoteWriteAccess own = writeAccessFor(uri, info.get(), space.get());
+
+    // Rename and removal are operations on the parent, so they ask the
+    // parent's write access. A missing parent answer (the authority root)
+    // falls back to this location's own facts.
+    RemoteWriteAccess parentAccess = own;
+    const QString parent = parentUri(uri);
+    if (!parent.isEmpty() && parent != uri) {
+        GFile *parentFile = g_file_new_for_uri(parent.toUtf8().constData());
+        GInfoPtr parentInfo(g_file_query_info(parentFile, kRemoteAttributes,
+                                              G_FILE_QUERY_INFO_NONE, cancel.gio(), nullptr));
+        if (parentInfo)
+            parentAccess = writeAccessFor(parent, parentInfo.get(), space.get());
+        g_object_unref(parentFile);
+    }
+
+    const bool readable = !g_file_info_has_attribute(info.get(), G_FILE_ATTRIBUTE_ACCESS_CAN_READ)
+        || g_file_info_get_attribute_boolean(info.get(), G_FILE_ATTRIBUTE_ACCESS_CAN_READ);
+    const bool entryWritable = g_file_info_has_attribute(info.get(), G_FILE_ATTRIBUTE_ACCESS_CAN_WRITE)
+        ? g_file_info_get_attribute_boolean(info.get(), G_FILE_ATTRIBUTE_ACCESS_CAN_WRITE)
+        : own.writable();
+
+    QJsonObject result{
+        {QStringLiteral("path"), uri},
+        {QStringLiteral("isDir"), isDir},
+        {QStringLiteral("readable"), readable},
+        {QStringLiteral("traversable"), readable},
+        {QStringLiteral("create"), own.writable()},
+        {QStringLiteral("createState"), own.stateName()},
+        {QStringLiteral("createReason"), writeAccessReason(own)},
+        {QStringLiteral("rename"), parentAccess.writable()},
+        {QStringLiteral("renameState"), parentAccess.stateName()},
+        {QStringLiteral("renameReason"), writeAccessReason(parentAccess)},
+        {QStringLiteral("remove"), parentAccess.writable()},
+        {QStringLiteral("removeState"), parentAccess.stateName()},
+        {QStringLiteral("removeReason"), writeAccessReason(parentAccess)},
+        {QStringLiteral("writable"), entryWritable},
+    };
+    return cancel.cancelled() ? interrupted() : Reply::ok(result);
 }
 
 Reply mkdir(const QString &uri, const CancelToken &cancel)
@@ -1751,6 +1884,7 @@ Reply open(const QString &, const QString &, const QString &,
     return noGio();
 }
 
+Reply capabilities(const QString &, const CancelToken &) { return noGio(); }
 Reply mkdir(const QString &, const CancelToken &) { return noGio(); }
 Reply newFile(const QString &, const CancelToken &) { return noGio(); }
 Reply rename(const QString &, const QString &, const CancelToken &) { return noGio(); }

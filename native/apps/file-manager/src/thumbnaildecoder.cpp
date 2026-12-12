@@ -2,6 +2,8 @@
 #include "pathkey.h"
 #include "thumbnailwire.h"
 
+#include <vb/worker/supervisedchild.h>
+
 #include <QByteArray>
 #include <QFile>
 #include <QJsonDocument>
@@ -45,20 +47,14 @@ using Decode = std::function<QByteArray(const QByteArray &, int, Kind)>;
 
 bool prepareWorker(bool media)
 {
-    const pid_t parent = getppid();
-    if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != parent)
+    // Parent-death signal, address-space ceiling and priority are the
+    // shared vb::worker preparation; codec allocations outside
+    // libvips/FFmpeg accounting (shared mappings, progressive JPEG
+    // coefficient buffers) count against the same ceiling.
+    const quint64 addressSpace = media ? ThumbnailWire::mediaAddressSpace
+                                       : ThumbnailWire::imageAddressSpace;
+    if (!vb::worker::prepareWorkerProcess(addressSpace, 5))
         return false;
-
-    // Codec allocations, including allocations outside libvips/FFmpeg's
-    // accounting, live in this process and are subject to this ceiling.
-    // Shared codec mappings and progressive JPEG coefficient buffers both
-    // count against RLIMIT_AS, even when the output thumbnail is small.
-    const rlim_t addressSpace = media ? ThumbnailWire::mediaAddressSpace
-                                     : ThumbnailWire::imageAddressSpace;
-    const rlimit limit{addressSpace, addressSpace};
-    if (setrlimit(RLIMIT_AS, &limit) != 0)
-        return false;
-    setpriority(PRIO_PROCESS, 0, 5);
 #if defined(VB_VIPS_SONAME) && defined(__GLIBC__)
     // Per-thread arenas reserve address space even when nearly empty.
     // Leave that space available for progressive JPEG coefficient buffers.
@@ -306,33 +302,13 @@ QByteArray thumbnail(const QByteArray &line, Kind defaultKind, const Decode &dec
 
 int serve(Kind defaultKind, bool probe, const Decode &decode)
 {
-    if (probe)
-        return decode ? 0 : 1;
-
-    QFile input;
-    QFile output;
-    if (!input.open(stdin, QIODevice::ReadOnly) || !output.open(stdout, QIODevice::WriteOnly))
-        return 1;
-    while (true) {
-        const QByteArray line = input.readLine(ThumbnailWire::maxMessage);
-        if (!line.endsWith('\n'))
-            break;
-        QByteArray image;
-        if (decode) {
-            try {
-                image = thumbnail(line, defaultKind, decode);
-            } catch (const std::exception &) {
-                // Allocation failures and invalid input affect only this thumbnail.
-            }
-        }
-        const quint32 size = qToBigEndian(decode ? quint32(image.size()) : ThumbnailWire::unavailable);
-        if (output.write(reinterpret_cast<const char *>(&size), sizeof(size)) != sizeof(size)
-            || output.write(image) != image.size() || !output.flush())
-            return 1;
-        if (!decode)
-            break;
-    }
-    return 0;
+    // The length-prefixed serve loop is the shared vb::worker mechanism;
+    // only the thumbnail request decoding is File-Manager-specific.
+    return vb::worker::serveRequests(
+        [&defaultKind, &decode](const QByteArray &line) {
+            return decode ? thumbnail(line, defaultKind, decode) : QByteArray{};
+        },
+        static_cast<bool>(decode), probe, ThumbnailWire::maxMessage);
 }
 
 } // namespace

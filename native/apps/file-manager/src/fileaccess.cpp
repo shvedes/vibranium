@@ -109,6 +109,51 @@ AccessCheck directoryModifiable(int directoryFd)
     return check;
 }
 
+DirectoryCapabilities directoryCapabilities(int directoryFd)
+{
+    DirectoryCapabilities caps;
+    const AccessCheck create = directoryModifiable(directoryFd);
+    caps.creatable = create.allowed;
+    caps.createReason = create.reason;
+
+    if (::faccessat(directoryFd, ".", R_OK, AT_EACCESS) != 0) {
+        caps.readable = false;
+        caps.readReason = QStringLiteral("The folder is not readable with the current permissions");
+    }
+    if (::faccessat(directoryFd, ".", X_OK, AT_EACCESS) != 0) {
+        caps.traversable = false;
+        caps.traverseReason = QStringLiteral("The folder cannot be entered with the current permissions");
+    }
+    return caps;
+}
+
+AccessCheck entryRemovable(int directoryFd, const char *name, const FileStat &entry,
+                           const FileStat &directory)
+{
+    AccessCheck check = directoryModifiable(directoryFd);
+    if (!check.allowed)
+        return check;
+
+    // A sticky directory protects entries owned by someone else from being
+    // removed, even when the directory itself is writable. This is the same
+    // rule entryModifiable applies to rename; unlike that check, removal
+    // never consults the entry's own write bit.
+    if ((directory.mode & S_ISVTX) != 0) {
+        const uid_t euid = ::geteuid();
+        if (euid != 0 && entry.uid != euid && directory.uid != euid) {
+            check.allowed = false;
+            check.reason = QStringLiteral("A sticky directory protects another owner's entry");
+            return check;
+        }
+    }
+
+    if ((entry.isRegular() || entry.isDir()) && entryImmutable(directoryFd, name)) {
+        check.allowed = false;
+        check.reason = QStringLiteral("The entry is immutable");
+    }
+    return check;
+}
+
 AccessCheck entryModifiable(int directoryFd, const char *name, const FileStat &entry,
                             const FileStat &directory)
 {
