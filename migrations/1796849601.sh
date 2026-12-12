@@ -37,12 +37,59 @@ data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
 native_bin="$HOME/.local/bin/vibranium"
 pacman_conf=${PACMAN_CONF:-/etc/pacman.conf}
 
+sudo_available=0
+
+# The updater disables terminal echo before running migrations and exports
+# term_original_settings with the saved state. Restore it around the password
+# prompt only; every sudo command below runs with -n, so no later step can
+# stop mid-transaction on a prompt the user cannot see.
+tty_restore() {
+	if [[ -n "${term_original_settings:-}" ]]; then
+		stty "$term_original_settings" 2> /dev/null < /dev/tty || true
+		printf '\e[?25h' 2> /dev/null > /dev/tty || true
+	fi
+}
+
+tty_silence() {
+	if [[ -n "${term_original_settings:-}" ]]; then
+		stty -echo 2> /dev/null < /dev/tty || true
+		printf '\e[?25l' 2> /dev/null > /dev/tty || true
+	fi
+}
+
+# Prime the sudo timestamp once for every privileged step below. Cached
+# credentials are reused silently. Without them the interactive updater asks
+# once; without a controlling terminal sudo cannot prompt, so the callers
+# name the manual commands instead of blocking or failing blind.
+prime_sudo() {
+	command -v sudo > /dev/null 2>&1 || return 1
+
+	if sudo -n true 2> /dev/null; then
+		sudo_available=1
+		return 0
+	fi
+
+	: 2> /dev/null <> /dev/tty || return 1
+
+	echo "${GREEN}[MIGRATION|$SELF]${RESET} sudo is needed for the native File Manager packages"
+	tty_restore
+	if sudo -v; then
+		sudo_available=1
+		tty_silence
+		return 0
+	fi
+	tty_silence
+	return 1
+}
+
 # The native file manager replaces the Thunar stack and xarchiver, and its
 # archive service uses libarchive/libzip instead of external compressors.
-# Remove those once. A migration must never block the update waiting for a
-# password, so only cached sudo credentials are used; otherwise name the
-# manual command and continue. -Rns keeps pacman's dependency protections:
-# it refuses a transaction another installed package still requires.
+# Remove those once. -Rns keeps pacman's dependency protections: it refuses
+# a transaction another installed package still requires. Removal and the
+# pacman.conf edit below are best-effort: without sudo they name the manual
+# command and the update continues, because leftover packages cannot break
+# the native backend. The runtime packages further down are not best-effort;
+# without them there is nothing to build.
 retired=(thunar thunar-archive-plugin thunar-volman xarchiver
 	lrzip unrar unzip lhasa lzip lzop 7zip arj zip)
 installed=()
@@ -51,21 +98,44 @@ for package in "${retired[@]}"; do
 	pacman -Qq "$package" > /dev/null 2>&1 && installed+=("$package")
 done
 
+# The old installer kept the Thunar wallpaper plugin out of the package so its
+# own copy could win. The native file manager retires that stack, so the
+# stale rule goes with it.
+noextract_needed=0
+if [[ -f "$pacman_conf" ]] &&
+	grep -qF 'usr/lib/thunarx-3/thunar-wallpaper-plugin.so' "$pacman_conf"; then
+	noextract_needed=1
+fi
+
+# The native File Manager links its archive, thumbnail and print lanes and
+# talks to GVfs at runtime. A fresh install gets these from vb-base.pkgs; an
+# existing install would otherwise build without them, so install whatever is
+# missing in one transaction. One sudo prompt before any privileged step
+# covers every transaction below; -n keeps an expired timestamp a named
+# failure instead of a prompt in the middle of a transaction.
+required=(gcc make pkgconf qt6-base libarchive libzip xz libvips
+	ffmpegthumbnailer cups gvfs gvfs-smb gvfs-mtp gvfs-gphoto2 gvfs-afc
+	gvfs-nfs gvfs-dnssd)
+missing=()
+
+for package in "${required[@]}"; do
+	pacman -Qq "$package" > /dev/null 2>&1 || missing+=("$package")
+done
+
+if ((${#installed[@]} > 0 || ${#missing[@]} > 0 || noextract_needed == 1)); then
+	prime_sudo || true
+fi
+
 if ((${#installed[@]} > 0)); then
-	# shellcheck disable=SC2068
-	if sudo -n pacman -Rns --noconfirm ${installed[@]} > /dev/null 2>&1; then
+	if ((sudo_available)) && sudo -n pacman -Rns --noconfirm "${installed[@]}"; then
 		echo "${GREEN}[MIGRATION|$SELF]${RESET} Removed the retired file-manager packages"
 	else
 		echo "${GREEN}[MIGRATION|$SELF]${RESET} Could not remove the retired file-manager packages; run: sudo pacman -Rns ${installed[*]}" >&2
 	fi
 fi
 
-# The old installer kept the Thunar wallpaper plugin out of the package so its
-# own copy could win. The native file manager retires that stack, so drop the
-# stale rule. Only cached sudo credentials are used, like the removal above.
-if [[ -f "$pacman_conf" ]] &&
-	grep -qF 'usr/lib/thunarx-3/thunar-wallpaper-plugin.so' "$pacman_conf"; then
-	if sudo -n sed -i -e 's| *usr/lib/thunarx-3/thunar-wallpaper-plugin\.so||' \
+if ((noextract_needed == 1)); then
+	if ((sudo_available)) && sudo -n sed -i -e 's| *usr/lib/thunarx-3/thunar-wallpaper-plugin\.so||' \
 		-e '/^#\?NoExtract[[:space:]]*=[[:space:]]*$/d' "$pacman_conf"; then
 		echo "${GREEN}[MIGRATION|$SELF]${RESET} Removed the retired pacman NoExtract rule"
 	else
@@ -114,26 +184,18 @@ if [[ "$HOME" == "$(getent passwd "$(id -u)" | cut -d: -f6)" ]] &&
 	esac
 fi
 
-# The native File Manager links its archive, thumbnail and print lanes and
-# talks to GVfs at runtime. A fresh install gets these from vb-base.pkgs; an
-# existing install would otherwise build without them, so install whatever is
-# missing in one transaction. Like the removal above, only cached sudo
-# credentials are used: a migration must never block the update on a password.
-required=(gcc make pkgconf qt6-base libarchive libzip xz libvips
-	ffmpegthumbnailer cups gvfs gvfs-smb gvfs-mtp gvfs-gphoto2 gvfs-afc
-	gvfs-nfs gvfs-dnssd)
-missing=()
+if ((${#missing[@]} > 0)); then
+	if ((sudo_available)) && sudo -n pacman -S --needed --noconfirm "${missing[@]}"; then
+		echo "${GREEN}[MIGRATION|$SELF]${RESET} Installed the native runtime packages"
+	fi
+fi
 
+# Recompute instead of trusting the transaction exit status: a partial
+# install must still be named in the manual command below.
+missing=()
 for package in "${required[@]}"; do
 	pacman -Qq "$package" > /dev/null 2>&1 || missing+=("$package")
 done
-
-if ((${#missing[@]} > 0)); then
-	if sudo -n pacman -S --needed --noconfirm "${missing[@]}" > /dev/null 2>&1; then
-		echo "${GREEN}[MIGRATION|$SELF]${RESET} Installed the native runtime packages"
-		missing=()
-	fi
-fi
 
 missing_tools=()
 for tool in gcc make pkg-config; do

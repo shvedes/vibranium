@@ -109,10 +109,20 @@ case "\$1" in
     ;;
 esac
 EOF
-cat > "$FAKE_BIN/sudo" << 'EOF'
+cat > "$FAKE_BIN/sudo" << EOF
 #!/bin/sh
-[ "$1" = "-n" ] && shift
-exec "$@"
+if [ "\$1" = "-n" ]; then
+  shift
+  [ -e "$TMP/sudo-blocked" ] && exit 1
+  exec "\$@"
+fi
+if [ "\$1" = "-v" ]; then
+  echo "sudo -v" >> "$TMP/sudo-primed"
+  [ -e "$TMP/sudo-deny" ] && exit 1
+  rm -f "$TMP/sudo-blocked"
+  exit 0
+fi
+exec "\$@"
 EOF
 chmod +x "$FAKE_BIN/pacman" "$FAKE_BIN/sudo"
 
@@ -369,6 +379,76 @@ t_not_contains "the stale pacman NoExtract rule is removed" \
   "thunar-wallpaper-plugin" "$(<"$TMP/pkg-pacman.conf")"
 t_contains "other pacman NoExtract entries survive" \
   "usr/share/foo" "$(<"$TMP/pkg-pacman.conf")"
+
+t_section "the native migration primes sudo once"
+if command -v script > /dev/null; then
+  printf 'thunar\nzip\n' >> "$TMP/pacman-state"
+  grep -vx -e '^libvips$' -e '^gvfs-smb$' "$TMP/pacman-state" \
+    > "$TMP/pacman-state.next"
+  mv "$TMP/pacman-state.next" "$TMP/pacman-state"
+  printf 'NoExtract = usr/share/foo\nNoExtract = usr/lib/thunarx-3/thunar-wallpaper-plugin.so\n' \
+    > "$TMP/pkg-pacman.conf"
+  printf '[Desktop Entry]\nName=Thunar\n' \
+    > "$TMP/pkg-home/.local/share/applications/thunar.desktop"
+  : > "$TMP/pacman-removed"
+  : > "$TMP/pacman-installed"
+  : > "$TMP/sudo-primed"
+  touch "$TMP/sudo-blocked"
+  PRIME_STATUS=0
+  PRIME_OUT=$(script -qec \
+    "env HOME='$TMP/pkg-home' XDG_CONFIG_HOME='$TMP/pkg-home/.config' \
+XDG_DATA_HOME='$TMP/pkg-home/.local/share' VIBRANIUM='$REPO' \
+VIBRANIUM_STATE='$TMP/pkg-state' XDG_CACHE_HOME='$TMP/pkg-cache' \
+PACMAN_CONF='$TMP/pkg-pacman.conf' PATH='$FAKE_BIN:$VIBRANIUM_BIN:$PATH' \
+PKG_CONFIG='$FAKE_BIN/pkg-config' VB_NATIVE_JOBS=1 \
+bash '$VIBRANIUM_DIR/migrations/1796849601.sh'" /dev/null 2>&1) || PRIME_STATUS=$?
+  t_eq "the primed migration succeeds" "0" "$PRIME_STATUS"
+  t_eq "sudo is primed exactly once" "1" \
+    "$(wc -l < "$TMP/sudo-primed" | tr -d ' ')"
+  t_no_file "priming clears the blocked credential" "$TMP/sudo-blocked"
+  t_contains "the prompt announces sudo before asking" \
+    "sudo is needed" "$PRIME_OUT"
+  t_not_contains "no raw sudo credential error leaks" \
+    "a password is required" "$PRIME_OUT"
+  t_eq "retired packages are removed after priming" \
+    "-Rns --noconfirm thunar zip" "$(tail -n 1 "$TMP/pacman-removed")"
+  t_eq "missing runtime packages are installed after priming" \
+    "-S --needed --noconfirm libvips gvfs-smb" "$(<"$TMP/pacman-installed")"
+  t_not_contains "the stale pacman NoExtract rule is removed after priming" \
+    "thunar-wallpaper-plugin" "$(<"$TMP/pkg-pacman.conf")"
+  t_no_file "the copied Thunar launcher is removed after priming" \
+    "$TMP/pkg-home/.local/share/applications/thunar.desktop"
+else
+  t_skip "the migration primes sudo under a terminal" "script is unavailable"
+fi
+
+t_section "the native migration without usable sudo names the manual repair"
+printf 'thunar\n' >> "$TMP/pacman-state"
+grep -vx -e '^libvips$' "$TMP/pacman-state" > "$TMP/pacman-state.next"
+mv "$TMP/pacman-state.next" "$TMP/pacman-state"
+printf 'NoExtract = usr/share/foo\nNoExtract = usr/lib/thunarx-3/thunar-wallpaper-plugin.so\n' \
+  > "$TMP/pkg-pacman.conf"
+: > "$TMP/pacman-removed"
+: > "$TMP/pacman-installed"
+touch "$TMP/sudo-blocked" "$TMP/sudo-deny"
+DENY_STATUS=0
+DENY_OUT=$(HOME="$TMP/pkg-home" XDG_CONFIG_HOME="$TMP/pkg-home/.config" \
+  XDG_DATA_HOME="$TMP/pkg-home/.local/share" VIBRANIUM="$REPO" \
+  VIBRANIUM_STATE="$TMP/pkg-state" XDG_CACHE_HOME="$TMP/pkg-cache" \
+  PACMAN_CONF="$TMP/pkg-pacman.conf" \
+  PATH="$FAKE_BIN:$VIBRANIUM_BIN:$PATH" PKG_CONFIG="$FAKE_BIN/pkg-config" \
+  VB_NATIVE_JOBS=1 bash "$VIBRANIUM_DIR/migrations/1796849601.sh" 2>&1) || DENY_STATUS=$?
+rm -f "$TMP/sudo-blocked" "$TMP/sudo-deny"
+t_eq "missing runtime packages fail the migration without sudo" \
+  "1" "$DENY_STATUS"
+t_eq "no transaction runs on unprimed sudo" \
+  "" "$(<"$TMP/pacman-removed")$(<"$TMP/pacman-installed")"
+t_contains "the manual install command is named" \
+  "sudo pacman -S --needed libvips" "$DENY_OUT"
+t_not_contains "no raw sudo credential error leaks" \
+  "a password is required" "$DENY_OUT"
+t_contains "the stale pacman NoExtract rule is left named, not half-edited" \
+  "thunar-wallpaper-plugin" "$(<"$TMP/pkg-pacman.conf")"
 
 t_section "an up-to-date update recovers a pending reload"
 git -C "$REPO" push -q -f origin HEAD:master
