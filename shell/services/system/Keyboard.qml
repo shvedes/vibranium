@@ -6,6 +6,7 @@ import QtQml
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import qs.common
 
 // Authoritative Hyprland keyboard state: the caps lock flag and the active
 // layout, queried from the compositor request socket whenever a consumer
@@ -59,8 +60,11 @@ Singleton {
   property string deviceBuf: ""
 
   Component.onCompleted: {
+    Registry.register(root.tag, root)
     root.sync()
   }
+
+  Component.onDestruction: Registry.unregister(root.tag)
 
   function sync() {
     if (Hyprland.requestSocketPath === "") return

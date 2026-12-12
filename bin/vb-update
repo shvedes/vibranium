@@ -6,69 +6,254 @@ source vb-lib-core
 set -euo pipefail
 
 _pause() {
-  term::disable_input
+	term::disable_input
 
-  trap 'printf "\n"; term::enable_input; exit' \
-    SIGHUP SIGINT SIGTERM SIGQUIT
+	trap 'printf "\n"; term::enable_input; exit' \
+		SIGHUP SIGINT SIGTERM SIGQUIT
 
-  # The keypress is read from the terminal rather than from stdin, so a
-  # caller that redirected stdin does not end the pause at once or have its
-  # input eaten by it.
-  if term::wait_key $'\e[0;33m[*]\e[0m Press any key to exit'; then
-    printf '\n'
-  fi
+	# The keypress is read from the terminal rather than from stdin, so a
+	# caller that redirected stdin does not end the pause at once or have its
+	# input eaten by it.
+	if term::wait_key $'\e[0;33m[*]\e[0m Press any key to exit'; then
+		printf '\n'
+	fi
 
-  term::enable_input
+	term::enable_input
 }
 
 _fail() {
-  vb::print "$R" "$1" >&2
-  _pause
-  exit 1
+	if declare -F _release_locks > /dev/null 2>&1; then
+		_release_locks
+	fi
+
+	vb::print "$R" "$1" >&2
+	_pause
+	exit 1
 }
 
 # Stash staged, unstaged, and untracked state when porcelain reports any.
 # Fast-forward helpers restore it on success or failure.
 _check_and_stash() {
-  if [[ -n "$(git -C "$VIBRANIUM" status --porcelain)" ]]; then
-    vb::print "$Y" "Stashing local changes..."
+	if [[ -n "$(git -C "$VIBRANIUM" status --porcelain)" ]]; then
+		vb::print "$Y" "Stashing local changes..."
 
-    if ! git -C "$VIBRANIUM" stash push --include-untracked -m "autostash before update" -q; then
-      _fail "Failed to stash local changes."
-    fi
+		if ! git -C "$VIBRANIUM" stash push --include-untracked -m "autostash before update" -q; then
+			_fail "Failed to stash local changes."
+		fi
 
-    stashed=true
-    vb::print "$G" "Local changes stashed"
-  else
-    vb::print "$G" "No local changes to stash"
-  fi
+		stashed=true
+		vb::print "$G" "Local changes stashed"
+	else
+		vb::print "$G" "No local changes to stash"
+	fi
 
 }
 
 _apply_stash() {
-  if [[ "$stashed" == true ]]; then
-    if ! git -C "$VIBRANIUM" stash apply -q; then
-      _fail "Stash apply failed due to conflicts. Your changes are preserved in the stash (check 'git stash list'). Resolve conflicts in the working tree, then run 'git stash drop'."
-    fi
+	if [[ "$stashed" == true ]]; then
+		if ! git -C "$VIBRANIUM" stash apply -q; then
+			_fail "Stash apply failed due to conflicts. Your changes are preserved in the stash (check 'git stash list'). Resolve conflicts in the working tree, then run 'git stash drop'."
+		fi
 
-    git -C "$VIBRANIUM" stash drop -q
-    vb::print "$G" "Stash applied"
-  fi
+		git -C "$VIBRANIUM" stash drop -q
+		vb::print "$G" "Stash applied"
+	fi
 }
 
 _restore_stash_and_fail() {
-  local msg="$1"
-  if [[ "$stashed" == true ]]; then
-    if ! git -C "$VIBRANIUM" stash pop -q; then
-      vb::print "$Y" "WARNING: Could not restore stashed changes automatically." >&2
-      vb::print "$Y" "Check 'git stash list' and restore manually." >&2
-    fi
-  fi
-  _fail "$msg"
+	local msg="$1"
+	if [[ "$stashed" == true ]]; then
+		if ! git -C "$VIBRANIUM" stash pop -q; then
+			vb::print "$Y" "WARNING: Could not restore stashed changes automatically." >&2
+			vb::print "$Y" "Check 'git stash list' and restore manually." >&2
+		fi
+	fi
+	_fail "$msg"
+}
+
+# The lifecycle file is separate from the native prepare file. It survives a
+# migration or reload failure so the next up-to-date run knows what remains.
+_pending_write() {
+	local phase=$1 target=${2:-} temporary
+	temporary="$VIBRANIUM_STATE/.pending.$$"
+	printf '{"version":1,"phase":"%s","target":"%s"}\n' "$phase" "$target" > "$temporary"
+	mv -f "$temporary" "$VIBRANIUM_STATE/pending.json"
+}
+
+_pending_phase() {
+	local file="$VIBRANIUM_STATE/pending.json"
+	[[ -f "$file" ]] || return 0
+	sed -n 's/.*"phase":"\([^"]*\)".*/\1/p' "$file" | head -n 1
+}
+
+_pending_clear() {
+	rm -f "$VIBRANIUM_STATE/pending.json"
+}
+
+_migration_marker_count() {
+	{ find "$VIBRANIUM_STATE/migrations" -type f 2> /dev/null || true; } | wc -l | tr -d ' '
+}
+
+_native_current_target() {
+	local current="$VIBRANIUM_NATIVE_ROOT/current/target"
+	[[ -f "$current" ]] || return 0
+	cat "$current"
+}
+
+_release_locks() {
+	if [[ "${VB_NATIVE_LOCK_OWNED:-0}" == 1 ]]; then
+		vb::lock_release VB_NATIVE_LOCK_FD
+	fi
+	vb::lock_release VB_UPDATE_LOCK_FD
+}
+
+_lock_all() {
+	if ! vb::lock_update; then
+		_fail "Another update is already running for this checkout."
+	fi
+	if ! vb::lock_native; then
+		_fail "Another native build or install is already running."
+	fi
+	trap '_release_locks' EXIT
+}
+
+# Native commands write progress and errors for a direct terminal. Reprinting
+# each line through vb::print gives the update transcript one prefix and one
+# color contract, and keeps the text available for the up-to-date comparison.
+_native_run() {
+	local line color=$Y status=0
+
+	NATIVE_OUTPUT=""
+	NATIVE_OUTPUT=$("$VIBRANIUM/bin/vb-native" "$@" 2>&1) || status=$?
+	((status == 0)) || color=$R
+
+	while IFS= read -r line; do
+		[[ -n "$line" ]] || continue
+		# vb-native already prefixes its own lines. Re-prefixing would produce
+		# `[*] [*] Built ...`; only diagnostics without a marker get the wrapper.
+		if [[ "$line" == *"[*]"* ]]; then
+			printf '%s\n' "$line"
+		else
+			vb::print "$color" "$line"
+		fi
+	done <<< "$NATIVE_OUTPUT"
+
+	return "$status"
+}
+
+# Replacing the runtime or restarting the shell interrupts every active
+# File Manager mutation. The backend answers over its control socket, so the
+# update can stop before the checkout or installed runtime changes.
+_refuse_busy() {
+	local detail
+
+	if detail=$(vb::file_manager_busy); then
+		detail=${detail#busy}
+		detail=${detail#:}
+		detail=${detail# }
+		_fail "The File Manager is busy: $detail. Finish or cancel the operation, then run vb-update again."
+	fi
+}
+
+_reload_target() {
+	local target=$1 theme="" detail
+
+	if detail=$(vb::file_manager_busy); then
+		detail=${detail#busy}
+		detail=${detail#:}
+		detail=${detail# }
+		_fail "The update is installed, but the File Manager is busy: $detail. Finish it, then run vb-update again to reload the shell."
+	fi
+
+	_pending_write reloading "$target"
+	if ! setsid -f vb-cmd-reload --quiet < /dev/null &> /dev/null; then
+		_fail "The update is installed, but reloading the shell failed. Run 'vb-cmd-reload'."
+	fi
+	_pending_clear
+	if [[ -f "$VIBRANIUM_STATE/theme.name" ]]; then
+		IFS= read -r theme < "$VIBRANIUM_STATE/theme.name" || theme=""
+	fi
+	setsid -f vb-theme-set --force "$theme" < /dev/null &> /dev/null || true
+}
+
+_prepare_target() {
+	local target=$1
+	_pending_write preparing "$target"
+	if ! _native_run prepare "$target"; then
+		_fail "Could not prepare native components for $target. The checkout and installed runtime were not changed."
+	fi
+}
+
+_commit_target() {
+	local target=$1
+	_pending_write committing "$target"
+	if ! _native_run commit "$target"; then
+		_fail "Native components could not be installed for $target. The checkout is updated; run vb-update again to repair the runtime."
+	fi
+}
+
+_finish_update() {
+	local target=$1
+	_pending_write migrating "$target"
+	if ! "$VIBRANIUM/bin/vb-update-migrate"; then
+		_fail "Update to ${target:0:12} succeeded but migration failed. The next vb-update run retries it."
+	fi
+	_pending_write verifying "$target"
+	if ! _native_run verify --required "$target"; then
+		_fail "Update to ${target:0:12} succeeded but native verification failed. The next vb-update run retries it."
+	fi
+	_reload_target "$target"
+	_release_locks
+}
+
+# An up-to-date checkout is not a no-op. It retries unmarked migrations,
+# repairs a missing or stale native runtime, verifies it, and reloads only when
+# one of those steps changed something or a previous lifecycle was unfinished.
+_recover_up_to_date() {
+	local target=$1 phase_before marker_before marker_after current_before current_after
+	local needs_reload=0
+	_lock_all
+	_refuse_busy
+	# The comparison that selected this path happened before the lock. Another
+	# updater may have advanced HEAD while this process waited, so recover the
+	# checkout that is actually current now.
+	target=$(git -C "$VIBRANIUM" rev-parse HEAD)
+	phase_before=$(_pending_phase)
+	marker_before=$(_migration_marker_count)
+	current_before=$(_native_current_target)
+
+	_pending_write migrating "$target"
+	if ! "$VIBRANIUM/bin/vb-update-migrate"; then
+		_fail "Migration failed. The next vb-update run retries it."
+	fi
+	_pending_write verifying "$target"
+	if ! _native_run reconcile "$target"; then
+		_fail "Native components could not be repaired for ${target:0:12}."
+	fi
+	if [[ "$NATIVE_OUTPUT" == *"Native changed"* ]]; then
+		needs_reload=1
+	fi
+	if ! _native_run verify --required "$target"; then
+		_fail "Native verification failed for ${target:0:12}."
+	fi
+
+	marker_after=$(_migration_marker_count)
+	current_after=$(_native_current_target)
+	[[ -n "$phase_before" ]] && needs_reload=1
+	[[ "$marker_after" != "$marker_before" ]] && needs_reload=1
+	[[ "$current_before" != "$current_after" ]] && needs_reload=1
+	[[ -z "$current_before" ]] && needs_reload=1
+
+	if ((needs_reload)); then
+		_reload_target "$target"
+	else
+		_pending_clear
+	fi
+	_release_locks
 }
 
 usage() {
-  shcat >&2 << EOF
+	shcat >&2 << EOF
 Usage: ${0##*/} [OPTION]... [CHANNEL]
 
 Update Vibranium to the latest version.
@@ -83,269 +268,274 @@ EOF
 # itself, so updates follow whatever branch the install was cloned from
 # (master included) without extra configuration.
 _detect_channel() {
-  local -n _dc_out=$1
-  local _dc_branch
-  _dc_branch=$(git -C "$VIBRANIUM" branch --show-current)
-  if [[ -z "$_dc_branch" ]]; then
-    _dc_out="release"
-  else
-    _dc_out="$_dc_branch"
-  fi
+	local -n _dc_out=$1
+	local _dc_branch
+	_dc_branch=$(git -C "$VIBRANIUM" branch --show-current)
+	if [[ -z "$_dc_branch" ]]; then
+		_dc_out="release"
+	else
+		_dc_out="$_dc_branch"
+	fi
 }
 
 _nuke() {
-  local channel target
+	local channel target
 
-  if [[ -n "$channel_arg" ]]; then
-    channel="$channel_arg"
-  else
-    _detect_channel channel
-  fi
+	if [[ -n "$channel_arg" ]]; then
+		channel="$channel_arg"
+	else
+		_detect_channel channel
+	fi
 
-  vb::print "$R" "WARNING: This will DISCARD ALL local changes, stashes, and untracked files."
-  if ! term::ask_yes_no N "Are you sure?"; then
-    vb::print "$Y" "Nuke aborted"
-    _pause
-    exit 0
-  fi
+	vb::print "$R" "WARNING: This will DISCARD ALL local changes, stashes, and untracked files."
+	if ! term::ask_yes_no N "Are you sure?"; then
+		vb::print "$Y" "Nuke aborted"
+		_pause
+		exit 0
+	fi
 
-  if ! term::ask_yes_no N "Really? This cannot be undone."; then
-    vb::print "$Y" "Nuke aborted"
-    _pause
-    exit 0
-  fi
+	if ! term::ask_yes_no N "Really? This cannot be undone."; then
+		vb::print "$Y" "Nuke aborted"
+		_pause
+		exit 0
+	fi
 
-  git -C "$VIBRANIUM" fetch --all --tags --prune --prune-tags &> /dev/null &
-  if ! term::spinner $! "${Y}[*]${RS} Fetching latest from remote..." "${G}✔${RS}" "${R}✘${RS}"; then
-    _fail "Failed to fetch updates."
-  fi
+	_lock_all
+	_refuse_busy
 
-  if [[ "$channel" == "release" ]]; then
-    local latest_tag
-    latest_tag=$(git -C "$VIBRANIUM" for-each-ref --sort=-version:refname --format='%(refname:short)' --count=1 'refs/tags/*')
-    if [[ -z "$latest_tag" ]]; then
-      _fail "No release tags found."
-    fi
-    target=$(git -C "$VIBRANIUM" rev-parse "${latest_tag}^{}")
-  else
-    local remote_ref
-    case "$channel" in
-      upstream)
-        remote_ref="origin/master"
-        ;;
-      *)
-        remote_ref="origin/$channel"
-        ;;
-    esac
-    if ! git -C "$VIBRANIUM" rev-parse --verify "$remote_ref" &> /dev/null; then
-      _fail "Remote branch '$remote_ref' not found. Verify your channel name or check available remotes with 'git branch -r'."
-    fi
-    target="$remote_ref"
-  fi
+	git -C "$VIBRANIUM" fetch --all --tags --prune --prune-tags &> /dev/null &
+	if ! term::spinner $! "${Y}[*]${RS} Fetching latest from remote..." "${G}✔${RS}" "${R}✘${RS}"; then
+		_fail "Failed to fetch updates."
+	fi
 
-  # Reset, clean, and stash clear intentionally run in that order: tracked
-  # content, untracked or ignored content, then recoverable snapshots.
-  vb::print "$Y" "Resetting to $target..."
-  if ! git -C "$VIBRANIUM" reset --hard "$target"; then
-    _fail "Failed to reset to $target."
-  fi
+	if [[ "$channel" == "release" ]]; then
+		local latest_tag
+		latest_tag=$(git -C "$VIBRANIUM" for-each-ref --sort=-version:refname --format='%(refname:short)' --count=1 'refs/tags/*')
+		if [[ -z "$latest_tag" ]]; then
+			_fail "No release tags found."
+		fi
+		target=$(git -C "$VIBRANIUM" rev-parse "${latest_tag}^{}")
+	else
+		local remote_ref
+		case "$channel" in
+			upstream)
+				remote_ref="origin/master"
+				;;
+			*)
+				remote_ref="origin/$channel"
+				;;
+		esac
+		if ! git -C "$VIBRANIUM" rev-parse --verify "$remote_ref" &> /dev/null; then
+			_fail "Remote branch '$remote_ref' not found. Verify your channel name or check available remotes with 'git branch -r'."
+		fi
+		target="$remote_ref"
+	fi
 
-  vb::print "$Y" "Cleaning untracked files..."
-  git -C "$VIBRANIUM" clean -fdx
+	# Reset, clean, and stash clear intentionally run in that order: tracked
+	# content, untracked or ignored content, then recoverable snapshots.
+	vb::print "$Y" "Resetting to $target..."
+	if ! git -C "$VIBRANIUM" reset --hard "$target"; then
+		_fail "Failed to reset to $target."
+	fi
 
-  vb::print "$Y" "Clearing all stashes..."
-  git -C "$VIBRANIUM" stash clear
+	vb::print "$Y" "Cleaning untracked files..."
+	git -C "$VIBRANIUM" clean -fdx
 
-  rm -f "$VIBRANIUM_STATE/update.available" || true
-  vb::print "$G" "Repository reset to clean state"
+	vb::print "$Y" "Clearing all stashes..."
+	git -C "$VIBRANIUM" stash clear
+
+	rm -f "$VIBRANIUM_STATE/update.available" || true
+	vb::print "$G" "Repository reset to clean state"
+
+	local target_commit
+	target_commit=$(git -C "$VIBRANIUM" rev-parse HEAD)
+	_pending_write committing "$target_commit"
+	if ! _native_run reconcile "$target_commit"; then
+		_fail "Repository was reset, but the native runtime could not be installed."
+	fi
+	if ! _native_run verify --required "$target_commit"; then
+		_fail "Repository was reset, but native verification failed."
+	fi
+	_reload_target "$target_commit"
+	_release_locks
 }
 
 _update() {
-  local channel
-  # stashed must not be local so _check_and_stash and _apply_stash can share it
-  stashed=false
+	local channel
+	# stashed must not be local so _check_and_stash and _apply_stash can share it
+	stashed=false
 
-  if [[ -n "$channel_arg" ]]; then
-    channel="$channel_arg"
-  else
-    _detect_channel channel
-  fi
+	if [[ -n "$channel_arg" ]]; then
+		channel="$channel_arg"
+	else
+		_detect_channel channel
+	fi
 
-  # Fetch remote refs while local changes remain visible. Availability is
-  # decided while the worktree is intact, minimizing the disruptive window.
-  git -C "$VIBRANIUM" fetch --all --tags --prune --prune-tags &> /dev/null &
-  if ! term::spinner $! "${Y}[*]${RS} Getting updates from remote" "" ""; then
-    _fail "Failed to fetch updates. Check your network or repository permissions."
-  fi
+	# Fetch remote refs while local changes remain visible. Availability is
+	# decided while the worktree is intact, minimizing the disruptive window.
+	git -C "$VIBRANIUM" fetch --all --tags --prune --prune-tags &> /dev/null &
+	if ! term::spinner $! "${Y}[*]${RS} Getting updates from remote" "" ""; then
+		_fail "Failed to fetch updates. Check your network or repository permissions."
+	fi
 
-  if [[ "$channel" == "release" ]]; then
-    local latest_tag current_tag latest_commit current_commit
+	if [[ "$channel" == "release" ]]; then
+		local latest_tag current_tag latest_commit current_commit
 
-    # Version sorting chooses the highest tag across all local tag refs; unlike
-    # git describe, this selection does not require reachability from HEAD.
-    latest_tag=$(git -C "$VIBRANIUM" for-each-ref --sort=-version:refname --format='%(refname:short)' --count=1 'refs/tags/*')
+		# Version sorting chooses the highest tag across all local tag refs; unlike
+		# git describe, this selection does not require reachability from HEAD.
+		latest_tag=$(git -C "$VIBRANIUM" for-each-ref --sort=-version:refname --format='%(refname:short)' --count=1 'refs/tags/*')
 
-    # Use ^{} to dereference annotated tags to their underlying commit,
-    # so the comparison against HEAD (always a commit hash) is valid.
-    latest_commit=$(git -C "$VIBRANIUM" rev-parse "${latest_tag}^{}")
-    current_commit=$(git -C "$VIBRANIUM" rev-parse HEAD)
-    current_tag=$(git -C "$VIBRANIUM" describe --tags --exact-match --always --abbrev=7 2> /dev/null)
+		# Use ^{} to dereference annotated tags to their underlying commit,
+		# so the comparison against HEAD (always a commit hash) is valid.
+		latest_commit=$(git -C "$VIBRANIUM" rev-parse "${latest_tag}^{}")
+		current_commit=$(git -C "$VIBRANIUM" rev-parse HEAD)
+		current_tag=$(git -C "$VIBRANIUM" describe --tags --exact-match --always --abbrev=7 2> /dev/null)
 
-    vb::print "$Y" "Local:  $current_tag ($current_commit)"
-    vb::print "$Y" "Remote: $latest_tag ($latest_commit)"
+		vb::print "$Y" "Local:  $current_tag ($current_commit)"
+		vb::print "$Y" "Remote: $latest_tag ($latest_commit)"
 
-    # Equality is the only up-to-date result. Any unequal HEAD reaches the dirty-tree
-    # check and guarded fast-forward, which succeeds when the selected tag is a
-    # descendant and fails for local-only or divergent history.
-    if [[ "$current_commit" == "$latest_commit" ]]; then
-      vb::print "$G" "You are up to date"
-      rm -f "$VIBRANIUM_STATE/update.available" || true
-      _pause
-      exit 0
-    fi
+		# Equality is the only up-to-date result. Any unequal HEAD reaches the dirty-tree
+		# check and guarded fast-forward, which succeeds when the selected tag is a
+		# descendant and fails for local-only or divergent history.
+		if [[ "$current_commit" == "$latest_commit" ]]; then
+			vb::print "$G" "You are up to date"
+			rm -f "$VIBRANIUM_STATE/update.available" || true
+			_recover_up_to_date "$current_commit"
+			_pause
+			return 0
+		fi
 
-    _check_and_stash
+		_lock_all
+		_refuse_busy
+		_prepare_target "$latest_commit"
+		_check_and_stash
 
-    vb::print "$Y" "Updating to ${latest_tag}..."
-    if ! git -C "$VIBRANIUM" merge --ff-only "$latest_tag" -q; then
-      _restore_stash_and_fail "Failed to fast-forward to $latest_tag."
-    fi
+		vb::print "$Y" "Updating to ${latest_tag}..."
+		if ! git -C "$VIBRANIUM" merge --ff-only "$latest_tag" -q; then
+			_restore_stash_and_fail "Failed to fast-forward to $latest_tag."
+		fi
 
-    _apply_stash
+		# Install the target runtime before restoring user state. A stash conflict
+		# then leaves target QML paired with the target backend, never the old one.
+		_commit_target "$latest_commit"
+		_apply_stash
+		_finish_update "$latest_commit"
+		vb::print "$G" "Vibranium updated to $latest_tag"
 
-    # Migration code starts only after user state restoration, so it sees the
-    # final worktree. A stash conflict blocks migration execution.
-    if ! vb-update-migrate; then
-      # The fast-forward and stash restoration remain in place; no rollback is
-      # attempted because repository history already contains the update.
-      _fail "Update to $latest_tag succeeded but migration failed. Please check manually."
-    fi
+	else
+		local remote_ref
+		case "$channel" in
+			upstream)
+				remote_ref="origin/master"
+				;;
+			*)
+				remote_ref="origin/$channel"
+				;;
+		esac
 
-    vb::print "$G" "Vibranium updated to $latest_tag"
+		if ! git -C "$VIBRANIUM" rev-parse --verify "$remote_ref" &> /dev/null; then
+			_fail "Remote branch '$remote_ref' not found. Verify your channel name or check available remotes with 'git branch -r'."
+		fi
 
-  else
-    local remote_ref
-    case "$channel" in
-      upstream)
-        remote_ref="origin/master"
-        ;;
-      *)
-        remote_ref="origin/$channel"
-        ;;
-    esac
+		local remote_commit current_commit remote_short current_short behind
 
-    if ! git -C "$VIBRANIUM" rev-parse --verify "$remote_ref" &> /dev/null; then
-      _fail "Remote branch '$remote_ref' not found. Verify your channel name or check available remotes with 'git branch -r'."
-    fi
+		remote_commit=$(git -C "$VIBRANIUM" rev-parse "$remote_ref")
+		remote_short=$(git -C "$VIBRANIUM" rev-parse --short "$remote_ref")
+		current_commit=$(git -C "$VIBRANIUM" rev-parse HEAD)
+		current_short=$(git -C "$VIBRANIUM" rev-parse --short HEAD)
+		behind=$(git -C "$VIBRANIUM" rev-list HEAD.."$remote_ref" --count)
 
-    local remote_commit current_commit remote_short current_short behind
+		vb::print "$Y" "Local:  $current_short ($current_commit)"
+		vb::print "$Y" "Remote: $remote_short ($remote_commit)"
 
-    remote_commit=$(git -C "$VIBRANIUM" rev-parse "$remote_ref")
-    remote_short=$(git -C "$VIBRANIUM" rev-parse --short "$remote_ref")
-    current_commit=$(git -C "$VIBRANIUM" rev-parse HEAD)
-    current_short=$(git -C "$VIBRANIUM" rev-parse --short HEAD)
-    behind=$(git -C "$VIBRANIUM" rev-list HEAD.."$remote_ref" --count)
+		# behind == 0 leaves the worktree untouched, including dirty state. A positive
+		# remote-only count triggers the guarded fast-forward even for divergent HEAD.
+		if ((behind == 0)); then
+			if [[ "$current_commit" == "$remote_commit" ]]; then
+				vb::print "$G" "You are up to date"
+			else
+				local ahead
+				ahead=$(git -C "$VIBRANIUM" rev-list "$remote_ref"..HEAD --count)
+				vb::print "$G" "You are $ahead commit(s) ahead of remote, nothing to pull"
+			fi
+			rm -f "$VIBRANIUM_STATE/update.available" || true
+			_recover_up_to_date "$current_commit"
+			_pause
+			return 0
+		fi
 
-    vb::print "$Y" "Local:  $current_short ($current_commit)"
-    vb::print "$Y" "Remote: $remote_short ($remote_commit)"
+		vb::print "$Y" "$behind new commit(s) available"
 
-    # behind == 0 leaves the worktree untouched, including dirty state. A positive
-    # remote-only count triggers the guarded fast-forward even for divergent HEAD.
-    if ((behind == 0)); then
-      if [[ "$current_commit" == "$remote_commit" ]]; then
-        vb::print "$G" "You are up to date"
-      else
-        local ahead
-        ahead=$(git -C "$VIBRANIUM" rev-list "$remote_ref"..HEAD --count)
-        vb::print "$G" "You are $ahead commit(s) ahead of remote, nothing to pull"
-      fi
-      rm -f "$VIBRANIUM_STATE/update.available" || true
-      _pause
-      exit 0
-    fi
+		_lock_all
+		_refuse_busy
+		_prepare_target "$remote_commit"
+		_check_and_stash
 
-    vb::print "$Y" "$behind new commit(s) available"
+		vb::print "$Y" "Updating to latest $channel..."
 
-    _check_and_stash
+		# We already fetched, so merge rather than pull to avoid a second fetch
+		if ! git -C "$VIBRANIUM" merge --ff-only "$remote_ref" -q; then
+			_restore_stash_and_fail "Failed to merge upstream changes."
+		fi
 
-    vb::print "$Y" "Updating to latest $channel..."
+		_commit_target "$remote_commit"
+		_apply_stash
+		_finish_update "$remote_commit"
+		vb::print "$G" "Vibranium updated to $remote_short ($channel)"
+	fi
 
-    # We already fetched, so merge rather than pull to avoid a second fetch
-    if ! git -C "$VIBRANIUM" merge --ff-only "$remote_ref" -q; then
-      _restore_stash_and_fail "Failed to merge upstream changes."
-    fi
-
-    _apply_stash
-
-    if ! vb-update-migrate; then
-      _fail "Update succeeded but migration failed. Please check manually."
-    fi
-
-    vb::print "$G" "Vibranium updated to $remote_short ($channel)"
-  fi
-
-  # Detached reloads keep update completion independent of service startup
-  # latency and deliberately do not wait for either command to exit. Their
-  # stdio is redirected because they inherit the updater's terminal, so a
-  # service restart or theme setter writing to stdout/stderr would otherwise
-  # print into that terminal after the exit prompt.
-  setsid -f vb-cmd-reload --quiet </dev/null &> /dev/null
-
-  _upd_theme=""
-  IFS= read -r _upd_theme < "$VIBRANIUM_STATE/theme.name" || [[ -n $_upd_theme ]]
-  setsid -f vb-theme-set --force "$_upd_theme" </dev/null &> /dev/null
-
-  _pause
+	_release_locks
+	_pause
 }
 
 nuke=false
 channel_arg=""
 
 while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --nuke)
-      nuke=true
-      shift
-      ;;
-    -h | --help)
-      usage
-      exit 0
-      ;;
-    --*)
-      echo "${0##*/}: unknown option '$1'" >&2
-      echo "Try '${0##*/} --help' for more information." >&2
-      exit 1
-      ;;
-    *)
-      if [[ -z "$channel_arg" ]]; then
-        channel_arg="$1"
-      else
-        echo "${0##*/}: unexpected argument '$1'" >&2
-        echo "Try '${0##*/} --help' for more information." >&2
-        exit 1
-      fi
-      shift
-      ;;
-  esac
+	case "$1" in
+		--nuke)
+			nuke=true
+			shift
+			;;
+		-h | --help)
+			usage
+			exit 0
+			;;
+		--*)
+			echo "${0##*/}: unknown option '$1'" >&2
+			echo "Try '${0##*/} --help' for more information." >&2
+			exit 1
+			;;
+		*)
+			if [[ -z "$channel_arg" ]]; then
+				channel_arg="$1"
+			else
+				echo "${0##*/}: unexpected argument '$1'" >&2
+				echo "Try '${0##*/} --help' for more information." >&2
+				exit 1
+			fi
+			shift
+			;;
+	esac
 done
 
 term::show_header
 term::disable_input
 
 if [[ "$nuke" == true ]]; then
-  _nuke
-  _pause
-  exit 0
+	_nuke
+	_pause
+	exit 0
 fi
 
 if term::ask_yes_no Y "Proceed with update?"; then
-  term::disable_input
-  _update
-  # Up-to-date branches remove the marker and exit inside _update. Reaching this
-  # line means the update path returned, so the successful path clears it here.
-  rm -f "$VIBRANIUM_STATE/update.available"
+	term::disable_input
+	_update
+	# Up-to-date branches remove the marker and exit inside _update. Reaching this
+	# line means the update path returned, so the successful path clears it here.
+	rm -f "$VIBRANIUM_STATE/update.available"
 else
-  vb::print "$R" "Operation aborted"
-  _pause
-  exit 1
+	vb::print "$R" "Operation aborted"
+	_pause
+	exit 1
 fi

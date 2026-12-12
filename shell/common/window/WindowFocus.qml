@@ -91,6 +91,22 @@ Singleton {
     return rows
   }
 
+  // Focus one of the shell's own windows by title. Same native activation
+  // path as activateSender: ToplevelManager carries the toplevel and
+  // activate() is the compositor's forced-activation request. Returns false
+  // when no open toplevel carries that title.
+  function activateTitle(title): bool {
+    const wanted = String(title ?? "")
+    if (wanted === "") return false
+    const rows = root._ranked()
+    for (let i = 0; i < rows.length; i++) {
+      if (String(rows[i].toplevel.title ?? "") !== wanted) continue
+      rows[i].toplevel.activate()
+      return true
+    }
+    return false
+  }
+
   // Focus the window the sender of `notif` owns. True when a window took
   // the request, false when that sender has no open window - a script, a
   // timer, anything headless - which is an ordinary outcome, not an error.

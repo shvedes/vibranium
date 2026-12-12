@@ -42,6 +42,7 @@ Item {
   property string accentKey: ""
   property int dimTiers: 0
   property string glyph: ""
+  property string glyphColorKey: "foreground_1"
   property bool bright: false
   // Faint neutral fill instead of transparent ground: reads as a button,
   // not a bare rectangle outline. Opt-in so dense chrome stays flat.
@@ -218,7 +219,7 @@ Item {
         anchors.centerIn: parent
         visible: !root.iconMode
         text: root.glyph
-        color: root.bright ? Theme.color("accent") : Theme.color("foreground_1")
+        color: root.bright ? Theme.color("accent") : Theme.color(root.glyphColorKey)
         font.pixelSize: root.iconSize > 0 ? root.iconSize : Ui.fontXs
         font.family: Ui.fontFamily
         textFormat: Text.PlainText

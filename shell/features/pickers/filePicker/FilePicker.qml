@@ -512,12 +512,66 @@ Singleton {
     return false
   }
 
-  function addBookmark(path, label) {
+  function addBookmark(path, label, insertAt) {
     if (!root.bookmarksReady) return false
     const entry = Model.bookmarkFor(path, label)
     if (entry === null || root.isBookmarked(entry.path)) return false
     const next = root.bookmarks.slice()
-    next.push(entry)
+    const at = Number(insertAt)
+    if (Number.isFinite(at) && at >= 0 && at < next.length)
+      next.splice(Math.floor(at), 0, entry)
+    else
+      next.push(entry)
+    root.bookmarks = next
+    root._writeBookmarks(Model.serializeBookmarks(next))
+    return true
+  }
+
+  // Rewrite one local bookmark in place. The path and its display name can
+  // change together, but the edited row may not collide with another
+  // bookmark. An empty label is filled with the new folder's name by
+  // bookmarkFor, which is also what the sidebar shows for a label-less line.
+  function updateBookmark(oldPath, path, label) {
+    if (!root.bookmarksReady) return false
+    const from = Model.normalizePath(oldPath)
+    const entry = Model.bookmarkFor(path, label)
+    if (from === "" || entry === null) return false
+    let at = -1
+    for (let i = 0; i < root.bookmarks.length; i++) {
+      const row = root.bookmarks[i]
+      if (row.local === true && row.path === from) {
+        at = i
+        break
+      }
+    }
+    if (at < 0) return false
+    for (let i = 0; i < root.bookmarks.length; i++) {
+      const row = root.bookmarks[i]
+      if (i !== at && row.local === true && row.path === entry.path) return false
+    }
+    const next = root.bookmarks.slice()
+    next[at] = entry
+    root.bookmarks = next
+    root._writeBookmarks(Model.serializeBookmarks(next))
+    return true
+  }
+
+  // Reorder inside the existing GTK bookmark list. Indexes are positions in
+  // the full bookmark array; the file manager maps its visible folder-only
+  // rows to them before calling this. The new order is written immediately
+  // so a crash or restart does not restore the old one.
+  function moveBookmark(from, to) {
+    if (!root.bookmarksReady) return false
+    const start = Math.floor(Number(from))
+    const end = Math.floor(Number(to))
+    if (!Number.isFinite(start) || !Number.isFinite(end)
+        || start < 0 || end < 0
+        || start >= root.bookmarks.length || end >= root.bookmarks.length
+        || start === end)
+      return false
+    const next = root.bookmarks.slice()
+    const moved = next.splice(start, 1)[0]
+    next.splice(end, 0, moved)
     root.bookmarks = next
     root._writeBookmarks(Model.serializeBookmarks(next))
     return true

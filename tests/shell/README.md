@@ -8,6 +8,7 @@ bash tests/shell/run-all.sh                    # CLI suites, classified
 bash tests/shell/run-all.sh --ui               # also the live-UI suites
 bash tests/shell/run-all.sh --list             # the suites and what they cover
 bash tests/shell/run-all.sh --only menu,unitgate -v
+bash tests/shell/run-all.sh --jobs 8           # bound the parallel budget
 bash tests/shell/run-all.sh --baseline         # recorded pre-existing failures
 bash tests/shell/suites/js/menu.test.mjs       # one suite, directly
 ```
@@ -17,20 +18,41 @@ read back what the user sees (`menu-nested-live`) are left out. Pass `--ui` to
 include them; they block when `vibranium-shell.service` is not active. An
 explicit `--only <that-suite>` runs it even without `--ui`.
 
-Current state: **166 suites, about 41,500 assertions**, in 12-15 seconds on a 16-core
-machine - the wall clock is set by the lint suite's whole-tree runs, and
-everything else finishes underneath them. `baseline.txt` is empty - nothing is
-waived, so any failure is a regression.
+Current state: **237 suites, about 50,700 assertions** — **43-44 s warm / 55 s
+cold** on a 16-core machine at the default `--jobs 16`. Cold means the native
+File Manager build cache is empty; the cache is keyed on sources, headers, the
+Makefile, the compiler version and pkg-config versions, so a source touch
+rebuilds (28 s) while a repeat run reuses objects (10-11 s). The wall clock is
+now set by the File Manager interaction and UI suites (24-33 s each), not by
+the lint pass.
+
+For comparison, the pre-change test tree (`HEAD`, run against the same
+production sources in a throwaway copy) took **59 s** for 225 suites and
+reported 92 failed assertions / 24 regressions. This tree covers 12 more
+suites and ~1,300 more passing assertions in less wall clock, with no
+regressions outside the recorded baseline.
+
+The old audit baseline of **230 s** was measured with the suites run one at a
+time: the same `HEAD` tree takes **253 s** at `--jobs 1` and **59 s** at the
+default `--jobs 16`. The difference is parallelism, not a slowdown that the
+new suites introduced.
+
+`baseline.txt` is **empty**: no pre-existing failure is recorded, and the two
+defects it held were fixed rather than accepted. The File Manager archive and
+preview surfaces now draw their sliders through the shared `qs.common.Slider`
+wrapper, and Super+E goes through the shell shortcut table's `fileManager.open`
+entry instead of spawning `vb-shell` per keypress. Every suite is green, and any
+failure is a regression.
 
 ## What is covered
 
 | Area | Suites | What it tests |
 | --- | --- | --- |
-| Pure JS libraries | 74 | every `.pragma library` file, every exported function, plus the seven drop-in launcher plugins |
-| QML components, live | 58 | 28 `common/ui` components driven across event-loop turns, plus `UnitGate`, `Registry`, `Bus`, `Paths`, `FilePresence` |
+| Pure JS libraries | 99 | every `.pragma library` file, every exported function, plus the seven drop-in launcher plugins |
+| QML components, live | 88 | 28 `common/ui` components driven across event-loop turns, plus `UnitGate`, `Registry`, `Bus`, `Paths`, `FilePresence`, the split File Manager probe groups |
 | Architecture | 4 | the four-layer import contract, every import edge, module declarations, and the assertion kit itself |
-| Static data | 20 | the 52-unit boot catalog, the nine IPP templates, lint baseline, shipped assets, the settings catalog, the themes |
-| CLI | 10 | the node CLI over the Hyprland config editor, as a subprocess |
+| Static data | 35 | the 52-unit boot catalog, the nine IPP templates, lint baseline, shipped assets, the settings catalog, the themes, the File Manager native backend |
+| CLI | 11 | the node CLI over the Hyprland config editor, as a subprocess |
 
 The pure-JS libraries are the bulk of the shell's logic — about 13,400 lines
 under `shell/`, all written to be unit-drivable. They are covered exhaustively
@@ -149,12 +171,13 @@ immediately gets a plausible wrong answer rather than an obvious failure.
 ```
 tests/shell/
   run-all.sh            the runner
-  baseline.txt          recorded pre-existing failures (currently none)
+  baseline.txt          empty: no pre-existing failure is recorded
   KNOWN_ISSUES.md       38 verified defects, severity-ordered
   lib/
-    lib.sh              paths, the Quickshell/Qt platform gate, and the
-                        shared whole-tree lint baseline
-    harness.sh          bash assertion kit
+    lib.sh              paths, the Quickshell/Qt platform gate, trap_add, and
+                        the shared whole-tree lint baseline
+    harness.sh          bash assertion kit, file assertions, bounded details
+    nativebuild.sh      cached, parallel native File Manager builds
     qmlloader.mjs       node loader for QML .pragma library scripts
     assert.mjs          JS assertion kit
     qmlprobe.sh         headless Quickshell probe runner
@@ -168,7 +191,13 @@ tests/shell/
 ```
 
 A suite is discovered by name: `<name>-test.sh` or `<name>.test.mjs`, anywhere
-under `suites/`. A suite that records **no assertions at all** is reported as
+under `suites/`. Its **identity** is the path without the suffix
+(`qml/context-menu`, `static/context-menu`), which keeps same-named suites
+apart in work files and baseline entries. The short name remains the display
+name and the `--only` handle; `--only menu` is unchanged, and an ambiguous
+short name selects every suite that carries it. `bench/` is deliberately not
+discovered: it holds comparison harnesses and the manual `unit-pilot`, which
+are run by hand, not as part of the suite. A suite that records **no assertions at all** is reported as
 `NO-ASSERTIONS` and fails the run — a suite that asserts nothing has not
 demonstrated anything, and that must never be able to pass silently.
 `suites/architecture/harness-test.sh` exists for the same reason one level up:
@@ -234,9 +263,12 @@ from a test nobody got round to writing.
 
 Suites run up to `--jobs` at a time (default: `nproc`) and are reported in
 discovery order, so the table is byte-identical whatever order they finish in.
-The run is bounded by its slowest suite rather than by their sum: `qmllint`
-runs three whole-tree lint passes concurrently and takes about eight seconds,
-and most of the other 62 suites finish well inside that.
+The run is bounded by its slowest suite rather than by their sum: the two
+File Manager probe groups take 24-33 s each under full load, and most of the
+other suites finish well inside that. `--jobs 8` was measured at 60 s — more
+jobs genuinely help here, because the long suites are probe-latency-bound,
+not CPU-bound. Live-UI suites always run one at a time because they share the
+single running shell.
 
 ## Writing a suite
 
@@ -275,10 +307,34 @@ Qt 6.12.1** (`lib/lib.sh`). `hasVersion()` is not accepted as a substitute: it
 does not verify patch releases. A different pair fails the gate rather than
 being assumed compatible.
 
+## Performance and diagnostics
+
+- **Failure detail is bounded, not quadratic.** `harness.sh` escapes at most
+  20 lines / 4 KiB of a failing value before quoting it, so a 1000-assertion
+  suite that dumps a whole source file cannot make the report grow
+  quadratically. `t_no` uses the same bounded head.
+- **File assertions read once.** `t_file_contains`, `t_file_not_contains` and
+  `t_file_match` take a path, so a suite can check source properties without
+  reloading the file per assertion.
+- **Native builds are cached and bounded.** `lib/nativebuild.sh` builds in a
+  private directory with `-j` capped at 4, publishes by rename, and copies on
+  a cache hit. The key covers sources, headers, `Makefile`/`.mk` files, the
+  compiler version and pkg-config versions. Measured: 28 s cold, 10-11 s warm,
+  and a single source touch rebuilds.
+- **Probes are condition-driven.** Fixed `sleep`s and one-turn samples were
+  replaced with bounded waits on the state under test (scroll movement, reveal
+  progress, history push, focus opacity). Two animation samples that timed
+  turn indices were removed or made relational; fixed geometry (pane widths,
+  positions) became equal-width/adjacency invariants.
+- **Isolation and cleanup.** Every suite registers cleanup with `trap_add`
+  because bash keeps one EXIT trap; `qp_setup` no longer registers its mirror
+  cleanup inside a command substitution; a reused `STATE_DIR` is released
+  before the next section claims the variable.
+
 ## What cannot be verified here
 
 Stated so nobody reads a skip as a pass. All of it is environmental, and every
-one of the 13 skips in the suite carries its reason inline.
+one of the 76 skips in the suite carries its reason inline.
 
 - **No compositor, and no screens at all.** `Quickshell.screens` is *empty*
   under `offscreen` - not one virtual screen - so `Ui.primaryScreen` is `null`

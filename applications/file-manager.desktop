@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=File Manager
+GenericName=File Manager
+Icon=system-file-manager
+Comment=Browse, search, copy, move and trash files
+TryExec=vb-shell
+Exec=vb-shell app call fileManager openPath %U
+MimeType=inode/directory;
+Categories=System;FileManager;
+Keywords=files;folders;explorer;manager;browse;trash;
+OnlyShowIn=Hyprland;

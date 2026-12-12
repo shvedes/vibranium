@@ -47,6 +47,10 @@ Item {
   property int minThumb: 24
   property int radius: RoundingPolicy.radius
   property bool autoHide: true
+  // The bar's ink while it is not moving, pressed or hovered. The shell's
+  // default keeps a dim hairline; a fully resting surface can set this to 0
+  // and let the thumb fade the rest of the way out.
+  property real restingOpacity: 0.55
   // Thumb ink. The default keeps the shell's faint foreground hairline and
   // its press brightening; a semantic caller can point it at an accent.
   property color thumbColor: Ui.tint("foreground_1", bar.pressed ? 0.65 : 0.42)
@@ -56,9 +60,14 @@ Item {
   // Qt's own scrollable fraction. A bar with nothing to scroll is size 1,
   // and the list gets its full edge back.
   visible: !!flickable && bar.size < 1
-  opacity: autoHide ? (flickable.moving || bar.pressed || bar.hovered ? 1 : 0.55) : 1
+  opacity: autoHide
+    ? (flickable.moving || bar.pressed || bar.hovered ? 1 : restingOpacity)
+    : 1
 
-  Behavior on opacity { NumberAnimation { duration: Ui.fastMs } }
+  Behavior on opacity {
+    enabled: MotionPolicy.enabled
+    NumberAnimation { duration: Ui.fastMs; easing.type: Easing.InOutQuad }
+  }
 
   // The thumb's auto-hide opacity, per frame. It is the one value on this
   // primitive the frame loop produces, and it is what a reader watches to

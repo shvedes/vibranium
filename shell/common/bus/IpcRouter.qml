@@ -43,6 +43,7 @@ Singleton {
     "menu.main": ["menu", "toggle", "file", Paths.settingsCatalogPath + "#main"],
     "menu.utilities": ["menu", "toggle", "file", Paths.settingsCatalogPath + "#utilities"],
     "emojiPicker.toggle": ["emojiPicker", "toggle"],
+    "fileManager.open": ["app", "open", "fileManager"],
     "clipboard.window.toggle": ["clipboard", "window", "toggle"],
     "clipboard.clear": ["clipboard", "clear"],
     "screenshots.picker": ["screenshots", "picker"],

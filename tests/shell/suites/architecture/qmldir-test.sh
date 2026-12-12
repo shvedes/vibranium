@@ -61,15 +61,14 @@ t_init "qmldir" "module boundaries: the qmldir table, and every member read reso
 require_tools awk find sort grep sed mktemp comm wc cut tail tr
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-qmldir.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
-
+trap_add 'rm -rf "$WORK"'
 # The two numbers shell/README.md:139 publishes.
-DOC_QMLDIRS=56
-DOC_FEATURES_QMLDIRS=53
+DOC_QMLDIRS=57
+DOC_FEATURES_QMLDIRS=54
 
 # shell/README.md:147 - the wrapper names an unaliased QtQuick.Controls import
 # would shadow.
-WRAPPERS='ScrollBar Button CheckBox Toggle ProgressBar'
+WRAPPERS='ScrollBar Slider Button CheckBox Toggle ProgressBar'
 
 # count prints a line count with no leading whitespace, so a count assertion
 # cannot be satisfied or broken by formatting.
@@ -109,8 +108,13 @@ awk -v ent="$ENTRIES" -v mod="$MODULE_MEMBER" -v map="$QMLDIR_MODULE" '
     next
   }
   NF {
-    if ($1 == "singleton") { kind = "singleton"; name = $2; ver = $3; rel = $4 }
-    else                    { kind = "type";      name = $1; ver = $2; rel = $3 }
+    if ($1 == "singleton") {
+      kind = "singleton"; name = $2; ver = $3; rel = $4
+    } else if ($1 == "internal") {
+      kind = "internal"; name = $2; ver = "-"; rel = $3
+    } else {
+      kind = "type"; name = $1; ver = $2; rel = $3
+    }
     print module, name, kind, ver, rel, dir, FNR > ent
     print module, name > mod
   }
@@ -239,6 +243,16 @@ END {
     if (!hit) print "ALIASUNUSED", self, aliasline[a], a, "-", aliasmod[a], "unused", 0
   }
 
+  # Inline components are local to this file, so a bare use is not a missing
+  # module import even when another module happens to declare the same name.
+  for (n = 1; n <= nlines; n++) {
+    if (match(lines[n], /component[ \t]+[A-Z][A-Za-z0-9_]*/)) {
+      nm = substr(lines[n], RSTART, RLENGTH)
+      sub(/^component[ \t]+/, "", nm)
+      local[nm] = 1
+    }
+  }
+
   # Bare uses of a name that some qs module in the tree declares
   for (n = 1; n <= nlines; n++) {
     s = lines[n]
@@ -267,6 +281,9 @@ END {
 }
 
 function report(kind, nm, ln,   prov, m, ns, pp) {
+  # A quoted JS module alias is not a QML type declaration.
+  if (nm in pathalias) return
+  if (nm in local) { print kind, self, ln, nm, "inline", "SIBLING"; return }
   prov = ""
   for (m in baremod) if (index(member[m], " " nm " ")) prov = prov (prov == "" ? "" : ",") m
   if (prov != "") {
@@ -355,10 +372,11 @@ t_section "every entry is a declaration the engine can read"
 ENTRY_COUNT="$(count "$ENTRIES")"
 TYPE_COUNT="$(awk -F'\t' '$3 == "type"' "$ENTRIES" | wc -l | tr -d ' ')"
 SINGLETON_COUNT="$(awk -F'\t' '$3 == "singleton"' "$ENTRIES" | wc -l | tr -d ' ')"
-t_count "every entry is either a plain type or a singleton" "$ENTRY_COUNT" \
-  "$((TYPE_COUNT + SINGLETON_COUNT))"
+INTERNAL_COUNT="$(awk -F'\t' '$3 == "internal"' "$ENTRIES" | wc -l | tr -d ' ')"
+t_count "every entry is a plain, singleton or internal type" "$ENTRY_COUNT" \
+  "$((TYPE_COUNT + SINGLETON_COUNT + INTERNAL_COUNT))"
 t_note "the module surface: $ENTRY_COUNT entries over $QMLDIR_COUNT modules - $TYPE_COUNT \
-plain types and $SINGLETON_COUNT singletons, $(cut -f2 "$ENTRIES" | sort -u | wc -l | tr -d ' ') \
+plain types, $SINGLETON_COUNT singletons and $INTERNAL_COUNT internal types, $(cut -f2 "$ENTRIES" | sort -u | wc -l | tr -d ' ') \
 distinct type names"
 
 # Grammar: `Type 1.0 File.qml` or `singleton Type 1.0 File.qml`, nothing else.
@@ -367,15 +385,15 @@ BAD_GRAMMAR="$(awk '
   /^module[[:space:]]/ { next }
   NF {
     if ($1 == "singleton") { if (NF != 4) print q ":" FNR ": " $0 }
-    else                   { if (NF != 3) print q ":" FNR ": " $0 }
+    else                    { if (NF != 3) print q ":" FNR ": " $0 }
   }' "${QMLDIR_LIST[@]}")"
 t_eq "every entry is \`Type Version File\` or \`singleton Type Version File\`" "" "$BAD_GRAMMAR"
 
-BAD_VERSION="$(awk -F'\t' '$4 != "1.0" {
+BAD_VERSION="$(awk -F'\t' '$3 != "internal" && $4 != "1.0" {
   printf "%s:%s: %s.%s declares version %s\n", $6, $7, $1, $2, $4 }' "$ENTRIES")"
 t_eq "every entry declares version 1.0" "" "$BAD_VERSION"
 
-BAD_NAME="$(awk -F'\t' '$2 !~ /^[A-Z][A-Za-z0-9]*$/ {
+BAD_NAME="$(awk -F'\t' '$3 != "internal" && $2 !~ /^[A-Z][A-Za-z0-9]*$/ {
   printf "%s:%s: %s is not a QML type name\n", $6, $7, $2 }' "$ENTRIES")"
 t_eq "every declared name is a QML type name (uppercase, alphanumeric)" "" "$BAD_NAME"
 
@@ -401,9 +419,11 @@ t_eq "every entry names a .qml file" "" "$NOT_QML"
 
 # A QML type is declared by the file that holds it: the root object, which the
 # language requires to sit at column 0, whether `Item {`, `PanelWindow {` or
-# `Singleton {`.
+# `Singleton {`. A wrapper whose root is a module-qualified type
+# (`Ctl.Slider {`) is a root declaration too, so the name admits dots; only the
+# column-0 position and the brace distinguish it from a body member.
 NO_ROOT="$(while IFS=$'\t' read -r _e_mod e_name e_kind _e_ver e_rel e_dir e_line; do
-  if ! awk '/^[A-Za-z_][A-Za-z0-9_]*[ \t]*\{/ { found = 1; exit } END { exit(found ? 0 : 1) }' \
+  if ! awk '/^[A-Za-z_][A-Za-z0-9_.]*[ \t]*\{/ { found = 1; exit } END { exit(found ? 0 : 1) }' \
     "$e_dir/$e_rel"; then
     printf '%s: %s %s -> %s declares no root object\n' "$(at "$e_dir" "$e_line")" \
       "$e_kind" "$e_name" "$e_rel"
@@ -517,8 +537,9 @@ t_ne "the resolver found member reads through an alias" "0" "$ALIAS_READS"
 # declarations, so their number moves with the declaration set. The authored
 # tree is pinned; every generated alias still goes through the same
 # declaration check below, so a new alias cannot hide in the moving figure.
-# The equalizer facade is the newest authored alias: `qs.services as Core`.
-t_count "the authored tree has 37 aliased \`import qs.* as Alias\` lines" "37" \
+# The bar's ColorPicker is aliased so it cannot collide with qs.common's type
+# of the same name; the two imports moved the authored count from 37 to 39.
+t_count "the authored tree has 39 aliased \`import qs.* as Alias\` lines" "39" \
   "$AUTHORED_ALIAS_IMPORTS"
 t_note "$GENERATED_ALIAS_IMPORTS aliased imports come from the five generated provider types; \
 all resolve through the module table below"
@@ -582,10 +603,10 @@ while IFS= read -r qml; do
       continue
     fi
     printf '%s\n' "$entry" >>"$RELATIVE_NONJS"
-  done < <(sed -n 's/^[[:space:]]*import[[:space:]]*"\([^"]*\)".*/\1/p' "$qml" | grep -v '\.js$')
+  done < <(sed -n 's/^[[:space:]]*import[[:space:]]*"\([^"]*\)".*/\1/p' "$qml" | grep -vE '\.m?js$')
 done <"$QML_FILES"
 sort -u -o "$RELATIVE_NONJS" "$RELATIVE_NONJS"
-t_eq "every relative import is a .js library, a real hook file or a pinned generated directory ($GENERATED_DIR_IMPORTS)" \
+t_eq "every relative import is a .js/.mjs library, a real hook file or a pinned generated directory ($GENERATED_DIR_IMPORTS)" \
   "" "$(cat "$RELATIVE_NONJS")"
 
 # --------------------------------------------------------------------------

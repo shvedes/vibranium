@@ -418,9 +418,8 @@ group('extIconName - the basename every file row uses', () => {
   eq('rej', CL.extIconName('a.rej'), 'file-diff')
   eq('woff2', CL.extIconName('a.woff2'), 'file-font')
   eq('mp3', CL.extIconName('a.mp3'), 'file-music')
-  // Video deliberately maps to the generic "file" icon, not a media icon.
-  eq('mp4 is the generic file icon', CL.extIconName('a.mp4'), 'file')
-  eq('mkv is the generic file icon', CL.extIconName('a.mkv'), 'file')
+  eq('mp4 is a video file', CL.extIconName('a.mp4'), 'file-video')
+  eq('mkv is a video file', CL.extIconName('a.mkv'), 'file-video')
   eq('ts is code', CL.extIconName('a.ts'), 'file-code')
   eq('rs is code', CL.extIconName('a.rs'), 'file-code')
   eq('json is code', CL.extIconName('a.json'), 'file-code')

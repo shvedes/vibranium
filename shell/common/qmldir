@@ -24,6 +24,8 @@ singleton MotionPolicy 1.0 motion/MotionPolicy.qml
 singleton RoundingPolicy 1.0 motion/RoundingPolicy.qml
 singleton WindowFocus 1.0 window/WindowFocus.qml
 singleton WindowScreen 1.0 window/WindowScreen.qml
+AppWindow 1.0 window/AppWindow.qml
+AppWindowLoader 1.0 window/AppWindowLoader.qml
 singleton FullscreenProbe 1.0 window/FullscreenProbe.qml
 singleton DesktopLayoutState 1.0 state/DesktopLayoutState.qml
 BootGate 1.0 state/BootGate.qml
@@ -44,6 +46,7 @@ singleton HiddenWallpapers 1.0 state/HiddenWallpapers.qml
 singleton ProcessRegistry 1.0 process/ProcessRegistry.qml
 singleton AudioNodes 1.0 audio/AudioNodes.qml
 ProcessJob 1.0 process/ProcessJob.qml
+NativeBackend 1.0 process/NativeBackend.qml
 StreamGuard 1.0 process/StreamGuard.qml
 singleton Watch 1.0 watch/Watch.qml
 OptimisticSet 1.0 collections/OptimisticSet.qml
@@ -56,6 +59,7 @@ CapsChip 1.0 ui/CapsChip.qml
 LayerSurface 1.0 ui/LayerSurface.qml
 ScrimWindow 1.0 ui/ScrimWindow.qml
 ScrollBar 1.0 ui/ScrollBar.qml
+Slider 1.0 ui/Slider.qml
 SliderRow 1.0 ui/SliderRow.qml
 BodyText 1.0 ui/BodyText.qml
 Button 1.0 ui/Button.qml

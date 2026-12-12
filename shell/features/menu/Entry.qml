@@ -2160,6 +2160,8 @@ Item {
       // their only warning surface.
       Notice {
         width: parent.width
+        // The focused row's bar backs this slot with background_1.
+        surfaceKey: "background_1"
         // Same open-or-closing gate as the description above -> no markup
         // parsing while the slot is shut.
         message: (descSlot.open || descSlot.closing) ? MenuLib.styledMarkup(row.warnText) : ""
@@ -2721,6 +2723,7 @@ Item {
       Notice {
         message: row.editorError
         tone: "danger"
+        surfaceKey: "background_1"
         x: Ui.m
         width: parent.width - 2 * Ui.m
       }
@@ -3428,6 +3431,7 @@ Item {
         Notice {
           x: Ui.m
           width: parent.width - 2 * Ui.m
+          surfaceKey: "background_1"
           markup: true
           message: MenuLib.styledMarkup(stageView.infoWarn)
           visible: stageView.infoWarn !== ""

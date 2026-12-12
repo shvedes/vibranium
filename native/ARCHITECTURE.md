@@ -1,0 +1,262 @@
+# Native architecture
+
+This directory contains Vibranium's compiled application backends and reusable native libraries. Quickshell/QML remains responsible for application presentation and integration. The native layer provides a common build, validation, installation and update lifecycle, not a separate package manager.
+
+This document describes the reported implementation and its intended contracts. When changing a contract, inspect the corresponding scripts and Makefiles and update this document alongside the code.
+
+## Repository layout
+
+```text
+native/
+  ARCHITECTURE.md
+  build/component.mk          # Shared component metadata and fingerprint rules
+  apps/
+    file-manager/
+      Makefile                # Component declaration and compilation rules
+      ARCHITECTURE.md         # Application-specific architecture
+      src/                    # C++ sources
+      build/                  # Ignored local development output
+    text-editor/
+      Makefile
+      ARCHITECTURE.md
+      src/
+      build/
+  lib/
+    ipc/
+      Makefile
+      build.mk               # Reusable static IPC build rules
+      include/vb/ipc/
+      src/
+```
+
+Related infrastructure outside this directory:
+
+| Path | Responsibility |
+| --- | --- |
+| `bin/vb-native` | Discover, build, validate, install and clean native components |
+| `bin/vb-lib-core` | Common paths, locking and legacy environment translation |
+| `bin/vb-update` | Production update orchestration |
+| `default/uwsm/env` | Session environment and native executable PATH |
+| `install/post-install/43-native.sh` | Fresh-install native build and validation |
+
+## Component discovery and contract
+
+`vb-native` discovers components by scanning `native/apps/*/Makefile`. There is no central application registry to maintain. A new directory alone is insufficient: its Makefile must implement the component contract and actual build rules.
+
+Each component includes `native/build/component.mk`, which exposes `make metadata` and `make fingerprint`. Metadata describes the component and its artifacts; the fingerprint describes the inputs that determine whether an existing build remains valid.
+
+Example starting point for a new IPC-based application:
+
+```makefile
+COMPONENT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+COMPONENT_ID := apps/my-app
+COMPONENT_PROTOCOL := 1
+COMPONENT_PROBE := 1
+COMPONENT_EXECUTABLES := vb-my-app
+COMPONENT_SOURCE_PATHS := . ../../lib/ipc
+PKG_DEPS := Qt6Core
+
+include ../../build/component.mk
+include ../../lib/ipc/build.mk
+
+TARGET := $(BIN_DIR)/vb-my-app
+# Define sources, objects, compilation and linking rules here.
+all: $(TARGET)
+```
+
+This is a skeleton, not a complete Makefile. Follow the existing component for actual rules, target ordering and flags. Do not copy application-specific dependencies or enable a protocol probe unless the new executable implements that protocol.
+
+| Declaration | Purpose |
+| --- | --- |
+| `COMPONENT_ID` | Unique component identifier |
+| `COMPONENT_EXECUTABLES` | Public required executables |
+| `COMPONENT_OPTIONAL_EXECUTABLES` | Optional helper executables |
+| `COMPONENT_LIBRARIES` | Private runtime libraries to install and validate |
+| `COMPONENT_SOURCE_PATHS` | Source inputs, including shared libraries |
+| `COMPONENT_REQUIRED := 0` | Allow component build failure without failing the whole installation |
+| `COMPONENT_PROBE` / `COMPONENT_PROTOCOL` | Enable and define the ready-handshake validation |
+| `PKG_DEPS` / `PKG_DEPS_OPTIONAL` | Package dependencies and fingerprint inputs |
+| `VB_FINGERPRINT_CPPFLAGS` | Select relevant preprocessor flags for fingerprinting |
+
+Discovery automates build and deployment only. QML integration, desktop entries, IPC routes and installer package provisioning remain explicit responsibilities. Use unique executable names.
+
+## Build and installation paths
+
+Default runtime layout (environment overrides may change these paths):
+
+```text
+~/.local/lib/vibranium/
+  current -> generations/<gid>
+  previous -> generations/<oldgid>
+  generations/<gid>/
+    bin/
+    lib/
+    metadata/
+    components
+    target
+    id
+    fingerprint
+  .lock
+  .staging/
+
+~/.cache/vibranium/build/       # Reconstructible build cache, stages and logs
+~/.local/state/vibranium/native/native-pending.json
+~/.local/bin/vibranium/<exe> -> ~/.local/lib/vibranium/current/bin/<exe>
+```
+
+`VIBRANIUM_NATIVE_ROOT`, `VIBRANIUM_NATIVE_CACHE` and `VIBRANIUM_NATIVE_STATE` select native paths. Use the existing path helpers rather than duplicating path resolution. `vb-lib-core` translates legacy checkout-local environment values.
+
+Local `vb-native build` output lives in the component's ignored `build/` directory. Installed builds use the external cache. Never commit generated binaries or use checkout-local build output as the normal installed runtime.
+
+PATH configuration belongs to session defaults and migrations, not a standalone native PATH command. Do not reintroduce `vb-native-path`. Existing running processes do not acquire environment changes retroactively. The installer's old shell drop-in (`99-vibranium-native-path.sh` and its zsh/fish variants) is retired by migration `1796850000.sh`; the cleanup only removes a file whose first line carries the Vibranium managed marker, so a user file with a similar name survives.
+
+## Build lifecycle
+
+For each discovered component, `vb-native` reads metadata and computes a fingerprint from source files, declared dependencies, architecture, compiler identity, relevant flags, package versions/presence and shared build rules. Source hashes are relative to the component directory so equivalent archived and working-tree sources can match.
+
+A cached build is reusable only when its fingerprint matches and declared artifacts are present. Otherwise the component is rebuilt and checked before its fingerprint is recorded. Parallel compilation uses `VB_NATIVE_JOBS`.
+
+Shared library changes must invalidate consuming components through `COMPONENT_SOURCE_PATHS`. Do not rely solely on timestamps or Git commit IDs to detect changes.
+
+Component builds keep `-O2` as the measured default and add hardening that does not change the generated hot path: `-fstack-protector-strong`, `_FORTIFY_SOURCE=3` in optimized builds, and `-Wl,-z,relro,-z,now`. PIE remains the distribution default. A sanitizer or `-O0` build keeps its own flags; the FORTIFY override is skipped there. Do not add architecture-specific instruction sets or enable LTO/PGO without a measurement that justifies them.
+
+### Generations
+
+A generation is an installed snapshot of the entire native component set, not a separate version pointer for each application.
+
+Installation follows this sequence:
+
+1. Build components and collect runtime artifacts and metadata.
+2. Create and validate a staged generation.
+3. Record pending installation state and copy to installation-root staging.
+4. Validate again and move into the generations directory.
+5. Check public executable-link ownership and collisions.
+6. Record the previous generation and atomically switch `current`.
+7. Validate the installed generation, update public links, clear pending state and prune unused generations.
+
+Validation checks declared artifacts, dynamic dependencies, metadata and configured protocol probes. A probe expects a ready event with the declared protocol. A failed post-switch validation invokes rollback to the previous generation.
+
+Never overwrite unrelated files or links in the public executable directory. Preserve current, previous and in-use generations. Cleanup checks process references (including executable, working directory, mappings and open descriptors) so running applications can continue using their original runtime files. A generation switch does not restart existing processes.
+
+Use existing locking and pending-state mechanisms; do not bypass them with manual copies or symlink changes. Atomic generation switching is not equivalent to an atomic rollback of the entire Git checkout or frontend.
+
+## Development workflow
+
+Run from the Vibranium checkout, normally `~/.local/share/vibranium`. If the session has not exported `VIBRANIUM`, set it to the checkout path.
+
+```sh
+./bin/vb-native install
+systemctl --user restart vibranium-shell
+```
+
+This is the normal development loop after changing C++. `install` builds the live working tree, including uncommitted and untracked source inputs, validates it and activates the installed generation. It does not restart Quickshell itself. If no backend is running, opening the application is sufficient to launch the new version.
+
+| Command | Behavior |
+| --- | --- |
+| `vb-native build [--force]` | Compile live sources into component-local build directories without installing |
+| `vb-native install [--force]` | Build and install live sources; force bypasses build reuse |
+| `vb-native status` | Show paths, current/previous generations and pending state |
+| `vb-native verify [--required] [TARGET]` | Validate installation; required mode also checks public links |
+| `vb-native clean` | Discard pending state, clear external cache and prune unused generations |
+| `vb-native prepare [TARGET]` | Build and stage committed sources from a Git archive |
+| `vb-native commit TARGET` | Activate a prepared generation; requires matching HEAD |
+| `vb-native reconcile [TARGET]` | Prepare and commit a committed revision, refreshing links if unchanged |
+| `vb-native help` | Display usage |
+
+Use `install`, not `prepare`, `commit`, `reconcile` or `vb-update`, to test uncommitted work. Production commands cannot see uncommitted files.
+
+For direct backend testing:
+
+```sh
+./bin/vb-native build
+printf '%s\n' '{"id":1,"cmd":"ping"}' |
+  native/apps/file-manager/build/bin/vb-file-manager
+```
+
+For a temporary development binary override:
+
+```sh
+systemctl --user set-environment \
+  VIBRANIUM_FILE_MANAGER_BACKEND="$PWD/native/apps/file-manager/build/bin/vb-file-manager"
+systemctl --user restart vibranium-shell
+```
+
+Remove the override when testing installed generations:
+
+```sh
+systemctl --user unset-environment VIBRANIUM_FILE_MANAGER_BACKEND
+systemctl --user restart vibranium-shell
+```
+
+The override bypasses installation validation. For QML-only changes, use `vb-cmd-reload` or restart the shell; native recompilation is unnecessary.
+
+## Runtime integration
+
+The shared QML client counts a pre-handshake request once, including its
+serialized UTF-8 bytes in the 16 MiB queue budget. It rejects payloads over
+the channel's 8 MiB line limit locally so the original callback can settle.
+Applications that handle cancellation outside native job admission can set
+`cancelReadCommand` and `cancelOperationCommand`. After the handshake, read
+cancellation can use one extra queue's worth of reply slots and operation
+cancellation has a further reserve even if read cancellation is saturated.
+
+The File Manager QML frontend uses `FileManagerBackend.qml`, based on `NativeBackend.qml`. Backend resolution prefers `VIBRANIUM_FILE_MANAGER_BACKEND`, otherwise uses the native root's `current/bin/vb-file-manager` path. Use the existing native root convention for future applications rather than hardcoding a checkout build path.
+
+The transport is JSON Lines over stdin/stdout. The frontend queues requests until the ready handshake, correlates responses by request ID and handles unsolicited events. Protocol versions must agree. Keep stdout reserved for protocol messages and use stderr for diagnostics. Reuse the common transport instead of implementing another ad hoc IPC system.
+
+The File Manager now has one executable according to the latest project direction. A single executable does not imply a single process: preserve meaningful worker isolation, cancellation and resource limits where required. Consult its own architecture document and implementation for current worker modes and lifecycle details.
+
+The requested File Manager lifecycle is to stop the backend after an accepted window close, clean up workers, and start again on reopening. File-modifying operations should share authoritative busy-state and close-protection rules. This is a design requirement, not a claim that the latest requested refactor has already been implemented. Do not generalize window ownership to applications that legitimately require background services.
+
+The Text Editor follows the same shape with a narrower scope. `TextEditorBackend.qml` resolves `vb-text-editor` through `VIBRANIUM_TEXT_EDITOR_BACKEND` or the native root's `current/bin/vb-text-editor`, and `TextEditorApp` starts it with the window and stops it after the window unloads. The QML view keeps the characters it paints and the Vim keystroke state; the service mirrors every document and owns analysis, change marks, search, atomic saves and the undo-journal write. See `native/apps/text-editor/ARCHITECTURE.md` for the protocol and limits.
+
+Both application services also expose a user-private control socket so an update can ask whether a restart would discard work. The File Manager reports mutations in flight; the Text Editor reports unsaved documents (`setUnsaved` from the window, answered by `--ping`). `vb::file_manager_busy` and `vb::text_editor_busy` live in `bin/vb-lib-core`, and `vb-update` checks both before changing the checkout or runtime and again before reloading the shell. A missing socket means that application is not running, not that it is idle on a stale process.
+
+## Reusable libraries
+
+Put reusable native code under `native/lib/<name>/`. Follow `native/lib/ipc/build.mk` for build integration. Consumers include the library's build rules and declare its source directory in `COMPONENT_SOURCE_PATHS`.
+
+Prefer static linking for internal reusable code when appropriate, as with the IPC archive. Static archives are build artifacts, not necessarily installed runtime files. System libraries remain dynamic. If a private shared library is necessary, build it into `LIB_DIR`, declare it in `COMPONENT_LIBRARIES` and configure an appropriate executable-relative RUNPATH (for example `$ORIGIN/../lib`). Do not introduce a global `LD_LIBRARY_PATH`.
+
+Libraries are not independently discovered applications merely because they contain a Makefile under `native/lib/`.
+
+## Production updates
+
+`vb-update` coordinates the existing update workflow: prepare and validate incoming committed native sources before merging, activate the prepared generation afterward, run migrations, verify required artifacts and reload. Its up-to-date/recovery path reconciles committed sources. Required component build failures must prevent activation of an invalid runtime; optional components follow their declared policy.
+
+Keep production update orchestration in the updater and native build/deployment logic in `vb-native`. Do not add application-specific compilation commands to the updater when the component contract can express them.
+
+## Diagnostics and recovery
+
+```sh
+./bin/vb-native status
+./bin/vb-native install
+./bin/vb-native verify --required
+journalctl --user -u vibranium-shell -f
+```
+
+Build logs are under the native cache's `logs/` directory (for example `logs/apps/file-manager.log` and `logs/apps/text-editor.log`). Inspect the actual log and protocol output before attempting repairs. If an interrupted installation leaves pending state, `clean` followed by `install` can reset the cache and stage. Do not delete the active generation to fix a build failure. Resolve executable ownership collisions explicitly rather than forcing replacement.
+
+Existing regression entry points reported by the implementation:
+
+```sh
+tests/shell/run-all.sh --only native-lifecycle
+tests/shell/run-all.sh --only file-manager-contract
+tests/shell/run-all.sh --only text-editor-native
+tests/shell/run-all.sh --only text-editor-contract
+```
+
+Run relevant application and lifecycle tests after changes to shared infrastructure. Verify both development installation and committed-source preparation when modifying deployment contracts.
+
+## Architectural rules for future agents
+
+- Keep native application code under `native/apps/` and reusable code under `native/lib/`.
+- Extend the component contract rather than adding hardcoded application branches to orchestration scripts.
+- Keep source, cache, persistent state and installed runtime separate.
+- Preserve validation, locking, atomic activation, recovery and process-aware cleanup.
+- Keep application-specific policy inside the application; share genuinely common mechanisms across applications.
+- Within applications, prefer authoritative lifecycle state, reusable contracts and declarative operation characteristics over scattered special cases. Preserve real concurrency and isolation boundaries.
+- Do not introduce abstractions solely to reduce line count or executable count. Evaluate actual maintenance, runtime and safety costs.
+- Do not assume a successful build means an already-running process has been replaced.
+- Update this document when changing native-wide contracts and the component's own architecture document when changing its internals.
+- Inspect the implementation before modifying it. Do not treat historical proposals as proof of current behavior.

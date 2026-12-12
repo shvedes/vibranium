@@ -4540,6 +4540,11 @@
           "emojiPicker",
           "toggle"
         ],
+        "fileManager.open": [
+          "app",
+          "open",
+          "fileManager"
+        ],
         "menu.main": [
           "menu",
           "toggle",

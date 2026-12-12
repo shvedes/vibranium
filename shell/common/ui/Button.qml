@@ -63,7 +63,7 @@ Item {
   // Kill switch: disables color/scale tweens; the final state still
   // lands instantly. Defaults on for standalone consumers off the menu.
   property bool animationsEnabled: true
-  // Whether a focused button draws the square focus ring. Pointer actions
+  // Whether a focused button draws the focus ring. Pointer actions
   // inside a focus scope (the preset menu's row buttons) opt out; a button a
   // keyboard can Tab to must keep it, because the ring is the only focus
   // indication those ghost and filled variants have.
@@ -162,6 +162,7 @@ Item {
         anchors.fill: parent
         z: 1
         color: "transparent"
+        radius: root.radius
         border.width: root._focused && root.focusRing ? 1 : 0
         // The ring belongs to the button, not to the theme: a red Cancel with
         // an accent-green focus ring reads as another control's border.
@@ -192,22 +193,14 @@ Item {
           width: visible ? 14 : 0
           height: visible ? 14 : 0
 
-          IconImage {
+          Icon {
             id: btnIcon
-            property bool _painted: false
             anchors.centerIn: parent
-            // First paint waits for the decoded frame; the latch then keeps
-            // the retained raster visible across later source swaps.
-            visible: root.icon !== "" && (status === Image.Ready || _painted)
-            width: 14
-            height: 14
-            source: root.icon
-            asynchronous: true
-            // retain/cache are backing-Image properties (IconImage's
-            // documented extension point), not exposed on IconImage itself.
-            backer.retainWhileLoading: true
-            backer.cache: true
-            onStatusChanged: if (status === Image.Ready) btnIcon._painted = true
+            visible: root.icon !== ""
+            name: root.icon
+            size: 14
+            colorKey: root.danger ? "red"
+              : root.variant === "primary" ? "background_0" : "foreground_0"
           }
         }
 

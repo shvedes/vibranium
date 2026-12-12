@@ -149,7 +149,7 @@ var IPC_OPTION_KEYS = [
 // literal UnitIpc help descriptions of the installed handlers; summaries that
 // were inaccurate in those blocks are corrected here.
 
-var appIds = ["audioSettings", "mediaPlayer", "canvas", "paint", "textEditor"]
+var appIds = ["audioSettings", "mediaPlayer", "canvas", "paint", "textEditor", "fileManager"]
 
 var targets = [
   target("shell", "Shell", "Inspect the shell and run diagnostics", [
@@ -763,6 +763,23 @@ var targets = [
         output: { kind: "record", summary: "" },
         notes: [],
         examples: ["vb-shell app call textEditor status"]
+      }),
+    gateway("app.call.fileManager.openPath",
+      ["call", "fileManager", "openPath", opt([arg("PATH", "ref")])],
+      "Open a folder or reveal a file in the File Manager", {
+        parentHidden: true,
+        output: { kind: "none", summary: "" },
+        notes: ["Omit the path to reopen the last folder; 'trash:' opens the Trash view"],
+        examples: ["vb-shell app call fileManager openPath /home/user/Documents",
+          "vb-shell app call fileManager openPath trash:",
+          "vb-shell app call fileManager openPath"]
+      }),
+    gateway("app.call.fileManager.status", ["call", "fileManager", "status"],
+      "Show the File Manager's status", {
+        parentHidden: true,
+        output: { kind: "record", summary: "" },
+        notes: [],
+        examples: ["vb-shell app call fileManager status"]
       })
   ], {
     call: {
@@ -793,6 +810,11 @@ var targets = [
       summary: "Text Editor commands",
       examples: ["vb-shell app call textEditor openPath /tmp/notes.txt",
         "vb-shell app call textEditor new", "vb-shell app call textEditor status"]
+    },
+    "call.fileManager": {
+      summary: "File Manager commands",
+      examples: ["vb-shell app call fileManager openPath /tmp",
+        "vb-shell app call fileManager status"]
     }
   }, {
     notes: ["Use 'vb-shell app call help' to see available per-app calls"]

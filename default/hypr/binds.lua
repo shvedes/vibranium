@@ -405,7 +405,7 @@ Hypr.Helpers.BindShell("CTRL + ALT + T", "themePicker.toggle", { description = "
 Hypr.Helpers.BindShell(mainMod .. " + A", "appLauncher.toggle", { description = "App launcher" })
 Hypr.Helpers.BindShell("XF86Search", "appLauncher.toggle", { description = "App launcher" })
 
-hl.bind(mainMod .. " + E", hl.dsp.exec_raw("vb-launch-cmd -- thunar"), { description = "File manager" })
+Hypr.Helpers.BindShell(mainMod .. " + E", "fileManager.open", { description = "File manager" })
 
 -- Vibranium menus
 

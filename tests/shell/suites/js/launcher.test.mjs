@@ -3359,7 +3359,7 @@ group('pathIconName routes through the clipboard extension table', () => {
   eq('an archive', LL.pathIconName(false, '/a/b.tar.gz'), 'file-archive')
   eq('a pdf', LL.pathIconName(false, '/a/b.pdf'), 'file-pdf')
   eq('code', LL.pathIconName(false, '/a/b.py'), 'file-code')
-  eq('a video maps to the generic file glyph, as ClipboardEntry does', LL.pathIconName(false, '/a/b.mp4'), 'file')
+  eq('a video maps to the video glyph, as ClipboardEntry does', LL.pathIconName(false, '/a/b.mp4'), 'file-video')
   // "unknown extensions fall back to the generic file glyph - the same
   // fallback ClipboardEntry applies"
   eq('an unknown extension', LL.pathIconName(false, '/a/b.zzz'), 'file')

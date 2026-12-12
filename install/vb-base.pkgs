@@ -47,24 +47,27 @@ wget
 fzf
 jq
 
-##### Thunar
-thunar
-thunar-archive-plugin
-thunar-volman
+##### Native File Manager media and archives
+# Thumbnails and preview metadata.
 ffmpegthumbnailer
-xarchiver
+libvips
 tumbler
-lrzip
-unarj
-unrar
-unzip
-lhasa
-lzip
-lzop
+# The native archive service links libarchive/libzip and xz's liblzma. The
+# old external compressors (lrzip, unrar, unzip, lhasa, lzip, lzop, 7zip,
+# arj, zip) are no longer used; the migration removes them once.
+libarchive
+libzip
+xz
+# GVfs itself plus the backends the File Manager advertises: SMB/Samba,
+# MTP and iOS/AFC phones, gphoto2 cameras, NFS exports and DNS-SD discovery.
+# SFTP, FTP/FTPS and WebDAV are part of gvfs core.
 gvfs
-7zip
-arj
-zip
+gvfs-smb
+gvfs-mtp
+gvfs-gphoto2
+gvfs-afc
+gvfs-nfs
+gvfs-dnssd
 
 ##### Other
 qt5ct
@@ -77,6 +80,10 @@ gcc
 make
 pkgconf
 qt6-base
+# CUPS headers let the native File Manager build its print lane. The client
+# library is still resolved at runtime, so a system without it keeps every
+# other File Manager feature.
+cups
 
 ##### System
 power-profiles-daemon

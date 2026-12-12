@@ -18,6 +18,10 @@ Icon {
   // spinner even with shell animations off, it just turns at the set pace.
   property bool running: false
 
+  // Most spinners use the standard one-second turn; a caller can slow it down
+  // for a longer background task without changing the shared glyph.
+  property int durationMs: 1000
+
   // Islands ask for the update glyph almost everywhere; a caller may still
   // override it (printers' job rows swap in check/xmark for finished work).
   name: "update"
@@ -26,7 +30,7 @@ Icon {
   RotationAnimation on rotation {
     from: 0
     to: 360
-    duration: MotionPolicy.scaled(1000)
+    duration: MotionPolicy.scaled(root.durationMs)
     loops: Animation.Infinite
     running: root.running
     onRunningChanged: if (!running) root.rotation = 0

@@ -23,6 +23,7 @@ var ICONS = {
   file: "file",
   files: "files",
   image: "file-image",
+  video: "file-video",
   code: "file-code",
   db: "file-db",
   diff: "file-diff",
@@ -133,7 +134,7 @@ function extIconName(path) {
   if (DIFF_EXTS[e] === 1) return ICONS.diff
   if (FONT_EXTS[e] === 1) return ICONS.font
   if (MUSIC_EXTS[e] === 1) return ICONS.music
-  if (VIDEO_EXTS[e] === 1) return ICONS.file
+  if (VIDEO_EXTS[e] === 1) return ICONS.video
   if (CODE_EXTS[e] === 1) return ICONS.code
   return ""
 }

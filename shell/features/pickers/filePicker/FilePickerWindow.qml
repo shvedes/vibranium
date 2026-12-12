@@ -163,7 +163,7 @@ QtObject {
   readonly property int rowIconSize: Math.max(14, 18 + root.zoom * 2)
   readonly property int chevronSize: 14
   readonly property real cellWidth: Math.max(84, 116 + root.zoom * 16)
-  readonly property real cellHeight: Math.max(76, 100 + root.zoom * 14)
+  readonly property real cellHeight: Math.max(84, 112 + root.zoom * 14)
   readonly property bool detailsActive: root.prefs.view === "details"
   readonly property real tableWidth: {
     if (root.prefs.view === "icons") return root.viewWidth
@@ -1722,7 +1722,7 @@ QtObject {
       { label: "Documents", path: env("XDG_DOCUMENTS_DIR") || home + "/Documents", icon: "file" },
       { label: "Downloads", path: env("XDG_DOWNLOAD_DIR") || home + "/Downloads", icon: "download" },
       { label: "Pictures", path: env("XDG_PICTURES_DIR") || home + "/Pictures", icon: "image" },
-      { label: "Music", path: env("XDG_MUSIC_DIR") || home + "/Music", icon: "music-album" },
+      { label: "Music", path: env("XDG_MUSIC_DIR") || home + "/Music", icon: "sticky-note" },
       { label: "Videos", path: env("XDG_VIDEOS_DIR") || home + "/Videos", icon: "clapperboard" },
       { label: "File System", path: "/", icon: "monitor" }
     ]
@@ -2696,7 +2696,11 @@ QtObject {
           border.width: cell.picked ? 1 : 0
           border.color: Ui.tint("accent", 0.5)
           Column {
-            anchors.centerIn: parent
+            anchors.top: parent.top
+            // The selection fill fills the whole cell, so the preview needs
+            // its own inset or the top edge crowds the image.
+            anchors.topMargin: Ui.s
+            anchors.horizontalCenter: parent.horizontalCenter
             spacing: 6
             opacity: cell.hiddenName ? 0.7 : 1
             Rectangle {
@@ -3171,7 +3175,7 @@ QtObject {
             anchors.bottomMargin: Ui.s
             width: 3
             visible: sideFlick.contentHeight > sideFlick.height
-            ScrollBar { anchors.fill: parent; flickable: sideFlick; thickness: 3 }
+            ScrollBar { anchors.fill: parent; flickable: sideFlick; thickness: 3; restingOpacity: 0 }
           }
         }
 
@@ -3427,7 +3431,7 @@ QtObject {
             z: 4
             opacity: root.viewOpacity
             visible: listView.visible
-            ScrollBar { anchors.fill: parent; flickable: listView; thickness: 3 }
+            ScrollBar { anchors.fill: parent; flickable: listView; thickness: 3; restingOpacity: 0 }
           }
 
           Item {
@@ -3441,7 +3445,7 @@ QtObject {
             z: 4
             opacity: root.viewOpacity
             visible: gridView.visible
-            ScrollBar { anchors.fill: parent; flickable: gridView; thickness: 3 }
+            ScrollBar { anchors.fill: parent; flickable: gridView; thickness: 3; restingOpacity: 0 }
           }
 
           Item {
@@ -3453,7 +3457,12 @@ QtObject {
             anchors.bottomMargin: 4
             height: 4
             z: 5
-            opacity: root.viewOpacity
+            opacity: root.viewOpacity * (horizontalHover.containsMouse
+              || horizontalHover.pressed || listView.moving ? 1 : 0)
+            Behavior on opacity {
+              enabled: MotionPolicy.enabled
+              NumberAnimation { duration: Ui.fastMs; easing.type: Easing.InOutQuad }
+            }
             visible: root.prefs.view !== "icons"
               && listView.contentWidth > listView.width + 0.5
 
@@ -3912,7 +3921,7 @@ QtObject {
           anchors.bottom: pathSuggestList.bottom
           width: 3
           visible: pathSuggestList.contentHeight > pathSuggestList.height
-          ScrollBar { anchors.fill: parent; flickable: pathSuggestList; thickness: 3 }
+          ScrollBar { anchors.fill: parent; flickable: pathSuggestList; thickness: 3; restingOpacity: 0 }
         }
       }
 

@@ -144,6 +144,35 @@ vb::lock_release() {
   printf -v "$_name" '%s' ""
 }
 
+# A running File Manager owns the only long-lived user work in the shell.
+# Ask it over its private control socket before replacing the runtime or
+# restarting the shell. A missing socket means no backend is running, so no
+# mutation can be interrupted. Prints `busy: ...` and returns 0 when the
+# backend reports active work.
+vb::file_manager_busy() {
+  local _runtime=${VIBRANIUM_RUNTIME:-} _socket _binary _output
+
+  if [[ -z "$_runtime" && -n "${XDG_RUNTIME_DIR:-}" ]]; then
+    _runtime=$XDG_RUNTIME_DIR/vibranium
+  fi
+  [[ -n "$_runtime" ]] || return 1
+
+  _socket=${_runtime%/}/file-manager.sock
+  [[ -S "$_socket" ]] || return 1
+
+  _binary=$VIBRANIUM_NATIVE_ROOT/current/bin/vb-file-manager
+  [[ -x "$_binary" ]] || return 1
+
+  # The client has its own receive timeout. Redirecting stdin keeps an old
+  # binary that predates --ping from starting a backend on the caller's tty.
+  if ! _output=$("$_binary" --ping < /dev/null 2> /dev/null); then
+    return 1
+  fi
+
+  [[ "$_output" == busy* ]] || return 1
+  printf '%s\n' "$_output"
+}
+
 term::cursor_hide() {
   if ! term::tty_available; then
     return 0

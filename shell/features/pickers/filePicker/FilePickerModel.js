@@ -373,30 +373,80 @@ function isHiddenName(name) {
 // name sort interleaves folders and files. `options.hiddenLast` pins dot
 // entries to the end regardless of the column direction, matching the two
 // checkboxes in the picker's sort menu.
-function sortRows(rows, key, descending, options) {
-  const list = Array.isArray(rows) ? rows.slice() : []
+// One comparator factory, so a full sort and a streamed merge can never
+// disagree about where a row belongs. Building it once per batch keeps the
+// per-row cost to the actual field comparison.
+function rowComparator(key, descending, options) {
   const field = ["name", "size", "modified", "type"].includes(key) ? key : "name"
   const dir = descending === true
   const opts = options && typeof options === "object" ? options : {}
-  const foldersFirst = opts.foldersFirst !== false
+  // Type sorting is a request to see types together. Folder grouping would
+  // split those groups, so it is ignored for this column only; the stored
+  // preference is untouched and applies again on the next sort column.
+  const foldersFirst = field !== "type" && opts.foldersFirst !== false
   const hiddenLast = opts.hiddenLast === true
-  list.sort((a, b) => {
-    const ah = isHiddenName(a?.name)
-    const bh = isHiddenName(b?.name)
-    if (hiddenLast && ah !== bh) return ah ? 1 : -1
-    const ad = a?.isDir === true
-    const bd = b?.isDir === true
-    if (foldersFirst && ad !== bd) return ad ? -1 : 1
+  return (a, b) => {
+    if (hiddenLast) {
+      const ah = isHiddenName(a?.name)
+      const bh = isHiddenName(b?.name)
+      if (ah !== bh) return ah ? 1 : -1
+    }
+    if (foldersFirst) {
+      const ad = a?.isDir === true
+      const bd = b?.isDir === true
+      if (ad !== bd) return ad ? -1 : 1
+    }
     let result = 0
     if (field === "size") result = (Number(a?.size) || 0) - (Number(b?.size) || 0)
     else if (field === "modified") result = (Number(a?.modified) || 0) - (Number(b?.modified) || 0)
     else if (field === "type") {
-      result = compareText(a?.typeLabel, b?.typeLabel)
-      if (result === 0) result = compareText(a?.name, b?.name)
+      const typeOrder = compareText(a?.typeLabel, b?.typeLabel)
+      // Direction belongs to the type grouping. Names within one type stay in
+      // their natural ascending order, so flipping Type sorting cannot look
+      // like a filename sort toggle.
+      if (typeOrder !== 0) return dir ? -typeOrder : typeOrder
+      return compareText(a?.name, b?.name)
     } else result = compareText(a?.name, b?.name)
+    // Timestamps and sizes collide often (a copied folder, several files from
+    // one archive). Falling back to the name makes those clicks visibly reorder
+    // the listing instead of leaving the previous order untouched.
+    if (result === 0 && (field === "size" || field === "modified"))
+      return compareText(a?.name, b?.name)
     return dir ? -result : result
-  })
+  }
+}
+
+function sortRows(rows, key, descending, options) {
+  const list = Array.isArray(rows) ? rows.slice() : []
+  list.sort(rowComparator(key, descending, options))
   return list
+}
+
+// Merge one streamed batch into an already sorted list. `existing` is sorted
+// with the same preferences, `incoming` is arbitrary backend order. Linear
+// merge keeps the list ordered after every batch without re-sorting every row
+// that has already painted.
+function mergeRows(existing, incoming, key, descending, options) {
+  const left = Array.isArray(existing) ? existing : []
+  const compare = rowComparator(key, descending, options)
+  const right = Array.isArray(incoming) ? incoming.slice() : []
+  right.sort(compare)
+  if (left.length === 0) return right
+  if (right.length === 0) return left
+  if (compare(left[left.length - 1], right[0]) <= 0) return left.concat(right)
+  if (compare(right[right.length - 1], left[0]) < 0) return right.concat(left)
+  const out = []
+  out.length = left.length + right.length
+  let i = 0
+  let j = 0
+  let at = 0
+  while (i < left.length && j < right.length) {
+    if (compare(left[i], right[j]) <= 0) out[at++] = left[i++]
+    else out[at++] = right[j++]
+  }
+  while (i < left.length) out[at++] = left[i++]
+  while (j < right.length) out[at++] = right[j++]
+  return out
 }
 
 // Pseudo filesystems and system mounts that a file picker should never offer

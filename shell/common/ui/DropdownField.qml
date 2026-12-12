@@ -49,8 +49,8 @@ Item {
   // display: useful while a host is still resolving its options.
   property var dropdown: null
   // A control fixed to the bottom of its surface always unfolds its list
-  // upward. Such a field keeps the upward disclosure even while closed: the
-  // glyph describes where the panel appears, not whether it is open.
+  // upward. The glyph describes where the panel appears: it points up while
+  // closed, then turns down at the trigger once the list is open.
   property bool opensUp: false
   property string helpObjectName: "dropdownFieldHelp"
 
@@ -149,12 +149,14 @@ Item {
       // The available span comes from the control's own width and the fixed
       // glyph slots, never from another item's anchored geometry: reading
       // `chevron.left` here produced a width of 0 on this Qt build because the
-      // anchored x landed after the binding and did not re-trigger it. With a
-      // detail the name keeps half the row so the status still reads.
+      // anchored x landed after the binding and did not re-trigger it. A name
+      // takes only the width it needs, up to half the row, so a short printer
+      // name does not strand its status in a narrow half-width column.
       readonly property real _available: Math.max(0, parent.width
         - (leadingIcon.visible ? Ui.m + 16 + Ui.s : Ui.m)
         - Ui.m - chevron.width - Ui.s)
-      width: valueDetail.visible ? _available * 0.5 : _available
+      width: valueDetail.visible
+        ? Math.min(implicitWidth, _available * 0.5) : _available
       text: root.value !== "" ? root.value : "Not available"
       color: root.available ? Ui.solid("foreground_0")
         : Ui.tint("foreground_1", 0.45)
@@ -167,6 +169,7 @@ Item {
     Text {
       id: valueDetail
 
+      objectName: "dropdownFieldDetail"
       anchors.left: valueText.right
       anchors.leftMargin: visible ? Ui.s : 0
       anchors.right: chevron.left
@@ -189,14 +192,14 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       // Closed reads as disclosure, not navigation: a downward chevron that
       // turns upward while the list is open. A field whose list only ever
-      // unfolds above keeps the upward glyph in both states. The shared
-      // motion policy owns the turn.
+      // unfolds above does the reverse: up while closed, down once open. The
+      // shared motion policy owns the turn.
       name: "chevron-right"
       size: 12
       colorKey: "foreground_1"
       opacity: root.available ? 0.5 : 0.25
       // 90 deg is down, 270 deg is up; the shared motion policy owns the turn.
-      rotation: root.expanded || root.opensUp ? 270 : 90
+      rotation: root.expanded === root.opensUp ? 90 : 270
 
       Behavior on rotation {
         enabled: MotionPolicy.enabled

@@ -41,6 +41,17 @@ done
 
 source vb-lib-core
 
+# A shell restart kills the File Manager backend and every mutation it owns.
+# Refuse before systemd can cancel an in-flight copy, move or archive.
+if _busy_detail=$(vb::file_manager_busy); then
+	_busy_detail=${_busy_detail#busy}
+	_busy_detail=${_busy_detail#:}
+	_busy_detail=${_busy_detail# }
+	log Error "The File Manager is busy: $_busy_detail"
+	log Error "Finish or cancel the running operation before reloading the shell."
+	exit 1
+fi
+
 log Info "Reloading configuration"
 
 hyprctl -q reload config-only

@@ -7,6 +7,7 @@ import Quickshell.Io
 import qs.common
 import qs.features.apps.canvas
 import qs.features.apps.paint
+import qs.features.apps.fileManager
 import qs.features.apps.textEditor
 import "../../common/text/IpcCatalog.js" as Catalog
 import "../../common/text/IpcProtocol.js" as Protocol
@@ -28,6 +29,7 @@ Singleton {
   readonly property bool canvasFacadeReady: CanvasApp.facadeReady
   readonly property bool paintFacadeReady: PaintApp.facadeReady
   readonly property bool textEditorFacadeReady: TextEditorApp.facadeReady
+  readonly property bool fileManagerFacadeReady: FileManagerApp.facadeReady
 
   // The host's claim about every app it can dispatch to. Ids are
   // case-sensitive. `verbs` is the public allowlist published by
@@ -73,6 +75,14 @@ Singleton {
       description: "plain-text editing with line numbers, find and replace, and a status bar",
       helpSummary: "Text Editor: simple plain-text editing with line numbers, find/replace and zoom",
       verbs: ["openPath", "new", "status"],
+      closeVerb: "close"
+    },
+    {
+      id: "fileManager",
+      title: "File Manager",
+      description: "native file browsing, copying, moving, searching and trash",
+      helpSummary: "File Manager: native browsing, transfers, search and freedesktop trash",
+      verbs: ["openPath", "status"],
       closeVerb: "close"
     }
   ]
@@ -142,6 +152,19 @@ Singleton {
         arguments: [], examples: ["vb-shell app call textEditor new"] },
       status: { usage: "status", description: "Text Editor status",
         arguments: [], examples: ["vb-shell app call textEditor status"] }
+    },
+    fileManager: {
+      openPath: {
+        usage: "openPath [<PATH>]", description: "Open a folder or reveal a file in <PATH>",
+        arguments: [{ name: "PATH", type: "ref", optional: true, summary:
+          "One absolute path, `file:` URL or `trash:`; omit it to reopen the last folder" }],
+        examples: ["vb-shell app call fileManager openPath /home/user/Documents",
+          "vb-shell app call fileManager openPath /home/user/Pictures/photo.png",
+          "vb-shell app call fileManager openPath trash:",
+          "vb-shell app call fileManager openPath"]
+      },
+      status: { usage: "status", description: "File Manager status",
+        arguments: [], examples: ["vb-shell app call fileManager status"] }
     }
   })
 
@@ -172,6 +195,11 @@ Singleton {
       notes: ["Text Editor stores UTF-8 text with LF line endings and remembers its line-number, status-bar, wrap, zoom and appearance choices"],
       examples: ["vb-shell app call textEditor openPath /home/user/notes.txt",
         "vb-shell app call textEditor new", "vb-shell app call textEditor status"]
+    },
+    fileManager: {
+      notes: ["The file manager keeps its last folder and view in shell state; the native backend is installed by vb-update"],
+      examples: ["vb-shell app call fileManager openPath /home/user/Documents",
+        "vb-shell app call fileManager openPath", "vb-shell app call fileManager status"]
     }
   })
 
@@ -202,6 +230,8 @@ Singleton {
       "app.call.textEditor.openPath": function (a) { return root._openTextEditorPath(a.PATH) },
       "app.call.textEditor.new": function () { return root._newTextEditor() },
       "app.call.textEditor.status": function () { return root._appStatus("textEditor") },
+      "app.call.fileManager.openPath": function (a) { return root._openFileManagerPath(a.PATH) },
+      "app.call.fileManager.status": function () { return root._appStatus("fileManager") },
       "app.status": function () { return root._status() },
       "app.ping": function () { return root._pong() }
     }, root._describeApp)
@@ -272,9 +302,8 @@ Singleton {
   }
 
   // Validate every id before the first hide, dedupe in order, then hide at
-  // most once per app. Closing when nothing is open is a silent no-op:
-  // success still means the requested apps are closed. Unknown ids keep
-  // their normal diagnostic.
+  // most once per app. Closing when nothing is open is a silent no-op.
+  // A facade can require confirmation before closing.
   function _close(ids) {
     const list = Array.isArray(ids) ? ids : [ids]
     const wanted = []
@@ -296,11 +325,8 @@ Singleton {
     return _ok()
   }
 
-  // The force verb behind `app kill`: hide, never the document app's
-  // closeVerb. close() may put up an unsaved-changes prompt and refuse; hide()
-  // is the facade's unconditional path, so a headless caller can close the
-  // window and discard the edits. Unknown ids keep the normal diagnostic; an
-  // app that is already closed is success.
+  // `app kill` uses each facade's hide verb. Document apps can discard
+  // unsaved edits there. File Manager still guards in-flight file writes.
   function _kill(id) {
     if (root._row(id) === null) return _error("not-found", "unknown app")
     if (!root._visible(id)) return _ok()
@@ -435,6 +461,20 @@ Singleton {
       return _error("unavailable", "text editor facade not registered")
     if (root._call("textEditor", "newDocument") !== true)
       return _error("unavailable", "text editor refused to open")
+    return _ok()
+  }
+
+  function _openFileManagerPath(path) {
+    if (!root.fileManagerFacadeReady || !root._registered("fileManager"))
+      return _error("unavailable", "file manager facade not registered")
+    if (path === undefined || path === null || String(path).trim() === "")
+      return root._open("fileManager")
+    const answer = root._call("fileManager", "openPath", path)
+    if (!answer || typeof answer !== "object")
+      return _error("unavailable", "file manager did not accept the path")
+    if (answer.error === "invalid-argument")
+      return _error("invalid-argument", "absolute path, file: URL or trash: required")
+    if (answer.error) return _error("unavailable", "file manager unavailable")
     return _ok()
   }
 

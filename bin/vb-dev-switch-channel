@@ -1,6 +1,7 @@
 #!/bin/bash
 
 source vb-lib-cli
+source vb-lib-core
 
 VERBOSE=${VERBOSE:-false}
 
@@ -84,6 +85,34 @@ die() {
   exit 1
 }
 
+_release_locks() {
+  if [[ "${VB_NATIVE_LOCK_OWNED:-0}" == 1 ]]; then
+    vb::lock_release VB_NATIVE_LOCK_FD
+  fi
+  vb::lock_release VB_UPDATE_LOCK_FD
+}
+
+_pending_write() {
+  local phase=$1 target=$2 temporary="$VIBRANIUM_STATE/.pending.$$"
+  mkdir -p "$VIBRANIUM_STATE"
+  printf '{"version":1,"phase":"%s","target":"%s"}\n' "$phase" "$target" > "$temporary"
+  mv -f "$temporary" "$VIBRANIUM_STATE/pending.json"
+}
+
+_pending_clear() {
+  rm -f "$VIBRANIUM_STATE/pending.json"
+}
+
+# Switching is a checkout mutation. Hold the same checkout/native locks as
+# vb-update so a channel switch cannot interleave with a merge or install.
+if ! vb::lock_update; then
+  die "another update is already running for this checkout"
+fi
+if ! vb::lock_native; then
+  die "another native build or install is already running"
+fi
+trap '_release_locks' EXIT
+
 # An empty branch name is treated as detached state. A failed git query can
 # also produce an empty result, so the dirty-worktree check is skipped in
 # either case.
@@ -142,8 +171,32 @@ case "$CHANNEL" in
     ;;
 esac
 
-# Reload and update service are deliberately backgrounded, so the channel
-# switch reports success once Git returns and does not wait for consumers to
-# reload or for the service to enter its running state.
-vb-cmd-reload -q &
+# The switch is not complete until the installed runtime matches the new
+# HEAD. A failure leaves the old shell running and the lifecycle pending file
+# in place for the next update.
+TARGET=""
+IFS= read -r TARGET < <(git -C "$VIBRANIUM" rev-parse HEAD) || true
+[[ -n "$TARGET" ]] || die "cannot resolve the new HEAD"
+_pending_write committing "$TARGET"
+if ! "$VIBRANIUM/bin/vb-native" reconcile "$TARGET"; then
+  die "failed to install native components for $TARGET"
+fi
+if ! "$VIBRANIUM/bin/vb-native" verify --required "$TARGET"; then
+  die "native verification failed for $TARGET"
+fi
+if _busy_detail=$(vb::file_manager_busy); then
+  _busy_detail=${_busy_detail#busy}
+  _busy_detail=${_busy_detail#:}
+  _busy_detail=${_busy_detail# }
+  die "the File Manager is busy: $_busy_detail. Finish or cancel the operation, then retry"
+fi
+_pending_write reloading "$TARGET"
+if ! setsid -f vb-cmd-reload -q < /dev/null &> /dev/null; then
+  die "failed to reload the shell"
+fi
+_pending_clear
+
+# Release before handing off to the update service; it may start immediately.
+_release_locks
+trap - EXIT
 systemctl -q --user start vibranium-update.service &

@@ -55,8 +55,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
 t_init "ui-rest" "common/ui part two: Icon resolution, grid/scroll geometry, state machines and motion"
 require_qs
 
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/ui-rest.qml" 30; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
   t_summary
@@ -108,7 +107,9 @@ t_section "Icon: the boot scan is what makes a name resolvable at all"
 t_eq "the icon set is still empty at Component.onCompleted" "0" "$(qp_get icon.scan.bootIndexed)"
 t_eq "so the scan has not reported yet" "false" "$(qp_get icon.scan.bootReady)"
 t_eq "and a known name resolves to nothing yet" "0" "$(qp_get icon.url.bootLength)"
-t_eq "the completed scan indexed the shipped SVG set" "239" "$(qp_get icon.scan.indexed)"
+t_eq "the completed scan indexed the shipped SVG set" \
+  "$(find "$SHELL_DIR/assets/icons" \( -type f -o -type l \) -name '*.svg' | wc -l | tr -d ' ')" \
+  "$(qp_get icon.scan.indexed)"
 t_eq "and reports ready" "true" "$(qp_get icon.scan.ready)"
 
 t_section "Icon: a known name resolves to a recolored data URL"
@@ -1109,16 +1110,17 @@ t_eq "never wraps" "true" "$(qp_get title.wrap.none)"
 t_eq "is always plain text" "true" "$(qp_get title.format.plain)"
 t_eq "and does not force caps" "true" "$(qp_get title.cap.mixed)"
 
-t_section "Notice: the two tints, and the empty-message collapse"
-t_eq "the warning fill is the yellow token at 0.12" "#1f8d8872" "$(qp_get notice.warn.color)"
-t_eq "which parses as a 0.12 alpha" "0.12156862745098039" "$(qp_get notice.warn.fillAlpha)"
-t_eq "with a half-alpha border" "0.5019607843137255" "$(qp_get notice.warn.borderAlpha)"
+t_section "Notice: opaque surface blends, and the empty-message collapse"
+t_eq "the warning fill is the background_0/yellow blend at 0.12" "true" "$(qp_get notice.warn.fillIsMix)"
+t_eq "which is a six-digit opaque color" "true" "$(qp_get notice.warn.opaque)"
+t_eq "the border is the same blend at 0.5" "true" "$(qp_get notice.warn.borderIsMix)"
 t_eq "a one pixel border" "1" "$(qp_get notice.warn.borderW)"
 t_eq "square corners" "0" "$(qp_get notice.warn.radius)"
 t_eq "and a 200 default width" "200" "$(qp_get notice.warn.iw)"
 t_eq "height is the message plus 20" "35" "$(qp_get notice.warn.height)"
 t_eq "and a message makes it visible" "true" "$(qp_get notice.warn.visible)"
-t_eq "a danger notice carries the same alpha" "0.12156862745098039" "$(qp_get notice.danger.alpha)"
+t_eq "a danger notice blends red into the same surface" "true" "$(qp_get notice.danger.fillIsMix)"
+t_eq "and is opaque too" "true" "$(qp_get notice.danger.opaque)"
 t_eq "in a different hue" "different" "$(qp_get notice.danger.differsFromWarn)"
 t_eq "an empty message hides the box" "false" "$(qp_get notice.empty.visible)"
 t_eq "and collapses it to zero height" "0" "$(qp_get notice.empty.height)"
@@ -1136,7 +1138,7 @@ t_eq "and so does the border" "#8a8a8a" "$(qp_get checkbox.on.border)"
 t_eq "the tick shows when checked" "true" "$(qp_get checkbox.on.markVisible)"
 t_eq "and is U+2713" "10003" "$(qp_get checkbox.on.markCode)"
 t_eq "at 13px" "13" "$(qp_get checkbox.on.markPx)"
-t_eq "unchecked is transparent" "#00000000" "$(qp_get checkbox.off.color)"
+t_eq "unchecked is transparent" "#008a8a8a" "$(qp_get checkbox.off.color)"
 t_eq "with a 0.45 border tint" "0.45098039215686275" "$(qp_get checkbox.off.borderAlpha)"
 t_eq "and no tick" "false" "$(qp_get checkbox.off.markVisible)"
 t_eq "while still a 14 square" "14" "$(qp_get checkbox.off.iw)"

@@ -9,7 +9,7 @@ declare -A mime_apps=(
   [application/epub+zip]=org.pwmt.zathura.desktop
   [application/postscript]=org.pwmt.zathura.desktop
 
-  [inode/directory]=thunar.desktop
+  [inode/directory]=file-manager.desktop
 
   [audio/mpeg]=mpv.desktop
   [audio/flac]=mpv.desktop

@@ -27,6 +27,7 @@ import "ContextMenuPlace.js" as Place
 //     icon: "image",             // themed icon name (optional)
 //     iconSource: "file://...",  // image URL instead of a themed name (optional)
 //     enabled: false,            // dimmed, blocked cursor, click refused (default: true)
+//     disabledTip: "...",        // why it is refused, shown while hovered (optional)
 //     separator: true,           // a hairline divider with its own breathing
 //                                // instead of a row (default: false)
 //     indicator: "check",        // "check" | "radio" | "" - a leading indicator column
@@ -471,6 +472,8 @@ Item {
             readonly property bool isSeparator: modelData.separator === true
             readonly property bool rowEnabled: modelData.enabled !== false
             readonly property string iconName: String(modelData.icon ?? "")
+            readonly property string iconColor: String(modelData.iconColor ?? "")
+            readonly property int iconRotation: Number(modelData.iconRotation) || 0
             readonly property string iconSource: String(modelData.iconSource ?? "")
             readonly property bool hasIcon: entryRow.iconName !== "" || entryRow.iconSource !== ""
             readonly property string indicator: String(modelData.indicator ?? "")
@@ -478,6 +481,13 @@ Item {
             readonly property bool partial: modelData.partial === true
             readonly property bool hasCascade: root._hasCascade(modelData)
             readonly property bool hasChildren: modelData.hasChildren === true || entryRow.hasCascade
+            // The open child's resolved side is the only direction source. A
+            // cascade that flips past the parent's left edge points back the
+            // other way, and a geometry or ancestor change moves it with the
+            // placement rather than through a second calculation.
+            readonly property bool cascadeOpensLeft: root._cascadeOpen
+              && root._cascadeOwner === entryRow
+              && String(root._cascadeRenderedPlace.side) === "left"
 
             implicitWidth: entryRow.isSeparator ? 0 : entryContent.implicitWidth + 2 * root.rowPadding
             width: menuCol.width
@@ -604,15 +614,9 @@ Item {
                   width: 16
                   height: 16
 
-                  Icon {
-                    anchors.centerIn: parent
-                    visible: entryRow.iconName !== ""
-                    name: entryRow.iconName
-                    size: 16
-                  }
-
                   IconImage {
                     id: entryIcon
+                    objectName: "contextMenuIconImage"
                     property bool _painted: false
                     anchors.centerIn: parent
                     // First paint waits for the decoded frame; the latch then keeps
@@ -631,10 +635,25 @@ Item {
                     // or embedded png data), so it needs no themed-name lookup.
                     source: entryRow.iconSource
                   }
+
+                  Icon {
+                    objectName: "contextMenuIconGlyph"
+                    anchors.centerIn: parent
+                    // The image URL is the resolved icon and the glyph is only
+                    // its fallback: no source, or a source that failed to
+                    // decode. One slot therefore paints one icon, never two.
+                    visible: entryRow.iconName !== ""
+                      && (entryRow.iconSource === "" || entryIcon.status === Image.Error)
+                    name: entryRow.iconName
+                    colorKey: entryRow.iconColor !== "" ? entryRow.iconColor : "foreground_0"
+                    rotation: entryRow.iconRotation
+                    size: 16
+                  }
                 }
 
                 Text {
                   id: entryLabel
+                  objectName: "contextMenuRowLabel"
                   anchors.verticalCenter: parent.verticalCenter
                   width: Math.min(implicitWidth, Math.max(0,
                     entryContent.width - entryContent.leadingWidth - entryContent.trailingWidth))
@@ -654,7 +673,7 @@ Item {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 visible: entryRow.hasChildren
-                text: "›"
+                text: entryRow.cascadeOpensLeft ? "‹" : "›"
                 color: Ui.solid("foreground_0")
                 opacity: 0.6
                 font.pixelSize: Ui.fontM
@@ -676,6 +695,17 @@ Item {
               onEntered: root._onRowEntered(entryRow)
               onExited: root._onRowExited(entryRow)
               onClicked: root.activate(entryRow.modelData)
+            }
+
+            // A refusal that gives no reason reads as a bug. The reason is a
+            // tooltip, not a line inside the row, so explaining it never
+            // changes the menu's layout or moves the pointer's neighbours.
+            ToolTip {
+              anchorItem: entryRow
+              text: String(entryRow.modelData.disabledTip ?? "")
+              open: !entryRow.rowEnabled && text !== "" && rowMa.containsMouse
+              side: "right"
+              maxWidth: 260
             }
           }
         }

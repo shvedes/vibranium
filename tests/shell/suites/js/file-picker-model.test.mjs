@@ -121,6 +121,12 @@ group('folders first, then the key', () => {
   eq('descending reverses files but not folders', bySize, ['a-dir', 'b.txt', 'a.txt'])
   const byModified = M.sortRows(rows, 'modified', false).map(r => r.name)
   eq('modified sorts oldest first', byModified, ['a-dir', 'a.txt', 'b.txt'])
+  eq('equal timestamps fall back to the name',
+    M.sortRows([
+      { name: 'z.txt', isDir: false, modified: 7, size: 1 },
+      { name: 'a.txt', isDir: false, modified: 7, size: 1 },
+      { name: 'm.txt', isDir: false, modified: 7, size: 1 }
+    ], 'modified', false).map(r => r.name), ['a.txt', 'm.txt', 'z.txt'])
 })
 
 group('sort options', () => {
@@ -142,6 +148,43 @@ group('sort options', () => {
     ['a-dir', 'b.txt', 'a.txt', '.secret-dir', '.hidden'])
   eq('a non-dot name is visible', M.isHiddenName('plain'), false)
   eq('a dot name is hidden', M.isHiddenName('.bashrc'), true)
+})
+
+group('type sorting ignores folders-first', () => {
+  const rows = [
+    { name: 'a-dir', isDir: true, size: 0, modified: 0, typeLabel: 'TXT file' },
+    { name: 'b.txt', isDir: false, size: 1, modified: 0, typeLabel: 'TXT file' },
+    { name: 'c.png', isDir: false, size: 1, modified: 0, typeLabel: 'PNG' }
+  ]
+  eq('the folder joins its type group',
+    M.sortRows(rows, 'type', false, { foldersFirst: true }).map(r => r.name),
+    ['c.png', 'a-dir', 'b.txt'])
+  eq('descending reverses type groups, not names',
+    M.sortRows(rows, 'type', true, { foldersFirst: true }).map(r => r.name),
+    ['a-dir', 'b.txt', 'c.png'])
+  eq('the explicit mixed mode agrees',
+    M.sortRows(rows, 'type', false, { foldersFirst: false }).map(r => r.name),
+    ['c.png', 'a-dir', 'b.txt'])
+  eq('name sorting still leads with folders',
+    M.sortRows(rows, 'name', false, { foldersFirst: true }).map(r => r.name),
+    ['a-dir', 'b.txt', 'c.png'])
+})
+
+group('streamed batches merge in place', () => {
+  const existing = M.sortRows([
+    { name: 'b.txt', isDir: false, size: 2, modified: 20, typeLabel: 'TXT file' },
+    { name: 'd-dir', isDir: true, size: 0, modified: 4, typeLabel: 'Folder' }
+  ], 'name', false)
+  const incoming = [
+    { name: 'a.txt', isDir: false, size: 1, modified: 10, typeLabel: 'TXT file' },
+    { name: 'c-dir', isDir: true, size: 0, modified: 3, typeLabel: 'Folder' }
+  ]
+  const merged = M.mergeRows(existing, incoming, 'name', false)
+  eq('a later batch inserts in sort order', merged.map(r => r.name),
+    ['c-dir', 'd-dir', 'a.txt', 'b.txt'])
+  eq('already painted row objects survive', merged[0] === existing[0], false)
+  eq('the existing b.txt object is the same one', merged[3] === existing[1], true)
+  eq('an empty batch leaves the list alone', M.mergeRows(existing, [], 'name', false).length, 2)
 })
 
 section('mounts')

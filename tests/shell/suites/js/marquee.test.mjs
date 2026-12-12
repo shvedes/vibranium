@@ -89,14 +89,16 @@ group('the shared type is the only reader of the timing library', () => {
     (SL.match(/duration: root\.legMs/g) || []).length, 2)
 })
 group('one reset puts the label back at the head', () => {
-  contains('reset parks the label at the head', SL, 'label.x = 0')
+  contains('reset parks the label at the head', SL, 'root._offset = 0')
   eq('every content change calls reset',
-    ['onWidthChanged: root.reset()', 'onTextChanged: root.reset()',
+    ['onOverflowChanged: root.reset()', 'onTextChanged: root.reset()',
       'Component.onCompleted: root.reset()']
       .every(s => SL.includes(s)), true)
   notContains('the gate no longer resets unconditionally', SL,
     'onScrollingChanged: root.reset()')
-  contains('a stopped leg also parks at the head', SL, 'onStopped: label.x = 0')
+  contains('a stopped leg also parks at the head', SL, 'onStopped: root._offset = 0')
+  contains('the rendered offset stays within the live overflow', SL,
+    'x: Math.max(-root.overflow, Math.min(0, root._offset))')
 })
 group('an opted-in row glides back instead of snapping', () => {
   contains('the handback is opt-in on the shared type', SL,
@@ -111,8 +113,8 @@ group('an opted-in row glides back instead of snapping', () => {
     (SL.match(/easing\.type: Easing\.InOutSine/g) || []).length, 3)
   contains('the leg is driven imperatively, not by a running binding', SL,
     '// Driven only from the functions above.')
-  contains('the imperative start reads live inputs, not the stale binding', SL,
-    'if (root.scrolling && Marquee.scrollable(label.implicitWidth - root.width))')
+  contains('the imperative start follows the current overflow', SL,
+    'if (root.scrolling && Marquee.scrollable(root.overflow))')
   contains('the label stays unwrapped until it lands', SL,
     'readonly property bool travelling: root.scrollable || root._returning')
   contains('full width for the whole handback', SL,

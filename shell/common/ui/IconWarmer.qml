@@ -26,6 +26,7 @@ Item {
 
   // Logical side of the consuming Icon. Menu rows render at Ui.rowIconW.
   property real side: Ui.rowIconW
+  property real fallbackDevicePixelRatio: 1
   // Bound on live warmers, independent of Icons' recolor-string cache.
   readonly property int capacity: 256
   readonly property int size: warms.count
@@ -35,7 +36,7 @@ Item {
   readonly property real _dpr: {
     const w = Window.window
     const d = w ? w.devicePixelRatio : 0
-    return typeof d === "number" && isFinite(d) && d > 0 ? d : 1
+    return typeof d === "number" && isFinite(d) && d > 0 ? d : root.fallbackDevicePixelRatio
   }
   readonly property size rasterSize: Qt.size(root.side * root._dpr, root.side * root._dpr)
 

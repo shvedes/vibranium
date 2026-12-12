@@ -4,10 +4,15 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.common
 
-// Tinted notice box for inline cautions and validation errors: translucent
-// fill, matching border, centered wrapped message. Height collapses to zero
-// when there is no message so the box slots into Columns without layout
-// jumps.
+// Tinted notice box for inline cautions and validation errors: an opaque
+// palette blend, matching border, centered wrapped message. Height collapses
+// to zero when there is no message so the box slots into Columns without
+// layout jumps.
+//
+// The fill is a mix of the host surface with the accent, never an alpha tint:
+// the elevation halo paints behind the box, and a translucent surface would
+// let that shadow show through on light themes. surfaceKey names the palette
+// step the box sits on, so the blend matches its host.
 //
 // tone "warning": yellow cautionary fill (settings warnings)
 // tone "danger":  red fill (editor validation errors)
@@ -22,11 +27,14 @@ Item {
   property string message: ""
   property string tone: "warning"
   property bool markup: false
+  property string surfaceKey: "background_0"
 
   readonly property bool danger: root.tone === "danger"
   readonly property bool success: root.tone === "success"
   readonly property string tintKey: root.danger ? "red"
     : root.success ? "green" : "yellow"
+  readonly property real fillMix: 0.12
+  readonly property real borderMix: 0.5
 
   implicitWidth: 200
   height: visible ? label.height + 20 : 0
@@ -41,10 +49,12 @@ Item {
 
     anchors.fill: parent
     radius: RoundingPolicy.radius
-    // Ui.tint resolves to transparent until the palette lands.
-    color: Ui.tint(root.tintKey, 0.12)
+    // Opaque by construction: the same blend the old alpha tint produced,
+    // but a surface the shadow cannot read through. Ui.mix always returns a
+    // six-digit color and falls back to the surface while the palette lands.
+    color: Ui.mix(root.surfaceKey, root.tintKey, root.fillMix)
     border.width: 1
-    border.color: Ui.tint(root.tintKey, 0.5)
+    border.color: Ui.mix(root.surfaceKey, root.tintKey, root.borderMix)
 
     Text {
       id: label

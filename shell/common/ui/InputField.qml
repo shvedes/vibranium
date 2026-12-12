@@ -19,7 +19,8 @@ import "../motion/CapsJitter.js" as CapsJitter
 // launcher cards share one search-bar implementation.
 //
 // Tuning knobs for embedding contexts (chat replies, themed surfaces):
-// focusColor recolors the engaged border, clearable drops the clear
+// focusColor recolors the engaged border, invalid paints the whole border
+// with invalidColor for a rejected value, clearable drops the clear
 // affordance, ghostWhileFocused hides the placeholder once the field
 // owns focus, fontSize scales the type. Defaults match the menu look.
 // Prefix/chip/counter props enable the launcher's mode-chip architecture
@@ -57,11 +58,26 @@ Rectangle {
   }
   readonly property alias input: fieldInput
   readonly property bool focused: fieldInput.activeFocus
+  // Public pointer state for consumers that gate wheel or hover-only
+  // affordances without reaching into the internal HoverHandler.
+  readonly property bool hovered: fieldHover.hovered
+  // Numeric fields: an opt-in wheel step. The wheel adjusts the value whenever
+  // the pointer is over the field, focused or not. The field consumes the
+  // event, so a containing flickable does not scroll underneath it. The
+  // consumer keeps its own range, step size and validation; this only reports
+  // the direction. One control owns the gesture instead of every numeric
+  // consumer repeating a focus-gated WheelHandler.
+  property bool wheelAdjustable: false
+  signal wheelStepped(int direction)
   // Border hue while the field owns focus.
   property color focusColor: Theme.color("accent")
   // A host that draws the outline around the field and its popup owns the
   // edge; the input itself then paints fill only.
   property bool showBorder: true
+  // A value the consumer has rejected as unusable (bad syntax, unknown
+  // protocol) paints the whole outline with invalidColor until it is fixed.
+  property bool invalid: false
+  property color invalidColor: Theme.color("red")
   // Force the focus-colored border without taking the keyboard. A consumer
   // that drives the query while another item keeps focus (the theme deck's
   // type-to-filter) sets this so the field still reads as active.
@@ -104,6 +120,11 @@ Rectangle {
   // Keep the ghost hint visible while focused - it describes the field,
   // not the editing state. Chat-style fields hide it instead.
   property bool ghostWhileFocused: true
+  // Time the sweeping hint takes to travel between its texts. Hosts whose
+  // hint changes on its own beat (the network drive examples) ask for a
+  // calmer slide; the beat itself stays the owner timer's interval, so the
+  // stationary time between transitions is unchanged.
+  property int ghostSwapDuration: Ui.fastMs
   property int fontSize: Ui.fontM
   // Password masking - "Normal" (plain text) is the default; pass
   // "Password" to mask the echo (e.g. the wifi passphrase dropdown).
@@ -382,6 +403,7 @@ Rectangle {
   // focus flip in every other consumer. At handoff 0 this is byte-for-byte
   // the old expression.
   border.color: {
+    if (root.invalid) return root.invalidColor
     const lit = fieldInput.activeFocus || root.engaged
       ? root.focusColor : root.idleBorderColor
     const k = Math.min(Math.max(root.handoff * 2, 0), 1)
@@ -417,6 +439,19 @@ Rectangle {
   HoverHandler {
     id: fieldHover
     cursorShape: Qt.IBeamCursor
+  }
+
+  // The hovered field owns the wheel whether or not it holds focus; an
+  // accepted event never reaches the enclosing scroll view.
+  WheelHandler {
+    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+    enabled: root.wheelAdjustable && root.enabled
+    onWheel: (wheel) => {
+      const delta = wheel.angleDelta.y
+      if (delta === 0) return
+      root.wheelStepped(delta > 0 ? 1 : -1)
+      wheel.accepted = true
+    }
   }
 
   // Insets the text yields to the chip (left) and counter/clear/eye (right).
@@ -564,6 +599,7 @@ Rectangle {
     SlideSwap {
       id: swap
       anchors.fill: parent
+      duration: root.ghostSwapDuration
       text: root.placeholder
       color: Ui.tint("foreground_1", 0.4)
       fontSize: root.fontSize

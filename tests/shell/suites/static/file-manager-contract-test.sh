@@ -1,0 +1,726 @@
+#!/bin/bash
+# Suite: file-manager-contract - the contracts a runtime probe cannot see:
+# module and app-host boundaries, IPC/desktop integration, native protocol
+# security and data integrity, device/remote/root handling, persistence and
+# notification policy.
+#
+# Behavioral workflows (tabs, split, search, rename, undo, archive, networks,
+# preview, settings) live in the qml/file-manager-* suites. This half is
+# deliberately small: it reads a source only for an external contract, a
+# security guard or a data-integrity rule, never for layout, styling or the
+# shape of a widget's wiring.
+
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
+
+t_init "file-manager-contract" "File Manager module, IPC, security and backend contracts"
+
+require_tools awk c++ pkg-config sed
+
+FM="$SHELL_DIR/features/apps/fileManager"
+FM_BACKEND="$VIBRANIUM_DIR/native/apps/file-manager"
+QMLDIR="$FM/qmldir"
+APP="$FM/FileManagerApp.qml"
+WINDOW="$FM/FileManagerWindow.qml"
+MENU="$SHELL_DIR/common/ui/ContextMenu.qml"
+BACKEND_QML="$FM/FileManagerBackend.qml"
+NATIVE_BACKEND_QML="$SHELL_DIR/common/process/NativeBackend.qml"
+APP_WINDOW="$SHELL_DIR/common/window/AppWindow.qml"
+APP_WINDOW_LOADER="$SHELL_DIR/common/window/AppWindowLoader.qml"
+CONTROLLER="$FM/FileManagerController.qml"
+WINDOW_FOCUS="$SHELL_DIR/common/window/WindowFocus.qml"
+APP_HOST="$SHELL_DIR/features/apps/AppHost.qml"
+CATALOG="$SHELL_DIR/common/text/IpcCatalog.js"
+DESKTOP="$VIBRANIUM_DIR/applications/file-manager.desktop"
+FIRST_RUN="$VIBRANIUM_DIR/install/first-run/11-mimetype.sh"
+BINDS="$VIBRANIUM_DIR/default/hypr/binds.lua"
+BUILD="$VIBRANIUM_DIR/bin/vb-native"
+DEVICE_SRC="$(<"$FM_BACKEND/src/deviceservice.cpp")"
+REMOTE_SRC="$(<"$FM_BACKEND/src/remoteservice.cpp")"
+ENTRY_SRC="$(<"$FM_BACKEND/src/fileentry.cpp")"
+TREE_SRC="$(<"$FM_BACKEND/src/filetree.cpp")"
+DISPATCH_SRC="$(<"$FM_BACKEND/src/dispatcher.cpp")"
+DISPATCH_HDR="$(<"$FM_BACKEND/src/dispatcher.h")"
+FS_SRC="$(<"$FM_BACKEND/src/fsbackend.cpp")"
+ACCESS_SRC="$(<"$FM_BACKEND/src/fileaccess.cpp")"
+CUPS_SRC="$(<"$FM_BACKEND/src/cupservice.cpp")"
+FM_MAKEFILE="$(<"$FM_BACKEND/Makefile")"
+PRINT_DIALOG="$(<"$FM/FileManagerPrintDialog.qml")"
+PRINT_ROW="$(<"$SHELL_DIR/common/ui/DropdownField.qml")"
+DROPDOWN="$VIBRANIUM_DIR/shell/common/ui/Dropdown.qml"
+DROPDOWN_FIELD="$SHELL_DIR/common/ui/DropdownField.qml"
+FIELD_LABEL="$SHELL_DIR/common/ui/FieldLabel.qml"
+DROPDOWN_PLACE="$SHELL_DIR/common/ui/DropdownPlace.js"
+COMMON_QMLDIR="$SHELL_DIR/common/qmldir"
+PRINT_PREVIEW="$FM/FileManagerPrintPreview.qml"
+SURFACE="$FM/FileManagerSurface.qml"
+
+t_section "the module declares its public types"
+t_file_contains "it declares the file manager module" "module qs.features.apps.fileManager" "$QMLDIR"
+DECLARED="$(awk '$1 == "singleton" { print $2 } $1 != "singleton" && $1 != "internal" && NF && $1 != "module" { print $1 }' "$QMLDIR" | LC_ALL=C sort | paste -sd' ' -)"
+t_eq "the module declares the facade, backend, controller, surface, content and shared sidebar movement" \
+  "FileManagerApp FileManagerBackend FileManagerController FileManagerSurface FileManagerWindow SidebarReorderColumn" "$DECLARED"
+t_eq "the module exports exactly two singletons" "2" "$(grep -c '^singleton ' "$QMLDIR")"
+
+t_section "the facade owns the app id and its requests"
+t_file_contains "it registers the fileManager id" 'Registry.register(root.tag, root)' "$APP"
+t_file_contains "the tag is the app id" 'readonly property string tag: "fileManager"' "$APP"
+t_file_contains "openPath is a facade verb" "function openPath(" "$APP"
+t_file_contains "openPath accepts network URIs" "function _isRemoteLocation" "$APP"
+t_file_contains "status is a facade verb" "function status()" "$APP"
+t_file_contains "close is a facade verb" "function hide()" "$APP"
+t_file_contains "paths go through the shared file URI rule" "FileUri.localAbsolutePath" "$APP"
+t_file_contains "trash: is accepted as a pseudo-location" 'asked === "trash:"' "$APP"
+t_file_contains "the facade uses the shared window loader" 'property AppWindowLoader _windowLoader' "$APP"
+t_file_contains "showing the app maps its window before starting the backend" \
+  $'root.visible = true\n    FileManagerBackend.startSession()' "$APP"
+t_file_contains "the content compiles after the shell entrance" 'DesktopLayoutState.bootEntrancePlayed' "$APP_WINDOW_LOADER"
+t_file_contains "preparation compiles the content off-thread" 'Component.Asynchronous, root)' "$APP_WINDOW_LOADER"
+
+t_section "the AppHost row and IPC closures"
+t_file_contains "the host imports the module" "import qs.features.apps.fileManager" "$APP_HOST"
+t_file_contains "the host tracks facade readiness" "fileManagerFacadeReady: FileManagerApp.facadeReady" "$APP_HOST"
+t_file_contains "the app table has a fileManager row" 'id: "fileManager"' "$APP_HOST"
+t_file_contains "the row offers open and status" 'verbs: ["openPath", "status"]' "$APP_HOST"
+t_file_contains "openPath has a dispatch closure" 'function _openFileManagerPath(' "$APP_HOST"
+t_file_contains "the route is registered" '"app.call.fileManager.openPath"' "$APP_HOST"
+t_file_contains "status has a dispatch closure" '"app.call.fileManager.status"' "$APP_HOST"
+t_file_contains "the help table documents openPath" 'usage: "openPath [<PATH>]"' "$APP_HOST"
+t_file_contains "the help table documents trash:" 'openPath trash:' "$APP_HOST"
+
+t_section "the command catalog and desktop integration"
+t_file_contains "fileManager is an allowed app id" '"fileManager"' "$CATALOG"
+t_file_contains "the catalog documents openPath" '"app.call.fileManager.openPath"' "$CATALOG"
+t_file_contains "the catalog documents status" '"app.call.fileManager.status"' "$CATALOG"
+t_file_contains "the per-app help page exists" '"call.fileManager"' "$CATALOG"
+desktop_field() { sed -n "s/^$1=//p" "$DESKTOP" | head -1; }
+t_eq "the entry opens folders through the app gateway" "vb-shell app call fileManager openPath %U" "$(desktop_field Exec)"
+t_eq "it requires the private shell launcher" "vb-shell" "$(desktop_field TryExec)"
+t_eq "it is a file manager" "System;FileManager;" "$(desktop_field Categories)"
+t_eq "it claims directories" "inode/directory;" "$(desktop_field MimeType)"
+t_file_contains "a fresh install defaults directories to it" '[inode/directory]=file-manager.desktop' "$FIRST_RUN"
+t_file_contains "Super+E opens the file manager through the shell shortcut table" \
+  'Hypr.Helpers.BindShell(mainMod .. " + E", "fileManager.open"' "$BINDS"
+t_true "the build helper is executable" "$([ -x "$BUILD" ] && echo true || echo false)"
+
+t_section "the native protocol and listing contract"
+t_file_contains "it lists through the native backend" 'root._request("list"' "$WINDOW"
+t_file_contains "it asks for streamed listings" 'stream: wantStream' "$WINDOW"
+t_file_contains "watcher reloads replace instead of merging" 'root._loadDir(false)' "$WINDOW"
+t_file_contains "streamed rows merge into the current sort" 'Model.mergeRows' "$WINDOW"
+t_file_contains "the shared sorter exposes a linear merge" 'function mergeRows' "$SHELL_DIR/features/pickers/filePicker/FilePickerModel.js"
+t_file_contains "the backend routes id-tagged events" 'entry.onEvent(message)' "$NATIVE_BACKEND_QML"
+t_file_contains "the backend uses the installed native root" 'VIBRANIUM_NATIVE_ROOT' "$BACKEND_QML"
+t_file_contains "the backend requires protocol 1" 'requiredProtocol: 1' "$BACKEND_QML"
+t_contains "the ready event identifies the protocol" '{"protocol", 1}' "$(<"$FM_BACKEND/src/main.cpp")"
+t_contains "the IPC archive is linked statically" 'VB_NATIVE_IPC_LIBRARY' "$(<"$FM_BACKEND/Makefile")"
+t_not_contains "no private shared IPC library is produced" 'libvb-native-ipc.so' "$(<"$FM_BACKEND/Makefile")"
+t_contains "the scheduler frames entry events" 'frameEntries' "$DISPATCH_SRC"
+t_contains "a streamed list still reports its stats" 'streamed ? "true" : "false"' "$FS_SRC"
+t_contains "the backend exposes mount" 'command == QLatin1String("mount")' "$FS_SRC"
+t_contains "the backend exposes unmount" 'command == QLatin1String("unmount")' "$FS_SRC"
+t_contains "the backend exposes encrypted unlock" 'command == QLatin1String("unlock")' "$FS_SRC"
+t_contains "the backend exposes a media probe" 'command == QLatin1String("mediaInfo")' "$FS_SRC"
+t_contains "the backend reports daemon diagnostics" 'command == QLatin1String("diagnostics")' "$FS_SRC"
+t_contains "the backend exposes a network inventory" 'command == QLatin1String("networks")' "$FS_SRC"
+t_contains "open terminal launches xdg-terminal-exec" 'QByteArrayLiteral("xdg-terminal-exec")' "$FS_SRC"
+t_contains "open terminal passes the folder as its working directory" 'QByteArrayLiteral("--dir=") + folder' "$FS_SRC"
+t_contains "the backend exposes native drive facts" 'command == QLatin1String("deviceInfo")' "$FS_SRC"
+t_contains "the backend lists unmounted filesystems" "unmountedDevices(" "$DEVICE_SRC"
+t_contains "the scheduler handles mutation cancellation" "cancelMutation" "$DISPATCH_SRC"
+t_contains "every job owns a cancellation token" "CancelToken cancel;" "$DISPATCH_HDR"
+t_contains "the backend checks cancellation inside recursive work" "cancel.cancelled()" "$TREE_SRC"
+# copy_file_range(2) can return 0 without reaching EOF on virtual filesystems.
+# Treating that as a terminal condition would truncate the copy silently, so
+# the buffered loop takes over instead.
+t_contains "a zero copy_file_range falls back to buffered copying" \
+  'useRange = false;' "$TREE_SRC"
+ZERO_RANGE="$(awk '/copied == 0/,/continue;/' "$FM_BACKEND/src/filetree.cpp")"
+t_not_contains "a zero copy_file_range is not treated as EOF" \
+  'terminal = true' "$ZERO_RANGE"
+t_contains "a completed copy keeps its prepared data on a metadata failure" \
+  'fchmod(output, stat.mode & 0777u)' "$TREE_SRC"
+t_not_contains "there is no process-wide cancel flag" "_cancelRequested" "$FS_SRC"
+t_contains "copy reports a completion summary" 'QStringLiteral("summary")' "$FS_SRC"
+t_contains "progress reports live bandwidth" 'QStringLiteral("bytesPerSecond")' "$(<"$FM_BACKEND/src/operationprogress.h")"
+t_contains "empty trash reports files left behind" 'QStringLiteral("failedFiles")' "$FS_SRC"
+t_contains "backend reports octal permissions" '\"octal\":' "$ENTRY_SRC"
+t_contains "entries are encoded without a tree of JSON values" "appendEntryBody" "$ENTRY_SRC"
+t_contains "listings stat children relative to the open folder" "describeAt(directory.fd()" "$FS_SRC"
+t_contains "list replies carry the folder owner" 'appendJsonString(result, userName(folderStat.uid))' "$FS_SRC"
+t_contains "local entries report chmod capability" 'facts->executableEditable = stat.isRegular() && (who.uid == 0 || who.uid == stat.uid);' "$ENTRY_SRC"
+t_contains "entries serialize the chmod capability" 'out += facts.executableEditable ? "true" : "false";' "$ENTRY_SRC"
+t_contains "remote entries report mode capability" 'facts.executableEditable = !isSymlink && g_file_info_get_file_type(info) == G_FILE_TYPE_REGULAR;' "$REMOTE_SRC"
+
+t_section "selection identities stay lossless and constant-time"
+# A scalar identity is a raw path key or an exact display path. Both indexes
+# are built once per adopted listing, so translating a 10 000-entry selection
+# never rescans the pane; a reintroduced per-value row walk would restore the
+# multi-second preparation this contract exists to prevent.
+KEYED_ARG="$(awk '/function _keyedArg\(value\)/,/^  }$/' "$WINDOW")"
+t_contains "a scalar identity resolves through the known-path index" \
+  'root._knownPaths[text]' "$KEYED_ARG"
+t_contains "a display path resolves through the exact-path index" \
+  'root._knownPathKeys[text]' "$KEYED_ARG"
+t_contains "a keyed identity carries the raw path key" 'pathKey: text' "$KEYED_ARG"
+t_not_contains "a scalar identity is resolved without scanning rows" 'for (' "$KEYED_ARG"
+t_contains "prepared arguments preserve an object identity" \
+  'if (typeof value === "object") return value' "$(<"$WINDOW")"
+# Open With and printing resolve MIME per path from the request, so their
+# identities must keep the entry's type even though the keyed lookup path
+# deliberately omits it for mutations that never read it.
+t_contains "an entry identity keeps its MIME type" 'arg.mime = String(row.mime)' "$(<"$WINDOW")"
+t_contains "printing sends the entry identities" 'targets.push(target)' "$(<"$WINDOW")"
+t_contains "Open with sends the entry identities" \
+  'targets.push(root._identityArg(entry))' "$(<"$WINDOW")"
+
+# FS_IOC_GETFLAGS needs a readable file description: on an O_PATH descriptor
+# the kernel answers EBADF and every immutable entry would look writable.
+IMMUTABLE_SRC="$(awk '/^bool entryImmutable/,/^}$/' "$FM_BACKEND/src/fileaccess.cpp")"
+t_contains "the immutable attribute is read through a readable descriptor" \
+  'O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC' "$IMMUTABLE_SRC"
+t_not_contains "the immutable query never opens an O_PATH descriptor" \
+  'O_PATH | O_NOFOLLOW' "$IMMUTABLE_SRC"
+t_contains "the directory's own immutable attribute is checked" \
+  'hasImmutableFlag(directoryFd)' "$ACCESS_SRC"
+t_contains "the immutable query skips device nodes and FIFOs" \
+  'entry.isRegular() || entry.isDir()' "$ACCESS_SRC"
+t_contains "the read-only mount state is checked before permissions" \
+  'space.f_flag & ST_RDONLY' "$ACCESS_SRC"
+
+# Every read that carries a replaceKey is admitted to native supersession, so a
+# newer viewport read can cancel the older one instead of queueing behind it.
+t_contains "a split tab keeps the rows painted before a switch" \
+  '(!root.splitLoading || root.splitBaseEntries.length > 0)' "$(<"$WINDOW")"
+t_contains "a restored split tab refreshes silently" \
+  'root._loadSplitDir(tab.dir, false, tab.selectedPath, cachedHere)' "$(<"$WINDOW")"
+
+# Every read that carries a replaceKey is admitted to native supersession, so a
+# newer viewport read can cancel the older one instead of queueing behind it.
+t_contains "the scheduler supersedes reads by replacement key" \
+  'interactive && (command == QLatin1String("list")' "$DISPATCH_SRC"
+t_contains "the scheduler cancels an active superseded job" \
+  'worker.active->cancel.cancel()' "$DISPATCH_SRC"
+t_contains "the scheduler answers a queued superseded job" \
+  'supersededReply().frame' "$DISPATCH_SRC"
+
+# Bulk rename is deliberately stricter than the generic writability badge: an
+# entry the kernel refuses to rename is excluded with its own status and the
+# sequence number is not consumed.
+t_contains "bulk rename gates on the kernel permission answer" \
+  'entryModifiable(rootFd, name.constData()' "$(<"$FM_BACKEND/src/bulkrename.cpp")"
+t_contains "bulk rename consumes the rejection reason" \
+  'access.reason' "$(<"$FM_BACKEND/src/bulkrename.cpp")"
+
+t_section "open with reuses the desktop entry database"
+APP_SVC="$(<"$FM_BACKEND/src/applicationservice.cpp")"
+t_contains "applications are discovered through GIO" "g_app_info_get_all()" "$APP_SVC"
+t_contains "MIME associations come from the system database" "g_app_info_get_all_for_type" "$APP_SVC"
+t_contains "launching goes through the desktop entry implementation" \
+  "g_app_info_launch(G_APP_INFO(info), files, context, &error)" "$APP_SVC"
+t_contains "hidden and non-showable entries are filtered" "g_app_info_should_show" "$APP_SVC"
+t_contains "TryExec is resolved against PATH" "g_find_program_in_path" "$APP_SVC"
+t_not_contains "no shell command is assembled" "system(" "$APP_SVC"
+t_not_contains "no shell command is assembled for launching" '"sh", "-c"' "$APP_SVC"
+t_contains "association caches are invalidated by file monitors" \
+  "G_CALLBACK(onMonitorChanged)" "$APP_SVC"
+t_contains "associations are invalidated by mimeapps.list" "mimeapps.list" "$APP_SVC"
+t_contains "folder types resolve to inode/directory" '"inode/directory"' "$APP_SVC"
+t_contains "history ids are resolved from the same registry" \
+  'QStringLiteral("recentApps")' "$APP_SVC"
+t_contains "history resolution is capped at three" "recentApps.size() >= 3" "$APP_SVC"
+t_contains "the shared default is computed across every type" \
+  'QStringLiteral("sharedDefaultId")' "$APP_SVC"
+t_contains "diagnostics report the desktop entry library" 'QStringLiteral("glib")' "$DEVICE_SRC"
+t_contains "the desktop entry check reports the runtime version" 'glib_major_version' "$DEVICE_SRC"
+t_contains "a missing GVfs blocks its dependent MTP check" 'mtpRow.state = QStringLiteral("blocked")' "$DEVICE_SRC"
+t_contains "a missing CUPS library blocks the server check" 'server.state = QStringLiteral("blocked")' "$CUPS_SRC"
+t_contains "the summary separates required from optional failures" 'requiredFailures' "$DEVICE_SRC"
+t_file_contains "the local thumbnail budget has a 250 MiB ceiling" \
+  "250 * 1024 * 1024" "$APP"
+t_file_contains "local thumbnails send their own budget" "localMaxBytes: root.localMaxBytes" \
+  "$FM/FileManagerThumbnail.qml"
+t_file_contains "a runtime local limit change rebinds the request" \
+  "FileManagerApp.localThumbnailBudget()" "$FM/FileManagerThumbnail.qml"
+t_file_contains "the local budget is part of the thumbnail identity" \
+  "root.localMaxBytes]" "$FM/FileManagerThumbnail.qml"
+t_contains "the backend enforces a local thumbnail budget" \
+  'QStringLiteral("localMaxBytes")' "$(<"$FM_BACKEND/src/thumbnails.cpp")"
+t_contains "the local budget is checked before the cache and decoder" \
+  'source.st_size > localMaxBytes' "$(<"$FM_BACKEND/src/thumbnails.cpp")"
+t_contains "the local ceiling is 250 MiB" "250 * 1024 * 1024" \
+  "$(<"$FM_BACKEND/src/thumbnails.cpp")"
+t_contains "the applications work has its own lane" '"fm-applications"' "$DISPATCH_SRC"
+t_contains "open-with resolution is routed to that lane" \
+  'command == QLatin1String("openWithCandidates")' "$DISPATCH_SRC"
+t_file_contains "the context menu builds an Open with cascade" "function _openWithEntry" "$WINDOW"
+t_file_contains "the cascade always ends with the picker" 'label: "Choose app"' "$WINDOW"
+t_file_not_contains "the empty association placeholder is gone" \
+  "No compatible applications" "$WINDOW"
+t_file_contains "no association set becomes the direct picker action" \
+  "openWithDirect: true" "$WINDOW"
+t_file_contains "unresolved metadata is not an empty result" \
+  "function _openWithHasApps" "$WINDOW"
+t_file_contains "folder actions consolidate under Open in" \
+  "function _openInEntry" "$WINDOW"
+t_file_contains "the Open in parent owns the folder actions" \
+  'label: "Open in", icon: "file-folder"' "$WINDOW"
+t_file_contains "availability reaches consolidated actions" \
+  "disable(cascade)" "$WINDOW"
+t_file_contains "the root action is Open as Root" 'label: "Open as Root"' "$WINDOW"
+t_file_not_contains "the old root label is gone" "Browse as Root" "$WINDOW"
+t_file_contains "the picker receives the target captured at open" \
+  'openWithPicker.open({ paths: targets, label: label, recommended: recommended })' "$WINDOW"
+t_file_contains "the Open row can wear the default application icon" \
+  'iconSource: root._openWithRowIcon(selected, "main")' "$WINDOW"
+t_file_contains "history is written after a successful launch" \
+  "root._rememberOpenWith(normalized, appId)" "$WINDOW"
+t_file_contains "history keeps at most three entries per type" ".slice(0, 3)" "$WINDOW"
+t_file_contains "history is persisted through the facade" 'key === "recentOpenWith"' "$APP"
+t_file_contains "history entries are validated on load" "function _recentOpenWith" "$APP"
+t_file_contains "the picker title names the target" \
+  'objectName: "fileManagerOpenWithTarget"' "$FM/FileManagerOpenWithPicker.qml"
+t_file_contains "the target is accent coloured" 'color: Ui.solid("accent")' \
+  "$FM/FileManagerOpenWithPicker.qml"
+t_file_contains "the categories reuse the settings heading" \
+  'FileManagerSectionTitle {' "$FM/FileManagerOpenWithPicker.qml"
+t_file_contains "headings are ordinary rows with stable ids" \
+  '"__header:" + label' "$FM/FileManagerOpenWithPicker.qml"
+t_file_contains "headings keep their probe identity" \
+  'fileManagerOpenWithSection' "$FM/FileManagerOpenWithPicker.qml"
+t_file_not_contains "the picker has no Qt section delegates" 'section.delegate' \
+  "$FM/FileManagerOpenWithPicker.qml"
+t_file_contains "the picker reserves a scrollbar column" \
+  'anchors.rightMargin: picker.scrollGutter' "$FM/FileManagerOpenWithPicker.qml"
+t_file_contains "the status bar reads the selection" \
+  'objectName: "fileManagerOpenWithStatusInfo"' "$FM/FileManagerOpenWithPicker.qml"
+t_file_not_contains "the status bar carries no hint" 'Click again or Enter to open' \
+  "$FM/FileManagerOpenWithPicker.qml"
+t_file_contains "the settings heading has one shared definition" \
+  'objectName: "fileManagerSettingsSectionTitle"' "$FM/FileManagerSectionTitle.qml"
+t_file_not_contains "the window no longer defines its own heading" \
+  "component SettingsSectionTitle" "$WINDOW"
+t_file_contains "the icon column paints exactly one icon" \
+  'entryRow.iconSource === "" || entryIcon.status === Image.Error' "$MENU"
+t_file_contains "one click selects and a second confirms" "function _click(index)" \
+  "$FM/FileManagerOpenWithPicker.qml"
+t_file_contains "the compact status bar separates itself" \
+  'objectName: "fileManagerOpenWithStatus"' "$FM/FileManagerOpenWithPicker.qml"
+t_file_contains "the scrollbar is bound to the list" "flickable: list" \
+  "$FM/FileManagerOpenWithPicker.qml"
+t_file_contains "a launch failure is reported" \
+  'root._showNotice(String(error.message ?? ("Could not open with " + name)), true)' "$WINDOW"
+t_file_contains "the picker syncs rows by application identity" "appModel.move(at, i, 1)" "$FM/FileManagerOpenWithPicker.qml"
+t_file_contains "the picker filters reactively" "picker._filter()" "$FM/FileManagerOpenWithPicker.qml"
+t_file_contains "the search field forwards keyboard navigation" "onNavigationRequested" "$FM/FileManagerOpenWithPicker.qml"
+t_file_contains "Tab cycling wraps at both ends" "picker._move(1, true)" \
+  "$FM/FileManagerOpenWithPicker.qml"
+t_file_contains "Shift+Tab cycles backwards" "picker._move(-1, true)" \
+  "$FM/FileManagerOpenWithPicker.qml"
+t_file_contains "type-to-search keeps the first character" "function _typeAhead" \
+  "$FM/FileManagerOpenWithPicker.qml"
+t_file_not_contains "opening the picker does not focus the field" \
+  "Qt.callLater(picker.focusField)" "$FM/FileManagerOpenWithPicker.qml"
+t_file_contains "the picker focuses the list on open" \
+  "Qt.callLater(picker.grabListFocus)" "$FM/FileManagerOpenWithPicker.qml"
+t_file_contains "the picker never edits MIME associations" "function setApps" "$FM/FileManagerOpenWithPicker.qml"
+t_file_not_contains "the picker has no association writer" "mimeapps" "$FM/FileManagerOpenWithPicker.qml"
+
+t_section "security and privacy"
+t_contains "unlock passes the key through an owner-only temp file" "QTemporaryFile keyFile" "$DEVICE_SRC"
+t_contains "unlock asks udisksctl for a key file" 'QStringLiteral("--key-file")' "$DEVICE_SRC"
+t_contains "mounts ask UDisks2, and UDisks2 asks polkit" 'QStringLiteral("udisksctl")' "$DEVICE_SRC"
+t_file_contains "the network dialog carries a password field" 'objectName: "fileManagerNetworkPassword"' "$WINDOW"
+t_file_contains "the network dialog says passwords are not saved" 'text: "Passwords are not saved."' "$WINDOW"
+t_file_not_contains "the network dialog no longer promises to remember credentials" 'SSH keys and your session ssh-agent are used automatically' "$WINDOW"
+t_file_contains "network Properties redacts the address userinfo" 'function _networkDisplayAddress(uri)' "$WINDOW"
+t_file_contains "encrypted prompts still mask their passphrase" 'sensitive: root.displayPrompt.sensitive === true' "$WINDOW"
+t_file_contains "the password prompt uses the shared field" 'objectName: "fileManagerPromptField"' "$WINDOW"
+t_file_contains "Caps Lock reaches the shared password field" 'capsActive: root.displayPrompt.sensitive === true && root.capsOn' "$WINDOW"
+t_file_contains "remote file URIs are rejected" 'authority.toLowerCase() !== "localhost"' "$WINDOW"
+t_file_contains "remote file URIs show a notice" 'Only local file links can be opened' "$WINDOW"
+t_file_contains "copy absolute path is shell-quoted" \
+  'Quickshell.clipboardText = root._absolutePathForClipboard(target.path)' "$WINDOW"
+t_file_not_contains "focus never shells out to hyprctl" 'hyprctl' "$CONTROLLER"
+t_file_contains "protected root folders are detected" 'row.isDir === true && Number(row.uid) === 0' "$WINDOW"
+t_file_contains "protected folders report Permission denied" 'root._showNotice("Permission denied", true)' "$WINDOW"
+t_file_contains "the address validator requires an authority" 'const authority = rest.split(/[/?#]/)[0]' "$WINDOW"
+t_file_contains "the address validator rejects non-network schemes" 'if (!root._networkSchemeSupported(scheme)) return true' "$WINDOW"
+
+t_section "data integrity and destructive actions"
+t_file_contains "trash rows restore" "restoreTrash" "$WINDOW"
+t_file_contains "restore is gated on a selection" 'present: root.trashOpen && root.selectedCount > 0' "$WINDOW"
+t_file_contains "the trash menu empties permanently" "Empty Trash" "$WINDOW"
+t_file_contains "trash restores everything from blank space" 'function _restoreAllTrash()' "$WINDOW"
+t_file_contains "trash double click does not restore" $'if (root.trashOpen) return\n    if (root._denyRestrictedFolder(row)) return' "$WINDOW"
+t_file_contains "trash is excluded from media previews" 'if (root.prefs.preview !== true || root.trashOpen) return null' "$WINDOW"
+t_file_contains "remote rows delete instead of trashing" 'A phone or camera has no Trash' "$WINDOW"
+t_file_contains "the remote delete key skips the Trash" 'root.rootBrowseActive || root._isRemoteUri(root.dir)) {' "$WINDOW"
+t_file_contains "the remote split delete key skips the Trash" 'root.splitRootBrowseActive || root._isRemoteUri(root.splitDir)) {' "$WINDOW"
+t_file_contains "pasting checks for existing targets first" 'root._request("conflicts"' "$WINDOW"
+t_file_contains "cross-pane drops check conflicts first" 'root._request("conflicts", {' "$WINDOW"
+t_file_contains "the shared conflict prompt can overwrite" 'root._resolveFileConflict(true)' "$WINDOW"
+t_file_contains "the conflict prompt keeps both" 'accept: "Keep Both"' "$WINDOW"
+t_contains "pasting into the same folder still checks conflicts" 'if (!exists(target))' "$FS_SRC"
+t_contains "same-path Keep Both gets a numbered target" 'target = uniqueTarget(destination, requestedName)' "$FS_SRC"
+t_file_contains "empty trash summary names unremoved items" 'could not be deleted' "$WINDOW"
+t_file_contains "closing during work asks before stopping" 'kind: "closeBusy"' "$WINDOW"
+t_file_contains "the close prompt can stop and close" 'FileManagerBackend.closingAfterOperations = true' "$APP"
+t_file_contains "the native surface forwards close requests" 'root.closeRequested()' "$APP_WINDOW"
+t_file_contains "the window uses the app close guard" 'onCloseRequested: root.app.close()' "$CONTROLLER"
+t_file_contains "read-only folders guard creation" 'if (!root.canCreateHere)' "$WINDOW"
+t_file_contains "only a finished listing enables directory writes" 'root.dirWritable = listing.writable === true' "$WINDOW"
+t_file_contains "create menu rows are disabled when unwritable" 'enabled: root.canCreateHere' "$WINDOW"
+t_file_contains "root browsing remains writable" 'root.rootBrowseActive || root.dirWritable' "$WINDOW"
+t_file_contains "the cancel request carries the task id" 'root.request("cancel", { target: task.id }' "$BACKEND_QML"
+
+t_section "devices, networks and remote locations"
+t_contains "the backend discovers GVfs devices" "g_volume_monitor_get_volumes(monitor)" "$DEVICE_SRC"
+t_contains "GVfs mounts go through gio" 'runTool(gio, {QStringLiteral("mount"), device}' "$DEVICE_SRC"
+t_contains "network URIs stay on the remote service" "RemoteService::list" "$FS_SRC"
+t_contains "network opens stay on the remote service" "RemoteService::open" "$FS_SRC"
+t_contains "remote folder reads use GIO's file API" "g_file_enumerate_children" "$REMOTE_SRC"
+t_contains "unmounted network locations mount through GIO" "g_file_mount_enclosing_volume" "$REMOTE_SRC"
+t_contains "remote authentication is reported, not guessed" '"auth-required"' "$REMOTE_SRC"
+t_contains "remote folders are created through GIO" "RemoteService::mkdir" "$FS_SRC"
+t_contains "remote files are created through GIO" "RemoteService::newFile" "$FS_SRC"
+t_contains "remote renames are performed by GIO" "RemoteService::rename" "$FS_SRC"
+t_contains "remote pastes are planned through GIO" "RemoteService::conflicts" "$FS_SRC"
+t_contains "remote copies and moves use the GIO service" "RemoteService::copy" "$FS_SRC"
+t_contains "remote trash uses the GIO service" "RemoteService::trash" "$FS_SRC"
+t_contains "remote deletes use the GIO service" "RemoteService::remove" "$FS_SRC"
+t_contains "network inventory asks GVfs for its live schemes" "g_vfs_get_supported_uri_schemes" "$DEVICE_SRC"
+t_contains "network inventory distinguishes a missing GVfs" "snapshot.available" "$DEVICE_SRC"
+t_contains "network schemes include MTP" 'QStringLiteral("mtp")' "$DEVICE_SRC"
+t_contains "network schemes include SMB" 'QStringLiteral("smb")' "$DEVICE_SRC"
+t_contains "network schemes include WebDAV" 'QStringLiteral("webdav")' "$DEVICE_SRC"
+t_contains "network mounts are not duplicated as removable disks" 'if (networkScheme(rawScheme))' "$DEVICE_SRC"
+t_contains "network requests forward the username" 'request.value(QStringLiteral("username"))' "$FS_SRC"
+t_contains "remote mounts prefer the requested username" 'requestedUser.isEmpty() ? parsed.userName()' "$REMOTE_SRC"
+t_contains "locked LUKS volumes are marked" 'QStringLiteral("locked"),' "$DEVICE_SRC"
+t_contains "locked LUKS volumes follow the crypto type" 'fsType == QLatin1String("crypto_LUKS")' "$DEVICE_SRC"
+t_contains "mounted block devices detect the removable bit" "removableBlockDevice" "$DEVICE_SRC"
+t_not_contains "a /run/media mount is not evidence of a removable disk" 'mount.startsWith(QLatin1String("/run/media/"))' "$DEVICE_SRC"
+t_contains "sysfs decides the removable bit when lsblk has no row" 'removableBlockDevice(devicePath));' "$DEVICE_SRC"
+t_contains "dm-crypt removable bits follow their slave chain" 'QStringLiteral("/slaves")' "$DEVICE_SRC"
+t_contains "GVfs announces device changes" "mount-added" "$DEVICE_SRC"
+t_contains "the backend mounts admin through GIO" "g_file_mount_enclosing_volume" "$DEVICE_SRC"
+t_contains "admin directories are read through GIO" "adminListResult" "$DEVICE_SRC"
+t_contains "admin paths use a virtual root" "/run/vibranium/admin" "$DEVICE_SRC"
+t_contains "admin search is available" "walkAdminSearch" "$DEVICE_SRC"
+t_contains "admin properties walk the tree" "walkAdminUsage" "$DEVICE_SRC"
+t_contains "the scheduler confines elevated work to Devices" 'FsBackend::usesAdminSession(command, request)' "$DISPATCH_SRC"
+t_contains "root writes route through the admin session" "adminMkdir" "$(<"$FM_BACKEND/src/deviceservice.h")"
+t_contains "root deletes route through the admin session" "return _devices.adminRemove(request, cancel);" "$FS_SRC"
+t_contains "root copy and move route through the admin session" "adminCopy" "$FS_SRC"
+t_contains "leaving root unmounts the backend mount" "unmountAdmin(" "$DEVICE_SRC"
+t_contains "re-entering root accepts an already-mounted admin volume" "G_IO_ERROR_ALREADY_MOUNTED" "$DEVICE_SRC"
+t_contains "leaving root force-unmounts the private admin mount" "G_MOUNT_UNMOUNT_FORCE" "$DEVICE_SRC"
+t_contains "a failed admin unmount keeps its session" "unmounted = state.ok" "$DEVICE_SRC"
+t_contains "the admin mount returns the virtual root" '{QStringLiteral("path"), adminVirtualRoot()}' "$DEVICE_SRC"
+t_contains "root mount reports an unusable gvfs path" "Mounted, but the GVfs mount path is unavailable" "$DEVICE_SRC"
+t_file_contains "a new tab opens the real folder unprivileged" 'dir: clean === "trash:" ? root.dir : root._unrootedLocation(clean)' "$WINDOW"
+t_file_contains "a split pane never inherits root elevation" 'clean = root._unrootedLocation(clean)' "$WINDOW"
+t_file_contains "root mode is stored per tab" 'const rootPath = root.rootBrowseActive ? root._rootBrowsePath : ""' "$WINDOW"
+t_file_contains "split root mode is stored per split tab" 'const rootPath = root.splitRootBrowseActive ? root._splitRootBrowsePath : ""' "$WINDOW"
+t_file_contains "the root banner warns and offers an exit" 'Root mode is active. Be careful with your actions!' "$WINDOW"
+
+t_section "media probes and preview"
+t_contains "media probes use their own lane" "Metadata" "$DISPATCH_HDR"
+t_contains "media facts include the serialized duration" 'result += ",\"durationMs\":' "$FS_SRC"
+t_contains "media facts carry the audio tag fields" "facts->artist = field" "$(<"$FM_BACKEND/src/mediainfo.cpp")"
+t_contains "media facts extract a year from date tags" "yearField(" "$(<"$FM_BACKEND/src/mediainfo.cpp")"
+t_contains "media facts classify audio separately from cover art" 'facts->kind = QStringLiteral("audio")' "$(<"$FM_BACKEND/src/mediainfo.cpp")"
+t_contains "video stream bandwidth is carried separately" "streamBitRate" "$FS_SRC"
+t_contains "video container format stays separate from codec fallback" "facts->container = field" "$(<"$FM_BACKEND/src/mediainfo.cpp")"
+t_contains "MediaInfo never opens non-regular files" "QFileInfo(path).isFile()" "$(<"$FM_BACKEND/src/mediainfo.cpp")"
+t_file_contains "the preview asks the backend for media facts" 'root._request("mediaInfo"' "$WINDOW"
+t_file_contains "preview audio is always muted" "muted: true" "$FM/FileManagerPreviewVideo.qml"
+t_file_contains "preview audio is held at zero volume" "volume: 0" "$FM/FileManagerPreviewVideo.qml"
+t_file_not_contains "the preview has no text-file loader" "FileView" "$WINDOW"
+
+t_section "printing stays optional and outside the UI"
+t_file_contains "CUPS is an optional pkg-config dependency" \
+  "PKG_DEPS_OPTIONAL := gio-2.0" "$FM_BACKEND/Makefile"
+t_file_contains "the base package set can build the print lane" \
+  "cups" "$VIBRANIUM_DIR/install/vb-base.pkgs"
+t_file_contains "the binary links only the dynamic loader" "LDLIBS += -ldl" "$FM_BACKEND/Makefile"
+t_not_contains "there is no build-time libcups link" "-lcups" "$FM_MAKEFILE"
+t_contains "libcups is resolved at runtime" 'dlopen("libcups.so.2"' "$CUPS_SRC"
+t_contains "CUPS uses an explicit HTTP connection" "httpConnect2" "$CUPS_SRC"
+t_contains "CUPS read and write timeouts use libcups" "httpSetTimeout" "$CUPS_SRC"
+t_contains "CUPS cancellation uses the native cancel flag" "cupsCancel" "$CUPS_SRC"
+t_contains "printer discovery is one CUPS-Get-Printers request" \
+  "IPP_OP_CUPS_GET_PRINTERS" "$CUPS_SRC"
+t_not_contains "discovery does not use the unsupported standard op" \
+  "IPP_OP_GET_PRINTERS" "$CUPS_SRC"
+t_contains "the capability cache has a bounded lifetime" "kAttributesTtlMs" "$CUPS_SRC"
+t_not_contains "there is no CUPS subprocess worker" "--cups-worker" "$CUPS_SRC"
+t_not_contains "the print service never forks" "fork(" "$CUPS_SRC"
+t_not_contains "the print service never execs" "execl(" "$CUPS_SRC"
+t_contains "a missing library answers unavailable instead of failing" \
+  'QStringLiteral("library"), false' "$CUPS_SRC"
+t_contains "missing CUPS is a diagnostics row" '"cups"' "$CUPS_SRC"
+t_contains "a missing default printer is its own diagnostics row" "cups-default" "$CUPS_SRC"
+t_contains "printing has a dedicated dispatcher lane" '"fm-print"' "$DISPATCH_SRC"
+t_contains "the backend routes printer status" 'command == QLatin1String("printStatus")' "$FS_SRC"
+t_contains "the backend routes printer capabilities" 'command == QLatin1String("printCapabilities")' "$FS_SRC"
+t_contains "the backend routes submission" 'command == QLatin1String("printSubmit")' "$FS_SRC"
+t_contains "the backend routes job reads" 'command == QLatin1String("printJobs")' "$FS_SRC"
+t_contains "the backend routes cancellation" 'command == QLatin1String("printCancel")' "$FS_SRC"
+t_contains "CUPS is called through its IPP API" "ippAddStrings" "$CUPS_SRC"
+t_contains "requested attributes are one multi-value attribute" \
+  '"requested-attributes"' "$CUPS_SRC"
+t_contains "printability is the queue's format contract" "document-format-supported" "$CUPS_SRC"
+t_contains "a rejecting default queue is not offered for Print" \
+  "defaultAccepting && allSupported" "$CUPS_SRC"
+t_contains "raw queues accept any document" "application/vnd.cups-raw" "$CUPS_SRC"
+t_contains "MIME types come from the shared database" "QMimeDatabase" "$CUPS_SRC"
+t_not_contains "printer state is not polled on a timer" "QTimer" "$CUPS_SRC"
+t_not_contains "printing is not driven through a shell command" "QProcess" "$CUPS_SRC"
+t_contains "the job row carries its title, owner and queue" "job-originating-user-name" "$CUPS_SRC"
+t_contains "multi-document jobs are one CUPS job" "cupsStartDocument" "$CUPS_SRC"
+t_contains "submission uses the owned connection" "createJob(conn" "$CUPS_SRC"
+t_contains "a timed-out submission is reported as uncertain" \
+  "the job may still print" "$CUPS_SRC"
+t_contains "status reports the captured MIME types" 'QStringLiteral("mimeTypes")' "$CUPS_SRC"
+t_file_contains "the print dialog is internal to the module" \
+  "internal FileManagerPrintDialog FileManagerPrintDialog.qml" "$QMLDIR"
+t_file_contains "the shared dropdown exports a trigger field" \
+  "DropdownField 1.0 ui/DropdownField.qml" "$COMMON_QMLDIR"
+t_file_contains "the shared dropdown exports a field heading" \
+  "FieldLabel 1.0 ui/FieldLabel.qml" "$COMMON_QMLDIR"
+t_file_contains "the schematic print preview is internal to the module" \
+  "internal FileManagerPrintPreview FileManagerPrintPreview.qml" "$QMLDIR"
+t_contains "the backend reports paper dimensions for the preview" \
+  'QStringLiteral("mediaSizes")' "$CUPS_SRC"
+t_contains "media size parsing keeps millimetre ratios" \
+  "QJsonObject mediaSizeMm" "$CUPS_SRC"
+t_file_contains "the dialog splits preview and configuration" \
+  'objectName: "fileManagerPrintPreviewPane"' "$FM/FileManagerPrintDialog.qml"
+t_file_contains "the dialog selects a preview skeleton by type" \
+  'kind: dialog.imageOnly ? "image" :' "$FM/FileManagerPrintDialog.qml"
+t_file_contains "the preview follows the selected orientation" \
+  "landscape: dialog.landscape" "$FM/FileManagerPrintDialog.qml"
+t_file_contains "the preview waits for resolved capability values" \
+  "visible: dialog.previewReady" "$FM/FileManagerPrintDialog.qml"
+t_file_not_contains "the header has no dedicated close action" \
+  'objectName: "fileManagerPrintClose"' "$FM/FileManagerPrintDialog.qml"
+t_file_contains "the queue moved out of configuration into the footer" \
+  'objectName: "fileManagerPrintQueue"' "$FM/FileManagerPrintDialog.qml"
+t_file_not_contains "the configuration has no Jobs section" '"JOBS"' "$FM/FileManagerPrintDialog.qml"
+t_file_contains "the queue is a nested surface" 'objectName: "fileManagerPrintQueuePanel"' \
+  "$FM/FileManagerPrintDialog.qml"
+t_file_contains "nested surfaces disable the card underneath" \
+  "enabled: !dialog.overlayOpen" "$FM/FileManagerPrintDialog.qml"
+t_file_contains "the chooser is the shared dropdown primitive" \
+  "Dropdown {" "$FM/FileManagerPrintDialog.qml"
+t_file_contains "the chooser anchors to the row that opened it" \
+  "chooserDrop.show(field.controlItem)" "$FM/FileManagerPrintDialog.qml"
+t_file_not_contains "the chooser is not a centered panel" \
+  "chooserPanel" "$FM/FileManagerPrintDialog.qml"
+t_file_contains "dropdown rows carry inline secondary text" \
+  "text: row.detail" "$DROPDOWN"
+t_file_contains "the dropdown lists entry icons" \
+  '"dropdownEntryIcon"' "$DROPDOWN"
+t_file_contains "the default printer icon uses the accent color" \
+  'row.modelData.default === true ? "accent"' "$DROPDOWN"
+t_file_contains "the dropdown delegates placement to the shared engine" \
+  "Place.place({" "$DROPDOWN"
+t_file_contains "placement prefers the lower side" \
+  'if (below >= desired) side = "bottom"' "$DROPDOWN_PLACE"
+t_file_contains "placement caps the panel to the side it uses" \
+  "let height = Math.min(desired, room)" "$DROPDOWN_PLACE"
+t_file_contains "the panel height comes from the placement result" \
+  "readonly property real _panelHeight: root._place.height" "$DROPDOWN"
+t_file_contains "the dropdown owns the keyboard" \
+  "Qt.Key_Escape" "$DROPDOWN"
+t_file_contains "choice rows animate the trigger chevron" \
+  "Behavior on rotation" "$DROPDOWN_FIELD"
+t_file_contains "printer status is inline on the printer row" \
+  "detail: dialog._printerStatus()" "$FM/FileManagerPrintDialog.qml"
+t_file_contains "image-only options are gated by the captured MIME types" \
+  'return !dialog.imageOnly' "$FM/FileManagerPrintDialog.qml"
+t_file_contains "disabled options are omitted from submission" \
+  "dialog._submissionValues()" "$FM/FileManagerPrintDialog.qml"
+t_file_contains "the copies field accepts mouse selection" \
+  "input.selectByMouse = true" "$FM/FileManagerPrintDialog.qml"
+t_file_contains "the copies field steps with the wheel" "WheelHandler {" "$FM/FileManagerPrintDialog.qml"
+t_file_not_contains "there is no More settings grouping" '"More settings"' \
+  "$FM/FileManagerPrintDialog.qml"
+t_file_not_contains "the configuration has no expansion flag" '"moreOpen"' \
+  "$FM/FileManagerPrintDialog.qml"
+t_file_contains "the configuration is one continuous list" \
+  'objectName: "fileManagerPrintConfigControls"' "$FM/FileManagerPrintDialog.qml"
+t_file_contains "the capability skeleton holds the same layout" \
+  'objectName: "fileManagerPrintSkeleton"' "$FM/FileManagerPrintDialog.qml"
+t_file_contains "the skeleton is driven by capability readiness" \
+  "visible: dialog.configLoading" "$FM/FileManagerPrintDialog.qml"
+t_file_contains "the real controls appear on readiness" \
+  "visible: dialog.configReady" "$FM/FileManagerPrintDialog.qml"
+t_file_contains "empty popup space releases field focus" \
+  'objectName: "fileManagerPrintScrollBackground"' "$FM/FileManagerPrintDialog.qml"
+t_file_contains "the trigger hit area stops at the control" \
+  "anchors.fill: control" "$DROPDOWN_FIELD"
+t_file_contains "a field heading reuses the shared tooltip" \
+  "ToolTip {" "$FIELD_LABEL"
+t_file_contains "the preview follows the reactive color value" \
+  "monochrome: dialog.monochrome" "$FM/FileManagerPrintDialog.qml"
+t_file_contains "the preview palette has a monochrome branch" \
+  "root.monochrome ? root.ink" "$PRINT_PREVIEW"
+t_file_contains "the preview blocks follow the global rounding" \
+  "RoundingPolicy.radius" "$PRINT_PREVIEW"
+t_file_contains "the queue reveal uses the card's motion primitive" \
+  "Behavior on queueReveal" "$FM/FileManagerPrintDialog.qml"
+t_file_contains "the queue stays mapped through its close fade" \
+  "visible: dialog.queueOpen || dialog.queueReveal > 0.001" \
+  "$FM/FileManagerPrintDialog.qml"
+t_file_not_contains "no timer synchronizes the queue reveal" "Timer {" \
+  "$FM/FileManagerPrintDialog.qml"
+t_file_contains "startup paints no centered loading label" 'loadingLabel: ""' "$SURFACE"
+t_file_contains "the startup chrome keeps its status bar" \
+  'objectName: "fileManagerLoadingStatusBar"' "$SURFACE"
+t_file_contains "the startup bar names what is loading" \
+  'text: "Loading File Manager..."' "$SURFACE"
+t_file_contains "the startup icon sits left of the reading order" \
+  'objectName: "fileManagerStartupLabel"' "$SURFACE"
+t_contains "the dialog escapes the captured file name" "function _escapeHtml" "$PRINT_DIALOG"
+t_contains "the title names the file or the item count" '"Print <font color=' "$PRINT_DIALOG"
+t_contains "a stale capability reply is ignored" \
+  "requestId !== dialog._capabilityRequest" "$PRINT_DIALOG"
+t_contains "a stale job reply is ignored" "requestId !== dialog._jobsRequest" "$PRINT_DIALOG"
+t_contains "unsupported printers cannot submit" \
+  "!dialog._printerSupports(nextRecord)" "$PRINT_DIALOG"
+t_contains "printers rejecting jobs are not offered" \
+  "nextRecord.accepting === false" "$PRINT_DIALOG"
+t_contains "printer format lists decide printability" \
+  "function _printerSupports(printerRecord)" "$PRINT_DIALOG"
+t_contains "media constraints filter sources" \
+  'key === "source" ? dialog.constraints.sourcesByMedia' "$PRINT_DIALOG"
+t_contains "the option row paints the current value" 'text: root.value !== "" ? root.value' "$PRINT_ROW"
+t_contains "the option row paints an inline detail" "text: root.detail" "$PRINT_ROW"
+t_contains "the option row turns its chevron when expanded" \
+  "root.expanded || root.opensUp ? 270 : 90" "$PRINT_ROW"
+t_file_contains "the print menu is built from local rows and the status cache" \
+  'root._printMenuEntries(selected, "main")' "$WINDOW"
+t_file_contains "the split menu has its own print entry point" \
+  'root._printMenuEntries(selected, "split")' "$WINDOW"
+t_file_contains "the menu only offers regular local files" \
+  'entry.isDir === true' "$WINDOW"
+t_file_contains "a rejecting default queue is not offered for Print" \
+  'defaultRecord.accepting !== false' "$WINDOW"
+t_file_contains "the plain Print action sends no options" \
+  'printer: printer, paths: selection.targets, options: {}' "$WINDOW"
+t_file_contains "the plain action reports acceptance, not pages" \
+  '"Sent " + documents' "$WINDOW"
+t_file_contains "the window refreshes printer status after submission" \
+  "root._refreshPrintStatus()" "$WINDOW"
+t_file_contains "the print surface is loaded on demand" \
+  "id: printDialogLoader" "$WINDOW"
+t_file_contains "the print loader starts idle" \
+  "active: false" "$WINDOW"
+t_file_contains "the print dialog lives behind the loader" \
+  "readonly property var printDialog: printDialogLoader.item" "$WINDOW"
+t_file_contains "print discovery starts when the app opens" \
+  "FileManagerBackend.refreshPrintStatus(true)" "$APP"
+t_file_not_contains "a print reply never edits an open menu" \
+  "root._patchPrintMenu()" "$WINDOW"
+t_file_contains "only one print discovery request runs at a time" \
+  "if (root.printStatusLoading || !root.acceptingRequests) return" "$BACKEND_QML"
+t_file_contains "a refused print read releases its latch" \
+  "if (id === 0) root.printStatusLoading = false" "$BACKEND_QML"
+t_file_contains "the last print snapshot survives a window close" \
+  "property var printStatus: null" "$BACKEND_QML"
+t_file_contains "the session owns the in-flight print read" \
+  "property bool printStatusLoading: false" "$BACKEND_QML"
+t_file_contains "a window starts from the session print snapshot" \
+  "property var _printStatus: FileManagerBackend.printStatus" "$WINDOW"
+t_file_contains "a surface that fades content raises its loading chrome" \
+  "if (root.fadeColdContent) root._showWhileLoading = true" "$APP_WINDOW"
+t_file_contains "a warm presentation maps its loading surface first" \
+  $'else if (root.fadeColdContent && root.contentView === null)\n      root._showWhileLoading = true' "$APP_WINDOW"
+t_contains "the pages field documents its range syntax" \
+  "Page numbers or ranges" "$PRINT_DIALOG"
+t_contains "the pages help is a hover tooltip" \
+  'helpObjectName: "fileManagerPrintPagesHelp"' "$PRINT_DIALOG"
+t_file_contains "the footer buttons keep their leading icons" \
+  'Icons.url("printer", "background_0")' "$FM/FileManagerPrintDialog.qml"
+t_file_contains "Print as remembers its per-printer values" \
+  'setPref("printOptions"' "$WINDOW"
+t_contains "the preferences store the print configuration per printer" \
+  'printOptions: ({})' "$(<"$APP")"
+t_contains "the preferences remember the last Print as printer" \
+  'printPrinter: ""' "$(<"$APP")"
+PERSISTED_KEYS="$(sed -n '/function _persistedValues/,/return out/p' "$FM/FileManagerPrintDialog.qml")"
+t_contains "the print configuration still persists per printer" '"collate", "media"' "$PERSISTED_KEYS"
+t_not_contains "page ranges stay session-scoped" "pageRanges" "$PERSISTED_KEYS"
+t_not_contains "the copy count stays session-scoped" '"copies"' "$PERSISTED_KEYS"
+
+MENU_BUILD="$(sed -n '/function _printMenuEntries/,/^  }/p' "$FM/FileManagerWindow.qml")"
+t_not_contains "building a menu never queries CUPS" "_request(" "$MENU_BUILD"
+
+# The fallback half is not reachable from a normal build on a machine with
+# CUPS headers, but it must still compile: that is what makes CUPS optional.
+CUPS_FALLBACK_ERR="$(mktemp)"
+if c++ -std=c++20 -fsyntax-only -I"$FM_BACKEND/src" \
+    -I"$VIBRANIUM_DIR/native/lib/ipc/include" $(pkg-config --cflags Qt6Core) \
+    "$FM_BACKEND/src/cupservice.cpp" 2>"$CUPS_FALLBACK_ERR"; then
+  t_ok "the print service compiles without CUPS headers" "no errors"
+else
+  t_no "the print service compiles without CUPS headers" "$(<"$CUPS_FALLBACK_ERR")"
+fi
+rm -f "$CUPS_FALLBACK_ERR"
+
+t_section "preferences and session persistence"
+t_file_contains "split view persists its open state" 'setPref("splitOpen"' "$WINDOW"
+t_file_contains "column order is persisted" 'setPref("columnOrder"' "$WINDOW"
+t_file_contains "the preview width is persisted" 'setPref("previewWidth"' "$WINDOW"
+t_contains "the split pane persists its view mode" 'splitView: "details"' "$(<"$APP")"
+t_contains "the split pane persists its sort key" 'splitSortKey: "name"' "$(<"$APP")"
+t_contains "the split pane persists its hidden-file choice" "splitShowHidden: false" "$(<"$APP")"
+t_contains "the split pane persists its zoom" "splitZoom: 0" "$(<"$APP")"
+t_contains "the preview width persists" "previewWidth: 256" "$(<"$APP")"
+t_contains "detail columns persist visibility" 'columnVisible: ({ size: true, type: true, path: true, modified: true' "$(<"$APP")"
+t_contains "hidden device state persists" "hiddenDevices: []" "$(<"$APP")"
+t_contains "device order persists" 'deviceOrder: []' "$(<"$APP")"
+t_contains "startup mode defaults to the last folder" 'startupMode: "last"' "$(<"$APP")"
+t_contains "the startup path is a stored preference" 'startupPath: ""' "$(<"$APP")"
+t_contains "startup mode writes are validated" '["last", "home", "path"].includes(String(value))' "$(<"$APP")"
+t_file_contains "startup paths expand the home shorthand" 'raw.startsWith("$HOME/")' "$WINDOW"
+t_file_contains "startup resolution validates with a stat" 'replaceKey: "startup"' "$WINDOW"
+t_file_contains "a bad startup folder falls back to Home" "function _startupFallback" "$WINDOW"
+t_contains "last folder memory is session-only" 'property string lastDir: ""' "$(<"$APP")"
+t_not_contains "the last folder is no longer persisted" 'lastDir: ""' "$(sed -n '/property var prefs:/,/^  })/p' "$APP")"
+
+t_section "notification eligibility follows execution, not a size threshold"
+POLICY_OUT="$(mktemp)"
+POLICY_ERR="$(mktemp)"
+POLICY_RUN="$(mktemp)"
+if c++ -std=c++17 -O2 -I"$FM_BACKEND/src" $(pkg-config --cflags Qt6Core) \
+    "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-policy.cpp" \
+    $(pkg-config --libs Qt6Core) -o "$POLICY_OUT" 2>"$POLICY_ERR"; then
+  if "$POLICY_OUT" >"$POLICY_RUN"; then
+    t_ok "quiet starts, substantial work, preparation and latching" "$(tail -1 "$POLICY_RUN")"
+  else
+    t_no "quiet starts, substantial work, preparation and latching" "$(<"$POLICY_RUN")"
+  fi
+else
+  t_no "the notification policy harness builds" "$(<"$POLICY_ERR")"
+fi
+rm -f "$POLICY_OUT" "$POLICY_ERR" "$POLICY_RUN"
+t_contains "eligibility is a native policy" "class NotificationPolicy" "$(<"$FM_BACKEND/src/notificationpolicy.h")"
+t_contains "silent progress is still streamed" '{QStringLiteral("notice"), eligible}' "$(<"$FM_BACKEND/src/operationprogress.h")"
+t_file_contains "the window imports the reading-time policy" 'import "NotificationTimeout.js" as NotificationTimeout' "$WINDOW"
+t_file_contains "settled cards use the content-aware dwell" 'entry.dwellMs = root._noticeDwellForTask(notice)' "$WINDOW"
+t_contains "the quiet windows are centralized" "RunningQuietMs = 450" "$(<"$FM_BACKEND/src/notificationpolicy.h")"
+
+t_section "the native backend answers CLI busy queries"
+t_contains "the backend parses the CLI ping flag" '"--ping"' "$(<"$FM_BACKEND/src/main.cpp")"
+t_contains "the backend starts the control socket only when asked" '"--control"' "$(<"$FM_BACKEND/src/main.cpp")"
+t_file_contains "the shell starts the control socket" '"--control"' "$BACKEND_QML"
+t_contains "the scheduler exposes active mutations" "activity()" "$DISPATCH_HDR"
+t_contains "the control service reports operations" '"operations"' "$(<"$FM_BACKEND/src/controlservice.cpp")"
+t_file_contains "the native helper refuses a busy backend" "vb::file_manager_busy" "$BUILD"
+t_contains "the update helper refuses a busy backend" "vb::file_manager_busy" "$(<"$VIBRANIUM_DIR/bin/vb-update")"
+
+t_summary

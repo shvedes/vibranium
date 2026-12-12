@@ -83,6 +83,7 @@ Item {
   clip: true
 
   readonly property real overflow: Math.max(0, label.implicitWidth - root.width)
+  property real _offset: 0
   readonly property bool scrollable: root.scrolling
     && Marquee.scrollable(overflow)
   readonly property int legMs: Marquee.legMs(overflow)
@@ -104,12 +105,9 @@ Item {
   // gate opening on a label that is already home.
   function reset() {
     returnLeg.stop()
-    label.x = 0
-    // Read the raw inputs, not the `scrollable` binding: a gate handler can
-    // run before that binding has re-evaluated, and a stale false would leave
-    // the leg stopped with nobody left to start it.
-    if (root.scrolling && Marquee.scrollable(label.implicitWidth - root.width)) leg.restart()
-    else leg.stop()
+    leg.stop()
+    root._offset = 0
+    if (root.scrolling && Marquee.scrollable(root.overflow)) leg.start()
   }
 
   // Gate closing on a row that was mid-leg: reverse from the live offset
@@ -130,7 +128,7 @@ Item {
     returnLeg.restart()
   }
 
-  onWidthChanged: root.reset()
+  onOverflowChanged: root.reset()
   onTextChanged: root.reset()
   onScrollingChanged: {
     if (root.scrolling) {
@@ -159,8 +157,8 @@ Item {
       duration: root.startPauseMs
     }
     NumberAnimation {
-      target: label
-      property: "x"
+      target: root
+      property: "_offset"
       // No `from`: a focus that returns mid-handback resumes from the live x.
       to: -root.overflow
       duration: root.legMs
@@ -170,8 +168,8 @@ Item {
       duration: root.endpointPauseMs
     }
     NumberAnimation {
-      target: label
-      property: "x"
+      target: root
+      property: "_offset"
       from: -root.overflow
       to: 0
       duration: root.legMs
@@ -182,13 +180,13 @@ Item {
     }
     // A stopped marquee is a label at its beginning, not one parked at whatever
     // offset the animation was interrupted on.
-    onStopped: label.x = 0
+    onStopped: root._offset = 0
   }
 
   NumberAnimation {
     id: returnLeg
-    target: label
-    property: "x"
+    target: root
+    property: "_offset"
     to: 0
     easing.type: Easing.InOutSine
   }
@@ -196,7 +194,7 @@ Item {
   Title {
     id: label
 
-    x: 0
+    x: Math.max(-root.overflow, Math.min(0, root._offset))
     // Wider than the box only while it is allowed to travel, so a short label
     // stays one line inside its slot and a long one is never squeezed: the
     // elide below is what a label that cannot scroll falls back to.

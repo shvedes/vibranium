@@ -1,0 +1,16 @@
+module qs.features.apps.fileManager
+
+singleton FileManagerApp 1.0 FileManagerApp.qml
+singleton FileManagerBackend 1.0 FileManagerBackend.qml
+FileManagerController 1.0 FileManagerController.qml
+FileManagerWindow 1.0 FileManagerWindow.qml
+FileManagerSurface 1.0 FileManagerSurface.qml
+SidebarReorderColumn 1.0 SidebarReorderColumn.qml
+internal FileManagerSectionTitle FileManagerSectionTitle.qml
+internal FileManagerThumbnail FileManagerThumbnail.qml
+internal FileManagerPreviewVideo FileManagerPreviewVideo.qml
+internal FileManagerArchiveDialog FileManagerArchiveDialog.qml
+internal FileManagerOpenWithPicker FileManagerOpenWithPicker.qml
+internal FileManagerPrintDialog FileManagerPrintDialog.qml
+internal FileManagerPrintPreview FileManagerPrintPreview.qml
+internal FileManagerOperationToast FileManagerOperationToast.qml

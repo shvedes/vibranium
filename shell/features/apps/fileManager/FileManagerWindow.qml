@@ -1,0 +1,18570 @@
+pragma ComponentBehavior: Bound
+
+// The controller can show its native window while this content compiles.
+// The window owns presentation only. Every directory read, stat, copy, move,
+// rename, trash, search and open request goes through FileManagerBackend; the
+// C++ process is the single filesystem authority. The visual vocabulary is
+// deliberately the file picker's: the same 48px toolbar, sunken path field,
+// zebra rows, accent selection outline, preview pane and footer strip.
+import QtQuick
+import QtQml.Models
+import Quickshell
+import qs.common
+import qs.features.pickers.filePicker
+import "../../../common/theme/FileIcons.js" as FileIcons
+import "../../../common/text/Clock.js" as ClockFmt
+import "../../../common/text/FileUri.js" as FileUri
+import "../../pickers/filePicker/FilePickerModel.js" as Model
+import "FileManagerLayout.js" as Layout
+import "FileManagerNetworkProtocols.js" as NetworkProtocols
+import "NotificationTimeout.js" as NotificationTimeout
+
+QtObject {
+  id: root
+
+  readonly property Window window: root.controller?.surface ?? root._standaloneWindow
+  property Window _standaloneWindow: null
+  property bool _shownBefore: false
+  readonly property string windowTitle: root.trashOpen ? "Trash - File Manager"
+    : root.dir === "" ? "File Manager" : root._locationName(root.dir) + " - File Manager"
+  property var controller: null
+  property bool capsOn: false
+  signal capsToggleRequested()
+  property string currentPath: root.trashOpen ? "trash:" : root.dir
+  property int selectedCount: Math.max(root.selectedPaths.length, root.selectedKeys.length)
+
+  // ------------------------------------------------------------- navigation
+  property string dir: ""
+  // Raw identity of the displayed folder, published by every listing reply.
+  // Bulk rename uses it so a folder whose name is not valid UTF-8 is still an
+  // exact target; the display path is never decoded back into a directory.
+  property string dirKey: ""
+  property var _back: []
+  property var _forward: []
+  property bool trashOpen: false
+  property var tabs: []
+  property string activeTabId: ""
+  property int _tabSeq: 0
+  property bool tabsShown: false
+  property string activePane: "main"
+  property string renamingPath: ""
+  property string renamingKey: ""
+  property string renameDraft: ""
+  property bool renameBusy: false
+  readonly property bool renameIllegal: root._renameIllegal(root.renameDraft)
+
+  // Split view owns a second directory tree, including its own tabs and
+  // history. The view mode, sort and hidden-file settings mirror the main
+  // listing live.
+  property string splitDir: ""
+  property string splitDirKey: ""
+  property var splitTabs: []
+  property string activeSplitTabId: ""
+  property int _splitTabSeq: 0
+  property var _splitBack: []
+  property var _splitForward: []
+  readonly property bool splitFocused: root.splitOpen && root.activePane === "split"
+  property var splitBaseEntries: []
+  property var splitRows: []
+  property bool splitLoading: false
+  property string splitError: ""
+  property string splitSelectedPath: ""
+  property string splitSelectedKey: ""
+  property var splitSelectedPaths: []
+  property var splitSelectedKeys: []
+  onSplitSelectedPathsChanged: {
+    // Internal selection writers assign the keys as well. Only fill keys for
+    // an external path-only assignment, and never guess when the display text
+    // is shared by more than one current row.
+    const current = root.splitSelectedKeys
+    let consistent = current.length === root.splitSelectedPaths.length
+    for (let i = 0; consistent && i < current.length; i++) {
+      if (String(current[i]) !== String(root.splitSelectedPaths[i])
+          && root._knownPaths[String(current[i])] !== root.splitSelectedPaths[i])
+        consistent = false
+    }
+    if (consistent && current.length > 0) return
+    const keys = root._keysForPaths(root.splitSelectedPaths, root.splitRows)
+    root.splitSelectedKeys = keys
+    if (root.splitSelectedKey === "" && keys.length > 0)
+      root.splitSelectedKey = keys[keys.length - 1]
+  }
+  property int splitAnchorIndex: -1
+  property string splitAnchorPath: ""
+  property string splitDirOwner: ""
+  property bool splitDirWritable: false
+  property real splitFreeBytes: -1
+  property int _splitGen: 0
+  property int _parkedSplitGen: -1
+  property real _splitDragWidth: 0
+  property real _splitResizeStartX: 0
+  property real _splitResizeStartWidth: 0
+  readonly property bool splitOpen: root.prefs.splitOpen === true
+  // Responsive layout keeps the three facts separate:
+  //   * requested visibility (prefs.sidebarOpen / prefs.preview) is what the
+  //     user asked for and is never rewritten by a resize;
+  //   * available space is the live geometry constraint;
+  //   * effective visibility is requested && available, and it is the only
+  //     source for docked layout, panel painting and the toggle's feedback.
+  // The transient compact hover reveal is a separate affordance, not another
+  // effective state. The panel items themselves are reused in every state, so
+  // switching modes never rebuilds a model or asks the backend for a listing.
+  readonly property bool sidebarRequested: root.prefs.sidebarOpen === true
+  readonly property bool previewRequested: root.prefs.preview === true
+  // Seeded from the persisted prefs at construction, before the first compact
+  // calculation. Assigning them later would replay the stored layout as a
+  // transition from the defaults.
+  property real sidebarWidth: FileManagerApp.prefs.sidebarWidth
+  property real previewWidth: FileManagerApp.prefs.previewWidth
+  // The window width is known before the content item has laid out, so boot
+  // resolves compactness on that live value rather than on a transient zero.
+  readonly property real layoutWidth: content.width > 0
+    ? content.width : (root.window ? root.window.width : 0)
+  readonly property real dockedSidebarWidth:
+    root.sidebarRequested ? root.sidebarWidth : 0
+  readonly property real dockedPreviewWidth:
+    root.previewRequested ? root.previewWidth : 0
+  // Five reference icon columns plus the grid's side insets: the amount of
+  // file view that still reads as a file view beside two fixed panels.
+  readonly property real comfortableViewportWidth:
+    5 * Layout.cellWidth(0) + 2 * root.leftMargin
+  readonly property bool compactLayout: root.layoutWidth > 0
+    && root.layoutWidth - root.dockedSidebarWidth - root.dockedPreviewWidth
+      < root.comfortableViewportWidth
+  readonly property bool sidebarAvailable: !root.compactLayout
+  readonly property bool sidebarEffective: root.sidebarRequested
+    && root.sidebarAvailable
+  // The docked presence the layout reserves and the panel's own slide share.
+  // It changes only with effective visibility, so a request the geometry
+  // refuses cannot reserve a strip of the file view or start a transition.
+  // The Behavior is the panel's one dock/undock progress; nothing else
+  // animates the sidebar's width, space or position.
+  property real sidebarPresence: root.sidebarEffective ? root.sidebarWidth : 0
+  Behavior on sidebarPresence {
+    enabled: MotionPolicy.enabled && root._paneMotionReady
+      && !root._sidebarResizePressed
+    NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+  }
+  // One animated progress for the docked-to-compact layout change. The preview
+  // and the body's clip read it, so a resize crosses the threshold in one
+  // coherent transition rather than snapping on the frame the condition flips.
+  property real compactReveal: root.compactLayout ? 1 : 0
+  Behavior on compactReveal {
+    enabled: MotionPolicy.enabled && root._paneMotionReady
+    NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
+  }
+  // The panel's own width, requested rather than effective: the compact
+  // overlay still shows the full panel while the layout reserves no space for
+  // it. Only the sidebar's own slide uses this value; the space it takes from
+  // the file view comes from sidebarPresence.
+  property real dockedSidebarProgress: root.sidebarRequested
+    ? root.sidebarWidth : 0
+  property real dockedPreviewProgress: root.previewRequested
+    ? root.previewWidth : 0
+  property bool _sidebarResizePressed: false
+  property bool _previewResizePressed: false
+  Behavior on dockedSidebarProgress {
+    // A panel that has no layout space does not animate its presence: the
+    // compact slide and overlay reveal own that motion. This is what keeps a
+    // show request in a narrow window from starting a transition at all.
+    enabled: MotionPolicy.enabled && root._paneMotionReady
+      && root.sidebarAvailable && !root._sidebarResizePressed
+    NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+  }
+  Behavior on dockedPreviewProgress {
+    enabled: MotionPolicy.enabled && root._paneMotionReady
+      && !root._previewResizePressed
+    NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+  }
+  // Reserved from the file view by the same presence value that slides the
+  // panel, so the listing's left edge and the panel's right edge never diverge.
+  readonly property real sidebarLayoutWidth: root.sidebarPresence
+  readonly property real previewLayoutWidth:
+    root.dockedPreviewProgress * (1 - root.compactReveal)
+  readonly property bool sidebarDocked: root.sidebarEffective
+  readonly property bool previewDocked: root.previewRequested
+    && !root.compactLayout
+  property bool sidebarOverlayOpen: false
+  property bool _overlayHoverBlocked: false
+  property bool _leftEdgeHovered: false
+  property bool _leftPanelHovered: false
+  readonly property bool _overlayInputBlocked: root.modalActive
+    || root.settingsOpen || root.diagnosticsOpen || root.networkDialogOpen
+    || root.menuOpen || root._dragActive || root._rubberActive
+    || root._splitRubberActive || root.renamingPath !== ""
+  // The preview has no compact overlay. Only the left sidebar can be revealed
+  // transiently; its translation and the docked file view share the compact
+  // progress above.
+  property real sidebarOverlayReveal: root.sidebarOverlayOpen ? 1 : 0
+  // The one live answer for how far the sidebar sits outside the body: zero
+  // while docked, the full width while compact and closed, and zero again
+  // while the hover overlay is open. Driven by the one presence value, so the
+  // panel's right edge sits exactly on the file view's left edge on every
+  // frame of a dock, an undock or a compact resize.
+  readonly property real sidebarSlideOffset: (root.sidebarWidth
+    - root.sidebarPresence) * (1 - root.sidebarOverlayReveal)
+  Behavior on sidebarOverlayReveal {
+    enabled: MotionPolicy.enabled
+    NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
+  }
+  onCompactLayoutChanged: root.sidebarOverlayOpen = false
+  onMenuOpenChanged: {
+    if (root.menuOpen) {
+      // A menu opened from the edge cancels activation; the pointer has to
+      // leave the trigger and come back before the overlay can arm again.
+      root._overlayHoverBlocked = true
+      root.sidebarOverlayOpen = false
+    } else if (!root._leftEdgeHovered) {
+      root._overlayHoverBlocked = false
+    }
+  }
+
+  function _reconcileOverlayHover() {
+    if (root.sidebarOverlayOpen && !root._leftEdgeHovered
+        && !root._leftPanelHovered) root.sidebarOverlayOpen = false
+    if (!root._leftEdgeHovered && !root.menuOpen)
+      root._overlayHoverBlocked = false
+  }
+
+  // The edge dwell is interaction scheduling, not an animation clock: the
+  // reveal itself runs on the panel's shared presence Behavior above.
+  property Timer sidebarOverlayTimer: Timer {
+    interval: 500
+    repeat: false
+    running: root.compactLayout && root.sidebarRequested
+      && root._leftEdgeHovered && !root._overlayInputBlocked
+      && !root._overlayHoverBlocked && !root.sidebarOverlayOpen
+    onTriggered: root.sidebarOverlayOpen = true
+  }
+
+  // Split view divides the whole file view into two real panes. The default
+  // width is exactly half of the available file-view area; a width saved by
+  // dragging the divider takes over until the user resets it. The left pane
+  // shrinks by the same animated width, so neither pane is an overlay.
+  readonly property real fileViewWidth: Math.max(1,
+    content.width - root.sidebarLayoutWidth - root.previewLayoutWidth)
+  readonly property real splitAutoWidth: Math.max(200, Math.floor(root.fileViewWidth / 2))
+  readonly property real splitPaneWidth: {
+    const saved = Number(root.prefs.splitWidth)
+    const maximum = Math.max(200, root.fileViewWidth - 200)
+    const requested = Number.isFinite(saved) && saved > 0 ? saved : root.splitAutoWidth
+    // A width that no longer fits the window falls back to the 50/50 default
+    // instead of leaving the other pane unusably narrow.
+    return requested >= 200 && requested <= maximum ? requested : root.splitAutoWidth
+  }
+  readonly property real splitActiveWidth: root._splitDragWidth > 0
+    ? root._splitDragWidth : root.splitPaneWidth
+  readonly property real splitVisibleWidth: root.splitReveal * root.splitActiveWidth
+  readonly property real mainPaneWidth: Math.max(1, root.fileViewWidth - root.splitVisibleWidth)
+  property real splitReveal: root.splitOpen ? 1 : 0
+  Behavior on splitReveal {
+    enabled: MotionPolicy.enabled
+    NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
+  }
+  // A view-mode switch takes one frame: the incoming listing, its column
+  // headers and the dependent geometry all land in their final state together,
+  // on the first switch and every later one.
+  // Search is a details result set regardless of the pane's chosen view. The
+  // effective mode switches for as long as search is open, and the configured
+  // view returns when it closes, so invoking search from Icons or List never
+  // hides the parent-path column its results depend on.
+  // Search is a details result set. Filter is a query over the folder's own
+  // entries, so it keeps whichever view the user chose.
+  readonly property string mainViewMode: root.searchOpen
+    && root.queryMode === "search" ? "details" : root.prefs.view
+  property real mainTabsReveal: root.tabsShown && root.tabs.length > 1 ? 1 : 0
+  Behavior on mainTabsReveal {
+    enabled: MotionPolicy.enabled
+    NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
+  }
+  readonly property string splitBaseViewMode: ["icons", "list", "details"]
+    .includes(String(root.prefs.splitView)) ? String(root.prefs.splitView) : root.prefs.view
+  readonly property string splitViewMode: root.splitSearchOpen
+    && root.splitQueryMode === "search" ? "details" : root.splitBaseViewMode
+  readonly property string splitSortKey: ["name", "size", "modified", "type"]
+    .includes(String(root.prefs.splitSortKey)) ? String(root.prefs.splitSortKey) : root.prefs.sortKey
+  readonly property bool splitSortDescending: root.prefs.splitSortKey === undefined
+    ? root.prefs.sortDescending === true : root.prefs.splitSortDescending === true
+  // Zoom is split into an immediate display step and a deferred preference
+  // write. The adjustment is relative to the stored value, so one wheel burst
+  // relayouts now and stores exactly one preference at its end.
+  property int _zoomDisplayAdjust: 0
+  property int _splitZoomDisplayAdjust: 0
+  property real _zoomWheelAccumulator: 0
+  readonly property int splitZoom: Math.max(-3, Math.min(6,
+    (Number.isFinite(Number(root.prefs.splitZoom))
+      ? Number(root.prefs.splitZoom) : Number(root.prefs.zoom) || 0)
+    + root._splitZoomDisplayAdjust))
+  readonly property bool splitDetailsActive: root.splitViewMode === "details"
+  readonly property bool splitListActive: root.splitViewMode === "list"
+  readonly property string focusViewMode: root.splitFocused ? root.splitViewMode : root.mainViewMode
+  readonly property string focusSortKey: root.splitFocused ? root.splitSortKey : root.prefs.sortKey
+  readonly property bool splitShowHidden: root.prefs.splitShowHidden === undefined
+    ? root.prefs.showHidden === true : root.prefs.splitShowHidden === true
+  readonly property bool focusShowHidden: root.splitFocused
+    ? root.splitShowHidden : root.prefs.showHidden === true
+  property bool showHiddenDevices: false
+  property var _deviceRevealKeys: ({})
+  property var _deviceRemoveKeys: ({})
+  property var hiddenDeviceKeys: Array.isArray(root.prefs.hiddenDevices)
+    ? root.prefs.hiddenDevices : []
+  readonly property bool modalActive: root.promptReveal > 0.001
+    || root.networkDialogReveal > 0.001 || root.bookmarkEditReveal > 0.001
+    || root.menuOpen || root.settingsOpen || root.diagnosticsOpen || archiveDialog.visible
+    || openWithPicker.visible || root.printDialog?.visible === true
+    || root.bulkRename?.opened === true
+  property string _deviceBusyKey: ""
+  // Root browsing is a per-tab state. The active tab owns these values; tabs
+  // store their own rootPath so a normal tab and a root tab can live side by
+  // side without leaking elevation into each other.
+  property string _rootBrowsePath: ""
+  property string _rootBrowseTarget: ""
+  property bool _rootBrowseBusy: false
+  property string _splitRootBrowsePath: ""
+  property string _splitRootBrowseTarget: ""
+  property bool _splitRootBrowseBusy: false
+  property string _pendingSelect: ""
+  property bool _firstLoad: true
+  property int _loadGen: 0
+  property int _openPathGen: 0
+  property string _remotePathProbe: ""
+  property int _propertiesGen: 0
+  property bool loading: false
+  property string loadError: ""
+  property int _hoverPathIndex: -1
+
+  // ------------------------------------------------------------- directory
+  readonly property var prefs: FileManagerApp.prefs
+  property var baseEntries: []
+  property var searchEntries: []
+  property var rows: []
+  // The views read this incremental model, while the rest of the window keeps
+  // using the plain `rows` array. A streamed batch inserts only its new rows;
+  // `model: rows.length` would reset the integer model and rebuild every
+  // delegate (and reload every icon) on each batch.
+  property ListModel viewModel: ListModel {}
+  property ListModel splitViewModel: ListModel {}
+  property var _viewModelRows: []
+  property var _splitViewModelRows: []
+  property var _outputFades: []
+  readonly property real _stagedInkOpacity: 0.5
+  property string _renderedSplitOrder: ""
+  property string dirOwner: ""
+  property bool dirWritable: false
+  property real freeBytes: -1
+  component ListingPage: QtObject {
+    property string cursor: ""
+    property string snapshot: ""
+    property bool loading: false
+    property bool truncated: false
+
+    function adopt(result) {
+      cursor = result?.hasMore === true ? String(result.cursor ?? "") : ""
+      snapshot = String(result?.snapshot ?? "")
+      truncated = result?.truncated === true
+      loading = false
+    }
+  }
+  readonly property ListingPage _page: ListingPage {}
+  readonly property ListingPage _splitPage: ListingPage {}
+  property bool _placesPending: false
+  property bool _placesAgain: false
+  property bool _placesLoaded: false
+  property var places: FileManagerApp.places
+  property var devices: FileManagerApp.devices
+
+  // ------------------------------------------------------------- selection
+  property var selectedPaths: []
+  // Lossless selection identity, parallel to selectedPaths. A local entry's
+  // key is its pathKey; two names that display identically therefore remain
+  // two selectable and separately actionable rows. Paths stay for navigation
+  // and display; mutations read the keys.
+  property var selectedKeys: []
+  // A caller may set selectedPaths directly (a probe, a restored tab, a
+  // rubber band before keys exist). Rebuild the parallel keys from the rows so
+  // the two arrays never disagree about what is selected.
+  onSelectedPathsChanged: {
+    // Internal selection writers assign the keys as well. Only fill keys for
+    // an external path-only assignment, and never guess when the display text
+    // is shared by more than one current row.
+    const current = root.selectedKeys
+    let consistent = current.length === root.selectedPaths.length
+    for (let i = 0; consistent && i < current.length; i++) {
+      if (String(current[i]) !== String(root.selectedPaths[i])
+          && root._knownPaths[String(current[i])] !== root.selectedPaths[i])
+        consistent = false
+    }
+    if (consistent && current.length > 0) return
+    const keys = root._keysForPaths(root.selectedPaths, root.rows)
+    root.selectedKeys = keys
+    if (root.selectedKey === "" && keys.length > 0)
+      root.selectedKey = keys[keys.length - 1]
+  }
+  property string selectedPath: ""
+  property string selectedKey: ""
+  property var _knownPaths: Object.create(null)
+  // Exact canonical path -> the one key that owns it. A path with two keys,
+  // or a lossy U+FFFD display string, is deliberately absent.
+  property var _knownPathKeys: Object.create(null)
+  property int anchorIndex: -1
+  property string anchorPath: ""
+  property string _selectionInfoPath: ""
+  property string _selectionInfoKey: ""
+  property int _selectionInfoGen: 0
+  property int _selectionChildCount: -1
+  readonly property var _selectedLookup: {
+    const map = Object.create(null)
+    for (let i = 0; i < root.selectedKeys.length; i++)
+      map[root.selectedKeys[i]] = true
+    return map
+  }
+  function _rowIdentity(row) {
+    return String(row?.key ?? row?.pathKey ?? row?.path ?? "")
+  }
+  function _keysForPaths(paths, rows) {
+    if (!paths.length) return []
+    // Resolve a path-only selection in a single pass over this pane. A
+    // display collision stays unkeyed, so it can never choose one inode.
+    const wanted = Object.create(null)
+    for (const path of paths) wanted[path] = null
+    for (const row of rows) {
+      const current = wanted[row.path]
+      if (current !== undefined)
+        wanted[row.path] = current === null ? root._rowIdentity(row) : row.path
+    }
+    return paths.map(path => wanted[path] ?? String(path))
+  }
+  function _rememberRows(rows) {
+    if (!Array.isArray(rows)) return
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i]
+      if (!row) continue
+      const key = String(row.pathKey ?? row.path ?? "")
+      if (key === "") continue
+      row.key = key
+      const path = String(row.path ?? "")
+      if (root._knownPaths[key] === undefined) root._knownPaths[key] = path
+      // A canonical UTF-8 path is an exact current row string, not a lossy
+      // display guess. Keep it only while one key owns it; a display string
+      // containing U+FFFD is never used to invent an identity.
+      if (path !== "" && path.indexOf("\uFFFD") < 0
+          && root._knownPathKeys[path] === undefined)
+        root._knownPathKeys[path] = key
+      else if (root._knownPathKeys[path] !== undefined
+               && root._knownPathKeys[path] !== key)
+        delete root._knownPathKeys[path]
+    }
+  }
+  function _pruneKnownPaths() {
+    const keep = Object.create(null)
+    const addRows = rows => {
+      for (let i = 0; i < rows.length; i++) {
+        const key = String(rows[i]?.pathKey ?? "")
+        if (key !== "") keep[key] = true
+      }
+    }
+    addRows(root.rows)
+    addRows(root.splitRows)
+    const addKeys = keys => {
+      for (let i = 0; i < keys.length; i++) keep[String(keys[i])] = true
+    }
+    addKeys(root.selectedKeys)
+    addKeys(root.splitSelectedKeys)
+    addKeys(root.clipboardKeys)
+    for (const tab of root.tabs) addKeys(tab?.selectedKeys ?? [])
+    for (const tab of root.splitTabs) addKeys(tab?.selectedKeys ?? [])
+    const next = Object.create(null)
+    const nextByPath = Object.create(null)
+    for (const key in keep) {
+      if (root._knownPaths[key] !== undefined) {
+        next[key] = root._knownPaths[key]
+        const path = String(next[key])
+        if (path !== "" && path.indexOf("\uFFFD") < 0
+            && nextByPath[path] === undefined)
+          nextByPath[path] = key
+        else if (nextByPath[path] !== undefined)
+          delete nextByPath[path]
+      }
+    }
+    root._knownPaths = next
+    root._knownPathKeys = nextByPath
+  }
+  function _identityArg(row) {
+    if (row === null || row === undefined) return ""
+    const key = String(row.pathKey ?? row.key ?? "")
+    const path = String(row.path ?? "")
+    if (key === "" || key === path) return path
+    const arg = { path: path, pathKey: key }
+    if (String(row.mime ?? "") !== "") arg.mime = String(row.mime)
+    return arg
+  }
+  function _identitySignature(values) {
+    return values.map(value => typeof value === "object"
+      ? "k:" + String(value?.pathKey ?? "")
+      : "p:" + String(value ?? "")).join("\n")
+  }
+  function _pathForIdentity(identity) {
+    // A remote URI or an unkeyed path already is its display identity.
+    return root._knownPaths[identity] ?? String(identity ?? "")
+  }
+  // Cut entries stay visible but wait half-erased until Paste or a new
+  // clipboard write, so the cut is legible without a toast.
+  readonly property var _cutLookup: {
+    const map = Object.create(null)
+    if (root.clipboardCut === true) {
+      for (let i = 0; i < root.clipboardKeys.length; i++)
+        map[String(root.clipboardKeys[i])] = true
+    }
+    return map
+  }
+  readonly property var selectedRow: {
+    const wanted = String(root.selectedKey ?? "")
+    if (wanted !== "") {
+      for (let i = 0; i < root.rows.length; i++) {
+        if (root._rowIdentity(root.rows[i]) === wanted) return root.rows[i]
+      }
+    }
+    return null
+  }
+  readonly property var _selectedRows: {
+    const out = []
+    if (!root.selectedKeys.length) return out
+    for (let i = 0; i < root.rows.length; i++) {
+      if (root._selectedLookup[root._rowIdentity(root.rows[i])] === true) out.push(root.rows[i])
+    }
+    return out
+  }
+  readonly property var _splitSelectedLookup: {
+    const map = Object.create(null)
+    for (let i = 0; i < root.splitSelectedKeys.length; i++)
+      map[root.splitSelectedKeys[i]] = true
+    return map
+  }
+  readonly property var splitSelectedRows: {
+    const out = []
+    if (!root.splitSelectedKeys.length) return out
+    for (let i = 0; i < root.splitRows.length; i++) {
+      if (root._splitSelectedLookup[root._rowIdentity(root.splitRows[i])] === true)
+        out.push(root.splitRows[i])
+    }
+    return out
+  }
+
+  // Navigation, selection feedback, preview and the footer all read one pane
+  // at a time. The main pane owns the existing state; the split pane mirrors
+  // its shape, and these helpers keep the presentation from caring which one
+  // currently has focus.
+  readonly property var focusRows: root.splitFocused ? root.splitRows : root.rows
+  // One reactive answer to "is there anything to empty". Inside the Trash
+  // the live listing owns it; elsewhere the app inventory does, and both
+  // follow every trash mutation. Every clear action reads this, so nothing
+  // can offer an empty operation or need a "already empty" notice.
+  readonly property bool trashHasItems: root.trashOpen
+    ? root.baseEntries.length > 0 : FileManagerApp.trashEmpty !== true
+  readonly property var _pendingRows: root.trashOpen || root.searchOpen ? []
+    : root._stagedRows(root.dir, root.prefs.showHidden === true, false)
+  readonly property var _splitPendingRows: !root.splitOpen || root.splitSearchOpen ? []
+    : root._stagedRows(root.splitDir, root.splitShowHidden, true)
+  on_PendingRowsChanged: root._syncRows()
+  on_SplitPendingRowsChanged: root._syncSplitRows()
+  readonly property string focusDir: root.splitFocused ? root.splitDir : root.dir
+  readonly property var focusSelectedPaths: root.splitFocused
+    ? root.splitSelectedPaths : root.selectedPaths
+  readonly property var focusSelectedKeys: root.splitFocused
+    ? root.splitSelectedKeys : root.selectedKeys
+  readonly property string focusSelectedPath: root.splitFocused
+    ? root.splitSelectedPath : root.selectedPath
+  readonly property string focusSelectedKey: root.splitFocused
+    ? root.splitSelectedKey : root.selectedKey
+  readonly property var focusSelectedRows: root.splitFocused
+    ? root.splitSelectedRows : root._selectedRows
+  readonly property string _selectedFolderPath: root.focusSelectedRows.length === 1
+    && root.focusSelectedRows[0].isDir === true ? root.focusSelectedRows[0].path : ""
+  on_SelectedFolderPathChanged: root._refreshSelectionInfo()
+  readonly property var focusSelectedRow: {
+    const wanted = String(root.focusSelectedKey ?? "")
+    if (wanted !== "") {
+      for (let i = 0; i < root.focusRows.length; i++) {
+        if (root._rowIdentity(root.focusRows[i]) === wanted) return root.focusRows[i]
+      }
+    }
+    return root._rowForPathIn(root.focusRows, root.focusSelectedPath)
+  }
+  readonly property int focusSelectedCount:
+    Math.max(root.focusSelectedKeys.length, root.focusSelectedPaths.length)
+  readonly property bool focusTrashOpen: !root.splitFocused && root.trashOpen
+  readonly property bool focusSearchOpen: root.splitFocused
+    ? root.splitSearchOpen : root.searchOpen
+  readonly property string focusQueryMode: root.splitFocused
+    ? root.splitQueryMode : root.queryMode
+  readonly property bool focusFiltering: root.focusSearchOpen
+    && root.focusQueryMode === "filter"
+  readonly property bool focusSearching: root.splitFocused
+    ? root.splitSearching : root.searching
+  readonly property bool focusListingPending: root.focusRows.length === 0
+    && (root.splitFocused ? root.splitLoading : root.loading || root._firstLoad)
+    && (root.splitFocused ? root.splitError : root.loadError) === ""
+  readonly property var focusStats: {
+    let folders = 0
+    let files = 0
+    let bytes = 0
+    const pending = root.splitFocused ? root._splitPendingRows : root._pendingRows
+    const rows = pending.length > 0 ? root.focusRows.concat(pending) : root.focusRows
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].isDir === true) folders++
+      else {
+        files++
+        bytes += Number(rows[i].size) || 0
+      }
+    }
+    return { folders: folders, files: files, bytes: bytes }
+  }
+  readonly property string focusDirOwner: root.splitFocused
+    ? root.splitDirOwner : root.dirOwner
+  readonly property real focusFreeBytes: root.splitFocused
+    ? root.splitFreeBytes : root.freeBytes
+
+  function _selectionIdentities(split) {
+    const keys = split ? root.splitSelectedKeys : root.selectedKeys
+    return Array.isArray(keys) ? keys.slice() : []
+  }
+
+  function _rowForPathIn(rows, path) {
+    const wanted = String(path ?? "")
+    if (wanted === "") return null
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].path === wanted) return rows[i]
+    }
+    return null
+  }
+
+  // -------------------------------------------------------------- clipboard
+  property var clipboardPaths: []
+  property var clipboardKeys: []
+  onClipboardPathsChanged: {
+    // Clipboard writers may assign paths alone (the system-clipboard handoff
+    // and probes do). Fill keys only from an exact current row; a display
+    // string with no unique row stays a plain path for the backend to reject.
+    let consistent = root.clipboardKeys.length === root.clipboardPaths.length
+    for (let i = 0; consistent && i < root.clipboardKeys.length; i++) {
+      if (String(root.clipboardKeys[i]) !== String(root.clipboardPaths[i])
+          && root._knownPaths[String(root.clipboardKeys[i])] !== root.clipboardPaths[i])
+        consistent = false
+    }
+    if (consistent && root.clipboardKeys.length > 0) return
+    root.clipboardKeys = root._keysForPaths(root.clipboardPaths, root.rows)
+  }
+  property bool clipboardCut: false
+  // Targets of the last transfer, selected once the destination lists them.
+  property var _transferSelectPaths: []
+  property string _transferSelectDir: ""
+  property int _transferSelectTries: 0
+  property Timer _transferSelectTimer: Timer {
+    interval: 60
+    repeat: true
+    onTriggered: root._settleTransferSelection()
+  }
+  property var _fileConflict: null
+  readonly property bool canPaste:
+    root.clipboardPaths.length > 0 || root.clipboardKeys.length > 0
+  readonly property bool canCreateHere: !root.trashOpen && root.dir !== ""
+    && (root.rootBrowseActive || root.dirWritable)
+
+  // ------------------------------------------------------------------ search
+  // `searchOpen` means "a query bar owns this pane", not "searching the
+  // filesystem". `queryMode` is the single mode state: search dispatches a
+  // backend walk, filter applies to the folder rows already in memory.
+  property bool searchOpen: false
+  property string queryMode: "search"
+  property string searchQuery: ""
+  property bool searching: false
+  property bool searchTruncated: false
+  property int _searchGen: 0
+  // One progress value drives the path bar's search takeover: the field slides
+  // in as the breadcrumbs slide out. An interrupted open or close therefore
+  // reverses from the current frame instead of running two competing tweens.
+  property real searchReveal: root.searchOpen ? 1 : 0
+  Behavior on searchReveal {
+    enabled: MotionPolicy.enabled
+    NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
+  }
+  property real splitSearchReveal: root.splitSearchOpen ? 1 : 0
+  Behavior on splitSearchReveal {
+    enabled: MotionPolicy.enabled
+    NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
+  }
+  property bool splitSearchOpen: false
+  property string splitQueryMode: "search"
+  property string splitSearchQuery: ""
+  property var splitSearchEntries: []
+  property bool splitSearching: false
+  property bool splitSearchTruncated: false
+  property int _splitSearchGen: 0
+
+  // ------------------------------------------------------------------- paths
+  // The path bar's mode glyph enters and leaves with the bar. The crumbs bind
+  // their inset to this live progress, so the text follows the icon's actual
+  // geometry instead of a second tween guessing when it has landed.
+  readonly property bool pathModeIconShown: root.trashOpen
+    || root._isRemoteUri(root.dir)
+  property real pathModeReveal: root.pathModeIconShown ? 1 : 0
+  Behavior on pathModeReveal {
+    enabled: MotionPolicy.enabled
+    NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
+  }
+  property bool pathEditing: false
+  property string pathDraft: ""
+  property string pathPane: "main"
+
+  // ------------------------------------------------------------------- menus
+  property bool menuOpen: false
+  property var _menuEntries: []
+  property var _menuTarget: null
+  property bool _extractHereAllowed: false
+  on_MenuTargetChanged: root._extractHereAllowed = false
+
+  // Keep the row alive while the destination check completes so the result
+  // can enable it without resetting the pointer's cascade.
+  readonly property QtObject _extractHereEntry: QtObject {
+    readonly property string label: "Extract here"
+    readonly property string icon: "package-open"
+    readonly property string payload: "archiveExtractHere"
+    readonly property bool enabled: root._extractHereAllowed && !FileManagerBackend.archiveBusy
+  }
+
+  // --------------------------------------------------------------- networks
+  property bool networkAvailable: false
+  // Assigned only once the reply's rows are in place: a loaded-but-empty
+  // signal before them would claim "No known networks" for a frame.
+  property bool networkLoaded: false
+  property bool _networksPending: false
+  property bool _networksAgain: false
+  property string _networkBusyKey: ""
+  property var networkConnected: []
+  property var networkDiscovered: []
+  property var networkSchemes: []
+  property bool networkDialogOpen: false
+  property real networkDialogReveal: 0
+  property string networkDialogMode: "add"
+  property string networkDialogError: ""
+  property string networkDraftId: ""
+  property string networkDraftLabel: ""
+  property string networkDraftUri: ""
+  property string networkDraftUsername: ""
+  property string networkDraftPassword: ""
+  property string _networkAuthPane: "main"
+  property bool bookmarkEditOpen: false
+  property real bookmarkEditReveal: 0
+  property string _bookmarkEditFrom: ""
+  property string bookmarkEditPath: ""
+  property string bookmarkEditLabel: ""
+  property string bookmarkEditError: ""
+  property int _networkExampleIndex: 0
+  // Capacity is reported per mounted URI, never inferred. A missing entry
+  // leaves the row at its normal height without a meter.
+  property var _networkUsage: ({})
+  property bool _networkUsagePending: false
+  property string _networkUsageSignature: ""
+
+  function _networkUsageFor(row) {
+    if (row === null || row === undefined || row.mounted !== true) return null
+    return root._networkUsage[root._networkUriKey(row.uri)] ?? null
+  }
+
+  function _networkUsageRatio(row) {
+    const usage = root._networkUsageFor(row)
+    if (usage === null) return -1
+    const total = Number(usage.totalBytes)
+    const free = Number(usage.freeBytes)
+    if (!(total > 0) || !(free >= 0) || free > total) return -1
+    return (total - free) / total
+  }
+
+  // One batched query per mounted set. Unmounted rows are not probed: GVfs
+  // would have to start the backend just to answer a capacity question. The
+  // set includes portable transports (MTP/PTP/AFC): they are mounted volumes
+  // too, presented by the removable-disk section rather than the network one.
+  function _refreshNetworkUsage() {
+    if (root._networkUsagePending) return
+    const uris = []
+    const mounted = {}
+    const rows = root.allNetworkRows
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].mounted !== true) continue
+      const key = root._networkUriKey(rows[i].uri)
+      if (key === "" || mounted[key] === true) continue
+      mounted[key] = true
+      uris.push(String(rows[i].uri))
+    }
+    // The poll repeats every few seconds; only a changed mounted set asks the
+    // backend again, so an idle sidebar does no filesystem queries.
+    const signature = uris.join("\n")
+    if (signature === root._networkUsageSignature) return
+    root._networkUsageSignature = signature
+    if (uris.length === 0) {
+      if (Object.keys(root._networkUsage).length > 0) root._networkUsage = ({})
+      return
+    }
+    root._networkUsagePending = true
+    root._request("networkUsage", { uris: uris }, result => {
+      root._networkUsagePending = false
+      const next = {}
+      const usage = Array.isArray(result.usage) ? result.usage : []
+      for (const item of usage) {
+        const key = root._networkUriKey(item.uri)
+        if (key !== "") next[key] = item
+      }
+      root._networkUsage = next
+    }, () => {
+      root._networkUsagePending = false
+      root._networkUsage = ({})
+    })
+  }
+
+  onNetworkRowsChanged: Qt.callLater(root._refreshNetworkUsage)
+
+  readonly property bool networkEmpty: root.networkLoaded
+    && root.networkRows.length === 0
+  // The section keeps its informational row on screen from the first frame:
+  // while the inventory is being read it says so, and only a loaded empty
+  // reply turns it into "No known networks". A blank gap that later grows a
+  // row is the startup flicker; this way there is no empty frame at all.
+  readonly property bool networkNoticeVisible: root.networkRows.length === 0
+  readonly property string networkNoticeLabel: root.networkLoaded
+    ? "No known networks" : "Reading networks..."
+
+  // Every live/pinned network row, including portable MTP/PTP/AFC devices.
+  // The section viewers below partition this one authoritative list instead of
+  // growing separate device models.
+  readonly property var allNetworkRows: {
+    const saved = Array.isArray(root.prefs.networks) ? root.prefs.networks : []
+    const connected = Array.isArray(root.networkConnected) ? root.networkConnected : []
+    const available = connected.concat(root.networkDiscovered)
+    const live = {}
+    for (const item of available) {
+      const key = root._networkUriKey(item.uri)
+      if (live[key] === undefined) live[key] = item
+    }
+    const out = []
+    const seen = {}
+    for (let i = 0; i < saved.length; i++) {
+      const item = saved[i]
+      const key = root._networkUriKey(item.uri)
+      if (key === "" || seen[key] === true) continue
+      seen[key] = true
+      const current = live[key]
+      out.push(Object.assign({}, current ?? {}, item, {
+        label: String(item.label ?? "") !== ""
+          ? String(item.label) : root._locationName(item.uri),
+        uri: String(item.uri ?? ""),
+        path: String(item.uri ?? ""),
+        // The live row owns the device identity: a saved share stays a link,
+        // a mounted phone keeps the phone glyph its USB metadata gave it.
+        icon: String(current?.icon ?? "file-network"),
+        smartphone: current?.smartphone === true,
+        pinned: true,
+        mounted: current?.mounted === true,
+        network: true
+      }))
+    }
+    for (const item of available) {
+      const key = root._networkUriKey(item.uri)
+      if (key === "" || seen[key] === true) continue
+      seen[key] = true
+      out.push(Object.assign({}, item, {
+        label: String(item.label ?? "") !== ""
+          ? String(item.label) : root._locationName(item.uri),
+        path: String(item.uri ?? item.path ?? ""),
+        icon: String(item.icon ?? "file-network"),
+        smartphone: item.smartphone === true,
+        pinned: false,
+        mounted: item.mounted === true,
+        network: true
+      }))
+    }
+    return out
+  }
+
+  // A portable device is a mounted volume whose transport is a media/device
+  // protocol, not a network service. Classification comes from the backend's
+  // protocol facts; the label is never consulted.
+  function _portableRow(row) {
+    if (!row) return false
+    if (row.smartphone === true) return true
+    if (String(row.icon ?? "") === "camera") return true
+    return ["mtp", "ptp", "gphoto2", "afc"].includes(String(row.scheme ?? "").toLowerCase())
+  }
+
+  readonly property var networkRows:
+    root.allNetworkRows.filter(row => !root._portableRow(row))
+  // Portable network rows are presented in REMOVABLE DISKS. They keep their
+  // URI, mount state and network actions; only their section changes.
+  readonly property var portableDevices:
+    root.allNetworkRows.filter(row => root._portableRow(row)).map(row =>
+      Object.assign({}, row, { removable: true, portable: true,
+        path: String(row.uri ?? row.path ?? ""), device: String(row.uri ?? "") }))
+
+  // ------------------------------------------------------------------ prompt
+  property bool promptOpen: false
+  property var prompt: ({})
+  property var closePrompt: null
+  property Item _closePromptFocus: null
+  readonly property bool displayPromptOpen: root.promptOpen || root.closePrompt !== null
+  readonly property var displayPrompt: root.closePrompt ?? root.prompt
+  property string promptValue: ""
+  property var _unlockDevice: null
+  property real promptReveal: 0
+
+  // ---------------------------------------------------------------- settings
+  property bool settingsOpen: false
+  property real settingsReveal: 0
+  property string settingsStartupPath: ""
+  property bool diagnosticsOpen: false
+  property real diagnosticsReveal: 0
+  property bool diagnosticsLoading: false
+  property bool diagnosticsLoaded: false
+  property bool _diagnosticsPending: false
+  property var diagnosticsDaemons: []
+  property var diagnosticsGroups: []
+  property var diagnosticsSummary: ({})
+  property int diagnosticsRevision: 0
+  property real thumbnailCacheBytes: -1
+  property bool thumbnailCacheBusy: false
+  property int _startupPickerId: 0
+  property Connections _startupPickerLink: Connections {
+    target: FilePicker
+    function onAccepted(id, paths) {
+      if (id !== root._startupPickerId) return
+      root._startupPickerId = 0
+      if (!root.settingsOpen) return
+      const folder = String(paths && paths.length > 0 ? paths[0] : "")
+      if (folder === "") return
+      root.settingsStartupPath = folder
+      FileManagerApp.setPref("startupPath", folder)
+      FileManagerApp.setPref("startupMode", "path")
+    }
+    function onDismissed(id) {
+      if (id === root._startupPickerId) root._startupPickerId = 0
+    }
+  }
+
+  Behavior on settingsReveal {
+    enabled: MotionPolicy.enabled
+    NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+  }
+
+  Behavior on diagnosticsReveal {
+    enabled: MotionPolicy.enabled
+    NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+  }
+
+  onSettingsOpenChanged: {
+    root.settingsReveal = root.settingsOpen ? 1 : 0
+    if (!root.settingsOpen) root._endDialog("settings")
+  }
+  onDiagnosticsOpenChanged: root.diagnosticsReveal = root.diagnosticsOpen ? 1 : 0
+
+  Behavior on promptReveal {
+    enabled: MotionPolicy.enabled
+    NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+  }
+
+  onDisplayPromptOpenChanged: {
+    root.promptReveal = root.displayPromptOpen ? 1 : 0
+    if (root.displayPromptOpen) root._beginDialog("prompt")
+    else root._endDialog("prompt")
+  }
+
+  Behavior on networkDialogReveal {
+    enabled: MotionPolicy.enabled
+    NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+  }
+
+  onNetworkDialogOpenChanged: {
+    root.networkDialogReveal = root.networkDialogOpen ? 1 : 0
+    if (!root.networkDialogOpen) root._endDialog("network")
+  }
+
+  Behavior on bookmarkEditReveal {
+    enabled: MotionPolicy.enabled
+    NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+  }
+
+  onBookmarkEditOpenChanged: {
+    root.bookmarkEditReveal = root.bookmarkEditOpen ? 1 : 0
+    if (!root.bookmarkEditOpen) root._endDialog("bookmark")
+  }
+
+  // --------------------------------------------------------------- operation
+  readonly property var fileTask: FileManagerBackend.fileTask
+  readonly property var archiveTask: FileManagerBackend.archiveTask
+  readonly property bool operationBusy: root.fileTask?.running === true
+  readonly property string operationKind: root.fileTask?.kind ?? ""
+  readonly property string operationLabel: root._operationTitle(root.fileTask)
+  readonly property string operationSummary: root._operationSummary(root.fileTask)
+  property string _recentMountDevice: ""
+
+  // ------------------------------------------------------------------ history
+  // Undo/redo is session-scoped. Entries are plain records so the stack never
+  // holds a live delegate or a backend reply object across a reload.
+  property var _undoStack: []
+  property var _redoStack: []
+  property bool _historyBusy: false
+  readonly property int _historyLimit: 50
+
+  function _appendUndo(entry) {
+    if (!entry) return
+    const stack = root._undoStack.slice()
+    stack.push(entry)
+    while (stack.length > root._historyLimit) stack.shift()
+    root._undoStack = stack
+  }
+
+  function _pushUndo(entry) {
+    root._appendUndo(entry)
+    root._redoStack = []
+  }
+
+  function _pushRedo(entry) {
+    if (!entry) return
+    const stack = root._redoStack.slice()
+    stack.push(entry)
+    while (stack.length > root._historyLimit) stack.shift()
+    root._redoStack = stack
+  }
+
+  function _historyPathEligible(path) {
+    const text = String(path ?? "")
+    return text !== "" && !root._isRemoteUri(text)
+      && root._rootOwnerForPath(text) === ""
+  }
+
+  // ---------------------------------------------------------- bulk rename
+  // The toolbar opens for a local folder with no selection, or for a
+  // homogeneous selection of files or folders. The context menu is stricter:
+  // it only appears for a multiple, homogeneous selection. A mixed selection
+  // has no single Files/Folders scope, so it is refused rather than guessed.
+  readonly property var bulkRename: bulkRenameLoader.item
+  function _bulkRenameAllowed(pane, requireMultiple) {
+    const split = pane === "split"
+    if (root.trashOpen) return false
+    if (split ? root.splitRootBrowseActive : root.rootBrowseActive) return false
+    if (split ? root.splitSearchOpen : root.searchOpen) return false
+    const dir = split ? root.splitDir : root.dir
+    if (root._isRemoteUri(dir)) return false
+    // The listing's writable bit is produced by the backend's effective
+    // access check (credentials, ACLs, mount flags, immutable inode), not by
+    // ownership or mode arithmetic in QML.
+    if (split ? !root.splitDirWritable : !root.dirWritable) return false
+    const rows = split ? root.splitSelectedRows : root._selectedRows
+    if (rows.length === 0) return requireMultiple !== true
+    if (requireMultiple === true && rows.length < 2) return false
+    let files = 0
+    let folders = 0
+    let writable = 0
+    for (const row of rows) {
+      if (!row || row.broken === true || row.kind === "device") return false
+      const path = String(row.path ?? "")
+      if (path.charAt(0) !== "/") return false
+      const slash = path.lastIndexOf("/")
+      if ((slash <= 0 ? "/" : path.slice(0, slash)) !== dir) return false
+      if (String(row.pathKey ?? "") === "") return false
+      if (row.writable !== false) writable++
+      if (row.isDir === true) folders++
+      else files++
+    }
+    if (files > 0 && folders > 0) return false
+    // An entirely inaccessible selection has no batch to offer. A partial
+    // selection still opens; the backend auto-excludes the inaccessible rows.
+    if (writable === 0) return false
+    return true
+  }
+  readonly property bool bulkRenameEligible: root.dir !== ""
+    && root._bulkRenameAllowed(root.splitFocused && root.splitOpen ? "split" : "main", false)
+  // Keep the toolbar action present for a selected batch even when the batch
+  // or its directory is ineligible: the disabled state explains why the action
+  // cannot run instead of making the control vanish without a trace.
+  readonly property bool bulkRenameSurface: root.focusSelectedCount > 0
+    && root.dir !== "" && !root.trashOpen && !root.rootBrowseActive
+    && !root.searchOpen && !root._isRemoteUri(root.dir)
+
+  function _bulkRenameOpen(pane) {
+    const split = pane === "split" || (pane === undefined && root.splitFocused && root.splitOpen)
+    if (!root._bulkRenameAllowed(split ? "split" : "main", false)) {
+      root._showNotice("Bulk rename needs a local folder or a selection of files or folders", true)
+      return false
+    }
+    const rows = split ? root.splitSelectedRows : root._selectedRows
+    const keys = split ? root.splitSelectedKeys : root.selectedKeys
+    root._beginDialog("bulkRename")
+    if (!bulkRenameLoader.active) bulkRenameLoader.active = true
+    const surface = root.bulkRename
+    if (surface === null) {
+      root._endDialog("bulkRename")
+      return false
+    }
+    surface.open({
+      root: split ? root.splitDir : root.dir,
+      rootKey: split ? root.splitDirKey : root.dirKey,
+      selectionKeys: keys.slice(),
+      showHidden: split ? root.splitShowHidden : root.prefs.showHidden === true,
+      applyTo: rows.length > 0 ? (rows[0].isDir === true ? "folders" : "files") : "both"
+    })
+    return true
+  }
+
+  function _bulkRenameCompleted(renamed, token) {
+    // The backend's journal is bounded and may have been retired if the batch
+    // was empty; only a real token produces an undo entry.
+    if (String(token ?? "") !== "")
+      root._pushUndo({ kind: "bulk", token: String(token) })
+    root._reloadPaneViews()
+    if (Number(renamed) > 0) root._showNotice(Number(renamed) === 1
+      ? "Renamed 1 item" : "Renamed " + Number(renamed) + " items")
+  }
+
+  function _recordRenameHistory(fromPath, toPath) {
+    const from = String(fromPath ?? "")
+    const to = String(toPath ?? "")
+    if (from === "" || to === "" || from === to) return
+    if (!root._historyPathEligible(from) || !root._historyPathEligible(to)) return
+    root._pushUndo({ kind: "rename", from: from, to: to })
+  }
+
+  function _recordTrashHistory(originals, trashed) {
+    const paths = Array.isArray(trashed) ? trashed.slice() : []
+    if (paths.length === 0) return
+    for (let i = 0; i < originals.length; i++) {
+      if (!root._historyPathEligible(originals[i])) return
+    }
+    root._pushUndo({ kind: "trash", originals: originals.slice(), trashed: paths,
+      restored: [] })
+  }
+
+  function _recordTransferHistory(sources, destination, cut, targets) {
+    if (root._historyBusy || !Array.isArray(sources) || !Array.isArray(targets)
+        || sources.length === 0 || targets.length !== sources.length) return
+    const parent = Model.parentPath(sources[0])
+    if (!root._historyPathEligible(destination)) return
+    for (let i = 0; i < sources.length; i++) {
+      const source = String(sources[i] ?? "")
+      const target = String(targets[i] ?? "")
+      if (source === "" || target === "" || source === target) return
+      // An operation that kept both renamed the target: replaying it from the
+      // remembered source would no longer land on the remembered target.
+      if (Model.basename(source) !== Model.basename(target)) return
+      if (Model.parentPath(source) !== parent) return
+      if (!root._historyPathEligible(source)
+          || !root._historyPathEligible(target)) return
+    }
+    root._pushUndo({
+      kind: "transfer", copy: cut !== true, sources: sources.slice(),
+      targets: targets.slice(), destination: String(destination),
+      originParent: parent
+    })
+  }
+
+  function _applyHistory(entry, redo, done) {
+    const action = redo ? "redo" : "undo"
+    const failText = (error, fallback) => String(error?.message ?? fallback)
+
+    if (entry.kind === "bulk") {
+      if (redo) {
+        done(false, "A bulk rename cannot be redone from its undo entry")
+        return
+      }
+      root._mutate("bulkRenameUndo", { token: String(entry.token ?? "") }, result => {
+        if (result?.failed === true) {
+          done(false, String(result.message ?? "Could not undo the bulk rename"))
+          return
+        }
+        done(true, "")
+      }, error => done(false, failText(error, "Could not undo the bulk rename")))
+      return
+    }
+
+    if (entry.kind === "rename") {
+      const path = String((redo ? entry.from : entry.to) ?? "")
+      const name = Model.basename(String((redo ? entry.to : entry.from) ?? ""))
+      if (path === "" || name === "") {
+        done(false, "Could not " + action + " the rename")
+        return
+      }
+      root._mutate("rename", { path: path, name: name }, result => {
+        const actual = String(result?.entry?.path ?? "")
+        if (actual !== "") {
+          if (redo) entry.to = actual
+          else entry.from = actual
+        }
+        done(true, "")
+      }, error => done(false, failText(error, "Could not " + action + " the rename")))
+      return
+    }
+
+    if (entry.kind === "trash") {
+      const paths = Array.isArray(redo ? entry.restored : entry.trashed)
+        ? (redo ? entry.restored : entry.trashed).slice() : []
+      if (paths.length === 0) {
+        done(false, "Could not " + action + " the trash")
+        return
+      }
+      root._mutate(redo ? "trash" : "restoreTrash", { paths: paths }, result => {
+        const failed = Array.isArray(result?.failed) ? result.failed : []
+        if (result?.cancelled === true) {
+          done(false, action.charAt(0).toUpperCase() + action.slice(1) + " cancelled")
+          return
+        }
+        if (failed.length > 0) {
+          done(false, String(failed[0]?.message ?? "Could not " + action + " the trash"))
+          return
+        }
+        if (redo) {
+          entry.trashed = Array.isArray(result?.trashed) ? result.trashed.slice() : []
+          entry.restored = []
+        } else {
+          entry.restored = Array.isArray(result?.restored) ? result.restored.slice() : []
+          entry.trashed = []
+        }
+        done(true, "")
+      }, error => done(false, failText(error, "Could not " + action + " the trash")))
+      return
+    }
+
+    if (entry.kind === "transfer") {
+      if (entry.copy && redo) {
+        root._mutate("copy", {
+          sources: entry.sources, destination: entry.destination
+        }, result => {
+          const failed = Array.isArray(result?.failed) ? result.failed : []
+          const targets = Array.isArray(result?.targets) ? result.targets : []
+          if (result?.cancelled === true) {
+            done(false, "Redo cancelled")
+            return
+          }
+          if (failed.length > 0 || targets.length !== entry.sources.length) {
+            done(false, String(failed[0]?.message ?? "Could not redo the copy"))
+            return
+          }
+          entry.targets = targets.slice()
+          done(true, "")
+        }, error => done(false, failText(error, "Could not redo the copy")))
+        return
+      }
+      if (entry.copy) {
+        const targets = Array.isArray(entry.targets) ? entry.targets : []
+        if (targets.length === 0) {
+          done(false, "Could not undo the copy")
+          return
+        }
+        root._mutate("trash", { paths: targets }, result => {
+          const failed = Array.isArray(result?.failed) ? result.failed : []
+          if (result?.cancelled === true) {
+            done(false, "Undo cancelled")
+            return
+          }
+          if (failed.length > 0) {
+            done(false, String(failed[0]?.message ?? "Could not undo the copy"))
+            return
+          }
+          done(true, "")
+        }, error => done(false, failText(error, "Could not undo the copy")))
+        return
+      }
+      const sources = Array.isArray(redo ? entry.sources : entry.targets)
+        ? (redo ? entry.sources : entry.targets).slice() : []
+      const destination = redo ? entry.destination : entry.originParent
+      if (sources.length === 0) {
+        done(false, "Could not " + action + " the move")
+        return
+      }
+      root._mutate("move", { sources: sources, destination: destination }, result => {
+        const failed = Array.isArray(result?.failed) ? result.failed : []
+        const targets = Array.isArray(result?.targets) ? result.targets : []
+        if (result?.cancelled === true) {
+          done(false, action.charAt(0).toUpperCase() + action.slice(1) + " cancelled")
+          return
+        }
+        if (failed.length > 0 || targets.length !== sources.length) {
+          done(false, String(failed[0]?.message ?? "Could not " + action + " the move"))
+          return
+        }
+        if (redo) entry.targets = targets.slice()
+        else entry.sources = targets.slice()
+        done(true, "")
+      }, error => done(false, failText(error, "Could not " + action + " the move")))
+      return
+    }
+
+    done(false, "Could not " + action + " this action")
+  }
+
+  readonly property bool historyShortcutAvailable: !root.modalActive && !root.pathEditing
+    && root.renamingPath === "" && !searchField.focused && !splitSearchField.focused
+    && !root._dragActive
+
+  function _undo() {
+    if (root._historyBusy || FileManagerBackend.busy || !root.historyShortcutAvailable) return
+    if (root._undoStack.length === 0) return
+    const stack = root._undoStack.slice()
+    const entry = stack.pop()
+    root._undoStack = stack
+    root._historyBusy = true
+    root._applyHistory(entry, false, function(ok, message) {
+      root._historyBusy = false
+      if (ok) {
+        // A bulk rename's journal is consumed by the undo and cannot be
+        // replayed forward from the same record.
+        if (entry.kind !== "bulk") root._pushRedo(entry)
+        root._reloadPaneViews()
+      } else {
+        root._undoStack = root._undoStack.concat([entry])
+        root._showNotice(String(message ?? "") !== "" ? String(message)
+          : "Could not undo", true)
+      }
+    })
+  }
+
+  function _redo() {
+    if (root._historyBusy || FileManagerBackend.busy || !root.historyShortcutAvailable) return
+    if (root._redoStack.length === 0) return
+    const stack = root._redoStack.slice()
+    const entry = stack.pop()
+    root._redoStack = stack
+    root._historyBusy = true
+    root._applyHistory(entry, true, function(ok, message) {
+      root._historyBusy = false
+      if (ok) {
+        root._appendUndo(entry)
+        root._reloadPaneViews()
+      } else {
+        root._redoStack = root._redoStack.concat([entry])
+        root._showNotice(String(message ?? "") !== "" ? String(message)
+          : "Could not redo", true)
+      }
+    })
+  }
+
+  // ------------------------------------------------------------------ notice
+  //
+  // The notice pile. A card is one notification: a running operation, the
+  // same operation settled, or a plain text notice. Entries are oldest first,
+  // which is also top to bottom, and the cards are placed from the pile's
+  // bottom-right anchor by their own `y` - so a newcomer takes the bottom slot
+  // and the older cards move up as the stack grows. Not a Column: a Column
+  // assigns its children's y itself and would swallow the shift.
+  //
+  // Entries are QObjects rather than plain records because a running card has
+  // to follow the task the backend replaces on every progress event without
+  // rebuilding the delegate that draws it.
+  component NoticeEntry: QtObject {
+    property int noticeId: 0
+    // The task this card reports; null for a plain text notice.
+    property var task: null
+    property string slot: ""
+    property string text: ""
+    property bool failed: false
+    // True once the card has nothing left to report and its dwell runs.
+    property bool settled: false
+    // Milliseconds before the card leaves; 0 keeps it up until the backend
+    // clears it, which is what a conflict or a password prompt needs.
+    property int dwellMs: 0
+    // A prompt is tied to a backend notice rather than to a task that is gone.
+    property bool prompt: false
+    property bool leaving: false
+    property bool hovered: false
+    property real cardHeight: 0
+  }
+
+  // The root has no default property, so the factory has to be held by one.
+  property Component noticeEntryComp: Component {
+    NoticeEntry {}
+  }
+
+  property var notices: []
+  property var _noticeRowsApplied: []
+  property int _noticeSeq: 0
+  property var _noticeYById: ({})
+
+  // The stack's numbers: the gap between cards, the beat every card motion
+  // runs on (the shell's notification pile uses the same slow + fast span),
+  // and the fallback that drops a card whose fade edge was missed.
+  readonly property int noticeGap: 6
+  readonly property int noticeMotionMs: Ui.slowMs + Ui.fastMs
+  readonly property int noticeExitMs: root.noticeMotionMs + Ui.fastMs
+
+  // The newest text notice, kept for the callers that read it as one value.
+  property string notice: ""
+  property bool noticeError: false
+  readonly property string toastText: root.operationLabel || root.notice
+  readonly property real toastPercent: Math.max(0, root._operationFraction(root.fileTask))
+  readonly property string toastStats: root._operationStats(root.fileTask)
+  readonly property string toastStatsRich: root._accentCounts(root.toastStats)
+  readonly property string operationSummaryRich: root._accentCounts(root.operationSummary)
+
+  // A settled card earns time from the text it now carries. Active progress
+  // never expires, prompts stay until the backend clears them, and a
+  // replacement recomputes this once at the settle edge rather than on every
+  // progress update.
+  function _noticeDwellForTask(task): int {
+    if (!task) return NotificationTimeout.MIN_MS
+    if (task.conflict !== undefined || task.retry !== undefined) return 0
+    return NotificationTimeout.readingMs({
+      title: root._operationTitle(task),
+      lines: [root._operationStats(task), root._operationSummary(task)],
+      importance: task.failed === true ? "error"
+        : task.cancelled === true ? "cancelled" : "normal"
+    })
+  }
+
+  // A card follows the operation it was opened for by the backend's token, not
+  // by the key object: a task travels through a signal argument and a
+  // createObject seed, and both marshal JS objects by value.
+  function _noticeEntryFor(task) {
+    if (!task || task.token === undefined) return null
+    for (let i = 0; i < root.notices.length; i++) {
+      const entry = root.notices[i]
+      if (entry && entry.task && entry.task.token === task.token) return entry
+    }
+    return null
+  }
+
+  function _addNotice(props): var {
+    if (!noticeRows) return null
+    root._noticeSeq++
+    const entry = noticeEntryComp.createObject(root, Object.assign(
+      { noticeId: root._noticeSeq }, props))
+    if (!entry) return null
+    root.notices = root.notices.concat([entry])
+    root._syncNoticeRows()
+    root._rebuildNoticeY()
+    return entry
+  }
+
+  function _releaseNotice(entry): void {
+    if (!entry || entry.leaving) return
+    entry.leaving = true
+  }
+
+  function _removeNotices(gone): void {
+    if (!gone || gone.length === 0) return
+    const keep = []
+    for (let i = 0; i < root.notices.length; i++) {
+      const entry = root.notices[i]
+      if (gone.indexOf(entry) < 0) keep.push(entry)
+    }
+    root.notices = keep
+    root._syncNoticeRows()
+    root._rebuildNoticeY()
+    Qt.callLater(function () {
+      for (let i = 0; i < gone.length; i++) {
+        try { gone[i].destroy() } catch (e) {}
+      }
+    })
+  }
+
+  function _dropNotice(entry): void {
+    root._removeNotices([entry])
+  }
+
+  // A window opened while work is already running missed every lifecycle
+  // signal: seed the pile from the backend's live tasks so their cards are
+  // there from the first frame.
+  function _seedNoticePile(): void {
+    const live = [FileManagerBackend.fileTask, FileManagerBackend.archiveTask]
+    for (let i = 0; i < live.length; i++) {
+      const task = live[i]
+      if (!task || !task.slot || task.running !== true || task.notified !== true) continue
+      if (root._noticeEntryFor(task)) continue
+      root._addNotice({ task: task, slot: String(task.slot) })
+    }
+  }
+
+  // Prompt cards follow the backend notice they belong to: a discarded
+  // conflict or an answered password has no card left to explain.
+  function _dropPromptNotices(slot): void {
+    const gone = []
+    for (let i = 0; i < root.notices.length; i++) {
+      const entry = root.notices[i]
+      if (entry && entry.prompt && entry.slot === slot) gone.push(entry)
+    }
+    root._removeNotices(gone)
+  }
+
+  function _dropTextNotices(): void {
+    const gone = []
+    for (let i = 0; i < root.notices.length; i++) {
+      const entry = root.notices[i]
+      if (entry && entry.task === null && !entry.prompt) gone.push(entry)
+    }
+    root._removeNotices(gone)
+  }
+
+  // One row per card, mirrored row-wise: a surviving delegate keeps its
+  // identity, and therefore its slide, when another card arrives or leaves.
+  function _syncNoticeRows(): void {
+    if (!noticeRows) return
+    const want = root.notices
+    const have = root._noticeRowsApplied.slice()
+    for (let i = have.length - 1; i >= 0; i--) {
+      if (want.indexOf(have[i]) >= 0) continue
+      noticeRows.remove(i)
+      have.splice(i, 1)
+    }
+    for (let i = 0; i < want.length; i++) {
+      if (have[i] === want[i]) continue
+      const from = have.indexOf(want[i])
+      if (from < 0) {
+        noticeRows.insert(i, { entry: want[i] })
+        have.splice(i, 0, want[i])
+        continue
+      }
+      noticeRows.move(from, i, 1)
+      have.splice(from, 1)
+      have.splice(i, 0, want[i])
+    }
+    root._noticeRowsApplied = have
+  }
+
+  // The stack's geometry: each card's offset upward from the pile's bottom
+  // anchor, keyed by noticeId. Rebuilt eagerly from the only two writers of
+  // its inputs (the entry list and a card height), never from the read path -
+  // `y` is a binding, and a write there would loop it.
+  function _rebuildNoticeY(): void {
+    const byId = {}
+    let offset = 0
+    for (let i = root.notices.length - 1; i >= 0; i--) {
+      const entry = root.notices[i]
+      if (!entry) continue
+      const h = Number(entry.cardHeight) || 0
+      byId[entry.noticeId] = -(offset + h)
+      offset += h + root.noticeGap
+    }
+    root._noticeYById = byId
+  }
+
+  function _noticeY(entry): real {
+    if (!entry) return 0
+    const y = root._noticeYById[entry.noticeId]
+    return y === undefined ? 0 : Number(y)
+  }
+
+  function _noteNoticeHeight(entry, height): void {
+    if (!entry) return
+    const h = Number(height) || 0
+    if (entry.cardHeight === h) return
+    entry.cardHeight = h
+    root._rebuildNoticeY()
+  }
+
+  // The pile's inputs come from the backend rather than from the two slot
+  // properties the single card used to read: every task gets its own card,
+  // and a task that settles keeps the card it already had.
+  property Connections _noticeTasks: Connections {
+    target: FileManagerBackend
+
+    function onTaskStarted(task) {
+      if (!task || !task.slot || task.notified !== true) return
+      if (root._noticeEntryFor(task)) return
+      const slot = String(task.slot)
+      if (slot === "archive") root._dropPromptNotices(slot)
+      root._addNotice({ task: task, slot: slot })
+    }
+
+    function onTaskUpdated(task) {
+      const entry = root._noticeEntryFor(task)
+      if (entry) {
+        entry.task = task
+        return
+      }
+      // A window constructed after the operation was promoted missed its
+      // start signal. Adopt the eligible task on its next update.
+      if (task?.notified === true && task.slot) {
+        root._addNotice({ task: task, slot: String(task.slot) })
+      }
+    }
+
+    function onTaskFinished(task) {
+      const entry = root._noticeEntryFor(task)
+      if (entry) root._releaseNotice(entry)
+    }
+
+    function onNoticeSettled(notice, slot) {
+      if (!notice) return
+      const prompt = notice.conflict !== undefined || notice.retry !== undefined
+      const entry = root._noticeEntryFor(notice)
+      if (entry) {
+        entry.task = notice
+        entry.settled = true
+        entry.prompt = prompt
+        entry.dwellMs = root._noticeDwellForTask(notice)
+        return
+      }
+      root._addNotice({
+        task: notice,
+        slot: String(slot),
+        settled: true,
+        prompt: prompt,
+        dwellMs: root._noticeDwellForTask(notice)
+      })
+    }
+
+    function onNoticeCleared(slot) {
+      root._dropPromptNotices(String(slot))
+    }
+  }
+
+  // --------------------------------------------------------------- geometry
+  // The full path, never shortened by a fixed segment count. Whether it is
+  // shown whole is decided by the live strip width: the hidden measuring row
+  // reports what the crumbs need, and the visible list only collapses when
+  // that genuinely exceeds the field.
+  readonly property var _fullBreadcrumbs: root.trashOpen
+    ? [{ label: "Trash", path: "trash:", ellipsis: false }]
+    : root._buildCrumbs(root.dir, root.rootBrowseActive)
+  readonly property var _splitFullBreadcrumbs: root._buildCrumbs(root.splitDir,
+    root.splitRootBrowseActive, root._splitRootBrowsePath)
+  readonly property var breadcrumbs: root._fitCrumbs(root._fullBreadcrumbs,
+    root._pathBarFullWidth, root._pathBarWidth)
+  readonly property var splitBreadcrumbs: root._fitCrumbs(root._splitFullBreadcrumbs,
+    root._splitPathBarFullWidth, root._splitPathBarWidth)
+  property real _pathBarWidth: 0
+  property real _pathBarFullWidth: 0
+  property real _splitPathBarWidth: 0
+  property real _splitPathBarFullWidth: 0
+  readonly property bool detailsActive: root.mainViewMode === "details"
+  readonly property bool listActive: root.mainViewMode === "list"
+  readonly property int zoom: Math.max(-3, Math.min(6,
+    (Number(root.prefs.zoom) || 0) + root._zoomDisplayAdjust))
+  readonly property int viewFont: Math.max(11, Ui.fontS + 1 + root.zoom)
+  readonly property int rowHeight: root.searchOpen && root.queryMode === "search"
+    ? 38 : Math.max(24, 34 + root.zoom * 4)
+  readonly property int rowIconSize: Math.max(14, 18 + root.zoom * 2)
+  readonly property real cellWidth: Layout.cellWidth(root.zoom)
+  // Icon cells reserve three lines of filename under the artwork. The slot
+  // is fixed, so every tile keeps the same footprint at a given zoom.
+  readonly property real cellHeight: Layout.cellHeight(root.zoom)
+  // A single pane needs enough room for seven reference columns; the window
+  // surface derives its minimum width from the same geometry.
+  readonly property real minimumGridWidth:
+    Layout.minimumWindowWidth(root.leftMargin)
+  // A conventional list flows top-to-bottom in columns, so each column is
+  // sized from the longest name it shows instead of truncating every row.
+  // Sampling bounds the measurement on huge folders; the cap keeps one
+  // pathological name from pushing every other column off screen.
+  property FontMetrics listMetrics: FontMetrics {
+    font.family: Ui.fontFamily
+    font.pixelSize: root.viewFont
+  }
+  property FontMetrics splitListMetrics: FontMetrics {
+    font.family: Ui.fontFamily
+    font.pixelSize: root.splitViewFont
+  }
+  // The conventional list sizes its columns from the names it shows, which is
+  // a shaping pass over up to 600 strings. That work is only a property of a
+  // pane that is actually presenting the list: a hidden view must not measure
+  // anything, and an unrelated preference write (a zoom step included) must
+  // not repeat a measurement whose inputs did not move. The memo below keys
+  // the result on the listing object, font and icon size, which are exactly
+  // the inputs the width is derived from.
+  readonly property bool listColumnsPresented: root.listActive || root.splitListActive
+  property var _listColumnMemo: ({ rows: null, font: 0, icon: 0, width: 0 })
+  property var _splitListColumnMemo: ({ rows: null, font: 0, icon: 0, width: 0 })
+
+  function _measureListColumn(memo, rows, metrics, font, icon) {
+    if (memo !== null && memo.rows === rows && memo.font === font
+        && memo.icon === icon)
+      return memo.width
+    const sample = Math.min(rows.length, 600)
+    // Start at roughly eight characters so an empty folder still has a usable
+    // column at every zoom level.
+    let widest = font * 8
+    for (let i = 0; i < sample; i++)
+      widest = Math.max(widest, metrics.advanceWidth(String(rows[i]?.name ?? "")))
+    return Math.min(440, Math.max(190, Math.ceil(widest) + icon + 3 * Ui.s))
+  }
+
+  readonly property real listColumnWidth: {
+    if (!root.listActive) return 190
+    const width = root._measureListColumn(root._listColumnMemo, root.rows,
+      root.listMetrics, root.viewFont, root.rowIconSize)
+    root._listColumnMemo = { rows: root.rows, font: root.viewFont,
+      icon: root.rowIconSize, width: width }
+    return width
+  }
+  readonly property real splitListColumnWidth: {
+    if (!root.splitListActive) return 190
+    const width = root._measureListColumn(root._splitListColumnMemo, root.splitRows,
+      root.splitListMetrics, root.splitViewFont, root.splitRowIconSize)
+    root._splitListColumnMemo = { rows: root.splitRows, font: root.splitViewFont,
+      icon: root.splitRowIconSize, width: width }
+    return width
+  }
+  readonly property int splitViewFont: Math.max(11, Ui.fontS + 1 + root.splitZoom)
+  readonly property int splitRowHeight: root.splitSearchOpen
+    && root.splitQueryMode === "search" ? 38 : Math.max(24, 34 + root.splitZoom * 4)
+  readonly property int splitRowIconSize: Math.max(14, 18 + root.splitZoom * 2)
+  readonly property real splitCellWidth: Layout.cellWidth(root.splitZoom)
+  readonly property real splitCellHeight: Layout.cellHeight(root.splitZoom)
+  // The width Behaviors stay off until the first frame is swapped: arming
+  // them earlier replayed boot as a slide from the defaults, and tying them
+  // to the first listing left every later toggle instant when a load never
+  // landed.
+  property bool _paneMotionReady: false
+  property real _previewResizeSceneX: 0
+  property real _previewResizeStartWidth: 256
+  property int _bookmarkDropIndex: -1
+  property real _bookmarkDropLineY: -1
+  property string _bookmarkNewPath: ""
+  property string _bookmarkRemovePath: ""
+  // 120 is the floor, not the width: the name column also absorbs the
+  // leftover of a wider viewport. A larger value makes the table wider than
+  // the viewport and scrolls horizontally, which is what dragging its border
+  // to the right does.
+  property int nameColumnWidthPref: 120
+  property int sizeColumnWidth: 84
+  property int typeColumnWidth: 140
+  property int pathColumnWidth: 220
+  property int modifiedColumnWidth: 150
+  property int permissionsColumnWidth: 110
+  property int octalColumnWidth: 74
+  property int ownerColumnWidth: 110
+  property int groupColumnWidth: 110
+  property int createdColumnWidth: 150
+  readonly property var detailColumnDefs: [
+    { key: "size", label: "Size", alignRight: true },
+    { key: "type", label: root.trashOpen ? "Original location" : "Type", alignRight: false },
+    { key: "path", label: "Path", alignRight: false },
+    { key: "modified", label: root.trashOpen ? "Deleted" : "Modified", alignRight: false },
+    { key: "permissions", label: "Permissions", alignRight: false },
+    { key: "octal", label: "Octal", menuLabel: "Octal permissions", alignRight: false },
+    { key: "owner", label: "Owner", alignRight: false },
+    { key: "group", label: "Group", alignRight: false },
+    { key: "created", label: "Created", alignRight: false }
+  ]
+  readonly property var visibleDetailColumns: {
+    const shown = root.prefs.columnVisible ?? ({})
+    const order = Array.isArray(root.prefs.columnOrder) ? root.prefs.columnOrder : []
+    const rank = {}
+    for (let i = 0; i < order.length; i++) rank[order[i]] = i
+    const columns = root.detailColumnDefs.filter(column => shown[column.key] !== false)
+    columns.sort((a, b) => {
+      const ra = rank[a.key] === undefined ? 1000000 : rank[a.key]
+      const rb = rank[b.key] === undefined ? 1000000 : rank[b.key]
+      return ra === rb ? root.detailColumnDefs.indexOf(a) - root.detailColumnDefs.indexOf(b)
+        : ra - rb
+    })
+    return columns
+  }
+  readonly property real detailsColumnsWidth: {
+    let width = 0
+    for (let i = 0; i < root.visibleDetailColumns.length; i++)
+      width += root._detailColumnWidth(root.visibleDetailColumns[i].key)
+    return width
+  }
+  readonly property int detailColumnGaps: root.visibleDetailColumns.length + 1
+  readonly property real viewWidth: Math.max(1, listingArea.width - 2 * Ui.s)
+  readonly property int _nameColumnFloor: Math.max(120, root.nameColumnWidthPref)
+  readonly property real tableWidth: Math.max(root.viewWidth,
+    16 + root.rowIconSize + root._nameColumnFloor + root.detailsColumnsWidth
+      + root.detailColumnGaps * Ui.s)
+  readonly property real rowWidth: root.tableWidth
+  readonly property int nameColumnWidth: Math.max(root._nameColumnFloor,
+    root.tableWidth - 16 - root.rowIconSize - root.detailsColumnsWidth
+      - root.detailColumnGaps * Ui.s)
+  // Entries lay out at the pane's settled width, never the animated one: the
+  // pane reveals by clipping, so rows keep their final columns instead of
+  // reflowing on every frame of the open or close.
+  readonly property real splitViewWidth: Math.max(1,
+    root.splitActiveWidth - root.leftMargin - root.rightMargin)
+  readonly property real splitTableWidth: Math.max(root.splitViewWidth,
+    16 + root.splitRowIconSize + root._nameColumnFloor + root.detailsColumnsWidth
+      + root.detailColumnGaps * Ui.s)
+  readonly property int splitNameColumnWidth: Math.max(root._nameColumnFloor,
+    root.splitTableWidth - 16 - root.splitRowIconSize - root.detailsColumnsWidth
+      - root.detailColumnGaps * Ui.s)
+  readonly property int scrollMs: Math.max(70, Math.round(Ui.fastMs * 0.75))
+  readonly property real leftMargin: Ui.s
+  readonly property real rightMargin: Ui.s
+  readonly property bool use12h: TimeFormat.use12h
+
+  property real _columnStartX: 0
+  property int _columnStartWidth: 0
+  property string _columnKey: ""
+  property real _resizeSceneX: 0
+  property real _resizeStartWidth: 202
+  // A press the context menu's dismissal net owned is not a file-view press.
+  // Qt's window-wide double-click detector counts it anyway, so the next
+  // press that arrives as a double-click must not run the empty-space action.
+  property bool _dismissClickPending: false
+  property bool _rubberActive: false
+  property real _rubberStartX: 0
+  property real _rubberStartY: 0
+  property real _rubberX: 0
+  property real _rubberY: 0
+  property bool _splitRubberActive: false
+  property real _splitRubberStartX: 0
+  property real _splitRubberStartY: 0
+  property real _splitRubberX: 0
+  property real _splitRubberY: 0
+  property var _dragCandidatePaths: []
+  property var _dragPaths: []
+  property string _dragSourcePane: ""
+  property string _dragDropPane: ""
+  // The folder row under the pointer: the authoritative drop destination.
+  // The pane field keeps two panes holding the same path from both
+  // highlighting.
+  property string _dragDropFolder: ""
+  property string _dragDropFolderPane: ""
+  property bool _dragCopyMode: false
+  property string _dragPath: ""
+  property string _dragName: ""
+  property string _dragIcon: "file"
+  property bool _dragIsDir: false
+  property real _dragPressX: 0
+  property real _dragPressY: 0
+  property real _dragContentX: 0
+  property real _dragContentY: 0
+  property bool _dragActive: false
+  property bool _bookmarkDragHot: false
+  property string _dragTabPane: ""
+  property string _dragTabId: ""
+  property string _dragTabDir: ""
+  readonly property string _dragLabel: {
+    const count = root._dragPaths.length
+    const action = root._dragCopyMode ? "Copy" : "Move"
+    const amount = action + (count > 1 ? " " + count + " items" : "")
+    if (root._dragDropFolder !== "") {
+      const name = Model.basename(root._dragDropFolder)
+      return amount + " to " + (name !== "" ? name : root._dragDropFolder)
+    }
+    if (root._dragDropPane !== "")
+      return amount + " to " + (root._dragDropPane === "split"
+        ? "right pane" : "left pane")
+    return root._dragName !== "" ? root._dragName
+      : count > 1 ? count + " items" : ""
+  }
+
+  function _detailColumnWidth(key) {
+    if (key === "size") return root.sizeColumnWidth
+    if (key === "type") return root.typeColumnWidth
+    if (key === "path") return root.pathColumnWidth
+    if (key === "modified") return root.modifiedColumnWidth
+    if (key === "permissions") return root.permissionsColumnWidth
+    if (key === "octal") return root.octalColumnWidth
+    if (key === "owner") return root.ownerColumnWidth
+    if (key === "group") return root.groupColumnWidth
+    return root.createdColumnWidth
+  }
+
+  readonly property var orderedDevices: {
+    const order = Array.isArray(root.prefs.deviceOrder) ? root.prefs.deviceOrder : []
+    const rank = {}
+    for (let i = 0; i < order.length; i++) rank[order[i]] = i
+    const indexed = root.devices.map((device, index) => ({
+      device: device,
+      index: index,
+      key: root._deviceKey(device)
+    }))
+    indexed.sort((a, b) => {
+      const ra = rank[a.key] === undefined ? 1000000 : rank[a.key]
+      const rb = rank[b.key] === undefined ? 1000000 : rank[b.key]
+      return ra === rb ? a.index - b.index : ra - rb
+    })
+    return indexed.map(entry => entry.device)
+  }
+  readonly property var fixedDevices: {
+    const out = []
+    for (let i = 0; i < root.orderedDevices.length; i++) {
+      const device = root.orderedDevices[i]
+      if (device.removable === true || root._portableRow(device)) continue
+      if (root._deviceHidden(device) && !root.showHiddenDevices) continue
+      out.push(device)
+    }
+    return out
+  }
+  readonly property var removableDevices: {
+    const out = []
+    for (let i = 0; i < root.orderedDevices.length; i++) {
+      const device = root.orderedDevices[i]
+      if (device.removable !== true || root._portableRow(device)) continue
+      if (root._deviceHidden(device) && !root.showHiddenDevices) continue
+      out.push(device)
+    }
+    const portable = root.portableDevices
+    for (let i = 0; i < portable.length; i++) {
+      if (root._deviceHidden(portable[i]) && !root.showHiddenDevices) continue
+      out.push(portable[i])
+    }
+    return out
+  }
+  readonly property int hiddenDeviceCount: root.hiddenDeviceKeys.length
+  readonly property bool rootBrowseActive: root._rootBrowsePath !== ""
+    && (root.dir === root._rootBrowsePath
+      || root.dir.startsWith(root._rootBrowsePath + "/"))
+  readonly property bool splitRootBrowseActive: root._splitRootBrowsePath !== ""
+    && (root.splitDir === root._splitRootBrowsePath
+      || root.splitDir.startsWith(root._splitRootBrowsePath + "/"))
+  readonly property string rootDisplayPath: {
+    if (!root.rootBrowseActive) return ""
+    const rel = root.dir.substring(root._rootBrowsePath.length)
+    return rel === "" ? "/" : rel
+  }
+  readonly property string splitDisplayPath: {
+    if (!root.splitRootBrowseActive) return ""
+    const rel = root.splitDir.substring(root._splitRootBrowsePath.length)
+    return rel === "" ? "/" : rel
+  }
+
+  // The backend exposes one private virtual root for its GVfs admin mount, so
+  // every root tab shares that mount. A tab still owns whether it uses it.
+  function _rootOwnerForPath(path) {
+    const text = String(path ?? "")
+    const bases = [root._rootBrowsePath, root._splitRootBrowsePath]
+    for (let i = 0; i < bases.length; i++) {
+      const base = String(bases[i] ?? "")
+      if (base !== "" && (text === base || text.startsWith(base + "/")))
+        return base
+    }
+    return ""
+  }
+
+  // A new tab starts unprivileged even when it is opened from a root tab.
+  // Convert the private admin path to the real folder it represents instead
+  // of letting elevation leak across tabs.
+  function _unrootedLocation(path) {
+    const text = String(path ?? "")
+    const owner = root._rootOwnerForPath(text)
+    return owner !== "" ? root._displayPath(text, owner) : text
+  }
+
+  // Paths shown to the user while browsing as root are the real filesystem
+  // paths, not the backend's private virtual root.
+  function _displayPath(path, rootPath) {
+    const raw = String(path ?? "")
+    const base = String(rootPath ?? root._rootBrowsePath)
+    if (base !== "" && (raw === base || raw.startsWith(base + "/"))) {
+      const rel = raw.substring(base.length)
+      return rel === "" ? "/" : rel
+    }
+    return raw
+  }
+
+  // Bookmarks are always local folders. The row shows that folder icon and
+  // keeps a separate star on its right as the remove action.
+  function _bookmarkIcon(bookmark) {
+    return "file-folder"
+  }
+
+  // The section mirrors the GTK bookmark file. A folder can also be an XDG
+  // place; hiding that bookmark because Places shows the same path would drop
+  // its row, its remove star and its reorder slot from this section. The file
+  // picker still merges Places and bookmarks into one list, so it dedupes
+  // there instead. Repeated GTK lines for one path collapse to one row.
+  readonly property var bookmarkedRows: {
+    const out = []
+    const seen = {}
+    for (let i = 0; i < FilePicker.bookmarks.length; i++) {
+      const bookmark = FilePicker.bookmarks[i]
+      if (bookmark.local !== true || bookmark.path === "") continue
+      const path = Model.normalizePath(bookmark.path)
+      if (seen[path] === true) continue
+      seen[path] = true
+      out.push(bookmark)
+    }
+    return out
+  }
+
+  Component.onCompleted: {
+    if (root.controller === null) root._standaloneWindow = standalone.createObject(root)
+    root.showHiddenDevices = FileManagerApp.prefs.showHiddenDevices === true
+    root.nameColumnWidthPref = FileManagerApp.prefs.columns.name
+    root.sizeColumnWidth = FileManagerApp.prefs.columns.size
+    root.typeColumnWidth = FileManagerApp.prefs.columns.type
+    root.pathColumnWidth = FileManagerApp.prefs.columns.path
+    root.modifiedColumnWidth = FileManagerApp.prefs.columns.modified
+    root.permissionsColumnWidth = FileManagerApp.prefs.columns.permissions
+    root.octalColumnWidth = FileManagerApp.prefs.columns.octal
+    root.ownerColumnWidth = FileManagerApp.prefs.columns.owner
+    root.groupColumnWidth = FileManagerApp.prefs.columns.group
+    root.createdColumnWidth = FileManagerApp.prefs.columns.created
+    // Printing has no blocking role in construction. FileManagerApp.show
+    // already queued its read on the backend's independent Print lane, so a
+    // cold cupsd or a slow queue never delays a frame; that read just gives
+    // the first context menu an answer instead of growing one live.
+    root.adoptRequest()
+    if (root.window?.visible) {
+      root._shownBefore = true
+      Qt.callLater(root._focusView)
+    }
+    Qt.callLater(function() { root.tabsShown = true })
+  }
+
+  property Connections pickerConnection: Connections {
+    target: FileManagerApp
+    function onRequestSerialChanged() { root.adoptRequest() }
+  }
+
+  property Connections prefsConnection: Connections {
+    target: FileManagerApp
+    function onPrefsChanged() {
+      if (!deviceHideTimer.running && !deviceRevealTimer.running)
+        root.showHiddenDevices = root.prefs.showHiddenDevices === true
+      Qt.callLater(root._refreshSplitOrder)
+      if (root.splitOpen && root.splitDir === "" && root.dir !== "" && !root.trashOpen)
+        Qt.callLater(function() { root._loadSplitDir(root.dir) })
+    }
+  }
+
+  Component.onDestruction: FileManagerBackend.release(root)
+
+  // Mutation boundaries translate a selected identity into the backend's
+  // lossless form. A display path without a known row stays a string and the
+  // backend's unique-match check applies; a row with a pathKey is sent as
+  // {path, pathKey} (arrays) or with a sibling *Key field (scalars), so a
+  // colliding display name can never choose the wrong inode.
+  function _keyedArg(value) {
+    if (value === null || value === undefined) return value
+    if (typeof value === "object") return value
+    const text = String(value)
+    const path = root._knownPaths[text]
+    if (path !== undefined)
+      return text === path ? text : { path: path, pathKey: text }
+    const pathKey = root._knownPathKeys[text]
+    if (pathKey !== undefined)
+      return String(pathKey) === text ? text : { path: text, pathKey: String(pathKey) }
+    return value
+  }
+  function _prepareArgs(args) {
+    if (!args || typeof args !== "object") return args
+    const out = Object.assign({}, args)
+    const scalarKeys = { path: "pathKey", root: "rootKey", destination: "destinationKey" }
+    for (const field in scalarKeys) {
+      if (typeof out[field] !== "string" || out[scalarKeys[field]] !== undefined) continue
+      const arg = root._keyedArg(out[field])
+      if (typeof arg !== "object") continue
+      out[field] = arg.path
+      out[scalarKeys[field]] = arg.pathKey
+    }
+    const arrays = ["paths", "sources", "targets"]
+    for (let a = 0; a < arrays.length; a++) {
+      const field = arrays[a]
+      if (!Array.isArray(out[field])) continue
+      out[field] = out[field].map(value => root._keyedArg(value))
+    }
+    return out
+  }
+
+  function _request(command, args, onOk, onFail, onEvent) {
+    return FileManagerBackend.request(command, root._prepareArgs(args), onOk, onFail, onEvent, root)
+  }
+
+  function _mutate(command, args, onOk, onFail, notice) {
+    args = root._prepareArgs(args)
+    // The Places trash row follows the Trash's contents. No directory load
+    // changes those, so a mutation reply is the one place to refresh it.
+    const touchesTrash = command === "trash" || command === "restoreTrash"
+      || command === "emptyTrash" || (command === "delete" && root.trashOpen)
+    const done = touchesTrash && typeof onOk === "function"
+      ? result => { onOk(result); root._loadPlaces() }
+      : onOk
+    return FileManagerBackend.mutate(command, args, done, onFail, notice)
+  }
+
+  property Connections backendConnection: Connections {
+    target: FileManagerBackend
+    function onEvent(payload) {
+      if (payload.event === "changed") {
+        root._directoryChanged(payload, false)
+        root._directoryChanged(payload, true)
+        root._refreshPropertiesFromEvent(payload.path)
+      } else if (payload.event === "devicesChanged") {
+        devicesRefreshTimer.restart()
+        root._loadNetworks()
+      }
+    }
+    function onReadyChanged() { root._refreshPreview() }
+    function onStagedOutputsPublished(outputs) { root._queueOutputFades(outputs) }
+    function onBusyChanged() { root._syncClosePrompt() }
+    function onCanCancelChanged() { root._syncClosePrompt() }
+    function onOperationCountChanged() { root._syncClosePrompt() }
+    function onArchiveConflictRequested() {
+      if (root.window?.visible && !root.modalActive && root.renamingPath === "" && !root.pathEditing)
+        root._openArchiveConflict()
+    }
+    function onArchivePasswordRequested() {
+      if (root.window?.visible && !root.modalActive && root.renamingPath === "" && !root.pathEditing)
+        root._openArchiveRetry()
+    }
+  }
+
+  function _directoryChanged(payload, split) {
+    if (split ? !root.splitOpen || payload.path !== root.splitDir
+              : root.trashOpen || payload.path !== root.dir) return
+    if (!Array.isArray(payload.entries)) {
+      const timer = split ? splitReloadTimer : reloadTimer
+      const generation = split ? root._splitGen : root._loadGen
+      if (timer.running && timer.generation === generation) return
+      timer.generation = generation
+      timer.restart()
+      return
+    }
+
+    const updates = new Map(payload.entries.map(entry => [root._rowIdentity(entry), entry]))
+    const order = root._listingOrder(split)
+    const compare = Model.rowComparator(order.key, order.descending, order.options)
+    if (split) {
+      root.splitBaseEntries = root._replaceRowFacts(root.splitBaseEntries, updates)
+      if (root.splitSearchOpen)
+        root.splitSearchEntries = root._replaceRowFacts(root.splitSearchEntries, updates)
+      const rows = root._replaceRowFacts(root.splitRows, updates, compare)
+      if (rows !== root.splitRows) {
+        root.splitRows = rows
+        root._syncSplitRows()
+      }
+      if (typeof payload.freeBytes === "number") root.splitFreeBytes = payload.freeBytes
+    } else {
+      root.baseEntries = root._replaceRowFacts(root.baseEntries, updates)
+      if (root.searchOpen)
+        root.searchEntries = root._replaceRowFacts(root.searchEntries, updates)
+      const rows = root._replaceRowFacts(root.rows, updates, compare)
+      if (rows !== root.rows) {
+        root.rows = rows
+        root._syncRows()
+      }
+      if (typeof payload.freeBytes === "number") root.freeBytes = payload.freeBytes
+    }
+  }
+
+  function _replaceRowFacts(rows, updates, compare) {
+    let replaced = null
+    let reorder = false
+    for (let i = 0; i < rows.length; i++) {
+      const update = updates.get(root._rowIdentity(rows[i]))
+      if (!update) continue
+      if (replaced === null) replaced = rows.slice()
+      replaced[i] = update
+      if (compare && compare(rows[i], update) !== 0) reorder = true
+    }
+    if (reorder) replaced.sort(compare)
+    return replaced ?? rows
+  }
+
+  onModalActiveChanged: if (root.modalActive) root._hoverPathIndex = -1
+
+  function _formatExactBytes(bytes) {
+    const n = Math.max(0, Math.round(Number(bytes) || 0))
+    const exact = String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+    return Model.formatSize(n) + " (" + exact + " bytes)"
+  }
+
+  function _refreshSelectionInfo() {
+    root._selectionInfoGen++
+    root._selectionChildCount = -1
+    root._selectionInfoPath = root._selectedFolderPath
+    root._selectionInfoKey = String(root.focusSelectedRow?.pathKey ?? "")
+    if (root._selectionInfoPath === "") {
+      selectionInfoTimer.stop()
+      return
+    }
+    selectionInfoTimer.restart()
+  }
+
+  readonly property var selectedStatusParts: {
+    const selected = root.focusSelectedRows
+    const parts = []
+    if (selected.length === 0) return parts
+    if (selected.length === 1) {
+      const row = selected[0]
+      const showTarget = root.prefs.preview !== true && row.isSymlink === true
+      const target = showTarget ? String(row.target ?? "").trim() : ""
+      const broken = showTarget && row.broken === true
+      parts.push({ text: String(row.name ?? "") })
+      // With no preview pane there is nowhere else to show where a link
+      // points, so the filename module carries it as an italic suffix. Only
+      // the target turns muted red; the name and icon stay normal.
+      if (target !== "")
+        parts.push({ text: "-> " + target, italic: true, target: true,
+          broken: broken })
+      if (row.isDir === true) {
+        if (root._selectionInfoPath === String(row.path ?? "")
+            && (root._selectionInfoKey === ""
+              || root._selectionInfoKey === String(row.pathKey ?? ""))
+            && root._selectionChildCount > 0)
+          parts.push({ text: root._selectionChildCount + (root._selectionChildCount === 1
+            ? " item" : " items") })
+      } else if ((Number(row.size) || 0) > 0) {
+        parts.push({ text: root._formatExactBytes(row.size) })
+      }
+      return parts
+    }
+    let folders = 0
+    let files = 0
+    let bytes = 0
+    for (let i = 0; i < selected.length; i++) {
+      if (selected[i].isDir === true) folders++
+      else {
+        files++
+        bytes += Number(selected[i].size) || 0
+      }
+    }
+    parts.push({ text: selected.length + " selected" })
+    if (folders > 0)
+      parts.push({ text: folders + (folders === 1 ? " folder" : " folders") })
+    if (files > 0)
+      parts.push({ text: files + (files === 1 ? " file" : " files") })
+    if (bytes > 0) parts.push({ text: root._formatExactBytes(bytes) })
+    return parts
+  }
+  readonly property string selectedStatusText: root.selectedStatusParts
+    .map(part => part.text).join("  •  ")
+
+  // ------------------------------------------------------------- presentation
+
+  // GIO addresses network locations with a URI. They stay URIs in the path
+  // bar, tabs, history and backend requests; only file:// is reduced to the
+  // local path it names.
+  function _isRemoteUri(value) {
+    const text = String(value ?? "").trim()
+    if (!/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(text)) return false
+    return !/^(file|admin):\/\//i.test(text)
+  }
+
+  function _networkSchemes() {
+    // The installed GVfs build is the authority on what can actually mount.
+    // The protocol table is the fallback for the frame before the backend
+    // answers, and is also what the address examples rotate through.
+    return Array.isArray(root.networkSchemes) && root.networkSchemes.length > 0
+      ? root.networkSchemes : NetworkProtocols.schemes()
+  }
+
+  function _networkSchemeSupported(scheme) {
+    return root._networkSchemes().indexOf(String(scheme ?? "").toLowerCase()) >= 0
+  }
+
+  function _networkSchemePrefix(scheme) {
+    const target = String(scheme ?? "").toLowerCase()
+    return root._networkSchemes().some(item =>
+      String(item).toLowerCase().indexOf(target) === 0)
+  }
+
+  // Live feedback for the address field. A suffix of a supported scheme
+  // ("sftp", "sftp:", "sftp:/") is still in progress, but a scheme that has
+  // already diverged from every supported protocol is red immediately, so
+  // "sftpppp" does not sit there looking valid. Unknown protocols are also
+  // rejected, so http:// does not look like a network address just because
+  // it parses as a URI.
+  function _networkAddressInvalid(value) {
+    const text = String(value ?? "").trim()
+    if (text === "") return false
+    const schemeMatch = text.match(/^([A-Za-z][A-Za-z0-9+.-]*)([:/]|$)/)
+    if (!schemeMatch) return true
+    const scheme = schemeMatch[1].toLowerCase()
+    if (text.indexOf("://") < 0) {
+      if (!root._networkSchemePrefix(scheme)) return true
+      return !/^[A-Za-z][A-Za-z0-9+.-]*:?\/?$/.test(text)
+    }
+    if (!root._networkSchemeSupported(scheme)) return true
+    if (/\s/.test(text)) return true
+    const rest = text.slice(text.indexOf("://") + 3)
+    if (rest === "") return true
+    const authority = rest.split(/[/?#]/)[0]
+    if (authority === "") return true
+    const host = authority.slice(authority.lastIndexOf("@") + 1)
+    if (host === "") return true
+    if (host.charAt(0) === "[" && host.charAt(host.length - 1) !== "]")
+      return true
+    return false
+  }
+
+  function _decodeUriPart(value) {
+    try {
+      return decodeURIComponent(String(value ?? ""))
+    } catch (error) {
+      return String(value ?? "")
+    }
+  }
+
+  function _parentLocation(path) {
+    const text = String(path ?? "")
+    if (!root._isRemoteUri(text)) return Model.parentPath(text)
+    const clean = text.replace(/\/+$/, "")
+    const schemeAt = clean.indexOf("://")
+    const authorityEnd = clean.indexOf("/", schemeAt + 3)
+    if (schemeAt < 0 || authorityEnd < 0) return ""
+    const slash = clean.lastIndexOf("/")
+    return slash > authorityEnd ? clean.slice(0, slash)
+      : clean.slice(0, authorityEnd)
+  }
+
+  // The sidebar row that owns a location: the longest matching mount root, so
+  // a phone is still recognised inside its storage tree.
+  function _deviceRowForLocation(location) {
+    const key = root._networkUriKey(location)
+    if (key === "") return null
+    // The path glyph and the section row must share the same identity, so this
+    // lookup reads the unfiltered list: a portable row moved to REMOVABLE
+    // DISKS still names the path field's smartphone/camera glyph.
+    const rows = root.allNetworkRows
+    let best = null
+    let bestLength = -1
+    for (let i = 0; i < rows.length; i++) {
+      const rowKey = root._networkUriKey(rows[i].uri)
+      if (rowKey === "") continue
+      if (key !== rowKey && !key.startsWith(rowKey + "/")) continue
+      if (rowKey.length > bestLength) {
+        best = rows[i]
+        bestLength = rowKey.length
+      }
+    }
+    return best
+  }
+
+  function _deviceLabelForLocation(location) {
+    return String(root._deviceRowForLocation(location)?.label ?? "").trim()
+  }
+
+  // The sidebar's glyph is a presentation of the same row data the path bar
+  // reads. A phone/tablet is identified by the backend's classification, not
+  // by its display name; cameras keep their own glyph and every other network
+  // location keeps the link glyph the section has always used.
+  function _networkRowIcon(row) {
+    if (row?.smartphone === true) return "smartphone"
+    if (String(row?.icon ?? "") === "camera") return "camera"
+    return "link"
+  }
+
+  function _remotePathIcon(path) {
+    if (!root._isRemoteUri(path)) return "file-network"
+    const row = root._deviceRowForLocation(path)
+    const icon = String(row?.icon ?? "")
+    return icon !== "" ? icon : "file-network"
+  }
+
+  function _locationName(path) {
+    const text = String(path ?? "")
+    if (!root._isRemoteUri(text)) return Model.basename(text)
+    const clean = text.replace(/\/+$/, "")
+    const authorityEnd = clean.indexOf("/", clean.indexOf("://") + 3)
+    if (authorityEnd < 0) {
+      // A device root is named by its row (the phone's own name), never by
+      // the mtp:// address it is addressed with.
+      const device = root._deviceLabelForLocation(clean)
+      return device !== "" ? device
+        : clean.replace(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//, "")
+    }
+    return root._decodeUriPart(clean.slice(clean.lastIndexOf("/") + 1))
+  }
+
+  function _normalizeLocation(path, base) {
+    const text = String(path ?? "").trim()
+    if (root._isRemoteUri(text)) return text
+    if (/^file:\/\//i.test(text)) {
+      const local = root._pathFromFileUri(text)
+      if (local !== "") return Model.normalizePath(local, base)
+    }
+    return Model.normalizePath(text, base)
+  }
+
+  function _buildCrumbs(path, rootBrowse, rootPath) {
+    const clean = String(path ?? "")
+    const base = String(rootPath ?? root._rootBrowsePath)
+    if (clean === "" || clean === "/")
+      return [{ label: "File System", path: "/", ellipsis: false }]
+    if (root._isRemoteUri(clean)) {
+      const schemeAt = clean.indexOf("://")
+      const authorityStart = schemeAt + 3
+      const pathStart = clean.indexOf("/", authorityStart)
+      const base = pathStart < 0 ? clean.replace(/\/+$/, "") : clean.slice(0, pathStart)
+      const origin = clean.slice(0, pathStart < 0 ? clean.length : pathStart)
+      // The crumb navigates to the URI it names but reads as the device's own
+      // sidebar label, so a phone is not shown as mtp://[usb:001,042].
+      const originLabel = root._deviceLabelForLocation(origin)
+      const out = [{ label: originLabel !== "" ? originLabel
+          : root._decodeUriPart(origin), path: base, ellipsis: false }]
+      const rest = pathStart < 0 ? "" : clean.slice(pathStart + 1)
+      const parts = rest.split("/").filter(part => part !== "")
+      let at = base
+      for (let i = 0; i < parts.length; i++) {
+        at += "/" + parts[i]
+        out.push({ label: root._decodeUriPart(parts[i]), path: at, ellipsis: false })
+      }
+      if (out.length > 6)
+        return [out[0], { label: "...", path: "", ellipsis: true }].concat(out.slice(-4))
+      return out
+    }
+    if (rootBrowse === true && base !== "") {
+      const out = [{ label: "/", path: base, ellipsis: false }]
+      let at = base
+      const parts = clean.substring(base.length)
+        .split("/").filter(part => part !== "")
+      for (let i = 0; i < parts.length; i++) {
+        at += "/" + parts[i]
+        out.push({ label: parts[i], path: at, ellipsis: false })
+      }
+      return out
+    }
+    if (clean === Paths.home)
+      return [{ label: "Home", path: Paths.home, ellipsis: false }]
+    const homePrefix = Paths.home + "/"
+    const underHome = clean.startsWith(homePrefix)
+    const parts = (underHome ? clean.substring(homePrefix.length) : clean.substring(1))
+      .split("/").filter(part => part !== "")
+    const out = [underHome
+      ? { label: "Home", path: Paths.home, ellipsis: false }
+      : { label: "File System", path: "/", ellipsis: false }]
+    let at = underHome ? Paths.home : ""
+    for (let i = 0; i < parts.length; i++) {
+      at += "/" + parts[i]
+      out.push({ label: parts[i], path: at, ellipsis: false })
+    }
+    return out
+  }
+
+  // The established elision shape: the root, one segment that opens the path
+  // editor, and the four nearest ancestors. It is only used when the measured
+  // strip cannot fit the whole path at its current width.
+  function _fitCrumbs(items, fullWidth, availableWidth) {
+    if (items.length <= 6 || availableWidth <= 0 || fullWidth <= availableWidth + 0.5)
+      return items
+    return [items[0], { label: "...", path: "", ellipsis: true }].concat(items.slice(-4))
+  }
+
+  function _scrollCrumbs() {
+    // The Flickable lives inside `content`; root-level JS cannot resolve its
+    // id, so the short handler is a function on that Item instead.
+    content.scrollCrumbs()
+  }
+
+  function _iconOf(row) {
+    if (row.isDir) return "file-folder"
+    if (row.kind === "script") return "file-code"
+    const icon = FileIcons.extIconName(row.name)
+    if (icon !== "") return icon
+    if (row.kind === "binary") return "file-binary"
+    if (row.kind === "text") return "file-code"
+    if (row.kind === "pdf") return "file-pdf"
+    if (row.kind === "archive") return "file-archive"
+    if (row.kind === "image") return "file-image"
+    if (row.kind === "video") return "file-video"
+    if (row.kind === "audio") return "file-music"
+    if (row.kind === "font") return "file-font"
+    return "file"
+  }
+
+  // The icon glyph, not its tile, carries the entry's kind colour: device
+  // nodes yellow, executable programs and scripts green.
+  function _iconColorKey(row) {
+    if (row === null || row === undefined) return "foreground_1"
+    if (row.isDir) return "accent"
+    if (row.kind === "device" || String(row.path ?? "").startsWith("/dev/"))
+      return "yellow"
+    // A link shows the target's icon, but its colour stays neutral: the
+    // executable bit belongs to the target, not to the symlink itself.
+    if (row.isSymlink === true && row.isDir !== true) return "foreground_1"
+    if (row.executable === true) return "green"
+    return "foreground_1"
+  }
+
+  function _inViewport(item, view) {
+    return view !== null && item.x + item.width > view.contentX
+      && item.x < view.contentX + view.width
+      && item.y + item.height > view.contentY
+      && item.y < view.contentY + view.height
+  }
+
+  // A view's content origin moves when entries outside the viewport are
+  // inserted or removed: delegates keep their absolute positions and the view
+  // shifts originY instead of laying every item out again. The scrollable
+  // band is therefore [originY, originY + contentHeight - height], not
+  // [0, contentHeight - height]. Treating the latter as absolute moved the
+  // visible window above the item band after a mutation and painted nothing.
+  function _viewMinScroll(view) {
+    return view ? view.originY : 0
+  }
+
+  function _viewMaxScroll(view) {
+    return view ? view.originY + Math.max(0, view.contentHeight - view.height) : 0
+  }
+
+  // The Trash column names the folder an item came from, not the item: the
+  // row already carries its own name, so repeating it only steals space from
+  // the column. `originalPath` stays complete on the row for restore and
+  // every other action; only the painted label is shortened.
+  function _originalFolderLabel(row) {
+    const path = String(row?.originalPath ?? "")
+    if (path === "") return ""
+    const label = root._homeLabel(Model.parentPath(path))
+    if (label === "" || label.endsWith("/")) return label
+    return label + "/"
+  }
+
+  // The Trash column abbreviates the user's own home so the location reads as
+  // a place instead of a wall of path. Only the painted label changes; the
+  // row keeps the real originalPath for restore and every other action.
+  function _homeLabel(path) {
+    const text = String(path ?? "")
+    const home = String(Paths.home ?? "")
+    if (home === "" || text === "") return text
+    if (text === home) return "~/"
+    if (text.startsWith(home + "/")) return "~/" + text.slice(home.length + 1)
+    return text
+  }
+
+  function _detailColumnText(row, key) {
+    if (!row) return ""
+    switch (key) {
+    case "size":
+      if (row.isDir === true) return ""
+      // A zero-byte file has a known size. formatSize treats zero as "no
+      // copy", which in this table would read as an unavailable fact.
+      return row.size !== undefined && row.size !== null && Number(row.size) === 0
+        ? "0 B" : Model.formatSize(row.size)
+    case "type": return root.trashOpen
+      ? root._originalFolderLabel(row) : String(row.typeLabel ?? "")
+    case "path": return row.isSymlink === true ? String(row.target ?? "") : ""
+    case "modified": return root._modifiedLabel(row.modified)
+    case "permissions": return String(row.permissions ?? "")
+    case "octal": return String(row.octal ?? "")
+    case "owner": return String(row.owner ?? "")
+    case "group": return String(row.group ?? "")
+    case "created": return root._modifiedLabel(row.created)
+    }
+    return ""
+  }
+
+  // A dash marks a fact the app could not obtain: an unreadable remote entry,
+  // a filesystem without a birth time. A value the row's kind simply does not
+  // have, like a folder's size or a regular file's link target, stays blank.
+  function _detailColumnApplicable(row, key) {
+    if (!row) return false
+    switch (key) {
+    case "size": return row.isDir !== true
+    case "path": return row.isSymlink === true
+    }
+    return true
+  }
+
+  function _detailColumnDisplay(row, key) {
+    const text = root._detailColumnText(row, key)
+    if (text !== "") return text
+    return root._detailColumnApplicable(row, key) ? "-" : ""
+  }
+
+  // The Modified column always names the day as well as the clock, including
+  // for an entry changed today. `now` is pinned to the epoch so the shared
+  // formatter takes its "other day" branch and the date/time format stays the
+  // one it already uses; sorting reads the numeric timestamp, not this text.
+  function _modifiedLabel(ms) {
+    return Number(ms) > 0 ? ClockFmt.formatTime(Number(ms), 0, root.use12h) : ""
+  }
+
+  function _sortOptions() {
+    return {
+      foldersFirst: root.prefs.foldersFirst !== false,
+      hiddenLast: root.prefs.hiddenLast === true
+    }
+  }
+
+  function _viewLabel(view) {
+    return view === "icons" ? "Icons" : view === "list" ? "List" : "Details"
+  }
+
+  function _viewIcon(view) {
+    return view === "icons" ? "grid" : view === "list" ? "rows-3" : "list"
+  }
+
+  function _viewVisible(mode, pane) {
+    return (pane === "split" ? root.splitViewMode : root.mainViewMode) === mode
+  }
+
+  function _viewOpacity(mode, pane) {
+    return 1
+  }
+
+  // Navigation clears the previous listing before asking the backend. The
+  // window shows its own empty state for the few milliseconds until the first
+  // streamed batch lands, instead of showing the old folder's rows.
+  // Diff a view model against `rows` by path. Appends and inserts keep the
+  // delegates (and their already-decoded icons) alive; only rows that really
+  // disappeared are removed. Same shape as the file picker's sync, without
+  // the tree roles this window does not have.
+  function _syncPathModel(model, previous, out) {
+    const count = previous.length
+    let prefix = 0
+    while (prefix < out.length && prefix < count
+           && previous[prefix].path === out[prefix].path)
+      prefix++
+    let suffix = 0
+    while (suffix < out.length - prefix && suffix < count - prefix
+           && previous[count - 1 - suffix].path === out[out.length - 1 - suffix].path)
+      suffix++
+    const removeCount = count - prefix - suffix
+    const insertCount = out.length - prefix - suffix
+    if (removeCount === insertCount && removeCount > 1) {
+      const last = prefix + removeCount - 1
+      if (previous[prefix].pending === true && previous[prefix].path === out[last].path
+          && previous.slice(prefix + 1, last + 1)
+            .every((row, i) => row.path === out[prefix + i].path)) {
+        model.move(prefix, last, 1)
+        return
+      }
+      if (previous[last].pending === true && previous[last].path === out[prefix].path
+          && previous.slice(prefix, last)
+            .every((row, i) => row.path === out[prefix + 1 + i].path)) {
+        model.move(last, prefix, 1)
+        return
+      }
+    }
+    if (removeCount > 0) model.remove(prefix, removeCount)
+    if (insertCount > 0) {
+      // The model only carries structural identity; delegates read the real
+      // row object from `rows`. Storing all twenty-four fields in a ListModel
+      // would duplicate every listing for no benefit.
+      const added = []
+      for (let i = prefix; i < prefix + insertCount; i++)
+        added.push({ path: String(out[i].path ?? "") })
+      model.insert(prefix, added)
+    }
+  }
+
+  function _syncRows() {
+    const rows = root._mergeStagedRows(root.rows, root._pendingRows, false)
+    root._syncPathModel(root.viewModel, root._viewModelRows, rows)
+    root._viewModelRows = rows
+    root._startOutputFades()
+  }
+
+  function _syncSplitRows() {
+    const rows = root._mergeStagedRows(root.splitRows, root._splitPendingRows, true)
+    root._syncPathModel(root.splitViewModel, root._splitViewModelRows, rows)
+    root._splitViewModelRows = rows
+    root._startOutputFades()
+  }
+
+  function _stagedRows(path, showHidden, split) {
+    let entries = FileManagerBackend.stagedOutputs[path] ?? []
+    const finishing = root._outputFades.filter(fade => fade.directory === path)
+    if (finishing.length > 0) {
+      const actual = new Set((split ? root.splitRows : root.rows).map(row => row.path))
+      const staged = new Map(entries.map(row => [row.path, row]))
+      for (const fade of finishing) {
+        for (const [target, row] of fade.entries) {
+          if (actual.has(target)) staged.delete(row.path)
+          else staged.set(row.path, row)
+        }
+      }
+      entries = Array.from(staged.values())
+    }
+    return showHidden ? entries : entries.filter(row => row.hidden !== true)
+  }
+
+  property Component _outputFadeComponent: Component {
+    QtObject {
+      id: fade
+      required property string directory
+      required property var entries
+      property real amount: root._stagedInkOpacity
+      property bool started: false
+      property NumberAnimation animation: NumberAnimation {
+        target: fade
+        property: "amount"
+        to: 1
+        duration: MotionPolicy.duration(Ui.fastMs)
+        easing.type: Easing.OutCubic
+        onFinished: root._removeOutputFade(fade)
+      }
+
+      function start() {
+        fade.started = true
+        fade.animation.start()
+      }
+    }
+  }
+
+  function _queueOutputFades(outputs) {
+    const folders = new Map()
+    for (const output of outputs) {
+      const directory = Model.parentPath(output.path)
+      if ((root.trashOpen || root.dir !== directory)
+          && (!root.splitOpen || root.splitDir !== directory)) continue
+      if (!folders.has(directory)) folders.set(directory, new Map())
+      folders.get(directory).set(output.path, output.entry)
+    }
+    if (folders.size === 0) return
+    const fades = root._outputFades.slice()
+    for (const [directory, entries] of folders)
+      fades.push(root._outputFadeComponent.createObject(root, {
+        directory: directory, entries: entries
+      }))
+    root._outputFades = fades
+    root._startOutputFades()
+  }
+
+  function _startOutputFades() {
+    for (const fade of root._outputFades) {
+      const main = !root.trashOpen && root.dir === fade.directory
+      const split = root.splitOpen && root.splitDir === fade.directory
+      if (!main && !split) {
+        root._removeOutputFade(fade)
+      } else if (!fade.started
+          && (!main || root.baseEntries.some(row => fade.entries.has(row.path)))
+          && (!split || root.splitBaseEntries.some(row => fade.entries.has(row.path)))) {
+        fade.start()
+      }
+    }
+  }
+
+  function _removeOutputFade(fade) {
+    root._outputFades = root._outputFades.filter(item => item !== fade)
+    fade.destroy()
+  }
+
+  function _entryInkOpacity(entry) {
+    // Hidden entries already inherit 70% opacity from the content group.
+    return entry.hidden === true ? 1 : root._outputInkOpacity(entry)
+  }
+
+  function _outputInkOpacity(entry) {
+    if (entry.pending === true) return root._stagedInkOpacity
+    if (MotionPolicy.enabled) {
+      const fade = root._outputFades.find(item => item.entries.has(entry.path))
+      if (fade) return fade.amount
+    }
+    return 1
+  }
+
+  function _mergeStagedRows(rows, staged, split) {
+    if (!staged?.length) return rows
+    const order = root._listingOrder(split)
+    return Model.mergeRows(rows, staged, order.key, order.descending, order.options)
+  }
+
+  function _displayRowIndex(index, split) {
+    const rows = split ? root.splitRows : root.rows
+    const display = split ? root._splitViewModelRows : root._viewModelRows
+    return display.length === rows.length ? index : display.indexOf(rows[index])
+  }
+
+  // Return null for a staged row and -1 for empty space. Hit handling uses
+  // the real row index so sorting output cannot redirect file actions.
+  function _interactiveRowIndex(index, split) {
+    const display = split ? root._splitViewModelRows : root._viewModelRows
+    const row = display[index]
+    if (!row) return -1
+    if (row.pending === true) return null
+    const rows = split ? root.splitRows : root.rows
+    return display.length === rows.length ? index : rows.indexOf(row)
+  }
+
+  function _listingOrder(split) {
+    const key = split ? root.splitSortKey : root.prefs.sortKey
+    const descending = split ? root.splitSortDescending : root.prefs.sortDescending === true
+    const options = root._sortOptions()
+    return {
+      key: key, descending: descending, options: options,
+      signature: [key, descending, options.foldersFirst, options.hiddenLast].join(":")
+    }
+  }
+
+  function _mergeListing(state, message, split, deferPaint) {
+    const batch = message.entries
+    if (!Array.isArray(batch) || batch.length === 0) return
+    if (deferPaint) {
+      for (let i = 0; i < batch.length; i++) state.entries.push(batch[i])
+      return
+    }
+    const order = root._listingOrder(split)
+    if (state.signature !== order.signature) {
+      state.entries = Model.sortRows(state.entries, order.key, order.descending, order.options)
+      state.signature = order.signature
+    }
+    state.entries = Model.mergeRows(state.entries, batch, order.key, order.descending, order.options)
+    if (split) {
+      root.splitBaseEntries = state.entries
+      if (!root.splitSearchOpen || root.splitQueryMode === "filter") root._rebuildSplit(state)
+    } else {
+      root.baseEntries = state.entries
+      if (!root.searchOpen || root.queryMode === "filter") root._rebuild(state)
+    }
+  }
+
+  function _clearListing() {
+    root.baseEntries = []
+    root.rows = []
+    root.dirOwner = ""
+    root.dirWritable = false
+    root.freeBytes = -1
+    root._page.adopt(null)
+    root.loadError = ""
+    root._syncRows()
+  }
+
+  // Filter is local by design: it never walks the filesystem, never starts an
+  // IPC request per keystroke and never leaves the current directory's data.
+  // Matching is on the entry's own name, so typing part of the folder path
+  // does not turn every row into a hit.
+  function _filterRows(entries, query) {
+    const needle = String(query ?? "").trim().toLowerCase()
+    if (needle === "") return entries
+    return entries.filter(row =>
+      String(row?.name ?? "").toLowerCase().indexOf(needle) >= 0)
+  }
+
+  function _rebuild(stream) {
+    const filtering = root.searchOpen && root.queryMode === "filter"
+    const raw = root.searchOpen
+      ? (filtering ? root._filterRows(root.baseEntries, root.searchQuery)
+        : root.searchEntries)
+      : root.baseEntries
+    // A normal listing includes dotfiles. A search walks only the allowed
+    // subtrees, so a hidden-file setting change restarts that walk.
+    const source = root.prefs.showHidden === true
+      ? raw : raw.filter(row => row.hidden !== true)
+    const order = root._listingOrder(false)
+    // A merged batch is already in this order; sorting it again on every
+    // frame of a streamed search would only add latency to the first paint.
+    const prepared = stream?.signature === order.signature
+      ? source : Model.sortRows(source, order.key, order.descending, order.options)
+    root.rows = prepared
+    root._syncRows()
+    root._clampScrollSoon()
+  }
+
+  function _stopScrollAnims(view) {
+    const yAnim = root._scrollAnim(view, true)
+    const xAnim = root._scrollAnim(view, false)
+    if (yAnim) yAnim.stop()
+    if (xAnim) xAnim.stop()
+  }
+
+  function _clampScroll() {
+    const views = [root.listViewRef, root.gridViewRef, root.compactListViewRef]
+    for (let i = 0; i < views.length; i++) {
+      const view = views[i]
+      if (!view) continue
+      const minY = root._viewMinScroll(view)
+      const maxY = root._viewMaxScroll(view)
+      const maxX = Math.max(0, view.contentWidth - view.width)
+      if (view.contentY > maxY || view.contentY < minY
+          || view.contentX > maxX || view.contentX < 0)
+        root._stopScrollAnims(view)
+      if (view.contentY > maxY) view.contentY = maxY
+      else if (view.contentY < minY) view.contentY = minY
+      if (view.contentX > maxX) view.contentX = maxX
+      else if (view.contentX < 0) view.contentX = 0
+    }
+  }
+
+  function _clampScrollSoon() {
+    Qt.callLater(root._clampScroll)
+  }
+
+  function _clampSplitScroll() {
+    const views = [splitList, splitGrid, splitCompactList]
+    for (let i = 0; i < views.length; i++) {
+      const view = views[i]
+      if (!view) continue
+      const minY = root._viewMinScroll(view)
+      const maxY = root._viewMaxScroll(view)
+      const maxX = Math.max(0, view.contentWidth - view.width)
+      if (view.contentY > maxY || view.contentY < minY
+          || view.contentX > maxX || view.contentX < 0)
+        root._stopSplitScrollAnims(view)
+      if (view.contentY > maxY) view.contentY = maxY
+      else if (view.contentY < minY) view.contentY = minY
+      if (view.contentX > maxX) view.contentX = maxX
+      else if (view.contentX < 0) view.contentX = 0
+    }
+  }
+
+  function _clampSplitScrollSoon() {
+    Qt.callLater(root._clampSplitScroll)
+  }
+
+  function _resetScroll() {
+    const views = [root.listViewRef, root.gridViewRef, root.compactListViewRef]
+    for (let i = 0; i < views.length; i++) {
+      const view = views[i]
+      if (!view) continue
+      root._stopScrollAnims(view)
+      view.contentX = 0
+      view.contentY = 0
+    }
+  }
+
+  // The two views live inside the window tree; these aliases let model
+  // updates clamp their offsets without reaching through the whole graph.
+  property var listViewRef: null
+  property var gridViewRef: null
+  property var compactListViewRef: null
+  property var splitCompactListViewRef: null
+  // A promoted split pane restores its scroll offset on the first main pane
+  // row set after the handoff; there is no timer and no guessed delay.
+  property real _pendingMainScrollY: -1
+
+  function _applyPendingMainScroll() {
+    if (root._pendingMainScrollY < 0) return
+    const view = root.mainViewMode === "icons" ? root.gridViewRef
+      : root.listActive ? root.compactListViewRef : root.listViewRef
+    if (!view) return
+    const y = root._pendingMainScrollY
+    root._pendingMainScrollY = -1
+    view.contentY = Math.max(root._viewMinScroll(view),
+      Math.min(y, root._viewMaxScroll(view)))
+  }
+
+  // Prune once the streamed listing is adopted. Rebuilding both maps for
+  // every incoming batch repeatedly copies the entire growing prefix.
+  onLoadingChanged: if (!root.loading) Qt.callLater(root._pruneKnownPaths)
+  onSplitLoadingChanged: if (!root.splitLoading) Qt.callLater(root._pruneKnownPaths)
+  onRowsChanged: {
+    root._rememberRows(root.rows)
+    root._applyPendingMainScroll()
+    if (!root.loading) Qt.callLater(root._pruneKnownPaths)
+  }
+  onSplitRowsChanged: {
+    root._rememberRows(root.splitRows)
+    if (!root.splitLoading) Qt.callLater(root._pruneKnownPaths)
+  }
+
+  function _reveal(index) {
+    const displayIndex = root._displayRowIndex(index, false)
+    if (displayIndex < 0) return
+    if (root.mainViewMode === "icons")
+      gridView.positionViewAtIndex(displayIndex, GridView.Contain)
+    else if (root.listActive)
+      compactList.positionViewAtIndex(displayIndex, GridView.Contain)
+    else
+      listView.positionViewAtIndex(displayIndex, ListView.Contain)
+  }
+
+  // ---------------------------------------------------------------- requests
+
+  function _loadPlaces(pollOnly) {
+    if (root._placesPending) {
+      if (pollOnly !== true) root._placesAgain = true
+      return
+    }
+    root._placesPending = true
+    function finished() {
+      root._placesPending = false
+      if (root._placesAgain) {
+        root._placesAgain = false
+        Qt.callLater(root._loadPlaces)
+      }
+    }
+    root._request("places", {}, result => {
+      root._placesLoaded = true
+      FileManagerApp.rememberInventory(result)
+      finished()
+    }, error => {
+      finished()
+      root._showNotice(error.message ?? "Could not read places", true)
+    })
+  }
+
+  function _loadInitialPlaces() {
+    // The local view can render while GIO activates the volume monitors.
+    if (root.networkLoaded !== true && !root._networksPending) root._loadNetworks()
+    if (!root._placesLoaded && !root._placesPending) root._loadPlaces()
+  }
+
+  function _deviceLabel(device) {
+    if (device?.portable === true) return String(device.label ?? "")
+    const label = String(device?.label ?? "")
+    const name = String(device?.name ?? "")
+    const fs = String(device?.fstype ?? "")
+    const size = Number(device?.sizeBytes) > 0 ? Model.formatSize(Number(device.sizeBytes)) : ""
+    if (device?.mounted === false && name !== "" && label === name && fs !== "")
+      return [size, fs, "volume"].filter(part => part !== "").join(" ")
+    return label !== "" ? label : name
+  }
+
+  function _deviceTipLines(device) {
+    if (!device) return []
+    if (device.portable === true) {
+      const lines = [{
+        icon: device.smartphone === true ? "smartphone" : "camera",
+        text: String(device.fstype ?? "").toUpperCase() !== ""
+          ? String(device.fstype).toUpperCase() + " portable device"
+          : "Portable device"
+      }]
+      if (String(device.uri ?? "") !== "")
+        lines.push({ icon: "file-network", text: String(device.uri) })
+      return lines
+    }
+    if (device.mounted === false)
+      return [device.locked === true
+        ? { icon: "lock", text: "Click to unlock" }
+        : { icon: "hard-drive", text: "Click to mount" }]
+    const lines = [{
+      icon: "hard-drive",
+      text: String(device.path ?? device.mountPath ?? "")
+    }]
+    const free = Number(device.freeBytes)
+    const total = Number(device.totalBytes)
+    if (free >= 0 && total > 0)
+      lines.push({ icon: "chart", text: Model.formatSize(free) + " / "
+        + Model.formatSize(total) + " free" })
+    return lines
+  }
+
+  function _deviceUsageRatio(device) {
+    if (!device) return -1
+    // A portable transport is a mount with a URI, not a block device: its
+    // capacity arrives through the same GIO query as a network mount.
+    if (device.portable === true || root._portableRow(device))
+      return root._networkUsageRatio(device)
+    if (device.mounted === false) return -1
+    const free = Number(device.freeBytes)
+    const total = Number(device.totalBytes)
+    if (!(total > 0) || free < 0) return -1
+    return Math.max(0, Math.min(1, 1 - free / total))
+  }
+
+  function _devicePortable(device) {
+    return device?.portable === true || root._portableRow(device)
+  }
+
+  function _activateDevice(device) {
+    if (!device) return
+    if (root._devicePortable(device)) {
+      root._activateNetwork(device)
+      return
+    }
+    if (device.mounted === false) {
+      if (device.locked === true) root._promptUnlock(device)
+      else root._mountDevice(device)
+      return
+    }
+    const path = String(device.path ?? "")
+    if (path !== "") root._openLocation(path, true)
+  }
+
+  // Sidebar locations follow the focused pane. The split cannot show Trash,
+  // so that one location still opens in the main pane.
+  function _openLocation(path, remember) {
+    const raw = String(path ?? "")
+    if (raw === "trash:") {
+      root._openTrash(remember)
+      return
+    }
+    if (root.splitFocused) {
+      const clean = root._normalizeLocation(raw, Paths.home)
+      if (clean === "" || clean === "trash:") return
+      root.activePane = "split"
+      root._loadSplitDir(clean, remember !== false)
+      return
+    }
+    root._navigate(raw, remember)
+  }
+
+  function _openDeviceInNewTab(device) {
+    if (!device) return
+    if (root._devicePortable(device)) {
+      root._openInNewTab(String(device.uri ?? ""), false)
+      return
+    }
+    if (device.mounted === false) return
+    const path = String(device.path ?? device.mountPath ?? "")
+    if (path !== "") root._openInNewTab(path, false)
+  }
+
+  function _networkUriKey(uri) {
+    return String(uri ?? "").trim().replace(/\/+$/, "")
+  }
+
+  function _networkUsername(uri) {
+    const match = String(uri ?? "").match(/^[A-Za-z][A-Za-z0-9+.-]*:\/\/(?:([^@/]+)@)?/)
+    if (!match || !match[1]) return ""
+    // A URI may carry user:password; the dialog never echoes the password.
+    return root._decodeUriPart(match[1].split(":")[0])
+  }
+
+  function _savedNetwork(uri) {
+    const key = root._networkUriKey(uri)
+    const saved = Array.isArray(root.prefs.networks) ? root.prefs.networks : []
+    for (let i = 0; i < saved.length; i++) {
+      if (root._networkUriKey(saved[i].uri) === key) return saved[i]
+    }
+    return null
+  }
+
+  function _loadNetworks(pollOnly) {
+    if (root._networksPending) {
+      if (pollOnly !== true) root._networksAgain = true
+      return
+    }
+    root._networksPending = true
+    function finished() {
+      root._networksPending = false
+      // A mount that just appeared needs its capacity meter without waiting
+      // for the next unrelated reload; the helper only queries a changed set.
+      root._refreshNetworkUsage()
+      if (root._networksAgain) {
+        root._networksAgain = false
+        Qt.callLater(root._loadNetworks)
+      }
+    }
+    root._request("networks", {}, result => {
+      root.networkAvailable = result.available === true
+      root.networkConnected = Array.isArray(result.connected) ? result.connected : []
+      root.networkDiscovered = Array.isArray(result.discovered) ? result.discovered : []
+      root.networkSchemes = Array.isArray(result.schemes) ? result.schemes : []
+      root.networkLoaded = true
+      finished()
+    }, error => {
+      root.networkAvailable = false
+      root.networkConnected = []
+      root.networkDiscovered = []
+      root.networkSchemes = []
+      root.networkLoaded = true
+      finished()
+    })
+  }
+
+  function _openNetworkDialog(mode, row, pane) {
+    const item = typeof row === "string" ? { uri: row } : (row ?? {})
+    root._beginDialog("network")
+    root._closeMenus()
+    root.networkDialogMode = mode === "edit" || mode === "auth" ? mode : "add"
+    root.networkDialogError = ""
+    root._networkExampleIndex = 0
+    root.networkDraftId = mode === "auth" ? "" : String(item.id ?? "")
+    root.networkDraftLabel = mode === "auth" ? "" : String(item.label ?? "")
+    root.networkDraftUri = String(item.uri ?? "")
+    root.networkDraftUsername = String(item.username ?? "") !== ""
+      ? String(item.username) : root._networkUsername(item.uri)
+    root.networkDraftPassword = ""
+    root._networkAuthPane = pane === "split" ? "split" : "main"
+    root.networkDialogOpen = true
+    Qt.callLater(function() {
+      if (root.networkDialogMode === "auth") networkPasswordField.grabFocus()
+      else networkUriField.grabFocus()
+    })
+  }
+
+  function _closeNetworkDialog() {
+    root.networkDialogOpen = false
+    root.networkDialogError = ""
+    root.networkDraftPassword = ""
+  }
+
+  function _connectNetwork(uri, username, password, pane) {
+    if (pane === "split") {
+      root._loadSplitDir(uri, true, undefined, false, password, username)
+      return
+    }
+    root._openPath(uri, password, username)
+  }
+
+  function _submitNetworkDialog() {
+    const uri = String(root.networkDraftUri ?? "").trim()
+    const username = String(root.networkDraftUsername ?? "").trim()
+    const password = String(root.networkDraftPassword ?? "")
+    if (!root._isRemoteUri(uri)) {
+      root.networkDialogError = "Enter a network address such as "
+        + NetworkProtocols.exampleAt(root._networkExampleIndex)
+      return
+    }
+    // The field's live validator and this submit path agree on the installed
+    // GVfs protocol table; a red address cannot be saved by pressing Return.
+    if (root._networkAddressInvalid(uri)) {
+      root.networkDialogError = "This protocol is not available. Supported addresses "
+        + "include " + NetworkProtocols.exampleAt(0)
+      return
+    }
+    const mode = root.networkDialogMode
+    const pane = root._networkAuthPane
+    if (mode === "add" || mode === "edit") {
+      const key = root._networkUriKey(uri)
+      const saved = Array.isArray(root.prefs.networks) ? root.prefs.networks.slice() : []
+      const entry = {
+        id: root.networkDraftId !== "" ? root.networkDraftId : key,
+        label: String(root.networkDraftLabel ?? "").trim() !== ""
+          ? String(root.networkDraftLabel).trim() : root._locationName(uri),
+        uri: uri,
+        username: username
+      }
+      let at = -1
+      for (let i = 0; i < saved.length; i++) {
+        if (String(saved[i].id ?? "") === entry.id
+            || root._networkUriKey(saved[i].uri) === key) {
+          at = i
+          break
+        }
+      }
+      if (at >= 0) saved[at] = entry
+      else saved.push(entry)
+      FileManagerApp.setPref("networks", saved)
+      const connect = mode === "add"
+      root._closeNetworkDialog()
+      if (connect) root._connectNetwork(uri, username, password, pane)
+      return
+    }
+    root._closeNetworkDialog()
+    root._connectNetwork(uri, username, password, pane)
+  }
+
+  function _promptRemoteAuth(path, pane, username, message) {
+    root._openNetworkDialog("auth", {
+      uri: path,
+      username: String(username ?? "") !== "" ? String(username)
+        : root._networkUsername(path)
+    }, pane)
+    root.networkDialogError = String(message ?? "Authentication is required for this network location")
+  }
+
+  function _pinNetwork(row) {
+    if (!row || !root._isRemoteUri(row.uri)) return
+    const key = root._networkUriKey(row.uri)
+    const saved = Array.isArray(root.prefs.networks) ? root.prefs.networks.slice() : []
+    for (let i = 0; i < saved.length; i++) {
+      if (root._networkUriKey(saved[i].uri) === key) return
+    }
+    saved.push({
+      id: key,
+      label: String(row.label ?? "") !== "" ? String(row.label) : root._locationName(row.uri),
+      uri: String(row.uri),
+      username: String(row.username ?? root._networkUsername(row.uri))
+    })
+    FileManagerApp.setPref("networks", saved)
+    root._showNotice("Pinned " + String(row.label ?? root._locationName(row.uri)))
+  }
+
+  function _unpinNetwork(row) {
+    if (!row) return
+    const key = root._networkUriKey(row.uri)
+    const saved = Array.isArray(root.prefs.networks) ? root.prefs.networks : []
+    const next = saved.filter(item => root._networkUriKey(item.uri) !== key)
+    if (next.length === saved.length) return
+    FileManagerApp.setPref("networks", next)
+    root._showNotice("Removed " + String(row.label ?? root._locationName(row.uri)))
+  }
+
+  function _activateNetwork(row) {
+    if (!row || !root.networkAvailable) return
+    const uri = String(row.uri ?? "")
+    if (!root._isRemoteUri(uri)) return
+    root._closeMenus()
+    if (root.splitFocused) {
+      root.activePane = "split"
+      if (root._networkUriKey(root.splitDir) !== root._networkUriKey(uri))
+        root._loadSplitDir(uri, true, undefined, false, "", String(row.username ?? ""))
+      return
+    }
+    if (root._networkUriKey(root.dir) !== root._networkUriKey(uri))
+      root._openPath(uri, "", String(row.username ?? ""))
+  }
+
+  function _openNetworkAdd() {
+    if (!root.networkAvailable) return
+    root._openNetworkDialog("add", null, root.splitFocused ? "split" : "main")
+  }
+
+  function _networkAuthority(uri) {
+    const text = String(uri ?? "")
+    const schemeAt = text.indexOf("://")
+    if (schemeAt < 0) return ""
+    return text.slice(schemeAt + 3).split(/[/?#]/)[0]
+  }
+
+  function _networkHost(uri) {
+    const authority = root._networkAuthority(uri)
+    return authority.slice(authority.lastIndexOf("@") + 1)
+  }
+
+  function _networkScheme(uri) {
+    const match = String(uri ?? "").match(/^([A-Za-z][A-Za-z0-9+.-]*):\/\//)
+    return match ? match[1].toLowerCase() : ""
+  }
+
+  // The address field accepts a password in the userinfo slot, but Properties
+  // is a read-back view and must never turn that into visible text.
+  function _networkDisplayAddress(uri) {
+    const text = String(uri ?? "")
+    const schemeAt = text.indexOf("://")
+    if (schemeAt < 0) return text
+    const authority = root._networkAuthority(text)
+    const at = authority.lastIndexOf("@")
+    if (at < 0) return text
+    const user = authority.slice(0, at).split(":")[0]
+    const tail = text.slice(schemeAt + 3 + authority.length)
+    return text.slice(0, schemeAt + 3) + (user !== "" ? user + "@" : "")
+      + authority.slice(at + 1) + tail
+  }
+
+  function _openNetworkMenu(row, point) {
+    if (!row) return
+    const entries = [{
+      label: row.mounted === true ? "Open" : "Connect",
+      icon: "file-network", payload: "networkOpen"
+    }]
+    entries.push({ separator: true })
+    entries.push({ label: "Edit", icon: "pencil", payload: "networkEdit" })
+    if (row.mounted === true)
+      entries.push({ label: "Disconnect", icon: "link-off", payload: "networkDisconnect" })
+    if (row.pinned === true) {
+      entries.push({ label: "Unpin", icon: "pin", payload: "networkUnpin" })
+    } else {
+      entries.push({ label: "Pin to sidebar", icon: "pin", payload: "networkPin" })
+    }
+    entries.push({ separator: true })
+    entries.push({ label: "Copy Address", icon: "link", payload: "networkCopyAddress" })
+    entries.push({ label: "Properties", icon: "info", payload: "networkProperties" })
+    root._menuTarget = { kind: "network", network: row }
+    root._menuEntries = entries
+    root.menuOpen = true
+    contextMenu.openAt(point.x, point.y)
+  }
+
+  function _disconnectNetwork(row) {
+    if (!row || row.mounted !== true || !root._isRemoteUri(row.uri)) return
+    if (FileManagerBackend.busy) {
+      root._showNotice("Wait for the current operation to finish")
+      return
+    }
+    if (root._networkBusyKey !== "") return
+    const key = root._networkUriKey(row.uri)
+    const inside = (root._networkUriKey(root.dir) === key
+      || root._networkUriKey(root.dir).startsWith(key + "/"))
+    const insideSplit = root.splitOpen
+      && (root._networkUriKey(root.splitDir) === key
+        || root._networkUriKey(root.splitDir).startsWith(key + "/"))
+    root._networkBusyKey = key
+    root._mutate("unmount", {
+      device: String(row.uri), gvfs: true
+    }, result => {
+      root._networkBusyKey = ""
+      root._loadNetworks()
+      root._loadPlaces()
+      if (inside) root._navigate(Paths.home, true)
+      if (insideSplit) root._loadSplitDir(Paths.home, true)
+      root._showNotice("Disconnected " + String(row.label ?? root._locationName(row.uri)))
+    }, error => {
+      root._networkBusyKey = ""
+      root._showNotice(error.message ?? "Could not disconnect this network drive", true)
+    })
+  }
+
+  function _showNetworkProperties(row) {
+    if (!row) return
+    const uri = String(row.uri ?? "")
+    const scheme = String(row.scheme ?? "") !== ""
+      ? String(row.scheme).toLowerCase() : root._networkScheme(uri)
+    const host = root._networkHost(uri)
+    const username = String(row.username ?? "") !== ""
+      ? String(row.username) : root._networkUsername(uri)
+    const lines = [
+      { label: "Type", value: "Network location" },
+      { label: "Protocol", value: scheme !== "" ? scheme.toUpperCase() : "Unknown" },
+      { label: "Host", value: host !== "" ? host : "Unknown" },
+      { label: "Address", value: root._networkDisplayAddress(uri) },
+      { label: "Username", value: username !== "" ? username : "Not set" },
+      { label: "Status", value: row.mounted === true ? "Connected" : "Not connected" },
+      { label: "Sidebar", value: row.pinned === true ? "Pinned" : "Not pinned" }
+    ]
+    if (String(row.mountPath ?? "") !== "")
+      lines.push({ label: "Mount point", value: String(row.mountPath) })
+    root.prompt = {
+      kind: "networkProperties",
+      title: "Properties",
+      message: String(row.label ?? root._locationName(uri)),
+      input: false,
+      lines: lines,
+      accept: "Close"
+    }
+    root.promptOpen = true
+  }
+
+  function _promptUnlock(device) {
+    if (!device || device.locked !== true) return
+    if (root.operationBusy) {
+      root._showNotice("Wait for the current operation to finish")
+      return
+    }
+    const label = String(device.label ?? device.device ?? "disk")
+    root._unlockDevice = device
+    root.prompt = {
+      kind: "unlock",
+      title: "Unlock " + label,
+      message: "Enter the passphrase for this encrypted volume.",
+      input: true,
+      sensitive: true,
+      placeholder: "Passphrase",
+      accept: "Unlock"
+    }
+    root.promptValue = ""
+    root.promptOpen = true
+    Qt.callLater(function() { promptField.grabFocus() })
+  }
+
+  function _deviceKey(device) {
+    return String(device?.device ?? device?.path ?? "")
+  }
+
+  // Hidden devices are remembered across boots, so they need an identity that
+  // survives /dev/sdX renaming and the different row QStorageInfo builds after
+  // a mount. The backend publishes a UUID/part-UUID-backed id for block
+  // devices and the URI for GVfs devices; the old path remains an alias so
+  // preferences written by earlier builds keep working.
+  function _deviceIdentity(device) {
+    const id = String(device?.id ?? "").trim()
+    return id !== "" ? id : root._deviceKey(device)
+  }
+
+  function _deviceAliases(device) {
+    const out = []
+    const add = value => {
+      const text = String(value ?? "").trim()
+      if (text !== "" && out.indexOf(text) < 0) out.push(text)
+    }
+    add(root._deviceIdentity(device))
+    add(root._deviceKey(device))
+    add(device?.uri)
+    add(device?.path)
+    return out
+  }
+
+  function _reorderDeviceKeys(keys, from, to) {
+    if (!Array.isArray(keys) || from < 0 || to < 0
+        || from >= keys.length || to >= keys.length || from === to)
+      return keys
+    const next = keys.slice()
+    const moved = next.splice(from, 1)[0]
+    next.splice(to, 0, moved)
+    return next
+  }
+
+  function _moveDevice(devices, from, to) {
+    if (!Array.isArray(devices) || from < 0 || to < 0
+        || from >= devices.length || to >= devices.length || from === to)
+      return
+    const keys = root.orderedDevices.map(device => root._deviceKey(device))
+    const fromAt = keys.indexOf(root._deviceKey(devices[from]))
+    const toAt = keys.indexOf(root._deviceKey(devices[to]))
+    if (fromAt < 0 || toAt < 0) return
+    const next = root._reorderDeviceKeys(keys, fromAt, toAt)
+    FileManagerApp.setPref("deviceOrder", next)
+  }
+
+  function _deviceHidden(device) {
+    const aliases = root._deviceAliases(device)
+    for (let i = 0; i < aliases.length; i++) {
+      if (root.hiddenDeviceKeys.indexOf(aliases[i]) >= 0) return true
+    }
+    return false
+  }
+
+  // Hiding and revealing rows is a layout change, not a filter refresh:
+  // collapse the rows first, then commit the preference, so the section below
+  // slides instead of jumping. The reverse reveals rows from zero height.
+  function _setShowHiddenDrives(value) {
+    const shown = value === true
+    root.showHiddenDevices = shown
+    FileManagerApp.setPref("showHiddenDevices", shown)
+  }
+
+  function _toggleHiddenDrives() {
+    const show = !root.showHiddenDevices
+    if (!MotionPolicy.enabled) {
+      root._setShowHiddenDrives(show)
+      return
+    }
+    const affected = {}
+    for (let i = 0; i < root.orderedDevices.length; i++) {
+      const device = root.orderedDevices[i]
+      if (root._deviceHidden(device)) affected[root._deviceKey(device)] = true
+    }
+    deviceRevealTimer.stop()
+    deviceHideTimer.stop()
+    root._deviceRemoveKeys = ({})
+    root._deviceRevealKeys = ({})
+    if (show) {
+      root._deviceRevealKeys = affected
+      root._setShowHiddenDrives(true)
+      deviceRevealTimer.restart()
+    } else {
+      root._deviceRemoveKeys = affected
+      deviceHideTimer.restart()
+    }
+  }
+
+  function _setDeviceHidden(device, hidden) {
+    if (!device) return
+    const identity = root._deviceIdentity(device)
+    if (identity === "") return
+    const aliases = root._deviceAliases(device)
+    const before = root.hiddenDeviceKeys
+    let next = before.filter(key => aliases.indexOf(key) < 0)
+    if (hidden === true) next.push(identity)
+    // Keep the preference array stable when the device was already in the
+    // requested state, while still migrating legacy path keys on the way.
+    if (next.length === before.length && next.every((key, i) => key === before[i]))
+      return
+    FileManagerApp.setPref("hiddenDevices", next)
+  }
+
+  function _openDeviceHeaderMenu(point) {
+    root._menuTarget = { kind: "devicesHeader" }
+    root._menuEntries = [
+      { label: root.showHiddenDevices ? "Hide hidden disks" : "Show hidden disks",
+        icon: root.showHiddenDevices ? "eye-closed" : "eye",
+        indicator: "check", checked: root.showHiddenDevices === true,
+        payload: "showHiddenDevices", enabled: root.hiddenDeviceCount > 0 },
+      { separator: true },
+      { label: "Refresh disks", icon: "rotate-cw", payload: "refreshDevices" }
+    ]
+    root.menuOpen = true
+    contextMenu.openAt(point.x, point.y)
+  }
+
+  function _unlockVolume(device, secret) {
+    if (!device || secret === "") return
+    const key = root._deviceKey(device)
+    root._deviceBusyKey = key
+    root._mutate("unlock", {
+      device: String(device.device ?? ""),
+      secret: secret
+        }, result => {
+      const path = String(result.path ?? result.mountPath ?? "")
+      root._recentMountDevice = String(device.device ?? "")
+      recentMountTimer.restart()
+      root._deviceBusyKey = ""
+      root._loadPlaces()
+      if (path !== "") root._openLocation(path, true)
+    }, error => {
+      root._deviceBusyKey = ""
+      root._showNotice(error.message ?? "Could not unlock the volume", true)
+    })
+  }
+
+  function _mountDevice(device) {
+    if (!device || device.mounted !== false) return
+    if (device.locked === true) {
+      root._promptUnlock(device)
+      return
+    }
+    if (root.operationBusy) {
+      root._showNotice("Wait for the current operation to finish")
+      return
+    }
+    if (root._deviceBusyKey !== "") return
+    root._deviceBusyKey = root._deviceKey(device)
+    root._mutate("mount", {
+      device: String(device.device ?? ""),
+      gvfs: device.gvfs === true
+    }, result => {
+      // Opening the fresh mount is part of mounting, not a second user
+      // action: the device row click, the menu item and the unlock flow all
+      // land here or in _unlockVolume.
+      const path = String(result.path ?? result.mountPath ?? "")
+      root._recentMountDevice = String(device.device ?? "")
+      recentMountTimer.restart()
+      root._deviceBusyKey = ""
+      root._loadPlaces()
+      if (path !== "") root._openLocation(path, true)
+    }, error => {
+      root._deviceBusyKey = ""
+      root._showNotice(error.message ?? "Could not mount the volume", true)
+    })
+  }
+
+  function _unmountDevice(device) {
+    if (!device || device.mounted === false || device.system === true) return
+    if (FileManagerBackend.busy) {
+      root._showNotice("Wait for the current operation to finish")
+      return
+    }
+    if (root._deviceBusyKey !== "") return
+    const mountPath = String(device.path ?? "")
+    const inside = mountPath !== ""
+      && (root.dir === mountPath || root.dir.startsWith(mountPath + "/"))
+    const insideSplit = mountPath !== "" && root.splitOpen && root.splitDir !== ""
+      && (root.splitDir === mountPath || root.splitDir.startsWith(mountPath + "/"))
+    root._deviceBusyKey = root._deviceKey(device)
+    root._mutate("unmount", {
+      device: String(device.device ?? ""),
+      gvfs: device.gvfs === true
+    }, result => {
+      root._deviceBusyKey = ""
+      root._loadPlaces()
+      if (inside) root._navigate(Paths.home, true)
+      if (insideSplit) root._loadSplitDir(Paths.home, true)
+    }, error => {
+      root._deviceBusyKey = ""
+      root._showNotice(error.message ?? "Could not unmount the volume", true)
+    })
+  }
+
+  // Root browsing rides GVfs's admin backend. The backend keeps the mount in
+  // its own process and browses it through GIO, handing the window a private
+  // virtual root; GVfs does not expose admin mounts through gvfsd-fuse. The
+  // mount is shared, but each tab decides for itself whether it browses that
+  // virtual root, so elevation never spreads to a sibling tab.
+  function _browseAsRoot(targetPath, pane) {
+    const split = pane === "split"
+    const wanted = String(targetPath ?? (split ? root.splitDir : root.dir))
+    if (!split && root.rootBrowseActive) {
+      const rel = wanted.replace(root._rootBrowsePath, "")
+      root._navigate(root._rootBrowsePath + (rel.startsWith("/") ? rel : "/" + rel), true)
+      return
+    }
+    if (split && root.splitRootBrowseActive) {
+      const rel = wanted.replace(root._splitRootBrowsePath, "")
+      root._loadSplitDir(root._splitRootBrowsePath
+        + (rel.startsWith("/") ? rel : "/" + rel), true)
+      return
+    }
+    if (split ? root._splitRootBrowseBusy : root._rootBrowseBusy) return
+    if (root.operationBusy) {
+      root._showNotice("Wait for the current operation to finish")
+      return
+    }
+    if (split) {
+      root._splitRootBrowseTarget = wanted
+      root._splitRootBrowseBusy = true
+    } else {
+      root._rootBrowseTarget = wanted
+      root._rootBrowseBusy = true
+    }
+    const finishBusy = () => {
+      if (split) root._splitRootBrowseBusy = false
+      else root._rootBrowseBusy = false
+    }
+    root._mutate("mount", { device: "admin:///", gvfs: true }, result => {
+      finishBusy()
+      const base = String(result.path ?? "")
+      if (base === "") {
+        root._showNotice("Root browsing needs GVfs admin support", true)
+        return
+      }
+      const target = String(split ? root._splitRootBrowseTarget
+        : root._rootBrowseTarget)
+      const rel = target.startsWith("/") ? target : "/" + target
+      if (split) {
+        root._splitRootBrowsePath = base
+        root._loadSplitDir(base + rel, true)
+      } else {
+        root._rootBrowsePath = base
+        root._navigate(base + rel, true)
+      }
+    }, error => {
+      finishBusy()
+      root._showNotice(error.message ?? "Could not open root browsing", true)
+    })
+  }
+
+  function _rootTabsRemain() {
+    for (let i = 0; i < root.tabs.length; i++) {
+      if (String(root.tabs[i]?.rootPath ?? "") !== "") return true
+    }
+    for (let i = 0; i < root.splitTabs.length; i++) {
+      if (String(root.splitTabs[i]?.rootPath ?? "") !== "") return true
+    }
+    return false
+  }
+
+  // The admin mount is process-owned and shared by every root tab. Leave it
+  // mounted until the last elevated tab is gone.
+  function _releaseRootMountIfUnused() {
+    if (root._rootTabsRemain()) return
+    root._mutate("unmount", { device: "admin:///", gvfs: true }, null, null)
+  }
+
+  function _exitRootBrowse(pane) {
+    const split = pane === "split"
+    if (split) {
+      if (!root.splitRootBrowseActive) return
+      const base = root._splitRootBrowsePath
+      const rel = root.splitDir.substring(base.length)
+      const back = rel !== "" && rel.startsWith("/") ? rel : Paths.home
+      const inRoot = path => path === base || path.startsWith(base + "/")
+      root._splitBack = root._splitBack.filter(path => !inRoot(path))
+      root._splitForward = root._splitForward.filter(path => !inRoot(path))
+      root._splitRootBrowsePath = ""
+      root._loadSplitDir(back, true)
+      root._captureSplitTab()
+    } else {
+      if (!root.rootBrowseActive) return
+      const rel = root.dir.substring(root._rootBrowsePath.length)
+      const back = rel !== "" && rel.startsWith("/") ? rel : Paths.home
+      const base = root._rootBrowsePath
+      const inRoot = path => path === base || path.startsWith(base + "/")
+      root._back = root._back.filter(path => !inRoot(path))
+      root._forward = root._forward.filter(path => !inRoot(path))
+      root._rootBrowsePath = ""
+      root._navigate(back, true)
+    }
+    root._releaseRootMountIfUnused()
+  }
+
+  function _openDeviceMenu(device, point) {
+    if (!device) return
+    if (root._devicePortable(device)) {
+      root._openNetworkMenu(device, point)
+      return
+    }
+    const mounted = device.mounted !== false
+    const hidden = root._deviceHidden(device)
+    root._menuTarget = { kind: "device", device: device }
+    const hideEntry = hidden
+      ? { label: "Unhide", icon: "eye", payload: "deviceUnhide" }
+      : { label: "Hide from sidebar", icon: "eye-closed", payload: "deviceHide" }
+    // Root browsing mounts admin:///, which maps local paths only: a GVfs
+    // device URI has no place under it, so those rows keep Open alone.
+    const local = String(device.path ?? "").startsWith("/")
+      && !root._isRemoteUri(String(device.path ?? ""))
+    const entries = mounted
+      ? [{ label: "Open", icon: "file-folder", payload: "deviceOpen" },
+          ...(local ? [{ label: "Open as Root", icon: "lock",
+            payload: "deviceRootBrowse" }] : []),
+          { separator: true }]
+      : [device.locked === true
+          ? { label: "Unlock", icon: "lock", payload: "deviceUnlock" }
+          : { label: "Mount", icon: "hard-drive", payload: "deviceMount" },
+          { separator: true }]
+    // The System row is the root filesystem, not a removable volume. It still
+    // gets the normal row, usage bar and Open/Refresh/Hide actions, but an
+    // Unmount entry here would only yield a confusing backend error.
+    if (mounted && device.system !== true)
+      entries.push({ label: "Unmount", icon: "hard-drive", payload: "deviceUnmount" })
+    entries.push({ label: "Properties", icon: "info", payload: "deviceProperties" })
+    entries.push({ label: "Refresh disks", icon: "rotate-cw", payload: "refreshDrives" })
+    // Removable media is transient, so it has no permanent sidebar slot to
+    // hide; only fixed disks and the system row offer the hide entry.
+    if (device.removable !== true) {
+      entries.push({ separator: true })
+      entries.push(hideEntry)
+    }
+    root._menuEntries = entries
+    root.menuOpen = true
+    contextMenu.openAt(point.x, point.y)
+  }
+
+  // The startup path accepts the shorthand a person types in a shell: `~`
+  // and `$HOME` expand to the home folder, and a relative path resolves
+  // against it. The backend stat decides whether the result is a folder.
+  function _startupPathValue() {
+    let raw = String(root.prefs.startupPath ?? "").trim()
+    if (root._isRemoteUri(raw)) return raw
+    if (raw === "~" || raw === "$HOME") return Paths.home
+    if (raw.startsWith("~/")) raw = Paths.home + raw.slice(1)
+    else if (raw.startsWith("$HOME/")) raw = Paths.home + raw.slice(5)
+    return Model.normalizePath(raw, Paths.home)
+  }
+
+  // -------------------------------------------------------------- session
+
+  property bool _restoringSession: false
+  property bool _sessionRestored: false
+  property bool _sessionSavePending: false
+  property int _restoredTabSeq: 0
+
+  // ShellState returns list-like wrappers for arrays; nothing here assumes a
+  // JavaScript Array before it has gone through this reader.
+  function _listOf(value) {
+    const out = []
+    if (value === null || value === undefined || typeof value !== "object") return out
+    const count = Number(value.length)
+    if (!Number.isFinite(count) || count < 0) return out
+    for (let i = 0; i < count; i++) out.push(value[i])
+    return out
+  }
+
+  function _idNumber(id) {
+    const match = String(id ?? "").match(/(\d+)$/)
+    return match ? Number(match[1]) : 0
+  }
+
+  // Only location and interaction state is persisted. A listing snapshot can
+  // hold thousands of rows and is rebuilt by the backend on adoption.
+  function _sessionTabs(raw, prefix) {
+    const out = []
+    const seen = {}
+    for (const item of root._listOf(raw)) {
+      if (item === null || typeof item !== "object") continue
+      const trashOpen = item.trashOpen === true
+      const dir = String(item.dir ?? "")
+      if (dir === "" || dir === "trash:") continue
+      if (!trashOpen && !dir.startsWith("/") && !root._isRemoteUri(dir)) continue
+      let id = String(item.id ?? "")
+      if (id === "" || seen[id] === true)
+        id = prefix + "-restored-" + (++root._restoredTabSeq)
+      if (id.indexOf(prefix + "-") !== 0) id = prefix + "-restored-" + (++root._restoredTabSeq)
+      seen[id] = true
+      out.push({
+        id: id,
+        dir: dir,
+        trashOpen: trashOpen,
+        rootPath: String(item.rootPath ?? ""),
+        back: root._listOf(item.back).map(String),
+        forward: root._listOf(item.forward).map(String),
+        selectedPath: String(item.selectedPath ?? ""),
+        selectedPaths: root._listOf(item.selectedPaths).map(String),
+        selectedKeys: root._listOf(item.selectedKeys).map(String),
+        selectedKey: String(item.selectedKey ?? ""),
+        anchorIndex: Number(item.anchorIndex) || -1,
+        anchorPath: String(item.anchorPath ?? ""),
+        listing: null
+      })
+    }
+    return out
+  }
+
+  function _tabLocationSnapshot() {
+    return {
+      dir: root.dir,
+      trashOpen: root.trashOpen,
+      rootPath: root.rootBrowseActive ? root._rootBrowsePath : "",
+      back: root._back.slice(),
+      forward: root._forward.slice(),
+      selectedPath: root.selectedPath,
+      selectedPaths: root.selectedPaths.slice(),
+      selectedKeys: root.selectedKeys.slice(),
+      selectedKey: root.selectedKey,
+      anchorIndex: root.anchorIndex,
+      anchorPath: root.anchorPath
+    }
+  }
+
+  function sessionSnapshot() {
+    const active = root._tabIndex(root.activeTabId)
+    const tabs = root.tabs.map((tab, index) => index === active
+      ? Object.assign({}, tab, root._tabLocationSnapshot()) : tab)
+    return {
+      tabs: tabs,
+      activeTabId: root.activeTabId,
+      splitTabs: root.splitTabs,
+      activeSplitTabId: root.activeSplitTabId,
+      splitOpen: root.prefs.splitOpen === true,
+      splitDir: root.splitDir
+    }
+  }
+
+  function persistSession() {
+    if (root.prefs.restoreTabs !== true || root._restoringSession
+        || root.tabs.length === 0) return
+    FileManagerApp.saveSession(root.sessionSnapshot())
+  }
+
+  function _scheduleSessionSave() {
+    if (root._restoringSession || root._sessionSavePending) return
+    root._sessionSavePending = true
+    Qt.callLater(function() {
+      root._sessionSavePending = false
+      root.persistSession()
+    })
+  }
+
+  // Reopen the previous session's tabs, in order, with the pane and split
+  // state they were left in. A missing or unusable session falls back to the
+  // remembered folder.
+  function _restoreSession() {
+    const session = FileManagerApp.session
+    if (!session || typeof session !== "object") return false
+    const tabs = root._sessionTabs(session.tabs, "tab")
+    if (tabs.length === 0) return false
+    root._restoringSession = true
+    for (const tab of tabs)
+      root._tabSeq = Math.max(root._tabSeq, root._idNumber(tab.id))
+    root.tabs = tabs
+    const requested = String(session.activeTabId ?? "")
+    root.activeTabId = root._tabIndex(requested) >= 0 ? requested : String(tabs[0].id)
+    root._applyTab(root.tabs[root._tabIndex(root.activeTabId)])
+    const splitTabs = root._sessionTabs(session.splitTabs, "split-tab")
+    root.splitTabs = splitTabs
+    root.activeSplitTabId = ""
+    if (splitTabs.length > 0) {
+      for (const tab of splitTabs)
+        root._splitTabSeq = Math.max(root._splitTabSeq, root._idNumber(tab.id))
+      const requestedSplit = String(session.activeSplitTabId ?? "")
+      root.activeSplitTabId = root._splitTabIndex(requestedSplit) >= 0
+        ? requestedSplit : String(splitTabs[0].id)
+      if (root.splitOpen) {
+        const tab = root.splitTabs[root._splitTabIndex(root.activeSplitTabId)]
+        root._applySplitTab(tab)
+        root.activePane = "split"
+      }
+    }
+    root._restoringSession = false
+    return true
+  }
+
+  // Session writes are coalesced: a tab activation touches several properties
+  // in one turn, and only the settled state is worth storing.
+  onTabsChanged: root._scheduleSessionSave()
+  onActiveTabIdChanged: root._scheduleSessionSave()
+  onSplitTabsChanged: root._scheduleSessionSave()
+  onActiveSplitTabIdChanged: root._scheduleSessionSave()
+  onDirChanged: root._scheduleSessionSave()
+  onSplitDirChanged: root._scheduleSessionSave()
+
+  function _replacePathProbe(remoteKey) {
+    const previous = root._remotePathProbe
+    root._remotePathProbe = remoteKey ?? ""
+    if (previous !== "" && previous !== root._remotePathProbe)
+      root._request("cancelRead", { replaceKey: previous })
+    if (root._remotePathProbe !== "") Qt.callLater(root._loadInitialPlaces)
+    return ++root._openPathGen
+  }
+
+  function _openStartupDir() {
+    const mode = ["last", "home", "path"].includes(String(root.prefs.startupMode))
+      ? String(root.prefs.startupMode) : "last"
+    if (mode === "path") {
+      const requested = String(root.prefs.startupPath ?? "").trim()
+      const clean = root._startupPathValue()
+      if (clean === "") {
+        root._startupFallback("Startup folder not found")
+        return
+      }
+      const generation = root._replacePathProbe(root._isRemoteUri(clean) ? "startup" : "")
+      root._request("stat", { path: clean, countChildren: false,
+        replaceKey: "startup" }, result => {
+        if (generation !== root._openPathGen) return
+        root._remotePathProbe = ""
+        if (result.isDir === true) root._navigate(clean, false)
+        else root._startupFallback(requested + " not found")
+      }, error => {
+        if (generation !== root._openPathGen) return
+        root._remotePathProbe = ""
+        if (root._isRemoteUri(clean) && error.code === "auth-required") {
+          root._firstLoad = false
+          root._promptRemoteAuth(clean)
+          return
+        }
+        root._startupFallback(requested + " not found")
+      })
+      return
+    }
+    if (mode === "home") {
+      root._navigate(Paths.home, false)
+      return
+    }
+    // A session is the state of the previous launch: it only replaces an
+    // empty window, and only once. A window already showing a folder (or a
+    // later startup-mode change) keeps following the mode instead of
+    // replaying tabs it did not open.
+    if (root.prefs.restoreTabs === true && !root._sessionRestored
+        && root.dir === "") {
+      root._sessionRestored = true
+      if (root._restoreSession()) return
+    }
+    const remembered = String(FileManagerApp.lastDir ?? "")
+    root._navigate(remembered !== "" ? remembered : Paths.home, false)
+  }
+
+  function _startupFallback(reason) {
+    root._navigate(Paths.home, false)
+    root._showNotice(reason, true)
+  }
+
+  // One popup card at a time. A dialog claims this before it opens; a second
+  // card dismisses the first through the first's own close action, so its
+  // cleanup, its focus return and its exit transition stay with its owner.
+  // Subordinate surfaces - Diagnostics inside Settings, dropdowns, tooltips
+  // and context menus - are part of their dialog and never claim it.
+  property string _activeDialog: ""
+
+  function _dismissDialog(kind) {
+    switch (kind) {
+    case "settings": root._closeSettings(); break
+    case "network": root._closeNetworkDialog(); break
+    case "bookmark": root._closeBookmarkEditor(); break
+    case "prompt": root._dismissPrompt(); break
+    case "archive": archiveDialog?.close(); break
+    case "openWith": openWithPicker?.close(); break
+    case "print": root.printDialog?.close(); break
+    case "bulkRename": root.bulkRename?.close(); break
+    }
+  }
+
+  function _beginDialog(kind) {
+    const previous = root._activeDialog
+    if (previous === kind) return
+    root._activeDialog = kind
+    if (previous !== "") root._dismissDialog(previous)
+  }
+
+  function _endDialog(kind) {
+    if (root._activeDialog === kind) root._activeDialog = ""
+  }
+
+  function _openSettings() {
+    if (root.settingsOpen) return
+    root._beginDialog("settings")
+    root._closeMenus()
+    root._closePrompt()
+    root.pathEditing = false
+    root.settingsStartupPath = String(root.prefs.startupPath ?? "")
+    root.settingsOpen = true
+    root._readThumbnailCache()
+    Qt.callLater(function() {
+      if (root.settingsOpen) content.forceActiveFocus()
+    })
+  }
+
+  // The remote-size field edits MiB while the preference stores bytes. One
+  // commit path serves typing (Enter or leaving the field) and the wheel:
+  // whole MiB, 0..100, and anything above the ceiling becomes the unlimited
+  // 0. The facade applies exactly the same normalization to stale state.
+  property bool _remoteMaxDirty: false
+
+  function _commitRemoteMaxMiB() {
+    const field = remoteMaxField
+    if (!root._remoteMaxDirty) {
+      field.releaseFocus()
+      root._focusView()
+      return
+    }
+    const text = String(field.input.text ?? "").trim()
+    const typed = Number(text)
+    let mib = Number.isFinite(typed) ? Math.floor(typed) : 0
+    if (mib < 0 || mib > 100) mib = 0
+    root._remoteMaxDirty = false
+    FileManagerApp.setPref("thumbnailRemoteMaxBytes", mib * 1024 * 1024)
+    field.input.text = String(mib)
+    field.releaseFocus()
+    root._focusView()
+  }
+
+  function _stepRemoteMaxMiB(delta) {
+    const current = Math.round(Number(root.prefs.thumbnailRemoteMaxBytes)
+      / (1024 * 1024))
+    let mib = Math.max(0, Math.min(100, current + Number(delta)))
+    if (!Number.isFinite(mib)) mib = 0
+    root._remoteMaxDirty = false
+    FileManagerApp.setPref("thumbnailRemoteMaxBytes", mib * 1024 * 1024)
+    remoteMaxField.input.text = String(mib)
+  }
+
+  // Local sources have their own ceiling and their own commit path. The same
+  // whole-MiB rule applies: 0..250, and anything above the ceiling becomes the
+  // unlimited 0, matching the remote field and the facade's normalization.
+  property bool _localMaxDirty: false
+
+  function _commitLocalMaxMiB() {
+    const field = localMaxField
+    if (!root._localMaxDirty) {
+      field.releaseFocus()
+      root._focusView()
+      return
+    }
+    const text = String(field.input.text ?? "").trim()
+    const typed = Number(text)
+    let mib = Number.isFinite(typed) ? Math.floor(typed) : 0
+    if (mib < 0 || mib > 250) mib = 0
+    root._localMaxDirty = false
+    FileManagerApp.setPref("thumbnailLocalMaxBytes", mib * 1024 * 1024)
+    field.input.text = String(mib)
+    field.releaseFocus()
+    root._focusView()
+  }
+
+  function _stepLocalMaxMiB(delta) {
+    const current = Math.round(Number(root.prefs.thumbnailLocalMaxBytes)
+      / (1024 * 1024))
+    let mib = Math.max(0, Math.min(250, current + Number(delta)))
+    if (!Number.isFinite(mib)) mib = 0
+    root._localMaxDirty = false
+    FileManagerApp.setPref("thumbnailLocalMaxBytes", mib * 1024 * 1024)
+    localMaxField.input.text = String(mib)
+  }
+
+  function _readThumbnailCache() {
+    if (root.thumbnailCacheBusy) return
+    root._request("thumbnailCacheInfo", {}, result => {
+      if (!root.thumbnailCacheBusy) root.thumbnailCacheBytes = Number(result.bytes)
+    })
+  }
+
+  function _clearThumbnailCache() {
+    if (root.thumbnailCacheBusy) return
+    root.thumbnailCacheBusy = true
+    root._request("clearThumbnailCache", {}, result => {
+      root.thumbnailCacheBusy = false
+      root.thumbnailCacheBytes = Number(result.bytes)
+      FileManagerBackend.invalidateThumbnails()
+    }, error => {
+      root.thumbnailCacheBusy = false
+      root._readThumbnailCache()
+      root._showNotice(error.message ?? "Could not clear the thumbnail cache", true)
+    })
+  }
+
+  function _closeSettings() {
+    if (!root.settingsOpen) return
+    root._abortStartupPicker()
+    root._commitStartupPath()
+    root.settingsOpen = false
+    if (root.diagnosticsOpen) root._closeDiagnostics()
+    root._focusView()
+  }
+
+  function _openDiagnostics() {
+    if (root.diagnosticsOpen || root._diagnosticsPending) return
+    root._closeMenus()
+    root._closePrompt()
+    root.pathEditing = false
+    // The card's height follows its rows. Opening it first and filling the
+    // rows later made the entrance transition play at the loading height and
+    // then jump. Fetch first, then open with the final content in place; the
+    // request is asynchronous, so nothing blocks. A second open uses the
+    // already-read report.
+    if (root.diagnosticsLoaded) {
+      root.diagnosticsOpen = true
+      Qt.callLater(function() {
+        if (root.diagnosticsOpen) content.forceActiveFocus()
+      })
+      return
+    }
+    root._loadDiagnostics(true)
+  }
+
+  function _applyDiagnostics(result) {
+    root.diagnosticsDaemons = Array.isArray(result.daemons) ? result.daemons : []
+    root.diagnosticsGroups = Array.isArray(result.groups) ? result.groups : []
+    root.diagnosticsSummary = result.summary && typeof result.summary === "object"
+      ? result.summary : ({})
+    root.diagnosticsRevision += 1
+  }
+
+  // One request path for the first open and Recheck. A refresh keeps the
+  // previous report on screen until the new one replaces it, so the card
+  // never collapses or reports a transient failure as a health state.
+  function _loadDiagnostics(openWhenDone) {
+    if (root.diagnosticsLoading) return
+    root.diagnosticsLoading = true
+    if (openWhenDone) root._diagnosticsPending = true
+    root._request("diagnostics", {}, result => {
+      root._diagnosticsPending = false
+      root.diagnosticsLoading = false
+      root._applyDiagnostics(result)
+      root.diagnosticsLoaded = true
+      if (!openWhenDone || !root.settingsOpen) return
+      root.diagnosticsOpen = true
+      Qt.callLater(function() {
+        if (root.diagnosticsOpen) content.forceActiveFocus()
+      })
+    }, error => {
+      root._diagnosticsPending = false
+      root.diagnosticsLoading = false
+      root._showNotice(error.message ?? (openWhenDone
+        ? "Could not read diagnostics" : "Could not refresh diagnostics"), true)
+    })
+  }
+
+  function _recheckDiagnostics() {
+    if (root.diagnosticsLoading) return
+    root._loadDiagnostics(false)
+  }
+
+  function _closeDiagnostics() {
+    if (!root.diagnosticsOpen) return
+    root.diagnosticsOpen = false
+    root._focusView()
+  }
+
+  function _diagnosticColor(state) {
+    if (state === "healthy") return Ui.solid("green")
+    if (state === "degraded") return Ui.solid("yellow")
+    return Ui.solid("red")
+  }
+
+  function _diagnosticSummaryColor(state) {
+    if (state === "healthy") return Ui.solid("green")
+    if (state === "partial") return Ui.solid("yellow")
+    if (state === "degraded") return Ui.solid("red")
+    return Ui.tint("foreground_1", 0.5)
+  }
+
+  function _diagnosticSummaryLabel(state) {
+    if (state === "healthy") return "Operational"
+    if (state === "partial") return "Partially operational"
+    if (state === "degraded") return "Degraded"
+    return "Unknown"
+  }
+
+  function _diagnosticCountRows() {
+    const counts = root.diagnosticsSummary.counts ?? ({})
+    const rows = []
+    const states = ["healthy", "degraded", "missing", "blocked"]
+    for (let i = 0; i < states.length; i++) {
+      const count = Number(counts[states[i]] ?? 0)
+      if (count > 0) rows.push({ state: states[i], count: count })
+    }
+    return rows
+  }
+
+  function _diagnosticSegments() {
+    const total = Number(root.diagnosticsSummary.total ?? 0)
+    if (total <= 0) return []
+    return root._diagnosticCountRows()
+  }
+
+  // The report is a plain-text rendering of the same backend contract the
+  // card shows, including every message, detail, impact and resolution. It
+  // never adds a fact the backend did not report.
+  function _diagnosticsReport() {
+    const summary = root.diagnosticsSummary
+    const total = Number(summary.total ?? root.diagnosticsDaemons.length)
+    const lines = ["Diagnostics", "",
+      root._diagnosticSummaryLabel(String(summary.state ?? "")) + " · " + total + " checks"]
+    const counts = root._diagnosticCountRows()
+    if (counts.length > 0)
+      lines.push(counts.map(row => row.count + " " + row.state).join("   "))
+
+    const groups = root.diagnosticsGroups
+    for (let g = 0; g < groups.length; g++) {
+      const group = groups[g]
+      lines.push("", String(group.title ?? "").toUpperCase())
+      const checks = Array.isArray(group.checks) ? group.checks : []
+      for (let c = 0; c < checks.length; c++) {
+        const check = checks[c]
+        const id = String(check.id ?? check.name ?? "")
+        const version = String(check.version ?? "")
+        const description = String(check.description ?? "")
+        let head = id
+        if (version !== "") head += " " + version
+        if (description !== "") head += (version !== "" ? " · " : "  ") + description
+        lines.push(head + " — " + String(check.state ?? ""))
+        const message = String(check.message ?? "")
+        if (message !== "") lines.push("  " + message)
+        const details = Array.isArray(check.details) ? check.details : []
+        for (let d = 0; d < details.length; d++)
+          lines.push("  " + String(details[d] ?? ""))
+        const impact = String(check.impact ?? "")
+        if (impact !== "") lines.push("  Impact: " + impact)
+        const resolution = String(check.resolution ?? "")
+        if (resolution !== "") lines.push("  Resolution: " + resolution)
+      }
+    }
+    return lines.join("\n") + "\n"
+  }
+
+  function _copyDiagnosticsReport() {
+    if (root.diagnosticsGroups.length === 0) return
+    const script = "printf '%s' " + root._shellQuote(root._diagnosticsReport())
+      + " | wl-copy --type text/plain"
+    const proc = Exec.run(["/bin/bash", "-c", script])
+    if (proc === null) {
+      root._showNotice("Could not copy the diagnostics report", true)
+      return
+    }
+    proc.exited.connect(code => {
+      if (code === 0) root._showNotice("Diagnostics report copied")
+      else root._showNotice("Could not copy the diagnostics report", true)
+    })
+  }
+
+  function _commitStartupPath() {
+    const value = String(root.settingsStartupPath ?? "").trim()
+    if (value !== String(root.prefs.startupPath ?? ""))
+      FileManagerApp.setPref("startupPath", value)
+  }
+
+  function _setStartupMode(mode) {
+    if (!["last", "home", "path"].includes(String(mode))) return
+    FileManagerApp.setPref("startupMode", String(mode))
+    if (String(mode) === "path") Qt.callLater(function() {
+      if (root.settingsOpen) startupPathField.grabFocus()
+    })
+  }
+
+  function _startupPickerPath() {
+    const value = String(root.settingsStartupPath ?? "").trim()
+    if (value.startsWith("/")) return value
+    if (value.startsWith("~")) return Paths.home + value.substring(1)
+    return Paths.home
+  }
+
+  function _pickStartupFolder() {
+    if (root._startupPickerId !== 0) {
+      root._abortStartupPicker()
+      return
+    }
+    const id = FilePicker.ask({
+      mode: "folder",
+      title: "Choose startup folder",
+      path: root._startupPickerPath()
+    }, "fileManager")
+    if (id !== 0) root._startupPickerId = id
+  }
+
+  function _abortStartupPicker() {
+    if (root._startupPickerId !== 0 && FilePicker.pendingId() === root._startupPickerId)
+      FilePicker.dismiss()
+    root._startupPickerId = 0
+  }
+
+  // ------------------------------------------------------------- split view
+
+  function _rebuildSplit(stream) {
+    const filtering = root.splitSearchOpen && root.splitQueryMode === "filter"
+    const source = root.splitSearchOpen
+      ? (filtering ? root._filterRows(root.splitBaseEntries, root.splitSearchQuery)
+        : root.splitSearchEntries)
+      : root.splitBaseEntries
+    const raw = Array.isArray(source) ? source : []
+    const shown = root.splitShowHidden
+      ? raw : raw.filter(row => row.hidden !== true)
+    const order = root._listingOrder(true)
+    root._renderedSplitOrder = order.signature + ":" + root.splitShowHidden
+    const prepared = stream?.signature === order.signature
+      ? shown : Model.sortRows(shown, order.key, order.descending, order.options)
+    root.splitRows = prepared
+    root._syncSplitRows()
+    root._clampSplitScrollSoon()
+  }
+
+  function _refreshSplitOrder() {
+    const signature = root._listingOrder(true).signature + ":" + root.splitShowHidden
+    if (signature !== root._renderedSplitOrder) root._rebuildSplit()
+  }
+
+  function _splitTabIndex(id) {
+    for (let i = 0; i < root.splitTabs.length; i++) {
+      if (root.splitTabs[i].id === id) return i
+    }
+    return -1
+  }
+
+  function _splitListingSnapshot() {
+    return {
+      dir: root.splitDir,
+      entries: root.splitBaseEntries,
+      owner: root.splitDirOwner,
+      writable: root.splitDirWritable,
+      freeBytes: root.splitFreeBytes
+    }
+  }
+
+  function _applySplitListing(listing) {
+    root._splitPage.adopt(null)
+    root.splitBaseEntries = Array.isArray(listing.entries) ? listing.entries : []
+    root.splitDirOwner = String(listing.owner ?? "")
+    root.splitDirWritable = listing.writable === true
+    root.splitFreeBytes = Number(listing.freeBytes ?? -1)
+    root.splitLoading = false
+    root.splitError = ""
+  }
+
+  function _ensureSplitTab(path) {
+    if (root.splitTabs.length > 0) return
+    const clean = Model.normalizePath(String(path ?? ""), Paths.home)
+    if (clean === "" || clean === "trash:") return
+    const tab = {
+      id: "split-tab-" + (++root._splitTabSeq),
+      dir: root._splitRootBrowsePath === "" ? root._unrootedLocation(clean) : clean,
+      rootPath: "",
+      back: [],
+      forward: [],
+      selectedPath: "",
+      selectedPaths: [],
+      anchorIndex: -1,
+      anchorPath: ""
+    }
+    root.splitTabs = [tab]
+    root.activeSplitTabId = tab.id
+  }
+
+  function _captureSplitTab() {
+    const at = root._splitTabIndex(root.activeSplitTabId)
+    if (at < 0) return
+    // Rows already painted for this folder are worth restoring even while the
+    // stream's terminal reply is still in flight: the silent refresh replaces
+    // them, and a pane that showed its contents must not come back blank with
+    // a spinner because the switch happened one frame early. A folder that is
+    // still navigating has cleared its rows, so its snapshot stays empty.
+    const listing = root.splitDir !== "" && root.splitError === ""
+        && (!root.splitLoading || root.splitBaseEntries.length > 0)
+      ? root._splitListingSnapshot() : null
+    const rootPath = root.splitRootBrowseActive ? root._splitRootBrowsePath : ""
+    const next = root.splitTabs.slice()
+    next[at] = Object.assign({}, next[at], {
+      dir: root.splitDir,
+      rootPath: rootPath,
+      back: root._splitBack.slice(),
+      forward: root._splitForward.slice(),
+      selectedPath: root.splitSelectedPath,
+      selectedPaths: root.splitSelectedPaths.slice(),
+      selectedKeys: root.splitSelectedKeys.slice(),
+      selectedKey: root.splitSelectedKey,
+      anchorIndex: root.splitAnchorIndex,
+      anchorPath: root.splitAnchorPath,
+      listing: listing
+    })
+    root.splitTabs = next
+  }
+
+  function _syncSplitTabLocation() {
+    if (root.splitTabs.length === 0) {
+      root._ensureSplitTab(root.splitDir)
+      return
+    }
+    if (root._splitTabIndex(root.activeSplitTabId) < 0)
+      root.activeSplitTabId = String(root.splitTabs[0].id ?? "")
+    root._captureSplitTab()
+  }
+
+  function _applySplitTab(tab) {
+    if (!tab) return
+    const storedRoot = String(tab.rootPath ?? "")
+    const target = String(tab.dir ?? "")
+    root._splitRootBrowsePath = storedRoot !== ""
+      && (target === storedRoot || target.startsWith(storedRoot + "/"))
+      ? storedRoot : ""
+    const selectedPaths = Array.isArray(tab.selectedPaths) ? tab.selectedPaths.slice() : []
+    root._splitBack = Array.isArray(tab.back) ? tab.back.slice() : []
+    root._splitForward = Array.isArray(tab.forward) ? tab.forward.slice() : []
+    // A split tab left on another folder paints its own rows first, then the
+    // quiet refresh below catches anything that changed while it was hidden.
+    const cached = tab.listing ?? null
+    const cachedHere = cached !== null && target !== ""
+      && String(cached.dir ?? "") === target
+    if (cachedHere) {
+      root.splitDir = target
+      root._applySplitListing(cached)
+      root._rebuildSplit()
+    }
+    root._loadSplitDir(tab.dir, false, tab.selectedPath, cachedHere)
+    root.splitSelectedPath = String(tab.selectedPath ?? "")
+    root.splitSelectedPaths = selectedPaths
+    root.splitSelectedKeys = Array.isArray(tab.selectedKeys) ? tab.selectedKeys.map(String) : []
+    root.splitSelectedKey = String(tab.selectedKey ?? (root.splitSelectedKeys.length > 0
+      ? root.splitSelectedKeys[root.splitSelectedKeys.length - 1] : ""))
+    root.splitAnchorIndex = Number(tab.anchorIndex) || -1
+    root.splitAnchorPath = String(tab.anchorPath ?? "")
+    root.activePane = "split"
+  }
+
+  function _activateSplitTab(id) {
+    if (id === root.activeSplitTabId) {
+      root.activePane = "split"
+      return
+    }
+    const at = root._splitTabIndex(id)
+    if (at < 0) return
+    root._captureSplitTab()
+    const tab = root.splitTabs[at]
+    root.activeSplitTabId = id
+    root._applySplitTab(tab)
+  }
+
+  function _newSplitTab(path, focus) {
+    root._captureSplitTab()
+    const clean = root._normalizeLocation(String(path ?? root.splitDir ?? root.dir), Paths.home)
+    if (clean === "" || clean === "trash:") return ""
+    const tab = {
+      id: "split-tab-" + (++root._splitTabSeq),
+      dir: root._unrootedLocation(clean),
+      // A split pane always starts normal, even when it is opened beside a
+      // root tab; elevation is opt-in per tab.
+      rootPath: "",
+      back: [],
+      forward: [],
+      selectedPath: "",
+      selectedPaths: [],
+      anchorIndex: -1,
+      anchorPath: ""
+    }
+    root.splitTabs = root.splitTabs.concat([tab])
+    if (focus !== false) root._activateSplitTab(tab.id)
+    return tab.id
+  }
+
+  function _closeSplitTab(id) {
+    const at = root._splitTabIndex(id)
+    if (at < 0) return
+    if (root.splitTabs.length <= 1) {
+      // Closing the only tab retires the pane's location instead of parking
+      // it off-screen. Reopening split view then starts beside the main pane
+      // rather than restoring the folder that was just closed.
+      root._closeSplitSearch(false)
+      ++root._splitGen
+      if (root.splitLoading)
+        root._request("cancelRead", { replaceKey: "splitDirectory" })
+      root.splitTabs = []
+      root.activeSplitTabId = ""
+      root.splitDir = ""
+      root._splitBack = []
+      root._splitForward = []
+      root.splitBaseEntries = []
+      root.splitRows = []
+      root.splitLoading = false
+      root.splitError = ""
+      root.splitSelectedPath = ""
+      root.splitSelectedPaths = []
+      root.splitSelectedKeys = []
+      root.splitSelectedKey = ""
+      root.splitAnchorIndex = -1
+      root.splitAnchorPath = ""
+      root.splitDirOwner = ""
+      root.splitDirWritable = false
+      root.splitFreeBytes = -1
+      root._splitRootBrowsePath = ""
+      root._splitRootBrowseTarget = ""
+      root._splitRootBrowseBusy = false
+      FileManagerApp.setPref("splitOpen", false)
+      root.activePane = "main"
+      root._releaseRootMountIfUnused()
+      return
+    }
+    root._captureSplitTab()
+    const wasActive = id === root.activeSplitTabId
+    const remaining = root.splitTabs.slice()
+    remaining.splice(at, 1)
+    root.splitTabs = remaining
+    if (!wasActive) {
+      root._releaseRootMountIfUnused()
+      return
+    }
+    const next = remaining[Math.min(at, remaining.length - 1)]
+    root.activeSplitTabId = next.id
+    root._applySplitTab(next)
+    root._releaseRootMountIfUnused()
+  }
+
+  function _cycleSplitTab(delta) {
+    if (root.splitTabs.length < 2) return
+    const at = Math.max(0, root._splitTabIndex(root.activeSplitTabId))
+    const next = (at + delta + root.splitTabs.length) % root.splitTabs.length
+    root._activateSplitTab(root.splitTabs[next].id)
+  }
+
+  function _ensureSplitView() {
+    if (root.splitTabs.length === 0) {
+      root._newSplitTab(root.splitDir !== "" ? root.splitDir : root.dir, true)
+      return
+    }
+    if (root.splitDir === "" || root.activeSplitTabId === "") {
+      const preferred = root.activeSplitTabId !== ""
+        ? root.activeSplitTabId : String(root.splitTabs[0].id)
+      root._activateSplitTab(preferred)
+    } else {
+      root.activePane = "split"
+    }
+  }
+
+  function _loadSplitDir(path, remember, selectPath, silent, password, username) {
+    let clean = root._normalizeLocation(String(path ?? ""), Paths.home)
+    if (clean === "" || clean === "trash:") return
+    // Without split elevation, never load the backend's private admin tree:
+    // a split opened from a root tab mirrors the real folder unprivileged.
+    if (root._splitRootBrowsePath === "")
+      clean = root._unrootedLocation(clean)
+    const hadRoot = root._splitRootBrowsePath !== ""
+    // Navigating outside the admin tree retires elevation for this split tab.
+    if (hadRoot && clean !== root._splitRootBrowsePath
+        && !clean.startsWith(root._splitRootBrowsePath + "/"))
+      root._splitRootBrowsePath = ""
+    // A refresh of the same folder keeps the open search and the selection;
+    // navigation to another folder retires both.
+    const changed = clean !== root.splitDir
+    if (changed && root.splitSearchOpen) root._closeSplitSearch(false)
+    root._ensureSplitTab(clean)
+    if (root.splitTabs.length === 0) return
+    if (remember !== false && root.splitDir !== "" && changed) {
+      root._splitBack = root._splitBack.concat([root.splitDir])
+      root._splitForward = []
+    }
+    const generation = ++root._splitGen
+    root._splitPage.adopt(null)
+    root.splitDir = clean
+    if (selectPath !== undefined) {
+      root.splitSelectedPath = String(selectPath ?? "")
+      root.splitSelectedPaths = selectPath ? [String(selectPath)] : []
+      root.splitAnchorIndex = -1
+      root.splitAnchorPath = ""
+    } else if (changed) {
+      root.splitSelectedPath = ""
+      root.splitSelectedPaths = []
+      root.splitSelectedKeys = []
+      root.splitSelectedKey = ""
+      root.splitAnchorIndex = -1
+      root.splitAnchorPath = ""
+    }
+    const quiet = silent === true
+    if (!quiet) {
+      root.splitLoading = true
+      root.splitError = ""
+    }
+    root._syncSplitTabLocation()
+    if (hadRoot && root._splitRootBrowsePath === "") root._releaseRootMountIfUnused()
+    const stream = { entries: [], signature: "" }
+    const paintBatches = changed && !quiet
+    const remote = root._isRemoteUri(clean)
+    const wantStream = paintBatches || remote
+    if (remote || root._splitRootBrowsePath !== "")
+      root._request("unwatch", { watchSlot: "split" })
+    if (changed) {
+      root.splitBaseEntries = []
+      root._rebuildSplit()
+    }
+    root._request("list", {
+      path: clean,
+      showHidden: true,
+      username: String(username ?? ""),
+      password: String(password ?? ""),
+      replaceKey: "splitDirectory",
+      watchSlot: "split",
+      stream: wantStream
+    }, result => {
+      if (generation !== root._splitGen || root.splitDir !== clean) return
+      root.splitBaseEntries = result.streamed === true ? stream.entries : result.entries ?? []
+      root._splitPage.adopt(result)
+      root.splitDirKey = String(result.rootKey ?? "")
+      root.splitDirOwner = String(result.owner ?? "")
+      root.splitDirWritable = result.writable === true
+      root.splitFreeBytes = Number(result.freeBytes)
+      root.splitLoading = false
+      root.splitError = ""
+      root._rebuildSplit(result.streamed === true && !root.splitSearchOpen ? stream : null)
+      root._pruneSplitSelection()
+    }, error => {
+      if (generation !== root._splitGen || root.splitDir !== clean) return
+      if (root._isRemoteUri(clean) && error.code === "auth-required") {
+        root.splitLoading = false
+        root._promptRemoteAuth(clean, "split", username)
+        return
+      }
+      root.splitBaseEntries = []
+      root.splitRows = []
+      root._syncSplitRows()
+      root.splitDirOwner = ""
+      root.splitDirWritable = false
+      root.splitFreeBytes = -1
+      root.splitLoading = false
+      root.splitError = String(error.message ?? "Could not read this folder")
+    }, wantStream ? message => {
+      if (generation === root._splitGen && root.splitDir === clean)
+        root._mergeListing(stream, message, true, !paintBatches)
+    } : null)
+  }
+
+  function _toggleSplitView() {
+    if (root.splitOpen) {
+      root._closeSplitSearch(false)
+      FileManagerApp.setPref("splitOpen", false)
+      return
+    }
+    if (root.trashOpen || root.dir === "") {
+      root._showNotice("Open a folder before starting split view")
+      return
+    }
+    root.activePane = "split"
+    FileManagerApp.setPref("splitOpen", true)
+    root._ensureSplitView()
+  }
+
+  function _openInSplit(path) {
+    if (root.splitOpen) return
+    const clean = Model.normalizePath(String(path ?? ""), Paths.home)
+    if (clean === "" || clean === "trash:") return
+    root._newSplitTab(clean, true)
+    FileManagerApp.setPref("splitOpen", true)
+    root.activePane = "split"
+  }
+
+  onSplitOpenChanged: {
+    if (!root.splitOpen) {
+      splitReloadTimer.stop()
+      root._parkedSplitGen = ++root._splitGen
+      root._splitPage.adopt(null)
+      root.splitLoading = false
+      root._request("cancelRead", { replaceKey: "splitDirectory" })
+      root._request("unwatch", { watchSlot: "split" })
+      root._splitDragWidth = 0
+      root.activePane = "main"
+      return
+    }
+    const resumeWatch = root._parkedSplitGen === root._splitGen && root.splitDir !== ""
+    root._ensureSplitView()
+    if (resumeWatch && root._parkedSplitGen === root._splitGen)
+      root._loadSplitDir(root.splitDir, false, undefined, true)
+  }
+
+  function _splitRowForPath(path) {
+    const wanted = String(path ?? "")
+    if (wanted === "") return null
+    for (let i = 0; i < root.splitRows.length; i++) {
+      if (root.splitRows[i].path === wanted) return root.splitRows[i]
+    }
+    return null
+  }
+
+  function _selectSplitRow(path) {
+    root.activePane = "split"
+    const row = root._splitRowForPath(path)
+    if (row === null) return
+    root.splitSelectedPath = String(row.path ?? "")
+    root.splitSelectedPaths = [String(row.path ?? "")]
+    root.splitSelectedKey = root._rowIdentity(row)
+    root.splitSelectedKeys = [root.splitSelectedKey]
+    root.splitAnchorIndex = root.splitRows.indexOf(row)
+    root.splitAnchorPath = String(row.path ?? "")
+    root._captureSplitTab()
+  }
+
+  function _selectSplitIndex(index, modifiers, silent) {
+    if (index < 0 || index >= root.splitRows.length) return
+    if (root.pathEditing) root._focusView()
+    const row = root.splitRows[index]
+    const path = String(row.path ?? "")
+    const key = root._rowIdentity(row)
+    const ctrl = (modifiers & Qt.ControlModifier) !== 0
+    const shift = (modifiers & Qt.ShiftModifier) !== 0
+    root.activePane = "split"
+    if (shift && root.splitAnchorIndex >= 0) {
+      const from = Math.min(root.splitAnchorIndex, index)
+      const to = Math.max(root.splitAnchorIndex, index)
+      const next = []
+      const keys = []
+      for (let i = from; i <= to; i++) {
+        next.push(root.splitRows[i].path)
+        keys.push(root._rowIdentity(root.splitRows[i]))
+      }
+      root.splitSelectedPaths = next
+      root.splitSelectedKeys = keys
+      root.splitSelectedPath = path
+      root.splitSelectedKey = key
+    } else if (ctrl) {
+      const next = root.splitSelectedPaths.slice()
+      const keys = root.splitSelectedKeys.slice()
+      const at = keys.indexOf(key)
+      if (at >= 0) {
+        keys.splice(at, 1)
+        next.splice(at, 1)
+      } else {
+        keys.push(key)
+        next.push(path)
+      }
+      root.splitSelectedPaths = next
+      root.splitSelectedKeys = keys
+      // The active row must stay inside the selection. Ctrl-clicking a row
+      // out of a group otherwise leaves the preview and status on a row the
+      // user just deselected.
+      const stillSelected = keys.indexOf(key) >= 0
+      root.splitSelectedPath = stillSelected ? path
+        : (next.length > 0 ? next[next.length - 1] : "")
+      root.splitSelectedKey = stillSelected ? key
+        : (keys.length > 0 ? keys[keys.length - 1] : "")
+      root.splitAnchorIndex = index
+      root.splitAnchorPath = path
+    } else {
+      root.splitSelectedPaths = [path]
+      root.splitSelectedKeys = [key]
+      root.splitSelectedPath = path
+      root.splitSelectedKey = key
+      root.splitAnchorIndex = index
+      root.splitAnchorPath = path
+    }
+    if (silent !== true) root._revealSplit(index)
+    root._captureSplitTab()
+  }
+
+  function _revealSplit(index) {
+    const view = root.splitViewMode === "icons" ? splitGrid
+      : root.splitListActive ? splitCompactList : splitList
+    if (!view || index < 0 || index >= root.splitRows.length) return
+    const displayIndex = root._displayRowIndex(index, true)
+    if (displayIndex < 0) return
+    view.positionViewAtIndex(displayIndex, root.splitViewMode === "details"
+      ? ListView.Contain : GridView.Contain)
+  }
+
+  function _clearSplitSelection() {
+    root.splitSelectedPath = ""
+    root.splitSelectedKey = ""
+    root.splitSelectedPaths = []
+    root.splitSelectedKeys = []
+    root.splitAnchorIndex = -1
+    root.splitAnchorPath = ""
+    root._captureSplitTab()
+  }
+
+  function _selectAllSplit() {
+    const next = []
+    const keys = []
+    for (let i = 0; i < root.splitRows.length; i++) {
+      next.push(root.splitRows[i].path)
+      keys.push(root._rowIdentity(root.splitRows[i]))
+    }
+    root.splitSelectedPaths = next
+    root.splitSelectedKeys = keys
+    root.splitSelectedPath = next.length > 0 ? next[next.length - 1] : ""
+    root.splitSelectedKey = keys.length > 0 ? keys[keys.length - 1] : ""
+    root.splitAnchorIndex = next.length > 0 ? 0 : -1
+    root.splitAnchorPath = next.length > 0 ? next[0] : ""
+    root._captureSplitTab()
+  }
+
+  function _pruneSplitSelection() {
+    const present = Object.create(null)
+    for (let i = 0; i < root.splitRows.length; i++)
+      present[root._rowIdentity(root.splitRows[i])] = root.splitRows[i]
+    const identities = root.splitSelectedKeys.slice()
+    const keepPaths = []
+    const keepKeys = []
+    for (let i = 0; i < identities.length; i++) {
+      const row = present[identities[i]]
+      if (row !== undefined) {
+        keepKeys.push(identities[i])
+        keepPaths.push(String(row.path ?? ""))
+      }
+    }
+    root.splitSelectedPaths = keepPaths
+    root.splitSelectedKeys = keepKeys
+    if (keepKeys.indexOf(root.splitSelectedKey) < 0)
+      root.splitSelectedKey = keepKeys.length > 0 ? keepKeys[keepKeys.length - 1] : ""
+    if (keepPaths.indexOf(root.splitSelectedPath) < 0)
+      root.splitSelectedPath = keepPaths.length > 0 ? keepPaths[keepPaths.length - 1] : ""
+    const keep = keepPaths
+    if (keep.length === 0) {
+      root.splitAnchorIndex = -1
+      root.splitAnchorPath = ""
+    } else if (root.splitAnchorPath !== "") {
+      // The anchor is a stable path, not an index: sorting or filtering moves
+      // rows, and shift-click must still extend from the row the user chose.
+      let anchor = -1
+      for (let i = 0; i < root.splitRows.length; i++) {
+        if (root.splitRows[i].path === root.splitAnchorPath) { anchor = i; break }
+      }
+      root.splitAnchorIndex = anchor
+      if (anchor < 0) root.splitAnchorPath = ""
+    }
+    root._captureSplitTab()
+  }
+
+  function _goSplitBack() {
+    if (root._splitBack.length === 0) return
+    const path = root._splitBack[root._splitBack.length - 1]
+    const select = root._backSelection(path, root.splitDir)
+    root._splitBack = root._splitBack.slice(0, -1)
+    root._splitForward = root._splitForward.concat([root.splitDir])
+    root._loadSplitDir(path, false, select)
+  }
+
+  function _goSplitForward() {
+    if (root._splitForward.length === 0) return
+    const path = root._splitForward[root._splitForward.length - 1]
+    root._splitForward = root._splitForward.slice(0, -1)
+    root._splitBack = root._splitBack.concat([root.splitDir])
+    root._loadSplitDir(path, false)
+  }
+
+  function _goSplitUp() {
+    if (root.splitDir === "" || root.splitDir === "/") return
+    const parent = root._parentLocation(root.splitDir)
+    if (parent === "" || parent === root.splitDir) return
+    root._loadSplitDir(parent, true)
+  }
+
+  function _activateSplitRow(entry) {
+    if (!entry) return
+    if (root._denyRestrictedFolder(entry, true)) return
+    if (entry.isDir === true) root._loadSplitDir(entry.path)
+    else root._openFiles([root._rowIdentity(entry)])
+  }
+
+  function _splitResizePress(sceneX) {
+    root._splitResizeStartX = sceneX
+    root._splitResizeStartWidth = root.splitPaneWidth
+  }
+
+  function _splitResizeMove(sceneX) {
+    const delta = sceneX - root._splitResizeStartX
+    const maximum = Math.max(240, root.fileViewWidth - 240)
+    root._splitDragWidth = Math.max(240,
+      Math.min(maximum, root._splitResizeStartWidth - delta))
+  }
+
+  function _splitResizeEnd() {
+    if (root._splitDragWidth > 0)
+      FileManagerApp.setPref("splitWidth", Math.round(root._splitDragWidth))
+    root._splitDragWidth = 0
+  }
+
+  function adoptRequest() {
+    const request = FileManagerApp.takeRequest()
+    if (request !== null && request.path !== undefined && String(request.path) === "trash:") {
+      root._openTrash(true)
+      return
+    }
+    if (request !== null && request.path !== undefined && String(request.path) !== "") {
+      root._openPath(String(request.path))
+      return
+    }
+    if (request !== null || root.dir === "") root._openStartupDir()
+  }
+
+  function _openPath(path, password, username) {
+    const raw = String(path ?? "").trim()
+    const remote = root._isRemoteUri(raw)
+    const clean = remote ? raw : Model.normalizePath(raw)
+    if (clean === "") {
+      root._openStartupDir()
+      return
+    }
+    const generation = root._replacePathProbe(remote ? "openPath" : "")
+    root._request("stat", {
+      path: clean,
+      countChildren: false,
+      username: String(username ?? ""),
+      password: String(password ?? ""),
+      replaceKey: "openPath"
+    }, result => {
+      if (generation !== root._openPathGen) return
+      root._remotePathProbe = ""
+      if (result.isDir === true) {
+        root._navigate(clean, false)
+        return
+      }
+      const parent = String(result.parent ?? root._parentLocation(clean))
+      if (parent !== "") root._navigate(parent, false, clean)
+    }, error => {
+      if (generation !== root._openPathGen) return
+      root._remotePathProbe = ""
+      if (remote && error.code === "auth-required") {
+        root._firstLoad = false
+        root._promptRemoteAuth(clean, "main", username)
+        return
+      }
+      root._showNotice(error.message ?? "This path does not exist", true)
+      if (remote) {
+        if (root.dir === "") root._navigate(Paths.home, false)
+        return
+      }
+      const parent = root._parentLocation(clean)
+      if (parent !== clean && parent !== "") root._navigate(parent, false)
+      else root._navigate(Paths.home, false)
+    })
+  }
+
+  function _navigate(path, remember, selectPath) {
+    root._replacePathProbe()
+    root.activePane = "main"
+    if (root.renamingPath !== "") {
+      root.renamingPath = ""
+      root.renameDraft = ""
+      root.renameBusy = false
+    }
+    if (String(path ?? "") === "trash:") {
+      root._openTrash(remember)
+      return true
+    }
+    const clean = root._normalizeLocation(String(path ?? ""), Paths.home)
+    if (clean === "") return false
+    const hadRoot = root._rootBrowsePath !== ""
+    // Browsing outside the admin tree retires this tab's elevation. Without
+    // this, a sidebar place would leave the tab red with no visible banner.
+    if (hadRoot && clean !== root._rootBrowsePath
+        && !clean.startsWith(root._rootBrowsePath + "/"))
+      root._rootBrowsePath = ""
+    const wasTrash = root.trashOpen
+    if (wasTrash) {
+      if (remember !== false) root._back = root._back.concat(["trash:"])
+      root._forward = []
+    }
+    if (remember !== false && !wasTrash && root.dir !== "" && clean !== root.dir) {
+      root._back = root._back.concat([root.dir])
+      root._forward = []
+    }
+    root._closeMenus()
+    root._closePrompt()
+    root._closeSearch(false)
+    root.pathEditing = false
+    root.trashOpen = false
+    root.dir = clean
+    root.selectedPath = ""
+    root.selectedPaths = []
+    root.selectedKeys = []
+    root.selectedKey = ""
+    root.anchorIndex = -1
+    root.anchorPath = ""
+    root._pendingSelect = String(selectPath ?? "")
+    root._firstLoad = true
+    root._resetScroll()
+    // Admission may fail synchronously. Clear only the previous listing.
+    root._clearListing()
+    root._loadDir()
+    root._scrollCrumbs()
+    root._syncTabLocation()
+    if (!root.rootBrowseActive) FileManagerApp.noteDirectory(clean)
+    if (hadRoot && root._rootBrowsePath === "") root._releaseRootMountIfUnused()
+    return true
+  }
+
+  function _openTrash(remember) {
+    root._replacePathProbe()
+    root.activePane = "main"
+    if (root.trashOpen) return true
+    if (remember !== false && root.dir !== "") {
+      root._back = root._back.concat([root.dir])
+      root._forward = []
+    }
+    root._closeMenus()
+    root._closePrompt()
+    root._closeSearch(false)
+    root.pathEditing = false
+    const hadRoot = root._rootBrowsePath !== ""
+    root._rootBrowsePath = ""
+    root.trashOpen = true
+    root.selectedPath = ""
+    root.selectedPaths = []
+    root.selectedKeys = []
+    root.selectedKey = ""
+    root.anchorIndex = -1
+    root.anchorPath = ""
+    root._pendingSelect = ""
+    root._resetScroll()
+    root._clearListing()
+    root._loadTrash()
+    root._scrollCrumbs()
+    root._syncTabLocation()
+    if (hadRoot) root._releaseRootMountIfUnused()
+    return true
+  }
+
+  function _loadTrash(silent) {
+    const generation = ++root._loadGen
+    root._page.adopt(null)
+    if (silent !== true) {
+      root.loading = true
+      root.loadError = ""
+    }
+    root._closeSearch(false)
+    root._request("unwatch", {})
+    root._request("trashList", { replaceKey: "directory" }, result => {
+      if (generation !== root._loadGen || !root.trashOpen) return
+      root.baseEntries = Array.isArray(result.entries) ? result.entries : []
+      root.dirOwner = ""
+      root.dirWritable = false
+      root.freeBytes = -1
+      root.dirKey = ""
+      root._page.adopt(null)
+      root.loading = false
+      root._firstLoad = false
+      root._rebuild()
+      root._pruneSelection()
+      Qt.callLater(root._loadInitialPlaces)
+    }, error => {
+      if (generation !== root._loadGen) return
+      root.baseEntries = []
+      root.rows = []
+      root._syncRows()
+      root.loading = false
+      root.loadError = String(error.message ?? "Could not read the Trash")
+      root._showNotice(root.loadError, true)
+      Qt.callLater(root._loadInitialPlaces)
+    })
+  }
+
+  function _loadDir(streamed, silent) {
+    if (root.dir === "") return
+    // Navigation clears the listing and can stream. A reload keeps the old
+    // rows on screen for selection/scroll stability, so it must replace the
+    // whole array at the end instead of merging a second copy of every path.
+    // A silent load revalidates rows a tab already restored, so it must not
+    // flash the status spinner or stream a second copy over the cached rows.
+    const quiet = silent === true
+    const requested = root.dir
+    const paintBatches = streamed !== false && !quiet
+    const remote = root._isRemoteUri(requested)
+    const wantStream = paintBatches || remote
+    if (remote) Qt.callLater(root._loadInitialPlaces)
+    if (remote || root._rootBrowsePath !== "") root._request("unwatch", {})
+    const generation = ++root._loadGen
+    root._page.adopt(null)
+    if (!quiet) {
+      root.loading = true
+      root.loadError = ""
+    }
+    const stream = { entries: [], signature: "" }
+    const apply = result => {
+      if (generation !== root._loadGen || root.dir !== requested) return
+      // The final reply supplies either the complete array or the metadata
+      // for rows that arrived in batches.
+      root.baseEntries = result.streamed === true ? stream.entries : result.entries ?? []
+      root.dirKey = String(result.rootKey ?? "")
+      root.dirOwner = String(result.owner ?? "")
+      root.dirWritable = result.writable === true
+      root.freeBytes = Number(result.freeBytes)
+      root._page.adopt(result)
+      root.loading = false
+      root.loadError = ""
+      root._firstLoad = false
+      root._rebuild(result.streamed === true && !root.searchOpen ? stream : null)
+      root._pruneSelection()
+      root._selectPending()
+      Qt.callLater(root._loadInitialPlaces)
+      if (root.splitOpen && root.splitDir === "")
+        root._loadSplitDir(requested)
+    }
+    root._request("list", {
+      replaceKey: "directory",
+      path: requested,
+      showHidden: true,
+      stream: wantStream
+    }, apply, error => {
+      if (generation !== root._loadGen || root.dir !== requested) return
+      if (remote && error.code === "auth-required") {
+        root.loading = false
+        root._firstLoad = false
+        root._promptRemoteAuth(requested, "main")
+        return
+      }
+      root.baseEntries = []
+      root.rows = []
+      root._syncRows()
+      root.loading = false
+      root.loadError = String(error.message ?? "Could not read this folder")
+      root._showNotice(root.loadError, true)
+      Qt.callLater(root._loadInitialPlaces)
+      if (root._firstLoad && requested !== Paths.home) {
+        root._firstLoad = false
+        Qt.callLater(function() {
+          if (generation === root._loadGen && root.dir === requested)
+            root._navigate(Paths.home, false)
+        })
+      }
+    }, wantStream ? message => {
+      if (generation === root._loadGen && root.dir === requested)
+        root._mergeListing(stream, message, false, !paintBatches)
+    } : null)
+  }
+
+  function _reload() {
+    if (root.trashOpen) root._loadTrash()
+    else root._loadDir(false)
+  }
+
+  // Share the pane's replacement key with navigation and refresh. Hold the
+  // bounded page until success so a failed read cannot leave a partial page
+  // that a retry would duplicate.
+  function _loadMore(split) {
+    const page = split ? root._splitPage : root._page
+    const requested = split ? root.splitDir : root.dir
+    if (!page.cursor || page.loading || !requested
+        || (split ? !root.splitOpen || root.splitLoading : root.loading || root.trashOpen)) return
+    const generation = split ? root._splitGen : root._loadGen
+    const live = () => generation === (split ? root._splitGen : root._loadGen)
+      && requested === (split ? root.splitDir : root.dir) && page.loading
+    const batch = { entries: [] }
+    page.loading = true
+    root._request("list", {
+      replaceKey: split ? "splitDirectory" : "directory",
+      watchSlot: split ? "split" : "main",
+      path: requested,
+      showHidden: true,
+      stream: true,
+      cursor: page.cursor,
+      snapshot: page.snapshot
+    }, result => {
+      if (!live()) return
+      page.adopt(result)
+      const state = { entries: split ? root.splitBaseEntries : root.baseEntries, signature: "" }
+      root._mergeListing(state, result.streamed ? batch : result, split, false)
+    }, error => {
+      if (!live()) return
+      page.loading = false
+      if (error.code === "stale-listing") {
+        if (split) root._loadSplitDir(requested, false)
+        else root._reload()
+        return
+      }
+      root._showNotice(String(error.message ?? "Could not load more entries"), true)
+    }, message => {
+      if (live()) root._mergeListing(batch, message, split, true)
+    })
+  }
+
+  component ListingContinuation: Text {
+    required property bool split
+    readonly property ListingPage page: split ? root._splitPage : root._page
+    readonly property bool more: page.cursor !== ""
+    anchors.left: parent.left
+    anchors.leftMargin: Ui.m
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: Ui.s
+    z: 3
+    visible: (more || page.truncated) && !(split
+      ? root.splitSearchOpen && root.splitQueryMode === "search"
+      : root.searchOpen && root.queryMode === "search")
+    text: more ? (page.loading ? "Loading more entries…" : "More entries · Load more")
+      : "Directory listing truncated"
+    color: Ui.tint("foreground_1", more ? 0.7 : 0.45)
+    font.family: Ui.fontFamily
+    font.pixelSize: Ui.fontXs
+    font.underline: more
+    textFormat: Text.PlainText
+
+    MouseArea {
+      anchors.fill: parent
+      enabled: parent.more && !parent.page.loading
+      cursorShape: Qt.PointingHandCursor
+      onClicked: root._loadMore(parent.split)
+    }
+  }
+
+  function _refreshFocusedPane() {
+    if (root.splitFocused && root.splitDir !== "") root._splitRefresh()
+    else root._reload()
+  }
+
+  function _selectPending() {
+    const wanted = root._pendingSelect
+    if (wanted === "") return
+    root._pendingSelect = ""
+    let found = -1
+    for (let i = 0; i < root.rows.length; i++) {
+      if (root.rows[i].path === wanted) {
+        found = i
+        break
+      }
+    }
+    if (found >= 0) root._selectIndex(found, 0, false)
+    else root._showNotice("The requested path was not found", true)
+  }
+
+  function _pruneSelection() {
+    const present = Object.create(null)
+    for (let i = 0; i < root.rows.length; i++)
+      present[root._rowIdentity(root.rows[i])] = root.rows[i]
+    const identities = root.selectedKeys.slice()
+    const keepPaths = []
+    const keepKeys = []
+    for (let i = 0; i < identities.length; i++) {
+      const row = present[identities[i]]
+      if (row !== undefined) {
+        keepKeys.push(identities[i])
+        keepPaths.push(String(row.path ?? ""))
+      }
+    }
+    root.selectedPaths = keepPaths
+    root.selectedKeys = keepKeys
+    if (keepKeys.indexOf(root.selectedKey) < 0)
+      root.selectedKey = keepKeys.length > 0 ? keepKeys[keepKeys.length - 1] : ""
+    if (keepPaths.indexOf(root.selectedPath) < 0)
+      root.selectedPath = keepPaths.length > 0 ? keepPaths[keepPaths.length - 1] : ""
+    if (keepKeys.length === 0) {
+      root.anchorIndex = -1
+      root.anchorPath = ""
+    } else if (root.anchorPath !== "") {
+      let anchor = -1
+      for (let i = 0; i < root.rows.length; i++) {
+        if (root.rows[i].path === root.anchorPath) { anchor = i; break }
+      }
+      root.anchorIndex = anchor
+      if (anchor < 0) root.anchorPath = ""
+    }
+  }
+
+  // ---------------------------------------------------------------- tabs
+
+  function _tabTitle(tab) {
+    if (!tab) return "New Tab"
+    if (tab.trashOpen === true) return "Trash"
+    const path = String(tab.dir ?? "")
+    if (path === "" || path === "/") return path === "/" ? "File System" : "New Tab"
+    const rootPath = String(tab.rootPath ?? "")
+    if (rootPath !== "" && path === rootPath) return "Root"
+    if (path === Paths.home) return "Home"
+    return root._locationName(path)
+  }
+
+  function _tabIndex(id) {
+    for (let i = 0; i < root.tabs.length; i++) {
+      if (root.tabs[i].id === id) return i
+    }
+    return -1
+  }
+
+  // The rows a pane is showing right now. Tabs keep this snapshot so coming
+  // back to a folder paints it from memory instead of asking the backend for
+  // a listing the window already had.
+  function _listingSnapshot() {
+    return {
+      dir: root.dir,
+      trashOpen: root.trashOpen,
+      entries: root.baseEntries,
+      // Tabs restore the already sorted, filtered rows. Rescanning a large
+      // folder is what made a click on a warm tab feel like a directory load.
+      rows: root.rows,
+      order: root._listingOrder(false).signature,
+      showHidden: root.prefs.showHidden === true,
+      searchOpen: root.searchOpen,
+      owner: root.dirOwner,
+      writable: root.dirWritable,
+      freeBytes: root.freeBytes,
+      dirKey: root.dirKey
+    }
+  }
+
+  function _applyListing(listing) {
+    root.baseEntries = Array.isArray(listing.entries) ? listing.entries : []
+    root.dirOwner = String(listing.owner ?? "")
+    root.dirWritable = listing.writable === true
+    root.freeBytes = Number(listing.freeBytes ?? -1)
+    root.dirKey = String(listing.dirKey ?? "")
+    root._page.adopt(null)
+    root.loading = false
+    root.loadError = ""
+    root._firstLoad = false
+  }
+
+  // Root tabs browse the same folders behind a virtual prefix. Painting the
+  // visible rows at the real path (or at the admin path when entering root)
+  // keeps the view solid while the destination tab revalidates its listing.
+  function _relocateListing(listing, fromDir, toDir) {
+    if (listing === null || listing === undefined) return null
+    if (fromDir === "" || toDir === "" || fromDir === toDir) return listing
+    const relocate = path => {
+      const text = String(path ?? "")
+      if (text === fromDir) return toDir
+      if (text.startsWith(fromDir + "/"))
+        return toDir + text.substring(fromDir.length)
+      return text
+    }
+    // A raw local path key must never be reused behind an admin prefix.
+    const relocateRow = row => Object.assign({}, row, {
+      path: relocate(row.path), key: undefined, pathKey: undefined
+    })
+    const entries = (listing.entries ?? []).map(relocateRow)
+    const rows = (listing.rows ?? []).map(relocateRow)
+    return Object.assign({}, listing, {
+      dir: toDir, dirKey: "", entries: entries, rows: rows
+    })
+  }
+
+  function _captureActiveTab() {
+    const at = root._tabIndex(root.activeTabId)
+    if (at < 0) return
+    const rootPath = root.rootBrowseActive ? root._rootBrowsePath : ""
+    // Only a finished, successful listing is worth keeping. A tab left while
+    // its folder is still loading has nothing complete to restore.
+    // Root listings are cacheable too. Their virtual paths stay valid for the
+    // process-owned admin mount, so returning to an elevated tab can paint
+    // immediately instead of blanking the view while it reloads.
+    const listing = root.dir !== "" && !root.loading && root.loadError === ""
+      ? root._listingSnapshot() : null
+    const next = root.tabs.slice()
+    next[at] = Object.assign({}, next[at], {
+      dir: root.dir,
+      trashOpen: root.trashOpen,
+      rootPath: rootPath,
+      back: root._back.slice(),
+      forward: root._forward.slice(),
+      selectedPath: root.selectedPath,
+      selectedPaths: root.selectedPaths.slice(),
+      selectedKeys: root.selectedKeys.slice(),
+      selectedKey: root.selectedKey,
+      anchorIndex: root.anchorIndex,
+      anchorPath: root.anchorPath,
+      listing: listing
+    })
+    root.tabs = next
+  }
+
+  function _syncTabLocation() {
+    if (root.activeTabId === "") {
+      root.activeTabId = "tab-" + (++root._tabSeq)
+      root.tabs = [{
+        id: root.activeTabId,
+        dir: root.dir,
+        trashOpen: root.trashOpen,
+        rootPath: root.rootBrowseActive ? root._rootBrowsePath : "",
+        back: root._back.slice(),
+        forward: root._forward.slice(),
+        selectedPath: root.selectedPath,
+        selectedPaths: root.selectedPaths.slice(),
+        selectedKeys: root.selectedKeys.slice(),
+        selectedKey: root.selectedKey,
+        anchorIndex: root.anchorIndex,
+        anchorPath: root.anchorPath
+      }]
+      return
+    }
+    const at = root._tabIndex(root.activeTabId)
+    if (at < 0) return
+    const next = root.tabs.slice()
+    next[at] = Object.assign({}, next[at], {
+      dir: root.dir,
+      trashOpen: root.trashOpen,
+      rootPath: root.rootBrowseActive ? root._rootBrowsePath : "",
+      back: root._back.slice(),
+      forward: root._forward.slice()
+    })
+    root.tabs = next
+  }
+
+  function _newTab(path, focus) {
+    root._captureActiveTab()
+    const clean = String(path ?? root.dir ?? "")
+    const tab = {
+      id: "tab-" + (++root._tabSeq),
+      dir: clean === "trash:" ? root.dir : root._unrootedLocation(clean),
+      trashOpen: clean === "trash:",
+      // Elevation never crosses into a new tab, even when the folder came
+      // from the admin view. The new tab starts at the real folder instead.
+      rootPath: "",
+      back: [],
+      forward: [],
+      selectedPath: "",
+      selectedPaths: [],
+      anchorIndex: -1,
+      anchorPath: ""
+    }
+    root.tabs = root.tabs.concat([tab])
+    if (focus === true) root._activateTab(tab.id)
+    return tab.id
+  }
+
+  function _openInNewTab(path, focus) {
+    const clean = String(path ?? "")
+    if (clean === "") return
+    if (clean !== "trash:" && !clean.startsWith("/") && !root._isRemoteUri(clean)) return
+    // A new tab belongs to the pane the user is working in. This is what makes
+    // Ctrl+click/middle-click and the context menu open against the split
+    // pane instead of silently jumping back to the left pane.
+    if (root.splitFocused) {
+      root._newSplitTab(clean, focus === true)
+      if (focus === true && !root.splitOpen) FileManagerApp.setPref("splitOpen", true)
+      return
+    }
+    root._newTab(clean, focus === true)
+  }
+
+  function _applyTab(tab) {
+    root._replacePathProbe()
+    if (!tab) return
+    root._closeMenus()
+    root._closePrompt()
+    root._closeSearch(false)
+    root.pathEditing = false
+    if (root.renamingPath !== "") {
+      root.renamingPath = ""
+      root.renameDraft = ""
+      root.renameBusy = false
+    }
+    // Remember what is on screen before elevation changes. A root folder and
+    // its real counterpart show the same entries under different paths, so a
+    // tab switch can keep the painted rows and only swap the prefix.
+    const previousRoot = root.rootBrowseActive ? root._rootBrowsePath : ""
+    const previousDir = root.dir
+    const previousListing = previousDir !== "" && !root.loading
+      && !root.trashOpen && root.loadError === "" ? root._listingSnapshot() : null
+    const targetDir = String(tab.dir
+      ?? (tab.trashOpen === true ? root.dir : Paths.home))
+    const targetTrash = tab.trashOpen === true
+    // Elevation belongs to the tab being activated, not to the window. Set
+    // it before the listing decisions below so root tabs never reuse an
+    // unprivileged snapshot (or vice versa). A tab only stays elevated while
+    // its stored folder is inside the admin tree.
+    const storedRoot = String(tab.rootPath ?? "")
+    root._rootBrowsePath = storedRoot !== ""
+      && (targetDir === storedRoot || targetDir.startsWith(storedRoot + "/"))
+      ? storedRoot : ""
+    // Tabs store location/history/selection, not a private listing. When the
+    // target is the folder already on screen the current snapshot is valid,
+    // so e.g. Ctrl+T at the same path is instant instead of clearing the rows
+    // and asking the backend for a directory the window is already showing.
+    const reuseListing = !root.rootBrowseActive && !root.loading
+      && !root._firstLoad && root.loadError === "" && targetDir === root.dir
+      && targetTrash === root.trashOpen
+    // A tab that has been away remembers its own rows. Paint them first, then
+    // quietly revalidate: the folder may have changed while it was hidden.
+    const targetRealDir = root._rootBrowsePath !== ""
+      ? root._displayPath(targetDir, root._rootBrowsePath) : targetDir
+    const previousRealDir = previousRoot !== ""
+      ? root._displayPath(previousDir, previousRoot) : previousDir
+    let cached = tab.listing ?? null
+    if (cached !== null && String(cached.dir ?? "") !== targetDir) cached = null
+    if (cached === null && previousListing !== null
+        && previousRealDir === targetRealDir)
+      cached = root._relocateListing(previousListing, previousDir, targetDir)
+    const cachedHere = cached !== null
+      && String(cached.dir ?? "") === targetDir
+      && (cached.trashOpen === true) === targetTrash
+    root.dir = targetDir
+    root.trashOpen = targetTrash
+    root._back = Array.isArray(tab.back) ? tab.back.slice() : []
+    root._forward = Array.isArray(tab.forward) ? tab.forward.slice() : []
+    root.selectedPath = String(tab.selectedPath ?? "")
+    root.selectedPaths = Array.isArray(tab.selectedPaths) ? tab.selectedPaths.slice() : []
+    root.selectedKeys = Array.isArray(tab.selectedKeys) ? tab.selectedKeys.map(String) : []
+    root.selectedKey = String(tab.selectedKey ?? (root.selectedKeys.length > 0
+      ? root.selectedKeys[root.selectedKeys.length - 1] : ""))
+    root.anchorIndex = Number(tab.anchorIndex) || -1
+    root.anchorPath = String(tab.anchorPath ?? "")
+    root._pendingSelect = ""
+    if (cachedHere) {
+      root._applyListing(cached)
+      root._resetScroll()
+      const cachedRows = Array.isArray(cached.rows) && cached.searchOpen !== true
+        && cached.order === root._listingOrder(false).signature
+        && cached.showHidden === (root.prefs.showHidden === true)
+      if (cachedRows) {
+        root.rows = cached.rows
+        root._syncRows()
+      } else {
+        root._rebuild()
+      }
+      root._pruneSelection()
+      // Let the cached rows paint before the quiet freshness check touches
+      // the backend. It also means a fast tab switch cannot be overtaken by
+      // the previous tab's revalidation.
+      const switchedTab = root.activeTabId
+      Qt.callLater(function() {
+        if (root.activeTabId !== switchedTab || root.dir !== targetDir
+            || root.trashOpen !== targetTrash) return
+        if (root.trashOpen) root._loadTrash(true)
+        else root._loadDir(false, true)
+      })
+    } else if (reuseListing) {
+      root._resetScroll()
+      root._rebuild()
+      root._pruneSelection()
+    } else {
+      root._clearListing()
+      if (root.trashOpen) root._loadTrash()
+      else root._loadDir()
+    }
+    root._scrollCrumbs()
+    if (root.dir !== "" && !root.rootBrowseActive) FileManagerApp.noteDirectory(root.dir)
+  }
+
+  function _activateTab(id) {
+    if (id === root.activeTabId) {
+      root.activePane = "main"
+      return
+    }
+    const at = root._tabIndex(id)
+    if (at < 0) return
+    root._captureActiveTab()
+    const tab = root.tabs[at]
+    root.activeTabId = id
+    root._applyTab(tab)
+    root.activePane = "main"
+  }
+
+  // The split pane is a second workspace, not a child of the left tab. When
+  // the last left tab closes, its workspace is empty but the right one is
+  // still valid: hand the window to it instead of asking the window to close.
+  // Split state is converted into main-tab state, never rebuilt from scratch.
+  function _promoteSplitToMain() {
+    if (!root.splitOpen || root.splitTabs.length === 0) return false
+    root._captureSplitTab()
+    const activeAt = Math.max(0, root._splitTabIndex(root.activeSplitTabId))
+    const splitScrollY = root.splitDetailsActive ? splitList.contentY
+      : root.splitListActive ? splitCompactList.contentY : splitGrid.contentY
+    const promoted = []
+    for (let i = 0; i < root.splitTabs.length; i++) {
+      const tab = root.splitTabs[i]
+      const listing = tab.listing ?? null
+      promoted.push({
+        id: "tab-" + (++root._tabSeq),
+        dir: String(tab.dir ?? ""),
+        trashOpen: false,
+        rootPath: String(tab.rootPath ?? ""),
+        back: Array.isArray(tab.back) ? tab.back.slice() : [],
+        forward: Array.isArray(tab.forward) ? tab.forward.slice() : [],
+        selectedPath: String(tab.selectedPath ?? ""),
+        selectedPaths: Array.isArray(tab.selectedPaths)
+          ? tab.selectedPaths.slice() : [],
+        anchorIndex: Number(tab.anchorIndex) || -1,
+        anchorPath: String(tab.anchorPath ?? ""),
+        listing: listing === null ? null : {
+          dir: String(tab.dir ?? ""),
+          trashOpen: false,
+          entries: Array.isArray(listing.entries) ? listing.entries : [],
+          rows: null,
+          order: "",
+          showHidden: root.splitShowHidden,
+          searchOpen: false,
+          owner: String(listing.owner ?? ""),
+          writable: listing.writable === true,
+          freeBytes: Number(listing.freeBytes ?? -1),
+          truncated: false
+        }
+      })
+    }
+
+    // The promoted pane's view state becomes the main pane's settings, so the
+    // rows keep the mode, sort, hidden-file rule and zoom they were shown in.
+    FileManagerApp.setPref("view", String(root.prefs.splitView ?? root.prefs.view))
+    FileManagerApp.setPref("sortKey", root.splitSortKey)
+    FileManagerApp.setPref("sortDescending", root.splitSortDescending)
+    FileManagerApp.setPref("showHidden", root.splitShowHidden)
+    FileManagerApp.setPref("zoom", root.splitZoom)
+
+    root._closeSplitSearch(false)
+    ++root._splitGen
+    if (root.splitLoading)
+      root._request("cancelRead", { replaceKey: "splitDirectory" })
+    root.splitTabs = []
+    root.activeSplitTabId = ""
+    root.splitDir = ""
+    root._splitBack = []
+    root._splitForward = []
+    root.splitBaseEntries = []
+    root.splitRows = []
+    root.splitLoading = false
+    root.splitError = ""
+    root.splitSelectedPath = ""
+    root.splitSelectedPaths = []
+    root.splitSelectedKeys = []
+    root.splitSelectedKey = ""
+    root.splitAnchorIndex = -1
+    root.splitAnchorPath = ""
+    root.splitDirOwner = ""
+    root.splitDirWritable = false
+    root.splitFreeBytes = -1
+    root._splitRootBrowsePath = ""
+    root._splitRootBrowseTarget = ""
+    root._splitRootBrowseBusy = false
+    FileManagerApp.setPref("splitOpen", false)
+
+    root.activePane = "main"
+    root._pendingMainScrollY = splitScrollY
+    root.tabs = promoted
+    root.activeTabId = String(promoted[Math.min(activeAt, promoted.length - 1)].id)
+    root._applyTab(root.tabs[root._tabIndex(root.activeTabId)])
+    root._releaseRootMountIfUnused()
+    root._focusView()
+    return true
+  }
+
+  function _closeTab(id) {
+    const at = root._tabIndex(id)
+    if (at < 0) return
+    if (root.tabs.length <= 1) {
+      if (root._promoteSplitToMain()) return
+      root._requestClose()
+      return
+    }
+    const wasActive = root.activeTabId === id
+    const remaining = root.tabs.slice()
+    remaining.splice(at, 1)
+    let nextTab = null
+    if (wasActive) nextTab = remaining[Math.min(at, remaining.length - 1)]
+    root.tabs = remaining
+    if (wasActive) {
+      root.activeTabId = nextTab.id
+      root._applyTab(nextTab)
+      root.activePane = "main"
+    }
+    root._releaseRootMountIfUnused()
+  }
+
+  function _cycleTab(delta) {
+    if (root.tabs.length < 2) return
+    const at = Math.max(0, root._tabIndex(root.activeTabId))
+    const next = (at + delta + root.tabs.length) % root.tabs.length
+    root._activateTab(root.tabs[next].id)
+  }
+
+  // Alt+1..9 select a position in the active pane's strip; Alt+0 is the tenth.
+  function _activateTabNumber(number) {
+    const index = Number(number) === 0 ? 9 : Number(number) - 1
+    if (!Number.isInteger(index) || index < 0) return
+    if (root.splitFocused) {
+      if (index >= root.splitTabs.length) return
+      root._activateSplitTab(root.splitTabs[index].id)
+      return
+    }
+    if (index >= root.tabs.length) return
+    root._activateTab(root.tabs[index].id)
+  }
+
+  function _backSelection(path, current) {
+    return current !== "" && root._parentLocation(current) === path ? current : ""
+  }
+
+  function _goBack() {
+    if (root.splitFocused) {
+      root._goSplitBack()
+      return
+    }
+    if (root._back.length === 0) return
+    const path = root._back[root._back.length - 1]
+    const select = root._backSelection(path, root.dir)
+    root._back = root._back.slice(0, -1)
+    root._forward = root._forward.concat([root.dir])
+    root._navigate(path, false, select)
+  }
+
+  function _goForward() {
+    if (root.splitFocused) {
+      root._goSplitForward()
+      return
+    }
+    if (root._forward.length === 0) return
+    const path = root._forward[root._forward.length - 1]
+    root._forward = root._forward.slice(0, -1)
+    root._back = root._back.concat([root.dir])
+    root._navigate(path, false)
+  }
+
+  function _goUp() {
+    if (root.splitFocused) {
+      if (root.splitRootBrowseActive
+          && root.splitDir === root._splitRootBrowsePath) return
+      root._goSplitUp()
+      return
+    }
+    // The admin view's "/" is the filesystem root; going above it would land
+    // in the backend's private mount path.
+    if (root.rootBrowseActive && root.dir === root._rootBrowsePath) return
+    if (root.trashOpen) {
+      root._navigate(root.dir !== "" ? root.dir : Paths.home, false)
+      return
+    }
+    if (root.dir === "" || root.dir === "/") return
+    const parent = root._parentLocation(root.dir)
+    if (parent === "" || parent === root.dir) return
+    root._navigate(parent, true)
+  }
+
+  function _goHome() {
+    if (root.splitFocused) {
+      if (root.splitDir !== Paths.home) root._loadSplitDir(Paths.home, true)
+      return
+    }
+    if (root.dir !== Paths.home) root._navigate(Paths.home, true)
+  }
+
+  function _focusPane(pane) {
+    root.activePane = pane === "split" && root.splitOpen ? "split" : "main"
+  }
+
+  // ---------------------------------------------------------------- selection
+
+  function _selectIndex(index, modifiers, silent) {
+    if (index < 0 || index >= root.rows.length) return
+    // Selecting from the view is a handoff from the path editor: the editor
+    // must give up the keyboard or typing would keep going into the path
+    // field while the row highlights. `_focusView` owns that handoff.
+    if (root.pathEditing) root._focusView()
+    const row = root.rows[index]
+    const key = root._rowIdentity(row)
+    const ctrl = (modifiers & Qt.ControlModifier) !== 0
+    const shift = (modifiers & Qt.ShiftModifier) !== 0
+    if (shift && root.anchorIndex >= 0) {
+      const from = Math.min(root.anchorIndex, index)
+      const to = Math.max(root.anchorIndex, index)
+      const nextPaths = []
+      const nextKeys = []
+      for (let i = from; i <= to; i++) {
+        nextPaths.push(root.rows[i].path)
+        nextKeys.push(root._rowIdentity(root.rows[i]))
+      }
+      root.selectedPaths = nextPaths
+      root.selectedKeys = nextKeys
+      root.selectedPath = row.path
+      root.selectedKey = key
+    } else if (ctrl) {
+      const nextPaths = root.selectedPaths.slice()
+      const nextKeys = root.selectedKeys.slice()
+      const at = nextKeys.indexOf(key)
+      if (at >= 0) {
+        nextKeys.splice(at, 1)
+        nextPaths.splice(at, 1)
+      } else {
+        nextKeys.push(key)
+        nextPaths.push(row.path)
+      }
+      root.selectedPaths = nextPaths
+      root.selectedKeys = nextKeys
+      const stillSelected = nextKeys.indexOf(key) >= 0
+      root.selectedPath = stillSelected ? row.path
+        : (nextPaths.length > 0 ? nextPaths[nextPaths.length - 1] : "")
+      root.selectedKey = stillSelected ? key
+        : (nextKeys.length > 0 ? nextKeys[nextKeys.length - 1] : "")
+      root.anchorIndex = index
+      root.anchorPath = row.path
+    } else {
+      root.selectedPaths = [row.path]
+      root.selectedKeys = [key]
+      root.selectedPath = row.path
+      root.selectedKey = key
+      root.anchorIndex = index
+      root.anchorPath = row.path
+    }
+    if (silent !== true) root._reveal(index)
+  }
+
+  function _collapseSelectionTo(index) {
+    if (index < 0 || index >= root.rows.length || root.selectedPaths.length <= 1)
+      return
+    root._selectIndex(index, Qt.NoModifier, true)
+  }
+
+  function _collapseSplitSelectionTo(index) {
+    if (index < 0 || index >= root.splitRows.length
+        || root.splitSelectedPaths.length <= 1) return
+    root._selectSplitIndex(index, Qt.NoModifier, true)
+  }
+
+  function _clearSelection() {
+    root.selectedPath = ""
+    root.selectedKey = ""
+    root.selectedPaths = []
+    root.selectedKeys = []
+    root.anchorIndex = -1
+    root.anchorPath = ""
+  }
+
+  function _selectAll() {
+    if (root.splitFocused) {
+      root._selectAllSplit()
+      return
+    }
+    const next = []
+    const keys = []
+    for (let i = 0; i < root.rows.length; i++) {
+      next.push(root.rows[i].path)
+      keys.push(root._rowIdentity(root.rows[i]))
+    }
+    root.selectedPaths = next
+    root.selectedKeys = keys
+    root.selectedPath = next.length > 0 ? next[next.length - 1] : ""
+    root.selectedKey = keys.length > 0 ? keys[keys.length - 1] : ""
+    root.anchorIndex = next.length > 0 ? 0 : -1
+    root.anchorPath = next.length > 0 ? next[0] : ""
+  }
+
+  function _gridColumns() {
+    return Math.max(1, Math.floor(gridView.width / root.cellWidth))
+  }
+
+  // A zoom change gives the icon grid a new cell size while the live
+  // delegates keep the positions they were laid out with on the old pitch.
+  // The scroll range already uses the new pitch, so scrolling to an edge
+  // painted a blank band over cells that were still clickable. Re-anchoring
+  // the view on its top row makes it lay the items out again; an icon view
+  // that was hidden through the zoom gets the same treatment when shown.
+  function _reanchorGridView(view, cellWidth, cellHeight) {
+    // A hidden view has no frame to repair and would lose the offset it is
+    // holding for when it is shown again; its visibility handler catches up.
+    if (!view || !view.visible || view.count === 0
+        || cellWidth <= 0 || cellHeight <= 0) return
+    const columns = Math.max(1, Math.floor(view.width / cellWidth))
+    const offset = Math.max(0, view.contentY - view.originY)
+    const row = Math.max(0, Math.floor(offset / cellHeight))
+    const anchor = Math.min(view.count - 1, row * columns)
+    // The view only rebuilds every item position when it lays out from the
+    // start. Rebuilding the target row first and then restoring the old
+    // offset keeps the scroll spot without leaving the new layout half-built.
+    const keptY = view.contentY
+    view.positionViewAtBeginning()
+    view.positionViewAtIndex(anchor, GridView.Beginning)
+    view.contentY = Math.max(root._viewMinScroll(view),
+      Math.min(keptY, root._viewMaxScroll(view)))
+  }
+
+  property bool _gridReanchorPending: false
+  property bool _splitGridReanchorPending: false
+
+  // ListView lays every item out with the height it had when the item was
+  // created. Changing the row pitch (zoom, or entering search's denser rows)
+  // updates contentHeight from the new pitch immediately, but the live items
+  // keep their old positions, so the scroll range reaches past the painted
+  // rows and the bottom of a huge folder turns into a blank band. A plain
+  // forceLayout rebuilds the item geometry in place; the scroll position is
+  // carried over as a fraction of the range so the reader stays on the same
+  // part of the folder while the pitch changes underneath them.
+  function _relayoutPitchedListView(view) {
+    if (!view || !view.visible || view.count === 0) return
+    const oldMax = root._viewMaxScroll(view) - root._viewMinScroll(view)
+    const fraction = oldMax > 0
+      ? Math.max(0, Math.min(1,
+        (view.contentY - root._viewMinScroll(view)) / oldMax)) : 0
+    view.positionViewAtBeginning()
+    view.forceLayout()
+    view.contentY = root._viewMinScroll(view)
+      + fraction * Math.max(0, view.contentHeight - view.height)
+  }
+
+  property bool _detailsRelayoutPending: false
+  property bool _splitDetailsRelayoutPending: false
+
+  function _scheduleDetailsRelayout(split) {
+    if (split) {
+      if (root._splitDetailsRelayoutPending) return
+      root._splitDetailsRelayoutPending = true
+      Qt.callLater(function() {
+        root._splitDetailsRelayoutPending = false
+        root._relayoutPitchedListView(splitList)
+      })
+      return
+    }
+    if (root._detailsRelayoutPending) return
+    root._detailsRelayoutPending = true
+    Qt.callLater(function() {
+      root._detailsRelayoutPending = false
+      root._relayoutPitchedListView(listView)
+    })
+  }
+
+  onRowHeightChanged: root._scheduleDetailsRelayout(false)
+  onSplitRowHeightChanged: root._scheduleDetailsRelayout(true)
+
+  // cellWidth and cellHeight change together on a zoom, so both handlers
+  // would re-anchor and the second call would read the scroll position the
+  // first one just moved. One deferred pass keeps the row the user was on.
+  function _scheduleGridReanchor(split) {
+    if (split) {
+      if (root._splitGridReanchorPending) return
+      root._splitGridReanchorPending = true
+      Qt.callLater(function() {
+        root._splitGridReanchorPending = false
+        root._reanchorGridView(splitGrid, root.splitCellWidth, root.splitCellHeight)
+      })
+      return
+    }
+    if (root._gridReanchorPending) return
+    root._gridReanchorPending = true
+    Qt.callLater(function() {
+      root._gridReanchorPending = false
+      root._reanchorGridView(gridView, root.cellWidth, root.cellHeight)
+    })
+  }
+
+  function _splitGridColumns() {
+    return Math.max(1, Math.floor(splitGrid.width / root.splitCellWidth))
+  }
+
+  function _moveSelection(offset, modifiers) {
+    if (root.splitFocused) {
+      if (root.splitRows.length === 0) return
+      let splitAt = -1
+      for (let i = 0; i < root.splitRows.length; i++) {
+        if (root._rowIdentity(root.splitRows[i]) === root.splitSelectedKey
+            || (root.splitSelectedKey === ""
+              && root.splitRows[i].path === root.splitSelectedPath)) {
+          splitAt = i
+          break
+        }
+      }
+      if (splitAt < 0) splitAt = offset > 0 ? -1 : root.splitRows.length
+      splitAt = Math.max(0, Math.min(root.splitRows.length - 1, splitAt + offset))
+      root._selectSplitIndex(splitAt, Number(modifiers) || 0, false)
+      return
+    }
+    if (root.rows.length === 0) return
+    let at = -1
+    for (let i = 0; i < root.rows.length; i++) {
+      if (root._rowIdentity(root.rows[i]) === root.selectedKey
+          || (root.selectedKey === ""
+            && root.rows[i].path === root.selectedPath)) {
+        at = i
+        break
+      }
+    }
+    if (at < 0) at = offset > 0 ? -1 : root.rows.length
+    at = Math.max(0, Math.min(root.rows.length - 1, at + offset))
+    root._selectIndex(at, Number(modifiers) || 0, false)
+  }
+
+  function _step(delta, modifiers) {
+    const stride = root.focusViewMode === "icons"
+      ? (root.splitFocused ? root._splitGridColumns() : root._gridColumns()) : 1
+    root._moveSelection(delta * stride, modifiers)
+  }
+
+  // A conventional list walks one row with Up/Down and a whole column with
+  // Left/Right. The icon grid keeps its row-major steps instead.
+  function _horizontalStep(delta, modifiers) {
+    if (root.focusViewMode === "list") {
+      root._moveSelection(delta * root._listRowsPerColumn(root.splitFocused), modifiers)
+      return
+    }
+    root._moveSelection(delta, modifiers)
+  }
+
+  // A root-owned folder the user cannot enter is the common Permission denied
+  // case. Readable root-owned folders such as /usr must stay normal: painting
+  // every root-owned directory red would make the filesystem root unusable.
+  function _restrictedFolder(row, splitPane) {
+    const split = splitPane === true
+    return row !== null && row !== undefined
+      && (split ? !root.splitRootBrowseActive
+        : (!root.trashOpen && !root.rootBrowseActive))
+      && row.isDir === true && Number(row.uid) === 0
+      && (row.readable !== true || row.executable !== true)
+      && !root._isRemoteUri(row.path)
+  }
+
+  function _denyRestrictedFolder(row, splitPane) {
+    if (!root._restrictedFolder(row, splitPane)) return false
+    root._showNotice("Permission denied", true)
+    return true
+  }
+
+  function _activateRow(row) {
+    if (!row) return
+    // Trash entries are restored explicitly from the menu or toolbar; a
+    // double click must not move files out of the Trash by accident.
+    if (root.trashOpen) return
+    if (root._denyRestrictedFolder(row)) return
+    if (row.isDir === true) root._navigate(row.path, true)
+    else root._openFiles([root._rowIdentity(row)])
+  }
+
+  function _openSelected() {
+    if (root.splitFocused) {
+      root._splitOpenSelection()
+      return
+    }
+    const selected = root._selectedRows.slice()
+    if (selected.length === 0) return
+    if (root.trashOpen) {
+      root._restoreSelection()
+      return
+    }
+    // A multi-selection opens its files only. Directories require a single
+    // target so one Open action can never launch or navigate to several
+    // folders at once.
+    if (selected.length > 1) {
+      const files = []
+      for (let i = 0; i < selected.length; i++) {
+        if (selected[i].isDir !== true) files.push(root._rowIdentity(selected[i]))
+      }
+      if (files.length > 0) root._openFiles(files)
+      return
+    }
+    if (root._denyRestrictedFolder(selected[0])) return
+    if (selected[0].isDir === true) root._navigate(selected[0].path, true)
+    else root._openFiles([root._rowIdentity(selected[0])])
+  }
+
+  function _openFiles(paths) {
+    for (let i = 0; i < paths.length; i++) {
+      root._request("open", { path: paths[i] }, function() {}, error => {
+        root._showNotice(error.message ?? "Could not open the file", true)
+      })
+    }
+  }
+
+  // ------------------------------------------------------------------- search
+
+  // One toggle for both query modes. Asking for the mode already open closes
+  // the bar; asking for the other mode switches in place (cancelling a running
+  // walk) so Search and Filter share the field without two independent bars.
+  function _toggleSearch(mode) {
+    const wanted = mode === "filter" ? "filter" : "search"
+    root.pathEditing = false
+    if (root.splitFocused) {
+      if (root.splitSearchOpen && root.splitQueryMode === wanted) {
+        root._closeSplitSearch(true)
+        return
+      }
+      if (!root.splitOpen || root.splitDir === "") return
+      if (root.splitSearchOpen && root.splitSearching)
+        root._request("cancelRead", { replaceKey: "splitSearch" })
+      root.splitQueryMode = wanted
+      root.splitSearchOpen = true
+      root.splitSearchQuery = ""
+      root.splitSearchEntries = []
+      root.splitSearching = false
+      root.splitSearchTruncated = false
+      ++root._splitSearchGen
+      root._rebuildSplit()
+      root._pruneSplitSelection()
+      Qt.callLater(function() { splitSearchField.grabFocus() })
+      return
+    }
+    if (root.trashOpen) {
+      root._showNotice("Search runs in a folder; open one first")
+      return
+    }
+    if (root.searchOpen && root.queryMode === wanted) {
+      root._closeSearch(true)
+      return
+    }
+    if (root.searchOpen && root.searching)
+      root._request("cancelRead", { replaceKey: "search" })
+    root.queryMode = wanted
+    root.searchOpen = true
+    root.searchQuery = ""
+    root.searchEntries = []
+    root.searching = false
+    root.searchTruncated = false
+    ++root._searchGen
+    root._rebuild()
+    root._pruneSelection()
+    Qt.callLater(function() { searchField.grabFocus() })
+  }
+
+  function _closeSearch(restoreFocus) {
+    if (!root.searchOpen) return
+    searchTimer.stop()
+    ++root._searchGen
+    if (root.searching) root._request("cancelRead", { replaceKey: "search" })
+    root.searchOpen = false
+    root.searchQuery = ""
+    root.searchEntries = []
+    root.searching = false
+    root.searchTruncated = false
+    root._rebuild()
+    root._pruneSelection()
+    if (restoreFocus === true) Qt.callLater(root._focusView)
+  }
+
+  function _closeSplitSearch(restoreFocus) {
+    if (!root.splitSearchOpen) return
+    splitSearchTimer.stop()
+    ++root._splitSearchGen
+    if (root.splitSearching)
+      root._request("cancelRead", { replaceKey: "splitSearch" })
+    root.splitSearchOpen = false
+    root.splitSearchQuery = ""
+    root.splitSearchEntries = []
+    root.splitSearching = false
+    root.splitSearchTruncated = false
+    root._rebuildSplit()
+    root._pruneSplitSelection()
+    if (restoreFocus === true) Qt.callLater(root._focusView)
+  }
+
+  function _searchNavKey(key, modifiers) {
+    if (key === Qt.Key_Down) root._step(1, modifiers)
+    else if (key === Qt.Key_Up) root._step(-1, modifiers)
+    else if (key === Qt.Key_Tab || key === Qt.Key_Backtab)
+      root._focusView()
+  }
+
+  // A batch of hits arrives while the walk is still running. Merging it into
+  // the ordered result keeps delegate identity stable and lets the view paint
+  // the first match without waiting for the full traversal.
+  function _applySearchBatch(batch, split) {
+    if (!Array.isArray(batch) || batch.length === 0) return
+    const order = root._listingOrder(split)
+    if (split) {
+      root.splitSearchEntries = Model.mergeRows(root.splitSearchEntries, batch,
+        order.key, order.descending, order.options)
+      root._rebuildSplit({ signature: order.signature })
+    } else {
+      root.searchEntries = Model.mergeRows(root.searchEntries, batch,
+        order.key, order.descending, order.options)
+      root._rebuild({ signature: order.signature })
+    }
+  }
+
+  function _editQuery(text, split) {
+    if (split) root.splitSearchQuery = text
+    else root.searchQuery = text
+    if (text.trim() === "" || (split ? root.splitQueryMode : root.queryMode) === "filter") {
+      root._runSearch(split ? "split" : "main")
+      return
+    }
+    // Retire the walk at the edit edge, including the debounce interval.
+    if (split ? root.splitSearching : root.searching) {
+      if (split) {
+        ++root._splitSearchGen
+        root.splitSearching = false
+      } else {
+        ++root._searchGen
+        root.searching = false
+      }
+      root._request("cancelRead", { replaceKey: split ? "splitSearch" : "search" })
+    }
+    const timer = split ? splitSearchTimer : searchTimer
+    timer.restart()
+  }
+
+  function _runSearch(pane) {
+    const split = pane === "split"
+    const timer = split ? splitSearchTimer : searchTimer
+    timer.stop()
+    if (split ? !root.splitSearchOpen : !root.searchOpen) return
+    const query = String(split ? root.splitSearchQuery : root.searchQuery).trim()
+    if (split) ++root._splitSearchGen
+    else ++root._searchGen
+    const generation = split ? root._splitSearchGen : root._searchGen
+    if (split) root.splitSearchTruncated = false
+    else root.searchTruncated = false
+    if (query === "") {
+      if (split ? root.splitSearching : root.searching)
+        root._request("cancelRead", {
+          replaceKey: split ? "splitSearch" : "search"
+        })
+      if (split) {
+        root.splitSearchEntries = []
+        root.splitSearching = false
+        root._rebuildSplit()
+        root._pruneSplitSelection()
+      } else {
+        root.searchEntries = []
+        root.searching = false
+        root._rebuild()
+        root._pruneSelection()
+      }
+      return
+    }
+    // Filtering is synchronous over the already-loaded directory rows: no
+    // walk, no request, no debounce. Search keeps the streaming walk below.
+    if ((split ? root.splitQueryMode : root.queryMode) === "filter") {
+      if (split) {
+        root.splitSearchEntries = []
+        root.splitSearching = false
+        root._rebuildSplit()
+        root._pruneSplitSelection()
+      } else {
+        root.searchEntries = []
+        root.searching = false
+        root._rebuild()
+        root._pruneSelection()
+      }
+      return
+    }
+    // This walk owns a fresh result set. Keeping the previous query's rows
+    // would merge unrelated hits into its first batch and leave stale results
+    // on screen after the user has already typed a different query.
+    if (split) {
+      root.splitSearchEntries = []
+      root._rebuildSplit()
+      root._pruneSplitSelection()
+    } else {
+      root.searchEntries = []
+      root._rebuild()
+      root._pruneSelection()
+    }
+    if (split) root.splitSearching = true
+    else root.searching = true
+    root._request("search", {
+      replaceKey: split ? "splitSearch" : "search",
+      root: split ? root.splitDir : root.dir,
+      query: query,
+      // The backend walks only what the pane's hidden-file setting allows.
+      // The result rows are still filtered locally as a consistency guard for
+      // an in-flight batch, but negative hidden traversal is not performed.
+      showHidden: split ? root.splitShowHidden : root.prefs.showHidden === true,
+      stream: true,
+      limit: 800
+    }, result => {
+      if (generation !== (split ? root._splitSearchGen : root._searchGen)
+          || !(split ? root.splitSearchOpen : root.searchOpen)) return
+      if (split) {
+        if (result.streamed !== true)
+          root.splitSearchEntries = Array.isArray(result.entries) ? result.entries : []
+        root.splitSearchTruncated = result.truncated === true
+        root.splitSearching = false
+        root._rebuildSplit()
+        root._pruneSplitSelection()
+      } else {
+        if (result.streamed !== true)
+          root.searchEntries = Array.isArray(result.entries) ? result.entries : []
+        root.searchTruncated = result.truncated === true
+        root.searching = false
+        root._rebuild()
+        root._pruneSelection()
+      }
+    }, error => {
+      if (generation !== (split ? root._splitSearchGen : root._searchGen)) return
+      if (split) root.splitSearching = false
+      else root.searching = false
+      root._showNotice(error.message ?? "Search failed", true)
+    }, payload => {
+      if (generation !== (split ? root._splitSearchGen : root._searchGen)
+          || !(split ? root.splitSearchOpen : root.searchOpen)) return
+      if (payload.event === "entries") root._applySearchBatch(payload.entries, split)
+    })
+  }
+
+  // --------------------------------------------------------------- clipboard
+
+  function _shellQuote(value) {
+    return "'" + String(value).replace(/'/g, "'\\''") + "'"
+  }
+
+  // A copied path is meant to be pasted into a shell, so the clipboard carries
+  // one quoted argument instead of bare text. The quoting rule is the same one
+  // used for every other shell boundary in this window.
+  function _absolutePathForClipboard(path) {
+    return root._shellQuote(String(path ?? ""))
+  }
+
+  // Internal Cut/Copy still drives Paste, but a file manager also has to put
+  // a real file offer on the Wayland clipboard so other applications paste the
+  // selected files. text/uri-list is the interchange every file-aware target
+  // reads; wl-copy buffers the payload before it claims the selection.
+  function _offerFilesToSystemClipboard(paths) {
+    const uris = []
+    for (let i = 0; i < paths.length; i++) {
+      const path = String(paths[i] ?? "")
+      if (path === "") continue
+      uris.push(FileUri.toUri(path, { keepExisting: true, blankNull: true }))
+    }
+    if (uris.length === 0) return
+    const script = "printf '%s\\r\\n' "
+      + uris.map(uri => root._shellQuote(uri)).join(" ")
+      + " | wl-copy --type text/uri-list"
+    const proc = Exec.run(["/bin/bash", "-c", script])
+    if (proc === null) {
+      root._showNotice("Could not copy files to the clipboard", true)
+      return
+    }
+    proc.exited.connect(code => {
+      if (code !== 0) root._showNotice("Could not copy files to the clipboard", true)
+    })
+  }
+
+  function _copySelection(cut) {
+    if (root.splitFocused) {
+      root._splitCopySelection(cut)
+      return
+    }
+    if (root.trashOpen) {
+      root._showNotice("Restore an entry before copying it")
+      return
+    }
+    if (root.selectedPaths.length === 0) return
+    root.clipboardPaths = root.selectedPaths.slice()
+    root.clipboardKeys = root._selectionIdentities(false)
+    root.clipboardCut = cut
+    // Root browsing uses a private GVfs path that another application cannot
+    // open; the internal clipboard still works for Paste inside that view.
+    if (!root.rootBrowseActive)
+      root._offerFilesToSystemClipboard(root.clipboardPaths)
+  }
+
+  function _paste() {
+    if (root.splitFocused) {
+      root._splitPaste()
+      return
+    }
+    if (root.trashOpen) {
+      root._showNotice("Paste is not available in the Trash")
+      return
+    }
+    if (!root.canPaste || root.dir === "") return
+    if (!root.canCreateHere) {
+      root._showNotice("This folder is read-only", true)
+      return
+    }
+    const sources = (root.clipboardKeys.length > 0
+      ? root.clipboardKeys : root.clipboardPaths).slice()
+    const destination = root.dir
+    const cut = root.clipboardCut
+    // Root browsing paths live behind a private GVfs mount; another target
+    // name or an overwrite there is still handled by the admin copy path.
+    if (root.rootBrowseActive) {
+      root._runTransfer(sources, destination, cut)
+      return
+    }
+    root._request("conflicts", {
+      sources: sources,
+      destination: destination
+    }, result => {
+      const conflicts = Array.isArray(result.conflicts) ? result.conflicts : []
+      if (conflicts.length === 0) {
+        root._runTransfer(sources, destination, cut)
+        return
+      }
+      root._showPasteConflict(sources, destination, cut, conflicts)
+    }, error => {
+      root._showNotice(error.message ?? "Could not check the destination", true)
+    })
+  }
+
+  function _splitFileName(name) {
+    const text = String(name ?? "")
+    const dot = text.lastIndexOf(".")
+    if (dot <= 0 || dot >= text.length - 1) return { base: text, extension: "" }
+    return { base: text.substring(0, dot), extension: text.substring(dot) }
+  }
+
+  function _conflictIcon(conflict) {
+    if (conflict?.isDir === true) return "file-folder"
+    const guessed = FileIcons.extIconName(String(conflict?.name ?? ""))
+    return guessed !== "" ? guessed : "file"
+  }
+
+  function _showPasteConflict(sources, destination, cut, conflicts) {
+    root._showFileConflict(conflicts, destination, (overwrite, name) => {
+      const renames = {}
+      if (!overwrite) renames[conflicts[0].path] = name
+      root._runTransfer(sources, destination, cut, false, { overwrite: overwrite, renames: renames })
+    })
+  }
+
+  function _showFileConflict(conflicts, destination, resolve, discard, replacesFolders) {
+    const first = conflicts[0]
+    if (!first) return
+    if (root.promptOpen) root._closePrompt()
+    const suffix = String(first.suffix ?? "")
+    const base = first.isDir === true ? first.name
+      : suffix !== "" && first.name.toLowerCase().endsWith(suffix.toLowerCase())
+        ? first.name.slice(0, -suffix.length) : root._splitFileName(first.name).base
+    // The conflict is about the folder, not the account behind it: home reads
+    // as $HOME instead of the bare user name a basename() split leaves.
+    const folder = String(destination) === Paths.home ? "$HOME"
+      : Model.basename(destination) || destination
+    const allowOverwrite = conflicts.every(item => item.overwriteAllowed !== false
+      && (item.path === undefined || item.path !== item.target))
+    const accent = String(Ui.solid("accent")).replace(/"/g, "")
+    const message = conflicts.length === 1
+      ? '“<font color="' + accent + '">' + root._escapeHtml(first.name)
+        + '</font>” already exists in ' + root._escapeHtml(folder) + '.'
+      : "Keep Both adds numbers to the other " + (conflicts.length - 1) + " conflicting names."
+    root._fileConflict = { resolve: resolve, discard: discard }
+    root.prompt = {
+      kind: "fileConflict",
+      title: conflicts.length === 1 ? "This File Already Exists" : "These Files Already Exist",
+      message: replacesFolders && allowOverwrite && conflicts.some(item => item.isDir === true)
+        ? message + " Overwrite replaces existing folders and their contents." : message,
+      messageFormat: "rich",
+      input: true,
+      icon: root._conflictIcon(first),
+      allowOverwrite: allowOverwrite,
+      placeholder: "New name",
+      accept: "Keep Both"
+    }
+    root.promptValue = first.name
+    root.promptOpen = true
+    Qt.callLater(function() {
+      if (!root.promptOpen || root._fileConflict?.resolve !== resolve) return
+      promptField.grabFocus()
+      promptField.input.select(0, base.length)
+    })
+  }
+
+  function _resolveFileConflict(overwrite) {
+    const conflict = root._fileConflict
+    if (!conflict || (overwrite && !root.prompt.allowOverwrite)) return
+    const name = root.promptValue.trim()
+    if (!overwrite && !root._validConflictName(name)) return
+    root._fileConflict = null
+    root._closePrompt()
+    conflict.resolve(overwrite, name)
+  }
+
+  function _validConflictName(value) {
+    const name = value.trim()
+    return name !== "" && name !== "." && name !== ".." && !/[\/\x00]/.test(name)
+  }
+
+  function _operationTitle(task) {
+    if (task?.cancelling) return task.slot === "archive" ? "Cancelling…" : "Cancelling..."
+    if (root._operationTitleRich(task)) return "Compressing <font color=\""
+      + String(Ui.solid("accent")) + "\">" + root._escapeHtml(String(task.archiveName))
+      + "</font>"
+    if (task?.phase === "preparing") return "Preparing…"
+    return task?.label ?? ""
+  }
+
+  // Only the running compression title carries markup; a settled card falls
+  // back to its plain result label, which must never be parsed as HTML.
+  function _operationTitleRich(task) {
+    return task?.running === true && task?.kind === "archiveCompress"
+      && String(task?.archiveName ?? "") !== ""
+  }
+
+  function _operationFraction(task) {
+    const total = Number(task?.progress?.total) || 0
+    if (total <= 0) return -1
+    if (!task.running && !task.cancelled && (!task.failed || task.keepSummary)) return 1
+    return Math.max(0, Math.min(1, (Number(task.progress.done) || 0) / total))
+  }
+
+  function _operationStats(task) {
+    const progress = task?.progress
+    const showCounts = task?.running || (task?.cancelled && task.slot === "files")
+    if (!showCounts || !progress || task.hideCounts) return ""
+    const parts = []
+    if (task.running && progress.bytesPerSecond > 0)
+      parts.push(Model.formatSize(progress.bytesPerSecond) + "/s")
+    for (const [done, total, name] of [
+      [progress.filesDone, progress.filesTotal, "file"],
+      [progress.foldersDone, progress.foldersTotal, "folder"]
+    ]) {
+      if (total > 0) parts.push(done + "/" + total + " " + name + "s")
+      else if (task.unknownCounts) parts.push(done + " " + name + (done === 1 ? "" : "s"))
+    }
+    if (parts.length === 0 && progress.total > 0 && task.slot === "files")
+      parts.push(progress.done + "/" + progress.total + " items")
+    return parts.join(" • ")
+  }
+
+  function _operationSummary(task) {
+    if (!task || (task.failed && !task.keepSummary)) return ""
+    const summary = task.summaryText ?? root._operationSummaryLine(task, "")
+    if (!task.hideCounts) return summary
+    return summary.split(" • ").filter(part => !/^\d[\d,]*\s+(?:files?|folders?)$/.test(part.trim())).join(" • ")
+  }
+
+  function _operationSummaryLine(result, fallbackLabel) {
+    const summary = result?.summary && typeof result.summary === "object" ? result.summary : {}
+    const files = Number(summary.files)
+    const folders = Number(summary.folders)
+    const bytes = Number(summary.bytes)
+    const duration = Number(summary.durationMs)
+    const rate = Number(summary.averageBytesPerSecond)
+    const parts = []
+    // A failed root operation has no successful counts. Printing "0 files •
+    // 0 folders" on the error only adds noise; counts appear once at least
+    // one file or folder was actually handled.
+    if (Number.isFinite(files) && files > 0) parts.push(files + (files === 1 ? " file" : " files"))
+    if (Number.isFinite(folders) && folders > 0) parts.push(folders + (folders === 1 ? " folder" : " folders"))
+    if (Number.isFinite(bytes) && bytes > 0) parts.push(Model.formatSize(bytes))
+    if (Number.isFinite(duration) && duration > 0) parts.push((duration / 1000).toFixed(1) + " s")
+    if (Number.isFinite(rate) && rate > 0) parts.push(Model.formatSize(rate) + "/s avg")
+    return parts.length > 0 ? parts.join(" • ") : String(fallbackLabel ?? "")
+  }
+
+  // Counts are the one part of an operation notice that changes value. Keep
+  // the plain strings above for tests and copy, and build the displayed form
+  // here so the amount, never the whole sentence, carries the accent.
+  function _accentCounts(text) {
+    const raw = String(text ?? "")
+    if (raw === "") return ""
+    const accent = String(Ui.solid("accent")).replace(/"/g, "")
+    return raw.replace(/(\d[\d,]*(?:\/\d[\d,]*)?)(\s+(?:files?|folders?)\b)/g,
+      '<font color="' + accent + '">$1</font>$2')
+  }
+
+  // The result formatter owns the copy, move and trash wording. Selection,
+  // history and reload work stay in the caller's completion callback.
+  function _runFileOperation(command, args, spec, applyResult) {
+    const notice = spec ? Object.assign({ slot: "files", cancellable: true }, spec) : null
+    root._mutate(command, args, result => {
+      const failed = Array.isArray(result.failed) ? result.failed : []
+      const cancelled = result.cancelled === true
+      applyResult(result, !cancelled && failed.length === 0, failed)
+      if (!spec) return null
+      if (cancelled)
+        return { label: spec.cancelledLabel, cancelled: true, summary: result.summary }
+      if (failed.length > 0)
+        return Object.assign({ failed: true }, spec.failure(result, failed))
+      return { label: spec.success(result), summary: result.summary }
+    }, error => {
+      if (!spec) {
+        if (error.code !== "cancelled")
+          root._showNotice(error.message ?? "Could not duplicate the entry", true)
+        return null
+      }
+      return error.code === "cancelled" ? { label: spec.cancelledLabel, cancelled: true }
+        : { label: error.message ?? spec.error, failed: true }
+    }, notice)
+  }
+
+  function _reloadPaneViews() {
+    root._reload()
+    if (root.splitOpen && root.splitDir !== "")
+      root._loadSplitDir(root.splitDir, false)
+  }
+
+  function _archiveEntries(selected, elevated) {
+    if (selected.length === 0 || elevated) return []
+    const capabilities = FileManagerBackend.archiveCapabilities
+    const local = selected.every(row => String(row.path ?? "").startsWith("/"))
+    if (!local) return []
+    const idle = !FileManagerBackend.archiveBusy
+    // A folder the user cannot list or traverse (the usual /root, /efi case)
+    // would fail inside the archive walk, so the entry is refused up front
+    // instead of succeeding as a menu row and failing as a notice. Files
+    // need the same read bit: libarchive cannot open them either.
+    const readable = selected.every(row => row.isDir === true
+      ? row.readable === true && row.executable === true
+      : row.readable === true)
+    const canCompress = idle && capabilities !== null && readable
+      && selected.every(row => (row.isRegular === true || row.isDir === true)
+        && row.kind !== "device" && row.broken !== true)
+    const entries = [
+      { separator: true },
+      { label: "Compress", icon: "file-archive", payload: "archiveCompress", enabled: !!canCompress }
+    ]
+    const row = selected[0]
+    if (selected.length === 1 && row.kind === "archive" && row.isDir !== true) {
+      entries.push({
+        label: "Extract", icon: "download", payload: "archiveExtract",
+        enabled: idle && capabilities?.extract === true && row.isRegular === true && row.isSymlink !== true,
+        children: [
+          root._extractHereEntry,
+          { label: "Extract to…", icon: "folder-input", payload: "archiveExtractTo" }
+        ]
+      })
+    }
+    return entries
+  }
+
+  function _checkExtractHere() {
+    const extract = root._menuEntries.find(entry => entry.payload === "archiveExtract")
+    if (extract?.enabled !== true) return
+    const target = root._menuTarget
+    const destination = Model.parentPath(target.rows[0].path)
+    root._request("archiveAccess", { destination: destination, replaceKey: "archive-menu-access" }, () => {
+      if (!root.menuOpen || root._menuTarget !== target || FileManagerBackend.archiveBusy) return
+      root._extractHereAllowed = true
+    })
+  }
+
+  function _activateArchiveEntry(payload, target) {
+    if (FileManagerBackend.archiveBusy || !target.rows?.length) return
+    const row = target.rows[0]
+    if (payload === "archiveCompress") {
+      archiveDialog.open({
+        command: "archiveCompress",
+        sources: target.rows.map(entry => String(entry.path)),
+        destination: target.pane === "split" ? root.splitDir : root.dir,
+        name: target.rows.length !== 1 ? "Archive"
+          : row.isDir === true ? String(row.name) : Model.nameWithoutExtension(row.name)
+      })
+      return
+    }
+    const spec = {
+      command: "archiveExtract", path: String(row.path), destination: Model.parentPath(row.path)
+    }
+    if (payload === "archiveExtractHere")
+      root._runArchive(spec, { path: spec.path, destination: spec.destination })
+    else
+      archiveDialog.open(spec)
+  }
+
+  function _runArchive(spec, args) {
+    FileManagerBackend.startArchive(spec, args)
+  }
+
+  function _openArchiveConflict() {
+    const conflict = root.archiveTask?.conflict
+    if (!conflict || root.modalActive) return
+    root._showFileConflict(conflict.entries, conflict.destination,
+      (overwrite, name) => {
+        if (root.archiveTask?.conflict === conflict) FileManagerBackend.resolveArchiveConflict(overwrite, name)
+      },
+      () => {
+        if (root.archiveTask?.conflict === conflict) FileManagerBackend.discardArchiveConflict()
+      }, conflict.token !== "")
+  }
+
+  function _openArchiveRetry() {
+    const task = root.archiveTask
+    if (!task?.retry) return
+    archiveDialog.open(task.retry, task.retryMessage)
+    FileManagerBackend.dismissOperationNotice("archive")
+  }
+
+  function _runTransfer(sources, destination, cut, quiet, options) {
+    // Callers pass selection identities; history and the UI still speak in
+    // display paths. Every backend source carries its keyed form.
+    const sourceIds = Array.isArray(sources) ? sources.slice() : []
+    const sourcePaths = sourceIds.map(identity => root._pathForIdentity(identity))
+    if (sources.length === 0) return
+    const silent = quiet === true
+    const settings = options ?? {}
+    const historyAllowed = settings.overwrite !== true
+      && Object.keys(settings.renames ?? {}).length === 0
+    const kind = cut ? "move" : "copy"
+    const count = sources.length + (sources.length === 1 ? " item" : " items")
+    const args = {
+      sources: sourceIds.map(identity => root._keyedArg(identity)),
+      destination: destination, cut: cut
+    }
+    if (settings.overwrite === true) args.overwrite = true
+    if (settings.renames && typeof settings.renames === "object") args.renames = settings.renames
+    // Every transfer carries notification metadata. A duplicate still skips
+    // history and target selection, but the backend's policy, not the caller's
+    // quiet flag, decides whether it ever becomes visible.
+    const gerund = silent ? "Duplicating" : cut ? "Moving" : "Copying"
+    const past = silent ? "Duplicated" : cut ? "Moved" : "Copied"
+    root._runFileOperation(kind, args, {
+      kind: kind, label: gerund + " " + count,
+      cancelledLabel: silent ? "Duplicate cancelled"
+        : cut ? "Move cancelled" : "Copy cancelled",
+      error: "The operation failed",
+      success: () => past + " " + count,
+      failure: (result, failed) => ({
+        label: failed.length + (failed.length === 1 ? " item failed" : " items failed")
+          + (failed[0]?.message ? ": " + failed[0].message : "")
+      })
+    }, (result, ok, failed) => {
+      const targets = Array.isArray(result.targets) ? result.targets : []
+      if (ok || (silent && failed.length === 0)) {
+        if (cut && !silent) {
+          root.clipboardPaths = []
+          root.clipboardKeys = []
+        }
+        if (targets.length > 0) root._selectTransferTargets(targets, destination)
+      }
+      if (ok && historyAllowed)
+        root._recordTransferHistory(sourcePaths, destination, cut, targets)
+      root._reloadPaneViews()
+    })
+  }
+
+  function _trashSelection() {
+    if (root.splitFocused) {
+      root._trashSplitSelection()
+      return
+    }
+    if (root.rootBrowseActive || root._isRemoteUri(root.dir)) {
+      root._confirmDelete()
+      return
+    }
+    if (root.trashOpen) {
+      root._confirmDelete()
+      return
+    }
+    root._removeSelection("trash", false)
+  }
+
+  function _deleteSelection() {
+    root._removeSelection("delete", false)
+  }
+
+  function _removeSelection(command, split) {
+    const identities = root._selectionIdentities(split)
+    if (identities.length === 0) return
+    const paths = identities.map(identity => root._pathForIdentity(identity))
+    const trash = command === "trash"
+    const count = identities.length + (identities.length === 1 ? " item" : " items")
+    root._runFileOperation(command, { paths: identities }, {
+      kind: command, label: trash ? "Moving to Trash" : "Deleting " + count,
+      hideCounts: !trash,
+      cancelledLabel: trash ? "Trash cancelled" : "Delete cancelled",
+      error: trash ? "Could not move to the Trash" : "The delete failed",
+      success: () => trash ? "Moved " + count + " to the Trash" : "Deleted " + count,
+      failure: (result, failed) => ({
+        label: failed.length + (trash ? " item(s) could not be trashed" : " item(s) could not be deleted")
+      })
+    }, (result, ok) => {
+      if (ok) {
+        if (split) root._clearSplitSelection()
+        else root._clearSelection()
+        if (trash) root._recordTrashHistory(paths, result.trashed)
+      }
+      if (split) root._reloadPaneViews()
+      else root._reload()
+    })
+  }
+
+  // ---------------------------------------------------------------- dialogs
+
+  function _newFolder() {
+    if (root.splitFocused) {
+      root._splitNewFolder()
+      return
+    }
+    if (!root.canCreateHere) {
+      root._showNotice(root.trashOpen
+        ? "Create folders in a normal folder, not the Trash"
+        : "This folder is read-only", true)
+      return
+    }
+    root.prompt = {
+      kind: "mkdir",
+      title: "New Folder",
+      message: "Enter a name for the new folder.",
+      input: true,
+      placeholder: "Folder name",
+      accept: "Create"
+    }
+    root.promptValue = ""
+    root.promptOpen = true
+    Qt.callLater(function() { promptField.grabFocus() })
+  }
+
+  function _newFile() {
+    if (root.splitFocused) {
+      root._splitNewFile()
+      return
+    }
+    if (!root.canCreateHere) {
+      root._showNotice(root.trashOpen
+        ? "Create files in a normal folder, not the Trash"
+        : "This folder is read-only", true)
+      return
+    }
+    root.prompt = {
+      kind: "newfile",
+      title: "New File",
+      message: "Enter a name for the new empty file.",
+      input: true,
+      placeholder: "File name",
+      accept: "Create"
+    }
+    root.promptValue = ""
+    root.promptOpen = true
+    Qt.callLater(function() { promptField.grabFocus() })
+  }
+
+  // A finished copy or move selects exactly what it produced in the target
+  // folder, replacing whatever was selected there before. The destination
+  // reload is asynchronous, so the selection settles on a short timer.
+  function _selectTransferTargets(paths, destination) {
+    const list = Array.isArray(paths) ? paths.map(path => String(path)) : []
+    if (list.length === 0 || String(destination ?? "") === "") return
+    root._transferSelectPaths = list
+    root._transferSelectDir = String(destination)
+    root._transferSelectTries = 0
+    root._transferSelectTimer.restart()
+  }
+
+  function _settleTransferSelection() {
+    const dir = root._transferSelectDir
+    const paths = root._transferSelectPaths
+    if (dir === "" || !Array.isArray(paths) || paths.length === 0) {
+      root._transferSelectTimer.stop()
+      return
+    }
+    if (++root._transferSelectTries > 50) {
+      root._transferSelectTimer.stop()
+      root._transferSelectPaths = []
+      root._transferSelectDir = ""
+      return
+    }
+    const main = root.dir === dir
+    const split = root.splitOpen && root.splitDir === dir
+    if (!main && !split) return
+    const rows = main ? root.rows : root.splitRows
+    const wanted = Object.create(null)
+    for (let i = 0; i < paths.length; i++) wanted[String(paths[i])] = true
+    const picked = []
+    const pickedKeys = []
+    for (let i = 0; i < rows.length; i++) {
+      if (wanted[String(rows[i].path)] === true) {
+        picked.push(String(rows[i].path))
+        pickedKeys.push(root._rowIdentity(rows[i]))
+      }
+    }
+    if (picked.length === 0) return
+    if (main) {
+      root.selectedPaths = picked
+      root.selectedKeys = pickedKeys
+      root.selectedPath = picked[0]
+      root.selectedKey = pickedKeys[0]
+      root.anchorPath = picked[0]
+      root.anchorIndex = root.rows.findIndex(row => String(row.path) === picked[0])
+    } else {
+      root.splitSelectedPaths = picked
+      root.splitSelectedKeys = pickedKeys
+      root.splitSelectedPath = picked[0]
+      root.splitSelectedKey = pickedKeys[0]
+      root.splitAnchorPath = picked[0]
+      root.splitAnchorIndex = root.splitRows.findIndex(row => String(row.path) === picked[0])
+    }
+    root._transferSelectTimer.stop()
+    root._transferSelectPaths = []
+    root._transferSelectDir = ""
+    Qt.callLater(function() { root._centerRowInView(picked[0], !main) })
+  }
+
+  // A paste ends with its targets selected; center the first one with a plain
+  // jump so the new entries are visible without an animated scroll.
+  function _centerRowInView(path, split) {
+    const rows = split ? root.splitRows : root.rows
+    const index = rows.findIndex(row => String(row.path ?? "") === String(path ?? ""))
+    if (index < 0) return
+    const displayIndex = root._displayRowIndex(index, split)
+    if (displayIndex < 0) return
+    const mode = split ? root.splitViewMode : root.mainViewMode
+    const view = split
+      ? (mode === "icons" ? splitGrid : mode === "list" ? splitCompactList : splitList)
+      : (mode === "icons" ? gridView : mode === "list" ? compactList : listView)
+    if (!view) return
+    view.positionViewAtIndex(displayIndex,
+      mode === "details" ? ListView.Center : GridView.Center)
+  }
+
+  function _focusedScrollView() {
+    if (root.splitFocused) {
+      return root.splitViewMode === "icons" ? splitGrid
+        : root.splitListActive ? splitCompactList : splitList
+    }
+    return root.mainViewMode === "icons" ? root.gridViewRef
+      : root.listActive ? root.compactListViewRef : root.listViewRef
+  }
+
+  function _scrollToY(view, target) {
+    if (view === null || view === undefined) return
+    const minY = root._viewMinScroll(view)
+    const maxY = root._viewMaxScroll(view)
+    const to = Math.max(minY, Math.min(maxY, target))
+    if (!MotionPolicy.enabled) {
+      viewScrollAnimation.stop()
+      view.contentY = to
+      return
+    }
+    // One animation for every jump keeps repeated keys from stacking
+    // animations: each press retargets the same scroll from its latest y.
+    viewScrollAnimation.stop()
+    viewScrollAnimation.target = view
+    viewScrollAnimation.from = view.contentY
+    viewScrollAnimation.to = to
+    viewScrollAnimation.start()
+  }
+
+  function _scrollFocusedView(end) {
+    const view = root._focusedScrollView()
+    if (view === null || view === undefined) return
+    root._scrollToY(view, end ? root._viewMaxScroll(view) : root._viewMinScroll(view))
+  }
+
+  function _scrollFocusedPage(direction) {
+    const view = root._focusedScrollView()
+    if (view === null || view === undefined) return
+    const step = Math.max(40, (view.height || 0) * 0.9)
+    root._scrollToY(view, view.contentY + direction * step)
+  }
+
+  function _revealIfNeeded(index) {
+    const view = root.mainViewMode === "icons" ? root.gridViewRef
+      : root.listActive ? root.compactListViewRef : root.listViewRef
+    const item = view ? view.itemAtIndex(root._displayRowIndex(index, false)) : null
+    if (!item || item.y < view.contentY
+        || item.y + item.height > view.contentY + view.height)
+      root._reveal(index)
+  }
+
+  // Rename preselects the name but leaves the extension out of the selection,
+  // so typing replaces "photo" in "photo.png" without retyping ".png". A
+  // dotfile or a name without a dot keeps the whole name selected.
+  function _renameBaseLength(name) {
+    const text = String(name ?? "")
+    const dot = text.lastIndexOf(".")
+    return dot > 0 ? dot : text.length
+  }
+
+  // The backend refuses only a slash and NUL in a name, so live feedback uses
+  // that same rule instead of inventing platform-specific ones it would then
+  // contradict. The extension is not part of the highlighted base.
+  function _renameIllegal(name) {
+    return /[\/\x00]/.test(String(name ?? ""))
+  }
+
+  function _renameHighlightHtml() {
+    const text = root.renameDraft
+    const baseLength = root._renameBaseLength(text)
+    const ink = String(Ui.solid("foreground_0")).replace(/"/g, "")
+    const red = String(Ui.solid("red")).replace(/"/g, "")
+    return '<font color="' + red + '">' + root._escapeHtml(text.substring(0, baseLength))
+      + '</font><font color="' + ink + '">' + root._escapeHtml(text.substring(baseLength))
+      + '</font>'
+  }
+
+  function _selectRenameBase(field) {
+    if (!field?.visible || !field.enabled) return
+    field.forceActiveFocus()
+    field.select(0, root._renameBaseLength(field.text))
+  }
+
+  function _renameSelection() {
+    if (root._selectedRows.length !== 1 || root.trashOpen) return
+    const row = root._selectedRows[0]
+    // The row menu already disables Rename for a read-only entry; F2 reaches
+    // the same editor directly, so it has to refuse it too instead of letting
+    // the backend fail the write.
+    if (!row || row.writable === false) return
+    let index = -1
+    const identity = root._rowIdentity(row)
+    for (let i = 0; i < root.rows.length; i++) {
+      if (root._rowIdentity(root.rows[i]) === identity) { index = i; break }
+    }
+    // Enter edit mode before revealing/menus can force a large delegate
+    // layout, and set the draft first so the field's first frame already
+    // shows the name the selection is computed from. Scrolling an offscreen
+    // row is deferred until after the edit state is visible.
+    root.renameDraft = String(row.name ?? "")
+    root.renamingPath = String(row.path ?? "")
+    root.renamingKey = identity
+    root.renameBusy = false
+    root._closeMenus()
+    if (index >= 0) Qt.callLater(function() { root._revealIfNeeded(index) })
+  }
+
+  function _cancelRename() {
+    root.renamingPath = ""
+    root.renamingKey = ""
+    root.renameDraft = ""
+    root.renameBusy = false
+    root._focusView()
+  }
+
+  function _commitRename() {
+    if (root.renamingPath === "" || root.renameBusy) return
+    const target = root.renamingPath
+    const name = root.renameDraft.trim()
+    if (name === "") {
+      root._showNotice("A name is required", true)
+      return
+    }
+    if (name === Model.basename(target)) {
+      root._cancelRename()
+      return
+    }
+    root.renameBusy = true
+    root._mutate("rename", { path: target, name: name,
+      pathKey: root.renamingKey }, result => {
+      const entry = result.entry && typeof result.entry === "object" ? result.entry : null
+      const path = String(entry?.path ?? "")
+      root.renamingPath = ""
+      root.renamingKey = ""
+      root.renameDraft = ""
+      root.renameBusy = false
+      root._focusView()
+      // The backend already returned the renamed entry. Splice it into the
+      // visible listing before asking for a fresh read, so the new name is on
+      // screen immediately instead of waiting for a full directory refresh.
+      if (entry !== null && path !== "") {
+        const next = root.baseEntries.slice()
+        const at = next.findIndex(row => String(row?.path ?? "") === target)
+        if (at >= 0) next[at] = entry
+        root.baseEntries = next
+        root._rebuild()
+        root._pendingSelect = path
+        root._selectPending()
+      }
+      root._recordRenameHistory(target, path)
+      root._reload()
+    }, error => {
+      root.renameBusy = false
+      root._showNotice(error.message ?? "Could not rename the entry", true)
+    })
+  }
+
+  function _restoreSelection() {
+    if (!root.trashOpen || root.selectedPaths.length === 0) return
+    root._restorePaths(root._selectionIdentities(false))
+  }
+
+  function _restoreAllTrash() {
+    if (!root.trashOpen) return
+    const paths = []
+    for (let i = 0; i < root.baseEntries.length; i++) {
+      const path = String(root.baseEntries[i]?.path ?? "")
+      if (path !== "") paths.push(path)
+    }
+    if (paths.length === 0) return
+    root._restorePaths(paths)
+  }
+
+  function _restorePaths(paths) {
+    if (paths.length === 0) return
+    const count = paths.length + (paths.length === 1 ? " item" : " items")
+    root._runFileOperation("restoreTrash", { paths: paths }, {
+      kind: "restore", label: "Restoring " + count, cancelledLabel: "Restore cancelled",
+      error: "The restore failed", success: () => "Restored " + count,
+      failure: (result, failed) => ({
+        label: failed.length + (failed.length === 1
+          ? " item could not be restored" : " items could not be restored")
+      })
+    }, (result, ok) => {
+      if (ok) root._clearSelection()
+      root._reload()
+    })
+  }
+
+  function _confirmEmptyTrash() {
+    // Every entry point is already disabled by trashHasItems; the prompt
+    // itself stays guarded so a stale keyboard action cannot open it.
+    if (!root.trashHasItems) return
+    root.prompt = {
+      kind: "emptyTrash",
+      title: "Empty Trash",
+      message: "Permanently delete every item in the Trash? This cannot be undone.",
+      input: false,
+      danger: true,
+      accept: "Empty Trash"
+    }
+    root.promptValue = ""
+    root.promptOpen = true
+  }
+
+  function _emptyTrash() {
+    const title = result => "Emptied the Trash (" + (Number(result.removed) || 0) + " removed)"
+    root._runFileOperation("emptyTrash", {}, {
+      kind: "emptyTrash", label: "Emptying the Trash", cancelledLabel: "Empty Trash cancelled",
+      error: "Could not empty the Trash", success: title,
+      failure: (result, failed) => {
+        const files = Number(result.failedFiles) || 0
+        const folders = Number(result.failedFolders) || 0
+        const parts = []
+        if (files > 0) parts.push(files + (files === 1 ? " file" : " files"))
+        if (folders > 0) parts.push(folders + (folders === 1 ? " folder" : " folders"))
+        if (parts.length === 0)
+          parts.push(failed.length + (failed.length === 1 ? " item" : " items"))
+        const reason = String(failed[0]?.message ?? "")
+        return { label: title(result), keepSummary: true,
+          summaryText: parts.join(" • ") + " could not be deleted" + (reason ? " • " + reason : "") }
+      }
+    }, result => {
+      if (!result.cancelled) root._clearSelection()
+      root._reload()
+    })
+  }
+
+  function _openTerminal(path) {
+    const folder = String(path ?? root.dir)
+    if (root._isRemoteUri(folder)) {
+      root._showNotice("A terminal opens local folders only", true)
+      return
+    }
+    if (root.rootBrowseActive && (folder === root._rootBrowsePath
+        || folder.startsWith(root._rootBrowsePath + "/"))) {
+      root._showNotice("A terminal cannot enter the root-only view", true)
+      return
+    }
+    root._request("openTerminal", { path: folder }, function() {}, error => {
+      root._showNotice(error.message ?? "Could not open a terminal", true)
+    })
+  }
+
+  function _copyPath() {
+    if (root.splitFocused) {
+      root._splitCopyPath()
+      return
+    }
+    if (root._selectedRows.length === 0) {
+      root._showNotice("Select an entry first")
+      return
+    }
+    const paths = []
+    for (let i = 0; i < root._selectedRows.length; i++) {
+      const row = root._selectedRows[i]
+      paths.push(root._displayPath(String(row.originalPath ?? row.path)))
+    }
+    Quickshell.clipboardText = paths.join("\n")
+    root._showNotice(paths.length === 1 ? "Copied path" : "Copied " + paths.length + " paths")
+  }
+
+  function _escapeHtml(value) {
+    return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+  }
+
+  // Search hits are drawn as rich text: the name slot keeps its own layout and
+  // a span background is the only inline highlight a Text can paint. Every
+  // run is escaped, so a filename containing markup stays a filename.
+  // The result's subtext is its containing folder. It runs through the same
+  // matcher so a path-only hit shows exactly where the query landed.
+  function _searchPathHtml(path, query) {
+    return root._searchMatchHtml(Model.parentPath(String(path ?? "")), query)
+  }
+
+  function _searchMatchHtml(name, query) {
+    const text = String(name ?? "")
+    const needle = String(query ?? "")
+    if (needle === "" || text === "") return ""
+    const lower = text.toLowerCase()
+    const target = needle.toLowerCase()
+    let at = lower.indexOf(target)
+    if (at < 0) return ""
+    // Qt's rich-text background accepts rgba(), and spelling the alpha here
+    // keeps the wash translucent instead of relying on #AARRGGBB support.
+    const base = Qt.color(Ui.solid("yellow"))
+    const yellow = "rgba(" + Math.round(base.r * 255) + ", "
+      + Math.round(base.g * 255) + ", " + Math.round(base.b * 255) + ", 0.45)"
+    let out = ""
+    let cursor = 0
+    while (at >= 0) {
+      out += root._escapeHtml(text.substring(cursor, at))
+      out += '<span style="background-color: ' + yellow + '">'
+        + root._escapeHtml(text.substring(at, at + target.length)) + '</span>'
+      cursor = at + target.length
+      at = lower.indexOf(target, cursor)
+    }
+    return out + root._escapeHtml(text.substring(cursor))
+  }
+
+  function _confirmDelete() {
+    if (root.splitFocused) {
+      root._confirmSplitDelete()
+      return
+    }
+    const count = root._selectedRows.length
+    if (count === 0) return
+    const accent = String(Ui.solid("accent"))
+    const target = count === 1
+      ? root._escapeHtml(root._selectedRows[0].name)
+      : count + " selected items"
+    root.prompt = {
+      kind: "delete",
+      title: "Delete permanently",
+      message: "Delete <u><font color=\"" + accent + "\">" + target
+        + "</font></u> permanently? This cannot be undone.",
+      messageFormat: "rich",
+      input: false,
+      danger: true,
+      accept: "Delete"
+    }
+    root.promptValue = ""
+    root.promptOpen = true
+  }
+
+  function _showProperties() {
+    if (root.splitFocused) {
+      root._splitProperties()
+      return
+    }
+    ++root._propertiesGen
+    const selected = root._selectedRows
+    if (selected.length === 0) return
+    if (selected.length > 1) {
+      let folders = 0
+      let files = 0
+      let bytes = 0
+      const parents = {}
+      let mixedLocation = false
+      for (let i = 0; i < selected.length; i++) {
+        const row = selected[i]
+        if (row.isDir === true) folders++
+        else {
+          files++
+          bytes += Number(row.size) || 0
+        }
+        const parent = Model.parentPath(String(row.path ?? ""))
+        if (i === 0) parents.first = parent
+        else if (parent !== parents.first) mixedLocation = true
+      }
+      root.prompt = {
+        kind: "properties",
+        title: "Properties",
+        message: selected.length + " items selected",
+        input: false,
+        lines: [
+          { label: "Selection", value: selected.length + " items" },
+          { label: "Folders", value: String(folders) },
+          { label: "Files", value: String(files) },
+          { label: "Size", value: Model.formatSize(bytes) + " (files)" },
+          { label: "Location", value: mixedLocation
+            ? "Multiple locations" : root._displayPath(parents.first) }
+        ],
+        accept: "Close"
+      }
+      root.promptOpen = true
+      return
+    }
+    root._showPropertiesFor(selected[0].path, root._rootBrowsePath, "main")
+  }
+
+  // Alt+Enter describes what the focused pane points at: the selection when
+  // there is one, otherwise the folder shown in that pane. Trash has no
+  // folder on disk to describe, so the shortcut stays inert there.
+  function _propertiesForFocused() {
+    const split = root.splitFocused
+    const selected = split ? root.splitSelectedRows : root._selectedRows
+    if (selected.length > 0) {
+      root._showProperties()
+      return
+    }
+    const dir = split ? root.splitDir : root.dir
+    if (String(dir) === "" || String(dir) === "trash:") return
+    root._showPropertiesFor(dir,
+      split ? root._splitRootBrowsePath : root._rootBrowsePath,
+      split ? "split" : "main")
+  }
+
+  function _promptAccept() {
+    if (root.closePrompt !== null) {
+      root._dismissClosePrompt()
+      FileManagerApp.stopAndClose()
+      return
+    }
+    if (!root.promptOpen) return
+    const kind = String(root.prompt.kind ?? "")
+    const value = root.promptValue.trim()
+    if (kind === "properties" || kind === "deviceProperties"
+        || kind === "networkProperties") {
+      root._closePrompt()
+      return
+    }
+    if (kind === "delete") {
+      root._closePrompt()
+      root._deleteSelection()
+      return
+    }
+    if (kind === "splitDelete") {
+      root._closePrompt()
+      root._deleteSplitSelection()
+      return
+    }
+    if (kind === "emptyTrash") {
+      root._closePrompt()
+      root._emptyTrash()
+      return
+    }
+    if (kind === "fileConflict") {
+      root._resolveFileConflict(false)
+      return
+    }
+    if (kind === "unlock") {
+      const device = root._unlockDevice
+      const secret = root.promptValue
+      root._closePrompt()
+      root._unlockVolume(device, secret)
+      return
+    }
+    if (value === "") return
+    if (kind === "mkdir" || kind === "newfile") {
+      const target = Model.joinPath(root.dir, value)
+      root._mutate(kind === "mkdir" ? "mkdir" : "newFile", {
+        path: target
+      }, result => {
+        root._closePrompt()
+        // The list reply is the proof that the entry exists. Queue the
+        // selection before reloading; selecting against the pre-create rows is
+        // what used to report a false "path not found" after a good mkdir.
+        root._pendingSelect = String(result.entry?.path ?? target)
+        root._reload()
+      }, error => root._showNotice(error.message ?? "Could not create the entry", true))
+      return
+    }
+    if (kind === "splitMkdir" || kind === "splitNewfile") {
+      const destination = root.splitDir
+      if (destination === "") return
+      const target = Model.joinPath(destination, value)
+      root._mutate(kind === "splitMkdir" ? "mkdir" : "newFile", {
+        path: target
+      }, result => {
+        root._closePrompt()
+        root._loadSplitDir(destination, false,
+          String(result.entry?.path ?? target))
+      }, error => root._showNotice(error.message ?? "Could not create the entry", true))
+    }
+  }
+
+  function _requestClose() {
+    if (root.controller) return FileManagerApp.close()
+    if (FileManagerBackend.busy) root._showClosePrompt()
+    else if (root.window) root.window.visible = false
+  }
+
+  function _showClosePrompt() {
+    if (FileManagerBackend.closingAfterOperations) return
+    const opening = root.closePrompt === null
+    if (opening) root._closePromptFocus = root.window?.activeFocusItem ?? null
+    const canCancel = FileManagerBackend.canCancel
+    root.closePrompt = {
+      kind: "closeBusy",
+      title: "Operation in progress",
+      message: FileManagerBackend.closeLabel() + " in progress."
+        + (canCancel
+          ? " Stop cancellable work and close when all operations have finished, or keep working."
+          : " Wait for the operation to finish before closing this window."),
+      input: false,
+      danger: true,
+      accept: canCancel ? "Stop and close" : "Keep working"
+    }
+    if (opening) Qt.callLater(function() {
+      if (root.closePrompt !== null) promptCard.forceActiveFocus()
+    })
+  }
+
+  function _syncClosePrompt() {
+    if (root.closePrompt === null) return
+    if (FileManagerBackend.busy) root._showClosePrompt()
+    else root._dismissClosePrompt()
+  }
+
+  function _dismissClosePrompt() {
+    const focus = root._closePromptFocus
+    root._closePromptFocus = null
+    root.closePrompt = null
+    if (focus?.visible) focus.forceActiveFocus()
+  }
+
+  function _dismissPrompt() {
+    if (root.closePrompt !== null) root._dismissClosePrompt()
+    else root._closePrompt()
+  }
+
+  function _closePrompt() {
+    ++root._propertiesGen
+    root.promptOpen = false
+    root.promptValue = ""
+    root._unlockDevice = null
+    const conflict = root._fileConflict
+    root._fileConflict = null
+    if (conflict?.discard) conflict.discard()
+  }
+
+  // ------------------------------------------------------------------ menus
+
+  // A device node and a read-only entry cannot be mutated from the file
+  // manager. Disable the operations that would fail instead of letting the
+  // menu offer them and leaving the backend to reject the request. For a
+  // device the Open action is disabled too: opening /dev/null from here would
+  // launch it, which is never a useful file-manager action.
+  function _disableRowMenuOps(entries, selected, row) {
+    const hasDevice = selected.some(entry => entry.kind === "device"
+      || (entry.isDir !== true
+        && String(entry.path ?? "").startsWith("/dev/")))
+    const hasUnwritable = selected.some(entry => entry.writable === false)
+    // A folder the current permission context cannot enter is unusable for
+    // every action that has to read it, not just for writes. The restriction
+    // check is the same one that paints the row red and guards activation, so
+    // Root Mode (which makes the check answer false) keeps every action open.
+    const restricted = selected.some(entry =>
+      root._restrictedFolder(entry, root.splitFocused))
+    if (!hasDevice && !hasUnwritable && !restricted) return entries
+    const writeOps = [
+      "cut", "copy", "paste", "copyToRight", "moveToRight", "rename",
+      "duplicate", "trash", "delete", "splitCut", "splitCopy", "splitPaste",
+      "splitCopyOther", "splitMoveOther", "splitDuplicate", "splitTrash",
+      "splitDelete"
+    ]
+    const navigateOps = [
+      "open", "openNewTab", "openSplit", "terminal", "splitOpen",
+      "splitOpenNewTab", "splitOpenTerminal"
+    ]
+    const deviceOps = writeOps.concat(navigateOps, [
+      "rootBrowse", "splitRootBrowse", "addBookmark", "removeBookmarkPath"
+    ])
+    const disabled = hasDevice ? deviceOps
+      : (restricted ? writeOps.concat(navigateOps) : writeOps)
+    // A consolidated group carries its actions one level down, so the same
+    // availability rule has to reach the children. An entry that already
+    // declared itself unavailable keeps that answer.
+    const disable = list => {
+      for (let i = 0; i < list.length; i++) {
+        const entry = list[i]
+        if (entry.separator === true) continue
+        if (disabled.includes(String(entry.payload ?? ""))) entry.enabled = false
+        const cascade = entry.cascade
+        if (cascade !== null && cascade !== undefined
+            && typeof cascade.length === "number") disable(cascade)
+      }
+    }
+    disable(entries)
+    return entries
+  }
+
+  // ------------------------------------------------------------ open with
+  //
+  // The backend resolves the selected paths to MIME types, the system's
+  // associations and the recently used applications recorded for the primary
+  // type. Resolution is requested when the menu opens and patched into the
+  // already visible "Open with" cascade, so neither the menu nor the picker
+  // waits for application discovery. Results are cached per selection, so
+  // reopening the same menu paints its cascade on the first frame.
+  //
+  // One entry is { apps, recentApps, mimeTypes, defaultId, sharedDefaultId }.
+  property var _openWithCache: ({})
+  // MIME types survive a history invalidation: a launch that follows one must
+  // still know which history bucket to record into without asking the backend
+  // for the association answer again.
+  property var _openWithTypes: ({})
+  property string _openWithSignature: ""
+  property int _openWithGeneration: 0
+
+  // --------------------------------------------------------------- printing
+  //
+  // Discovery is one process-wide snapshot, refreshed asynchronously on the
+  // backend's Print lane. The context menu only reads the snapshot that exists
+  // when it opens; a reply that arrives later never edits an open menu, so the
+  // Print group cannot pop in under the pointer. The app starts one prefetch
+  // as it opens; the dialog and a submitted job may refresh the session cache,
+  // but a menu open or close never starts a CUPS read. Entries carry their MIME
+  // type, so printability is resolved from the same document facts the listing
+  // already has.
+  property var _printStatus: FileManagerBackend.printStatus
+  property bool _printSubmitBusy: false
+  // The print surface is loaded on the first Print as... action.
+  readonly property var printDialog: printDialogLoader.item
+
+  function _printMimeSupported(mime, formats) {
+    const target = String(mime ?? "").toLowerCase()
+    if (target === "" || !Array.isArray(formats)) return false
+    for (const format of formats) {
+      const value = String(format ?? "").toLowerCase()
+      if (value === "application/octet-stream" || value === "application/vnd.cups-raw"
+          || value === target) return true
+      if (value.endsWith("/*") && target.startsWith(value.slice(0, -1))) return true
+    }
+    return false
+  }
+
+  function _printSelection(rows, pane) {
+    if (!Array.isArray(rows) || rows.length === 0) return null
+    if (root.trashOpen) return null
+    const split = pane === "split"
+    if (split ? root.splitRootBrowseActive : root.rootBrowseActive) return null
+    if (root._isRemoteUri(split ? root.splitDir : root.dir)) return null
+    const status = root._printStatus
+    if (status === null || status.available !== true) return null
+    const printers = Array.isArray(status.printers) ? status.printers : []
+    if (printers.length === 0) return null
+    const paths = []
+    const targets = []
+    const mimes = []
+    for (const entry of rows) {
+      if (!entry || entry.broken === true || entry.kind === "device") return null
+      if (entry.isDir === true) return null
+      const path = String(entry.path ?? "")
+      const mime = String(entry.mime ?? "")
+      if (path === "" || path.charAt(0) !== "/" || path.startsWith("/dev/")) return null
+      if (mime === "" || mime === "application/octet-stream") return null
+      const target = root._identityArg(entry)
+      if (target === "") return null
+      paths.push(path)
+      targets.push(target)
+      mimes.push(mime)
+    }
+    if (paths.length === 0) return null
+    const defaultPrinter = String(status.defaultPrinter ?? "")
+    const defaultRecord = printers.find(record => String(record.name ?? "") === defaultPrinter)
+    const printableDefault = defaultRecord !== undefined && defaultRecord.accepting !== false
+      && mimes.every(mime => root._printMimeSupported(mime, defaultRecord.formats))
+    // Print as... needs one queue that can accept the whole selection. A
+    // different queue may support it even when the default cannot.
+    const printAs = printers.some(record => record.accepting !== false
+      && mimes.every(mime => root._printMimeSupported(mime, record.formats)))
+    if (!printableDefault && !printAs) return null
+    return { paths: paths, targets: targets, mimes: mimes,
+      defaultPrinter: defaultPrinter, printableDefault: printableDefault,
+      printAs: printAs }
+  }
+
+  function _printMenuEntries(rows, pane) {
+    const selection = root._printSelection(rows, pane)
+    if (selection === null) return null
+    const entries = []
+    if (selection.printableDefault)
+      entries.push({ label: "Print", icon: "printer", payload: "print" })
+    if (selection.printAs)
+      entries.push({ label: "Print as…", icon: "printer", payload: "printAs" })
+    return entries
+  }
+
+  function _refreshPrintStatus() {
+    // A failed refresh keeps the backend's last usable snapshot, so a known
+    // Print action never disappears from the next menu because of one failure.
+    FileManagerBackend.refreshPrintStatus()
+  }
+
+  function _printTitle(rows) {
+    if (rows.length === 1) return String(rows[0]?.name ?? "")
+    return rows.length + " items"
+  }
+
+  // The regular Print action is deliberately stateless: no options are sent,
+  // so the queue's current defaults apply and no Print as... preference can
+  // leak into it.
+  function _printRows(rows, pane) {
+    const selection = root._printSelection(rows, pane)
+    if (selection === null || !selection.printableDefault) return
+    if (root._printSubmitBusy) {
+      root._showNotice("A print job is already being sent")
+      return
+    }
+    root._printSubmitBusy = true
+    const printer = selection.defaultPrinter
+    root._request("printSubmit", {
+      printer: printer, paths: selection.targets, options: {}
+    }, result => {
+      root._printSubmitBusy = false
+      // Acceptance by CUPS is not a printed page. The wording keeps the two
+      // states distinct.
+      const documents = Number(result.documents ?? selection.paths.length)
+      root._showNotice("Sent " + documents
+        + (documents === 1 ? " document to " : " documents to ") + printer)
+      root._refreshPrintStatus()
+    }, error => {
+      root._printSubmitBusy = false
+      root._showNotice(String(error.message ?? "Could not send the print job"), true)
+    })
+  }
+
+  // Both printing shortcuts use the row menu's own capture and eligibility
+  // pass. Ctrl+P submits with the default queue and its current settings;
+  // Ctrl+Shift+P opens the same dialog the menu's Print as… does. Neither
+  // path adds a backend command or invents its own compatibility rule.
+  function _printFocusedSelection(printAs) {
+    const rows = root.focusSelectedRows
+    const pane = root.splitFocused ? "split" : "main"
+    if (rows.length === 0) return false
+    const selection = root._printSelection(rows, pane)
+    if (selection === null) return false
+    if (printAs === true) {
+      if (!selection.printAs) return false
+      root._openPrintDialog(rows, pane)
+      return true
+    }
+    if (!selection.printableDefault) return false
+    root._printRows(rows, pane)
+    return true
+  }
+
+  function _openPrintDialog(rows, pane) {
+    const selection = root._printSelection(rows, pane)
+    if (selection === null || !selection.printAs) return
+    root._beginDialog("print")
+    if (!printDialogLoader.active) printDialogLoader.active = true
+    const dialog = printDialogLoader.item
+    if (dialog === null) {
+      root._endDialog("print")
+      return
+    }
+    dialog.open({
+      paths: selection.targets,
+      label: root._printTitle(rows),
+      preferred: String(FileManagerApp.prefs.printPrinter ?? "")
+    })
+  }
+
+  function _rememberPrintOptions(printer, values) {
+    const name = String(printer ?? "")
+    if (name === "" || values === null || values === undefined) return
+    const all = Object.assign({}, FileManagerApp.prefs.printOptions ?? {})
+    all[name] = values
+    FileManagerApp.setPref("printOptions", all)
+    FileManagerApp.setPref("printPrinter", name)
+  }
+
+  // The paths one "Open with" action may launch. Remote URIs, root-mode
+  // paths and device nodes are refused here: an application launched with
+  // them would receive a location it cannot open. Trash entries are restored
+  // through their own menu.
+  function _openWithTargets(selected, pane) {
+    if (root.trashOpen) return []
+    if (pane === "split" ? root.splitRootBrowseActive : root.rootBrowseActive) return []
+    if (root._isRemoteUri(pane === "split" ? root.splitDir : root.dir)) return []
+    const targets = []
+    for (let i = 0; i < selected.length; i++) {
+      const entry = selected[i]
+      if (!entry || entry.broken === true || entry.kind === "device") return []
+      const path = String(entry.path ?? "")
+      if (path === "" || path.charAt(0) !== "/") return []
+      if (entry.isDir !== true && path.startsWith("/dev/")) return []
+      targets.push(root._identityArg(entry))
+    }
+    return targets
+  }
+
+  function _openWithRecord(signature) {
+    return signature === "" ? undefined : root._openWithCache[signature]
+  }
+
+  function _openWithIcon(app) {
+    const icon = String(app?.icon ?? "")
+    return icon !== "" ? AppIcons.url(icon, "package-open") : Icons.url("package-open")
+  }
+
+  // An entry without a desktop id cannot be launched and is not an
+  // application; a missing name or icon is unresolved metadata, not an empty
+  // result. Both lists use that one rule.
+  function _openWithApps(record, key) {
+    if (record === undefined || !Array.isArray(record[key])) return []
+    return record[key].filter(app => String(app?.id ?? "") !== "")
+  }
+
+  function _openWithHasApps(record) {
+    return root._openWithApps(record, "apps").length > 0
+      || root._openWithApps(record, "recentApps").length > 0
+  }
+
+  // `record` is undefined while the association reply is still in flight.
+  function _openWithCascade(record) {
+    const entries = []
+    if (record === undefined) {
+      entries.push({ label: "Finding applications…", enabled: false,
+        payload: "openWithPending" })
+    } else {
+      const recents = root._openWithApps(record, "recentApps")
+      const recentIds = Object.create(null)
+      for (const app of recents) {
+        const id = String(app?.id ?? "")
+        recentIds[id] = true
+        entries.push({ label: String(app.name ?? id), iconSource: root._openWithIcon(app),
+          payload: "openWithApp", appId: id })
+      }
+      // An application that is both recent and compatible belongs to the
+      // recent group only; the remaining list is what is left after that.
+      const remaining = []
+      for (const app of root._openWithApps(record, "apps")) {
+        const id = String(app?.id ?? "")
+        if (recentIds[id] === true) continue
+        remaining.push(app)
+      }
+      // The recent group's separator exists only when a second group follows.
+      if (recents.length > 0 && remaining.length > 0) entries.push({ separator: true })
+      for (const app of remaining) {
+        const id = String(app?.id ?? "")
+        entries.push({ label: String(app.name ?? id), iconSource: root._openWithIcon(app),
+          payload: "openWithApp", appId: id })
+      }
+      if (entries.length > 0) entries.push({ separator: true })
+    }
+    entries.push({ label: "Choose app", icon: "package-open", payload: "openWithPicker" })
+    return entries
+  }
+
+  function _openWithEntry(selected, pane) {
+    const targets = root._openWithTargets(selected, pane)
+    if (targets.length === 0) return null
+    const record = root._openWithRecord(root._identitySignature(targets))
+    // A cascade with no application to offer is a dead end. The picker is the
+    // action then and opens directly from the root row. A record still in
+    // flight is not empty: it keeps the cascade so its pending row resolves in
+    // place.
+    if (record !== undefined && record.unknown !== true
+        && !root._openWithHasApps(record)) {
+      return { label: "Open in", icon: "package-open", payload: "openWithPicker",
+        openWithDirect: true }
+    }
+    return {
+      label: "Open with",
+      icon: "package-open",
+      payload: "openWith",
+      cascade: root._openWithCascade(record)
+    }
+  }
+
+  // The default application's icon for the "Open" row. Only a file-only
+  // selection can name one, and only when every selected type resolves to the
+  // same default application; otherwise the caller keeps its generic icon. An
+  // empty answer is the fallback, not a broken image.
+  function _openWithOpenIcon(selected, record) {
+    if (!record || selected.length === 0) return ""
+    for (const entry of selected) if (entry?.isDir === true) return ""
+    const shared = String(record.sharedDefaultId ?? "")
+    if (shared === "") return ""
+    const lists = [record.apps, record.recentApps]
+    for (const list of lists) {
+      if (!Array.isArray(list)) continue
+      for (const app of list) {
+        if (String(app?.id ?? "") !== shared) continue
+        const icon = String(app?.icon ?? "")
+        return icon !== "" ? AppIcons.url(icon, "") : ""
+      }
+    }
+    return ""
+  }
+
+  function _openWithRowIcon(selected, pane) {
+    const targets = root._openWithTargets(selected, pane)
+    if (targets.length === 0) return ""
+    return root._openWithOpenIcon(selected,
+      root._openWithRecord(root._identitySignature(targets)))
+  }
+
+  function _recordOpenWith(signature, result) {
+    const types = Array.isArray(result.mimeTypes) ? result.mimeTypes : []
+    if (types.length > 0) {
+      const next = Object.assign({}, root._openWithTypes)
+      const keys = Object.keys(next)
+      if (next[signature] === undefined && keys.length >= 24) delete next[keys[0]]
+      next[signature] = types
+      root._openWithTypes = next
+    }
+    const record = {
+      apps: Array.isArray(result.apps) ? result.apps : [],
+      recentApps: Array.isArray(result.recentApps) ? result.recentApps : [],
+      mimeTypes: types,
+      unknown: result.unknown === true,
+      mixed: result.mixed === true,
+      defaultId: String(result.defaultId ?? ""),
+      sharedDefaultId: String(result.sharedDefaultId ?? "")
+    }
+    root._storeOpenWith(signature, record)
+    return record
+  }
+
+  function _resolveOpenWith(selected, pane, after) {
+    const targets = root._openWithTargets(selected, pane)
+    if (targets.length === 0) return
+    const signature = root._identitySignature(targets)
+    root._openWithSignature = signature
+    const cached = root._openWithRecord(signature)
+    if (cached !== undefined) {
+      if (after) after(cached)
+      return
+    }
+    const generation = ++root._openWithGeneration
+    // History travels with the request: the backend already knows the MIME
+    // types, so the shell never keeps a second application inventory just to
+    // resolve desktop ids.
+    root._request("openWithCandidates",
+      { paths: targets, recent: FileManagerApp.prefs.recentOpenWith ?? {} }, result => {
+      if (generation !== root._openWithGeneration) return
+      const record = root._recordOpenWith(signature, result)
+      root._patchOpenWith(signature, record)
+      if (after) after(record)
+    }, error => {
+      if (generation !== root._openWithGeneration) return
+      // A failed lookup is not an empty association answer. Leave the cache
+      // untouched so the next menu open retries instead of pinning every
+      // later selection to the picker fallback.
+      root._showNotice(String(error.message ?? "Could not read application associations"), true)
+    })
+  }
+
+  function _storeOpenWith(signature, record) {
+    const next = Object.assign({}, root._openWithCache)
+    const keys = Object.keys(next)
+    if (next[signature] === undefined && keys.length >= 24) delete next[keys[0]]
+    next[signature] = record
+    root._openWithCache = next
+  }
+
+  function _invalidateOpenWith(signature) {
+    if (root._openWithCache[signature] === undefined) return
+    const next = Object.assign({}, root._openWithCache)
+    delete next[signature]
+    root._openWithCache = next
+  }
+
+  // Patch the open menu in place. A closed menu, or a menu that now describes
+  // a different selection, is never rewritten by a stale reply. The Open row
+  // gets its default-application icon in the same pass, so the menu never
+  // shows a stale glyph after the answer lands.
+  function _patchOpenWith(signature, record) {
+    if (!root.menuOpen || root._openWithSignature !== signature) return
+    const target = root._menuTarget
+    const rows = target && (target.kind === "rows" || target.kind === "splitRows")
+      ? target.rows : []
+    const pane = target?.pane === "split" ? "split" : "main"
+    const openPayload = pane === "split" ? "splitOpen" : "open"
+    const iconSource = root._openWithOpenIcon(rows, record)
+    root._menuEntries = root._menuEntries.map(entry => {
+      // The first answer can turn the pending cascade into the direct picker
+      // action, so the row is re-derived rather than only its children.
+      if (entry.payload === "openWith" || entry.openWithDirect === true) {
+        const replacement = root._openWithEntry(rows, pane)
+        return replacement !== null ? replacement : entry
+      }
+      if (entry.payload === openPayload && String(entry.iconSource ?? "") !== iconSource)
+        return Object.assign({}, entry, { iconSource: iconSource })
+      return entry
+    })
+  }
+
+  // History is per MIME type and capped at three: a reused application moves
+  // to the front, a new one pushes the oldest out. It is written only after a
+  // launch succeeds, and the association cache for that selection is dropped
+  // so the next menu paints the new order instead of the old one.
+  function _rememberOpenWith(targets, appId) {
+    if (appId === "") return
+    const signature = root._identitySignature(targets)
+    const record = root._openWithRecord(signature)
+    const types = record !== undefined && Array.isArray(record.mimeTypes)
+      ? record.mimeTypes : (root._openWithTypes[signature] ?? [])
+    if (types.length > 0) {
+      const next = Object.assign({}, FileManagerApp.prefs.recentOpenWith ?? {})
+      for (const type of types) {
+        const stored = Array.isArray(next[type]) ? next[type] : []
+        next[type] = [appId].concat(stored.filter(id => String(id) !== appId)).slice(0, 3)
+      }
+      const keys = Object.keys(next)
+      while (keys.length > 32) delete next[keys.shift()]
+      FileManagerApp.setPref("recentOpenWith", next)
+    }
+    root._invalidateOpenWith(signature)
+  }
+
+  function _openOpenWithPicker(rows, pane) {
+    const targets = root._openWithTargets(rows, pane)
+    if (targets.length === 0) return
+    const label = rows.length === 1
+      ? String(rows[0]?.name ?? root._pathForIdentity(targets[0]))
+      : rows.length + " items"
+    const signature = root._identitySignature(targets)
+    const record = root._openWithRecord(signature)
+    const recommended = record && Array.isArray(record.apps)
+      ? record.apps.map(app => String(app?.id ?? "")) : []
+    openWithPicker.open({ paths: targets, label: label, recommended: recommended })
+    // The entry is clickable while the first answer is still in flight. When
+    // that happens, resolve here and hand the categories to the open card.
+    if (record === undefined)
+      root._resolveOpenWith(rows, pane, fresh => openWithPicker.setRecommended(
+        (Array.isArray(fresh?.apps) ? fresh.apps : []).map(app => String(app?.id ?? ""))))
+  }
+
+  // The backend launches through GIO, so keyed paths keep their raw bytes and
+  // the application's Exec field codes are expanded by the desktop entry
+  // implementation. A failure is reported, never swallowed.
+  function _launchOpenWith(targets, appId, appName) {
+    if (appId === "" || targets.length === 0) return
+    // Normalize any display-path caller to the same keyed signature the menu
+    // and picker use. History is keyed by that signature, not by whichever
+    // representation happened to reach the launcher.
+    const normalized = targets.map(value => root._keyedArg(value))
+    const name = appName !== "" ? appName : "the application"
+    root._request("openWith", { paths: normalized, appId: appId }, () => {
+      root._rememberOpenWith(normalized, appId)
+    }, error => {
+      root._showNotice(String(error.message ?? ("Could not open with " + name)), true)
+    })
+  }
+
+  // Folder opening actions travel as one group. Their payloads and enabled
+  // conditions stay on the children, so consolidation changes where they are
+  // reached, not what any of them does.
+  function _openInEntry(actions) {
+    return { label: "Open in", icon: "file-folder", payload: "openIn",
+      cascade: actions }
+  }
+
+  function _rowEntry() {
+    const selected = root._selectedRows
+    const one = selected.length === 1
+    const row = selected[0]
+    const entries = []
+    if (root._isRemoteUri(root.dir)) {
+      let files = 0
+      for (let i = 0; i < selected.length; i++) {
+        if (selected[i].isDir !== true) files++
+      }
+      if (one || files > 0) {
+        entries.push({
+          label: one ? "Open" : "Open " + files + (files === 1 ? " file" : " files"),
+          icon: one && row.isDir === true ? "file-folder" : "file",
+          payload: "open"
+        })
+      }
+      if (root.searchOpen && one && row.isDir !== true) {
+        entries.push({ label: "Open target path", icon: "file-folder",
+          payload: "openTargetPath" })
+      }
+      if (one && row.isDir === true) {
+        entries.push({ separator: true })
+        entries.push(root._openInEntry([
+          { label: "Open in New Tab", icon: "file-folder", payload: "openNewTab" },
+          { label: "Open in Split View", icon: "split-mode",
+            payload: "openSplit", enabled: !root.splitOpen }
+        ]))
+      }
+      entries.push({ separator: true })
+      entries.push({ label: selected.length > 1 ? "Copy All Paths" : "Copy Path",
+        icon: "text-input", payload: "copyPath" })
+      entries.push({ label: "Select All", icon: "selection", payload: "selectAll" })
+      entries.push({ separator: true })
+      // A phone or camera has no Trash, so a writable remote folder deletes
+      // its entries directly. The backend owns the recursive GIO walk.
+      entries.push({ label: "Delete Permanently", icon: "trash", iconColor: "red",
+        payload: "delete" })
+      entries.push({ separator: true })
+      entries.push({ label: "Properties", icon: "info", payload: "properties" })
+      return root._disableRowMenuOps(entries, selected, row)
+    }
+    let fileCount = 0
+    for (let i = 0; i < selected.length; i++) {
+      if (selected[i].isDir !== true) fileCount++
+    }
+    // Open is a file action in a multi-selection. A group of folders cannot be
+    // opened in one window, so offering "Open 20 items" there only did nothing.
+    if (one || fileCount > 0) {
+      entries.push({
+        label: one ? "Open" : "Open " + fileCount + (fileCount === 1 ? " file" : " files"),
+        icon: one && row.isDir === true ? "file-folder" : "file",
+        iconSource: root._openWithRowIcon(selected, "main"),
+        payload: "open"
+      })
+    }
+    const openWith = root._openWithEntry(selected, "main")
+    if (openWith !== null) entries.push(openWith)
+    const printEntries = root._printMenuEntries(selected, "main")
+    if (printEntries !== null && printEntries.length > 0) {
+      entries.push({ separator: true })
+      entries.push(...printEntries)
+    }
+    // A search result is shown under its parent path, not inside it, so a
+    // file offers a second way to open the folder that contains it.
+    if (root.searchOpen && one && row.isDir !== true) {
+      entries.push({ label: "Open target path", icon: "file-folder",
+        payload: "openTargetPath" })
+    }
+    // A file has no folder actions at all: a dimmed row that can never run
+    // is worse than a shorter menu, so folders-only entries are omitted
+    // rather than disabled.
+    if (one && row.isDir === true) {
+      entries.push({ separator: true })
+      const openIn = [
+        { label: "Open in New Tab", icon: "file-folder", payload: "openNewTab" },
+        { label: "Open in Split View", icon: "split-mode",
+          payload: "openSplit", enabled: !root.splitOpen }
+      ]
+      if (!root.rootBrowseActive)
+        openIn.push({ label: "Open in Terminal", icon: "tui", payload: "terminal" })
+      entries.push(root._openInEntry(openIn))
+      if (!root.rootBrowseActive) {
+        // Root mode and the bookmark action are root rows in the same
+        // uninterrupted folder section as Open in, not children of it.
+        entries.push({ label: "Open as Root", icon: "lock", payload: "rootBrowse" })
+        if (FilePicker.isBookmarked(String(row.path ?? ""))) {
+          entries.push({ label: "Remove from bookmarks", icon: "star-filled",
+            payload: "removeBookmarkPath" })
+        } else {
+          entries.push({ label: "Move to bookmarks", icon: "star",
+            payload: "addBookmark" })
+        }
+      }
+    }
+    if (entries.length > 0) entries.push({ separator: true })
+    entries.push({ label: "Cut", icon: "scissors", payload: "cut" })
+    entries.push({ label: "Copy", icon: "copy", payload: "copy" })
+    entries.push({ label: "Paste", icon: "clipboard", payload: "paste",
+      enabled: root.canCreateHere && root.canPaste })
+    if (root.splitOpen && !root.trashOpen && !root.rootBrowseActive) {
+      entries.push({ separator: true })
+      entries.push({ label: "Copy to Right Pane", icon: "copy",
+        payload: "copyToRight", enabled: root.splitDirWritable })
+      entries.push({ label: "Move to Right Pane", icon: "scissors",
+        payload: "moveToRight", enabled: root.splitDirWritable })
+    }
+    entries.push({ separator: true })
+    entries.push({ label: selected.length > 1 ? "Copy All Paths" : "Copy Path",
+      icon: "text-input", payload: "copyPath" })
+    entries.push({ label: "Select All", icon: "selection", payload: "selectAll" })
+    entries.push({ separator: true })
+    entries.push({ label: "Rename", icon: "pencil", payload: "rename", enabled: one })
+    // Multiple files or multiple folders, never a mixed selection: only that
+    // case has one scope the dialog can apply without asking again. The entry
+    // stays visible but disabled when permissions exclude the whole batch.
+    let homogeneous = selected.length > 1
+    let countFiles = 0
+    let countFolders = 0
+    for (const row of selected) {
+      if (row?.isDir === true) countFolders++
+      else countFiles++
+    }
+    if (countFiles > 0 && countFolders > 0) homogeneous = false
+    if (homogeneous && !root.trashOpen && !root.rootBrowseActive
+        && !root.searchOpen && !root._isRemoteUri(root.dir))
+      entries.push({ label: "Bulk Rename\u2026", icon: "pencil", payload: "bulkRename",
+        enabled: root._bulkRenameAllowed("main", true) })
+    entries.push({ label: "Duplicate", icon: "copy", payload: "duplicate" })
+    entries.push(...root._archiveEntries(selected, root.rootBrowseActive))
+    entries.push({ separator: true })
+    // Root browsing has no user Trash: deletion there is permanent.
+    if (!root.rootBrowseActive)
+      entries.push({ label: "Move to Trash", icon: "trash", payload: "trash" })
+    entries.push({ label: "Delete Permanently", icon: "trash", iconColor: "red", payload: "delete" })
+    entries.push({ separator: true })
+    entries.push({ label: "Properties", icon: "info", payload: "properties" })
+    return root._disableRowMenuOps(entries, selected, row)
+  }
+
+  function _trashRowEntry() {
+    const selected = root._selectedRows
+    const one = selected.length === 1
+    const entries = [
+      { label: one ? "Restore" : "Restore " + selected.length + " items",
+        icon: "rotate-ccw", payload: "restore" },
+      { separator: true },
+      { label: "Copy Original Path", icon: "text-input", payload: "copyPath" },
+      { separator: true },
+      { label: "Delete Permanently", icon: "trash", iconColor: "red", payload: "delete" }
+    ]
+    // A single item has one original folder to open. A multi-selection has
+    // as many folders as items (and restoring them is the other action), so
+    // the entry only exists for exactly one row.
+    if (one) {
+      entries.splice(2, 0, { label: "Open Original Location", icon: "file-folder",
+        payload: "openOriginal", enabled: true })
+    }
+    return entries
+  }
+
+  // Whether the original folder still exists is a filesystem fact, so it is
+  // answered by the same stat that guards navigation. The menu opens at once
+  // and the row is disabled with the reason once the reply lands; a closed
+  // menu is never patched by a stale answer.
+  property int _originalLocationGen: 0
+
+  function _checkOriginalLocation(row) {
+    const generation = ++root._originalLocationGen
+    const folder = String(row?.originalPath ?? "") !== ""
+      ? Model.parentPath(String(row.originalPath)) : ""
+    if (folder === "") {
+      root._patchOriginalLocation(false, "This item has no original folder")
+      return
+    }
+    root._request("stat", { path: folder, countChildren: false,
+      replaceKey: "originalLocation" }, result => {
+      if (generation !== root._originalLocationGen || !root.menuOpen) return
+      if (result.isDir !== true) {
+        root._patchOriginalLocation(false, "The original folder no longer exists")
+      } else if (result.readable === false || result.executable === false) {
+        root._patchOriginalLocation(false, "The original folder cannot be opened")
+      }
+    }, error => {
+      if (generation !== root._originalLocationGen || !root.menuOpen) return
+      root._patchOriginalLocation(false,
+        String(error.message ?? "The original folder cannot be opened"))
+    })
+  }
+
+  function _patchOriginalLocation(enabled, reason) {
+    if (!root.menuOpen) return
+    root._menuEntries = root._menuEntries.map(entry => entry.payload === "openOriginal"
+      ? Object.assign({}, entry, { enabled: enabled, disabledTip: reason }) : entry)
+  }
+
+  function _openOriginalLocation() {
+    const selected = root._selectedRows
+    if (!root.trashOpen || selected.length !== 1) return
+    const folder = Model.parentPath(String(selected[0].originalPath ?? ""))
+    if (folder === "") return
+    // Ordinary navigation: it runs the same permission handling and failure
+    // notice as every other folder open, and it never touches the trash item.
+    root._navigate(folder, true)
+  }
+
+  function _emptyMenuEntries() {
+    if (root.trashOpen) {
+      return [
+        { label: "Restore All", icon: "rotate-ccw", payload: "restoreAll",
+          enabled: root.trashHasItems },
+        { separator: true },
+        { label: "Empty Trash", icon: "trash", iconColor: "red",
+          payload: "emptyTrash", enabled: root.trashHasItems },
+        { separator: true },
+        { label: "Select All", icon: "selection", payload: "selectAll" }
+      ]
+    }
+    if (root.rootBrowseActive) {
+      return [
+        { label: "Create New Folder", icon: "file-folder", payload: "mkdir",
+          enabled: root.canCreateHere },
+        { label: "Create New File", icon: "file", payload: "newfile",
+          enabled: root.canCreateHere },
+        { label: "Paste", icon: "clipboard", payload: "paste",
+          enabled: root.canCreateHere && root.canPaste },
+        { separator: true },
+        root._openInEntry([
+          { label: "Open in New Tab", icon: "file-folder", payload: "openNewTab" },
+          { label: "Open in Split View", icon: "split-mode",
+            payload: "openSplit", enabled: !root.splitOpen }
+        ]),
+        { separator: true },
+        { label: "Copy Path", icon: "text-input", payload: "copyCurrentPath" },
+        { label: "Select All", icon: "selection", payload: "selectAll" },
+        { separator: true },
+        { label: "Properties", icon: "info", payload: "folderProperties" }
+      ]
+    }
+    return [
+      { label: "Create New Folder", icon: "file-folder", payload: "mkdir",
+        enabled: root.canCreateHere },
+      { label: "Create New File", icon: "file", payload: "newfile",
+        enabled: root.canCreateHere },
+      { label: "Paste", icon: "clipboard", payload: "paste",
+        enabled: root.canCreateHere && root.canPaste },
+      { separator: true },
+      root._openInEntry([
+        { label: "Open in New Tab", icon: "file-folder", payload: "openNewTab" },
+        { label: "Open in Split View", icon: "split-mode",
+          payload: "openSplit", enabled: !root.splitOpen },
+        { label: "Open in Terminal", icon: "tui", payload: "terminal",
+          enabled: !root._isRemoteUri(root.dir) }
+      ]),
+      { label: "Open as Root", icon: "lock", payload: "rootBrowse",
+        enabled: !root._isRemoteUri(root.dir) },
+      { separator: true },
+      { label: "Copy Path", icon: "text-input", payload: "copyCurrentPath" },
+      { label: "Select All", icon: "selection", payload: "selectAll" },
+      { separator: true },
+      { label: "Properties", icon: "info", payload: "folderProperties" }
+    ]
+  }
+
+  // Keyboard context menus have no pointer to anchor to, so they open on the
+  // selected row when it is realized and on the pane otherwise.
+  function _keyboardMenuPoint(split, rows, selected) {
+    const mode = split ? root.splitViewMode : root.mainViewMode
+    const view = split ? (mode === "icons" ? splitGrid
+        : mode === "list" ? splitCompactList : splitList)
+      : mode === "icons" ? root.gridViewRef
+        : mode === "list" ? root.compactListViewRef : root.listViewRef
+    const row = selected.length > 0 ? selected[0] : null
+    let index = -1
+    if (row !== null) {
+      for (let i = 0; i < rows.length; i++) {
+        if (rows[i].path === row.path) { index = i; break }
+      }
+    }
+    const item = view !== null && view !== undefined && index >= 0
+      ? view.itemAtIndex(root._displayRowIndex(index, split)) : null
+    const anchor = item
+      ? item.mapToItem(content, item.width / 2, item.height / 2)
+      : view !== null && view !== undefined
+        ? view.mapToItem(content, view.width / 2, view.height / 2) : null
+    return anchor ?? { x: content.width / 2, y: content.height / 2 }
+  }
+
+  function _openKeyboardMenu() {
+    if (root.modalActive || root.renamingPath !== "" || root.pathEditing) return false
+    const split = root.splitFocused
+    const rows = split ? root.splitRows : root.rows
+    const selected = split ? root.splitSelectedRows : root._selectedRows
+    const point = root._keyboardMenuPoint(split, rows, selected)
+    if (selected.length === 0) {
+      if (split) root._openSplitEmptyMenu(point)
+      else root._openEmptyMenu(point)
+      return true
+    }
+    if (split) root._openSplitRowMenu(selected[0], point)
+    else root._openRowMenu(selected[0], point)
+    return true
+  }
+
+  function _openRowMenu(row, point) {
+    if (!row) return
+    root._refreshPrintStatus()
+    const selected = root._selectedRows
+    if (selected.length === 0 || root._selectedLookup[root._rowIdentity(row)] !== true) {
+      for (let i = 0; i < root.rows.length; i++) {
+        if (root.rows[i].path === row.path) {
+          root._selectIndex(i, 0, true)
+          break
+        }
+      }
+    }
+    root._menuTarget = { kind: "rows", rows: root._selectedRows.slice(), row: row }
+    root._menuEntries = root.trashOpen ? root._trashRowEntry() : root._rowEntry()
+    root.menuOpen = true
+    contextMenu.openAt(point.x, point.y)
+    if (!root.trashOpen) root._resolveOpenWith(root._menuTarget.rows, "main")
+    root._checkExtractHere()
+    if (root.trashOpen && root._selectedRows.length === 1)
+      root._checkOriginalLocation(row)
+  }
+
+  function _openEmptyMenu(point) {
+    root._menuTarget = { kind: "empty" }
+    root._menuEntries = root._emptyMenuEntries()
+    root.menuOpen = true
+    contextMenu.openAt(point.x, point.y)
+  }
+
+  function _openSplitRowMenu(row, point) {
+    if (!row) return
+    root._refreshPrintStatus()
+    root.activePane = "split"
+    if (root._splitSelectedLookup[root._rowIdentity(row)] !== true) {
+      for (let i = 0; i < root.splitRows.length; i++) {
+        if (root.splitRows[i].path === row.path) {
+          root._selectSplitIndex(i, 0, true)
+          break
+        }
+      }
+    }
+    root._menuTarget = { kind: "splitRows", rows: root.splitSelectedRows.slice(),
+      row: row, pane: "split" }
+    root._menuEntries = root._splitRowEntry()
+    root.menuOpen = true
+    contextMenu.openAt(point.x, point.y)
+    root._resolveOpenWith(root._menuTarget.rows, "split")
+    root._checkExtractHere()
+  }
+
+  function _openSplitEmptyMenu(point) {
+    root.activePane = "split"
+    root._menuTarget = { kind: "splitEmpty", pane: "split" }
+    root._menuEntries = root._splitEmptyMenuEntries()
+    root.menuOpen = true
+    contextMenu.openAt(point.x, point.y)
+  }
+
+  function _splitRowEntry() {
+    const selected = root.splitSelectedRows
+    const one = selected.length === 1
+    const row = selected[0]
+    const elevated = root.splitRootBrowseActive
+    const entries = []
+    let fileCount = 0
+    for (let i = 0; i < selected.length; i++) {
+      if (selected[i].isDir !== true) fileCount++
+    }
+    if (root._isRemoteUri(root.splitDir)) {
+      if (one || fileCount > 0) {
+        entries.push({ label: one ? "Open" : "Open " + fileCount
+          + (fileCount === 1 ? " file" : " files"), icon: "file",
+          payload: "splitOpen" })
+      }
+      if (root.splitSearchOpen && one && row.isDir !== true) {
+        entries.push({ label: "Open target path", icon: "file-folder",
+          payload: "splitOpenTargetPath" })
+      }
+      if (one && row.isDir === true) {
+        entries.push({ separator: true })
+        entries.push(root._openInEntry([
+          { label: "Open in New Tab", icon: "file-folder",
+            payload: "splitOpenNewTab" }
+        ]))
+      }
+      entries.push({ separator: true })
+      entries.push({ label: selected.length > 1 ? "Copy All Paths" : "Copy Path",
+        icon: "text-input", payload: "splitCopyPath" })
+      entries.push({ label: "Select All", icon: "selection", payload: "splitSelectAll" })
+      entries.push({ separator: true })
+      entries.push({ label: "Delete Permanently", icon: "trash", iconColor: "red",
+        payload: "splitDelete" })
+      entries.push({ separator: true })
+      entries.push({ label: "Properties", icon: "info", payload: "splitProperties" })
+      return root._disableRowMenuOps(entries, selected, row)
+    }
+    if (one || fileCount > 0) {
+      entries.push({ label: one ? "Open" : "Open " + fileCount
+        + (fileCount === 1 ? " file" : " files"), icon: "file",
+        iconSource: root._openWithRowIcon(selected, "split"),
+        payload: "splitOpen" })
+    }
+    const openWith = root._openWithEntry(selected, "split")
+    if (openWith !== null) entries.push(openWith)
+    const printEntries = root._printMenuEntries(selected, "split")
+    if (printEntries !== null && printEntries.length > 0) {
+      entries.push({ separator: true })
+      entries.push(...printEntries)
+    }
+    if (root.splitSearchOpen && one && row.isDir !== true) {
+      entries.push({ label: "Open target path", icon: "file-folder",
+        payload: "splitOpenTargetPath" })
+    }
+    if (one && row.isDir === true) {
+      entries.push({ separator: true })
+      const openIn = [
+        { label: "Open in New Tab", icon: "file-folder",
+          payload: "splitOpenNewTab" }
+      ]
+      // The admin view is a private virtual path: a terminal and a local
+      // bookmark cannot point at it. Only an unprivileged split tab offers
+      // those actions, plus its own way into root mode.
+      if (!elevated)
+        openIn.push({ label: "Open in Terminal", icon: "tui",
+          payload: "splitOpenTerminal" })
+      entries.push(root._openInEntry(openIn))
+      if (!elevated) {
+        entries.push({ label: "Open as Root", icon: "lock",
+          payload: "splitRootBrowse" })
+        entries.push({ label: FilePicker.isBookmarked(String(row.path ?? ""))
+          ? "Remove from bookmarks" : "Move to bookmarks",
+          icon: FilePicker.isBookmarked(String(row.path ?? "")) ? "star-filled" : "star",
+          payload: FilePicker.isBookmarked(String(row.path ?? ""))
+            ? "removeBookmarkPath" : "addBookmark" })
+      }
+    }
+    if (entries.length > 0) entries.push({ separator: true })
+    entries.push({ label: "Copy to Left Pane", icon: "copy",
+      payload: "splitCopyOther", enabled: !root.trashOpen })
+    entries.push({ label: "Move to Left Pane", icon: "scissors",
+      payload: "splitMoveOther", enabled: !root.trashOpen })
+    entries.push({ separator: true })
+    entries.push({ label: "Cut", icon: "scissors", payload: "splitCut" })
+    entries.push({ label: "Copy", icon: "copy", payload: "splitCopy" })
+    entries.push({ label: "Paste", icon: "clipboard", payload: "splitPaste",
+      enabled: root.canPaste && root.splitDirWritable })
+    entries.push({ separator: true })
+    entries.push({ label: selected.length > 1 ? "Copy All Paths" : "Copy Path",
+      icon: "text-input", payload: "splitCopyPath" })
+    entries.push({ label: "Select All", icon: "selection", payload: "splitSelectAll" })
+    entries.push({ separator: true })
+    let splitHomogeneous = selected.length > 1
+    let splitFiles = 0
+    let splitFolders = 0
+    for (const row of selected) {
+      if (row?.isDir === true) splitFolders++
+      else splitFiles++
+    }
+    if (splitFiles > 0 && splitFolders > 0) splitHomogeneous = false
+    if (splitHomogeneous && !root.trashOpen && !root.splitRootBrowseActive
+        && !root.splitSearchOpen && !root._isRemoteUri(root.splitDir))
+      entries.push({ label: "Bulk Rename\u2026", icon: "pencil", payload: "splitBulkRename",
+        enabled: root._bulkRenameAllowed("split", true) })
+    entries.push({ label: "Duplicate", icon: "copy", payload: "splitDuplicate" })
+    entries.push(...root._archiveEntries(selected, elevated))
+    entries.push({ separator: true })
+    // The admin view has no user Trash, so delete there is permanent.
+    if (!elevated)
+      entries.push({ label: "Move to Trash", icon: "trash", payload: "splitTrash" })
+    entries.push({ label: "Delete Permanently", icon: "trash", iconColor: "red",
+      payload: "splitDelete" })
+    entries.push({ separator: true })
+    entries.push({ label: "Properties", icon: "info", payload: "splitProperties" })
+    return root._disableRowMenuOps(entries, selected, row)
+  }
+
+  function _splitEmptyMenuEntries() {
+    const remote = root._isRemoteUri(root.splitDir)
+    const elevated = root.splitRootBrowseActive
+    const entries = [
+      { label: "Create New Folder", icon: "file-folder", payload: "splitMkdir",
+        enabled: root.splitDirWritable },
+      { label: "Create New File", icon: "file", payload: "splitNewfile",
+        enabled: root.splitDirWritable },
+      { label: "Paste", icon: "clipboard", payload: "splitPaste",
+        enabled: root.splitDirWritable && root.canPaste },
+      { separator: true },
+      root._openInEntry([
+        { label: "Open in New Tab", icon: "file-folder", payload: "splitOpenNewTab" },
+        { label: "Open in Terminal", icon: "tui", payload: "splitOpenTerminal",
+          enabled: !remote && !elevated }
+      ]),
+      { label: "Open as Root", icon: "lock", payload: "splitRootBrowse",
+        enabled: !remote && !elevated },
+      { separator: true },
+      { label: "Copy Path", icon: "text-input", payload: "splitCopyCurrentPath" },
+      { label: "Select All", icon: "selection", payload: "splitSelectAll" },
+      { separator: true },
+      { label: "Properties", icon: "info", payload: "splitFolderProperties" }
+    ]
+    return entries
+  }
+
+  function _splitOpenSelection() {
+    const selected = root.splitSelectedRows.slice()
+    if (selected.length === 0) return
+    if (selected.length > 1) {
+      const files = []
+      for (let i = 0; i < selected.length; i++) {
+        if (selected[i].isDir !== true) files.push(root._rowIdentity(selected[i]))
+      }
+      if (files.length > 0) root._openFiles(files)
+      return
+    }
+    root._activateSplitRow(selected[0])
+  }
+
+  function _splitCopySelection(cut) {
+    if (root.splitSelectedPaths.length === 0) return
+    root.clipboardPaths = root.splitSelectedPaths.slice()
+    root.clipboardKeys = root._selectionIdentities(true)
+    root.clipboardCut = cut
+    // Admin paths only exist inside this backend process; the internal
+    // clipboard still pastes them, but other applications cannot open them.
+    if (!root.splitRootBrowseActive)
+      root._offerFilesToSystemClipboard(root.clipboardPaths)
+  }
+
+  function _splitCopyPath() {
+    if (root.splitSelectedRows.length === 0) {
+      root._showNotice("Select an entry first")
+      return
+    }
+    const paths = []
+    for (let i = 0; i < root.splitSelectedRows.length; i++)
+      paths.push(root._displayPath(String(root.splitSelectedRows[i].path ?? ""),
+        root._splitRootBrowsePath))
+    Quickshell.clipboardText = paths.join("\n")
+    root._showNotice(paths.length === 1 ? "Copied path"
+      : "Copied " + paths.length + " paths")
+  }
+
+  function _splitCopyToMain(cut) {
+    if (root.splitSelectedPaths.length === 0 || root.trashOpen) return
+    const destination = root.dir
+    if (destination === "" || destination === "trash:") return
+    for (let i = 0; i < root.splitSelectedPaths.length; i++) {
+      if (root._pathNestsIn(root.splitSelectedPaths[i], destination)) {
+        root._showNotice("A folder cannot be moved into itself", true)
+        return
+      }
+    }
+    root._runTransfer(root._selectionIdentities(true), destination, cut === true)
+  }
+
+  function _mainCopyToSplit(cut) {
+    if (!root.splitOpen || root.selectedPaths.length === 0
+        || root.trashOpen || root.rootBrowseActive) return
+    const destination = root.splitDir
+    if (destination === "" || destination === "trash:") return
+    if (!root.splitDirWritable) {
+      root._showNotice("The right pane folder is read-only", true)
+      return
+    }
+    for (let i = 0; i < root.selectedPaths.length; i++) {
+      if (root._pathNestsIn(root.selectedPaths[i], destination)) {
+        root._showNotice("A folder cannot be moved into itself", true)
+        return
+      }
+    }
+    root._runTransfer(root._selectionIdentities(false), destination, cut === true)
+  }
+
+  function _splitDuplicate() {
+    if (root.splitSelectedPaths.length === 0 || root.splitDir === "") return
+    root._runTransfer(root._selectionIdentities(true), root.splitDir, false, true)
+  }
+
+  function _splitPaste() {
+    if (!root.canPaste || root.splitDir === "") return
+    if (!root.splitDirWritable) {
+      root._showNotice("This folder is read-only", true)
+      return
+    }
+    const sources = (root.clipboardKeys.length > 0
+      ? root.clipboardKeys : root.clipboardPaths).slice()
+    const destination = root.splitDir
+    const cut = root.clipboardCut
+    // The admin copy path already resolves conflicts and names its targets;
+    // asking the normal conflict probe about a private virtual path fails.
+    if (root.splitRootBrowseActive) {
+      root._runTransfer(sources, destination, cut)
+      return
+    }
+    root._request("conflicts", {
+      sources: sources, destination: destination
+    }, result => {
+      const conflicts = Array.isArray(result.conflicts) ? result.conflicts : []
+      if (conflicts.length === 0) {
+        root._runTransfer(sources, destination, cut)
+        return
+      }
+      root._showPasteConflict(sources, destination, cut, conflicts)
+    }, error => {
+      root._showNotice(error.message ?? "Could not check the destination", true)
+    })
+  }
+
+  function _splitNewFolder() {
+    if (!root.splitDirWritable) {
+      root._showNotice("This folder is read-only", true)
+      return
+    }
+    root.prompt = {
+      kind: "splitMkdir", title: "New Folder",
+      message: "Enter a name for the new folder.", input: true,
+      placeholder: "Folder name", accept: "Create"
+    }
+    root.promptValue = ""
+    root.promptOpen = true
+    Qt.callLater(function() { promptField.grabFocus() })
+  }
+
+  function _splitNewFile() {
+    if (!root.splitDirWritable) {
+      root._showNotice("This folder is read-only", true)
+      return
+    }
+    root.prompt = {
+      kind: "splitNewfile", title: "New File",
+      message: "Enter a name for the new empty file.", input: true,
+      placeholder: "File name", accept: "Create"
+    }
+    root.promptValue = ""
+    root.promptOpen = true
+    Qt.callLater(function() { promptField.grabFocus() })
+  }
+
+  function _trashSplitSelection() {
+    if (root.splitSelectedPaths.length === 0) return
+    // Root browsing has no privileged trash location, and a remote device
+    // has no user Trash at all.
+    if (root.splitRootBrowseActive || root._isRemoteUri(root.splitDir)) {
+      root._confirmSplitDelete()
+      return
+    }
+    root._removeSelection("trash", true)
+  }
+
+  function _deleteSplitSelection() {
+    root._removeSelection("delete", true)
+  }
+
+  function _confirmSplitDelete() {
+    const selected = root.splitSelectedRows
+    if (selected.length === 0) return
+    const accent = String(Ui.solid("accent"))
+    const target = selected.length === 1
+      ? root._escapeHtml(selected[0].name) : selected.length + " selected items"
+    root.prompt = {
+      kind: "splitDelete", title: "Delete permanently",
+      message: "Delete <u><font color=\"" + accent + "\">" + target
+        + "</font></u> permanently? This cannot be undone.",
+      messageFormat: "rich", input: false, danger: true, accept: "Delete"
+    }
+    root.promptValue = ""
+    root.promptOpen = true
+  }
+
+  function _splitProperties() {
+    const selected = root.splitSelectedRows
+    if (selected.length === 0) return
+    if (selected.length === 1) {
+      root._showPropertiesFor(selected[0].path, root._splitRootBrowsePath, "split")
+      return
+    }
+    let folders = 0
+    let files = 0
+    let bytes = 0
+    for (let i = 0; i < selected.length; i++) {
+      if (selected[i].isDir === true) folders++
+      else {
+        files++
+        bytes += Number(selected[i].size) || 0
+      }
+    }
+    root.prompt = {
+      kind: "properties", title: "Properties",
+      message: selected.length + " items selected", input: false,
+      lines: [
+        { label: "Selection", value: selected.length + " items" },
+        { label: "Folders", value: String(folders) },
+        { label: "Files", value: String(files) },
+        { label: "Size", value: Model.formatSize(bytes) + " (files)" },
+        { label: "Location", value: root._displayPath(root.splitDir,
+          root._splitRootBrowsePath) }
+      ],
+      accept: "Close"
+    }
+    root.promptOpen = true
+  }
+
+  function _splitRefresh() {
+    if (root.splitDir === "") return
+    root._loadSplitDir(root.splitDir, false)
+  }
+
+  // Split menus are pane-local: their actions read split rows and the split
+  // directory, then refresh both views after a filesystem change. Keeping this
+  // dispatcher separate means main-pane operations stay unchanged.
+  function _splitMenuActivated(entry) {
+    const payload = String(entry?.payload ?? "")
+    const target = root._menuTarget
+    if (payload === "splitOpen") { root._splitOpenSelection(); return true }
+    if (payload === "splitOpenTargetPath") {
+      const row = target?.kind === "splitRows" ? target.row : null
+      const parent = root._parentLocation(String(row?.path ?? ""))
+      if (parent !== "") {
+        root.activePane = "split"
+        // The parent can be the search root itself, where no directory change
+        // would close the search; the target path always leaves search mode.
+        root._closeSplitSearch(false)
+        root._loadSplitDir(parent, true, String(row?.path ?? ""))
+      }
+      return true
+    }
+    if (payload === "splitOpenNewTab") {
+      const path = target?.kind === "splitRows" && target.row?.isDir === true
+        ? target.row.path : root.splitDir
+      root._newSplitTab(path, true)
+      return true
+    }
+    if (payload === "splitRootBrowse") {
+      const path = target?.kind === "splitRows" && target.row?.isDir === true
+        ? target.row.path : root.splitDir
+      root._browseAsRoot(path, "split")
+      return true
+    }
+    if (payload === "splitOpenTerminal") {
+      const selected = root.splitSelectedRows
+      const path = selected.length === 1 && selected[0].isDir === true
+        ? selected[0].path : root.splitDir
+      root._openTerminal(path)
+      return true
+    }
+    if (payload === "splitCopyOther") { root._splitCopyToMain(false); return true }
+    if (payload === "splitMoveOther") { root._splitCopyToMain(true); return true }
+    if (payload === "splitCut") { root._splitCopySelection(true); return true }
+    if (payload === "splitCopy") { root._splitCopySelection(false); return true }
+    if (payload === "splitPaste") { root._splitPaste(); return true }
+    if (payload === "splitCopyPath") { root._splitCopyPath(); return true }
+    if (payload === "splitCopyCurrentPath") {
+      Quickshell.clipboardText = root._displayPath(root.splitDir,
+        root._splitRootBrowsePath)
+      root._showNotice("Copied folder path")
+      return true
+    }
+    if (payload === "splitSelectAll") { root._selectAllSplit(); return true }
+    if (payload === "splitBulkRename") { root._bulkRenameOpen("split"); return true }
+    if (payload === "splitDuplicate") { root._splitDuplicate(); return true }
+    if (payload === "splitTrash") { root._trashSplitSelection(); return true }
+    if (payload === "splitDelete") { root._confirmSplitDelete(); return true }
+    if (payload === "splitMkdir") { root._splitNewFolder(); return true }
+    if (payload === "splitNewfile") { root._splitNewFile(); return true }
+    if (payload === "splitProperties") { root._splitProperties(); return true }
+    if (payload === "splitFolderProperties") {
+      root._showPropertiesFor(root.splitDir, root._splitRootBrowsePath, "split")
+      return true
+    }
+    return false
+  }
+
+  function _addBookmark(path, insertAt) {
+    const clean = Model.normalizePath(String(path ?? ""), root.dir)
+    if (clean === "") return
+    if (FilePicker.isBookmarked(clean)) {
+      root._showNotice("Already in bookmarks")
+      return
+    }
+    bookmarkSettleTimer.stop()
+    root._bookmarkNewPath = ""
+    let fullIndex = -1
+    const displayedAt = Number(insertAt)
+    const betweenRows = Number.isFinite(displayedAt) && displayedAt >= 0
+    if (Number.isFinite(displayedAt) && displayedAt >= 0) {
+      const rows = root.bookmarkedRows
+      if (displayedAt < rows.length) {
+        const nextPath = Model.normalizePath(String(rows[displayedAt]?.path ?? ""))
+        for (let i = 0; i < FilePicker.bookmarks.length; i++) {
+          const bookmark = FilePicker.bookmarks[i]
+          if (bookmark.local === true
+              && Model.normalizePath(String(bookmark.path ?? "")) === nextPath) {
+            fullIndex = i
+            break
+          }
+        }
+      } else {
+        fullIndex = FilePicker.bookmarks.length
+      }
+    }
+    if (betweenRows) root._bookmarkNewPath = clean
+    if (FilePicker.addBookmark(clean, Model.basename(clean), fullIndex)) {
+      // The new row grows from zero height once, so the rows below it slide
+      // down under the same motion policy as the rest of the window.
+      if (betweenRows) bookmarkSettleTimer.restart()
+      return
+    }
+    root._bookmarkNewPath = ""
+    root._showNotice("Bookmarks are still loading", true)
+  }
+
+  // The pointer's Y over the bookmarks list decides which visible row the
+  // dragged folder goes before. The line is drawn at that row boundary, not
+  // as a whole-section highlight.
+  function _bookmarkDropAt(x, y) {
+    if (!root.prefs.sidebarOpen || sidebar.width < 1
+        || typeof bookmarksSection === "undefined"
+        || typeof bookmarkColumn === "undefined")
+      return false
+    const at = bookmarksSection.mapToItem(content, 0, 0)
+    const inside = x >= at.x && x <= at.x + bookmarksSection.width
+      && y >= at.y && y <= at.y + bookmarksSection.height
+    if (!inside) {
+      root._bookmarkDropIndex = -1
+      root._bookmarkDropLineY = -1
+      return false
+    }
+    const rows = root.bookmarkedRows
+    const local = bookmarkColumn.mapFromItem(content, x, y)
+    let index = rows.length
+    for (let i = 0; i < bookmarkColumn.rows.length; i++) {
+      const row = bookmarkColumn.rowItem(i)
+      if (row === null || row === undefined) continue
+      if (local.y < row.y + row.height / 2) {
+        index = i
+        break
+      }
+    }
+    let lineY = bookmarkHeader.height
+    if (rows.length === 0) {
+      // No rows yet: the first bookmark lands directly under the heading.
+    } else if (index < bookmarkColumn.rows.length) {
+      const row = bookmarkColumn.rowItem(index)
+      if (row !== null && row !== undefined)
+        lineY += row.y - 1
+    } else {
+      lineY += bookmarkColumn.height - 1
+    }
+    root._bookmarkDropIndex = index
+    root._bookmarkDropLineY = Math.max(bookmarkHeader.height,
+      Math.min(bookmarksSection.height - 2, lineY))
+    return true
+  }
+
+  function _moveBookmark(from, to) {
+    const rows = root.bookmarkedRows
+    if (!Number.isFinite(from) || !Number.isFinite(to)
+        || from < 0 || to < 0 || from >= rows.length || to >= rows.length)
+      return
+    if (from === to) return
+    const fromPath = Model.normalizePath(String(rows[from]?.path ?? ""))
+    let fullFrom = -1
+    let fullTo = -1
+    for (let i = 0; i < FilePicker.bookmarks.length; i++) {
+      const bookmark = FilePicker.bookmarks[i]
+      if (bookmark.local !== true) continue
+      const path = Model.normalizePath(String(bookmark.path ?? ""))
+      if (path === fromPath) fullFrom = i
+      if (path === Model.normalizePath(String(rows[to]?.path ?? ""))) fullTo = i
+    }
+    if (fullFrom < 0 || fullTo < 0) return
+    FilePicker.moveBookmark(fullFrom, fullTo)
+  }
+
+  function _bookmarkPathValue(raw) {
+    let text = String(raw ?? "").trim()
+    if (text === "" || text === "trash:") return ""
+    if (root._isRemoteUri(text)
+        || /^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(text)) return ""
+    return Model.normalizePath(Model.expandHome(text, Paths.home), Paths.home)
+  }
+
+  function _bookmarkPathInvalid(raw) {
+    const text = String(raw ?? "").trim()
+    if (text === "") return false
+    const clean = root._bookmarkPathValue(text)
+    return clean === "" || clean === "/"
+  }
+
+  function _openBookmarkEditor(bookmark) {
+    if (!bookmark || bookmark.local !== true) return
+    root._beginDialog("bookmark")
+    root._closeMenus()
+    root._bookmarkEditFrom = String(bookmark.path ?? "")
+    root.bookmarkEditPath = root._bookmarkEditFrom
+    // A label that merely repeats the folder name is the implicit case: leave
+    // the field empty so changing the path moves the name with it.
+    const label = String(bookmark.label ?? "")
+    root.bookmarkEditLabel = label === Model.basename(root._bookmarkEditFrom)
+      ? "" : label
+    root.bookmarkEditError = ""
+    root.bookmarkEditOpen = true
+    Qt.callLater(function() {
+      if (root.bookmarkEditOpen) bookmarkPathField.grabFocus()
+    })
+  }
+
+  function _closeBookmarkEditor() {
+    root.bookmarkEditOpen = false
+    root.bookmarkEditError = ""
+  }
+
+  function _submitBookmarkEditor() {
+    const clean = root._bookmarkPathValue(root.bookmarkEditPath)
+    if (clean === "" || clean === "/") {
+      root.bookmarkEditError = "Enter a local folder path"
+      return
+    }
+    if (clean !== root._bookmarkEditFrom && FilePicker.isBookmarked(clean)) {
+      root.bookmarkEditError = "That folder is already bookmarked"
+      return
+    }
+    if (!FilePicker.updateBookmark(root._bookmarkEditFrom, clean,
+        root.bookmarkEditLabel)) {
+      root.bookmarkEditError = FilePicker.bookmarksReady
+        ? "That bookmark no longer exists" : "Bookmarks are still loading"
+      return
+    }
+    root._closeBookmarkEditor()
+  }
+
+  // Removal mirrors insertion: the row collapses first, then the model drops
+  // it, so the rows below slide up instead of jumping.
+  function _removeBookmarkAnimated(path) {
+    const clean = Model.normalizePath(String(path ?? ""))
+    if (clean === "") return
+    bookmarkRemoveTimer.stop()
+    if (!MotionPolicy.enabled) {
+      root._bookmarkRemovePath = ""
+      FilePicker.removeBookmark(clean)
+      return
+    }
+    root._bookmarkRemovePath = clean
+    bookmarkRemoveTimer.restart()
+  }
+
+  // Ends the drag interaction. The card's last identity and destination stay
+  // published so its fade-out keeps showing the drag that just ended; every
+  // consumer outside the card gates on `_dragActive`, and the next activation
+  // overwrites them before the card maps again.
+  function _dragReset() {
+    root._dragCandidatePaths = []
+    root._dragSourcePane = ""
+    root._clearDragTab()
+    root._dragActive = false
+    root._bookmarkDragHot = false
+    root._bookmarkDropIndex = -1
+    root._bookmarkDropLineY = -1
+  }
+
+  function _dragPathsForPane(pane, index) {
+    const rows = pane === "split" ? root.splitRows : root.rows
+    if (index < 0 || index >= rows.length) return []
+    const path = String(rows[index].path ?? "")
+    const selected = pane === "split"
+      ? root.splitSelectedPaths : root.selectedPaths
+    if (selected.indexOf(path) >= 0) return selected.slice()
+    return path !== "" ? [path] : []
+  }
+
+  function _dragCanStart(pane) {
+    return pane === "split" ? root.splitOpen && root.splitDir !== ""
+        && !root.splitRootBrowseActive
+      : !root.trashOpen && !root.rootBrowseActive && root.dir !== ""
+  }
+
+  function _externalFileUris(paths) {
+    if (paths.length === 0 || !paths.every(path => String(path).startsWith("/"))) return ""
+    return paths.map(path => FileUri.toUri(path)).join("\r\n") + "\r\n"
+  }
+
+  function _updateFileDrag(source, mouse) {
+    if (root._dragCandidatePaths.length === 0 || !source.pressed) return false
+    if (!root._dragActive) {
+      const dx = mouse.x - root._dragPressX
+      const dy = mouse.y - root._dragPressY
+      if (dx * dx + dy * dy <= 49) return false
+      root._dragActive = true
+      root._dragPaths = root._dragCandidatePaths.slice()
+      root._dragPath = root._dragPaths.length === 1 ? root._dragPaths[0] : ""
+      root._dragName = root._dragPath !== "" ? Model.basename(root._dragPath)
+        : root._dragPaths.length + " items"
+      const rows = root._dragSourcePane === "split" ? root.splitRows : root.rows
+      const row = root._dragPath !== "" ? root._rowForPathIn(rows, root._dragPath) : null
+      root._dragIcon = row ? root._iconOf(row) : "selection"
+      root._dragIsDir = row?.isDir === true
+    }
+    const at = source.mapToItem(content, mouse.x, mouse.y)
+    if (!content.contains(at)) {
+      const payload = root._externalFileUris(root._dragPaths)
+      if (payload !== "") {
+        // Hand the existing pointer gesture to the platform once it leaves
+        // the window. Pane and bookmark targets use the local gesture.
+        root._dragReset()
+        externalFileDrag.Drag.mimeData = { "text/uri-list": payload }
+        externalFileDrag.Drag.active = true
+        return true
+      }
+    }
+    root._dragContentX = at.x
+    root._dragContentY = at.y
+    root._updateDragDropTarget(at.x, at.y)
+    root._dragCopyMode = (mouse.modifiers & Qt.ControlModifier) !== 0
+    root._bookmarkDragHot = root._dragDropPane === "" && root._dragPath !== ""
+      && root._bookmarkDropAt(at.x, at.y)
+    return true
+  }
+
+  function _contentRect(item) {
+    const point = item.mapToItem(content, 0, 0)
+    return { x: point.x, y: point.y, width: item.width, height: item.height }
+  }
+
+  function _pointInRect(rect, x, y) {
+    return x >= rect.x && y >= rect.y
+      && x <= rect.x + rect.width && y <= rect.y + rect.height
+  }
+
+  function _dragDropPaneAt(x, y) {
+    if (!root.splitOpen || root.splitVisibleWidth < 1) return ""
+    const mainRect = root._contentRect(listingArea)
+    const splitRect = root._contentRect(splitPane)
+    // A tab is its own target; the file-view highlight starts underneath it.
+    const splitTop = splitRect.y + splitTabStrip.height + splitRootStrip.height
+    if (root._dragSourcePane === "main"
+        && x >= splitRect.x && x <= splitRect.x + splitRect.width
+        && y >= splitTop && y <= splitRect.y + splitRect.height) return "split"
+    if (root._dragSourcePane === "split"
+        && root._pointInRect(mainRect, x, y)) return "main"
+    return ""
+  }
+
+  function _dragTabAt(x, y) {
+    if (!root.splitOpen) return null
+    const mainHit = tabStrip.tabAtContentPoint(x, y)
+    const splitHit = splitTabStrip.tabAtContentPoint(x, y)
+    const hit = mainHit !== null ? mainHit : splitHit
+    if (hit === null || hit.trash === true) return null
+    if (hit.pane === root._dragSourcePane) return null
+    return hit
+  }
+
+  function _clearDragTab() {
+    dragTabTimer.stop()
+    root._dragTabPane = ""
+    root._dragTabId = ""
+    root._dragTabDir = ""
+  }
+
+  function _updateDragTab(x, y) {
+    const hit = root._dragTabAt(x, y)
+    if (hit === null) {
+      root._clearDragTab()
+      return false
+    }
+    const changed = hit.id !== root._dragTabId
+    root._dragTabPane = hit.pane
+    root._dragTabId = hit.id
+    root._dragTabDir = hit.dir
+    if (hit.current) dragTabTimer.stop()
+    else if (changed || !dragTabTimer.running) dragTabTimer.restart()
+    return true
+  }
+
+  function _openDragTab() {
+    if (!root._dragActive || root._dragTabId === "") return
+    if (root._dragTabPane === "split") root._activateSplitTab(root._dragTabId)
+    else root._activateTab(root._dragTabId)
+  }
+
+  // Whether a path can be the destination of the current drag. It must not be
+  // one of the dragged folders or inside one, and at least one dragged entry
+  // must actually leave its current folder; a folder already holding every
+  // entry is not a move.
+  function _dragDropFolderValid(path) {
+    const target = String(path ?? "")
+    if (target === "") return false
+    let moves = 0
+    for (let i = 0; i < root._dragPaths.length; i++) {
+      const source = root._dragPaths[i]
+      if (root._pathNestsIn(source, target)) return false
+      if (Model.parentPath(source) !== target) moves++
+    }
+    return moves > 0
+  }
+
+  // The directory row under the pointer, as a drop destination. A folder the
+  // entry already sits in, and a folder that holds any dragged entry, are not
+  // destinations: the first is not a move and the second would move a folder
+  // into itself or one of its descendants.
+  function _dragFolderAt(x, y) {
+    const panes = ["main", "split"]
+    for (let i = 0; i < panes.length; i++) {
+      const pane = panes[i]
+      if (pane === "split" && (!root.splitOpen || root.splitVisibleWidth < 1))
+        continue
+      const local = pane === "split"
+        ? splitRubberBand.mapFromItem(content, x, y)
+        : rubberBand.mapFromItem(content, x, y)
+      const index = pane === "split"
+        ? root._splitRowIndexAt(local.x, local.y)
+        : root._rowIndexAt(local.x, local.y)
+      if (index === null || index < 0) continue
+      const rows = pane === "split" ? root.splitRows : root.rows
+      const row = rows[index]
+      if (row?.isDir !== true) continue
+      const path = String(row.path ?? "")
+      if (!root._dragDropFolderValid(path)) return null
+      return { path: path, pane: pane }
+    }
+    return null
+  }
+
+  function _updateDragDropTarget(x, y) {
+    if (root._updateDragTab(x, y)) {
+      root._dragDropPane = root._dragTabPane
+      root._dragDropFolder = ""
+      root._dragDropFolderPane = ""
+      return
+    }
+    const folder = root._dragFolderAt(x, y)
+    root._dragDropFolder = folder === null ? "" : folder.path
+    root._dragDropFolderPane = folder === null ? "" : folder.pane
+    root._dragDropPane = root._dragDropPaneAt(x, y)
+  }
+
+  function _pathNestsIn(path, folder) {
+    const clean = Model.normalizePath(String(path ?? ""))
+    const target = Model.normalizePath(String(folder ?? ""))
+    if (clean === "" || target === "") return false
+    return target === clean || target.startsWith(clean + "/")
+  }
+
+  // Resolve the dragged entries onto a destination folder. A row under the
+  // pointer wins over the containing pane's directory, so a same-pane drop
+  // and a cross-pane drop land where the pointer points. Conflict checking,
+  // the transfer and the error notices are Paste's own path.
+  function _dropOnOtherPane(modifiers) {
+    if (root._dragPaths.length === 0) return false
+    const folder = root._dragDropFolder
+    const pane = folder !== "" ? root._dragDropFolderPane : root._dragDropPane
+    if (pane === "") return false
+    if (pane === "main" && (root.trashOpen || root.rootBrowseActive)) {
+      root._showNotice("Open a normal folder in the left pane first", true)
+      return true
+    }
+    if (folder === "" && pane === "split" && root._dragTabDir === ""
+        && !root.splitDirWritable) {
+      root._showNotice("The right pane folder is read-only", true)
+      return true
+    }
+    if (root.operationBusy) {
+      root._showNotice("Wait for the current operation to finish")
+      return true
+    }
+    const destination = folder !== "" ? folder
+      : (root._dragTabDir !== "" ? root._dragTabDir
+        : (pane === "split" ? root.splitDir : root.dir))
+    if (destination === "" || destination === "trash:") return false
+    for (let i = 0; i < root._dragPaths.length; i++) {
+      if (root._pathNestsIn(root._dragPaths[i], destination)) {
+        root._showNotice("A folder cannot be moved into itself", true)
+        return true
+      }
+    }
+    // An entry already in the destination has nothing to do; the rest of the
+    // selection still moves. Without this a drop on the entry's own folder
+    // would ask the backend to move a path onto itself.
+    const sources = root._dragPaths.filter(path =>
+      Model.parentPath(path) !== destination)
+    if (sources.length === 0) return true
+    // Dragging between panes moves by default, the conventional two-pane
+    // workflow. Holding Ctrl copies instead; the pointer label follows the
+    // modifier before the drop. Conflict checking is the same pass Paste
+    // uses, so an existing name opens the rename/overwrite prompt instead of
+    // being silently replaced or skipped.
+    const cut = (modifiers & Qt.ControlModifier) === 0
+    root._request("conflicts", {
+      sources: sources,
+      destination: destination
+    }, result => {
+      const conflicts = Array.isArray(result.conflicts) ? result.conflicts : []
+      if (conflicts.length === 0) {
+        root._runTransfer(sources, destination, cut)
+        return
+      }
+      root._showPasteConflict(sources, destination, cut, conflicts)
+    }, error => {
+      root._showNotice(error.message ?? "Could not check the destination", true)
+    })
+    return true
+  }
+
+  function _openBookmarkMenu(bookmark, point) {
+    root._menuTarget = { kind: "bookmark", bookmark: bookmark }
+    root._menuEntries = [
+      { label: "Open", icon: "file-folder", payload: "openBookmark" },
+      { label: "Open in New Tab", icon: "file-folder", payload: "openBookmarkNewTab" },
+      { separator: true },
+      { label: "Edit bookmark", icon: "pencil", payload: "editBookmark" },
+      { separator: true },
+      { label: "Remove from bookmarks", icon: "star-filled", payload: "removeBookmark" }
+    ]
+    root.menuOpen = true
+    contextMenu.openAt(point.x, point.y)
+  }
+
+  // The path bar copies what the pointer is over: the whole current path on
+  // empty space, or the path up to the crumb under the pointer.
+  function _openPathCopyMenu(path, point) {
+    root._menuTarget = { kind: "pathCopy", path: String(path ?? "") }
+    root._menuEntries = [
+      { label: "Copy absolute path", icon: "text-input", payload: "copyAbsolutePath" }
+    ]
+    root.menuOpen = true
+    contextMenu.openAt(point.x, point.y)
+  }
+
+  // Places are fixed sidebar entries with no editable metadata, so their menu
+  // is only the two ways to open one.
+  function _openPlaceMenu(place, point) {
+    root._menuTarget = { kind: "place", place: place }
+    root._menuEntries = [
+      { label: "Open", icon: "file-folder", payload: "openPlace" },
+      { label: "Open in New Tab", icon: "file-folder", payload: "openPlaceNewTab" }
+    ]
+    root.menuOpen = true
+    contextMenu.openAt(point.x, point.y)
+  }
+
+  // The Trash row is reachable without opening the Trash view, so its menu
+  // offers the one action that needs no listing.
+  function _openTrashMenu(point) {
+    root._menuTarget = { kind: "trash" }
+    root._menuEntries = [
+      { label: "Empty Trash", icon: "trash", iconColor: "red",
+        payload: "emptyTrash", enabled: root.trashHasItems }
+    ]
+    root.menuOpen = true
+    contextMenu.openAt(point.x, point.y)
+  }
+
+  function _menuActivated(entry) {
+    const target = root._menuTarget
+    if (!entry || target === null) return
+    const payload = String(entry.payload ?? "")
+    if (payload === "openWith" || payload === "openWithPending"
+        || payload === "openIn") return
+    if (payload === "openWithApp") {
+      const rows = target.kind === "rows" || target.kind === "splitRows"
+        ? target.rows : []
+      const pane = target?.pane === "split" ? "split" : "main"
+      root._launchOpenWith(root._openWithTargets(rows, pane), String(entry.appId ?? ""),
+        String(entry.label ?? ""))
+      return
+    }
+    if (payload === "openWithPicker") {
+      const rows = target.kind === "rows" || target.kind === "splitRows"
+        ? target.rows : []
+      root._openOpenWithPicker(rows, target?.pane === "split" ? "split" : "main")
+      return
+    }
+    if (payload === "print" || payload === "printAs") {
+      const rows = target.kind === "rows" || target.kind === "splitRows"
+        ? target.rows : []
+      const pane = target.kind === "splitRows" ? "split" : "main"
+      if (payload === "print") root._printRows(rows, pane)
+      else root._openPrintDialog(rows, pane)
+      return
+    }
+    if (payload === "openTargetPath") {
+      const row = target.kind === "rows" ? target.row : null
+      const parent = root._parentLocation(String(row?.path ?? ""))
+      if (parent !== "") root._navigate(parent, true, String(row?.path ?? ""))
+      return
+    }
+    if (payload === "archiveCompress" || payload === "archiveExtractHere" || payload === "archiveExtractTo") {
+      root._activateArchiveEntry(payload, target)
+      return
+    }
+    if (target.pane === "split" && root._splitMenuActivated(entry)) return
+    if (payload.startsWith("column:")) {
+      root._toggleColumn(payload.substring(7))
+      return
+    }
+    if (payload.startsWith("sort:") || payload === "hiddenLast"
+      || payload === "foldersFirst" || payload === "direction") {
+      root._sortMenuActivated(entry)
+      return
+    }
+    if (payload === "openSplit") {
+      const path = target.kind === "rows" && target.row?.isDir === true
+        ? target.row.path : root.dir
+      root._openInSplit(path)
+      return
+    }
+    if (payload === "openBookmark") {
+      root._openLocation(target.bookmark.path, true)
+      return
+    }
+    if (payload === "openBookmarkNewTab") {
+      root._openInNewTab(target.bookmark.path, false)
+      return
+    }
+    if (payload === "openPlace") {
+      root._openLocation(target.place.path, true)
+      return
+    }
+    if (payload === "openPlaceNewTab") {
+      root._openInNewTab(target.place.path, false)
+      return
+    }
+    if (payload === "addBookmark") {
+      root._addBookmark(String(target.row?.path ?? ""))
+      return
+    }
+    if (payload === "removeBookmarkPath") {
+      root._removeBookmarkAnimated(String(target.row?.path ?? ""))
+      return
+    }
+    if (payload === "openNewTab") {
+      if (target.kind === "empty") root._openInNewTab(root.trashOpen ? "trash:" : root.dir, true)
+      else if (target.kind === "rows" && target.row?.isDir === true) {
+        if (root._denyRestrictedFolder(target.row)) return
+        root._openInNewTab(target.row.path, true)
+      }
+      return
+    }
+    if (payload === "networkOpen") {
+      root._activateNetwork(target.network)
+      return
+    }
+    if (payload === "networkPin") {
+      root._pinNetwork(target.network)
+      return
+    }
+    if (payload === "networkUnpin") {
+      root._unpinNetwork(target.network)
+      return
+    }
+    if (payload === "networkEdit") {
+      root._openNetworkDialog("edit", target.network)
+      return
+    }
+    if (payload === "networkDisconnect") {
+      root._disconnectNetwork(target.network)
+      return
+    }
+    if (payload === "networkProperties") {
+      root._showNetworkProperties(target.network)
+      return
+    }
+    if (payload === "networkCopyAddress") {
+      Quickshell.clipboardText = String(target.network?.uri ?? "")
+      return
+    }
+    if (payload === "deviceOpen") {
+      root._activateDevice(target.device)
+      return
+    }
+    if (payload === "deviceRootBrowse") {
+      root._browseAsRoot(String(target.device?.path ?? ""))
+      return
+    }
+    if (payload === "deviceMount") {
+      root._mountDevice(target.device)
+      return
+    }
+    if (payload === "deviceUnlock") {
+      root._promptUnlock(target.device)
+      return
+    }
+    if (payload === "deviceUnmount") {
+      root._unmountDevice(target.device)
+      return
+    }
+    if (payload === "refreshDevices" || payload === "refreshDrives") {
+      root._loadPlaces()
+      root._loadNetworks()
+      return
+    }
+    if (payload === "showHiddenDevices") {
+      root._toggleHiddenDrives()
+      return
+    }
+    if (payload === "deviceProperties") {
+      root._showDeviceProperties(target.device)
+      return
+    }
+    if (payload === "deviceHide") {
+      // Removable media has no permanent slot; the menu hides the entry, and
+      // this guard keeps an older menu from hiding it anyway.
+      if (target.device?.removable !== true)
+        root._setDeviceHidden(target.device, true)
+      return
+    }
+    if (payload === "deviceUnhide") {
+      root._setDeviceHidden(target.device, false)
+      return
+    }
+    if (payload === "editBookmark") {
+      root._openBookmarkEditor(target.bookmark)
+      return
+    }
+    if (payload === "removeBookmark") {
+      root._removeBookmarkAnimated(target.bookmark.path)
+      return
+    }
+    if (payload === "selectAll") {
+      root._selectAll()
+      return
+    }
+    if (payload === "refresh") {
+      root._reload()
+      return
+    }
+    if (payload === "folderProperties") {
+      root._showPropertiesFor(root.dir)
+      return
+    }
+    if (payload === "trash") {
+      root._trashSelection()
+      return
+    }
+    if (payload === "restore") {
+      root._restoreSelection()
+      return
+    }
+    if (payload === "openOriginal") {
+      root._openOriginalLocation()
+      return
+    }
+    if (payload === "restoreAll") {
+      root._restoreAllTrash()
+      return
+    }
+    if (payload === "emptyTrash") {
+      root._confirmEmptyTrash()
+      return
+    }
+    if (payload === "rootBrowse") {
+      const selected = target.kind === "empty" ? [] : root._selectedRows
+      const path = selected.length === 1 && selected[0].isDir === true
+        ? selected[0].path : root.dir
+      root._browseAsRoot(path)
+      return
+    }
+    if (payload === "terminal") {
+      const selected = target.kind === "empty" ? [] : root._selectedRows
+      const path = selected.length === 1 && selected[0].isDir === true
+        ? selected[0].path : selected.length === 1
+          ? Model.parentPath(selected[0].path) : root.dir
+      root._openTerminal(path)
+      return
+    }
+    if (payload === "copyPath") {
+      root._copyPath()
+      return
+    }
+    if (payload === "copyCurrentPath") {
+      Quickshell.clipboardText = root._displayPath(root.dir)
+      root._showNotice("Copied folder path")
+      return
+    }
+    if (payload === "copyAbsolutePath") {
+      Quickshell.clipboardText = root._absolutePathForClipboard(target.path)
+      root._showNotice("Copied absolute path")
+      return
+    }
+    if (payload === "delete") {
+      root._confirmDelete()
+      return
+    }
+    if (payload === "copyToRight" || payload === "moveToRight") {
+      root._mainCopyToSplit(payload === "moveToRight")
+      return
+    }
+    if (payload === "cut") {
+      root._copySelection(true)
+      return
+    }
+    if (payload === "copy") {
+      root._copySelection(false)
+      return
+    }
+    if (payload === "paste") {
+      root._paste()
+      return
+    }
+    if (payload === "rename") {
+      root._renameSelection()
+      return
+    }
+    if (payload === "bulkRename") {
+      root._bulkRenameOpen("main")
+      return
+    }
+    if (payload === "duplicate") {
+      root._runTransfer(root._selectionIdentities(false), root.dir, false, true)
+      return
+    }
+    if (payload === "mkdir") {
+      root._newFolder()
+      return
+    }
+    if (payload === "newfile") {
+      root._newFile()
+      return
+    }
+    if (payload === "properties") {
+      root._showProperties()
+      return
+    }
+    if (payload === "open") {
+      root._openSelected()
+    }
+  }
+
+  function _showDeviceProperties(device) {
+    if (!device) return
+    const generation = ++root._propertiesGen
+    root._request("deviceInfo", {
+      device: String(device.device ?? ""),
+      path: String(device.path ?? device.mountPath ?? "")
+    }, result => {
+      if (generation !== root._propertiesGen || root.promptOpen) return
+      const lines = Array.isArray(result.lines) ? result.lines : []
+      root.prompt = {
+        kind: "deviceProperties",
+        title: "Disk properties",
+        message: String(result.title ?? root._deviceLabel(device)),
+        input: false,
+        lines: lines,
+        accept: "Close"
+      }
+      root.promptOpen = true
+    }, error => {
+      if (generation === root._propertiesGen)
+        root._showNotice(error.message ?? "Could not read the disk information", true)
+    })
+  }
+
+  function _propertiesLines(result, rootPath) {
+    const lines = [
+      { label: "Type", value: String(result.typeLabel ?? "") },
+      { label: "Size", value: result.isDir === true ? "Folder" : Model.formatSize(Number(result.size)) },
+      { label: "Location", value: root._displayPath(String(result.parent ?? ""),
+        rootPath) },
+      { label: "Modified", value: root._modifiedLabel(result.modified) },
+      { label: "Permissions", value: String(result.permissions ?? "") },
+      { label: "Owner", value: String(result.owner ?? "") + " : " + String(result.group ?? "") }
+    ]
+    if (result.isSymlink === true) {
+      const broken = result.broken === true
+      lines.push({
+        label: "Target",
+        value: String(result.target ?? ""),
+        error: broken,
+        suffix: broken ? "(broken)" : ""
+      })
+    }
+    return lines
+  }
+
+  // The editable half is derived from the stat reply alone: the x bit belongs
+  // to files, a name belongs to every entry but the filesystem root, and the
+  // backend has the final say on both.
+  function _propertiesPrompt(result, path, rootPath, pane) {
+    const isDir = result.isDir === true
+    const name = String(result.name ?? "")
+    return {
+      kind: "properties",
+      title: "Properties",
+      message: name,
+      input: false,
+      lines: root._propertiesLines(result, rootPath),
+      accept: "Close",
+      editable: true,
+      path: path,
+      pane: pane === "split" ? "split" : "main",
+      rootPath: String(rootPath ?? ""),
+      name: name,
+      isDir: isDir,
+      mode: Number(result.mode) || 0,
+      permissions: String(result.permissions ?? ""),
+      // The backend answers whether this process (or the elevated session)
+      // can actually change the mode; the popup never guesses from a path.
+      // Directories and symbolic links are presented as executable and
+      // locked: the box states what the row can do, not a mode bit the
+      // filesystem would refuse to change. The request itself is never sent
+      // for them, and no permission is altered to make the picture true.
+      executable: isDir || result.isSymlink === true || result.executable === true,
+      supportsExecutable: !isDir && result.isSymlink !== true
+        && result.executableEditable === true,
+      executableReason: isDir
+        ? "Folders cannot be made executable here"
+        : result.isSymlink === true
+          ? "Symbolic links take their permissions from the target"
+          : result.executableEditable !== true
+            ? (root._isRemoteUri(path)
+              ? "This location does not report POSIX permissions"
+              : "You do not own this file")
+            : "",
+      busy: false
+    }
+  }
+
+  function _appendPropertiesContents(path, generation) {
+    root._request("usage", { path: path, replaceKey: "properties" }, usage => {
+      if (generation !== root._propertiesGen || !root.promptOpen
+          || root.prompt.kind !== "properties") return
+      if (String(root.prompt.path ?? "") !== path) return
+      const lines = (root.prompt.lines ?? []).filter(line => line.label !== "Contents")
+      lines.push({
+        label: "Contents",
+        value: usage.truncated === true
+          ? "More than " + usage.files + " files"
+          : usage.files + " files, " + usage.folders + " folders, "
+            + Model.formatSize(Number(usage.bytes))
+      })
+      root.prompt = Object.assign({}, root.prompt, { lines: lines })
+    }, function() {})
+  }
+
+  function _showPropertiesFor(path, rootPath, pane) {
+    const generation = ++root._propertiesGen
+    const targetPane = pane === "split" ? "split" : "main"
+    root._request("stat", { path: path, countChildren: false, replaceKey: "properties" }, result => {
+      if (generation !== root._propertiesGen || root.promptOpen) return
+      root.prompt = root._propertiesPrompt(result, path, rootPath, targetPane)
+      root.promptOpen = true
+      if (result.isDir === true) root._appendPropertiesContents(path, generation)
+    }, error => {
+      if (generation === root._propertiesGen) root._showNotice(error.message ?? "Could not read properties", true)
+    })
+  }
+
+  // Re-read an open Properties popup after the directory watcher reports a
+  // change to the entry or its folder, so chmod/rename elsewhere cannot leave
+  // the card describing a previous state.
+  property bool _propertiesRefreshPending: false
+
+  function _refreshPropertiesPrompt() {
+    root._propertiesRefreshPending = false
+    if (!root.promptOpen || root.prompt.kind !== "properties"
+        || root.prompt.busy === true) return
+    const path = String(root.prompt.path ?? "")
+    if (path === "") return
+    const generation = ++root._propertiesGen
+    const pane = String(root.prompt.pane ?? "main")
+    const rootPath = String(root.prompt.rootPath ?? "")
+    root._request("stat", { path: path, countChildren: false, replaceKey: "properties" }, result => {
+      if (generation !== root._propertiesGen || !root.promptOpen
+          || root.prompt.kind !== "properties") return
+      if (String(root.prompt.path ?? "") !== path) return
+      root.prompt = Object.assign({}, root.prompt,
+        root._propertiesPrompt(result, path, rootPath, pane))
+      if (result.isDir === true) root._appendPropertiesContents(path, generation)
+    }, function() {})
+  }
+
+  function _refreshPropertiesFromEvent(folder) {
+    if (!root.promptOpen || root.prompt.kind !== "properties") return
+    const changed = String(folder ?? "")
+    const path = String(root.prompt.path ?? "")
+    const parent = path.lastIndexOf("/") > 0 ? path.slice(0, path.lastIndexOf("/")) : "/"
+    if (changed !== parent) return
+    if (root._propertiesRefreshPending) return
+    root._propertiesRefreshPending = true
+    Qt.callLater(root._refreshPropertiesPrompt)
+  }
+
+  // Applied immediately: the reply is the new mode, and the visible
+  // Permissions line follows it. A failed write restores the previous state.
+  function _setPropertiesExecutable(checked) {
+    if (!root.promptOpen || root.prompt.kind !== "properties"
+        || root.prompt.busy === true || root.prompt.supportsExecutable !== true) return
+    const path = String(root.prompt.path ?? "")
+    if (path === "") return
+    const previous = root.prompt.executable === true
+    const target = checked === true
+    if (target === previous) return
+    root.prompt = Object.assign({}, root.prompt, { executable: target,
+      busy: true })
+    root._mutate("setExecutable", { path: path, executable: target }, result => {
+      if (!root.promptOpen || root.prompt.kind !== "properties"
+          || String(root.prompt.path ?? "") !== path) return
+      const permissions = String(result.permissions ?? root.prompt.permissions)
+      const lines = (root.prompt.lines ?? []).map(line => line.label === "Permissions"
+        ? Object.assign({}, line, { value: permissions }) : line)
+      root.prompt = Object.assign({}, root.prompt, {
+        executable: result.executable === true,
+        mode: Number(result.mode) || root.prompt.mode,
+        permissions: permissions,
+        lines: lines,
+        busy: false
+      })
+    }, error => {
+      if (!root.promptOpen || root.prompt.kind !== "properties") return
+      // A failure is reported through the shared notice stack. The popup
+      // must not grow an inline line that moves its buttons under the
+      // pointer while the user is still reading it.
+      root._showNotice(String(error.message ?? "Could not change the executable bit"), true)
+      root.prompt = Object.assign({}, root.prompt, { executable: previous,
+        busy: false })
+    })
+  }
+
+  function _copyPropertiesPath() {
+    if (!root.promptOpen || root.prompt.kind !== "properties") return
+    const path = root._displayPath(String(root.prompt.path ?? ""),
+      String(root.prompt.rootPath ?? ""))
+    if (path === "") return
+    Quickshell.clipboardText = path
+    // Copying is the card's last action: it closes after the write so the
+    // notice is the only thing left on screen.
+    root._dismissPrompt()
+    root._showNotice("Copied path")
+  }
+
+  function _closeMenus() {
+    if (contextMenu.open) contextMenu.close()
+    root.menuOpen = false
+  }
+
+  // --------------------------------------------------------------- path / view
+
+  function _openPathEditor(pane) {
+    root.pathPane = pane === "split" ? "split" : "main"
+    if (root.pathPane === "split") {
+      root.activePane = "split"
+      if (root.splitSearchOpen) root._closeSplitSearch(false)
+    } else {
+      root.activePane = "main"
+      if (root.searchOpen) root._closeSearch(false)
+    }
+    root.pathDraft = root.pathPane === "split"
+      ? (root.splitRootBrowseActive ? root.splitDisplayPath : root.splitDir)
+      : (root.rootBrowseActive ? root.rootDisplayPath : root.dir)
+    root.pathEditing = true
+    Qt.callLater(function() {
+      const field = root.pathPane === "split" ? splitPathField : pathField
+      field.grabFocus()
+      field.input.selectAll()
+    })
+  }
+
+  // A file manager should accept the URI its clipboard and file handles use.
+  // Only a local file URI maps to a folder here; another host is not a local
+  // path. Percent escapes are decoded, and a query or fragment is not part of
+  // the name.
+  function _pathFromFileUri(value) {
+    const text = String(value ?? "").trim()
+    if (!/^file:\/\//i.test(text)) return ""
+    let rest = text.slice("file://".length)
+    const slash = rest.indexOf("/")
+    const authority = slash < 0 ? rest : rest.slice(0, slash)
+    if (authority !== "" && authority.toLowerCase() !== "localhost") return ""
+    rest = slash < 0 ? "/" : rest.slice(slash)
+    const cut = rest.search(/[?#]/)
+    if (cut >= 0) rest = rest.slice(0, cut)
+    try {
+      return decodeURIComponent(rest)
+    } catch (error) {
+      return rest
+    }
+  }
+
+  function _acceptPath() {
+    const draft = String(root.pathDraft ?? "").trim()
+    const pane = root.pathPane
+    if (root._isRemoteUri(draft)) {
+      root.pathEditing = false
+      if (pane === "split") {
+        if (draft !== root.splitDir) root._loadSplitDir(draft, true)
+        else root._focusView()
+      } else if (draft !== root.dir) {
+        root._openPath(draft)
+      } else {
+        root._focusView()
+      }
+      return
+    }
+    const uriPath = root._pathFromFileUri(draft)
+    // A file URI that is not local must not be mistaken for a relative path.
+    if (uriPath === "" && /^file:/i.test(draft)) {
+      root.pathEditing = false
+      root._showNotice("Only local file links can be opened", true)
+      return
+    }
+    const expanded = uriPath !== "" ? uriPath : Model.expandHome(draft, Paths.home)
+    let path = root._normalizeLocation(expanded,
+      pane === "split"
+        ? (root.splitRootBrowseActive ? root.splitDisplayPath : root.splitDir)
+        : (root.rootBrowseActive ? root.rootDisplayPath : root.dir))
+    if (pane === "split" && root.splitRootBrowseActive) {
+      const base = root._splitRootBrowsePath
+      if (!(path === base || path.startsWith(base + "/")))
+        path = base + (path === "/" ? "" : path)
+    } else if (pane !== "split" && root.rootBrowseActive) {
+      const base = root._rootBrowsePath
+      if (!(path === base || path.startsWith(base + "/")))
+        path = base + (path === "/" ? "" : path)
+    }
+    root.pathEditing = false
+    if (pane === "split") {
+      if (path !== "" && path !== root.splitDir) root._loadSplitDir(path, true)
+      else root._focusView()
+      return
+    }
+    if (path !== "" && path !== root.dir) root._openPath(path)
+    else root._focusView()
+  }
+
+  function _closePathEditor() {
+    root.pathEditing = false
+    root._focusView()
+  }
+
+  function _cycleView(delta, pane) {
+    const targetPane = pane === "split" || (pane === undefined && root.splitFocused)
+      ? "split" : "main"
+    const order = ["icons", "list", "details"]
+    const current = targetPane === "split" ? root.splitBaseViewMode : root.prefs.view
+    const at = Math.max(0, order.indexOf(String(current)))
+    const next = order[(at + delta + order.length) % order.length]
+    FileManagerApp.setPref(targetPane === "split" ? "splitView" : "view", next)
+  }
+
+  function _setView(view, pane) {
+    const targetPane = pane === "split" || (pane === undefined && root.splitFocused)
+      ? "split" : "main"
+    FileManagerApp.setPref(targetPane === "split" ? "splitView" : "view", view)
+  }
+
+  function _openColumnsMenu(point) {
+    root._menuTarget = { kind: "columns" }
+    root._menuEntries = root.detailColumnDefs.map(column => ({
+      label: column.menuLabel ?? column.label,
+      indicator: "check",
+      checked: root.prefs.columnVisible[column.key] !== false,
+      payload: "column:" + column.key
+    }))
+    root.menuOpen = true
+    contextMenu.openAt(point.x, point.y)
+  }
+
+  // Drop a dragged header on the column under the pointer. Hidden columns keep
+  // their relative order at the end so re-enabling one does not disturb the
+  // arrangement the user just made.
+  function _reorderDetailColumn(key, sceneX, pane) {
+    const header = pane === "split" && typeof splitDetailsHeader !== "undefined"
+      ? splitDetailsHeader : (typeof detailsHeader !== "undefined" ? detailsHeader : null)
+    if (key === "" || header === null) return
+    const columns = root.visibleDetailColumns
+    if (columns.length < 2) return
+    const order = columns.map(column => column.key)
+    const from = order.indexOf(key)
+    if (from < 0) return
+    const at = root._columnDropIndex(sceneX, pane)
+    if (at < 0) return
+    order.splice(from, 1)
+    order.splice(Math.max(0, Math.min(order.length, at)), 0, key)
+    const hidden = (Array.isArray(root.prefs.columnOrder) ? root.prefs.columnOrder : [])
+      .filter(columnKey => !order.includes(columnKey))
+    FileManagerApp.setPref("columnOrder", order.concat(hidden))
+  }
+
+  function _columnDropIndex(sceneX, pane) {
+    const split = pane === "split" && typeof splitDetailsHeader !== "undefined"
+    if (!split && typeof detailsHeader === "undefined") return -1
+    const header = split ? splitDetailsHeader : detailsHeader
+    const columns = root.visibleDetailColumns
+    const local = header.mapFromItem(content, sceneX, 0).x
+    const iconSize = split ? root.splitRowIconSize : root.rowIconSize
+    const nameWidth = split ? root.splitNameColumnWidth : root.nameColumnWidth
+    let edge = iconSize + Ui.s + nameWidth + Ui.s
+    for (let i = 0; i < columns.length; i++) {
+      const width = root._detailColumnWidth(columns[i].key)
+      if (local < edge + width + Ui.s / 2) return i
+      edge += width + Ui.s
+    }
+    return columns.length - 1
+  }
+
+  function _toggleColumn(key) {
+    const next = Object.assign({}, root.prefs.columnVisible)
+    next[key] = next[key] === false
+    FileManagerApp.setPref("columnVisible", next)
+  }
+
+  function _setSort(key, pane) {
+    const targetPane = pane === "split" || (pane === undefined && root.splitFocused)
+      ? "split" : "main"
+    const currentKey = targetPane === "split" ? root.splitSortKey : root.prefs.sortKey
+    const currentDescending = targetPane === "split"
+      ? root.splitSortDescending : root.prefs.sortDescending === true
+    root._focusPane(targetPane)
+    root._focusView()
+    if (currentKey === key) {
+      FileManagerApp.setPref(targetPane === "split"
+        ? "splitSortDescending" : "sortDescending", currentDescending !== true)
+    } else {
+      FileManagerApp.setPref(targetPane === "split" ? "splitSortKey" : "sortKey", key)
+      FileManagerApp.setPref(targetPane === "split"
+        ? "splitSortDescending" : "sortDescending", false)
+    }
+    if (targetPane === "split") {
+      root._rebuildSplit()
+      root._pruneSplitSelection()
+    } else {
+      root._rebuild()
+      root._pruneSelection()
+    }
+  }
+
+  // One sidebar toggle action for the keyboard and the settings switch. Only
+  // the requested preference is written; effective visibility follows from it
+  // and live geometry. A show request that geometry cannot fulfill says so
+  // instead of starting a transition that would be immediately reversed.
+  function _setSidebarOpen(open) {
+    const shown = open === true
+    const wasRequested = root.sidebarRequested
+    if (!shown) root.sidebarOverlayOpen = false
+    FileManagerApp.setPref("sidebarOpen", shown)
+    if (shown && !wasRequested && !root.sidebarEffective)
+      root._showNotice("Not enough space to show the sidebar")
+  }
+
+  function _toggleSidebar() {
+    root._setSidebarOpen(root.prefs.sidebarOpen !== true)
+  }
+
+  // One visibility action for the keyboard toggle and the Settings row. The
+  // focused pane owns the write, and the listing is rebuilt with the same
+  // pref the backend was asked to list.
+  function _setHiddenShown(shown) {
+    const show = shown === true
+    if (root.splitFocused) {
+      FileManagerApp.setPref("splitShowHidden", show)
+      root._rebuildSplit()
+      root._pruneSplitSelection()
+      if (root.splitSearchOpen && root.splitQueryMode === "search"
+          && root.splitSearchQuery.trim() !== "")
+        root._runSearch("split")
+      return
+    }
+    FileManagerApp.setPref("showHidden", show)
+    root._rebuild()
+    root._pruneSelection()
+    // A streamed search was walked with the old visibility rule. Start a new
+    // generation now; the old batches are invalidated by _searchGen.
+    if (root.searchOpen && root.queryMode === "search"
+        && root.searchQuery.trim() !== "")
+      root._runSearch()
+  }
+
+  function _toggleHidden() {
+    root._setHiddenShown(!root.focusShowHidden)
+  }
+
+  // The scroll view that currently presents `pane`, for viewport anchoring.
+  function _zoomViewFor(pane) {
+    const split = pane === "split"
+    const mode = split ? root.splitViewMode : root.mainViewMode
+    if (split)
+      return mode === "icons" ? splitGrid
+        : mode === "list" ? splitCompactList : splitList
+    return mode === "icons" ? root.gridViewRef
+      : mode === "list" ? root.compactListViewRef : root.listViewRef
+  }
+
+  // Remember the row under the viewport's top-left corner and how far it has
+  // scrolled inside its cell. Both views re-layout when the cell pitch
+  // changes; restoring that pair keeps the same content on screen instead of
+  // jumping to the top or to an arbitrary row.
+  function _zoomAnchorFor(pane) {
+    const view = root._zoomViewFor(pane)
+    if (view === null || view === undefined || typeof view.indexAt !== "function")
+      return null
+    const index = view.indexAt(view.contentX + 2, view.contentY + 2)
+    if (index < 0) return null
+    const item = view.itemAtIndex(index)
+    if (item === null || item === undefined || item.height <= 0) return null
+    return { pane: pane, index: index,
+      fraction: Math.max(0, Math.min(1, (view.contentY - item.y) / item.height)) }
+  }
+
+  function _restoreZoomAnchor(anchor) {
+    if (anchor === null) return
+    const view = root._zoomViewFor(anchor.pane)
+    if (view === null || view === undefined) return
+    // Beginning, spelled 0 in both ListView and GridView.
+    view.positionViewAtIndex(anchor.index, 0)
+    const item = view.itemAtIndex(anchor.index)
+    if (item !== null && item !== undefined && item.height > 0)
+      view.contentY += anchor.fraction * item.height
+  }
+
+  // A Ctrl+wheel burst changes the display on every event but writes the
+  // preference once, after the burst settles. The view's existing rows,
+  // selection, focus and throttle remain untouched between steps.
+  function _zoomBy(delta, pane) {
+    const targetPane = pane === "split" || (pane === undefined && root.splitFocused)
+      ? "split" : "main"
+    const current = targetPane === "split" ? root.splitZoom : root.zoom
+    const next = Math.max(-3, Math.min(6, current + delta))
+    if (next === current) return
+    const base = targetPane === "split"
+      ? (Number.isFinite(Number(root.prefs.splitZoom))
+        ? Number(root.prefs.splitZoom) : Number(root.prefs.zoom) || 0)
+      : Number(root.prefs.zoom) || 0
+    const anchor = root._zoomAnchorFor(targetPane)
+    if (targetPane === "split") root._splitZoomDisplayAdjust = next - base
+    else root._zoomDisplayAdjust = next - base
+    // The cells change size in this frame; the row positions settle after the
+    // layout pass, so the anchor is restored on the next loop turn.
+    if (anchor !== null)
+      Qt.callLater(function() { root._restoreZoomAnchor(anchor) })
+    if (!zoomCommitTimer.running) zoomCommitTimer.start()
+  }
+
+  // Translate wheel motion into whole zoom steps. A high-resolution wheel or
+  // trackpad reports fractions of a notch; accumulating them here keeps a
+  // slow spin from being rounded to zero and a fast one from overshooting.
+  function _zoomWheel(wheel, pane) {
+    const angle = Number(wheel?.angleDelta?.y ?? 0)
+    const pixel = Number(wheel?.pixelDelta?.y ?? 0)
+    const delta = angle !== 0 ? angle / 120 : pixel / 60
+    if (delta === 0) return
+    root._zoomWheelAccumulator += delta
+    const steps = Math.trunc(root._zoomWheelAccumulator)
+    if (steps === 0) return
+    root._zoomWheelAccumulator -= steps
+    root._zoomBy(steps, pane)
+  }
+
+  function _flushZoom() {
+    if (root._zoomDisplayAdjust !== 0) {
+      const adjust = root._zoomDisplayAdjust
+      const base = Number(root.prefs.zoom) || 0
+      const next = Math.max(-3, Math.min(6, base + adjust))
+      // The preference write lands before the adjustment clears, so the
+      // displayed zoom never visits the old value for a frame.
+      if (next !== base) FileManagerApp.setPref("zoom", next)
+      root._zoomDisplayAdjust = 0
+    }
+    if (root._splitZoomDisplayAdjust !== 0) {
+      const adjust = root._splitZoomDisplayAdjust
+      const base = Number.isFinite(Number(root.prefs.splitZoom))
+        ? Number(root.prefs.splitZoom) : Number(root.prefs.zoom) || 0
+      const next = Math.max(-3, Math.min(6, base + adjust))
+      if (next !== base) FileManagerApp.setPref("splitZoom", next)
+      root._splitZoomDisplayAdjust = 0
+    }
+  }
+
+  function _resetZoom(pane) {
+    const targetPane = pane === "split" || (pane === undefined && root.splitFocused)
+      ? "split" : "main"
+    if (targetPane === "split") root._splitZoomDisplayAdjust = 0
+    else root._zoomDisplayAdjust = 0
+    FileManagerApp.setPref(targetPane === "split" ? "splitZoom" : "zoom", 0)
+  }
+
+  function _resizeSidebar(x) {
+    root.sidebarWidth = Math.max(140, Math.min(360, x))
+  }
+
+  function _commitSidebarWidth() {
+    FileManagerApp.setPref("sidebarWidth", Math.round(root.sidebarWidth))
+  }
+
+  function _resizePreview(sceneX) {
+    const delta = sceneX - root._previewResizeSceneX
+    root.previewWidth = Math.max(180, Math.min(460,
+      root._previewResizeStartWidth - delta))
+  }
+
+  function _commitPreviewWidth() {
+    FileManagerApp.setPref("previewWidth", Math.round(root.previewWidth))
+  }
+
+  function _beginColumnResize(key, sceneX, startWidth) {
+    root._columnKey = key
+    root._columnStartX = sceneX
+    root._columnStartWidth = startWidth
+  }
+
+  function _moveColumnResize(sceneX) {
+    if (root._columnKey === "") return
+    const delta = sceneX - root._columnStartX
+    if (root._columnKey === "name") {
+      root.nameColumnWidthPref = Math.max(120, Math.min(320,
+        root._columnStartWidth + delta))
+      return
+    }
+    const width = Math.max(64, Math.min(320, root._columnStartWidth + delta))
+    if (root._columnKey === "size") root.sizeColumnWidth = width
+    else if (root._columnKey === "type") root.typeColumnWidth = width
+    else if (root._columnKey === "path") root.pathColumnWidth = width
+    else if (root._columnKey === "modified") root.modifiedColumnWidth = width
+    else if (root._columnKey === "permissions") root.permissionsColumnWidth = width
+    else if (root._columnKey === "octal") root.octalColumnWidth = width
+    else if (root._columnKey === "owner") root.ownerColumnWidth = width
+    else if (root._columnKey === "group") root.groupColumnWidth = width
+    else if (root._columnKey === "created") root.createdColumnWidth = width
+  }
+
+  function _endColumnResize() {
+    if (root._columnKey === "") return
+    root._columnKey = ""
+    FileManagerApp.setPref("columns", {
+      name: root.nameColumnWidthPref,
+      size: root.sizeColumnWidth,
+      type: root.typeColumnWidth,
+      path: root.pathColumnWidth,
+      modified: root.modifiedColumnWidth,
+      permissions: root.permissionsColumnWidth,
+      octal: root.octalColumnWidth,
+      owner: root.ownerColumnWidth,
+      group: root.groupColumnWidth,
+      created: root.createdColumnWidth
+    })
+  }
+
+  // ----------------------------------------------------------------- scroll
+
+  function _scrollAnim(view, vertical) {
+    if (view === gridView) return vertical ? gridScrollY : gridScrollX
+    if (view === compactList) return vertical ? compactScrollY : compactScrollX
+    return vertical ? listScrollY : listScrollX
+  }
+
+  function _stopWheelScroll() {
+    listScrollY.stop()
+    listScrollX.stop()
+    gridScrollY.stop()
+    gridScrollX.stop()
+    compactScrollY.stop()
+    compactScrollX.stop()
+  }
+
+  function _wheelScroll(wheel) {
+    const pixel = wheel.pixelDelta
+    const angle = wheel.angleDelta
+    const mode = root.mainViewMode
+    const view = mode === "icons" ? gridView
+      : mode === "list" ? compactList : listView
+    const step = mode === "icons"
+      ? Math.max(48, root.cellHeight * 0.6)
+      : mode === "list" ? Math.max(48, root.listColumnWidth * 0.5)
+      : Math.max(48, root.rowHeight * 3)
+    // (the horizontal scrollbar below reuses the same tween through
+    // _scrollListXBy so a wheel there cannot snap the row strip)
+    const fullNotch = Math.abs(angle.y) >= 120 || Math.abs(angle.x) >= 120
+    const dy = angle.y !== 0 && (pixel.y === 0 || fullNotch) ? (angle.y / 120) * step : pixel.y
+    const dx = angle.x !== 0 && (pixel.x === 0 || fullNotch) ? (angle.x / 120) * step : pixel.x
+    if (dy === 0 && dx === 0) return
+    // A conventional list never overflows vertically, so its wheel walks the
+    // columns instead of trying to scroll a view that already fits it.
+    const moveX = mode === "list" ? (dx !== 0 ? dx : dy) : dx
+    const moveY = mode === "list" ? 0 : dy
+    const minY = root._viewMinScroll(view)
+    const maxY = root._viewMaxScroll(view)
+    const maxX = Math.max(0, view.contentWidth - view.width)
+    // A wheel notch is animated for smoothness only. With the motion policy
+    // disabled it moves by exactly one step in the same frame; no tween runs.
+    const direct = ((pixel.y !== 0 || pixel.x !== 0) && !fullNotch)
+      || !MotionPolicy.enabled
+    if (direct) {
+      root._stopWheelScroll()
+      view.contentY = Math.max(minY, Math.min(maxY, view.contentY - moveY))
+      view.contentX = Math.max(0, Math.min(maxX, view.contentX - moveX))
+      return
+    }
+    const yAnim = root._scrollAnim(view, true)
+    const xAnim = root._scrollAnim(view, false)
+    const targetY = Math.max(minY, Math.min(maxY,
+      (yAnim.running ? yAnim.to : view.contentY) - moveY))
+    const targetX = Math.max(0, Math.min(maxX,
+      (xAnim.running ? xAnim.to : view.contentX) - moveX))
+    yAnim.stop()
+    xAnim.stop()
+    if (Math.abs(targetY - view.contentY) > 0.5) {
+      yAnim.from = view.contentY
+      yAnim.to = targetY
+      yAnim.restart()
+    }
+    if (Math.abs(targetX - view.contentX) > 0.5) {
+      xAnim.from = view.contentX
+      xAnim.to = targetX
+      xAnim.restart()
+    }
+  }
+
+  function _splitScrollAnim(view, vertical) {
+    if (view === splitGrid) return vertical ? splitGridScrollY : splitGridScrollX
+    if (view === splitCompactList)
+      return vertical ? splitCompactScrollY : splitCompactScrollX
+    return vertical ? splitListScrollY : splitListScrollX
+  }
+
+  function _stopSplitWheelScroll() {
+    splitListScrollY.stop()
+    splitListScrollX.stop()
+    splitGridScrollY.stop()
+    splitGridScrollX.stop()
+    splitCompactScrollY.stop()
+    splitCompactScrollX.stop()
+  }
+
+  // The split pane used to leave wheel events to Flickable's drag/fling path,
+  // which made a mouse wheel feel like a touch swipe. It now uses the same
+  // discrete notch scrolling as the main pane.
+  function _wheelScrollSplit(wheel) {
+    const pixel = wheel.pixelDelta
+    const angle = wheel.angleDelta
+    const mode = root.splitViewMode
+    const view = mode === "icons" ? splitGrid
+      : mode === "list" ? splitCompactList : splitList
+    const step = mode === "icons"
+      ? Math.max(48, root.splitCellHeight * 0.6)
+      : mode === "list" ? Math.max(48, root.splitListColumnWidth * 0.5)
+      : Math.max(48, root.splitRowHeight * 3)
+    const fullNotch = Math.abs(angle.y) >= 120 || Math.abs(angle.x) >= 120
+    const dy = angle.y !== 0 && (pixel.y === 0 || fullNotch) ? (angle.y / 120) * step : pixel.y
+    const dx = angle.x !== 0 && (pixel.x === 0 || fullNotch) ? (angle.x / 120) * step : pixel.x
+    if (dy === 0 && dx === 0) return
+    const moveX = mode === "list" ? (dx !== 0 ? dx : dy) : dx
+    const moveY = mode === "list" ? 0 : dy
+    const minY = root._viewMinScroll(view)
+    const maxY = root._viewMaxScroll(view)
+    const maxX = Math.max(0, view.contentWidth - view.width)
+    const direct = ((pixel.y !== 0 || pixel.x !== 0) && !fullNotch)
+      || !MotionPolicy.enabled
+    if (direct) {
+      root._stopSplitWheelScroll()
+      view.contentY = Math.max(minY, Math.min(maxY, view.contentY - moveY))
+      view.contentX = Math.max(0, Math.min(maxX, view.contentX - moveX))
+      return
+    }
+    const yAnim = root._splitScrollAnim(view, true)
+    const xAnim = root._splitScrollAnim(view, false)
+    const targetY = Math.max(minY, Math.min(maxY,
+      (yAnim.running ? yAnim.to : view.contentY) - moveY))
+    const targetX = Math.max(0, Math.min(maxX,
+      (xAnim.running ? xAnim.to : view.contentX) - moveX))
+    yAnim.stop()
+    xAnim.stop()
+    if (Math.abs(targetY - view.contentY) > 0.5) {
+      yAnim.from = view.contentY
+      yAnim.to = targetY
+      yAnim.restart()
+    }
+    if (Math.abs(targetX - view.contentX) > 0.5) {
+      xAnim.from = view.contentX
+      xAnim.to = targetX
+      xAnim.restart()
+    }
+  }
+
+  function _scrollListXBy(delta) {
+    const view = root.listActive ? compactList : listView
+    const maxX = Math.max(0, view.contentWidth - view.width)
+    if (maxX <= 0 || delta === 0) return
+    const xAnim = root._scrollAnim(view, false)
+    const target = Math.max(0, Math.min(maxX,
+      (xAnim.running ? xAnim.to : view.contentX) - delta))
+    if (!MotionPolicy.enabled) {
+      xAnim.stop()
+      view.contentX = target
+      return
+    }
+    xAnim.stop()
+    if (Math.abs(target - view.contentX) > 0.5) {
+      xAnim.from = view.contentX
+      xAnim.to = target
+      xAnim.restart()
+    }
+  }
+
+  // -------------------------------------------------------------- rubber band
+
+  function _listRowsPerColumn(split) {
+    const view = split ? splitCompactList : compactList
+    const rowH = split ? root.splitRowHeight : root.rowHeight
+    return Math.max(1, Math.floor(view.height / rowH))
+  }
+
+  function _rowIndexAt(x, y) {
+    if (root.mainViewMode === "icons") {
+      const p = gridView.mapFromItem(rubberBand, x, y)
+      if (p.x < 0 || p.y < 0 || p.x >= gridView.width || p.y >= gridView.height) return -1
+      const columns = Math.max(1, Math.floor(gridView.width / root.cellWidth))
+      // Names that do not shadow this function's x/y parameters: V4 resolves
+      // the shadowed pair eagerly and the whole hit test then fails.
+      const cellX = p.x + gridView.contentX - gridView.originX
+      const cellY = p.y + gridView.contentY - gridView.originY
+      const col = Math.floor(cellX / root.cellWidth)
+      const row = Math.floor(cellY / root.cellHeight)
+      // The right edge can hold less than one cell's width; a column index
+      // there belongs to no cell. Without this guard, index arithmetic turns
+      // that blank strip into the first entry of the following row.
+      if (col < 0 || col >= columns || row < 0) return -1
+      // The tile paints inside a 3px inset of its cell. That inset is the gap
+      // between neighbouring entries, so a click there is empty space: it
+      // clears the selection and starts a rubber band instead of picking a
+      // tile whose artwork was not under the pointer.
+      const localX = cellX - col * root.cellWidth
+      const localY = cellY - row * root.cellHeight
+      if (localX < 3 || localY < 3
+          || localX >= root.cellWidth - 3 || localY >= root.cellHeight - 3)
+        return -1
+      const index = row * columns + col
+      return root._interactiveRowIndex(index, false)
+    }
+    if (root.listActive) {
+      const q = compactList.mapFromItem(rubberBand, x, y)
+      if (q.x < 0 || q.y < 0 || q.x >= compactList.width
+          || q.y >= compactList.height) return -1
+      const col = Math.floor((q.x + compactList.contentX
+        - compactList.originX) / root.listColumnWidth)
+      const row = Math.floor((q.y + compactList.contentY
+        - compactList.originY) / root.rowHeight)
+      const index = col * root._listRowsPerColumn(false) + row
+      return root._interactiveRowIndex(index, false)
+    }
+    const p = listView.mapFromItem(rubberBand, x, y)
+    if (p.x < 0 || p.y < 0 || p.x >= listView.width || p.y >= listView.height) return -1
+    const index = Math.floor((p.y + listView.contentY - listView.originY) / root.rowHeight)
+    return root._interactiveRowIndex(index, false)
+  }
+
+  function _rubberBegin(x, y) {
+    root._focusView()
+    root._rubberActive = true
+    root._rubberStartX = x
+    root._rubberStartY = y
+    root._rubberX = x
+    root._rubberY = y
+    root._clearSelection()
+  }
+
+  function _rubberSelect() {
+    const picked = []
+    const pickedKeys = []
+    const rowsOnScreen = root._viewModelRows
+    if (root.mainViewMode === "icons") {
+      const a = gridView.mapFromItem(rubberBand, root._rubberStartX, root._rubberStartY)
+      const b = gridView.mapFromItem(rubberBand, root._rubberX, root._rubberY)
+      const left = Math.min(a.x, b.x)
+      const right = Math.max(a.x, b.x)
+      const top = Math.min(a.y, b.y) + gridView.contentY - gridView.originY
+      const bottom = Math.max(a.y, b.y) + gridView.contentY - gridView.originY
+      const columns = Math.max(1, Math.floor(gridView.width / root.cellWidth))
+      const firstCol = Math.max(0,
+        Math.floor((left + gridView.contentX - gridView.originX) / root.cellWidth))
+      const lastCol = Math.max(0,
+        Math.floor((right + gridView.contentX - gridView.originX) / root.cellWidth))
+      const firstRow = Math.max(0, Math.floor(top / root.cellHeight))
+      const lastRow = Math.max(0, Math.floor(bottom / root.cellHeight))
+      for (let r = firstRow; r <= lastRow; r++) {
+        for (let c = firstCol; c <= lastCol && c < columns; c++) {
+          const index = r * columns + c
+          const row = rowsOnScreen[index]
+          if (row && row.pending !== true) {
+            picked.push(row.path)
+            pickedKeys.push(root._rowIdentity(row))
+          }
+        }
+      }
+    } else if (root.listActive) {
+      const a = compactList.mapFromItem(rubberBand,
+        root._rubberStartX, root._rubberStartY)
+      const b = compactList.mapFromItem(rubberBand, root._rubberX, root._rubberY)
+      const left = Math.min(a.x, b.x)
+      const right = Math.max(a.x, b.x)
+      const top = Math.min(a.y, b.y) + compactList.contentY - compactList.originY
+      const bottom = Math.max(a.y, b.y) + compactList.contentY - compactList.originY
+      const rows = root._listRowsPerColumn(false)
+      const firstCol = Math.max(0, Math.floor((left + compactList.contentX
+        - compactList.originX) / root.listColumnWidth))
+      const lastCol = Math.max(0, Math.floor((right + compactList.contentX
+        - compactList.originX) / root.listColumnWidth))
+      const firstRow = Math.max(0, Math.floor(top / root.rowHeight))
+      const lastRow = Math.min(rows - 1, Math.floor(bottom / root.rowHeight))
+      for (let c = firstCol; c <= lastCol; c++) {
+        for (let r = firstRow; r <= lastRow; r++) {
+          const index = c * rows + r
+          const row = rowsOnScreen[index]
+          if (row && row.pending !== true) {
+            picked.push(row.path)
+            pickedKeys.push(root._rowIdentity(row))
+          }
+        }
+      }
+    } else {
+      const a = listView.mapFromItem(rubberBand, root._rubberStartX, root._rubberStartY)
+      const b = listView.mapFromItem(rubberBand, root._rubberX, root._rubberY)
+      const top = Math.min(a.y, b.y) + listView.contentY - listView.originY
+      const bottom = Math.max(a.y, b.y) + listView.contentY - listView.originY
+      const first = Math.max(0, Math.floor(top / root.rowHeight))
+      const last = Math.min(rowsOnScreen.length - 1,
+        Math.floor(bottom / root.rowHeight))
+      for (let i = first; i <= last; i++) {
+        if (rowsOnScreen[i].pending !== true) {
+          picked.push(rowsOnScreen[i].path)
+          pickedKeys.push(root._rowIdentity(rowsOnScreen[i]))
+        }
+      }
+    }
+    root.selectedPaths = picked
+    root.selectedKeys = pickedKeys
+    root.selectedPath = picked.length > 0 ? picked[picked.length - 1] : ""
+    root.selectedKey = pickedKeys.length > 0 ? pickedKeys[pickedKeys.length - 1] : ""
+    const anchorKey = pickedKeys.length > 0 ? pickedKeys[0] : ""
+    root.anchorIndex = anchorKey !== ""
+      ? root.rows.findIndex(row => root._rowIdentity(row) === anchorKey) : -1
+    root.anchorPath = picked.length > 0 ? picked[0] : ""
+  }
+
+  function _rubberMove(x, y) {
+    if (!root._rubberActive) return
+    root._rubberX = x
+    root._rubberY = y
+    root._rubberSelect()
+  }
+
+  function _rubberEnd() {
+    if (!root._rubberActive) return
+    root._rubberActive = false
+  }
+
+  function _splitRowIndexAt(x, y) {
+    if (root.splitViewMode === "icons") {
+      const p = splitGrid.mapFromItem(splitRubberBand, x, y)
+      if (p.x < 0 || p.y < 0 || p.x >= splitGrid.width || p.y >= splitGrid.height)
+        return -1
+      const columns = Math.max(1, Math.floor(splitGrid.width / root.splitCellWidth))
+      const cellX = p.x + splitGrid.contentX - splitGrid.originX
+      const cellY = p.y + splitGrid.contentY - splitGrid.originY
+      const col = Math.floor(cellX / root.splitCellWidth)
+      const row = Math.floor(cellY / root.splitCellHeight)
+      if (col < 0 || col >= columns || row < 0) return -1
+      const localX = cellX - col * root.splitCellWidth
+      const localY = cellY - row * root.splitCellHeight
+      if (localX < 3 || localY < 3
+          || localX >= root.splitCellWidth - 3
+          || localY >= root.splitCellHeight - 3)
+        return -1
+      const index = row * columns + col
+      return root._interactiveRowIndex(index, true)
+    }
+    if (root.splitListActive) {
+      const q = splitCompactList.mapFromItem(splitRubberBand, x, y)
+      if (q.x < 0 || q.y < 0 || q.x >= splitCompactList.width
+          || q.y >= splitCompactList.height) return -1
+      const col = Math.floor((q.x + splitCompactList.contentX
+        - splitCompactList.originX) / root.splitListColumnWidth)
+      const row = Math.floor((q.y + splitCompactList.contentY
+        - splitCompactList.originY) / root.splitRowHeight)
+      const index = col * root._listRowsPerColumn(true) + row
+      return root._interactiveRowIndex(index, true)
+    }
+    const p = splitList.mapFromItem(splitRubberBand, x, y)
+    if (p.x < 0 || p.y < 0 || p.x >= splitList.width || p.y >= splitList.height)
+      return -1
+    const index = Math.floor((p.y + splitList.contentY - splitList.originY)
+      / root.splitRowHeight)
+    return root._interactiveRowIndex(index, true)
+  }
+
+  function _splitRubberBegin(x, y) {
+    root.activePane = "split"
+    root._focusView()
+    root._splitRubberActive = true
+    root._splitRubberStartX = x
+    root._splitRubberStartY = y
+    root._splitRubberX = x
+    root._splitRubberY = y
+    root._clearSplitSelection()
+  }
+
+  function _splitRubberSelect() {
+    const picked = []
+    const pickedKeys = []
+    const rowsOnScreen = root._splitViewModelRows
+    if (root.splitViewMode === "icons") {
+      const a = splitGrid.mapFromItem(splitRubberBand,
+        root._splitRubberStartX, root._splitRubberStartY)
+      const b = splitGrid.mapFromItem(splitRubberBand,
+        root._splitRubberX, root._splitRubberY)
+      const left = Math.min(a.x, b.x)
+      const right = Math.max(a.x, b.x)
+      const top = Math.min(a.y, b.y) + splitGrid.contentY - splitGrid.originY
+      const bottom = Math.max(a.y, b.y) + splitGrid.contentY - splitGrid.originY
+      const columns = Math.max(1, Math.floor(splitGrid.width / root.splitCellWidth))
+      const firstCol = Math.max(0, Math.floor((left + splitGrid.contentX
+        - splitGrid.originX) / root.splitCellWidth))
+      const lastCol = Math.max(0, Math.floor((right + splitGrid.contentX
+        - splitGrid.originX) / root.splitCellWidth))
+      const firstRow = Math.max(0, Math.floor(top / root.splitCellHeight))
+      const lastRow = Math.max(0, Math.floor(bottom / root.splitCellHeight))
+      for (let r = firstRow; r <= lastRow; r++) {
+        for (let c = firstCol; c <= lastCol && c < columns; c++) {
+          const index = r * columns + c
+          const row = rowsOnScreen[index]
+          if (row && row.pending !== true) {
+            picked.push(row.path)
+            pickedKeys.push(root._rowIdentity(row))
+          }
+        }
+      }
+    } else if (root.splitListActive) {
+      const a = splitCompactList.mapFromItem(splitRubberBand,
+        root._splitRubberStartX, root._splitRubberStartY)
+      const b = splitCompactList.mapFromItem(splitRubberBand,
+        root._splitRubberX, root._splitRubberY)
+      const left = Math.min(a.x, b.x)
+      const right = Math.max(a.x, b.x)
+      const top = Math.min(a.y, b.y) + splitCompactList.contentY
+        - splitCompactList.originY
+      const bottom = Math.max(a.y, b.y) + splitCompactList.contentY
+        - splitCompactList.originY
+      const rows = root._listRowsPerColumn(true)
+      const firstCol = Math.max(0, Math.floor((left + splitCompactList.contentX
+        - splitCompactList.originX) / root.splitListColumnWidth))
+      const lastCol = Math.max(0, Math.floor((right + splitCompactList.contentX
+        - splitCompactList.originX) / root.splitListColumnWidth))
+      const firstRow = Math.max(0, Math.floor(top / root.splitRowHeight))
+      const lastRow = Math.min(rows - 1, Math.floor(bottom / root.splitRowHeight))
+      for (let c = firstCol; c <= lastCol; c++) {
+        for (let r = firstRow; r <= lastRow; r++) {
+          const index = c * rows + r
+          const row = rowsOnScreen[index]
+          if (row && row.pending !== true) {
+            picked.push(row.path)
+            pickedKeys.push(root._rowIdentity(row))
+          }
+        }
+      }
+    } else {
+      const a = splitList.mapFromItem(splitRubberBand,
+        root._splitRubberStartX, root._splitRubberStartY)
+      const b = splitList.mapFromItem(splitRubberBand,
+        root._splitRubberX, root._splitRubberY)
+      const top = Math.min(a.y, b.y) + splitList.contentY - splitList.originY
+      const bottom = Math.max(a.y, b.y) + splitList.contentY - splitList.originY
+      const first = Math.max(0, Math.floor(top / root.splitRowHeight))
+      const last = Math.min(rowsOnScreen.length - 1,
+        Math.floor(bottom / root.splitRowHeight))
+      for (let i = first; i <= last; i++) {
+        if (rowsOnScreen[i].pending !== true) {
+          picked.push(rowsOnScreen[i].path)
+          pickedKeys.push(root._rowIdentity(rowsOnScreen[i]))
+        }
+      }
+    }
+    root.splitSelectedPaths = picked
+    root.splitSelectedKeys = pickedKeys
+    root.splitSelectedPath = picked.length > 0 ? picked[picked.length - 1] : ""
+    root.splitSelectedKey = pickedKeys.length > 0 ? pickedKeys[pickedKeys.length - 1] : ""
+    const anchorKey = pickedKeys.length > 0 ? pickedKeys[0] : ""
+    root.splitAnchorIndex = anchorKey !== ""
+      ? root.splitRows.findIndex(row => root._rowIdentity(row) === anchorKey) : -1
+    root.splitAnchorPath = picked.length > 0 ? picked[0] : ""
+  }
+
+  function _splitRubberMove(x, y) {
+    if (!root._splitRubberActive) return
+    root._splitRubberX = x
+    root._splitRubberY = y
+    root._splitRubberSelect()
+  }
+
+  function _splitRubberEnd() {
+    if (!root._splitRubberActive) return
+    root._splitRubberActive = false
+    root._captureSplitTab()
+  }
+
+  // ----------------------------------------------------------------- keyboard
+
+  function _focusView() {
+    // Clicking any empty surface is also how the path editor gives up the
+    // keyboard. The editor is part of the top bar, not a modal.
+    if (root.pathEditing) root.pathEditing = false
+    content.forceActiveFocus()
+  }
+
+  // The keypad Home key is a navigation shortcut to the user's home folder;
+  // plain Home is left untouched for the listing's own key handling.
+  function _isNumpadHome(event) {
+    return event !== null && event !== undefined
+      && event.key === Qt.Key_Home
+      && (event.modifiers & Qt.KeypadModifier) !== 0
+  }
+
+  function _showNotice(message, isError) {
+    const text = String(message ?? "")
+    root.notice = text
+    root.noticeError = isError === true
+    if (text === "") return
+    root._addNotice({ text: text, failed: root.noticeError, settled: true,
+      dwellMs: NotificationTimeout.readingMs({
+        title: text, importance: root.noticeError ? "error" : "normal"
+      }) })
+  }
+
+  function _keyReleased(event) {
+    if (root._dragActive && event.key === Qt.Key_Control)
+      root._dragCopyMode = false
+  }
+
+  function _keyPressed(event) {
+    if (root._dragActive && event.key === Qt.Key_Control) {
+      event.accepted = true
+      root._dragCopyMode = true
+      return
+    }
+    if (event.key === Qt.Key_Escape) {
+      event.accepted = true
+      if (root.closePrompt !== null) {
+        root._dismissClosePrompt()
+        return
+      }
+      if (root.printDialog?.opened === true) {
+        root.printDialog.close()
+        return
+      }
+      if (archiveDialog.opened) {
+        archiveDialog.close()
+        return
+      }
+      if (root.diagnosticsOpen) {
+        root._closeDiagnostics()
+        return
+      }
+      if (root.settingsOpen) {
+        root._closeSettings()
+        return
+      }
+      if (root.bookmarkEditOpen) {
+        root._closeBookmarkEditor()
+        return
+      }
+      if (root.networkDialogOpen) {
+        root._closeNetworkDialog()
+        return
+      }
+      if (root.promptOpen) {
+        root._closePrompt()
+        return
+      }
+      if (root.renamingPath !== "") {
+        root._cancelRename()
+        return
+      }
+      if (root.menuOpen) {
+        root._closeMenus()
+        return
+      }
+      if (root.pathEditing) {
+        root._closePathEditor()
+        return
+      }
+      if (root.splitSearchOpen && root.splitFocused) {
+        root._closeSplitSearch(true)
+        return
+      }
+      if (root.searchOpen) {
+        root._closeSearch(true)
+        return
+      }
+      if (root.focusSelectedCount > 0) {
+        if (root.splitFocused) root._clearSplitSelection()
+        else root._clearSelection()
+        return
+      }
+      // Escape dismisses transient UI, never the file manager window itself.
+      return
+    }
+    // The inline editor owns the keyboard while it is open. Return commits
+    // there; letting it bubble opened the path the rename was about to
+    // replace and reported a missing file even though the rename succeeded.
+    if (root.renamingPath !== "") return
+    if (root.displayPromptOpen) return
+    if (root.networkDialogOpen) return
+    if (archiveDialog.opened) return
+    if (openWithPicker.opened) return
+    if (root.printDialog?.visible === true) return
+    if (root.bulkRename?.opened === true) return
+    if (root.menuOpen) return
+    // Key_Menu and Shift+F10 are the two spellings of "open the context menu
+    // for this entry" on a keyboard.
+    if (event.key === Qt.Key_Menu
+        || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier) !== 0)) {
+      if (root._openKeyboardMenu()) event.accepted = true
+      return
+    }
+    // Ctrl+, toggles Settings, so the same shortcut that opens the card can
+    // dismiss it again.
+    if ((event.modifiers & Qt.ControlModifier) !== 0 && event.key === Qt.Key_Comma) {
+      event.accepted = true
+      if (root.settingsOpen) root._closeSettings()
+      else root._openSettings()
+      return
+    }
+    if (root.settingsOpen) return
+    const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+    const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+    const alt = (event.modifiers & Qt.AltModifier) !== 0
+    // Ctrl+P prints directly with the default printer and settings; the
+    // dialog stays on Ctrl+Shift+P. Both use the row menu's selection pass, so
+    // a key cannot offer a job the menu would refuse.
+    if (ctrl && !alt && event.key === Qt.Key_P) {
+      if (root._printFocusedSelection(shift)) event.accepted = true
+      return
+    }
+    if (alt && shift && event.key === Qt.Key_F4) {
+      event.accepted = true
+      root._openTerminal(root.focusDir)
+      return
+    }
+    if (ctrl && event.key === Qt.Key_L) {
+      event.accepted = true
+      root._openPathEditor(root.splitFocused ? "split" : "main")
+      return
+    }
+    if (ctrl && shift && event.key === Qt.Key_F) {
+      event.accepted = true
+      root._toggleSearch("filter")
+      return
+    }
+    if (ctrl && event.key === Qt.Key_F) {
+      event.accepted = true
+      root._toggleSearch("search")
+      return
+    }
+    if (ctrl && event.key === Qt.Key_E) {
+      event.accepted = true
+      root._toggleSidebar()
+      return
+    }
+    if (ctrl && event.key === Qt.Key_H) {
+      event.accepted = true
+      root._toggleHidden()
+      return
+    }
+    if (ctrl && (event.key === Qt.Key_Plus || event.key === Qt.Key_Equal)) {
+      event.accepted = true
+      root._zoomBy(1)
+      return
+    }
+    if (ctrl && event.key === Qt.Key_Minus) {
+      event.accepted = true
+      root._zoomBy(-1)
+      return
+    }
+    if (ctrl && event.key === Qt.Key_0) {
+      event.accepted = true
+      root._resetZoom()
+      return
+    }
+    if (ctrl && event.key === Qt.Key_R) {
+      event.accepted = true
+      root._refreshFocusedPane()
+      return
+    }
+    if (ctrl && event.key === Qt.Key_1) {
+      event.accepted = true
+      root._setView("icons")
+      return
+    }
+    if (ctrl && event.key === Qt.Key_2) {
+      event.accepted = true
+      root._setView("list")
+      return
+    }
+    if (ctrl && event.key === Qt.Key_3) {
+      event.accepted = true
+      root._setView("details")
+      return
+    }
+    if (pathField.focused || searchField.focused
+        || splitPathField.focused || splitSearchField.focused) return
+    if (ctrl && event.key === Qt.Key_A) {
+      event.accepted = true
+      root._selectAll()
+      return
+    }
+    if (ctrl && event.key === Qt.Key_C) {
+      event.accepted = true
+      if (shift) root._copyPath()
+      else root._copySelection(false)
+      return
+    }
+    if (ctrl && shift && event.key === Qt.Key_N) {
+      event.accepted = true
+      root._newFolder()
+      return
+    }
+    if (ctrl && shift && event.key === Qt.Key_T) {
+      event.accepted = true
+      root._openTrash(true)
+      return
+    }
+    if (ctrl && (event.modifiers & Qt.AltModifier) !== 0 && event.key === Qt.Key_T) {
+      event.accepted = true
+      root._openTerminal(root.focusDir)
+      return
+    }
+    if (ctrl && event.key === Qt.Key_X) {
+      event.accepted = true
+      root._copySelection(true)
+      return
+    }
+    if (ctrl && event.key === Qt.Key_V) {
+      event.accepted = true
+      root._paste()
+      return
+    }
+    if (event.key === Qt.Key_Delete || (ctrl && event.key === Qt.Key_D)) {
+      event.accepted = true
+      if (root.trashOpen || shift || root.rootBrowseActive) root._confirmDelete()
+      else root._trashSelection()
+      return
+    }
+    if (event.key === Qt.Key_F2) {
+      event.accepted = true
+      // One shortcut, three scopes: nothing selected renames the active
+      // pane's folder, one entry keeps the inline editor, several homogeneous
+      // entries are a batch. A mixed selection has no single rename scope, so
+      // it stays refused. Eligibility is the entry point's own check, so the
+      // location, permission and confinement rules still apply.
+      const pane = root.splitFocused ? "split" : "main"
+      if (root.focusSelectedCount > 1) {
+        if (root._bulkRenameAllowed(pane, true)) root._bulkRenameOpen(pane)
+        return
+      }
+      if (root.focusSelectedCount === 0) {
+        if (root._bulkRenameAllowed(pane, false)) root._bulkRenameOpen(pane)
+        return
+      }
+      root._renameSelection()
+      return
+    }
+    if (event.key === Qt.Key_F5) {
+      event.accepted = true
+      root._refreshFocusedPane()
+      return
+    }
+    if (ctrl && event.key === Qt.Key_T && !shift) {
+      event.accepted = true
+      if (root.splitFocused) root._newSplitTab(root.splitDir, true)
+      else root._newTab(root.trashOpen ? "trash:" : root.dir, true)
+      return
+    }
+    if (ctrl && event.key === Qt.Key_W) {
+      event.accepted = true
+      if (root.splitFocused) root._closeSplitTab(root.activeSplitTabId)
+      else root._closeTab(root.activeTabId)
+      return
+    }
+    if (ctrl && event.key === Qt.Key_Tab) {
+      event.accepted = true
+      if (root.splitFocused) root._cycleSplitTab(shift ? -1 : 1)
+      else root._cycleTab(shift ? -1 : 1)
+      return
+    }
+    const tabNumber = event.key === Qt.Key_0 ? 10
+      : event.key >= Qt.Key_1 && event.key <= Qt.Key_9 ? event.key - Qt.Key_1 + 1 : 0
+    if (alt && !ctrl && !shift && tabNumber > 0) {
+      event.accepted = true
+      root._activateTabNumber(tabNumber)
+      return
+    }
+    if (root._isNumpadHome(event)) {
+      event.accepted = true
+      root._goHome()
+    } else if (event.key === Qt.Key_Home) {
+      event.accepted = true
+      root._scrollFocusedView(false)
+    } else if (event.key === Qt.Key_End) {
+      event.accepted = true
+      root._scrollFocusedView(true)
+    } else if (event.key === Qt.Key_PageUp) {
+      event.accepted = true
+      root._scrollFocusedPage(-1)
+    } else if (event.key === Qt.Key_PageDown) {
+      event.accepted = true
+      root._scrollFocusedPage(1)
+    } else if (event.key === Qt.Key_Down) {
+      event.accepted = true
+      root._step(1, event.modifiers)
+    } else if (event.key === Qt.Key_Up) {
+      event.accepted = true
+      root._step(-1, event.modifiers)
+    } else if (event.key === Qt.Key_Left && (event.modifiers & Qt.AltModifier)) {
+      event.accepted = true
+      root._goBack()
+    } else if (event.key === Qt.Key_Right && (event.modifiers & Qt.AltModifier)) {
+      event.accepted = true
+      root._goForward()
+    } else if (event.key === Qt.Key_Left
+        && (root.focusViewMode === "icons" || root.focusViewMode === "list")) {
+      event.accepted = true
+      root._horizontalStep(-1, event.modifiers)
+    } else if (event.key === Qt.Key_Right
+        && (root.focusViewMode === "icons" || root.focusViewMode === "list")) {
+      event.accepted = true
+      root._horizontalStep(1, event.modifiers)
+    } else if (event.key === Qt.Key_Space) {
+      event.accepted = true
+      if (root.splitFocused) {
+        if (root.focusSelectedRow !== null) root._activateSplitRow(root.focusSelectedRow)
+      } else if (root.selectedRow !== null) root._activateRow(root.selectedRow)
+    } else if (alt && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+      event.accepted = true
+      root._propertiesForFocused()
+    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+      event.accepted = true
+      root._openSelected()
+    } else if (event.key === Qt.Key_Backspace) {
+      event.accepted = true
+      root._goUp()
+    }
+  }
+
+  // ----------------------------------------------------------------- preview
+
+  property var mediaRows: []
+  property int _mediaGen: 0
+
+  // The selection path can change before the new pane's rows are available.
+  // Probe once the selected entry resolves and again if that file changes.
+  readonly property var _mediaEntry: {
+    if (root.prefs.preview !== true || root.trashOpen) return null
+    const row = root.focusSelectedRow
+    if (row === null || root._isRemoteUri(row.path)) return null
+    return row
+  }
+  readonly property string _mediaPath: root._mediaEntry && !root._mediaEntry.isDir
+    ? String(root._mediaEntry.path ?? "") : ""
+  readonly property string _mediaKey: root._mediaPath === "" ? ""
+    : root._mediaPath + "\u0000" + root._mediaEntry.modified + "\u0000" + root._mediaEntry.size
+  on_MediaKeyChanged: root._refreshPreview()
+
+  function _refreshPreview() {
+    ++root._mediaGen
+    root.mediaRows = []
+    mediaInfoTimer.stop()
+    if (root._mediaPath !== "" && FileManagerBackend.ready) mediaInfoTimer.start()
+  }
+
+  function _formatMediaDuration(ms) {
+    const total = Math.max(0, Math.round((Number(ms) || 0) / 1000))
+    if (total <= 0) return ""
+    const h = Math.floor(total / 3600)
+    const m = Math.floor((total % 3600) / 60)
+    const s = total % 60
+    return h > 0 ? h + ":" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0")
+      : m + ":" + String(s).padStart(2, "0")
+  }
+
+  function _mediaRowsFromInfo(info) {
+    if (info === null || typeof info !== "object") return []
+    const rows = []
+    const add = (icon, label, value) => {
+      const text = String(value ?? "").trim()
+      if (text !== "") rows.push({ icon: icon, label: label, value: text })
+    }
+    const rate = value => {
+      const bits = Number(value) || 0
+      return bits > 0 ? Math.round(bits / 1000) + " kbps" : ""
+    }
+    const duration = root._formatMediaDuration(info.durationMs)
+    const width = Number(info.width) || 0
+    const height = Number(info.height) || 0
+    const video = String(info.video ?? "").trim()
+    const audio = String(info.audio ?? "").trim()
+    const format = String(info.format ?? "").trim()
+    const container = String(info.container ?? "").trim()
+    const artist = String(info.artist ?? "").trim()
+    const title = String(info.title ?? "").trim()
+    const album = String(info.album ?? "").trim()
+    const year = String(info.year ?? "").trim()
+    const description = String(info.description ?? "").trim()
+    let kind = String(info.kind ?? "").trim()
+    if (kind !== "audio" && kind !== "video" && kind !== "image")
+      kind = video !== "" ? "video" : audio !== "" ? "audio"
+        : (duration === "" ? "image" : "video")
+
+    if (kind === "audio") {
+      add("music", "Artist", artist)
+      add("text", "Track name", title)
+      add("music", "Album", album)
+      add("info", "Year", year)
+      add("clock", "Duration", duration)
+      add("text", "Description", description)
+      if (audio !== "") {
+        const parts = [audio]
+        const channels = Number(info.channels) || 0
+        const sampleRate = Number(info.sampleRate) || 0
+        if (channels > 0) parts.push(channels + (channels === 1 ? " channel" : " channels"))
+        if (sampleRate > 0) parts.push((Math.round(sampleRate / 100) / 10) + " kHz")
+        add("headphones", "Audio", parts.join(" • "))
+      }
+    } else if (kind === "video") {
+      add("clock", "Duration", duration)
+      add("gauge", "Bitrate", rate(info.bitRate))
+      add("clapperboard", "Container type", container)
+      add("gauge", "Stream bandwidth", rate(info.streamBitRate))
+      add("text", "Title", title)
+      add("text", "Description", description)
+    } else {
+      // Only still images show dimensions. Audio cover art is classified as
+      // audio above, so its artwork width cannot leak in as Resolution.
+      add("file", "Format", format)
+      if (width > 0 && height > 0)
+        add("frame", "Resolution", Math.round(width) + " x " + Math.round(height))
+    }
+    return rows
+  }
+
+  function _loadMediaInfo() {
+    const path = root._mediaPath
+    if (path === "" || !FileManagerBackend.ready) return
+    const generation = ++root._mediaGen
+    root._request("mediaInfo", { path: path, replaceKey: "preview" }, result => {
+      if (generation !== root._mediaGen) return
+      root.mediaRows = root._mediaRowsFromInfo(result.media)
+    }, error => {
+      if (generation === root._mediaGen) root.mediaRows = []
+    })
+  }
+
+  // ------------------------------------------------------------------ timers
+
+  property PropertyAnimation viewScrollAnimation: PropertyAnimation {
+    duration: Ui.fastMs
+    easing.type: Easing.OutCubic
+    property: "contentY"
+  }
+
+  // Preference persistence only. The visual step has already been applied by
+  // the time this fires; a longer window coalesces a burst into one write.
+  property Timer zoomCommitTimer: Timer {
+    interval: 180
+    repeat: false
+    onTriggered: root._flushZoom()
+  }
+
+  property Timer dragTabTimer: Timer {
+    id: dragTabTimer
+    interval: 300
+    onTriggered: root._openDragTab()
+  }
+
+  property Timer reloadTimer: Timer {
+    id: reloadTimer
+    property int generation: -1
+    interval: 140
+    onTriggered: if (!root.trashOpen && generation === root._loadGen)
+      root._loadDir(false, true)
+  }
+
+  property Timer splitReloadTimer: Timer {
+    id: splitReloadTimer
+    property int generation: -1
+    interval: 140
+    onTriggered: if (root.splitOpen && generation === root._splitGen)
+      root._loadSplitDir(root.splitDir, false, undefined, true)
+  }
+
+  property Timer devicesRefreshTimer: Timer {
+    id: devicesRefreshTimer
+    interval: 150
+    onTriggered: if (!root.operationBusy) root._loadPlaces()
+  }
+
+  // GVfs announces mounts and removals; the slow poll is only a fallback for
+  // hotplug events the volume monitor does not see.
+  property Timer devicesTimer: Timer {
+    id: devicesTimer
+    interval: 3000
+    repeat: true
+    running: true
+    onTriggered: {
+      if (root.operationBusy) return
+      root._loadPlaces(true)
+      root._loadNetworks(true)
+    }
+  }
+
+  property Timer mediaInfoTimer: Timer {
+    id: mediaInfoTimer
+    interval: 120
+    onTriggered: root._loadMediaInfo()
+  }
+
+
+  // Rotating address hints. The two-second beat is scheduling, not animation:
+  // the field's own SlideSwap paints the change on the motion policy's clock,
+  // so the timer never synchronizes any geometry. It runs only while the
+  // empty address field is actually on screen; typing pauses it without
+  // touching the user's text, and reduced motion leaves the first example.
+  property Timer networkExampleTimer: Timer {
+    id: networkExampleTimer
+    interval: 2000
+    repeat: true
+    running: root.networkDialogOpen && MotionPolicy.enabled
+      && root.networkDialogReveal > 0.99
+      && root.networkDialogMode !== "auth"
+      && String(root.networkDraftUri ?? "") === ""
+      && (root.window?.visible ?? true)
+    onTriggered: root._networkExampleIndex =
+      (root._networkExampleIndex + 1) % NetworkProtocols.examples().length
+  }
+
+  property Timer bookmarkSettleTimer: Timer {
+    id: bookmarkSettleTimer
+    interval: Ui.normalMs + 80
+    onTriggered: root._bookmarkNewPath = ""
+  }
+
+  property Timer bookmarkRemoveTimer: Timer {
+    id: bookmarkRemoveTimer
+    interval: Ui.normalMs
+    onTriggered: {
+      const path = root._bookmarkRemovePath
+      root._bookmarkRemovePath = ""
+      if (path !== "") FilePicker.removeBookmark(path)
+    }
+  }
+
+  property Timer deviceHideTimer: Timer {
+    id: deviceHideTimer
+    interval: Ui.normalMs
+    onTriggered: {
+      root._setShowHiddenDrives(false)
+      root._deviceRemoveKeys = ({})
+    }
+  }
+
+  property Timer deviceRevealTimer: Timer {
+    id: deviceRevealTimer
+    interval: Ui.normalMs
+    onTriggered: root._deviceRevealKeys = ({})
+  }
+
+  // A short settle keeps a burst of keystrokes from starting one walk per
+  // character while still making the first result feel attached to the last
+  // key. Superseded requests are cancelled by replaceKey, so the debounce is
+  // only there to avoid pointless worker churn.
+  property Timer searchTimer: Timer {
+    id: searchTimer
+    interval: 90
+    onTriggered: root._runSearch()
+  }
+
+  property Timer splitSearchTimer: Timer {
+    id: splitSearchTimer
+    interval: 90
+    onTriggered: root._runSearch("split")
+  }
+
+  property Timer selectionInfoTimer: Timer {
+    id: selectionInfoTimer
+    interval: 140
+    onTriggered: {
+      const path = root._selectionInfoPath
+      const key = root._selectionInfoKey
+      if (path === "") return
+      const gen = ++root._selectionInfoGen
+      // The status bar is the one place that shows an exact folder count, so
+      // this request asks for it explicitly. Navigation and the rest of the
+      // selection metadata stay free of a full-directory scan.
+      const args = { path: path, replaceKey: "selection", countChildren: true }
+      if (key !== "") args.pathKey = key
+      root._request("stat", args, result => {
+          if (gen !== root._selectionInfoGen) return
+          if (root.focusSelectedRows.length !== 1) return
+          if (key !== "" && root.focusSelectedKey !== key) return
+          if (key === "" && root.focusSelectedPath !== path) return
+          root._selectionChildCount = Number(result.childCount) || 0
+        }, function() {})
+    }
+  }
+
+  property Timer recentMountTimer: Timer {
+    id: recentMountTimer
+    interval: 900
+    onTriggered: root._recentMountDevice = ""
+  }
+
+  property NumberAnimation listScrollY: NumberAnimation {
+    id: listScrollY
+    target: listView
+    property: "contentY"
+    duration: root.scrollMs
+    easing.type: Easing.OutCubic
+  }
+
+  property NumberAnimation listScrollX: NumberAnimation {
+    id: listScrollX
+    target: listView
+    property: "contentX"
+    duration: root.scrollMs
+    easing.type: Easing.OutCubic
+  }
+
+  property NumberAnimation compactScrollY: NumberAnimation {
+    id: compactScrollY
+    target: compactList
+    property: "contentY"
+    duration: root.scrollMs
+    easing.type: Easing.OutCubic
+  }
+
+  property NumberAnimation compactScrollX: NumberAnimation {
+    id: compactScrollX
+    target: compactList
+    property: "contentX"
+    duration: root.scrollMs
+    easing.type: Easing.OutCubic
+  }
+
+  property NumberAnimation gridScrollY: NumberAnimation {
+    id: gridScrollY
+    target: gridView
+    property: "contentY"
+    duration: root.scrollMs
+    easing.type: Easing.OutCubic
+  }
+
+  property NumberAnimation gridScrollX: NumberAnimation {
+    id: gridScrollX
+    target: gridView
+    property: "contentX"
+    duration: root.scrollMs
+    easing.type: Easing.OutCubic
+  }
+
+  property NumberAnimation splitListScrollY: NumberAnimation {
+    id: splitListScrollY
+    target: splitList
+    property: "contentY"
+    duration: root.scrollMs
+    easing.type: Easing.OutCubic
+  }
+
+  property NumberAnimation splitListScrollX: NumberAnimation {
+    id: splitListScrollX
+    target: splitList
+    property: "contentX"
+    duration: root.scrollMs
+    easing.type: Easing.OutCubic
+  }
+
+  property NumberAnimation splitCompactScrollY: NumberAnimation {
+    id: splitCompactScrollY
+    target: splitCompactList
+    property: "contentY"
+    duration: root.scrollMs
+    easing.type: Easing.OutCubic
+  }
+
+  property NumberAnimation splitCompactScrollX: NumberAnimation {
+    id: splitCompactScrollX
+    target: splitCompactList
+    property: "contentX"
+    duration: root.scrollMs
+    easing.type: Easing.OutCubic
+  }
+
+  property NumberAnimation splitGridScrollY: NumberAnimation {
+    id: splitGridScrollY
+    target: splitGrid
+    property: "contentY"
+    duration: root.scrollMs
+    easing.type: Easing.OutCubic
+  }
+
+  property NumberAnimation splitGridScrollX: NumberAnimation {
+    id: splitGridScrollX
+    target: splitGrid
+    property: "contentX"
+    duration: root.scrollMs
+    easing.type: Easing.OutCubic
+  }
+
+  // ------------------------------------------------------------------- window
+
+  property Component _standalone: Component {
+    id: standalone
+
+    FileManagerSurface {
+      presented: FileManagerApp.visible
+      title: root.windowTitle
+      onCloseRequested: root._requestClose()
+    }
+  }
+
+  property Connections _paneMotion: Connections {
+    target: root.window
+
+    // The window has painted the widths it was created with, so animating
+    // them from here on is a user toggle, not a boot artifact.
+    function onFrameSwapped() {
+      if (!root._paneMotionReady) root._paneMotionReady = true
+    }
+  }
+
+  property Connections _windowVisibility: Connections {
+    target: root.window
+
+    function onVisibleChanged() {
+      if (root.window.visible) {
+        if (root._shownBefore) {
+          if (root._placesLoaded) root._loadPlaces()
+          root._loadNetworks()
+          if (root.dir !== "") root._reload()
+        }
+        root._shownBefore = true
+        Qt.callLater(root._focusView)
+      } else {
+        root._closeMenus()
+        root.closePrompt = null
+        root._closePromptFocus = null
+        root._closePrompt()
+        archiveDialog.close()
+        openWithPicker.close()
+        root.pathEditing = false
+        reloadTimer.stop()
+        searchTimer.stop()
+        root._dropTextNotices()
+        root.notice = ""
+        root._rubberActive = false
+      }
+    }
+  }
+
+  property Item surfaceContent:
+    Item {
+      id: content
+
+      parent: root.window?.contentItem ?? null
+      anchors.fill: parent
+      opacity: root.controller?.contentOpacity ?? 1
+      focus: true
+
+      function scrollCrumbs() {
+        Qt.callLater(function() {
+          crumbFlick.contentX = Math.max(0, crumbFlick.contentWidth - crumbFlick.width)
+        })
+      }
+
+      Shortcut {
+        sequence: "Ctrl+Z"
+        context: Qt.WindowShortcut
+        enabled: root.historyShortcutAvailable
+        onActivated: root._undo()
+      }
+
+      Shortcut {
+        sequence: "Ctrl+Shift+Z"
+        context: Qt.WindowShortcut
+        enabled: root.historyShortcutAvailable
+        onActivated: root._redo()
+      }
+
+      Item {
+        id: externalFileDrag
+        Drag.dragType: Drag.Automatic
+        Drag.supportedActions: Qt.CopyAction
+        Drag.proposedAction: Qt.CopyAction
+      }
+
+      Keys.onPressed: (event) => root._keyPressed(event)
+      Keys.onReleased: (event) => root._keyReleased(event)
+
+      component PaneTabBar: Rectangle {
+        id: paneTabs
+        property string namePrefix: "fileManagerTab"
+        property var tabRows: []
+        property string currentId: ""
+        property bool focused: false
+        property string pane: "main"
+        property string dropTabId: ""
+        property string enteringTabId: ""
+        property real enterProgress: 1
+        property real closingWidth: 0
+        property real closingProgress: 0
+        property int _knownTabCount: 0
+
+        // The width a chip occupies right now. Creation grows the new chip
+        // from zero while the others give up the space; closure holds the
+        // removed chip's width as a reserve that collapses. Both cases keep
+        // the chips contiguous and inside the pane for every intermediate
+        // value, including when the pane width changes mid-transition.
+        function tabWidthFor(id) {
+          const strip = paneTabList.width
+          const count = paneTabs.tabRows.length
+          if (count <= 0) return 0
+          const reserve = paneTabs.closingWidth * paneTabs.closingProgress
+          const available = Math.max(0, strip - reserve)
+          if (paneTabs.enteringTabId === "" && reserve <= 0.01)
+            return paneTabList.restingTabWidth
+          const share = available / count
+          if (paneTabs.enteringTabId !== "") {
+            const grown = share * Math.max(0, Math.min(1, paneTabs.enterProgress))
+            if (String(id) === paneTabs.enteringTabId) return grown
+            return Math.max(0, (available - grown) / Math.max(1, count - 1))
+          }
+          return share
+        }
+
+        // Chips are placed by their own bindings rather than by a positioner:
+        // Row and ListView lay children out on a later polish pass, which is
+        // exactly the one frame in which a chip's x could still trail the
+        // width it just took. Summing the live widths in order keeps every
+        // chip contiguous on the frame its width changes.
+        function tabOffsetFor(index) {
+          let offset = 0
+          const rows = paneTabs.tabRows
+          for (let i = 0; i < index && i < rows.length; i++)
+            offset += paneTabs.tabWidthFor(rows[i]?.id ?? "")
+          return offset
+        }
+
+        function tabRowWidth() {
+          return paneTabs.tabOffsetFor(paneTabs.tabRows.length)
+        }
+
+        function _startEntering(id) {
+          paneTabs.closingWidth = 0
+          paneTabs.closingProgress = 0
+          paneTabs.enteringTabId = id
+          if (id === "" || !MotionPolicy.enabled) {
+            paneTabs.enterProgress = 1
+            paneTabs.enteringTabId = ""
+            return
+          }
+          paneTabs.enterProgress = 0
+          enterAnim.restart()
+        }
+
+        function _startClosing(removedWidth, remaining) {
+          paneTabs.enteringTabId = ""
+          paneTabs.enterProgress = 1
+          if (remaining <= 1 || !MotionPolicy.enabled) {
+            paneTabs.closingWidth = 0
+            paneTabs.closingProgress = 0
+            return
+          }
+          paneTabs.closingWidth = Math.max(0, removedWidth)
+          paneTabs.closingProgress = 1
+          closeAnim.restart()
+        }
+
+        onTabRowsChanged: {
+          const count = paneTabs.tabRows.length
+          const previous = paneTabs._knownTabCount
+          paneTabs._knownTabCount = count
+          if (count > previous && previous > 0) {
+            const id = String(paneTabs.tabRows[count - 1]?.id ?? "")
+            paneTabs._startEntering(id)
+            return
+          }
+          if (count < previous) {
+            const removedWidth = paneTabs.closingWidth > 0
+              ? paneTabs.closingWidth : paneTabList.width / Math.max(1, previous)
+            paneTabs._startClosing(removedWidth, count)
+            return
+          }
+          if (count <= 1) {
+            paneTabs.enteringTabId = ""
+            paneTabs.enterProgress = 1
+            paneTabs.closingWidth = 0
+            paneTabs.closingProgress = 0
+          }
+        }
+
+        NumberAnimation {
+          id: enterAnim
+          target: paneTabs
+          property: "enterProgress"
+          from: 0
+          to: 1
+          duration: MotionPolicy.duration(Ui.fastMs)
+          easing.type: Easing.OutCubic
+          onFinished: if (paneTabs.enteringTabId !== "") paneTabs.enteringTabId = ""
+        }
+
+        NumberAnimation {
+          id: closeAnim
+          target: paneTabs
+          property: "closingProgress"
+          from: 1
+          to: 0
+          duration: MotionPolicy.duration(Ui.fastMs)
+          easing.type: Easing.OutCubic
+          onFinished: {
+            paneTabs.closingWidth = 0
+            paneTabs.closingProgress = 0
+          }
+        }
+        signal activated(string id)
+        signal closed(string id)
+        signal added()
+        objectName: paneTabs.namePrefix + "s"
+        clip: true
+        color: Ui.solid("background_1")
+        TapHandler { onTapped: root._focusView() }
+
+        function tabAtContentPoint(sceneX, sceneY) {
+          const p = paneTabList.mapFromItem(content, sceneX, sceneY)
+          if (p.x < 0 || p.y < 0 || p.x >= paneTabList.width || p.y >= paneTabList.height)
+            return null
+          // The live delegate owns the hit region: widths differ while a tab
+          // is growing in, so a uniform division would miss the chip.
+          const child = paneTabRow.childAt(p.x + paneTabList.contentX, p.y)
+          const index = child === null ? -1 : Number(child.index ?? -1)
+          if (index < 0 || index >= paneTabs.tabRows.length) return null
+          const tab = paneTabs.tabRows[index]
+          return { pane: paneTabs.pane, id: String(tab.id ?? ""),
+            dir: String(tab.dir ?? ""), index: index,
+            current: String(tab.id ?? "") === paneTabs.currentId,
+            trash: tab.trashOpen === true }
+        }
+
+        Flickable {
+          id: paneTabList
+
+          anchors.left: parent.left
+          anchors.right: paneAddTab.left
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          clip: true
+          interactive: contentWidth > width
+          boundsBehavior: Flickable.StopAtBounds
+          contentWidth: paneTabRow.width
+          contentHeight: height
+
+          // The resting share keeps the minimum readable chip width; every
+          // intermediate value comes from tabWidthFor above.
+          readonly property real restingTabWidth: paneTabs.tabRows.length <= 1
+            ? Math.max(0, width) : Math.max(96, width / paneTabs.tabRows.length)
+
+          // One shared progress per structural change, with every chip's
+          // width derived from it. The Row lays the chips out from those live
+          // widths in the same frame, so a chip's position can never trail a
+          // width the way a delegate view's layout does for one frame. That
+          // also keeps a strip which is being resized (split view opening)
+          // attached to the current pane width on every frame.
+
+          Item {
+            id: paneTabRow
+            width: paneTabs.tabRowWidth()
+            height: paneTabList.height
+
+            Repeater {
+              model: paneTabs.tabRows.length
+              delegate: Rectangle {
+                id: paneTabChip
+                objectName: paneTabs.namePrefix + "Chip"
+                required property int index
+                readonly property var tabData: paneTabs.tabRows[index] ?? ({})
+                readonly property bool current: tabData.id === paneTabs.currentId
+                readonly property bool dropTarget: paneTabs.dropTabId !== ""
+                  && tabData.id === paneTabs.dropTabId
+                readonly property bool rootTab: String(tabData.rootPath ?? "") !== ""
+                readonly property string title: root._tabTitle(tabData)
+
+                x: paneTabs.tabOffsetFor(index)
+                width: paneTabs.tabWidthFor(tabData.id)
+                height: paneTabList.height
+                radius: 0
+                // Elevation is marked by the folder glyph itself, not by filling
+                // the whole chip: a red icon stays legible in focused and
+                // background tabs without making the strip look like an alert.
+                // Activation is logical immediately; only the elevation
+                // fades, so a switch reads as a handover instead of a snap.
+                // A Behavior retargets from the current frame, which keeps
+                // rapid tab switching (and motion off) correct.
+                color: paneTabChip.dropTarget ? Ui.tint("yellow", 0.24)
+                  : paneTabChip.current ? Ui.tint("foreground_1", 0.1)
+                  : tabHover.hovered ? Ui.tint("foreground_1", 0.045) : "transparent"
+                Behavior on color {
+                  enabled: MotionPolicy.enabled
+                  ColorAnim {}
+                }
+                border.width: paneTabChip.dropTarget ? 0 : 1
+                border.color: paneTabChip.dropTarget ? Ui.tint("yellow", 0.7)
+                  : paneTabChip.current ? Ui.tint("foreground_1", 0.16)
+                  : Ui.tint("foreground_1", 0.06)
+                Behavior on border.color {
+                  enabled: MotionPolicy.enabled
+                  ColorAnim {}
+                }
+                HoverHandler { id: tabHover }
+
+                Icon {
+                  anchors.left: parent.left
+                  anchors.leftMargin: 10
+                  anchors.verticalCenter: parent.verticalCenter
+                  size: 14
+                  name: paneTabChip.tabData.trashOpen === true ? "trash" : "file-folder"
+                  colorKey: paneTabChip.rootTab ? "red"
+                    : paneTabChip.current ? "accent" : "foreground_1"
+                }
+                Text {
+                  anchors.left: parent.left
+                  anchors.leftMargin: 30
+                  anchors.right: parent.right
+                  anchors.rightMargin: 32
+                  anchors.verticalCenter: parent.verticalCenter
+                  objectName: paneTabs.namePrefix + "Title"
+                  text: paneTabChip.title
+                  color: paneTabChip.current ? Ui.solid("foreground_0")
+                    : Ui.tint("foreground_1", 0.78)
+                  font.family: Ui.fontFamily
+                  font.pixelSize: Ui.fontS + 1
+                  elide: Text.ElideMiddle
+                  textFormat: Text.PlainText
+                }
+                MouseArea {
+                  id: paneTabMouse
+                  anchors.fill: parent
+                  enabled: !root.modalActive
+                  hoverEnabled: !root.modalActive
+                  acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: (mouse) => {
+                    if (mouse.button === Qt.MiddleButton)
+                      paneTabs.closed(paneTabChip.tabData.id)
+                    else
+                      paneTabs.activated(paneTabChip.tabData.id)
+                  }
+                }
+                IconButton {
+                  anchors.right: parent.right
+                  anchors.rightMargin: 4
+                  anchors.verticalCenter: parent.verticalCenter
+                  objectName: paneTabs.namePrefix + "Close"
+                  name: "xmark"
+                  hoverColorKey: "red"
+                  animationsEnabled: MotionPolicy.enabled
+                  slotSize: 24
+                  iconSize: 12
+                  flat: true
+                  takesFocus: false
+                  onClicked: paneTabs.closed(paneTabChip.tabData.id)
+                }
+              }
+            }
+          }
+        }
+
+        IconButton {
+          id: paneAddTab
+          objectName: paneTabs.namePrefix + "Add"
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          height: paneTabs.height
+          width: height
+          glyph: "+"
+          slotSize: height
+          iconSize: 17
+          cornerRadius: 0
+          flat: true
+          color: paneAddTab.hovered ? Ui.solid("accent") : "transparent"
+          glyphColorKey: paneAddTab.hovered ? "background_0" : "foreground_1"
+          takesFocus: false
+          tipText: "New tab"
+          tipSide: "bottom"
+          onClicked: paneTabs.added()
+        }
+        Divider {
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.bottom: parent.bottom
+        }
+        Rectangle {
+          objectName: paneTabs.namePrefix + "Focus"
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.bottom: parent.bottom
+          height: 2
+          color: Ui.solid("accent")
+          opacity: paneTabs.focused ? 1 : 0
+          visible: opacity > 0.001
+          z: 3
+          Behavior on opacity {
+            enabled: MotionPolicy.enabled
+            NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+          }
+        }
+      }
+
+      // A toolbar group divider. The 30px host keeps it on the button row's
+      // baseline in a plain Row, and the hairline itself is the shared Divider
+      // primitive turned upright.
+      component ToolbarSeparator: Item {
+        width: 9
+        height: 30
+        property bool groupEmpty: false
+        visible: !groupEmpty
+        Divider {
+          anchors.centerIn: parent
+          width: 1
+          height: 16
+          color: Ui.tint("foreground_1", 0.16)
+        }
+      }
+
+      component ToolbarButton: Rectangle {
+        id: tool
+        property string iconName: ""
+        property string tip: ""
+        property bool active: false
+        property bool usable: true
+        property bool danger: false
+        // A conditional toolbar action owns its footprint, not just its
+        // paint: presence collapses the button and the rhythm gap after it
+        // together, so the neighbouring buttons glide with it exactly like
+        // the media player's toolbar (see IconBtn.presence there).
+        property bool present: true
+        property real presence: tool.present ? 1 : 0
+        readonly property real slotWidth: 30
+        readonly property real slotGap: 3
+        signal clicked()
+        signal alternateClicked()
+        width: (tool.slotWidth + tool.slotGap) * tool.presence
+        height: 30
+        visible: tool.presence > 0.001
+        clip: true
+        radius: RoundingPolicy.radius
+        color: tool.danger && hover.containsMouse && tool.usable
+            ? Ui.tint("red", 0.16)
+          : tool.active ? Ui.tint("accent", 0.2)
+          : hover.containsMouse && tool.usable ? Ui.tint("foreground_1", 0.1) : "transparent"
+        opacity: tool.presence * (tool.usable ? 1 : 0.38)
+        Behavior on presence {
+          enabled: MotionPolicy.enabled
+          Glide { duration: Ui.normalMs }
+        }
+        Behavior on color {
+          enabled: MotionPolicy.enabled
+          ColorAnim {}
+        }
+        Behavior on opacity {
+          enabled: MotionPolicy.enabled
+          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+        }
+        CrossfadeIcon {
+          anchors.horizontalCenter: parent.left
+          anchors.horizontalCenterOffset: tool.slotWidth * tool.presence / 2
+          anchors.verticalCenter: parent.verticalCenter
+          size: 16
+          name: tool.iconName
+          colorKey: tool.danger ? "red" : tool.active ? "accent" : "foreground_1"
+          animate: MotionPolicy.enabled
+        }
+        MouseArea {
+          id: hover
+          width: tool.slotWidth * tool.presence
+          height: parent.height
+          hoverEnabled: true
+          enabled: tool.usable && tool.presence > 0.999
+          acceptedButtons: Qt.LeftButton | Qt.RightButton
+          cursorShape: Qt.PointingHandCursor
+          onClicked: (mouse) => {
+            root._focusView()
+            if (mouse.button === Qt.RightButton) tool.alternateClicked()
+            else tool.clicked()
+          }
+        }
+        ToolTip {
+          anchorItem: tool
+          text: tool.tip
+          open: hover.containsMouse && tool.usable && tool.tip !== "" && !root.menuOpen
+          side: "bottom"
+          maxWidth: 220
+        }
+      }
+
+      component SidebarRow: Rectangle {
+        id: side
+        objectName: side.rowRole !== "" ? side.rowRole
+          : side.tall ? "fileManagerDeviceRow" : ""
+        property string rowRole: ""
+        property string iconName: "file-folder"
+        property string iconColorKey: ""
+        // Per-row ink for the leading glyph (the Trash row reflects its own
+        // contents). The row's hover/active opacity stays the outer frame.
+        property real iconOpacity: 1
+        property string label: ""
+        // Italics mark a mounted remote location. The sidebar binds this to
+        // the live mount state of the row it draws.
+        property bool italic: false
+        // A caller that owns its own vertical rhythm (the Disks-style device
+        // and network columns) supplies the collapsed row height.
+        property real rowHeight: 0
+        property string path: ""
+        property string tip: ""
+        property string tipSide: "right"
+        property var tipLines: []
+        property real usageRatio: -1
+        property bool recentMount: false
+        property bool usageShown: usageRatio >= 0
+        property bool active: false
+        property bool usable: true
+        // A placeholder row keeps normal ink instead of the disabled 0.38
+        // frame, and takes the shared muted palette the "No bookmarks"
+        // empty state uses, so informational text reads dim, not disabled.
+        property bool muted: false
+        property bool busy: false
+        property bool dimmed: false
+        property bool tall: false
+        property bool settleInsert: false
+        property bool settleRemove: false
+        property bool _settledInsert: false
+        property bool reorderable: false
+        property int reorderIndex: -1
+        property bool bookmarkStar: false
+        property real _reveal: 1
+        property real _dragPressY: 0
+        property real _dragOffset: 0
+        property bool _dragging: false
+        property bool _dragged: false
+        readonly property bool usageVisible: !busy && usageRatio >= 0
+        signal activated()
+        signal middleClicked()
+        signal contextMenu(point p)
+        signal reorderDrag(int index, real offset)
+        signal reorderDrop(int index, real offset)
+        signal reorderCancel()
+        signal bookmarkStarClicked()
+        width: parent ? parent.width : 0
+        clip: true
+        height: side.settleRemove ? 0
+          : side.settleInsert && !side._settledInsert ? 0
+          : side.rowHeight > 0 ? side.rowHeight
+          : side.tall || side.usageVisible || side.busy ? 40 : 30
+        Behavior on height {
+          enabled: MotionPolicy.enabled && (side.settleInsert || side.settleRemove)
+          NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
+        }
+        Component.onCompleted: {
+          if (side.dimmed) {
+            side._reveal = 0
+            Qt.callLater(function() { side._reveal = 1 })
+          }
+          if (side.settleInsert)
+            Qt.callLater(function() { side._settledInsert = true })
+          if (!side.recentMount) return
+          side.usageShown = false
+          Qt.callLater(function() { side.usageShown = true })
+        }
+        radius: RoundingPolicy.radius
+        opacity: (side.dimmed ? 0.5 : side.active ? 1
+          : side.usable || side.muted ? 1 : 0.38) * side._reveal
+        Behavior on _reveal {
+          enabled: MotionPolicy.enabled && side.dimmed
+          NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
+        }
+        color: side.active ? Ui.tint("accent", 0.16)
+          : side.usable && (sideHover.containsMouse || bookmarkStarHover.containsMouse)
+            ? Ui.tint("accent", 0.07) : "transparent"
+        Behavior on opacity {
+          enabled: MotionPolicy.enabled
+          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+        }
+        Row {
+          z: 2
+          anchors.left: parent.left
+          anchors.leftMargin: Ui.s
+          anchors.right: parent.right
+          anchors.rightMargin: Ui.s
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Ui.s
+          Item {
+            objectName: side.bookmarkStar ? "fileManagerBookmarkStar" : ""
+            visible: side.bookmarkStar
+            width: visible ? 16 : 0
+            height: 16
+            anchors.verticalCenter: parent.verticalCenter
+            z: 5
+            // Two rasters crossfade so hover changes ink instead of snapping.
+            Icon {
+              anchors.centerIn: parent
+              size: 15
+              name: "star-filled"
+              colorKey: "accent"
+              opacity: bookmarkStarHover.containsMouse ? 0 : 1
+              Behavior on opacity {
+                enabled: MotionPolicy.enabled
+                NumberAnimation {
+                  duration: MotionPolicy.duration(Ui.fastMs)
+                  easing.type: Easing.OutCubic
+                }
+              }
+            }
+            Icon {
+              anchors.centerIn: parent
+              size: 15
+              name: "star-filled"
+              colorKey: "foreground_0"
+              opacity: bookmarkStarHover.containsMouse ? 1 : 0
+              Behavior on opacity {
+                enabled: MotionPolicy.enabled
+                NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+              }
+            }
+            MouseArea {
+              id: bookmarkStarHover
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              // Leave wheel events to the sidebar Flickable; a MouseArea
+              // otherwise accepts them and stops the sidebar scrolling.
+              onWheel: (wheel) => wheel.accepted = false
+              onClicked: side.bookmarkStarClicked()
+            }
+          }
+          Item {
+            width: 16
+            height: 16
+            anchors.verticalCenter: parent.verticalCenter
+            Icon {
+              anchors.fill: parent
+              visible: !side.busy
+              size: 16
+              name: side.iconName
+              colorKey: side.iconColorKey !== "" ? side.iconColorKey
+                : side.active ? "accent" : "foreground_1"
+              opacity: side.iconOpacity * (side.muted ? 0.55 : 1)
+              Behavior on opacity {
+                enabled: MotionPolicy.enabled
+                NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+              }
+            }
+            BusySpinner {
+              width: 16
+              height: 16
+              visible: side.busy
+              running: side.busy
+              durationMs: 1800
+              size: 16
+              colorKey: "accent"
+            }
+          }
+          Item {
+            width: Math.max(0, parent.width - 40 - (side.bookmarkStar ? 24 : 0))
+            height: sideLabel.implicitHeight + (side.usageShown || side.busy ? 9 : 0)
+            anchors.verticalCenter: parent.verticalCenter
+            Behavior on height {
+              enabled: MotionPolicy.enabled && side.recentMount
+              NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
+            }
+            Text {
+              id: sideLabel
+              width: parent.width
+              y: 0
+              text: side.label
+              color: side.muted ? Ui.tint("foreground_1", 0.45)
+                : side.busy ? Ui.tint("accent", 0.9)
+                : side.active ? Ui.solid("foreground_0") : Ui.tint("foreground_1", 0.8)
+              font.family: Ui.fontFamily
+              font.pixelSize: side.muted ? Ui.fontXs : Ui.fontS
+              font.italic: side.italic
+              elide: Text.ElideMiddle
+              textFormat: Text.PlainText
+            }
+            ProgressBar {
+              objectName: side.busy ? "fileManagerDeviceProgress" : ""
+              visible: side.busy
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.bottom: parent.bottom
+              height: 3
+              indeterminate: true
+              dimWhenEmpty: false
+              animationsEnabled: MotionPolicy.enabled
+              fillColor: Ui.solid("accent")
+            }
+            // The usage meter sits under the entry title, inside the label
+            // column: it clears the icon on the left and the row edge on the
+            // right instead of running into either border.
+            ProgressBar {
+              objectName: "fileManagerDeviceUsageBar"
+              visible: side.usageVisible
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.top: sideLabel.bottom
+              anchors.topMargin: 2
+              height: 3
+              value: Math.max(0, side.usageRatio) * 100
+              opacity: side.usageShown ? 1 : 0
+              dimWhenEmpty: false
+              fillColor: side.usageRatio > 0.9 ? Ui.solid("red")
+                : side.usageRatio > 0.72 ? Ui.solid("orange") : Ui.solid("green")
+              Behavior on opacity {
+                enabled: MotionPolicy.enabled && side.recentMount
+                NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
+              }
+            }
+          }
+        }
+        MouseArea {
+          id: sideHover
+          anchors.fill: parent
+          enabled: side.usable && !root.modalActive
+          hoverEnabled: side.usable && !root.modalActive
+          acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+          preventStealing: side.reorderable
+          // Rows cover nearly the whole sidebar, so swallowing the wheel here
+          // made the sidebar look hard-capped at whatever fit on screen.
+          onWheel: (wheel) => wheel.accepted = false
+          cursorShape: side._dragging ? Qt.ClosedHandCursor
+            : side.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
+          onPressed: (mouse) => {
+            if (mouse.button !== Qt.LeftButton || !side.reorderable) return
+            side._dragPressY = mapToItem(content, mouse.x, mouse.y).y
+            side._dragOffset = 0
+            side._dragging = false
+            side._dragged = false
+          }
+          onPositionChanged: (mouse) => {
+            // A move event carries the held buttons, not always a `button`:
+            // older Qt versions report NoButton here while the left button is
+            // still down, which silently swallowed the drag start.
+            if (!side.reorderable || !pressed
+                || (mouse.buttons & Qt.LeftButton) === 0) return
+            const y = mapToItem(content, mouse.x, mouse.y).y
+            const offset = y - side._dragPressY
+            if (!side._dragging && Math.abs(offset) > 5) side._dragging = true
+            if (!side._dragging) return
+            side._dragOffset = offset
+            side.reorderDrag(side.reorderIndex, offset)
+          }
+          onReleased: {
+            if (!side._dragging) return
+            side._dragging = false
+            side._dragged = true
+            side.reorderDrop(side.reorderIndex, side._dragOffset)
+          }
+          onCanceled: {
+            if (side._dragging) side.reorderCancel()
+            side._dragging = false
+            side._dragged = false
+            side._dragOffset = 0
+          }
+          onClicked: (mouse) => {
+            if (mouse.button === Qt.MiddleButton) {
+              side.middleClicked()
+              return
+            }
+            if (mouse.button === Qt.RightButton) {
+              side.contextMenu(mapToItem(content, mouse.x, mouse.y))
+              return
+            }
+            if (side._dragged) {
+              side._dragged = false
+              return
+            }
+            side.activated()
+          }
+        }
+        ToolTip {
+          anchorItem: side
+          text: side.tip
+          lines: side.tipLines
+          open: sideHover.containsMouse && !side.busy && !side._dragging
+            && !root.modalActive && (side.tip !== "" || side.tipLines.length > 0)
+          side: side.tipSide
+          maxWidth: 320
+        }
+      }
+
+      // One reorderable device section. Rows keep their uniform 36px height,
+      // follow the pointer while dragging, and the other rows animate into the
+      // gap. A single accent line marks the insertion point.
+      component DeviceColumn: SidebarReorderColumn {
+        id: deviceList
+        objectName: "fileManagerDeviceColumn"
+        property var devices: []
+        rows: devices
+        rowHeight: 36
+        rowGap: 2
+        collapseCheck: row => root._deviceRemoveKeys[root._deviceKey(row)] === true
+
+        Repeater {
+          model: deviceList.rows
+          delegate: SidebarRow {
+            required property int index
+            required property var modelData
+            // The row owns its own animated height; overriding it here made
+            // hiding a disk collapse instantly while bookmarks glided.
+            rowHeight: deviceList.rowHeight
+            y: deviceList._rowY(index)
+            Behavior on y {
+              enabled: deviceList._rowShiftAnimated(index)
+              NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+            }
+            iconName: modelData.icon
+            label: root._deviceLabel(modelData)
+            path: String(modelData.path ?? "")
+            tipLines: root._deviceTipLines(modelData)
+            tipSide: "top"
+            usageRatio: root._deviceUsageRatio(modelData)
+            tall: true
+            reorderable: true
+            reorderIndex: index
+            busy: root._deviceBusyKey === root._deviceKey(modelData)
+              || (root._networkBusyKey !== ""
+                && root._networkBusyKey === root._networkUriKey(modelData.uri))
+            dimmed: root._deviceHidden(modelData)
+            settleInsert: root._deviceRevealKeys[root._deviceKey(modelData)] === true
+            settleRemove: root._deviceRemoveKeys[root._deviceKey(modelData)] === true
+            recentMount: String(modelData.device ?? "") === root._recentMountDevice
+            active: modelData.mounted !== false && !root.focusTrashOpen
+              && root.focusDir === modelData.path
+            onActivated: root._activateDevice(modelData)
+            onMiddleClicked: root._openDeviceInNewTab(modelData)
+            onContextMenu: (point) => root._openDeviceMenu(modelData, point)
+            onReorderDrag: (at, offset) => deviceList._drag(at, offset)
+            onReorderDrop: (at, offset) => deviceList._drop(at, offset)
+            onReorderCancel: deviceList._cancel()
+          }
+        }
+
+        Rectangle {
+          visible: deviceList._from >= 0
+          z: 20
+          x: 0
+          width: parent.width
+          height: 2
+          radius: 1
+          color: Ui.solid("accent")
+          y: (deviceList._from < deviceList._to
+            ? deviceList._naturalY(deviceList._to) + deviceList.rowHeight
+              + deviceList.rowGap / 2
+            : deviceList._naturalY(deviceList._to) - deviceList.rowGap / 2) - 1
+        }
+      }
+
+      // Bookmark rows keep the same drag-reorder and reveal vocabulary as the
+      // drive lists, but they are a plain folder list, so every row is 30px.
+      component BookmarkColumn: SidebarReorderColumn {
+        id: bookmarkList
+        objectName: "fileManagerBookmarkColumn"
+        rowHeight: 30
+        rowGap: 1
+        emptyHeight: 34
+        collapseCheck: row => root._bookmarkRemovePath !== ""
+          && root._bookmarkRemovePath === String(row?.path ?? "")
+
+        function rowItem(index) { return bookmarkRepeater.itemAt(index) }
+
+        Repeater {
+          id: bookmarkRepeater
+          model: bookmarkList.rows
+          delegate: SidebarRow {
+            required property int index
+            required property var modelData
+            y: bookmarkList._rowY(index)
+            Behavior on y {
+              enabled: bookmarkList._rowShiftAnimated(index)
+              NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+            }
+            rowRole: "fileManagerBookmarkRow"
+            iconName: root._bookmarkIcon(modelData)
+            iconColorKey: "foreground_1"
+            bookmarkStar: true
+            label: modelData.label !== "" ? modelData.label : Model.basename(modelData.path)
+            path: modelData.path
+            active: !root.focusTrashOpen && root.focusDir === modelData.path
+            settleInsert: root._bookmarkNewPath === modelData.path
+            settleRemove: root._bookmarkRemovePath === modelData.path
+            reorderable: true
+            reorderIndex: index
+            onActivated: root._openLocation(modelData.path, true)
+            onMiddleClicked: root._openInNewTab(modelData.path, false)
+            onContextMenu: (point) => root._openBookmarkMenu(modelData, point)
+            onBookmarkStarClicked: root._removeBookmarkAnimated(modelData.path)
+            onReorderDrag: (at, offset) => bookmarkList._drag(at, offset)
+            onReorderDrop: (at, offset) => bookmarkList._drop(at, offset)
+            onReorderCancel: bookmarkList._cancel()
+          }
+        }
+
+        Item {
+          visible: bookmarkList.rows.length === 0
+          width: parent.width
+          height: 34
+          Text {
+            anchors.left: parent.left
+            anchors.leftMargin: Ui.s
+            anchors.verticalCenter: parent.verticalCenter
+            text: FilePicker.bookmarksReady ? "No bookmarks" : "Reading bookmarks..."
+            color: Ui.tint("foreground_1", 0.45)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontXs
+            textFormat: Text.PlainText
+          }
+        }
+
+        Rectangle {
+          objectName: "fileManagerBookmarkReorderLine"
+          visible: bookmarkList._from >= 0
+          z: 20
+          x: 0
+          width: parent.width
+          height: 2
+          radius: 1
+          color: Ui.solid("accent")
+          y: (bookmarkList._from < bookmarkList._to
+            ? bookmarkList._naturalY(bookmarkList._to) + bookmarkList.rowHeight
+              + bookmarkList.rowGap / 2
+            : bookmarkList._naturalY(bookmarkList._to) - bookmarkList.rowGap / 2) - 1
+        }
+      }
+
+      component RowArtwork: Item {
+        id: artwork
+        required property var entry
+        required property int iconSize
+        required property int zoom
+        required property bool thumbnailsActive
+        property string viewMode: "details"
+        property bool restricted: false
+        width: artwork.iconSize
+        height: artwork.iconSize
+        opacity: root._entryInkOpacity(artwork.entry)
+
+        Loader {
+          id: thumbnailLoader
+          anchors.fill: parent
+          active: artwork.thumbnailsActive && artwork.entry.isDir !== true
+            && FileManagerApp.thumbnailsEnabled(artwork.entry.kind, artwork.viewMode)
+            && String(artwork.entry.path ?? "").startsWith("/")
+          asynchronous: true
+          sourceComponent: FileManagerThumbnail {
+            objectName: "fileManagerRowThumbnail"
+            entry: artwork.entry
+            zoom: artwork.zoom
+            viewMode: artwork.viewMode
+            edge: Math.max(32, artwork.iconSize * 2)
+            priority: 1
+            paused: root.settingsOpen || root.thumbnailCacheBusy
+            fillMode: Image.PreserveAspectCrop
+          }
+        }
+
+        Icon {
+          anchors.fill: parent
+          visible: thumbnailLoader.item?.showPlaceholder ?? true
+          size: artwork.iconSize
+          name: root._iconOf(artwork.entry)
+          colorKey: artwork.restricted ? "red" : root._iconColorKey(artwork.entry)
+          asynchronous: false
+        }
+      }
+
+      component FileRow: Rectangle {
+        id: row
+        objectName: "fileManagerFileRow"
+        required property int index
+        property bool splitPane: false
+        // A fading-out view still has visible rename fields; only the mode on
+        // screen may take focus and set the base selection.
+        readonly property bool viewCurrent: row.splitPane
+          ? root.splitViewMode === "details" : root.mainViewMode === "details"
+        property bool pooled: false
+        ListView.onPooled: row.pooled = true
+        ListView.onReused: row.pooled = false
+        readonly property ListView viewport: ListView.view
+        readonly property var paneRows: row.splitPane ? root._splitViewModelRows : root._viewModelRows
+        readonly property var entry: row.paneRows[index] ?? { name: "", path: "" }
+        // Recycled delegates are parked at index -1. Folding the index into
+        // this property makes reuse invalidate it, so the rename field cannot
+        // keep a stale `visible` value from the pool.
+        readonly property bool renaming: !row.splitPane && row.index >= 0
+          && root.renamingPath !== ""
+          && root.renamingPath === String(row.entry.path ?? "")
+        readonly property bool picked: row.splitPane
+          ? root._splitSelectedLookup[root._rowIdentity(row.entry)] === true
+          : root._selectedLookup[root._rowIdentity(row.entry)] === true
+        readonly property bool cutPending:
+          root._cutLookup[root._rowIdentity(row.entry)] === true
+        readonly property bool dropTarget: root._dragActive
+          && root._dragDropFolderPane === (row.splitPane ? "split" : "main")
+          && root._dragDropFolder === String(row.entry.path ?? "")
+        opacity: row.cutPending ? 0.5 : 1
+        Behavior on opacity {
+          enabled: MotionPolicy.enabled
+          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+        }
+        readonly property bool brokenLink: row.entry.broken === true
+        readonly property bool restrictedFolder: root._restrictedFolder(row.entry, row.splitPane)
+        readonly property bool hiddenName: String(row.entry.name).startsWith(".")
+        readonly property bool searchResults: row.splitPane
+          ? root.splitSearchOpen : root.searchOpen
+        // Filter is local to this folder, so its rows keep the normal entry
+        // presentation; only Search has a path that needs locating.
+        readonly property bool searchMode: row.searchResults
+          && (row.splitPane ? root.splitQueryMode === "search"
+            : root.queryMode === "search")
+        readonly property string searchHtml: root._searchMatchHtml(row.entry.name,
+          row.splitPane ? root.splitSearchQuery : root.searchQuery)
+        // Search matches the whole relative path, so the subtext carries the
+        // matching run when the hit sits in a parent folder instead of the
+        // entry's own name.
+        readonly property string searchPathHtml: row.searchMode
+          ? root._searchPathHtml(row.entry.path,
+            row.splitPane ? root.splitSearchQuery : root.searchQuery) : ""
+        readonly property bool pathHighlighted: row.searchMode
+          && row.searchPathHtml !== "" && !subName.truncated
+        readonly property int paneFont: row.splitPane ? root.splitViewFont : root.viewFont
+        readonly property int paneIconSize: row.splitPane ? root.splitRowIconSize : root.rowIconSize
+        width: row.splitPane ? root.splitTableWidth : root.rowWidth
+        height: row.splitPane ? root.splitRowHeight : root.rowHeight
+        radius: RoundingPolicy.radius
+        clip: true
+        border.width: row.dropTarget ? 1 : 0
+        border.color: Ui.tint("accent", 0.8)
+        color: row.dropTarget ? Ui.tint("accent", 0.22)
+          : row.picked ? Ui.tint("accent", 0.16)
+          : rowHover.containsMouse
+            || (!row.splitPane && root._hoverPathIndex === row.index)
+            ? Ui.tint("accent", 0.07)
+          : row.index % 2 === 1 ? Ui.tint("foreground_1", 0.035) : "transparent"
+        Row {
+          anchors.left: parent.left
+          anchors.leftMargin: Ui.s
+          anchors.right: parent.right
+          anchors.rightMargin: Ui.s
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Ui.s
+          opacity: row.hiddenName ? 0.7 : 1
+          RowArtwork {
+            anchors.verticalCenter: parent.verticalCenter
+            iconSize: row.paneIconSize
+            entry: row.entry
+            restricted: row.restrictedFolder
+            zoom: row.splitPane ? root.splitZoom : root.zoom
+            thumbnailsActive: row.visible && row.index >= 0 && !row.pooled
+              && root._inViewport(row, row.viewport)
+            viewMode: "details"
+          }
+          Column {
+            width: row.splitPane ? root.splitNameColumnWidth : root.nameColumnWidth
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 0
+            // The label and the editor share one slot. Hiding the label would
+            // shrink the centered column and lift the text by a pixel or two
+            // the moment rename opens; fading it keeps the baseline still.
+            Item {
+              width: parent.width
+              height: rowName.implicitHeight
+              Text {
+                id: rowName
+                anchors.fill: parent
+                opacity: row.renaming ? 0
+                  : rowNameSearch.visible ? 0 : root._entryInkOpacity(row.entry)
+                text: row.entry.name
+                color: row.restrictedFolder ? Ui.tint("red", 0.9)
+                  : row.brokenLink ? Ui.tint("red", 0.72) : Ui.solid("foreground_0")
+                font.family: Ui.fontFamily
+                font.pixelSize: row.paneFont
+                font.italic: row.entry.isSymlink === true
+                elide: Text.ElideMiddle
+                textFormat: Text.PlainText
+              }
+              // Rich text cannot be middle-elided by Qt, so the highlight only
+              // takes over while the name fits; a name wider than the column
+              // keeps the plain middle-elided label instead of losing its tail.
+              Text {
+                id: rowNameSearch
+                objectName: "fileManagerSearchMatch"
+                anchors.fill: parent
+                visible: row.searchResults && !row.renaming
+                  && row.searchHtml !== "" && !rowName.truncated
+                text: row.searchHtml
+                color: row.restrictedFolder ? Ui.tint("red", 0.9)
+                  : row.brokenLink ? Ui.tint("red", 0.72) : Ui.solid("foreground_0")
+                font.family: Ui.fontFamily
+                font.pixelSize: row.paneFont
+                font.italic: row.entry.isSymlink === true
+                horizontalAlignment: Text.AlignLeft
+                verticalAlignment: Text.AlignVCenter
+                wrapMode: Text.NoWrap
+                clip: true
+                textFormat: Text.RichText
+              }
+              TextInput {
+                id: rowRename
+                objectName: "fileManagerRowRename"
+                anchors.fill: parent
+                visible: row.renaming
+                text: root.renameDraft
+                color: Ui.solid("foreground_0")
+                selectionColor: Ui.tint("accent", 0.45)
+                selectedTextColor: Ui.solid("foreground_0")
+                font.family: Ui.fontFamily
+                font.pixelSize: row.paneFont
+                enabled: !root.renameBusy
+                selectByMouse: true
+                clip: true
+                onTextEdited: root.renameDraft = text
+                onAccepted: root._commitRename()
+                // Consume Return so the listing does not open the selected
+                // row after the editor has already committed or cancelled.
+                Keys.onPressed: (event) => {
+                  if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
+                  event.accepted = true
+                  root._commitRename()
+                }
+                Keys.onEscapePressed: root._cancelRename()
+                onVisibleChanged: if (visible && row.viewCurrent) {
+                  root._selectRenameBase(rowRename)
+                  Qt.callLater(function() {
+                    if (rowRename.visible && row.viewCurrent) root._selectRenameBase(rowRename)
+                  })
+                }
+                onEnabledChanged: if (enabled && visible && row.viewCurrent)
+                  Qt.callLater(rowRename.forceActiveFocus)
+              }
+              // One TextInput carries one ink, so the illegal base is painted
+              // over it as rich text while the extension keeps the normal
+              // colour. The overlay fades in and out with the motion policy
+              // and takes no input.
+              Text {
+                objectName: "fileManagerRowRenameInvalid"
+                anchors.fill: parent
+                visible: opacity > 0
+                opacity: root.renameIllegal && row.renaming ? 1 : 0
+                Behavior on opacity {
+                  enabled: MotionPolicy.enabled
+                  NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+                }
+                text: root._renameHighlightHtml()
+                textFormat: Text.RichText
+                font.family: Ui.fontFamily
+                font.pixelSize: row.paneFont
+                horizontalAlignment: Text.AlignLeft
+                verticalAlignment: Text.AlignVCenter
+                wrapMode: Text.NoWrap
+                clip: true
+              }
+            }
+            Item {
+              width: parent.width
+              height: subName.implicitHeight
+              visible: row.searchMode
+                && root.renamingPath !== String(row.entry.path ?? "")
+              Text {
+                id: subName
+                anchors.fill: parent
+                // Kept laid out under the highlight so `truncated` stays a
+                // real measurement of the elided plain label.
+                opacity: row.pathHighlighted ? 0 : 1
+                text: row.searchMode ? Model.parentPath(row.entry.path) : ""
+                color: Ui.tint("foreground_1", 0.48)
+                font.family: Ui.fontFamily
+                font.pixelSize: Ui.fontXs
+                elide: Text.ElideMiddle
+                textFormat: Text.PlainText
+              }
+              // Rich text cannot be middle-elided, so the highlight only takes
+              // over while the path fits; a longer path keeps the plain label.
+              Text {
+                objectName: "fileManagerSearchPathMatch"
+                anchors.fill: parent
+                visible: row.pathHighlighted
+                text: row.searchPathHtml
+                color: Ui.tint("foreground_1", 0.48)
+                font.family: Ui.fontFamily
+                font.pixelSize: Ui.fontXs
+                horizontalAlignment: Text.AlignLeft
+                verticalAlignment: Text.AlignVCenter
+                wrapMode: Text.NoWrap
+                clip: true
+                textFormat: Text.RichText
+              }
+            }
+          }
+          Repeater {
+            model: root.visibleDetailColumns
+            delegate: Text {
+              required property var modelData
+              // A column with no fact for this entry still keeps its cell. A
+              // missing fact is a dimmed centered dash; one the entry's kind
+              // does not carry, such as a folder's size, stays blank.
+              readonly property string cellText: root._detailColumnText(row.entry, modelData.key)
+              readonly property string cellDisplay:
+                root._detailColumnDisplay(row.entry, modelData.key)
+              readonly property bool missingFact: cellDisplay === "-"
+              // The width is the live column geometry: every cell elides
+              // inside it instead of bleeding over the next column.
+              width: root._detailColumnWidth(modelData.key)
+              anchors.verticalCenter: parent?.verticalCenter
+              text: cellDisplay
+              color: missingFact ? Ui.tint("foreground_1", 0.34)
+                : Ui.tint("foreground_1", 0.68)
+              font.family: Ui.fontFamily
+              font.pixelSize: row.paneFont
+              horizontalAlignment: cellText === "" ? Text.AlignHCenter
+                : modelData.alignRight ? Text.AlignRight : Text.AlignLeft
+              rightPadding: cellText !== "" && modelData.alignRight ? 7 : 0
+              elide: cellText === "" ? Text.ElideNone
+                : modelData.alignRight ? Text.ElideRight
+                : modelData.key === "type" ? Text.ElideMiddle : Text.ElideRight
+              clip: true
+              wrapMode: Text.NoWrap
+              textFormat: Text.PlainText
+            }
+          }
+        }
+        // A contiguous selection is one outline, not one box per row: the
+        // shared horizontal edges are omitted inside a run and painted only
+        // at the run's first and last row.
+        readonly property bool runAbove: row.picked && row.index > 0
+          && (row.splitPane
+            ? root._splitSelectedLookup[root._rowIdentity(row.paneRows[row.index - 1])] === true
+            : root._selectedLookup[root._rowIdentity(row.paneRows[row.index - 1])] === true)
+        readonly property bool runBelow: row.picked
+          && row.index + 1 < row.paneRows.length
+          && (row.splitPane
+            ? root._splitSelectedLookup[root._rowIdentity(row.paneRows[row.index + 1])] === true
+            : root._selectedLookup[root._rowIdentity(row.paneRows[row.index + 1])] === true)
+        readonly property bool isolatedSelection: row.picked
+          && !row.runAbove && !row.runBelow
+        Rectangle {
+          visible: row.picked && !row.isolatedSelection
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.top: parent.top
+          height: 1
+          color: Ui.tint("accent", 0.5)
+          opacity: row.runAbove ? 0 : 1
+        }
+        Rectangle {
+          visible: row.picked && !row.isolatedSelection
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.bottom: parent.bottom
+          height: 1
+          color: Ui.tint("accent", 0.5)
+          opacity: row.runBelow ? 0 : 1
+        }
+        Rectangle {
+          visible: row.picked && !row.isolatedSelection
+          anchors.left: parent.left
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          width: 1
+          color: Ui.tint("accent", 0.5)
+        }
+        Rectangle {
+          visible: row.picked && !row.isolatedSelection
+          anchors.right: parent.right
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          width: 1
+          color: Ui.tint("accent", 0.5)
+        }
+        Rectangle {
+          visible: row.isolatedSelection
+          anchors.fill: parent
+          radius: RoundingPolicy.radius
+          color: "transparent"
+          border.width: 1
+          border.color: Ui.tint("accent", 0.5)
+        }
+        MouseArea {
+          id: rowHover
+          anchors.fill: parent
+          enabled: !root.modalActive && row.entry.pending !== true
+          hoverEnabled: !root.modalActive
+          acceptedButtons: row.splitPane
+            ? Qt.LeftButton | Qt.MiddleButton : Qt.RightButton
+          cursorShape: row.splitPane ? Qt.PointingHandCursor : Qt.ArrowCursor
+          onEntered: if (!row.splitPane) root._hoverPathIndex = row.index
+          onExited: {
+            if (!row.splitPane && root._hoverPathIndex === row.index)
+              root._hoverPathIndex = -1
+          }
+          onClicked: (mouse) => {
+            if (row.splitPane) {
+              if (mouse.button === Qt.MiddleButton) {
+                if (row.entry.isDir === true)
+                  root._openInNewTab(row.entry.path, false)
+                return
+              }
+              if (mouse.button === Qt.LeftButton)
+                root._selectSplitRow(row.entry.path)
+              return
+            }
+            if (mouse.button === Qt.RightButton) {
+              root._focusPane("main")
+              root._openRowMenu(row.entry, mapToItem(content, mouse.x, mouse.y))
+            }
+          }
+          onDoubleClicked: (mouse) => {
+            if (root._dismissClickPending) {
+              root._dismissClickPending = false
+              return
+            }
+            if (row.splitPane && mouse.button === Qt.LeftButton)
+              root._activateSplitRow(row.entry)
+          }
+        }
+      }
+
+      component GridCell: Item {
+        id: cell
+        required property int index
+        property bool splitPane: false
+        readonly property bool viewCurrent: cell.splitPane
+          ? root.splitViewMode === "icons" : root.mainViewMode === "icons"
+        property bool pooled: false
+        GridView.onPooled: cell.pooled = true
+        GridView.onReused: cell.pooled = false
+        readonly property GridView viewport: GridView.view
+        readonly property bool inViewport: root._inViewport(cell, cell.viewport)
+        readonly property var paneRows: cell.splitPane ? root._splitViewModelRows : root._viewModelRows
+        readonly property var entry: cell.paneRows[index] ?? { name: "", path: "" }
+        readonly property real outputOpacity: root._outputInkOpacity(cell.entry)
+        readonly property real inkOpacity: cell.entry.hidden === true ? 1 : cell.outputOpacity
+        readonly property bool renaming: !cell.splitPane && cell.index >= 0
+          && root.renamingPath !== ""
+          && root.renamingPath === String(cell.entry.path ?? "")
+        readonly property bool picked: cell.splitPane
+          ? root._splitSelectedLookup[root._rowIdentity(cell.entry)] === true
+          : root._selectedLookup[root._rowIdentity(cell.entry)] === true
+        readonly property bool cutPending:
+          root._cutLookup[root._rowIdentity(cell.entry)] === true
+        readonly property bool dropTarget: root._dragActive
+          && root._dragDropFolderPane === (cell.splitPane ? "split" : "main")
+          && root._dragDropFolder === String(cell.entry.path ?? "")
+        opacity: cell.cutPending ? 0.5 : 1
+        Behavior on opacity {
+          enabled: MotionPolicy.enabled
+          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+        }
+        readonly property bool brokenLink: cell.entry.broken === true
+        readonly property bool restrictedFolder: root._restrictedFolder(cell.entry, cell.splitPane)
+        readonly property bool hiddenName: String(cell.entry.name).startsWith(".")
+        readonly property bool searchResults: cell.splitPane
+          ? root.splitSearchOpen : root.searchOpen
+        readonly property string searchHtml: root._searchMatchHtml(cell.entry.name,
+          cell.splitPane ? root.splitSearchQuery : root.searchQuery)
+        readonly property int paneFont: cell.splitPane ? root.splitViewFont : root.viewFont
+        readonly property int paneZoom: cell.splitPane ? root.splitZoom : root.zoom
+        readonly property int labelLineHeight:
+          Math.ceil(Math.max(10, Ui.fontS + cell.paneZoom) * 1.35)
+        readonly property real artSize: Math.max(40,
+          Math.min(96, 58 + cell.paneZoom * 8))
+        width: cell.splitPane ? root.splitCellWidth : root.cellWidth
+        height: cell.splitPane ? root.splitCellHeight : root.cellHeight
+        Rectangle {
+          id: cellBody
+          objectName: "fileManagerGridCellBody"
+          anchors.fill: parent
+          anchors.margins: 3
+          radius: RoundingPolicy.radius
+          color: cell.dropTarget ? Ui.tint("accent", 0.22)
+            : cell.picked ? Ui.tint("accent", 0.16)
+            : cellHover.containsMouse ? Ui.tint("accent", 0.07) : "transparent"
+          border.width: cell.dropTarget ? 1 : cell.picked ? 1 : 0
+          border.color: cell.dropTarget ? Ui.tint("accent", 0.8)
+            : Ui.tint("accent", 0.5)
+          Column {
+            anchors.top: parent.top
+            // The selection fill fills the whole cell, so the preview needs
+            // its own inset or the top edge crowds the image.
+            anchors.topMargin: Ui.s
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: 6
+            opacity: cell.hiddenName ? 0.7 : 1
+            Rectangle {
+              id: gridArt
+              objectName: "fileManagerGridArt"
+              width: cell.artSize
+              height: cell.artSize
+              anchors.horizontalCenter: parent.horizontalCenter
+              radius: RoundingPolicy.radius
+              // An unreadable folder tints its artwork tile with a 70/30
+              // background/red mix instead of washing the whole cell red.
+              color: gridThumbnail.hasThumbnail ? "transparent"
+                : cell.restrictedFolder ? Ui.mix("background_2", "red", 0.3)
+                : Ui.solid("background_2")
+              clip: true
+              Loader {
+                anchors.fill: parent
+                opacity: (1 - cell.outputOpacity) / (1 - root._stagedInkOpacity)
+                active: opacity > 0 && !cell.pooled
+                sourceComponent: Canvas {
+                  id: checkerboard
+                  objectName: "fileManagerGridCheckerboard"
+                  readonly property color ink: Ui.tint("foreground_1", 0.18)
+                  readonly property real corner: gridArt.radius
+                  onInkChanged: requestPaint()
+                  onCornerChanged: requestPaint()
+                  onWidthChanged: requestPaint()
+                  onHeightChanged: requestPaint()
+
+                  onPaint: {
+                    const ctx = checkerboard.getContext("2d")
+                    const square = 8
+                    const radius = Math.min(checkerboard.corner, width / 2, height / 2)
+                    ctx.clearRect(0, 0, width, height)
+                    ctx.save()
+                    ctx.beginPath()
+                    ctx.moveTo(radius, 0)
+                    ctx.arcTo(width, 0, width, height, radius)
+                    ctx.arcTo(width, height, 0, height, radius)
+                    ctx.arcTo(0, height, 0, 0, radius)
+                    ctx.arcTo(0, 0, width, 0, radius)
+                    ctx.closePath()
+                    ctx.clip()
+                    ctx.fillStyle = checkerboard.ink
+                    for (let y = 0; y < height; y += square) {
+                      const start = y % (square * 2) === 0 ? 0 : square
+                      for (let x = start; x < width; x += square * 2)
+                        ctx.fillRect(x, y, square, square)
+                    }
+                    ctx.restore()
+                  }
+                }
+              }
+              FileManagerThumbnail {
+                id: gridThumbnail
+                objectName: "fileManagerGridThumbnail"
+                anchors.fill: parent
+                entry: cell.entry
+                opacity: cell.inkOpacity
+                active: cell.visible && !cell.pooled
+                viewMode: "icons"
+                paused: root.settingsOpen || root.thumbnailCacheBusy
+                priority: cell.inViewport ? 1 : 0
+                zoom: cell.paneZoom
+                edge: Math.ceil(cell.artSize * 2)
+                // Icons keep the source's proportions inside the fixed square
+                // tile. Cropping distorted every non-square image and video;
+                // the cell, selection bounds and label slot are unchanged.
+                fillMode: Image.PreserveAspectFit
+              }
+              Icon {
+                anchors.centerIn: parent
+                visible: gridThumbnail.showPlaceholder
+                opacity: cell.inkOpacity
+                objectName: "fileManagerGridIcon"
+                // The entry tile stays the same size; the glyph gets a
+                // little more of it so folders and file types read at a
+                // glance without making the grid denser.
+                size: Math.round(cell.artSize * 0.58)
+                name: root._iconOf(cell.entry)
+                colorKey: root._iconColorKey(cell.entry)
+                asynchronous: false
+              }
+            }
+            // The label keeps its fixed three-line slot while the editor is
+            // up, so the name does not move when rename opens. A long name
+            // wraps, then elides on the third line instead of growing the
+            // cell or pushing the next grid row around.
+            Item {
+              objectName: "fileManagerGridLabelSlot"
+              width: cell.width - 20
+              height: cell.labelLineHeight * 3
+              anchors.horizontalCenter: parent.horizontalCenter
+              Text {
+                id: gridLabel
+                objectName: "fileManagerGridLabel"
+                anchors.fill: parent
+                opacity: cell.renaming ? 0
+                  : gridLabelSearch.visible ? 0 : cell.inkOpacity
+                text: cell.entry.name
+                color: cell.brokenLink ? Ui.tint("red", 0.72) : Ui.solid("foreground_0")
+                font.family: Ui.fontFamily
+                font.pixelSize: Math.max(10, Ui.fontS + cell.paneZoom)
+                font.italic: cell.entry.isSymlink === true
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignTop
+                elide: Text.ElideRight
+                maximumLineCount: 3
+                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                textFormat: Text.PlainText
+              }
+              // Same trade as the rows: only a label that fits inside the
+              // fixed three-line slot can use rich text, because Qt does not
+              // elide it. A longer label keeps the plain wrapped slot.
+              Text {
+                id: gridLabelSearch
+                objectName: "fileManagerSearchMatch"
+                anchors.fill: parent
+                visible: cell.searchResults && !cell.renaming
+                  && cell.searchHtml !== "" && !gridLabel.truncated
+                text: cell.searchHtml
+                color: cell.brokenLink ? Ui.tint("red", 0.72) : Ui.solid("foreground_0")
+                font.family: Ui.fontFamily
+                font.pixelSize: Math.max(10, Ui.fontS + cell.paneZoom)
+                font.italic: cell.entry.isSymlink === true
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignTop
+                maximumLineCount: 3
+                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                clip: true
+                textFormat: Text.RichText
+              }
+              TextInput {
+                id: cellRename
+                objectName: "fileManagerGridRename"
+                anchors.fill: parent
+                visible: cell.renaming
+                text: root.renameDraft
+                color: Ui.solid("foreground_0")
+                selectionColor: Ui.tint("accent", 0.45)
+                selectedTextColor: Ui.solid("foreground_0")
+                font.family: Ui.fontFamily
+                font.pixelSize: Math.max(10, Ui.fontS + cell.paneZoom)
+                horizontalAlignment: TextInput.AlignHCenter
+                enabled: !root.renameBusy
+                selectByMouse: true
+                clip: true
+                onTextEdited: root.renameDraft = text
+                onAccepted: root._commitRename()
+                // Consume Return so the listing does not open the selected
+                // row after the editor has already committed or cancelled.
+                Keys.onPressed: (event) => {
+                  if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
+                  event.accepted = true
+                  root._commitRename()
+                }
+                Keys.onEscapePressed: root._cancelRename()
+                onVisibleChanged: if (visible && cell.viewCurrent) {
+                  root._selectRenameBase(cellRename)
+                  Qt.callLater(function() {
+                    if (cellRename.visible && cell.viewCurrent) root._selectRenameBase(cellRename)
+                  })
+                }
+                onEnabledChanged: if (enabled && visible && cell.viewCurrent)
+                  Qt.callLater(cellRename.forceActiveFocus)
+              }
+              // The red base sits over the editor; the extension stays in the
+              // normal ink. Opacity is the fade, and the Text ignores input.
+              Text {
+                objectName: "fileManagerGridRenameInvalid"
+                anchors.fill: parent
+                visible: opacity > 0
+                opacity: root.renameIllegal && cell.renaming ? 1 : 0
+                Behavior on opacity {
+                  enabled: MotionPolicy.enabled
+                  NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+                }
+                text: root._renameHighlightHtml()
+                textFormat: Text.RichText
+                font.family: Ui.fontFamily
+                font.pixelSize: Math.max(10, Ui.fontS + cell.paneZoom)
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                wrapMode: Text.NoWrap
+                clip: true
+              }
+            }
+          }
+        }
+        MouseArea {
+          id: cellHover
+          anchors.fill: parent
+          enabled: !root.modalActive && cell.entry.pending !== true
+          hoverEnabled: !root.modalActive
+          acceptedButtons: cell.splitPane
+            ? Qt.LeftButton | Qt.MiddleButton : Qt.RightButton
+          cursorShape: cell.splitPane ? Qt.PointingHandCursor : Qt.ArrowCursor
+          onEntered: if (!cell.splitPane) root._hoverPathIndex = cell.index
+          onExited: if (!cell.splitPane && root._hoverPathIndex === cell.index)
+            root._hoverPathIndex = -1
+          onClicked: (mouse) => {
+            if (cell.splitPane) {
+              if (mouse.button === Qt.MiddleButton) {
+                if (cell.entry.isDir === true)
+                  root._openInNewTab(cell.entry.path, false)
+                return
+              }
+              if (mouse.button === Qt.LeftButton)
+                root._selectSplitRow(cell.entry.path)
+              return
+            }
+            if (mouse.button === Qt.RightButton) {
+              root._focusPane("main")
+              root._openRowMenu(cell.entry, mapToItem(content, mouse.x, mouse.y))
+            }
+          }
+          onDoubleClicked: (mouse) => {
+            if (root._dismissClickPending) {
+              root._dismissClickPending = false
+              return
+            }
+            if (cell.splitPane && mouse.button === Qt.LeftButton)
+              root._activateSplitRow(cell.entry)
+          }
+        }
+      }
+
+      // A conventional list row: a small icon beside the name. This is what
+      // Windows Explorer calls List and Dolphin calls Compact — the details
+      // columns belong to the details view, not to a headerless table.
+      component CompactRow: Rectangle {
+        id: compact
+        objectName: "fileManagerCompactRow"
+        required property int index
+        property bool splitPane: false
+        readonly property bool viewCurrent: compact.splitPane
+          ? root.splitViewMode === "list" : root.mainViewMode === "list"
+        property bool pooled: false
+        GridView.onPooled: compact.pooled = true
+        GridView.onReused: compact.pooled = false
+        readonly property GridView viewport: GridView.view
+        readonly property var paneRows: compact.splitPane
+          ? root._splitViewModelRows : root._viewModelRows
+        readonly property var entry: compact.paneRows[index] ?? { name: "", path: "" }
+        readonly property bool renaming: !compact.splitPane && compact.index >= 0
+          && root.renamingPath !== ""
+          && root.renamingPath === String(compact.entry.path ?? "")
+        readonly property bool picked: compact.splitPane
+          ? root._splitSelectedLookup[root._rowIdentity(compact.entry)] === true
+          : root._selectedLookup[root._rowIdentity(compact.entry)] === true
+        readonly property bool cutPending:
+          root._cutLookup[root._rowIdentity(compact.entry)] === true
+        readonly property bool dropTarget: root._dragActive
+          && root._dragDropFolderPane === (compact.splitPane ? "split" : "main")
+          && root._dragDropFolder === String(compact.entry.path ?? "")
+        opacity: compact.cutPending ? 0.5 : 1
+        Behavior on opacity {
+          enabled: MotionPolicy.enabled
+          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+        }
+        readonly property bool brokenLink: compact.entry.broken === true
+        readonly property bool restrictedFolder: root._restrictedFolder(compact.entry, compact.splitPane)
+        readonly property bool hiddenName: String(compact.entry.name).startsWith(".")
+        readonly property bool searchResults: compact.splitPane
+          ? root.splitSearchOpen : root.searchOpen
+        readonly property string searchHtml: root._searchMatchHtml(compact.entry.name,
+          compact.splitPane ? root.splitSearchQuery : root.searchQuery)
+        readonly property int paneFont: compact.splitPane ? root.splitViewFont : root.viewFont
+        readonly property int paneIconSize: compact.splitPane ? root.splitRowIconSize : root.rowIconSize
+        width: compact.splitPane ? root.splitListColumnWidth : root.listColumnWidth
+        height: compact.splitPane ? root.splitRowHeight : root.rowHeight
+        color: "transparent"
+        Rectangle {
+          id: compactBody
+          anchors.fill: parent
+          anchors.margins: 2
+          radius: RoundingPolicy.radius
+          color: compact.dropTarget ? Ui.tint("accent", 0.22)
+            : compact.picked ? Ui.tint("accent", 0.16)
+            : compactHover.containsMouse ? Ui.tint("accent", 0.07) : "transparent"
+          border.width: compact.dropTarget ? 1 : compact.picked ? 1 : 0
+          border.color: compact.dropTarget ? Ui.tint("accent", 0.8)
+            : Ui.tint("accent", 0.5)
+          Row {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: Ui.s
+            anchors.rightMargin: Ui.s
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Ui.s
+            opacity: compact.hiddenName ? 0.7 : 1
+            RowArtwork {
+              anchors.verticalCenter: parent.verticalCenter
+              iconSize: compact.paneIconSize
+              entry: compact.entry
+              restricted: compact.restrictedFolder
+              zoom: compact.splitPane ? root.splitZoom : root.zoom
+              thumbnailsActive: compact.visible && compact.index >= 0 && !compact.pooled
+                && root._inViewport(compact, compact.viewport)
+              viewMode: "list"
+            }
+            Column {
+              width: Math.max(0, parent.width - compact.paneIconSize - Ui.s)
+              anchors.verticalCenter: parent.verticalCenter
+              spacing: 0
+              // Same slot as the label so the name does not shift when the
+              // editor takes over.
+              Item {
+                width: parent.width
+                height: compactName.implicitHeight
+                Text {
+                  id: compactName
+                  anchors.fill: parent
+                  opacity: compact.renaming ? 0
+                    : compactNameSearch.visible ? 0 : root._entryInkOpacity(compact.entry)
+                  text: compact.entry.name
+                  color: compact.restrictedFolder ? Ui.tint("red", 0.9)
+                    : compact.brokenLink ? Ui.tint("red", 0.72) : Ui.solid("foreground_0")
+                  font.family: Ui.fontFamily
+                  font.pixelSize: compact.paneFont
+                  font.italic: compact.entry.isSymlink === true
+                  elide: Text.ElideMiddle
+                  textFormat: Text.PlainText
+                }
+                Text {
+                  id: compactNameSearch
+                  objectName: "fileManagerSearchMatch"
+                  anchors.fill: parent
+                  visible: compact.searchResults && !compact.renaming
+                    && compact.searchHtml !== "" && !compactName.truncated
+                  text: compact.searchHtml
+                  color: compact.restrictedFolder ? Ui.tint("red", 0.9)
+                    : compact.brokenLink ? Ui.tint("red", 0.72) : Ui.solid("foreground_0")
+                  font.family: Ui.fontFamily
+                  font.pixelSize: compact.paneFont
+                  font.italic: compact.entry.isSymlink === true
+                  horizontalAlignment: Text.AlignLeft
+                  verticalAlignment: Text.AlignVCenter
+                  wrapMode: Text.NoWrap
+                  clip: true
+                  textFormat: Text.RichText
+                }
+                TextInput {
+                  id: compactRename
+                  objectName: "fileManagerListRename"
+                  anchors.fill: parent
+                  visible: compact.renaming
+                  text: root.renameDraft
+                  color: Ui.solid("foreground_0")
+                  selectionColor: Ui.tint("accent", 0.45)
+                  selectedTextColor: Ui.solid("foreground_0")
+                  font.family: Ui.fontFamily
+                  font.pixelSize: compact.paneFont
+                  enabled: !root.renameBusy
+                  selectByMouse: true
+                  clip: true
+                  onTextEdited: root.renameDraft = text
+                  onAccepted: root._commitRename()
+                  // Consume Return so the listing does not open the selected
+                  // row after the editor has already committed or cancelled.
+                  Keys.onPressed: (event) => {
+                    if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
+                    event.accepted = true
+                    root._commitRename()
+                  }
+                  Keys.onEscapePressed: root._cancelRename()
+                  onVisibleChanged: if (visible && compact.viewCurrent) {
+                    root._selectRenameBase(compactRename)
+                    Qt.callLater(function() {
+                      if (compactRename.visible && compact.viewCurrent) root._selectRenameBase(compactRename)
+                    })
+                  }
+                  onEnabledChanged: if (enabled && visible && compact.viewCurrent)
+                    Qt.callLater(compactRename.forceActiveFocus)
+                }
+                // Same overlay as the other two editors: only the base turns
+                // red, and the change eases in instead of snapping.
+                Text {
+                  objectName: "fileManagerListRenameInvalid"
+                  anchors.fill: parent
+                  visible: opacity > 0
+                  opacity: root.renameIllegal && compact.renaming ? 1 : 0
+                  Behavior on opacity {
+                    enabled: MotionPolicy.enabled
+                    NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+                  }
+                  text: root._renameHighlightHtml()
+                  textFormat: Text.RichText
+                  font.family: Ui.fontFamily
+                  font.pixelSize: compact.paneFont
+                  horizontalAlignment: Text.AlignLeft
+                  verticalAlignment: Text.AlignVCenter
+                  wrapMode: Text.NoWrap
+                  clip: true
+                }
+              }
+              Text {
+                width: parent.width
+                visible: compact.searchResults
+                  && root.renamingPath !== String(compact.entry.path ?? "")
+                text: compact.searchResults ? Model.parentPath(compact.entry.path) : ""
+                color: Ui.tint("foreground_1", 0.48)
+                font.family: Ui.fontFamily
+                font.pixelSize: Ui.fontXs
+                elide: Text.ElideMiddle
+                textFormat: Text.PlainText
+              }
+            }
+          }
+        }
+        MouseArea {
+          id: compactHover
+          anchors.fill: parent
+          enabled: !root.modalActive && compact.entry.pending !== true
+          hoverEnabled: !root.modalActive
+          acceptedButtons: compact.splitPane
+            ? Qt.LeftButton | Qt.MiddleButton : Qt.RightButton
+          cursorShape: compact.splitPane ? Qt.PointingHandCursor : Qt.ArrowCursor
+          onClicked: (mouse) => {
+            if (compact.splitPane) {
+              if (mouse.button === Qt.MiddleButton) {
+                if (compact.entry.isDir === true)
+                  root._openInNewTab(compact.entry.path, false)
+                return
+              }
+              if (mouse.button === Qt.LeftButton)
+                root._selectSplitRow(compact.entry.path)
+              return
+            }
+            if (mouse.button === Qt.RightButton) {
+              root._focusPane("main")
+              root._openRowMenu(compact.entry, mapToItem(content, mouse.x, mouse.y))
+            }
+          }
+          onDoubleClicked: (mouse) => {
+            if (root._dismissClickPending) {
+              root._dismissClickPending = false
+              return
+            }
+            if (compact.splitPane && mouse.button === Qt.LeftButton)
+              root._activateSplitRow(compact.entry)
+          }
+        }
+      }
+
+      // The breadcrumb strip. Each pane renders it twice: once visibly and
+      // once hidden with the full list, purely to measure what the path needs
+      // at the live font. Collapsing on that width (rather than on a segment
+      // count) is what keeps a path that fits from being shortened.
+      component BreadcrumbStrip: Row {
+        id: strip
+        property var items: []
+        property string pane: "main"
+        height: 24
+        spacing: 2
+        Repeater {
+          model: strip.items
+          delegate: Row {
+            required property int index
+            required property var modelData
+            height: strip.height
+            spacing: 2
+            Icon {
+              visible: index > 0
+              anchors.verticalCenter: parent.verticalCenter
+              size: 11
+              name: "chevron-right"
+              colorKey: "foreground_1"
+            }
+            Crumb {
+              anchors.verticalCenter: parent.verticalCenter
+              label: modelData.label
+              path: modelData.path
+              ellipsis: modelData.ellipsis === true
+              current: index === strip.items.length - 1
+              onActivated: {
+                if (modelData.ellipsis === true || modelData.path === "")
+                  strip.pane === "split" ? root._openPathEditor("split")
+                    : root._openPathEditor()
+                else if (strip.pane === "split")
+                  root._loadSplitDir(modelData.path, true)
+                else
+                  root._navigate(modelData.path, true)
+              }
+              onContextMenu: (point) => root._openPathCopyMenu(modelData.path, point)
+            }
+          }
+        }
+      }
+
+      component Crumb: Rectangle {
+        id: crumb
+        property string label: ""
+        property string path: ""
+        property bool current: false
+        property bool ellipsis: false
+        signal activated()
+        signal contextMenu(point p)
+        // No fixed cap: a crumb only elides when the strip itself runs out
+        // of room, and the strip scrolls when the whole path cannot fit.
+        implicitWidth: crumbLabel.implicitWidth + 14
+        height: 24
+        radius: RoundingPolicy.radius
+        color: "transparent"
+        Text {
+          id: crumbLabel
+          anchors.centerIn: parent
+          width: implicitWidth
+          text: crumb.ellipsis ? "..." : crumb.label
+          color: crumb.current
+            ? (crumbHover.containsMouse ? Ui.solid("accent") : Ui.solid("foreground_0"))
+            : (crumbHover.containsMouse
+              ? Ui.tint("foreground_1", 1.0) : Ui.tint("foreground_1", 0.7))
+          font.family: Ui.fontFamily
+          font.pixelSize: Ui.fontS
+          font.bold: crumb.current
+          elide: Text.ElideRight
+          horizontalAlignment: Text.AlignHCenter
+          textFormat: Text.PlainText
+          Behavior on color {
+            enabled: MotionPolicy.enabled
+            ColorAnim {}
+          }
+        }
+        MouseArea {
+          id: crumbHover
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          acceptedButtons: Qt.LeftButton | Qt.RightButton
+          onClicked: (mouse) => {
+            if (mouse.button === Qt.RightButton)
+              crumb.contextMenu(mapToItem(content, mouse.x, mouse.y))
+            else
+              crumb.activated()
+          }
+        }
+      }
+
+      component ColumnHeader: Item {
+        id: column
+        property string label: ""
+        property string key: ""
+        property int colWidth: 100
+        property bool alignRight: false
+        property bool resizable: false
+        property bool reorderable: false
+        property string pane: "main"
+        property real _dragOffset: 0
+        property real _pressSceneX: 0
+        property bool _reorderDragging: false
+        readonly property bool sorted: column.key !== ""
+          && column.key === (column.pane === "split" ? root.splitSortKey : root.prefs.sortKey)
+        readonly property bool descending: column.pane === "split"
+          ? root.splitSortDescending : root.prefs.sortDescending === true
+        width: column.colWidth
+        height: column.pane === "split" ? root.splitRowHeight : root.rowHeight
+        transform: Translate { x: column._dragOffset }
+        Behavior on x {
+          enabled: MotionPolicy.enabled && !column._reorderDragging
+          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+        }
+
+        Text {
+          anchors.left: column.alignRight ? sortGlyphSlot.right : parent.left
+          anchors.right: column.alignRight ? parent.right : sortGlyphSlot.left
+          anchors.verticalCenter: parent.verticalCenter
+          text: column.label
+          color: Ui.solid("foreground_0")
+          font.family: Ui.fontFamily
+          font.pixelSize: column.pane === "split" ? root.splitViewFont : root.viewFont
+          font.bold: column.sorted
+          horizontalAlignment: column.alignRight ? Text.AlignRight : Text.AlignLeft
+          rightPadding: column.alignRight ? 7 : 0
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+        }
+        Item {
+          id: sortGlyphSlot
+          width: column.sorted ? 20 : 0
+          anchors.right: column.alignRight ? undefined : parent.right
+          anchors.left: column.alignRight ? parent.left : undefined
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          clip: true
+          Icon {
+            anchors.centerIn: parent
+            size: 11
+            name: "chevron-right"
+            colorKey: "foreground_1"
+            rotation: column.descending ? -90 : 90
+          }
+        }
+        MouseArea {
+          anchors.fill: parent
+          acceptedButtons: Qt.LeftButton | Qt.RightButton
+          cursorShape: column._reorderDragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+          onPressed: (mouse) => {
+            column._pressSceneX = mapToItem(content, mouse.x, 0).x
+            column._dragOffset = 0
+            column._reorderDragging = false
+          }
+          onPositionChanged: (mouse) => {
+            if (!column.reorderable || !pressed || mouse.button !== Qt.LeftButton) return
+            const sceneX = mapToItem(content, mouse.x, 0).x
+            const offset = sceneX - column._pressSceneX
+            if (!column._reorderDragging && Math.abs(offset) > 6)
+              column._reorderDragging = true
+            if (column._reorderDragging) column._dragOffset = offset
+          }
+          onReleased: (mouse) => {
+            if (mouse.button === Qt.RightButton) {
+              column._dragOffset = 0
+              root._openColumnsMenu(mapToItem(content, mouse.x, mouse.y))
+              return
+            }
+            if (column._reorderDragging) {
+              const sceneX = mapToItem(content, mouse.x, 0).x
+              column._dragOffset = 0
+              column._reorderDragging = false
+              root._reorderDetailColumn(column.key, sceneX, column.pane)
+              return
+            }
+            column._dragOffset = 0
+            root._setSort(column.key, column.pane)
+          }
+          onCanceled: {
+            column._dragOffset = 0
+            column._reorderDragging = false
+          }
+        }
+        MouseArea {
+          id: columnHandle
+          visible: column.resizable
+          width: 7
+          anchors.right: parent.right
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          cursorShape: Qt.SplitHCursor
+          preventStealing: true
+          z: 2
+          onPressed: (mouse) => root._beginColumnResize(column.key,
+            mapToItem(content, mouse.x, 0).x, column.width)
+          onPositionChanged: (mouse) => {
+            if (pressed) root._moveColumnResize(mapToItem(content, mouse.x, 0).x)
+          }
+          onReleased: root._endColumnResize()
+          onCanceled: root._endColumnResize()
+        }
+        Rectangle {
+          width: 1
+          anchors.right: parent.right
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          visible: column.resizable
+          color: columnHandle.containsMouse || columnHandle.pressed
+            ? Ui.solid("accent") : Ui.tint("foreground_1", 0.16)
+        }
+      }
+
+      // ------------------------------------------------------------- header
+      Rectangle {
+        id: header
+        objectName: "fileManagerHeader"
+
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: 48
+        color: Ui.solid("background_1")
+
+        Rectangle {
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.bottom: parent.bottom
+          height: 1
+          color: Ui.tint("foreground_1", 0.12)
+        }
+        MouseArea {
+          anchors.fill: parent
+          onClicked: root._focusView()
+        }
+
+        Row {
+          id: toolbarLeftRow
+          anchors.left: parent.left
+          anchors.leftMargin: Ui.m
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: 2
+          ToolbarButton {
+            iconName: "chevron-left"
+            tip: root.splitFocused ? "Back in split pane" : "Back"
+            usable: root.splitFocused
+              ? root._splitBack.length > 0 : root._back.length > 0
+            onClicked: root._goBack()
+          }
+          ToolbarButton {
+            iconName: "chevron-right"
+            tip: root.splitFocused ? "Forward in split pane" : "Forward"
+            usable: root.splitFocused
+              ? root._splitForward.length > 0 : root._forward.length > 0
+            onClicked: root._goForward()
+          }
+          ToolbarSeparator {}
+          ToolbarButton {
+            iconName: "arrow"
+            tip: root.splitFocused ? "Up in split pane" : "Up one folder"
+            usable: root.splitFocused
+              ? root.splitDir !== "" && root._parentLocation(root.splitDir) !== ""
+                && root._parentLocation(root.splitDir) !== root.splitDir
+              : root.dir !== "" && root._parentLocation(root.dir) !== ""
+                && root._parentLocation(root.dir) !== root.dir
+            onClicked: root._goUp()
+          }
+          ToolbarButton {
+            iconName: "home"
+            tip: root.splitFocused ? "Home in split pane" : "Home"
+            usable: root.splitFocused
+              ? root.splitDir !== Paths.home : root.dir !== Paths.home
+            onClicked: root._goHome()
+          }
+        }
+
+        Item {
+          id: pathsArea
+
+          // The left cluster owns the space it needs; the path field starts
+          // one gap after it. A fixed offset broke as soon as a separator and
+          // four buttons outgrew it, which is what put the path field under
+          // the Home button's edge.
+          anchors.left: toolbarLeftRow.right
+          anchors.leftMargin: Ui.m
+          anchors.right: controls.left
+          anchors.rightMargin: Ui.m
+          anchors.verticalCenter: parent.verticalCenter
+          height: 30
+
+        Rectangle {
+          id: pathBar
+          objectName: "fileManagerPathBar"
+
+          anchors.left: parent.left
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          // One shared reveal drives both fields: the single field shrinks
+          // while the right field grows from the same live edge, so the
+          // transformation has no one-frame jump between the two layouts.
+          width: Math.max(0, parent.width
+            - root.splitReveal * (parent.width + 8) / 2)
+          radius: RoundingPolicy.radius
+          color: Ui.solid("background_0")
+          // The search field slides in from the right; the bar owns the clip
+          // so no frame of that travel spills into the neighbouring pane.
+          clip: true
+          border.width: 1
+          border.color: root.searchOpen || pathBarHoverAny.hovered
+            || (root.pathEditing && root.pathPane === "main")
+            ? Ui.tint("accent", 0.5) : Ui.tint("foreground_1", 0.18)
+          Behavior on border.color {
+            enabled: MotionPolicy.enabled
+            ColorAnim {}
+          }
+          Item {
+            id: pathModeIcon
+            visible: root.pathModeReveal > 0.001
+            anchors.left: parent.left
+            anchors.leftMargin: Ui.s
+            anchors.verticalCenter: parent.verticalCenter
+            width: 15 * root.pathModeReveal
+            height: 15
+            clip: true
+            Icon {
+              objectName: "fileManagerPathNetworkIcon"
+              anchors.left: parent.left
+              anchors.verticalCenter: parent.verticalCenter
+              size: 15
+              name: root.trashOpen ? "trash" : root._remotePathIcon(root.dir)
+              colorKey: root.trashOpen ? "accent" : "foreground_1"
+              opacity: root.pathModeReveal
+            }
+          }
+          HoverHandler { id: pathBarHoverAny }
+          MouseArea {
+            id: pathBarHover
+            anchors.fill: parent
+            enabled: !(root.pathEditing && root.pathPane === "main") && !root.searchOpen
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: (mouse) => {
+              if (mouse.button === Qt.RightButton) {
+                root._openPathCopyMenu(root.dir, mapToItem(content, mouse.x, mouse.y))
+                return
+              }
+              root._openPathEditor()
+            }
+          }
+          Flickable {
+            id: crumbFlick
+            visible: !(root.pathEditing && root.pathPane === "main")
+              && !(root.searchOpen && root.searchReveal >= 0.999)
+            opacity: 1 - root.searchReveal
+            transform: Translate { x: -8 * root.searchReveal }
+            anchors.left: parent.left
+            anchors.leftMargin: Ui.s + 17 * root.pathModeReveal
+            anchors.right: pathSearchButton.left
+            anchors.rightMargin: 2
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            contentWidth: crumbRow.implicitWidth
+            contentHeight: height
+            clip: true
+            interactive: false
+            boundsBehavior: Flickable.StopAtBounds
+            onContentWidthChanged: crumbFlick.contentX = Math.max(0, contentWidth - width)
+            onWidthChanged: {
+              root._pathBarWidth = width
+              crumbFlick.contentX = Math.max(0, contentWidth - width)
+            }
+            Component.onCompleted: root._pathBarWidth = width
+            BreadcrumbStrip {
+              id: crumbRow
+              objectName: "fileManagerCrumbRow"
+              height: crumbFlick.height
+              items: root.breadcrumbs
+            }
+            // Never shown: measures the full path so the field only collapses
+            // when the real width cannot hold it. Disabled so its invisible
+            // crumbs cannot take hover or clicks.
+            BreadcrumbStrip {
+              id: crumbMeasure
+              width: 1
+              height: 1
+              opacity: 0
+              enabled: false
+              items: root._fullBreadcrumbs
+              onImplicitWidthChanged: root._pathBarFullWidth = implicitWidth
+            }
+          }
+          InputField {
+            id: pathField
+            visible: root.pathEditing && root.pathPane === "main"
+            anchors.fill: parent
+            anchors.margins: 1
+            anchors.rightMargin: 30
+            placeholder: "Type a path or network address"
+            leadingIcon: root._isRemoteUri(root.pathDraft) ? "file-network" : "file-folder"
+            fieldColor: Ui.solid("background_0")
+            focusColor: "transparent"
+            showBorder: false
+            pathSegmentKeys: true
+            fontSize: Ui.fontS
+            clearable: false
+            value: root.pathDraft
+            onEdited: (text) => { root.pathDraft = text }
+            onAccepted: root._acceptPath()
+            onEscaped: root._closePathEditor()
+          }
+          InputField {
+            id: searchField
+            objectName: "fileManagerSearchField"
+            // Open makes the field present at once; close keeps it alive
+            // until the shared reveal has faded it out.
+            visible: (root.searchOpen || root.searchReveal > 0.001)
+              && !(root.pathEditing && root.pathPane === "main")
+            opacity: root.searchReveal
+            transform: Translate { x: 10 * (1 - root.searchReveal) }
+            anchors.fill: parent
+            anchors.margins: 1
+            anchors.rightMargin: 30
+            placeholder: (root.queryMode === "filter" ? "Filter in " : "Search in ")
+              + (root.dir === "/" ? "this folder" : Model.basename(root.dir))
+            inputRole: root.queryMode === "filter" ? "filter" : "search"
+            fieldColor: Ui.solid("background_0")
+            focusColor: "transparent"
+            showBorder: false
+            fontSize: Ui.fontS
+            clearable: true
+            value: root.searchQuery
+            onEdited: text => root._editQuery(text, false)
+            onAccepted: root._runSearch()
+            // Backspace in an empty search field is the way out of the mode:
+            // closing restores the listing and hands it the keyboard. With
+            // text present the key is the ordinary edit.
+            onBackspaceEmpty: root._closeSearch(true)
+            onEscaped: root._closeSearch(true)
+            forwardNavigation: true
+            onNavigationRequested: (key, modifiers) => root._searchNavKey(key, modifiers)
+            onCleared: {
+              root.searchQuery = ""
+              root._runSearch()
+            }
+          }
+          // One trailing slot carries the pane's query action. Search is the
+          // resting state; the filter glyph appears only while that pane is
+          // actually filtering, and the slot never changes width, so the field
+          // and breadcrumbs do not move when the mode switches.
+          IconButton {
+            id: pathSearchButton
+            objectName: "fileManagerPathSearchButton"
+            anchors.right: parent.right
+            anchors.rightMargin: 4
+            anchors.verticalCenter: parent.verticalCenter
+            slotSize: 24
+            iconSize: 13
+            flat: true
+            name: root.searchOpen && root.queryMode === "filter" ? "filter" : "search"
+            tipText: root.searchOpen && root.queryMode === "filter" ? "Close filter"
+              : root.searchOpen ? "Close search" : "Search this folder"
+            onClicked: {
+              root._focusPane("main")
+              root._toggleSearch(root.searchOpen && root.queryMode === "filter"
+                ? "filter" : "search")
+            }
+          }
+        }
+
+        Rectangle {
+          id: splitPathBar
+          objectName: "fileManagerSplitPathBar"
+
+          // Stay alive through the closing animation: the split field has to
+          // collapse with the single field instead of vanishing in one frame.
+          visible: root.splitReveal > 0.001
+          anchors.left: pathBar.right
+          anchors.leftMargin: 8
+          anchors.right: parent.right
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          radius: RoundingPolicy.radius
+          color: Ui.solid("background_0")
+          clip: true
+          border.width: 1
+          border.color: root.splitSearchOpen || splitPathBarHoverAny.hovered
+            || (root.pathEditing && root.pathPane === "split")
+            ? Ui.tint("accent", 0.5) : Ui.tint("foreground_1", 0.18)
+          Behavior on border.color {
+            enabled: MotionPolicy.enabled
+            ColorAnim {}
+          }
+          Icon {
+            objectName: "fileManagerSplitPathNetworkIcon"
+            visible: root._isRemoteUri(root.splitDir)
+            anchors.left: parent.left
+            anchors.leftMargin: Ui.s
+            anchors.verticalCenter: parent.verticalCenter
+            size: 15
+            name: root._remotePathIcon(root.splitDir)
+            colorKey: "foreground_1"
+          }
+          HoverHandler { id: splitPathBarHoverAny }
+          MouseArea {
+            id: splitPathBarHover
+            anchors.fill: parent
+            enabled: !(root.pathEditing && root.pathPane === "split") && !root.splitSearchOpen
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: (mouse) => {
+              if (mouse.button === Qt.RightButton) {
+                root._openPathCopyMenu(root.splitDir, mapToItem(content, mouse.x, mouse.y))
+                return
+              }
+              root._openPathEditor("split")
+            }
+          }
+          Flickable {
+            id: splitCrumbFlick
+            visible: !(root.pathEditing && root.pathPane === "split")
+              && !(root.splitSearchOpen && root.splitSearchReveal >= 0.999)
+            opacity: 1 - root.splitSearchReveal
+            transform: Translate { x: -8 * root.splitSearchReveal }
+            anchors.left: parent.left
+            anchors.leftMargin: root._isRemoteUri(root.splitDir) ? 25 : Ui.s
+            anchors.right: splitPathSearchButton.left
+            anchors.rightMargin: 2
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            contentWidth: splitCrumbRow.implicitWidth
+            contentHeight: height
+            clip: true
+            interactive: false
+            boundsBehavior: Flickable.StopAtBounds
+            onContentWidthChanged: splitCrumbFlick.contentX = Math.max(0,
+              contentWidth - width)
+            onWidthChanged: {
+              root._splitPathBarWidth = width
+              splitCrumbFlick.contentX = Math.max(0, contentWidth - width)
+            }
+            Component.onCompleted: root._splitPathBarWidth = width
+            BreadcrumbStrip {
+              id: splitCrumbRow
+              objectName: "fileManagerSplitCrumbRow"
+              height: splitCrumbFlick.height
+              pane: "split"
+              items: root.splitBreadcrumbs
+            }
+            // Same measurement pair as the single pane, so a split path that
+            // fits its half of the bar is not collapsed either.
+            BreadcrumbStrip {
+              id: splitCrumbMeasure
+              width: 1
+              height: 1
+              opacity: 0
+              enabled: false
+              pane: "split"
+              items: root._splitFullBreadcrumbs
+              onImplicitWidthChanged: root._splitPathBarFullWidth = implicitWidth
+            }
+          }
+          InputField {
+            id: splitPathField
+            objectName: "fileManagerSplitPathField"
+            visible: root.pathEditing && root.pathPane === "split"
+            anchors.fill: parent
+            anchors.margins: 1
+            anchors.rightMargin: 30
+            placeholder: "Type a path or network address"
+            leadingIcon: root._isRemoteUri(root.pathDraft) ? "file-network" : "file-folder"
+            fieldColor: Ui.solid("background_0")
+            focusColor: "transparent"
+            showBorder: false
+            pathSegmentKeys: true
+            fontSize: Ui.fontS
+            clearable: false
+            value: root.pathDraft
+            onEdited: (text) => { root.pathDraft = text }
+            onAccepted: root._acceptPath()
+            onEscaped: root._closePathEditor()
+          }
+          InputField {
+            id: splitSearchField
+            objectName: "fileManagerSplitSearchField"
+            visible: (root.splitSearchOpen || root.splitSearchReveal > 0.001)
+              && !(root.pathEditing && root.pathPane === "split")
+            opacity: root.splitSearchReveal
+            transform: Translate { x: 10 * (1 - root.splitSearchReveal) }
+            anchors.fill: parent
+            anchors.margins: 1
+            anchors.rightMargin: 30
+            placeholder: (root.splitQueryMode === "filter" ? "Filter in " : "Search in ")
+              + (root.splitDir === "/" ? "this folder" : Model.basename(root.splitDir))
+            inputRole: root.splitQueryMode === "filter" ? "filter" : "search"
+            fieldColor: Ui.solid("background_0")
+            focusColor: "transparent"
+            showBorder: false
+            fontSize: Ui.fontS
+            clearable: true
+            value: root.splitSearchQuery
+            onEdited: text => root._editQuery(text, true)
+            onAccepted: root._runSearch("split")
+            onBackspaceEmpty: root._closeSplitSearch(true)
+            onEscaped: root._closeSplitSearch(true)
+            forwardNavigation: true
+            onNavigationRequested: (key, modifiers) => root._searchNavKey(key, modifiers)
+            onCleared: {
+              root.splitSearchQuery = ""
+              root._runSearch("split")
+            }
+          }
+          IconButton {
+            id: splitPathSearchButton
+            objectName: "fileManagerSplitPathSearchButton"
+            anchors.right: parent.right
+            anchors.rightMargin: 4
+            anchors.verticalCenter: parent.verticalCenter
+            slotSize: 24
+            iconSize: 13
+            flat: true
+            name: root.splitSearchOpen && root.splitQueryMode === "filter"
+              ? "filter" : "search"
+            tipText: root.splitSearchOpen && root.splitQueryMode === "filter"
+              ? "Close filter" : root.splitSearchOpen ? "Close search"
+              : "Search this folder"
+            onClicked: {
+              root._focusPane("split")
+              root._toggleSearch(root.splitSearchOpen && root.splitQueryMode === "filter"
+                ? "filter" : "search")
+            }
+          }
+        }
+        }
+
+        Row {
+          id: controls
+
+          anchors.right: parent.right
+          // Every button carries its own trailing gap so a collapsing action
+          // takes that gap with it instead of leaving a Row spacing hole.
+          anchors.rightMargin: Ui.m - 3
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: 0
+          ToolbarButton {
+            objectName: "fileManagerTrashRestoreButton"
+            present: root.trashOpen && root.selectedCount > 0
+            iconName: "rotate-ccw"
+            tip: "Restore selected items"
+            onClicked: root._restoreSelection()
+          }
+          ToolbarButton {
+            objectName: "fileManagerTrashEmptyButton"
+            present: root.trashOpen
+            usable: root.trashHasItems
+            iconName: "trash"
+            tip: root.trashHasItems ? "Empty the Trash" : "The Trash is empty"
+            danger: true
+            onClicked: root._confirmEmptyTrash()
+          }
+          ToolbarButton {
+            objectName: "fileManagerBulkRenameButton"
+            // Permanent slot: an unavailable action greys out in place so the
+            // neighbouring controls never move. The current-directory workflow
+            // (no selection) is still a valid bulk rename.
+            present: true
+            usable: root.bulkRenameEligible
+            iconName: "pencil"
+            tip: root.bulkRenameEligible ? "Bulk Rename"
+              : "Bulk Rename is unavailable for this folder or selection"
+            onClicked: root._bulkRenameOpen()
+          }
+          ToolbarSeparator {}
+          ToolbarButton {
+            objectName: "fileManagerSplitToggle"
+            iconName: "split-mode"
+            tip: root.splitOpen ? "Close split view" : "Split view"
+            active: root.splitOpen
+            usable: root.splitOpen || !root.trashOpen
+            onClicked: root._toggleSplitView()
+          }
+          ToolbarButton {
+            iconName: root._viewIcon(root.focusViewMode)
+            tip: "View: " + root._viewLabel(root.focusViewMode)
+            onClicked: root._cycleView(1)
+            onAlternateClicked: root._cycleView(-1)
+          }
+          ToolbarSeparator {}
+          ToolbarButton {
+            id: sortButton
+            iconName: "sort"
+            tip: "Sort: " + (root.focusSortKey === "name" ? "Name"
+              : root.focusSortKey === "size" ? "Size"
+              : root.focusSortKey === "modified" ? "Modified" : "Type")
+            onClicked: root._openSortMenu()
+          }
+          ToolbarSeparator {}
+          ToolbarButton {
+            objectName: "fileManagerSettingsButton"
+            iconName: "settings-general"
+            tip: "Settings"
+            active: root.settingsOpen
+            onClicked: root.settingsOpen ? root._closeSettings() : root._openSettings()
+          }
+        }
+      }
+
+      Divider {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: header.bottom
+      }
+
+      // A pane-local warning, reused by the main and split file views. Each
+      // pane shows it only while that pane's active tab is elevated.
+      component RootWarningBanner: Rectangle {
+        id: banner
+
+        property string bannerName: "fileManagerRootBanner"
+        property string iconName: "fileManagerRootIcon"
+        property string labelName: "fileManagerRootLabel"
+        property string exitName: "fileManagerRootExit"
+        signal exitRequested()
+
+        objectName: banner.bannerName
+        visible: height > 0.5
+        clip: true
+        color: Ui.tint("red", 0.12)
+        z: 3
+
+        Behavior on height {
+          enabled: MotionPolicy.enabled
+          NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
+        }
+
+        Row {
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.leftMargin: Ui.m
+          anchors.rightMargin: Ui.m
+          anchors.verticalCenter: parent.verticalCenter
+          height: 20
+          spacing: Ui.s
+          Item {
+            width: 13
+            height: 20
+            Icon {
+              objectName: banner.iconName
+              anchors.centerIn: parent
+              size: 13
+              name: "lock"
+              colorKey: "red"
+            }
+          }
+          Text {
+            id: rootLabel
+            objectName: banner.labelName
+            height: 20
+            verticalAlignment: Text.AlignVCenter
+            width: Math.min(implicitWidth, Math.max(0, parent.width - 13
+              - exitRoot.width - parent.spacing * 3))
+            text: "Root mode is active. Be careful with your actions!"
+            color: Ui.tint("foreground_1", 0.78)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontXs
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+          }
+          Item {
+            width: Math.max(0, parent.width - 13 - rootLabel.width
+              - exitRoot.width - parent.spacing * 3)
+            height: 20
+          }
+          Button {
+            id: exitRoot
+            objectName: banner.exitName
+            height: 20
+            variant: "outline"
+            danger: true
+            label: "Exit"
+            onClicked: banner.exitRequested()
+          }
+        }
+      }
+
+      // --------------------------------------------------------- root banner
+      // Root mode is a tab state, so its banner lives inside the pane that
+      // owns it and sits below the tab strip, not above both panes.
+      RootWarningBanner {
+        id: rootStrip
+
+        x: root.sidebarLayoutWidth
+        width: root.mainPaneWidth
+        anchors.top: tabStrip.bottom
+        anchors.topMargin: root.rootBrowseActive ? 2 : 0
+        height: root.rootBrowseActive ? 28 : 0
+        onExitRequested: root._exitRootBrowse("main")
+      }
+
+      // ------------------------------------------------------------- tab strip
+      PaneTabBar {
+        id: tabStrip
+        objectName: "fileManagerTabs"
+
+        namePrefix: "fileManagerTab"
+        pane: "main"
+        focused: root.splitOpen && root.activePane !== "split"
+        dropTabId: root._dragTabPane === "main" ? root._dragTabId : ""
+        x: root.sidebarLayoutWidth
+        width: root.mainPaneWidth
+        anchors.top: header.bottom
+        height: 36 * Math.max(root.mainTabsReveal, root.splitReveal)
+        visible: height > 0.5
+        z: 3
+        tabRows: root.tabs
+        currentId: root.activeTabId
+        onActivated: root._activateTab(id)
+        onClosed: root._closeTab(id)
+        onAdded: root._newTab(root.trashOpen ? "trash:" : root.dir, true)
+
+      }
+
+      // --------------------------------------------------------------- body
+      Item {
+        id: body
+        objectName: "fileManagerBody"
+
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: header.bottom
+        anchors.bottom: statusBar.top
+        // Compact panels are translated outside the body; clipping the body
+        // keeps the exit and any overlay reveal from painting past the window
+        // edge. The clip also stays on through the exit transition.
+        clip: root.compactReveal > 0.001 || root.compactLayout
+
+        Rectangle {
+          id: sidebar
+          objectName: "fileManagerSidebar"
+
+          anchors.left: parent.left
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          // Requested presence owns the panel's own width, so the compact
+          // overlay can still show the full panel. The layout space and the
+          // slide come from effective presence.
+          width: root.dockedSidebarProgress
+          // Effective visibility, the hover overlay, or the presence the panel
+          // is giving back during a dock transition. A request the geometry
+          // refuses changes the requested width but not the presence, so it
+          // can never paint a transient strip.
+          visible: width > 0.5 && (root.sidebarEffective
+            || root.sidebarOverlayReveal > 0.001 || root.sidebarPresence > 0.5)
+          z: root.compactLayout || root.compactReveal > 0.001 ? 40 : 0
+          clip: true
+          color: Ui.solid("background_1")
+          opacity: root.compactLayout
+            ? Math.max(root.sidebarOverlayReveal,
+              root.sidebarPresence / Math.max(1, root.sidebarWidth)) : 1
+          // Entering compact slides the docked panel out while the file view
+          // takes its space; in the settled compact state the same transform
+          // hides it until the hover reveal opens it. Leaving compact reverses
+          // the same expression, so an interrupted resize has one geometry.
+          transform: Translate { x: -root.sidebarSlideOffset }
+          HoverHandler {
+            id: sidebarPanelHover
+            onHoveredChanged: {
+              root._leftPanelHovered = hovered
+              root._reconcileOverlayHover()
+            }
+          }
+          // While the compact overlay is open the panel owns the wheel, even
+          // when its own column has nothing left to scroll: without this the
+          // listing underneath jumped whenever the pointer happened to rest
+          // on a non-scrolling part of the panel.
+          WheelHandler {
+            enabled: root.compactLayout && root.sidebarOverlayOpen
+            onWheel: (wheel) => wheel.accepted = true
+          }
+
+          Flickable {
+            id: sideFlick
+            anchors.fill: parent
+            anchors.margins: Ui.s
+            contentWidth: width
+            contentHeight: sideColumn.height
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            TapHandler { onTapped: root._focusView() }
+            Column {
+              id: sideColumn
+              width: sideFlick.width
+              spacing: 1
+
+              Item {
+                id: placesSection
+                objectName: "fileManagerPlaces"
+                width: parent.width
+                readonly property bool shown: root.prefs.sidebarPlaces !== false
+                // Content growth does not animate; only the fold does. That
+                // keeps a startup bookmark load from sliding the section in.
+                property real fold: shown ? 1 : 0
+                height: placesColumn.implicitHeight * fold
+                clip: true
+                opacity: fold
+                Behavior on fold {
+                  enabled: MotionPolicy.enabled
+                  NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+                }
+
+                Column {
+                  id: placesColumn
+                  width: parent.width
+                  spacing: 1
+                  Item {
+                    width: parent.width
+                    height: 36
+                    Row {
+                      anchors.left: parent.left
+                      anchors.leftMargin: Ui.s
+                      anchors.verticalCenter: parent.verticalCenter
+                      spacing: 7
+                      opacity: 0.6
+                      Text {
+                        text: "PLACES"
+                        color: Ui.solid("foreground_1")
+                        font.family: Ui.fontFamily
+                        font.pixelSize: Ui.fontS
+                        font.bold: true
+                        font.letterSpacing: 1.2
+                        textFormat: Text.PlainText
+                      }
+                    }
+                  }
+                  Repeater {
+                    model: root.places
+                    delegate: SidebarRow {
+                      required property var modelData
+                      rowRole: "fileManagerPlaceRow"
+                      iconName: modelData.icon
+                      label: modelData.label
+                      path: modelData.path
+                      active: !root.focusTrashOpen && root.focusDir === modelData.path
+                      usable: true
+                      onActivated: root._openLocation(modelData.path, true)
+                      onMiddleClicked: root._openInNewTab(modelData.path, false)
+                      onContextMenu: (point) => root._openPlaceMenu(modelData, point)
+                    }
+                  }
+                  SidebarRow {
+                    iconName: "trash"
+                    label: "Trash"
+                    path: "trash:"
+                    // The glyph dims while the Trash holds nothing and comes
+                    // back to full ink with its first item. The state comes
+                    // from the backend inventory, so it is already correct on
+                    // the first frame after launch.
+                    iconOpacity: FileManagerApp.trashEmpty ? 0.7 : 1
+                    active: root.focusTrashOpen
+                    onActivated: root._openTrash(true)
+                    onContextMenu: (point) => root._openTrashMenu(point)
+                  }
+                  Item { width: parent.width; height: 4 }
+                }
+              }
+
+              Rectangle {
+                id: bookmarksSection
+                objectName: "fileManagerBookmarks"
+                readonly property bool shown: root.prefs.sidebarBookmarks !== false
+                width: parent.width
+                property real fold: shown ? 1 : 0
+                height: (bookmarkHeader.height + bookmarkColumn.height) * fold
+                opacity: fold
+                Behavior on fold {
+                  enabled: MotionPolicy.enabled
+                  NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+                }
+                radius: RoundingPolicy.radius
+                // The insertion line is the whole drop cue. Filling or
+                // outlining the section made the drag feel heavier than the
+                // single row it was about.
+                color: "transparent"
+                border.width: 0
+                clip: true
+
+                Item {
+                  id: bookmarkHeader
+                  width: parent.width
+                  height: 36
+                  Row {
+                    anchors.left: parent.left
+                    anchors.leftMargin: Ui.s
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 7
+                    opacity: 0.6
+                    Text {
+                      text: "BOOKMARKS"
+                      color: Ui.solid("foreground_1")
+                      font.family: Ui.fontFamily
+                      font.pixelSize: Ui.fontS
+                      font.bold: true
+                      font.letterSpacing: 1.2
+                      textFormat: Text.PlainText
+                    }
+                  }
+                }
+
+                Item {
+                  id: bookmarkListHost
+                  objectName: "fileManagerBookmarkList"
+                  anchors.left: parent.left
+                  anchors.right: parent.right
+                  anchors.top: bookmarkHeader.bottom
+                  anchors.bottom: parent.bottom
+                  clip: true
+
+                  BookmarkColumn {
+                    id: bookmarkColumn
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    rows: root.bookmarkedRows
+                    onMoved: (from, to) => root._moveBookmark(from, to)
+                  }
+                }
+
+                Rectangle {
+                  objectName: "fileManagerBookmarkDropLine"
+                  visible: root._bookmarkDragHot && root._bookmarkDropLineY >= 0
+                  x: 1
+                  width: parent.width - 2
+                  y: root._bookmarkDropLineY
+                  height: 2
+                  radius: 1
+                  color: Ui.solid("accent")
+                  z: 12
+                }
+
+              }
+
+              Item {
+                id: networksSection
+                objectName: "fileManagerNetworks"
+                readonly property bool shown: root.prefs.sidebarNetworks !== false
+                width: parent.width
+                property real fold: shown ? 1 : 0
+                height: networksColumn.height * fold
+                clip: true
+                opacity: fold
+                Behavior on fold {
+                  enabled: MotionPolicy.enabled
+                  NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+                }
+
+                                  Column {
+                    id: networksColumn
+                    width: parent.width
+                    // The same rhythm as the Disks column: 36px rows separated
+                    // by two pixels, with the usage meter inside the row.
+                    spacing: 2
+
+                  Item {
+                    id: networksHeader
+                    objectName: "fileManagerNetworksHeader"
+                    width: parent.width
+                    height: 36
+                    Row {
+                      anchors.left: parent.left
+                      anchors.leftMargin: Ui.s
+                      anchors.verticalCenter: parent.verticalCenter
+                      spacing: 7
+                      Item {
+                        id: networksTitleSwap
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.max(networksCapsTitle.implicitWidth,
+                          networksActionTitle.implicitWidth)
+                        height: Math.max(networksCapsTitle.implicitHeight,
+                          networksActionTitle.implicitHeight)
+                        Behavior on width {
+                          enabled: MotionPolicy.enabled
+                          NumberAnimation { duration: Ui.fastMs }
+                        }
+                        Text {
+                          id: networksCapsTitle
+                          objectName: "fileManagerNetworksLabel"
+                          anchors.verticalCenter: parent.verticalCenter
+                          text: "NETWORKS"
+                          color: Ui.solid("foreground_1")
+                          font.family: Ui.fontFamily
+                          font.pixelSize: Ui.fontS
+                          font.bold: true
+                          font.letterSpacing: 1.2
+                          textFormat: Text.PlainText
+                          opacity: (networksHeaderHover.containsMouse
+                            && root.networkAvailable ? 0 : 1)
+                            * (root.networkLoaded && !root.networkAvailable ? 0.38 : 0.6)
+                          Behavior on opacity {
+                            enabled: MotionPolicy.enabled
+                            NumberAnimation { duration: Ui.fastMs }
+                          }
+                        }
+                        Text {
+                          id: networksActionTitle
+                          objectName: "fileManagerNetworksAction"
+                          anchors.verticalCenter: parent.verticalCenter
+                          text: "Add network drive"
+                          color: Ui.solid("accent")
+                          font.family: Ui.fontFamily
+                          font.pixelSize: Ui.fontS
+                          font.bold: false
+                          font.letterSpacing: 0
+                          textFormat: Text.PlainText
+                          opacity: networksHeaderHover.containsMouse
+                            && root.networkAvailable ? 1 : 0
+                          Behavior on opacity {
+                            enabled: MotionPolicy.enabled
+                            NumberAnimation { duration: Ui.fastMs }
+                          }
+                        }
+                      }
+                    }
+                    MouseArea {
+                      id: networksHeaderHover
+                      objectName: "fileManagerNetworksAdd"
+                      anchors.fill: parent
+                      enabled: !root.modalActive
+                      hoverEnabled: true
+                      acceptedButtons: Qt.LeftButton
+                      cursorShape: root.networkAvailable
+                        ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+                      onWheel: (wheel) => wheel.accepted = false
+                      onClicked: root._openNetworkAdd()
+                    }
+                  }
+
+                  Repeater {
+                    model: root.networkRows
+                    delegate: SidebarRow {
+                      required property var modelData
+                      rowRole: "fileManagerNetworkRow"
+                      iconName: root._networkRowIcon(modelData)
+                      label: String(modelData.label ?? "")
+                      path: String(modelData.uri ?? "")
+                      tipSide: "top"
+                      // Mount state is the styling's only source: the name
+                      // turns italic while connected and back when the mount
+                      // disappears, without a separate state copy.
+                      italic: modelData.mounted === true
+                      rowHeight: 36
+                      usageRatio: root._networkUsageRatio(modelData)
+                      usable: root.networkAvailable
+                      active: root._networkUriKey(root.focusDir)
+                        === root._networkUriKey(modelData.uri)
+                      tip: String(modelData.uri ?? "")
+                      tipLines: [{
+                        icon: "link",
+                        text: modelData.mounted === true ? "Connected" : "Click to connect"
+                      }, {
+                        // The same glyph as the dialog's address field.
+                        icon: "file-network",
+                        text: root._networkScheme(modelData.uri).toUpperCase()
+                      }]
+                      onActivated: root._activateNetwork(modelData)
+                      onMiddleClicked: if (root.networkAvailable)
+                        root._openInNewTab(modelData.uri, false)
+                      onContextMenu: (point) => root._openNetworkMenu(modelData, point)
+                    }
+                  }
+
+                  Item {
+                    id: networksPlaceholderSlot
+                    // Shown while the inventory is unknown and when it is
+                    // known to be empty. The same slot and height in both
+                    // states means nothing appears or moves after the reply.
+                    visible: root.networkNoticeVisible
+                    width: parent.width
+                    height: networksPlaceholder.height
+
+                    SidebarRow {
+                      id: networksPlaceholder
+                      objectName: "fileManagerNetworkEmpty"
+                      width: parent.width
+                      height: 30
+                      rowRole: "fileManagerNetworkEmpty"
+                      iconName: "ghost"
+                      label: root.networkNoticeLabel
+                      usable: false
+                      muted: true
+                    }
+                  }
+                }
+              }
+
+              Item {
+                id: disksSection
+                objectName: "fileManagerDisks"
+                width: parent.width
+                readonly property bool shown: root.prefs.sidebarDisks !== false
+                property real fold: shown ? 1 : 0
+                height: disksColumn.implicitHeight * fold
+                clip: true
+                opacity: fold
+                Behavior on fold {
+                  enabled: MotionPolicy.enabled
+                  NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+                }
+
+                Column {
+                  id: disksColumn
+                  width: parent.width
+                  spacing: 1
+                  Item {
+                    objectName: "fileManagerDevicesHeader"
+                    width: parent.width
+                    height: 36
+                    Row {
+                      anchors.left: parent.left
+                      anchors.leftMargin: Ui.s
+                      anchors.verticalCenter: parent.verticalCenter
+                      spacing: 7
+                      opacity: 0.6
+                      Text {
+                        text: "DISKS"
+                        color: Ui.solid("foreground_1")
+                        font.family: Ui.fontFamily
+                        font.pixelSize: Ui.fontS
+                        font.bold: true
+                        font.letterSpacing: 1.2
+                        textFormat: Text.PlainText
+                      }
+                    }
+                    MouseArea {
+                      id: headerHover
+                      anchors.fill: parent
+                      enabled: !root.modalActive
+                      acceptedButtons: Qt.RightButton
+                      onWheel: (wheel) => wheel.accepted = false
+                      onClicked: (mouse) => {
+                        if (mouse.button === Qt.RightButton)
+                          root._openDeviceHeaderMenu(
+                            mapToItem(content, mouse.x, mouse.y))
+                      }
+                    }
+                  }
+                  DeviceColumn {
+                    devices: root.fixedDevices
+                    onMoved: (from, to) => root._moveDevice(root.fixedDevices, from, to)
+                  }
+                  // One presence value folds the header and its rows together.
+                  // Showing and hiding therefore use the same geometry: rows
+                  // collapse first (the shared SidebarReorderColumn), then the
+                  // section height follows, and a reveal grows it back instead
+                  // of flipping `visible` in a single frame.
+                  Item {
+                    id: removableSection
+                    objectName: "fileManagerRemovableDisks"
+                    width: parent.width
+                    readonly property bool populated: root.removableDevices.length > 0
+                    property real presence: populated ? 1 : 0
+                    // Population at launch is a direct layout, not a movement.
+                    property bool _settled: root._placesLoaded
+                    height: removableColumnBox.implicitHeight * presence
+                    opacity: presence
+                    clip: true
+                    visible: presence > 0.001
+                    Behavior on presence {
+                      enabled: MotionPolicy.enabled && removableSection._settled
+                      NumberAnimation {
+                        duration: Ui.normalMs
+                        easing.type: Easing.OutCubic
+                      }
+                    }
+
+                    Column {
+                      id: removableColumnBox
+                      width: parent.width
+                      spacing: 1
+                      Item {
+                        width: parent.width
+                        height: 40
+                        Row {
+                          anchors.left: parent.left
+                          anchors.leftMargin: Ui.s
+                          anchors.verticalCenter: parent.verticalCenter
+                          spacing: 7
+                          opacity: 0.6
+                          Text {
+                            text: "REMOVABLE DISKS"
+                            color: Ui.solid("foreground_1")
+                            font.family: Ui.fontFamily
+                            font.pixelSize: Ui.fontS
+                            font.bold: true
+                            font.letterSpacing: 1.2
+                            textFormat: Text.PlainText
+                          }
+                        }
+                      }
+                      DeviceColumn {
+                        id: removableColumn
+                        devices: root.removableDevices
+                        onMoved: (from, to) => root._moveDevice(root.removableDevices, from, to)
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+        }
+
+        Divider {
+          id: sidebarBorder
+          objectName: "fileManagerSidebarBorder"
+          anchors.left: sidebar.right
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          width: 1
+          z: 2
+          color: resizerHover.containsMouse || resizerHover.pressed
+            ? Ui.tint("accent", 0.45) : Ui.tint("foreground_1", 0.13)
+          Behavior on color {
+            enabled: MotionPolicy.enabled
+            ColorAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+          }
+          visible: root.sidebarDocked && sidebar.width > 0.5
+        }
+
+        Rectangle {
+          id: sidebarResizer
+          objectName: "fileManagerSidebarResizer"
+
+          x: sidebar.x + sidebar.width - 5
+          width: 10
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          z: 20
+          visible: root.sidebarDocked && sidebar.width > 0.5
+          color: "transparent"
+          MouseArea {
+            id: resizerHover
+            anchors.fill: parent
+            enabled: !root.modalActive
+            hoverEnabled: !root.modalActive
+            acceptedButtons: Qt.LeftButton
+            preventStealing: true
+            cursorShape: Qt.SplitHCursor
+            onPressed: (mouse) => {
+              root._sidebarResizePressed = true
+              root._resizeSceneX = mapToItem(content, mouse.x, 0).x
+              root._resizeStartWidth = sidebar.width
+            }
+            onPositionChanged: (mouse) => {
+              if (!pressed) return
+              const x = mapToItem(content, mouse.x, 0).x
+              root._resizeSidebar(root._resizeStartWidth + x - root._resizeSceneX)
+            }
+            onReleased: {
+              root._sidebarResizePressed = false
+              root._commitSidebarWidth()
+            }
+            onCanceled: root._sidebarResizePressed = false
+          }
+
+        }
+
+        // The scrollbar is a sibling of the resizer, not a child of the
+        // sidebar: z only orders siblings, so inside the clipped panel the
+        // resizer still won the last three pixels and a scrollbar drag
+        // started a resize. Sitting here puts the thumb above the handle,
+        // exactly like the split pane's scrollbars.
+        Item {
+          objectName: "fileManagerSidebarScrollArea"
+          // The panel moves by a transform, which leaves x and width where
+          // the docked layout put them; the scrollbar has to subtract the
+          // same live slide the panel uses or it appears at its destination
+          // while the column is still travelling.
+          x: sidebar.x + sidebar.width - 4 - root.sidebarSlideOffset
+          anchors.top: parent.top
+          anchors.topMargin: Ui.s
+          anchors.bottom: parent.bottom
+          anchors.bottomMargin: Ui.s
+          width: 3
+          z: 21
+          visible: (root.sidebarDocked || root.sidebarOverlayOpen)
+            && sidebar.width > 0.5 && sideFlick.contentHeight > sideFlick.height
+          ScrollBar {
+            objectName: "fileManagerSidebarScroll"
+            anchors.fill: parent
+            flickable: sideFlick
+            thickness: 3
+            restingOpacity: 0.35
+          }
+        }
+
+        Rectangle {
+          id: listingArea
+          objectName: "fileManagerListing"
+
+          x: root.sidebarLayoutWidth
+          width: root.mainPaneWidth
+          anchors.top: parent.top
+          anchors.topMargin: rootStrip.height + tabStrip.height
+            + (root.rootBrowseActive ? 2 : 0)
+          anchors.bottom: parent.bottom
+          color: Ui.solid("background_0")
+          clip: true
+          Rectangle {
+            objectName: "fileManagerMainDropHighlight"
+            anchors.fill: parent
+            z: 3
+            visible: root._dragActive && root._dragDropPane === "main"
+            // The pane wash yields to the folder under the pointer: the row
+            // highlight is the more specific destination of the same move.
+            opacity: root._dragDropFolder !== "" ? 0 : 1
+            Behavior on opacity {
+              enabled: MotionPolicy.enabled
+              NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+            }
+            color: Ui.tint("accent", 0.06)
+            border.width: 1
+            border.color: Ui.tint("accent", 0.55)
+            radius: 0
+          }
+          MouseArea {
+            anchors.fill: parent
+            onClicked: {
+              if (root.renamingPath !== "") root._cancelRename()
+              else root._focusView()
+            }
+          }
+
+          // The header is one clipped band. It takes its final height on the
+          // frame the pane becomes a details pane, so a view-mode switch paints
+          // the headers and the listing in place instead of sliding them in.
+          Item {
+            id: detailsHeader
+            objectName: "fileManagerDetailsHeader"
+
+            visible: root.detailsActive
+            x: root.leftMargin - listView.contentX
+            anchors.top: parent.top
+            width: root.tableWidth - 2 * Ui.s
+            height: root.detailsActive ? root.rowHeight : 0
+            clip: true
+            z: 4
+            Row {
+              y: 0
+              width: parent.width
+              height: root.rowHeight
+              spacing: Ui.s
+              Icon {
+                width: root.rowIconSize
+                height: root.rowIconSize
+                anchors.verticalCenter: parent.verticalCenter
+                size: root.rowIconSize
+                name: "file"
+                colorKey: "foreground_1"
+                opacity: 0
+              }
+              ColumnHeader {
+                objectName: "fileManagerNameHeader"
+                label: "Name"
+                key: "name"
+                colWidth: root.nameColumnWidth
+                resizable: true
+              }
+              Repeater {
+                model: root.visibleDetailColumns
+                delegate: ColumnHeader {
+                  required property var modelData
+                  label: modelData.label
+                  key: modelData.key
+                  colWidth: root._detailColumnWidth(modelData.key)
+                  alignRight: modelData.alignRight
+                  resizable: true
+                  reorderable: true
+                }
+              }
+            }
+          }
+
+          MouseArea {
+            id: rubberBand
+            objectName: "fileManagerRubberBand"
+
+            anchors.fill: parent
+            z: 2
+            enabled: root.renamingPath === ""
+            acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+            preventStealing: true
+            property int selectionPressIndex: -1
+            property bool selectionPressOnSelected: false
+            property int selectionPressModifiers: 0
+            onPressed: (mouse) => {
+              root._dismissClickPending = false
+              if (mouse.button !== Qt.LeftButton) return
+              root._focusPane("main")
+              root._dragReset()
+              const index = root._rowIndexAt(mouse.x, mouse.y)
+              if (index === null) return
+              if (index >= 0) {
+                const row = root.rows[index]
+                const already = root._selectedLookup[root._rowIdentity(row)] === true
+                const additive = (mouse.modifiers
+                  & (Qt.ControlModifier | Qt.ShiftModifier)) !== 0
+                rubberBand.selectionPressIndex = index
+                rubberBand.selectionPressOnSelected = already
+                rubberBand.selectionPressModifiers = mouse.modifiers
+                if (!already || additive)
+                  root._selectIndex(index, mouse.modifiers, false)
+                if (root._dragCanStart("main")) {
+                  root._dragCandidatePaths = root._dragPathsForPane("main", index)
+                  root._dragSourcePane = "main"
+                  root._dragPressX = mouse.x
+                  root._dragPressY = mouse.y
+                }
+                return
+              }
+              if (root.detailsActive && mouse.y < detailsHeader.height) return
+              root._rubberBegin(mouse.x, mouse.y)
+            }
+            onClicked: (mouse) => {
+              root._focusPane("main")
+              const index = root._rowIndexAt(mouse.x, mouse.y)
+              if (index === null) return
+              if (mouse.button === Qt.MiddleButton) {
+                if (index >= 0 && root.rows[index].isDir === true && !root.trashOpen) {
+                  if (root._denyRestrictedFolder(root.rows[index])) return
+                  root._openInNewTab(root.rows[index].path, false)
+                }
+                return
+              }
+              if (mouse.button !== Qt.RightButton) return
+              root._focusPane("main")
+              root._focusView()
+              if (index >= 0) {
+                root._openRowMenu(root.rows[index], mapToItem(content, mouse.x, mouse.y))
+                return
+              }
+              if (root.detailsActive && mouse.y < detailsHeader.height) return
+              root._openEmptyMenu(mapToItem(content, mouse.x, mouse.y))
+            }
+            onPositionChanged: (mouse) => {
+              if (root._updateFileDrag(rubberBand, mouse)) return
+              root._rubberMove(mouse.x, mouse.y)
+            }
+            onReleased: (mouse) => {
+              if (root._dragActive) {
+                if (root._bookmarkDragHot && root._dragPath !== "")
+                  root._addBookmark(root._dragPath, root._bookmarkDropIndex)
+                else
+                  root._dropOnOtherPane(mouse.modifiers)
+                root._dragReset()
+                root._rubberEnd()
+                return
+              }
+              // A plain click on one member of a multi-selection keeps the
+              // whole group only until release. Delaying the collapse lets a
+              // press that turns into a group drag keep every dragged path.
+              if (mouse.button === Qt.LeftButton
+                  && rubberBand.selectionPressOnSelected
+                  && (rubberBand.selectionPressModifiers
+                    & (Qt.ControlModifier | Qt.ShiftModifier)) === 0
+                  && root.selectedPaths.length > 1
+                  && root._rowIndexAt(mouse.x, mouse.y)
+                    === rubberBand.selectionPressIndex) {
+                root._collapseSelectionTo(rubberBand.selectionPressIndex)
+              }
+              root._dragReset()
+              root._rubberEnd()
+            }
+            onCanceled: {
+              root._dragReset()
+              root._rubberEnd()
+            }
+            onWheel: (wheel) => {
+              if ((wheel.modifiers & Qt.ControlModifier) !== 0)
+                root._zoomWheel(wheel, "main")
+              else
+                root._wheelScroll(wheel)
+              wheel.accepted = true
+            }
+            onDoubleClicked: (mouse) => {
+              if (mouse.button !== Qt.LeftButton) return
+              if (root._dismissClickPending) {
+                root._dismissClickPending = false
+                return
+              }
+              const index = root._rowIndexAt(mouse.x, mouse.y)
+              if (index === null) return
+              if (index < 0) {
+                if (!root.detailsActive || mouse.y >= detailsHeader.height)
+                  root._selectAll()
+                return
+              }
+              root._activateRow(root.rows[index])
+            }
+          }
+
+          Rectangle {
+            objectName: "fileManagerRubberBandRect"
+            // End the fade before the item goes away. With motion off the
+            // opacity lands at zero on the same frame, so release is still
+            // immediate for reduced-motion users.
+            visible: root._rubberActive || opacity > 0.001
+            opacity: root._rubberActive ? 1 : 0
+            z: 5
+            x: Math.min(root._rubberStartX, root._rubberX)
+            y: Math.min(root._rubberStartY, root._rubberY)
+            width: Math.abs(root._rubberX - root._rubberStartX)
+            height: Math.abs(root._rubberY - root._rubberStartY)
+            color: Ui.tint("accent", 0.1)
+            border.width: 1
+            border.color: Ui.tint("accent", 0.55)
+            Behavior on opacity {
+              enabled: MotionPolicy.enabled
+              NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+            }
+          }
+
+          // The striped table continues below the last row. Rows paint their
+          // own stripe, so this layer only fills the empty tail with the same
+          // alternation, keeping the row index that would sit there.
+          Item {
+            id: zebraTail
+            objectName: "fileManagerZebraTail"
+            readonly property real tailY: listView.originY
+              + listView.contentHeight - listView.contentY
+            readonly property int baseRow: Math.round(listView.contentHeight / root.rowHeight)
+            visible: root.detailsActive && tailY > -0.5 && tailY < listView.height - 0.5
+            x: listView.x
+            y: listView.y + Math.max(0, tailY)
+            width: listView.width
+            height: Math.max(0, listView.height - Math.max(0, tailY))
+            clip: true
+            Repeater {
+              model: Math.ceil(listView.height / root.rowHeight) + 2
+              Rectangle {
+                required property int index
+                width: zebraTail.width
+                height: root.rowHeight
+                y: index * root.rowHeight
+                color: (zebraTail.baseRow + index) % 2 === 1
+                  ? Ui.tint("foreground_1", 0.035) : "transparent"
+              }
+            }
+          }
+
+          ListView {
+            id: listView
+            objectName: "fileManagerList"
+
+            Component.onCompleted: root.listViewRef = listView
+            onContentHeightChanged: root._clampScroll()
+            onContentWidthChanged: root._clampScroll()
+            onContentYChanged: if (contentY < originY
+              || contentY > originY + Math.max(0, contentHeight - height) + 0.5)
+              root._clampScroll()
+            onContentXChanged: if (contentX < 0
+              || contentX > Math.max(0, contentWidth - width) + 0.5)
+              root._clampScroll()
+            onHeightChanged: root._clampScroll()
+            onWidthChanged: root._clampScroll()
+            onVisibleChanged: if (visible) root._scheduleDetailsRelayout(false)
+            visible: root._viewVisible("details", "main")
+            opacity: root._viewOpacity("details", "main")
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: detailsHeader.visible ? detailsHeader.bottom : parent.top
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: root.leftMargin
+            anchors.rightMargin: root.rightMargin
+            anchors.topMargin: detailsHeader.visible ? 0 : Ui.s
+            anchors.bottomMargin: Ui.s
+            clip: true
+            model: root.viewModel
+            reuseItems: true
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: false
+            flickableDirection: Flickable.HorizontalAndVerticalFlick
+            contentWidth: Math.max(width, root.rowWidth)
+            delegate: FileRow {}
+          }
+
+          // Conventional list: each row is a small icon and its name, filled
+          // down the current column and then into the next one. No header and
+          // no per-item column strip; the only overflow is horizontal.
+          GridView {
+            id: compactList
+            objectName: "fileManagerCompactList"
+
+            Component.onCompleted: root.compactListViewRef = compactList
+            onContentHeightChanged: root._clampScroll()
+            onContentWidthChanged: root._clampScroll()
+            onContentYChanged: if (contentY < originY
+              || contentY > originY + Math.max(0, contentHeight - height) + 0.5)
+              root._clampScroll()
+            onContentXChanged: if (contentX < 0
+              || contentX > Math.max(0, contentWidth - width) + 0.5)
+              root._clampScroll()
+            onHeightChanged: root._clampScroll()
+            onWidthChanged: root._clampScroll()
+            visible: root._viewVisible("list", "main")
+            opacity: root._viewOpacity("list", "main")
+            anchors.fill: parent
+            anchors.leftMargin: root.leftMargin
+            anchors.rightMargin: root.rightMargin
+            anchors.topMargin: Ui.s
+            anchors.bottomMargin: Ui.s
+            clip: true
+            model: root.viewModel
+            flow: GridView.FlowTopToBottom
+            cellWidth: root.listColumnWidth
+            cellHeight: root.rowHeight
+            reuseItems: true
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: false
+            delegate: CompactRow {}
+          }
+
+          GridView {
+            id: gridView
+            objectName: "fileManagerGrid"
+
+            Component.onCompleted: root.gridViewRef = gridView
+            onContentHeightChanged: root._clampScroll()
+            onContentWidthChanged: root._clampScroll()
+            onContentYChanged: if (contentY < originY
+              || contentY > originY + Math.max(0, contentHeight - height) + 0.5)
+              root._clampScroll()
+            onContentXChanged: if (contentX < 0
+              || contentX > Math.max(0, contentWidth - width) + 0.5)
+              root._clampScroll()
+            onHeightChanged: root._clampScroll()
+            onCellWidthChanged: root._scheduleGridReanchor(false)
+            onCellHeightChanged: root._scheduleGridReanchor(false)
+            onVisibleChanged: if (visible) root._scheduleGridReanchor(false)
+            visible: root._viewVisible("icons", "main")
+            opacity: root._viewOpacity("icons", "main")
+            anchors.fill: parent
+            anchors.leftMargin: root.leftMargin
+            anchors.rightMargin: root.rightMargin
+            anchors.topMargin: Ui.s
+            anchors.bottomMargin: Ui.s
+            clip: true
+            model: root.viewModel
+            cellWidth: root.cellWidth
+            cellHeight: root.cellHeight
+            reuseItems: true
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: false
+            delegate: GridCell {}
+          }
+
+          Item {
+            anchors.right: parent.right
+            anchors.rightMargin: 1
+            anchors.top: listView.top
+            anchors.topMargin: 4
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 4
+            width: 3
+            z: 4
+            visible: listView.visible
+            ScrollBar {
+              objectName: "fileManagerVerticalScroll"
+              anchors.fill: parent
+              flickable: listView
+              thickness: 3
+              restingOpacity: 0.38
+            }
+          }
+          Item {
+            anchors.right: parent.right
+            anchors.rightMargin: 1
+            anchors.top: parent.top
+            anchors.topMargin: 4
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 4
+            width: 3
+            z: 4
+            visible: gridView.visible
+            ScrollBar {
+              objectName: "fileManagerVerticalScroll"
+              anchors.fill: parent
+              flickable: gridView
+              thickness: 3
+              restingOpacity: 0.38
+            }
+          }
+
+          // Detailed rows are wider than the viewport when enough columns are
+          // enabled. The shared ScrollBar is vertical-only, so this is the
+          // horizontal twin: same hairline thumb, same drag-to-scroll model.
+          Item {
+            id: detailHScroll
+            objectName: "fileManagerHorizontalScroll"
+            // Details rows and conventional-list columns both overflow
+            // horizontally, so one hairline bar serves whichever is visible.
+            readonly property var targetView: root.listActive ? compactList : listView
+            visible: root.mainViewMode !== "icons"
+              && targetView.contentWidth > targetView.width + 0.5
+            anchors.left: targetView.left
+            anchors.right: targetView.right
+            anchors.bottom: targetView.bottom
+            anchors.bottomMargin: 2
+            height: 6
+            z: 6
+            readonly property bool active: scrollDrag.containsMouse
+              || scrollDrag.pressed || targetView.moving
+            opacity: active ? 1 : 0
+            Behavior on opacity {
+              enabled: MotionPolicy.enabled
+              NumberAnimation { duration: Ui.fastMs; easing.type: Easing.InOutQuad }
+            }
+
+            readonly property real maxScroll: Math.max(1,
+              targetView.contentWidth - targetView.width)
+            readonly property real thumbWidth: Math.max(24,
+              width * targetView.width / Math.max(targetView.width, targetView.contentWidth))
+
+            Rectangle {
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              height: 4
+              radius: 2
+              color: Ui.tint("foreground_1", 0.08)
+            }
+            Rectangle {
+              width: detailHScroll.thumbWidth
+              height: 4
+              anchors.verticalCenter: parent.verticalCenter
+              radius: 2
+              color: Ui.tint("foreground_1", scrollDrag.pressed ? 0.65 : 0.42)
+              x: (parent.width - width)
+                * (detailHScroll.targetView.contentX / detailHScroll.maxScroll)
+            }
+            MouseArea {
+              id: scrollDrag
+              anchors.fill: parent
+              hoverEnabled: true
+              property real pressX: 0
+              property real pressContentX: 0
+              onWheel: (wheel) => {
+                const rawPixel = wheel.pixelDelta.x !== 0
+                  ? wheel.pixelDelta.x : wheel.pixelDelta.y
+                const rawAngle = wheel.angleDelta.x !== 0
+                  ? wheel.angleDelta.x : wheel.angleDelta.y
+                const delta = rawPixel !== 0 ? rawPixel : (rawAngle / 120) * 64
+                if (delta === 0) return
+                root._scrollListXBy(delta)
+                wheel.accepted = true
+              }
+              onPressed: (mouse) => {
+                scrollDrag.pressX = mouse.x
+                scrollDrag.pressContentX = detailHScroll.targetView.contentX
+              }
+              onPositionChanged: (mouse) => {
+                if (!pressed) return
+                const travel = detailHScroll.width - detailHScroll.thumbWidth
+                if (travel <= 0) return
+                const delta = (mouse.x - scrollDrag.pressX)
+                  * detailHScroll.maxScroll / travel
+                detailHScroll.targetView.contentX = Math.max(0,
+                  Math.min(detailHScroll.maxScroll, scrollDrag.pressContentX + delta))
+              }
+            }
+          }
+
+          EmptyState {
+            anchors.centerIn: parent
+            width: 320
+            // Loading is status-bar work now: the file view stays blank while
+            // the first rows arrive instead of flashing a placeholder.
+            visible: root.rows.length === 0 && !root.loading && !root.searching
+            iconName: root.loadError !== "" ? "circle-alert"
+              : root.trashOpen ? "trash"
+              : root.searchOpen
+                ? (root.queryMode === "filter" ? "filter" : "search")
+                : "file-folder"
+            text: root.loadError !== "" ? root.loadError
+              : root.searchOpen
+                ? (root.queryMode === "filter"
+                  ? "No entries match this filter" : "No matches in this folder")
+              : root.trashOpen ? "The Trash is empty"
+              : "This folder is empty"
+            textSize: Ui.fontS
+            iconSize: 42
+          }
+
+          ListingContinuation { split: false }
+        }
+
+        // ---------------------------------------------------------- split view
+        // Two real panes share the file view. Opening the split grows the
+        // right pane while the left one shrinks by the same amount; closing
+        // reverses it. Nothing overlays the left listing.
+        Rectangle {
+          id: splitResizer
+          objectName: "fileManagerSplitResizer"
+          visible: root.splitReveal > 0.9
+          x: splitPane.x
+          width: 8
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          z: 3
+          color: "transparent"
+          Rectangle {
+            objectName: "fileManagerSplitSeparator"
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: 1
+            color: splitResizeHover.containsMouse || splitResizeHover.pressed
+              ? Ui.tint("accent", 0.45) : Ui.tint("foreground_1", 0.13)
+            Behavior on color {
+              enabled: MotionPolicy.enabled
+              ColorAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+            }
+          }
+          MouseArea {
+            id: splitResizeHover
+            anchors.fill: parent
+            hoverEnabled: true
+            acceptedButtons: Qt.LeftButton
+            preventStealing: true
+            cursorShape: Qt.SplitHCursor
+            onPressed: (mouse) =>
+              root._splitResizePress(mapToItem(content, mouse.x, 0).x)
+            onPositionChanged: (mouse) => {
+              if (pressed) root._splitResizeMove(mapToItem(content, mouse.x, 0).x)
+            }
+            onReleased: root._splitResizeEnd()
+            onCanceled: root._splitResizeEnd()
+          }
+        }
+
+        Rectangle {
+          id: splitPane
+          objectName: "fileManagerSplit"
+          visible: root.splitVisibleWidth > 0.001
+          width: root.splitVisibleWidth
+          height: parent.height
+          y: 0
+          x: listingArea.x + listingArea.width
+          clip: true
+          color: Ui.solid("background_0")
+          border.width: 0
+          border.color: "transparent"
+
+          Rectangle {
+            objectName: "fileManagerSplitDropHighlight"
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.top: parent.top
+            anchors.topMargin: splitTabStrip.height + splitRootStrip.height + 1
+            anchors.margins: 1
+            z: 3
+            visible: root._dragActive && root._dragDropPane === "split"
+            // Hovering a destination folder fades the pane wash out instead
+            // of painting two highlights for one move; leaving the folder
+            // restores it while the pointer stays in the pane. Both states
+            // come from the same drop-target value the transfer reads.
+            opacity: root._dragDropFolder !== "" ? 0 : 1
+            Behavior on opacity {
+              enabled: MotionPolicy.enabled
+              NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+            }
+            color: Ui.tint("accent", 0.06)
+            border.width: 1
+            border.color: Ui.tint("accent", 0.55)
+            radius: 0
+          }
+
+          Column {
+            // The pane reveals by clipping, so its content lays out at the
+            // settled width on every frame. Sizing this column from the
+            // animated pane width reflowed every row and the tab strip while
+            // the pane opened or closed.
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: root.splitActiveWidth
+            spacing: 0
+
+            PaneTabBar {
+              id: splitTabStrip
+              objectName: "fileManagerSplitTabs"
+              namePrefix: "fileManagerSplitTab"
+              pane: "split"
+              focused: root.splitFocused
+              dropTabId: root._dragTabPane === "split" ? root._dragTabId : ""
+              // A settled height: the pane clips the strip horizontally as it
+              // grows, so the file view below never reflows vertically during
+              // the entrance or exit.
+              width: parent.width
+              height: 36
+              z: 3
+              tabRows: root.splitTabs
+              currentId: root.activeSplitTabId
+              onActivated: root._activateSplitTab(id)
+              onClosed: root._closeSplitTab(id)
+              onAdded: root._newSplitTab(root.splitDir !== "" ? root.splitDir : root.dir, true)
+            }
+
+            // The split tab carries its own elevation. Its warning must sit
+            // inside this pane, or a root tab on the left would look like it
+            // also applies to the normal folder on the right.
+            RootWarningBanner {
+              id: splitRootStrip
+
+              bannerName: "fileManagerSplitRootBanner"
+              iconName: "fileManagerSplitRootIcon"
+              labelName: "fileManagerSplitRootLabel"
+              exitName: "fileManagerSplitRootExit"
+              width: parent.width
+              height: root.splitRootBrowseActive ? 28 : 0
+              onExitRequested: root._exitRootBrowse("split")
+            }
+
+            // Split view is the same file view, not a second window: no path
+            // chrome or toolbar of its own. The main toolbar targets the
+            // focused pane.
+            Item {
+              width: parent.width
+              height: Math.max(0, parent.height - splitTabStrip.height
+                - splitRootStrip.height)
+              clip: true
+
+              // The split header lands with its pane, exactly like the main
+              // one: no separate reveal, no band that has to catch up.
+              Item {
+                id: splitDetailsHeader
+                objectName: "fileManagerSplitDetailsHeader"
+
+                visible: root.splitDetailsActive
+                x: root.leftMargin - splitList.contentX
+                anchors.top: parent.top
+                width: root.splitTableWidth - 2 * Ui.s
+                height: root.splitDetailsActive ? root.splitRowHeight : 0
+                clip: true
+                z: 4
+                Row {
+                  y: 0
+                  width: parent.width
+                  height: root.splitRowHeight
+                  spacing: Ui.s
+                  Icon {
+                    width: root.splitRowIconSize
+                    height: root.splitRowIconSize
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: root.splitRowIconSize
+                    name: "file"
+                    colorKey: "foreground_1"
+                    opacity: 0
+                  }
+                  ColumnHeader {
+                    objectName: "fileManagerSplitNameHeader"
+                    label: "Name"
+                    key: "name"
+                    pane: "split"
+                    colWidth: root.splitNameColumnWidth
+                    resizable: true
+                  }
+                  Repeater {
+                    model: root.visibleDetailColumns
+                    delegate: ColumnHeader {
+                      required property var modelData
+                      label: modelData.label
+                      key: modelData.key
+                      pane: "split"
+                      colWidth: root._detailColumnWidth(modelData.key)
+                      alignRight: modelData.alignRight
+                      resizable: true
+                      reorderable: true
+                    }
+                  }
+                }
+              }
+
+              // The split pane's details view gets the same tail fill so the
+              // two panes end their striping on the same rule.
+              Item {
+                id: splitZebraTail
+                objectName: "fileManagerSplitZebraTail"
+                readonly property real tailY: splitList.originY
+                  + splitList.contentHeight - splitList.contentY
+                readonly property int baseRow: Math.round(splitList.contentHeight
+                  / root.splitRowHeight)
+                visible: root.splitDetailsActive && tailY > -0.5
+                  && tailY < splitList.height - 0.5
+                x: splitList.x
+                y: splitList.y + Math.max(0, tailY)
+                width: splitList.width
+                height: Math.max(0, splitList.height - Math.max(0, tailY))
+                clip: true
+                Repeater {
+                  model: Math.ceil(splitList.height / root.splitRowHeight) + 2
+                  Rectangle {
+                    required property int index
+                    width: splitZebraTail.width
+                    height: root.splitRowHeight
+                    y: index * root.splitRowHeight
+                    color: (splitZebraTail.baseRow + index) % 2 === 1
+                      ? Ui.tint("foreground_1", 0.035) : "transparent"
+                  }
+                }
+              }
+
+              ListView {
+                id: splitList
+                objectName: "fileManagerSplitList"
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: splitDetailsHeader.visible ? splitDetailsHeader.bottom : parent.top
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: root.leftMargin
+                anchors.rightMargin: root.rightMargin
+                anchors.topMargin: splitDetailsHeader.visible ? 0 : Ui.s
+                anchors.bottomMargin: Ui.s
+                clip: true
+                onContentHeightChanged: root._clampSplitScroll()
+                onContentWidthChanged: root._clampSplitScroll()
+                onContentYChanged: if (contentY < originY
+                  || contentY > originY + Math.max(0, contentHeight - height) + 0.5)
+                  root._clampSplitScroll()
+                onContentXChanged: if (contentX < 0
+                  || contentX > Math.max(0, contentWidth - width) + 0.5)
+                  root._clampSplitScroll()
+                onHeightChanged: root._clampSplitScroll()
+                onWidthChanged: root._clampSplitScroll()
+                onVisibleChanged: if (visible) root._scheduleDetailsRelayout(true)
+                model: root.splitViewModel
+                visible: root._viewVisible("details", "split")
+                opacity: root._viewOpacity("details", "split")
+                reuseItems: true
+                boundsBehavior: Flickable.StopAtBounds
+                interactive: false
+                contentWidth: Math.max(width, root.splitTableWidth)
+                delegate: FileRow { splitPane: true }
+              }
+
+              GridView {
+                id: splitCompactList
+                objectName: "fileManagerSplitCompactList"
+
+                Component.onCompleted: root.splitCompactListViewRef = splitCompactList
+                onContentHeightChanged: root._clampSplitScroll()
+                onContentWidthChanged: root._clampSplitScroll()
+                onContentYChanged: if (contentY < originY
+                  || contentY > originY + Math.max(0, contentHeight - height) + 0.5)
+                  root._clampSplitScroll()
+                onContentXChanged: if (contentX < 0
+                  || contentX > Math.max(0, contentWidth - width) + 0.5)
+                  root._clampSplitScroll()
+                onHeightChanged: root._clampSplitScroll()
+                onWidthChanged: root._clampSplitScroll()
+                visible: root._viewVisible("list", "split")
+                opacity: root._viewOpacity("list", "split")
+                anchors.fill: parent
+                anchors.leftMargin: root.leftMargin
+                anchors.rightMargin: root.rightMargin
+                anchors.topMargin: Ui.s
+                anchors.bottomMargin: Ui.s
+                clip: true
+                model: root.splitViewModel
+                flow: GridView.FlowTopToBottom
+                cellWidth: root.splitListColumnWidth
+                cellHeight: root.splitRowHeight
+                reuseItems: true
+                boundsBehavior: Flickable.StopAtBounds
+                interactive: false
+                delegate: CompactRow { splitPane: true }
+              }
+
+              GridView {
+                id: splitGrid
+                objectName: "fileManagerSplitGrid"
+                anchors.fill: parent
+                anchors.leftMargin: root.leftMargin
+                anchors.rightMargin: root.rightMargin
+                anchors.topMargin: Ui.s
+                anchors.bottomMargin: Ui.s
+                visible: root._viewVisible("icons", "split")
+                opacity: root._viewOpacity("icons", "split")
+                clip: true
+                onContentHeightChanged: root._clampSplitScroll()
+                onContentWidthChanged: root._clampSplitScroll()
+                onContentYChanged: if (contentY < originY
+                  || contentY > originY + Math.max(0, contentHeight - height) + 0.5)
+                  root._clampSplitScroll()
+                onContentXChanged: if (contentX < 0
+                  || contentX > Math.max(0, contentWidth - width) + 0.5)
+                  root._clampSplitScroll()
+                onHeightChanged: root._clampSplitScroll()
+                onCellWidthChanged: root._scheduleGridReanchor(true)
+                onCellHeightChanged: root._scheduleGridReanchor(true)
+                onVisibleChanged: if (visible) root._scheduleGridReanchor(true)
+                cellWidth: root.splitCellWidth
+                cellHeight: root.splitCellHeight
+                reuseItems: true
+                boundsBehavior: Flickable.StopAtBounds
+                interactive: false
+                model: root.splitViewModel
+                delegate: GridCell { splitPane: true }
+              }
+
+              MouseArea {
+                id: splitRubberBand
+                objectName: "fileManagerSplitRubberBand"
+
+                anchors.fill: parent
+                z: 2
+                enabled: root.renamingPath === ""
+                acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                preventStealing: true
+                property int selectionPressIndex: -1
+                property bool selectionPressOnSelected: false
+                property int selectionPressModifiers: 0
+                onPressed: (mouse) => {
+                  root._dismissClickPending = false
+                  if (mouse.button !== Qt.LeftButton) return
+                  root._focusPane("split")
+                  root._dragReset()
+                  const index = root._splitRowIndexAt(mouse.x, mouse.y)
+                  if (index === null) return
+                  if (index >= 0) {
+                    const row = root.splitRows[index]
+                    const already = root._splitSelectedLookup[root._rowIdentity(row)] === true
+                    const additive = (mouse.modifiers
+                      & (Qt.ControlModifier | Qt.ShiftModifier)) !== 0
+                    splitRubberBand.selectionPressIndex = index
+                    splitRubberBand.selectionPressOnSelected = already
+                    splitRubberBand.selectionPressModifiers = mouse.modifiers
+                    if (!already || additive)
+                      root._selectSplitIndex(index, mouse.modifiers, false)
+                    if (root._dragCanStart("split")) {
+                      root._dragCandidatePaths = root._dragPathsForPane("split", index)
+                      root._dragSourcePane = "split"
+                      root._dragPressX = mouse.x
+                      root._dragPressY = mouse.y
+                    }
+                    return
+                  }
+                  if (root.splitDetailsActive && mouse.y < splitDetailsHeader.height) return
+                  root._splitRubberBegin(mouse.x, mouse.y)
+                }
+                onClicked: (mouse) => {
+                  root._focusPane("split")
+                  const index = root._splitRowIndexAt(mouse.x, mouse.y)
+                  if (index === null) return
+                  if (mouse.button === Qt.MiddleButton) {
+                    if (index >= 0 && root.splitRows[index].isDir === true) {
+                      root._openInNewTab(root.splitRows[index].path, false)
+                    }
+                    return
+                  }
+                  if (mouse.button !== Qt.RightButton) return
+                  root._focusView()
+                  if (index >= 0) {
+                    root._openSplitRowMenu(root.splitRows[index],
+                      mapToItem(content, mouse.x, mouse.y))
+                    return
+                  }
+                  if (root.splitDetailsActive && mouse.y < splitDetailsHeader.height) return
+                  root._openSplitEmptyMenu(mapToItem(content, mouse.x, mouse.y))
+                }
+                onPositionChanged: (mouse) => {
+                  if (root._updateFileDrag(splitRubberBand, mouse)) return
+                  root._splitRubberMove(mouse.x, mouse.y)
+                }
+                onReleased: (mouse) => {
+                  if (root._dragActive) {
+                    if (root._bookmarkDragHot && root._dragPath !== "")
+                      root._addBookmark(root._dragPath, root._bookmarkDropIndex)
+                    else
+                      root._dropOnOtherPane(mouse.modifiers)
+                    root._dragReset()
+                    root._splitRubberEnd()
+                    return
+                  }
+                  if (mouse.button === Qt.LeftButton
+                      && splitRubberBand.selectionPressOnSelected
+                      && (splitRubberBand.selectionPressModifiers
+                        & (Qt.ControlModifier | Qt.ShiftModifier)) === 0
+                      && root.splitSelectedPaths.length > 1
+                      && root._splitRowIndexAt(mouse.x, mouse.y)
+                        === splitRubberBand.selectionPressIndex) {
+                    root._collapseSplitSelectionTo(splitRubberBand.selectionPressIndex)
+                  }
+                  root._dragReset()
+                  root._splitRubberEnd()
+                }
+                onCanceled: {
+                  root._dragReset()
+                  root._splitRubberEnd()
+                }
+                onWheel: (wheel) => {
+                  if ((wheel.modifiers & Qt.ControlModifier) !== 0)
+                    root._zoomWheel(wheel, "split")
+                  else
+                    root._wheelScrollSplit(wheel)
+                  wheel.accepted = true
+                }
+                onDoubleClicked: (mouse) => {
+                  if (mouse.button !== Qt.LeftButton) return
+                  if (root._dismissClickPending) {
+                    root._dismissClickPending = false
+                    return
+                  }
+                  const index = root._splitRowIndexAt(mouse.x, mouse.y)
+                  if (index === null) return
+                  if (index < 0) {
+                    if (!root.splitDetailsActive || mouse.y >= splitDetailsHeader.height)
+                      root._selectAllSplit()
+                    return
+                  }
+                  root._activateSplitRow(root.splitRows[index])
+                }
+              }
+
+              Rectangle {
+                visible: root._splitRubberActive
+                z: 5
+                x: Math.min(root._splitRubberStartX, root._splitRubberX)
+                y: Math.min(root._splitRubberStartY, root._splitRubberY)
+                width: Math.abs(root._splitRubberX - root._splitRubberStartX)
+                height: Math.abs(root._splitRubberY - root._splitRubberStartY)
+                color: Ui.tint("accent", 0.1)
+                border.width: 1
+                border.color: Ui.tint("accent", 0.55)
+              }
+
+              Item {
+                anchors.right: parent.right
+                anchors.rightMargin: 1
+                anchors.top: splitList.top
+                anchors.topMargin: 4
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 4
+                width: 3
+                z: 4
+                visible: splitList.visible
+                ScrollBar {
+                  objectName: "fileManagerSplitVerticalScroll"
+                  anchors.fill: parent
+                  flickable: splitList
+                  thickness: 3
+                  restingOpacity: 0.38
+                }
+              }
+              Item {
+                anchors.right: parent.right
+                anchors.rightMargin: 1
+                anchors.top: parent.top
+                anchors.topMargin: 4
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 4
+                width: 3
+                z: 4
+                visible: splitGrid.visible
+                ScrollBar {
+                  objectName: "fileManagerSplitVerticalScroll"
+                  anchors.fill: parent
+                  flickable: splitGrid
+                  thickness: 3
+                  restingOpacity: 0.38
+                }
+              }
+
+              Item {
+                id: splitHScroll
+                objectName: "fileManagerSplitHorizontalScroll"
+                readonly property var targetView: root.splitListActive
+                  ? splitCompactList : splitList
+                visible: root.splitViewMode !== "icons"
+                  && targetView.contentWidth > targetView.width + 0.5
+                anchors.left: targetView.left
+                anchors.right: targetView.right
+                anchors.bottom: targetView.bottom
+                anchors.bottomMargin: 2
+                height: 6
+                z: 6
+                readonly property bool active: splitScrollDrag.containsMouse
+                  || splitScrollDrag.pressed || targetView.moving
+                opacity: active ? 1 : 0
+                Behavior on opacity {
+                  enabled: MotionPolicy.enabled
+                  NumberAnimation { duration: Ui.fastMs; easing.type: Easing.InOutQuad }
+                }
+                readonly property real maxScroll: Math.max(1,
+                  targetView.contentWidth - targetView.width)
+                readonly property real thumbWidth: Math.max(24,
+                  width * targetView.width
+                    / Math.max(targetView.width, targetView.contentWidth))
+
+                Rectangle {
+                  anchors.left: parent.left
+                  anchors.right: parent.right
+                  anchors.verticalCenter: parent.verticalCenter
+                  height: 4
+                  radius: 2
+                  color: Ui.tint("foreground_1", 0.08)
+                }
+                Rectangle {
+                  width: splitHScroll.thumbWidth
+                  height: 4
+                  anchors.verticalCenter: parent.verticalCenter
+                  radius: 2
+                  color: Ui.tint("foreground_1", splitScrollDrag.pressed ? 0.65 : 0.42)
+                  x: (parent.width - width)
+                    * (splitHScroll.targetView.contentX / splitHScroll.maxScroll)
+                }
+                MouseArea {
+                  id: splitScrollDrag
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  property real pressX: 0
+                  property real pressContentX: 0
+                  onWheel: (wheel) => {
+                    const rawPixel = wheel.pixelDelta.x !== 0
+                      ? wheel.pixelDelta.x : wheel.pixelDelta.y
+                    const rawAngle = wheel.angleDelta.x !== 0
+                      ? wheel.angleDelta.x : wheel.angleDelta.y
+                    const delta = rawPixel !== 0 ? rawPixel : (rawAngle / 120) * 64
+                    if (delta === 0) return
+                    splitHScroll.targetView.contentX = Math.max(0,
+                      Math.min(splitHScroll.maxScroll,
+                        splitHScroll.targetView.contentX + delta))
+                    wheel.accepted = true
+                  }
+                  onPressed: (mouse) => {
+                    splitScrollDrag.pressX = mouse.x
+                    splitScrollDrag.pressContentX = splitHScroll.targetView.contentX
+                  }
+                  onPositionChanged: (mouse) => {
+                    if (!pressed) return
+                    const travel = splitHScroll.width - splitHScroll.thumbWidth
+                    if (travel <= 0) return
+                    const delta = (mouse.x - splitScrollDrag.pressX)
+                      * splitHScroll.maxScroll / travel
+                    splitHScroll.targetView.contentX = Math.max(0,
+                      Math.min(splitHScroll.maxScroll,
+                        splitScrollDrag.pressContentX + delta))
+                  }
+                }
+              }
+
+              ListingContinuation { split: true }
+
+              EmptyState {
+                anchors.centerIn: parent
+                width: Math.min(320, parent.width - 24)
+                visible: root.splitRows.length === 0 && !root.splitLoading
+                  && !root.splitSearching
+                iconName: root.splitError !== "" ? "circle-alert"
+                  : root.splitSearchOpen
+                    ? (root.splitQueryMode === "filter" ? "filter" : "search")
+                    : "file-folder"
+                text: root.splitError !== "" ? root.splitError
+                  : root.splitSearchOpen
+                    ? (root.splitQueryMode === "filter"
+                      ? "No entries match this filter" : "No matches in this folder")
+                    : "This folder is empty"
+                textSize: Ui.fontS
+                iconSize: 42
+              }
+            }
+          }
+        }
+
+        Divider {
+          id: previewBorder
+          objectName: "fileManagerPreviewBorder"
+          anchors.left: previewPane.left
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          width: 1
+          z: 2
+          color: previewResizeHover.containsMouse || previewResizeHover.pressed
+            ? Ui.tint("accent", 0.45) : Ui.tint("foreground_1", 0.13)
+          Behavior on color {
+            enabled: MotionPolicy.enabled
+            ColorAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+          }
+          visible: root.previewDocked && previewPane.width > 0.5
+        }
+
+        Rectangle {
+          id: previewResizer
+          objectName: "fileManagerPreviewResizer"
+
+          // The handle sits inside the preview edge. Straddling the border
+          // would cover the split pane's scrollbar on the other side.
+          x: previewPane.x
+          width: 10
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          z: 20
+          visible: root.previewDocked && previewPane.width > 0.5
+          color: "transparent"
+          MouseArea {
+            id: previewResizeHover
+            anchors.fill: parent
+            enabled: root.prefs.preview && !root.modalActive
+            hoverEnabled: root.prefs.preview && !root.modalActive
+            acceptedButtons: Qt.LeftButton
+            preventStealing: true
+            cursorShape: Qt.SplitHCursor
+            onPressed: (mouse) => {
+              root._previewResizePressed = true
+              root._previewResizeSceneX = mapToItem(content, mouse.x, 0).x
+              root._previewResizeStartWidth = root.previewWidth
+            }
+            onPositionChanged: (mouse) => {
+              if (!pressed) return
+              root._resizePreview(mapToItem(content, mouse.x, 0).x)
+            }
+            onReleased: {
+              root._previewResizePressed = false
+              root._commitPreviewWidth()
+            }
+            onCanceled: {
+              root._previewResizePressed = false
+              root._commitPreviewWidth()
+            }
+          }
+        }
+
+        Rectangle {
+          id: previewPane
+          objectName: "fileManagerPreview"
+
+          anchors.right: parent.right
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          // The preview keeps its docked space proportional to the compact
+          // progress. It has no overlay: in compact it is fully out of the
+          // layout and invisible, and returns only when the window is wide
+          // enough again.
+          width: root.previewLayoutWidth
+          visible: width > 0.5
+          clip: true
+          color: Ui.solid("background_1")
+          TapHandler { onTapped: root._focusView() }
+
+          Column {
+            anchors.fill: parent
+            anchors.margins: Ui.m
+            spacing: Ui.m
+
+            Rectangle {
+              id: previewFrame
+              width: parent.width
+              height: previewImage.hasThumbnail && previewImage.implicitWidth > 0
+                ? Math.max(90, Math.min(260, width * previewImage.implicitHeight
+                  / previewImage.implicitWidth))
+                : 138
+              radius: RoundingPolicy.radius
+              color: Ui.solid("background_2")
+              clip: true
+              FileManagerThumbnail {
+                id: previewImage
+                objectName: "fileManagerPreviewThumbnail"
+                anchors.fill: parent
+                // Trash entries are not previewed: they are pending restores,
+                // not files to browse or play.
+                entry: root.trashOpen ? null : root.focusSelectedRow
+                active: previewPane.visible
+                paused: root.settingsOpen || root.thumbnailCacheBusy
+                priority: 2
+                zoom: root.splitFocused ? root.splitZoom : root.zoom
+                edge: 512
+                fillMode: Image.PreserveAspectFit
+              }
+              Loader {
+                id: previewVideoLoader
+                objectName: "fileManagerPreviewVideo"
+                anchors.fill: parent
+                // The multimedia backend is created only for a local video
+                // row in a visible preview pane. Leaving the row tears the
+                // player down, so a stale decoder is never kept around.
+                active: previewPane.visible && !root.settingsOpen
+                  && !root.thumbnailCacheBusy && !root.trashOpen
+                  && (root.window?.visible ?? true)
+                  && root.focusSelectedRow !== null
+                  && String(root.focusSelectedRow.kind ?? "") === "video"
+                  && String(root.focusSelectedRow.path ?? "").startsWith("/")
+                  && !root._isRemoteUri(root.focusSelectedRow.path)
+                sourceComponent: FileManagerPreviewVideo {
+                  entry: root.focusSelectedRow
+                }
+              }
+              Icon {
+                anchors.centerIn: parent
+                visible: previewImage.showPlaceholder
+                  && !(previewVideoLoader.item?.hasVideo ?? false)
+                size: 48
+                name: root.focusSelectedRow !== null
+                  ? root._iconOf(root.focusSelectedRow) : "file"
+                colorKey: root._iconColorKey(root.focusSelectedRow)
+              }
+            }
+
+            ScrollLabel {
+              objectName: "fileManagerPreviewName"
+              visible: root.focusSelectedRow !== null
+              width: parent.width
+              height: implicitHeight
+              text: root.focusSelectedRow !== null
+                ? root.focusSelectedRow.name : ""
+              color: Ui.solid("foreground_0")
+              fontSize: Ui.fontM
+              fontBold: true
+              idleElide: Text.ElideMiddle
+              opticalCenter: false
+              startPauseMs: 900
+              textFormat: Text.PlainText
+            }
+
+            Text {
+              objectName: "fileManagerPreviewPlaceholder"
+              visible: root.focusSelectedRow === null
+              width: parent.width
+              text: "Select a file or a folder to see its detailed information."
+              color: Ui.tint("foreground_1", 0.6)
+              font.family: Ui.fontFamily
+              font.pixelSize: Ui.fontS
+              wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+            }
+
+            Text {
+              width: parent.width
+              visible: root.focusSelectedRow !== null
+              text: {
+                const row = root.focusSelectedRow
+                if (row === null) return ""
+                const size = row.isDir ? "Folder" : Model.formatSize(row.size)
+                const modified = root._modifiedLabel(row.modified)
+                return size + (modified !== "" ? "  -  " + modified : "")
+              }
+              color: Ui.tint("foreground_1", 0.6)
+              font.family: Ui.fontFamily
+              font.pixelSize: Ui.fontXs
+              textFormat: Text.PlainText
+            }
+
+            Text {
+              width: parent.width
+              visible: root.focusSelectedRow !== null
+              text: root.focusSelectedRow !== null ? root.focusSelectedRow.typeLabel : ""
+              color: Ui.tint("foreground_1", 0.6)
+              font.family: Ui.fontFamily
+              font.pixelSize: Ui.fontXs
+              textFormat: Text.PlainText
+            }
+
+            Text {
+              width: parent.width
+              visible: root.focusTrashOpen && root.focusSelectedRow !== null
+              text: root.focusSelectedRow !== null
+                ? "From: " + String(root.focusSelectedRow.originalPath ?? "") : ""
+              color: Ui.tint("foreground_1", 0.5)
+              font.family: Ui.fontFamily
+              font.pixelSize: Ui.fontXs
+              elide: Text.ElideMiddle
+              textFormat: Text.PlainText
+            }
+
+            Text {
+              width: parent.width
+              visible: root.focusSelectedRow !== null
+                && root.focusSelectedRow.isSymlink === true
+              text: "-> " + (root.focusSelectedRow !== null
+                ? root.focusSelectedRow.target : "")
+              color: Ui.tint("accent", 0.9)
+              font.family: Ui.fontFamily
+              font.pixelSize: Ui.fontXs
+              elide: Text.ElideMiddle
+              textFormat: Text.PlainText
+            }
+
+            Divider { width: parent.width; visible: root.mediaRows.length > 0 }
+
+            Column {
+              width: parent.width
+              visible: root.mediaRows.length > 0
+              spacing: 3
+
+              Repeater {
+                model: root.mediaRows
+
+                delegate: Item {
+                  id: mediaRow
+                  required property var modelData
+                  width: parent.width
+                  height: 17
+
+                  Icon {
+                    width: 12
+                    height: 12
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 12
+                    name: mediaRow.modelData.icon
+                    colorKey: "foreground_1"
+                  }
+                  Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 20
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: mediaRow.modelData.label + ": " + mediaRow.modelData.value
+                    color: Ui.tint("foreground_1", 0.68)
+                    font.family: Ui.fontFamily
+                    font.pixelSize: Ui.fontXs
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // The compact layout's edge dwell regions. They only observe hover:
+        // clicks still reach the panel or the file view underneath, and the
+        // 300 ms timer arms the reveal from the real pointer position.
+        Item {
+          objectName: "fileManagerLeftOverlayTrigger"
+          anchors.left: parent.left
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          // Wide enough to reach without hunting the exact border pixel, but
+          // still short of the panel's own first column.
+          width: 24
+          z: 60
+          visible: root.compactLayout && root.compactReveal > 0.999
+            && root.sidebarRequested
+          onVisibleChanged: {
+            if (visible) return
+            root._leftEdgeHovered = false
+            root._reconcileOverlayHover()
+          }
+          HoverHandler {
+            id: leftEdgeHover
+            onHoveredChanged: {
+              root._leftEdgeHovered = hovered
+              root._reconcileOverlayHover()
+            }
+          }
+        }
+        // Non-interactive activation cue: a faint accent wash from the left
+        // border while the pointer dwells in the trigger. It is painted below
+        // the trigger and above the file view, and takes no input. It fades
+        // out as soon as the sidebar opens or the hover is cancelled.
+        Rectangle {
+          objectName: "fileManagerSidebarEdgeGlow"
+          anchors.left: parent.left
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          width: 28
+          z: 55
+          visible: root.compactLayout && root.sidebarRequested
+            && !root.sidebarOverlayOpen
+          // The wash is strongest at the border and thins as the pointer
+          // moves inward, so it reads as a cue rather than a panel.
+          opacity: root._leftEdgeHovered
+            ? (leftEdgeHover.hovered
+              ? Math.max(0, Math.min(1, 1 - leftEdgeHover.point.position.x / 24)) : 1)
+            : 0
+          gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: Ui.tint("accent", 0.22) }
+            GradientStop { position: 0.45; color: Ui.tint("accent", 0.07) }
+            GradientStop { position: 1; color: "transparent" }
+          }
+          Behavior on opacity {
+            enabled: MotionPolicy.enabled
+            NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+          }
+        }
+      }
+
+      // ------------------------------------------------------------ statusbar
+      Rectangle {
+        id: statusBar
+        objectName: "fileManagerStatusBar"
+
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: 26
+        color: Ui.solid("background_1")
+        MouseArea {
+          anchors.fill: parent
+          onClicked: root._focusView()
+        }
+        Divider {
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.top: parent.top
+        }
+        Text {
+          anchors.left: parent.left
+          anchors.leftMargin: Ui.m
+          anchors.verticalCenter: parent.verticalCenter
+          visible: root.focusListingPending || root.focusTrashOpen
+          text: root.focusListingPending ? "Loading…"
+            : root.focusRows.length + (root.focusRows.length === 1
+              ? " item in the Trash" : " items in the Trash")
+          color: Ui.tint("foreground_1", 0.58)
+          font.family: Ui.fontFamily
+          font.pixelSize: Ui.fontXs
+          textFormat: Text.PlainText
+        }
+        Row {
+          id: statusLeftRow
+          visible: !root.focusTrashOpen && !root.focusListingPending
+          anchors.left: parent.left
+          anchors.leftMargin: Ui.m
+          anchors.right: root.focusSelectedCount > 0 ? selectedStatusModule.left : parent.right
+          anchors.rightMargin: Ui.m
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: 6
+          Icon {
+            objectName: "fileManagerStatusDirIcon"
+            size: 12
+            // A network location is a link, not a folder, but only here in the
+            // status bar: rows, the sidebar and the path bar keep their own
+            // file-network vocabulary.
+            name: root._isRemoteUri(root.focusDir) ? "link" : "file-folder"
+            colorKey: "foreground_1"
+          }
+          Text {
+            text: root.focusStats.folders
+              + (root.focusStats.folders === 1 ? " folder" : " folders")
+            color: Ui.tint("foreground_1", 0.58)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontXs
+            textFormat: Text.PlainText
+          }
+          Text {
+            text: "|"
+            color: Ui.tint("foreground_1", 0.22)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontXs
+            textFormat: Text.PlainText
+          }
+          Icon { size: 12; name: "file"; colorKey: "foreground_1" }
+          Text {
+            text: root.focusStats.files
+              + (root.focusStats.files === 1 ? " file" : " files")
+              + (root.focusStats.files > 0
+                ? ": " + Model.formatSize(root.focusStats.bytes) : "")
+            color: Ui.tint("foreground_1", 0.58)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontXs
+            textFormat: Text.PlainText
+          }
+          Text {
+            visible: root.focusFreeBytes >= 0
+            text: "|"
+            color: Ui.tint("foreground_1", 0.22)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontXs
+            textFormat: Text.PlainText
+          }
+          Icon {
+            visible: root.focusFreeBytes >= 0
+            size: 12
+            name: "hard-drive"
+            colorKey: "foreground_1"
+          }
+          Text {
+            visible: root.focusFreeBytes >= 0
+            text: "Free space: " + Model.formatSize(root.focusFreeBytes)
+            color: Ui.tint("foreground_1", 0.58)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontXs
+            textFormat: Text.PlainText
+          }
+          Text {
+            objectName: "fileManagerStatusOwnerSeparator"
+            visible: root.focusDirOwner !== ""
+            text: "|"
+            color: Ui.tint("foreground_1", 0.22)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontXs
+            textFormat: Text.PlainText
+          }
+          Icon {
+            objectName: "fileManagerStatusOwnerIcon"
+            visible: root.focusDirOwner !== ""
+            size: 12
+            name: "music-artist"
+            colorKey: "foreground_1"
+          }
+          Text {
+            objectName: "fileManagerStatusOwner"
+            visible: root.focusDirOwner !== ""
+            text: root.focusDirOwner
+            color: Ui.tint("foreground_1", 0.58)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontXs
+            textFormat: Text.PlainText
+          }
+          Text {
+            visible: root.focusSearchOpen
+            text: "|"
+            color: Ui.tint("foreground_1", 0.22)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontXs
+            textFormat: Text.PlainText
+          }
+          Icon {
+            visible: root.focusSearchOpen
+            size: 12
+            name: "search"
+            colorKey: "foreground_1"
+          }
+          Text {
+            // Streaming hits paint before the walk ends, so the count appears
+            // with the first batch instead of waiting for the final reply.
+            visible: root.focusSearchOpen
+              && (!root.focusSearching || root.focusRows.length > 0)
+            text: root.focusRows.length
+              + (root.focusFiltering
+                ? (root.focusRows.length === 1 ? " entry" : " entries")
+                : (root.focusRows.length === 1 ? " result" : " results"))
+            color: Ui.tint("accent", 0.75)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontXs
+            textFormat: Text.PlainText
+          }
+        }
+        Row {
+          id: selectedStatusModule
+          objectName: "fileManagerStatusSelection"
+          readonly property real room: Math.max(0, content.width
+            - statusLeftRow.implicitWidth - 3 * Ui.m)
+          // Right-side modules carry no leading glyph, so their text gets
+          // the width that glyph and its spacing used to reserve.
+          readonly property real partWidth: Math.max(0,
+            (room - Math.max(0, root.selectedStatusParts.length - 1) * 13)
+            / Math.max(1, root.selectedStatusParts.length))
+          width: Math.min(room, implicitWidth)
+          anchors.right: root.focusSelectedCount > 0 && statusLoading.visible
+            ? statusLoading.left : parent.right
+          anchors.rightMargin: Ui.m
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: 6
+          clip: true
+          visible: root.focusSelectedCount > 0
+
+          Repeater {
+            // Selection status has at most four parts. Keep the labels
+            // mounted as live byte counts change.
+            model: 4
+            delegate: Row {
+              id: statusPart
+              required property int index
+              readonly property var part: root.selectedStatusParts[index] ?? null
+              visible: part !== null
+              spacing: 6
+              Text {
+                objectName: statusPart.part !== null && index > 0 && statusPart.part.target !== true
+                  ? "fileManagerStatusSeparator" : ""
+                // The symlink target is a suffix of the filename, not a
+                // second metadata column, so it gets no pipe before it.
+                visible: objectName !== ""
+                text: "|"
+                color: Ui.tint("foreground_1", 0.22)
+                font.family: Ui.fontFamily
+                font.pixelSize: Ui.fontXs
+                textFormat: Text.PlainText
+              }
+              Text {
+                objectName: statusPart.part === null ? "" : statusPart.part.target === true
+                  ? "fileManagerStatusSelectedTarget" : index === 0 ? "fileManagerStatusSelectedLabel" : ""
+                width: Math.min(implicitWidth, selectedStatusModule.partWidth)
+                text: String(statusPart.part?.text ?? "")
+                color: statusPart.part?.broken === true ? Ui.tint("red", 0.6)
+                  : index === 0 ? Ui.tint("foreground_0", 0.78)
+                  : Ui.tint("foreground_1", 0.58)
+                font.family: Ui.fontFamily
+                font.pixelSize: Ui.fontXs
+                font.italic: statusPart.part?.italic === true
+                horizontalAlignment: Text.AlignRight
+                elide: index === 0 || statusPart.part?.target === true
+                  ? Text.ElideMiddle : Text.ElideRight
+                textFormat: Text.PlainText
+              }
+            }
+          }
+        }
+
+        BusySpinner {
+          id: statusLoading
+          objectName: "fileManagerStatusLoading"
+          anchors.right: parent.right
+          anchors.rightMargin: Ui.m
+          anchors.verticalCenter: parent.verticalCenter
+          size: 12
+          colorKey: "foreground_1"
+          // Folder loads and searches both report here. The spinner keeps
+          // turning while the opacity eases out, then the rotation stops only
+          // once the glyph is fully invisible.
+          running: opacity > 0.001
+          opacity: root.focusListingPending || root.loading || root.splitLoading
+            || root.focusSearching || root._remotePathProbe !== "" ? 1 : 0
+          visible: opacity > 0.001
+          Behavior on opacity {
+            enabled: MotionPolicy.enabled
+            NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+          }
+        }
+      }
+
+      // The notice pile, anchored at the bottom-right corner above the status
+      // bar: every card is placed from this point, upward, by its own `y`. The
+      // newest card therefore sits at the bottom and the older ones move up as
+      // the stack grows.
+      Item {
+        id: noticePile
+
+        x: content.width - 16
+        y: content.height - statusBar.height - 12
+        width: 0
+        height: 0
+
+        ListModel {
+          id: noticeRows
+        }
+
+        Component.onCompleted: root._seedNoticePile()
+
+        Repeater {
+          model: noticeRows
+
+          // A holder carries the card and its elevation halo so the two move
+          // together: the halo paints behind the card, as a sibling.
+          delegate: Item {
+            id: noticeHolder
+
+            // A live ListModel role has to be read through `modelData`: a
+            // `required property entry` receives nothing on this build.
+            required property var modelData
+            readonly property var entry: noticeHolder.modelData
+            // The first layout learns the card's height at the same moment the
+            // entry is placed; animating that frame would drop the card out of
+            // the anchor instead of filling the bottom slot.
+            property bool placed: false
+
+            width: card.width
+            height: card.height
+            x: -width
+            y: root._noticeY(noticeHolder.entry)
+            Behavior on y {
+              enabled: noticeHolder.placed && MotionPolicy.enabled
+              NumberAnimation {
+                duration: root.noticeMotionMs
+                easing.type: Easing.OutQuint
+              }
+            }
+            Component.onCompleted: Qt.callLater(function () { noticeHolder.placed = true })
+            onHeightChanged: if (noticeHolder.entry) root._noteNoticeHeight(noticeHolder.entry, noticeHolder.height)
+
+            SoftShadow { host: card; z: -1; opacity: card.opacity }
+
+            OperationNotice {
+              id: card
+              entry: noticeHolder.entry
+            }
+          }
+        }
+      }
+
+      component OperationNotice: FileManagerOperationToast {
+        id: operationCard
+        required property var entry
+
+        readonly property var task: operationCard.entry ? operationCard.entry.task : null
+        readonly property string slot: operationCard.entry ? operationCard.entry.slot : ""
+        readonly property string fallbackMessage: operationCard.entry ? operationCard.entry.text : ""
+        readonly property bool fallbackFailed: operationCard.entry ? operationCard.entry.failed : false
+        readonly property bool needsPassword: operationCard.task?.retry !== undefined
+
+        z: 60
+        maxWidth: Math.max(0, content.width - 32)
+        namePrefix: operationCard.slot === "archive" ? "fileManagerArchiveToast" : "fileManagerToast"
+        // The entry keeps the content for the whole fade, so the last frame is
+        // the notification the user was reading, not an empty card.
+        active: operationCard.entry !== null && !operationCard.entry.leaving
+        busy: operationCard.task?.running === true
+        failed: operationCard.task
+          ? operationCard.task.failed === true
+          : operationCard.fallbackFailed === true
+        cancelled: operationCard.task?.cancelled === true
+        // The bar reports progress. A settled card has none left to report,
+        // and a full bar under a finished label reads as work still running.
+        showProgress: busy
+        completion: root._operationFraction(operationCard.task)
+        glyph: failed ? "circle-alert" : cancelled ? "xmark"
+          : needsPassword ? "lock" : operationCard.task ? "check" : "info"
+        message: root._operationTitle(operationCard.task) || operationCard.fallbackMessage
+        richMessage: root._operationTitleRich(operationCard.task)
+        stats: root._accentCounts(root._operationStats(operationCard.task))
+        summary: root._accentCounts(root._operationSummary(operationCard.task))
+        showAction: needsPassword || FileManagerBackend.canCancelOperation(operationCard.task)
+        actionEnabled: operationCard.task?.cancelling !== true
+        actionIcon: needsPassword ? "key" : "xmark"
+        actionTip: needsPassword ? "Enter archive password" : !actionEnabled ? "Stopping"
+          : operationCard.slot === "archive" ? "Cancel archive operation" : "Cancel operation"
+        onActionRequested: {
+          if (needsPassword) root._openArchiveRetry()
+          else FileManagerBackend.cancelOperation(operationCard.task)
+        }
+
+        onHoveredChanged: if (operationCard.entry) operationCard.entry.hovered = hovered
+
+        // One dwell per card: it leaves on its own clock, and a pointer resting
+        // on it pauses only that card, resuming in full when it leaves. A
+        // prompt's dwell is 0 until the backend clears it.
+        Timer {
+          interval: Math.max(1, operationCard.entry ? operationCard.entry.dwellMs : 1)
+          running: operationCard.entry !== null && operationCard.entry.settled
+            && operationCard.entry.dwellMs > 0 && !operationCard.entry.hovered
+            && !operationCard.entry.leaving
+          onTriggered: root._releaseNotice(operationCard.entry)
+        }
+        // The card's own fade publishes no edge; this bounds the wait before
+        // the entry leaves the stack and the cards above it close the gap.
+        Timer {
+          interval: root.noticeExitMs
+          running: operationCard.entry !== null && operationCard.entry.leaving
+          onTriggered: root._dropNotice(operationCard.entry)
+        }
+      }
+
+      // A dragged entry keeps its real row identity under the pointer: the
+      // same icon and filename the listing shows, plus the pending action.
+      Rectangle {
+        objectName: "fileManagerDragOverlay"
+        // Stay mapped for the fade-out; the card keeps the last pointer
+        // position because a drag reset never rewrites the content point.
+        visible: root._dragActive || opacity > 0.001
+        z: 94
+        x: Math.min(content.width - width - 8,
+          Math.max(8, root._dragContentX - width / 2))
+        // Sit above the pointer: centered on it, the card hides the very
+        // row it names. The gap keeps the cursor visible over the top edge.
+        y: Math.max(8, root._dragContentY - height - Ui.m)
+        width: Math.min(260, Math.max(190,
+          Math.max(120, dragOverlayName.implicitWidth + 92)))
+        height: 48
+        radius: RoundingPolicy.radius
+        color: Ui.solid("background_0")
+        opacity: root._dragActive ? 0.96 : 0
+        Behavior on opacity {
+          enabled: MotionPolicy.enabled
+          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+        }
+        border.width: 1
+        border.color: root._bookmarkDragHot || root._dragDropPane !== ""
+          || root._dragDropFolder !== ""
+          ? Ui.tint("accent", 0.55) : Ui.tint("foreground_1", 0.2)
+        Row {
+          anchors.fill: parent
+          anchors.leftMargin: Ui.m
+          anchors.rightMargin: Ui.m
+          spacing: Ui.s
+          Icon {
+            objectName: "fileManagerDragOverlayIcon"
+            width: 26
+            height: 26
+            anchors.verticalCenter: parent.verticalCenter
+            size: 26
+            name: root._dragIcon
+            colorKey: root._dragIsDir ? "accent" : "foreground_1"
+          }
+          Column {
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - 26 - Ui.s
+            spacing: 1
+            Text {
+              id: dragOverlayName
+              objectName: "fileManagerDragOverlayName"
+              width: parent.width
+              text: root._dragName !== "" ? root._dragName
+                : root._dragPaths.length + " items"
+              color: Ui.solid("foreground_0")
+              font.family: Ui.fontFamily
+              font.pixelSize: root.viewFont
+              elide: Text.ElideMiddle
+              textFormat: Text.PlainText
+            }
+            Text {
+              width: parent.width
+              text: root._dragDropPane !== "" || root._dragDropFolder !== ""
+                ? root._dragLabel
+                : root._bookmarkDragHot ? "Drop on Bookmarks"
+                : root._dragPaths.length > 1
+                  ? root._dragPaths.length + " items" : "Drag to the other pane"
+              color: root._dragDropPane !== "" || root._dragDropFolder !== ""
+                || root._bookmarkDragHot
+                ? Ui.tint("accent", 0.85) : Ui.tint("foreground_1", 0.5)
+              font.family: Ui.fontFamily
+              font.pixelSize: Ui.fontXs
+              elide: Text.ElideMiddle
+              textFormat: Text.PlainText
+            }
+          }
+        }
+      }
+
+      // -------------------------------------------------------------- prompts
+      Rectangle {
+        visible: root.promptReveal > 0.001
+        opacity: root.promptReveal
+        anchors.fill: parent
+        color: "#7A000000"
+        z: root.closePrompt === null ? 80 : 98
+        MouseArea {
+          anchors.fill: parent
+          enabled: root.displayPromptOpen
+          onClicked: root._dismissPrompt()
+        }
+      }
+
+      Rectangle {
+        id: promptCard
+        visible: root.promptReveal > 0.001
+        opacity: root.promptReveal
+        scale: 0.97 + 0.03 * root.promptReveal
+        transformOrigin: Item.Center
+        transform: Translate { y: 8 * (1 - root.promptReveal) }
+        anchors.centerIn: parent
+        // Properties sizes itself to its longest fact, up to the window's
+        // usable width. A value wider than that wraps instead of being elided,
+        // and the height follows the taller rows.
+        readonly property real maxCardWidth: Math.max(320, content.width - 80)
+        readonly property real widestPropertyValue: {
+          let widest = promptValueMetrics.advanceWidth(
+            String(root.displayPrompt.message ?? ""))
+          const rows = root.displayPrompt.lines ?? []
+          for (let i = 0; i < rows.length; i++)
+            widest = Math.max(widest,
+              promptValueMetrics.advanceWidth(String(rows[i].value ?? "")))
+          return widest
+        }
+        width: root.displayPrompt.kind === "deviceProperties"
+          ? Math.min(760, content.width - 80)
+          : root.displayPrompt.kind === "networkProperties"
+            ? Math.min(560, content.width - 80)
+            : root.displayPrompt.kind === "properties"
+              ? Math.min(maxCardWidth, Math.max(400,
+                  90 + Ui.s + widestPropertyValue + Ui.l * 2))
+              : 440
+        height: promptColumn.implicitHeight + Ui.l * 2
+        radius: RoundingPolicy.radius
+        color: Ui.solid("background_1")
+        border.width: 1
+        border.color: Ui.tint("foreground_1", 0.18)
+        z: root.closePrompt === null ? 81 : 99
+        Behavior on height {
+          enabled: MotionPolicy.enabled
+          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+        }
+        MouseArea { anchors.fill: parent; enabled: root.displayPromptOpen }
+
+        FontMetrics {
+          id: promptValueMetrics
+          font.family: Ui.fontFamily
+          font.pixelSize: Ui.fontXs
+        }
+
+        Column {
+          id: promptColumn
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          anchors.margins: Ui.l
+          spacing: Ui.m
+          Text {
+            width: parent.width
+            text: String(root.displayPrompt.title ?? "")
+            color: Ui.solid("foreground_0")
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontCardTitle
+            font.bold: true
+            textFormat: Text.PlainText
+          }
+          Text {
+            width: parent.width
+            visible: String(root.displayPrompt.message ?? "") !== ""
+            text: String(root.displayPrompt.message ?? "")
+            color: Ui.tint("foreground_1", 0.7)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontS
+            wrapMode: Text.Wrap
+            textFormat: root.displayPrompt.messageFormat === "rich" ? Text.RichText : Text.PlainText
+          }
+          Grid {
+            id: promptLines
+            objectName: "fileManagerPromptLines"
+            width: parent.width
+            columns: root.displayPrompt.kind === "deviceProperties"
+              || root.displayPrompt.kind === "networkProperties" ? 2 : 1
+            columnSpacing: Ui.m
+            rowSpacing: root.displayPrompt.kind === "deviceProperties"
+              || root.displayPrompt.kind === "networkProperties" ? Ui.s : 0
+            Repeater {
+              model: root.displayPrompt.lines ?? []
+              delegate: Row {
+                required property var modelData
+                readonly property real labelWidth:
+                  root.displayPrompt.kind === "deviceProperties" ? 120
+                    : root.displayPrompt.kind === "networkProperties" ? 100 : 90
+                width: root.displayPrompt.kind === "deviceProperties"
+                  || root.displayPrompt.kind === "networkProperties"
+                  ? (promptLines.width - promptLines.columnSpacing) / 2
+                  : promptLines.width
+                spacing: Ui.s
+                Text {
+                  width: parent.labelWidth
+                  text: modelData.label
+                  color: Ui.tint("foreground_1", 0.55)
+                  font.family: Ui.fontFamily
+                  font.pixelSize: Ui.fontXs
+                  textFormat: Text.PlainText
+                }
+                Row {
+                  width: parent.width - parent.labelWidth - parent.spacing
+                  spacing: 4
+                  Text {
+                    objectName: "fileManagerPromptLineValue"
+                    width: Math.max(0, parent.width - (promptLineSuffix.visible
+                      ? promptLineSuffix.implicitWidth + parent.spacing : 0))
+                    text: String(modelData.value ?? "")
+                    color: modelData.error === true
+                      ? Ui.solid("red") : Ui.solid("foreground_0")
+                    font.family: Ui.fontFamily
+                    font.pixelSize: Ui.fontXs
+                    wrapMode: Text.WrapAnywhere
+                    textFormat: Text.PlainText
+                  }
+                  Text {
+                    id: promptLineSuffix
+                    objectName: "fileManagerPromptLineSuffix"
+                    visible: String(modelData.suffix ?? "") !== ""
+                    text: String(modelData.suffix ?? "")
+                    color: modelData.error === true
+                      ? Ui.tint("red", 0.9) : Ui.tint("foreground_1", 0.7)
+                    font.family: Ui.fontFamily
+                    font.pixelSize: Ui.fontXs
+                    font.italic: true
+                    textFormat: Text.PlainText
+                  }
+                }
+              }
+            }
+          }
+          // Below the read-only facts: the two properties that are actually
+          // editable, each applied through the backend's existing mutation
+          // lane and reflected from its reply.
+          Divider {
+            objectName: "fileManagerPropertiesSeparator"
+            width: parent.width
+            visible: root.displayPrompt.kind === "properties"
+              && root.displayPrompt.editable === true
+          }
+
+          Column {
+            objectName: "fileManagerPropertiesEditor"
+            visible: root.displayPrompt.kind === "properties"
+              && root.displayPrompt.editable === true
+            width: parent.width
+            spacing: Ui.s
+
+            Row {
+              width: parent.width
+              height: 24
+              spacing: Ui.s
+
+              Text {
+                width: 90
+                height: parent.height
+                verticalAlignment: Text.AlignVCenter
+                text: "Executable"
+                color: Ui.tint("foreground_1", 0.55)
+                font.family: Ui.fontFamily
+                font.pixelSize: Ui.fontS
+                textFormat: Text.PlainText
+              }
+
+              Item {
+                id: executableBox
+                width: 16
+                height: parent.height
+                // The reason lives in the tooltip, not in a line that appears
+                // and disappears: a row that grows when a folder is opened
+                // would move the buttons under the pointer.
+                opacity: root.displayPrompt.supportsExecutable === true ? 1 : 0.45
+
+                CheckBox {
+                  anchors.centerIn: parent
+                  objectName: "fileManagerPropertiesExecutable"
+                  size: 15
+                  checked: root.displayPrompt.executable === true
+                }
+                HoverHandler { id: executableHover }
+                MouseArea {
+                  anchors.fill: parent
+                  enabled: root.displayPrompt.supportsExecutable === true
+                    && root.displayPrompt.busy !== true
+                  cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                  onClicked: root._setPropertiesExecutable(
+                    root.displayPrompt.executable !== true)
+                }
+                ToolTip {
+                  anchorItem: executableBox
+                  text: String(root.displayPrompt.executableReason ?? "")
+                  open: executableHover.hovered
+                    && String(root.displayPrompt.executableReason ?? "") !== ""
+                  side: "bottom"
+                  maxWidth: 260
+                }
+              }
+
+              // The checkbox is meaningless without its consequence spelled
+              // out; the row keeps a fixed height so the hint never moves the
+              // buttons under the pointer.
+              Text {
+                objectName: "fileManagerPropertiesExecutableHint"
+                width: Math.max(0, parent.width - 90 - executableBox.width
+                  - parent.spacing * 2)
+                height: parent.height
+                verticalAlignment: Text.AlignVCenter
+                text: "Allow this file to run as a program"
+                color: Ui.tint("foreground_1", 0.55)
+                font.family: Ui.fontFamily
+                font.pixelSize: Ui.fontXs
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+              }
+            }
+
+          }
+
+          InputField {
+            id: promptField
+            objectName: "fileManagerPromptField"
+            visible: root.displayPrompt.input === true
+            width: parent.width
+            height: 34
+            placeholder: String(root.displayPrompt.placeholder ?? "")
+            leadingIcon: String(root.displayPrompt.icon ?? "")
+            echoMode: root.displayPrompt.sensitive === true ? TextInput.Password : TextInput.Normal
+            sensitive: root.displayPrompt.sensitive === true
+            revealable: root.displayPrompt.sensitive === true
+            capsActive: root.displayPrompt.sensitive === true && root.capsOn
+            fieldColor: Ui.solid("background_0")
+            value: root.promptValue
+            onEdited: (text) => { root.promptValue = text }
+            onAccepted: root._promptAccept()
+            onEscaped: root._dismissPrompt()
+            onCapsToggled: root.capsToggleRequested()
+          }
+          Row {
+            width: parent.width
+            spacing: Ui.s
+            layoutDirection: Qt.RightToLeft
+            Button {
+              objectName: "fileManagerPromptAccept"
+              height: 28
+              variant: root.displayPrompt.danger === true ? "outline" : "primary"
+              danger: root.displayPrompt.danger === true
+              animationsEnabled: MotionPolicy.enabled && root.promptReveal >= 0.999
+              label: String(root.displayPrompt.accept ?? "OK")
+              enabled: root.displayPrompt.kind === "fileConflict" ? root._validConflictName(root.promptValue)
+                : root.displayPrompt.input !== true || root.promptValue.trim() !== ""
+              onClicked: root._promptAccept()
+            }
+            // Properties puts its path action immediately before Close, in
+            // the same action row every other prompt uses.
+            Button {
+              objectName: "fileManagerPropertiesCopyPath"
+              visible: root.displayPrompt.kind === "properties"
+              width: 88
+              height: 28
+              label: "Copy path"
+              variant: "outline"
+              animationsEnabled: MotionPolicy.enabled && root.promptReveal >= 0.999
+              onClicked: root._copyPropertiesPath()
+            }
+            Button {
+              height: 28
+              variant: "outline"
+              animationsEnabled: MotionPolicy.enabled && root.promptReveal >= 0.999
+              label: "Overwrite"
+              objectName: "fileManagerPromptOverwrite"
+              visible: root.displayPrompt.kind === "fileConflict" && root.displayPrompt.allowOverwrite === true
+              onClicked: root._resolveFileConflict(true)
+            }
+            Button {
+              height: 28
+              variant: "outline"
+              animationsEnabled: MotionPolicy.enabled && root.promptReveal >= 0.999
+              label: root.displayPrompt.kind === "properties"
+                || root.displayPrompt.kind === "deviceProperties"
+                || root.displayPrompt.kind === "networkProperties" ? "Close" : "Cancel"
+              visible: root.displayPrompt.kind !== "properties"
+                && root.displayPrompt.kind !== "deviceProperties"
+                && root.displayPrompt.kind !== "networkProperties"
+              onClicked: root._dismissPrompt()
+            }
+          }
+        }
+      }
+
+      // --------------------------------------------------------- bookmark editor
+      Rectangle {
+        visible: root.bookmarkEditReveal > 0.001
+        opacity: root.bookmarkEditReveal
+        anchors.fill: parent
+        color: "#7A000000"
+        z: 84
+        MouseArea {
+          anchors.fill: parent
+          enabled: root.bookmarkEditOpen
+          onClicked: root._closeBookmarkEditor()
+        }
+      }
+
+      Rectangle {
+        id: bookmarkEditCard
+        objectName: "fileManagerBookmarkDialog"
+        visible: root.bookmarkEditReveal > 0.001
+        opacity: root.bookmarkEditReveal
+        scale: 0.97 + 0.03 * root.bookmarkEditReveal
+        transformOrigin: Item.Center
+        transform: Translate { y: 8 * (1 - root.bookmarkEditReveal) }
+        anchors.centerIn: parent
+        width: Math.min(460, content.width - 80)
+        height: bookmarkEditColumn.implicitHeight + Ui.l * 2
+        radius: RoundingPolicy.radius
+        color: Ui.solid("background_1")
+        border.width: 1
+        border.color: Ui.tint("foreground_1", 0.18)
+        z: 85
+        Behavior on height {
+          enabled: MotionPolicy.enabled
+          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+        }
+        MouseArea { anchors.fill: parent; enabled: root.bookmarkEditOpen }
+
+        Column {
+          id: bookmarkEditColumn
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          anchors.margins: Ui.l
+          spacing: Ui.s
+
+          Text {
+            objectName: "fileManagerBookmarkDialogTitle"
+            width: parent.width
+            text: "Edit Bookmark"
+            color: Ui.solid("foreground_0")
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontCardTitle
+            font.bold: true
+            textFormat: Text.PlainText
+          }
+          Item { width: 1; height: 4 }
+
+          InputField {
+            id: bookmarkPathField
+            objectName: "fileManagerBookmarkPath"
+            width: parent.width
+            height: 34
+            placeholder: "/home/you/Documents"
+            leadingIcon: "file-folder"
+            fieldColor: Ui.solid("background_0")
+            invalid: root._bookmarkPathInvalid(root.bookmarkEditPath)
+            value: root.bookmarkEditPath
+            onEdited: (text) => {
+              root.bookmarkEditPath = text
+              root.bookmarkEditError = ""
+            }
+            onAccepted: root._submitBookmarkEditor()
+            onEscaped: root._closeBookmarkEditor()
+          }
+
+          InputField {
+            id: bookmarkNameField
+            objectName: "fileManagerBookmarkName"
+            width: parent.width
+            height: 34
+            placeholder: "Name (optional)"
+            leadingIcon: "pencil"
+            fieldColor: Ui.solid("background_0")
+            value: root.bookmarkEditLabel
+            onEdited: (text) => {
+              root.bookmarkEditLabel = text
+              root.bookmarkEditError = ""
+            }
+            onAccepted: root._submitBookmarkEditor()
+            onEscaped: root._closeBookmarkEditor()
+          }
+
+          Text {
+            objectName: "fileManagerBookmarkNameHint"
+            width: parent.width
+            text: "Leave the name empty to use the folder name."
+            color: Ui.tint("foreground_1", 0.55)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontXs
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+          }
+
+          Text {
+            objectName: "fileManagerBookmarkError"
+            width: parent.width
+            visible: root.bookmarkEditError !== ""
+            text: root.bookmarkEditError
+            color: Ui.solid("red")
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontXs
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+          }
+
+          Row {
+            width: parent.width
+            spacing: Ui.s
+            layoutDirection: Qt.RightToLeft
+            Button {
+              objectName: "fileManagerBookmarkAccept"
+              height: 28
+              variant: "primary"
+              animationsEnabled: MotionPolicy.enabled && root.bookmarkEditReveal >= 0.999
+              label: "Save"
+              enabled: String(root.bookmarkEditPath ?? "").trim() !== ""
+                && !root._bookmarkPathInvalid(root.bookmarkEditPath)
+              onClicked: root._submitBookmarkEditor()
+            }
+            Button {
+              objectName: "fileManagerBookmarkCancel"
+              height: 28
+              variant: "outline"
+              animationsEnabled: MotionPolicy.enabled && root.bookmarkEditReveal >= 0.999
+              label: "Cancel"
+              onClicked: root._closeBookmarkEditor()
+            }
+          }
+        }
+      }
+
+      // ---------------------------------------------------------- network dialog
+      Rectangle {
+        visible: root.networkDialogReveal > 0.001
+        opacity: root.networkDialogReveal
+        anchors.fill: parent
+        color: "#7A000000"
+        z: 82
+        MouseArea {
+          anchors.fill: parent
+          enabled: root.networkDialogOpen
+          onClicked: root._closeNetworkDialog()
+        }
+      }
+
+      Rectangle {
+        id: networkDialogCard
+        objectName: "fileManagerNetworkDialog"
+        visible: root.networkDialogReveal > 0.001
+        opacity: root.networkDialogReveal
+        scale: 0.97 + 0.03 * root.networkDialogReveal
+        transformOrigin: Item.Center
+        transform: Translate { y: 8 * (1 - root.networkDialogReveal) }
+        anchors.centerIn: parent
+        width: Math.min(500, content.width - 80)
+        height: networkDialogColumn.implicitHeight + Ui.l * 2
+        radius: RoundingPolicy.radius
+        color: Ui.solid("background_1")
+        border.width: 1
+        border.color: Ui.tint("foreground_1", 0.18)
+        z: 83
+        Behavior on height {
+          enabled: MotionPolicy.enabled
+          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+        }
+        MouseArea { anchors.fill: parent; enabled: root.networkDialogOpen }
+
+        Column {
+          id: networkDialogColumn
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          anchors.margins: Ui.l
+          spacing: Ui.s
+
+          Text {
+            objectName: "fileManagerNetworkDialogTitle"
+            width: parent.width
+            text: root.networkDialogMode === "add" ? "Add Network Drive"
+              : root.networkDialogMode === "edit" ? "Edit"
+              : "Connect to " + root._locationName(root.networkDraftUri)
+            color: Ui.solid("foreground_0")
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontCardTitle
+            font.bold: true
+            textFormat: Text.PlainText
+          }
+          Item {
+            width: 1
+            height: 4
+          }
+          Text {
+            width: parent.width
+            visible: root.networkDialogMode === "auth"
+            text: String(root.networkDraftUri ?? "")
+            color: Ui.tint("foreground_1", 0.7)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontS
+            elide: Text.ElideMiddle
+            textFormat: Text.PlainText
+          }
+
+          InputField {
+            id: networkLabelField
+            objectName: "fileManagerNetworkName"
+            visible: root.networkDialogMode !== "auth"
+            width: parent.width
+            height: 34
+            placeholder: "Name (optional)"
+            leadingIcon: "pencil"
+            fieldColor: Ui.solid("background_0")
+            value: root.networkDraftLabel
+            onEdited: (text) => { root.networkDraftLabel = text }
+            onAccepted: root._submitNetworkDialog()
+            onEscaped: root._closeNetworkDialog()
+          }
+          InputField {
+            id: networkUriField
+            objectName: "fileManagerNetworkAddress"
+            visible: root.networkDialogMode !== "auth"
+            width: parent.width
+            height: 34
+            placeholder: NetworkProtocols.exampleAt(root._networkExampleIndex)
+            // The rotating hint is the only text in this dialog that moves
+            // on its own. A slower slide keeps it legible while the 2s beat
+            // between changes stays the owner timer's.
+            ghostSwapDuration: Ui.slowMs
+            leadingIcon: "file-network"
+            fieldColor: Ui.solid("background_0")
+            invalid: root._networkAddressInvalid(root.networkDraftUri)
+            value: root.networkDraftUri
+            onEdited: (text) => { root.networkDraftUri = text }
+            onAccepted: root._submitNetworkDialog()
+            onEscaped: root._closeNetworkDialog()
+          }
+          InputField {
+            id: networkUserField
+            objectName: "fileManagerNetworkUsername"
+            width: parent.width
+            height: 34
+            placeholder: "Username (optional)"
+            leadingIcon: "user-artist"
+            fieldColor: Ui.solid("background_0")
+            value: root.networkDraftUsername
+            onEdited: (text) => { root.networkDraftUsername = text }
+            onAccepted: root._submitNetworkDialog()
+            onEscaped: root._closeNetworkDialog()
+          }
+          InputField {
+            id: networkPasswordField
+            objectName: "fileManagerNetworkPassword"
+            width: parent.width
+            height: 34
+            placeholder: "Password or key passphrase (optional)"
+            leadingIcon: "key"
+            echoMode: TextInput.Password
+            sensitive: true
+            revealable: true
+            capsActive: root.capsOn
+            fieldColor: Ui.solid("background_0")
+            value: root.networkDraftPassword
+            onEdited: (text) => { root.networkDraftPassword = text }
+            onAccepted: root._submitNetworkDialog()
+            onEscaped: root._closeNetworkDialog()
+            onCapsToggled: root.capsToggleRequested()
+          }
+          Text {
+            width: parent.width
+            text: "Passwords are not saved."
+            color: Ui.tint("foreground_1", 0.55)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontXs
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+          }
+          Text {
+            width: parent.width
+            visible: root.networkDialogError !== ""
+            text: root.networkDialogError
+            color: Ui.solid("red")
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontXs
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+          }
+          Row {
+            width: parent.width
+            spacing: Ui.s
+            layoutDirection: Qt.RightToLeft
+            Button {
+              objectName: "fileManagerNetworkAccept"
+              height: 28
+              variant: "primary"
+              animationsEnabled: MotionPolicy.enabled && root.networkDialogReveal >= 0.999
+              label: root.networkDialogMode === "edit" ? "Save" : "Connect"
+              enabled: root._isRemoteUri(root.networkDraftUri)
+              onClicked: root._submitNetworkDialog()
+            }
+            Button {
+              objectName: "fileManagerNetworkCancel"
+              height: 28
+              variant: "outline"
+              animationsEnabled: MotionPolicy.enabled && root.networkDialogReveal >= 0.999
+              label: "Cancel"
+              onClicked: root._closeNetworkDialog()
+            }
+          }
+        }
+      }
+
+      // --------------------------------------------------------------- settings
+      // A smaller heading inside a section: the view switches under
+      // THUMBNAILS and the startup choices sit under a quieter label without
+      // a rule of their own.
+      component SettingsSubtitle: Item {
+        id: subtitle
+        property string text: ""
+        width: parent ? parent.width : 0
+        height: Math.max(1, subtitleLabel.implicitHeight) + Ui.s / 2
+
+        Text {
+          id: subtitleLabel
+          objectName: "fileManagerSettingsSubtitle"
+          anchors.left: parent.left
+          anchors.bottom: parent.bottom
+          color: Ui.tint("foreground_1", 0.5)
+          font.family: Ui.fontFamily
+          font.pixelSize: Ui.fontXs
+          font.bold: true
+          font.letterSpacing: 0.8
+          text: subtitle.text
+          textFormat: Text.PlainText
+        }
+      }
+
+      // A radio row, not the shared CheckBox: an exclusive choice with a
+      // square checkmark reads as multi-select.
+      component SettingsChoice: Rectangle {
+        id: choice
+
+        property string mode: ""
+        property string choiceLabel: ""
+        property string detail: ""
+        readonly property bool selected:
+          String(root.prefs.startupMode ?? "last") === choice.mode
+
+        objectName: "fileManagerStartupChoice_" + choice.mode
+        width: parent ? parent.width : 0
+        height: choice.detail !== "" ? 38 : 30
+        radius: RoundingPolicy.radius
+        color: "transparent"
+
+        Row {
+          anchors.left: parent.left
+          anchors.leftMargin: Ui.s
+          anchors.right: parent.right
+          anchors.rightMargin: Ui.s
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Ui.s
+
+          Item {
+            width: 16
+            height: 16
+            anchors.verticalCenter: parent.verticalCenter
+            Rectangle {
+              objectName: "fileManagerStartupChoiceRing_" + choice.mode
+              anchors.centerIn: parent
+              width: 14
+              height: 14
+              radius: 7
+              color: "transparent"
+              border.width: 1
+              border.color: choice.selected
+                ? Ui.solid("accent") : Ui.tint("foreground_1", 0.45)
+              // An even dot inside an even ring keeps both centres on the
+              // same pixel column and row instead of relying on a half-pixel
+              // antialiased edge to look centred.
+              Rectangle {
+                objectName: "fileManagerStartupChoiceDot_" + choice.mode
+                anchors.centerIn: parent
+                width: 6
+                height: 6
+                radius: 3
+                opacity: choice.selected ? 1 : 0
+                color: Ui.solid("accent")
+                Behavior on opacity {
+                  enabled: MotionPolicy.enabled
+                  NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+                }
+              }
+            }
+          }
+
+          Column {
+            width: parent.width - 16 - parent.spacing
+            spacing: 1
+            Text {
+              width: parent.width
+              text: choice.choiceLabel
+              color: Ui.solid("foreground_0")
+              font.family: Ui.fontFamily
+              font.pixelSize: Ui.fontM
+              elide: Text.ElideRight
+              textFormat: Text.PlainText
+            }
+            Text {
+              width: parent.width
+              visible: choice.detail !== ""
+              text: choice.detail
+              color: Ui.tint("foreground_1", 0.5)
+              font.family: Ui.fontFamily
+              font.pixelSize: Ui.fontXs
+              elide: Text.ElideRight
+              textFormat: Text.PlainText
+            }
+          }
+        }
+
+        MouseArea {
+          anchors.fill: parent
+          cursorShape: Qt.PointingHandCursor
+          onClicked: root._setStartupMode(choice.mode)
+        }
+      }
+
+      // Plain toggle entry. One implementation sizes the title, the optional
+      // description and the switch together; consumers only supply copy. The
+      // row is deliberately only as tall as two lines of type plus a small
+      // inset, so a settings page reads as a list instead of a column of
+      // cards with a switch at the far end.
+      component SettingsToggleRow: Rectangle {
+        id: toggleRow
+        required property string preference
+        property string title: ""
+        property string subtext: ""
+        property string subtextObjectName: ""
+        property string toggleObjectName: ""
+        // The focused pane's value can differ from the raw preference (the
+        // split pane has its own hidden-file choice). Consumers that need
+        // that view override this binding; all others read their pref.
+        property bool checkedValue: root.prefs[toggleRow.preference] === true
+        width: parent.width
+        height: toggleRow.subtext !== "" ? 34 : 24
+        radius: RoundingPolicy.radius
+        color: "transparent"
+
+        Column {
+          anchors.left: parent.left
+          anchors.leftMargin: Ui.s
+          anchors.right: toggleRowSwitch.left
+          anchors.rightMargin: Ui.s
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: 0
+
+          Text {
+            width: parent.width
+            text: toggleRow.title
+            color: Ui.solid("foreground_0")
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontM
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+          }
+          Text {
+            objectName: toggleRow.subtextObjectName
+            width: parent.width
+            visible: text !== ""
+            text: toggleRow.subtext
+            color: Ui.tint("foreground_1", 0.55)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontXs
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+          }
+        }
+
+        Toggle {
+          id: toggleRowSwitch
+          objectName: toggleRow.toggleObjectName !== ""
+            ? toggleRow.toggleObjectName
+            : "fileManagerSettingsToggle_" + toggleRow.preference
+          anchors.right: parent.right
+          anchors.rightMargin: Ui.s
+          anchors.verticalCenter: parent.verticalCenter
+          checked: toggleRow.checkedValue
+          animationsEnabled: MotionPolicy.enabled && root.settingsReveal >= 0.999
+          onToggled: checked => {
+            if (toggleRow.preference === "sidebarOpen") root._setSidebarOpen(checked)
+            else if (toggleRow.preference === "showHidden") root._setHiddenShown(checked)
+            else FileManagerApp.setPref(toggleRow.preference, checked)
+          }
+        }
+      }
+
+      component SettingsThumbnailToggle: Rectangle {
+        id: setting
+        required property string preference
+        required property string label
+        property string lead: "Show thumbnails for"
+        property string tail: ""
+        property string subtext: ""
+        width: parent.width
+        // The label and its subtext stay inside one row slot, so the toggle
+        // lines up with the two-line copy the way a MenuLib row does. The
+        // slot is two lines plus one small inset, not a card-sized band.
+        height: setting.subtext !== "" ? 34 : 24
+        radius: RoundingPolicy.radius
+        color: "transparent"
+
+        Column {
+          anchors.left: parent.left
+          anchors.leftMargin: Ui.s
+          anchors.right: thumbnailToggle.left
+          anchors.rightMargin: Ui.s
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: 1
+
+          Row {
+            objectName: "fileManagerSettingsThumbnailLabel_" + setting.preference
+            width: parent.width
+            spacing: 4
+            clip: true
+
+            Text {
+              objectName: "fileManagerSettingsThumbnailPrefix"
+              anchors.verticalCenter: parent.verticalCenter
+              text: setting.lead
+              color: Ui.solid("foreground_0")
+              font.family: Ui.fontFamily
+              font.pixelSize: Ui.fontM
+              textFormat: Text.PlainText
+            }
+            Text {
+              objectName: "fileManagerSettingsThumbnailType"
+              anchors.verticalCenter: parent.verticalCenter
+              text: setting.label
+              color: Ui.solid("accent")
+              font.family: Ui.fontFamily
+              font.pixelSize: Ui.fontM
+              textFormat: Text.PlainText
+            }
+            Text {
+              objectName: "fileManagerSettingsThumbnailTail"
+              anchors.verticalCenter: parent.verticalCenter
+              text: setting.tail
+              color: Ui.solid("foreground_0")
+              font.family: Ui.fontFamily
+              font.pixelSize: Ui.fontM
+              textFormat: Text.PlainText
+            }
+          }
+
+          Text {
+            objectName: "fileManagerSettingsThumbnailSubtext_" + setting.preference
+            width: parent.width
+            text: setting.subtext
+            color: Ui.tint("foreground_1", 0.55)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontXs
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+          }
+        }
+
+        Toggle {
+          id: thumbnailToggle
+          objectName: "fileManagerSettingsToggle_" + setting.preference
+          anchors.right: parent.right
+          anchors.rightMargin: Ui.s
+          anchors.verticalCenter: parent.verticalCenter
+          checked: root.prefs[setting.preference] === true
+          animationsEnabled: MotionPolicy.enabled && root.settingsReveal >= 0.999
+          onToggled: checked => FileManagerApp.setPref(setting.preference, checked)
+        }
+
+      }
+
+      Rectangle {
+        id: settingsScrim
+        objectName: "fileManagerSettingsScrim"
+        visible: root.settingsReveal > 0.001
+        opacity: root.settingsReveal
+        anchors.fill: parent
+        color: "#7A000000"
+        z: 86
+        MouseArea {
+          anchors.fill: parent
+          onClicked: root._closeSettings()
+          onWheel: (wheel) => wheel.accepted = true
+        }
+      }
+
+      Rectangle {
+        id: settingsCard
+        objectName: "fileManagerSettings"
+        visible: root.settingsReveal > 0.001
+        opacity: root.settingsReveal
+        scale: 0.97 + 0.03 * root.settingsReveal
+        transformOrigin: Item.Center
+        transform: Translate { y: 8 * (1 - root.settingsReveal) }
+        anchors.centerIn: parent
+        width: Math.max(300, Math.min(560, content.width - 80))
+        height: Math.min(settingsHeader.height + settingsBody.implicitHeight + settingsFooter.height
+          + (Ui.l + Ui.m) * 2, Math.max(1, content.height - Ui.l * 2))
+        radius: RoundingPolicy.radius
+        color: Ui.solid("background_1")
+        border.width: 1
+        border.color: Ui.tint("foreground_1", 0.18)
+        z: 87
+
+        MouseArea { anchors.fill: parent }
+
+        Item {
+          id: settingsHeader
+          anchors.top: parent.top
+          anchors.left: parent.left
+          anchors.topMargin: Ui.l
+          anchors.leftMargin: Ui.l
+          height: 28
+          Title {
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            level: 1
+            text: "Settings"
+          }
+        }
+
+        Flickable {
+          id: settingsScroll
+          objectName: "fileManagerSettingsScroll"
+          anchors.top: settingsHeader.bottom
+          anchors.bottom: settingsFooter.top
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.leftMargin: Ui.l
+          anchors.rightMargin: Ui.l
+          anchors.topMargin: Ui.m
+          anchors.bottomMargin: Ui.m
+          contentWidth: width
+          contentHeight: settingsBody.implicitHeight
+          boundsBehavior: Flickable.StopAtBounds
+          flickableDirection: Flickable.VerticalFlick
+          interactive: contentHeight > height
+          clip: true
+
+          Column {
+            id: settingsBody
+            width: settingsScroll.width - Ui.s
+            spacing: 1
+
+            FileManagerSectionTitle { text: "GENERAL" }
+
+            Rectangle {
+              objectName: "fileManagerSettingsDiagnosticsRow"
+              width: parent.width
+              height: 32
+              radius: RoundingPolicy.radius
+              color: diagnosticsSettingHover.containsMouse
+                ? Ui.tint("foreground_1", 0.06) : "transparent"
+
+              Text {
+                anchors.left: parent.left
+                anchors.leftMargin: Ui.s
+                anchors.right: diagnosticsChevron.left
+                anchors.rightMargin: Ui.s
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Diagnostics"
+                color: Ui.solid("foreground_0")
+                font.family: Ui.fontFamily
+                font.pixelSize: Ui.fontM
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+              }
+
+              Icon {
+                id: diagnosticsChevron
+                anchors.right: parent.right
+                anchors.rightMargin: Ui.s
+                anchors.verticalCenter: parent.verticalCenter
+                size: 12
+                name: "chevron-right"
+                colorKey: "foreground_1"
+              }
+
+              MouseArea {
+                id: diagnosticsSettingHover
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root._openDiagnostics()
+              }
+            }
+
+            // The two general actions are separate rows; this small gap keeps
+            // them from reading as one control without making the page loose.
+            Item {
+              objectName: "fileManagerSettingsGeneralGap"
+              width: parent.width
+              height: Ui.s
+            }
+
+            Item {
+              objectName: "fileManagerSettingsClearThumbnailCache"
+              width: parent.width
+              height: 32
+
+              Row {
+                anchors.left: parent.left
+                anchors.leftMargin: Ui.s
+                anchors.right: clearCacheButton.left
+                anchors.rightMargin: Ui.s
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Ui.s / 2
+                clip: true
+
+                Text {
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: "Clear thumbnail cache"
+                  color: Ui.solid("foreground_0")
+                  font.family: Ui.fontFamily
+                  font.pixelSize: Ui.fontM
+                  textFormat: Text.PlainText
+                }
+
+                Text {
+                  objectName: "fileManagerThumbnailCacheSize"
+                  anchors.verticalCenter: parent.verticalCenter
+                  visible: root.thumbnailCacheBytes >= 0
+                  text: "(" + Model.formatSize(root.thumbnailCacheBytes) + ")"
+                  color: Ui.solid("foreground_1")
+                  opacity: 0.55
+                  font.family: Ui.fontFamily
+                  font.pixelSize: Ui.fontM
+                  textFormat: Text.PlainText
+                }
+              }
+
+              Button {
+                id: clearCacheButton
+                objectName: "fileManagerClearThumbnailCacheButton"
+                anchors.right: parent.right
+                anchors.rightMargin: Ui.s
+                anchors.verticalCenter: parent.verticalCenter
+                height: 28
+                label: root.thumbnailCacheBusy ? "Clearing…" : "Clear"
+                danger: true
+                enabled: !root.thumbnailCacheBusy
+                animationsEnabled: MotionPolicy.enabled && root.settingsReveal >= 0.999
+                onClicked: root._clearThumbnailCache()
+              }
+            }
+
+            FileManagerSectionTitle { text: "VIEW" }
+
+            SettingsToggleRow {
+              objectName: "fileManagerSettingsHiddenFilesRow"
+              preference: "showHidden"
+              checkedValue: root.focusShowHidden
+              title: "Show hidden files"
+              subtext: "Show dotfiles and hidden entries"
+              subtextObjectName: "fileManagerSettingsHiddenFilesSubtext"
+              toggleObjectName: "fileManagerSettingsHiddenFilesToggle"
+            }
+
+            FileManagerSectionTitle { text: "THUMBNAILS" }
+
+            SettingsThumbnailToggle {
+              preference: "thumbnailImages"
+              label: "Images"
+              subtext: "Load image previews and cover art"
+            }
+            SettingsThumbnailToggle {
+              preference: "thumbnailVideos"
+              label: "Videos"
+              subtext: "Load a still frame for each video"
+            }
+            SettingsThumbnailToggle {
+              preference: "thumbnailAudio"
+              label: "Audio"
+              subtext: "Show embedded album art or a folder image"
+            }
+
+            // Local thumbnails share the kind switches above but not the
+            // network budget: this limits decoder work, not a download.
+            Rectangle {
+              objectName: "fileManagerLocalThumbnailSizeRow"
+              width: parent.width
+              height: 34
+              radius: RoundingPolicy.radius
+              color: "transparent"
+
+              Column {
+                anchors.left: parent.left
+                anchors.leftMargin: Ui.s
+                anchors.right: localMaxField.left
+                anchors.rightMargin: Ui.s
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 0
+
+                Text {
+                  width: parent.width
+                  text: "Maximum local file size"
+                  color: Ui.solid("foreground_0")
+                  font.family: Ui.fontFamily
+                  font.pixelSize: Ui.fontM
+                  elide: Text.ElideRight
+                  textFormat: Text.PlainText
+                }
+                Text {
+                  objectName: "fileManagerLocalThumbnailSizeSubtext"
+                  width: parent.width
+                  text: "0 means unlimited; the maximum finite size is 250 MiB."
+                  color: Ui.tint("foreground_1", 0.55)
+                  font.family: Ui.fontFamily
+                  font.pixelSize: Ui.fontXs
+                  elide: Text.ElideRight
+                  textFormat: Text.PlainText
+                }
+              }
+
+              FontMetrics {
+                id: localMaxMetrics
+                font.family: Ui.fontFamily
+                font.pixelSize: Ui.fontS
+              }
+
+              InputField {
+                id: localMaxField
+                objectName: "fileManagerLocalThumbnailMax"
+                anchors.right: parent.right
+                anchors.rightMargin: Ui.s
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.ceil(localMaxField.basePadding
+                  + localMaxMetrics.advanceWidth("250")
+                  + localMaxField.trailingInset)
+                height: 26
+                fontSize: Ui.fontS
+                input.horizontalAlignment: TextInput.AlignRight
+                leadingIcon: ""
+                clearable: false
+                trailingInset: localMaxUnit.implicitWidth + Ui.s * 2
+                input.validator: IntValidator { bottom: 0; top: 999 }
+                fieldColor: Ui.solid("background_0")
+                placeholder: "0"
+                value: String(Math.round(Number(root.prefs.thumbnailLocalMaxBytes)
+                  / (1024 * 1024)))
+                onEdited: (text) => { root._localMaxDirty = true }
+                onAccepted: root._commitLocalMaxMiB()
+                onEscaped: {
+                  root._localMaxDirty = false
+                  localMaxField.releaseFocus()
+                  root._focusView()
+                }
+                onFocusedChanged: {
+                  if (!focused && root._localMaxDirty)
+                    root._commitLocalMaxMiB()
+                }
+
+                Text {
+                  id: localMaxUnit
+                  anchors.right: parent.right
+                  anchors.rightMargin: Ui.s
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: "MiB"
+                  color: Ui.tint("foreground_1", 0.6)
+                  font.pixelSize: localMaxField.fontSize
+                  font.family: Ui.fontFamily
+                  textFormat: Text.PlainText
+                }
+
+                wheelAdjustable: true
+                onWheelStepped: (direction) => root._stepLocalMaxMiB(direction)
+              }
+            }
+
+            // The warning tone is the shared Notice's yellow caution fill.
+            Item {
+              objectName: "fileManagerLocalThumbnailNotice"
+              width: parent.width
+              height: localNotice.height + Ui.m * 2
+
+              Notice {
+                id: localNotice
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: Ui.s
+                anchors.rightMargin: Ui.s
+                tone: "warning"
+                surfaceKey: "background_1"
+                message: "Large local files take longer to decode and can use significant memory while a thumbnail is generated. Higher limits increase that cost."
+              }
+            }
+
+            SettingsSubtitle { text: "BY VIEW" }
+
+            SettingsThumbnailToggle {
+              preference: "thumbnailIcons"
+              lead: "Show thumbnails in"
+              label: "View"
+              tail: "view"
+              subtext: "Thumbnails in the icon grid"
+            }
+            SettingsThumbnailToggle {
+              preference: "thumbnailList"
+              lead: "Show thumbnails in"
+              label: "List"
+              tail: "view"
+              subtext: "Thumbnails in compact list rows"
+            }
+            SettingsThumbnailToggle {
+              preference: "thumbnailDetails"
+              lead: "Show thumbnails in"
+              label: "Details"
+              tail: "view"
+              subtext: "Thumbnails in the detail rows"
+            }
+
+            SettingsSubtitle { text: "REMOTE" }
+
+            SettingsThumbnailToggle {
+              preference: "thumbnailRemote"
+              lead: "Generate thumbnails on"
+              label: "Remote devices"
+              subtext: "Download previews from network locations"
+            }
+
+            Rectangle {
+              objectName: "fileManagerRemoteThumbnailSizeRow"
+              width: parent.width
+              height: 34
+              radius: RoundingPolicy.radius
+              color: "transparent"
+              opacity: root.prefs.thumbnailRemote === true ? 1 : 0.42
+
+              Column {
+                anchors.left: parent.left
+                anchors.leftMargin: Ui.s
+                anchors.right: remoteMaxField.left
+                anchors.rightMargin: Ui.s
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 0
+
+                Text {
+                  width: parent.width
+                  text: "Maximum remote file size"
+                  color: Ui.solid("foreground_0")
+                  font.family: Ui.fontFamily
+                  font.pixelSize: Ui.fontM
+                  elide: Text.ElideRight
+                  textFormat: Text.PlainText
+                }
+                Text {
+                  objectName: "fileManagerRemoteThumbnailSizeSubtext"
+                  width: parent.width
+                  text: "0 means unlimited; the maximum finite size is 100 MiB."
+                  color: Ui.tint("foreground_1", 0.55)
+                  font.family: Ui.fontFamily
+                  font.pixelSize: Ui.fontXs
+                  elide: Text.ElideRight
+                  textFormat: Text.PlainText
+                }
+              }
+
+              FontMetrics {
+                id: remoteMaxMetrics
+                font.family: Ui.fontFamily
+                font.pixelSize: Ui.fontS
+              }
+
+              InputField {
+                id: remoteMaxField
+                objectName: "fileManagerRemoteThumbnailMax"
+                anchors.right: parent.right
+                anchors.rightMargin: Ui.s
+                anchors.verticalCenter: parent.verticalCenter
+                // Three digits at the field's own type size, plus the edges
+                // the control already reserves (base padding on the left,
+                // suffix inset on the right). No fixed pixel width: a font or
+                // unit change carries the box with it.
+                width: Math.ceil(remoteMaxField.basePadding
+                  + remoteMaxMetrics.advanceWidth("100")
+                  + remoteMaxField.trailingInset)
+                height: 26
+                fontSize: Ui.fontS
+                input.horizontalAlignment: TextInput.AlignRight
+                leadingIcon: ""
+                clearable: false
+                // The number is the editable text; the unit is chrome, so a
+                // select-all, a copy or validation never sees "MiB". Reserve
+                // the suffix plus a real gap on both sides of it.
+                trailingInset: remoteMaxUnit.implicitWidth + Ui.s * 2
+                input.validator: IntValidator { bottom: 0; top: 999 }
+                fieldColor: Ui.solid("background_0")
+                placeholder: "0"
+                value: String(Math.round(Number(root.prefs.thumbnailRemoteMaxBytes)
+                  / (1024 * 1024)))
+                enabled: root.prefs.thumbnailRemote === true
+                onEdited: (text) => { root._remoteMaxDirty = true }
+                onAccepted: root._commitRemoteMaxMiB()
+                onEscaped: {
+                  root._remoteMaxDirty = false
+                  remoteMaxField.releaseFocus()
+                  root._focusView()
+                }
+                onFocusedChanged: {
+                  if (!focused && root._remoteMaxDirty)
+                    root._commitRemoteMaxMiB()
+                }
+
+                Text {
+                  id: remoteMaxUnit
+                  anchors.right: parent.right
+                  anchors.rightMargin: Ui.s
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: "MiB"
+                  color: Ui.tint("foreground_1", 0.6)
+                  font.pixelSize: remoteMaxField.fontSize
+                  font.family: Ui.fontFamily
+                  textFormat: Text.PlainText
+                }
+
+                // One MiB per notch, the same step the typed value uses. The
+                // field takes the wheel under the pointer whether or not it
+                // holds focus; it is inert while remote thumbnails are off.
+                wheelAdjustable: root.prefs.thumbnailRemote === true
+                onWheelStepped: (direction) => root._stepRemoteMaxMiB(direction)
+              }
+            }
+
+            // The shared MenuLib notice paints the warning chrome (tint,
+            // border and shadow); the host owns only its outer spacing.
+            Item {
+              objectName: "fileManagerRemoteThumbnailNotice"
+              width: parent.width
+              height: remoteNotice.height + Ui.m * 2
+
+              Notice {
+                id: remoteNotice
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: Ui.s
+                anchors.rightMargin: Ui.s
+                surfaceKey: "background_1"
+                message: "Remote thumbnails are downloaded over the network. Enabling them increases bandwidth usage; the size limit bounds each download."
+              }
+            }
+
+
+            FileManagerSectionTitle { text: "PANELS" }
+
+            SettingsToggleRow {
+              objectName: "fileManagerSettingsSidebarRow"
+              preference: "sidebarOpen"
+              title: "Show sidebar panel"
+              subtext: "Show the places panel beside the file view"
+              subtextObjectName: "fileManagerSettingsSidebarSubtext"
+              toggleObjectName: "fileManagerSettingsSidebarToggle"
+            }
+
+            SettingsToggleRow {
+              objectName: "fileManagerSettingsPreviewRow"
+              preference: "preview"
+              title: "Show preview panel"
+              subtext: "Show the preview panel on the right"
+              subtextObjectName: "fileManagerSettingsPreviewSubtext"
+              toggleObjectName: "fileManagerSettingsPreviewToggle"
+            }
+
+            FileManagerSectionTitle { text: "SIDEBAR" }
+
+            SettingsThumbnailToggle {
+              preference: "sidebarPlaces"
+              lead: "Show"
+              label: "Places"
+              subtext: "Home, folders and Trash in the sidebar"
+            }
+            SettingsThumbnailToggle {
+              preference: "sidebarBookmarks"
+              lead: "Show"
+              label: "Bookmarks"
+              subtext: "Your pinned bookmark rows"
+            }
+            SettingsThumbnailToggle {
+              preference: "sidebarNetworks"
+              lead: "Show"
+              label: "Networks"
+              subtext: "Saved network locations"
+            }
+            SettingsThumbnailToggle {
+              preference: "sidebarDisks"
+              lead: "Show"
+              label: "Disks"
+              subtext: "Mounted and removable drives"
+            }
+
+            FileManagerSectionTitle { text: "STARTUP FOLDER" }
+            Text {
+              objectName: "fileManagerStartupDescription"
+              width: parent.width
+              text: "Choose where the app starts"
+              color: Ui.tint("foreground_1", 0.55)
+              font.family: Ui.fontFamily
+              font.pixelSize: Ui.fontXs
+              wrapMode: Text.Wrap
+              textFormat: Text.PlainText
+            }
+
+            Column {
+              width: parent.width
+              spacing: 0
+
+              SettingsChoice {
+                mode: "last"
+                choiceLabel: "Last used folder"
+                detail: "Return to the last folder opened in this session"
+              }
+
+              // The subordinate choice of the last-folder mode: without it a
+              // session reopens at one folder, with it the whole strip comes
+              // back. It stays in place so the option remains discoverable,
+              // and goes inert while another startup mode is selected.
+              Rectangle {
+                objectName: "fileManagerRestoreTabsRow"
+                x: Ui.s * 2 + 16
+                width: Math.max(0, parent.width - x)
+                height: 46
+                radius: RoundingPolicy.radius
+                color: "transparent"
+                opacity: root.prefs.startupMode === "last" ? 1 : 0.42
+
+                Column {
+                  anchors.left: parent.left
+                  anchors.right: restoreTabsToggle.left
+                  anchors.rightMargin: Ui.s
+                  anchors.verticalCenter: parent.verticalCenter
+                  spacing: 1
+
+                  Text {
+                    width: parent.width
+                    text: "Restore tabs"
+                    color: Ui.solid("foreground_0")
+                    font.family: Ui.fontFamily
+                    font.pixelSize: Ui.fontM
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                  }
+                  Text {
+                    objectName: "fileManagerRestoreTabsSubtext"
+                    width: parent.width
+                    text: "Reopen every tab and the split view from the previous session"
+                    color: Ui.tint("foreground_1", 0.55)
+                    font.family: Ui.fontFamily
+                    font.pixelSize: Ui.fontXs
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                  }
+                }
+
+                Toggle {
+                  id: restoreTabsToggle
+                  objectName: "fileManagerRestoreTabsToggle"
+                  anchors.right: parent.right
+                  anchors.rightMargin: Ui.s
+                  anchors.verticalCenter: parent.verticalCenter
+                  enabled: root.prefs.startupMode === "last"
+                  checked: root.prefs.restoreTabs === true
+                  animationsEnabled: MotionPolicy.enabled && root.settingsReveal >= 0.999
+                  onToggled: (checked) => {
+                    FileManagerApp.setPref("restoreTabs", checked)
+                    if (checked) Qt.callLater(root.persistSession)
+                  }
+                }
+              }
+
+              SettingsChoice {
+                mode: "home"
+                choiceLabel: "Home folder"
+                detail: String(Paths.home)
+              }
+              SettingsChoice {
+                mode: "path"
+                choiceLabel: "Predefined path"
+                detail: "Always open the folder entered below"
+              }
+
+              Item {
+                // Indented to the choice labels above: the field is the
+                // Predefined path row's own control, not a peer of the three
+                // modes. The extra height stays vertical breathing room around
+                // the shared input token.
+                height: 34
+                width: parent.width
+
+                InputField {
+                  id: startupPathField
+                  objectName: "fileManagerStartupPath"
+                  x: Ui.s * 2 + 16
+                  width: parent.width - x - startupFolderPick.width - Ui.s - Ui.s / 2
+                  height: parent.height
+                  enabled: root.prefs.startupMode === "path"
+                  opacity: enabled ? 1 : 0.42
+                  placeholder: "~/Documents or /home/you/Documents"
+                  leadingIcon: "file-folder"
+                  fontSize: Ui.fontS
+                  clearable: true
+                  value: root.settingsStartupPath
+                  onEdited: (text) => {
+                    root.settingsStartupPath = text
+                    root._commitStartupPath()
+                  }
+                  onAccepted: root._closeSettings()
+                  onEscaped: root._closeSettings()
+                }
+
+                IconButton {
+                  id: startupFolderPick
+                  objectName: "fileManagerStartupPathPick"
+                  x: startupPathField.x + startupPathField.width + Ui.s / 2
+                  anchors.verticalCenter: parent.verticalCenter
+                  enabled: root.prefs.startupMode === "path"
+                  name: "file-folder"
+                  // One square matching the field's height, not the bar slot.
+                  slotSize: parent.height
+                  iconSize: 16
+                  flat: true
+                  // Its own edge so it reads as a distinct control beside the
+                  // path field instead of a glyph floating on the row.
+                  borderKey: "foreground_1"
+                  tipText: "Choose folder"
+                  onClicked: root._pickStartupFolder()
+                }
+
+              }
+            }
+
+          }
+        }
+
+        ScrollBar {
+          flickable: settingsScroll
+          restingOpacity: 0.35
+          anchors.top: settingsScroll.top
+          anchors.bottom: settingsScroll.bottom
+          anchors.right: settingsScroll.right
+        }
+
+        Row {
+          id: settingsFooter
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.bottom: parent.bottom
+          anchors.margins: Ui.l
+          layoutDirection: Qt.RightToLeft
+          spacing: Ui.s
+          Button {
+            objectName: "fileManagerSettingsDone"
+            height: 28
+            variant: "primary"
+            animationsEnabled: MotionPolicy.enabled && root.settingsReveal >= 0.999
+            label: "Done"
+            onClicked: root._closeSettings()
+          }
+        }
+      }
+
+      // ------------------------------------------------------------ diagnostics
+      Rectangle {
+        id: diagnosticsScrim
+        objectName: "fileManagerDiagnosticsScrim"
+        visible: root.diagnosticsReveal > 0.001
+        opacity: root.diagnosticsReveal
+        anchors.fill: parent
+        color: "#7A000000"
+        z: 90
+        MouseArea {
+          anchors.fill: parent
+          onClicked: root._closeDiagnostics()
+          onWheel: (wheel) => wheel.accepted = true
+        }
+      }
+
+      Rectangle {
+        id: diagnosticsCard
+        objectName: "fileManagerDiagnostics"
+        visible: root.diagnosticsReveal > 0.001
+        opacity: root.diagnosticsReveal
+        scale: 0.97 + 0.03 * root.diagnosticsReveal
+        transformOrigin: Item.Center
+        transform: Translate { y: 8 * (1 - root.diagnosticsReveal) }
+        anchors.centerIn: parent
+        width: Math.max(340, Math.min(760, content.width - 80))
+        height: Math.min(Math.max(320, diagnosticsWantedHeight),
+          Math.max(240, content.height - Ui.l * 2))
+        radius: RoundingPolicy.radius
+        color: Ui.solid("background_1")
+        border.width: 1
+        border.color: Ui.tint("foreground_1", 0.18)
+        z: 91
+
+        readonly property real diagnosticsWantedHeight:
+          diagnosticsHeader.height + diagnosticsSummary.implicitHeight
+          + diagnosticsGroups.implicitHeight + diagnosticsFooter.height
+          + Ui.l * 2 + Ui.m * 2
+
+        MouseArea { anchors.fill: parent }
+
+        Item {
+          id: diagnosticsHeader
+          anchors.top: parent.top
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.margins: Ui.l
+          height: 28
+
+          Title {
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            level: 1
+            text: "Diagnostics"
+            objectName: "fileManagerDiagnosticsTitle"
+          }
+        }
+
+        Column {
+          id: diagnosticsSummary
+          objectName: "fileManagerDiagnosticsSummary"
+          anchors.top: diagnosticsHeader.bottom
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.leftMargin: Ui.l
+          anchors.rightMargin: Ui.l
+          anchors.topMargin: Ui.m
+          spacing: Ui.s
+
+          Item {
+            width: parent.width
+            height: 20
+
+            Row {
+              anchors.left: parent.left
+              anchors.verticalCenter: parent.verticalCenter
+              spacing: Ui.s
+
+              Rectangle {
+                objectName: "fileManagerDiagnosticsSummaryDot"
+                width: 8
+                height: 8
+                // The summary dot follows the compositor's rounding token; at
+                // zero rounding it is a square, not a circle.
+                radius: Math.min(width / 2, RoundingPolicy.radius)
+                anchors.verticalCenter: parent.verticalCenter
+                color: root._diagnosticSummaryColor(String(root.diagnosticsSummary.state ?? ""))
+              }
+              Text {
+                objectName: "fileManagerDiagnosticsSummaryState"
+                anchors.verticalCenter: parent.verticalCenter
+                text: root._diagnosticSummaryLabel(String(root.diagnosticsSummary.state ?? ""))
+                color: Ui.solid("foreground_0")
+                font.family: Ui.fontFamily
+                font.pixelSize: Ui.fontM
+                font.bold: true
+                textFormat: Text.PlainText
+              }
+            }
+
+            Text {
+              objectName: "fileManagerDiagnosticsCheckCount"
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              visible: !root.diagnosticsLoading
+              text: Number(root.diagnosticsSummary.total ?? root.diagnosticsDaemons.length)
+                + " checks"
+              color: Ui.tint("foreground_1", 0.55)
+              font.family: Ui.fontFamily
+              font.pixelSize: Ui.fontS
+              textFormat: Text.PlainText
+            }
+
+            Text {
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              visible: root.diagnosticsLoading
+              text: "Checking…"
+              color: Ui.tint("foreground_1", 0.55)
+              font.family: Ui.fontFamily
+              font.pixelSize: Ui.fontXs
+              textFormat: Text.PlainText
+            }
+          }
+
+          Row {
+            objectName: "fileManagerDiagnosticsCounts"
+            spacing: Ui.l
+            Repeater {
+              model: root._diagnosticCountRows()
+              delegate: Text {
+                required property var modelData
+                text: modelData.count + " " + modelData.state
+                color: root._diagnosticColor(String(modelData.state))
+                font.family: Ui.fontFamily
+                font.pixelSize: Ui.fontS
+                textFormat: Text.PlainText
+              }
+            }
+          }
+
+          Rectangle {
+            objectName: "fileManagerDiagnosticsHealthBar"
+            width: parent.width
+            height: 6
+            // The health bar follows the compositor's rounding token too; at
+            // zero rounding it is a square-ended strip, at 3+ a pill.
+            radius: Math.min(height / 2, RoundingPolicy.radius)
+            color: Ui.tint("foreground_1", 0.12)
+            clip: true
+
+            readonly property real total: Number(root.diagnosticsSummary.total ?? 0)
+
+            Row {
+              anchors.fill: parent
+              spacing: 0
+              Repeater {
+                id: healthSegments
+                model: root._diagnosticSegments()
+                delegate: Rectangle {
+                  required property var modelData
+                  required property int index
+                  objectName: "fileManagerDiagnosticsHealthSegment"
+                  readonly property real corner:
+                    Math.min(height / 2, RoundingPolicy.radius)
+                  width: parent.parent.total > 0
+                    ? parent.parent.width * modelData.count / parent.parent.total : 0
+                  height: parent.height
+                  // Each segment owns its outer corners: the strip's rounded
+                  // ends survive the child fill, and the seam stays square.
+                  radius: 0
+                  topLeftRadius: index === 0 ? corner : 0
+                  bottomLeftRadius: index === 0 ? corner : 0
+                  topRightRadius: index === healthSegments.count - 1 ? corner : 0
+                  bottomRightRadius: index === healthSegments.count - 1 ? corner : 0
+                  color: root._diagnosticColor(String(modelData.state))
+                }
+              }
+            }
+          }
+        }
+
+        Item {
+          id: diagnosticsFooter
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.bottom: parent.bottom
+          anchors.margins: Ui.l
+          height: 40
+
+          Button {
+            objectName: "fileManagerDiagnosticsCopyReport"
+            anchors.left: parent.left
+            anchors.bottom: parent.bottom
+            height: 28
+            variant: "outline"
+            animationsEnabled: MotionPolicy.enabled && root.diagnosticsReveal >= 0.999
+            label: "Copy report"
+            enabled: root.diagnosticsGroups.length > 0 && !root.diagnosticsLoading
+            onClicked: root._copyDiagnosticsReport()
+          }
+
+          Row {
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            spacing: Ui.s
+
+            Button {
+              objectName: "fileManagerDiagnosticsRecheck"
+              height: 28
+              variant: "outline"
+              animationsEnabled: MotionPolicy.enabled && root.diagnosticsReveal >= 0.999
+              label: "Recheck"
+              enabled: !root.diagnosticsLoading
+              onClicked: root._recheckDiagnostics()
+            }
+
+            Button {
+              objectName: "fileManagerDiagnosticsDone"
+              height: 28
+              variant: "primary"
+              animationsEnabled: MotionPolicy.enabled && root.diagnosticsReveal >= 0.999
+              label: "Done"
+              onClicked: root._closeDiagnostics()
+            }
+          }
+        }
+
+        Item {
+          id: diagnosticsViewport
+          objectName: "fileManagerDiagnosticsViewport"
+          anchors.top: diagnosticsSummary.bottom
+          anchors.bottom: diagnosticsFooter.top
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.leftMargin: Ui.l
+          anchors.rightMargin: Ui.l
+          anchors.topMargin: Ui.m
+          anchors.bottomMargin: Ui.m
+          // Dedicated bar gutter. The list stops before the strip, so the
+          // shared scrollbar never paints over a check, its message or its
+          // background. Always reserved, so rows do not shift when it appears.
+          readonly property int barGutter: 12
+
+          Flickable {
+            id: diagnosticsScroll
+            objectName: "fileManagerDiagnosticsScroll"
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: parent.width - diagnosticsViewport.barGutter
+            contentWidth: width
+            contentHeight: diagnosticsGroups.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.VerticalFlick
+            interactive: contentHeight > height
+            clip: true
+
+            Column {
+              id: diagnosticsGroups
+              width: diagnosticsScroll.width
+              spacing: 0
+
+            Text {
+              visible: root.diagnosticsLoading && root.diagnosticsGroups.length === 0
+              width: parent.width
+              text: "Reading dependency status…"
+              color: Ui.tint("foreground_1", 0.55)
+              font.family: Ui.fontFamily
+              font.pixelSize: Ui.fontXs
+              textFormat: Text.PlainText
+            }
+
+            Text {
+              visible: !root.diagnosticsLoading && root.diagnosticsGroups.length === 0
+              width: parent.width
+              text: "No diagnostics were reported."
+              color: Ui.tint("foreground_1", 0.55)
+              font.family: Ui.fontFamily
+              font.pixelSize: Ui.fontXs
+              textFormat: Text.PlainText
+            }
+
+            Repeater {
+              model: root.diagnosticsGroups
+              delegate: Column {
+                required property var modelData
+                width: diagnosticsGroups.width
+                spacing: 0
+
+                FileManagerSectionTitle {
+                  text: String(modelData.title ?? "")
+                  air: Ui.l
+                }
+
+                Repeater {
+                  // Nested JSON arrays reach QML as sequences, so this is a
+                  // plain model assignment rather than an Array.isArray test.
+                  model: modelData.checks ?? []
+                  delegate: Column {
+                    id: diagnosticCheck
+                    required property var modelData
+                    readonly property string checkId:
+                      String(modelData.id ?? modelData.name ?? "")
+                    readonly property string checkState: String(modelData.state ?? "")
+                    readonly property string checkVersion: String(modelData.version ?? "")
+                    readonly property string checkDescription: String(modelData.description ?? "")
+                    readonly property string checkMessage: String(modelData.message ?? "")
+                    readonly property string checkDetails: {
+                      const rows = modelData.details
+                      if (!rows || rows.length === undefined) return ""
+                      const lines = []
+                      for (let i = 0; i < rows.length; i++) lines.push(String(rows[i]))
+                      return lines.join("\n")
+                    }
+                    readonly property string checkImpact: String(modelData.impact ?? "")
+                    readonly property string checkResolution: String(modelData.resolution ?? "")
+
+                    objectName: "fileManagerDiagnosticsCheck"
+                    width: diagnosticsGroups.width
+                    spacing: 3
+                    bottomPadding: Ui.s
+
+                    Item {
+                      width: parent.width
+                      height: Math.max(checkNameText.implicitHeight, statusLabel.implicitHeight)
+
+                      Text {
+                        id: checkNameText
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: diagnosticCheck.checkId
+                        color: Ui.solid("foreground_0")
+                        font.family: Ui.fontFamily
+                        font.pixelSize: Ui.fontS
+                        font.bold: true
+                        textFormat: Text.PlainText
+                      }
+
+                      Text {
+                        id: checkVersionText
+                        anchors.left: checkNameText.right
+                        anchors.leftMargin: Ui.s
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: diagnosticCheck.checkVersion !== ""
+                        text: diagnosticCheck.checkVersion
+                        color: Ui.tint("foreground_1", 0.5)
+                        font.family: Ui.fontFamily
+                        font.pixelSize: Ui.fontXs
+                        textFormat: Text.PlainText
+                      }
+
+                      Text {
+                        anchors.left: checkVersionText.right
+                        anchors.leftMargin: Ui.s
+                        anchors.right: statusLabel.left
+                        anchors.rightMargin: Ui.m
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: diagnosticCheck.checkDescription !== ""
+                        text: diagnosticCheck.checkDescription
+                        color: Ui.tint("foreground_1", 0.5)
+                        font.family: Ui.fontFamily
+                        font.pixelSize: Ui.fontXs
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                      }
+
+                      Text {
+                        id: statusLabel
+                        objectName: "fileManagerDiagnosticsStatus"
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: diagnosticCheck.checkState
+                        color: root._diagnosticColor(diagnosticCheck.checkState)
+                        font.family: Ui.fontFamily
+                        font.pixelSize: Ui.fontS
+                        font.bold: true
+                        textFormat: Text.PlainText
+                      }
+                    }
+
+                    Item {
+                      objectName: "fileManagerDiagnosticsMessage"
+                      x: Ui.m
+                      width: parent.width - Ui.m
+                      height: messageColumn.implicitHeight
+
+                      Rectangle {
+                        objectName: "fileManagerDiagnosticsAccent"
+                        width: 2
+                        height: parent.height
+                        radius: 1
+                        color: root._diagnosticColor(diagnosticCheck.checkState)
+                      }
+
+                      Column {
+                        id: messageColumn
+                        anchors.left: parent.left
+                        anchors.leftMargin: Ui.s + 2
+                        anchors.right: parent.right
+                        spacing: 1
+
+                        Text {
+                          width: parent.width
+                          visible: diagnosticCheck.checkMessage !== ""
+                          text: diagnosticCheck.checkMessage
+                          color: Ui.tint("foreground_0", 0.88)
+                          font.family: Ui.fontFamily
+                          font.pixelSize: Ui.fontS
+                          wrapMode: Text.WordWrap
+                          textFormat: Text.PlainText
+                        }
+                        Text {
+                          width: parent.width
+                          visible: diagnosticCheck.checkDetails !== ""
+                          text: diagnosticCheck.checkDetails
+                          color: Ui.tint("foreground_1", 0.55)
+                          font.family: Ui.fontFamily
+                          font.pixelSize: Ui.fontS
+                          wrapMode: Text.WordWrap
+                          textFormat: Text.PlainText
+                        }
+                        Text {
+                          width: parent.width
+                          visible: diagnosticCheck.checkImpact !== ""
+                          text: "Impact: " + diagnosticCheck.checkImpact
+                          color: Ui.tint("foreground_1", 0.8)
+                          font.family: Ui.fontFamily
+                          font.pixelSize: Ui.fontS
+                          wrapMode: Text.WordWrap
+                          textFormat: Text.PlainText
+                        }
+                        Text {
+                          width: parent.width
+                          visible: diagnosticCheck.checkResolution !== ""
+                          text: "Resolution: " + diagnosticCheck.checkResolution
+                          color: Ui.tint("foreground_1", 0.5)
+                          font.family: Ui.fontFamily
+                          font.pixelSize: Ui.fontXs
+                          wrapMode: Text.WordWrap
+                          textFormat: Text.PlainText
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+          ScrollBar {
+            objectName: "fileManagerDiagnosticsScrollBar"
+            flickable: diagnosticsScroll
+            restingOpacity: 0.35
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.right: parent.right
+            anchors.rightMargin: 2
+            thickness: 3
+          }
+        }
+      }
+
+      FileManagerArchiveDialog {
+        id: archiveDialog
+        anchors.fill: parent
+        z: 92
+        onOpenedChanged: if (opened) root._beginDialog("archive")
+        formats: FileManagerBackend.archiveCapabilities?.formats ?? []
+        lastFormat: FileManagerApp.prefs.lastArchiveFormat
+        formatLevels: FileManagerApp.prefs.archiveLevels
+        capsOn: root.capsOn
+        onCheckFolder: (path, respond) => root._request("archiveAccess",
+          { destination: path, replaceKey: "archive-folder-access" },
+          () => respond(""), error => respond(error.message ?? "Could not check the destination folder."))
+        onFormatChosen: formatId => FileManagerApp.setPref("lastArchiveFormat", formatId)
+        onLevelChosen: (formatId, level) => {
+          const levels = Object.assign({}, FileManagerApp.prefs.archiveLevels)
+          levels[formatId] = level
+          FileManagerApp.setPref("archiveLevels", levels)
+        }
+        onSubmitted: (job, args) => {
+          if (job.command === "archiveCompress") {
+            FileManagerApp.setPref("lastArchiveFormat", args.format)
+            if (args.level !== undefined) {
+              const levels = Object.assign({}, FileManagerApp.prefs.archiveLevels)
+              levels[args.format] = args.level
+              FileManagerApp.setPref("archiveLevels", levels)
+            }
+          }
+          root._runArchive(job, args)
+        }
+        // Closing the card hands the keyboard back to the listing. The picker
+        // and other shell surfaces own it while they are up, so the toplevel
+        // is reactivated explicitly instead of trusting the compositor's
+        // last-window restore.
+        onClosed: {
+          root._endDialog("archive")
+          root._focusView()
+          FileManagerApp.controller?.focusWindow()
+        }
+        onActivationRequested: FileManagerApp.controller?.focusWindow()
+        onCapsToggleRequested: root.capsToggleRequested()
+      }
+
+      FileManagerOpenWithPicker {
+        id: openWithPicker
+        anchors.fill: parent
+        z: 93
+        onOpenedChanged: if (opened) root._beginDialog("openWith")
+        onInventoryRequested: (generation) => root._request("applications", {},
+          result => openWithPicker.setApps(generation, result.apps),
+          error => openWithPicker.setError(generation,
+            String(error.message ?? "Could not list applications")))
+        onLaunchRequested: (paths, appId, appName) =>
+          root._launchOpenWith(paths, appId, appName)
+        onClosed: {
+          root._endDialog("openWith")
+          root._focusView()
+          FileManagerApp.controller?.focusWindow()
+        }
+      }
+
+      // Bulk Rename is compiled on its first use. Its preview work belongs to
+      // the Files lane and starts only when the popup opens.
+      Loader {
+        id: bulkRenameLoader
+
+        anchors.fill: parent
+        z: 95
+        active: false
+        source: "FileManagerBulkRename.qml"
+
+        onLoaded: {
+          item.width = Qt.binding(function() { return bulkRenameLoader.width })
+          item.height = Qt.binding(function() { return bulkRenameLoader.height })
+        }
+      }
+
+      Connections {
+        target: bulkRenameLoader.item
+
+        function onCompleted(renamed, token, rootPath) {
+          root._bulkRenameCompleted(renamed, token)
+        }
+
+        function onClosed() {
+          root._endDialog("bulkRename")
+          root._focusView()
+          FileManagerApp.controller?.focusWindow()
+        }
+
+        function onActivationRequested() {
+          FileManagerApp.controller?.focusWindow()
+        }
+      }
+
+      // Print as... is not part of the window's startup tree. The loader
+      // compiles the print surface the first time the action is chosen, so
+      // neither its QML nor its CUPS reads cost anything before they are
+      // needed.
+      Loader {
+        id: printDialogLoader
+
+        anchors.fill: parent
+        z: 94
+        active: false
+        source: "FileManagerPrintDialog.qml"
+
+        onLoaded: {
+          item.width = Qt.binding(function() { return printDialogLoader.width })
+          item.height = Qt.binding(function() { return printDialogLoader.height })
+        }
+      }
+
+      Connections {
+        target: printDialogLoader.item
+
+        function onPrintersRequested(requestId, paths) {
+          root._request("printStatus", { paths: paths }, result => {
+            root.printDialog?.setPrinters(requestId, result)
+            // The dialog read is newer than the menu cache and covers the
+            // same facts, so it becomes the cache too.
+            FileManagerBackend.printStatus = result
+            FileManagerBackend.printStatusAt = Date.now()
+          }, error => root.printDialog?.setPrintersError(requestId,
+            String(error.message ?? "Could not read the printers")))
+        }
+
+        function onCapabilitiesRequested(requestId, printer) {
+          const stored = FileManagerApp.prefs.printOptions?.[printer] ?? ({})
+          const paths = root.printDialog?.targetPaths ?? []
+          root._request("printCapabilities", {
+            printer: printer, paths: paths, stored: stored
+          }, result => root.printDialog?.setCapabilities(requestId, result),
+          error => root.printDialog?.setCapabilitiesError(requestId,
+            String(error.message ?? "Could not read this printer's capabilities")))
+        }
+
+        function onJobsRequested(requestId, printer) {
+          root._request("printJobs", { printer: printer },
+            result => root.printDialog?.setJobs(requestId, result),
+            error => root.printDialog?.setJobsError(requestId,
+              String(error.message ?? "Could not read the print queue")))
+        }
+
+        function onSubmitRequested(requestId, printer, options) {
+          root._request("printSubmit", {
+            printer: printer, paths: root.printDialog?.targetPaths ?? [],
+            options: options
+          }, result => root.printDialog?.setSubmitted(requestId, result),
+          error => root.printDialog?.setSubmitError(requestId,
+            String(error.message ?? "Could not send the print job")))
+        }
+
+        function onCancelJobRequested(requestId, printer, jobId) {
+          root._request("printCancel", { printer: printer, job: jobId },
+            result => root.printDialog?.setCancelled(requestId, printer, jobId, ""),
+            error => root.printDialog?.setCancelled(requestId, printer, jobId,
+              String(error.message ?? "Could not cancel the print job")))
+        }
+
+        function onPreferenceChanged(printer, values) {
+          root._rememberPrintOptions(printer, values)
+        }
+
+        function onSubmitted(printer, documents) {
+          root._showNotice("Sent " + documents
+            + (documents === 1 ? " document to " : " documents to ") + printer)
+          root._refreshPrintStatus()
+        }
+
+        function onClosed() {
+          root._endDialog("print")
+          root._focusView()
+          FileManagerApp.controller?.focusWindow()
+        }
+      }
+
+      // ------------------------------------------------------------- context menu
+      MouseArea {
+        visible: contextMenu.open
+        anchors.fill: parent
+        z: 88
+        // This click belongs to the menu, not to the listing underneath. The
+        // flag keeps the next press from becoming a double-click on the view.
+        onClicked: {
+          root._dismissClickPending = true
+          root._closeMenus()
+        }
+        onWheel: (wheel) => wheel.accepted = true
+      }
+
+      ContextMenu {
+        id: contextMenu
+        entries: root._menuEntries
+        boundWidth: content.width
+        boundHeight: content.height
+        z: 89
+        onActivated: (entry) => root._menuActivated(entry)
+        onClosed: root.menuOpen = false
+      }
+    }
+
+  // -------------------------------------------------------------- sort menu
+  function _openSortMenu(pane) {
+    const targetPane = pane === "split" || (pane === undefined && root.splitFocused)
+      ? "split" : "main"
+    root._menuTarget = { kind: "sort", pane: targetPane }
+    const key = targetPane === "split" ? root.splitSortKey : root.prefs.sortKey
+    const descending = targetPane === "split"
+      ? root.splitSortDescending : root.prefs.sortDescending === true
+    root._menuEntries = [
+      { label: "Name", indicator: "radio", checked: key === "name", payload: "sort:name" },
+      { label: "Size", indicator: "radio", checked: key === "size", payload: "sort:size" },
+      { label: "Modified", indicator: "radio", checked: key === "modified", payload: "sort:modified" },
+      { label: "Type", indicator: "radio", checked: key === "type", payload: "sort:type" },
+      { separator: true },
+      { label: "Hidden files last", indicator: "check", checked: root.prefs.hiddenLast === true, payload: "hiddenLast" },
+      { label: "Folders first", indicator: "check", checked: root.prefs.foldersFirst !== false, payload: "foldersFirst" },
+      { separator: true },
+      { label: descending ? "Ascending" : "Descending",
+        icon: "chevron-right",
+        iconRotation: descending ? -90 : 90,
+        payload: "direction" }
+    ]
+    root.menuOpen = true
+    contextMenu.openFor(sortButton.mapToItem(content, 0, 0, sortButton.width, sortButton.height))
+  }
+
+  // The context menu is declared inside `content`, but the sort menu is opened
+  // from a function on the holder. Relay the activation through the one menu
+  // handler by recognising the sort payloads there.
+  function _sortMenuActivated(entry) {
+    const payload = String(entry?.payload ?? "")
+    const pane = root._menuTarget?.pane === "split" ? "split" : "main"
+    if (payload.startsWith("sort:")) {
+      root._setSort(payload.substring(5), pane)
+      return
+    }
+    if (payload === "hiddenLast") {
+      FileManagerApp.setPref("hiddenLast", root.prefs.hiddenLast !== true)
+      root._rebuild()
+      root._rebuildSplit()
+      return
+    }
+    if (payload === "foldersFirst") {
+      FileManagerApp.setPref("foldersFirst", root.prefs.foldersFirst === false)
+      root._rebuild()
+      root._rebuildSplit()
+      return
+    }
+    if (payload === "direction") {
+      FileManagerApp.setPref(pane === "split"
+        ? "splitSortDescending" : "sortDescending",
+        pane === "split" ? root.splitSortDescending !== true
+          : root.prefs.sortDescending !== true)
+      if (pane === "split") root._rebuildSplit()
+      else root._rebuild()
+    }
+  }
+}
