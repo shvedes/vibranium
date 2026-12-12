@@ -12,6 +12,11 @@ Item {
   property var _pending: null
   property bool _loadWindow: false
 
+  // The native backend lives with the controller: it starts lazily when
+  // the window loads (never at shell boot) and stops on teardown, where
+  // the backend defers exit while a retained encode job is running.
+  property MediaPlayerBackend backend: MediaPlayerBackend {}
+
   function focusWindow() {
     const win = root.window?.window
     if (!win?.visible) return false
@@ -64,10 +69,14 @@ Item {
     if (!MediaPlayerApp.visible) return
     if (root.window !== null) root.window.acceptPendingRequest()
     root._loadWindow = true
+    root.backend?.startSession()
   }
 
   Component.onCompleted: root._visibilityChanged()
-  Component.onDestruction: root.retireRequest()
+  Component.onDestruction: {
+    root.retireRequest()
+    root.backend?.endSession()
+  }
 
   Connections {
     target: MediaPlayerApp

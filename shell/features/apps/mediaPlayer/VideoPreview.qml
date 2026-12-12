@@ -16,6 +16,9 @@ Item {
   property int milliseconds: -1
   property bool requested: false
   property int debounceMs: 0
+  // Settled-hover exactness delay: the strip answers instantly at
+  // 1-second granularity; this only arms after the pointer holds still.
+  property int exactDebounceMs: 80
   property int fillMode: Image.PreserveAspectFit
   readonly property bool stripMode: root.milliseconds >= 0
   readonly property string requestKey: root.milliseconds + "\u0000" + root.path
@@ -58,11 +61,27 @@ Item {
     : 0
   readonly property bool overviewShown: root.overviewMatches && overview.status === Image.Ready
   readonly property bool exactShown: root.sheetCovers && sheet.status === Image.Ready
+  // Frame-exact layer: only counts while it answers the current
+  // precise timestamp; a stale exact frame for another instant hides
+  // itself and the 1-second strip underneath stays honest.
+  property string _exactSource: ""
+  property string _exactForKey: ""
+  readonly property bool frameExactShown: root.stripMode
+    && root._exactForKey === root.requestKey && root._exactSource !== ""
+    && exactImage.status === Image.Ready
   readonly property int status: root.stripMode
-    ? (root.exactShown || root.overviewShown ? Image.Ready : sheet.status)
+    ? (root.frameExactShown || root.exactShown || root.overviewShown ? Image.Ready : sheet.status)
     : still.status
   function acceptFrame(key, frame) {
-    if (root.requested && !root.stripMode && key === root.requestKey) still.source = frame
+    if (!root.requested) return
+    if (root.stripMode) {
+      if (key === root.requestKey) {
+        root._exactSource = frame
+        root._exactForKey = key
+      }
+    } else if (key === root.requestKey) {
+      still.source = frame
+    }
   }
 
   function refresh() {
@@ -70,13 +89,14 @@ Item {
     if (root.stripMode) {
       if (root.debounceMs > 0) debounce.restart()
       else root.queue.requestStrip(root.path, root.milliseconds)
+      exactDebounce.restart()
       return
     }
     still.source = ""
     root.queue.request(root, root.path, -1)
   }
 
-  onRequestKeyChanged: { if (!root.stripMode) root.refresh() }
+  onRequestKeyChanged: root.refresh()
   onWindowKeyChanged: { if (root.stripMode) root.refresh() }
   // A parent can bind the queue after construction. Without this edge the
   // first request made while the queue was still null is never repeated, so
@@ -90,8 +110,10 @@ Item {
       still.source = ""
       return
     }
-    if (root.stripMode && root.queue !== null) root.queue.requestStrip(root.path, root.milliseconds)
-    else root.refresh()
+    if (root.stripMode && root.queue !== null) {
+      root.queue.requestStrip(root.path, root.milliseconds)
+      exactDebounce.restart()
+    } else root.refresh()
   }
   Component.onCompleted: root.refresh()
   Component.onDestruction: root.queue?.release(root)
@@ -133,6 +155,19 @@ Item {
     y: (root.height - root.tileHeight * fit) / 2
   }
 
+  // Frame-exact settled layer, above both sheets: the frame covering
+  // the precise hover instant, replacing the 1-second strip tile only
+  // while it answers the current timestamp.
+  Image {
+    id: exactImage
+
+    anchors.fill: parent
+    visible: root.frameExactShown
+    source: root._exactForKey === root.requestKey ? root._exactSource : ""
+    asynchronous: true
+    fillMode: Image.PreserveAspectFit
+  }
+
   Image {
     id: still
 
@@ -150,6 +185,15 @@ Item {
       // Only quote a new window. Inside the sheet the crop above is the whole
       // update and this is a no-op in the queue.
       root.queue?.requestStrip(root.path, root.milliseconds)
+    }
+  }
+
+  Timer {
+    id: exactDebounce
+    interval: root.exactDebounceMs
+    onTriggered: {
+      if (!root.requested || !root.stripMode) return
+      root.queue?.requestExact(root, root.path, root.milliseconds)
     }
   }
 }

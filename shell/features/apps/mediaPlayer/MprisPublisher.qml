@@ -1,71 +1,59 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell.Io
 
+// MPRIS bridge to the native backend. The Qt Multimedia player in
+// VideoPlayback remains the sole authority on playback state; this item
+// forwards its snapshots to the backend's derived QtDBus publisher
+// (which owns extrapolation, deduplication and Seeked semantics) and
+// returns D-Bus commands as signals into the same handler the Python
+// publisher fed. No state machine lives here by design.
 Item {
   id: root
 
   required property bool active
   required property var stateSnapshot
   required property real positionMs
+  property var backend: null
   signal commandReceived(string action, real value)
 
-  property bool processReady: false
-
-  // `processReady` belongs to the live process, not to the last one. A
-  // disabled publisher has no stdin to accept a snapshot even if its exit has
-  // not been observed yet.
-  onActiveChanged: {
-    if (!root.active) root.processReady = false
-  }
-
   function publish() {
-    if (!root.active || !root.processReady) return
+    if (!root.active || root.backend === null || root.backend === undefined
+        || !root.backend.acceptingRequests) return
     const positionMs = Number(root.positionMs)
-    const sample = Object.assign({}, root.stateSnapshot, {
+    const snapshot = Object.assign({}, root.stateSnapshot, {
       // MPRIS Position and mpris:length are unsigned microseconds. A loader
       // that has not published its clock yet reports a negative, NaN or
-      // infinite position; JSON would turn the non-finite forms into null and
-      // the publisher would then add null to a number.
+      // infinite position; clamp here so the backend only ever sees
+      // finite non-negative integers.
       position: Number.isFinite(positionMs) && positionMs > 0
-        ? Math.round(positionMs * 1000) : 0
+        ? Math.round(positionMs * 1000) : 0,
+      duration: Number.isFinite(Number(root.stateSnapshot?.duration))
+        && Number(root.stateSnapshot.duration) > 0
+        ? Math.round(Number(root.stateSnapshot.duration)) : 0
     })
-    publisher.write(JSON.stringify(sample) + "\n")
+    root.backend.publishMpris(snapshot)
   }
 
   onStateSnapshotChanged: Qt.callLater(root.publish)
+  onBackendChanged: root.publish()
 
   // Coarse clock samples correct drift without a D-Bus signal per frame.
-  // The publisher extrapolates Position and signals a real discontinuity.
+  // The backend extrapolates Position between samples.
   Timer {
-    running: root.active && root.processReady && root.stateSnapshot.status === "Playing"
+    running: root.active && root.stateSnapshot?.status === "Playing"
     interval: 1000
     repeat: true
     onTriggered: root.publish()
   }
 
-  Process {
-    id: publisher
-    command: ["python3", decodeURIComponent(Qt.resolvedUrl("mpris-publisher.py").toString().slice("file://".length))]
-    running: root.active
-    stdinEnabled: true
-    onExited: root.processReady = false
-    stdout: SplitParser {
-      onRead: function(line) {
-        let message
-        try {
-          message = JSON.parse(line)
-        } catch (error) {
-          return
-        }
-        if (message.action === "ready") {
-          root.processReady = true
-          root.publish()
-        } else if (root.active) {
-          root.commandReceived(message.action, Number(message.value ?? 0))
-        }
-      }
+  Connections {
+    target: root.backend
+    function onMprisCommand(action, value) {
+      if (root.active) root.commandReceived(action, value)
+    }
+    function onReadyChanged() {
+      if (root.backend?.ready) root.publish()
     }
   }
 }

@@ -10,7 +10,6 @@ import qs.common
 import qs.features.wallpaper
 import qs.features.pickers.filePicker
 import "MediaPlayerMeta.js" as Meta
-import "MediaPlayerInfo.js" as Info
 import "../../../common/image/AnnotationCatalog.js" as AnnotationCatalog
 import "../../../common/image/AnnotationPaint.js" as AnnotationPaint
 import "../../../common/image/PhotoAdjust.js" as PhotoAdjust
@@ -73,6 +72,38 @@ QtObject {
   property var controller: null
   property bool _initialRequestHandled: false
 
+  // The native backend (owned by the controller) and the export job
+  // owner. The exporter holds the busy state; the window only settles
+  // prompts and notifications from its finished edge.
+  readonly property var backend: root.controller !== null ? root.controller.backend : null
+  readonly property bool exportBusy: root.exporter.exportBusy
+  readonly property bool copyBusy: root.exporter.copyBusy
+  property MediaPlayerExporter exporter: MediaPlayerExporter {
+    backend: root.backend
+    sourcePath: root.currentPath
+    exportSize: root._exportSize()
+    docWidth: root.docW()
+    docHeight: root.docH()
+    srcWidth: root.sourceW()
+    srcHeight: root.sourceH()
+    cropX: root.cropOffsetX
+    cropY: root.cropOffsetY
+    rotation: root.rotationNormalized
+    grade: root.editAdjust
+    blurPlatePath: root._blurPlatePath
+    runtimeDir: root.runtimeDir
+    annotations: annotations
+    onFinished: (ok, target, isCopy, errorCode) => root._exportFinished(ok, target, isCopy, errorCode)
+    onNeedsBlurPlate: root._ensureBlurPlate()
+    onCopyFinished: (ok, path) => root._copyFinished(ok, path)
+  }
+
+  // Unsaved-edit state reported to the backend so an update-triggered
+  // shell restart cannot silently discard it (the backend answers the
+  // updater's busy probe from this flag plus its active jobs).
+  readonly property bool dirtyState: root.hasEdits() || root.cropActive
+  onDirtyStateChanged: root.backend?.setDirty(root.dirtyState)
+
   Component.onDestruction: {
     root._destroying = true
     // A session torn down outside the close verb still owes the capture flow
@@ -80,12 +111,7 @@ QtObject {
     if (root.annotateSession) root._finishAnnotation("")
     root._flushEditPrefs()
     ProcControl.kill(root._saveProbeProc)
-    ProcControl.kill(root._infoProc)
-    ProcControl.kill(root._exportProc)
-    ProcControl.kill(root._copyProc)
     root._abortPicker()
-    if (root._exportTemp) Exec.rm(root._exportTemp)
-    if (root._copyTemp) Exec.rm(root._copyTemp)
     if (root._blurPlatePath) Exec.rm(root._blurPlatePath)
     if (root._pasteSource) Exec.rm(root._pasteSource)
     if (root._pasteTemp) Exec.rm(root._pasteTemp)
@@ -123,6 +149,26 @@ QtObject {
     // A save owns the current document. Refuse before touching the folder
     // session: a failed open must not end the browse that is still up.
     if (root.exportBusy || root._destroying) return false
+    // A directory opens as a folder session (File Manager "Open with",
+    // folder drops, CLI paths): stat first so a folder is never fed to
+    // the image decoder as if it were a file.
+    const localPath = root.pathOf(path)
+    if (localPath.startsWith("/") && root.backend !== null
+        && root.backend !== undefined) {
+      root.backend.statPath(localPath, function(result) {
+        if (root._destroying || root.exportBusy) return
+        if (result?.isDir === true) {
+          root.openFolder(localPath)
+        } else {
+          root._folderSession = false
+          root.openFile(path)
+        }
+      }, function() {
+        root._folderSession = false
+        root.openFile(path)
+      })
+      return true
+    }
     // Opening a file by path is a one-file session, not a folder browse:
     // its neighbours belong to the strip only while the folder is open.
     root._folderSession = false
@@ -688,6 +734,18 @@ QtObject {
     target: img
 
     function onStatusChanged() {
+      // Backend presentation taking over: the frontend decoder's Error
+      // edge with a landed backend probe means libvips owns this
+      // file's pixels (a format Qt has no reader for, or one its
+      // allocation limit rejected). Setting the latch flips
+      // _tilesMode, which clears the static source — so this fires
+      // once per path change. A file both decoders reject keeps the
+      // load-error line (TileGrid.failed).
+      if (img.status === Image.Error && !root.isMedia && !root.isAnimated
+          && !root.isVector && root.backend !== null && root.backend !== undefined
+          && root._imageInfo !== null && root._imageInfoPath === root.currentPath
+          && root.currentPath !== "")
+        root._backendOnlyPath = root.currentPath
       // The info probe waits for a photo decode. A rail that is already open
       // when the next file is picked must ask again here; the path change ran
       // while the new decoder was still Loading and deferred the probe.
@@ -697,6 +755,16 @@ QtObject {
       root._snapViewScale = true
       const seq = root._switchSeq
       Qt.callLater(function() { root._settleSwitch(seq) })
+    }
+  }
+
+  // The backend-presentation reveal edge: TileGrid pixels landing is
+  // this path's Ready equivalent (see _settleSwitch's tiles branch).
+  property Connections tilesWatch: Connections {
+    target: tilesGrid
+
+    function onReadyChanged() {
+      if (tilesGrid.ready) root._settleSwitch(root._switchSeq)
     }
   }
 
@@ -805,6 +873,10 @@ QtObject {
   readonly property int blurPlateH: AnnotationPaint.blurPlateSide(root.sourceH(), root.blurPlateK)
   property string blurPlateUrl: ""
   property string _blurPlatePath: ""
+  // Backend (libvips shrink-on-load) plate for tiled large images: the
+  // frontend must not full-decode a huge PNG just to derive the plate.
+  property string _plateThumbUrl: ""
+  property string _plateThumbPath: ""
   property bool _blurPlatePending: false
   property bool _blurPlateDone: false
   // Armed when the blur tool is actually in use. Building the plate is a
@@ -814,7 +886,6 @@ QtObject {
   property bool _blurNeeded: false
   property int _blurPlateTries: 0
   property int _blurPlateSeq: 0
-  property string _blurWaitExport: ""
 
   function _resetBlurPlate() {
     root._blurPlateSeq++
@@ -836,45 +907,39 @@ QtObject {
     // already waiting for a committed blur region is different: the user may
     // have switched tools or closed the dock, and the save still needs the
     // same plate the preview used.
-    const exportWaiting = root._blurWaitExport !== ""
+    const exportWaiting = root.exporter.blurWaiting
     if (!exportWaiting && (!root.editMode || root.editTool !== "blur")) return
+    // Tiled large images derive the plate from the backend's
+    // shrink-on-load thumbnail, never a frontend full decode.
+    if (root._tilesMode && root._plateThumbUrl === "" && root._plateThumbPath !== root.currentPath
+        && root.backend !== null && root.backend !== undefined) {
+      const path = root.currentPath
+      root._plateThumbPath = path
+      root.backend.imageThumb(path, 2048, function(result) {
+        if (root.currentPath !== path) return
+        const file = String(result?.path ?? "")
+        if (file !== "") {
+          root._plateThumbUrl = Paths.toFileUrl(file)
+          root._ensureBlurPlate()
+        }
+      }, function() { root._plateThumbPath = "" })
+      return
+    }
     root._blurNeeded = true
     if (root._blurPlateDone || root._blurPlatePending) return
     root._blurPlateTries = 0
     if (typeof blurPlateTimer !== "undefined") blurPlateTimer.restart()
   }
 
-  // A wait armed by _startExport owns the busy state until the plate lands.
-  // Every way the plate can fail must land here: releasing the wait without
-  // this would leave Save or Copy spinning forever, and the close prompt that
-  // asked for the save would never return.
-  function _failBlurExport(message, waiting) {
-    const target = waiting === undefined ? root._blurWaitExport : String(waiting)
-    if (target === "") return false
-    root._blurWaitExport = ""
+  // A wait armed by the exporter owns the busy state until the plate
+  // lands. Every way the plate can fail must land here: releasing the
+  // wait without this would leave Save or Copy spinning forever, and the
+  // close prompt that asked for the save would never return. The
+  // exporter settles its flags and emits finished; _exportFinished owns
+  // the notify/close-prompt settlement from there.
+  function _failBlurExport(message) {
     root._blurPlatePending = false
-    root.exportBusy = false
-    const closeAfter = root._closeAfterSave
-    const homeAfter = root._homeAfterSave
-    root._closeAfterSave = false
-    root._homeAfterSave = false
-    if (root._copyAfterExport) {
-      root._copyAfterExport = false
-      root.copyBusy = false
-      Exec.notify("Media Player", "Could not copy the edited image", {
-        app: "Media Player", replaceId: 7, timeoutMs: 3000
-      })
-    } else {
-      Exec.notify("Media Player", message, {
-        app: "Media Player", replaceId: 7, timeoutMs: 3000
-      })
-    }
-    if (closeAfter) root._requestClosePrompt()
-    else if (homeAfter) {
-      root._homePending = true
-      root.dialogMode = "close"
-    }
-    return true
+    return root.exporter.plateFailed()
   }
 
   function _retryBlurPlate() {
@@ -889,7 +954,7 @@ QtObject {
 
   function _grabBlurPlate() {
     if (root._destroying || root._blurPlatePending || root._blurPlateDone) return
-    if (!root.editMode && root._blurWaitExport === "") return
+    if (!root.editMode && !root.exporter.blurWaiting) return
     // A blur narrower than the effect's useful kernel cannot make a plate at
     // all. Retrying cannot change that, so an export waiting on one has to
     // fail now instead of holding the busy state through twenty timer ticks.
@@ -930,14 +995,11 @@ QtObject {
       root._blurPlatePath = path
       root._blurPlateDone = true
       root.blurPlateUrl = Paths.toFileUrl(path)
-      if (root._blurWaitExport !== "") {
-        const target = root._blurWaitExport
-        root._blurWaitExport = ""
-        root.exportBusy = false
-        if (root._startExport(target)) return
+      if (root.exporter.blurWaiting) {
+        if (root.exporter.plateReady()) return
         // The plate is ready but the export could not start. The failure
         // path still owns the wait's busy state and the close prompt.
-        root._failBlurExport("Could not save the edited image", target)
+        root._failBlurExport("Could not save the edited image")
       }
     }, Qt.size(root.blurPlateW, root.blurPlateH))
     if (!grabbed) {
@@ -949,7 +1011,6 @@ QtObject {
     }
   }
 
-  property bool exportBusy: false
   // The one modal surface. "close" asks about unsaved work, "overwrite" asks
   // before replacing a file, and "save" is the aligned Save As form.
   property string dialogMode: ""
@@ -960,7 +1021,7 @@ QtObject {
   property real dialogReveal: root.dialogMode !== "" ? 1 : 0
   Behavior on dialogReveal {
     enabled: root.animOn
-    Glide { duration: MotionPolicy.duration(Ui.normalMs) }
+    Glide { ms: Ui.normalMs }
   }
   onDialogModeChanged: {
     if (root.dialogMode !== "") root.dialogKind = root.dialogMode
@@ -976,26 +1037,15 @@ QtObject {
   property int _saveProbeSeq: 0
   property var _saveProbeProc: null
   property bool _destroying: false
-  property int _exportSeq: 0
-  property var _exportProc: null
-  property string _exportTemp: ""
-  property var _copyProc: null
-  property string _copyTemp: ""
-  // Set for the one export that feeds the clipboard instead of a save: the
-  // finish handler copies the rendered file and keeps the edit session alive.
-  property bool _copyAfterExport: false
   // A close asked for while the copy export owned the document. It waits for
   // the clipboard publish (or prompts if that fails) instead of being consumed
   // by a branch that only knows about saves.
   property bool _closeAfterCopy: false
-  // True from the Copy click through the clipboard process, not just through
-  // the canvas render: the button keeps its copy animation for both halves.
-  property bool copyBusy: false
   readonly property string runtimeDir: Paths.vibraniumRuntime !== ""
     ? Paths.vibraniumRuntime : Paths.cacheHome + "/vibranium"
 
-  // One Process template for the magick step. A Component is a template, so
-  // every createObject is its own process.
+  // One Process template for the save-target existence probe. A Component
+  // is a template, so every createObject is its own process.
   property Component jobComp: Component {
     Process {
       stdout: StdioCollector { waitForEnd: true }
@@ -1006,6 +1056,130 @@ QtObject {
   onCurrentPathChanged: {
     root.refreshInfo()
     root._noteRecent()
+    root._fetchImageInfo()
+  }
+
+  // Large-image presentation: the backend probes header dimensions
+  // without decoding; past the threshold below the frontend never
+  // decodes the full source (Qt's image allocation limit rejects it
+  // outright above ~256 MiB decoded). Ordinary images pay one header
+  // probe (~ms) and then take the existing single-decode path.
+  property var _imageInfo: null
+  property string _imageInfoPath: ""
+  property bool _imageInfoPending: false
+  // Set on the frontend decoder's own Error edge (see imageWatch):
+  // Qt rejected this file but the backend probe landed, so libvips
+  // owns its pixels. Cleared by _fetchImageInfo on every path change.
+  property string _backendOnlyPath: ""
+  // Backend presentation (preview + tiles) owns the stage when any of
+  // these holds: the source exceeds one frontend decode (the pixel
+  // bounds), it is wider-than-8-bit scene data the backend stretches
+  // to display range (needsStretch — a frontend decode would clamp or
+  // truncate it, and the strip thumbnails already show the backend
+  // rendering), or the frontend decoder rejected it (_backendOnlyPath).
+  readonly property bool _tilesMode: !root.isMedia && !root.isAnimated && !root.isVector
+    && root._imageInfo !== null && root._imageInfoPath === root.currentPath
+    && root.currentPath !== ""
+    && (Number(root._imageInfo.width ?? 0) * Number(root._imageInfo.height ?? 0) > 32000000
+      || Math.max(Number(root._imageInfo.width ?? 0), Number(root._imageInfo.height ?? 0)) > 8192
+      || root._imageInfo.needsStretch === true
+      || root._backendOnlyPath === root.currentPath)
+
+  // Probe attempts are bounded-retryable: a transient failure at open
+  // (backend still starting after a reload, queue busy at folder
+  // open) must not be terminal, because the fallback it releases —
+  // a full frontend decode — is exactly what huge files cannot
+  // survive. Retries ride the backend-ready edge when there is one;
+  // the timer covers busy rejections, which have no ready edge (the
+  // documented fallback case). The pending gate stays up across
+  // backoff so no doomed decode starts between attempts.
+  property int _imageInfoTries: 0
+  property string _probePath: ""
+  // Attempt identity + in-flight flag: a superseded attempt's late
+  // error must never touch state its replacement now owns.
+  property int _probeSeq: 0
+  property bool _probeInFlight: false
+  readonly property bool _probeWanted: !root.isMedia && !root.isAnimated
+    && !root.isVector && root.currentPath !== "" && root.hasFile
+    && root.backend !== null && root.backend !== undefined
+
+  property Timer _probeRetryTimer: Timer {
+    interval: 600
+    repeat: false
+    onTriggered: {
+      if (root._probeWanted && root.currentPath === root._probePath
+          && root._imageInfo === null && !root._probeInFlight)
+        root._probeImageInfo()
+    }
+  }
+
+  property Connections backendReadyWatch: Connections {
+    target: root.backend
+
+    function onReadyChanged() {
+      if (root.backend?.ready && root._probeWanted && root._imageInfo === null
+          && !root._imageInfoPending && root._imageInfoTries < 3)
+        root._probeImageInfo()
+    }
+  }
+
+  function _fetchImageInfo() {
+    root._imageInfoTries = 0
+    root._probeImageInfo()
+  }
+
+  function _probeImageInfo() {
+    root._imageInfo = null
+    root._imageInfoPath = ""
+    root._backendOnlyPath = ""
+    root._plateThumbUrl = ""
+    root._plateThumbPath = ""
+    if (!root._probeWanted) {
+      root._imageInfoPending = false
+      return
+    }
+    const path = root.currentPath
+    root._probePath = path
+    root._imageInfoTries++
+    root._imageInfoPending = true
+    root._probeInFlight = true
+    const seq = ++root._probeSeq
+    const requestId = root.backend.imageInfo(path, function(result) {
+      if (seq !== root._probeSeq || root.currentPath !== path) return
+      root._probeInFlight = false
+      root._imageInfoPending = false
+      root._imageInfoTries = 0
+      root._imageInfo = result
+      root._imageInfoPath = path
+    }, function(error) {
+      if (seq !== root._probeSeq || root.currentPath !== path) return
+      root._probeInFlight = false
+      const code = String(error?.code ?? "unknown")
+      console.warn("media-player: imageInfo failed for", path, "(" + code + ")")
+      root._probeFailed(path, code)
+    })
+    // A synchronously rejected request (queue full, backend stopping)
+    // never calls back: take the same bounded-retry path as an
+    // answered failure instead of releasing the gate for good.
+    if (requestId === 0) {
+      root._probeInFlight = false
+      if (root.currentPath === path) root._probeFailed(path, "busy")
+      else root._imageInfoPending = false
+    }
+  }
+
+  function _probeFailed(path, code) {
+    root._imageInfo = null
+    root._imageInfoPath = ""
+    // "superseded" means a newer fetch already owns this path; every
+    // other failure is worth bounded retries (the probe is cached
+    // lane-side on success, and header probes fail fast on truly
+    // unreadable files, so the bound costs little there).
+    if (code !== "superseded" && root._imageInfoTries < 3) {
+      root._probeRetryTimer.restart()
+      return
+    }
+    root._imageInfoPending = false
   }
 
   // The welcome screen's shelves. Paths, not urls: the lists are shared with
@@ -1660,8 +1834,10 @@ QtObject {
   readonly property int statusBarH: 32
   // Breathing room around an automatically fitted picture: the canvas stays
   // visible on every side instead of the frame touching the bars or the
-  // window edge. Symmetric, so the fit centre does not move.
-  readonly property int fitPad: 24
+  // window edge. Symmetric, so the fit centre does not move. Fullscreen
+  // drops the pad entirely: the picture fits the whole screen and only
+  // the aspect mismatch itself leaves bars.
+  readonly property int fitPad: root.fullscreen ? 0 : 24
   // The fit and docks follow the chrome's live edge. Reserve that edge
   // only while chrome is pinned; switching dock modes can still animate
   // the reservation when a hovered bar itself does not move.
@@ -1672,7 +1848,7 @@ QtObject {
   property real chromeReservation: root.chromePinned ? 1 : 0
   Behavior on chromeReservation {
     enabled: root.animOn
-    Glide { duration: MotionPolicy.duration(Ui.normalMs) }
+    Glide { ms: Ui.normalMs }
   }
   readonly property real fitTop: root.hasFile
     ? root.chromeReservation * (root.toolbarInset + root.stripInset) : 0
@@ -1702,16 +1878,31 @@ QtObject {
   // gives the picture back its width when it closes; the panel keeps its own
   // full width behind the animated clip, the same construction as the dock.
   property bool infoOpen: editPrefs.info === true
-  property bool infoBusy: false
-  property string infoError: ""
-  property var infoData: null
-  property var _infoProc: null
-  // The path the current payload (or in-flight probe) belongs to. One probe
-  // per picture, so reopening the panel does not spawn another probe.
-  property string _infoPath: ""
+  // Detailed metadata lives in its own service (backend-owned probe,
+  // one per file); these projections keep the panel bindings unchanged.
+  readonly property bool infoBusy: root.infoService.infoBusy
+  readonly property string infoError: root.infoService.infoError
+  readonly property var infoData: root.infoService.infoData
+  property MediaPlayerInfoService infoService: MediaPlayerInfoService {
+    backend: root.backend
+    path: root.currentPath
+    readyGate: root.isMedia || root.imageReady || img.status === Image.Error
+  }
   readonly property int infoDockFullWidth: 300
   // Let a restored panel wait for the first photo before opening.
-  readonly property bool imageReady: root.hasFile && img.status === Image.Ready
+  readonly property bool imageReady: root.hasFile
+    && (img.status === Image.Ready || (root._tilesMode && tilesGrid.ready))
+  // Terminal load failure for the current file: the frontend decoder
+  // errored and the backend did not (or could not) take over. The
+  // load-error line and the statusbar spinner both key off this.
+  readonly property bool _loadFailed: !root.isMedia
+    && ((img.status === Image.Error && root._backendOnlyPath !== root.currentPath)
+      || (root._tilesMode && tilesGrid.failed && !tilesGrid.ready))
+  // A still picture is between open and landed pixels: probe in
+  // flight, decoder working, or backend tiles on their way. The
+  // statusbar swaps its zoom reading for the busy glyph meanwhile.
+  readonly property bool _imageLoading: root.hasFile && !root.isMedia
+    && !root.isAnimated && !root.isVector && !root.imageReady && !root._loadFailed
   property bool _awaitInfoFrame: true
   onMediaReadyChanged: {
     if (root.mediaReady) {
@@ -1736,7 +1927,7 @@ QtObject {
   property real infoDockWidth: root.infoReveal ? root.infoDockFullWidth : 0
   Behavior on infoDockWidth {
     enabled: root.animOn
-    Glide { duration: MotionPolicy.duration(Ui.normalMs) }
+    Glide { ms: Ui.normalMs }
   }
   // True while the frame itself is moving under the picture: a dock is still
   // sliding to its width, or a turn is still tweening. The fit has to track
@@ -1805,7 +1996,7 @@ QtObject {
     opacity: ibtn.presence * ibtn.enabledOpacity
     Behavior on presence {
       enabled: root.animOn
-      Glide { duration: Ui.normalMs }
+      Glide { ms: Ui.normalMs }
     }
     Behavior on enabledOpacity {
       enabled: root.animOn
@@ -1918,7 +2109,7 @@ QtObject {
     color: Ui.tint("foreground_0", 0.13)
     Behavior on presence {
       enabled: root.animOn
-      Glide { duration: Ui.normalMs }
+      Glide { ms: Ui.normalMs }
     }
   }
 
@@ -1930,8 +2121,11 @@ QtObject {
     property bool separator: true
     property real tone: 0.78
     property real maxTextWidth: Infinity
+    // A caller-owned hide (the busy glyph takes this reading's slot);
+    // empty values hide regardless.
+    property bool show: true
 
-    visible: reading.value !== ""
+    visible: reading.show && reading.value !== ""
     spacing: 6
     Layout.alignment: Qt.AlignVCenter
 
@@ -1967,7 +2161,9 @@ QtObject {
   // between previews and recently visible cards can overtake buffered cells.
   property var _pendingThumbnails: []
   property Item _decodingThumbnail: null
-  property VideoPreviewQueue videoPreviews: VideoPreviewQueue {}
+  property VideoPreviewQueue videoPreviews: VideoPreviewQueue {
+    backend: root.backend
+  }
   property Timer thumbnailWatchdog: Timer {
     id: thumbnailWatchdog
 
@@ -2044,7 +2240,36 @@ QtObject {
       NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
     }
 
+    // Photograph thumbnails come from the backend's libvips
+    // shrink-on-load decoder (no full-resolution frontend decode, disk
+    // cache shared across visits); video posters keep the FFmpeg lane
+    // in VideoCardPreview. Any backend failure falls back to the Qt
+    // decode below, so a missing backend degrades, never blanks.
     function startDecode() {
+      const wanted = String(thumbnail.requestedSource)
+      const path = wanted !== "" ? root.pathOf(wanted) : ""
+      const backend = root.backend
+      if (backend !== null && backend !== undefined && path.startsWith("/")
+          && !Meta.isMedia(path) && !Meta.isAudio(path)) {
+        // Cards are ~104-200px on screen; the tall sourceSize boxes are
+        // cover-crop headroom for Qt's decoder, not display resolution.
+        // Cap the backend request at a 512 bucket (still 2×+ the card
+        // at DPR 2) — generation cost scales with decoded pixels.
+        const edge = Math.min(512, Math.max(thumbnail.sourceSize.width || 0,
+                                            thumbnail.sourceSize.height || 0))
+        backend.imageThumb(path, edge > 0 ? edge : 512, function(result) {
+          if (String(thumbnail.requestedSource) !== wanted) return
+          const file = String(result?.path ?? "")
+          thumbnail._decodeSource = file !== ""
+            ? Paths.toFileUrl(file) : thumbnail.versionedSource
+          thumbnail.finishDecode()
+        }, function() {
+          if (String(thumbnail.requestedSource) !== wanted) return
+          thumbnail._decodeSource = thumbnail.versionedSource
+          thumbnail.finishDecode()
+        })
+        return
+      }
       thumbnail._decodeSource = thumbnail.versionedSource
       // A pixmap-cache hit can be Ready in this turn.
       thumbnail.finishDecode()
@@ -2189,21 +2414,15 @@ QtObject {
         }
       }
 
-      Image {
+      // The shared Icon (theme-aware) rather than a direct asset path:
+      // glyph names are theme names here, and several (file-folder)
+      // have no shipped file behind them any more.
+      Icon {
         anchors.verticalCenter: parent.verticalCenter
         visible: db.icon !== "" && db.iconCycle.length <= 1
-        width: visible ? 15 : 0
-        height: 15
-        // Qt routes data URLs through its asynchronous image loader.
-        source: db.icon === "" ? ""
-          : Qt.resolvedUrl("../../../assets/icons/" + db.icon + ".svg")
-        asynchronous: false
-        layer.enabled: db.icon !== ""
-        layer.effect: MultiEffect {
-          brightness: 1
-          colorization: 1
-          colorizationColor: dbText.color
-        }
+        name: db.icon
+        size: 15
+        colorKey: db.danger ? "red" : db.primary ? "accent" : "foreground_0"
       }
 
       Text {
@@ -2509,6 +2728,23 @@ QtObject {
   function _settleSwitch(seq) {
     if (root._destroying) return
     if (seq !== root._switchSeq || !root._switchingFile) return
+    // Backend presentation has no frontend decoder status to settle
+    // on: the still image's source is empty by construction, so the
+    // source check below deadlocked the latch at photoReveal 0 —
+    // tiles painted underneath a permanently invisible stage. The
+    // landed edge on this path is TileGrid.ready (tilesWatch).
+    if (root._tilesMode) {
+      if (!tilesGrid.ready) return
+      root._switchingFile = false
+      root._snapViewScale = false
+      root.fileSnapFallback.stop()
+      if (root.animOn) root.photoFade.restart()
+      else {
+        root.photoReveal = 1
+        root._slideFrom = null
+      }
+      return
+    }
     // The latch is armed before the new source is assigned. An immediate
     // metadata answer must not settle against the outgoing picture's Ready.
     if (String(img.source) !== String(root.currentFile)) return
@@ -2943,46 +3179,10 @@ QtObject {
     root.win.visibility = goingFullscreen ? Window.FullScreen : Window.Windowed
   }
 
-  // Prefetch one MediaInfo result per file so the panel can open immediately.
+  // Prefetch one MediaInfo result per file so the panel can open
+  // immediately; the service owns the probe and its supersession.
   function refreshInfo() {
-    const path = root.currentPath
-    if (root._infoPath !== path) {
-      ProcControl.kill(root._infoProc)
-      root._infoProc = null
-      root._infoPath = ""
-      root.infoError = ""
-      root.infoData = null
-      root.infoBusy = path !== ""
-    }
-    // Let the main decode and first frame go ahead of metadata I/O.
-    if (path === "" || root._infoPath === path) return
-    if (!root.isMedia && img.status !== Image.Error && (!root.imageReady
-        || String(img.source) !== String(root.currentFile))) return
-    root._infoPath = path
-    const cmd = Exec.setsidTimeoutCmd(["mediainfo", "--Full", "--Output=JSON", "--", path], 15)
-    const proc = cmd === null ? null : root.jobComp.createObject(root, { command: cmd })
-    if (proc === null) {
-      root.infoBusy = false
-      root.infoError = "MediaInfo is unavailable"
-      return
-    }
-    root._infoProc = proc
-    proc.exited.connect(function(exitCode) {
-      if (root._destroying || root._infoProc !== proc || root.currentPath !== path) return
-      const parsed = exitCode === 0 ? Info.parse(proc.stdout.text) : null
-      root._infoProc = null
-      proc.destroy()
-      root.infoData = parsed
-      root.infoError = parsed !== null ? "" : exitCode === 127
-        ? "MediaInfo is not installed" : exitCode === 0
-          ? "No readable metadata" : "Could not read file info"
-      root.infoBusy = false
-      // The cache path is also the in-flight key. A failed probe is not a
-      // result to reuse: opening the rail again should ask once more rather
-      // than pinning the error until the next file.
-      if (parsed === null) root._infoPath = ""
-    })
-    proc.running = true
+    root.infoService.refresh()
   }
 
   function toggleInfo() {
@@ -3610,7 +3810,7 @@ QtObject {
     const target = root.pendingOverwriteTarget
     root.pendingOverwriteTarget = ""
     root.dialogMode = ""
-    if (root._startExport(target)) return true
+    if (root._startExport(target, true)) return true
     root._saveStartFailed()
     return false
   }
@@ -3742,50 +3942,20 @@ QtObject {
     return true
   }
 
-  function _tempExportPath() {
-    return root.runtimeDir + "/media-player-" + Date.now() + "-"
-      + root._exportSeq + ".png"
+  // Export execution (composition, grading, encoding, clipboard copy)
+  // lives in MediaPlayerExporter + the native backend; this file keeps
+  // only the prompt/close settlement around its finished edge.
+  function _startExport(target, overwrite) {
+    if (!root.hasFile) return false
+    return root.exporter.startExport(String(target ?? ""), overwrite === true)
   }
 
-  function _startExport(target) {
-    const dest = String(target ?? "")
-    if (dest === "" || root.exportBusy || !root.hasFile) return false
-    if (exportCanvas.getContext("2d") === null) return false
-    // The export must draw from the same plate as the screen. If the blur was
-    // committed before its plate finished rendering, hold the save in the busy
-    // state until the grab lands instead of writing a version without it.
-    if (annotations.hasBlur && !annotations.exportOrderedBlur && root.blurPlateUrl === "") {
-      root._blurWaitExport = dest
-      root.exportBusy = true
-      root._ensureBlurPlate()
-      return true
-    }
-    const size = root._exportSize()
-    if (!(size.w > 0) || !(size.h > 0)) return false
-    root.exportBusy = true
-    root._exportSeq++
-    root._exportTemp = root._tempExportPath()
-    const started = exportCanvas.begin(dest, root._exportTemp, root._exportSeq,
-      Qt.size(size.w, size.h))
-    if (!started) {
-      root.exportBusy = false
-      root._exportTemp = ""
-    }
-    return started
-  }
-
-  // Copy the edited picture, not the source: the same export pipeline that
-  // saves (canvas, blur plate, grade) renders to a temp PNG, then wl-copy
-  // takes the bytes. The edit session survives the copy.
+  // Copy the edited picture, not the source: the exporter composes to a
+  // temp PNG, then wl-copy takes the bytes. The edit session survives.
   function copyEdited() {
     if (root.cropActive || root.copyBusy || root.exportBusy || !root.hasFile
         || root._destroying) return false
-    root.copyBusy = true
-    root._copyAfterExport = true
-    const target = root._tempExportPath()
-    if (!root._startExport(target)) {
-      root._copyAfterExport = false
-      root.copyBusy = false
+    if (!root.exporter.startCopy()) {
       Exec.notify("Media Player", "Could not copy the edited image", {
         app: "Media Player", replaceId: 7, timeoutMs: 3000
       })
@@ -3805,125 +3975,37 @@ QtObject {
     return true
   }
 
-  function _copySnapshot(path) {
-    const cmd = Exec.setsidTimeoutCmd(ShotLib.copyImageCmd(path), 15)
-    if (cmd === null) {
-      Exec.rm(path)
-      root.copyBusy = false
-      Exec.notify("Media Player", "Could not copy the edited image", {
-        app: "Media Player", replaceId: 7, timeoutMs: 3000
+  // The exporter's clipboard half landed (or failed): notify, then
+  // settle a close that arrived while the copy owned the document.
+  function _copyFinished(ok, path) {
+    if (ok) {
+      Exec.notify("Image copied", "Edited image copied to clipboard", {
+        app: "Media Player", replaceId: 7, timeoutMs: 2500
       })
-      root._settleCopyClose(false)
+      root._settleCopyClose(true)
       return
     }
-    const proc = root.jobComp.createObject(root, { command: cmd })
-    if (proc === null) {
-      Exec.rm(path)
-      root.copyBusy = false
-      Exec.notify("Media Player", "Could not copy the edited image", {
-        app: "Media Player", replaceId: 7, timeoutMs: 3000
-      })
-      root._settleCopyClose(false)
-      return
-    }
-    root._copyProc = proc
-    root._copyTemp = path
-    proc.exited.connect(function(code) {
-      if (root._destroying || root._copyProc !== proc) return
-      root._copyProc = null
-      root._copyTemp = ""
-      proc.destroy()
-      Exec.rm(path)
-      root.copyBusy = false
-      if (code === 0) {
-        Exec.notify("Image copied", "Edited image copied to clipboard", {
-          app: "Media Player", replaceId: 7, timeoutMs: 2500
-        })
-        root._settleCopyClose(true)
-        return
-      }
-      Exec.notify("Media Player", "Could not copy the edited image", {
-        app: "Media Player", replaceId: 7, timeoutMs: 3000
-      })
-      root._settleCopyClose(false)
+    Exec.notify("Media Player", "Could not copy the edited image", {
+      app: "Media Player", replaceId: 7, timeoutMs: 3000
     })
-    proc.running = true
+    root._settleCopyClose(false)
   }
 
-  // Canvas.save picks the encoder from the suffix. A grab is the fallback for
-  // the cases it refuses; the target is divided by the window's ratio because
-  // a grab writes targetSize * ratio (ShotLib.grabResultSize documents the
-  // same multiplication).
-  function _writeCanvas(path, size, seq, done) {
-    if (exportCanvas.save(path, size) === true) {
-      done(true)
-      return
-    }
-    const ratio = root.devicePixelRatio > 0 ? root.devicePixelRatio : 1
-    const grabbed = exportCanvas.grabToImage(function(result) {
-      if (!root._ownsExport(seq)) return
-      const ok = result !== null && result !== undefined
-        && typeof result.saveToFile === "function"
-        && result.saveToFile(path) !== false
-      done(ok)
-    }, Qt.size(Math.max(1, Math.round(size.width / ratio)),
-      Math.max(1, Math.round(size.height / ratio))))
-    if (!grabbed) done(false)
-  }
-
-  // The one step the canvas cannot do: applying the grade. ImageMagick's
-  // color matrix is the same affine transform the MultiEffect preview shows,
-  // and it also writes every format Qt's canvas does not.
-  function _runMagick(temp, target, seq, done) {
-    if (!root._ownsExport(seq)) return
-    const args = ["magick", temp].concat(PhotoAdjust.magickArgs(root.editAdjust))
-      .concat([target])
-    const cmd = Exec.setsidTimeoutCmd(args, 120)
-    if (cmd === null) {
-      done(false)
-      return
-    }
-    const proc = root.jobComp.createObject(root, { command: cmd })
-    if (proc === null) {
-      done(false)
-      return
-    }
-    root._exportProc = proc
-    proc.exited.connect(function(code) {
-      if (root._exportProc === proc) root._exportProc = null
-      proc.destroy()
-      done(code === 0)
-    })
-    proc.running = true
-  }
-
-  function _ownsExport(seq) {
-    return !root._destroying && root.exportBusy && seq === root._exportSeq
-  }
-
-  function _finishExport(ok, target, seq) {
-    if (!root._ownsExport(seq)) return
-    exportCanvas.finish()
-    exportPaintTimer.stop()
-    root.exportBusy = false
-    const copyAfter = root._copyAfterExport
-    root._copyAfterExport = false
-    if (!copyAfter) root.copyBusy = false
+  function _exportFinished(ok, target, isCopy, errorCode) {
+    if (root._destroying) return
     const closeAfter = root._closeAfterSave
     root._closeAfterSave = false
-    const temp = root._exportTemp
-    root._exportTemp = ""
-    if (temp !== "") Exec.rm(temp)
     const homeAfter = root._homeAfterSave
     root._homeAfterSave = false
     if (!ok) {
-      Exec.notify("Media Player", copyAfter
-        ? "Could not copy the edited image" : "Could not save the edited image", {
+      Exec.notify("Media Player", isCopy
+        ? "Could not copy the edited image"
+        : errorCode === "plate-unavailable"
+          ? "Could not save: blur layer unavailable"
+          : "Could not save the edited image", {
         app: "Media Player", replaceId: 7, timeoutMs: 3000
       })
-      if (copyAfter) {
-        root.copyBusy = false
-        Exec.rm(target)
+      if (isCopy) {
         if (closeAfter) root._requestClosePrompt()
         return
       }
@@ -3934,11 +4016,7 @@ QtObject {
       }
       return
     }
-    if (copyAfter) {
-      root._closeAfterCopy = closeAfter
-      root._copySnapshot(target)
-      return
-    }
+    if (isCopy) return // the clipboard half reports through _copyFinished
     MediaPlayerApp._invalidateThumbnail(target)
     // A save hands its result to the clipboard as well: the path for a file,
     // the PNG bytes when the picture arrived as binary clipboard data.
@@ -4124,159 +4202,6 @@ QtObject {
         }
       }
 
-      // ---- export surface ----
-      // Hidden by opacity, not by visibility: a Canvas that is not painted
-      // cannot save, and opacity 0 still runs onPaint. It is sized to the
-      // document for the duration of one save, then shrunk back.
-      Canvas {
-        id: exportCanvas
-
-        x: 0
-        y: 0
-        width: 1
-        height: 1
-        visible: true
-        opacity: 0
-        contextType: "2d"
-        renderStrategy: Canvas.Immediate
-
-        property string target: ""
-        property string temp: ""
-        property int seq: -1
-        property bool saving: false
-        property var pendingSize: null
-        property url photoSource
-        property url blurSource
-
-        function begin(dest, tmp, opSeq, size) {
-          if (exportCanvas.saving) return false
-          exportCanvas.target = dest
-          exportCanvas.temp = tmp
-          exportCanvas.seq = opSeq
-          exportCanvas.pendingSize = size
-          exportCanvas.width = size.width
-          exportCanvas.height = size.height
-          exportCanvas.canvasSize = Qt.size(size.width, size.height)
-          exportCanvas.photoSource = root.currentFile
-          exportCanvas.blurSource = annotations.hasBlur && !annotations.exportOrderedBlur ? root.blurPlateUrl : ""
-          exportCanvas.loadImage(exportCanvas.photoSource)
-          if (String(exportCanvas.blurSource) !== "")
-            exportCanvas.loadImage(exportCanvas.blurSource)
-          exportCanvas.requestPaint()
-          exportPaintTimer.restart()
-          return true
-        }
-
-        function finish() {
-          exportCanvas.target = ""
-          exportCanvas.temp = ""
-          exportCanvas.seq = -1
-          exportCanvas.saving = false
-          exportCanvas.unloadImage(exportCanvas.photoSource)
-          if (String(exportCanvas.blurSource) !== "")
-            exportCanvas.unloadImage(exportCanvas.blurSource)
-          exportCanvas.photoSource = ""
-          exportCanvas.blurSource = ""
-          exportCanvas.pendingSize = null
-          exportCanvas.width = 1
-          exportCanvas.height = 1
-          exportCanvas.canvasSize = Qt.size(1, 1)
-        }
-
-        onImageLoaded: {
-          if (exportCanvas.target !== "") exportCanvas.requestPaint()
-        }
-
-        onPaint: {
-          if (!root._ownsExport(exportCanvas.seq) || exportCanvas.saving) return
-          const size = exportCanvas.pendingSize
-          if (size === null) return
-          const photo = exportCanvas.photoSource
-          const blur = exportCanvas.blurSource
-          const needsBlur = String(blur) !== ""
-          if (exportCanvas.isImageError(photo) || (needsBlur && exportCanvas.isImageError(blur))) {
-            root._finishExport(false, exportCanvas.target, exportCanvas.seq)
-            return
-          }
-          if (!exportCanvas.isImageLoaded(photo) || (needsBlur && !exportCanvas.isImageLoaded(blur))) return
-          const ctx = exportCanvas.getContext("2d")
-          if (ctx === null) {
-            root._finishExport(false, exportCanvas.target, exportCanvas.seq)
-            return
-          }
-          exportCanvas.saving = true
-          const w = size.width
-          const h = size.height
-          const dw = img.sourceW
-          const dh = img.sourceH
-          const cw = root.docW()
-          const ch = root.docH()
-          const ox = root.cropOffsetX
-          const oy = root.cropOffsetY
-          ctx.setTransform(1, 0, 0, 1, 0, 0)
-          ctx.clearRect(0, 0, w, h)
-          ctx.save()
-          ctx.translate(w / 2, h / 2)
-          ctx.rotate(root.rotationNormalized * Math.PI / 180)
-          // The canvas is the cropped view's extent. The source is drawn at
-          // its full size, shifted by the view's origin, and the clip is the
-          // visible document rather than the whole source.
-          ctx.translate(-cw / 2, -ch / 2)
-          ctx.beginPath()
-          ctx.rect(0, 0, cw, ch)
-          ctx.clip()
-          try {
-            ctx.drawImage(photo, -ox, -oy, dw, dh)
-          } catch (err) {
-            ctx.restore()
-            root._finishExport(false, exportCanvas.target, exportCanvas.seq)
-            return
-          }
-          if (annotations.exportOrderedBlur) {
-            annotations.paintOrdered(ctx, root.rotationNormalized)
-          } else {
-            for (const r of annotations.blurRects) {
-              ctx.save()
-              ctx.beginPath()
-              ctx.rect(r.x, r.y, r.w, r.h)
-              ctx.clip()
-              ctx.drawImage(blur, -ox, -oy, dw, dh)
-              ctx.restore()
-            }
-            annotations.paint(ctx)
-          }
-          ctx.restore()
-
-          const dest = exportCanvas.target
-          const tmp = exportCanvas.temp
-          const ownSeq = exportCanvas.seq
-          // PNG and JPEG are Qt's own encoders; every other format, and
-          // every active grade, goes through magick.
-          const direct = !root.editAdjusted && /\.(png|jpe?g)$/i.test(dest)
-          root._writeCanvas(direct ? dest : tmp, size, ownSeq, function(ok) {
-            if (!root._ownsExport(ownSeq)) return
-            if (!ok || direct) {
-              root._finishExport(ok, dest, ownSeq)
-              return
-            }
-            exportPaintTimer.stop()
-            root._runMagick(tmp, dest, ownSeq, function(magickOk) {
-              root._finishExport(magickOk, dest, ownSeq)
-            })
-          })
-        }
-      }
-
-      Timer {
-        id: exportPaintTimer
-
-        interval: 15000
-        onTriggered: {
-          if (!root.exportBusy || exportCanvas.target === "") return
-          root._finishExport(false, exportCanvas.target, exportCanvas.seq)
-        }
-      }
-
       // ---- blur plate ----
       //
       // The plate is decoded at `blurPlateW/H`, blurred on the GPU and grabbed
@@ -4304,8 +4229,8 @@ QtObject {
           width: root.blurPlateW
           height: root.blurPlateH
           source: root._blurNeeded && !root._blurPlateDone
-            && (root.editMode || root._blurWaitExport !== "")
-            ? root.currentFile : ""
+            && (root.editMode || root.exporter.blurWaiting)
+            ? (root._tilesMode ? root._plateThumbUrl : root.currentFile) : ""
           sourceSize.width: root.blurPlateW
           sourceSize.height: root.blurPlateH
           fillMode: Image.Stretch
@@ -4325,7 +4250,7 @@ QtObject {
 
           width: root.blurPlateW
           height: root.blurPlateH
-          visible: (root.editMode || root._blurWaitExport !== "")
+          visible: (root.editMode || root.exporter.blurWaiting)
             && !root._blurPlateDone
           source: blurSource
           blurEnabled: true
@@ -4358,7 +4283,12 @@ QtObject {
           id: canvasBackdrop
 
           anchors.fill: parent
-          source: root.hasFile && !root.isMedia ? root.currentFile : ""
+          // Backend presentation: no frontend decode of the source at
+          // all — the blurred backdrop would otherwise attempt a
+          // full-size Qt decode of the very file the tiles exist to
+          // avoid decoding (and log its allocation failure). The
+          // tiles' own preview covers the stage meanwhile.
+          source: root.hasFile && !root.isMedia && !root._tilesMode ? root.currentFile : ""
           opacity: (1 - root.pageShift) * root.photoOpacity
           onStatusChanged: {
             if (root._switchingFile && (status === Image.Ready || status === Image.Error))
@@ -4404,6 +4334,7 @@ QtObject {
             item.source = Qt.binding(() => root.currentFile)
             item.previewPath = Qt.binding(() => root.currentPath)
             item.previewQueue = root.videoPreviews
+            item.backend = Qt.binding(() => root.backend)
             item.adjustmentDockHost = content
             item.adjustmentTopInset = Qt.binding(() => root.toolbarInset)
             item.playbackOrigin = Qt.binding(() => Qt.point(
@@ -4496,11 +4427,15 @@ QtObject {
             // a sourceSize that has not landed yet is 0 even while the decoder
             // already paints the frame, and using it here collapsed the whole
             // host (and its shadow) to one pixel.
-            readonly property real sourceW: root.isVector
+            readonly property real sourceW: root._tilesMode
+              ? Math.max(1, Number(root._imageInfo.width ?? 1))
+              : root.isVector
               ? (vectorProbe.implicitWidth > 0 ? vectorProbe.implicitWidth : 1)
               : (sourceSize.width > 0 ? sourceSize.width
                 : (paintedWidth > 0 ? paintedWidth : 1))
-            readonly property real sourceH: root.isVector
+            readonly property real sourceH: root._tilesMode
+              ? Math.max(1, Number(root._imageInfo.height ?? 1))
+              : root.isVector
               ? (vectorProbe.implicitHeight > 0 ? vectorProbe.implicitHeight : 1)
               : (sourceSize.height > 0 ? sourceSize.height
                 : (paintedHeight > 0 ? paintedHeight : 1))
@@ -4553,8 +4488,9 @@ QtObject {
             y: img.fitCenterY - height / 2 + img.panLiveY
             // The compositor follows the same reveal for the photo and its
             // backdrop. A vector keeps painted pixels during re-rasterization.
-            readonly property bool hasPixels: status === Image.Ready
-              || (root.isVector && paintedWidth > 0)
+            readonly property bool hasPixels: root._tilesMode
+              ? tilesGrid.ready
+              : status === Image.Ready || (root.isVector && paintedWidth > 0)
             opacity: root.photoOpacity
 
             // The scale that fits, measured against the ROTATED painted
@@ -4635,8 +4571,8 @@ QtObject {
 
             readonly property real fitScale: {
               if (root.isVector) return vecFit
-              const iw = root.cropApplied ? width : paintedWidth
-              const ih = root.cropApplied ? height : paintedHeight
+              const iw = (root.cropApplied || root._tilesMode) ? width : paintedWidth
+              const ih = (root.cropApplied || root._tilesMode) ? height : paintedHeight
               if (iw <= 0 || ih <= 0 || viewport.width <= 0 || img.fitH <= 0)
                 return 1.0
               // Fit the rotated footprint, not the unrotated box. During a
@@ -4660,6 +4596,27 @@ QtObject {
               clip: true
               opacity: annotations.compositedPhotoReady ? 0 : 1
 
+            // Large photographs: backend-decoded tiles in source
+            // coordinates, shifted by the crop origin exactly like the
+            // still decoder below. Invisible (and unrequested) on the
+            // ordinary path.
+            MediaPlayerTileGrid {
+              id: tilesGrid
+
+              visible: root._tilesMode
+              x: -root.cropOffsetX
+              y: -root.cropOffsetY
+              width: root._tilesMode ? img.sourceW : 0
+              height: root._tilesMode ? img.sourceH : 0
+              backend: root.backend
+              path: root.currentPath
+              sourceW: root._tilesMode ? img.sourceW : 0
+              sourceH: root._tilesMode ? img.sourceH : 0
+              viewScale: root.viewScale
+              viewRotation: root.rotationAnim
+              viewportItem: viewport
+            }
+
             // Still photos: the common case, and the one that must never hold
             // the shell while it decodes.
             Image {
@@ -4671,7 +4628,8 @@ QtObject {
               // the intrinsic probe size because their raster can be larger.
               width: root.isVector ? img.sourceW : implicitWidth
               height: root.isVector ? img.sourceH : implicitHeight
-              source: root.isMedia || root.isAnimated ? "" : root.currentFile
+              source: root.isMedia || root.isAnimated || root._tilesMode
+                || root._imageInfoPending ? "" : root.currentFile
               // Vectors rasterize larger than the item (see `vecRaster`), so
               // they map the raster onto the item rect: Pad draws the raster
               // unscaled, which shows a blown-up central crop. Raster photos
@@ -4722,8 +4680,13 @@ QtObject {
             id: slideCrossfade
 
             anchors.fill: parent
+            // The incoming-file branch stays empty in backend
+            // presentation: warming it would frontend-decode the very
+            // source the tiles path exists to avoid. The outgoing
+            // slide above still crossfades from its captured source.
             readonly property url warmSource: root._slideFrom !== null ? root._slideFrom.source
-              : root.slideActive && root.animOn && !root.isMedia ? root.currentFile : ""
+              : (!root._tilesMode && root.slideActive && root.animOn && !root.isMedia
+                ? root.currentFile : "")
             opacity: root._slideFrom !== null ? 1 - root.photoReveal : 0
             visible: opacity > 0
 
@@ -4840,7 +4803,8 @@ QtObject {
           rotation: img.rotation
           scale: img.scale
           visible: root.hasFile && !root._switchingFile
-            && (img.status === Image.Ready || (root.isVector && img.paintedWidth > 0))
+            && (img.status === Image.Ready || (root._tilesMode && tilesGrid.ready)
+              || (root.isVector && img.paintedWidth > 0))
           opacity: (1 - root.pageShift) * root.photoOpacity
           color: "#a0000000"
           blur: 32
@@ -5406,7 +5370,9 @@ QtObject {
 
         Text {
           anchors.centerIn: parent
-          visible: root.hasFile && img.status === Image.Error
+          // The frontend decoder's Error, unless the backend took over
+          // this file (then a TileGrid failure is the error to show).
+          visible: root.hasFile && root._loadFailed
           text: "failed to load: " + root.currentFileName
           color: Ui.solid("red")
           font.pixelSize: 14
@@ -5567,7 +5533,19 @@ QtObject {
               dropZone.supported = false
               return
             }
-            dropZone.supported = root.isMediaUrl(drag.urls[0])
+            if (root.isMediaUrl(drag.urls[0])) {
+              dropZone.supported = true
+              return
+            }
+            // A dropped folder opens as a folder session (stat async;
+            // the drop itself re-checks through openPath).
+            const p = root.pathOf(String(drag.urls[0]))
+            dropZone.supported = false
+            if (!p.startsWith("/") || root.backend === null
+                || root.backend === undefined) return
+            root.backend.statPath(p, function(result) {
+              dropZone.supported = result?.isDir === true
+            }, function() { dropZone.supported = false })
           }
 
           // A drop would call openFile(), which discards the edit session.
@@ -5579,7 +5557,7 @@ QtObject {
           onExited: { dropZone.supported = false }
           onDropped: function(drop) {
             if (!drop.hasUrls || drop.urls.length === 0) return
-            if (!root.isMediaUrl(drop.urls[0])) return
+            // openPath branches media-file vs folder via backend stat.
             root.openPath(drop.urls[0])
           }
         }
@@ -5727,7 +5705,7 @@ QtObject {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: parent.width - 10
                 height: parent.height - 22
-                radius: 4
+                radius: RoundingPolicy.radius
                 color: Ui.tint("background_2", 0.90)
                 clip: true
 
@@ -5807,7 +5785,9 @@ QtObject {
               const delta = wheel.angleDelta.y !== 0
                 ? wheel.angleDelta.y : wheel.angleDelta.x
               if (delta === 0) return
-              root._stripScrollTo(stripView.contentX + delta)
+              // Wheel up (positive delta) reveals earlier items, the
+              // same direction a vertical list scrolls up.
+              root._stripScrollTo(stripView.contentX - delta)
               wheel.accepted = true
             }
           }
@@ -6840,9 +6820,37 @@ QtObject {
                 separator: false
               }
 
+              // While the picture loads, the zoom reading's slot
+              // belongs to the busy glyph: the percentage would only
+              // be measuring a fit that has not landed yet.
+              Row {
+                spacing: 6
+                visible: root._imageLoading
+                anchors.verticalCenter: parent.verticalCenter
+
+                Rectangle {
+                  width: 4
+                  height: 4
+                  radius: 2
+                  anchors.verticalCenter: parent.verticalCenter
+                  visible: root.dimensionsText !== ""
+                  color: Ui.tint("foreground_0", 0.28)
+                }
+
+                BusySpinner {
+                  size: 13
+                  opacity: 0.62
+                  anchors.verticalCenter: parent.verticalCenter
+                  // A genuine busy indicator, not decoration: it
+                  // turns at its set pace even with shell animations
+                  // off (BusySpinner's documented exemption).
+                  running: root._imageLoading
+                }
+              }
+
               StatusReading {
                 glyph: "search"
-                visible: !root.isMedia
+                show: !root._imageLoading
                 value: Format.percent(root.viewScale)
                 separator: root.dimensionsText !== ""
               }

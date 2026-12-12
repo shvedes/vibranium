@@ -25,6 +25,9 @@ Item {
   property url source
   property string previewPath: ""
   property VideoPreviewQueue previewQueue: null
+  // The native backend client (metadata/artwork probe, trim encodes,
+  // MPRIS publication). Playback itself stays in Qt Multimedia here.
+  property var backend: null
   property bool chromeAllowed: true
   property bool autoHideControls: false
   property bool adjustmentsOpen: false
@@ -155,15 +158,15 @@ Item {
   // exit handler, and the next source can start the same probe before that
   // handler runs; the source path alone then names both jobs. Only the latest
   // sequence may publish.
-  property int _artworkSeq: 0
-  property int _lyricsSeq: 0
-  property int _frameRateSeq: 0
+  // One consolidated backend probe replaces the old artwork/lyrics/
+  // frame-rate processes; a single sequence guards all three answers.
+  property int _probeSeq: 0
+  property int _trimSeq: 0
   property int _pulseSeq: 0
-  readonly property string _artworkDir: Paths.vibraniumRuntime !== ""
-    ? Paths.vibraniumRuntime : Paths.cacheHome + "/vibranium"
-  // Embedded lyrics. Qt's MediaMetaData has no lyrics key, so the tag is read
-  // with ffprobe; LRC timestamps are parsed with the same helpers as Player
-  // View, and plain tags are shown as a document without their metadata rows.
+  // Embedded lyrics. Qt's MediaMetaData has no lyrics key, so the tag comes
+  // from the backend probe; LRC timestamps are parsed with the same helpers
+  // as Player View, and plain tags are shown as a document without their
+  // metadata rows.
   property var lyricsLines: []
   property bool lyricsSynced: false
   property string _lyricsSource: ""
@@ -232,15 +235,15 @@ Item {
     // arrives on the viewer's own beat instead of a short press pop. The inset
     // shares the clock so the picture does not slide out from under a bar that
     // is still arriving.
-    Glide { duration: MotionPolicy.duration(Ui.slowMs) }
+    Glide { ms: Ui.slowMs }
   }
   Behavior on controlsReservation {
     enabled: MotionPolicy.enabled
-    Glide { duration: MotionPolicy.duration(Ui.slowMs) }
+    Glide { ms: Ui.slowMs }
   }
   Behavior on trimReveal {
     enabled: MotionPolicy.enabled
-    Glide { duration: Ui.normalMs }
+    Glide { ms: Ui.normalMs }
   }
   Behavior on videoZoom {
     enabled: MotionPolicy.enabled && !root.videoPanning
@@ -360,60 +363,6 @@ Item {
       if (index > best) best = index
     }
     return best
-  }
-
-  Process {
-    id: artworkProbe
-    property int seq: -1
-    stdout: StdioCollector { id: artworkOut; waitForEnd: true }
-    stderr: StdioCollector {}
-    onExited: {
-      // A process that started for the previous file must not paste its cover
-      // over the one the user just opened. If it did finish, its cover is an
-      // orphan this player will never show: retire it here rather than leaving
-      // one JPEG per fast source change in the runtime directory.
-      if (artworkProbe.seq !== root._artworkSeq
-          || root._artworkSource !== root.previewPath || !root.audioOnly) {
-        const stale = String(artworkOut.text ?? "").trim()
-        if (stale !== "" && stale !== root.artworkPath) Exec.rm(stale)
-        return
-      }
-      const path = String(artworkOut.text ?? "").trim()
-      root.artworkPath = path
-      // The cache directory can contain spaces or URL-reserved characters;
-      // build the same encoded file URL the rest of the shell uses.
-      root.artworkUrl = path !== "" ? Paths.toFileUrl(path) : ""
-    }
-  }
-
-  Process {
-    id: lyricsProbe
-
-    property string sourcePath: ""
-    property int seq: -1
-    stdout: StdioCollector { id: lyricsOut; waitForEnd: true }
-    stderr: StdioCollector {}
-    onExited: exitCode => {
-      if (lyricsProbe.seq !== root._lyricsSeq
-          || lyricsProbe.sourcePath !== root.previewPath
-          || lyricsProbe.sourcePath !== root._lyricsSource || !root.audioOnly) return
-      root._applyLyrics(exitCode === 0 ? root._lyricsFromTags(lyricsOut.text) : "")
-    }
-  }
-
-  Process {
-    id: frameRateProbe
-
-    property string sourcePath: ""
-    property int seq: -1
-    stdout: StdioCollector { id: frameRateOut; waitForEnd: true }
-    stderr: StdioCollector {}
-    onExited: {
-      if (frameRateProbe.seq !== root._frameRateSeq
-          || frameRateProbe.sourcePath !== root.previewPath || !root.hasVideo) return
-      const rate = root._frameRateFromText(frameRateOut.text)
-      root.videoFrameRate = rate > 0 ? rate : 30
-    }
   }
 
   Process {
@@ -547,16 +496,14 @@ Item {
   Component.onDestruction: {
     pulseRetry.stop()
     pulseProbe.running = false
-    artworkProbe.running = false
-    lyricsProbe.running = false
-    frameRateProbe.running = false
+    root._probeSeq++
     if (root._audioSet !== null) {
       AudioNodes.release(root._audioSet)
       root._audioSet = null
     }
     if (gradeSave.running) root.saveGrade()
     if (volumeSave.running) root.saveVolume()
-    if (root.artworkPath !== "") Exec.rm(root.artworkPath)
+    // Artwork files are backend-cache-owned; nothing to delete here.
     root.previewQueue?.cancelTimeline()
     root.previewQueue?.deferTimeline(false)
   }
@@ -591,12 +538,38 @@ Item {
   // MPV's comma/period step: one source frame. The player exposes no rate,
   // so the ffprobe value is used and a 30 fps default covers the instant
   // before it lands.
+  // Paused seeks are the expensive case: the backend must decode from
+  // the previous keyframe to the target before it can present a frame,
+  // and every repeated key press used to queue another full seek behind
+  // it. While a paused seek is in flight, later seeks only replace the
+  // queued target (latest wins); the landed position edge applies it.
+  // Relative steps base themselves on the queued target, so holding an
+  // arrow or comma accumulates one seek, not a queue of them.
+  property var _seekTarget: null
+  property var _seekQueuedTarget: null
+  property bool _seekInFlight: false
+
+  function _seekBase() {
+    if (root._seekQueuedTarget !== null) return root._seekQueuedTarget
+    if (root._seekInFlight && root._seekTarget !== null) return root._seekTarget
+    return player.position
+  }
+
+  function _settleSeek() {
+    root._seekInFlight = false
+    root._seekWatchdog.stop()
+    const queued = root._seekQueuedTarget
+    root._seekTarget = null
+    root._seekQueuedTarget = null
+    if (queued !== null && queued !== player.position) root.seekTo(queued)
+  }
+
   function stepFrame(direction) {
     if (!root.ready || player.playing || !root.hasVideo) return
     const frameMs = 1000 / Math.max(1, root.videoFrameRate)
     // `seekTo` owns the finished state: a forward step on the last frame
     // lands at the end and must leave the finished scrim up.
-    root.seekTo(player.position + (direction < 0 ? -frameMs : frameMs))
+    root.seekTo(root._seekBase() + (direction < 0 ? -frameMs : frameMs))
   }
 
   function seekTo(position) {
@@ -606,6 +579,12 @@ Item {
     const stoppedAtEnd = player.mediaStatus === MM.MediaPlayer.EndOfMedia
       && player.playbackState === MM.MediaPlayer.StoppedState
     if (stoppedAtEnd && target >= player.duration) return
+    if (!player.playing && root._seekInFlight) {
+      root._seekQueuedTarget = target
+      root._seekWatchdog.restart()
+      root.videoEnded = pausedAtEnd
+      return
+    }
     if (root.hasVideo && (target !== player.position || stoppedAtEnd))
       root._prioritizeVideoDecode()
     player.position = target
@@ -613,10 +592,48 @@ Item {
     // playback first allows frames and audio from the old position through.
     if (stoppedAtEnd && root.hasVideo) player.pause()
     root.videoEnded = pausedAtEnd
+    if (!player.playing && target !== player.position) {
+      root._seekInFlight = true
+      root._seekTarget = target
+      root._seekQueuedTarget = null
+      root._seekWatchdog.restart()
+    }
+  }
+
+  // Fallback only: if the backend never reports the landed position
+  // (error, ignored seek), release the coalescing so later seeks apply.
+  Timer {
+    id: _seekWatchdog
+    interval: 2000
+    repeat: false
+    onTriggered: if (root._seekInFlight) root._settleSeek()
   }
 
   function seekBy(milliseconds) {
-    root.seekTo(player.position + milliseconds)
+    root.seekTo(root._seekBase() + milliseconds)
+  }
+
+  // Scrubbing the seekbar pauses first and resumes on release (only if
+  // it was playing): while the hand is down the picture shows stop
+  // frames at the scrub position through the paused-seek path above,
+  // instead of the backend playing on from every intermediate seek.
+  property bool _scrubbing: false
+  property bool _scrubWasPlaying: false
+
+  function _beginScrub() {
+    if (root._scrubbing) return
+    root._scrubbing = true
+    root._scrubWasPlaying = player.playing || root._playOnLoad
+    if (player.playing) player.pause()
+    root._playOnLoad = false
+  }
+
+  function _endScrub() {
+    if (!root._scrubbing) return
+    root._scrubbing = false
+    const resume = root._scrubWasPlaying
+    root._scrubWasPlaying = false
+    if (resume && !player.playing && root.ready) player.play()
   }
 
   function _prioritizeVideoDecode() {
@@ -651,9 +668,12 @@ Item {
   // the pointer. At the very end that second is the duration, where a decoder
   // produces no frame; keep the request on the last millisecond so the last
   // window still has a tile to show.
+  // Hover timestamps stay millisecond-precise: the strip floors them
+  // to its 1-second tile internally, and the settled exact layer frames
+  // on the precise instant (see VideoPreview).
   function previewTime(ms) {
     const last = Math.max(0, player.duration - 1)
-    return Math.min(last, Math.max(0, Math.floor(Number(ms) / 1000) * 1000))
+    return Math.min(last, Math.max(0, Math.round(Number(ms) || 0)))
   }
 
   function trimClock(ms) {
@@ -787,42 +807,49 @@ Item {
     root.resetVideoView()
   }
 
-  // Ask ffmpeg for the first video stream, which is how ID3 APIC and FLAC
-  // picture blocks arrive. An audio-only container has no such stream and
-  // the command publishes no path, leaving the fallback glyph in place.
+  // One backend probe (single avformat open) answers frame rate, lyrics
+  // tags and artwork presence; the artwork decode itself is a second
+  // backend request only when the probe saw an attached picture. The
+  // sequence + path guards keep a stale answer from painting over the
+  // file the user just opened, exactly as the old per-process seqs did.
+  // Artwork files are cache-owned by the backend now — never rm them here.
+  function _refreshProbe() {
+    const path = root.previewPath
+    if (path === "" || root.backend === null || root.backend === undefined) return
+    const seq = ++root._probeSeq
+    root.backend.probe(path, function(result) {
+      if (seq !== root._probeSeq || root.previewPath !== path) return
+      const fps = Number(result?.frameRate ?? 0)
+      if (fps >= 1 && fps <= 240) root.videoFrameRate = fps
+      if (root.audioOnly) {
+        root._lyricsSource = path
+        root._applyLyrics(String(result?.lyrics ?? ""))
+        if (result?.hasArtwork === true) root._refreshArtworkFile(path, seq)
+        else {
+          root.artworkPath = ""
+          root.artworkUrl = ""
+        }
+      }
+    }, function() {})
+  }
+
+  function _refreshArtworkFile(path, seq) {
+    if (root.backend === null || root.backend === undefined) return
+    root.backend.artwork(path, function(result) {
+      if (seq !== root._probeSeq || root.previewPath !== path || !root.audioOnly) return
+      const file = String(result?.path ?? "")
+      root.artworkPath = file
+      root.artworkUrl = file !== "" ? Paths.toFileUrl(file) : ""
+    }, function() {
+      if (seq !== root._probeSeq || root.previewPath !== path) return
+      root.artworkPath = ""
+      root.artworkUrl = ""
+    })
+  }
+
   function refreshArtwork() {
     if (!root.audioOnly || root.previewPath === "") return
-    // A source and an audioOnly edge can both land on the same load. The
-    // cover already being extracted is the answer; restarting it would spawn
-    // a second ffmpeg for the same picture.
-    if (artworkProbe.running && root._artworkSource === root.previewPath) return
-    artworkProbe.running = false
-    const old = root.artworkPath
-    root._artworkSource = root.previewPath
-    root.artworkPath = ""
-    root.artworkUrl = ""
-    // The sequence is part of the name, not only the guard: two sources picked
-    // inside the same millisecond would otherwise share an output path and the
-    // loser could overwrite or delete the winner's cover.
-    const seq = ++root._artworkSeq
-    const out = root._artworkDir + "/vb-artwork-" + Quickshell.processId + "-"
-      + Date.now() + "-" + seq + ".jpg"
-    const script = [
-      'old=$1',
-      'src=$2',
-      'out=$3',
-      '[ -z "$old" ] || rm -f -- "$old"',
-      // A probe killed by a source change may have a partially written JPEG
-      // behind it. The trap owns that file on every exit; success disarms it
-      // just before publishing the path.
-      "trap 'rm -f -- \"$out\"' EXIT",
-      'if ffmpeg -nostdin -loglevel error -y -i "$src" -map 0:v:0 -frames:v 1 \\',
-      '  -vf "scale=768:768:force_original_aspect_ratio=decrease" -c:v mjpeg -q:v 4 \\',
-      '  -an -sn -dn "$out" 2>/dev/null; then trap - EXIT; printf "%s" "$out"; else rm -f -- "$out"; fi'
-    ].join("\n")
-    artworkProbe.seq = seq
-    artworkProbe.command = ["timeout", "8s", "sh", "-c", script, "art", old, root.previewPath, out]
-    artworkProbe.running = true
+    root._refreshProbe()
   }
 
   // Prefetch the exact window around the playhead for the first hover.
@@ -883,120 +910,64 @@ Item {
     lyricsScroll.start()
   }
 
-  function _lyricsFromTags(text) {
-    if (String(text ?? "") === "") return ""
-    let data = null
-    try {
-      data = JSON.parse(text)
-    } catch (ignored) {
-      return ""
-    }
-    const tags = data && data.format && data.format.tags ? data.format.tags : null
-    if (!tags) return ""
-    const keys = Object.keys(tags)
-    const key = keys.find(k => /^lyrics(?:$|-)/i.test(k))
-      || keys.find(k => /^(?:unsynced|synced|uslt|sylt)lyrics/i.test(k))
-    return key ? String(tags[key] ?? "").trim() : ""
-  }
-
   function refreshLyrics() {
     if (!root.audioOnly || root.previewPath === "") {
-      lyricsProbe.running = false
+      root._probeSeq++
       root._lyricsSource = ""
       root.lyricsLines = []
       root.lyricsSynced = false
       return
     }
-    const source = root.previewPath
-    if (lyricsProbe.running && lyricsProbe.sourcePath === source
-        && root._lyricsSource === source) return
-    lyricsProbe.running = false
     root.lyricsLines = []
     root.lyricsSynced = false
-    root._lyricsSource = source
-    lyricsProbe.sourcePath = source
-    lyricsProbe.seq = ++root._lyricsSeq
-    lyricsProbe.command = ["timeout", "8s", "ffprobe", "-v", "error", "-show_entries", "format_tags",
-      "-of", "json", source]
-    lyricsProbe.running = true
+    root._refreshProbe()
   }
 
-  // A video frame step needs the source rate. QMediaPlayer does not publish
-  // it, so ask the same ffprobe that reads the lyrics; a 30 fps fallback
-  // covers the moment before the process answers.
-  function _frameRateFromText(text) {
-    const raw = String(text ?? "").trim().split(/\s+/)[0]
-    const parts = raw.split("/")
-    const numerator = Number(parts[0])
-    const denominator = parts.length > 1 ? Number(parts[1]) : 1
-    if (!isFinite(numerator) || !isFinite(denominator) || denominator <= 0) return 0
-    const fps = numerator / denominator
-    return fps >= 1 && fps <= 240 ? fps : 0
-  }
-
+  // A video frame step needs the source rate. QMediaPlayer does not
+  // publish it; the consolidated backend probe answers it, with a 30 fps
+  // fallback while the probe is in flight.
   function refreshFrameRate() {
     if (!root.hasVideo || root.previewPath === "") {
       root.videoFrameRate = 30
       return
     }
-    const source = root.previewPath
-    if (frameRateProbe.running && frameRateProbe.sourcePath === source) return
-    frameRateProbe.running = false
-    frameRateProbe.sourcePath = source
-    frameRateProbe.seq = ++root._frameRateSeq
-    frameRateProbe.command = ["timeout", "8s", "ffprobe", "-v", "error", "-select_streams", "v:0",
-      "-show_entries", "stream=avg_frame_rate", "-of", "default=nw=1:nk=1", source]
-    frameRateProbe.running = true
+    root._refreshProbe()
   }
 
   function saveTrim(sourcePath, targetPath, startMs, endMs) {
     if (root.trimJob !== null || !sourcePath.startsWith("/") || !targetPath.startsWith("/")
         || startMs < 0 || endMs <= startMs) return
-    // Encode beside the destination, then publish it without replacing an
-    // existing file. The job owns the requested clip even if the viewer closes.
-    const command = ["sh", "-c", [
-      'set -eu',
-      'command -v ffmpeg >/dev/null || exit 127',
-      'tmp=$(mktemp -- "$(dirname -- "$4")/.media-trim.XXXXXX")',
-      'trap \'rm -f -- "$tmp"\' EXIT',
-      'encoder=',
-      'trap \'if [ -n "$encoder" ]; then kill "$encoder" 2>/dev/null || :; wait "$encoder" || :; fi; exit 1\' HUP INT TERM',
-      'decode_threads=$(nproc)',
-      '[ "$decode_threads" -le 8 ] || decode_threads=8',
-      'ffmpeg -nostdin -loglevel error -abort_on empty_output -y -filter_threads 1 -threads:v "$decode_threads" -ss "$2" -i "$1" -t "$3" \\',
-      '  -map 0:V:0 -map "0:a:0?" -c:v libx264 -preset superfast -crf 18 \\',
-      '  -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" -pix_fmt yuv420p -c:a aac -movflags +faststart -f mp4 "$tmp" &',
-      'encoder=$!',
-      'wait "$encoder"',
-      'encoder=',
-      'ln -T -- "$tmp" "$4"'
-    ].join("\n"), "media-trim", sourcePath, String(startMs / 1000),
-      String((endMs - startMs) / 1000), targetPath]
-    const job = Exec.runJob(command, "media-player-trim", {
-      timeoutMs: 1800000,
-      onFinished: result => {
+    if (root.backend === null || root.backend === undefined) {
+      Exec.notify("Could not save clip", "The export could not be started.")
+      return
+    }
+    // The backend owns the encode (temp beside the destination,
+    // no-clobber publish) and the job outlives this window: the backend
+    // process stays alive until a retained encode lands.
+    root._trimSeq++
+    const jobKey = "trim-" + root._trimSeq
+    root.trimJob = jobKey
+    root.backend.encodeTrim(
+      { jobKey: jobKey, srcPath: sourcePath, destPath: targetPath,
+        startMs: startMs, endMs: endMs },
+      function() {
+        if (root.trimJob !== jobKey) return
         root.trimJob = null
-        if (result.code === "ok") {
-          // A finished export closes the lane it came from, but only while the
-          // viewer is still showing that source. Switching files mid-export
-          // must not collapse the new file's trim UI when the old job lands.
-          if (root.previewPath === sourcePath) {
-            root.resetTrim()
-            root.trimOpen = false
-          }
-          Exec.notify("Clip saved", targetPath)
-        } else {
-          Exec.notify("Could not save clip", result.exitCode === 127
-            ? "FFmpeg is not installed." : result.stderr?.trim() || "Check the destination.")
+        // A finished export closes the lane it came from, but only while
+        // the viewer is still showing that source. Switching files
+        // mid-export must not collapse the new file's trim UI.
+        if (root.previewPath === sourcePath) {
+          root.resetTrim()
+          root.trimOpen = false
         }
+        Exec.notify("Clip saved", targetPath)
       },
-      onFailed: () => {
+      function(error) {
+        if (root.trimJob !== jobKey) return
         root.trimJob = null
-        Exec.notify("Could not save clip", "FFmpeg could not be started.")
-      }
-    })
-    if (job === null) Exec.notify("Could not save clip", "The export could not be started.")
-    root.trimJob = job
+        Exec.notify("Could not save clip",
+          String(error?.message ?? "").trim() || "Check the destination.")
+      })
   }
 
   function setGrade(key, value) {
@@ -1067,16 +1038,8 @@ Item {
     root.lyricsLines = []
     root.lyricsSynced = false
     root._lyricsSource = ""
-    lyricsProbe.running = false
-    frameRateProbe.running = false
-    artworkProbe.running = false
-    // The previous cover belongs to the previous source and this player is
-    // about to be reused. Retire it now rather than keeping a runtime JPEG per
-    // file until the window closes.
-    if (root.artworkPath !== "") {
-      Exec.rm(root.artworkPath)
-      root.artworkPath = ""
-    }
+    root._probeSeq++
+    root.artworkPath = ""
     root.artworkUrl = ""
     root._artworkSource = ""
     // The player keeps one sink across files, but a re-open can recreate it;
@@ -1085,6 +1048,12 @@ Item {
     root.pulseIndex = -1
     root._pulseTries = 0
     root._pulseSeq++
+    root._seekInFlight = false
+    root._seekTarget = null
+    root._seekQueuedTarget = null
+    _seekWatchdog.stop()
+    root._scrubbing = false
+    root._scrubWasPlaying = false
     pulseProbe.running = false
     Qt.callLater(root._resolvePulseIndex)
     Qt.callLater(root.prefetchPreview)
@@ -1133,13 +1102,9 @@ Item {
       Qt.callLater(root.refreshArtwork)
       Qt.callLater(root.refreshLyrics)
     } else {
-      artworkProbe.running = false
-      lyricsProbe.running = false
-      if (root.artworkPath !== "") {
-        Exec.rm(root.artworkPath)
-        root.artworkPath = ""
-        root._artworkSource = ""
-      }
+      root._probeSeq++
+      root.artworkPath = ""
+      root._artworkSource = ""
       root.artworkUrl = ""
       root.lyricsLines = []
       root.lyricsSynced = false
@@ -1182,6 +1147,7 @@ Item {
 
   MprisPublisher {
     id: mpris
+    backend: root.backend
 
     // Video playback is not a media session: only a file the viewer opened
     // as audio advertises this player on MPRIS. The extension check is the
@@ -1228,6 +1194,16 @@ Item {
     target: player
     function onDurationChanged() { root.prefetchPreview() }
     function onPositionChanged() {
+      // Autoplay is confirmed only once the playhead actually moves:
+      // a PlayingState edge at position 0 can still fall back to
+      // Paused (preroll stall), and clearing the request there
+      // stranded the file paused at 0 with no frame presented.
+      if (root._playOnLoad && player.playing && player.position > 0)
+        root._playOnLoad = false
+      if (root._seekInFlight && root._seekTarget !== null
+          && Math.abs(player.position - root._seekTarget)
+            <= Math.max(1, Math.round(1000 / Math.max(1, root.videoFrameRate))))
+        root._settleSeek()
       if (!player.playing) Qt.callLater(mpris.publish)
       // Any rewind out of the finished state clears the scrim, including a
       // seekbar commit and a keyboard seek, without resuming playback.
@@ -1238,6 +1214,9 @@ Item {
     function onHasVideoChanged() {
       if (!player.hasVideo) root.resetVideoView()
       else Qt.callLater(root.refreshFrameRate)
+      // The video track landing is another retry trigger for an
+      // armed autoplay whose earlier play() the backend ignored.
+      if (player.hasVideo && root._playOnLoad) root._startSelectedSource()
       root.prefetchPreview()
     }
     function onMediaStatusChanged() {
@@ -1248,7 +1227,11 @@ Item {
         return
       }
       if (player.mediaStatus === MM.MediaPlayer.InvalidMedia) {
-        root._playOnLoad = false
+        // A transient InvalidMedia during a source swap (no error
+        // attached) must not cancel a pending autoplay: the Loaded
+        // edge that follows is the retry trigger. Genuine failures
+        // carry an error and clear the request.
+        if (player.error !== MM.MediaPlayer.NoError) root._playOnLoad = false
         return
       }
       // A switched-in source can report LoadedMedia or go straight to a
@@ -1257,15 +1240,22 @@ Item {
       if (root._playOnLoad && (player.mediaStatus === MM.MediaPlayer.LoadedMedia
           || player.mediaStatus === MM.MediaPlayer.BufferedMedia
           || player.mediaStatus === MM.MediaPlayer.BufferingMedia)) {
-        // Keep the flag armed until the state actually reaches Playing. A
-        // play() issued on BufferingMedia can be ignored by the backend; if
-        // this cleared the flag the following BufferedMedia edge would have
-        // nothing left to retry with, which is the stuck-silent case.
+        // Keep the flag armed until the playhead actually moves (see
+        // onPositionChanged). A play() issued on BufferingMedia can be
+        // ignored by the backend; if this cleared the flag the
+        // following BufferedMedia edge would have nothing left to
+        // retry with, which is the stuck-silent case.
         root._startSelectedSource()
       }
     }
     function onPlaybackStateChanged() {
-      if (player.playbackState === MM.MediaPlayer.PlayingState) root._playOnLoad = false
+      // Paused while an autoplay request is still armed (never
+      // confirmed progressing): retry on this edge. The backend
+      // ignored an earlier play(), or fell back from a stalled start
+      // at position 0. User pause paths clear _playOnLoad first
+      // (togglePlayback, scrub), so this never fights the user.
+      if (player.playbackState === MM.MediaPlayer.PausedState && root._playOnLoad)
+        root._startSelectedSource()
     }
   }
 
@@ -1922,7 +1912,13 @@ Item {
           opacity: root.canSeek ? 1 : Ui.disabledOpacity
           interactive: root.canSeek && !root.trimOpen
           onSeekRequested: position => root.seekTo(position)
-          onPressedChanged: if (!pressed) Qt.callLater(root._resumeTimelineIfIdle)
+          onPressedChanged: {
+            if (pressed) root._beginScrub()
+            else {
+              root._endScrub()
+              Qt.callLater(root._resumeTimelineIfIdle)
+            }
+          }
 
           WheelHandler {
             enabled: seek.interactive
@@ -2239,7 +2235,9 @@ Item {
     width: root.width
     height: root.height
     clip: true
-    z: 5.25
+    // Above the bottom bar and the dock: hover previews sit right over
+    // the video at the seek lane, never underneath the chrome.
+    z: 30
   }
 
   // Follow the moving seek lane while keeping the frame above the pointer.
@@ -2298,7 +2296,16 @@ Item {
     width: Math.min(168, 112 * aspect)
     height: width / aspect
     x: Range.clamp(Math.round(anchorX - width / 2), 0, Math.max(0, root.width - width))
-    y: Math.max(0, anchorY - height)
+    // Just above the bottom bar (3px gap), never over it: the seek
+    // lane's own y sits inside the bar, so anchor to the bar's top
+    // edge instead, following its live reveal geometry.
+    y: Math.max(0, Math.min(anchorY - height, controls.y - 3 - height))
+
+    // The shell's soft halo, declared before the frame so it paints
+    // behind it (SoftShadow's own contract).
+    SoftShadow {
+      host: previewFrame
+    }
 
     VideoPreview {
       id: previewFrame
@@ -2310,14 +2317,36 @@ Item {
       requested: preview.requested
       debounceMs: preview.debounceMs
       visible: status === Image.Ready
+      // Rounded corners to match the border/shadow below, masked the
+      // same way the welcome cards mask theirs.
+      layer.enabled: visible && RoundingPolicy.radius > 0
+      layer.smooth: true
+      layer.effect: MultiEffect {
+        maskEnabled: true
+        maskSource: previewMask
+        maskThresholdMin: 0.5
+        maskSpreadAtMin: 0.5
+      }
+    }
+
+    Rectangle {
+      id: previewMask
+
+      anchors.fill: previewFrame
+      radius: RoundingPolicy.radius
+      color: "#000000"
+      visible: false
+      layer.enabled: previewFrame.layer.enabled
+      layer.smooth: true
     }
 
     Rectangle {
       anchors.fill: previewFrame
       visible: previewFrame.visible
+      radius: RoundingPolicy.radius
       color: "transparent"
       border.width: 1
-      border.color: Ui.tint("foreground_0", 0.18)
+      border.color: Ui.tint("foreground_0", 0.22)
     }
   }
 
@@ -2383,7 +2412,7 @@ Item {
 
     Behavior on shownRatio {
       enabled: !slider.dragging && slider.enabled && MotionPolicy.enabled
-      Glide { duration: Ui.fastMs }
+      Glide { ms: Ui.fastMs }
     }
 
     function _rounded(v) {

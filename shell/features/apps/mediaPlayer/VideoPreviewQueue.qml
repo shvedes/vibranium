@@ -1,12 +1,24 @@
 pragma ComponentBehavior: Bound
 
 import QtQml
-import Quickshell.Io
+import qs.common
 import "../../../common/collections/BoundedCache.js" as Cache
 
 // Keep poster decoding independent from the seekbar's exact and overview sheets.
+//
+// Execution lives in the native backend now: this queue keeps the
+// request identity, supersession and deferral policy (the parts that are
+// presentation timing), and the backend owns decoder processes, keyframe
+// seeking and the byte-accounted disk cache. Sheets arrive as cache-file
+// URLs instead of base64 data URLs, so the Image element decodes from
+// the same file the backend published — no string copies of pixels.
 QtObject {
   id: root
+
+  // The native backend client. Null only in probes that nest the queue
+  // without a controller; every lane then fails soft (blank preview,
+  // wanted key cleared so a later hover retries).
+  property var backend: null
 
   property var _cache: Cache.create(64)
   property var _pending: []
@@ -61,21 +73,37 @@ QtObject {
     root._pending = root._pending.filter(request => request.consumer !== consumer)
   }
 
+  function _cancel(replaceKey) {
+    if (root.backend !== null && replaceKey !== "")
+      root.backend.request("cancel", { replaceKey: replaceKey })
+  }
+
   function release(consumer) {
     root._dropPending(consumer)
     // The request being decoded has no queue entry. Retire it when its own
     // consumer goes away and no other card still waits for the same frame;
     // otherwise it would keep a decoder busy and call back into a destroyed
-    // delegate. onExited clears the active slot.
+    // delegate. The backend reply (cancelled) clears the active slot.
     const active = root._active
     if (active === null) return
     if (active.consumer === consumer) active.consumer = null
     if ((active.consumer === null || active.consumer === consumer)
         && !root._pending.some(request => request.key === active.key))
-      posterDecoder.running = false
+      root._cancel(active.replaceKey)
   }
 
   function request(consumer, path, milliseconds) {
+    root._request(consumer, path, milliseconds, false)
+  }
+
+  // Frame-exact still for a settled hover timestamp: same single-flight
+  // still lane, but the backend returns the frame covering the instant
+  // and this request supersedes any exact decode still in flight.
+  function requestExact(consumer, path, milliseconds) {
+    root._request(consumer, path, milliseconds, true)
+  }
+
+  function _request(consumer, path, milliseconds, exact) {
     if (path === "") {
       root.release(consumer)
       return
@@ -90,13 +118,13 @@ QtObject {
     // A repeated request for the frame already decoding joins its completion
     // instead of cancelling the decoder and starting the same job again. Drop
     // any older key this consumer queued before moving to this one.
-    if (root._active !== null && root._active.key === key) {
+    if (root._active !== null && root._active.key === key && !exact) {
       root._dropPending(consumer)
-      root._pending.push({ consumer, path, milliseconds, key })
+      root._pending.push({ consumer, path, milliseconds, key, exact: exact })
       return
     }
     root.release(consumer)
-    root._pending.push({ consumer, path, milliseconds, key })
+    root._pending.push({ consumer, path, milliseconds, key, exact: exact })
     Qt.callLater(root._pumpFrame)
   }
 
@@ -123,7 +151,7 @@ QtObject {
       // The visible window changed while a sheet was decoding. The old sheet
       // cannot answer this request, so stop paying for it and start the one
       // the pointer is actually over.
-      decoder.running = false
+      root._cancel("strip")
       return
     }
     Qt.callLater(root._pump)
@@ -143,7 +171,7 @@ QtObject {
     root._overviewPending = { path: path, duration: duration, key: key }
     if (root._overviewActive !== null
         && root._overviewActive.key !== key) {
-      overviewDecoder.running = false
+      root._cancel("overview")
       return
     }
     Qt.callLater(root._pump)
@@ -159,10 +187,10 @@ QtObject {
     root._deferTimeline = false
     root._stripWanted = ""
     root._stripPending = null
-    if (root._stripActive !== null) decoder.running = false
+    if (root._stripActive !== null) root._cancel("strip")
     root._overviewWanted = ""
     root._overviewPending = null
-    if (root._overviewActive !== null) overviewDecoder.running = false
+    if (root._overviewActive !== null) root._cancel("overview")
   }
 
   // Give the native player the decoder budget during a seek. Keep the latest
@@ -176,14 +204,14 @@ QtObject {
     }
     // A seek needs the decoder budget, including from a sheet that was
     // already stale when the pointer moved. Requeue only the window still
-    // wanted; a stale one is retired and its onExited resumes the pump.
+    // wanted; a stale one is retired and its reply resumes the pump.
     if (root._stripActive !== null) {
       if (root._stripActive.key === root._stripWanted) root._stripPending = root._stripActive
-      decoder.running = false
+      root._cancel("strip")
     }
     if (root._overviewActive !== null) {
       if (root._overviewActive.key === root._overviewWanted) root._overviewPending = root._overviewActive
-      overviewDecoder.running = false
+      root._cancel("overview")
     }
   }
 
@@ -202,19 +230,31 @@ QtObject {
     if (root._active === null && root._pending.length > 0) root._startFrame()
   }
 
+  function _fileUrl(path) {
+    return path === "" ? "" : Paths.toFileUrl(path)
+  }
+
   function _startFrame() {
     // Keep requests in the list while decoding so every card with the same
     // path receives the result.
     const request = root._pending[0]
-    const frame = 'ffmpeg -nostdin -loglevel error -filter_threads 1 -threads 2 -i "$1" '
-      + '-map 0:v:0 -frames:v 1 -vf scale=192:192:force_original_aspect_ratio=decrease '
-      + '-c:v mjpeg -threads 1 -q:v 5 -f image2pipe -'
-    const script = '(command -v ffmpegthumbnailer >/dev/null '
-      + '&& ffmpegthumbnailer -i "$1" -o - -c jpeg -s 192 -t 10% -q 6 || ' + frame + ')'
-    root._active = request
-    posterDecoder.command = ["nice", "-n", "10", "timeout", "--kill-after=1s", "6s", "bash", "-o", "pipefail", "-c",
-      script + " | base64 -w0", "video-preview", request.path]
-    posterDecoder.running = true
+    const exact = request.exact === true
+    const record = { consumer: request.consumer, path: request.path,
+                     milliseconds: request.milliseconds, key: request.key,
+                     exact: exact,
+                     replaceKey: exact ? "exact"
+                       : "still:" + request.path + ":" + request.milliseconds }
+    root._active = record
+    if (root.backend === null) {
+      Qt.callLater(() => root._finishFrame(null, "", record))
+      return
+    }
+    root.backend.request(exact ? "previewExact" : "previewStill",
+      { path: request.path, tMs: request.milliseconds, durationMs: 0,
+        w: 256, h: 256,
+        replaceKey: record.replaceKey },
+      result => root._finishFrame(result, "", record),
+      () => root._finishFrame(null, "", record))
   }
 
   function _startOverview() {
@@ -222,22 +262,15 @@ QtObject {
     root._overviewPending = null
     if (request === null) return
     root._overviewActive = request
-    const seconds = Math.max(1, request.duration / 1000)
-    const filter = 'fps=' + (root.overviewTiles / seconds).toFixed(6)
-      + ',scale=' + root.stripTileWidth + ':' + root.stripTileHeight
-      + ':force_original_aspect_ratio=decrease'
-      + ',pad=' + root.stripTileWidth + ':' + root.stripTileHeight
-      + ':(ow-iw)/2:(oh-ih)/2,tpad=stop_mode=clone:stop='
-      + root.overviewTiles + ',tile=' + root.overviewTiles + 'x1'
-    const script = 'command -v ffmpeg >/dev/null || exit 127\n'
-      // Decode keyframes only so the approximation is ready without a full
-      // software decode running beside playback.
-      + 'ffmpeg -nostdin -loglevel error -filter_threads 1 -threads 2 -skip_frame nokey -an -sn -dn -i "$1" -t "$2" '
-      + '-map 0:V:0 -vf "' + filter + '" -frames:v 1 -c:v mjpeg -threads 1 -q:v 14 '
-      + '-f image2pipe - | base64 -w0'
-    overviewDecoder.command = ["nice", "-n", "10", "timeout", "--kill-after=2s", "15s", "bash", "-o", "pipefail", "-c",
-      script, "video-overview", request.path, String(seconds)]
-    overviewDecoder.running = true
+    if (root.backend === null) {
+      Qt.callLater(() => root._finishOverview(null, request))
+      return
+    }
+    root.backend.request("previewOverview",
+      { path: request.path, durationMs: Math.round(request.duration),
+        replaceKey: "overview" },
+      result => root._finishOverview(result, request),
+      () => root._finishOverview(null, request))
   }
 
   function _startStrip() {
@@ -245,46 +278,38 @@ QtObject {
     root._stripPending = null
     if (request === null) return
     root._stripActive = request
-    // One short input range, sampled at one frame per second and tiled with
-    // `pad` so every tile is the same size even when the source is not 16:9.
-    // `-ss` before `-i` is the keyframe seek, which is what keeps this cheap
-    // on a long file.
-    const filter = 'fps=1,scale=' + root.stripTileWidth + ':' + root.stripTileHeight
-      + ':force_original_aspect_ratio=decrease'
-      + ',pad=' + root.stripTileWidth + ':' + root.stripTileHeight
-      + ':(ow-iw)/2:(oh-ih)/2,tpad=stop_mode=clone:stop='
-      + root.stripTiles + ',tile=' + root.stripTiles + 'x1'
-    const script = 'command -v ffmpeg >/dev/null || exit 127\n'
-      + 'ffmpeg -nostdin -loglevel error -filter_threads 1 -threads 4 -an -sn -dn -ss "$2" -t "$3" -i "$1" '
-      + '-map 0:V:0 -vf "' + filter + '" -frames:v 1 -c:v mjpeg -threads 1 -q:v 8 '
-      + '-f image2pipe - | base64 -w0'
-    decoder.command = ["nice", "-n", "10", "timeout", "--kill-after=1s", "8s", "bash", "-o", "pipefail", "-c",
-      script, "video-strip", request.path, String(request.start / 1000),
-      String(root.stripTiles)]
-    decoder.running = true
+    if (root.backend === null) {
+      Qt.callLater(() => root._finishStrip(null, request))
+      return
+    }
+    root.backend.request("previewStrip",
+      { path: request.path, startMs: request.start, replaceKey: "strip" },
+      result => root._finishStrip(result, request),
+      () => root._finishStrip(null, request))
   }
 
-  function _finishFrame(code, output) {
-    const request = root._active
-    root._active = null
-    if (request === null) return
-    const frame = code === 0 && output !== "" ? "data:image/jpeg;base64," + output : ""
+  function _finishFrame(result, _unused, record) {
+    const active = record ?? root._active
+    if (root._active === active) root._active = null
+    if (active === null || active === undefined) return
+    const frame = result !== null && result !== undefined && String(result.path ?? "") !== ""
+      ? root._fileUrl(String(result.path)) : ""
     // A failed or retired decode is not an answer. Caching its empty frame
     // would make every later request for the same second paint a blank card
     // without starting a decoder.
-    if (frame !== "") Cache.put(root._cache, request.key, frame)
-    const completed = root._pending.filter(entry => entry.key === request.key)
-    root._pending = root._pending.filter(entry => entry.key !== request.key)
-    for (const entry of completed) entry.consumer?.acceptFrame(request.key, frame)
+    if (frame !== "") Cache.put(root._cache, active.key, frame)
+    const completed = root._pending.filter(entry => entry.key === active.key)
+    root._pending = root._pending.filter(entry => entry.key !== active.key)
+    for (const entry of completed) entry.consumer?.acceptFrame(active.key, frame)
     Qt.callLater(root._pumpFrame)
   }
 
-  function _finishStrip(code, output) {
-    const request = root._stripActive
-    root._stripActive = null
-    if (request !== null && code === 0 && output !== "") {
+  function _finishStrip(result, request) {
+    if (root._stripActive === request) root._stripActive = null
+    if (request !== null && result !== null && result !== undefined
+        && String(result.path ?? "") !== "") {
       if (root._stripPending?.key === request.key) root._stripPending = null
-      const url = "data:image/jpeg;base64," + output
+      const url = root._fileUrl(String(result.path))
       Cache.put(root._stripCache, request.key, url)
       if (request.key === root._stripWanted)
         root._publishStrip(url, request.path, request.start)
@@ -300,12 +325,12 @@ QtObject {
     Qt.callLater(root._pump)
   }
 
-  function _finishOverview(code, output) {
-    const request = root._overviewActive
-    root._overviewActive = null
-    if (request !== null && code === 0 && output !== "") {
+  function _finishOverview(result, request) {
+    if (root._overviewActive === request) root._overviewActive = null
+    if (request !== null && result !== null && result !== undefined
+        && String(result.path ?? "") !== "") {
       if (root._overviewPending?.key === request.key) root._overviewPending = null
-      const url = "data:image/jpeg;base64," + output
+      const url = root._fileUrl(String(result.path))
       Cache.put(root._overviewCache, request.key, url)
       if (request.key === root._overviewWanted)
         root._publishOverview(url, request.path, request.duration)
@@ -314,29 +339,5 @@ QtObject {
       root._overviewWanted = ""
     }
     Qt.callLater(root._pump)
-  }
-
-  property Process posterProcess: Process {
-    id: posterDecoder
-
-    stdout: StdioCollector { id: posterFrame; waitForEnd: true }
-    stderr: StdioCollector {}
-    onExited: exitCode => root._finishFrame(exitCode, posterFrame.text.trim())
-  }
-
-  property Process overviewProcess: Process {
-    id: overviewDecoder
-
-    stdout: StdioCollector { id: overviewFrames; waitForEnd: true }
-    stderr: StdioCollector {}
-    onExited: exitCode => root._finishOverview(exitCode, overviewFrames.text.trim())
-  }
-
-  property Process previewProcess: Process {
-    id: decoder
-
-    stdout: StdioCollector { id: frames; waitForEnd: true }
-    stderr: StdioCollector {}
-    onExited: exitCode => root._finishStrip(exitCode, frames.text.trim())
   }
 }

@@ -17,7 +17,8 @@
 // pairs (lower and upper case), kept as one case-insensitive list so the two
 // spellings cannot drift apart.
 const EXTENSIONS = ["png", "jpg", "jpeg", "jfif", "bmp", "gif", "webp",
-                    "avif", "heic", "heif", "svg", "svgz", "ico", "tif", "tiff"]
+                    "avif", "heic", "heif", "svg", "svgz", "ico", "tif", "tiff",
+                    "fit", "fits", "fts"]
 const VIDEO_EXTENSIONS = ["mp4", "m4v", "mov", "mkv", "webm", "avi", "mpeg", "mpg", "ogv"]
 // Qt Multimedia plays these containers, and the media stage handles
 // audio-only files as well as video. Keep the two lists separate: `isMedia`
@@ -61,6 +62,9 @@ const TYPES = {
   ico:  { key: "green",  mime: "image/vnd.microsoft.icon" },
   tif:  { key: "pink",   mime: "image/tiff" },
   tiff: { key: "pink",   mime: "image/tiff" },
+  fit:  { key: "white",  mime: "image/fits" },
+  fits: { key: "white",  mime: "image/fits" },
+  fts:  { key: "white",  mime: "image/fits" },
   mp4:  { key: "blue",   mime: "video/mp4" },
   m4v:  { key: "blue",   mime: "video/x-m4v" },
   mov:  { key: "cyan",   mime: "video/quicktime" },
@@ -98,7 +102,7 @@ function typeRow(extension) {
 const PASTE_MIMES = [
   "image/png", "image/jpeg", "image/webp", "image/gif",
   "image/bmp", "image/tiff", "image/avif", "image/heic", "image/heif",
-  "image/svg+xml", "image/vnd.microsoft.icon"
+  "image/svg+xml", "image/vnd.microsoft.icon", "image/fits"
 ]
 
 // The FolderListModel name filter pairs for every extension above.
@@ -181,6 +185,7 @@ const TYPE_LABELS = {
   webp: "WebP", avif: "AVIF", heic: "HEIC", heif: "HEIF",
   svg: "SVG", svgz: "SVG", bmp: "BMP", ico: "ICO",
   tif: "TIFF", tiff: "TIFF",
+  fit: "FITS", fits: "FITS", fts: "FITS",
   mp4: "MP4", m4v: "M4V", mov: "MOV", mkv: "MKV", webm: "WebM",
   avi: "AVI", mpeg: "MPEG", mpg: "MPEG", ogv: "OGV",
   mp3: "MP3", flac: "FLAC", wav: "WAV", ogg: "OGG", oga: "OGG",

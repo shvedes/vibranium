@@ -61,6 +61,10 @@ INFO_SRC="$(<"$INFO")"
 DESKTOP_SRC="$(<"$DESKTOP")"
 ANN_SRC="$(<"$ANNOTATIONS")"
 META_SRC="$(<"$META")"
+INFO_SERVICE_SRC="$(<"$SHELL_DIR/features/apps/mediaPlayer/MediaPlayerInfoService.qml")"
+EXPORTER_SRC="$(<"$SHELL_DIR/features/apps/mediaPlayer/MediaPlayerExporter.qml")"
+IMAGEWORKER_SRC="$(<"$VIBRANIUM_DIR/native/apps/media-player/src/imageworker.cpp")"
+MEDIALIB_SRC="$(<"$VIBRANIUM_DIR/native/lib/mediainfo/src/mediainfo.cpp")"
 CATALOG_SRC="$(<"$CATALOG")"
 PAINT_SRC="$(<"$PAINT")"
 SLIDER_SRC="$(<"$SLIDER")"
@@ -311,7 +315,7 @@ t_contains "the raster fits the padded uncovered box" \
 t_contains "the vector fits the padded uncovered box" \
   "Math.min(img.fitW / ew, img.fitH / eh)" "$SRC"
 t_contains "automatic fit leaves a canvas gap" \
-  "readonly property int fitPad: 24" "$SRC"
+  "readonly property int fitPad: root.fullscreen ? 0 : 24" "$SRC"
 t_contains "the gap comes off both fit axes" \
   "fitFreeH - 2 * root.fitPad" "$SRC"
 t_contains "and off the fit width" \
@@ -401,7 +405,7 @@ t_contains "the incoming shadow waits too" \
 t_not_contains "the image switch never waits for Info metadata" \
   "!root.infoSettled" "$SRC"
 t_contains "the path change clears the panel before the probe answers" \
-  "root.infoData = null" "$SRC"
+  "root.infoData = null" "$INFO_SERVICE_SRC"
 t_contains "a late answer cannot settle the outgoing picture" \
   "String(img.source) !== String(root.currentFile)" "$SRC"
 EDIT_BLOCK="$(awk '/function toggleEdit\(/ { inside = 1 } inside { print } inside && /^  }/ { exit }' "$WINDOW")"
@@ -556,11 +560,11 @@ t_contains "the window grabs the blurred plate once" \
 t_contains "the screen layer receives the plate" \
   "blurPlateSource: root.blurPlateUrl" "$SRC"
 t_contains "the export draws the plate before the ink" \
-  "ctx.drawImage(blur, -ox, -oy, dw, dh)" "$SRC"
+  "plateK" "$IMAGEWORKER_SRC"
 t_contains "the export clips each blur region" \
-  "ctx.rect(r.x, r.y, r.w, r.h)" "$SRC"
+  "extractArea(plate" "$IMAGEWORKER_SRC"
 t_contains "a save waits for the plate" \
-  "root._blurWaitExport = dest" "$SRC"
+  "root._blurWaitExport = dest" "$EXPORTER_SRC"
 t_contains "the plate follows a new file" "root._resetBlurPlate()" "$SRC"
 
 t_section "Save and Save as share one row"
@@ -575,9 +579,9 @@ t_contains "Copy waits for an actual edit" \
 t_contains "Copy animates for the whole background copy" \
   "busy: root.copyBusy" "$COPY_BLOCK"
 t_contains "the copy progress starts before the render" \
-  "root.copyBusy = true" "$SRC"
+  "root.copyBusy = true" "$EXPORTER_SRC"
 t_contains "the copy progress clears when the clipboard process ends" \
-  "root.copyBusy = false" "$SRC"
+  "root.copyBusy = false" "$EXPORTER_SRC"
 t_contains "the panel's Copy pulse follows the copy state" \
   "running: ab.busy && MotionPolicy.enabled" "$PANEL_SRC"
 t_contains "three file actions share the row" \
@@ -585,11 +589,11 @@ t_contains "three file actions share the row" \
 t_contains "Copy hands the edited snapshot to the window" \
   "onCopyRequested: root.copyEdited()" "$SRC"
 t_contains "the copy path renders through the save pipeline" \
-  "root._copySnapshot(target)" "$SRC"
+  "root._copySnapshot(target)" "$EXPORTER_SRC"
 t_contains "the copy uses the shared image clipboard command" \
   "ShotLib.copyImageCmd(path)" "$SRC"
 t_contains "a copy keeps the edit session alive" \
-  "if (copyAfter) {" "$SRC"
+  "if (isCopy) return" "$SRC"
 
 t_section "undo, redo and clear are visible and icon-led"
 t_contains "Ctrl+Shift+Z redoes" 'sequence: "Ctrl+Shift+Z"' "$SRC"
@@ -743,7 +747,7 @@ t_contains "a replacement keeps the parked normal brush" \
   "const normal = {" "$SRC"
 t_contains "the status position module is absent while annotating" \
   'filePositionText: root.annotateSession ? ""' "$SRC"
-t_contains "the exporter clips to the cropped view" "ctx.rect(0, 0, cw, ch)" "$SRC"
+t_contains "the exporter clips to the cropped view" "extractArea(base, cropX, cropY" "$IMAGEWORKER_SRC"
 t_contains "the palette row is centered as a group" \
   "anchors.horizontalCenter: parent.horizontalCenter" "$PANEL_SRC"
 t_contains "enabled tool icons have hover names" \
@@ -818,15 +822,15 @@ t_contains "middle and right clicks are accepted" \
 t_contains "non-left clicks reset the modification" \
   "if (mouse.button !== Qt.LeftButton) root.reset()" "$SLIDER_SRC"
 t_contains "the bipolar fill starts at the neutral tick" \
-  "readonly property real a: Math.min(root.bipolar ? root.resetRatio : 0, root.ratio)" "$SLIDER_SRC"
+  "readonly property real a: Math.min(root.bipolar ? root.resetRatio : 0, root._shownRatio)" "$SLIDER_SRC"
 t_contains "a click jumps toward the pointer" \
   "root._setAt(mouse.x)" "$SLIDER_SRC"
 t_contains "the jump glides the shared fill ratio" \
-  "Behavior on ratio {" "$SLIDER_SRC"
+  "Behavior on _shownRatio {" "$SLIDER_SRC"
 t_contains "a drag hands the fill to the pointer" \
-  "enabled: !root.dragging && MotionPolicy.enabled" "$SLIDER_SRC"
+  "enabled: !root._dragging && MotionPolicy.enabled" "$SLIDER_SRC"
 t_contains "the drag threshold matches the volume lane" \
-  "Math.abs(mouse.x - root.pressX) > 6" "$SLIDER_SRC"
+  "Math.abs(mouse.x - root._pressX) > 6" "$SLIDER_SRC"
 
 t_section "fit is removed and rotation owns its own toolbar group"
 t_contains "the zoom group still exists" 'tip: "Zoom out (-)"' "$SRC"
@@ -1031,7 +1035,7 @@ t_contains "the slider tracks its own hover" "HoverHandler {" "$SLIDER_SRC"
 t_contains "a modified row reveals reset on hover" \
   "readonly property bool resetHovered" "$SLIDER_SRC"
 t_contains "the name fades out under the reset action" \
-  "opacity: 1 - root.resetMix" "$SLIDER_SRC"
+  "opacity: 1 - root._resetMix" "$SLIDER_SRC"
 t_contains "the reset action is an underlined accent label" \
   'text: "Reset"' "$SLIDER_SRC"
 t_contains "clicking the label resets through moved()" "onClicked: root.reset()" "$SLIDER_SRC"
@@ -1047,18 +1051,18 @@ t_contains "the panel follows the revealed top bar" \
   "topInset: root.toolbarInset" "$SRC"
 t_contains "the probe runs through the allowlisted shell timeout" \
   "Exec.setsidTimeoutCmd([\"sh\", \"-c\"," "$SRC"
-t_contains "the probe asks MediaInfo for JSON" "--Output=JSON" "$SRC"
+t_contains "the probe asks MediaInfo for JSON" 'mediaString("Inform"), mediaString("JSON")' "$MEDIALIB_SRC"
 t_contains "the path travels as an argument, not interpolated" \
-  '"--", path], 15)' "$SRC"
+  "info.Open(mediaPath(path))" "$MEDIALIB_SRC"
 t_contains "the probe is prefetched before any rail opens" \
   "const path = root.currentPath" "$SRC"
 t_not_contains "the probe no longer waits for the rail" \
   "if (!root.infoReveal || !root.hasFile)" "$SRC"
 t_contains "one probe per picture" \
-  'if (path === "" || root._infoPath === path) return' "$SRC"
-t_contains "the cache clears when the picture does" 'root._infoPath = ""' "$SRC"
+  'if (path === "" || root._infoPath === path) return' "$INFO_SERVICE_SRC"
+t_contains "the cache clears when the picture does" 'root._infoPath = ""' "$INFO_SERVICE_SRC"
 t_contains "busy starts before the process launch" \
-  'root.infoBusy = path !== ""' "$SRC"
+  'root.infoBusy = path !== ""' "$INFO_SERVICE_SRC"
 t_contains "the first rail reveal waits for the decoded picture" \
   "&& !root._homeTransition && !root.uiHidden" "$SRC"
 t_contains "and still waits for the first decode" \
@@ -1068,14 +1072,16 @@ t_contains "a landed frame disarms the first-reveal wait" \
 t_contains "Home re-arms the wait for the next picture" \
   "root._awaitInfoFrame = true" "$SRC"
 t_contains "the image status is the reveal gate" \
-  "readonly property bool imageReady: root.hasFile && img.status === Image.Ready" "$SRC"
+  "readonly property bool imageReady: root.hasFile" "$SRC"
+t_contains "and landed backend tiles count as ready on that path" \
+  "|| (root._tilesMode && tilesGrid.ready))" "$SRC"
 t_contains "the reveal is the ready, open, file-backed rail" \
   "root.infoOpen && root.hasFile" "$SRC"
 t_contains "a new file refreshes the probe" "root.refreshInfo()" "$SRC"
 t_contains "a new file also enters the recent shelf" \
   "root._noteRecent()" "$SRC"
 t_contains "a stale process cannot land on a newer file" \
-  "root._infoProc !== proc || root.currentPath !== path" "$SRC"
+  "seq !== root._seq || root.path !== path" "$INFO_SERVICE_SRC"
 t_contains "the parser validates MediaInfo's track list" \
   "const tracks = media && media.track" "$INFO_SRC"
 t_contains "the parser builds curated sections" "function sections(data)" "$INFO_SRC"
@@ -1242,8 +1248,8 @@ t_not_match "Open is not accent-filled" \
 t_contains "Open carries its glyph" 'icon: "image"' "$SRC"
 t_contains "Open folder carries its glyph" 'icon: "file-folder"' "$SRC"
 t_contains "Paste carries its glyph" 'icon: "clipboard"' "$SRC"
-t_contains "welcome glyphs load directly from the shipped SVG files" \
-  'Qt.resolvedUrl("../../../assets/icons/" + db.icon + ".svg")' "$SRC"
+t_contains "welcome glyphs resolve through the shared theme Icon" \
+  "name: db.icon" "$SRC"
 t_not_contains "the Image does not read its own source" \
   "source: icon._source" "$ICON_SRC"
 t_contains "Paste is gated by the clipboard state" \
@@ -1263,7 +1269,7 @@ t_contains "binary clipboard data is written out" \
 t_contains "a pasted path opens directly" \
   'root.clipboardKind === "path"' "$SRC"
 t_contains "the picker reads the exit signal's code" \
-  "proc.exited.connect(function(exitCode)" "$SRC"
+  "proc.exited.connect(function(code)" "$SRC"
 t_contains "the paste reads the exit signal's code" \
   "if (exitCode === 0 && !root.annotateSession && !root.editMode" "$SRC"
 t_contains "a pasted picture is marked as binary data" \
@@ -1320,7 +1326,7 @@ t_not_contains "the image section has no second Format row" '_rows(rows, "Format
 t_contains "compression carries the mode and codec together" \
   'add("Compression", ["Compression_Mode", "Format_Compression"],' "$INFO_SRC"
 t_contains "the old payload is kept until the new answer lands" \
-  "root.infoData = parsed" "$SRC"
+  "root.infoData = parsed" "$INFO_SERVICE_SRC"
 
 
 t_section "the ninth color tile is a real color selector"
@@ -1464,7 +1470,7 @@ t_contains "the opening uses the snap instead of a glide" \
   "root._stripSnapToCurrent()" "$SRC"
 t_contains "the strip has one animated scroll clock" "id: stripScrollAnim" "$SRC"
 t_contains "wheel moves glide instead of jumping" \
-  "root._stripScrollTo(stripView.contentX + delta)" "$SRC"
+  "root._stripScrollTo(stripView.contentX - delta)" "$SRC"
 t_not_contains "the reveal has no separate delay clock" "stripRevealDelay" "$SRC"
 t_contains "opening reveals the body in the same tick" \
   "onStripShownChanged: if (root.stripShown)" "$SRC"
@@ -1515,7 +1521,7 @@ t_contains "the toolbar carries the strip button" \
 t_contains "a disabled strip says why" \
   '"No other images in this folder"' "$SRC"
 t_contains "the strip's wheel browses instead of zooming" \
-  "root._stripScrollTo(stripView.contentX + delta)" "$SRC"
+  "root._stripScrollTo(stripView.contentX - delta)" "$SRC"
 t_contains "the strip visibly dims when an edit blocks selection" \
   "opacity: selectionLocked ? Ui.disabledOpacity : 1" "$SRC"
 t_contains "the selection lock applies to the thumbnail click handler" \
@@ -1559,7 +1565,7 @@ t_contains "only the blur tool arms it outside an export wait" \
 t_contains "the plate source waits for that flag" \
   "root._blurNeeded && !root._blurPlateDone" "$SRC"
 t_contains "an export waiting for the plate can still arm it" \
-  "const exportWaiting = root._blurWaitExport !== \"\"" "$SRC"
+  "const exportWaiting = root.exporter.blurWaiting" "$SRC"
 t_contains "selecting blur arms it" \
   'if (next === "blur") root._ensureBlurPlate()' "$SRC"
 
@@ -1809,7 +1815,7 @@ t_contains "a new file cancels the delayed clear" "root._cancelHome()" "$SRC"
 t_section "video mode"
 t_contains "video is loaded on demand" 'source: Qt.resolvedUrl("VideoPlayback.qml")' "$SRC"
 t_contains "photos bypass the video loader" "active: root.isMedia && !root._homeTransition && win.visible" "$SRC"
-t_contains "video selection gates out the photo decoder" 'source: root.isMedia || root.isAnimated ? "" : root.currentFile' "$SRC"
+t_contains "video selection gates out the photo decoder" 'source: root.isMedia || root.isAnimated || root._tilesMode' "$SRC"
 VIDEO_SRC="$(cat "$(dirname "$WINDOW")/VideoPlayback.qml")"
 t_contains "a seek click or drag commits immediately on release" \
   "onReleased: mouse => bar._commit(bar.ratioAt(mouse.x))" "$VIDEO_SRC"

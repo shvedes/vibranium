@@ -11,3 +11,7 @@ VideoPlayback 1.0 VideoPlayback.qml
 VideoPreview 1.0 VideoPreview.qml
 VideoPreviewQueue 1.0 VideoPreviewQueue.qml
 MprisPublisher 1.0 MprisPublisher.qml
+MediaPlayerBackend 1.0 MediaPlayerBackend.qml
+MediaPlayerExporter 1.0 MediaPlayerExporter.qml
+MediaPlayerInfoService 1.0 MediaPlayerInfoService.qml
+MediaPlayerTileGrid 1.0 MediaPlayerTileGrid.qml
