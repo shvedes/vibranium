@@ -71,6 +71,8 @@ DropdownButton 1.0 ui/DropdownButton.qml
 DropdownField 1.0 ui/DropdownField.qml
 DropdownSlot 1.0 ui/DropdownSlot.qml
 FieldLabel 1.0 ui/FieldLabel.qml
+ReorderableColumn 1.0 ui/ReorderableColumn.qml
+ReorderHandle 1.0 ui/ReorderHandle.qml
 Glide 1.0 ui/Glide.qml
 Icon 1.0 ui/Icon.qml
 CrossfadeIcon 1.0 ui/CrossfadeIcon.qml

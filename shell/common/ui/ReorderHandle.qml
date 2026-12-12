@@ -1,0 +1,112 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import qs.common
+
+// Dedicated drag handle for ReorderableColumn. The handle is the only pointer
+// surface a reorder gesture starts from, so the row's inputs, dropdowns and
+// checkboxes never initiate a drag.
+Item {
+  id: handle
+
+  property int index: -1
+  property bool enabled: true
+  property color color: Ui.tint("foreground_1", 0.42)
+  property string tipText: "Drag to reorder"
+
+  implicitWidth: 16
+  implicitHeight: 26
+  width: implicitWidth
+  height: implicitHeight
+  opacity: handle.enabled ? 1 : 0.35
+
+  function _column() {
+    for (let node = handle.parent; node !== null && node !== undefined; node = node.parent) {
+      if (typeof node.beginDrag === "function"
+          && typeof node.updateDrag === "function"
+          && typeof node.endDrag === "function")
+        return node
+    }
+    return null
+  }
+
+  property var activeColumn: null
+
+  Column {
+    anchors.centerIn: parent
+    spacing: 2
+    Repeater {
+      model: 3
+      delegate: Row {
+        spacing: 2
+        Repeater {
+          model: 2
+          delegate: Rectangle {
+            width: 2
+            height: 2
+            radius: 1
+            color: handle.color
+          }
+        }
+      }
+    }
+  }
+
+  MouseArea {
+    id: area
+
+    anchors.fill: parent
+    hoverEnabled: true
+    preventStealing: true
+    acceptedButtons: Qt.LeftButton
+    cursorShape: area.pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+    enabled: handle.enabled
+
+    onPressed: {
+      handle.activeColumn = handle._column()
+      if (handle.activeColumn !== null)
+        handle.activeColumn.beginDrag(handle.index,
+          handle.mapToItem(null, mouse.x, mouse.y).y)
+    }
+    onPositionChanged: {
+      if (handle.activeColumn !== null && area.pressed)
+        handle.activeColumn.updateDrag(handle.mapToItem(null, mouse.x, mouse.y).y)
+    }
+    onReleased: {
+      if (handle.activeColumn !== null)
+        handle.activeColumn.endDrag()
+      handle.activeColumn = null
+    }
+    onCanceled: {
+      if (handle.activeColumn !== null)
+        handle.activeColumn.cancelDrag()
+      handle.activeColumn = null
+    }
+    onEnabledChanged: if (!area.enabled && handle.activeColumn !== null) {
+      handle.activeColumn.cancelDrag()
+      handle.activeColumn = null
+    }
+  }
+
+  // The bubble exists only when there is a hint to show. A consumer that
+  // keeps the handle for its gesture but supplies no text (a compact rule row)
+  // then owns no tooltip at all: a bubble declared inside a row reparents
+  // itself onto the window while that row is still being built, and on this Qt
+  // build the row's next sibling never paints.
+  Loader {
+    id: tipLoader
+
+    active: handle.tipText !== ""
+
+    sourceComponent: Component {
+      ToolTip {
+        host: null
+        anchorItem: handle
+        text: handle.tipText
+        side: "right"
+        open: area.containsMouse && !area.pressed && handle.enabled
+        maxWidth: 220
+      }
+    }
+  }
+}
