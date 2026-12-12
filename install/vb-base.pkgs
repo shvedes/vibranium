@@ -71,6 +71,13 @@ qt5ct
 qt6ct
 mpv
 
+##### Native components
+# Compiler and pkg-config are build-time requirements for native/apps/*.
+gcc
+make
+pkgconf
+qt6-base
+
 ##### System
 power-profiles-daemon
 python-gobject

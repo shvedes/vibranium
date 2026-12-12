@@ -9,6 +9,30 @@ fi
 
 declare -gr _VB_LIB_CORE_LOADED=1
 
+# The native paths are new in this release. A shell that has not reloaded UWSM
+# yet can still run the repair/update tools; a normal session supplies the same
+# values explicitly. Keep the fallback limited to the native paths.
+_native_data=${XDG_DATA_HOME:-$HOME/.local/share}
+_native_cache=${XDG_CACHE_HOME:-$HOME/.cache}
+_native_state=${XDG_STATE_HOME:-$HOME/.local/state}
+
+# The first layout installed inside the checkout, which a refreshed session
+# never reads. A session that started before the layout changed still exports
+# that exact path; dropping it once avoids installing a runtime the shell
+# cannot find. Any other explicit value is honored.
+if [[ "${VIBRANIUM_NATIVE_ROOT:-}" == "$_native_data/vibranium/native" ]]; then
+  unset VIBRANIUM_NATIVE_ROOT
+fi
+if [[ "${VIBRANIUM_NATIVE_CACHE:-}" == "$_native_cache/vibranium/native" ]]; then
+  unset VIBRANIUM_NATIVE_CACHE
+fi
+
+VIBRANIUM_NATIVE_ROOT=${VIBRANIUM_NATIVE_ROOT:-$HOME/.local/lib/vibranium}
+VIBRANIUM_NATIVE_CACHE=${VIBRANIUM_NATIVE_CACHE:-$_native_cache/vibranium/build}
+VIBRANIUM_NATIVE_STATE=${VIBRANIUM_NATIVE_STATE:-${VIBRANIUM_STATE:-$_native_state/vibranium}/native}
+export VIBRANIUM_NATIVE_ROOT VIBRANIUM_NATIVE_CACHE VIBRANIUM_NATIVE_STATE
+unset _native_data _native_cache _native_state
+
 # settings.env is a schema-validated environment projection rendered by the
 # Vibranium shell. When readable, it is sourced in the caller's scope. The
 # shell validates every value before writing, so consumers read the projection
@@ -70,6 +94,54 @@ term::tty_print() {
   else
     printf '%s' "$1" >&2 || true
   fi
+}
+
+# Lock identity is derived from the checkout (git common dir) and the native
+# installation root, never from VIBRANIUM_STATE. Two invocations that pass
+# different state overrides still contend for the same lock. The caller owns
+# the trap; these helpers only acquire and release.
+vb::lock_fd() {
+  local _out=$1 _path=$2 _timeout=${3:-300} _fd _dir
+
+  _dir=${_path%/*}
+  [[ "$_dir" != "$_path" ]] || _dir=.
+  if [[ ! -d "$_dir" ]]; then
+    mkdir -p "$_dir" || return 1
+  fi
+
+  exec {_fd}>"$_path" || return 1
+  if ! flock -w "$_timeout" "$_fd"; then
+    eval "exec $_fd>&-"
+    return 1
+  fi
+  printf -v "$_out" '%s' "$_fd"
+}
+
+vb::lock_native() {
+  if [[ -n "${VB_NATIVE_LOCK_FD:-}" && -e "/proc/$$/fd/${VB_NATIVE_LOCK_FD}" ]]; then
+    return 0
+  fi
+  vb::lock_fd VB_NATIVE_LOCK_FD "$VIBRANIUM_NATIVE_ROOT/.lock" "${VB_LOCK_TIMEOUT:-300}" || return 1
+  export VB_NATIVE_LOCK_FD
+  VB_NATIVE_LOCK_OWNED=1
+  export VB_NATIVE_LOCK_OWNED
+}
+
+vb::lock_update() {
+  local _common
+  _common=$(git -C "$VIBRANIUM" rev-parse --git-common-dir 2> /dev/null) || return 1
+  [[ "$_common" == /* ]] || _common="$VIBRANIUM/$_common"
+  vb::lock_fd VB_UPDATE_LOCK_FD "$_common/vibranium-update.lock" "${VB_LOCK_TIMEOUT:-300}" || return 1
+  export VB_UPDATE_LOCK_FD
+}
+
+vb::lock_release() {
+  local _name=$1 _fd
+  _fd=${!_name:-}
+  [[ -n "$_fd" ]] || return 0
+  flock -u "$_fd" 2> /dev/null || true
+  eval "exec $_fd>&-"
+  printf -v "$_name" '%s' ""
 }
 
 term::cursor_hide() {
@@ -288,9 +360,13 @@ term::ask_yes_no() {
   done
 }
 
-# Usage: long_running_command & term::spinner $! "Doing stuff..." "Done" "Failed"
+# Usage: long_running_command & term::spinner $! "Doing stuff..." "Done" "Failed" \
+#   [replace] [elapsed] [min_frames]
 # Polls the child with kill -0, then waits for its exit status and returns it.
-# The active frame set is ASCII and the final line is cleared.
+# The active frame set is ASCII and the final line is cleared. With `replace`,
+# the final message replaces the progress message instead of being appended;
+# an empty final message clears the line without printing anything. With
+# `elapsed`, a successful line ends with a gray duration.
 term::spinner() {
   # The PID of the process to watch
   local pid=$1
@@ -312,13 +388,15 @@ term::spinner() {
   local i
   local int_trap term_trap
   local trapped_int=false trapped_term=false
+  local replace=${5:-0} elapsed=${6:-0} min_frames=${7:-1} started=$SECONDS
+  local final_msg="" suffix="" seconds frames=0
 
   _term_spinner_active=0
 
   # Animation is terminal presentation. A redirected stdout stays free of
-  # carriage-return frames, and a terminal without color support keeps a
-  # stable final line only.
-  if [[ -t 1 ]] && term::tty_available && [[ -z "${NO_COLOR+x}" ]]; then
+  # carriage-return frames. NO_COLOR suppresses color, not progress: the
+  # frames are ASCII, so a color preference must not hide a running task.
+  if [[ -t 1 ]] && term::tty_available; then
     interactive=true
 
     # Restore the terminal before exiting on a signal when the caller has not
@@ -342,10 +420,16 @@ term::spinner() {
   fi
 
   if $interactive; then
-    while kill -0 "$pid" 2> /dev/null; do
+    # Draw at least one frame even when the child exits immediately. Otherwise
+    # a fast removal or compact build never shows the spinner at all.
+    while :; do
       for i in "${spinstr[@]}"; do
         printf '\r%s %s' "$msg" "${i} "
         sleep "$delay" || true
+        frames=$((frames + 1))
+        if ((frames >= min_frames)) && ! kill -0 "$pid" 2> /dev/null; then
+          break 2
+        fi
       done
     done
   fi
@@ -370,17 +454,28 @@ term::spinner() {
   fi
 
   if ((exit_code == 0)); then
-    if [[ -n "$success_msg" ]]; then
-      printf "%s %s\n" "$msg" "$success_msg"
-    else
-      printf "%s\n" "$msg"
+    final_msg=$success_msg
+    if ((elapsed)); then
+      seconds=$((SECONDS - started))
+      ((seconds > 0)) || seconds=1
+      if ((seconds < 60)); then
+        printf -v suffix ' %s[%d seconds]%s' "$GY" "$seconds" "$RS"
+      else
+        printf -v suffix ' %s[%dm %ds]%s' "$GY" "$((seconds / 60))" "$((seconds % 60))" "$RS"
+      fi
     fi
   else
-    if [[ -n "$error_msg" ]]; then
-      printf "%s %s\n" "$msg" "$error_msg"
-    else
-      printf "%s\n" "$msg"
+    final_msg=$error_msg
+  fi
+
+  if ((replace)); then
+    if [[ -n "$final_msg" ]]; then
+      printf '%s%s\n' "$final_msg" "$suffix"
     fi
+  elif [[ -n "$final_msg" ]]; then
+    printf '%s %s%s\n' "$msg" "$final_msg" "$suffix"
+  else
+    printf '%s%s\n' "$msg" "$suffix"
   fi
 
   return "$exit_code"

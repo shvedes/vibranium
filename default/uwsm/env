@@ -21,11 +21,11 @@
 # https://wiki.archlinux.org/title/Environment_variables#Using_shell_initialization_files
 
 path_add() {
-  for d in "$@"; do
-    if [[ -d "$d" && ! "$PATH" =~ (^|:)$d(:|$) ]]; then
-      PATH="$PATH:$d"
-    fi
-  done
+	for d in "$@"; do
+		if [[ -d "$d" && ! "$PATH" =~ (^|:)$d(:|$) ]]; then
+			PATH="$PATH:$d"
+		fi
+	done
 }
 
 # https://specifications.freedesktop.org/basedir-spec/latest
@@ -36,17 +36,20 @@ export XDG_CONFIG_HOME="$HOME/.config"
 export XDG_CACHE_HOME="$HOME/.cache"
 export XDG_CONFIG_DIRS="/etc/xdg"
 
-export VIBRANIUM_USER_SETTINGS="$XDG_CONFIG_HOME/vibranium/settings"
 export VIBRANIUM_RUNTIME="$XDG_RUNTIME_DIR/vibranium"
 export VIBRANIUM_PATH="$XDG_DATA_HOME/vibranium/bin"
 export VIBRANIUM_STATE="$XDG_STATE_HOME/vibranium"
 export VIBRANIUM_CACHE="$XDG_CACHE_HOME/vibranium"
+export VIBRANIUM_NATIVE_ROOT="$HOME/.local/lib/vibranium"
+export VIBRANIUM_NATIVE_CACHE="$XDG_CACHE_HOME/vibranium/build"
+export VIBRANIUM_NATIVE_STATE="$VIBRANIUM_STATE/native"
 export VIBRANIUM="$XDG_DATA_HOME/vibranium"
 
 export QS_CONFIG_PATH="$VIBRANIUM/shell"
 
 path_add "$HOME/.local/bin"
 path_add "$VIBRANIUM_PATH"
+path_add "$HOME/.local/bin/vibranium"
 
 # Theming
 # https://wiki.archlinux.org/title/Cursor_themes#Environment_variable
@@ -54,12 +57,12 @@ export XCURSOR_PATH="$XDG_DATA_HOME/icons:/usr/share/icons"
 export QT_QPA_PLATFORMTHEME="qt6ct"
 
 if [[ -f "$VIBRANIUM_STATE/cursor-theme.json" ]]; then
-  _cursor_theme="$(jq -r '.theme // empty' "$VIBRANIUM_STATE/cursor-theme.json" 2> /dev/null)"
-  _cursor_size="$(jq -r '.size // empty' "$VIBRANIUM_STATE/cursor-theme.json" 2> /dev/null)"
+	_cursor_theme="$(jq -r '.theme // empty' "$VIBRANIUM_STATE/cursor-theme.json" 2> /dev/null)"
+	_cursor_size="$(jq -r '.size // empty' "$VIBRANIUM_STATE/cursor-theme.json" 2> /dev/null)"
 
-  [[ -n "$_cursor_theme" ]] && export XCURSOR_THEME="$_cursor_theme"
-  [[ -n "$_cursor_size" ]] && export XCURSOR_SIZE="$_cursor_size"
-  unset _cursor_theme _cursor_size
+	[[ -n "$_cursor_theme" ]] && export XCURSOR_THEME="$_cursor_theme"
+	[[ -n "$_cursor_size" ]] && export XCURSOR_SIZE="$_cursor_size"
+	unset _cursor_theme _cursor_size
 fi
 
 # Use Wayland when possible. Fallback to XWayland otherwise
@@ -79,12 +82,12 @@ export GOPATH="$XDG_DATA_HOME/go"
 path_add "$GOPATH/bin"
 
 case "$SHELL" in
-  *zsh)
-    export ZDOTDIR="$XDG_CONFIG_HOME/zsh"
-    ;;
-  *bash)
-    export HISTFILE="$XDG_STATE_HOME/bash/history"
-    ;;
+	*zsh)
+		export ZDOTDIR="$XDG_CONFIG_HOME/zsh"
+		;;
+	*bash)
+		export HISTFILE="$XDG_STATE_HOME/bash/history"
+		;;
 esac
 
 # Keep in mind
@@ -94,13 +97,13 @@ export SDL_VIDEODRIVER="wayland"
 export CHASSIS_STATE="$VIBRANIUM_STATE/chassis-type"
 
 if [[ -f "$CHASSIS_STATE" ]]; then
-  CHASSIS_TYPE="$(< "$CHASSIS_STATE")"
-  export CHASSIS_TYPE
+	CHASSIS_TYPE="$(< "$CHASSIS_STATE")"
+	export CHASSIS_TYPE
 else
-  CHASSIS_TYPE="$(hostnamectl chassis)"
-  export CHASSIS_TYPE
-  printf "%s" "$CHASSIS_TYPE" \
-    > "$CHASSIS_STATE"
+	CHASSIS_TYPE="$(hostnamectl chassis)"
+	export CHASSIS_TYPE
+	printf "%s" "$CHASSIS_TYPE" \
+		> "$CHASSIS_STATE"
 fi
 
 # Load standard user directories from ~/.config/user-dirs.dirs
@@ -108,14 +111,14 @@ fi
 # or needed in shells outside a desktop session (e.g., scripts).
 
 if [[ -f "$XDG_CONFIG_HOME/user-dirs.dirs" ]]; then
-  while IFS='=' read -r var val; do
-    [[ -z "$var" || "$var" == \#* ]] && continue
+	while IFS='=' read -r var val; do
+		[[ -z "$var" || "$var" == \#* ]] && continue
 
-    val="${val//\"/}"
-    val="${val//\$HOME/$HOME}"
+		val="${val//\"/}"
+		val="${val//\$HOME/$HOME}"
 
-    export "$var"="$val"
-  done < "$XDG_CONFIG_HOME/user-dirs.dirs"
+		export "$var"="$val"
+	done < "$XDG_CONFIG_HOME/user-dirs.dirs"
 fi
 
 # Export user-defined environment

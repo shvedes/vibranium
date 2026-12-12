@@ -5,4 +5,16 @@ specs/
 docs/.obsidian/
 bin/__pycache__/
 
+# Build output
+native/apps/*/build/
+native/lib/ipc/build/
+
+# A checkout-local native runtime (normally in the XDG data directory)
+native/.lock
+native/current
+native/previous
+native/pending.json
+native/generations/
+native/.staging/
+
 # Files

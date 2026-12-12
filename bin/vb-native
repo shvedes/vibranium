@@ -1,0 +1,1150 @@
+#!/bin/bash
+
+source vb-lib-cli
+source vb-lib-core
+
+set -euo pipefail
+
+VERBOSE=${VERBOSE:-false}
+SELF="${0##*/}"
+
+ROOT="$VIBRANIUM_NATIVE_ROOT"
+CACHE="$VIBRANIUM_NATIVE_CACHE"
+
+# Lifecycle metadata belongs beside the other shell state, not in the
+# installation root. The last fallback keeps a caller that only overrides the
+# root working.
+NATIVE_STATE="${VIBRANIUM_NATIVE_STATE:-${VIBRANIUM_STATE:-$ROOT}}"
+PENDING="$NATIVE_STATE/native-pending.json"
+JOBS="${VB_NATIVE_JOBS:-$(getconf _NPROCESSORS_ONLN 2> /dev/null || printf '1')}"
+FORCE=0
+BUILD_REUSED=0
+_LOCK_OWNED=0
+
+declare -a COMPONENT_ORDER=()
+declare -A COMPONENT_BUILD=()
+declare -A COMPONENT_FP=()
+declare -A COMPONENT_REQUIRED=()
+
+_say() {
+	printf '%s\n' "$*"
+}
+
+_warn() {
+	vb::print "$Y" "$*" >&2
+}
+
+_die() {
+	vb::print "$R" "$*" >&2
+	exit 1
+}
+
+# A restart or runtime replacement interrupts every active mutation. The
+# backend answers over its control socket, so refuse before writing anything
+# that the next reload would discard.
+_refuse_busy() {
+	local detail
+
+	if detail=$(vb::file_manager_busy); then
+		detail=${detail#busy}
+		detail=${detail#:}
+		detail=${detail# }
+		_die "File Manager is busy: $detail. Finish or cancel the operation, then retry."
+	fi
+}
+
+# A bad invocation is not a failed operation, so the error names the option and
+# points at the help instead of dumping the usage block into normal output.
+_usage_error() {
+	vb::print "$R" "$1" >&2
+	vb::print "$R" "Try '$SELF --help' for more information" >&2
+	exit 1
+}
+
+usage() {
+	# The help block is also reachable from a shell that has not loaded the
+	# UWSM environment, so the default is rebuilt from the XDG bases.
+	local state_default="${VIBRANIUM_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/vibranium}/native"
+	shcat << EOF
+Usage: $SELF [OPTION]... COMMAND [OPTION]...
+
+Build and maintain the native components installed beside the shell.
+
+Commands:
+  install   [--force]              Build and install a generation from the live checkout
+  build     [--force]              Build every component from the live checkout
+  prepare   [TARGET]               Build and validate a generation for TARGET
+  commit     TARGET                Install the prepared generation (HEAD must be TARGET)
+  reconcile [TARGET]               Make the installed runtime match TARGET
+  verify    [--required] [TARGET]  Validate the current generation against TARGET
+  status                           Show the installation and pending state
+  clean                            Remove caches and unreferenced generations
+
+Options:
+  -v, --verbose                    Print each build decision
+  -h, --help                       Display this help and exit
+
+Environment:
+  VIBRANIUM_NATIVE_ROOT    Installation root
+  VIBRANIUM_NATIVE_CACHE   Build cache
+  VIBRANIUM_NATIVE_STATE   Lifecycle metadata (default: $state_default)
+  VB_NATIVE_LOCK_FD        Inherited native lock file descriptor
+  VB_NATIVE_JOBS           Parallel make jobs
+  VB_LOCK_TIMEOUT          Seconds to wait for a lock (default 300)
+EOF
+}
+
+_lock() {
+	if [[ -n "${VB_NATIVE_LOCK_FD:-}" && -e "/proc/$$/fd/${VB_NATIVE_LOCK_FD}" ]]; then
+		return 0
+	fi
+
+	if ! vb::lock_native; then
+		_die "another native operation holds $ROOT/.lock"
+	fi
+
+	_LOCK_OWNED=1
+	trap '_unlock' EXIT
+}
+
+_unlock() {
+	if ((_LOCK_OWNED == 1)); then
+		vb::lock_release VB_NATIVE_LOCK_FD
+		_LOCK_OWNED=0
+	fi
+}
+
+_resolve() {
+	local ref=${1:-HEAD}
+	git -C "$VIBRANIUM" rev-parse --verify "${ref}^{commit}" 2> /dev/null
+}
+
+# Component directories are one level below native/apps. The glob is expanded
+# by the shell, so discovery needs no external find or sort.
+_discover() {
+	local root=$1
+	local -n _found=$2
+	local file
+
+	_found=()
+
+	for file in "$root"/native/apps/*/Makefile; do
+		[[ -f "$file" ]] || continue
+		_found+=("${file%/Makefile}")
+	done
+}
+
+_load_meta() {
+	local dir=$1
+	local -n _meta=$2
+	local out
+
+	_meta=()
+	out=$(make -s --no-print-directory -C "$dir" metadata 2> /dev/null) || return 1
+
+	while IFS='=' read -r key value; do
+		[[ -n "$key" ]] && _meta["$key"]=$value
+	done <<< "$out"
+
+	[[ -n "${_meta[id]:-}" ]] || return 1
+	[[ "${_meta[id]}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || return 1
+	[[ "${_meta[id]}" != *..* ]] || return 1
+	[[ -n "${_meta[executables]:-}" ]] || return 1
+}
+
+_fingerprint() {
+	local dir=$1
+	make -s --no-print-directory -C "$dir" fingerprint
+}
+
+_artifacts_ok() {
+	local build=$1 executables=$2 libraries=$3 item
+
+	for item in $executables; do
+		[[ -x "$build/bin/$item" ]] || return 1
+	done
+
+	for item in $libraries; do
+		[[ -f "$build/lib/$item" ]] || return 1
+	done
+}
+
+# Build one component. A matching fingerprint reuses the build directory; any
+# change, including an optional package version, falls back to a clean build so
+# stale optional executables cannot be installed.
+_build_one() {
+	local dir=$1 build=$2 fp=$3 executables=$4 libraries=$5 id=$6
+	local logfile="$CACHE/logs/$id.log"
+	local built_msg="${G}[*]${RS} Built ${B}$id${RS}"
+
+	BUILD_REUSED=0
+
+	if ((FORCE == 0)) && [[ -f "$build/fingerprint.env" ]]; then
+		if [[ "$(< "$build/fingerprint.env")" == "$fp" ]] &&
+			_artifacts_ok "$build" "$executables" "$libraries"; then
+			BUILD_REUSED=1
+			log Info "reusing $id from $build"
+			return 0
+		fi
+	fi
+
+	log Info "building $id in $dir"
+
+	if [[ -d "$build" ]]; then
+		rm -rf -- "$build"
+	fi
+	mkdir -p "$build/bin" "$build/lib" "${logfile%/*}"
+
+	(
+		if ! make -s --no-print-directory -C "$dir" BUILD_DIR="$build" -j"$JOBS" all; then
+			exit 1
+		fi
+		if ! _artifacts_ok "$build" "$executables" "$libraries"; then
+			printf 'declared artifacts are missing\n' >&2
+			exit 1
+		fi
+	) > "$logfile" 2>&1 &
+	if ! term::spinner $! "${Y}[*]${RS} Building ${B}$id${RS}" "$built_msg" \
+		"${R}[*]${RS} Build failed: ${B}$id${RS}" 1 1; then
+		tail -n 30 "$logfile" >&2 || true
+		rm -rf -- "$build"
+		return 1
+	fi
+
+	printf '%s\n' "$fp" > "$build/fingerprint.env"
+}
+
+# Fill the component arrays. BUILD_ROOT is the cache for archive builds, or
+# the live component directory's own build directory for `vb-native build`.
+_prepare_components() {
+	local source_root=$1 build_root=$2
+	local -a dirs=()
+	local dir id fp build
+
+	COMPONENT_ORDER=()
+	COMPONENT_BUILD=()
+	COMPONENT_FP=()
+	COMPONENT_REQUIRED=()
+
+	_discover "$source_root" dirs
+	((${#dirs[@]} > 0)) || _die "no native components found under $source_root/native/apps"
+
+	for dir in "${dirs[@]}"; do
+		local -A meta=()
+
+		_load_meta "$dir" meta || _die "cannot read component metadata: $dir"
+		id=${meta[id]}
+		[[ -z "${COMPONENT_BUILD[$id]:-}" ]] || _die "duplicate component id: $id"
+
+		fp=$(_fingerprint "$dir") || _die "cannot fingerprint component: $id"
+		build="$build_root/${id//\//__}"
+
+		if ! _build_one "$dir" "$build" "$fp" "${meta[executables]}" "${meta[libraries]}" "$id"; then
+			if [[ "${meta[required]:-1}" == 0 ]]; then
+				_warn "Skipping optional component: $id"
+				continue
+			fi
+
+			_die "required component failed: $id"
+		fi
+
+		if ((BUILD_REUSED)); then
+			vb::print "$Y" "Up to date: ${B}$id${RS}"
+		fi
+
+		COMPONENT_ORDER+=("$id")
+		COMPONENT_BUILD["$id"]=$build
+		COMPONENT_FP["$id"]=$fp
+		COMPONENT_REQUIRED["$id"]=${meta[required]:-1}
+	done
+}
+
+_copy_payload() {
+	local source=$1 destination=$2 file relative target
+
+	[[ -d "$source" ]] || return 0
+
+	if [[ ! -d "$destination" ]]; then
+		mkdir -p "$destination"
+	fi
+
+	while IFS= read -r -d '' file; do
+		relative=${file#"$source"/}
+		target="$destination/$relative"
+
+		if [[ -e "$target" ]]; then
+			_warn "native payload collision: $relative"
+			return 1
+		fi
+
+		if [[ ! -d "${target%/*}" ]]; then
+			mkdir -p "${target%/*}"
+		fi
+
+		cp -a "$file" "$target"
+	done < <(find "$source" -type f -print0 | LC_ALL=C sort -z)
+}
+
+_tree_hash() {
+	local dir=$1 digest
+
+	digest=$(
+		(
+			cd "$dir" || exit 1
+			local -a files=()
+			mapfile -d '' files < <(find . -type f -print0 | LC_ALL=C sort -z)
+			((${#files[@]} == 0)) || sha256sum -- "${files[@]}"
+		) | sha256sum
+	)
+
+	printf '%s\n' "${digest%% *}"
+}
+
+_generation_id() {
+	local target=$1 id digest
+
+	digest=$(
+		{
+			printf 'target=%s\n' "$target"
+
+			for id in "${COMPONENT_ORDER[@]}"; do
+				printf 'component=%s\n' "$id"
+				printf 'fingerprint=%s\n' "${COMPONENT_FP[$id]}"
+				(
+					cd "${COMPONENT_BUILD[$id]}" || exit 1
+					local -a files=()
+					mapfile -d '' files < <(find bin lib -type f -print0 | LC_ALL=C sort -z)
+					((${#files[@]} == 0)) || sha256sum -- "${files[@]}"
+				)
+			done
+		} | sha256sum
+	)
+
+	printf '%s-%s\n' "${target:0:12}" "${digest:0:16}"
+}
+
+_stage_generation() {
+	local target=$1 gid=$2 stage id
+
+	stage="$CACHE/stage/$gid"
+	if [[ -d "$stage" ]]; then
+		rm -rf -- "$stage"
+	fi
+	mkdir -p "$stage/bin" "$stage/lib" "$stage/metadata"
+	: > "$stage/components"
+
+	for id in "${COMPONENT_ORDER[@]}"; do
+		_copy_payload "${COMPONENT_BUILD[$id]}/bin" "$stage/bin" || _die "cannot stage $id"
+		_copy_payload "${COMPONENT_BUILD[$id]}/lib" "$stage/lib" || _die "cannot stage $id"
+
+		printf '%s\n' "${COMPONENT_FP[$id]}" > "$stage/metadata/${id//\//__}.env"
+		printf '%s %s\n' "$id" "${COMPONENT_REQUIRED[$id]}" >> "$stage/components"
+	done
+
+	printf '%s\n' "$target" > "$stage/target"
+	printf '%s\n' "$gid" > "$stage/id"
+	_tree_hash "$stage" > "$stage/fingerprint"
+
+	if ! _validate_generation "$stage" "$target"; then
+		rm -rf -- "$stage"
+		_die "prepared generation did not validate"
+	fi
+}
+
+_probe() {
+	local binary=$1 expected=$2 output actual rc=0
+
+	if command -v timeout > /dev/null; then
+		output=$(timeout 5 "$binary" < /dev/null 2> /dev/null) || rc=$?
+	else
+		output=$("$binary" < /dev/null 2> /dev/null) || rc=$?
+	fi
+
+	if ((rc == 124)); then
+		_warn "backend did not exit after the ready handshake: $binary"
+		return 1
+	fi
+
+	if [[ ! "$output" =~ \"event\"[[:space:]]*:[[:space:]]*\"ready\" ]]; then
+		_warn "backend did not report ready: $binary"
+		return 1
+	fi
+
+	if [[ "$expected" != 0 ]]; then
+		actual=""
+		if [[ "$output" =~ \"protocol\"[[:space:]]*:[[:space:]]*([0-9]+) ]]; then
+			actual=${BASH_REMATCH[1]}
+		fi
+
+		if [[ "$actual" != "$expected" ]]; then
+			_warn "backend protocol $actual does not match required $expected: $binary"
+			return 1
+		fi
+	fi
+}
+
+_check_ldd() {
+	local binary=$1 output line rc=0
+
+	output=$(ldd "$binary" 2>&1) || rc=$?
+
+	if ((rc != 0)); then
+		case "$output" in
+			*"not a dynamic executable"* | *"statically linked"*) return 0 ;;
+			*)
+				_warn "cannot resolve libraries for $binary"
+				return 1
+				;;
+		esac
+	fi
+
+	if [[ "$output" == *"not found"* ]]; then
+		_warn "missing dynamic library for $binary"
+
+		while IFS= read -r line; do
+			if [[ "$line" == *"not found"* ]]; then
+				_warn "$line"
+			fi
+		done <<< "$output"
+
+		return 1
+	fi
+}
+
+_validate_generation() {
+	local gen=$1 expected=$2
+	local -a metadata=()
+	local file id item first manifest_id manifest_required
+
+	[[ -d "$gen" ]] || {
+		_warn "generation is missing: $gen"
+		return 1
+	}
+	[[ -f "$gen/target" ]] || {
+		_warn "generation has no target: $gen"
+		return 1
+	}
+	if [[ -n "$expected" && "$(< "$gen/target")" != "$expected" ]]; then
+		_warn "generation target does not match $expected: $gen"
+		return 1
+	fi
+	[[ -f "$gen/components" ]] || {
+		_warn "generation has no component manifest: $gen"
+		return 1
+	}
+
+	metadata=("$gen"/metadata/*.env)
+	if [[ ! -e "${metadata[0]}" ]]; then
+		_warn "generation has no component metadata: $gen"
+		return 1
+	fi
+
+	while read -r manifest_id manifest_required; do
+		[[ -n "$manifest_id" ]] || continue
+
+		if [[ ! -f "$gen/metadata/${manifest_id//\//__}.env" ]]; then
+			_warn "missing component metadata for $manifest_id"
+			return 1
+		fi
+
+		: "$manifest_required"
+	done < "$gen/components"
+
+	for file in "${metadata[@]}"; do
+		local -A meta=()
+
+		while IFS='=' read -r key value; do
+			[[ -n "$key" ]] && meta["$key"]=$value
+		done < "$file"
+
+		id=${meta[id]:-}
+		[[ -n "$id" ]] || {
+			_warn "invalid component metadata: $file"
+			return 1
+		}
+
+		for item in ${meta[executables]:-}; do
+			[[ -x "$gen/bin/$item" ]] || {
+				_warn "missing executable $item for $id"
+				return 1
+			}
+
+			_check_ldd "$gen/bin/$item" || return 1
+		done
+
+		for item in ${meta[libraries]:-}; do
+			[[ -f "$gen/lib/$item" ]] || {
+				_warn "missing library $item for $id"
+				return 1
+			}
+		done
+
+		for item in ${meta[optional_executables]:-}; do
+			[[ -x "$gen/bin/$item" ]] || continue
+
+			_check_ldd "$gen/bin/$item" || return 1
+		done
+
+		if [[ "${meta[probe]:-0}" == 1 ]]; then
+			first=${meta[executables]%% *}
+			_probe "$gen/bin/$first" "${meta[protocol]:-0}" || return 1
+		fi
+	done
+}
+
+_read_pending() {
+	local key=$1 line
+
+	[[ -f "$PENDING" ]] || return 0
+
+	IFS= read -r line < "$PENDING" || true
+	[[ "$line" == *"\"$key\":\""* ]] || return 0
+
+	line=${line#*"\"$key\":\""}
+	printf '%s\n' "${line%%\"*}"
+}
+
+_write_pending() {
+	local target=$1 gid=$2 temporary="$NATIVE_STATE/.pending.$$"
+
+	if [[ ! -d "$NATIVE_STATE" ]]; then
+		mkdir -p "$NATIVE_STATE"
+	fi
+
+	printf '{"version":1,"phase":"prepared","target":"%s","generation":"%s"}\n' \
+		"$target" "$gid" > "$temporary"
+	mv -f "$temporary" "$PENDING"
+}
+
+_discard_pending() {
+	local gid stage
+
+	[[ -f "$PENDING" ]] || return 0
+
+	gid=$(_read_pending generation)
+	if [[ -n "$gid" ]]; then
+		stage="$CACHE/stage/$gid"
+
+		if [[ -d "$stage" ]]; then
+			rm -rf -- "$stage"
+		fi
+	fi
+
+	rm -f "$PENDING"
+}
+
+# Stage the components currently in memory and record them as pending. The
+# generation name is content-derived, so an unchanged rebuild reuses it and
+# commit treats it as already installed.
+_stage_and_record() {
+	local target=$1 gid dir
+
+	gid=$(_generation_id "$target")
+	_stage_generation "$target" "$gid"
+	_write_pending "$target" "$gid"
+
+	for dir in "$CACHE"/stage/*; do
+		[[ -d "$dir" && "${dir##*/}" != "$gid" ]] || continue
+		rm -rf -- "$dir"
+	done
+
+	printf '%s\n' "$gid"
+}
+
+_prepare_locked() {
+	local target=$1 source="$CACHE/src/$1"
+
+	_refuse_busy
+
+	if [[ -d "$source" ]]; then
+		rm -rf -- "$source"
+	fi
+	mkdir -p "$source"
+
+	if ! git -C "$VIBRANIUM" archive --format=tar "$target" | tar -x -C "$source"; then
+		rm -rf -- "$source"
+		_die "cannot extract target $target"
+	fi
+
+	if [[ ! -f "$source/native/build/component.mk" ]]; then
+		rm -rf -- "$source"
+		_die "target $target does not contain native/build/component.mk"
+	fi
+
+	_prepare_components "$source" "$CACHE/build"
+	_stage_and_record "$target" > /dev/null
+	rm -rf -- "$source"
+}
+
+# Install from the working tree, including uncommitted and untracked files.
+# `git archive` cannot see those, so a component rebuild or a source edit needs
+# this path until the change is committed and an update can install it.
+_install_locked() {
+	_refuse_busy
+	_prepare_components "$VIBRANIUM" "$CACHE/build"
+	_stage_and_record worktree > /dev/null
+	_commit_locked worktree 0
+}
+
+_current_generation() {
+	local resolved
+
+	[[ -L "$ROOT/current" ]] || return 1
+
+	resolved=$(readlink -f "$ROOT/current" 2> /dev/null) || return 1
+	[[ -d "$resolved" ]] || return 1
+
+	printf '%s\n' "$resolved"
+}
+
+# A generation is in use when a process runs a binary from it, works inside it,
+# maps a file from it, or holds one open. Each probe is one helper process over
+# the whole table: a readlink per process and descriptor costs seconds, and ps
+# has no cwd field, so only the cwd and descriptor links need the find pass.
+_in_use() {
+	local gen=$1
+
+	ps -ww -eo exe= | grep -qF -e "$gen/" && return 0
+
+	if [[ -n "$(find /proc/[0-9]*/cwd \( -lname "$gen" -o -lname "$gen/*" \) \
+		-print -quit 2> /dev/null)" ]]; then
+		return 0
+	fi
+
+	grep -qsF -e "$gen/" /proc/[0-9]*/maps && return 0
+
+	if [[ -n "$(find /proc/[0-9]*/fd -maxdepth 1 -lname "$gen/*" \
+		-print -quit 2> /dev/null)" ]]; then
+		return 0
+	fi
+
+	return 1
+}
+
+# Cleanup runs after the switch and the installed line, where a slow process
+# scan looks like a hang. Every candidate still walks the whole process table
+# before it can go, so scan and removal share one background pass and report
+# under a single spinner instead of silence.
+_prune() {
+	local current previous generation name kept report
+	local -a names=()
+
+	current=$(readlink -f "$ROOT/current" 2> /dev/null || true)
+	previous=$(readlink -f "$ROOT/previous" 2> /dev/null || true)
+	[[ -d "$ROOT/generations" ]] || return 0
+
+	for generation in "$ROOT"/generations/*; do
+		[[ -d "$generation" ]] || continue
+
+		name=${generation##*/}
+		[[ "$name" == "${current##*/}" || "$name" == "${previous##*/}" ]] && continue
+		names+=("$name")
+	done
+
+	((${#names[@]})) || return 0
+
+	report="$ROOT/.prune.$$"
+	: > "$report"
+
+	(
+		for name in "${names[@]}"; do
+			if _in_use "$ROOT/generations/$name"; then
+				printf '%s\n' "$name"
+				continue
+			fi
+
+			rm -rf -- "$ROOT/generations/$name" || exit 1
+		done
+	) > "$report" &
+
+	if ! term::spinner $! "${Y}[*]${RS} Removing old generations" \
+		"${G}[*]${RS} Removed old generations" \
+		"${R}[*]${RS} Could not remove old generations" 1 0 3; then
+		rm -f "$report"
+		return 0
+	fi
+
+	while IFS= read -r kept; do
+		_warn "keeping generation in use: $kept"
+	done < "$report"
+	rm -f "$report"
+}
+
+# Stable PATH links live outside the installation root so the session PATH
+# entry survives every generation switch.
+_link_dir() {
+	local -n _directory=$1
+
+	[[ -n "${HOME:-}" ]] || _die "HOME is not set"
+	_directory="$HOME/.local/bin/vibranium"
+}
+
+_executable_links_check() {
+	local generation=$1 file executable link target bindir
+
+	_link_dir bindir
+	if [[ ! -d "$bindir" ]]; then
+		mkdir -p "$bindir"
+	fi
+
+	for file in "$generation"/metadata/*.env; do
+		[[ -f "$file" ]] || continue
+		local -A meta=()
+
+		while IFS='=' read -r key value; do
+			[[ -n "$key" ]] && meta["$key"]=$value
+		done < "$file"
+
+		for executable in ${meta[executables]:-}; do
+			link="$bindir/$executable"
+
+			if [[ -L "$link" ]]; then
+				target=$(readlink "$link")
+				case "$target" in
+					"$ROOT/current/bin/$executable" | "$ROOT"/generations/*/bin/"$executable") ;;
+					*) _die "executable name collision: $link" ;;
+				esac
+			elif [[ -e "$link" ]]; then
+				_die "executable name collision: $link"
+			fi
+		done
+	done
+}
+
+_executable_links_install() {
+	local generation=$1 file executable link target temporary name existing bindir
+	local -a names=()
+
+	_link_dir bindir
+
+	for file in "$generation"/metadata/*.env; do
+		[[ -f "$file" ]] || continue
+		local -A meta=()
+
+		while IFS='=' read -r key value; do
+			[[ -n "$key" ]] && meta["$key"]=$value
+		done < "$file"
+
+		for executable in ${meta[executables]:-}; do
+			names+=("$executable")
+			link="$bindir/$executable"
+			temporary="$bindir/.$executable.$$"
+
+			ln -sfn "$ROOT/current/bin/$executable" "$temporary"
+			mv -Tf "$temporary" "$link"
+		done
+	done
+
+	# Remove only stale links that point into an old generation. Unrelated files
+	# and user links are never touched.
+	for link in "$bindir"/*; do
+		[[ -L "$link" ]] || continue
+
+		name=${link##*/}
+		for existing in "${names[@]}"; do
+			[[ "$existing" == "$name" ]] && continue 2
+		done
+
+		target=$(readlink "$link")
+		case "$target" in
+			"$ROOT"/current/bin/* | "$ROOT"/generations/*/bin/*) rm -f "$link" ;;
+		esac
+	done
+}
+
+# Restore the previous generation when a step after the switch fails. Links
+# resolve through `current`, so restoring it also restores the executables.
+_rollback() {
+	local generation=$1 temporary
+
+	[[ -n "$generation" && -d "$ROOT/generations/$generation" ]] || return 0
+
+	temporary="$ROOT/.current.$$"
+	ln -sfn "generations/$generation" "$temporary"
+	mv -Tf "$temporary" "$ROOT/current"
+	vb::print "$R" "Rolled back to $generation" >&2
+}
+
+_commit_locked() {
+	local target=$1 require_head=${2:-1} pending_target gid stage destination temporary old previous
+
+	_refuse_busy
+
+	[[ -f "$PENDING" ]] || _die "no prepared native build"
+
+	pending_target=$(_read_pending target)
+	gid=$(_read_pending generation)
+	[[ -n "$gid" ]] || _die "pending native build has no generation"
+	[[ "$pending_target" == "$target" ]] || _die "pending build targets $pending_target, not $target"
+
+	if ((require_head)); then
+		[[ "$(_resolve HEAD)" == "$target" ]] || _die "checkout HEAD moved; refusing to install $target"
+	fi
+
+	stage="$CACHE/stage/$gid"
+	[[ -d "$stage" ]] || _die "prepared generation is missing: $stage"
+	_validate_generation "$stage" "$target" || _die "prepared generation did not validate"
+
+	if [[ ! -d "$ROOT/generations" ]]; then
+		mkdir -p "$ROOT/generations"
+	fi
+	if [[ ! -d "$ROOT/.staging" ]]; then
+		mkdir -p "$ROOT/.staging"
+	fi
+
+	destination="$ROOT/generations/$gid"
+	temporary="$ROOT/.staging/$gid"
+	if [[ -d "$temporary" ]]; then
+		rm -rf -- "$temporary"
+	fi
+
+	cp -a "$stage/." "$temporary/" &
+	if ! term::spinner $! "${Y}[*]${RS} Installing ${B}$gid${RS}" "" \
+		"${R}[*]${RS} Install failed: ${B}$gid${RS}" 1; then
+		rm -rf -- "$temporary"
+		_die "cannot copy the prepared generation"
+	fi
+
+	_validate_generation "$temporary" "$target" || {
+		rm -rf -- "$temporary"
+		_die "staged generation did not validate"
+	}
+
+	if [[ -e "$destination" ]]; then
+		if cmp -s "$destination/fingerprint" "$temporary/fingerprint" &&
+			_validate_generation "$destination" "$target"; then
+			rm -rf -- "$temporary"
+		else
+			if _in_use "$destination"; then
+				rm -rf -- "$temporary"
+				_die "generation $gid is damaged while a process is using it"
+			fi
+
+			mv "$destination" "$ROOT/generations/.invalid-$gid-$$"
+			mv "$temporary" "$destination"
+		fi
+	else
+		mv "$temporary" "$destination"
+	fi
+
+	# Validate link names before switching current. A user file with a native
+	# executable name must not be shadowed by a successful update.
+	_executable_links_check "$destination"
+
+	old=""
+	if [[ -L "$ROOT/current" ]]; then
+		old=$(readlink -f "$ROOT/current" 2> /dev/null || true)
+		old=${old##*/}
+	fi
+
+	if [[ -n "$old" && "$old" != "$gid" && -d "$ROOT/generations/$old" ]]; then
+		previous="$ROOT/.previous.$$"
+		ln -sfn "generations/$old" "$previous"
+		mv -Tf "$previous" "$ROOT/previous"
+	elif [[ -z "$old" && (-e "$ROOT/previous" || -L "$ROOT/previous") ]]; then
+		rm -f "$ROOT/previous"
+	fi
+
+	temporary="$ROOT/.current.$$"
+	ln -sfn "generations/$gid" "$temporary"
+	mv -Tf "$temporary" "$ROOT/current"
+
+	_validate_generation "$destination" "$target" || {
+		_rollback "$old"
+		_die "installed generation did not validate"
+	}
+	_executable_links_install "$destination" || {
+		_rollback "$old"
+		_die "cannot install executable links"
+	}
+
+	if [[ -f "$PENDING" ]]; then
+		rm -f "$PENDING"
+	fi
+	if [[ -d "$stage" ]]; then
+		rm -rf -- "$stage"
+	fi
+	if [[ -d "$ROOT/.staging" ]]; then
+		rm -rf -- "$ROOT/.staging"
+	fi
+
+	vb::print "$G" "Installed ${B}$gid${RS}"
+	_prune
+}
+
+_cmd_build() {
+	local force=0 dir fp build id
+	local -a dirs=()
+
+	while (($#)); do
+		case "$1" in
+			--force) force=1 ;;
+			-*) _usage_error "Unknown option: $1" ;;
+			*) _usage_error "Unexpected argument: $1" ;;
+		esac
+		shift
+	done
+
+	FORCE=$force
+	_lock
+	_refuse_busy
+
+	_discover "$VIBRANIUM" dirs
+	((${#dirs[@]} > 0)) || _die "no native components found under $VIBRANIUM/native/apps"
+
+	for dir in "${dirs[@]}"; do
+		local -A meta=()
+
+		_load_meta "$dir" meta || _die "cannot read component metadata: $dir"
+		id=${meta[id]}
+		fp=$(_fingerprint "$dir") || _die "cannot fingerprint component: $id"
+
+		if ! _build_one "$dir" "$dir/build" "$fp" "${meta[executables]}" "${meta[libraries]}" "$id"; then
+			if [[ "${meta[required]:-1}" == 0 ]]; then
+				_warn "Skipping optional component: $id"
+				continue
+			fi
+
+			_die "build failed: $id"
+		fi
+
+		if ((BUILD_REUSED)); then
+			vb::print "$Y" "Up to date: ${B}$id${RS}"
+		fi
+	done
+}
+
+_cmd_install() {
+	local force=0
+
+	while (($#)); do
+		case "$1" in
+			--force) force=1 ;;
+			-*) _usage_error "Unknown option: $1" ;;
+			*) _usage_error "Unexpected argument: $1" ;;
+		esac
+		shift
+	done
+
+	FORCE=$force
+	_lock
+	_install_locked
+}
+
+_cmd_prepare() {
+	local target
+
+	(($# <= 1)) || _usage_error "prepare takes at most one target"
+	target=$(_resolve "${1:-HEAD}") || _die "unknown target: ${1:-HEAD}"
+
+	_lock
+	_prepare_locked "$target"
+	vb::print "$G" "Prepared $target"
+}
+
+_cmd_commit() {
+	local target
+
+	(($# == 1)) || _usage_error "commit requires a target"
+	target=$(_resolve "$1") || _die "unknown target: $1"
+
+	_lock
+	_commit_locked "$target"
+}
+
+_cmd_reconcile() {
+	local target generation current_gid prepared_gid
+
+	(($# <= 1)) || _usage_error "reconcile takes at most one target"
+	target=$(_resolve "${1:-HEAD}") || _die "unknown target: ${1:-HEAD}"
+
+	_lock
+
+	generation=$(_current_generation || true)
+	current_gid=""
+	if [[ -n "$generation" ]]; then
+		current_gid=${generation##*/}
+	fi
+
+	# Rebuild even when HEAD is unchanged: a system dependency can move without
+	# a checkout change, and the fingerprint, not git diff, decides that.
+	_prepare_locked "$target"
+	prepared_gid=$(_read_pending generation)
+
+	if [[ -n "$current_gid" && "$prepared_gid" == "$current_gid" ]] &&
+		_validate_generation "$generation" "$target"; then
+		_executable_links_check "$generation"
+		_executable_links_install "$generation"
+		_discard_pending
+		vb::print "$Y" "Native unchanged"
+		return 0
+	fi
+
+	_commit_locked "$target"
+	vb::print "$G" "Native changed"
+}
+
+# `verify --required` also checks the stable PATH links. A generation can be
+# valid while a missing or stale link stops the shell from starting it.
+_verify_links() {
+	local generation=$1 file executable link bindir
+
+	_link_dir bindir
+
+	for file in "$generation"/metadata/*.env; do
+		[[ -f "$file" ]] || continue
+		local -A meta=()
+
+		while IFS='=' read -r key value; do
+			[[ -n "$key" ]] && meta["$key"]=$value
+		done < "$file"
+
+		for executable in ${meta[executables]:-}; do
+			link="$bindir/$executable"
+
+			if [[ ! -L "$link" ]] ||
+				[[ "$(readlink -f "$link" 2> /dev/null)" != "$(readlink -f "$generation/bin/$executable")" ]]; then
+				_warn "executable link is missing or stale: $link"
+				return 1
+			fi
+		done
+	done
+}
+
+_cmd_verify() {
+	local required=0 target="" generation expected label
+
+	while (($#)); do
+		case "$1" in
+			--required) required=1 ;;
+			-*) _usage_error "Unknown option: $1" ;;
+			*)
+				[[ -z "$target" ]] || _usage_error "verify takes at most one target"
+				target=$1
+				;;
+		esac
+		shift
+	done
+
+	_lock
+
+	generation=$(_current_generation) || _die "no current native generation"
+
+	if [[ -n "$target" ]]; then
+		expected=$(_resolve "$target") || _die "unknown target: $target"
+	elif [[ -f "$generation/target" && "$(< "$generation/target")" == worktree ]]; then
+		# A working-tree install deliberately has no commit to compare against.
+		expected=""
+	else
+		expected=$(_resolve HEAD) || _die "unknown target: HEAD"
+	fi
+
+	_validate_generation "$generation" "$expected" || _die "native verification failed"
+
+	if ((required)); then
+		_verify_links "$generation" || _die "native verification failed"
+	fi
+
+	label="unknown"
+	if [[ -f "$generation/target" ]]; then
+		label=$(< "$generation/target")
+	fi
+
+	vb::print "$G" "Verified ${generation##*/} ($label)"
+}
+
+_cmd_status() {
+	local current previous generation phase installed
+
+	(($# == 0)) || _usage_error "status takes no arguments"
+
+	_say "root=$ROOT"
+	_say "cache=$CACHE"
+	_say "checkout=$(git -C "$VIBRANIUM" rev-parse HEAD 2> /dev/null || printf 'unknown')"
+
+	current=$(_current_generation || true)
+	if [[ -n "$current" ]]; then
+		installed=""
+		if [[ -f "$current/target" ]]; then
+			installed=$(< "$current/target")
+		fi
+
+		_say "current=${current##*/}"
+		_say "target=$installed"
+	else
+		_say "current=none"
+	fi
+
+	if [[ -L "$ROOT/previous" ]]; then
+		previous=$(readlink -f "$ROOT/previous" 2> /dev/null || true)
+		_say "previous=${previous##*/}"
+	else
+		_say "previous=none"
+	fi
+
+	phase=$(_read_pending phase)
+	_say "pending=${phase:-none}"
+
+	if [[ -d "$ROOT/generations" ]]; then
+		for generation in "$ROOT"/generations/*; do
+			[[ -d "$generation" ]] || continue
+			_say "generation=${generation##*/}"
+		done
+	fi
+}
+
+_cmd_clean() {
+	(($# == 0)) || _usage_error "clean takes no arguments"
+
+	_lock
+	_discard_pending
+
+	if [[ -d "$CACHE" ]]; then
+		rm -rf -- "$CACHE"
+	fi
+	if [[ -d "$ROOT/.staging" ]]; then
+		rm -rf -- "$ROOT/.staging"
+	fi
+
+	_prune
+	vb::print "$G" "Native cache cleared"
+}
+
+while (($#)); do
+	case "$1" in
+		-v | --verbose)
+			export VERBOSE=true
+			shift
+			;;
+		-h | --help)
+			usage
+			exit 0
+			;;
+		-*) _usage_error "Unknown option: $1" ;;
+		*) break ;;
+	esac
+done
+
+if (($# == 0)); then
+	usage >&2
+	exit 1
+fi
+
+# Every command reads the checkout, and git receives this path explicitly
+# rather than relying on the caller's working directory.
+[[ -n "${VIBRANIUM:-}" ]] || _die "VIBRANIUM is not set"
+
+command=$1
+shift
+case "$command" in
+	install) _cmd_install "$@" ;;
+	build) _cmd_build "$@" ;;
+	prepare) _cmd_prepare "$@" ;;
+	commit) _cmd_commit "$@" ;;
+	reconcile) _cmd_reconcile "$@" ;;
+	verify) _cmd_verify "$@" ;;
+	status) _cmd_status "$@" ;;
+	clean) _cmd_clean "$@" ;;
+	help) usage ;;
+	*) _usage_error "Unknown command: $command" ;;
+esac

@@ -57,6 +57,11 @@ export -f term::is_headless
 export XDG_DATA_HOME="$HOME/.local/share"
 export XDG_CONFIG_HOME="$HOME/.config"
 export XDG_CACHE_HOME="$HOME/.cache"
+export XDG_STATE_HOME="$HOME/.local/state"
+export VIBRANIUM_STATE="$XDG_STATE_HOME/vibranium"
+export VIBRANIUM_NATIVE_ROOT="$HOME/.local/lib/vibranium"
+export VIBRANIUM_NATIVE_CACHE="$XDG_CACHE_HOME/vibranium/build"
+export VIBRANIUM_NATIVE_STATE="$VIBRANIUM_STATE/native"
 
 export P G C
 export R Y B
