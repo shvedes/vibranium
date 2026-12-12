@@ -52,7 +52,12 @@ Window {
   // first on every presentation. The content is attached afterwards, so a
   // retained component never turns a warm open into a wait for the full tree
   // and its first listing before any window exists.
-  visible: root._complete && root.presented && Ui.primaryScreen !== null
+  // No known screen yet (early boot, or a headless/offscreen host with no
+  // outputs) does not block presentation: `screen` below resolves to null
+  // then, and the compositor picks the output — the same answer
+  // WindowScreen.forScreen gives for a screen it does not know. Once a
+  // primary screen appears the binding re-screens the window.
+  visible: root._complete && root.presented
     && (root._showWhileLoading || ((root.contentComponent === null || root.contentView !== null)
       && (root.firstFrameReady || root._shown)))
   screen: WindowScreen.forScreen(Ui.primaryScreen)
@@ -65,7 +70,7 @@ Window {
   }
 
   function _attachContent() {
-    if (!root._complete || !root.presented || Ui.primaryScreen === null || root.contentView) return
+    if (!root._complete || !root.presented || root.contentView) return
     const component = root.contentComponent
     if (!component) return
     // A surface that fades its cold content maps its loading chrome first on

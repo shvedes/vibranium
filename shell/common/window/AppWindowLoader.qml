@@ -11,8 +11,14 @@ QtObject {
   required property Component surfaceComponent
   property bool presented: false
   property bool precompileAfterEntrance: true
+  // An externally owned compilation shared by several loaders (the
+  // multi-window file manager): when set, this loader compiles nothing
+  // of its own and the shared component outlives every window. Null
+  // keeps the single-window behaviour exactly as before.
+  property Component sharedContent: null
   readonly property var surface: root._surface
-  readonly property Component contentComponent: root._compiledContent
+  readonly property Component contentComponent: root.sharedContent !== null
+    ? root.sharedContent : root._compiledContent
 
   signal loadFailed(string message)
 
@@ -28,7 +34,7 @@ QtObject {
   function _syncPresentation() {
     if (!root._complete) return
     if (root.presented) {
-      root.prepare()
+      if (root.sharedContent === null) root.prepare()
       if (root._surface === null) {
         root._surface = root.surfaceComponent.createObject(root)
         if (root._surface === null) root.loadFailed("Could not create the window")
@@ -46,7 +52,8 @@ QtObject {
   }
 
   function _prepareAfterEntrance() {
-    if (root.precompileAfterEntrance && DesktopLayoutState.bootEntrancePlayed)
+    if (root.sharedContent === null && root.precompileAfterEntrance
+        && DesktopLayoutState.bootEntrancePlayed)
       Qt.callLater(root.prepare)
   }
 

@@ -29,6 +29,11 @@ QtObject {
   readonly property bool available: root.ready || root.starting
 
   property double _nextId: 1
+  // Bumped on every process launch. Queued requests carry the generation
+  // they were admitted under; entries from an older generation are failed
+  // at flush time instead of being replayed to the replacement process,
+  // whose state cannot know about them (reseeding is the caller's job).
+  property int _generation: 0
   property var _pending: ({})
   // A bounded admission queue. The backend rejects a 129th pending job, so
   // queueing here without a limit would only move the pressure into QML, where
@@ -52,6 +57,12 @@ QtObject {
       return
     }
     if (proc.running) return
+    // A launch issued earlier in this same turn has not flipped
+    // proc.running yet; bumping the generation again would orphan every
+    // request queued since (they are tagged with the previous value and
+    // failed at flush). One generation per actual launch.
+    if (root.starting) return
+    root._generation++
     root._restartRequested = false
     root.starting = true
     root.failed = false
@@ -102,6 +113,16 @@ QtObject {
   // until its final reply. Untagged events go to the public event signal.
   function request(command, args, onOk, onFail, onEvent, owner) {
     if (!root.acceptingRequests) return 0
+    // A request issued while the process is stopping belongs to no live
+    // generation. On a final close (no restart requested) settle it now.
+    // When a restart is already requested, the caller is a reopen racing
+    // the exit: queue it against the next generation instead, so the
+    // fresh process receives it at its handshake flush.
+    if (root.stopping && !root._restartRequested) {
+      if (typeof onFail === "function")
+        onFail({ code: "backend-stopping", message: "The native backend is closing." })
+      return 0
+    }
     const id = root._nextId++
     const message = Object.assign({}, args, { id: id, cmd: command, interactive: true })
     const line = JSON.stringify(message) + "\n"
@@ -137,10 +158,11 @@ QtObject {
       root._writeLine(line)
       return id
     }
-    root._queue.push({ id: id, line: line, bytes: bytes })
-    root._queuedBytes += bytes
-    if (root.stopping || !proc.running) root.start()
+    if (!proc.running && !root.stopping) root.start()
     else if (!startupTimer.running) startupTimer.restart()
+    root._queue.push({ id: id, line: line, bytes: bytes,
+      generation: root.stopping ? root._generation + 1 : root._generation })
+    root._queuedBytes += bytes
     return id
   }
 
@@ -198,7 +220,18 @@ QtObject {
     const queued = root._queue
     root._queue = []
     root._queuedBytes = 0
-    for (let i = 0; i < queued.length; i++) root._writeLine(queued[i].line)
+    for (let i = 0; i < queued.length; i++) {
+      const entry = queued[i]
+      if (entry.generation !== root._generation) {
+        const pending = root._pending[String(entry.id)]
+        delete root._pending[String(entry.id)]
+        if (typeof pending?.onFail === "function")
+          pending.onFail({ code: "backend-unavailable",
+                           message: "The native backend restarted before the request was sent." })
+        continue
+      }
+      root._writeLine(entry.line)
+    }
   }
 
   function _failAll(code, message) {
