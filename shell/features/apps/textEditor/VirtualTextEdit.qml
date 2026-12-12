@@ -54,20 +54,29 @@ FocusScope {
   }
 
   function loadDocument(value, starts, bytes, widthEstimate) {
+    root._installBuffer(new Buffer.TextBuffer(value), String(value ?? "").length,
+      starts, bytes, widthEstimate)
+  }
+
+  function loadDocumentParts(parts, total, starts, bytes, widthEstimate) {
+    root._installBuffer(new Buffer.TextBuffer(parts), total, starts, bytes, widthEstimate)
+  }
+
+  function _installBuffer(buffer, total, starts, bytes, widthEstimate) {
     root._installing = true
     root._updating = true
     root._anchor = 0
     root.cursorPosition = 0
     // Wide documents have fewer paragraphs per page, keeping the visible
     // window of text affordable to shape.
-    const average = Math.max(1, value.length / starts.length)
+    const average = Math.max(1, total / starts.length)
     root._linesPerPage = Math.max(1, Math.min(96, Math.floor(16384 / average)))
     root.lineStarts = new Buffer.LineIndex(starts)
     root.byteCount = bytes
     root._widest = widthEstimate
     root._measured = []
     root._rowEstimate = Math.max(1, metrics.height)
-    root._buffer = new Buffer.TextBuffer(value)
+    root._buffer = buffer
     root.length = root._buffer.length
     page.horizontalAlignment = undefined
     root._updating = false
@@ -77,7 +86,11 @@ FocusScope {
   }
 
   function documentText() { return root._buffer.text() }
+  // The live chunk array. Buffer replacements always allocate a fresh
+  // array, so a snapshot taken here stays valid after later edits.
+  function documentParts() { return root._buffer.parts }
   function matchesText(value) { return root._buffer.equals(value) }
+  function matchesParts(parts) { return root._buffer.equalsParts(parts) }
   function getText(start, end) { return root._buffer.slice(start, end) }
 
   function clear() {

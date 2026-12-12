@@ -1,12 +1,14 @@
-// The text editor's pure layer: line geometry, cursor arithmetic, search and
-// the font ladder. Nothing here owns a widget, so the window's status bar and
-// gutter share one definition of a line instead of each counting newlines.
+// The text editor's pure frontend layer: projection line geometry, the
+// font ladder and scroll arithmetic. Document ownership, analysis, search
+// and history live in the native service; what remains here only serves
+// rendering (the virtual editor's projection buffer, gutter geometry and
+// the immediate diff-mark projection while a backend analysis is in
+// flight).
 
 export const MIN_FONT_SIZE = 6
 export const MAX_FONT_SIZE = 96
 export const FONT_STEPS = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24,
   28, 32, 36, 42, 48, 56, 64, 72, 84, 96]
-export const FIND_LIMIT = 10000
 export const DEFAULT_FONT_FAMILY = "monospace"
 export const BOM = "\uFEFF"
 
@@ -23,8 +25,8 @@ export function normalize(value) {
   return text.replace(/\r\n?/g, "\n")
 }
 
-// 1-based line that contains `offset`. `starts` is the array analyze()
-// produced; the window keeps one so a cursor move does not rescan the file.
+// 1-based line that contains `offset`. `starts` is the projection index
+// the window keeps so a cursor move does not rescan the file.
 export function lineOffset(starts, index) {
   return Array.isArray(starts) ? starts[index] : starts.at(index)
 }
@@ -55,9 +57,6 @@ export function titleForPath(path) {
   return name === "" ? "Untitled" : name
 }
 
-export function isModified(value, saved) {
-  return textOf(value) !== textOf(saved)
-}
 
 // Find the single replacement spanning the differences. Compare chunks in
 // the string engine so the unchanged part never needs a JS character loop.
@@ -109,149 +108,6 @@ export function updateLineStarts(starts, range, inserted) {
   return next
 }
 
-// The gutter marks an edit against the saved document:
-//   "modified"   - this line replaced saved content
-//   "added"      - this line has no saved counterpart
-//   "deleted"    - saved lines were removed just above this line
-//   "deletedEnd" - saved lines were removed after the last line
-// The table is indexed like the document's own lines (0-based).
-var DIFF_MIDDLE_LIMIT = 1200
-var DIFF_EDIT_LIMIT = 300
-
-function _shortestEdit(a, b, limit) {
-  const n = a.length
-  const m = b.length
-  const max = n + m
-  const offset = max
-  const v = new Int32Array(2 * max + 1)
-  const trace = []
-  const cap = Math.min(max, limit)
-  for (let d = 0; d <= cap; d++) {
-    trace.push(v.slice(0))
-    for (let k = -d; k <= d; k += 2) {
-      let x = 0
-      if (k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1])) {
-        x = v[offset + k + 1]
-      } else {
-        x = v[offset + k - 1] + 1
-      }
-      let y = x - k
-      while (x < n && y < m && a[x] === b[y]) {
-        x += 1
-        y += 1
-      }
-      v[offset + k] = x
-      if (x >= n && y >= m) return trace
-    }
-  }
-  return null
-}
-
-function _backtrace(trace, n, m, offset) {
-  let x = n
-  let y = m
-  const ops = []
-  for (let d = trace.length - 1; d >= 0; d--) {
-    const v = trace[d]
-    const k = x - y
-    let prevK = 0
-    if (k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1])) {
-      prevK = k + 1
-    } else {
-      prevK = k - 1
-    }
-    const prevX = v[offset + prevK]
-    const prevY = prevX - prevK
-    while (x > prevX && y > prevY) {
-      ops.push({ op: "equal", ai: x - 1, bi: y - 1 })
-      x -= 1
-      y -= 1
-    }
-    if (d > 0) {
-      if (x === prevX) {
-        ops.push({ op: "insert", bi: y - 1 })
-        y -= 1
-      } else {
-        ops.push({ op: "delete", ai: x - 1 })
-        x -= 1
-      }
-    }
-  }
-  ops.reverse()
-  return ops
-}
-
-export function lineDiff(saved, value) {
-  const beforeText = textOf(saved)
-  const afterText = textOf(value)
-  const before = beforeText.split("\n")
-  const after = afterText.split("\n")
-  const marks = new Array(after.length)
-  for (let i = 0; i < marks.length; i++) marks[i] = ""
-  if (beforeText === afterText) return marks
-  if (beforeText === "") {
-    // Nothing is saved yet, so every line with content is a new line.
-    for (let i = 0; i < after.length; i++) {
-      if (after[i] !== "") marks[i] = "added"
-    }
-    return marks
-  }
-
-  // The common head and tail never need aligning; only the middle does.
-  let head = 0
-  while (head < before.length && head < after.length
-      && before[head] === after[head]) head += 1
-  let tail = 0
-  while (tail < before.length - head && tail < after.length - head
-      && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail += 1
-
-  const a = before.slice(head, before.length - tail)
-  const b = after.slice(head, after.length - tail)
-  const trace = a.length + b.length <= DIFF_MIDDLE_LIMIT
-    ? _shortestEdit(a, b, DIFF_EDIT_LIMIT) : null
-
-  if (trace === null) {
-    // Too different to align cheaply: the middle is one wholesale edit.
-    for (let i = 0; i < b.length; i++) marks[head + i] = "modified"
-    if (b.length === 0) {
-      if (head < after.length) marks[head] = "deleted"
-      else if (marks[after.length - 1] === "") marks[after.length - 1] = "deletedEnd"
-    }
-    return marks
-  }
-
-  const ops = _backtrace(trace, a.length, b.length, Math.max(0, a.length + b.length))
-  let i = 0
-  while (i < ops.length) {
-    if (ops[i].op === "equal") {
-      i += 1
-      continue
-    }
-    const inserted = []
-    let deleted = 0
-    while (i < ops.length && ops[i].op !== "equal") {
-      if (ops[i].op === "insert") inserted.push(ops[i].bi)
-      else deleted += 1
-      i += 1
-    }
-    // A saved line replaced by a new one is an edit; extra new lines are
-    // additions, and leftover saved lines are a deletion at the boundary.
-    const paired = Math.min(inserted.length, deleted)
-    for (let j = 0; j < inserted.length; j++) {
-      marks[head + inserted[j]] = j < paired ? "modified" : "added"
-    }
-    if (deleted > inserted.length) {
-      const next = i < ops.length ? ops[i].bi : b.length
-      const at = head + next
-      if (at < after.length) {
-        if (marks[at] === "") marks[at] = "deleted"
-      } else if (marks[after.length - 1] === "") {
-        marks[after.length - 1] = "deletedEnd"
-      }
-    }
-  }
-  return marks
-}
 
 export function diffRunMark(runs, line) {
   let low = 0
@@ -398,12 +254,42 @@ export function lineStartsOf(value) {
   return starts
 }
 
+// Same index over fetched parts, so a large document installs without
+// materializing the joined string first.
+export function lineStartsOfParts(parts) {
+  const starts = [0]
+  let base = 0
+  for (const part of parts) {
+    const text = textOf(part)
+    let at = -1
+    while ((at = text.indexOf("\n", at + 1)) >= 0) starts.push(base + at + 1)
+    base += text.length
+  }
+  return starts
+}
+
 export function isAscii(text) {
   return !/[^\x00-\x7F]/.test(text)
 }
 
 export function byteLength(text) {
   return isAscii(text) ? text.length : utf8BytesOf(text)
+}
+
+// UTF-8 length over parts. A surrogate pair split across a part boundary
+// counts as two lone surrogates (3+3) per part, so subtract the pair delta.
+export function byteLengthParts(parts) {
+  let bytes = 0
+  for (let i = 0; i < parts.length; i++) {
+    bytes += byteLength(parts[i])
+    if (i + 1 < parts.length) {
+      const last = parts[i].charCodeAt(parts[i].length - 1)
+      const next = parts[i + 1].charCodeAt(0)
+      if (last >= 0xD800 && last <= 0xDBFF && next >= 0xDC00 && next <= 0xDFFF)
+        bytes -= 2
+    }
+  }
+  return bytes
 }
 
 // UTF-8 length of a document that carries at least one non-ASCII character.
@@ -426,38 +312,6 @@ export function utf8BytesOf(text) {
   return bytes
 }
 
-// The line index and the byte count alone: what an editor needs on every
-// keystroke so the gutter and the caret stay true. 6 ms at 2.2 MB, against
-// 205 ms for the whole analysis (measured).
-export function scanLines(value) {
-  const text = textOf(value)
-  const starts = lineStartsOf(text)
-  let longest = 0
-  let columns = 0
-  let tabs = 0
-  let tab = text.indexOf("\t")
-  for (let i = 0; i < starts.length; i++) {
-    const end = i + 1 < starts.length ? starts[i + 1] - 1 : text.length
-    const length = end - starts[i]
-    if (length > longest) longest = length
-    // At most eight columns per tab. Keep the bound per line so tab-heavy
-    // documents do not get a scrollbar wider than their actual content.
-    let extra = 0
-    while (tab >= 0 && tab < end) {
-      extra += 7
-      tabs++
-      tab = text.indexOf("\t", tab + 1)
-    }
-    columns = Math.max(columns, length + extra)
-  }
-  return {
-    lineStarts: starts,
-    longestLine: longest,
-    columns: columns,
-    tabs: tabs,
-    bytes: byteLength(text)
-  }
-}
 
 // Words are the one part of the analysis no native shortcut beats: matching
 // /\S+/g costs 211 ms at 2.2 MB and splitting every whitespace run 78 ms,
@@ -480,18 +334,6 @@ export function countWords(value) {
   return words
 }
 
-export function analyze(value) {
-  const text = textOf(value)
-  const scan = scanLines(text)
-  return {
-    lineStarts: scan.lineStarts,
-    lineCount: scan.lineStarts.length,
-    longestLine: scan.longestLine,
-    tabs: scan.tabs,
-    words: countWords(text),
-    bytes: scan.bytes
-  }
-}
 
 export function formatBytes(value) {
   const bytes = Math.max(0, Math.floor(Number(value) || 0))
@@ -550,75 +392,3 @@ export function scrollStep(currentY, targetY, seconds, rate, minSpeed) {
   return current + step
 }
 
-// A literal needle as a global RegExp. The editor's find and Vim's search
-// both scan through this rule, so a query that looks like pattern syntax
-// matches itself in either surface. A regex is used instead of lowercasing
-// the document: lowercasing can change string length (for example `İ`), which
-// would shift every later match index away from the original text and select
-// the wrong rune.
-export function literalPattern(query, matchCase) {
-  const value = textOf(query)
-  const specials = "\\^$.*+?()[]{}|"
-  let escaped = ""
-  for (let i = 0; i < value.length; i++) {
-    if (specials.indexOf(value.charAt(i)) !== -1) escaped += "\\"
-    escaped += value.charAt(i)
-  }
-  return new RegExp(escaped, matchCase === true ? "g" : "gi")
-}
-
-export function findNext(value, needle, from, matchCase) {
-  const text = textOf(value)
-  const query = textOf(needle)
-  if (query === "") return null
-  const pattern = literalPattern(query, matchCase)
-  const start = Math.max(0, Math.min(text.length, Math.floor(Number(from) || 0)))
-  pattern.lastIndex = start
-  let match = pattern.exec(text)
-  let wrapped = false
-  if (match === null && start > 0) {
-    pattern.lastIndex = 0
-    match = pattern.exec(text)
-    wrapped = match !== null
-  }
-  return match === null ? null
-    : { start: match.index, length: match[0].length, wrapped: wrapped }
-}
-
-export function findPrevious(value, needle, from, matchCase) {
-  const text = textOf(value)
-  const query = textOf(needle)
-  if (query === "") return null
-  const pattern = literalPattern(query, matchCase)
-  const before = Math.max(0, Math.min(text.length, Math.floor(Number(from) || 0)))
-  let match = null
-  let found = null
-  while ((match = pattern.exec(text)) !== null) {
-    if (match.index >= before) break
-    found = match
-  }
-  let wrapped = false
-  if (found === null && before < text.length) {
-    pattern.lastIndex = before
-    while ((match = pattern.exec(text)) !== null) found = match
-    wrapped = found !== null
-  }
-  return found === null ? null
-    : { start: found.index, length: found[0].length, wrapped: wrapped }
-}
-
-// Every non-overlapping match, in document order. Replace-all mutates from
-// the end so an earlier replacement cannot move a later match.
-export function findAll(value, needle, matchCase, limit) {
-  const text = textOf(value)
-  const query = textOf(needle)
-  const out = []
-  if (query === "") return out
-  const pattern = literalPattern(query, matchCase)
-  const cap = Math.max(1, Math.floor(Number(limit) || FIND_LIMIT))
-  let match = null
-  while (out.length < cap && (match = pattern.exec(text)) !== null) {
-    out.push({ start: match.index, length: match[0].length, wrapped: false })
-  }
-  return out
-}

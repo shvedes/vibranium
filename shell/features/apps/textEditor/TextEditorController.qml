@@ -1,41 +1,21 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import qs.common
 
-// A URL loader keeps the window graph cold until the facade is presented.
-Item {
+// The presentation surface the facade owns. The window maps with its
+// loading label while the precompiled editor content attaches; content
+// properties are supplied at creation so its bindings start consistent.
+TextEditorSurface {
   id: root
 
-  readonly property var window: windowLoader.item
-  property bool _started: false
+  required property var app
+  readonly property var window: root.contentView
+  readonly property Window surface: root
 
-  function _start() {
-    if (TextEditorApp.visible && Ui.primaryScreen !== null) root._started = true
-  }
+  presented: root.app.visible && !root.app._unloadPending
+  contentProperties: ({ controller: root })
+  title: root.window?.title ?? "Text Editor"
 
-  Component.onCompleted: root._start()
-
-  Connections {
-    target: Ui
-    function onPrimaryScreenChanged() { root._start() }
-  }
-
-  function focusWindow() {
-    const win = root.window?.window
-    if (!win?.visible) return false
-    win.requestActivate()
-    return true
-  }
-
-  Loader {
-    id: windowLoader
-
-    asynchronous: true
-    active: root._started
-    Component.onCompleted: setSource(Qt.resolvedUrl("TextEditorWindow.qml"), { controller: root })
-    onStatusChanged: {
-      if (status === Loader.Error) Qt.callLater(TextEditorApp.windowFailed, root)
-    }
-  }
+  onCloseRequested: root.app.close()
+  onContentFailed: (message) => root.app.windowFailed(message)
 }

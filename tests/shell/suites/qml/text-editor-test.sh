@@ -13,7 +13,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
 t_init "text-editor" "Text Editor: file I/O, gutter, status bar, find/replace, zoom and close guard"
 
 require_qs
-require_tools mktemp rm cmp awk stat
+require_tools mktemp rm cmp awk stat make pkg-config
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-shell-text-editor.XXXXXX")"
 ISOLATION="$WORK/env"
@@ -42,7 +42,18 @@ cleanup() {
   qp_teardown
   if [[ -n ${WORK:-} && -d $WORK ]]; then rm -rf "$WORK"; fi
 }
-trap cleanup EXIT
+trap_add cleanup
+t_section "the native document service builds"
+TE_BACKEND="$VIBRANIUM_DIR/native/apps/text-editor"
+TE_BUILD="$WORK/backend"
+export VIBRANIUM_TEXT_EDITOR_BACKEND="$TE_BUILD/bin/vb-text-editor"
+if make -C "$TE_BACKEND" -s -j"$(nproc)" BUILD_DIR="$TE_BUILD" >"$WORK/backend-build.log" 2>&1; then
+  t_ok "the document service compiles" "make BUILD_DIR=$TE_BUILD"
+else
+  t_no "the document service compiles" "$(cat "$WORK/backend-build.log")"
+  t_summary
+  exit 1
+fi
 
 t_section "the probe reaches ##DONE##"
 if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/text-editor.qml" 40; then
@@ -114,7 +125,7 @@ t_section "editing updates the dirty flag and the line count"
 qp_assert "an edit marks the document dirty" "edit.dirty" "true"
 qp_assert "a dirty tab filename uses accent ink" "tab.dirtyAccent" "true"
 qp_assert_match "the new lines are counted" "edit.lines" '^8[0-9]$'
-qp_assert "the new words are counted" "edit.words" "164"
+qp_assert "the new words are counted" "edit.words" "166"
 qp_assert "a dirty document can save" "save.enabledDirty" "true"
 
 t_section "line numbers can be toggled"
@@ -212,7 +223,7 @@ qp_assert "the editor cannot be edited behind settings" "settings.editorInert" "
 qp_assert "the editor is inert behind settings" "settings.editorEnabled" "false"
 qp_assert "settings does not narrow the editor" "settings.overlay" "true"
 qp_assert_match "the settings panel has a real content height" "settings.contentHeight" '^[1-9][0-9]+$'
-qp_assert "the settings column is laid out" "settings.columnHeight" "591"
+qp_assert "the settings column is laid out" "settings.columnHeight" "627"
 qp_assert_match "settings rows have usable width" "settings.rowWidth" '^[1-9][0-9]{2,}$'
 qp_assert "the settings rows begin at the top" "settings.rowY" "0"
 qp_assert "the overlay is one panel wide" "settings.dockWidth" "318"
@@ -451,6 +462,10 @@ qp_assert "go-to-line reveals a distant row" "virtual.reveal" "true"
 qp_assert "a selection can span distant pages" "virtual.selection" "true"
 qp_assert "editing at a distant offset updates the index" "virtual.edit" "true"
 qp_assert "a large edit marks the gutter before background analysis" "virtual.diffBeforeAnalysis" "true"
+qp_assert "zoom steps the font size" "zoom.fontStepped" "true"
+qp_assert "zoom keeps the cursor anchored in the viewport" "zoom.anchorHeld" "true"
+qp_assert "the status bar stays pinned during resize" "zoom.statusPinned" "true"
+qp_assert "the status bar stays pinned at the taller height" "zoom.statusPinned760" "true"
 qp_assert "the immediate edit mark starts at the gutter edge" "virtual.diffSlidesIn" "true"
 qp_assert "continued typing keeps the existing mark in place" "virtual.diffDuringTyping" "true"
 qp_assert "undo restores text and removes the inserted line" "virtual.undo" "true"

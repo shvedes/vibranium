@@ -7,9 +7,12 @@ const LINES_PER_BLOCK = 512
 // it intersects.
 export class TextBuffer {
   constructor(text) {
-    this.parts = splitChunks(text)
+    // An array installs as the buffer's own chunks (fetched parts), so a
+    // large document never materializes a joined copy plus its slices.
+    this.parts = Array.isArray(text) ? (text.length > 0 ? text.slice() : [""])
+      : splitChunks(text)
     this.reindex()
-    this.cached = text
+    this.cached = Array.isArray(text) ? null : text
   }
 
   reindex() {
@@ -56,6 +59,27 @@ export class TextBuffer {
       if (this.parts[i] !== text.slice(this.starts[i], this.starts[i] + this.parts[i].length)) return false
     }
     return true
+  }
+
+  equalsParts(other) {
+    if (!Array.isArray(other)) return false
+    let mine = 0
+    let theirs = 0
+    let myAt = 0
+    let theirAt = 0
+    while (mine < this.parts.length && theirs < other.length) {
+      const myPart = this.parts[mine]
+      const theirPart = other[theirs]
+      const take = Math.min(myPart.length - myAt, theirPart.length - theirAt)
+      if (take > 0 && myPart.slice(myAt, myAt + take) !== theirPart.slice(theirAt, theirAt + take))
+        return false
+      myAt += take
+      theirAt += take
+      if (myAt >= myPart.length) { mine++; myAt = 0 }
+      if (theirAt >= theirPart.length) { theirs++; theirAt = 0 }
+    }
+    return mine >= this.parts.length && theirs >= other.length
+      && this.length === other.reduce((sum, part) => sum + part.length, 0)
   }
 }
 

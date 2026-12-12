@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import qs.common
 import "../../../common/text/FileUri.js" as FileUri
 
@@ -21,12 +20,7 @@ Singleton {
 
   readonly property string historyPath: Paths.vibraniumState === "" ? ""
     : Paths.vibraniumState + "/text-editor-history.json"
-  property string pendingHistory: ""
-  property bool _historyQueued: false
-  property bool _historyWriting: false
-  readonly property bool historyWritePending: root._historyQueued || root._historyWriting
-
-  readonly property var controller: controllerLoader.item
+  readonly property var controller: windowLoader.surface
   readonly property bool facadeReady: true
   // Read the live window through a typed property chain. Looking properties
   // up by string cannot notify QML, which leaves every status projection
@@ -45,25 +39,36 @@ Singleton {
   readonly property bool focusMode: root.documentWindow?.focusMode === true
   readonly property string wheelDebug: root.documentWindow?.wheelDebug ?? ""
 
+  // The window can be presented by setting `visible` directly, not only
+  // through show(); both paths own the same service lifetime.
+  onVisibleChanged: if (root.visible) {
+    TextEditorBackend.startSession()
+    TextEditorBackend.setHistoryPath(root.historyPath)
+  }
+
   Component.onCompleted: Registry.register(root.tag, root)
   Component.onDestruction: {
-    controllerLoader.active = false
+    TextEditorBackend.endSession()
     Registry.unregister(root.tag)
   }
 
   function show() {
     if (root.visible) return true
     root.visible = true
-    if (!root._unloadPending) controllerLoader.active = true
+    TextEditorBackend.startSession()
+    TextEditorBackend.setHistoryPath(root.historyPath)
     return true
   }
 
   function hide() {
     if (!root.visible) return
     root._unloadPending = true
-    root.visible = false
     root._pending = null
-    Qt.callLater(root._finishClose)
+    // Retire delegates while their window and binding context still exist;
+    // dropping presentation unloads the surface on the next turn.
+    root.controller?.window?.prepareForUnload()
+    root.visible = false
+    Qt.callLater(root._unloadController)
   }
 
   function present() {
@@ -114,20 +119,24 @@ Singleton {
     return request
   }
 
-  function windowFailed(controller) {
-    if (controller === root.controller && !root._unloadPending) root.hide()
-  }
-
-  function _finishClose() {
-    // Retire delegates while their window and binding context still exist.
-    root.controller?.window?.prepareForUnload()
-    Qt.callLater(root._unloadController)
+  function windowFailed(message) {
+    if (!root._unloadPending) root.hide()
   }
 
   function _unloadController() {
-    controllerLoader.active = false
+    // Presentation already dropped with _unloadPending, so the loader has
+    // released the surface; clearing the flag re-presents a reopened facade
+    // (its binding recreates the surface) or leaves it unloaded.
     root._unloadPending = false
-    if (root.visible) controllerLoader.active = true
+    if (root.visible) return
+    // The service flushes its journal and finishes in-flight writes
+    // before it exits, so stopping after unload cannot discard them.
+    root._stopBackend()
+  }
+
+  function _stopBackend() {
+    if (root.visible || TextEditorBackend.savePending) return
+    TextEditorBackend.endSession()
   }
 
   function _asPath(asked) { return FileUri.localAbsolutePath(asked) }
@@ -151,65 +160,15 @@ Singleton {
     })
   }
 
-  function queueHistory(text) {
-    root.pendingHistory = text
-    root._historyQueued = true
-    Qt.callLater(root._writeHistory)
-  }
+  property AppWindowLoader _windowLoader: AppWindowLoader {
+    id: windowLoader
 
-  function _writeHistory() {
-    if (root._historyWriting || !root._historyQueued) return
-    root._historyQueued = false
-    root._historyWriting = true
-    historyWriter.payload = root.pendingHistory
-    historyWriter.stdinEnabled = true
-    historyWriter.running = true
-  }
-
-  function _historyWriteFinished(ok) {
-    root._historyWriting = false
-    if (ok && !root._historyQueued) root.pendingHistory = ""
-    if (!ok) {
-      console.warn("Text Editor could not write its undo history")
-      root.documentWindow?.notify("Could not save undo history")
+    presented: root.visible && !root._unloadPending
+    contentSource: Qt.resolvedUrl("TextEditorWindow.qml")
+    surfaceComponent: TextEditorController {
+      app: root
+      contentComponent: windowLoader.contentComponent
     }
-    if (root._historyQueued) Qt.callLater(root._writeHistory)
-  }
-
-  function _checkHistoryWriter() {
-    if (root._historyWriting && !historyWriter.running) root._historyWriteFinished(false)
-  }
-
-  // The facade owns the writer so it can finish a checkpoint after the
-  // window closes. Queued checkpoints coalesce while a write is in flight.
-  Process {
-    id: historyWriter
-    command: ["node", Quickshell.shellDir + "/features/apps/textEditor/TextEditorWriteHistory.mjs",
-      root.historyPath]
-    property string payload: ""
-
-    onStarted: {
-      historyWriter.write(historyWriter.payload)
-      historyWriter.payload = ""
-      historyWriter.stdinEnabled = false
-    }
-    onExited: exitCode => root._historyWriteFinished(exitCode === 0)
-    onRunningChanged: if (!running) Qt.callLater(root._checkHistoryWriter)
-  }
-
-  Loader {
-    id: controllerLoader
-
-    active: false
-    asynchronous: true
-    source: Qt.resolvedUrl("TextEditorController.qml")
-
-    onStatusChanged: {
-      if (status === Loader.Error) Qt.callLater(root._checkControllerError)
-    }
-  }
-
-  function _checkControllerError() {
-    if (controllerLoader.status === Loader.Error && !root._unloadPending) root.hide()
+    onLoadFailed: (message) => root.windowFailed(message)
   }
 }

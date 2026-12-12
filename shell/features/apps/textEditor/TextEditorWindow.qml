@@ -7,31 +7,36 @@ import qs.common
 import qs.features.pickers.filePicker
 import "../../../common/text/FileUri.js" as FileUri
 import "TextEditorModel.mjs" as Model
-import "TextEditorHistory.mjs" as History
-import "TextEditorVim.js" as Vim
 
 // A plain-text editor window. Like Paint and Canvas, the root is a holder
 // rather than the window itself: a Window declared inside a QQuickItem is a
 // rendered surface inside that item instead of a native toplevel, so the
-// window is a property of this QtObject and the controller loads it.
+// window is a property of this QtObject and the controller's surface hosts it.
 QtObject {
   id: root
 
-  property Window window: nativeWindow
+  readonly property Window window: root.controller?.surface ?? root._standaloneWindow
+  property Window _standaloneWindow: null
   property var controller: null
   property bool _presented: false
 
   // Document
   property string currentPath: ""
   property string savedText: ""
+  // Saved snapshot as fetched parts for large documents installed without
+  // a joined string; null whenever savedText carries the snapshot.
+  property var _savedParts: null
   onSavedTextChanged: root._refreshDiff()
   property bool dirty: false
   property bool _loading: false
   property bool _closing: false
+  property bool _closeAfterSave: false
+  property bool _replacePending: false
+  property int _replaceCount: 0
   property bool _useVirtualEditor: false
-  property int _searchRevision: 0
   readonly property var editor: root._useVirtualEditor ? virtualInput : nativeInput
   property string _readingPath: ""
+  property string _readingDocId: ""
   property var _openQueue: []
   signal fileOpened(string path)
 
@@ -127,14 +132,19 @@ QtObject {
   property string replaceQuery: ""
   property string gotoQuery: ""
 
-  // Vim
-  property var vimState: Vim.initial("", 0)
+  // Vim state is a projection of the service's per-document engine state,
+  // replaced wholesale on every reply. The service owns the grammar; this
+  // object only carries what the chrome renders.
+  property var vimState: root._initialVimProjection()
   property bool _vimApplying: false
-  property var _undoStack: []
-  property var _redoStack: []
+  property int _undoDepth: 0
+  property int _redoDepth: 0
+  // The frontend cursor moved outside Vim (mouse, find, tab load): the next
+  // Vim command carries it so the engine starts from the visible caret.
+  property bool _vimCursorDirty: false
   readonly property bool vimActive: root.vimEnabled
     && !root.closePromptOpen && !root.externalPickerOpen
-    && !root.vimPromptOpen
+    && !root.vimPromptOpen && !root.conflictOpen
   readonly property bool vimCursorBlock: root.vimEnabled
     && root.vimState.mode !== "insert"
   readonly property bool vimVisualMode: root.vimEnabled
@@ -233,18 +243,65 @@ QtObject {
   property bool _largeDocument: false
   property bool _statsStale: false
   property int _analysisRevision: 0
-  readonly property bool _analysisBusy: analysisProcess.running
+  // True while the native engine is computing words and change marks. The
+  // service answers in request order, so one in-flight analysis is enough.
+  property bool _nativeAnalysisBusy: false
+  readonly property bool _analysisBusy: root._nativeAnalysisBusy
   property var _largeDiffRuns: []
+  // The large-document search cache. A query change refreshes it in one
+  // native round trip; the readouts below stay synchronous by reading it.
+  property string _largeSearchKey: ""
+  property string _largeSearchPendingKey: ""
+  property var _largeSearchMatches: []
+  // Tab ids whose document the native service has fully received. A document
+  // is seeded once, then kept current by splices.
   property var _pendingDiffRuns: null
   property var _largeDiffSlides: ({})
-  readonly property int historyCharsInMemory: 16000000
   property int _historyCursor: 0
   property int _keyEditCursor: -1
-  property double _historyAt: 0
-  property bool _insertHistoryOpen: false
-  property bool _historyChanged: false
-  property var _historyFiles: null
   readonly property string _historyPath: TextEditorApp.historyPath
+  // The ordered mutation pipeline. Exactly one backend mutation is in
+  // flight at a time; later intentions wait here in capture order, so
+  // every reply's seq is the last acknowledged revision and the next
+  // edit's baseSeq is unambiguous. Rendering never waits: plain typing
+  // is applied to the projection locally and only its send queues.
+  readonly property bool _mutationPending: root._pipeline.pending
+  property int _docSeq: 0
+  readonly property int _backendGen: root._pipeline.generation
+  property int _analysisGen: -1
+
+  // Dispatch and generation fencing live in the pipeline; applying
+  // results stays here where the editor and tabs are.
+  property TextEditorPipeline _pipeline: TextEditorPipeline {
+    docId: root.activeTabId
+    seq: root._docSeq
+    ready: TextEditorBackend.ready
+  }
+
+  property Connections pipelineLink: Connections {
+    target: root._pipeline
+    function onSettled(entry, result) { root._mutationDone(entry, result) }
+    function onFailed(entry) { root._mutationFailed(entry) }
+    function onDropped(entry) {
+      if (entry.kind === "replaceAll") root._replacePending = false
+    }
+  }
+  property bool _loadPending: false
+  property int _limitPending: 0
+  readonly property bool _journalPending: TextEditorBackend.journalPending
+  property bool autoSave: false
+  // External-modification conflict popup state (backend-owned decision).
+  property bool conflictOpen: false
+  property string _conflictDocId: ""
+  property string _conflictPath: ""
+  property bool _conflictDirty: false
+  property bool _activeConflict: false
+  property bool _conflictSaveAsPending: false
+  // Zoom anchoring: viewport-relative cursor offsets captured before a
+  // font change, reapplied on the layout-revision edge that follows it.
+  property real _zoomAnchorY: -1
+  property real _zoomAnchorX: -1
+  property bool _zoomAnchorPending: false
 
   property var _lineStarts: [0]
   property string _indexedText: ""
@@ -280,8 +337,8 @@ QtObject {
   // Flickable, so scrolling never repaints a viewport-sized canvas.
   property var _tabDots: []
   property int _tabDotFirst: -1
-  readonly property bool canUndo: root._undoStack.length > 0
-  readonly property bool canRedo: root._redoStack.length > 0
+  readonly property bool canUndo: root._undoDepth > 0
+  readonly property bool canRedo: root._redoDepth > 0
   // Save writes an existing file. An untitled buffer has nothing to write
   // over, so the toolbar leaves only Save As live for it.
   readonly property bool canSave: root.dirty && root.currentPath !== ""
@@ -289,7 +346,7 @@ QtObject {
   property int _pickerId: 0
   readonly property bool externalPickerOpen: root._pickerId !== 0
   readonly property bool modalOpen: root.closePromptOpen
-    || root.externalPickerOpen || root.vimPromptOpen
+    || root.externalPickerOpen || root.vimPromptOpen || root.conflictOpen
   readonly property bool shortcutsEnabled: TextEditorApp.visible && !root.modalOpen
   readonly property string title: root.currentPath === ""
     ? "Text Editor - Untitled" : "Text Editor - " + Model.titleForPath(root.currentPath)
@@ -402,6 +459,7 @@ QtObject {
   ]
 
   Component.onCompleted: {
+    if (root.controller === null) root._standaloneWindow = standalone.createObject(root)
     root.availableFonts = Qt.fontFamilies()
     root._initTabs()
     root._loadPreferences()
@@ -419,23 +477,31 @@ QtObject {
   onEditorFontChanged: root._scheduleLayoutMeasure()
   onWordWrapChanged: root._scheduleLayoutMeasure()
   on_LineStartsChanged: root._scheduleLayoutMeasure()
-  on_LayoutRevisionChanged: root._repaintScrolling()
+  on_LayoutRevisionChanged: {
+    root._applyZoomAnchor()
+    root._repaintScrolling()
+  }
   // The width animation has no completion signal of its own, so the target
   // change is the edge that starts a slide and arms its settle timer.
   onGutterWidthChanged: root._beginGutterSlide()
   onFontFilterChanged: root.fontHighlight = 0
   onDirtyChanged: {
-    if (root._loading || root.activeTabIndex < 0) return
-    const next = root.tabs.slice()
-    const tab = next[root.activeTabIndex]
-    next[root.activeTabIndex] = Object.assign({}, tab, { dirty: root.dirty })
-    root.tabs = next
+    if (!root._loading && root.activeTabIndex >= 0) {
+      const next = root.tabs.slice()
+      const tab = next[root.activeTabIndex]
+      next[root.activeTabIndex] = Object.assign({}, tab, { dirty: root.dirty })
+      root.tabs = next
+    }
   }
   onCurrentPathChanged: {
     root._syncActiveTab()
     root._refreshDiff()
   }
-  onVimSearchQueryChanged: vimSearchOverlay.requestPaint()
+  onVimSearchQueryChanged: {
+    vimSearchOverlay.requestPaint()
+    root._refreshLargeSearch()
+  }
+  onFindQueryChanged: root._refreshLargeSearch()
   // Canvas paints are imperative: a palette swap reaches them only through
   // an explicit repaint, unlike every colour binding in the tree.
   readonly property var themePalette: Theme.colors
@@ -469,6 +535,52 @@ QtObject {
     }
   }
 
+  // A service that finishes (or restarts) its handshake receives every
+  // tab's projection again plus the session settings that live with it.
+  // The backend lost its documents when it stopped; the projections are
+  // the recovery source, and the journal on disk restores histories.
+  property Connections backendLink: Connections {
+    target: TextEditorBackend
+    function onReadyChanged() {
+      if (!TextEditorBackend.ready || root._closing) return
+      // Queued intentions were captured into the projections the reseed
+      // below uploads, so the pipeline restarts empty against them. The
+      // in-flight entry (if any) already failed through the transport.
+      root._pipeline.resetGeneration()
+      TextEditorBackend.setHistoryPath(root._historyPath)
+      TextEditorBackend.setAutoSave(root.autoSave)
+      TextEditorBackend.setUndoLimit(root.undoLimit, null, null)
+      for (let i = 0; i < root.tabs.length; i++) {
+        const tab = root.tabs[i]
+        const activeParts = tab.id === root.activeTabId && root._savedParts !== null
+          && root._useVirtualEditor
+        const live = tab.id === root.activeTabId
+          ? (activeParts ? virtualInput.documentParts() : root._documentText())
+          : (tab.textParts ?? tab.text)
+        const saved = tab.id === root.activeTabId
+          ? (activeParts ? root._savedParts : root.savedText)
+          : (tab.savedParts ?? tab.savedText)
+        root._loadPending = true
+        TextEditorBackend.loadDoc(tab.id, live, saved, tab.path,
+          result => {
+            root._applyMeta(tab.id, result)
+            root._loadPending = false
+            if (tab.id === root.activeTabId) root._refreshDocumentStats()
+          }, () => { root._loadPending = false })
+        if (tab.id === root.activeTabId && root.vimEnabled)
+          root._sendVimSetEnabled(true, editor.cursorPosition)
+      }
+      root._readNextFile()
+    }
+    function onConflict(payload) {
+      root._onBackendConflict(payload)
+    }
+    function onSaveError(payload) {
+      if (root._closing || payload.doc !== root.activeTabId) return
+      root.notify("Auto Save failed: " + String(payload.message || "could not write the file"))
+    }
+  }
+
   function _cancelPicker() {
     if (root._pickerId !== 0 && FilePicker.pendingId() === root._pickerId) FilePicker.dismiss()
     root._pickerId = 0
@@ -476,10 +588,7 @@ QtObject {
   }
 
   onVimEnabledChanged: {
-    if (!root.vimEnabled) {
-      root._followingCursorScroll = false
-      root._exitVimInsert()
-    }
+    if (!root.vimEnabled) root._followingCursorScroll = false
   }
 
   // ---------------------------------------------------------------- lifecycle
@@ -490,9 +599,11 @@ QtObject {
 
   function prepareForUnload() {
     root._closing = true
+    root._reportPosition()
+    root._pipeline.clearQueue()
     root._invalidateDocumentAnalysis()
     editorLayoutClock.stop()
-    analysisProcess.running = false
+    root._nativeAnalysisBusy = false
   }
 
   // TextEdit's built-in blink is tied to its own cursor painting, which the
@@ -539,7 +650,6 @@ QtObject {
   function _makeTab(value, path) {
     const text = Model.normalize(value)
     const target = String(path || "")
-    const history = root._readUndoHistory(target, text)
     return {
       id: "tab-" + (++root._tabSeq),
       path: target,
@@ -549,9 +659,11 @@ QtObject {
       cursor: 0,
       scrollX: 0,
       scrollY: 0,
-      vimState: Vim.initial(text, 0),
-      undo: history.undo,
-      redo: history.redo
+      seq: 0,
+      undoDepth: 0,
+      redoDepth: 0,
+      conflict: false,
+      needsResync: false
     }
   }
 
@@ -560,6 +672,9 @@ QtObject {
     const tab = root._makeTab(root._documentText(), root.currentPath)
     root.tabs = [tab]
     root.activeTabId = tab.id
+    if (TextEditorBackend.ready)
+      TextEditorBackend.createDoc(tab.id, tab.path,
+        result => root._applyMeta(tab.id, result))
   }
 
   function _activeTab() {
@@ -577,18 +692,24 @@ QtObject {
     // Build the new record rather than writing fields into the object the
     // strip already holds. An in-place write leaves delegates reading a
     // half-updated record, and QML cannot notify them of a field write.
+    const partsMode = root._savedParts !== null && root._useVirtualEditor
+      && editor !== null && editor === virtualInput
     const updated = Object.assign({}, tab, {
       path: root.currentPath,
-      text: editor === null ? tab.text : root._documentText(),
-      savedText: root.savedText,
+      text: partsMode ? "" : (editor === null ? tab.text : root._documentText()),
+      textParts: partsMode ? virtualInput.documentParts() : null,
+      textLength: partsMode ? virtualInput.length : 0,
+      savedText: partsMode ? "" : root.savedText,
+      savedParts: partsMode ? root._savedParts : null,
       dirty: root.dirty,
       cursor: editor === null ? 0 : editor.cursorPosition,
       scrollX: view.contentX,
       scrollY: view.contentY,
-      vimState: root.vimState,
-      undo: root._undoStack,
-      redo: root._redoStack,
-      historyChanged: root._historyChanged
+      seq: root._docSeq,
+      undoDepth: root._undoDepth,
+      redoDepth: root._redoDepth,
+      conflict: root._activeConflict,
+      needsResync: tab.needsResync === true
     })
     const next = root.tabs.slice()
     next[index] = updated
@@ -598,7 +719,20 @@ QtObject {
   function _stashActiveTab() {
     if (root.tabs.length === 0) return
     if (root.activeTabId === "") return
-    root._persistUndoNow()
+    // A mutation still in flight (or queued) belongs to the tab being
+    // left: its reply will land against a projection that is no longer
+    // installed here, so the tab resyncs from the backend on return.
+    if (root._mutationPending) {
+      const index = root.activeTabIndex
+      if (index >= 0) {
+        const next = root.tabs.slice()
+        next[index] = Object.assign({}, next[index], { needsResync: true })
+        root.tabs = next
+      }
+      root._pipeline.clearQueue()
+    }
+    if (!root.dirty) TextEditorBackend.flushHistory(root.activeTabId)
+    root._reportPosition()
     root._syncActiveTab()
   }
 
@@ -606,30 +740,25 @@ QtObject {
     if (tab === null || tab === undefined) return
     root._loading = true
     root._cursorGlide = false
-    root._installDocument(tab.text)
+    const hasParts = Array.isArray(tab.textParts)
+    const tabLength = hasParts ? (Number(tab.textLength) || 0) : tab.text.length
+    if (hasParts) root._installDocumentParts(tab.textParts, tabLength)
+    else root._installDocument(tab.text)
     root.currentPath = tab.path
-    root.savedText = tab.savedText
+    root.savedText = hasParts ? "" : tab.savedText
+    root._savedParts = hasParts ? (tab.savedParts ?? null) : null
     root.dirty = tab.dirty === true
+    root._docSeq = Number(tab.seq) || 0
+    root._undoDepth = Number(tab.undoDepth) || 0
+    root._redoDepth = Number(tab.redoDepth) || 0
+    root._activeConflict = tab.conflict === true
+    root.vimState = root._initialVimProjection()
+    root._vimCursorDirty = true
     const limit = root._undoHistoryLimit()
-    const undo = tab.undo || []
-    const redo = tab.redo || []
-    root._undoStack = undo.slice(-limit)
-    root._redoStack = redo.slice(-limit)
-    root._historyChanged = tab.historyChanged === true || undo.length > limit || redo.length > limit
-    root._breakHistoryGroup()
-    const cursor = Math.max(0, Math.min(tab.text.length, Number(tab.cursor) || 0))
-    const savedVim = tab.vimState || Vim.initial(tab.text, cursor)
-    root.vimState = Object.assign({}, savedVim, { text: tab.text, cursor: cursor })
-    // Visual and command modes are transient interactions with one document;
-    // loading another tab must not leave a selection or command line pointing
-    // at text the user is no longer looking at.
-    if (root.vimState.mode === "visual" || root.vimState.mode === "visualLine"
-        || root.vimState.mode === "command") {
-      root.vimState = Object.assign({}, root.vimState, {
-        mode: "normal", anchor: cursor, count: "", operator: "",
-        pending: "", command: "", commandCursor: 0, message: ""
-      })
-    }
+    if (root._undoDepth > limit) root._undoDepth = limit
+    if (root._redoDepth > limit) root._redoDepth = limit
+    const cursor = Math.max(0, Math.min(tabLength, Number(tab.cursor) || 0))
+    root._loading = false
     editor.cursorPosition = cursor
     root._historyCursor = cursor
     editor.deselect()
@@ -637,12 +766,17 @@ QtObject {
     scrollAnimation.stop()
     view.contentY = Math.max(0, Number(tab.scrollY) || 0)
     root._scrollTarget = view.contentY
-    // A tab restored from disk already carries its persisted history. An
-    // in-session tab keeps its live stacks above.
     root._cursorGlide = true
-    root._loading = false
-    root._refreshDocumentAnalysis(tab.text)
+    root._refreshDocumentAnalysis(hasParts ? "" : tab.text)
     root._repaintDecorations()
+    if (tab.needsResync === true) {
+      root._resyncDoc(tab.id, "adopt")
+    } else if (TextEditorBackend.ready) {
+      TextEditorBackend.vimGet(tab.id, cursor, true, result => {
+        if (tab.id === root.activeTabId && result.vim) root.vimState = result.vim
+      })
+    }
+    if (tab.conflict === true) root._showConflictPopup(tab.id)
     Qt.callLater(root._revealCursor)
     Qt.callLater(root._focusEditor)
   }
@@ -674,6 +808,9 @@ QtObject {
     const list = root.tabs.slice()
     list.push(tab)
     root.tabs = list
+    if (TextEditorBackend.ready)
+      TextEditorBackend.createDoc(tab.id, tab.path,
+        result => root._applyMeta(tab.id, result))
     if (activate !== false) root._activateTab(list.length - 1)
     return tab
   }
@@ -702,7 +839,8 @@ QtObject {
     const index = root.tabs.findIndex(function(tab) { return tab.id === id })
     if (index < 0) return false
     const active = id === root.activeTabId
-    if (active) root._persistUndoNow()
+    if (active) root._reportPosition()
+    TextEditorBackend.dropDoc(id)
     const list = root.tabs.slice()
     list.splice(index, 1)
     root.tabs = list
@@ -767,20 +905,21 @@ QtObject {
   }
 
   function _setText(value, path) {
-    root._persistUndoNow()
+    if (root.activeTabId !== "" && !root.dirty)
+      TextEditorBackend.flushHistory(root.activeTabId)
     const text = Model.normalize(value)
     root._loading = true
     root._cursorGlide = false
     root._installDocument(text)
     root.currentPath = String(path || "")
     root.savedText = text
+    root._savedParts = null
     root.dirty = false
-    root.vimState = Vim.initial(text, 0)
-    const history = root._readUndoHistory(root.currentPath, text)
-    root._undoStack = history.undo
-    root._redoStack = history.redo
-    root._historyChanged = false
-    root._breakHistoryGroup()
+    root.vimState = root._initialVimProjection()
+    root._undoDepth = 0
+    root._redoDepth = 0
+    root._docSeq = 0
+    root._activeConflict = false
     editor.cursorPosition = 0
     root._historyCursor = 0
     editor.deselect()
@@ -791,6 +930,18 @@ QtObject {
     root._loading = false
     root._cursorGlide = true
     root._syncActiveTab()
+    if (TextEditorBackend.ready && root.activeTabId !== "") {
+      root._loadPending = true
+      const doc = root.activeTabId
+      TextEditorBackend.loadDoc(doc, text, text, root.currentPath,
+        result => {
+          root._loadPending = false
+          root._applyMeta(doc, result)
+        }, () => { root._loadPending = false })
+      // Enqueued behind the blob requests just sent, so the service
+      // applies it after the load has landed -- never after later keys.
+      if (root.vimEnabled) root._sendVimSetEnabled(true, 0)
+    }
     root._refreshDocumentAnalysis(text)
     root._repaintDecorations()
     Qt.callLater(root._revealCursor)
@@ -812,32 +963,97 @@ QtObject {
 
   function _readNextFile() {
     if (root._closing || root._readingPath !== "" || root._openQueue.length === 0) return
-    root._readingPath = root._openQueue[0]
-    root._openQueue = root._openQueue.slice(1)
-    readView.path = root._readingPath
-  }
-
-  function _finishFileRead(ok) {
-    const path = root._readingPath
-    if (path === "" || root._closing || !TextEditorApp.visible) return
-    const text = ok ? readView.text() : ""
-    root._readingPath = ""
-    readView.path = ""
-    if (ok) root._showLoadedFile(path, text)
-    else root.notify("Could not read " + Model.titleForPath(path))
-    Qt.callLater(root._readNextFile)
-  }
-
-  function _showLoadedFile(path, text) {
-    // A document arriving from outside closes the transient surfaces: a find
-    // query or an open menu belongs to the document the user just left.
-    root._closeChrome()
+    if (!TextEditorBackend.ready) return
+    const path = root._openQueue[0]
     const active = root._activeTab()
-    if (root.tabs.length === 1 && active !== null && active.path === ""
-        && active.text === "" && active.dirty !== true) {
-      root._setText(text, path)
+    const reuse = root.tabs.length === 1 && active !== null && active.path === ""
+      && active.text === "" && active.dirty !== true
+    const docId = reuse ? root.activeTabId : "tab-" + (++root._tabSeq)
+    root._readingPath = path
+    root._readingDocId = docId
+    root._openQueue = root._openQueue.slice(1)
+    root._loadPending = true
+    TextEditorBackend.openDoc(docId, path, meta => {
+      root._fetchDocParts(docId, (parts, fetched) => {
+        root._loadPending = false
+        if (root._closing || root._readingPath !== path) return
+        root._readingPath = ""
+        const total = Number(fetched.length) || 0
+        if (total > root.largeDocumentChars)
+          root._finishBackendOpenParts(docId, path, parts, total, meta, reuse)
+        else {
+          const text = parts.join("")
+          parts.length = 0
+          root._finishBackendOpen(docId, path, text, meta, reuse)
+        }
+        Qt.callLater(root._readNextFile)
+      })
+    }, () => {
+      root._loadPending = false
+      root._readingPath = ""
+      if (!root._closing) root.notify("Could not read " + Model.titleForPath(path))
+      Qt.callLater(root._readNextFile)
+    })
+  }
+
+  // The backend read the file; `text` is its fetched projection and `meta`
+  // its authoritative state (including any restored cursor position).
+  function _finishBackendOpen(docId, path, text, meta, reuse) {
+    root._closeChrome()
+    if (reuse) {
+      root._installBackendText(docId, text, path, meta, true)
     } else {
-      root._addTab(text, path, true)
+      const tab = root._makeTab(text, path)
+      tab.id = docId
+      tab.seq = meta.seq
+      tab.undoDepth = meta.undoDepth
+      tab.redoDepth = meta.redoDepth
+      const list = root.tabs.slice()
+      list.push(tab)
+      root.tabs = list
+      root._activateTab(list.length - 1)
+      // A remembered cursor position arrives with the open meta; the tab
+      // record starts at 0, so apply it over the fresh activation.
+      if (typeof meta.cursor === "number" && meta.cursor > 0) {
+        editor.cursorPosition = Math.min(text.length, meta.cursor)
+        root._historyCursor = editor.cursorPosition
+        root._vimCursorDirty = true
+        root._syncActiveTab()
+        Qt.callLater(root._revealCursor)
+      }
+    }
+    root._fadeInContent()
+    root.notify("Opened " + Model.titleForPath(path))
+    root.fileOpened(path)
+  }
+
+  // Parts twin of _finishBackendOpen for a large file: the tab record
+  // carries the fetched parts until a save or a string-path install
+  // converts it back to the joined representation.
+  function _finishBackendOpenParts(docId, path, parts, total, meta, reuse) {
+    root._closeChrome()
+    if (reuse) {
+      root._installBackendParts(docId, parts, total, path, meta, true)
+    } else {
+      const tab = root._makeTab("", path)
+      tab.id = docId
+      tab.seq = meta.seq
+      tab.undoDepth = meta.undoDepth
+      tab.redoDepth = meta.redoDepth
+      tab.textParts = parts
+      tab.textLength = total
+      tab.savedParts = parts.slice()
+      const list = root.tabs.slice()
+      list.push(tab)
+      root.tabs = list
+      root._activateTab(list.length - 1)
+      if (typeof meta.cursor === "number" && meta.cursor > 0) {
+        editor.cursorPosition = Math.min(total, meta.cursor)
+        root._historyCursor = editor.cursorPosition
+        root._vimCursorDirty = true
+        root._syncActiveTab()
+        Qt.callLater(root._revealCursor)
+      }
     }
     root._fadeInContent()
     root.notify("Opened " + Model.titleForPath(path))
@@ -856,25 +1072,87 @@ QtObject {
   }
 
   function saveTo(path) {
-    root._persistUndoNow()
+    if (root.activeTabId !== "" && !root.dirty)
+      TextEditorBackend.flushHistory(root.activeTabId)
     const target = String(path === undefined || path === null ? "" : path)
     if (target === "") return false
     const text = root._documentText()
+    const doc = root.activeTabId
+    const sourcePath = root.currentPath
+    if (TextEditorBackend.available && !TextEditorBackend.failed) {
+      const started = TextEditorBackend.saveDoc(doc, target, false,
+        function(result) { root._finishSave(doc, target, text, false, sourcePath, result) },
+        function(error) {
+          if (error && error.code === "external-modification") {
+            // The conflict popup arrives from the backend event; the
+            // document stays dirty and nothing was written.
+            return
+          }
+          if (error && error.code === "unsupported-encoding") {
+            root.notify("This file is not valid UTF-8 text; saving it here would change its encoding. Use Save As for a UTF-8 copy.")
+            return
+          }
+          root._saveFallback(doc, target, text, sourcePath)
+        })
+      if (!started) return root._saveFallback(doc, target, text, sourcePath)
+      return true
+    }
+    return root._saveFallback(doc, target, text, sourcePath)
+  }
+
+  function _saveFallback(doc, target, text, sourcePath) {
     if (!root._writeText(target, text)) {
       root.notify("Could not write " + Model.titleForPath(target))
       return false
     }
+    root._finishSave(doc, target, text, true, sourcePath, null)
+    return true
+  }
+
+  function _finishSave(doc, target, text, fallback, sourcePath, result) {
+    if (root._closing) return false
+    const stillCurrent = doc === root.activeTabId && root.currentPath === sourcePath
+    // The fallback wrote through FileView behind the service's back; tell
+    // the service which text is saved so its snapshot and dirty state
+    // stay authoritative once it answers again.
+    if (fallback && TextEditorBackend.ready)
+      TextEditorBackend.seedSaved(doc, text, r => root._applyMeta(doc, r))
+    if (!stillCurrent) {
+      const index = root.tabs.findIndex(function(tab) {
+        return tab.id === doc && tab.path === sourcePath
+      })
+      if (index >= 0) {
+        const tab = root.tabs[index]
+        const updated = Object.assign({}, tab, {
+          path: target,
+          text: text,
+          textParts: null,
+          textLength: 0,
+          savedText: text,
+          savedParts: null,
+          dirty: result ? result.dirty === true
+            : (Array.isArray(tab.textParts) ? Number(tab.textLength) !== text.length
+              : String(tab.text ?? "") !== text)
+        })
+        const next = root.tabs.slice()
+        next[index] = updated
+        root.tabs = next
+      }
+      return true
+    }
     root._loading = true
     root.currentPath = target
     root.savedText = text
-    root.dirty = false
+    root._savedParts = null
+    root.dirty = result ? result.dirty === true : root._isDocumentDirty()
     root._loading = false
+    if (result) root._applyMeta(doc, result)
     root._refreshDiff()
-    root._breakHistoryGroup()
-    root._historyChanged = true
-    root._persistUndoNow()
+    if (!root.dirty) TextEditorBackend.flushHistory(doc)
     root._syncActiveTab()
     root.notify("Saved " + Model.titleForPath(target))
+    const closeAfter = root._closeAfterSave
+    root._closeAfterSave = false
     if (root.closePromptOpen) {
       const action = root.pendingAction
       const tabId = root.pendingTabId
@@ -901,6 +1179,7 @@ QtObject {
       }
     }
     root._focusEditor()
+    if (closeAfter) root.requestClose()
     return true
   }
 
@@ -947,7 +1226,14 @@ QtObject {
 
   function openSavePicker() {
     return root._startPicker("Save Text File", root._textFilters(), root._defaultSavePath(), true,
-      function(chosen) { root.saveTo(chosen) })
+      function(chosen) {
+        if (root._conflictSaveAsPending) {
+          root._conflictSaveAsPending = false
+          root._conflictAction("saveAs", chosen)
+        } else {
+          root.saveTo(chosen)
+        }
+      })
   }
 
   function _writeText(path, text) {
@@ -984,14 +1270,12 @@ QtObject {
       return false
     }
     const from = editor.selectedText.length > 0 ? editor.selectionEnd : editor.cursorPosition
-    const match = Model.findNext(root._documentText(), root.findQuery, from, false)
-    if (match === null) {
-      root.notify("No matches for \"" + root.findQuery + "\"")
+    const cached = root._largeMatch(from, false)
+    if (cached === undefined) {
+      root._refreshLargeSearch()
       return false
     }
-    editor.select(match.start, match.start + match.length)
-    Qt.callLater(root._revealCursor)
-    return true
+    return root._selectMatch(cached)
   }
 
   function findPrevious() {
@@ -1000,7 +1284,15 @@ QtObject {
       return false
     }
     const from = editor.selectedText.length > 0 ? editor.selectionStart : editor.cursorPosition
-    const match = Model.findPrevious(root._documentText(), root.findQuery, from, false)
+    const cached = root._largeMatch(from, true)
+    if (cached === undefined) {
+      root._refreshLargeSearch()
+      return false
+    }
+    return root._selectMatch(cached)
+  }
+
+  function _selectMatch(match) {
     if (match === null) {
       root.notify("No matches for \"" + root.findQuery + "\"")
       return false
@@ -1012,9 +1304,15 @@ QtObject {
 
   function _selectionMatches() {
     if (editor.selectedText === "" || root.findQuery === "") return false
-    const match = Model.findNext(editor.selectedText, root.findQuery, 0, false)
-    return match !== null && match.start === 0
-      && match.length === editor.selectedText.length
+    // Read the service's match list instead of rescanning the selection on the
+    // UI thread. A miss falls through to findNext, which refreshes the cache.
+    const start = editor.selectionStart
+    const length = editor.selectedText.length
+    const list = root._searchMatches(root.findQuery, false)
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].start === start && list[i].length === length) return true
+    }
+    return false
   }
 
   function replaceOne() {
@@ -1027,52 +1325,20 @@ QtObject {
     return true
   }
 
+  // Replace-all is one backend transaction. The scan and the apply share
+  // the service's revision discipline: if the document changed since the
+  // snapshot, the reply comes back stale and nothing is replaced.
   function replaceAll() {
-    if (root.findQuery === "") return 0
-    const text = root._documentText()
-    const matches = Model.findAll(text, root.findQuery, false)
-    if (matches.length === 0) {
-      root.notify("No matches for \"" + root.findQuery + "\"")
-      return 0
-    }
-    const before = editor.cursorPosition
+    if (root.findQuery === "" || root._replacePending) return false
     const replacement = root.replaceQuery.replace(/\r\n?/g, "\n")
-    const edits = []
-    const start = matches[0].start
-    const parts = []
-    let end = start
-    for (const match of matches) {
-      parts.push(text.slice(end, match.start), replacement)
-      end = match.start + match.length
-    }
-    const joined = parts.join("")
-    if (joined !== text.slice(start, end)) {
-      root._loading = true
-      try {
-        root._spliceEditor(start, end, joined)
-      } finally {
-        root._loading = false
-      }
-      const actual = editor.getText(start, start + joined.length)
-      if (actual === joined) {
-        for (let i = matches.length - 1; i >= 0; i--) {
-          const match = matches[i]
-          const removed = text.slice(match.start, match.start + match.length)
-          if (removed !== replacement) edits.push([match.start, removed, replacement])
-        }
-      } else {
-        const after = root._documentText()
-        const range = Model.changedRange(text, after)
-        if (range) edits.push([range.start, text.slice(range.start, range.oldEnd),
-          after.slice(range.start, range.newEnd)])
-      }
-      root._recordHistory(edits, before, editor.cursorPosition, true)
-    }
-    root._commitDocument()
-    root._syncActiveTab()
-    root._repaintDecorations()
-    root.notify(matches.length + (matches.length === 1 ? " replacement" : " replacements"))
-    return matches.length
+    root._replacePending = true
+    root._replaceCount = 0
+    root._enqueueMutation({
+      kind: "replaceAll", doc: root.activeTabId,
+      query: root.findQuery, replacement: replacement,
+      cursor: editor.cursorPosition
+    })
+    return true
   }
 
   function goToLine() {
@@ -1184,79 +1450,16 @@ QtObject {
     const next = Math.max(1, Math.min(500, Math.round(Number(value) || 50)))
     if (next === root.undoLimit) return
     root.undoLimit = next
-    if (root._undoStack.length > next) root._undoStack = root._undoStack.slice(-next)
-    if (root._redoStack.length > next) root._redoStack = root._redoStack.slice(-next)
     root._persistPreferences()
-    root._historyChanged = true
-    root._breakHistoryGroup()
+    root._limitPending++
+    TextEditorBackend.setUndoLimit(next, root.activeTabId, result => {
+      root._limitPending--
+      root._applyMeta(result.doc || root.activeTabId, result)
+    })
   }
 
   function _undoHistoryLimit() {
     return Math.max(1, Math.min(500, Number(root.undoLimit) || 50))
-  }
-
-  function _loadHistoryFiles() {
-    if (root._historyFiles !== null) return
-    root._historyFiles = []
-    if (root._historyPath === "") return
-    let text = TextEditorApp.pendingHistory
-    if (text === "") {
-      historyReader.path = root._historyPath
-      const ok = historyReader.waitForJob()
-      if (ok) text = historyReader.text()
-      historyReader.path = ""
-      if (!ok || Model.byteLength(text) > History.diskLimit) return
-    }
-    try {
-      const journal = JSON.parse(text)
-      if (journal.version === History.version && Array.isArray(journal.files)) {
-        root._historyFiles = journal.files.filter(row => Array.isArray(row)
-          && row.length === 4 && typeof row[0] === "string" && typeof row[1] === "string"
-          && History.validStack(row[2]) && History.validStack(row[3]))
-      }
-    } catch (e) { }
-  }
-
-  function _writeHistoryFiles(entries) {
-    if (root._historyPath === "") return false
-    const text = History.serialize(entries)
-    root._historyFiles = JSON.parse(text).files
-    TextEditorApp.queueHistory(text)
-    return true
-  }
-
-  function _forgetUndoHistory(path) {
-    root._loadHistoryFiles()
-    const next = root._historyFiles.filter(row => row[0] !== path)
-    if (next.length !== root._historyFiles.length) root._writeHistoryFiles(next)
-  }
-
-  function _readUndoHistory(path, text) {
-    if (path === "") return { undo: [], redo: [] }
-    root._loadHistoryFiles()
-    const entry = root._historyFiles.find(row => row[0] === path)
-    if (entry && entry[1] === Qt.md5(text)) {
-      root._historyFiles = [entry].concat(root._historyFiles.filter(row => row[0] !== path))
-      const limit = root._undoHistoryLimit()
-      return { undo: entry[2].slice(-limit), redo: entry[3].slice(-limit) }
-    }
-    if (entry) root._forgetUndoHistory(path)
-    return { undo: [], redo: [] }
-  }
-
-  function _persistUndoNow() {
-    if (!root._historyChanged || root.dirty || root.currentPath === ""
-        || root._historyPath === "") return
-    root._loadHistoryFiles()
-    const path = root.currentPath
-    const others = root._historyFiles.filter(row => row[0] !== path)
-    const fingerprint = Qt.md5(root.savedText)
-    const entry = History.checkpoint(path, fingerprint, root._undoStack, root._redoStack)
-    if (!entry && others.length === root._historyFiles.length) {
-      root._historyChanged = false
-    } else if (root._writeHistoryFiles(entry ? [entry].concat(others) : others)) {
-      root._historyChanged = false
-    }
   }
 
   function setMinimapWidth(value) {
@@ -1309,7 +1512,9 @@ QtObject {
 
   function setFontFamily(family) {
     const name = String(family === undefined || family === null ? "" : family)
-    root.fontFamily = Model.resolveFontFamily(name, root.availableFonts)
+    const resolved = Model.resolveFontFamily(name, root.availableFonts)
+    if (resolved !== root.fontFamily) root._captureZoomAnchor()
+    root.fontFamily = resolved
     root._persistPreferences()
     root._repaintDecorations()
     root._focusEditor()
@@ -1416,6 +1621,7 @@ QtObject {
     if (id === "statusBar") return root.showStatusBar
     if (id === "minimap") return root.showMinimap
     if (id === "vim") return root.vimEnabled
+    if (id === "autoSave") return root.autoSave
     return false
   }
 
@@ -1438,11 +1644,19 @@ QtObject {
     else if (id === "statusBar") root.toggleStatusBar()
     else if (id === "minimap") root.toggleMinimap()
     else if (id === "vim") root.toggleVim()
+    else if (id === "autoSave") root.toggleAutoSave()
+  }
+
+  function toggleAutoSave() {
+    root.autoSave = !root.autoSave
+    root._persistPreferences()
+    TextEditorBackend.setAutoSave(root.autoSave)
+    if (root.autoSave) root.notify("Auto Save on")
   }
 
   function toggleVim() {
     if (root.vimEnabled) {
-      root._breakHistoryGroup()
+      root._sendVimSetEnabled(false, editor.cursorPosition)
       root.vimEnabled = false
       root._persistPreferences()
       root._focusEditor()
@@ -1459,8 +1673,7 @@ QtObject {
     // The prompt closes the Settings dock before asking. Confirmation is
     // therefore silent unless the window itself confirms the mode is live.
     root.notify("Vim mode enabled")
-    root.vimState = Vim.initial(root._documentText(), editor.cursorPosition)
-    root._breakHistoryGroup()
+    root._sendVimSetEnabled(true, editor.cursorPosition)
     root._persistPreferences()
     root._focusEditor()
   }
@@ -1508,9 +1721,32 @@ QtObject {
     root._focusEditor()
   }
 
+  function _captureZoomAnchor() {
+    if (editor === null || editor === undefined) return
+    const rect = editor.positionToRectangle(root.displayCursorPosition)
+    root._zoomAnchorY = editor.y + rect.y - view.contentY
+    root._zoomAnchorX = editor.x + rect.x - view.contentX
+    root._zoomAnchorPending = true
+  }
+
+  function _applyZoomAnchor() {
+    if (!root._zoomAnchorPending || editor === null || editor === undefined) return
+    root._zoomAnchorPending = false
+    const rect = editor.positionToRectangle(root.displayCursorPosition)
+    const maxY = Math.max(0, view.contentHeight - view.height)
+    const targetY = Math.max(0, Math.min(maxY, editor.y + rect.y - root._zoomAnchorY))
+    root._scrollTarget = targetY
+    view.contentY = targetY
+    if (!root.wordWrap) {
+      const maxX = Math.max(0, view.contentWidth - view.width)
+      view.contentX = Math.max(0, Math.min(maxX, editor.x + rect.x - root._zoomAnchorX))
+    }
+  }
+
   function zoomBy(direction) {
     const next = Model.stepFontSize(root.fontSize, direction)
     if (next === root.fontSize) return
+    root._captureZoomAnchor()
     root.fontSize = next
     root._persistPreferences()
     root._repaintDecorations()
@@ -1518,6 +1754,7 @@ QtObject {
 
   function resetZoom() {
     if (root.fontSize === 13) return
+    root._captureZoomAnchor()
     root.fontSize = 13
     root._persistPreferences()
     root._repaintDecorations()
@@ -1544,8 +1781,16 @@ QtObject {
     else if (id === "replace") root.openFind("replace")
   }
 
-  function undo() { return root._historyStep(1, false) }
-  function redo() { return root._historyStep(1, true) }
+  function undo() {
+    if (root._closing || root.activeTabId === "") return false
+    root._enqueueMutation({ kind: "undo", doc: root.activeTabId, count: 1 })
+    return true
+  }
+  function redo() {
+    if (root._closing || root.activeTabId === "") return false
+    root._enqueueMutation({ kind: "redo", doc: root.activeTabId, count: 1 })
+    return true
+  }
 
   // ---------------------------------------------------------------- editor
 
@@ -1557,17 +1802,17 @@ QtObject {
     // A load or a batched undo assigns text behind one guard; the caller
     // refreshes once when the batch is done instead of diffing each step.
     if (editor === null || root._loading) return
-    if (root._largeDocument) {
-      root._analysisRevision++
-      if (!root.dirty || root.currentPath === "") {
-        root._pendingDiffRuns = null
-        root._setLargeDiffRuns([])
+    root._analysisRevision++
+    root._statsStale = true
+    if (!root.dirty || root.currentPath === "") {
+      root._pendingDiffRuns = null
+      if (root._largeDocument) {
+        if (root._largeDiffRuns.length > 0) root._setLargeDiffRuns([])
+      } else if (root._diffMarks.length > 0) {
+        root._setDiffMarks([])
       }
-      root._scheduleDocumentAnalysis()
-    } else {
-      root._setDiffMarks(root.currentPath === ""
-        ? [] : Model.lineDiff(root.savedText, root._documentText()))
     }
+    root._scheduleDocumentAnalysis()
   }
 
   // Replace the bar table and animate the difference: a new bar starts off
@@ -1745,14 +1990,64 @@ QtObject {
   }
 
   function _searchMatches(query, matchCase) {
-    // The overlay refreshes on a query change or when the edit settles.
-    const revision = root._searchRevision
-    return Model.findAll(root._documentText(), query, matchCase, 600)
+    // Every document searches on the native engine. The cache is refreshed on
+    // a query change and when an edit settles, and this read stays synchronous.
+    const key = (matchCase ? "1|" : "0|") + query
+    return key === root._largeSearchKey ? root._largeSearchMatches : []
+  }
+
+  // Large documents search on the native engine. The scan runs once per
+  // query instead of once per readout, and the result keeps the same shape
+  // Model.findAll returns so the overlays need no special case.
+  function _refreshLargeSearch() {
+    if (!TextEditorBackend.ready) return
+    const query = root.searchStatusQuery
+    if (query === "") {
+      root._largeSearchKey = ""
+      root._largeSearchPendingKey = ""
+      root._largeSearchMatches = []
+      return
+    }
+    const matchCase = root.searchStatusVim ? /[A-Z]/.test(query) : false
+    const key = (matchCase ? "1|" : "0|") + query
+    if (key === root._largeSearchKey) return
+    const doc = root.activeTabId
+    const revision = root._analysisRevision
+    root._largeSearchPendingKey = key
+    TextEditorBackend.findAll(doc, query, matchCase, 600, revision, result => {
+      if (result && result.stale === true) return
+      if (root._closing || key !== root._largeSearchPendingKey) return
+      if (doc !== root.activeTabId) return
+      if (Number(result.revision) !== revision) return
+      root._largeSearchKey = key
+      root._largeSearchMatches = (Array.isArray(result.matches) ? result.matches : [])
+        .map(row => ({ start: Number(row[0]) || 0, length: Number(row[1]) || 0, wrapped: false }))
+      if (root.vimSearchQuery !== "") vimSearchOverlay.requestPaint()
+    })
+  }
+
+  // A cached large-document match for the find card, or undefined while the
+  // cache does not describe the current query yet.
+  function _largeMatch(from, backwards) {
+    if (root._largeSearchKey !== "0|" + root.findQuery) return undefined
+    const list = root._largeSearchMatches
+    if (list.length === 0) return null
+    if (backwards) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i].start < from) return list[i]
+      }
+      return list[list.length - 1]
+    }
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].start >= from) return list[i]
+    }
+    return list[0]
   }
 
   function _isDocumentDirty() {
-    return root._useVirtualEditor ? !virtualInput.matchesText(root.savedText)
-      : Model.isModified(nativeInput.text, root.savedText)
+    if (!root._useVirtualEditor) return nativeInput.text !== root.savedText
+    return root._savedParts !== null ? !virtualInput.matchesParts(root._savedParts)
+      : !virtualInput.matchesText(root.savedText)
   }
 
   function _updateDocumentIndex(text, reset) {
@@ -1790,15 +2085,18 @@ QtObject {
     root._setDiffMarks([])
     root._useVirtualEditor = large
     if (root._useVirtualEditor) {
-      const scan = Model.scanLines(text)
-      root._lineStarts = scan.lineStarts
-      root.documentBytes = scan.bytes
-      const widthEstimate = scan.columns
-        * editorMetrics.averageCharacterWidth
-      virtualInput.loadDocument(text, scan.lineStarts, scan.bytes, widthEstimate)
+      const starts = Model.lineStartsOf(text)
+      root._lineStarts = starts
+      root.documentBytes = Model.byteLength(text)
+      let longest = 0
+      for (let i = 0; i < starts.length; i++) {
+        const lineEnd = i + 1 < starts.length ? starts[i + 1] - 1 : text.length
+        longest = Math.max(longest, lineEnd - starts[i])
+      }
+      const widthEstimate = longest * editorMetrics.averageCharacterWidth
+      virtualInput.loadDocument(text, starts, root.documentBytes, widthEstimate)
       view.layoutWidth = view.requestedLayoutWidth
       editorLayoutClock.stop()
-      root._searchRevision++
       return
     }
     root._updateDocumentIndex(text, true)
@@ -1807,27 +2105,60 @@ QtObject {
     nativeInput.text = text
     // QTextDocument can canonicalize Unicode paragraph separators and spaces.
     root._updateDocumentIndex(root._documentText(), false)
-    root._searchRevision++
+  }
+
+  // Large-document twin of _installDocument over fetched parts: the buffer
+  // adopts the part strings directly, so no joined copy is materialized.
+  function _installDocumentParts(parts, totalLength) {
+    root._followingCursorScroll = false
+    contentFade.stop()
+    contentVeil.opacity = 0
+    editor.clear()
+    root._largeDocument = true
+    root._invalidateDocumentAnalysis()
+    root.wordCount = 0
+    root._setDiffMarks([])
+    root._useVirtualEditor = true
+    const starts = Model.lineStartsOfParts(parts)
+    root._lineStarts = starts
+    root.documentBytes = Model.byteLengthParts(parts)
+    let longest = 0
+    for (let i = 0; i < starts.length; i++) {
+      const lineEnd = i + 1 < starts.length ? starts[i + 1] - 1 : totalLength
+      longest = Math.max(longest, lineEnd - starts[i])
+    }
+    const widthEstimate = longest * editorMetrics.averageCharacterWidth
+    virtualInput.loadDocumentParts(parts, totalLength, starts, root.documentBytes, widthEstimate)
+    view.layoutWidth = view.requestedLayoutWidth
+    editorLayoutClock.stop()
   }
 
   function _invalidateDocumentAnalysis() {
     root._analysisRevision++
     root._statsStale = false
+    // Match offsets describe the text the backend holds now, not the text
+    // after this edit. Drop the cache so the next paint cannot draw a match
+    // over characters that moved; the analysis refresh repopulates it.
+    root._largeSearchKey = ""
+    root._largeSearchPendingKey = ""
     statsClock.stop()
   }
 
   function _refreshDocumentAnalysis(text) {
+    // Every document is analysed by the service, small ones included. The
+    // request is debounced, so a burst of typing costs one analysis, and the
+    // gutter and counters update when its ordered reply lands.
     root._invalidateDocumentAnalysis()
-    if (root._largeDocument) {
-      root._statsStale = true
-      if (!root.dirty && root._largeDiffRuns.length > 0) {
-        Qt.callLater(root._applyLargeEditMarks)
+    root._statsStale = true
+    if (!root.dirty || root.currentPath === "") {
+      root._pendingDiffRuns = null
+      if (root._largeDocument) {
+        if (root._largeDiffRuns.length > 0) root._setLargeDiffRuns([])
+      } else if (root._diffMarks.length > 0) {
+        root._setDiffMarks([])
       }
-      root._scheduleDocumentAnalysis()
-      return
     }
-    root.wordCount = Model.countWords(text)
-    root._refreshDiff()
+    root._scheduleDocumentAnalysis()
   }
 
   function _scheduleDocumentAnalysis() {
@@ -1838,28 +2169,31 @@ QtObject {
     if (editor === null) return
     const text = root._useVirtualEditor ? "" : nativeInput.text
     root._largeDocument = editor.length > root.largeDocumentChars
-    if (!root._largeDocument) root._searchRevision++
     root._updateDocumentIndex(text, !root._largeDocument)
-    root._refreshDocumentAnalysis(root._largeDocument ? "" : root._documentText())
+    root._refreshDocumentAnalysis("")
   }
 
   // The projection every batched edit ends on: the line index, the counters
   // and the dirty flag all describe the text the editor now holds.
   function _commitDocument() {
-    root.dirty = root._isDocumentDirty()
     root._refreshDocumentStats()
   }
 
   function _textEdited(edit, before, after, standalone) {
     if (root._loading) return
-    root._recordHistory([edit], before, after, standalone)
+    root._enqueueMutation({
+      kind: "edit", doc: root.activeTabId,
+      start: edit[0], end: edit[0] + edit[1].length,
+      removed: edit[1], text: edit[2],
+      cursorBefore: before, cursorAfter: after,
+      standalone: standalone === true
+    })
     root._typing = true
     typingClock.restart()
     root._scheduleTabDots()
-    // The tab record is a switch-time snapshot. Dirty changes sync it through
-    // onDirtyChanged; copying the whole tab array on every keystroke is not
-    // needed and would invalidate every chip delegate.
-    root.dirty = root._isDocumentDirty()
+    // Optimistic dirty projection; the reply's authoritative flag (ms
+    // later) corrects it, including undo-back-to-saved transitions.
+    root.dirty = true
     const previousLines = root._lineStarts
     root._refreshDocumentStats()
     if (root._largeDocument) {
@@ -1871,44 +2205,63 @@ QtObject {
   }
 
   function _flushDocumentStats() {
-    if (root._closing || !root._largeDocument || root._analysisBusy) return
+    if (root._closing || root._analysisBusy) return
     const diff = root.currentPath !== "" && root.dirty
     if (!root._statsStale && !diff) return
-    analysisProcess.revision = root._analysisRevision
-    analysisProcess.textSnapshot = root._useVirtualEditor ? root._documentText() : root._indexedText
-    analysisProcess.savedSnapshot = diff ? root.savedText : ""
-    analysisProcess.header = JSON.stringify({
-      count: root._statsStale, diff: diff, length: analysisProcess.textSnapshot.length
-    })
-    analysisProcess.stdinEnabled = true
-    analysisProcess.running = true
+    if (!TextEditorBackend.ready) return
+    const doc = root.activeTabId
+    const revision = root._analysisRevision
+    root._analysisGen = root._backendGen
+    root._nativeAnalysisBusy = true
+    TextEditorBackend.analyse(doc, revision, root._statsStale, diff,
+      root._largeDocument ? "runs" : "lines",
+      result => root._applyDocumentAnalysis(doc, result),
+      () => { root._nativeAnalysisBusy = false })
   }
 
-  function _applyDocumentAnalysis(revision, output) {
-    if (root._closing) return
-    if (revision !== root._analysisRevision) {
-      if (root._largeDocument && !statsClock.running) Qt.callLater(root._flushDocumentStats)
+  function _applyDocumentAnalysis(doc, result) {
+    root._nativeAnalysisBusy = false
+    if (root._analysisGen !== root._backendGen) {
+      // The backend that produced this reply is gone; the reseed that
+      // followed carries newer text, so re-analyse against it.
+      root._statsStale = true
+      if (!root._closing) Qt.callLater(root._flushDocumentStats)
       return
     }
-    if (output === "") return
-    const result = JSON.parse(output)
+    if (root._closing || doc !== root.activeTabId) return
+    if (result.stale === true) {
+      root._statsStale = true
+      if (!statsClock.running) Qt.callLater(root._flushDocumentStats)
+      return
+    }
+    if (Number(result.revision) !== root._analysisRevision) {
+      // The reply describes text an edit has already replaced. Ask again for
+      // the current revision; otherwise a small document could keep a stale
+      // word count until the next keystroke.
+      if (!statsClock.running) Qt.callLater(root._flushDocumentStats)
+      return
+    }
     root._statsStale = false
-    if (result.words !== null) root.wordCount = result.words
-    root._searchRevision++
+    if (result.words !== undefined) root.wordCount = Number(result.words)
     root._pendingDiffRuns = null
-    root._setLargeDiffRuns(result.marks)
+    if (root._largeDocument) {
+      root._setLargeDiffRuns(Array.isArray(result.runs) ? result.runs : [])
+    } else if (Array.isArray(result.marks)) {
+      root._setDiffMarks(result.marks)
+    }
     if (root.showMinimap) minimapCanvas.requestPaint()
     if (root.vimSearchQuery !== "") vimSearchOverlay.requestPaint()
+    root._refreshLargeSearch()
   }
 
   function _editorKeyPressed(event) {
     if (event.matches(StandardKey.Undo) || event.matches(StandardKey.Redo)) {
-      root._historyStep(1, event.matches(StandardKey.Redo))
+      if (event.matches(StandardKey.Redo)) root.redo()
+      else root.undo()
       event.accepted = true
       return
     }
     root._historyCursor = editor.cursorPosition
-    if (event.key >= Qt.Key_Home && event.key <= Qt.Key_PageDown) root._breakHistoryGroup()
     if (root.vimActive && root._vimHandleEvent(event)) {
       event.accepted = true
       return
@@ -1922,7 +2275,10 @@ QtObject {
       }
     }
     if (event.key === Qt.Key_Escape) {
-      if (root.findOpen) {
+      if (root.conflictOpen) {
+        root._conflictAction("keep")
+        event.accepted = true
+      } else if (root.findOpen) {
         root.closeFind()
         event.accepted = true
       } else if (root.settingsOpen) {
@@ -1972,6 +2328,11 @@ QtObject {
     if (state.mode === "insert") {
       if (event.key === Qt.Key_Escape) {
         root._vimPress("Escape")
+        return true
+      }
+      // Insert-mode Ctrl+W deletes the word before the caret.
+      if (ctrl && event.key === Qt.Key_W) {
+        root._vimPress("C-w")
         return true
       }
       if (state.replace === true) return root._vimReplaceEvent(event)
@@ -2056,120 +2417,34 @@ QtObject {
   function _pasteClipboard() {
     const text = String(Quickshell.clipboardText || "")
     if (text === "") return false
-    if (root.vimState.mode === "command") {
-      // A command line is one line. Pasting here must never fall through to
-      // the document that sits behind the command prompt.
-      const line = text.replace(/\r?\n/g, " ")
-      const command = String(root.vimState.command || "")
-      const at = Math.max(0, Math.min(command.length,
-        Number(root.vimState.commandCursor) || 0))
-      root.vimState = Object.assign({}, root.vimState, {
-        command: command.slice(0, at) + line + command.slice(at),
-        commandCursor: at + line.length
-      })
-      return true
-    }
-    if (root.vimVisualMode) {
-      const start = Math.max(0, editor.selectionStart)
-      const end = Math.max(start, editor.selectionEnd)
-      root._vimApplying = true
-      root._replaceRange(start, end, text, start + text.length, true)
-      editor.deselect()
-      root._vimApplying = false
-      root.vimState = Object.assign({}, root.vimState, {
-        text: root._documentText(), mode: "normal", anchor: start + text.length,
-        cursor: start + text.length, count: "", operator: "", pending: "",
-        desiredColumn: -1, message: ""
-      })
-      Qt.callLater(root._revealCursor)
-      return true
-    }
-    if (root.vimState.mode === "insert" && root.vimState.replace === true) {
-      const at = editor.cursorPosition
-      const replaceEnd = Math.min(lineEndAt(at), at + text.length)
-      root._replaceRange(at, replaceEnd, text, at + text.length, false)
-      return true
-    }
-    const at = root.vimState.mode === "insert" ? editor.cursorPosition
-      : root.vimState.cursor
-    root._replaceRange(at, at, text, at + text.length, root.vimState.mode !== "insert")
-    if (root.vimState.mode !== "insert") {
-      root.vimState = Object.assign({}, root.vimState, {
-        text: root._documentText(), cursor: editor.cursorPosition,
-        anchor: editor.cursorPosition, desiredColumn: -1
-      })
-    }
-    return true
-  }
-
-  function _vimStateNow() {
-    // Publish a replacement rather than mutating the object held by the var
-    // property: QML cannot see field writes on an object-valued property, and
-    // the visual caret reads the active cursor from this state.
-    const state = Object.assign({}, root.vimState, {
-      text: root._documentText(), lineIndex: root._lineStarts
+    const hasCursor = root._vimCursorDirty
+      && root.vimState.mode !== "visual" && root.vimState.mode !== "visualLine"
+      && root.vimState.mode !== "command"
+    root._enqueueMutation({
+      kind: "paste", doc: root.activeTabId, text: text,
+      cursor: editor.cursorPosition, hasCursor: hasCursor
     })
-    if (state.mode !== "visual" && state.mode !== "visualLine") {
-      state.cursor = editor.cursorPosition
-    }
-    const top = editor.positionAt(editor.x + 2, Math.max(0, view.contentY - editor.y))
-    const bottom = editor.positionAt(editor.x + 2,
-      Math.max(0, view.contentY - editor.y + view.height - 2))
-    state.viewTopLine = Model.lineForOffset(root._lineStarts, top)
-    state.viewBottomLine = Model.lineForOffset(root._lineStarts, bottom)
-    return state
+    root._vimCursorDirty = false
+    return true
   }
 
   function _vimPress(key) {
-    const before = root.vimState.mode
-    const state = root._vimStateNow()
-    const yankSerial = Number(state.yankSerial) || 0
-    const result = Vim.press(state, key)
-    if (before !== result.mode || before === "normal") root._breakHistoryGroup()
-    const previous = root._undoStack
-    root._vimApply(result)
-    if (before !== "insert" && result.mode === "insert" && previous !== root._undoStack) {
-      root._insertHistoryOpen = root._undoStack.length > 0
-    }
-    // Delete/change also fill the Vim register, so the serial is the only
-    // signal that this press was a copy. It covers visual y, yy, Y and
-    // operator yanks with one path.
-    if ((Number(result.state.yankSerial) || 0) !== yankSerial
-        && String(result.state.clipboard || "") !== "") {
-      root._copyToClipboard(result.state.clipboard)
-    }
+    const mode = root.vimState.mode
+    const inVisual = mode === "visual" || mode === "visualLine"
+    const hasCursor = root._vimCursorDirty && !inVisual && mode !== "command"
+    // Viewport line bounds are presentation facts the engine's H/M/L and
+    // page motions are defined against; capture them with the key.
+    const top = editor.positionAt(editor.x + 2, Math.max(0, view.contentY - editor.y))
+    const bottom = editor.positionAt(editor.x + 2,
+      Math.max(0, view.contentY - editor.y + view.height - 2))
+    root._enqueueMutation({
+      kind: "vim", doc: root.activeTabId, key: String(key),
+      cursor: editor.cursorPosition, hasCursor: hasCursor,
+      viewTopLine: Model.lineForOffset(root._lineStarts, top),
+      viewBottomLine: Model.lineForOffset(root._lineStarts, bottom)
+    })
+    root._vimCursorDirty = false
     return true
-  }
-
-  function _vimApply(result) {
-    root._vimApplying = true
-    // Motions carry an equal text string. Compare only on edits so an arrow
-    // key does not walk the whole document just to discover nothing changed.
-    if (result.edited === true) {
-      if (result.edit) {
-        root._replaceRange(result.edit.start, result.edit.end, result.edit.text, result.cursor, true)
-      } else {
-        const edit = Model.changedRange(root._documentText(), result.text)
-        if (edit) root._replaceRange(edit.start, edit.oldEnd,
-          result.text.slice(edit.start, edit.newEnd), result.cursor, true)
-      }
-    }
-    root.vimState = result.state
-    if (result.mode === "command" && root.focusMode) root.focusMode = false
-    if (result.selectionStart >= 0) {
-      // Assigning cursorPosition over a selection collapses it. Keep the
-      // native range intact and let the visual caret overlay mark the active
-      // Vim end, which can be either side of the anchor.
-      editor.select(result.selectionStart, result.selectionEnd)
-    } else {
-      editor.cursorPosition = result.cursor
-      editor.deselect()
-    }
-    root._vimApplying = false
-    Qt.callLater(root._revealCursor)
-    if (result.message && /^E\d/.test(result.message)) root.flashStatus(result.message)
-    if (result.action) root._vimAction(result.action)
-    if (result.mode === "insert") root._focusEditor()
   }
 
   function _vimReplaceEvent(event) {
@@ -2178,22 +2453,16 @@ QtObject {
       return true
     }
     if (event.key === Qt.Key_Backspace) {
-      const start = Math.max(root.lineStartAt(editor.cursorPosition), editor.cursorPosition - 1)
-      editor.remove(start, editor.cursorPosition)
-      editor.cursorPosition = start
+      root._vimPress("Backspace")
       return true
     }
     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-      const at = editor.cursorPosition
-      editor.insert(at, "\n")
-      editor.cursorPosition = at + 1
+      root._vimPress("Enter")
       return true
     }
     const text = String(event.text || "")
     if (text === "") return false
-    const at = editor.cursorPosition
-    const end = root.lineEndAt(at)
-    root._replaceRange(at, Math.min(end, at + 1), text, at + text.length, false)
+    root._vimPress(text)
     return true
   }
 
@@ -2210,16 +2479,19 @@ QtObject {
   }
 
   function _vimAction(action) {
-    if (action.type === "undo") root._historyStep(action.count, false)
-    else if (action.type === "redo") root._historyStep(action.count, true)
-    else if (action.type === "save") root.save()
+    // Undo/redo actions are executed by the service before the reply is
+    // sent; only desktop-integration actions reach the window.
+    if (action.type === "save") root.save()
     else if (action.type === "saveAs") {
       if (action.path && action.path !== "") root.saveTo(action.path)
       else root.saveAs()
     }
     else if (action.type === "saveQuit") {
-      root.save()
-      if (!root.dirty) root.requestClose()
+      if (!root.save()) return
+      // The write is a service round trip now. Close once the save settles,
+      // not on the stale clean flag the next tick has not received yet.
+      if (root.dirty || TextEditorBackend.savePending) root._closeAfterSave = true
+      else root.requestClose()
     }
     else if (action.type === "quit") {
       if (action.force) {
@@ -2249,40 +2521,345 @@ QtObject {
     else if (name === "undolevels") root.setUndoLimit(value)
   }
 
-  function _breakHistoryGroup() {
-    root._historyAt = 0
-    root._insertHistoryOpen = false
+  function _initialVimProjection() {
+    return {
+      mode: "normal", cursor: 0, anchor: 0, count: "", operator: "",
+      opCount: 1, pending: "", pendingArg: "", desiredColumn: -1,
+      registerName: "", register: "", registerLinewise: false,
+      command: "", commandCursor: 0, commandPrefix: ":", lastSearch: "",
+      lastSearchDirection: 1, highlightSearch: "", replace: false,
+      yankSerial: 0, message: ""
+    }
   }
 
-  function _recordHistory(edits, before, after, standalone) {
-    if (edits.length === 0) return
-    const now = Date.now()
-    const stack = root._undoStack.slice()
-    const last = stack[stack.length - 1]
-    const edit = edits[0]
-    const prior = last ? last[2][last[2].length - 1] : null
-    const typing = !standalone && prior && edits.length === 1 && last[1] === before
-      && now - root._historyAt < 600
-      && ((prior[1] === "" && edit[1] === "" && edit[0] === prior[0] + prior[2].length
-           && edit[2].length === 1 && prior[2].slice(-1) !== "\n" && edit[2] !== "\n")
-        || (prior[2] === "" && edit[2] === "" && edit[1].length === 1
-            && (edit[0] === prior[0] || edit[0] + 1 === prior[0])))
-    let cancelled = false
-    if (!standalone && last && (typing || root._insertHistoryOpen)) {
-      const merged = History.append(last, edit, after)
-      cancelled = merged[2].length === 0
-      if (cancelled) stack.pop()
-      else stack[stack.length - 1] = merged
-    } else {
-      stack.push([before, after, edits])
+  function _tabById(id) {
+    for (let i = 0; i < root.tabs.length; i++) {
+      if (root.tabs[i].id === id) return root.tabs[i]
     }
-    root._undoStack = History.trim(stack, root._undoHistoryLimit(), root.historyCharsInMemory)
-    root._redoStack = []
-    root._historyAt = standalone || cancelled || root._undoStack.length === 0 ? 0 : now
-    root._insertHistoryOpen = !standalone && !cancelled && root._undoStack.length > 0
-      && root.vimEnabled && root.vimState.mode === "insert"
-    root._historyChanged = true
-    root._historyCursor = after
+    return null
+  }
+
+  // Apply one authoritative metadata reply to its tab record and, for the
+  // active tab, to the window mirrors the chrome binds to.
+  function _applyMeta(docId, result) {
+    if (result === null || result === undefined) return
+    if (docId === root.activeTabId) {
+      if (typeof result.seq === "number") root._docSeq = result.seq
+      if (typeof result.dirty === "boolean" && !root._loading) root.dirty = result.dirty
+      if (typeof result.undoDepth === "number") root._undoDepth = result.undoDepth
+      if (typeof result.redoDepth === "number") root._redoDepth = result.redoDepth
+      if (typeof result.conflict === "boolean") root._activeConflict = result.conflict
+      return
+    }
+    const index = root.tabs.findIndex(function(tab) { return tab.id === docId })
+    if (index < 0) return
+    const tab = root.tabs[index]
+    const updated = Object.assign({}, tab, {
+      seq: typeof result.seq === "number" ? result.seq : tab.seq,
+      dirty: typeof result.dirty === "boolean" ? result.dirty : tab.dirty,
+      undoDepth: typeof result.undoDepth === "number" ? result.undoDepth : tab.undoDepth || 0,
+      redoDepth: typeof result.redoDepth === "number" ? result.redoDepth : tab.redoDepth || 0,
+      conflict: typeof result.conflict === "boolean" ? result.conflict : tab.conflict === true
+    })
+    const next = root.tabs.slice()
+    next[index] = updated
+    root.tabs = next
+  }
+
+  function _enqueueMutation(entry) {
+    root._pipeline.enqueue(entry)
+  }
+
+  function _mutationFailed(entry) {
+    // The ready handler reseeds from the projections when the service
+    // returns; queued intentions behind this one were dropped with it.
+    if (entry.kind === "replaceAll") root._replacePending = false
+  }
+
+  // One authoritative reply landed. Plain edits are already in the local
+  // projection (optimistic), so only their metadata applies; every other
+  // mutation's changes splice into the projection here, in order.
+  function _mutationDone(entry, result) {
+    if (entry.kind === "replaceAll") root._replacePending = false
+    if (root._closing) return
+    const docId = entry.doc
+    if (result && result.stale === true) {
+      if (entry.kind === "edit") root._resyncDoc(docId, "local")
+      root._pipeline.pump()
+      return
+    }
+    root._applyMeta(docId, result)
+    if (docId !== root.activeTabId) {
+      root._pipeline.pump()
+      return
+    }
+    if (entry.kind === "vimSetEnabled") {
+      if (result && result.vim) root.vimState = result.vim
+      root._pipeline.pump()
+      return
+    }
+    if (result && result.needsFetch === true) {
+      root._fetchDocText(docId, (text, fetched) => {
+        if (docId !== root.activeTabId || root._closing) return
+        root._installBackendText(docId, text, root.currentPath, result, entry.kind === "resolve")
+        root._pipeline.pump()
+      })
+      return
+    }
+    const changes = result && Array.isArray(result.changes) ? result.changes : []
+    if (changes.length > 0) root._applyChanges(changes)
+    if (entry.kind !== "edit") {
+      root._vimApplying = true
+      if (result && result.selectionStart >= 0) {
+        editor.select(result.selectionStart, result.selectionEnd)
+      } else if (result && typeof result.cursor === "number") {
+        editor.cursorPosition = Math.max(0, Math.min(editor.length, result.cursor))
+        editor.deselect()
+      }
+      root._vimApplying = false
+      root._vimCursorDirty = false
+    }
+    if (result && result.vim) root.vimState = result.vim
+    if (result && result.clipboard !== undefined) root._copyToClipboard(result.clipboard)
+    if (result && result.invalid === true)
+      root.notify(result.message || "Undo history no longer matches this file and was cleared")
+    if (result && result.action) root._vimAction(result.action)
+    if (result && result.vim && /^E\d/.test(result.vim.message || ""))
+      root.flashStatus(result.vim.message)
+    if (entry.kind === "replaceAll") {
+      root._replaceCount = result.count
+      if (result.count > 0) {
+        root.notify(result.count + (result.count === 1 ? " replacement" : " replacements"))
+      } else {
+        root.notify("No matches for \"" + entry.query + "\"")
+      }
+    }
+    root._commitDocument()
+    // Cursor-only replies (Vim motions) move the caret without touching
+    // text; the reveal follows the caret either way.
+    if (changes.length > 0 || entry.kind !== "edit") Qt.callLater(root._revealCursor)
+    if (root.vimState.mode === "command" && root.focusMode) root.focusMode = false
+    if (root.vimState.mode === "insert") root._focusEditor()
+    root._pipeline.pump()
+  }
+
+  function _applyChanges(changes) {
+    root._loading = true
+    root._vimApplying = true
+    try {
+      for (const change of changes)
+        root._spliceEditor(change[0], change[0] + change[1], change[2])
+    } finally {
+      root._loading = false
+      root._vimApplying = false
+    }
+  }
+
+  function _collectDocParts(docId, onDone) {
+    root._loadPending = true
+    let gen = root._backendGen
+    let parts = []
+    let at = 0
+    const step = () => {
+      TextEditorBackend.getRange(docId, at, at + 262144, result => {
+        if (gen !== root._backendGen) {
+          gen = root._backendGen
+          parts = []
+          at = 0
+          step()
+          return
+        }
+        parts.push(result.text)
+        at = result.end
+        if (at < result.length) step()
+        else {
+          root._loadPending = false
+          const collected = parts
+          parts = []
+          onDone(collected, result)
+        }
+      }, () => { root._loadPending = false })
+    }
+    step()
+  }
+
+  function _fetchDocParts(docId, onDone) {
+    root._collectDocParts(docId, onDone)
+  }
+
+  function _fetchDocText(docId, onDone) {
+    // Collect chunks and join once: repeated string concatenation over
+    // a whole document copies the growing prefix per chunk and balloons
+    // the JS heap transiently (measured: ~10x the document size). The
+    // parts are released before the callback installs the joined text,
+    // so install allocations can reuse their heap instead of stacking
+    // a second whole-document copy on top of them.
+    root._collectDocParts(docId, (parts, result) => {
+      const joined = parts.join("")
+      parts.length = 0
+      onDone(joined, result)
+    })
+  }
+
+  // Install backend-fetched text as the active projection. `cleanLoad`
+  // marks the cases where the fetched text is also the saved snapshot
+  // (fresh open, conflict reload); resyncs keep the tab's savedText.
+  function _installBackendText(docId, text, path, meta, cleanLoad) {
+    root._loading = true
+    root._cursorGlide = false
+    root._installDocument(text)
+    root.currentPath = String(path || "")
+    if (cleanLoad) {
+      root.savedText = text
+      root._savedParts = null
+    }
+    root._loading = false
+    editor.cursorPosition = 0
+    root._historyCursor = 0
+    editor.deselect()
+    scrollAnimation.stop()
+    root._cursorGlide = true
+    if (meta) root._applyMeta(docId, meta)
+    if (meta && typeof meta.cursor === "number" && meta.cursor > 0) {
+      editor.cursorPosition = Math.min(text.length, meta.cursor)
+      root._historyCursor = editor.cursorPosition
+      root._vimCursorDirty = true
+      Qt.callLater(root._revealCursor)
+    } else {
+      view.contentX = 0
+      view.contentY = 0
+      root._scrollTarget = 0
+    }
+    root.vimState = root._initialVimProjection()
+    root._vimCursorDirty = true
+    root._syncActiveTab()
+    root._refreshDocumentAnalysis(text)
+    root._repaintDecorations()
+    Qt.callLater(root._focusEditor)
+  }
+
+  // Parts twin of _installBackendText for a fresh large open: the fetched
+  // parts become both the buffer storage and (on a clean load) the saved
+  // snapshot, so no joined string exists for this document.
+  function _installBackendParts(docId, parts, totalLength, path, meta, cleanLoad) {
+    root._loading = true
+    root._cursorGlide = false
+    root._installDocumentParts(parts, totalLength)
+    root.currentPath = String(path || "")
+    if (cleanLoad) {
+      root.savedText = ""
+      root._savedParts = parts.slice()
+    }
+    root._loading = false
+    editor.cursorPosition = 0
+    root._historyCursor = 0
+    editor.deselect()
+    scrollAnimation.stop()
+    root._cursorGlide = true
+    if (meta) root._applyMeta(docId, meta)
+    if (meta && typeof meta.cursor === "number" && meta.cursor > 0) {
+      editor.cursorPosition = Math.min(totalLength, meta.cursor)
+      root._historyCursor = editor.cursorPosition
+      root._vimCursorDirty = true
+      Qt.callLater(root._revealCursor)
+    } else {
+      view.contentX = 0
+      view.contentY = 0
+      root._scrollTarget = 0
+    }
+    root.vimState = root._initialVimProjection()
+    root._vimCursorDirty = true
+    root._syncActiveTab()
+    root._refreshDocumentAnalysis("")
+    root._repaintDecorations()
+    Qt.callLater(root._focusEditor)
+  }
+
+  // Recovery from a stale rejection or a tab switch mid-flight. "local"
+  // keeps whatever the user typed locally and re-sends it as one edit;
+  // "adopt" trusts the backend text wholesale.
+  function _resyncDoc(docId, mode) {
+    if (docId !== root.activeTabId) return
+    const localText = mode === "local" ? root._documentText() : null
+    const localCursor = editor.cursorPosition
+    root._fetchDocText(docId, (text, fetched) => {
+      if (docId !== root.activeTabId || root._closing) return
+      root._installBackendText(docId, text, root.currentPath,
+        { seq: fetched.seq, dirty: root._isDocumentDirty() }, false)
+      if (mode === "local" && localText !== null && localText !== text) {
+        const range = Model.changedRange(text, localText)
+        if (range !== null) {
+          root._loading = true
+          try { root._spliceEditor(0, editor.length, localText) } finally { root._loading = false }
+          editor.cursorPosition = Math.min(editor.length, localCursor)
+          root._enqueueMutation({
+            kind: "edit", doc: docId,
+            start: range.start, end: range.oldEnd,
+            removed: text.slice(range.start, range.oldEnd),
+            text: localText.slice(range.start, range.newEnd),
+            cursorBefore: range.start, cursorAfter: range.newEnd,
+            standalone: false
+          })
+          return
+        }
+      }
+      editor.cursorPosition = Math.min(editor.length, localCursor)
+      root._historyCursor = editor.cursorPosition
+      const index = root.tabs.findIndex(function(tab) { return tab.id === docId })
+      if (index >= 0) {
+        const next = root.tabs.slice()
+        next[index] = Object.assign({}, next[index], { needsResync: false })
+        root.tabs = next
+      }
+      Qt.callLater(root._revealCursor)
+    })
+  }
+
+  function _reportPosition() {
+    if (root.activeTabId === "" || root._closing || !TextEditorBackend.ready) return
+    TextEditorBackend.reportPosition(root.activeTabId, root.cursorLine)
+  }
+
+  function flushHistoryNow() {
+    if (root.activeTabId !== "") TextEditorBackend.flushHistory(root.activeTabId)
+  }
+
+  function _sendVimSetEnabled(enabled, cursor) {
+    root._enqueueMutation({
+      kind: "vimSetEnabled", doc: root.activeTabId,
+      enabled: enabled === true, cursor: cursor
+    })
+  }
+
+  function _onBackendConflict(payload) {
+    const tab = root._tabById(payload.doc)
+    if (tab !== null && tab.conflict !== true) {
+      const index = root.tabs.findIndex(function(t) { return t.id === payload.doc })
+      if (index >= 0) {
+        const next = root.tabs.slice()
+        next[index] = Object.assign({}, next[index], { conflict: true })
+        root.tabs = next
+      }
+    }
+    if (payload.doc === root.activeTabId) {
+      root._activeConflict = true
+      root._showConflictPopup(payload.doc)
+    }
+  }
+
+  function _showConflictPopup(docId) {
+    root._conflictDocId = docId
+    root._conflictPath = root.currentPath
+    root._conflictDirty = root.dirty
+    root.conflictOpen = true
+  }
+
+  function _conflictAction(action, path) {
+    root.conflictOpen = false
+    root._enqueueMutation({
+      kind: "resolve", doc: root._conflictDocId,
+      action: action, path: path || ""
+    })
   }
 
   function _nativeTextEdited() {
@@ -2298,56 +2875,6 @@ QtObject {
   }
 
   function _finishKeyEdit() { root._keyEditCursor = -1 }
-
-  function _historyStep(count, towardsRedo) {
-    root._breakHistoryGroup()
-    const undo = root._undoStack.slice()
-    const redo = root._redoStack.slice()
-    const from = towardsRedo ? redo : undo
-    const to = towardsRedo ? undo : redo
-    if (from.length === 0) return false
-    const steps = Math.max(1, Number(count) || 1)
-    let invalid = false
-    root._loading = true
-    root._vimApplying = true
-    try {
-      for (let i = 0; i < steps && from.length > 0; i++) {
-        const transaction = from[from.length - 1]
-        const plan = History.replay(transaction, towardsRedo, editor.length,
-          (start, end) => editor.getText(start, end))
-        if (!plan) {
-          invalid = true
-          break
-        }
-        root._spliceEditor(plan[0], plan[1], plan[2])
-        editor.cursorPosition = Math.min(editor.length, transaction[towardsRedo ? 1 : 0])
-        editor.deselect()
-        to.push(from.pop())
-      }
-    } finally {
-      root._vimApplying = false
-      root._loading = false
-    }
-    root._undoStack = invalid ? [] : undo
-    root._redoStack = invalid ? [] : redo
-    root._historyChanged = true
-    root._historyCursor = editor.cursorPosition
-    root.vimState = Object.assign({}, root.vimState, {
-      text: "", lineIndex: null, cursor: editor.cursorPosition, anchor: editor.cursorPosition,
-      mode: root.vimState.mode === "insert" ? "insert" : "normal",
-      desiredColumn: -1, count: "", operator: "", pending: "", pendingArg: "",
-      command: "", commandCursor: 0, message: ""
-    })
-    root._commitDocument()
-    root._repaintDecorations()
-    if (invalid) {
-      root._forgetUndoHistory(root.currentPath)
-      root.notify("Undo history no longer matches this file and was cleared")
-    }
-    Qt.callLater(root._revealCursor)
-    root._focusEditor()
-    return !invalid
-  }
 
   function _spliceEditor(start, end, text) {
     if (root._useVirtualEditor) {
@@ -2376,11 +2903,6 @@ QtObject {
     if (inserted === removed) return false
     root._textEdited([start, removed, inserted], before, editor.cursorPosition, standalone)
     return true
-  }
-
-  function _exitVimInsert() {
-    if (root.vimState.mode !== "insert") return
-    root.vimState = Vim.initial(root._documentText(), editor.cursorPosition)
   }
 
   // ---------------------------------------------------------------- decorations
@@ -3044,6 +3566,7 @@ QtObject {
     root.minimapWidth = Math.max(48, Math.min(160,
       Number(state.minimapWidth) || 72))
     if (typeof state.vim === "boolean") root.vimEnabled = state.vim
+    if (typeof state.autoSave === "boolean") root.autoSave = state.autoSave
     root.vimConfirmed = state.vimConfirmed === true
     root.vimScrolloff = Math.max(0, Math.min(50,
       Number(state.vimScrolloff) || 3))
@@ -3069,6 +3592,7 @@ QtObject {
         minimap: root.showMinimap,
         minimapWidth: root.minimapWidth,
         vim: root.vimEnabled,
+        autoSave: root.autoSave,
         vimConfirmed: root.vimConfirmed,
         vimScrolloff: root.vimScrolloff,
         undoLimit: root.undoLimit,
@@ -3080,14 +3604,6 @@ QtObject {
 
   // ---------------------------------------------------------------- processes
 
-  property FileView reader: FileView {
-    id: readView
-    preload: true
-    printErrors: false
-    onLoaded: Qt.callLater(root._finishFileRead, true)
-    onLoadFailed: Qt.callLater(root._finishFileRead, false)
-  }
-
   property FileView writer: FileView {
     id: writeView
     atomicWrites: true
@@ -3095,33 +3611,6 @@ QtObject {
     printErrors: false
     property bool writeOk: true
     onSaveFailed: writeView.writeOk = false
-  }
-
-  property FileView undoReader: FileView {
-    id: historyReader
-    printErrors: false
-  }
-
-  property Process analysis: Process {
-    id: analysisProcess
-
-    command: ["node", Quickshell.shellDir + "/features/apps/textEditor/TextEditorAnalysis.mjs"]
-    property int revision: 0
-    property string textSnapshot: ""
-    property string savedSnapshot: ""
-    property string header: ""
-    stdout: StdioCollector { id: analysisOut }
-    onStarted: {
-      analysisProcess.write(analysisProcess.header + "\n")
-      analysisProcess.write(analysisProcess.textSnapshot)
-      if (analysisProcess.savedSnapshot !== "") analysisProcess.write(analysisProcess.savedSnapshot)
-      analysisProcess.textSnapshot = ""
-      analysisProcess.savedSnapshot = ""
-      analysisProcess.stdinEnabled = false
-    }
-    onExited: exitCode => {
-      root._applyDocumentAnalysis(analysisProcess.revision, exitCode === 0 ? analysisOut.text : "")
-    }
   }
 
   property Process clipboardWriter: Process {
@@ -3168,36 +3657,37 @@ QtObject {
 
   // ---------------------------------------------------------------- window
 
-  property Window nativeWindow: Window {
-    id: editorWindow
+  property Component _standalone: Component {
+    id: standalone
 
-    visible: TextEditorApp.visible && !TextEditorApp._unloadPending && (root.controller === null
-      || (root.controller.window === root && Ui.primaryScreen !== null))
-    screen: WindowScreen.forScreen(Ui.primaryScreen)
-    color: Ui.solid("background_0")
-    title: root.title
-    width: 1000
-    height: 700
-    minimumWidth: 640
-    minimumHeight: 400
+    TextEditorSurface {
+      presented: TextEditorApp.visible && !TextEditorApp._unloadPending
+      // Standalone holders (probes) have no controller surface to gate on.
+      visible: presented
+      title: root.title
+      onCloseRequested: root.requestClose()
+    }
+  }
+
+  property Connections _windowLink: Connections {
+    target: root.window
 
     // Let Wayland map the native window and establish its viewport geometry
     // before TextEdit lays out the file at the requested window size.
-    onFrameSwapped: {
+    function onFrameSwapped() {
       if (root.controller !== null && !root._presented) Qt.callLater(root.acceptPendingRequest)
     }
 
     // The font list is placed once from the field's geometry, so a resize
     // re-places it instead of leaving it at the old point.
-    onWidthChanged: if (root.fontMenuOpen) root._placeFontMenu()
-    onHeightChanged: if (root.fontMenuOpen) root._placeFontMenu()
+    function onWidthChanged() { if (root.fontMenuOpen) root._placeFontMenu() }
+    function onHeightChanged() { if (root.fontMenuOpen) root._placeFontMenu() }
 
-    onVisibleChanged: {
-      if (!editorWindow.visible) {
+    function onVisibleChanged() {
+      if (!root.window?.visible) {
         root._followingCursorScroll = false
         root._openQueue = []
         root._readingPath = ""
-        readView.path = ""
         root.findOpen = false
         root.menuOpen = false
         root.settingsOpen = false
@@ -3218,25 +3708,24 @@ QtObject {
         gutterSlideClock.stop()
         root._settleGutterSlide()
         diffSlideAnimation.stop()
-        root._exitVimInsert()
-        root._persistUndoNow()
+        root._reportPosition()
+        if (!root.dirty) TextEditorBackend.flushHistory(root.activeTabId)
         return
       }
       Qt.callLater(function() {
-        if (editorWindow.visible) {
-          editorWindow.requestActivate()
+        if (root.window?.visible) {
+          root.window.requestActivate()
           root._focusEditor()
         }
       })
     }
-    onClosing: close => {
-      close.accepted = false
-      root.requestClose()
-    }
+  }
 
+  property Item surfaceContent:
     Item {
       id: content
 
+      parent: root.window?.contentItem ?? null
       anchors.fill: parent
       focus: true
 
@@ -3257,7 +3746,7 @@ QtObject {
       Timer {
         id: chromeSettle
         interval: 120
-        running: editorWindow.visible && !root.chromeReady
+        running: root.window?.visible === true && !root.chromeReady
         onTriggered: root.chromeReady = true
       }
 
@@ -3765,6 +4254,7 @@ QtObject {
             objectName: "textEditorMenuButton"
             name: "list"
             tipText: "Menu"
+            tipSuppressed: root.menuOpen
             tipSide: "bottom"
             slotSize: 30
             iconSize: 16
@@ -4020,7 +4510,7 @@ QtObject {
             // because Qt's readOnly setter moves the cursor to the end of the
             // text, which jumped the caret every time a modal opened.
             enabled: !(root.closePromptOpen || root.externalPickerOpen
-              || root.vimPromptOpen || root.settingsOpen)
+              || root.vimPromptOpen || root.settingsOpen || root.conflictOpen)
             // The animated caret above owns the paint; hiding the native one
             // prevents a second, un-tweened cursor from double-drawing. Qt
             // re-enables cursorVisible on focus/edit events, so the empty
@@ -4080,12 +4570,10 @@ QtObject {
               if (root._loading) return
               root._historyCursor = root.editor.cursorPosition
               root._kickCaretBlink()
-              if (!root._vimApplying && (root.vimVisualMode || root.vimState.mode === "normal")
-                  && root.vimState.cursor !== root.editor.cursorPosition) {
-                root.vimState = Object.assign({}, root.vimState, {
-                  cursor: root.editor.cursorPosition
-                })
-              }
+              if (!root._vimApplying && !root.vimVisualMode
+                  && root.vimState.mode !== "command"
+                  && root.vimState.cursor !== root.editor.cursorPosition)
+                root._vimCursorDirty = true
               Qt.callLater(root._revealCursor)
             }
             function onContentHeightChanged() { root._repaintScrolling() }
@@ -4427,6 +4915,7 @@ QtObject {
 
         anchors.left: parent.left
         anchors.right: parent.right
+        anchors.bottom: parent.bottom
         visible: root.showStatusBar || root.vimCommandMode
         z: 40
         height: 26
@@ -4436,10 +4925,12 @@ QtObject {
 
         // The bar slides over the editor; the editor area reserves this
         // height with a margin rather than following the live edge, so the
-        // slide never re-lays out the document. A resize re-evaluates the
-        // same binding, keeping the bar pinned to the window edge.
-        y: root.statusBarShown ? parent.height - height : parent.height
-        Behavior on y {
+        // slide never re-lays out the document. The bottom edge itself is
+        // anchored to the parent, so a resize keeps the bar pinned on
+        // every intermediate frame; only the show/hide margin animates.
+        property real _bottomMargin: root.statusBarShown ? 0 : -height
+        anchors.bottomMargin: _bottomMargin
+        Behavior on _bottomMargin {
           enabled: MotionPolicy.enabled && root.chromeReady
           NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
         }
@@ -5205,6 +5696,11 @@ QtObject {
               settingLabel: "Vim mode"
             }
 
+            SettingsRow {
+              settingId: "autoSave"
+              settingLabel: "Auto Save"
+            }
+
             // Scrolloff belongs to Vim, so it sits directly under it. The
             // value stays adjustable while the mode is off, so it can be
             // chosen before enabling Vim. The field is the same width and
@@ -5768,6 +6264,102 @@ QtObject {
         }
       }
 
+      Card {
+        id: conflictCard
+        objectName: "textEditorConflict"
+
+        visible: root.conflictOpen || conflictCard.opacity > 0.001
+        opacity: root.conflictOpen ? 1 : 0
+        z: 501
+        width: 420
+        anchors.centerIn: parent
+        height: conflictColumn.implicitHeight + 2 * Ui.outerPad
+
+        WheelHandler {
+          blocking: true
+          onWheel: function(wheel) { wheel.accepted = true }
+        }
+
+        Behavior on opacity {
+          enabled: MotionPolicy.enabled
+          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+        }
+
+        Column {
+          id: conflictColumn
+
+          anchors.fill: parent.contentArea
+          spacing: 12
+
+          Text {
+            text: "File changed on disk"
+            color: Ui.solid("foreground_0")
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontCardTitle
+            font.bold: true
+          }
+
+          Text {
+            width: parent.width
+            text: root._conflictPath === "" ? ""
+              : root.displayPath
+            color: Ui.tint("foreground_1", 0.75)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontS
+            elide: Text.ElideRight
+          }
+
+          Text {
+            width: parent.width
+            text: root._conflictDirty
+              ? "This file was changed by another program while you were editing. Reloading discards your changes; overwriting replaces the disk version with yours. Keeping yours leaves the disk version untouched and pauses Auto Save for this file until you save or overwrite."
+              : "This file was changed by another program. Reload to see its version, or keep editing — a later save will overwrite it."
+            color: Ui.tint("foreground_1", 0.75)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontS
+            wrapMode: Text.WordWrap
+          }
+
+          Row {
+            width: parent.width
+            spacing: 8
+
+            Button {
+              width: (parent.width - 2 * parent.spacing) / 3
+              label: "Keep mine"
+              variant: "primary"
+              tabStop: false
+              onClicked: root._conflictAction("keep")
+            }
+            Button {
+              width: (parent.width - 2 * parent.spacing) / 3
+              label: "Reload"
+              danger: root._conflictDirty
+              tabStop: false
+              onClicked: root._conflictAction("reload")
+            }
+            Button {
+              width: (parent.width - 2 * parent.spacing) / 3
+              label: "Save As..."
+              tabStop: false
+              onClicked: {
+                root.conflictOpen = false
+                root._conflictSaveAsPending = true
+                root.openSavePicker()
+              }
+            }
+          }
+
+          Button {
+            width: parent.width
+            label: "Overwrite disk version"
+            danger: true
+            tabStop: false
+            onClicked: root._conflictAction("overwrite")
+          }
+        }
+      }
+
       // ---- external picker shield ----
       Rectangle {
         objectName: "textEditorPickerShield"
@@ -5818,5 +6410,4 @@ QtObject {
         }
       }
     }
-  }
 }

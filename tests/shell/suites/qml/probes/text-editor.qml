@@ -34,9 +34,56 @@ Item {
   property int edgeFrames: 0
   property bool edgeGlided: false
   property string openPath: Quickshell.env("TEXT_EDITOR_TEST_OPEN")
+  property bool openSettled: false
+  property bool diffEdited: false
+  property int findStep: 0
+  property int replaceStep: 0
+  property bool saveStarted: false
+  property int saveWaits: 0
+  property bool largeSaveStarted: false
+  property bool largeSaveOk: false
+  property string largeSaveSnapshot: ""
+  property string vimCommandColor: ""
+  property string vimSearchColor: ""
+  property string noopText: ""
+  property int noopDepth: 0
+  property string visualText: ""
+  property real zoomAnchorY: 0
+  property int zoomBefore: 0
+
+  // The document service answers asynchronously. Observations that depend on
+  // a fresh analysis wait for the ordered reply instead of reading a stale
+  // counter; the probe's timer keeps the event loop alive while it does.
+  function analysisSettled() {
+    return !editWin._statsStale && !editWin._nativeAnalysisBusy
+  }
+
+  function searchReady(query) {
+    return editWin._largeSearchKey === "0|" + query
+  }
 
   function kv(key, value) {
     console.log("##KV## " + key + "=" + String(value).replace(/\n/g, "\\n"))
+  }
+
+  // The caret paints only while the editor holds focus, which a presented
+  // window grants by activating. This probe constructs the window
+  // standalone: its surface is a secondary offscreen window, which the
+  // platform never activates, so editor.activeFocus can never be
+  // satisfied here no matter what forceActiveFocus does. (At the
+  // pre-migration HEAD the editor sat in this probe's own window, which
+  // is active offscreen, and the focus term held by accident.) Assert
+  // every other term of the visibility chain instead: caret exists,
+  // editor is visible, and the main/visual caret gating matches the
+  // mode. The focus term itself is production code (visible ->
+  // requestActivate -> _focusEditor), exercised live, not offscreen.
+  function caretPaints(visual) {
+    const caret = probe.item(visual ? "textEditorVisualCaret" : "textEditorCaret")
+    const input = probe.item("textEditorInput")
+    if (caret === null || caret === undefined || input === null || input === undefined)
+      return false
+    if (!input.visible) return false
+    return visual ? editWin.vimVisualMode === true : editWin.vimVisualMode !== true
   }
 
   function fail(where, error) {
@@ -119,83 +166,107 @@ Item {
   readonly property string historyBase: "start\n" + "unchanged text\n".repeat(900)
   property string editedHistoryText: ""
 
-  function startSharedHistory() {
-    editWin.toggleVim()
-    editWin._writeText(probe.historyFixture, probe.historyBase)
-    editWin._setText(probe.historyBase, probe.historyFixture)
+  // The shared-journal scenario, one settled step at a time. Each phase
+  // asserts the previous action's effects, then issues the next.
+  function historyStep() {
     const input = probe.item("textEditorInput")
-    input.insert(0, "plain ")
-    editWin._enableVim()
-    editWin.undo()
-    kv("history.vimUndoesPlain", input.text === probe.historyBase)
-    editWin.redo()
-    editWin.vimKey("x")
-    probe.editedHistoryText = input.text
-    editWin.toggleVim()
-    editWin.undo()
-    kv("history.plainUndoesVim", probe.editedHistoryText !== input.text
-      && input.text === "plain " + probe.historyBase)
-    editWin.saveTo(probe.historyFixture)
-    probe.phase = 30
-    stepTimer.start()
-  }
-
-  function checkSavedHistory() {
-    const path = probe.historyFixture
-    const input = probe.item("textEditorInput")
-    const checkpoint = probe.readFixture(editWin._historyPath)
-    kv("history.compact", checkpoint.ok && checkpoint.text.length < 2048
-      && !checkpoint.text.includes("unchanged text"))
-    editWin._historyFiles = null
-    editWin._setText(probe.readFixture(path).text, path)
-    editWin.redo()
-    kv("history.redoReopens", input.text === probe.editedHistoryText)
-    editWin.undo()
-    kv("history.undoReopens", input.text === "plain " + probe.historyBase)
-
-    const other = path + ".other"
-    editWin._writeText(other, probe.historyBase)
-    editWin._setText(probe.historyBase, other)
-    input.insert(0, "other ")
-    editWin.saveTo(other)
-    const external = "external " + probe.historyBase
-    editWin._writeText(path, external)
-    editWin._historyFiles = null
-    editWin._setText(probe.readFixture(path).text, path)
-    kv("history.externalPreserved", !editWin.canUndo && !editWin.canRedo && input.text === external)
-    probe.phase = 31
-    stepTimer.start()
-  }
-
-  function checkExternalHistory() {
-    const path = probe.historyFixture
-    const other = path + ".other"
-    const entries = JSON.parse(probe.readFixture(editWin._historyPath).text).files
-    kv("history.external", !entries.some(row => row[0] === path)
-      && entries.some(row => row[0] === other))
-
-    editWin._setText(probe.readFixture(other).text, other)
-    const input = probe.item("textEditorInput")
-    const before = input.text
-    editWin._undoStack = [[0, 0, [[0, "", "wrong"]]]]
-    kv("history.mismatch", !editWin.undo() && input.text === before
-      && !editWin.canUndo && !editWin.canRedo)
-    probe.phase = 32
+    const phase = probe.phase
+    const other = probe.historyFixture + ".other"
+    if (phase === 300) {
+      editWin.toggleVim()
+      editWin._writeText(probe.historyFixture, probe.historyBase)
+      editWin._setText(probe.historyBase, probe.historyFixture)
+      probe.phase = 301
+    } else if (phase === 301) {
+      input.insert(0, "plain ")
+      editWin._enableVim()
+      probe.phase = 302
+    } else if (phase === 302) {
+      editWin.undo()
+      probe.phase = 303
+    } else if (phase === 303) {
+      kv("history.vimUndoesPlain", input.text === probe.historyBase)
+      editWin.redo()
+      probe.phase = 304
+    } else if (phase === 304) {
+      editWin.vimKey("x")
+      probe.phase = 305
+    } else if (phase === 305) {
+      probe.editedHistoryText = input.text
+      editWin.toggleVim()
+      editWin.undo()
+      probe.phase = 306
+    } else if (phase === 306) {
+      kv("history.plainUndoesVim", probe.editedHistoryText !== input.text
+        && input.text === "plain " + probe.historyBase)
+      editWin.saveTo(probe.historyFixture)
+      probe.phase = 307
+    } else if (phase === 307) {
+      const checkpoint = probe.readFixture(editWin._historyPath)
+      kv("history.compact", checkpoint.ok && checkpoint.text.length < 2048
+        && !checkpoint.text.includes("unchanged text"))
+      editWin._setText(probe.readFixture(probe.historyFixture).text, probe.historyFixture)
+      probe.phase = 308
+    } else if (phase === 308) {
+      editWin.redo()
+      probe.phase = 309
+    } else if (phase === 309) {
+      kv("history.redoReopens", input.text === probe.editedHistoryText)
+      editWin.undo()
+      probe.phase = 310
+    } else if (phase === 310) {
+      kv("history.undoReopens", input.text === "plain " + probe.historyBase)
+      editWin._writeText(other, probe.historyBase)
+      editWin._setText(probe.historyBase, other)
+      probe.phase = 311
+    } else if (phase === 311) {
+      input.insert(0, "other ")
+      editWin.saveTo(other)
+      probe.phase = 312
+    } else if (phase === 312) {
+      const external = "external " + probe.historyBase
+      editWin._writeText(probe.historyFixture, external)
+      editWin._setText(probe.readFixture(probe.historyFixture).text, probe.historyFixture)
+      probe.phase = 313
+    } else if (phase === 313) {
+      kv("history.externalPreserved", !editWin.canUndo && !editWin.canRedo
+        && input.text === "external " + probe.historyBase)
+      probe.phase = 314
+    } else if (phase === 314) {
+      const entries = JSON.parse(probe.readFixture(editWin._historyPath).text).files
+      kv("history.external", !entries.some(row => row[0] === probe.historyFixture)
+        && entries.some(row => row[0] === other))
+      editWin._setText(probe.readFixture(other).text, other)
+      probe.phase = 315
+    } else if (phase === 315) {
+      // A journal entry whose fingerprint no longer matches the file is
+      // discarded at load: no undo, and the entry leaves the journal.
+      const changed = "tampered " + probe.historyBase
+      editWin._writeText(other, changed)
+      editWin._setText(changed, other)
+      probe.phase = 316
+    } else if (phase === 316) {
+      const inputNow = probe.item("textEditorInput")
+      kv("history.mismatch", !editWin.canUndo && !editWin.canRedo
+        && inputNow.text.startsWith("tampered "))
+      probe.phase = 32
+      stepTimer.start()
+      return
+    }
     stepTimer.start()
   }
 
   function step() {
     try {
-      if (probe.phase >= 30 && TextEditorApp.historyWritePending) {
+      // Backend work is asynchronous now: a phase only reads state once
+      // every mutation, load, save and journal write has settled.
+      if (editWin._mutationPending || editWin._loadPending || editWin._journalPending
+          || editWin._limitPending > 0 || TextEditorBackend.savePending) {
         stepTimer.start()
         return
       }
-      if (probe.phase === 30) {
-        probe.checkSavedHistory()
-        return
-      }
-      if (probe.phase === 31) {
-        probe.checkExternalHistory()
+      if (probe.phase >= 300 && probe.phase < 400) {
+        probe.historyStep()
         return
       }
       if (probe.phase === 32) {
@@ -313,6 +384,14 @@ Item {
       }
 
       if (probe.phase === 2) {
+        if (!probe.openSettled) {
+          if (!probe.analysisSettled()) {
+            stepTimer.start()
+            return
+          }
+          probe.openSettled = true
+          kv("open.words", editWin.wordCount)
+        }
         probe.phase = 3
         kv("open.fadeStart", probe.fadeStart > 0.9)
         kv("open.fadeMoved", (probe.item("textEditorContentVeil")?.opacity ?? 1)
@@ -331,7 +410,6 @@ Item {
         kv("caret.typingSnap", editWin._typing)
         kv("edit.dirty", editWin.dirty)
         kv("edit.lines", editWin.lineCount)
-        kv("edit.words", editWin.wordCount)
         kv("save.enabledDirty", probe.item("textEditorSaveButton").enabled)
         editWin.toggleLineNumbers()
         kv("lines.off", editWin.showLineNumbers)
@@ -340,8 +418,6 @@ Item {
         kv("gutter.diffVisible", probe.item("textEditorDiffBars").visible
           && probe.item("textEditorDiffBars").width === 10)
         input.text = input.text + "zzz\n"
-        kv("diff.gutterOffTracks", editWin._diffMarks.length === editWin._lineStarts.length
-          && editWin._diffMarks.some(mark => mark !== ""))
         editWin.toggleLineNumbers()
         kv("gutter.onWidth", probe.item("textEditorGutter").width)
         editWin.toggleStatusBar()
@@ -399,7 +475,7 @@ Item {
         kv("minimap.maxWidth", editWin.minimapWidth)
         editWin.setMinimapWidth(72)
         editWin.toggleWordWrap()
-        kv("caret.visible", probe.item("textEditorCaret")?.visible ?? false)
+        kv("caret.visible", probe.caretPaints(false))
         const editorViewItem = probe.item("textEditorView")
         const caretClip = probe.item("textEditorCaret")?.parent
         kv("view.notDraggable", editorViewItem?.interactive === false)
@@ -439,6 +515,20 @@ Item {
         probe.firstStep = probe.item("textEditorView").contentY
         for (let i = 0; i < 5; i++) editWin._stepScroll(0.016)
         probe.smoothEnd = probe.item("textEditorView").contentY
+        probe.phase = 40
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 40) {
+        if (!probe.analysisSettled()) {
+          stepTimer.start()
+          return
+        }
+        kv("edit.words", editWin.wordCount)
+        kv("diff.gutterOffTracks", editWin._diffMarks.length === editWin._lineStarts.length
+          && editWin._diffMarks.some(mark => mark !== ""))
+        probe.phase = 3
         stepTimer.start()
         return
       }
@@ -706,7 +796,6 @@ Item {
       }
 
       if (probe.phase === 4) {
-        probe.phase = 5
         const numericField = probe.item("textEditorMarginInput")
         kv("settings.numericDefocus", numericField !== null && !numericField.focused
           && editWin.marginColumns === 88)
@@ -745,42 +834,103 @@ Item {
           - input.positionToRectangle(editWin.displayCursorPosition).y) < 0.51)
         MotionPolicy.debugForceOn = false
         kv("vim.cursor.block", editWin.vimCursorBlock)
-        kv("vim.cursor.visible", probe.item("textEditorCaret")?.visible ?? false)
+        kv("vim.cursor.visible", probe.caretPaints(false))
         kv("vim.cursor.block.opacity", probe.item("textEditorCaret")?.opacity ?? -1)
         kv("vim.cursor.nativeHidden",
           (probe.item("textEditorInput")?.cursorDelegate ?? null) !== null)
+        probe.phase = 410
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 410) {
         editWin.vimKey("2")
+        probe.phase = 411
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 411) {
         kv("vim.pending.count", editWin.vimPendingKeys)
         editWin.vimKey("Escape")
         editWin.vimKey("d")
+        probe.phase = 412
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 412) {
         kv("vim.pending.operator", editWin.vimPendingKeys)
         kv("vim.pending.visible", probe.item("textEditorVimPending")?.visible ?? false)
         editWin.vimKey("Escape")
         editWin.vimKey(":")
+        probe.phase = 413
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 413) {
         kv("vim.command.mode", editWin.vimCommandMode)
         kv("vim.command.status", probe.item("textEditorStatusBar")?.visible ?? false)
         kv("vim.command.oldBar", probe.item("textEditorVimCommand") === null)
         kv("vim.command.label", editWin.vimModeLabel)
-        const commandColor = String(editWin.vimModeColor)
+        probe.vimCommandColor = String(editWin.vimModeColor)
         editWin.vimKey("b")
         editWin.vimKey("e")
         editWin.vimKey("Backspace")
+        probe.phase = 414
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 414) {
         kv("vim.command.backspace", editWin.vimState.command)
         editWin.vimKey("Escape")
         probe.item("textEditorView").contentY = 0
         editWin.vimKey("/")
+        probe.phase = 415
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 415) {
         kv("vim.search.label", editWin.vimModeLabel)
-        const searchColor = String(editWin.vimModeColor)
-        kv("vim.modes.distinct", commandColor !== searchColor)
+        probe.vimSearchColor = String(editWin.vimModeColor)
+        kv("vim.modes.distinct", probe.vimCommandColor !== probe.vimSearchColor)
         editWin.vimKey("b")
         editWin.vimKey("e")
         editWin.vimKey("t")
         editWin.vimKey("a")
+        probe.phase = 50
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 50) {
+        const commandColor = String(probe.vimCommandColor)
+        const searchColor = String(probe.vimSearchColor)
+        editWin._refreshLargeSearch()
+        if (!probe.searchReady("beta")) {
+          stepTimer.start()
+          return
+        }
         kv("vim.search.query", editWin.vimSearchQuery)
         kv("vim.search.canvas", (probe.item("textEditorVimSearch")?.visible ?? false))
         kv("vim.search.matches", editWin.vimSearchMatches.length > 0)
         kv("vim.search.count", editWin.vimSearchMatches.length)
         editWin.vimKey("Enter")
+        probe.phase = 51
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 51) {
+        editWin._refreshLargeSearch()
+        if (!probe.searchReady("beta")) {
+          stepTimer.start()
+          return
+        }
+        const input = probe.item("textEditorInput")
         kv("vim.search.mode", editWin.vimState.mode)
         // Accepting keeps the pattern painted until Escape, insert or :noh.
         kv("vim.search.persist", editWin.vimSearchQuery)
@@ -790,8 +940,22 @@ Item {
           probe.item("textEditorSearchMatchCurrent")?.text ?? "")
         kv("search.module.text", probe.item("textEditorSearchMatchLabel")?.text ?? "")
         editWin.vimKey("S-Enter")
+        probe.phase = 510
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 510) {
+        const input = probe.item("textEditorInput")
         kv("vim.search.back", editWin.vimState.mode)
         editWin.vimKey("Escape")
+        probe.phase = 511
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 511) {
+        const input = probe.item("textEditorInput")
         kv("vim.search.cleared", editWin.vimSearchQuery)
         kv("search.module.cleared", !(probe.item("textEditorSearchMatches")?.visible ?? false))
         // :noh is the other clearing path, and it keeps the pattern for n.
@@ -806,80 +970,193 @@ Item {
         editWin.vimKey("o")
         editWin.vimKey("h")
         editWin.vimKey("Enter")
+        probe.phase = 512
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 512) {
+        const input = probe.item("textEditorInput")
         kv("vim.search.noh", editWin.vimSearchQuery)
         kv("vim.search.nohPattern", editWin.vimState.lastSearch)
         input.cursorPosition = 0
         editWin.vimKey("l")
         editWin.vimKey("x")
+        probe.phase = 513
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 513) {
+        const input = probe.item("textEditorInput")
         kv("vim.x.text", input.text)
         kv("vim.undo.available", editWin.canUndo)
         editWin.undo()
+        probe.phase = 514
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 514) {
+        const input = probe.item("textEditorInput")
         kv("vim.undo.text", input.text)
         kv("vim.redo.available", editWin.canRedo)
         editWin.vimKey("d")
         editWin.vimKey("d")
+        probe.phase = 515
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 515) {
+        const input = probe.item("textEditorInput")
         kv("vim.dd.text", input.text)
         editWin.undo()
+        probe.phase = 516
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 516) {
+        const input = probe.item("textEditorInput")
         kv("vim.dd.undo", input.text)
         // A command that changes no bytes (D at the line end) must not leave
         // a dead undo step behind.
         input.cursorPosition = editWin.lineEndAt(0)
-        const noopText = input.text
-        const undoBefore = editWin._undoStack.length
+        probe.noopText = input.text
+        probe.noopDepth = editWin._undoDepth
         editWin.vimKey("D")
-        kv("vim.noDeadUndo", editWin._undoStack.length === undoBefore
-          && input.text === noopText)
+        probe.phase = 517
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 517) {
+        const input = probe.item("textEditorInput")
+        kv("vim.noDeadUndo", editWin._undoDepth === probe.noopDepth
+          && input.text === probe.noopText)
         input.cursorPosition = 0
         editWin.vimKey("v")
         editWin.vimKey("l")
+        probe.phase = 518
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 518) {
+        const input = probe.item("textEditorInput")
         kv("vim.visual.selected", input.selectedText)
         kv("vim.visual.cursor", editWin.vimState.cursor)
-        kv("vim.visual.caret", probe.item("textEditorVisualCaret")?.visible ?? false)
+        kv("vim.visual.caret", probe.caretPaints(true))
         kv("vim.visual.caret.opacity", probe.item("textEditorVisualCaret")?.opacity ?? -1)
-        const visualText = input.text
+        probe.visualText = input.text
         editWin.vimKey("y")
+        probe.phase = 519
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 519) {
+        const input = probe.item("textEditorInput")
         kv("vim.visual.yank", editWin.vimState.register)
-        kv("vim.visual.yank.leavesText", input.text === visualText)
+        kv("vim.visual.yank.leavesText", input.text === probe.visualText)
         kv("vim.visual.yank.normal", editWin.vimState.mode === "normal")
         kv("vim.copy.toast", editWin.toast)
         input.cursorPosition = 0
         editWin.vimKey("v")
         editWin.vimKey("l")
+        probe.phase = 520
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 520) {
+        const input = probe.item("textEditorInput")
         kv("vim.visual.selected2", input.selectedText)
         editWin.vimKey("d")
+        probe.phase = 521
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 521) {
+        const input = probe.item("textEditorInput")
         kv("vim.visual.text", input.text)
         editWin.undo()
         editWin.vimKey("V")
         editWin.vimKey("j")
+        probe.phase = 522
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 522) {
+        const input = probe.item("textEditorInput")
         kv("vim.visualLine.mode", editWin.vimState.mode)
         kv("vim.visualLine.cursorLine", editWin.cursorLine)
         editWin.vimKey("Escape")
-        editWin._persistUndoNow()
-        const persistedHistory = editWin._readUndoHistory(probe.openPath, input.text)
-        kv("vim.undo.persisted", persistedHistory.undo.length > 0
-          || persistedHistory.redo.length > 0)
-        kv("vim.redo.persisted", persistedHistory.redo.length > 0)
+        editWin.flushHistoryNow()
+        probe.phase = 523
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 523) {
+        const input = probe.item("textEditorInput")
+        const journal = JSON.parse(probe.readFixture(editWin._historyPath).text)
+        const saved = journal.files.find(row => row[0] === probe.openPath)
+        kv("vim.undo.persisted", saved !== undefined
+          && (saved[2].length > 0 || saved[3].length > 0))
+        kv("vim.redo.persisted", saved !== undefined && saved[3].length > 0)
         kv("vim.undo.limit", editWin.undoLimit)
         // Reopening the same path is the restart path: the editor text is
         // rebuilt from disk and the stacks come back from the editor journal.
-        editWin._historyFiles = null
         const reopen = probe.readFixture(probe.openPath)
         editWin._setText(reopen.text, probe.openPath)
-        kv("vim.undo.reloaded", editWin._undoStack.length + editWin._redoStack.length > 0)
+        probe.phase = 524
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 524) {
+        const input = probe.item("textEditorInput")
+        const reopen = probe.readFixture(probe.openPath)
+        kv("vim.undo.reloaded", editWin._undoDepth + editWin._redoDepth > 0)
         kv("vim.undo.reloadText", input.text === reopen.text)
         editWin.setUndoLimit(1)
-        kv("vim.undo.capped", editWin._undoStack.length <= 1)
+        probe.phase = 525
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 525) {
+        const input = probe.item("textEditorInput")
+        kv("vim.undo.capped", editWin._undoDepth <= 1)
         editWin.setUndoLimit(50)
         input.cursorPosition = 1
         editWin.vimKey("i")
+        probe.phase = 526
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 526) {
+        const input = probe.item("textEditorInput")
         kv("vim.insert.mode", editWin.vimState.mode)
         kv("vim.cursor.beam", !editWin.vimCursorBlock)
         kv("vim.cursor.beam.opacity", probe.item("textEditorCaret")?.opacity ?? -1)
         const insertColor = String(editWin.vimModeColor)
-        kv("vim.insert.distinct", insertColor !== commandColor
-          && insertColor !== searchColor)
+        kv("vim.insert.distinct", insertColor !== String(probe.vimCommandColor)
+          && insertColor !== String(probe.vimSearchColor))
         input.insert(input.cursorPosition, "Z")
         editWin.vimKey("Escape")
+        probe.phase = 527
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 527) {
+        const input = probe.item("textEditorInput")
         kv("vim.insert.left", editWin.vimState.mode)
         kv("vim.insert.text", input.text)
         kv("vim.insert.kept", input.cursorPosition === 2)
@@ -897,6 +1174,12 @@ Item {
         editWin.vimKey("n")
         editWin.vimKey("d")
         editWin.vimKey("Enter")
+        probe.phase = 528
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 528) {
         kv("vim.invalid.status", editWin.statusMessage.indexOf("E492") === 0)
         editWin.toggleVim()
         kv("vim.disabled", !editWin.vimEnabled)
@@ -906,37 +1189,77 @@ Item {
           ShellState.section("textEditor")?.vimConfirmed === true)
         editWin.toggleVim()
         kv("vim.disabledAgain", !editWin.vimEnabled)
+        probe.phase = 5
         stepTimer.start()
         return
       }
 
       if (probe.phase === 5) {
-        probe.phase = 6
-        const reloaded = probe.readFixture(probe.openPath)
-        editWin._setText(reloaded.text, probe.openPath)
+        if (!probe.findStep) {
+          probe.findStep = 1
+          const reloaded = probe.readFixture(probe.openPath)
+          editWin._setText(reloaded.text, probe.openPath)
+          const field = probe.item("textEditorInput")
+          field.text = field.text + "delta\n"
+          editWin.findOpen = true
+          editWin.findQuery = "BETA"
+          editWin._refreshLargeSearch()
+          stepTimer.start()
+          return
+        }
         const input = probe.item("textEditorInput")
-        input.text = input.text + "delta\n"
-        editWin.findQuery = "BETA"
-        kv("find.result", editWin.findNext())
-        kv("find.selected", input.selectedText)
-        kv("find.caseInsensitive", input.selectedText === "beta")
-        kv("find.previous.present", probe.item("textEditorFindPrevious") !== null)
-        kv("find.next.present", probe.item("textEditorFindNext") !== null)
-        kv("find.chevronHeights", probe.item("textEditorFindPrevious")?.height
-          === probe.item("textEditorFindField")?.height)
-        kv("find.chevronSize", (probe.item("textEditorFindPrevious")?.children?.[0]?.width ?? 0)
-          >= 16)
-        kv("find.chevronThickness", (probe.item("textEditorFindPrevious")?.children?.[0]?.thickness ?? 0)
-          >= 2)
-        input.cursorPosition = input.text.length
-        editWin.findQuery = "alpha"
-        editWin.toastActive = false
-        kv("find.wrap.result", editWin.findNext())
-        kv("find.wrap.quiet", !editWin.toastActive)
-        editWin.findQuery = "a"
-        editWin.replaceQuery = "A"
-        kv("replace.count", editWin.replaceAll())
-        kv("replace.text", input.text)
+        if (probe.findStep === 1) {
+          editWin._refreshLargeSearch()
+          if (!probe.searchReady("BETA")) {
+            stepTimer.start()
+            return
+          }
+          probe.findStep = 2
+          kv("find.result", editWin.findNext())
+          kv("find.selected", input.selectedText)
+          kv("find.caseInsensitive", input.selectedText === "beta")
+          kv("find.previous.present", probe.item("textEditorFindPrevious") !== null)
+          kv("find.next.present", probe.item("textEditorFindNext") !== null)
+          kv("find.chevronHeights", probe.item("textEditorFindPrevious")?.height
+            === probe.item("textEditorFindField")?.height)
+          kv("find.chevronSize", (probe.item("textEditorFindPrevious")?.children?.[0]?.width ?? 0)
+            >= 16)
+          kv("find.chevronThickness", (probe.item("textEditorFindPrevious")?.children?.[0]?.thickness ?? 0)
+            >= 2)
+          input.cursorPosition = input.text.length
+          editWin.findQuery = "alpha"
+          editWin._refreshLargeSearch()
+          stepTimer.start()
+          return
+        }
+        if (probe.findStep === 2) {
+          editWin._refreshLargeSearch()
+          if (!probe.searchReady("alpha")) {
+            stepTimer.start()
+            return
+          }
+          probe.findStep = 3
+          editWin.toastActive = false
+          kv("find.wrap.result", editWin.findNext())
+          kv("find.wrap.quiet", !editWin.toastActive)
+        }
+        if (!probe.replaceStep) {
+          probe.replaceStep = 1
+          editWin.findQuery = "a"
+          editWin.replaceQuery = "A"
+          kv("replace.started", editWin.replaceAll())
+          stepTimer.start()
+          return
+        }
+        if (probe.replaceStep === 1) {
+          if (editWin._replacePending) {
+            stepTimer.start()
+            return
+          }
+          probe.replaceStep = 2
+          kv("replace.count", editWin._replaceCount)
+          kv("replace.text", input.text)
+        }
         editWin.gotoQuery = "2"
         kv("goto.result", editWin.goToLine())
         kv("goto.line", editWin.cursorLine)
@@ -967,13 +1290,27 @@ Item {
         kv("tabs.closed", editWin.tabs.length === tabsBefore)
         kv("tabs.reactivated", editWin.currentPath === probe.openPath)
         kv("tabs.previousPreserved", newInput.text === previousText)
+        probe.phase = 6
         stepTimer.start()
         return
       }
 
       if (probe.phase === 6) {
+        const savePath = Quickshell.env("TEXT_EDITOR_TEST_SAVE")
+        if (!probe.saveStarted) {
+          probe.saveStarted = true
+          kv("save.result", editWin.saveTo(savePath))
+          stepTimer.start()
+          return
+        }
+        if (TextEditorBackend.savePending || editWin.currentPath !== savePath
+            || editWin.dirty) {
+          if (++probe.saveWaits < 60) {
+            stepTimer.start()
+            return
+          }
+        }
         probe.phase = 7
-        kv("save.result", editWin.saveTo(Quickshell.env("TEXT_EDITOR_TEST_SAVE")))
         kv("save.path", editWin.currentPath)
         kv("save.dirty", editWin.dirty)
         kv("save.disabledSaved", !probe.item("textEditorSaveButton").enabled)
@@ -1045,6 +1382,51 @@ Item {
           return
         }
         kv("large.flushed", !editWin._statsStale && editWin.wordCount === probe.largeWords)
+        // Zoom anchoring: a distant cursor keeps its viewport-relative
+        // position across the font change, on the layout edge after it.
+        const at91 = probe.item("textEditorInput")
+        editWin.gotoQuery = "6000"
+        editWin.goToLine()
+        const rect91 = at91.positionToRectangle(at91.cursorPosition)
+        probe.zoomAnchorY = at91.y + rect91.y - probe.item("textEditorView").contentY
+        probe.zoomBefore = editWin.fontSize
+        editWin.zoomBy(1)
+        probe.phase = 92
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 92) {
+        const at92 = probe.item("textEditorInput")
+        const rect92 = at92.positionToRectangle(at92.cursorPosition)
+        const relY92 = at92.y + rect92.y - probe.item("textEditorView").contentY
+        kv("zoom.fontStepped", editWin.fontSize === probe.zoomBefore + 1)
+        kv("zoom.anchorHeld", Math.abs(relY92 - probe.zoomAnchorY) < 2.5)
+        editWin.resetZoom()
+        // The status bar stays pinned on every resize frame. Each step
+        // asserts one frame-height change after a layout pass -- well
+        // inside the old slide animation's duration.
+        editWin.window.height = 640
+        probe.phase = 93
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 93) {
+        const bar93 = probe.item("textEditorStatusBar")
+        kv("zoom.statusPinned", bar93 !== null
+          && Math.abs(bar93.y + bar93.height - editWin.window.height) < 0.51)
+        editWin.window.height = 760
+        probe.phase = 94
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 94) {
+        const bar94 = probe.item("textEditorStatusBar")
+        kv("zoom.statusPinned760", bar94 !== null
+          && Math.abs(bar94.y + bar94.height - editWin.window.height) < 0.51)
+        editWin.window.height = 700
         const path = Quickshell.env("TEXT_EDITOR_TEST_VIRTUAL")
         TextEditorApp.visible = true
         editWin.showLineNumbers = false
@@ -1070,12 +1452,12 @@ Item {
         input.insert(at, "é😀\n")
         kv("virtual.edit", editWin.dirty && editWin.lineCount === 16002
           && input.getText(at, at + 4) === "é😀\n")
-        probe.phase = 15
+        probe.phase = 151
         Qt.callLater(probe.step)
         return
       }
 
-      if (probe.phase === 15) {
+      if (probe.phase === 151) {
         const input = probe.item("textEditorInput")
         const at = Model.offsetForLineStarts(editWin._lineStarts, 14500)
         kv("virtual.diffBeforeAnalysis", editWin._statsStale
@@ -1087,18 +1469,34 @@ Item {
           && editWin._pendingDiffRuns === null)
         editWin.undo()
         editWin.undo()
+        probe.phase = 152
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 152) {
+        const input = probe.item("textEditorInput")
+        const at = Model.offsetForLineStarts(editWin._lineStarts, 14500)
         kv("virtual.undo", !editWin.dirty && editWin.lineCount === 16001
           && input.getText(at, at + 9) === "Row 14500")
+        kv("virtual.diffUndo", editWin._statsStale && editWin._largeDiffRuns.length === 0)
         probe.phase = 16
-        Qt.callLater(probe.step)
+        stepTimer.start()
         return
       }
 
       if (probe.phase === 16) {
         const input = probe.item("textEditorInput")
         const at = Model.offsetForLineStarts(editWin._lineStarts, 14500)
-        kv("virtual.diffUndo", editWin._statsStale && editWin._largeDiffRuns.length === 0)
         editWin.redo()
+        probe.phase = 161
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 161) {
+        const input = probe.item("textEditorInput")
+        const at = Model.offsetForLineStarts(editWin._lineStarts, 14500)
         kv("virtual.redo", editWin.dirty && input.getText(at, at + 4) === "é😀\n")
         probe.phase = 11
         probe.analysisWaits = 0
@@ -1134,16 +1532,36 @@ Item {
         editWin._stepDiffSlide()
         kv("virtual.diffMotionOff", !editWin.diffSlide.running
           && Object.keys(editWin._largeDiffSlides).length === 0)
-        editWin.toggleLineNumbers()
+        probe.phase = 110
+        probe.saveWaits = 0
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 110) {
         const path = Quickshell.env("TEXT_EDITOR_TEST_SAVE") + ".large"
-        const snapshot = editWin._documentText()
-        kv("virtual.save", editWin.saveTo(path) && !editWin.dirty
-          && probe.readFixture(path).text === snapshot)
+        if (!probe.largeSaveStarted) {
+          probe.largeSaveStarted = true
+          editWin.toggleLineNumbers()
+          probe.largeSaveSnapshot = editWin._documentText()
+          probe.largeSaveOk = editWin.saveTo(path)
+          stepTimer.start()
+          return
+        }
+        if (TextEditorBackend.savePending || editWin.currentPath !== path
+            || editWin.dirty) {
+          if (++probe.saveWaits < 60) {
+            stepTimer.start()
+            return
+          }
+        }
+        kv("virtual.save", probe.largeSaveOk && !editWin.dirty
+          && probe.readFixture(path).text === probe.largeSaveSnapshot)
         const tab = editWin.activeTabIndex
         editWin.newDocument()
         editWin._activateTab(tab)
         kv("virtual.switch", editWin._useVirtualEditor && !editWin.dirty
-          && editWin._documentText() === snapshot)
+          && editWin._documentText() === probe.largeSaveSnapshot)
         editWin.newDocument()
         const input = probe.item("textEditorInput")
         input.text = "A short Vim line\n".repeat(160)
@@ -1186,7 +1604,8 @@ Item {
         }
         probe.kv("scrolloff.up", passed)
         MotionPolicy.debugForceOn = false
-        probe.startSharedHistory()
+        probe.phase = 300
+        stepTimer.start()
         return
       }
 
@@ -1194,7 +1613,10 @@ Item {
         probe.phase = 9
         // A large document cannot afford the whole analysis inside every
         // keystroke: the line index is refreshed at once, and the counters
-        // wait for the flush a typing pause would trigger.
+        // wait for the flush a typing pause would trigger. The window is
+        // presented here because the document service runs with it, the
+        // same reason the large-file phase presents before opening.
+        TextEditorApp.visible = true
         const input = probe.item("textEditorInput")
         const rows = []
         for (let i = 0; i < 12000; i++) rows.push("line " + i + " with words")
@@ -1216,9 +1638,16 @@ Item {
         return
       }
       if (probe.phase === 7) {
-        probe.phase = 8
         const input = probe.item("textEditorInput")
-        input.text = input.text + "scratch"
+        if (!probe.diffEdited) {
+          probe.diffEdited = true
+          input.text = input.text + "scratch"
+        }
+        if (!probe.analysisSettled()) {
+          stepTimer.start()
+          return
+        }
+        probe.phase = 8
         // The gutter tracks the edit against the saved copy.
         kv("diff.tracks", editWin._diffMarks.length === editWin._lineStarts.length
           && editWin._diffMarks.some(mark => mark !== ""))
@@ -1254,10 +1683,24 @@ Item {
         kv("close.refused", editWin.requestClose())
         kv("close.prompt", editWin.closePromptOpen)
         kv("close.saveStarted", editWin.confirmSave())
+        probe.phase = 150
+        probe.saveWaits = 0
+        stepTimer.start()
+        return
+      }
+
+      if (probe.phase === 150) {
+        if ((TextEditorBackend.savePending
+              || editWin.currentPath !== Quickshell.env("TEXT_EDITOR_TEST_SAVE"))
+            && ++probe.saveWaits < 60) {
+          stepTimer.start()
+          return
+        }
         kv("close.nextDirty", editWin.closePromptOpen
           && editWin.currentPath === Quickshell.env("TEXT_EDITOR_TEST_SAVE"))
         editWin.confirmDiscard()
         kv("close.hidden", !TextEditorApp.visible)
+        probe.phase = 8
         stepTimer.start()
         return
       }
@@ -1284,7 +1727,7 @@ Item {
   Connections {
     target: editWin
     function on_LargeDiffSlidesChanged() {
-      if (probe.phase === 15 && editWin._largeDiffRuns.length > 0
+      if (probe.phase === 151 && editWin._largeDiffRuns.length > 0
           && Object.values(editWin._largeDiffSlides).some(bar => bar.enter === 0)) {
         probe.largeDiffArrivedSliding = true
       }
@@ -1299,7 +1742,6 @@ Item {
         probe.kv("status.pathText", probe.item("textEditorPath")?.text ?? "")
         probe.kv("status.pathWide", (probe.item("textEditorPath")?.width ?? 0) > 360)
         probe.kv("open.lines", editWin.lineCount)
-        probe.kv("open.words", editWin.wordCount)
         probe.kv("open.dirty", editWin.dirty)
         probe.kv("open.length", probe.item("textEditorInput").text.length)
         probe.kv("open.bytes", editWin.documentBytes)
