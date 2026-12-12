@@ -30,8 +30,7 @@ cleanup() {
   qp_teardown
   [[ -n ${WORK:-} && -d $WORK ]] && rm -rf "$WORK"
 }
-trap cleanup EXIT
-
+trap_add cleanup
 SETTINGS_SRC="$(cat "$SHELL_DIR/common/settings/Settings.qml")"
 export SETTINGS_SRC
 

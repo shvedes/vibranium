@@ -41,6 +41,32 @@ require_qs() {
 # echoes it.
 _QP_CFG=""
 
+# _qp_cleanup_all removes everything this library created. Registered with
+# trap_add the first time a mirror exists, so a suite that forgets qp_teardown
+# (or replaces its own EXIT trap) still leaves no mirror and no probe output
+# behind.
+_qp_cleanup_all() {
+  if [[ -n $_QP_CFG && -d $_QP_CFG ]]; then
+    rm -rf "$_QP_CFG"
+    _QP_CFG=""
+  fi
+  _QP_TRAP_SET=""
+  qp_cleanup_out
+}
+
+_QP_TRAP_SET=""
+
+# _qp_register_cleanup installs the exit cleanup once per process. It must not
+# be called from inside a command substitution: `cfg="$(qp_setup)"` is the
+# documented way to learn the mirror's path, and a trap registered there fires
+# when the substitution subshell exits, deleting the mirror the caller just
+# asked for. qp_run registers it in the real shell instead.
+_qp_register_cleanup() {
+  [[ -n $_QP_TRAP_SET ]] && return 0
+  _QP_TRAP_SET=1
+  trap_add _qp_cleanup_all
+}
+
 _qp_ensure_cfg() {
   [[ -n $_QP_CFG && -d $_QP_CFG ]] && return 0
   local cfg entry
@@ -50,6 +76,8 @@ _qp_ensure_cfg() {
     ln -s "$entry" "$cfg/$(basename "$entry")"
   done
   _QP_CFG="$cfg"
+  (( ${BASH_SUBSHELL:-0} == 0 )) && _qp_register_cleanup
+  return 0
 }
 
 # qp_setup echoes the mirror's path, creating it if needed.
@@ -59,14 +87,10 @@ qp_setup() {
 }
 
 qp_teardown() {
-  if [[ -n $_QP_CFG && -d $_QP_CFG ]]; then
-    rm -rf "$_QP_CFG"
-    _QP_CFG=""
-  fi
-  qp_cleanup_out
+  _qp_cleanup_all
 }
 
-# qp_run <probe-file> [timeout-seconds]
+# qp_run <probe-file> [timeout-seconds] [offscreen-screen-config]
 #
 # Copies the probe into the mirror, runs it, and writes everything the probe
 # printed to the file named by _QP_OUT. Returns 0 when ##DONE## arrived, 1
@@ -84,9 +108,11 @@ qp_cleanup_out() {
 }
 
 qp_run() {
-  local probe="$1" timeout="${2:-20}"
+  local probe="$1" timeout="${2:-20}" platform=offscreen
+  if [[ -n ${3:-} ]]; then platform+=":configfile=$3"; fi
   qp_cleanup_out
   _qp_ensure_cfg || return 2
+  _qp_register_cleanup
   local cfg="$_QP_CFG"
 
   cp "$probe" "$cfg/__probe.qml"
@@ -94,7 +120,7 @@ qp_run() {
 
   # setsid so the whole process group can be killed: qs spawns a render
   # thread and children that outlive a plain kill of the parent.
-  setsid env QT_QPA_PLATFORM=offscreen \
+  setsid env QT_QPA_PLATFORM="$platform" \
     qs --no-color -p "$cfg/__probe.qml" >"$_QP_OUT" 2>&1 &
   local pid=$!
 

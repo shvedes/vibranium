@@ -37,8 +37,7 @@ p() { qs -p "$VIBRANIUM_DIR/shell" ipc call menu "$@"; }
 cleanup() {
   p close >/dev/null 2>&1
 }
-trap cleanup EXIT
-
+trap_add cleanup
 PAGE_ID="flow-contract"
 GROUP_UID="$PAGE_ID#flow-group"
 FLOW_ID="flow-row"

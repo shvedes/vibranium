@@ -67,8 +67,7 @@ qp_cleanup() {
   fi
 }
 
-trap qp_cleanup EXIT
-
+trap_add qp_cleanup
 # The derived paths, in the order the probe walks them. Kept here as well as in
 # the probe so a new derived property has to be added in both places to be
 # covered; a name with no matching key fails loudly rather than going unnoticed.

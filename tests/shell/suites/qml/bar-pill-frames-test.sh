@@ -28,8 +28,7 @@ cleanup() {
   qp_teardown
   [[ -n ${WORK:-} && -d $WORK ]] && rm -rf "$WORK"
 }
-trap cleanup EXIT
-
+trap_add cleanup
 # The two real files, handed to the probe so the source assertions cannot go
 # stale when the modules change.
 BAR_BATTERY_SRC="$(cat "$SHELL_DIR/features/bar/modules/Battery/Battery.qml")"

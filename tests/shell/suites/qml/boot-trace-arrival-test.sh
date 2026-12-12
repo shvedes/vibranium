@@ -12,8 +12,7 @@ require_tools grep sed
 export BT_JOIN_FEATURES="$(cat "$TESTS_SHELL_DIR/fixtures/boot-trace/join-features-first.json")"
 export BT_JOIN_PLAYED="$(cat "$TESTS_SHELL_DIR/fixtures/boot-trace/join-played-first.json")"
 export BT_SEAL="$(cat "$TESTS_SHELL_DIR/fixtures/boot-trace/successful-seal.json")"
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 t_section "the arrival probe"
 if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/boot-trace-arrival.qml" 30; then
   t_no "the probe reached ##DONE##" "$(printf 'probe did not finish.\n%s' "$(qp_out)")"

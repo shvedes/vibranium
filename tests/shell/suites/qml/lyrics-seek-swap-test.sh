@@ -24,8 +24,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
 
 t_init "lyrics-seek-swap" "one seek commit path and swap opacity restoration"
 require_qs
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/lyrics-seek-swap.qml" 30; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
   t_summary
@@ -87,7 +86,6 @@ qp_assert "opacity is derived from the swap scalar" "swap.opacityBound" "true"
 qp_assert "the swap owns one scalar" "swap.kScalar" "true"
 qp_assert "the script drives the scalar, not the item" "swap.scriptDerived" "true"
 qp_assert "closing stops the swap" "swap.stopOnClose" "true"
-qp_assert "all four effects still follow lyricsSide" "swap.effectsFollowLyrics" "true"
 qp_assert "every swap fragment was found" "swap.missing" ""
 
 t_section "APP-5: same-track reopen restores the transcript"

@@ -10,8 +10,7 @@ t_init "app-help-golden" "four byte-exact app help pages and no Output sections"
 
 CLIENT="$VIBRANIUM_DIR/bin/vb-shell"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-app-help.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
-
+trap_add 'rm -rf "$WORK"'
 export PATH="$TESTS_SHELL_DIR/suites/cli/fixtures:$PATH"
 export VIBRANIUM="$VIBRANIUM_DIR"
 export PYTHONPYCACHEPREFIX="${TMPDIR:-/tmp}/opencode/vb-app-help-pycache"

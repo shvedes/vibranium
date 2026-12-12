@@ -5,6 +5,24 @@
 # root is, and the two functions used to decide whether a suite can run at
 # all on the current machine.
 
+# --- exit cleanup -----------------------------------------------------------
+#
+# A suite owns several temp directories (fixtures, a probe mirror, a private
+# results file), and bash keeps exactly one EXIT trap: a second `trap ... EXIT`
+# silently replaces the first, which is how a standalone suite leaked its
+# results file and its probe mirror. trap_add appends instead, so every owner
+# registers its cleanup and all of them run.
+_VB_EXIT_TRAP=""
+
+trap_add() {
+  if [[ -n ${_VB_EXIT_TRAP:-} ]]; then
+    _VB_EXIT_TRAP="$_VB_EXIT_TRAP"$'\n'"$1"
+  else
+    _VB_EXIT_TRAP="$1"
+  fi
+  trap 'eval "$_VB_EXIT_TRAP"' EXIT
+}
+
 # Root of the Vibranium checkout, derived from this file's location:
 # tests/shell/lib/lib.sh -> ../../..
 SHELL_TEST_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -151,6 +169,17 @@ qmllint_baseline() {
   if [[ -s $entry ]]; then
     cp "$entry" "$out"
     return 0
+  fi
+
+  # The key changes whenever any linted file changes, so entries accumulate on
+  # every edit of the tree. Retain the newest few and drop the rest: they can
+  # never be served again, and an unbounded cache in /tmp is a leak with extra
+  # steps.
+  if (( $(find "$root" -maxdepth 1 -name 'lint-*.txt' -type f 2>/dev/null | wc -l) >= 8 )); then
+    find "$root" -maxdepth 1 -name 'lint-*.txt' -type f -printf '%T@ %p\n' 2>/dev/null |
+      LC_ALL=C sort -n | head -n -4 | cut -d' ' -f2- | while IFS= read -r stale; do
+        rm -f "$stale"
+      done
   fi
 
   tmp="$(mktemp "$root/.entry.XXXXXX")" || {

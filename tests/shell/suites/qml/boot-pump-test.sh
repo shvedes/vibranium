@@ -16,8 +16,7 @@ require_qs
 require_tools grep sed
 
 FIXTURES="$TESTS_SHELL_DIR/fixtures/boot-pump"
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 t_section "the pump probe"
 if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/boot-pump.qml" 30; then
   t_no "the probe reached ##DONE##" "$(printf 'probe did not finish.\n%s' "$(qp_out)")"

@@ -10,8 +10,7 @@ BENCH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$BENCH_DIR/../lib/lib.sh"
 source "$BENCH_DIR/../lib/qmlprobe.sh"
 
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 if ! qp_run "$BENCH_DIR/list-rowtop.qml" 120; then
   echo "the probe did not finish:" >&2
   qp_out >&2

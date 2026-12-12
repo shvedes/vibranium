@@ -10,8 +10,7 @@ t_init "vb-shell-help" "exact help snapshots, widths, aliases and JSON shapes"
 CLIENT="$VIBRANIUM_DIR/bin/vb-shell"
 FIXTURE="$TESTS_SHELL_DIR/suites/cli/fixtures"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-shell-help.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
-
+trap_add 'rm -rf "$WORK"'
 export PATH="$FIXTURE:$PATH"
 export VIBRANIUM="$VIBRANIUM_DIR"
 export PYTHONPYCACHEPREFIX="${TMPDIR:-/tmp}/opencode/vb-shell-help-pycache"

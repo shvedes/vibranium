@@ -8,8 +8,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
 t_init "context-menu-cascade" "nested menus, 100ms hover, chevrons and dynamic size"
 
 require_qs
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/context-menu-cascade.qml" 30; then
   t_no "the context-menu cascade probe reached ##DONE##" \
     "$(printf 'probe did not finish.\n%s' "$(qp_out | tail -40)")"
@@ -37,6 +36,12 @@ t_eq "a leaf inside a cascade activates once" 1 "$(qp_get activatedCount)"
 t_eq "with its untouched payload" 3 "$(qp_get activatedPayload)"
 t_eq "activation closes the root" false "$(qp_get rootOpenAfterActivation)"
 t_eq "and closes the nested cascade" false "$(qp_get cascadeOpenAfterActivation)"
+t_eq "a cascade against the right edge resolves to the left" left "$(qp_get edgeCascadeSide)"
+t_eq "and its parent chevron points left" true "$(qp_get edgeChevronFlipped)"
+t_eq "a nested cascade remains inside its own resolved side" true \
+  "$(qp_get nestedChevronMatches)"
+t_eq "moving the open menu restores the rightward chevron" true \
+  "$(qp_get edgeChevronRestored)"
 
 t_eq "the card is not hardcoded to one width" true \
   "$([[ $(qp_get longWidth) -gt $(qp_get shortWidth) ]] && echo true || echo false)"

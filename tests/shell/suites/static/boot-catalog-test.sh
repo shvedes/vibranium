@@ -242,8 +242,7 @@ NODE
 
 BC_RECORDS="$(mktemp "${TMPDIR:-/tmp}/vb-boot-catalog.XXXXXX")"
 BC_ERR="$BC_RECORDS.err"
-trap 'rm -f "$BC_RECORDS" "$BC_ERR"' EXIT
-
+trap_add 'rm -f "$BC_RECORDS" "$BC_ERR"'
 U_ID=()
 U_LINE=()
 U_IDOK=()

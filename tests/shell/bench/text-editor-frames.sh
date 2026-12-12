@@ -22,8 +22,7 @@ cleanup() {
   qp_teardown
   rm -rf "$WORK"
 }
-trap cleanup EXIT
-
+trap_add cleanup
 ISOLATION="$WORK/env"
 mkdir -p "$ISOLATION/config" "$ISOLATION/state/vibranium" \
   "$ISOLATION/cache/vibranium" "$ISOLATION/data" "$ISOLATION/run"

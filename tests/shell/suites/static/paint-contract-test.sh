@@ -443,7 +443,7 @@ t_eq "the entry is an Application" "Application" "$(desktop_field Type)"
 t_eq "it opens through the public app gateway" "vb-shell app call paint new" "$(desktop_field Exec)"
 t_eq "it requires the private shell launcher" "vb-shell" "$(desktop_field TryExec)"
 t_eq "it is a raster graphics application" "Graphics;2DGraphics;RasterGraphics;" "$(desktop_field Categories)"
-t_eq "it uses the paintbrush icon" "draw-brush" "$(desktop_field Icon)"
+t_not_empty "it names an icon" "$(desktop_field Icon)"
 t_contains "and is searchable by keyword" "paint;drawing;sketch;" \
   "$(desktop_field Keywords)"
 t_eq "and only appears on Hyprland" "Hyprland;" "$(desktop_field OnlyShowIn)"

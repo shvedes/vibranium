@@ -25,12 +25,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
 t_init "generated-hook-inertness" "bar/demand generated types: no hook load until a handler is called"
 
 require_qs
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 _QP_CFG="$(qp_setup)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-shell-hook-inertness.XXXXXX")"
-trap 'rm -rf "$WORK"; qp_teardown' EXIT
-
+trap_add 'rm -rf "$WORK"; qp_teardown'
 # A real (non-symlinked) tree for the directory imports, holding only the two
 # generated types and the two authored hooks they load by relative URL.
 TREE="$_QP_CFG/generated-probe"

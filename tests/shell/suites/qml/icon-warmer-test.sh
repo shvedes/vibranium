@@ -10,8 +10,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
 t_init "icon-warmer" "IconWarmer: deduped warm set and a warm first-frame cache hit"
 
 require_qs
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/icon-warmer.qml" 40; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
   t_summary

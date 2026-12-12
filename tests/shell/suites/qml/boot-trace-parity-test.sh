@@ -11,8 +11,7 @@ require_qs
 require_tools grep sed
 
 export BT_SEAL="$(cat "$TESTS_SHELL_DIR/fixtures/boot-trace/successful-seal.json")"
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 t_section "the parity probe"
 if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/boot-trace-parity.qml" 30; then
   t_no "the probe reached ##DONE##" "$(printf 'probe did not finish.\n%s' "$(qp_out)")"

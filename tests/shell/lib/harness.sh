@@ -33,8 +33,10 @@ else
   _T_RESULTS="$(mktemp "${TMPDIR:-/tmp}/vb-shell-results.XXXXXX")"
   export SHELL_TEST_RESULTS="$_T_RESULTS"
   _T_OWNS_RESULTS=1
-  # shellcheck disable=SC2064  # the trap must expand now, not at fire time
-  trap "rm -f '$_T_RESULTS'" EXIT
+  # trap_add, not trap: a suite installs its own EXIT cleanup (temp fixtures,
+  # a probe mirror) and a plain trap would replace this one, leaving a file in
+  # /tmp on every standalone run.
+  trap_add "rm -f '$_T_RESULTS'"
 fi
 
 T_NAME="unnamed"
@@ -44,6 +46,38 @@ T_FAIL=0
 T_TOTAL=0
 T_SECTION=""
 _T_INIT_DONE=0
+
+# Failure detail is free text and can be the whole of a source file: a
+# "must contain" assertion against a 650 KB QML file carries that file in its
+# detail. Escaping such a detail with ${detail//...} costs time super-linear in
+# its length (bash rescans the growing string), which turned one failing
+# assertion in the File Manager contract suite into a multi-minute stall. A
+# diagnostic is only useful up to a screenful anyway, so both the console and
+# the results file get a bounded head: at most 20 lines and 4 KiB, with the
+# omitted line count stated. Escaping then costs the same for every failure.
+_T_DETAIL_LINES=20
+_T_DETAIL_BYTES=4096
+
+# _t_detail_head <text> - echo the bounded head of a failure detail.
+_t_detail_head() {
+  local text="$1" line out="" n=0 bytes=0
+  local -a all
+  mapfile -t all <<<"$text"
+  local total=${#all[@]}
+  for line in "${all[@]}"; do
+    ((n >= _T_DETAIL_LINES)) && break
+    ((bytes + ${#line} + 1 > _T_DETAIL_BYTES)) && break
+    out+="$line"$'\n'
+    bytes=$((bytes + ${#line} + 1))
+    n=$((n + 1))
+  done
+  if ((total > n)); then
+    out+="... ($((total - n)) more line(s) omitted)"
+  else
+    out="${out%$'\n'}"
+  fi
+  printf '%s' "$out"
+}
 
 # Color, dropped when stdout is not a terminal so CI logs stay readable.
 if [[ -t 1 && -z ${NO_COLOR:-} ]]; then
@@ -76,7 +110,9 @@ _t_record() {
   # got: ..."). Written raw, that second line becomes a second TSV row with
   # one field, and a detail line could even forge a PASS row for
   # run-all.sh's classifier. Escape the two characters the format cannot
-  # carry, so one assertion is always exactly one row.
+  # carry, so one assertion is always exactly one row. Bound first: the
+  # escape is linear in the detail but the detail can be a whole source file.
+  detail="$(_t_detail_head "$detail")"
   detail="${detail//$'\n'/\\n}"
   detail="${detail//$'\t'/\\t}"
   printf '%s\t%s\t%s\t%s\n' "$status" "$T_SECTION" "$label" "$detail" >>"$_T_RESULTS"
@@ -93,17 +129,13 @@ _t_no() {
   local label="$1" detail="${2:-}"
   T_FAIL=$((T_FAIL + 1))
   T_TOTAL=$((T_TOTAL + 1))
+  detail="$(_t_detail_head "$detail")"
   _t_record FAIL "$label" "$detail"
   printf '  %s[%02d]%s %sFAIL%s %s\n' "$_C_Z" "$T_TOTAL" "$_C_0" "$_C_R" "$_C_0" "$label"
   if [[ -n $detail ]]; then
-    local _shown=0
+    local line
     while IFS= read -r line; do
-      if ((_shown >= 20)); then
-        printf '        %s... (%d more lines omitted)%s\n' "$_C_Z" "$(( $(printf '%s\\n' "$detail" | wc -l) - _shown ))" "$_C_0"
-        break
-      fi
       printf '        %s%s%s\n' "$_C_Z" "$line" "$_C_0"
-      _shown=$((_shown + 1))
     done <<<"$detail"
   fi
 }
@@ -277,6 +309,50 @@ t_no_file() {
     _t_ok "$1"
   else
     _t_no "$1" "$(printf 'must not exist: %s' "$2")"
+  fi
+}
+
+# t_file_contains <label> <needle> <path>
+#
+# A fixed-string match against a file on disk, without loading the file into a
+# shell variable first. `t_contains "$label" "$needle" "$(<"$path")"` reads
+# the whole file for every assertion; on a 650 KB QML source repeated a hundred
+# times that dominates the suite. grep reads it once per assertion from the
+# page cache and never builds a shell string. A multi-line needle falls back to
+# the in-memory form, because grep is line-oriented.
+t_file_contains() {
+  local label="$1" needle="$2" path="$3"
+  if [[ $needle == *$'\n'* ]]; then
+    t_contains "$label" "$needle" "$(<"$path")"
+    return
+  fi
+  if grep -Fq -e "$needle" -- "$path" 2>/dev/null; then
+    _t_ok "$label"
+  else
+    _t_no "$label" "$(printf 'must contain: %s\nin: %s' "$needle" "$path")"
+  fi
+}
+
+# t_file_not_contains <label> <needle> <path>
+t_file_not_contains() {
+  local label="$1" needle="$2" path="$3"
+  if [[ $needle == *$'\n'* ]]; then
+    t_not_contains "$label" "$needle" "$(<"$path")"
+    return
+  fi
+  if grep -Fq -e "$needle" -- "$path" 2>/dev/null; then
+    _t_no "$label" "$(printf 'must not contain: %s\nin: %s' "$needle" "$path")"
+  else
+    _t_ok "$label"
+  fi
+}
+
+# t_file_match <label> <extended-regex> <path>
+t_file_match() {
+  if grep -Eq -e "$2" -- "$3" 2>/dev/null; then
+    _t_ok "$1"
+  else
+    _t_no "$1" "$(printf 'must match: %s\nin: %s' "$2" "$3")"
   fi
 }
 

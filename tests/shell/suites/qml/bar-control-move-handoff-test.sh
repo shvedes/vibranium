@@ -8,8 +8,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
 t_init "bar-control-move-handoff" "early move views are replayed when the bar runtime attaches"
 
 require_qs
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 # Private settings so the probe cannot touch the user's configuration.
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-bar-move.XXXXXX")"
 mkdir -p "$WORK/config" "$WORK/state" "$WORK/cache" "$WORK/data" "$WORK/run"
@@ -18,8 +17,7 @@ export XDG_STATE_HOME="$WORK/state"
 export XDG_CACHE_HOME="$WORK/cache"
 export XDG_DATA_HOME="$WORK/data"
 export VIBRANIUM_RUNTIME="$WORK/run"
-trap 'qp_teardown; rm -rf "$WORK"' EXIT
-
+trap_add 'qp_teardown; rm -rf "$WORK"'
 if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/bar-control-move-handoff.qml" 30; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
   t_summary

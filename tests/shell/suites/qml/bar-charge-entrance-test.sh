@@ -17,8 +17,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
 
 t_init "bar-charge-entrance" "one charge session seed, one module-release edge"
 require_qs
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 # The two real files, handed to the probe so the source assertions cannot go
 # stale when the modules change.
 BAR_BATTERY_SRC="$(cat "$SHELL_DIR/features/bar/modules/Battery/Battery.qml")"

@@ -104,11 +104,18 @@ fi
 # A suite is any *.sh under suites/ or any *.test.mjs under suites/. The
 # directory decides the layer it belongs to, which is what makes the --list
 # output a map of the tree rather than a flat list.
+#
+# Identity is the suite's path relative to suites/, not its basename. Four
+# basenames exist in two layers (context-menu, boot-pump, playback-clock-
+# reactive, row-metrics), and a shared results/log/timing name meant whichever
+# finished last overwrote the other: one suite's failures were classified
+# against the other suite's baseline. The short name stays as the display and
+# --only handle; the path id is the key for work files and baseline entries.
 
-declare -a SUITE_PATH SUITE_NAME SUITE_KIND SUITE_GROUP
+declare -a SUITE_PATH SUITE_NAME SUITE_ID SUITE_LABEL SUITE_KIND SUITE_GROUP
 
 discover() {
-  local path name kind group under
+  local path name kind group under id
   while IFS= read -r path; do
     [[ -n $path ]] || continue
     name="$(basename "$path")"
@@ -125,11 +132,15 @@ discover() {
     # name so `run-all.sh --only menu` works.
     name="${name%-test}"
     under="${path#"$RUNNER_DIR/suites/"}"
+    id="${under%.test.mjs}"
+    [[ $id == "$under" ]] && id="${under%-test.sh}"
+    id="${id%-test}"
     group="$(dirname "$under")"
     group="${group//\//.}"
     [[ $group == "." ]] && group=root
     SUITE_PATH+=("$path")
     SUITE_NAME+=("$name")
+    SUITE_ID+=("$id")
     SUITE_KIND+=("$kind")
     SUITE_GROUP+=("$group")
   done < <(
@@ -142,13 +153,31 @@ discover() {
 
 discover
 
+# Display labels. A unique short name is what the reader knows; a duplicated
+# one is ambiguous in the table and the progress line, so it is qualified with
+# its layer. --only accepts either form.
+declare -A NAME_SEEN=()
+for _name in "${SUITE_NAME[@]}"; do
+  NAME_SEEN[$_name]=$(( ${NAME_SEEN[$_name]:-0} + 1 ))
+done
+for _i in "${!SUITE_NAME[@]}"; do
+  if ((NAME_SEEN[${SUITE_NAME[$_i]}] > 1)); then
+    SUITE_LABEL[$_i]="${SUITE_ID[$_i]}"
+  else
+    SUITE_LABEL[$_i]="${SUITE_NAME[$_i]}"
+  fi
+done
+
 # --- live-UI suites ---------------------------------------------------------
 #
 # These drive the running shell over IPC and read back the geometry the user
 # sees, so they need a live vibranium-shell and spend seconds per step. The
 # default run is CLI-only; --ui opts in. An explicit --only still runs a named
 # UI suite, since naming one is already an explicit request for it.
-declare -A UI_SUITE=(["menu-nested-live"]=1 ["menu-result-fade"]=1 ["menu-result-geometry"]=1 ["menu-dropdown-scrolloff"]=1 ["menu-lib-live"]=1 ["launcher-keys-live"]=1)
+#
+# menu-dynamic-flow-live drives the live shell too and was missing here, so the
+# default (CLI-only) run executed it and it blocked on an inactive service.
+declare -A UI_SUITE=(["menu-nested-live"]=1 ["menu-result-fade"]=1 ["menu-result-geometry"]=1 ["menu-dropdown-scrolloff"]=1 ["menu-lib-live"]=1 ["launcher-keys-live"]=1 ["menu-dynamic-flow-live"]=1)
 
 ui_suite() {
   [[ -n ${UI_SUITE[$1]:-} ]]
@@ -159,12 +188,12 @@ for _name in "${SUITE_NAME[@]}"; do
   ui_suite "$_name" && UI_COUNT=$((UI_COUNT + 1))
 done
 
-# The widest suite name, measured once at discovery. The live progress lines
-# and the final table share it: a hardcoded width lets a long name push its
-# timing field out of line with every other row.
+# The widest label, measured once at discovery. The live progress lines and
+# the final table share it: a hardcoded width lets a long name push its timing
+# field out of line with every other row.
 NAME_WIDTH=12
-for _name in "${SUITE_NAME[@]}"; do
-  ((${#_name} > NAME_WIDTH)) && NAME_WIDTH=${#_name}
+for _label in "${SUITE_LABEL[@]}"; do
+  ((${#_label} > NAME_WIDTH)) && NAME_WIDTH=${#_label}
 done
 
 # --- what each suite covers ------------------------------------------------
@@ -174,6 +203,11 @@ describe() {
   layers) printf 'the four-layer import contract and every resolved edge' ;;
   imports) printf 'every import in the tree resolves to something real' ;;
   qmldir) printf 'module declarations, entry grammar, aliased member reads' ;;
+  file-manager-contract) printf 'module, AppHost row, window surfaces, desktop integration' ;;
+  file-manager-backend) printf 'the native protocol: mutations, search, mounts, archives, thumbnails' ;;
+  file-manager-ui) printf 'tabs, persistence, split pane, tab motion, list navigation, Settings' ;;
+  file-manager-surfaces) printf 'startup, media preview, compact layout, networks, backend lifecycle' ;;
+  file-manager-network-protocols) printf 'the File Manager network URI and credential rules' ;;
   unitgate) printf 'the boot lifecycle state machine, in a live Quickshell' ;;
   boot-catalog) printf 'the 47-unit boot catalog against UnitGate rules' ;;
   
@@ -249,7 +283,7 @@ if ((WANT_LIST)); then
     if ui_suite "${SUITE_NAME[$i]}"; then
       desc="$desc  (live UI, --ui)"
     fi
-    printf '  %-24s %s\n' "${SUITE_NAME[$i]}" "$desc"
+    printf '  %-24s %s\n' "${SUITE_LABEL[$i]}" "$desc"
   done
   printf '\n'
   exit 0
@@ -292,7 +326,8 @@ if ((WANT_BASELINE)); then
   # Sorted by suite then label: the report is read by people comparing two
   # runs, and an unordered listing makes that comparison a chore.
   for i in "${!SUITE_NAME[@]}"; do
-    local_name="${SUITE_NAME[$i]}"
+    local_name="${SUITE_LABEL[$i]}"
+    local_id="${SUITE_ID[$i]}"
     printed=0
     while IFS= read -r key; do
       [[ -n $key ]] || continue
@@ -300,7 +335,7 @@ if ((WANT_BASELINE)); then
       printf '  %s\n      %s\n' "${key#*$'\t'}" "${BASELINE_REASON[$key]}"
     done < <(
       for k in "${!BASELINE_REASON[@]}"; do
-        [[ $k == "$local_name"$'\t'* ]] && printf '%s\n' "$k"
+        [[ $k == "$local_id"$'\t'* ]] && printf '%s\n' "$k"
       done | LC_ALL=C sort -t $'\t' -k2
     )
   done
@@ -390,14 +425,16 @@ if [[ -n $ONLY ]]; then
     [[ -z $p ]] && continue
     found_exact=0
     for i in "${!SUITE_NAME[@]}"; do
-      if [[ ${SUITE_NAME[$i]} == "$p" ]]; then
+      # Both handles are accepted: the short name keeps `--only menu` working,
+      # the path id addresses one of two suites that share a basename.
+      if [[ ${SUITE_NAME[$i]} == "$p" || ${SUITE_ID[$i]} == "$p" ]]; then
         _exact+=("$i")
         found_exact=1
       fi
     done
     if ((found_exact == 0)); then
       for i in "${!SUITE_NAME[@]}"; do
-        [[ ${SUITE_NAME[$i]} == *"$p"* ]] && _substr+=("$i")
+        [[ ${SUITE_NAME[$i]} == *"$p"* || ${SUITE_ID[$i]} == *"$p"* ]] && _substr+=("$i")
       done
     fi
   done
@@ -456,10 +493,13 @@ fi
 # before the core count.
 
 _run_one() {
-  local name="$1" path="$2" kind="$3"
-  local results="$WORKROOT/$name.results"
-  local log="$WORKROOT/$name.log"
-  local rc_file="$WORKROOT/$name.rc"
+  local id="$1" label="$2" path="$3" kind="$4"
+  # id is path-derived and unique; the short name is not (four basenames are
+  # shared by two layers), so work files must never be keyed on it.
+  local key="${id//\//__}"
+  local results="$WORKROOT/$key.results"
+  local log="$WORKROOT/$key.log"
+  local rc_file="$WORKROOT/$key.rc"
   local t0 t1 rc_status
   : >"$results"
   t0=$(date +%s%N)
@@ -476,7 +516,7 @@ _run_one() {
   printf '%s' "$rc_status" >"$rc_file"
   t1=$(date +%s%N)
   local ms=$(((t1 - t0) / 1000000))
-  printf '%s' "$ms" >"$WORKROOT/$name.ms"
+  printf '%s' "$ms" >"$WORKROOT/$key.ms"
 
   # Announce here, not in the reporting phase: under --jobs the whole point is
   # to see a line the moment a suite lands, and a report-phase line would
@@ -487,7 +527,7 @@ _run_one() {
   elif grep -q '^FAIL' "$results" 2>/dev/null; then
     st="REGRESSION"
   fi
-  _progress "$(_tick)" "$RUN_TOTAL" "$name" "$st" "$ms"
+  _progress "$(_tick)" "$RUN_TOTAL" "$label" "$st" "$ms"
 }
 
 if ((JOBS > 1)); then
@@ -498,7 +538,7 @@ if ((JOBS > 1)); then
     if ((${#SELECTED[@]} > 0)) && [[ " ${SELECTED[*]} " != *" $i "* ]]; then
       continue
     fi
-    _run_one "${SUITE_NAME[$i]}" "${SUITE_PATH[$i]}" "${SUITE_KIND[$i]}" &
+    _run_one "${SUITE_ID[$i]}" "${SUITE_LABEL[$i]}" "${SUITE_PATH[$i]}" "${SUITE_KIND[$i]}" &
     running=$((running + 1))
     if ((running >= JOBS)); then
       wait -n 2>/dev/null || true
@@ -514,6 +554,9 @@ fi
 RUN_DONE=0
 for i in "${!SUITE_NAME[@]}"; do
   name="${SUITE_NAME[$i]}"
+  id="${SUITE_ID[$i]}"
+  label="${SUITE_LABEL[$i]}"
+  key="${id//\//__}"
   status_override=""
 
   if [[ -z $ONLY ]] && ((!WANT_UI)) && ui_suite "$name"; then
@@ -525,14 +568,14 @@ for i in "${!SUITE_NAME[@]}"; do
     continue
   fi
 
-  results="$WORKROOT/$name.results"
-  rc="$(cat "$WORKROOT/$name.rc" 2>/dev/null || echo 1)"
-  ms="$(cat "$WORKROOT/$name.ms" 2>/dev/null || echo 0)"
+  results="$WORKROOT/$key.results"
+  rc="$(cat "$WORKROOT/$key.rc" 2>/dev/null || echo 1)"
+  ms="$(cat "$WORKROOT/$key.ms" 2>/dev/null || echo 0)"
 
   if ((JOBS <= 1)) || ui_suite "$name"; then
-    _run_one "$name" "${SUITE_PATH[$i]}" "${SUITE_KIND[$i]}"
-    rc="$(cat "$WORKROOT/$name.rc")"
-    ms="$(cat "$WORKROOT/$name.ms")"
+    _run_one "$id" "$label" "${SUITE_PATH[$i]}" "${SUITE_KIND[$i]}"
+    rc="$(cat "$WORKROOT/$key.rc")"
+    ms="$(cat "$WORKROOT/$key.ms")"
   fi
 
   # The results file is the authoritative record; the exit status is the
@@ -580,7 +623,7 @@ for i in "${!SUITE_NAME[@]}"; do
     # baseline entry is now a false claim about the tree and should be pruned.
     local_baselined=0
     for k in "${!BASELINE_REASON[@]}"; do
-      [[ $k == "$name"$'\t'* ]] && { local_baselined=1; break; }
+      [[ $k == "$id"$'\t'* ]] && { local_baselined=1; break; }
     done
     if ((local_baselined)); then
       status="RESOLVED"
@@ -595,8 +638,8 @@ for i in "${!SUITE_NAME[@]}"; do
   else
     # Every failure must be an individually recorded baseline entry.
     unmatched=0
-    while IFS= read -r label; do
-      [[ -n ${BASELINE_REASON["$name"$'\t'"$label"]+set} ]] || unmatched=$((unmatched + 1))
+    while IFS= read -r fail_label; do
+      [[ -n ${BASELINE_REASON["$id"$'\t'"$fail_label"]+set} ]] || unmatched=$((unmatched + 1))
     done < <(awk -F'\t' '$1 == "FAIL" { print $3 }' "$results" 2>/dev/null)
 
     if ((unmatched == 0)) && ((n_fail > 0)); then
@@ -616,7 +659,7 @@ for i in "${!SUITE_NAME[@]}"; do
     fi
   fi
 
-  RESULTS+=("$status"$'\t'"$name"$'\t'"$n_pass"$'\t'"$n_fail"$'\t'"$n_skip"$'\t'"$n_note"$'\t'"$ms")
+  RESULTS+=("$status"$'\t'"$label"$'\t'"$n_pass"$'\t'"$n_fail"$'\t'"$n_skip"$'\t'"$n_note"$'\t'"$ms"$'\t'"$id")
 
   RUN_DONE=$((RUN_DONE + 1))
 done
@@ -653,7 +696,7 @@ W_NAME=0
 W_COUNTS=0
 W_MS=0
 for row in "${RESULTS[@]}"; do
-  IFS=$'\t' read -r _st _nm _p _f _s _n _ms <<<"$row"
+  IFS=$'\t' read -r _st _nm _p _f _s _n _ms _id <<<"$row"
   ((${#_st} > W_STATUS)) && W_STATUS=${#_st}
   ((${#_nm} > W_NAME)) && W_NAME=${#_nm}
   _c="$(_counts_string "$_p" "$_f" "$_s" "$_n")"
@@ -677,7 +720,7 @@ printf '%snever passes and never fails; they are counted separately so they can\
 printf '%snever be mistaken for coverage. See the legend at the end of this run.%s\n\n' "$C_DIM" "$C_OFF"
 
 for row in "${RESULTS[@]}"; do
-  IFS=$'\t' read -r status name n_pass n_fail n_skip n_note ms <<<"$row"
+  IFS=$'\t' read -r status name n_pass n_fail n_skip n_note ms id <<<"$row"
   case "$status" in
   PASS) color="$C_PASS" ;;
   REGRESSION | EMPTY) color="$C_REG" ;;
@@ -701,14 +744,15 @@ done
 # Detail for anything that is not a clean pass, and for everything when -v was
 # asked for. Deferred so the table above stays a table.
 for row in "${RESULTS[@]}"; do
-  IFS=$'\t' read -r status name _p _f _s _n _ms <<<"$row"
+  IFS=$'\t' read -r status name _p _f _s _n _ms id <<<"$row"
   if [[ $status != "PASS" ]] || ((VERBOSE)); then
+    key="${id//\//__}"
     printf '\n%s--- %s: %s ---%s\n' "$C_DIM" "$name" "$status" "$C_OFF"
-    sed 's/^/  /' "$WORKROOT/$name.log" | grep -vE '^[[:space:]]*$' | head -60
+    sed 's/^/  /' "$WORKROOT/$key.log" | grep -vE '^[[:space:]]*$' | head -60
     unmatched_labels=()
-    while IFS= read -r label; do
-      [[ -n ${BASELINE_REASON["$name"$'\t'"$label"]+set} ]] || unmatched_labels+=("$label")
-    done < <(awk -F'\t' '$1 == "FAIL" { print $3 }' "$WORKROOT/$name.results" 2>/dev/null)
+    while IFS= read -r fail_label; do
+      [[ -n ${BASELINE_REASON["$id"$'\t'"$fail_label"]+set} ]] || unmatched_labels+=("$fail_label")
+    done < <(awk -F'\t' '$1 == "FAIL" { print $3 }' "$WORKROOT/$key.results" 2>/dev/null)
     if ((${#unmatched_labels[@]} > 0)); then
       printf '  %snot in the baseline:%s\n' "$C_REG" "$C_OFF"
       for l in "${unmatched_labels[@]}"; do printf '    %s\n' "$l"; done

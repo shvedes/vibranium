@@ -53,8 +53,7 @@ cleanup() {
     rm -f "$SHELL_TEST_RESULTS"
   fi
 }
-trap cleanup EXIT
-
+trap_add cleanup
 t_section "the probe reaches ##DONE## against a private filesystem"
 if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/canvas.qml" 40; then
   t_no "the Canvas probe reached ##DONE##" "$(printf 'probe did not finish.\n%s' "$(qp_out | tail -40)")"

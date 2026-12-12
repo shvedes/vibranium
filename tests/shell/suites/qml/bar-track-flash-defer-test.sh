@@ -18,8 +18,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
 
 t_init "bar-track-flash-defer" "the track flash parks its last event while fullscreen"
 require_qs
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 BAR_NOWPLAYING_SRC="$(cat "$SHELL_DIR/features/bar/modules/NowPlaying/NowPlaying.qml")"
 export BAR_NOWPLAYING_SRC
 BAR_BAR_SRC="$(cat "$SHELL_DIR/features/bar/BarRuntime.qml")"

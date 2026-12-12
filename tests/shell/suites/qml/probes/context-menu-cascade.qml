@@ -78,10 +78,28 @@ Window {
     entries: [ { label: "A very long entry label" }, { label: "X" } ]
   }
 
+  // Opens against the right edge, so its cascade must flip to the left. Moving
+  // the same open menu to the left edge must flip the chevron back without a
+  // second placement calculation or a timer.
+  ContextMenu {
+    id: edgeMenu
+
+    boundWidth: probe.width
+    boundHeight: probe.height
+    entries: [
+      { label: "Edge parent", payload: 20, cascade: [
+        { label: "Edge child", payload: 21, cascade: [
+          { label: "Edge grandchild", payload: 22 }
+        ] }
+      ] }
+    ]
+  }
+
   Component.onCompleted: {
     menu.openAt(20, 20)
     shortMenu.openAt(20, 200)
     longMenu.openAt(150, 200)
+    edgeMenu.openAt(probe.width - 10, 60)
     MotionPolicy.debugForceOn = true
   }
 
@@ -171,6 +189,31 @@ Window {
       probe.kv("activatedPayload", probe.lastPayload)
       probe.kv("rootOpenAfterActivation", menu.open)
       probe.kv("cascadeOpenAfterActivation", menu._cascadeOpen)
+
+      // The chevron follows the resolved cascade side at every level.
+      const edgeRow = probe.rows(edgeMenu).find(row => row.modelData.payload === 20)
+      pointer.mouseMove(edgeRow)
+      pointer.tryVerify(() => edgeMenu._cascadeOpen, 1400)
+      const edgeChevron = probe.findAll(edgeRow, "contextMenuChevron", [])[0] ?? null
+      probe.kv("edgeCascadeSide", String(edgeMenu._cascadeRenderedPlace.side))
+      probe.kv("edgeChevronFlipped", edgeMenu._cascadeRenderedPlace.side === "left"
+        && edgeChevron !== null && String(edgeChevron.text) === "‹")
+      const nestedRow = probe.rows(edgeMenu).find(row => row.modelData.payload === 21)
+      const nestedCard = probe.findAll(edgeMenu, "contextMenuCard", [])
+        .find(card => probe.findAll(card, "contextMenuRow", []).includes(nestedRow))
+      const nestedMenu = nestedCard?.parent
+      pointer.mouseMove(nestedRow)
+      pointer.tryVerify(() => nestedMenu?._cascadeOpen, 1400)
+      const nestedChevron = probe.findAll(nestedRow, "contextMenuChevron", [])[0] ?? null
+      probe.kv("nestedCascadeSide", String(nestedMenu?._cascadeRenderedPlace.side ?? ""))
+      probe.kv("nestedChevronMatches", nestedChevron !== null
+        && String(nestedChevron.text)
+          === (nestedMenu?._cascadeRenderedPlace.side === "left" ? "‹" : "›"))
+      edgeMenu.openAt(30, 60)
+      pointer.tryVerify(() => edgeMenu._cascadeRenderedPlace.side === "right", 1400)
+      const restoredChevron = probe.findAll(edgeRow, "contextMenuChevron", [])[0] ?? null
+      probe.kv("edgeChevronRestored", edgeMenu._cascadeRenderedPlace.side === "right"
+        && restoredChevron !== null && String(restoredChevron.text) === "›")
     } catch (e) {
       probe.kv("probe.error", "" + (e && e.message ? e.message : e))
     }

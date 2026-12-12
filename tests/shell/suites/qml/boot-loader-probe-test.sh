@@ -22,7 +22,7 @@ FIXTURES="$TESTS_SHELL_DIR/fixtures/boot-loader"
 # mirror through its echoed path. The one real small QML URL is written there,
 # next to the copied probe, and never into the shell tree.
 _QP_CFG="$(qp_setup)"
-trap qp_teardown EXIT
+trap_add qp_teardown
 cat >"$_QP_CFG/BootLoaderSmallTarget.qml" <<'QML'
 pragma ComponentBehavior: Bound
 import QtQml

@@ -515,7 +515,7 @@ function drive(bodyText, makeStubs) {
 
 // The auth edge and the timer fire at different times, so they are driven
 // separately: an auth-start stop means the timer cannot fire during the turn.
-function autohideStubs(calls, authenticating) {
+function autohideStubs(calls, authenticating, password = "") {
   return {
     surface: {
       autohideEnabled: true, visible: true,
@@ -526,7 +526,7 @@ function autohideStubs(calls, authenticating) {
       restart: () => calls.push("restart"),
       stop: () => calls.push("stop")
     },
-    Lockscreen: { authenticating, requested: true }
+    Lockscreen: { authenticating, requested: true, password }
   }
 }
 
@@ -558,6 +558,9 @@ out.authEndGrabsFocus = authEnd.includes("grabFocus")
 const fireIdle = drive(triggerBody, c => autohideStubs(c, false))
 out.idleTimerFades = fireIdle.includes("fade:true")
 out.idleTimerNoRearm = !fireIdle.includes("restart")
+// A typed password keeps the field revealed until it is cleared.
+const fireTyped = drive(triggerBody, c => autohideStubs(c, false, "secret"))
+out.typedPasswordKeepsFieldRevealed = !fireTyped.includes("fade:true")
 
 // LCK-9: visible writes nothing; hasTrack owns the reset in both directions.
 const shown = reveal(visibleBody, true, true)
@@ -584,7 +587,8 @@ t_eq "the timer does not restart itself on auth" "true" "${O[timerNoSelfRearm]}"
 t_eq "the auth edge stops the countdown on entry" "true" "${O[authStopsCountdown]}"
 t_eq "auth entry leaves the field revealed" "true" "${O[authKeepsField]}"
 t_eq "the auth edge reclaims focus on exit" "true" "${O[authEndGrabsFocus]}"
-t_eq "the idle timer still fades the field" "true" "${O[idleTimerFades]}"
+t_eq "the idle timer still fades an empty field" "true" "${O[idleTimerFades]}"
+t_eq "a typed password keeps the field revealed" "true" "${O[typedPasswordKeepsFieldRevealed]}"
 t_eq "the idle timer never restarts itself" "true" "${O[idleTimerNoRearm]}"
 
 t_section "LCK-9: the has-track edge alone resets the progress reveal"

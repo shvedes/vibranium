@@ -22,8 +22,7 @@ cleanup() {
   qp_teardown
   [[ -n ${WORK:-} && -d $WORK ]] && rm -rf "$WORK"
 }
-trap cleanup EXIT
-
+trap_add cleanup
 PANEL_SRC="$(cat "$SHELL_DIR/features/wallpaperPicker/WallpaperPickerPanel.qml")"
 export PANEL_SRC
 

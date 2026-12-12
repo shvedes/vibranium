@@ -15,8 +15,7 @@ CLIENT="$VIBRANIUM_DIR/bin/vb-shell"
 FIXTURE="$TESTS_SHELL_DIR/suites/cli/fixtures"
 PYCACHE="${TMPDIR:-/tmp}/opencode/vb-shell-cli-pycache"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-shell-cli.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
-
+trap_add 'rm -rf "$WORK"'
 t_file "the Python client exists" "$CLIENT"
 t_true "the client compiles" env PYTHONPYCACHEPREFIX="$PYCACHE" python3 -B -m py_compile "$CLIENT"
 

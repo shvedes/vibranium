@@ -12,8 +12,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
 t_init "context-menu" "the shared card places, guards and closes"
 
 require_qs
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/context-menu.qml" 30; then
   t_no "the context-menu probe reached ##DONE##" \
     "$(printf 'probe did not finish.\n%s' "$(qp_out | tail -40)")"

@@ -169,7 +169,24 @@ Item {
         // Only supply a property this case has not already supplied, or a
         // second refusal for the same one would loop to the bound.
         if (wanted !== null && args.indexOf(wanted[1] + ":") < 0) {
-          args = args === "" ? wanted[1] + ": null" : args + ", " + wanted[1] + ": null"
+          // `null` is only valid for object-valued required properties. The
+          // engine names the property but not its type, so these are the
+          // properties this tree declares with a primitive, list, url or bool
+          // type; everything else keeps the object-friendly null.
+          const values = {
+            contentSource: '""',
+            command: "[]",
+            serviceName: '""',
+            positionMs: "0",
+            blurTop: "0",
+            blurBottom: "0",
+            active: "false"
+          }
+          const value = values[wanted[1]] !== undefined ? values[wanted[1]] : "null"
+          // Bindings in a QML object are separated by ';' or a newline. A
+          // comma is only valid inside a list or a grouped property, so a
+          // second supplied binding used to turn the case into a parse error.
+          args = args === "" ? wanted[1] + ": " + value : args + "; " + wanted[1] + ": " + value
           continue
         }
         const answer = probe.bucketFor(message)

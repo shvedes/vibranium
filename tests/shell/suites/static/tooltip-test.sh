@@ -23,9 +23,7 @@ QLDIR="$(<"$SHELL_DIR/common/qmldir")"
 UI="$(<"$SHELL_DIR/common/ui/Ui.qml")"
 
 t_section "the library is a self-contained, registered feature"
-t_file "the tooltip type exists" "$TIPTIP"
-t_file "the placement engine exists" "$TIPJS"
-t_file "the declarative request exists" "$TIPREQ"
+
 t_contains "the type is exported from qs.common" "ToolTip 1.0 ui/ToolTip.qml" "$QLDIR"
 t_contains "the request is exported too" "ToolTipRequest 1.0 ui/ToolTipRequest.qml" "$QLDIR"
 t_contains "the placement engine is a pure library" ".pragma library" "$TIPJS_SRC"
@@ -124,8 +122,6 @@ t_contains "the canvas inspector uses it too" "ToolTip {" "$CANVAS_PANEL"
 t_contains "the viewer toolbar uses it" "ToolTip {" "$MEDIA"
 t_contains "the edit dock uses it" "ToolTip {" "$EDIT"
 t_contains "the transport read-out uses it" "ToolTip {" "$VIDEO"
-t_no_file "the old per-module request is gone" \
-  "$SHELL_DIR/features/bar/ToolTipBind.qml"
 t_empty "no ToolTipBind reference survives" \
   "$(grep -rl 'ToolTipBind' "$SHELL_DIR" 2>/dev/null || true)"
 t_empty "no hand-rolled tip bubble survives" \

@@ -25,8 +25,7 @@ t_file "the wrapper under test is in the tree" "$CLI"
 t_true "the wrapper is executable" test -x "$CLI"
 
 R="$(mktemp -d "${TMPDIR:-/tmp}/vb-ytdlp-cli.XXXXXX")"
-trap 'rm -rf "$R"' EXIT
-
+trap_add 'rm -rf "$R"'
 export HOME="$R/home"
 export XDG_CONFIG_HOME="$R/config"
 export XDG_STATE_HOME="$R/state"

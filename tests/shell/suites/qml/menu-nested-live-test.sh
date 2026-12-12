@@ -88,8 +88,7 @@ cleanup() {
   p close >/dev/null 2>&1
   rm -rf "$WORK"
 }
-trap cleanup EXIT
-
+trap_add cleanup
 # --- 1. a page row's reveal is restored on the fold, not on focus movement --
 
 t_section "page-row reveal restore"

@@ -14,7 +14,7 @@ fi
 
 p() { qs -p "$VIBRANIUM_DIR/shell" ipc call appLauncher "$@"; }
 
-trap 'p close >/dev/null 2>&1' EXIT
+trap_add 'p close >/dev/null 2>&1'
 for ((attempt = 0; attempt < 30; attempt++)); do
   p open >/dev/null
   result=$(p debugConfirmNavigation)

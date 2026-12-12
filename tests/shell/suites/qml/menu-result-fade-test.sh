@@ -87,8 +87,7 @@ cleanup() {
   p close >/dev/null 2>&1
   rm -rf "$WORK"
 }
-trap cleanup EXIT
-
+trap_add cleanup
 t_section "result handoff is one value with four derivations"
 
 p close >/dev/null 2>&1

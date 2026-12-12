@@ -556,6 +556,7 @@ ShellRoot {
   property int opacityLandedAt: 0
   property int heightLandedAt: 0
   property bool sawMidFade: false
+  property bool sawMidResize: false
   property var h1: null
   property var h2: null
   property var h3: null
@@ -985,8 +986,10 @@ ShellRoot {
   function onResizeMid(n) {
     const h = root.h1
     try {
+      if (h.card.height > 140 && h.card.height < 400) root.sawMidResize = true
       kv("ih.resize.t" + n + ".height", h.card.height)
       kv("ih.resize.t" + n + ".strict", h.card.height > 140 && h.card.height < 400)
+      if (n === 17) kv("ih.resize.sawMid", root.sawMidResize)
       // The footprint is written from the live measurement the moment the
       // content resizes, not when the tween lands.
       kv("ih.resize.t" + n + ".frozen", h._frozenH("volume"))

@@ -21,8 +21,7 @@ cleanup() {
   qp_teardown
   [[ -n ${WORK:-} && -d $WORK ]] && rm -rf "$WORK"
 }
-trap cleanup EXIT
-
+trap_add cleanup
 THEME_PANEL_SRC="$(cat "$SHELL_DIR/features/pickers/theme/ThemePickerPanel.qml")"
 export THEME_PANEL_SRC
 

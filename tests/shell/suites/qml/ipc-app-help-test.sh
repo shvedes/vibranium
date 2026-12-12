@@ -13,8 +13,7 @@ t_init "ipc-app-help" "per-app help pages, concrete tab ids and dispatch parity"
 require_qs
 require_tools grep
 
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/ipc-app-help.qml" 30; then
   t_no "the probe reached ##DONE##" "probe did not finish. $(qp_out)"
   t_summary

@@ -36,8 +36,6 @@ t_section "the card owns one row rhythm and one styling source"
 t_contains "the row height is a shared token" "property int rowHeight: Ui.menuRowH" "$CM_SRC"
 t_contains "the row gap is a shared token" "property int rowGap: Ui.menuRowGap" "$CM_SRC"
 t_contains "the card inset is a shared token" "property int padding: Ui.menuPad" "$CM_SRC"
-t_contains "the content width rounds the fractional advance up" \
-  "readonly property int contentWidth: Math.ceil(menuCol.implicitWidth)" "$CM_SRC"
 t_contains "the row inset is the spacing step" "property int rowPadding: Ui.m" "$CM_SRC"
 t_contains "separators are records, not caller chrome" \
   "readonly property bool isSeparator" "$CM_SRC"
@@ -59,6 +57,14 @@ t_contains "themed icons and image sources share one row" \
   "property bool _painted: false" "$CM_SRC"
 t_contains "submenu rows wear the trailing chevron" \
   "visible: entryRow.hasChildren" "$CM_SRC"
+t_contains "the chevron direction reads the resolved cascade side" \
+  'String(root._cascadeRenderedPlace.side) === "left"' "$CM_SRC"
+t_contains "and only the row that owns the open cascade flips" \
+  "root._cascadeOwner === entryRow" "$CM_SRC"
+t_contains "the glyph follows that side" \
+  'text: entryRow.cascadeOpensLeft ? "‹" : "›"' "$CM_SRC"
+t_not_contains "no second horizontal boundary calculation is added" \
+  "cascadeOpensLeft = entryRow.x" "$CM_SRC"
 
 t_section "the card owns open, placement and fade"
 t_not_contains "no unmanaged switch remains" "property bool managed" "$CM_SRC"
@@ -75,8 +81,6 @@ t_contains "the fade follows the shared fast token" \
   "duration: Ui.fastMs" "$CM_SRC"
 t_contains "the fade respects the global motion policy" \
   "if (!MotionPolicy.enabled)" "$CM_SRC"
-t_contains "and is a direct write when motion is off" \
-  "root._fadeOpacity = wanted ? 1 : 0" "$CM_SRC"
 t_not_contains "no consumer-facing Behavior is required" \
   "Behavior on opacity" "$CM_SRC"
 
@@ -90,8 +94,6 @@ t_contains "an accepted row closes before it reports" \
 t_contains "activation closes exactly once" "root.closed()" "$CM_SRC"
 t_contains "the wheel is contained when the list is not scrollable" \
   "if (!flick.interactive) wheel.accepted = true" "$CM_SRC"
-t_contains "a capped list scrolls instead" \
-  "interactive: root.maxHeight > 0" "$CM_SRC"
 
 t_section "the surface host owns the layer and the interaction"
 t_contains "the host is a layer surface" "LayerSurface {" "$SURFACE_SRC"

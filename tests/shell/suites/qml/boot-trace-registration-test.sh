@@ -10,8 +10,7 @@ t_init "boot-trace-registration" "gateway failure is observation-only; catalog f
 require_qs
 require_tools grep sed
 
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 t_section "the registration probe"
 if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/boot-trace-registration.qml" 30; then
   t_no "the probe reached ##DONE##" "$(printf 'probe did not finish.\n%s' "$(qp_out)")"

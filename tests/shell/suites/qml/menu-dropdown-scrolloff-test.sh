@@ -104,8 +104,7 @@ cleanup() {
   p close >/dev/null 2>&1
   rm -rf "$WORK"
 }
-trap cleanup EXIT
-
+trap_add cleanup
 t_section "a group taller than the card caps its viewport"
 
 p close >/dev/null 2>&1

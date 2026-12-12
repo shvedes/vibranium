@@ -14,8 +14,7 @@ t_init "ipc-transport" "IpcRouter in an offscreen engine; v1 echo on installed q
 require_qs
 require_tools grep sed env
 
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 t_section "the router probe reached the end"
 if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/ipc-transport.qml" 30; then
   t_no "the probe reached ##DONE##" "$(printf 'probe did not finish.\n%s' "$(qp_out)")"
@@ -108,7 +107,7 @@ cleanup_echo() {
   fi
   rm -rf "$ECHO_CFG" "$ECHO_RUNTIME" "$ECHO_OUT" "$ECHO_CALL"
 }
-trap 'qp_teardown; cleanup_echo' EXIT
+trap_add 'qp_teardown; cleanup_echo'
 mkdir "$ECHO_CFG/shell"
 ECHO_CONFIG="$ECHO_CFG/shell/shell.qml"
 ECHO_ENV=(env -u DISPLAY -u WAYLAND_DISPLAY -u QS_CONFIG_PATH -u QS_CONFIG_NAME -u QS_MANIFEST

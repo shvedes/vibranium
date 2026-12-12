@@ -23,8 +23,7 @@ t_file "the dispatcher under test is in the tree" "$CLI"
 t_true "the dispatcher is executable" test -x "$CLI"
 
 R="$(mktemp -d "${TMPDIR:-/tmp}/vb-download-cli.XXXXXX")"
-trap 'rm -rf "$R"' EXIT
-
+trap_add 'rm -rf "$R"'
 export HOME="$R/home"
 export XDG_CONFIG_HOME="$R/config"
 export XDG_STATE_HOME="$R/state"

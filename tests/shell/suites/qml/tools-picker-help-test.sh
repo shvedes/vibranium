@@ -8,8 +8,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
 t_init "tools-picker-help" "the pick leaf documents its options without notes"
 require_qs
 
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/tools-picker-help.qml" 30; then
   t_no "the probe reached ##DONE##" "probe did not finish. $(qp_out)"
   t_summary

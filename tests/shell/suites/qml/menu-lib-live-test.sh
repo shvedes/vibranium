@@ -52,8 +52,7 @@ cleanup() {
   p debugTrace off >/dev/null 2>&1
   p close >/dev/null 2>&1
 }
-trap cleanup EXIT
-
+trap_add cleanup
 WORDS=(device signal shadow theme color power guide branch body tail)
 CHARS=(a s d f 1 2 0 space)
 

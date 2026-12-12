@@ -1004,9 +1004,11 @@ group('the Caffeine row is gated on the Idle daemon', () => {
   const util = M.scopeBundle(M.parseBundle(JSON.stringify(raw.menus)), 'utilities', [])
   const caffeine = util.pages[0].items.find(i => i.id === 'caffeine')
   eq('the row is declared', Boolean(caffeine), true)
-  eq('the gate names the idle setting and its false verdict',
+  // disabledIf is inverted: the row is disabled when the gate is NOT met, so
+  // the row stays enabled while the idle daemon is on and can be inhibited.
+  eq('the gate names the idle setting and its true verdict',
     caffeine.disabledIf.map(c => [c.var, c.op, String(c.arg)].join(':')).join(','),
-    'shell.idle.enabled:eq:false')
+    'shell.idle.enabled:eq:true')
   eq('it is not a shell guard', caffeine.disabled, '')
   notContains('and contributes no guard line',
     M.buildGuardScript(util.pages), 'caffeine:d:')

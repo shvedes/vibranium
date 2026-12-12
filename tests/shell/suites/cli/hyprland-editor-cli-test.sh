@@ -46,8 +46,7 @@ t_file "the CLI under test is in the tree" "$CLI"
 # ---------------------------------------------------------------------------
 
 T_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/vb-hypr-cli.XXXXXX")"
-trap 'chmod -R u+rwX "$T_ROOT" 2>/dev/null; rm -rf "$T_ROOT"' EXIT
-
+trap_add 'chmod -R u+rwX "$T_ROOT" 2>/dev/null; rm -rf "$T_ROOT"'
 export HOME="$T_ROOT/home"
 export XDG_CONFIG_HOME="$HOME/.config"
 mkdir -p "$XDG_CONFIG_HOME/hypr"

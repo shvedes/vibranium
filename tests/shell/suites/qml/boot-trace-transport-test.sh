@@ -17,8 +17,7 @@ require_tools grep sed env python3
 
 FROZEN="$TESTS_SHELL_DIR/fixtures/boot-trace/frozen-report.json"
 export BOOT_TRACE_FROZEN_REPORT="$(cat "$FROZEN")"
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 canonical() {
   python3 -c 'import json,sys; print(json.dumps(json.loads(sys.stdin.read()), ensure_ascii=True, separators=(",", ":")))' <<<"$1"
 }
@@ -63,7 +62,7 @@ cleanup_native() {
   fi
   rm -rf "$NATIVE_CFG" "$NATIVE_RUNTIME" "$NATIVE_OUT"
 }
-trap 'qp_teardown; cleanup_native' EXIT
+trap_add 'qp_teardown; cleanup_native'
 mkdir "$NATIVE_CFG/shell"
 cp "$TESTS_SHELL_DIR/suites/qml/probes/boot-trace-native.qml" "$NATIVE_CFG/shell/shell.qml"
 NATIVE_ENV=(env -u DISPLAY -u WAYLAND_DISPLAY -u QS_CONFIG_PATH -u QS_CONFIG_NAME -u QS_MANIFEST

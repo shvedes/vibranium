@@ -24,8 +24,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
 t_init "power-menu" "reset and dispatch epochs, one query source"
 require_qs
 
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 export POWERMENU_SRC="$(cat "$SHELL_DIR/features/powerMenu/PowerMenu.qml")"
 export PANEL_SRC="$(cat "$SHELL_DIR/features/powerMenu/PowerMenuPanel.qml")"
 export INPUTFIELD_SRC="$(cat "$SHELL_DIR/common/ui/InputField.qml")"

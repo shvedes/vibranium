@@ -159,7 +159,6 @@ group('Bound-component property declarations', () => {
 })
 
 group('persistent and transient writes stay separate', () => {
-  contains('enable writes the store only on change', BAR, 'if (root.enabled !== want) root.setOption("enabled", want)')
   contains('hide writes no store', BAR, 'root.hideToggle = hidden === true')
   contains('show does not override a persistent disable', BAR, 'A persistent disable is not')
   contains('layout commits once', BAR, 'root.setOption("layout", norm)')

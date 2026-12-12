@@ -10,8 +10,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
 t_init "vb-pkg-remove" "systemd unit prompts, especially the sticky all answer"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-pkg-remove.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
-
+trap_add 'rm -rf "$WORK"'
 # Pull the function definitions from the real script. Everything from the
 # SUDO_PROMPT assignment down is top-level work (argument parsing and main).
 sed -e '/^source vb-lib-/d' \

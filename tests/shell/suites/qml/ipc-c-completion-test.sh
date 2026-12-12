@@ -17,8 +17,7 @@ require_qs
 require_tools grep mktemp
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-ipc-c-completion.XXXXXX")"
-trap 'qp_teardown; rm -rf "$WORK"' EXIT
-
+trap_add 'qp_teardown; rm -rf "$WORK"'
 # Private XDG roots: constructing these singletons reads configuration and
 # cache paths. Nothing here may touch the user's session.
 mkdir -p "$WORK/config" "$WORK/state" "$WORK/cache" "$WORK/data" "$WORK/run"

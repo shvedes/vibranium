@@ -30,8 +30,7 @@ require_qs
 require_tools grep sort awk sed
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-js-engine.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
-
+trap_add 'rm -rf "$WORK"'
 t_section "the file set"
 
 # `.pragma library` is the first line of a QML JS library and is what makes the

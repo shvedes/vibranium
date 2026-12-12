@@ -23,8 +23,7 @@ if [[ ! -f $PROBE ]]; then
 fi
 
 qp_setup >/dev/null
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 # Replace only the view component in the disposable mirror. Every other module
 # stays a symlink to the real shell tree, so this exercises production code.
 cfg="$_QP_CFG"

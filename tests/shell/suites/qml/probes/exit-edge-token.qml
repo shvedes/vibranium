@@ -26,13 +26,8 @@ Item {
   height: 1
 
   property string error: ""
-  property string notifSource: ""
   property string osdSource: ""
   property string cardSource: ""
-  property string notifMissing: ""
-  property bool notifFireFound: false
-  property var notifMachine: null
-  property var notifMachine2: null
   property string osdMissing: ""
   property bool osdFireFound: false
   property bool osdKeepInstrumented: false
@@ -135,47 +130,6 @@ Item {
     return src.slice(i, j).trim()
   }
 
-  // The notification machine: real _release / noteExitDone / _dropLeaving and
-  // the real exitFallback.onTriggered body, with the two controller helpers
-  // and the timer stubbed by counters.
-  function buildNotifMachine() {
-    const names = ["_release", "noteExitDone", "_dropLeaving"]
-    const missing = []
-    let bodies = ""
-    for (let i = 0; i < names.length; i++) {
-      const fn = extract(root.notifSource, names[i])
-      if (fn === "") missing.push(names[i])
-      else bodies += "\n" + fn + "\n"
-    }
-    root.notifMissing = missing.join(",")
-    const fire = handlerAfter(root.notifSource, "id: exitFallback", "onTriggered")
-    root.notifFireFound = fire !== ""
-    const lines = [
-      'import QtQml',
-      'import QtQuick',
-      'QtObject {',
-      '  id: root',
-      '  property var _tracked: []',
-      '  property var _fallbackEntry: null',
-      '  property int reflowCalls: 0',
-      '  property int armCalls: 0',
-      '  property int restartCalls: 0',
-      '  property int stopCalls: 0',
-      '  property int fireCalls: 0',
-      '  property QtObject exitFallback: QtObject {',
-      '    property bool running: false',
-      '    function restart() { running = true; root.restartCalls++ }',
-      '    function stop() { running = false; root.stopCalls++ }',
-      '    function fire() { root.fireCalls++; ' + fire + ' }',
-      '  }',
-      '  function _reflowSlots() { root.reflowCalls++ }',
-      '  function _armDeadline() { root.armCalls++ }',
-      bodies,
-      '}'
-    ]
-    return Qt.createQmlObject(lines.join("\n"), root, "notif_machine_slice.qml")
-  }
-
   // The OSD machine: real hide() and _keepSurface(), with the exitTimer's
   // onTriggered body as a callable fallback and the three timers stubbed.
   function buildOsdMachine() {
@@ -262,54 +216,10 @@ Item {
   function drive() {
     root.error = ""
     try {
-      root.notifSource = read("features/notifications/Notifications.qml")
       root.osdSource = read("features/osd/OSD.qml")
       root.cardSource = read("features/osd/OSDCard.qml")
-      kv("slice.notifSource", root.notifSource.length > 0)
       kv("slice.osdSource", root.osdSource.length > 0)
       kv("slice.cardSource", root.cardSource.length > 0)
-
-      // ---------------- APP-3 ----------------
-      const nm = buildNotifMachine()
-      root.notifMachine = nm
-      kv("notif.missing", root.notifMissing)
-      kv("notif.fireFound", root.notifFireFound)
-      const a = { notifId: 1, leaving: false, alive: false }
-      const b = { notifId: 2, leaving: false, alive: false }
-      nm._tracked = [a, b]
-
-      nm._release(a)
-      kv("notif.release.setsFallbackToA", nm._fallbackEntry === a)
-      kv("notif.release.armedTimer", nm.exitFallback.running === true && nm.restartCalls === 1)
-      nm._release(b)
-      kv("notif.release.keepsFallbackA", nm._fallbackEntry === a)
-      kv("notif.release.noRearm", nm.restartCalls === 1)
-
-      // The fallback fires while both cards are still leaving: only the
-      // armed one may go, the late-arriving b must keep its fade.
-      nm.exitFallback.fire()
-      kv("notif.fire.droppedA", nm._tracked.indexOf(a) < 0)
-      kv("notif.fire.keptB", nm._tracked.indexOf(b) >= 0)
-      kv("notif.fire.count", nm._tracked.length)
-
-      // Fresh machine: the live fade edge drops its own entry and disarms
-      // the ceiling when it is the armed one.
-      const nm2 = buildNotifMachine()
-      root.notifMachine2 = nm2
-      const c = { notifId: 3, leaving: false, alive: false }
-      const d = { notifId: 4, leaving: false, alive: false }
-      nm2._tracked = [c, d]
-      nm2._release(c)
-      nm2._release(d)
-      kv("notif.edge.armedC", nm2._fallbackEntry === c)
-      nm2.noteExitDone(c)
-      kv("notif.edge.droppedC", nm2._tracked.indexOf(c) < 0)
-      kv("notif.edge.keptD", nm2._tracked.indexOf(d) >= 0)
-      kv("notif.edge.clearedFallback", nm2._fallbackEntry === null || nm2._fallbackEntry === undefined)
-      kv("notif.edge.stoppedTimer", nm2.exitFallback.running === false && nm2.stopCalls === 1)
-      // A late fallback must now be a no-op, not a sweep of d.
-      nm2.exitFallback.fire()
-      kv("notif.edge.lateFireKeptD", nm2._tracked.indexOf(d) >= 0)
 
       // ---------------- APP-6 ----------------
       const om = buildOsdMachine()

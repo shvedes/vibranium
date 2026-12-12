@@ -15,7 +15,7 @@ CLIENT="$VIBRANIUM_DIR/bin/vb-shell"
 FIXTURE="$TESTS_SHELL_DIR/suites/cli/fixtures"
 PYCACHE="${TMPDIR:-/tmp}/opencode/clipboard-copy-ipc-pycache"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-clipboard-copy.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+trap_add 'rm -rf "$WORK"'
 mkdir -p "$WORK/bin"
 
 t_file "the Python client exists" "$CLIENT"

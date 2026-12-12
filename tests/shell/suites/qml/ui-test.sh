@@ -27,8 +27,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
 t_init "ui" "common/ui: layout, derived state, signals and animation, in a real event loop"
 require_qs
 
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/ui.qml" 25; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
   t_summary
@@ -175,12 +174,9 @@ t_eq "the tween reached a different value than it started at" "true" "$(qp_get a
 
 if [[ $(qp_get anim.inFlight) == "true" ]]; then
   t_eq "the tween was still running on the last sample" "true" "$(qp_get anim.tick3.stillMoving)"
-  # The first sample can still BE the start value on a loaded machine: the turn
-  # it was read on may have come before the animation's first tick. Pin only
-  # that the sampler caught the run near its start - no further than the first
-  # fifth - and that every later sample is further along the curve. The exact
-  # value of a sample is a function of how long its turn took.
-  t_true "the first sample is no further than a fifth along" awk -v v="$(qp_get anim.tick1.alpha)" 'BEGIN { exit !(v > 0.85) }'
+  # The exact value of a sample is a function of how long its turn took, so
+  # pin only that the samples move in one direction along the curve; where the
+  # first one lands is host timing, not an animation contract.
   t_true "and each sample is further along than the one after it" awk -v a="$(qp_get anim.tick1.alpha)" -v b="$(qp_get anim.tick2.alpha)" -v c="$(qp_get anim.tick3.alpha)" 'BEGIN { exit !(a > b && b > c) }'
   t_eq "and it moved in one direction throughout" "true" "$(qp_get anim.alpha.movedConsistently)"
   t_eq "the middle sample is not the end point" "true" "$(qp_get anim.midIsNotAnEndpoint)"

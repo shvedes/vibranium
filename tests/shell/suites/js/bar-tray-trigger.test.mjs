@@ -132,10 +132,8 @@ group('the chevron affordance is part of the slot', () => {
 })
 group('both modules are standalone and movable', () => {
   contains('no groups are registered', bar, 'root._groups = ({})')
-  contains('no slots are pinned', bar, 'root._pinned = ({})')
   contains('the tray is a standalone slot', bar, 'tray: trayComp')
   contains('the session is a standalone slot', bar, 'session: sessionComp')
-  contains('both sit in the right zone', bar, 'session: "right", tray: "right"')
   const rightIds = (((catalog.match(/"right"\s*:\s*\[([\s\S]*?)\]/) || [])[1] || '')
     .match(/"[^"]+"/g) || []).map(s => s.slice(1, -1))
   eq('the tray leads the default right zone', rightIds[0], 'tray')

@@ -14,8 +14,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
 t_init "boot-lease-probe" "no-change lease contract: four startup moments plus pending/failed/blocked facades"
 require_qs
 
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 FIXDIR="$TESTS_SHELL_DIR/fixtures/boot-lease"
 
 # fx <fixture.json> <dotted.key> - print the fixture value in the same shape

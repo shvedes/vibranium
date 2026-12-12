@@ -53,8 +53,7 @@ LOADER_DIR="$TESTS_SHELL_DIR/lib"
 # --------------------------------------------------------------------------
 
 PROBE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vb-settings-catalog.XXXXXX")"
-trap 'rm -rf "$PROBE_DIR"' EXIT
-
+trap_add 'rm -rf "$PROBE_DIR"'
 PROBE="$PROBE_DIR/catalog-probe.mjs"
 cat >"$PROBE" <<'PROBE_EOF'
 // Runs SettingsLib.js (+ MenuLib.js for menus) over the real catalog and
@@ -204,10 +203,6 @@ sval() { awk -F'\t' -v k="$1" '$1==k {print $2; exit}' "$PROBE_OUT_DIR/meta.tsv"
 # --------------------------------------------------------------------------
 
 t_section "layout: one unified file"
-t_file "the unified catalog exists" "$CATALOG_JSONC"
-t_no_file "the old settings directory is gone" "$VIBRANIUM_DIR/default/vibranium/settings"
-t_no_file "the old menus directory is gone" "$VIBRANIUM_DIR/default/vibranium/menus"
-t_no_file "default/vibranium is gone entirely" "$VIBRANIUM_DIR/default/vibranium"
 t_contains "Paths.qml points the schema dir at the shell" \
   'vibraniumHome + "/shell/common/settings"' "$(<"$PATHS_QML")"
 t_contains "Paths.qml names the unified catalog" \

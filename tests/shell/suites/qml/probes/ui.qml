@@ -27,6 +27,7 @@ Item {
   height: 480
 
   property int phase: 0
+  property int paletteWaits: 0
   property real animStartColor: 0
   property real animMidColor: 0
   property real animEndColor: 0
@@ -119,6 +120,12 @@ Item {
     repeat: true
     running: true
     onTriggered: {
+      // The palette lands a few milliseconds into boot; before it does the
+      // chip color is a bare hex string and there is no tween yet. Sampling
+      // that as tick1 would report a loaded machine as a broken animation.
+      if (root.phase === 0 && !isArgb(String(animatedChip.color))
+          && root.paletteWaits++ < 200)
+        return
       root.phase++
       if (root.phase === 1) onFirstTick()
       else if (root.phase === 2) onSecondTick()

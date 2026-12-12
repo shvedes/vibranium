@@ -38,8 +38,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
 t_init "calendar-graph" "Calendar's month grid and FunctionGraph's plot: the wrappers, over a real event loop"
 require_qs
 
-trap qp_teardown EXIT
-
+trap_add qp_teardown
 PROBE="$TESTS_SHELL_DIR/suites/qml/probes/calendar-graph.qml"
 
 # ---------------------------------------------------------------------------

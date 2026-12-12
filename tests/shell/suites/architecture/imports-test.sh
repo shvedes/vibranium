@@ -29,8 +29,7 @@ t_init "imports" "every import, module entry and alias in shell/ resolves"
 require_tools awk find sort
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-imports.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
-
+trap_add 'rm -rf "$WORK"'
 # --------------------------------------------------------------------------
 # 1. Read every qmldir: its module line, and every type entry it declares.
 #
@@ -275,7 +274,7 @@ zero "no .js .import points at a file that is not there" '$3 == "reljs" && $6 ==
 zero "no .qml relative import points at a file that is not there" '$3 == "relqml" && $6 == "missing"'
 NOT_LIBRARY=0
 NOT_LIBRARY_LIST=""
-mapfile -t JS_TARGETS < <(awk -F'\t' '$3 == "reljs" { print $5 }' "$WORK/resolved.tsv" | LC_ALL=C sort -u)
+mapfile -t JS_TARGETS < <(awk -F'\t' '$3 == "reljs" { print $5 }' "$WORK/resolved.tsv" | LC_ALL=C sort -u | grep '\.js$')
 for target in "${JS_TARGETS[@]}"; do
   if [[ -n $target && $target != "-" ]] && ! grep -q '^\.pragma library' "$SHELL_DIR/${target#shell/}"; then
     NOT_LIBRARY=$((NOT_LIBRARY + 1))

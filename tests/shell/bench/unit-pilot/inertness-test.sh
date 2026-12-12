@@ -24,7 +24,7 @@ t_init "unit-pilot/inertness" "all five generated rows construct no singleton un
 pilot_require_qs
 
 mirror="$(mktemp -d "${TMPDIR:-/tmp}/vb-pilot-inert.XXXXXX")"
-trap 'qp_teardown; rm -rf "$mirror"' EXIT
+trap_add 'qp_teardown; rm -rf "$mirror"'
 pilot_build_inert_mirror "$mirror" "$SHELL_DIR"
 
 printf 'byte-exact generated outputs under test (sha256):\n'

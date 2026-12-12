@@ -19,8 +19,7 @@ cleanup() {
   p close >/dev/null 2>&1
   rm -rf "$work"
 }
-trap cleanup EXIT
-
+trap_add cleanup
 collect() {
   local offset=0 take=5 chunk
   while :; do

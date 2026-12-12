@@ -29,8 +29,7 @@ export TESTS_SHELL_DIR
 t_init "harness" "the assertion kit fails when it should, and reports it faithfully"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-harness-selftest.XXXXXX")"
-trap 'chmod -R u+rwX "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
-
+trap_add 'chmod -R u+rwX "$WORK" 2>/dev/null; rm -rf "$WORK"'
 # _case <name> <expected-exit> <assertion-body>
 #
 # Writes a suite that sources the real harness, runs the body, and returns
