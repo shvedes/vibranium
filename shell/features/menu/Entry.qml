@@ -982,7 +982,7 @@ Item {
   // nested cursor bars ride it too, so they fade out with the content they
   // belong to instead of blinking off on the frame `dropdownOpen` flips.
   readonly property real expandFade: Range.clamp01(
-    expandSlot.height / Math.max(1, expandSlot._settledHLatch))
+    expandSlot.height / Math.max(1, expandSlot.latchedH))
   // Where this row lands once its slots finish unfolding, known from the
   // moment they open. The list's reveal reads this (List.rowSettledHeight)
   // so a dropdown on the last row is scrolled into view in ONE ease that
@@ -1481,6 +1481,7 @@ Item {
       anchors.left: parent.left
       y: parent.iconY
       Behavior on y {
+        enabled: MotionPolicy.enabled
         NumberAnimation {
           duration: Math.max(Ui.fastMs, row.slotMotionMs)
           easing.type: Easing.OutCubic
@@ -1511,6 +1512,7 @@ Item {
       anchors.left: parent.left
       y: parent.iconY
       Behavior on y {
+        enabled: MotionPolicy.enabled
         NumberAnimation {
           duration: Math.max(Ui.fastMs, row.slotMotionMs)
           easing.type: Easing.OutCubic
@@ -2127,7 +2129,7 @@ Item {
       op: Math.round(descCol.opacity * 100) / 100,
       barH: Math.round(nestedBarH * 10) / 10, stat: Math.round(staticRowH * 10) / 10,
       dy: Math.round(descSlot.y * 10) / 10, ms: descSlot.slotMs,
-      held: descSlot._held
+      held: descSlot.held
     })
 
     Column {
@@ -2209,7 +2211,7 @@ Item {
       loaderH: Math.round(expLoader.height * 10) / 10,
       op: Math.round(expLoader.opacity * 100) / 100,
       barH: Math.round(nestedBarH * 10) / 10, ms: expandSlot.slotMs,
-      held: expandSlot._held
+      held: expandSlot.held
     })
 
     Loader {
@@ -2253,7 +2255,7 @@ Item {
       // does not cover the entry.
       if (view) {
         if (typeof view.unpinHighlight === "function") view.unpinHighlight()
-        view._keepCursor = false
+        view.clearKeepCursor()
         // A restored delegate reports its stored expansion before the panel
         // has put the page's cursor and scroll back. The panel owns the claim
         // on that edge: arming here would pursue against the projection's
@@ -3527,11 +3529,24 @@ Item {
       implicitHeight: height
       // Hosted by the expansion slot, which owns the lead and the gap.
       embedded: true
+      // No pointer target here: Menu's advance is kind-typed
+      // (rowConfirm(item, kind, ctx) - the Delete-armed kind and the
+      // activate kind advance differently, and the panel routes Enter
+      // and Delete to different entries), so the slot's kind-less
+      // confirmed() cannot name the execute path this row needs.
+      // Migrating Menu's machine to ConfirmStage would resolve that,
+      // and is out of scope for the ConfirmSlot pointer work; with the
+      // target off, clicks fall through to the row exactly as before.
+      confirmByPointer: false
       readonly property var cf: row.activeConfirm
       open: true
       // Single-stage confirms (recording) arm immediately: map them to
       // the armed stage so the button fills red while the hint copy
-      // stays (armed falls back to hint below).
+      // stays (armed falls back to hint below). This stage translation
+      // is Menu-local by design - ConfirmSlot's vocabulary is
+      // ConfirmStage's (1 hint, >=2 armed) and Menu's descriptors speak
+      // their own stages count; the map stays until Menu's machine is
+      // migrated, which is out of scope here.
       stage: cf ? (cf.stages === 1 ? 2 : row.confirmStage) : 0
       hintText: cf ? cf.hint : ""
       // For single-stage confirms (recording) armed is empty, show hint.

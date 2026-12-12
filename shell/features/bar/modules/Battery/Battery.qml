@@ -226,7 +226,7 @@ CollapsibleSlot {
   readonly property bool flashActive: chargeFlash.active && root.flashText !== ""
   property real flashSlide: root.flashActive ? 1 : 0
   Behavior on flashSlide {
-    Glide { duration: Ui.slowMs }
+    Glide { ms: Ui.slowMs }
   }
 
   function _startFlash(text): void {
@@ -468,7 +468,7 @@ CollapsibleSlot {
   // stays flush right when no text is shown.
   property real percentageSlide: root.percentageVisible ? 1 : 0
   Behavior on percentageSlide {
-    Glide { duration: Ui.slowMs }
+    Glide { ms: Ui.slowMs }
   }
 
   // The text line is one slot. At rest it prints the percentage when that
@@ -484,7 +484,7 @@ CollapsibleSlot {
     ? BarControl.iconSlot + root.labelWidth + root.textGap + BarControl.slotInset
     : BarControl.iconSlot
   Behavior on pillWidth {
-    Glide { duration: Ui.slowMs }
+    Glide { ms: Ui.slowMs }
   }
   // Keep the flash word's width through its fade-out: the label is still
   // on screen while flashSlide returns to zero, so switching the target

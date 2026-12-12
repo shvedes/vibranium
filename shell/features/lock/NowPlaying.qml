@@ -281,7 +281,7 @@ Item {
 
               Behavior on opacity {
                 NumberAnimation {
-                  duration: MotionPolicy.scaled(400)
+                  duration: MotionPolicy.duration(MotionPolicy.scaled(400))
                   easing.type: Easing.OutCubic
                 }
               }

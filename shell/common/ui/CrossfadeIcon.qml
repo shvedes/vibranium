@@ -80,9 +80,10 @@ Item {
   // gate their Behavior with `animate` instead of MotionPolicy.duration, which
   // is why the policy lives in `animate` and not in this value.
   property int durationMs: Ui.fastMs
-  // Easing of the opacity fade. Travel already uses OutCubic; the default
-  // keeps the linear fade every pre-existing consumer has.
-  property int fadeEasing: Easing.Linear
+  // Easing of the opacity fade. Defaults to OutCubic, in step with the
+  // travel curves below, so fade and slide land together; a consumer that
+  // wants the old linear fade pins Easing.Linear explicitly.
+  property int fadeEasing: Easing.OutCubic
   // Whether the fade and any travel run. Defaults to the shell's global
   // motion policy; a consumer whose swap must stay alive with animations off
   // (the launcher badge cycle) sets true explicitly.
@@ -100,6 +101,17 @@ Item {
   // A new name is staged on the hidden layer but its raster has not
   // decoded yet; the front stays where it is while this is set.
   property bool _swapPending: false
+  // Generation of the staged swap, bumped on every flip (staged, bounced
+  // back, or snapped empty). A deferred trade carries the generation it was
+  // staged under and refuses to commit once a newer flip has superseded it,
+  // so a stale callLater cannot trade a layer whose name has since been
+  // overwritten by a newer staging.
+  property int _swapGen: 0
+  // rise/slideX captured at staging time (slideX already signed by the
+  // staged direction). The deferred trade reads these, never the live
+  // root.rise/root.slideX, which a consumer may have retuned mid-decode.
+  property real _stagedRise: 0
+  property real _stagedX: 0
 
   // Once a layer has decoded a raster it keeps that raster painted while a new
   // source loads (Icon.retainWhileLoading). A color-only change drops
@@ -131,49 +143,64 @@ Item {
     if (name === showing) {
       // The requested glyph is already in front (a flip bounced back before
       // the staged layer decoded): the staged swap is moot.
+      root._swapGen++
       _swapPending = false
       return
     }
     if (name === "") {
       // Empty swaps snap: drop any staged swap and hide the slot at once.
+      root._swapGen++
       _swapPending = false
       if (_aFront) _bName = ""
       else _aName = ""
       return
     }
     root._dir = root.directionOf(name)
+    root._stagedRise = root.rise
+    root._stagedX = root.slideX * root._dir
     if (_aFront) {
       _bName = name
-      _bRise = root.rise
-      _bX = root.slideX * root._dir
+      _bRise = root._stagedRise
+      _bX = root._stagedX
     } else {
       _aName = name
-      _aRise = root.rise
-      _aX = root.slideX * root._dir
+      _aRise = root._stagedRise
+      _aX = root._stagedX
     }
     _swapPending = true
+    root._swapGen++
+    const gen = root._swapGen
     // The staged layer's own name -> source binding lands with this change
     // notification, so its status cannot be trusted from inside this
     // handler; check on a later turn and again when the layer reports back.
-    Qt.callLater(root._tradeIfReady)
+    // The generation rides along so a flip landing before this turn retires
+    // this check instead of trading the newer staging early.
+    Qt.callLater(() => root._tradeIfReady(gen))
   }
 
   // Move the front only when the hidden layer has something to paint. The
   // other layer keeps its full opacity until then, which is the whole point:
   // a never-loaded Icon would otherwise paint an empty slot.
-  function _tradeIfReady() {
+  // `gen` is the staging generation a deferred check was queued under;
+  // signal-driven calls pass none and mean the current staging. A stale
+  // generation refuses: a newer flip owns the hidden layer now.
+  function _tradeIfReady(gen) {
     if (!root._swapPending) return
+    if (gen !== undefined && gen !== root._swapGen) return
     const incoming = root._aFront ? iconB : iconA
     if (!incoming.swapReady) return
     root._swapPending = false
-    const x = root.slideX * root._dir
+    // Travel from the staging-time captures, not the live properties: a
+    // consumer retuning rise/slideX while the raster decoded must not bend
+    // a trade that was staged under the old values.
+    const x = root._stagedX
     if (root._aFront) {
-      root._aRise = -root.rise
+      root._aRise = -root._stagedRise
       root._bRise = 0
       root._aX = -x
       root._bX = 0
     } else {
-      root._bRise = -root.rise
+      root._bRise = -root._stagedRise
       root._aRise = 0
       root._bX = -x
       root._aX = 0

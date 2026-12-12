@@ -85,7 +85,6 @@ BarModule {
   // Generic facts only, one glyph-led row each, in the same shape every
   // module's tooltip uses. The history row counts the session's automatic
   // trail; manually dismissed or activated notifications are not kept.
-  barTipActive: root.hovered && !root.islandOpen
   barTipLines: [
     {
       icon: root.dnd ? "bell-off" : "bell",

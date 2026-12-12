@@ -159,7 +159,7 @@ Item {
       '  }',
       '  property QtObject list: QtObject {',
       '    id: lst',
-      '    property bool _inSwap: false',
+      '    property bool inSwap: false',
       '    property int count: 0',
       '    property int fitValue: 120',
       '    property real contentHeight: 300',
@@ -273,7 +273,7 @@ Item {
     m.snappedModel = 110
     m.list.count = 2
     m.list.fitValue = 120
-    m.list._inSwap = false
+    m.list.inSwap = false
     m.list.contentItem.children = []
     return m
   }
@@ -350,10 +350,12 @@ Item {
       '    property bool open: false',
       '    property int stage: 0',
       '    function isArmed(i) { return false }',
-      '    function advance(i) { return false }',
+      '    function stageFor(i) { return 0 }',
+      '    function advance(i) { return "ignored" }',
       '    function arm(i) {}',
       '    function close() {}',
       '  }',
+      '  function _confirmKeyAt(idx) { const rec = m._records[idx]; return rec && rec.uid ? String(rec.uid) : "" }',
       '  function closeDelete() { m._deleteIndex = -1; m._deleteStage = 0 }',
       '  function acceptDelete() {}',
       '  function flashNotDeletable(idx) {}',
@@ -423,7 +425,7 @@ Item {
       && src.indexOf("function whenFit") >= 0)
     kv("source.derivation", /readonly property bool _fitReady:\s*panel\._fitReadyEval\(\)/.test(src)
       && /on_FitReadyChanged:\s*if \(panel\._fitReady\) panel\._drainFit\(\)/.test(src))
-    kv("source.fourEdges", /list\._inSwap/.test(bodies.ready)
+    kv("source.fourEdges", /list\.inSwap/.test(bodies.ready)
       && /list\.count/.test(bodies.ready)
       && /_fitCandidate\(\)/.test(bodies.ready)
       && /slotMotionMs/.test(bodies.verdict))
@@ -463,11 +465,11 @@ Item {
     kv("arm.modelNow", m._latchedListH)
     kv("arm.oneCallLater", m.laterCount)
     kv("arm.fallbackArmed", m.fallback.starts)
-    m.list._inSwap = true
+    m.list.inSwap = true
     for (let i = 0; i < 30; i++) m._drainFit()
     kv("swap.waited", m._fitWaiters.length)
     kv("swap.notLatched", m._latchedListH)
-    m.list._inSwap = false
+    m.list.inSwap = false
     kv("swap.readyLive", m._fitReady)
     m._drainFit()
     kv("swap.latched", m._latchedListH)
@@ -478,9 +480,9 @@ Item {
     // B: the original bug - a long settle wait must not spend the fit budget.
     m = fresh()
     m.queueFit()
-    m.list._inSwap = true
+    m.list.inSwap = true
     for (let i = 0; i < 40; i++) m._drainFit()
-    m.list._inSwap = false
+    m.list.inSwap = false
     m.list.fitValue = -1
     for (let i = 0; i < 40; i++) m._drainFit()
     kv("budget.stillModelHeight", m._latchedListH)

@@ -69,11 +69,13 @@ t_eq "the real component's root type is what the rewrite keys on" "true" "$(qp_g
 t_eq "and the rewritten root is a constructible Item" "true" "$(qp_get hl.rootTypeIsItem)"
 t_eq "window-only properties and the full visibility handler were removed" "8" "$(qp_get hl.droppedCount)"
 t_eq "the whole HyprlandFocusGrab block was removed" "5" "$(qp_get hl.grabLines)"
-t_eq "both relative script imports were re-rooted" "2" "$(qp_get hl.relativeImportsRerooted)"
+t_eq "all relative script imports were re-rooted" "3" "$(qp_get hl.relativeImportsRerooted)"
 t_contains "FrozenFootprint at the config root" \
   'import "common/collections/FrozenFootprint.js" as FP' "$(qp_get hl.relativeImportLines)"
 t_contains "and Range at the config root" \
   'import "common/math/Range.js" as Range' "$(qp_get hl.relativeImportLines)"
+t_contains "AnchorMap at the config root" \
+  'import "common/ui/AnchorMap.js" as AnchorMap' "$(qp_get hl.relativeImportLines)"
 t_eq "the focus grab is gone from the evaluated text" "true" "$(qp_get hl.dropsGrab)"
 t_eq "so is every layershell line" "true" "$(qp_get hl.dropsLayershell)"
 t_contains "including the screen binding" "screen: root.anchorScreen()" "$(qp_get hl.droppedLines)"
@@ -552,7 +554,7 @@ qp_assert "not flat" "ib.defaults.flat" "false"
 qp_assert "iconSize 0 means the bar tokens" "ib.defaults.iconSize" "0"
 qp_assert "and slotSize 0 means the token sizes" "ib.defaults.slotSize" "0"
 qp_assert "corners are square by default" "ib.defaults.cornerRadius" "0"
-qp_assert "and radius aliases it" "ib.defaults.radius" "0"
+qp_assert "and there is no radius alias" "ib.defaults.radiusAbsent" "undefined"
 qp_assert "icons paint at full opacity" "ib.defaults.iconOpacity" "1"
 qp_assert "the motion switch follows the global one" "ib.defaults.animationsEnabled" "$MOTION_ENABLED"
 qp_assert "the button is enabled" "ib.defaults.enabled" "true"
@@ -606,7 +608,7 @@ qp_assert "a disabled button is not hovered, forceHover or not" "ib.hover.disabl
 qp_assert "and not pressed" "ib.hover.disabledPressed" "false"
 qp_assert "it reports itself disabled" "ib.hover.disabledEnabled" "false"
 qp_assert "the native control is disabled with it" "ib.hover.disabledNativeEnabled" "false"
-qp_assert "and the shell dims it" "ib.hover.disabledOpacity" "0.4"
+qp_assert "and the shell dims it" "ib.hover.disabledOpacity" "0.45"
 qp_assert "a resting button is live" "ib.hover.plainIsLive" "true"
 qp_assert "a hover color swaps the base icon out" "ib.hover.colorBaseOpacity" "0"
 qp_assert "and fades the hover icon in" "ib.hover.colorHoverOpacity" "1"
@@ -638,11 +640,11 @@ qp_assert "though it is still enabled, which is what keeps a cursor in reach" \
 qp_assert "and the native control with it" "ib.hover.inertNativeEnabled" "true"
 qp_assert "it reports neither hovered" "ib.hover.inertHovered" "false"
 qp_assert "nor pressed" "ib.hover.inertPressed" "false"
-qp_assert "and it does not take the shell's own dim" "ib.hover.inertOpacity" "1"
+qp_assert "and it takes the shell's own dim like Button" "ib.hover.inertOpacity" "0.45"
 qp_assert "so the resting ground is the resting ground" "ib.hover.inertGround" "#00000000"
 qp_assert "both gates at once read as the hard lock" "ib.hover.bothLive" "false"
 qp_assert "so it is not hovered either" "ib.hover.bothHovered" "false"
-qp_assert "and it does take the dim" "ib.hover.bothDimmed" "0.4"
+qp_assert "and it does take the dim" "ib.hover.bothDimmed" "0.45"
 qp_assert "a native click on an inert button does not activate it" "ib.click.inertNative" "0"
 qp_assert "the tip text is carried" "ib.tip.tipText" "hello"
 qp_assert "but no cursor means no bubble" "ib.tip.shown" "false"
@@ -679,7 +681,7 @@ qp_assert "nor the faint fill" "ib.color.brightDiffersFromFaint" "true"
 qp_assert "the resting border is foreground_1 at 0.4" "ib.defaults.restBorder" "true"
 
 # ---------------------------------------------------------------------------
-t_section "IconButton: flat and the radius alias"
+t_section "IconButton: flat and the corner knob"
 # flat takes the border away and leaves the geometry alone.
 qp_assert "a flat button has no border" "ib.flat.borderWidth" "0"
 qp_assert "even when bright" "ib.flat.borderWidthBright" "0"
@@ -693,9 +695,9 @@ qp_assert "so bright can only show in the fill" "ib.flat.brightFill" "$(qp_get e
 qp_assert "and the fill is the bright rung" "ib.flat.brightFill" "$(qp_get expect.accent15)"
 qp_assert "a non-flat bright button wears the accent border" "ib.flat.brightBorderIsAccent" "true"
 # radius is an alias of cornerRadius on the wrapper and on the chrome.
-qp_assert "radius follows cornerRadius" "ib.radius.tracks" "9"
+qp_assert "cornerRadius is the wrapper value" "ib.radius.tracks" "9"
 qp_assert "and the chrome follows too" "ib.radius.tracksChrome" "9"
-qp_assert "changing cornerRadius moves radius" "ib.radius.afterChange" "3"
+qp_assert "changing cornerRadius moves the chrome" "ib.radius.afterChange" "3"
 qp_assert "and the chrome with it" "ib.radius.afterChangeChrome" "3"
 
 # ---------------------------------------------------------------------------
@@ -787,10 +789,11 @@ t_contains "and live is the conjunction of the two gates" \
   "readonly property bool live: root.enabled && root.actionable" "$(<"$ICON_BUTTON")"
 t_contains "the native control is gated on the hard lock alone" \
   "enabled: root.enabled" "$(<"$ICON_BUTTON")"
-t_contains "the bright rung is the accent at 0.15" \
-  'root.bright || root.pressed ? Ui.tint("accent", 0.15)' "$(<"$ICON_BUTTON")"
-t_contains "radius is an alias, not a second knob" \
-  "property real radius: root.cornerRadius" "$(<"$ICON_BUTTON")"
+t_contains "the bright/selected rung is the accent at 0.15" \
+  'root.bright || (root.live && root.selected) ? Ui.tint("accent", 0.15)' "$(<"$ICON_BUTTON")"
+t_contains "cornerRadius is the single corner knob" \
+  "property real cornerRadius: RoundingPolicy.radius" "$(<"$ICON_BUTTON")"
+t_eq "no radius alias remains" "0" "$(grep -c 'property real radius' "$ICON_BUTTON")"
 
 # ---------------------------------------------------------------------------
 t_section "not reachable from here, and not claimed"

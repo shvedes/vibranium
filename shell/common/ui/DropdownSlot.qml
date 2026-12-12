@@ -102,8 +102,9 @@ Item {
   // The close reached its end: `closing` is false again and the whole fade
   // is over, so a consumer holding deferred content may release it here
   // instead of watching `closing`. Emitted once per close that runs to the
-  // end; a reopen inside the grace window cancels the pending emission.
-  // The grace timer is parented to the slot, so a destroyed slot takes it
+  // end, on the terminal edge (both tweens landed, see the close machinery
+  // below); a reopen before that edge cancels the pending emission. The
+  // fallback timer is parented to the slot, so a destroyed slot takes it
   // down with it.
   signal closeFinished
 
@@ -181,15 +182,25 @@ Item {
   // The destination held through the close. settledH drops to zero the
   // instant `open` flips, so a consumer measuring its fade or progress
   // against the live value would jump to the end of the curve mid-fold.
+  // Cleared when the close releases (see _releaseClose): held past it, the
+  // latch would be the denominator of the next unfold's fade progress
+  // (Entry.expandFade divides by it) while the new content has not been
+  // measured yet - a stale height from the previous fold standing in for
+  // this one's destination.
   property real _settledHLatch: 0
   onSettledHChanged: if (settledH > 0) _settledHLatch = settledH
+  // Public read of the latch above, for consumers that divide by the held
+  // destination (Entry.expandFade) without naming the private state.
+  readonly property real latchedH: root._settledHLatch
 
   // Unfold pacing: constant velocity (Ui.slotVpx) between the shared
   // duration floor and cap, derived from the unfolded height - top gap,
   // content and gap alike - never a hardcoded per-slot number. Close uses
-  // the same pacing off the same height, so both directions match; the
-  // grace timer below takes the longer of this and the fade, so deferred
-  // content never unloads mid-close on a slot of any height.
+  // the same pacing off the same height, so both directions match. The
+  // close release below waits for BOTH tweens' terminal values (this one
+  // and the fade), so deferred content never unloads mid-close on a slot
+  // of any height; the fallback timer's interval is still the longer of
+  // the two, for the no-edge path documented there.
   readonly property int slotMs: Range.clamp(
     Math.round((root.topGap + contentHost.height + root.gap) / Ui.slotVpx * 1000),
     Ui.fastMs, Ui.slowMs)
@@ -199,6 +210,8 @@ Item {
   // host (see the note on it), and a binding here would be read once and
   // then re-evaluated at a moment the Behavior has already passed.
   property bool _held: false
+  // Public read of the hold above, for hosts tracing or gating on it.
+  readonly property bool held: root._held
 
   // Put the slot at its destination and keep it there for the rest of this
   // unfold.
@@ -310,7 +323,15 @@ Item {
   onHeightChanged: {
     if (root.open && root.settledH > 0
       && root.height >= root.settledH - 0.5) root._unfoldDone = true
+    // The fold's height landing is one half of the close's terminal edge;
+    // the check itself lives with the close machinery below.
+    root._checkCloseTerminal(root._closeGen)
   }
+
+  // The fade landing is the other half. Observed live, not inferred from
+  // the height landing: the two tweens run different clocks (slotMs
+  // against Ui.normalMs), so either can land last.
+  onOpacityChanged: root._checkCloseTerminal(root._closeGen)
 
   readonly property bool motion: MotionPolicy.enabled && !root._held
     && !(root.followNested && root.open && root._unfoldDone)
@@ -318,7 +339,7 @@ Item {
   Behavior on height {
     enabled: root.motion
     Glide {
-      duration: root.slotMs
+      ms: root.slotMs
       // OutCubic starts fast; on a tall body that first step reads as a
       // stutter. The fold is always gentle, and a restore open is too when
       // its height drives the card resize.
@@ -329,13 +350,14 @@ Item {
 
   Behavior on opacity {
     enabled: root.motion
-    Glide { duration: Ui.normalMs; easing.type: Easing.OutCubic }
+    Glide { ms: Ui.normalMs; easing.type: Easing.OutCubic }
   }
 
   // The unfold, per frame. Both the height and the fade are driven by
   // animation clones that carry no signal, so the frame loop on the slot is
   // the only place the curve is legible - and the two do not land together,
-  // which is the reason the grace window below exists.
+  // which is why the close release below waits for both terminal values
+  // rather than either one.
 
   default property alias content: contentHost.data
 
@@ -355,54 +377,93 @@ Item {
 
   property bool _closing: false
 
-  // The grace window is genuinely time-based; there is no clean live edge
-  // for this release. Two reasons, both load-bearing.
+  // --- the close release: a terminal-value edge, not a window -----------
   //
-  // One: the fold is TWO tweens. Height runs slotMs, opacity runs Ui.normalMs,
-  // and slotMs is floored at Ui.fastMs, so a short slot fades out longer than
-  // its height lands and a tall slot folds longer than it fades. Releasing on
-  // either value reaching its target would tear deferred content out of a
-  // still-visible fold. The interval takes the longer of the two plus a
-  // frame, which is exactly the window before the whole fold is over.
+  // The fold is TWO tweens. Height runs slotMs, opacity runs Ui.normalMs,
+  // and slotMs is floored at Ui.fastMs, so a short slot fades out longer
+  // than its height lands and a tall slot folds longer than it fades.
+  // Releasing on either value reaching its target would tear deferred
+  // content out of a still-visible fold, so the release waits for BOTH:
+  // height at its destination (0, within half a pixel, the PowerMenu
+  // settle tolerance) and opacity at its destination (0), observed live
+  // on their change edges. Which tween lands last is the slot's own
+  // geometry deciding, not a duration being guessed at.
   //
-  // Two: the release must land AFTER the list has reconciled the height-zero
-  // layout. The consumer's close restore (MenuPanel._closeSeatDone) snaps the
-  // scroll to the pre-open origin when `closing` clears, but the list also
-  // runs a separate `reconcile` pass one frame after the slot's height hits
-  // zero. Clearing `closing` on that height edge puts the restore snap BEFORE
-  // the reconcile, so the reconcile wins and leaves the scroll one row short.
-  // The window puts the release strictly after that pass, so the restore is
-  // the last writer. Neither fold value exposes the reconcile as an edge in
-  // this component, so a terminal-value observation cannot replace it.
+  // The one turn of `callLater` after that observation is coalescing, not
+  // readiness: the terminal values are already on screen when it is
+  // queued. It exists because the release must land AFTER the list has
+  // reconciled the height-zero layout. The consumer's close restore
+  // (MenuPanel._closeSeatDone) snaps the scroll to the pre-open origin
+  // when `closing` clears, but the list applies a resized delegate to its
+  // content height on its own schedule - a frame after the slot's height
+  // hits zero - and reconciles against that. Clearing `closing` in the
+  // height edge's own turn puts the restore snap BEFORE the reconcile, so
+  // the reconcile wins and leaves the scroll one row short. One deferred
+  // turn puts the release strictly after that pass, so the restore is the
+  // last writer. No fold value exposes the reconcile itself as an edge in
+  // this component; the coalesce only has to outlive the turn that
+  // publishes it, which is what `callLater` is for.
+  //
+  // Generation-guarded: `_closeGen` bumps on every arm and every release,
+  // so a deferred release from a superseded close (a reopen landed first)
+  // is a no-op, and the terminal edge emits exactly once.
+  property int _closeGen: 0
+
+  function _closeTerminalReached(): bool {
+    return !root.open && Math.abs(root.height) < 0.5 && root.opacity <= 0.001
+  }
+
+  function _checkCloseTerminal(gen) {
+    if (gen !== root._closeGen || !root._closing || root.open) return
+    if (!_closeTerminalReached()) return
+    Qt.callLater(() => root._releaseClose(gen))
+  }
+
+  function _releaseClose(gen) {
+    if (gen !== root._closeGen || !root._closing || root.open) return
+    root._closeGen++
+    root.closeGrace.stop()
+    root._settledHLatch = 0
+    root._closing = false
+    root.closeFinished()
+  }
+
+  // Bounded fallback for the one path with no terminal edge: a motion-
+  // policy flip mid-fold stands the Behaviors down with the property
+  // frozen part-way, so no change edge ever delivers the destination.
+  // The interval is the longer tween plus a frame - the bound by which
+  // the fold itself must be over - and the normal release above stops
+  // the timer, so it fires only when the edge never came. Owner: this
+  // slot. Set: on close. Cleared: on release or reopen.
   // A property, not a child - the default property routes children into the
   // content host.
   property Timer closeGrace: Timer {
     interval: Math.max(root.slotMs, Ui.normalMs) + 20
 
-    onTriggered: {
-      // The terminal edge. Everything a consumer defers on close is released
-      // here, so the interval and what it released travel together: a body
-      // that outlives its grace window and one torn out mid-fade look
-      // identical without them.
-      root._closing = false
-      root.closeFinished()
-    }
+    onTriggered: root._releaseClose(root._closeGen)
   }
 
   onOpenChanged: {
     if (root.open) {
+      root._closeGen++
       root._unfoldDone = false
       root._closing = false
       root.closeGrace.stop()
     } else {
       root._closing = true
+      const gen = ++root._closeGen
       root.closeGrace.restart()
+      // Arm-time check: with motion off (or a landed hold) the snap writes
+      // the terminal values in this same turn - possibly before this
+      // handler runs - so an already-landed fold releases here rather
+      // than waiting for a change edge that has already fired.
+      root._checkCloseTerminal(gen)
     }
     root._syncNested()
   }
 
   // The terminal edge: `closing` clearing is the release point. It also
-  // clears on a reopen inside the grace window, where `open` is true again
+  // clears on a reopen before that edge, where `open` is true again
   // and the body simply stays.
   onClosingChanged: {
 

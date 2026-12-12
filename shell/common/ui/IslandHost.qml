@@ -7,6 +7,7 @@ import Quickshell.Wayland
 import qs.common
 import "../collections/FrozenFootprint.js" as FP
 import "../math/Range.js" as Range
+import "AnchorMap.js" as AnchorMap
 
 // IslandHost: the single shared island window per BarView (per screen).
 // Modules stop owning windows; they lend an anchor item plus a content
@@ -28,13 +29,14 @@ import "../math/Range.js" as Range
 // interactions never fall through to it.
 //
 // Content loading: the window and the card chrome (theme fill, border,
-// padded body) are cheap and stay alive - the close fade needs them. The
-// actual island content is lent per show as a `contentComponent` and the
-// card's Loader instantiates it while the host is open (and through the
-// close fade, so items never vanish mid-animation), destroying it when
-// the fade lands at opacity 0. A closed host is therefore a window shell
-// only - no content items, no pollers' trees, no delegates - and opening
-// one is exactly one synchronous component incubation.
+// padded body) are cheap and stay alive while closed. The actual island
+// content is lent per show as a `contentComponent`; the card's Loader is
+// active only while the host is open, so the content is destroyed at the
+// close tick - there is no in-window close fade for it to outlive, because
+// the surface unmaps with the logical close and the compositor's
+// layersOut fade is the whole close motion. A closed host is therefore a
+// window shell only - no content items, no pollers' trees, no delegates -
+// and opening one is exactly one synchronous component incubation.
 //
 // Sizing contract: the content root Item exposes its own size, no
 // cross-boundary alias reads:
@@ -452,7 +454,7 @@ LayerSurface {
       Behavior on height {
         enabled: root.animationsEnabled && root._sizedForOpen
           && !(root.content && root.content.islandSelfAnimating)
-        Glide { duration: Ui.resizeMs }
+        Glide { ms: Ui.resizeMs }
       }
 
       // The first height the card takes after a show is the snap the Behavior
@@ -519,18 +521,48 @@ LayerSurface {
     Qt.callLater(() => { root._parkQueued = false; root.positionCard() })
   }
 
+  // Live anchor tracking, ToolTip._watchPosition's technique adapted to an
+  // imperative park: the key encodes the anchor's and every ancestor's
+  // x/y/width/height/scale/rotation/transformOrigin up to the bar content
+  // item, so a bar layout shift, a slot resize or an ancestor move re-parks
+  // an open island even when no open/content/size trigger fired. Anchors in
+  // the bar are shallow, so the walk stays cheap; requestPark coalesces a
+  // burst of geometry changes into one park per turn. While closed the
+  // open-time park in onOpenChanged already covers the move, so the watch
+  // only re-parks a live island.
+  readonly property string _anchorWatch: {
+    try {
+      const anchor = root.anchorItem
+      if (anchor === null || anchor === undefined) return ""
+      let stop = null
+      try {
+        // qmllint disable missing-property
+        const bw = anchor.barWindow || null
+        // qmllint enable missing-property
+        if (bw) stop = bw.contentItem || null
+      } catch (e) { stop = null }
+      return AnchorMap.watchKey(anchor, stop)
+    } catch (e) { return "" }
+  }
+  on_AnchorWatchChanged: if (root.open) root.requestPark()
+
   function positionCard() {
-    if (!root.anchorItem) return
+    // Every cannot-park exit below clears _parked: the card's opacity gate
+    // (open && _parked) must not stick on a previous park when the anchor
+    // is destroyed or its bar window goes away mid-open. The triggers that
+    // can restore a park (content size, anchor rewiring, surface mapping,
+    // the anchor watch) all funnel back through here.
+    if (!root.anchorItem) { root._parked = false; return }
     let barWin = null
     try {
       barWin = root.anchorItem.barWindow || null
     } catch (e) { barWin = null }
-    if (!barWin) return
+    if (!barWin) { root._parked = false; return }
     const w = cardLoader.active && root.content
       ? root.content.islandContentWidth : root._frozenW(root._key)
     const h = cardLoader.active && root.content
       ? root.content.islandContentHeight : root._frozenH(root._key)
-    if (!(w > 0) || !(h > 0)) return
+    if (!(w > 0) || !(h > 0)) { root._parked = false; return }
     // The settle is the SCREEN's, not the surface's. A mapping surface is still
     // at its 100x100 placeholder when the open-time park runs, so clamping
     // against root.width put the card at the clamp's lower bound - the top-left
@@ -542,12 +574,17 @@ LayerSurface {
     const screenW = root.screen ? root.screen.width : root.width
     const screenH = root.screen ? root.screen.height : root.height
     // qmllint enable missing-property
-    if (!(screenW > 100) || !(screenH > 100)) return
+    if (!(screenW > 100) || !(screenH > 100)) { root._parked = false; return }
     const barH = barWin.height
     // Parallel axis (along the bar): center the card under the module. The
     // bar spans the screen width, so its content x maps straight to screen x.
-    const anchorX = root.anchorItem.mapToItem(barWin.contentItem, 0, 0).x
-    let x = anchorX + root.anchorItem.width / 2 - w / 2
+    // AnchorMap.mappedRect gives the anchor's parent origin plus its x/y -
+    // its own press scale never shifts the park (see AnchorMap.js) - and
+    // null when the anchor can no longer be mapped (destroyed mid-open).
+    const mapped = AnchorMap.mappedRect(root.anchorItem, barWin.contentItem)
+    if (mapped === null) { root._parked = false; return }
+    const anchorX = mapped.x
+    let x = anchorX + mapped.width / 2 - w / 2
     // Perpendicular axis: hug the bar surface's edge (the bar is aligned to
     // its screen edge regardless of the bar's internal layout), dropping
     // below a top bar or above a bottom one.

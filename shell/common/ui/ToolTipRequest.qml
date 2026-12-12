@@ -22,6 +22,10 @@ QtObject {
   property Item anchor: null
   property var window: null
   property bool active: false
+  // The shared ToolTip suppression contract, carried in the snapshot: while
+  // set, the host's bubble cancels any pending reveal and hides a shown one,
+  // without retiring the request. Clearing it re-arms the host's delay.
+  property bool suppressed: false
   property string text: ""
   property var lines: []
   property bool markup: false
@@ -49,6 +53,7 @@ QtObject {
       host._serve(root, {
         anchor: root.anchor,
         window: root.window,
+        suppressed: root.suppressed,
         text: root.text,
         lines: root.lines,
         markup: root.markup,
@@ -63,6 +68,7 @@ QtObject {
   }
 
   onActiveChanged: root.active ? root._push() : root._drop()
+  onSuppressedChanged: if (root.active) root._push()
   onTextChanged: if (root.active) root._push()
   onLinesChanged: if (root.active) root._push()
   onMarkupChanged: if (root.active) root._push()

@@ -144,7 +144,7 @@ ShellRoot {
     kv("ib.defaults.iconSize", bPlain.iconSize)
     kv("ib.defaults.slotSize", bPlain.slotSize)
     kv("ib.defaults.cornerRadius", bPlain.cornerRadius)
-    kv("ib.defaults.radius", bPlain.radius)
+    kv("ib.defaults.radiusAbsent", typeof bPlain.radius)
     kv("ib.defaults.iconOpacity", bPlain.iconOpacity)
     kv("ib.defaults.animationsEnabled", bPlain.animationsEnabled)
     kv("ib.defaults.enabled", bPlain.enabled)
@@ -299,11 +299,12 @@ ShellRoot {
     kv("expect.transparent", "transparent")
     kv("ib.flat.brightBorder", String(root.innerButton(bBright).background.border.color))
     kv("ib.flat.brightBorderIsAccent", String(root.innerButton(bBright).background.border.color) === String(Theme.color("accent")))
-    // radius is an alias of cornerRadius, on the wrapper and on the chrome.
-    kv("ib.radius.tracks", bRounded.radius)
+    // cornerRadius is the one corner knob: the wrapper value and the chrome
+    // both follow it (there is no radius alias).
+    kv("ib.radius.tracks", bRounded.cornerRadius)
     kv("ib.radius.tracksChrome", root.innerButton(bRounded).background.radius)
     bRounded.cornerRadius = 3
-    kv("ib.radius.afterChange", bRounded.radius)
+    kv("ib.radius.afterChange", bRounded.cornerRadius)
     kv("ib.radius.afterChangeChrome", root.innerButton(bRounded).background.radius)
     bRounded.cornerRadius = 9
     // clicked(): the native signal the wrapper re-emits.

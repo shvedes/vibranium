@@ -36,7 +36,7 @@ Rectangle {
 
   Behavior on width {
     enabled: MotionPolicy.enabled
-    Glide { duration: Ui.slowMs }
+    Glide { ms: Ui.slowMs }
   }
 
   TextMetrics {

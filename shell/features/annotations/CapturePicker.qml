@@ -235,7 +235,7 @@ LayerSurface {
     y: picker.barRevealTop
     Behavior on y {
       enabled: picker.animOn && picker._placed
-      Glide { duration: Ui.slowMs }
+      Glide { ms: Ui.slowMs }
     }
     clip: true
     visible: picker._slide > 0 && !picker._refreezing

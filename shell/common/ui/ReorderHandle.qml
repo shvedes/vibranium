@@ -13,14 +13,18 @@ Item {
   property bool enabled: true
   property color color: Ui.tint("foreground_1", 0.42)
   property string tipText: "Drag to reorder"
+  // Explicit owning column. When null (the default) the ancestor walk in
+  // _column() finds the enclosing ReorderableColumn, as before.
+  property ReorderableColumn column: null
 
+  // Implicit only: a consumer may override width/height for its layout; the
+  // glyph below centers itself either way.
   implicitWidth: 16
   implicitHeight: 26
-  width: implicitWidth
-  height: implicitHeight
   opacity: handle.enabled ? 1 : 0.35
 
   function _column() {
+    if (handle.column !== null) return handle.column
     for (let node = handle.parent; node !== null && node !== undefined; node = node.parent) {
       if (typeof node.beginDrag === "function"
           && typeof node.updateDrag === "function"
@@ -32,22 +36,29 @@ Item {
 
   property var activeColumn: null
 
-  Column {
+  Component.onDestruction: {
+    // A handle destroyed mid-drag (its row went away) gets no release event,
+    // so it must retire the gesture it owns rather than leave the column
+    // stuck in dragActive.
+    if (handle.activeColumn !== null)
+      handle.activeColumn.cancelDrag()
+    handle.activeColumn = null
+  }
+
+  // Six 2x2 dots in a 2-column grid, row-major: the same 3x2 glyph, spacing
+  // and total 6x10 footprint as the nested Column/Row repeaters it replaced,
+  // with one container and one repeater instead of three of each.
+  Grid {
     anchors.centerIn: parent
+    columns: 2
     spacing: 2
     Repeater {
-      model: 3
-      delegate: Row {
-        spacing: 2
-        Repeater {
-          model: 2
-          delegate: Rectangle {
-            width: 2
-            height: 2
-            radius: 1
-            color: handle.color
-          }
-        }
+      model: 6
+      delegate: Rectangle {
+        width: 2
+        height: 2
+        radius: 1
+        color: handle.color
       }
     }
   }
@@ -105,6 +116,9 @@ Item {
         text: handle.tipText
         side: "right"
         open: area.containsMouse && !area.pressed && handle.enabled
+        suppressed: handle.activeColumn !== null
+          && handle.activeColumn !== undefined
+          && handle.activeColumn.dragActive === true
         maxWidth: 220
       }
     }

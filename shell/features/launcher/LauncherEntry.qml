@@ -46,7 +46,12 @@ Item {
   // A Ctrl-D/Delete on a row with no delete behind it gets a 1.5s red notice
   // in the line the row actually shows: the description when inline
   // descriptions are on, the title when they are off. The panel owns the
-  // notice state and its timers so a close can clear both before reopening.
+  // notice state and its display timer so a close can clear both before
+  // reopening; `_noticeMotion` (the panel's arm, bound here as
+  // `noticeMotion`) is released by the panel on `noticeMotionDone`, which
+  // this row emits from its swaps' `settled` edges in the return phase.
+  signal noticeMotionDone()
+
   property bool showDescriptions: true
   property bool noticeTarget: false
   property bool noticeOn: false
@@ -86,6 +91,39 @@ Item {
     if (s === row.noticeText) return Theme.color("red")
     return row.modelData && row.modelData.alert === true
       ? Theme.color("red") : Ui.tint("foreground_1", 0.55)
+  }
+
+  // Release predicate for the panel's `_noticeMotion` arm: still armed,
+  // in the return phase (`noticeOn` false) on the target row, with both
+  // swaps at rest. Only one line carries the notice for a given
+  // `showDescriptions` branch, so the resting other swap never blocks;
+  // if both flipped, both must rest first. Enter-phase settles arrive
+  // with `noticeOn` true and are ignored - the arm must survive the
+  // 1.5s display so the return swap animates too.
+  function _maybeReleaseNoticeMotion() {
+    if (!row.noticeMotion || row.noticeOn || !row.noticeTarget) return
+    if (titleSwap.animating || subSwap.animating) return
+    row.noticeMotionDone()
+  }
+  // No-return-flip cases (a target delegate created after `noticeOn`
+  // already fell, or recreated over a finished return) emit no
+  // `settled` at all; re-check the same predicate outside the binding
+  // turn so they release instead of leaving the panel armed. Checking
+  // live `animating` state is the readiness test, not a guessed delay.
+  function _scheduleNoticeReleaseCheck() {
+    if (row.noticeMotion && !row.noticeOn && row.noticeTarget)
+      Qt.callLater(row, function() { row._maybeReleaseNoticeMotion() })
+  }
+  onNoticeOnChanged: row._scheduleNoticeReleaseCheck()
+  Component.onCompleted: row._scheduleNoticeReleaseCheck()
+
+  Connections {
+    target: titleSwap
+    function onSettled() { row._maybeReleaseNoticeMotion() }
+  }
+  Connections {
+    target: subSwap
+    function onSettled() { row._maybeReleaseNoticeMotion() }
   }
 
   // Separator rows (clipboard-suggestion divider) collapse to a slim
@@ -415,6 +453,8 @@ Item {
       // while a notice is live, so ordinary keystroke-driven text changes
       // on engine rows still snap instead of replaying a tween per key.
       SlideSwap {
+        id: titleSwap
+
         width: parent.width
         text: row.titleSwapText
         colorFor: row.titleColorFor
@@ -576,8 +616,14 @@ Item {
   // Delete confirmation: three-step flow (hint -> armed -> confirm).
   // Stage 1: hint text + outlined Delete button.
   // Stage 2: button fills red (armed), the key confirms.
+  // The panel keys the stage by this record's stable uid (the identity
+  // _rowKey/_records guard on); the armed slot's click emits that uid
+  // and the panel runs the same advance-then-confirm body as Delete.
   property bool deleteOpen: false
   property int deleteStage: 0
+  readonly property string rowUid: modelData && modelData.uid !== undefined
+    && modelData.uid !== null ? String(modelData.uid) : ""
+  signal deleteConfirmed(string rowUid)
 
   ConfirmSlot {
     id: deleteSlot
@@ -593,5 +639,6 @@ Item {
     stage: row.deleteStage
     hintText: "Press Delete to remove this app"
     armedText: "<b><u>Press again to confirm deletion</u></b>"
+    onConfirmed: row.deleteConfirmed(row.rowUid)
   }
 }

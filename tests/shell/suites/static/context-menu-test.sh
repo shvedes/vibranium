@@ -112,7 +112,7 @@ t_contains "and backs out a submenu before closing" \
 t_contains "the host places against the screen, not itself" \
   "return s ? s.width : root.width" "$SURFACE_SRC"
 t_contains "anchor placement reads the anchor's parent origin" \
-  "item.parent.mapToItem(content, item.x, item.y)" "$SURFACE_SRC"
+  "AnchorMap.mappedRect(root.anchorItem, root.anchorWindow.contentItem)" "$SURFACE_SRC"
 t_contains "a point menu opens through the same host" \
   "function openAt(x, y)" "$SURFACE_SRC"
 t_not_contains "the host no longer passes a mode switch" "managed:" "$SURFACE_SRC"
@@ -121,7 +121,7 @@ t_contains "the card's open binding is never self-closed" \
 t_contains "activation still reaches the consumer" \
   "root.activated(entry)" "$SURFACE_SRC"
 t_contains "and only then applies the host's autoClose" \
-  "if (root.autoClose) root.close()" "$SURFACE_SRC"
+  "if (root.autoClose && root._samePresentation(generation, snapshot))" "$SURFACE_SRC"
 
 t_section "every consumer uses the shared library"
 CANVAS="$SHELL_DIR/features/apps/canvas/CanvasWindow.qml"

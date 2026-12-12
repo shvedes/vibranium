@@ -67,5 +67,6 @@ t_eq "the slide edge settles on both paths" "true" "$(qp_get src.barSlideDoneBot
 t_eq "the no-motion latch settles the edge" "true" "$(qp_get src.barNoMotionLatchSettles)"
 t_eq "the duplicate PauseAnimation is gone" "true" "$(qp_get src.barNoPause)"
 t_eq "the boot milestones and warm opacity are kept" "true" "$(qp_get src.barBootContractKept)"
+t_eq "played waits on both finished edges, latched once, no spanning pause" "true" "$(qp_get src.barPlayedEdges)"
 
 t_summary

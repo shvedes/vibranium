@@ -49,7 +49,19 @@ Rectangle {
   // and writes back in edited(); a source write updates the control without
   // emitting edited(), so the field can never drift from its source the way a
   // second imperative store did.
-  property string value: ""
+  //
+  // The default binding makes `value` a live two-way owner for a field with
+  // no consumer binding: it follows `text` on every internal edit (typing,
+  // paste, erasure, clear), so a read of `value` can never go stale awaiting
+  // an owner writeback that may never come. A consumer binding
+  // (`value: source`) replaces this default outright - QML binding
+  // replacement, not an assignment from inside - so the binding stays alive
+  // for later source writes however the text got there, and the guarded push
+  // below remains the only path that writes the control from `value`. That
+  // push is a programmatic text assignment, which never fires edited(), and
+  // the equality guard keeps it from touching the caret when the control
+  // already holds the value.
+  property string value: fieldInput.text
   onValueChanged: {
     // The public alias and the control share one object; root.input keeps
     // the write explicit at the component boundary.
@@ -257,9 +269,13 @@ Rectangle {
   // helper otherwise erases the whole line.
   property bool pathSegmentKeys: false
 
+  // The clear button's action (edited("") + cleared()), minus its focus
+  // grab: a programmatic clear must not steal the keyboard, so the button
+  // adds grabFocus() itself, and only there is the field under the pointer.
   function clear() {
     fieldInput.text = ""
     root.edited("")
+    root.cleared()
   }
 
   // Flip the echo between masked and plain characters (eye click, Ctrl+H).
@@ -581,13 +597,9 @@ Rectangle {
     opacity: root._ghostShown
       && (root.handoff === 0 || root.handoff >= 0.5) ? 1 : 0
 
-    // probe hook: shown -> read by textinput.qml for
-    // ghost show rule; inert in production
-    readonly property bool shown: root._ghostShown
-    // probe hook: text -> read by textinput.qml for ghost text; inert in production
-    readonly property string text: swap.currentText
-    // probe hook: slides -> read by textinput.qml for ghost layers; inert in production
-    readonly property var slides: swap.slides
+    // No probe aliases here: textinput.qml reads the show rule from
+    // root._ghostShown and the text/layers from the swap (currentText,
+    // slides), both public on their owners.
 
     Behavior on x { Glide {} }
     Behavior on width { Glide {} }
@@ -785,175 +797,22 @@ Rectangle {
       onTextEdited: root.type(fieldInput.text)
     }
 
-    // Caps echo: one cell per character, mirroring the control's left-aligned
-    // text at the same type size. Each cell carries its own transform pose, so
-    // the row's measure never sees the motion, and the mask/plain faces
-    // crossfade on reveal instead of switching in one frame.
-    Item {
+    // Caps echo: the shared CapsEcho row mirroring the control's
+    // left-aligned text at the same type size. It paints only while
+    // _capsPaint is up (the control's own glyphs yield to it then), so
+    // its timer follows visibility exactly as it did inline.
+    CapsEcho {
       id: capsEcho
 
       anchors.fill: parent
       visible: root._capsPaint
-      clip: true
-
-      property int tick: 0
-
-      function jitterX(i) {
-        return root.capsActive ? CapsJitter.offsetX(i, capsEcho.tick, root._capsScale) : 0
-      }
-
-      function jitterY(i) {
-        return root.capsActive ? CapsJitter.offsetY(i, capsEcho.tick, root._capsScale) : 0
-      }
-
-      function syncModel() {
-        const len = fieldInput.text.length
-        while (capsModel.count > len) capsModel.remove(capsModel.count - 1)
-        while (capsModel.count < len) capsModel.append({})
-      }
-
-      Component.onCompleted: syncModel()
-
-      ListModel {
-        id: capsModel
-      }
-
-      Connections {
-        target: fieldInput
-
-        function onTextChanged() {
-          capsEcho.syncModel()
-        }
-      }
-
-      Timer {
-        id: capsJitter
-
-        repeat: true
-        running: capsEcho.visible
-        interval: CapsJitter.nextInterval(root._capsScale)
-        onTriggered: {
-          capsEcho.tick += 1
-          interval = CapsJitter.nextInterval(root._capsScale)
-        }
-      }
-
-      // probe hook: jitterTimer -> read by textinput.qml for
-      // tick sampling; inert in production
-      readonly property alias jitterTimer: capsJitter
-
-      Row {
-        id: capsRow
-
-        x: 0
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: 0
-
-        Repeater {
-          model: capsModel
-
-          Item {
-            id: capsCell
-
-            required property int index
-
-            readonly property bool masked: fieldInput.echoMode === TextInput.Password
-            // charAt always returns a string; direct indexing of a QML text
-            // value can yield undefined during a model/text update and log a
-            // QString assignment warning.
-            readonly property string plainText: {
-              const value = String(fieldInput.text ?? "")
-              const at = capsCell.index
-              return at >= 0 && at < value.length ? value.charAt(at) : ""
-            }
-            readonly property string glyphChar: capsCell.masked
-              ? root.passwordCharacter : capsCell.plainText
-
-            width: capsCell.masked ? capsMask.implicitWidth : capsPlain.implicitWidth
-            height: Math.max(capsMask.implicitHeight, capsPlain.implicitHeight)
-
-            Behavior on width {
-              enabled: MotionPolicy.enabled
-              NumberAnimation {
-                duration: Ui.fastMs
-                easing.type: Easing.OutCubic
-              }
-            }
-
-            // The tick is the only source of the pose. The one shared leg
-            // smooths between two poses and deliberately outlives a tick, so
-            // consecutive poses blend - the original look.
-            property real jx: capsEcho.jitterX(capsCell.index)
-            property real jy: capsEcho.jitterY(capsCell.index)
-
-            Behavior on jx {
-              enabled: MotionPolicy.enabled
-              NumberAnimation {
-                id: capsJxAnim
-                duration: MotionPolicy.duration(CapsJitter.poseMs())
-                easing.type: Easing.OutCubic
-              }
-            }
-            Behavior on jy {
-              enabled: MotionPolicy.enabled
-              NumberAnimation {
-                id: capsJyAnim
-                duration: MotionPolicy.duration(CapsJitter.poseMs())
-                easing.type: Easing.OutCubic
-              }
-            }
-            // probe hook: poseDuration -> read by textinput.qml for
-            // capsPose.behaviorMs; inert in production
-            readonly property int poseDuration: capsJxAnim.duration
-            // probe hook: poseDurationY -> read by textinput.qml for
-            // capsPose.behaviorYMs; inert in production
-            readonly property int poseDurationY: capsJyAnim.duration
-
-            transform: Translate {
-              x: capsCell.jx
-              y: capsCell.jy
-            }
-
-            Text {
-              id: capsMask
-
-              anchors.centerIn: parent
-              text: root.passwordCharacter
-              opacity: capsCell.masked ? 1 : 0
-              color: root.textColor
-              font.pixelSize: root.fontSize
-              font.family: Ui.fontFamily
-
-              Behavior on opacity {
-                enabled: MotionPolicy.enabled
-                NumberAnimation {
-                  duration: Ui.fastMs
-                  easing.type: Easing.OutCubic
-                }
-              }
-            }
-
-            Text {
-              id: capsPlain
-
-              anchors.centerIn: parent
-              text: capsCell.plainText
-              opacity: capsCell.masked ? 0 : 1
-              color: root.textColor
-              font.pixelSize: root.fontSize
-              font.family: Ui.fontFamily
-
-              Behavior on opacity {
-                enabled: MotionPolicy.enabled
-                NumberAnimation {
-                  duration: Ui.fastMs
-                  easing.type: Easing.OutCubic
-                }
-              }
-            }
-          }
-        }
-      }
+      text: fieldInput.text
+      masked: fieldInput.echoMode === TextInput.Password
+      capsActive: root.capsActive
+      fontSize: root.fontSize
+      textColor: root.textColor
+      passwordCharacter: root.passwordCharacter
+      capsScale: root._capsScale
     }
   }
 
@@ -1003,9 +862,7 @@ Rectangle {
 
       anchors.fill: parent
       onClicked: {
-        fieldInput.text = ""
-        root.edited("")
-        root.cleared()
+        root.clear()
         root.grabFocus()
       }
     }

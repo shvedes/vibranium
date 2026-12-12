@@ -840,11 +840,12 @@ Item {
     // wallpaper's first fade) and the background boot phases read it instead
     // of racing this construction.
     DesktopLayoutState.noteBootEntranceSettled()
-    // The played milestone is reported by entrancePlayedPause, which starts
-    // with this release (see its own note).
+    // The played milestone is reported by the played tracking in the
+    // entrance region below, armed on this release (see its own note).
   }
 
-  // The played milestone: the entrance's own clock, not a nominal duration.
+  // The played milestone: the entrance's own completion edges, not a
+  // nominal duration.
   //
   // Whatever it releases (the launcher's index build, the menu's bundle
   // prewarm) must not contend with the motion, so it has to mean the last
@@ -855,18 +856,70 @@ Item {
   // paid for ~190ms of prewarm work in the frame that draws the landing, and
   // the motion read as hitching as it arrived.
   //
-  // A pause advances on the driver that drives the slots' own tweens, so one
-  // spanning the motion plus a frame ends on the first tick after the last
-  // frame that drew it, whatever the refresh rate or the timer precision. 16
-  // names a frame at 60Hz. The entrance is two motions now - the strip's
-  // slide, then the slots' intro - so the pause spans both.
-  PauseAnimation {
-    id: entrancePlayedPause
+  // The entrance is two motions - the strip's slide, then the slots' intro -
+  // and each now reports its own finished edge: the strip through
+  // entranceSlideAnim.onFinished (the Connections below; that handler stays
+  // the single writer of entranceSlideDone), the intro through Zone's
+  // per-slot terminal report (_noteBootIntroDone, called from a boot-held
+  // slot's intro landing on 1). Every ready boot-held slot flips intro on
+  // the same binding edge (entranceModulesReady) and runs the same tween,
+  // so the first landing report is the ready set's landing; a slot whose
+  // Loader lands late starts its intro late and is the residual case the
+  // old spanning pause also could not wait for. The note emits once, when
+  // both edges have landed, latched by _playedNoted against re-entry and
+  // against a strip anim restart; _playedGen bumps per arming.
+  //
+  // Motion off has no finished edges to observe: _latchEntrance never
+  // starts the strip anim there (its else branch settles entranceSlideDone
+  // directly) and the intro Behaviors are gated off, so neither snap can
+  // be relied on to emit a finished signal. The arming branch below emits
+  // directly instead, coalesced one turn by callLater so the report still
+  // lands after _latchEntrance's own settled note in that turn - the
+  // deferral is ordering, not readiness. If no boot-held slot ever
+  // reports (an empty layout latched by the backstop), the bar simply
+  // never notes played and DesktopLayoutState's own played backstop
+  // covers the shell, as it does for a surface that never reports.
+  property int _playedGen: 0
+  property bool _playedStripDone: false
+  property bool _playedIntroDone: false
+  property bool _playedNoted: false
 
-    running: root.entranceReady
-    duration: MotionPolicy.duration(Ui.slowMs) * 2 + 16
-    onFinished: DesktopLayoutState.noteBootEntrancePlayed("bar")
+  function _armPlayedTracking() {
+    const gen = ++root._playedGen
+    root._playedStripDone = false
+    root._playedIntroDone = false
+    root._playedNoted = false
+    if (!MotionPolicy.enabled) {
+      root._playedStripDone = true
+      root._playedIntroDone = true
+      Qt.callLater(() => {
+        if (gen === root._playedGen) root._tryEmitPlayed()
+      })
+    }
   }
+
+  function _tryEmitPlayed() {
+    if (root._playedNoted || !root._playedStripDone || !root._playedIntroDone) return
+    root._playedNoted = true
+    DesktopLayoutState.noteBootEntrancePlayed("bar")
+  }
+
+  function _notePlayedStripDone() {
+    if (root._playedNoted) return
+    root._playedStripDone = true
+    root._tryEmitPlayed()
+  }
+
+  // Zone's per-slot intro landing. Guarded on the latch having happened:
+  // a report from a slot of a runtime generation that never armed the
+  // entrance is not this entrance's edge.
+  function _noteBootIntroDone() {
+    if (root._playedNoted || !root.entranceReady) return
+    root._playedIntroDone = true
+    root._tryEmitPlayed()
+  }
+
+  onEntranceReadyChanged: if (root.entranceReady) root._armPlayedTracking()
 
   // The entrance travel: the strip's own slide, with the curve and duration a
   // slot's intro uses (Zone.intro). The slots start only after it, so the bar
@@ -881,6 +934,15 @@ Item {
     duration: Ui.slowMs
     easing.type: Easing.OutCubic
     onFinished: root.entranceSlideDone = true
+  }
+
+  // Second reader of the strip's finished edge, for the played milestone
+  // only: the animation's own onFinished above stays the single writer of
+  // entranceSlideDone, and this subscription never writes it.
+  Connections {
+    target: entranceSlideAnim
+
+    function onFinished() { root._notePlayedStripDone() }
   }
 
   // --- transient show reveal ---

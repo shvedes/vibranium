@@ -10,7 +10,7 @@
 #
 #   BodyText  ConfirmSlot  DropdownButton  DropdownSlot  Glide  GridList  Icon
 #   PanelCard  PanelFocus  ProgressBar  ScrimWindow  ScrollBar  ZebraRow
-#   CheckBox  CapsChip  Card  Notice  Title  Divider  Toggle  Vignette
+#   CheckBox  Card  Notice  Title  Divider  Toggle  Vignette
 #
 # The technique is the same as ui-test.sh - QT_QPA_PLATFORM=offscreen
 # suppresses the render loop, not the binding, layout or animation passes - but
@@ -24,9 +24,9 @@
 #     Component.onCompleted and 249px a few hundred milliseconds later, which
 #     is why PanelCard.recalcWidth() is driven at turn 20 and compared against
 #     a TextMetrics read on that same turn.
-#   * Four separate tweens are sampled in flight - Glide's number tween,
-#     CapsChip's 150ms opacity/scale pair, ProgressBar's fill glide and
-#     DropdownSlot's height unfold - and each is asserted both for moving
+#   * Three separate tweens are sampled in flight - Glide's number tween,
+#     ProgressBar's fill glide and DropdownSlot's height unfold - and each
+#     is asserted both for moving
 #     toward the target and for landing exactly on it without overshooting.
 #   * GridList's wrap sweep runs for 540ms, so the pump runs 50 turns (about
 #     800ms) rather than ui-test.sh's four.
@@ -498,36 +498,6 @@ t_match "and the raw trace is five samples" '^[0-9. ]+$' "$(qp_get trace.glide.r
 t_eq "still released a dozen turns later" "true" "$(qp_get glide.target.released)"
 t_eq "with the value held at the target" "100" "$(qp_get glide.v.final)"
 
-t_section "CapsChip: its own 150ms opacity and scale pair"
-t_eq "the chip is sized from its own label" "78.34375" "$(qp_get caps.label.iw)"
-t_eq "plus 24 of padding" "102.34375" "$(qp_get caps.width)"
-t_eq "and the label width plus 24 is exactly that" "102.34375" "$(qp_get caps.widthExpected)"
-t_eq "height is the label height plus 10" "25" "$(qp_get caps.height)"
-t_eq "and the label height plus 10 is exactly that" "25" "$(qp_get caps.heightExpected)"
-t_eq "square corners" "0" "$(qp_get caps.radius)"
-t_eq "a one pixel border" "1" "$(qp_get caps.border)"
-t_eq "the label is the fixed caps string" "CAPS LOCK" "$(qp_get caps.label.text)"
-t_eq "letterspaced by 2" "2" "$(qp_get caps.label.ls)"
-t_eq "bold" "true" "$(qp_get caps.label.bold)"
-t_eq "at 11px" "11" "$(qp_get caps.label.px)"
-t_eq "inactive rests fully transparent" "0" "$(qp_get caps.off.restOpacity)"
-t_eq "and scaled down" "0.9" "$(qp_get caps.off.restScale)"
-t_eq "on mirrors active" "true" "$(qp_get caps.on.mirrors)"
-t_eq "and rests fully opaque" "1" "$(qp_get caps.on.opacity)"
-t_eq "at full scale" "1" "$(qp_get caps.on.scale)"
-t_eq "five opacity samples were taken" "5" "$(qp_get trace.capsOpacity.samples)"
-t_eq "the opacity rose on every turn" "true" "$(qp_get trace.capsOpacity.rising)"
-t_eq "and its first rendered frame is strictly between the endpoints" "true" "$(qp_get trace.capsOpacity.firstInFlight)"
-t_eq "five scale samples were taken" "5" "$(qp_get trace.capsScale.samples)"
-t_eq "the scale rose on every turn" "true" "$(qp_get trace.capsScale.rising)"
-t_eq "and never passed 1" "true" "$(qp_get trace.capsScale.neverOvershot)"
-t_eq "and its first rendered frame is strictly between the endpoints" "true" "$(qp_get trace.capsScale.firstInFlight)"
-t_match "and the raw scale trace is five samples" '^[0-9. ]+$' "$(qp_get trace.capsScale.raw)"
-t_eq "one turn into the activation the scale is mid-flight" "true" "$(qp_get caps.scale.midFlight)"
-t_eq "and has not overshot" "true" "$(qp_get caps.neverOvershoots)"
-t_eq "it lands on exactly 1" "1" "$(qp_get caps.scale.final)"
-t_eq "and the opacity on exactly 1" "1" "$(qp_get caps.opacity.final)"
-
 t_section "Vignette: the level, the progress, and the shape that walks in"
 t_eq "a full progress draws the whole level" "true" "$(qp_get vig.full.opacityIsLevelTimesProgress)"
 t_eq "at the settled scale" "true" "$(qp_get vig.full.scaleIsSettled)"
@@ -687,7 +657,9 @@ t_eq "the body is still the same one" "true" "$(qp_get reopen.stillHoldingBody)"
 t_eq "and the slot is fully open again" "52" "$(qp_get reopen.height)"
 
 # ---------------------------------------------------------------------
-# ConfirmSlot: the staged copy and the two signals.
+# ConfirmSlot: the staged copy, the confirmed signal, and the armed
+# pointer surface. (The former cancelled() signal is gone - see the
+# note closing this section.)
 # ---------------------------------------------------------------------
 t_section "ConfirmSlot: the staged hint -> armed -> confirmed copy"
 t_eq "it owns exactly two labels" "2" "$(qp_get confirm.textCount)"
@@ -707,22 +679,24 @@ t_eq "the gap between the label and the card is the Ui.m token" "12" "$(qp_get c
 t_eq "the content is 50 tall" "50" "$(qp_get confirm.contentHeight)"
 t_eq "so the open slot is 50 plus the gap" "62" "$(qp_get confirm.height)"
 
-t_section "ConfirmSlot: confirmed() fires, cancelled() never does"
+t_section "ConfirmSlot: confirmed() fires, and the armed surface takes the pointer"
 t_eq "nothing fired at construction" "0" "$(qp_get confirm.buttonHits)"
 t_eq "emitting confirmed() reaches the handler" "1" "$(qp_get confirm.confirmed.afterEmit)"
 t_eq "and the count is stable afterwards" "1" "$(qp_get confirm.confirmedHits)"
-t_eq "emitting cancelled() is the only way to raise it" "0" "$(qp_get confirm.cancelled.afterEmit)"
-t_eq "and it is still zero after every path the component has" "0" "$(qp_get confirm.cancelledHits)"
-t_eq "with a handler connected the whole time" "0" "$(qp_get confirm.cancelHits)"
-t_eq "and the same after the stage change" "0" "$(qp_get confirm.cancelHits.staysZero)"
 t_eq "an armed slot shows the armed text on its own" "<b><u>Press again to confirm</u></b>" "$(qp_get confirm.armed.text0)"
-# FINDING: `signal cancelled()` is declared at ConfirmSlot.qml:17 and nothing
-# in the file ever emits it, and no consumer in the tree connects to it (the
-# five ConfirmSlot users - Entry, PowerMenuPanel, WallpaperEntry,
-# ClipboardEntry and LauncherEntry - drive the stage from outside).
-# So the type advertises a cancel notification it never sends.
-t_note "FINDING (Low, dead signal): ConfirmSlot declares signal cancelled() (ConfirmSlot.qml:17) and never emits it. Nothing in the file raises it, and none of its five consumers in the tree connects to onCancelled - each tracks the stage itself, which the header calls 'pure view'. A consumer wiring onCancelled would therefore hang silently, with no compile error and no runtime warning. Pinned here as the observed zero; PasswordBox.qml:73 declares and does emit a same-named signal, so the name itself is not the problem."
-t_skip "ConfirmSlot's cancel path raises cancelled()" "the signal is declared but never emitted by the component; there is no path from any input or state change to it, so the count is asserted as a pinned zero instead"
+t_eq "the button rectangle carries a pointer target" "true" "$(qp_get confirm.pointer.armedExists)"
+t_eq "and it is enabled while armed (stage 2)" "true" "$(qp_get confirm.pointer.armedEnabled)"
+t_eq "and disabled at the hint stage" "false" "$(qp_get confirm.pointer.disarmedEnabled)"
+# RESOLVED (dead signal): `signal cancelled()` was removed from
+# ConfirmSlot. It was declared and never emitted by the component, and
+# no consumer in the tree connected to onCancelled (the ConfirmSlot
+# users - menu Entry, PowerMenuPanel, ClipboardEntry and
+# LauncherEntry - each track the stage from outside and own their
+# cancel edge: Escape / close). Emitting it from a slot-side close
+# edge had no consumer to serve, so the honest fix was deletion
+# rather than a new emission. PasswordBox's same-named signal is a
+# different component with a real emitter and is unaffected.
+t_note "RESOLVED (dead signal): ConfirmSlot's never-emitted cancelled() signal is deleted. Zero consumers connected onCancelled; cancel remains the host's close edge (Escape/closeDelete), which every host already owned. The probe's cancelHits keys are removed with it, replaced by the armed pointer-surface keys asserted above."
 
 # ---------------------------------------------------------------------
 # PanelCard: the chrome ladder, the row table and the width pass.
@@ -1170,7 +1144,8 @@ t_note "The dimmed guard is a separate gate from enabled_: Toggle.toggle() retur
 t_section "DropdownButton: the disabled state as a full visual state"
 t_eq "it is the button height" "28" "$(qp_get dbtn.height)"
 t_eq "which is the token" "28" "$(qp_get dbtn.heightExpected)"
-t_eq "square corners" "0" "$(qp_get dbtn.radius)"
+t_eq "corners follow the compositor rounding" "$(qp_get dbtn.radiusExpected)" "$(qp_get dbtn.radius)"
+t_eq "and the chrome wears the same corners" "$(qp_get dbtn.radiusExpected)" "$(qp_get dbtn.chromeRadius)"
 t_eq "with a one pixel border" "1" "$(qp_get dbtn.border)"
 t_eq "an enabled button is fully opaque" "1" "$(qp_get dbtn.opacity)"
 t_eq "resting at no fill" "#00000000" "$(qp_get dbtn.color.resting)"
@@ -1178,8 +1153,12 @@ t_eq "with the border tinted 0.45" "0.45098039215686275" "$(qp_get dbtn.borderAl
 t_eq "its accent is the red token" "#877070" "$(qp_get dbtn.accent)"
 t_eq "and that is what Theme.color returns for red" "true" "$(qp_get dbtn.accent.isRedToken)"
 t_eq "nothing fired before the drive" "0" "$(qp_get dbtn.clicks)"
-t_eq "and a disabled button's own signal still reaches its handler" "1" "$(qp_get dbtn.offClicks.afterEmit)"
+t_eq "and a disabled button's handler is still wired to its signal" "1" "$(qp_get dbtn.offClicks.afterEmit)"
 t_eq "at rest it is not pressed" "1" "$(qp_get dbtn.scale.resting)"
+t_eq "an unlabelled button is padding only" "$(qp_get dbtn.implicitWidthPadded)" "$(qp_get dbtn.implicitWidthEmpty)"
+t_eq "which is two Ui.l of padding" "32" "$(qp_get dbtn.implicitWidthPadded)"
+t_eq "a labelled one sizes wider than padding" "true" "$(qp_get dbtn.implicitWidthLabelledWider)"
+t_eq "its accessible name is its text" "Forget" "$(qp_get dbtn.accessibleName)"
 t_eq "a labelled button shows its label" "true" "$(qp_get dbtn.label.visible)"
 t_eq "in the accent color" "#877070" "$(qp_get dbtn.label.color)"
 t_eq "bold" "true" "$(qp_get dbtn.label.bold)"
@@ -1188,16 +1167,14 @@ t_eq "and an unlabelled one hides it" "false" "$(qp_get dbtn.bare.labelVisible)"
 t_eq "a disabled button fades to the shared opacity" "0.45" "$(qp_get dbtn.off.opacity)"
 t_eq "which is the token" "0.45" "$(qp_get dbtn.off.opacityExpected)"
 t_eq "keeps no fill" "#00000000" "$(qp_get dbtn.off.color)"
-t_eq "and it keeps its click surface in the chain" "true" "$(qp_get dbtn.off.areaEnabled)"
-t_eq "while the enabled one's is on too" "true" "$(qp_get dbtn.on.areaEnabled)"
-t_eq "but accepts no button" "0" "$(qp_get dbtn.off.areaButtons)"
+t_eq "a disabled button's native control is gated off" "false" "$(qp_get dbtn.off.nativeEnabled)"
+t_eq "while the enabled one's is live" "true" "$(qp_get dbtn.on.nativeEnabled)"
 t_eq "so a disabled button reads as forbidden" "true" "$(qp_get dbtn.off.cursorForbidden)"
 t_eq "and an enabled one as clickable" "true" "$(qp_get dbtn.on.cursorPointing)"
 t_eq "the click signal reaches the handler" "1" "$(qp_get dbtn.clicks.afterEmit)"
-t_eq "and the signal itself is not gated on enabled" "true" "$(qp_get dbtn.offSignalIsUngated)"
-t_eq "the gate is the area's accepted buttons" "true" "$(qp_get dbtn.enabledGateIsAcceptedButtons)"
-t_note "The disabled gate lives on the MouseArea's accepted buttons (DropdownButton.qml:60-66), not on the signal: emitting clicked() on a disabled button still raises it, which the probe records as dbtn.offSignalIsUngated. The area itself stays enabled so hover reaches it, which is what lets the forbidden cursor reach the user."
-t_skip "DropdownButton's hover and press fills" "no compositor means containsMouse and containsPress stay false, so the 0.12 hover wash, the 0.2 press wash, the 0.7 pressed border and the 0.97 press scale are unreachable"
+t_eq "the gate is the native button's enabled state" "true" "$(qp_get dbtn.enabledGateIsNativeEnabled)"
+t_note "The disabled gate is the hosted native button's enabled state (DropdownButton.qml:97, re-checked in its onClicked at :104), not the wrapper signal and not a MouseArea: emitting the wrapper's clicked() directly still reaches a disabled button's handler, which is handler wiring only — a real press never reaches the native button while it is disabled, and the wrapper fades to Ui.disabledOpacity. The HoverHandler's cursorShape binding still reads as a refusal on a disabled button and as clickable on a live one."
+t_skip "DropdownButton's hover and press fills" "no compositor means the native button's hovered and pressed stay false, so the 0.12 hover wash, the 0.2 press wash, the 0.7 hovered border and the 0.97 press scale are unreachable"
 
 # ---------------------------------------------------------------------
 # ScrimWindow: the one component that cannot be built here.

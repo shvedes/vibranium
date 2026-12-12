@@ -151,7 +151,10 @@ function cascadePlace(spec) {
     : _clamp(parent.x, best.left, best.right - width)
   const y = side === "bottom" ? best.top : side === "top" ? best.bottom - height
     : _clamp(spec.rowY, best.top, best.bottom - height)
-  return { x, y, width, height, side, occupied }
+  // Rounded like pointPlace/anchorPlace above: every engine returns integer
+  // window coordinates, and a fractional cascade origin would paint the
+  // child card a sub-pixel off its parent.
+  return { x: Math.round(x), y: Math.round(y), width, height, side, occupied }
 }
 
 function place(spec) {

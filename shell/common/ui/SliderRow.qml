@@ -26,6 +26,29 @@ Item {
   property real resetValue: 0
   property bool bipolar: false
   property bool interactive: true
+  // Muted shows an empty fill whatever `value` holds; the readout still
+  // names the value, because the owner of the text (a "Muted" label beside
+  // the lane) is the consumer, not this row.
+  property bool muted: false
+  // Press behaviour. True (the default) is the jump this row always had: a
+  // press writes through `moved()` at once and past the travel threshold the
+  // drag writes per move. False is the volume lane's rule: a press writes
+  // nothing, a drag past the threshold writes per move, and the release
+  // always writes at the pointer — a click commits on release, not on press.
+  property bool jumpOnPress: true
+  // Seek-lane commit: a drag only previews (fill and readout follow the
+  // pointer) and `moved()` emits once, on release, at the pointer — the
+  // NowPlaying scrub rule, where per-move writes would replay after the
+  // release. A plain click commits on release too. Keyboard and wheel stay
+  // discrete commits and emit at once. This takes precedence over
+  // `jumpOnPress` for the pointer: in commit mode a press never emits and
+  // never previews, exactly as `_seeking` only arms past the threshold.
+  property bool commitOnRelease: false
+  // Unity mark position as a fraction of the range: consumers with a cap
+  // past unity pass the fraction at which unity sits (1 / maximum for a
+  // 0..maximum volume lane). -1 (the default) and any value outside 0..1
+  // paint no tick.
+  property real unityAt: -1
   // A one-tile-high variant for dense bars: the readout sits above the track
   // at the start instead of on a second line, and the whole row is 22px. The
   // slider vocabulary (track, fill, moved()) is unchanged.
@@ -34,6 +57,13 @@ Item {
   // row. The track fills the lane like a swatch and the pointer target covers
   // it edge to edge.
   property bool trackOnly: false
+  // Pointer hit height in px, centred on the track. -1 (the default) keeps
+  // each mode's own target exactly as it always was. A lane whose track is
+  // thinner than a usable pointer target (the 6px volume lanes, whose old
+  // MouseAreas reached 22px and 18px in total) sets its old total here:
+  // only the track MouseArea grows, symmetrically about the track, and no
+  // layout geometry anywhere changes.
+  property real hitHeight: -1
   // Readout override. Empty falls back to displayScale + displaySuffix.
   property string valueText: ""
   property real displayScale: 1
@@ -54,27 +84,47 @@ Item {
   readonly property bool hasResetLabel: root.label !== ""
   readonly property bool resetHovered: root.hasResetLabel && labelHover.hovered
     && root.interactive && !root.atReset
-  property real resetMix: root.resetHovered ? 1 : 0
-  Behavior on resetMix {
+  property real _resetMix: root.resetHovered ? 1 : 0
+  Behavior on _resetMix {
     enabled: MotionPolicy.enabled
     Glide {}
   }
-  // A press is a jump; past the small travel threshold the row belongs to the
-  // pointer and the fill tracks it directly. This is the volume lane's rule.
-  property bool dragging: false
-  property real pressX: 0
+  // Past the small travel threshold the row belongs to the pointer and the
+  // fill tracks it directly. This is the volume lane's rule.
+  property bool _dragging: false
+  property real _pressX: 0
+  // Commit-mode preview: the pointer's fraction while a commit drag is in
+  // flight, -1 whenever there is no preview to show. Only the drag writes
+  // it, and only in `commitOnRelease` mode.
+  property real _previewRatio: -1
 
-  property real ratio: root.to > root.from
+  // The public fraction is the value's own, read-only like `resetRatio` and
+  // `atReset`: nothing outside this file writes it. The fill reads
+  // `_shownRatio` instead, which is the same fraction with the mute and the
+  // commit preview folded in and the glide carried on it — a Behavior
+  // cannot ride a read-only property (it fails to load), so the animated
+  // copy stays privately writable, the ProgressBar ratio/shownRatio split.
+  readonly property real ratio: root.to > root.from
     ? Range.clamp01((root.value - root.from) / (root.to - root.from)) : 0
-  Behavior on ratio {
-    enabled: !root.dragging && MotionPolicy.enabled
-    Glide { duration: MotionPolicy.duration(Ui.normalMs) }
+  // Muted folds to the segment the fill must empty: zero, or the neutral
+  // point for a bipolar row, whose fill then has no width to paint.
+  property real _shownRatio: root.muted
+    ? (root.bipolar ? root.resetRatio : 0)
+    : (root._previewRatio >= 0 ? root._previewRatio : root.ratio)
+  Behavior on _shownRatio {
+    enabled: !root._dragging && MotionPolicy.enabled
+    Glide { ms: Ui.normalMs }
   }
+  // What the readout names: the rounded preview while a commit drag
+  // previews, the committed value otherwise.
+  readonly property real _shownValue: root._previewRatio >= 0
+    ? root._rounded(root.from + root._previewRatio * (root.to - root.from))
+    : root.value
   readonly property real resetRatio: root.to > root.from
     ? Range.clamp01((root.resetValue - root.from) / (root.to - root.from)) : 0
   readonly property bool atReset: Math.abs(root.value - root.resetValue) < root.step / 2
   function _readout() {
-    const scaled = root.value * root.displayScale
+    const scaled = root._shownValue * root.displayScale
     const text = scaled.toFixed(root.displayDecimals).replace(/^-(0(?:\.0+)?)$/, "$1")
     const plus = root.signedDisplay && Number(text) > 0 ? "+" : ""
     return plus + text + root.displaySuffix
@@ -107,7 +157,7 @@ Item {
       color: Ui.tint("foreground_0", 0.82)
       font.pixelSize: Ui.fontM
       font.family: Ui.fontFamily
-      opacity: 1 - root.resetMix
+      opacity: 1 - root._resetMix
     }
 
     Text {
@@ -122,7 +172,7 @@ Item {
       font.family: Ui.fontFamily
       font.weight: Font.DemiBold
       font.underline: true
-      opacity: root.resetMix
+      opacity: root._resetMix
     }
 
     MouseArea {
@@ -177,8 +227,8 @@ Item {
   Rectangle {
     id: fill
 
-    readonly property real a: Math.min(root.bipolar ? root.resetRatio : 0, root.ratio)
-    readonly property real b: Math.max(root.bipolar ? root.resetRatio : 0, root.ratio)
+    readonly property real a: Math.min(root.bipolar ? root.resetRatio : 0, root._shownRatio)
+    readonly property real b: Math.max(root.bipolar ? root.resetRatio : 0, root._shownRatio)
 
     x: track.x + track.width * a
     y: track.y
@@ -202,6 +252,32 @@ Item {
     color: Ui.tint("foreground_0", 0.55)
   }
 
+  // Unity tick: the volume lane's 3px red mark where unity sits on a track
+  // that runs past it, straddling the exact point by half its width.
+  Rectangle {
+    visible: root.unityAt >= 0 && root.unityAt <= 1
+    x: track.x + track.width * root.unityAt - width / 2
+    y: track.y
+    width: 3
+    height: track.height
+    color: Ui.solid("red")
+  }
+
+  // Focus is Qt's, the ring is the shell's: a press or a Tab stop lands the
+  // row in `activeFocus`, and the lane is the only chrome that can show it.
+  // Drawn inside the track, so no geometry moves — Button's ring, on the
+  // track's own radius, in Button's non-danger key.
+  Rectangle {
+    x: track.x
+    y: track.y
+    width: track.width
+    height: track.height
+    radius: track.radius
+    color: "transparent"
+    border.width: root.activeFocus ? 1 : 0
+    border.color: Ui.tint("accent", 0.9)
+  }
+
   function _rounded(v) {
     const s = root.step > 0 ? root.step : 0.01
     const n = Math.round(v / s) * s
@@ -215,10 +291,13 @@ Item {
     root.moved(next)
   }
 
+  function _ratioAt(x) {
+    return track.width <= 0 ? 0 : Range.clamp01((x - track.x) / track.width)
+  }
+
   function _setAt(x) {
     if (!root.interactive || track.width <= 0) return
-    const r = Range.clamp01((x - track.x) / track.width)
-    root._setValue(root.from + r * (root.to - root.from))
+    root._setValue(root.from + root._ratioAt(x) * (root.to - root.from))
   }
 
   function reset() {
@@ -230,6 +309,14 @@ Item {
     root._setValue(root.value + delta)
   }
 
+  // The `hitHeight` split about the track: the top pad rounds, the bottom
+  // pad takes the remainder, so the expanded target is exactly `hitHeight`
+  // tall for any track parity.
+  readonly property real _hitPadTop: root.hitHeight >= 0
+    ? Math.round((root.hitHeight - track.height) / 2) : 0
+  readonly property real _hitPadBottom: root.hitHeight >= 0
+    ? (root.hitHeight - track.height) - root._hitPadTop : 0
+
   MouseArea {
     id: ma
 
@@ -237,11 +324,17 @@ Item {
     anchors.right: parent.right
     anchors.top: track.top
     anchors.bottom: parent.bottom
-    anchors.topMargin: root.trackOnly
-      ? -Math.round((root.height - track.height) / 2)
-      : (root.compact ? -4 : -10)
-    anchors.bottomMargin: root.trackOnly
-      ? -Math.round((root.height - track.height) / 2) : -2
+    anchors.topMargin: root.hitHeight >= 0 ? -root._hitPadTop
+      : (root.trackOnly
+        ? -Math.round((root.height - track.height) / 2)
+        : (root.compact ? -4 : -10))
+    // With `hitHeight` the bottom edge is the track's bottom plus the
+    // bottom pad, expressed against the parent's bottom anchor; without it
+    // the mode margins above are the target, unchanged.
+    anchors.bottomMargin: root.hitHeight >= 0
+      ? root.height - (track.y + track.height + root._hitPadBottom)
+      : (root.trackOnly
+        ? -Math.round((root.height - track.height) / 2) : -2)
     hoverEnabled: true
     enabled: root.interactive
     acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
@@ -250,21 +343,46 @@ Item {
     onPressed: function(mouse) {
       if (mouse.button !== Qt.LeftButton) return
       root.forceActiveFocus()
-      root.dragging = false
-      root.pressX = mouse.x
-      root._setAt(mouse.x)
+      root._dragging = false
+      root._previewRatio = -1
+      root._pressX = mouse.x
+      // The press jump is the default this row always had. A volume lane
+      // (`jumpOnPress: false`) and a commit lane both press silently: the
+      // former writes on the drag and the release, the latter only on the
+      // release.
+      if (root.jumpOnPress && !root.commitOnRelease) root._setAt(mouse.x)
     }
     onPositionChanged: function(mouse) {
       if (!(mouse.buttons & Qt.LeftButton)) return
-      if (!root.dragging && Math.abs(mouse.x - root.pressX) > 6)
-        root.dragging = true
-      if (root.dragging) root._setAt(mouse.x)
+      if (!root._dragging && Math.abs(mouse.x - root._pressX) > 6)
+        root._dragging = true
+      if (root._dragging) {
+        if (root.commitOnRelease)
+          root._previewRatio = root._ratioAt(mouse.x)
+        else
+          root._setAt(mouse.x)
+      }
     }
     onReleased: function(mouse) {
-      if (mouse.button === Qt.LeftButton && root.dragging) root._setAt(mouse.x)
-      root.dragging = false
+      if (mouse.button === Qt.LeftButton) {
+        // Commit mode writes once, here, at the pointer — a drag and a
+        // plain click alike. Without it, a no-jump lane still writes on
+        // release so a click commits there instead of on the press it
+        // never had, while a jumping lane only re-writes a drag's final
+        // point, as it always did.
+        if (root.commitOnRelease || root._dragging || !root.jumpOnPress)
+          root._setAt(mouse.x)
+        root._previewRatio = -1
+      }
+      root._dragging = false
     }
-    onCanceled: root.dragging = false
+    // An interrupted drag must never leave `_dragging` on, or the fill
+    // glide stays dead; a cancelled commit preview simply reverts to the
+    // committed value, writing nothing.
+    onCanceled: function() {
+      root._dragging = false
+      root._previewRatio = -1
+    }
     // Middle and right click reset through the normal `moved()` path, so the
     // owner writes the neutral value like any other change.
     onClicked: function(mouse) {

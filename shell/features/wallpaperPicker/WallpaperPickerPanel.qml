@@ -76,7 +76,7 @@ Item {
   opacity: panel._fade ? 1 : 0
   Behavior on opacity {
     enabled: MotionPolicy.enabled
-    Glide { duration: Ui.fastMs }
+    Glide { ms: Ui.fastMs }
   }
   readonly property bool _deckLive: !MotionPolicy.enabled || opacity >= 0.99
 
@@ -133,7 +133,7 @@ Item {
     // starts, so an in-flight wrap replaced by a new row set cannot keep
     // driving deckPos towards a target from the old listing.
     enabled: MotionPolicy.enabled && panel._deckLive
-    Glide { duration: panel._deckTravelMs }
+    Glide { ms: panel._deckTravelMs }
   }
 
   // The single place deckPos is written. Callers arm the duration first, then

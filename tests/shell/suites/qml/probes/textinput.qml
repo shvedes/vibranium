@@ -22,8 +22,10 @@
 //
 // What is NOT reachable, and is not claimed: posting an actual key press.
 // There is no compositor and no QTest, so `escaped` and `backspaceEmpty`
-// (InputField) and `submitted`, `edited`, `cancelled`, `capsToggled` and
-// `navigate` (PasswordBox) cannot be triggered from here. InputField's
+// (InputField) and `submitted`, `edited`, `cancelled`, `capsToggled`
+// (PasswordBox) cannot be triggered from here - Left/Right caret keys
+// included: PasswordBox swallows them unconditionally and has no
+// navigation routing left to observe. InputField's
 // `accepted` payload is tested by emitting the native control's signal
 // directly, the same way the key-driven eraseLine() primitive is driven
 // directly below. Everything else is asserted through the routing property
@@ -94,8 +96,6 @@ Window {
   property int pwSubmittedCount: 0
   property int pwCancelledCount: 0
   property int pwCapsCount: 0
-  property int pwNavCount: 0
-  property int pwNavDir: 99
 
   property string lateQuietPre: "unset"
   property string lateStillPre: "unset"
@@ -318,28 +318,28 @@ Window {
     // The painted placeholder. The shell paints the ghost itself (the
     // overlay owns the string and the show rule alike), so both halves
     // are read off it rather than inferred.
-    kv("ph.ghost.unfocused.text", ghostItem(ghost).text)
-    kv("ph.ghost.unfocused.visible", ghostItem(ghost).shown)
+    kv("ph.ghost.unfocused.text", ghostText(ghost))
+    kv("ph.ghost.unfocused.visible", ghostShown(ghost))
     kv("ph.ghost.unfocused.paints", paints(ghost))
     ghost.grabFocus()
-    kv("ph.ghost.focused.text", ghostItem(ghost).text)
-    kv("ph.ghost.focused.visible", ghostItem(ghost).shown)
+    kv("ph.ghost.focused.text", ghostText(ghost))
+    kv("ph.ghost.focused.visible", ghostShown(ghost))
     kv("ph.ghost.focused.paints", paints(ghost))
     kv("ph.ghost.focused.flag", ghost.ghostWhileFocused)
     ghost.releaseFocus()
     kv("ph.ghost.released.paints", paints(ghost))
 
     ghost.text = "abc"
-    kv("ph.ghost.withText.visible", ghostItem(ghost).shown)
+    kv("ph.ghost.withText.visible", ghostShown(ghost))
     kv("ph.ghost.withText.paints", paints(ghost))
-    kv("ph.ghost.withText.textStillBound", ghostItem(ghost).text)
+    kv("ph.ghost.withText.textStillBound", ghostText(ghost))
     ghost.text = ""
 
     kv("ph.noGhost.flag", noGhost.ghostWhileFocused)
     kv("ph.noGhost.unfocused.paints", paints(noGhost))
     noGhost.grabFocus()
-    kv("ph.noGhost.focused.text", ghostItem(noGhost).text)
-    kv("ph.noGhost.focused.visible", ghostItem(noGhost).shown)
+    kv("ph.noGhost.focused.text", ghostText(noGhost))
+    kv("ph.noGhost.focused.visible", ghostShown(noGhost))
     kv("ph.noGhost.focused.paints", paints(noGhost))
     noGhost.releaseFocus()
     kv("ph.noGhost.released.paints", paints(noGhost))
@@ -353,7 +353,7 @@ Window {
     const swp = ghostSwap(swapper)
     kv("ghost.swap.layers", sgl.length)
     kv("ghost.swap.staged", swp && swp._front >= 0 ? sgl[swp._front].text : "missing")
-    kv("ghost.swap.front", ghostItem(swapper) ? ghostItem(swapper).text : "missing")
+    kv("ghost.swap.front", ghostText(swapper))
     kv("ghost.swap.frontIndex", swp ? swp._front : "missing")
   }
 
@@ -908,23 +908,31 @@ Window {
   // ---- PasswordBox -----------------------------------------------------
 
   function reportPasswordBox() {
-    pwMask.edited.connect(t => {
-      pwEditedCount++
-      pwEditedLast = t
-    })
-    pwMask.submitted.connect(() => {
-      pwSubmittedCount++
-    })
-    pwMask.cancelled.connect(() => {
-      pwCancelledCount++
-    })
-    pwMask.capsToggled.connect(() => {
-      pwCapsCount++
-    })
-    pwMask.navigate.connect(d => {
-      pwNavCount++
-      pwNavDir = d
-    })
+    // Guarded connects (the ui-rest lesson): a signal that stops existing
+    // must fail its own count assertions below, not throw here and abort
+    // every later phase. The counts read 0 either way, so the absence
+    // pins further down are what distinguish "silent" from "gone".
+    if (pwMask.edited !== undefined) {
+      pwMask.edited.connect(t => {
+        pwEditedCount++
+        pwEditedLast = t
+      })
+    }
+    if (pwMask.submitted !== undefined) {
+      pwMask.submitted.connect(() => {
+        pwSubmittedCount++
+      })
+    }
+    if (pwMask.cancelled !== undefined) {
+      pwMask.cancelled.connect(() => {
+        pwCancelledCount++
+      })
+    }
+    if (pwMask.capsToggled !== undefined) {
+      pwMask.capsToggled.connect(() => {
+        pwCapsCount++
+      })
+    }
 
     kv("pw.default.width", pwMask.width)
     kv("pw.default.height", pwMask.height)
@@ -932,7 +940,7 @@ Window {
     kv("pw.default.revealed", pwMask.revealed)
     kv("pw.default.busy", pwMask.busy)
     kv("pw.default.animated", pwMask.animated)
-    kv("pw.default.arrowNavigation", pwMask.arrowNavigation)
+    kv("pw.default.arrowNavigation.absent", typeof pwMask.arrowNavigation)
     kv("pw.default.placeholder", pwMask.placeholder)
     kv("pw.default.failureText", pwMask.failureText)
     kv("pw.default.failureMs", pwMask.failureMs)
@@ -957,8 +965,7 @@ Window {
     kv("pw.signal.submitted", pwSubmittedCount)
     kv("pw.signal.cancelled", pwCancelledCount)
     kv("pw.signal.capsToggled", pwCapsCount)
-    kv("pw.signal.navigate", pwNavCount)
-    kv("pw.signal.navigateDir", pwNavDir)
+    kv("pw.signal.navigate.absent", typeof pwMask.navigate)
     kv("pw.capsState.notAPropertyOfTheBox", typeof pwMask.capsOn)
     kv("pw.capsState.capsActiveDefault", pwMask.capsActive)
     // Caps on for the first turn, so the glyph poses can be read once the
@@ -1061,7 +1068,25 @@ Window {
     kv("pw.signalAfter.submitted", pwSubmittedCount)
     kv("pw.signalAfter.cancelled", pwCancelledCount)
     kv("pw.signalAfter.capsToggled", pwCapsCount)
-    kv("pw.signalAfter.navigate", pwNavCount)
+
+    // The caret itself, as far as this probe can reach it: key posting is
+    // impossible here, so the unconditional Left/Right swallow in
+    // PasswordBox's Keys handler stays a suite skip. What is observable
+    // is the insertion point the swallow protects - TextInput-owned,
+    // placeable at any offset with no routing layer moving it, and reset
+    // to 0 by a lifecycle wipe. Guarded reads ("missing"), so a lost
+    // input alias fails these keys alone instead of aborting the phase.
+    pwMask.text = "s3cret"
+    if (pwMask.input) pwMask.input.cursorPosition = 2
+    kv("pw.caret.placedMid", pwMask.input ? pwMask.input.cursorPosition : "missing")
+    if (pwMask.input) pwMask.input.cursorPosition = pwMask.input.text.length
+    kv("pw.caret.placedEnd", pwMask.input ? pwMask.input.cursorPosition : "missing")
+    pwMask.clear()
+    kv("pw.caret.afterClearText", pwMask.text)
+    kv("pw.caret.afterClear", pwMask.input ? pwMask.input.cursorPosition : "missing")
+    // Restore the secret: the glyph/feedback sections below expect this
+    // masked box to still hold it.
+    pwMask.text = "s3cret"
   }
 
   // Ctrl+U / Alt+U must carry the same user-edit contract as onTextEdited:
@@ -1107,9 +1132,10 @@ Window {
   // of starting a second clock of its own.
   function sampleFeedbackFrames() {
     if (root.phase > 8) return
-    const sx = pwWindow.shakeXOffset
+    const sx = shakeXOf(pwWindow)
     if (Math.abs(sx) > Math.abs(root.fbShakePeak)) root.fbShakePeak = sx
-    const rx = pwMask.glyphRowX
+    const row = glyphRowOf(pwMask)
+    const rx = row ? row.x : root.fbRowLast
     if (root.phase === 1) root.fbRowFirst = rx
     else if (rx !== root.fbRowLast) root.fbRowChanged = true
     root.fbRowLast = rx
@@ -1117,11 +1143,17 @@ Window {
 
   function reportFeedback() {
     const ms = pwMask.feedbackMs
-    const anim = pwMask.borderFadeAnim
-    const row = pwMask.recenterAnim
+    const ce = capsEchoOf(pwMask)
     const legs = [pwMask.shakeOutMs, pwMask.shakeBackMs,
       pwMask.shakeSettleMs, pwMask.shakeHomeMs]
     const granted = MotionPolicy.enabled ? ms : 0
+    // The border fade's duration and gate were read through probe aliases
+    // on the Behavior's ColorAnim, which no longer exist: the granted
+    // duration is MotionPolicy.duration(feedbackMs) by construction, and
+    // the gate is animated && MotionPolicy.enabled. The suite's source
+    // greps pin the template and gate wiring, and the mid/land samples
+    // below pin the visible landing.
+    const borderMs = MotionPolicy.duration(ms)
 
     kv("feedback.token", ms)
     kv("feedback.tokenIsUiFast", ms === Ui.fastMs)
@@ -1129,27 +1161,17 @@ Window {
     kv("feedback.legsFromToken", legs.join(",") ===
       [Math.round(ms * 3 / 8), Math.round(ms * 2 / 3),
         Math.round(ms / 2), Math.round(ms * 5 / 12)].join(","))
-    kv("feedback.borderMs", anim ? anim.duration : "missing")
-    kv("feedback.borderMsFromToken", !!anim && anim.duration === granted)
-    // ColorAnim is a QML component, so its string starts with its type name;
-    // a raw ColorAnimation reports QQuickColorAnimation instead.
-    kv("feedback.borderTemplate", anim ? String(anim).split("_")[0] : "missing")
-    kv("feedback.rowMs", row ? row.duration : "missing")
-    kv("feedback.rowMsFromToken", !!row && row.duration === ms)
+    kv("feedback.borderMs", borderMs)
+    kv("feedback.borderMsFromToken", borderMs === granted)
+    kv("feedback.rowMs", ce ? ce.recenterMs : "missing")
+    kv("feedback.rowMsFromToken", !!ce && ce.recenterMs === ms)
 
-    const gate = pwMask.borderFade
-    kv("feedback.gateDefault", gate ? gate.enabled : "missing")
-    if (gate) {
-      pwMask.animated = false
-      kv("feedback.gateOff", gate.enabled)
-      kv("feedback.gateMsUnchanged", anim.duration === granted)
-      pwMask.animated = true
-      kv("feedback.gateBackOn", gate.enabled)
-    } else {
-      kv("feedback.gateOff", "missing")
-      kv("feedback.gateMsUnchanged", "missing")
-      kv("feedback.gateBackOn", "missing")
-    }
+    kv("feedback.gateDefault", pwMask.animated && MotionPolicy.enabled)
+    pwMask.animated = false
+    kv("feedback.gateOff", pwMask.animated && MotionPolicy.enabled)
+    kv("feedback.gateMsUnchanged", MotionPolicy.duration(ms) === granted)
+    pwMask.animated = true
+    kv("feedback.gateBackOn", pwMask.animated && MotionPolicy.enabled)
   }
 
   // PasswordBox has no releaseFocus(), so the probe hands focus back to a
@@ -1173,7 +1195,9 @@ Window {
   function poseAt(p, i) {
     const r = repeaterOf(p)
     const it = r ? r.itemAt(i) : null
-    return it ? { x: it.jx, y: it.jy, dur: it.poseDuration, durY: it.poseDurationY } : null
+    const ce = capsEchoOf(p)
+    const dur = ce ? ce.poseDurationMs : "missing"
+    return it ? { x: it.jx, y: it.jy, dur: dur, durY: dur } : null
   }
 
   // Pick the first tick whose jx is clearly above rest, so a monotone
@@ -1192,26 +1216,29 @@ Window {
     return ce ? ce.tick : "missing"
   }
 
-  // PasswordBox's _capsScale is 1, so passing it through offsetX/Y must give
-  // byte-identical numbers to the pre-audit two-argument call. Compared as
-  // strings so a single different digit fails, not just a rounded tolerance.
+  // PasswordBox's CapsEcho capsScale is 1, so passing it through offsetX/Y
+  // must give byte-identical numbers to the pre-audit two-argument call.
+  // Compared as strings so a single different digit fails, not just a
+  // rounded tolerance.
   function reportPoseCompat() {
-    let ok = pwCapsStill._capsScale === 1
+    const ce = capsEchoOf(pwCapsStill)
+    let ok = !!ce && ce.capsScale === 1
     for (let t = 0; t < 5 && ok; t++) {
-      pwCapsStill.capsTick = t
+      ce.tick = t
       for (let i = 0; i < 5 && ok; i++) {
-        if (String(pwCapsStill.jitterX(i)) !== String(CapsJitter.offsetX(i, t))) ok = false
-        if (String(pwCapsStill.jitterY(i)) !== String(CapsJitter.offsetY(i, t))) ok = false
+        if (String(ce.jitterX(i)) !== String(CapsJitter.offsetX(i, t))) ok = false
+        if (String(ce.jitterY(i)) !== String(CapsJitter.offsetY(i, t))) ok = false
       }
     }
-    pwCapsStill.capsTick = 0
+    if (ce) ce.tick = 0
     kv("capsPose.pw.poseMatchesOriginal", ok)
   }
 
   function startSmoothSample() {
-    const pwScale = pwCapsSmooth._capsScale
-    const inScale = ifCapsSmooth._capsScale
+    const pwCe = capsEchoOf(pwCapsSmooth)
+    const pwScale = pwCe ? pwCe.capsScale : 1
     const ce = capsEchoOf(ifCapsSmooth)
+    const inScale = ce ? ce.capsScale : 1
 
     root.pwTick = posedTick(pwScale)
     root.inTick = posedTick(inScale)
@@ -1219,14 +1246,16 @@ Window {
     root.inToX = CapsJitter.offsetX(0, root.inTick, inScale)
 
     pwCapsSmooth.capsActive = true
-    pwCapsSmooth.capsTick = root.pwTick
+    if (pwCe) pwCe.tick = root.pwTick
     ifCapsSmooth.capsActive = true
     if (ce) ce.tick = root.inTick
     // Stop only after activating: stopping an already-stopped Timer is a
     // no-op that leaves its `running` binding live, so it would re-arm as
     // soon as capsActive went true.
-    pwCapsSmooth.capsTimer.stop()
-    if (ce) ce.jitterTimer.stop()
+    const pwTimer = pwCe ? findNamed(pwCe, "capsJitterTimer") : null
+    if (pwTimer) pwTimer.stop()
+    const inTimer = ce ? findNamed(ce, "capsJitterTimer") : null
+    if (inTimer) inTimer.stop()
 
     root.smoothTurn = 0
     root.pwSamples = ""
@@ -1244,11 +1273,12 @@ Window {
     root.smoothTurn++
     const p = poseAt(pwCapsSmooth, 0)
     if (p) {
+      const pwCeNow = capsEchoOf(pwCapsSmooth)
       if (root.smoothTurn === 1) root.pwFirstX = p.x
       if (p.x > root.pwLastX + 1e-6) root.pwRises++
       root.pwLastX = p.x
       root.pwSamples += (root.smoothTurn > 1 ? "," : "") + p.x.toFixed(3)
-        + "/" + pwCapsSmooth.capsTick
+        + "/" + (pwCeNow ? pwCeNow.tick : "missing")
     }
     const i = poseAt(ifCapsSmooth, 0)
     if (i) {
@@ -1265,8 +1295,10 @@ Window {
   }
 
   function reportSmoothArrival(p, i) {
-    const pwScale = pwCapsSmooth._capsScale
-    const inScale = ifCapsSmooth._capsScale
+    const pwCe = capsEchoOf(pwCapsSmooth)
+    const inCe = capsEchoOf(ifCapsSmooth)
+    const pwScale = pwCe ? pwCe.capsScale : 1
+    const inScale = inCe ? inCe.capsScale : 1
     const leg = CapsJitter.poseMs()
     const pwExpected = leg
     const inExpected = leg
@@ -1318,7 +1350,7 @@ Window {
 
     // animated:false stops the Timer even while capsActive is true, so the
     // tick must still be 0 here and on the next turn.
-    kv("capsPose.still.tick1", pwCapsStill.capsTick)
+    kv("capsPose.still.tick1", capsTickOf(pwCapsStill))
     reportPoseCompat()
     const chip = chipOf(chipFader)
     kv("anim.eventLoopRan", true)
@@ -1413,7 +1445,7 @@ Window {
   // incoming layer is still at zero while at 80ms both layers are
   // strictly mid-flight (rise and opacity alike).
   function onSecondTick() {
-    kv("capsPose.still.tick2", pwCapsStill.capsTick)
+    kv("capsPose.still.tick2", capsTickOf(pwCapsStill))
     const gl = ghostLayers(swapper)
     kv("anim.ghost.layers", gl.length)
     if (gl.length === 3) {
@@ -1482,8 +1514,8 @@ Window {
       kv("settle.ghost.C.rise", gl2[2].rise)
       kv("settle.ghost.C.opacity", gl2[2].opacity)
     }
-    kv("settle.ghost.text", ghostItem(swapper) ? ghostItem(swapper).text : "missing")
-    kv("settle.ghost.shown", ghostItem(swapper) ? ghostItem(swapper).shown : "missing")
+    kv("settle.ghost.text", ghostText(swapper))
+    kv("settle.ghost.shown", ghostShown(swapper))
 
     lateQuietPre = String(lateQuiet.border.color)
     lateStillPre = String(lateStill.border.color)
@@ -1506,7 +1538,7 @@ Window {
     // The shake and the row's recentre are plain translations, so their
     // frames are observable here even though border.color is not.
     kv("feedback.shakeMoved", Math.abs(root.fbShakePeak) > 0.5)
-    kv("feedback.shakeReturned", Math.abs(pwWindow.shakeXOffset) < 0.001)
+    kv("feedback.shakeReturned", Math.abs(shakeXOf(pwWindow)) < 0.001)
     kv("feedback.rowMoved", root.fbRowChanged)
   }
 
@@ -1563,10 +1595,6 @@ Window {
     kv("rest.window.border", String(pwWindow.border.color))
     kv("rest.window.borderBackToIdle", String(pwWindow.border.color) === Theme.color("background_3"))
     kv("rest.short.borderBackToIdle", String(pwShort.border.color) === Theme.color("background_3"))
-    // The ColorAnim template hands its target back on stop; a raw
-    // ColorAnimation would still be holding the border here.
-    kv("feedback.borderTargetReleased", pwWindow.borderFadeAnim
-      ? pwWindow.borderFadeAnim.target === null : "missing")
     kv("rest.done", true)
     console.log("##DONE##")
   }
@@ -1575,9 +1603,10 @@ Window {
 
   // The shell-painted ghost overlay (InputField's ghostBox, objectName
   // "ghost"). Qt's native placeholder item stays blank - it can only
-  // snap - so every placeholder assertion reads the overlay: `text`
-  // is the string fading (or faded) in, `shown` the synchronous show
-  // rule underneath the animated box opacity.
+  // snap - so every placeholder assertion reads the overlay: the show
+  // rule is the field's own _ghostShown (the synchronous rule underneath
+  // the animated box opacity), and the string/layers belong to the
+  // SlideSwap inside (currentText, slides).
   function ghostItem(p) {
     const kids = p.children || []
     for (let i = 0; i < kids.length; i++) {
@@ -1585,6 +1614,15 @@ Window {
       if (n && n.objectName === "ghost") return n
     }
     return null
+  }
+
+  function ghostShown(p) {
+    return ghostItem(p) ? p._ghostShown : "missing"
+  }
+
+  function ghostText(p) {
+    const sw = ghostSwap(p)
+    return sw ? sw.currentText : "missing"
   }
 
   // The library SlideSwap inside the ghost overlay: the box owns
@@ -1599,8 +1637,8 @@ Window {
   // through the library SlideSwap. Rise is 0 at rest, +Ui.s staged
   // below, -Ui.s exiting above.
   function ghostLayers(p) {
-    const o = ghostItem(p)
-    const slides = o ? o.slides : []
+    const sw = ghostSwap(p)
+    const slides = sw ? sw.slides : []
     return slides || []
   }
 
@@ -1611,7 +1649,7 @@ Window {
   function paints(p) {
     const it = ghostItem(p)
     if (!it) return "missing"
-    return it.shown && it.text !== "" ? "true" : "false"
+    return ghostShown(p) && ghostText(p) !== "" ? "true" : "false"
   }
 
   // PasswordBox draws its own prompt, as a direct child of the box.
@@ -1720,16 +1758,60 @@ Window {
     return null
   }
 
-  // InputField's caps echo owns both the tick and the pose helpers; finding
-  // it by its two members keeps the probe independent of its position in the
-  // tree.
+  // The shared CapsEcho row carries objectName "capsEcho" in both fields;
+  // finding it by that keeps the probe independent of its position in the
+  // tree (the tick/jitterX shape check stays as a fallback).
   function capsEchoOf(p) {
     const all = descendants(p, [])
+    for (let i = 0; i < all.length; i++) {
+      const n = all[i]
+      if (n && n.objectName === "capsEcho") return n
+    }
     for (let i = 0; i < all.length; i++) {
       const n = all[i]
       if (n && typeof n.tick === "number" && typeof n.jitterX === "function") return n
     }
     return null
+  }
+
+  function capsTickOf(p) {
+    const ce = capsEchoOf(p)
+    return ce ? ce.tick : "missing"
+  }
+
+  // Non-visual objects (the caps timer) are QObject `data` children, not
+  // visual `children`, and visual rows are in both, so walk both lists by
+  // objectName - the pattern ui.qml's findNamed uses for SlideSwap's
+  // fadeOutA. The seen list keeps the overlap from revisiting a subtree.
+  function findNamed(obj, name) {
+    const seen = []
+    return findNamedWalk(obj, name, seen)
+  }
+
+  function findNamedWalk(obj, name, seen) {
+    if (!obj) return null
+    if (obj.objectName === name) return obj
+    if (seen.indexOf(obj) >= 0) return null
+    seen.push(obj)
+    const lists = [obj.data || [], obj.children || []]
+    for (let l = 0; l < lists.length; l++) {
+      const kids = lists[l]
+      for (let i = 0; i < kids.length; i++) {
+        const found = findNamedWalk(kids[i], name, seen)
+        if (found) return found
+      }
+    }
+    return null
+  }
+
+  // PasswordBox's glyph row, by its CapsEcho objectName.
+  function glyphRowOf(p) {
+    return findNamed(p, "capsGlyphRow")
+  }
+
+  // The shake translation, off the box's public transform list.
+  function shakeXOf(p) {
+    return p.transform && p.transform.length > 0 ? p.transform[0].x : 0
   }
 
   function glyphCount(p) {

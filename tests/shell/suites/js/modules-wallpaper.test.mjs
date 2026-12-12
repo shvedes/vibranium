@@ -4564,7 +4564,7 @@ group('the decoded picture arrives on one shared clock', () => {
   eq('exactly one Behaviour on the preview opacity',
     count(PREVIEW, /Behavior on opacity/g), 1)
   contains('the Behaviour uses the shared normal Glide token', PREVIEW,
-    'Glide { duration: Ui.normalMs }')
+    'Glide { ms: Ui.normalMs }')
   notContains('the short token is not used', PREVIEW, 'Ui.fastMs')
   contains('the Behaviour honours the global motion switch', PREVIEW,
     'enabled: MotionPolicy.enabled')

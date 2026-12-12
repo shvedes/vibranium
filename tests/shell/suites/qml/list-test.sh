@@ -512,13 +512,19 @@ qp_assert "which is twelve 44px rows less the 120px viewport" st.beforeHeight 52
 qp_assert "the write turn bounds the view by the half-built content" st.writeHeight 394
 qp_assert "which is what parked it short of where the content is going" st.writeY 274
 qp_assert "and the swap armed a hold to keep re-asserting the offset" st.writeHold true
-qp_assert "with its watch running, which is what the hold is" st.writeWatch true
+# Pin updated with the swapWatch removal: the hold used to be backed by a
+# 15ms timer that force-released it after 24 ticks regardless of geometry.
+# Release is now _swapObserve's stable count/extent edges alone, so there
+# is no watch property left to run; asserting its absence pins the removal
+# instead of the old timer.
+qp_assert "with no timer watch behind the hold" st.writeWatchGone true
 t_note "The assertion the fix rests on: the heal is the last chance the swap has to put the view where the healed content puts it. Read at any later turn it would only prove that a later writer corrected the view, which is the defect."
 qp_assert "and the view was on the healed bottom from the heal onward" st.settledAtHeal true
 qp_assert "which is where it stays" st.atBottom true
 qp_assert "the healed bottom is the pre-delete offset less exactly one row" st.bottom 362
 qp_assert "the hold released itself without another writer" st.holdRetired true
-qp_assert "and its watch stopped with it, rather than waking once a frame forever" st.watchStopped true
+qp_assert "and the release armed the swap echo guard" st.guardArmed true
+qp_assert "and no watch exists to wake once a frame forever" st.noWatch true
 qp_assert "with the view still on the healed bottom a turn later" st.stillAtBottom true
 qp_assert "the view never passed above the offset it was captured at" st.neverHigh true
 
@@ -526,7 +532,7 @@ t_section "a hold yields to the next writer, in the turn it happens"
 t_note "The hold is not an override. Every seat that moves the view is a claim about where the view belongs - a wheel step, the scrollbar, a consumer's own repair - and re-asserting over one would stop the very tween that seat started. Yielding a tick later is still a fight, so it has to happen inside the contentY change the seat made."
 qp_assert "the swap armed a hold again" sy.armed true
 qp_assert "a consumer seat released it at once" sy.released true
-qp_assert "and took the watch down with it" sy.watchStopped true
+qp_assert "and no watch came back with it" sy.noWatch true
 qp_assert "with the view on the consumer's own position" sy.kept 120
 
 t_section "a land seat holds across turns until the wall floor elapses"

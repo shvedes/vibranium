@@ -18,6 +18,19 @@ import qs.common
 // gate, focus, and keyboard activation. This wrapper owns the shell's side of
 // it - the variant tokens, the accent, the label ink, the icon/label row, the
 // press scale, and the animation kill switch.
+//
+// Fill/border resolve through one state model (`_fill`/`_borderColor`
+// below), in this precedence: disabled (not `live`) > pressed > selected >
+// hovered > variant base. `live` already gates pressed/hovered and gates
+// selected explicitly, so a selected-but-off button paints its variant
+// base under the usual disabled opacity - selected never brightens it.
+// Danger paints ahead of variant (a danger primary is danger, as before);
+// within the danger/primary families selected holds the hovered level
+// persistently, and on outline/ghost it is Chip's selected accent tint
+// fill (with the outline/`borderKey` border at its hovered strength).
+// Selected
+// does not recolor or bolden the label ink (danger red > primary knockout
+// > `labelColor`), so toggling it cannot shift a row's width.
 Item {
   id: root
 
@@ -35,21 +48,47 @@ Item {
   // on a fixed dark scrim pass white so the label survives any theme.
   property color labelColor: Ui.solid("foreground_0")
   property bool danger: false
-  // The ground. Declared here rather than read off the native control's
-  // background so a consumer that assigns `color:` replaces the shell's fill
-  // instead of assigning to a property the wrapper does not declare.
-  property color color: {
+  // Persistent toggle state - a mode the button is in, not a momentary
+  // press. Callers bind it to their own toggle (a mode chip, an armed
+  // action) instead of assigning `color:`; it paints between pressed and
+  // hovered in both derivations below, on live buttons only.
+  property bool selected: false
+  // The state-derived ground: danger ahead of variant, then pressed >
+  // selected > hovered > base within each family (see the header).
+  readonly property color _fill: {
     if (root.danger) {
-      return root.pressed ? Ui.tint("red", 0.30)
-        : root.hovered ? Ui.tint("red", 0.22) : Ui.tint("red", 0.14)
+      if (root.pressed) return Ui.tint("red", 0.30)
+      if (root.live && root.selected) return Ui.tint("red", 0.22)
+      return root.hovered ? Ui.tint("red", 0.22) : Ui.tint("red", 0.14)
     }
     if (root.variant === "primary") {
-      return root.pressed ? Qt.darker(root.accentColor, 1.2)
-        : root.hovered ? Qt.lighter(root.accentColor, 1.08) : root.accentColor
+      if (root.pressed) return Qt.darker(root.accentColor, 1.2)
+      if (root.live && root.selected) return Qt.lighter(root.accentColor, 1.08)
+      return root.hovered ? Qt.lighter(root.accentColor, 1.08) : root.accentColor
     }
     if (root.pressed) return Ui.tint("accent", 0.12)
-    if (root.hovered) return Ui.tint("accent", 0.08)
-    return "transparent"
+    if (root.live && root.selected) return Ui.tint("accent", 0.12)
+    return root.hovered ? Ui.tint("accent", 0.08) : "transparent"
+  }
+  // The painted ground. Declared here rather than read off the native
+  // control's background so a consumer that assigns `color:` replaces the
+  // shell's fill instead of assigning to a property the wrapper does not
+  // declare. That assignment is the escape hatch: it replaces this
+  // `_fill` binding wholesale, so the state model above no longer drives
+  // the ground (border, ink and focus ring still derive as usual). A
+  // consumer that assigns nothing gets the derived fill, selected
+  // included.
+  property color color: root._fill
+  // The border's half of the same model: danger ahead of `borderKey`
+  // ahead of the outline accent, with selected at the hovered strength
+  // and a hard-off button keeping its transparent edge.
+  readonly property color _borderColor: {
+    if (root.danger) return Ui.tint("red", 0.75)
+    if (root.borderKey !== "")
+      return Ui.tint(root.borderKey,
+        root.hovered || (root.live && root.selected) ? 0.65 : 0.4)
+    if (!root.live || root.variant !== "outline") return "transparent"
+    return Ui.tint("accent", root.hovered || root.selected ? 0.7 : 0.45)
   }
   property real radius: RoundingPolicy.radius
   // Optional palette-key border for an outline-style control whose edge has
@@ -95,7 +134,7 @@ Item {
 
   implicitWidth: row.implicitWidth + 2 * root.padH
   implicitHeight: Ui.buttonHeight
-  opacity: root.live ? 1 : 0.45
+  opacity: root.live ? 1 : Ui.disabledOpacity
 
   scale: root.pressed ? 0.97 : 1
 
@@ -138,13 +177,7 @@ Item {
       color: root.color
       radius: root.radius
       border.width: root.danger || root.borderKey !== "" || root.variant === "outline" ? 1 : 0
-      border.color: root.danger
-        ? Ui.tint("red", 0.75)
-        : root.borderKey !== ""
-        ? Ui.tint(root.borderKey, root.hovered ? 0.65 : 0.4)
-        : !root.live || root.variant !== "outline"
-          ? "transparent"
-          : (root.hovered ? Ui.tint("accent", 0.7) : Ui.tint("accent", 0.45))
+      border.color: root._borderColor
 
       Behavior on color {
         enabled: root.animationsEnabled

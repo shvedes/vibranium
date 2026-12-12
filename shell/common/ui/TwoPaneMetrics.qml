@@ -8,12 +8,9 @@ import qs.common
 //
 // WHY IT EXISTS. The clipboard window and the wallpaper picker are the same
 // shape - a scrolling list beside a preview, both wanting a window that does
-// not move - and each grew its own copy of the arithmetic. That is how they
-// came to differ: one was six two-line rows tall, the other six one-line rows,
-// and a third version of the width rule appeared and was wrong. A card's
-// WIDTH and HEIGHT are one decision, so they live here once and both panels
-// read them, which is what makes the two windows the same size rather than
-// coincidentally similar.
+// not move. A card's WIDTH and HEIGHT are one decision, so they live here
+// once and both panels read them -> the two windows are the same size by
+// construction rather than by matching copies of the arithmetic.
 //
 // BOTH AXES ARE CONSTANT, and neither reads the selection, the row count or
 // the entry type. A window that resizes as you arrow through entries moves the
@@ -30,10 +27,9 @@ import qs.common
 // shows more of them instead of a shorter window: the window is the budget,
 // the row count is whatever fits inside it.
 //
-// An Item, like RowHeightProbe beside it, because the row height is measured
-// with real Texts and an object with no default property cannot host them. It
-// draws nothing: the probe's own Texts are invisible and read through
-// implicitHeight.
+// An Item, like RowHeightProbe beside it, so it can host the probe. It
+// draws nothing: the probe holds only FontMetrics and reads their live
+// heights.
 Item {
   id: root
 
@@ -53,15 +49,16 @@ Item {
   // is only the cold-start value before a list exists to ask.
   property real spacing: 2
 
-  // One two-line row, measured from the fonts and cached by the probe. This
-  // is the term that sets the window, and it is deliberately NOT the
-  // consuming panel's row height: a card one line tall and a card two lines
-  // tall are the same window.
+  // One two-line row, measured live from the fonts by the probe. The two
+  // constant strings are present-line markers -> only their non-emptiness
+  // enters the probe's arithmetic. This is the term that sets the window,
+  // and it is deliberately NOT any consuming panel's row height: a card
+  // one line tall and a card two lines tall are the same window.
   //
-  // Floored, and knowingly: the probe answers -1 until it has laid out the
-  // constant string below, which is a placeholder for one turn and not an
-  // unmeasurable row. The floor is the shape's own minimum, and the cache
-  // drop at the bottom of this file re-measures it for real.
+  // Floored, and knowingly: the probe answers -1 while a needed FontMetrics
+  // height is <= 0, before the font has resolved. The floor is the shape's
+  // own minimum, and the binding re-evaluates on the FontMetrics height
+  // change -> the settled height arrives with no invalidation edge.
   readonly property real rowH: Math.max(Ui.rowMinH, rowProbe.measure("Mg", "00:00"))
 
   RowHeightProbe { id: rowProbe }
@@ -74,10 +71,4 @@ Item {
   // The preview pane, and with it the card's width.
   readonly property int previewW: Math.round(root.contentH * root.aspect)
   readonly property int totalW: root.leftW + root.previewW + root.gap
-
-  // The fonts land late, and a probe that measured before they did keeps its
-  // first answer for the session. Dropping the cache once the component is up
-  // is the documented way to ask for a settled number, and the window is
-  // sized from this one.
-  Component.onCompleted: Qt.callLater(() => rowProbe.clear())
 }

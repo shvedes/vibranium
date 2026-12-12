@@ -74,7 +74,7 @@ Item {
   property real _skeletonMix: root._blank ? 1 : 0
   Behavior on _skeletonMix {
     enabled: MotionPolicy.enabled
-    Glide { duration: Ui.normalMs }
+    Glide { ms: Ui.normalMs }
   }
 
   signal updateRequested(bool aur, var names)
@@ -247,10 +247,13 @@ Item {
   // Icon cell: the glyph plus 2px of padding on each side.
   readonly property real _iconSlotW: root._iconW + 4
   readonly property real _gap: 4
-  // Vertical scrollbar gutter: the bar (3px + 1px margin) overlays the
-  // viewport; reserve its width in the row chrome so the "Version" column
-  // never runs under it and the table width accounts for it.
-  readonly property real _vBarGutter: 6
+  // Vertical scrollbar gutter: the bar overlays the viewport; reserve
+  // its strip in the row chrome so the "Version" column never runs under
+  // it and the table width accounts for it. Read off the bar itself
+  // (pkgBar.insetNeeded: its 3px thumb plus margin 3 - the 1px right
+  // anchor plus 2px breathing room - reproduces the 6px this constant
+  // used to hard-code, so the table does not widen).
+  readonly property real _vBarGutter: pkgBar.insetNeeded
   // Fixed width around the name/version pair inside a row (checkbox +
   // icon slot + the three gaps between the four cells).
   readonly property real _rowInner: root._checkW + root._gap + root._iconSlotW + 2 * root._gap
@@ -789,6 +792,8 @@ Item {
         visible: opacity > 0
 
         ScrollBar {
+          id: pkgBar
+
           flickable: pkgList
           anchors.right: parent.right
           anchors.top: parent.top
@@ -796,6 +801,9 @@ Item {
           anchors.bottom: parent.bottom
           anchors.rightMargin: 1
           thickness: 3
+          // 1px right anchor + 2px breathing room past the thumb: with
+          // thickness 3, insetNeeded is the 6px gutter rows reserve.
+          margin: 3
           radius: RoundingPolicy.radius
         }
       }
@@ -822,7 +830,7 @@ Item {
         // undo the dissolve the rows just made.
         Behavior on opacity {
           enabled: MotionPolicy.enabled
-          Glide { duration: Ui.normalMs }
+          Glide { ms: Ui.normalMs }
         }
       }
 
@@ -842,7 +850,7 @@ Item {
         // The sweep goes with the veil it rides (see the wash above).
         Behavior on opacity {
           enabled: MotionPolicy.enabled
-          Glide { duration: Ui.normalMs }
+          Glide { ms: Ui.normalMs }
         }
 
         Rectangle {

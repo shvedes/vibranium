@@ -207,8 +207,22 @@ Item {
     root.kv("src.barBootContractKept", s.indexOf("noteBootEntranceSettled()") >= 0
       && s.indexOf("noteBootEntrancePlayed") >= 0
       && s.indexOf("entranceWarmOpacity") >= 0
-      && s.indexOf("entrancePlayedPause") >= 0
+      && s.indexOf("property bool _playedNoted: false") >= 0
       && s.indexOf("function _latchEntrance()") >= 0)
+    // The played milestone's NEW mechanism, pinned at the strength the
+    // removed entrancePlayedPause pin carried: no spanning PauseAnimation
+    // anywhere in the file, and the note is gated on BOTH finished edges
+    // (strip via the Connections on entranceSlideAnim.onFinished, slots'
+    // intro via Zone's _noteBootIntroDone report), latched so it emits
+    // once, armed by the entrance latch itself.
+    root.kv("src.barPlayedEdges", s.indexOf("entrancePlayedPause") < 0
+      && s.indexOf("PauseAnimation") < 0
+      && s.indexOf("function _notePlayedStripDone()") >= 0
+      && s.indexOf("function onFinished() { root._notePlayedStripDone() }") >= 0
+      && s.indexOf("function _noteBootIntroDone()") >= 0
+      && s.indexOf("!root._playedStripDone || !root._playedIntroDone") >= 0
+      && root.countOf(s, "root._playedNoted = true") === 1
+      && s.indexOf("onEntranceReadyChanged: if (root.entranceReady) root._armPlayedTracking()") >= 0)
 
     console.log("##DONE##")
   }

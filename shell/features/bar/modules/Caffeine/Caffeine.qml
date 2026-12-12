@@ -41,7 +41,7 @@ CollapsibleSlot {
   property real pillSlide: root.finiteShown ? 1 : 0
   Behavior on pillSlide {
     enabled: MotionPolicy.enabled
-    Glide { duration: Ui.slowMs }
+    Glide { ms: Ui.slowMs }
   }
 
   // Countdown pill (the Recording module shape, recolored): theme

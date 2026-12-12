@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.common
 import "ClipboardLib.js" as CL
-import "../../common/math/Range.js" as Range
+import "../../common/ui/ScrollMath.js" as ScrollMath
 
 // Preview pane to the right of the list. Mode precedence:
 //   secret ▸ image ▸ text (file dump | inline) ▸ function graph ▸
@@ -649,8 +649,12 @@ Rectangle {
     const view = isTextfile ? fileFlick
       : (isInline ? inlineFlick : ((isMediaInfo || isFolderInfo) ? infoFlick : null))
     if (!view) return false
-    const maxY = Math.max(0, view.contentHeight - view.height)
-    const next = Range.clamp(view.contentY + delta, 0, maxY)
+    // delta is a pixel step (Ctrl-J/K pass +/-40) and wheelOffset speaks
+    // notches, so -delta notches of 1px lands the identical clamped
+    // offset: contentY - (-delta * 1) into the same [0, maxY] clamp the
+    // inline arithmetic used, now shared with the mixer popup.
+    const next = ScrollMath.wheelOffset(
+      view.contentY, view.contentHeight, view.height, -delta, 1)
     if (next === view.contentY) return false
     view.contentY = next
     return true

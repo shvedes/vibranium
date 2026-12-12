@@ -341,7 +341,7 @@ Item {
   property real _skeletonMix: root._blank ? 1 : 0
   Behavior on _skeletonMix {
     enabled: MotionPolicy.enabled
-    Glide { duration: Ui.normalMs }
+    Glide { ms: Ui.normalMs }
   }
 
   // Row geometry shared by the header and the delegates so the columns line
@@ -350,7 +350,12 @@ Item {
   // so the SIZE column never runs underneath it.
   readonly property real _rowInset: Ui.s
   readonly property real _gap: 6
-  readonly property real _vBarGutter: 6
+  // Read off the format table's bar (formatBar.insetNeeded: 3px thumb
+  // plus margin 3 - its 1px right anchor plus 2px breathing room -
+  // reproduces the 6px this constant used to hard-code, so no column
+  // moves). The playlist table reads its own bar the same way.
+  readonly property real _vBarGutter: formatBar.insetNeeded
+  readonly property real _plBarGutter: plBar.insetNeeded
   // Rows are plates, not a stack: an accent band flush against the row below
   // reads as one tall block, so neighbouring rows keep their distance.
   readonly property real _rowH: 20
@@ -1427,68 +1432,46 @@ Item {
         width: parent.width
         spacing: Ui.s
 
-        Item {
-          width: autoChip.implicitWidth
-          height: autoChip.implicitHeight
+        // The chips are their own click surface now (Chip.interactive):
+        // the wrapper Item + sibling MouseArea this row used to carry is
+        // gone, and `enabled` is the same downloading/classifying gate
+        // the areas held. The unchosen step-back opacity sits on the chip
+        // itself, where the wrapper held it.
+        Chip {
+          id: autoChip
+
+          text: root.tool === "auto" && root.engine !== ""
+            ? "Auto: " + root.engine : "Auto"
+          fontSize: Ui.fontXs
+          selected: root.tool === "auto"
+          interactive: true
+          enabled: !root.downloading && !root.classifying
           opacity: root.tool === "auto" ? 1 : 0.7
-
-          Chip {
-            id: autoChip
-
-            text: root.tool === "auto" && root.engine !== ""
-              ? "Auto: " + root.engine : "Auto"
-            fontSize: Ui.fontXs
-            selected: root.tool === "auto"
-          }
-
-          MouseArea {
-            anchors.fill: parent
-            enabled: !root.downloading && !root.classifying
-            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: root.chooseTool("auto")
-          }
+          onClicked: root.chooseTool("auto")
         }
 
-        Item {
-          width: videoChip.implicitWidth
-          height: videoChip.implicitHeight
+        Chip {
+          id: videoChip
+
+          text: "Video"
+          fontSize: Ui.fontXs
+          selected: root.tool === "yt-dlp"
+          interactive: true
+          enabled: !root.downloading && !root.classifying
           opacity: root.tool === "yt-dlp" ? 1 : 0.7
-
-          Chip {
-            id: videoChip
-
-            text: "Video"
-            fontSize: Ui.fontXs
-            selected: root.tool === "yt-dlp"
-          }
-
-          MouseArea {
-            anchors.fill: parent
-            enabled: !root.downloading && !root.classifying
-            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: root.chooseTool("yt-dlp")
-          }
+          onClicked: root.chooseTool("yt-dlp")
         }
 
-        Item {
-          width: fileChip.implicitWidth
-          height: fileChip.implicitHeight
+        Chip {
+          id: fileChip
+
+          text: "File"
+          fontSize: Ui.fontXs
+          selected: root.tool === "wget" || root.tool === "aria2c"
+          interactive: true
+          enabled: !root.downloading && !root.classifying
           opacity: root.tool === "wget" || root.tool === "aria2c" ? 1 : 0.7
-
-          Chip {
-            id: fileChip
-
-            text: "File"
-            fontSize: Ui.fontXs
-            selected: root.tool === "wget" || root.tool === "aria2c"
-          }
-
-          MouseArea {
-            anchors.fill: parent
-            enabled: !root.downloading && !root.classifying
-            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: root.chooseTool("wget")
-          }
+          onClicked: root.chooseTool("wget")
         }
       }
 
@@ -1781,7 +1764,7 @@ Item {
 
               Behavior on opacity {
                 enabled: MotionPolicy.enabled
-                Glide { duration: Ui.normalMs }
+                Glide { ms: Ui.normalMs }
               }
 
               Rectangle {
@@ -1813,6 +1796,8 @@ Item {
           visible: opacity > 0
 
           ScrollBar {
+            id: formatBar
+
             flickable: formatList
             anchors.right: parent.right
             anchors.top: parent.top
@@ -1820,6 +1805,10 @@ Item {
             anchors.bottom: parent.bottom
             anchors.rightMargin: 1
             thickness: 3
+            // 1px right anchor + 2px breathing room past the thumb:
+            // with thickness 3, insetNeeded is the 6px gutter the
+            // format rows reserve (root._vBarGutter).
+            margin: 3
             radius: RoundingPolicy.radius
           }
         }
@@ -2096,6 +2085,17 @@ Item {
                 width: parent.width
                 height: visible ? audioMetaRow.implicitHeight : 0
 
+                // The row surface stays the label's click path; declared
+                // before the Row so the interactive box hit-tests above
+                // it - a press on the box is accepted there alone, a
+                // press anywhere else on the row lands here.
+                MouseArea {
+                  anchors.fill: parent
+                  enabled: !root.downloading
+                  cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                  onClicked: root.plEmbedThumbnail = !root.plEmbedThumbnail
+                }
+
                 // The checkbox column is the playlist table's own: same row
                 // inset and gap, so the audio choice lines up with the ticks.
                 Row {
@@ -2107,9 +2107,24 @@ Item {
                   spacing: root._gap
 
                   CheckBox {
+                    id: embedThumbBox
+
                     anchors.verticalCenter: parent.verticalCenter
                     enabled: !root.downloading
+                    interactive: true
+                    Accessible.name: "Embed thumbnail"
                     checked: root.plEmbedThumbnail
+                    // The internal flip ends this binding (see
+                    // CheckBox); sync the owner from the flipped
+                    // value, then re-establish the binding so owner
+                    // writes keep reaching the box (Qt.binding, as
+                    // ContextMenu rebinds its cascade entries).
+                    onToggled: {
+                      root.plEmbedThumbnail = embedThumbBox.checked
+                      embedThumbBox.checked = Qt.binding(function () {
+                        return root.plEmbedThumbnail
+                      })
+                    }
                   }
 
                   Title {
@@ -2119,13 +2134,6 @@ Item {
                     color: Ui.tint("foreground_1", 0.75)
                     font.pixelSize: Ui.fontXs
                   }
-                }
-
-                MouseArea {
-                  anchors.fill: parent
-                  enabled: !root.downloading
-                  cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                  onClicked: root.plEmbedThumbnail = !root.plEmbedThumbnail
                 }
               }
             }
@@ -2140,25 +2148,27 @@ Item {
             Row {
               anchors.fill: parent
               anchors.leftMargin: root._rowInset
-              anchors.rightMargin: root._rowInset + root._vBarGutter
+              anchors.rightMargin: root._rowInset + root._plBarGutter
               spacing: root._gap
 
-              Item {
-                width: 14
-                height: 14
+              CheckBox {
+                id: headerTickBox
+
                 anchors.verticalCenter: parent.verticalCenter
-
-                CheckBox {
-                  anchors.centerIn: parent
-                  checked: root.plTickable > 0
-                    && root.plCount === root.plTickable
-                }
-
-                MouseArea {
-                  anchors.fill: parent
-                  enabled: !root.downloading
-                  cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                  onClicked: root.togglePlaylistAll()
+                enabled: !root.downloading
+                interactive: true
+                checked: root.plTickable > 0
+                  && root.plCount === root.plTickable
+                // Same flip-then-rebind as the embed tick above: the
+                // internal flip ends the derived binding, syncing
+                // through togglePlaylistAll() and re-establishing it
+                // keeps later per-row ticks moving this header tick.
+                onToggled: {
+                  root.togglePlaylistAll()
+                  headerTickBox.checked = Qt.binding(function () {
+                    return root.plTickable > 0
+                      && root.plCount === root.plTickable
+                  })
                 }
               }
 
@@ -2228,12 +2238,18 @@ Item {
             }
 
             ScrollBar {
+              id: plBar
+
               flickable: plList
               anchors.right: parent.right
               anchors.top: parent.top
               anchors.bottom: parent.bottom
               anchors.rightMargin: 1
               thickness: 3
+              // Same measured gutter as the format bar: insetNeeded
+              // (3 + 3) is what the playlist header and rows reserve
+              // (root._plBarGutter).
+              margin: 3
               radius: RoundingPolicy.radius
             }
           }
@@ -2590,7 +2606,7 @@ Item {
       Row {
         anchors.fill: parent
         anchors.leftMargin: root._rowInset
-        anchors.rightMargin: root._rowInset + root._vBarGutter
+        anchors.rightMargin: root._rowInset + root._plBarGutter
         spacing: root._gap
 
         Item {

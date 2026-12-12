@@ -138,13 +138,12 @@ Item {
         name: root.dnd ? "bell-off" : "bell"
         colorKey: root.dnd ? "foreground_0" : "foreground_1"
         accentKey: root.dnd ? "red" : ""
-        // Filled only while DND is on; the off state keeps the normal hover
-        // and press washes so an idle button still reads as clickable.
-        color: root.dnd
-          ? Ui.tint("foreground_1", dndButton.pressed ? 0.3
-            : dndButton.hovered ? 0.24 : 0.18)
-          : (dndButton.pressed ? Ui.tint("foreground_1", 0.18)
-            : dndButton.hovered ? Ui.tint("foreground_1", 0.12) : "transparent")
+        // DND on is a toggle state, so it rides IconButton's own toggle
+        // treatment (`bright`, the flat toggle buttons' filled state)
+        // instead of a hand-painted hover/press wash: filled only while
+        // on, while the off state keeps the normal hover and press
+        // washes so an idle button still reads as clickable.
+        bright: root.dnd
         tipText: root.dnd ? "Do not disturb: on" : "Do not disturb: off"
         onClicked: Notif.Notifications.toggleDnd()
       }

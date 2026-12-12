@@ -91,6 +91,9 @@ Item {
     text: root.label
     help: root.help
     helpObjectName: root.helpObjectName
+    // The expanded list owns the pointer: the heading's explanation
+    // bubble stays suppressed until the list dismisses.
+    helpSuppressed: root.expanded
     visible: !root.compact
     muted: !root.available
   }

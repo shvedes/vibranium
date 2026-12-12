@@ -97,43 +97,39 @@ Rectangle {
 
   // Whether the level's glide is armed.
   //
-  // Once, after the bar's first placement, and deferred a turn - the same
-  // shape and for the same reason as the pile's `place()` in
-  // NotificationsView, with one turn's grace on top. The deferral is what
-  // covers a delegate: `modelData` and the entry's level are handed to a card
-  // AFTER its `Component.onCompleted`, in its creation turn, so arming at
-  // construction would let that very first level glide in from empty. The
-  // delay clears the creation turn, and everything after it - a streamed
-  // volume, a download's progress - is a level CHANGE and glides.
+  // Once, at the bar's first presented frame. Until then the Behavior below
+  // is disabled and shownRatio follows its ratio binding directly, so a
+  // level handed in at construction - or a turn later, which is every
+  // notification delegate, since `modelData` and the entry's snapshot land
+  // after the card completes - is already at its final value on the first
+  // frame instead of sweeping in from an empty track. Everything after
+  // that frame - a streamed volume, a download's progress - is a level
+  // CHANGE and glides.
   //
-  // Gated on the bar's own width rather than on the level: a bar that appears
-  // empty (a 0% download, an idle mixer channel) is placed all the same, and
-  // its first move must glide like any other.
+  // The edge is the first frame tick, not a deferred turn: a callLater
+  // armed at completion guessed that one turn clears the creation turn,
+  // while a frame that has not presented yet has by definition not shown
+  // the empty track to anyone. The gate is the frame rather than the
+  // level, as before: a bar that appears empty (a 0% download, an idle
+  // mixer channel) is placed all the same, and its first move must glide
+  // like any other. A bar in a surface that never renders simply never
+  // arms and keeps snapping to its level, which is the safe side.
   property bool placed: false
 
-  function _armPlaced(): void {
-    root.placed = true
+  FrameAnimation {
+    running: !root.placed
+    onTriggered: root.placed = true
   }
 
-  function _considerPlace(): void {
-    if (root.placed || root.width <= 0) return
-    Qt.callLater(root._armPlaced)
-  }
-  onWidthChanged: {
-    root._considerPlace()
-    if (sweepAnim.running) sweepAnim.restart()
-  }
+  onWidthChanged: if (sweepAnim.running) sweepAnim.restart()
   onIndeterminateChanged: root._syncSweep()
   onVisibleChanged: root._syncSweep()
   onAnimationsEnabledChanged: root._syncSweep()
-  Component.onCompleted: {
-    root._considerPlace()
-    root._syncSweep()
-  }
+  Component.onCompleted: root._syncSweep()
 
   Behavior on shownRatio {
     enabled: root.animationsEnabled && root.placed
-    Glide { duration: root.glideMs }
+    Glide { ms: root.glideMs }
   }
 
   Rectangle {
@@ -151,7 +147,7 @@ Rectangle {
     // selection) fades instead of snapping while animations run.
     Behavior on color {
       enabled: root.animationsEnabled
-      ColorAnimation { duration: Ui.fastMs }
+      ColorAnim { ms: Ui.fastMs }
     }
 
     // The gliding fill, per frame. The tween itself is on `shownRatio` (see

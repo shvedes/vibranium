@@ -550,7 +550,6 @@ Item {
   property var tailTrace: []
   property int tailGen: 0
   property int tailTurn: 0
-  property int tailTurnsAtEnd: -1
 
   // ---- the event loop --------------------------------------------------
 
@@ -1308,7 +1307,7 @@ Item {
     kv("st.writeY", tail.contentY)
     kv("st.writeHeight", tail.contentHeight)
     kv("st.writeHold", tail._swapHold)
-    kv("st.writeWatch", tail._swapWatching)
+    kv("st.writeWatchGone", tail._swapWatching === undefined)
   }
   function swapTailSample() {
     root.tailTurn++
@@ -1351,19 +1350,16 @@ Item {
     kv("st.max", high)
     kv("st.neverHigh", high <= root.tailBefore + 0.5)
     kv("st.holdRetired", tail._swapHold === false)
-    kv("st.turnsAtEnd", tail._swapHoldTurns)
-    root.tailTurnsAtEnd = tail._swapHoldTurns
+    kv("st.guardArmed", tail._swapGuardAge >= 0)
     kv("st.trace", trace.map(function(v) {
       return Math.round(v[0]) + "/" + Math.round(v[1])
     }).join(","))
   }
-  // A turn after the hold released. Its watch is a running timer, so a
-  // release that left it running would keep this list waking once a frame
-  // for the rest of the session, and the turn counter is what says whether
-  // it did.
+  // A turn after the hold released. There is no watch timer behind the
+  // hold any more: the release above was _swapObserve reading stable
+  // count/extent edges, so nothing is left waking once a frame.
   function swapTailIdle() {
-    kv("st.turnsLater", tail._swapHoldTurns)
-    kv("st.watchStopped", tail._swapWatching === false)
+    kv("st.noWatch", tail._swapWatching === undefined)
     kv("st.stillAtBottom", tail.contentY === tail.clampY(Infinity))
   }
   // A hold is not an override. A seat that moves the view takes contentY
@@ -1374,7 +1370,7 @@ Item {
     kv("sy.armed", tail._swapHold)
     tail.seatTo(120, false, "consumer")
     kv("sy.released", tail._swapHold === false)
-    kv("sy.watchStopped", tail._swapWatching === false)
+    kv("sy.noWatch", tail._swapWatching === undefined)
     kv("sy.kept", tail.contentY)
     kv("sy.isTheConsumerSeat", tail.contentY === 120)
   }

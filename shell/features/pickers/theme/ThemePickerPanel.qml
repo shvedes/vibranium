@@ -102,7 +102,7 @@ Item {
   opacity: panel._fade ? 1 : 0
   Behavior on opacity {
     enabled: MotionPolicy.enabled
-    Glide { duration: Ui.fastMs }
+    Glide { ms: Ui.fastMs }
   }
   property bool _seated: false
   // The focused folder across a row-set change (a rescan, a theme switch),
@@ -656,11 +656,11 @@ Item {
 
     Behavior on y {
       enabled: MotionPolicy.enabled && panel._settled
-      Glide { duration: Ui.slowMs }
+      Glide { ms: Ui.slowMs }
     }
     Behavior on height {
       enabled: MotionPolicy.enabled && panel._settled
-      Glide { duration: Ui.slowMs }
+      Glide { ms: Ui.slowMs }
     }
 
     // ---- the main deck ----------------------------------------------------
@@ -705,23 +705,23 @@ Item {
 
         Behavior on x {
           enabled: MotionPolicy.enabled && panel._settled
-          Glide { duration: Ui.slowMs }
+          Glide { ms: Ui.slowMs }
         }
         Behavior on y {
           enabled: MotionPolicy.enabled && panel._settled
-          Glide { duration: Ui.slowMs }
+          Glide { ms: Ui.slowMs }
         }
         Behavior on width {
           enabled: MotionPolicy.enabled && panel._settled
-          Glide { duration: Ui.slowMs }
+          Glide { ms: Ui.slowMs }
         }
         Behavior on height {
           enabled: MotionPolicy.enabled && panel._settled
-          Glide { duration: Ui.slowMs }
+          Glide { ms: Ui.slowMs }
         }
         Behavior on opacity {
           enabled: MotionPolicy.enabled
-          Glide { duration: Ui.fastMs }
+          Glide { ms: Ui.fastMs }
         }
 
         Rectangle {
@@ -813,23 +813,23 @@ Item {
 
         Behavior on x {
           enabled: MotionPolicy.enabled && panel._settled
-          Glide { duration: Ui.slowMs }
+          Glide { ms: Ui.slowMs }
         }
         Behavior on y {
           enabled: MotionPolicy.enabled && panel._settled
-          Glide { duration: Ui.slowMs }
+          Glide { ms: Ui.slowMs }
         }
         Behavior on width {
           enabled: MotionPolicy.enabled && panel._settled
-          Glide { duration: Ui.slowMs }
+          Glide { ms: Ui.slowMs }
         }
         Behavior on height {
           enabled: MotionPolicy.enabled && panel._settled
-          Glide { duration: Ui.slowMs }
+          Glide { ms: Ui.slowMs }
         }
         Behavior on opacity {
           enabled: MotionPolicy.enabled
-          Glide { duration: Ui.fastMs }
+          Glide { ms: Ui.fastMs }
         }
 
         Rectangle {

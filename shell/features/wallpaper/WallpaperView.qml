@@ -671,7 +671,7 @@ LayerSurface {
     // baseImg only holds a url after the first promote, so it stays empty for
     // exactly the boot reveal. The binding is re-read on restart, before the
     // promote in finishTrans changes it.
-    duration: MotionPolicy.duration(baseImg.source.toString() === "" ? win.bootFadeMs : win.transMs)
+    ms: baseImg.source.toString() === "" ? win.bootFadeMs : win.transMs
     easing.type: win.easingFor(win.transKind, win.circleGrow)
     onStopped: win.finishTrans()
   }

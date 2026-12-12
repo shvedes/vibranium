@@ -53,7 +53,7 @@ BarModule {
   property real slide: root.collapseShown ? 1 : 0
   Behavior on slide {
     enabled: root.collapseArmed && root.collapseAnimated
-    Glide { duration: Ui.slowMs; easing.type: root.collapseInOut ? Easing.InOutCubic : Easing.OutCubic }
+    Glide { ms: Ui.slowMs; easing.type: root.collapseInOut ? Easing.InOutCubic : Easing.OutCubic }
   }
 
   // Glyph opacity: the same fast fade every icon ran on itself, driven

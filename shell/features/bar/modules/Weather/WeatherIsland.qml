@@ -860,7 +860,7 @@ Item {
 
       Behavior on opacity {
         enabled: MotionPolicy.enabled
-        Glide { duration: Ui.normalMs }
+        Glide { ms: Ui.normalMs }
       }
 
       Rectangle {

@@ -8,7 +8,13 @@ import qs.common
 // a list of placeholders travels instead of blinking as one block.
 //
 // Declared as `SequentialAnimation on opacity` inside the target, so the
-// target owns the animation and the primitive only supplies the shape:
+// target owns the animation - including its `running` gate - and the
+// primitive only supplies the shape. The caller must AND the gate with
+// MotionPolicy.enabled (`running: root.loading && MotionPolicy.enabled`):
+// the durations below are pace-scaled via scaled() but never zeroed when
+// motion is off, so an ungated fragment would keep pulsing against the
+// policy. SkeletonBar applies that gate inside the primitive for its own
+// pulse; every direct consumer owns it at its declaration:
 //
 //   SequentialAnimation on opacity {
 //     running: root.loading

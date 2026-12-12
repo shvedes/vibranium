@@ -183,7 +183,7 @@ BarModule {
   }
   property real nameSlide: (root.revealed || root.islandReveal) ? 1 : 0
   Behavior on nameSlide {
-    Glide { duration: Ui.slowMs }
+    Glide { ms: Ui.slowMs }
   }
   // The color snaps rather than tweens. Icon takes a literal "#rrggbb" for
   // colorKey (Icons.url), so every intermediate tween color is a distinct

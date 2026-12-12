@@ -61,6 +61,12 @@ Item {
   property int maxWidth: Ui.toolTipMaxWidth
 
   property bool open: false
+  // An expanded popup owned by the anchor's control (a dropdown list, a
+  // context menu) suppresses the hint until it is dismissed: the popup
+  // and its trigger's bubble would otherwise paint over each other.
+  // Suppression cancels a pending reveal outright; clearing it re-arms
+  // the normal delay while the anchor is still hovered.
+  property bool suppressed: false
   // False when a host positions this bubble itself (the bar's screen-aware
   // layer surface). The content and fade are still this type's.
   property bool autoPlace: true
@@ -144,12 +150,27 @@ Item {
 
   function _capture() {
     root._label = root.text
-    root._lines = root.lines !== null && root.lines !== undefined ? root.lines : []
+    // Snapshot, not alias: the caller may mutate its array or a row object
+    // mid-fade (a live feed rebuilding rows in place), and the closing fade
+    // must keep painting the rows as they were when the bubble was shown.
+    // Rows are objects ({ icon, text, ... }), so each is shallow-copied;
+    // a non-object row passes through untouched.
+    const src = root.lines
+    root._lines = src === null || src === undefined ? []
+      : (Array.isArray(src)
+        ? src.map(r => (r !== null && typeof r === "object") ? Object.assign({}, r) : r)
+        : src)
     root._markup = root.markup
   }
 
+  // Fire-time re-check, defense in depth with _sync: _sync is the live
+  // reader that arms and stops the timer as prerequisites change, but the
+  // timer's fire is a deferred edge of its own - a suppression or a content
+  // clear landing after the timer armed must not reveal a bubble whose
+  // prerequisites are already gone. Both edges check, so neither the arming
+  // turn nor the firing turn can show a stale hint.
   function _reveal() {
-    if (!root.open) return
+    if (!root.open || root.suppressed) return
     if (root.text === "" && (root.lines === null || root.lines === undefined
       || root.lines.length === 0)) return
     root._capture()
@@ -160,7 +181,7 @@ Item {
   // restarted by a live text feed, and an already-shown bubble follows the
   // changing content without re-delaying.
   function _sync() {
-    const wanted = root.open && (root.text !== ""
+    const wanted = root.open && !root.suppressed && (root.text !== ""
       || (root.lines !== null && root.lines !== undefined && root.lines.length > 0))
     if (!wanted) {
       revealTimer.stop()
@@ -178,6 +199,7 @@ Item {
 
   property bool _shown: false
   onOpenChanged: root._sync()
+  onSuppressedChanged: root._sync()
   onTextChanged: root._sync()
   onLinesChanged: root._sync()
   onMarkupChanged: if (root._shown) root._capture()
@@ -254,6 +276,11 @@ Item {
   height: implicitHeight
 
   readonly property var _placeResult: {
+    // A host-owned bubble (!autoPlace, the bar's surface) never reads this:
+    // x/y below substitute 0. Returning the inert shape here keeps every
+    // ancestor-change from constructing the placement spec and bounds and
+    // running Place.place for a result nobody consumes.
+    if (!root.autoPlace) return ({ side: root.side, x: 0, y: 0 })
     const b = root.bounds
     const item = root._placeItem
     if (b === null || item === null || !(b.width > 0) || !(b.height > 0))

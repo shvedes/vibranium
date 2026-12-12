@@ -320,7 +320,7 @@ BarModule {
   }
   property real nameSlide: (root.revealed || root.islandReveal) ? 1 : 0
   Behavior on nameSlide {
-    Glide { duration: Ui.slowMs }
+    Glide { ms: Ui.slowMs }
   }
   // Icon takes a literal hex for colorKey (Icons.url -> data URL), so an
   // intermediate tween color is a fresh decode; the reveal is a binary

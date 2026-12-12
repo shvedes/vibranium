@@ -142,16 +142,68 @@ Singleton {
   // once. Suppress both geometry tweens across it: there is no meaningful
   // motion between the two arrangements, and tweening through the intermediate
   // heights left empty slots in the stack.
+  //
+  // The suppression releases on the reflow-settled EDGE, not on a clock:
+  // `_checkSnapSettled` asks whether every dock-driven value has reached
+  // its target - the view (owner of the live pile box and insets)
+  // answers pile height against pileHeight() and the animated insets
+  // against their settled targets, and this singleton answers the card
+  // half (every shown entry's height published; pileHeight() is built
+  // from those heights and each card's y writes yOf(entry) directly
+  // while suppressed) - and releases on the first change edge where
+  // they agree. While suppressed the Behaviors are off, so every
+  // binding writes its target directly and that agreement is reachable
+  // in the same flush; the predicates are what tell a finished flush
+  // from one still landing (a card whose body has not wrapped yet
+  // publishes a short height, the geometry cache rebuilds, and the
+  // targets move again - each such write-back re-asks).
+  //
+  // Triggers: the arm-time coalesced check below (one `callLater` out of
+  // the binding turn that flipped the dock, so it reads flushed geometry
+  // - coalescing, not readiness; readiness is the predicate above), card
+  // height write-backs (noteCardHeight), card y changes and pile
+  // height/y changes in the view, and view registration. An empty pile
+  // has no geometry to settle and releases at the check. With motion
+  // off the Behaviors are already stood down by animationsEnabled, so
+  // suppression would be inert: _armSnapReflow releases immediately.
+  // Generation-guarded (`_snapGen`): a coalesced check queued by a
+  // superseded dock change cannot release the current arm.
   property bool snapReflow: false
-  Timer {
-    id: snapReflowTimer
-    interval: 150
-    repeat: false
-    onTriggered: root.snapReflow = false
-  }
+  property int _snapGen: 0
+  // The live pile box, registered by NotificationsView on completion
+  // (the same direction as hoverPaused, which the view writes). Null
+  // while no view exists: the settled check then only answers the empty
+  // pile, and registration re-asks.
+  property var _snapView: null
   function _armSnapReflow(): void {
+    const gen = ++root._snapGen
+    if (!root.animationsEnabled) {
+      root.snapReflow = false
+      return
+    }
     root.snapReflow = true
-    snapReflowTimer.restart()
+    Qt.callLater(() => root._checkSnapSettled(gen))
+  }
+  function _checkSnapSettled(gen): void {
+    if (gen !== undefined && gen !== root._snapGen) return
+    if (!root.snapReflow) return
+    if (root.pile.length === 0) {
+      root.snapReflow = false
+      return
+    }
+    // The card half of the agreement, from the one place it is already
+    // published: every shown entry's live height reaches here through
+    // noteCardHeight, so a card that has not measured yet (the delegate
+    // born inside this same flush) reads 0 and holds the suppression
+    // until its own write-back re-asks. A card body always measures
+    // above zero (padding and frame alone exceed it), so 0 is never a
+    // settled height.
+    const shown = root.pile
+    for (let i = 0; i < shown.length; i++) {
+      if (!shown[i] || !(shown[i].cardHeight > 0)) return
+    }
+    const v = root._snapView
+    if (v && v._snapGeometrySettled()) root.snapReflow = false
   }
   on_RawPositionChanged: root._armSnapReflow()
   onAtTopChanged: root._armSnapReflow()
@@ -898,6 +950,11 @@ Singleton {
     entry.cardHeight = v
     root._bumpGeom()
     root._ensureGeom()
+    // A card height landing is one of the edges the snap-reflow release
+    // reads: after a dock flip the first-frame-short measure corrects
+    // here, the targets move, and this write-back is the first moment
+    // the new agreement can be asked about.
+    root._checkSnapSettled()
   }
 
   // Pure lookup: the cache is always fresh here because both mutation paths

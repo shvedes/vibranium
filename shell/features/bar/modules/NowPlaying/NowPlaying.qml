@@ -289,11 +289,11 @@ CollapsibleSlot {
   // next/prev retargets the one width binding at each swap.
   property real titleSlide: root.hasTrack && (root.showTitle || root.flashActive) ? 1 : 0
   Behavior on titleSlide {
-    Glide { duration: Ui.slowMs }
+    Glide { ms: Ui.slowMs }
   }
   property real nameWidth: Math.min(labelText.implicitWidth, 240)
   Behavior on nameWidth {
-    Glide { duration: Ui.fastMs }
+    Glide { ms: Ui.fastMs }
   }
 
   // Icon + title pill (the Weather module boxing): the slot's own
@@ -478,7 +478,6 @@ CollapsibleSlot {
       ? Format.percent(NP.normalizeVolume(root.player.volume)) : "--" }
   ]
 
-  barTipActive: root.hovered && !root.islandOpen
   barTipText: root.hasTrack ? root.title : "Now Playing"
   barTipLines: root.tipLines
 

@@ -21,9 +21,15 @@ Item {
   // must not react to clicks, activation, copy or pin.
   readonly property bool pending: modelData ? Clipboard.optimistic.isPending(modelData.id) : false
   // Three-step delete confirm (hint -> armed -> confirm), pinned rows
-  // only. Index + stage are owned by the panel; this is pure view.
+  // only. The panel keys the stage by this row's stable record id; this
+  // row is pure view plus the pointer edge: the armed slot's click
+  // emits deleteConfirmed with the id, and the panel runs the same
+  // advance-then-delete body the Delete key runs.
   property bool deleteOpen: false
   property int deleteStage: 0
+  readonly property string rowId: modelData && modelData.id !== undefined
+    && modelData.id !== null ? String(modelData.id) : ""
+  signal deleteConfirmed(string rowId)
   // The resting two-line height the panel sizes its window from. New
   // delegates report a zero content column until their text lays out, and a
   // floor of Ui.rowMinH would make a model swap under-report the list by one
@@ -209,5 +215,6 @@ Item {
     open: row.deleteOpen && (row.pinned || row.missing)
     stage: row.deleteStage
     hintText: row.missing ? "Press Delete to remove this missing entry" : "Press Delete to remove this pinned entry"
+    onConfirmed: row.deleteConfirmed(row.rowId)
   }
 }

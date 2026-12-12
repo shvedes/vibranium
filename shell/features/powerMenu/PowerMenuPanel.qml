@@ -7,6 +7,7 @@ import qs.features.clipboard
 import qs.features.powerMenu
 import "../../common/ui/PanelKeys.js" as PanelKeys
 import "../../common/ui/SlotGrowth.js" as SlotGrowth
+import "../../common/ui/KeyHint.js" as KeyHint
 
 // Power menu card - declarative via PanelCard + PanelFocus.
 // Filtering is simple substring AND over label/sub/desc.
@@ -45,7 +46,7 @@ PanelCard {
   // is the card's own size tween and not a slot's geometry standing in for it.
   slotOpen: list.revealNeedH > 0
   slotRegionH: SlotGrowth.regionForSlot(
-    list, panel.restingListH, panel.screenMaxListH, Ui.s)
+    list, panel.restingListH, panel.screenMaxListH)
   // A keystroke is a real resize, so the card glides to its fitted height
   // even inside the show gate - the launcher carve-out, same rule: without
   // this a filter typed before the appear animation finishes snaps.
@@ -244,21 +245,40 @@ PanelCard {
   function grabFilter() { focusCtrl.grabFilter() }
 
   function currentRow() { return list.currentItem }
+  // The stable confirm key for the row at an index: its action id (the
+  // identity objectProp, keyedRows and rowIdentity all name) as a
+  // string, "" when the index names no record. ConfirmStage refuses
+  // "" keys, so an out-of-range seat can neither arm nor advance.
+  function _confirmKeyAt(idx) {
+    if (idx < 0 || idx >= panel._records.length) return ""
+    const rec = panel._records[idx]
+    if (!rec || rec.id === undefined || rec.id === null) return ""
+    return String(rec.id)
+  }
   function moveSelection(dir) {
     if (!list.move(dir)) return
-    // Leaving the armed row closes its dropdown.
-    if (panel.armed && !confirmStage.isArmed(list.currentIndex)) panel.closeConfirm()
+    // Leaving the armed row closes its dropdown, by stable id: landing
+    // on a different action closes the armed row's confirm even if a
+    // resort kept it at the same index.
+    if (panel.armed && confirmStage.key !== panel._confirmKeyAt(list.currentIndex)) panel.closeConfirm()
   }
-  // Open the staged confirm under `idx`. Arming is what the activation did:
-  // the service holds the action name, this holds the row it went with.
-  function armConfirm(idx) {
-    confirmStage.arm(idx)
-    list.autoRevealIndex = idx
+  // Open the staged confirm for the action `key` (its stable id).
+  // Arming is what the activation did: the service holds the action
+  // name, this holds the id it went with, and the reveal claim seats
+  // by the index that id occupies now.
+  function armConfirm(key) {
+    if (key === "") return
+    confirmStage.arm(key)
+    const idx = panel.indexOfAction(key)
+    if (idx >= 0) list.autoRevealIndex = idx
   }
-  // One stage per activation: each Enter on the row advances it, so the hint
-  // and the armed state cannot be reached by two different rules.
-  function advanceConfirm() {
-    if (confirmStage.advance(list.currentIndex)) { PowerMenu.confirmPending(); return }
+  // One stage per activation: each Enter on the row advances it, so the
+  // hint and the armed state cannot be reached by two different rules.
+  // The pointer edge calls this same body: the armed slot emits its
+  // row's id, advance refuses ("ignored") any id but the open one, and
+  // only "confirmed" runs the pending action.
+  function confirmByKey(key) {
+    if (confirmStage.advance(key) === "confirmed") PowerMenu.confirmPending()
   }
   function closeConfirm() {
     if (!confirmStage.open && !PowerMenu.confirmationArmed) return
@@ -302,8 +322,10 @@ PanelCard {
     if (idx < 0 || idx >= panel._rows.length) { list.settle(0, true); return }
     // An armed dropdown is modal for its own row: the next activation on it
     // arms the second stage, the one after that confirms. Any other row
-    // answers nothing - its own activation routes instead.
-    if (panel.armed && confirmStage.isArmed(idx)) { panel.advanceConfirm(); return }
+    // answers nothing - its own activation routes instead. Both tests
+    // are by the row's stable action id, the same key the pointer edge
+    // emits, so keyboard and pointer advance the one machine.
+    if (panel.armed && confirmStage.isArmed(panel._confirmKeyAt(idx))) { panel.confirmByKey(panel._confirmKeyAt(idx)); return }
     panel.closeConfirm()
     const it = panel._rows[idx]
     // A destructive row hit through the filter leaves the filter behind first,
@@ -327,7 +349,7 @@ PanelCard {
     // the dropdown is that stage seen on the row that asked for it. Reading
     // the armed flag rather than testing destructiveness here keeps the
     // one rule in the service, where the allowlist lives.
-    if (PowerMenu.confirmationArmed) panel.armConfirm(idx)
+    if (PowerMenu.confirmationArmed) panel.armConfirm(String(it.id ?? ""))
   }
   // A destructive row taken out of a filter: the record and its key are held
   // across the clear, because the row set that names the row is rebuilt after
@@ -349,8 +371,8 @@ PanelCard {
   // Bounded fallback for a card that never produces a settle edge - e.g. its
   // height Behavior stands down mid-tween because a slot override arrived, or
   // the motion policy flips, leaving height short of cardHeight with no
-  // further edge. Same shape as List.swapWatch: the normal release is the
-  // live edge above; this only caps the no-edge case. One tick, never a spin.
+  // further edge. The normal release is the live edge above; this only
+  // caps the no-edge case. One tick, never a spin.
   Timer {
     id: landTimer
     interval: Ui.resizeMs + Ui.fastMs
@@ -403,7 +425,7 @@ PanelCard {
     const idx = panel.indexOfAction(String(it.id ?? ""))
     if (idx < 0) return
     PowerMenu.activate(it)
-    if (PowerMenu.confirmationArmed) panel.armConfirm(idx)
+    if (PowerMenu.confirmationArmed) panel.armConfirm(String(it.id ?? ""))
   }
   function escapeChain() {
     if (panel.armed) { panel.closeConfirm(); return }
@@ -513,7 +535,7 @@ PanelCard {
       // - same gate as MenuPanel, narrowed to the cursor-row rule every panel
       // with in-flow slots keeps: the bar snaps while the focused row carries
       // an unfolding confirm, because it rides that row's height.
-      highlightMotion: MotionPolicy.enabled && !confirmStage.isArmed(list.currentIndex)
+      highlightMotion: MotionPolicy.enabled && !confirmStage.isArmed(panel._confirmKeyAt(list.currentIndex))
       // Never learn while a slot is open OR still folding shut (see
       // LauncherPanel): the slot is in-flow under the row, so an inflated
       // height would poison the table's average and the fit would resolve
@@ -686,12 +708,20 @@ PanelCard {
           anchors.left: parent.left
           anchors.right: parent.right
           anchors.top: mainLine.bottom
-          open: confirmStage.isArmed(row.index)
+          // Keyed by the action's stable id (modelData.id, the field
+          // objectProp names), never by row index: the slot follows its
+          // action across a filter resort and reads 0 for every other.
+          open: confirmStage.stageFor(String(row.modelData?.id ?? "")) > 0
             && PowerMenu.isDestructive(row.modelData ? row.modelData.action : "")
-          stage: confirmStage.isArmed(row.index) ? confirmStage.stage : 0
+          stage: confirmStage.stageFor(String(row.modelData?.id ?? ""))
+          // The pointer edge, same body as the Enter advance above.
+          onConfirmed: panel.confirmByKey(String(row.modelData?.id ?? ""))
           confirmText: row.actionLabel === "" ? "Confirm" : "Confirm " + row.actionLabel
-          hintText: row.actionLabel === "" ? "Press Enter to confirm" : "Press Enter to confirm " + row.actionLabel
-          armedText: "<b><u>Press Enter again to confirm " + (row.actionLabel === "" ? "this action" : row.actionLabel) + "</u></b>"
+          // The label is config-supplied plain text spliced into
+          // StyledText copy: escape it in both lines that render
+          // markup. confirmText above is PlainText and stays raw.
+          hintText: row.actionLabel === "" ? "Press Enter to confirm" : "Press Enter to confirm " + KeyHint.escape(row.actionLabel)
+          armedText: "<b><u>Press Enter again to confirm " + (row.actionLabel === "" ? "this action" : KeyHint.escape(row.actionLabel)) + "</u></b>"
           // The claim on the list - the card's `slotOpen` - is released here,
           // at the slot's terminal edge, and not when the row stops being
           // armed. See closeConfirm for what the earlier edge cost.

@@ -39,7 +39,11 @@ Rectangle {
 
   SequentialAnimation on opacity {
     loops: Animation.Infinite
-    running: bar.pulse
+    // The primitive owns the gate: SkeletonPulse durations are pace-scaled
+    // but never zeroed by the policy, so an ungated pulse keeps breathing
+    // with motion off. With pulse off the block simply holds
+    // restingOpacity, exactly as before.
+    running: bar.pulse && MotionPolicy.enabled
     SkeletonPulse {
       index: bar.pulseIndex
       offset: bar.pulseOffset

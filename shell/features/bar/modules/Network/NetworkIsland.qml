@@ -79,7 +79,7 @@ Item {
       opacity: 0.55
       SequentialAnimation on opacity {
         loops: Animation.Infinite
-        running: metricCell.loading
+        running: metricCell.loading && MotionPolicy.enabled
         SkeletonPulse { index: metricCell.skeletonIndex }
       }
     }
@@ -1156,7 +1156,7 @@ Item {
 
       Behavior on height {
         enabled: MotionPolicy.enabled
-        Glide { duration: Ui.resizeMs }
+        Glide { ms: Ui.resizeMs }
       }
 
         SectionLabel {
@@ -1210,7 +1210,7 @@ Item {
 
       Behavior on height {
         enabled: MotionPolicy.enabled
-        Glide { duration: Ui.resizeMs }
+        Glide { ms: Ui.resizeMs }
       }
 
       Item {
@@ -1505,7 +1505,7 @@ Item {
 
       Behavior on height {
         enabled: MotionPolicy.enabled
-        Glide { duration: Ui.resizeMs }
+        Glide { ms: Ui.resizeMs }
       }
 
       Column {
@@ -1536,7 +1536,7 @@ Item {
               // on syncAnimated below; this is only the window following.
               Behavior on height {
                 enabled: MotionPolicy.enabled
-                Glide { duration: Ui.resizeMs }
+                Glide { ms: Ui.resizeMs }
               }
               spacing: 2
               interactive: !root.otherSkeletonMode && otherList.contentHeight > otherList.height

@@ -26,6 +26,22 @@ import qs.common
 // states fade. `forceHover` pins the hovered look on without a cursor
 // (armed two-press confirms).
 //
+// Persistent toggle state follows Button's state model: fill/border
+// resolve !live > pressed > selected > hovered > base, with `selected`
+// explicitly live-gated, so a selected-but-off slot paints its base
+// under the disabled opacity and is never brightened by it. Selected
+// paints at the pressed/bright level (accent tint 0.15 fill; solid
+// accent border on a non-flat slot, hovered strength on a `borderKey`
+// slot, no border on a flat slot) and, like `bright`, tints a text
+// glyph accent without swapping the icon raster - `hoverColorKey` and
+// the `_hoverMix` crossfade stay hover-only, so a consumer that wants
+// the selected icon itself recoloured sets `colorKey` from its own
+// toggle state. `bright` is the legacy spelling of that same
+// persistent highlight (focus-mode and menu toggles): it paints
+// exactly as before, ungated by `live`, and binding both paints the
+// same level - there is no second tier. Prefer `selected` for new
+// toggles. Corners have one knob, `cornerRadius`.
+//
 // The native button owns the interaction: press and hover state, the enabled
 // gate, focus, and keyboard activation. This wrapper owns the shell's side of
 // it - the two content modes, the slot tokens, the hover/press fills, the
@@ -44,6 +60,9 @@ Item {
   property string glyph: ""
   property string glyphColorKey: "foreground_1"
   property bool bright: false
+  // Persistent toggle state (Button.selected parity), live-gated in every
+  // derivation below. See the header for how it relates to `bright`.
+  property bool selected: false
   // Faint neutral fill instead of transparent ground: reads as a button,
   // not a bare rectangle outline. Opt-in so dense chrome stays flat.
   property bool faint: false
@@ -83,13 +102,23 @@ Item {
   property string tipText: ""
   property string tipSide: "left"
   property Item tipHost: null
+  // Suppress the hint while a popup this button opened is expanded (the
+  // shared ToolTip contract); the owner binds its popup's open state.
+  property bool tipSuppressed: false
   // Force the hovered look without a cursor (two-press confirms show
   // their armed state this way). Never triggers the hover bubble.
   property bool forceHover: false
+  // Whether Tab traversal may land on this button. Panels own Tab for
+  // their own row traversal, so the default is off (Button parity): a
+  // click still focuses it and Space/Enter activate it. Opting in alone
+  // is a working opt-in - `tabStop` implies focusable below, exactly as
+  // DropdownButton's fixed version does.
+  property bool tabStop: false
   // Transport buttons in a player must not retain keyboard focus after a
   // click: Space belongs to the player, not to the button the pointer left
   // behind. NoFocus keeps a press from parking focus while leaving the
-  // button's mouse edge untouched.
+  // button's mouse edge untouched. The default stays true, matching
+  // Button, so click-focus behaviour is unchanged for existing consumers.
   property bool takesFocus: true
 
   readonly property bool iconMode: root.name !== ""
@@ -107,13 +136,10 @@ Item {
   // The ground. Declared here rather than read off the native control's
   // background so a consumer that assigns `color:` (the history rows do)
   // still replaces the shell's fill.
-  property color color: root.bright || root.pressed ? Ui.tint("accent", 0.15)
+  property color color: root.pressed ? Ui.tint("accent", 0.15)
+    : root.bright || (root.live && root.selected) ? Ui.tint("accent", 0.15)
     : root.hovered ? Ui.tint("foreground_1", 0.12)
     : root.faint ? Ui.tint("foreground_1", 0.07) : "transparent"
-  // A Rectangle's radius is the shell's own knob; on the wrapper it is just
-  // another property, still bound to the corner radius every consumer
-  // assigns, so both names keep working.
-  property real radius: root.cornerRadius
 
   readonly property bool pressed: btn.pressed && root.live
   readonly property bool hovered: (btn.hovered || root.forceHover) && root.live
@@ -128,7 +154,11 @@ Item {
 
   width: root.targetSize
   height: root.targetSize
-  opacity: root.enabled ? 1 : 0.4
+  // Soft-disabled fade (Button parity): derives from `live`, the soft
+  // `actionable` gate, not the hard `enabled` lock alone. A consumer that
+  // assigns `opacity:` itself (the Now Playing pads) replaces this
+  // binding wholesale and is unaffected.
+  opacity: root.live ? 1 : Ui.disabledOpacity
 
   // Press push (the Button lib contract): 0.97 while held, linear back.
   scale: root.pressed ? 0.97 : 1
@@ -166,11 +196,14 @@ Item {
     // items replace the style's, so no style padding may sit between them.
     padding: 0
     enabled: root.enabled
-    focusPolicy: root.takesFocus ? Qt.StrongFocus : Qt.NoFocus
-    // Panels own Tab for their own row traversal, so the button takes focus
-    // but is not a tab stop: a click still focuses it and Space/Enter
-    // activate it.
-    activeFocusOnTab: false
+    // `tabStop` implies focusable: a NoFocus control could never receive
+    // the Tab it opted into, so the opt-in would be a dead property
+    // (DropdownButton's fixed version).
+    focusPolicy: root.takesFocus || root.tabStop ? Qt.StrongFocus : Qt.NoFocus
+    // Panels own Tab for their own row traversal, so the button is not a
+    // tab stop by default: a click still focuses it and Space/Enter
+    // activate it. A standalone surface opts in with `tabStop`.
+    activeFocusOnTab: root.tabStop
     onClicked: if (root.live) root.clicked()
 
     background: Rectangle {
@@ -178,16 +211,21 @@ Item {
       // state; the border tightens with it. Both tween through the shared
       // anims below, like every other hoverable chrome in the shell.
       color: root.color
-      radius: root.radius
+      radius: root.cornerRadius
       border.width: root.borderKey !== "" ? 1 : (root.flat ? 0 : 1)
       // Focus is Qt's, the ring is the shell's: the accent border is the
       // ring this control has always worn, so a focused slot reads the
       // accent a press does, and a flat slot still shows focus in its fill.
+      // Selected rides the same tiers: hovered strength on a `borderKey`
+      // edge, solid accent on the non-flat edge, fill-only when flat
+      // (the `bright` flat precedent).
       border.color: root.borderKey !== ""
-        ? Ui.tint(root.borderKey, root.hovered ? 0.55 : 0.3)
+        ? Ui.tint(root.borderKey,
+            root.hovered || (root.live && root.selected) ? 0.55 : 0.3)
         : root.flat
           ? (root._focused ? Ui.tint("accent", 0.15) : "transparent")
-          : root.bright || root.pressed || root._focused ? Theme.color("accent")
+          : root.bright || root.pressed || root._focused
+            || (root.live && root.selected) ? Theme.color("accent")
           : root.hovered ? Ui.tint("foreground_1", 0.7)
           : Ui.tint("foreground_1", 0.4)
 
@@ -219,7 +257,8 @@ Item {
         anchors.centerIn: parent
         visible: !root.iconMode
         text: root.glyph
-        color: root.bright ? Theme.color("accent") : Theme.color(root.glyphColorKey)
+        color: root.bright || (root.live && root.selected)
+          ? Theme.color("accent") : Theme.color(root.glyphColorKey)
         font.pixelSize: root.iconSize > 0 ? root.iconSize : Ui.fontXs
         font.family: Ui.fontFamily
         textFormat: Text.PlainText
@@ -255,6 +294,7 @@ Item {
     text: root.tipText
     side: root.tipSide
     open: root.tipRequested
+    suppressed: root.tipSuppressed
     maxWidth: 240
   }
 }

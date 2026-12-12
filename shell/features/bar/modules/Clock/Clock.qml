@@ -293,7 +293,7 @@ BarModule {
       implicitWidth: width
       width: shown ? dayText.implicitWidth : 0
       height: dayText.height
-      Behavior on width { enabled: root.animOn; Glide { duration: Ui.fastMs } }
+      Behavior on width { enabled: root.animOn; Glide { ms: Ui.fastMs } }
       onShownChanged: if (shown && root.animOn) {
         daySlide.restart()
         dayFade.restart()
@@ -339,7 +339,7 @@ BarModule {
       implicitWidth: width
       width: shown ? ruleGap + rule.width + ruleGap : 0
       height: timeText.height
-      Behavior on width { enabled: root.animOn; Glide { duration: Ui.fastMs } }
+      Behavior on width { enabled: root.animOn; Glide { ms: Ui.fastMs } }
       onShownChanged: if (shown && root.animOn) ruleFade.restart()
 
       Rectangle {
@@ -375,7 +375,7 @@ BarModule {
         : root.faceIndex === 1 ? previewText.implicitWidth
         : yearText.implicitWidth
       height: timeText.height
-      Behavior on width { enabled: root.animOn; Glide { duration: Ui.fastMs } }
+      Behavior on width { enabled: root.animOn; Glide { ms: Ui.fastMs } }
 
       Title {
         id: timeText
@@ -427,7 +427,7 @@ BarModule {
       implicitWidth: width
       width: shown ? suffixText.implicitWidth : 0
       height: suffixText.height
-      Behavior on width { enabled: root.animOn; Glide { duration: Ui.fastMs } }
+      Behavior on width { enabled: root.animOn; Glide { ms: Ui.fastMs } }
       onShownChanged: if (shown && root.animOn) {
         suffixSlide.restart()
         suffixFade.restart()
@@ -488,7 +488,7 @@ BarModule {
 
   // A date already on the label needs no bubble, whether it got there from
   // the setting or from a scroll step.
-  barTipActive: root.hovered && root.tipWanted && !root.islandOpen
+  barTipActive: root.hovered && root.tipWanted
   barTipText: root.tipText
 
   Component {

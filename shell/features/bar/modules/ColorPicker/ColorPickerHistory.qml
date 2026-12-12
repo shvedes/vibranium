@@ -334,6 +334,9 @@ Item {
           // with it to keep the buttons square.
           width: root.rowHeight - 2
           height: root.rowHeight - 2
+          // Deferred: IconButton has no `selected` yet, and its toggle
+          // prop `bright` would also turn this non-flat button's border
+          // solid accent. The copied wash stays until that unit lands.
           color: row.copied ? Ui.tint("accent", 0.15)
             : copyBtn.pressed ? Ui.tint("accent", 0.2)
             : copyBtn.hovered ? Ui.tint("accent", 0.1) : "transparent"
@@ -354,6 +357,8 @@ Item {
           // with it to keep the buttons square.
           width: root.rowHeight - 2
           height: root.rowHeight - 2
+          // No toggle state here: the red hover/press wash is the
+          // destructive affordance, and IconButton has no hue-wash prop.
           color: deleteBtn.pressed ? Ui.tint("red", 0.28)
             : deleteBtn.hovered ? Ui.tint("red", 0.14) : "transparent"
           onClicked: {

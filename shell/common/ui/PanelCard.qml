@@ -559,8 +559,8 @@ Rectangle {
     interval: Ui.resizeMs + Ui.fastMs
     // Bounded fail-safe for a row set that never produces a fit at all - a
     // card with no exactListH source, where time is the only edge there is.
-    // The List.swapWatch pattern: the live fit edge is the normal release;
-    // this timer only caps the no-edge case. A fit in flight or already
+    // The live fit edge is the normal release; this timer only caps the
+    // no-edge case. A fit in flight or already
     // committed stands it down, so a slow first fit can no longer open the
     // gate before it lands.
     onTriggered: {
@@ -609,7 +609,7 @@ Rectangle {
     enabled: MotionPolicy.enabled
       && !root.sizeSnap
       && (root.shown || root.sizeMotionDuringGate)
-    Glide { duration: Ui.resizeMs }
+    Glide { ms: Ui.resizeMs }
   }
 
   // Height tweens too, but only over the RESTING term. A card whose row
@@ -633,7 +633,7 @@ Rectangle {
       && !root.sizeSnap
       && (root.shown || root.sizeMotionDuringGate)
       && root.listRegionH <= root.restingListH + 0.5
-    Glide { duration: Ui.resizeMs }
+    Glide { ms: Ui.resizeMs }
   }
 
   // The size tweens, per frame. Both stand down for the first layout after

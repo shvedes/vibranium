@@ -19,8 +19,8 @@
 //      recalcWidth() is called at turn 20 and its numbers are compared
 //      against TextMetrics read on that same turn.
 //   2. The tweens are sampled in flight. Glide is the number counterpart of
-//      the ColorAnim ui.qml samples, CapsChip carries its own two 150ms
-//      Behaviors, ProgressBar glides its fill, DropdownSlot glides its height
+//      the ColorAnim ui.qml samples, ProgressBar glides its fill,
+//      DropdownSlot glides its height
 //      and GridList sweeps its contentY. Each is sampled on five successive
 //      turns, and the sample list is reduced to the claim - it starts below
 //      the target, rises every turn, never passes the target, and lands on it
@@ -33,7 +33,9 @@
 //      DropdownButton.clicked(), ZebraRow.clicked(null)) because a real press
 //      needs a compositor; the hover and press tints those components key off
 //      containsMouse/containsPress are therefore out of reach and are
-//      recorded as skips in the driver rather than asserted.
+//      recorded as skips in the driver rather than asserted. ConfirmSlot's
+//      armed MouseArea is asserted by existence/enabled state here; the
+//      press itself is a compositor path, like the others above.
 //
 // What this environment cannot do, and says so rather than faking: there is
 // no compositor, so PanelWindow cannot be constructed at all; and
@@ -67,8 +69,6 @@ Item {
   // passes the target, and lands on it. The raw values are still reported, so
   // a reader can see the trace, but the assertions read the verdicts.
   property var glideV: []
-  property var capsScaleV: []
-  property var capsOpacityV: []
   property var barFillV: []
   property var slotShortHV: []
   property var slotShortOV: []
@@ -85,7 +85,6 @@ Item {
   // Counters, not booleans: "the handler fired" and "it fired twice" are
   // different bugs.
   property int confirmHits: 0
-  property int cancelHits: 0
   property int zebraClicks: 0
   property int dbtnClicks: 0
   property int dbtnOffClicks: 0
@@ -299,7 +298,9 @@ Item {
     Rectangle { width: 10; height: 10 }
   }
 
-  // ConfirmSlot: the staged hint -> armed swap, and both declared signals.
+  // ConfirmSlot: the staged hint -> armed swap, the confirmed signal,
+  // and the armed pointer surface. There is no cancelled signal to
+  // connect: cancel is the host's close edge, not a slot input.
   ConfirmSlot {
     id: confirm
     x: 0
@@ -307,7 +308,6 @@ Item {
     width: 200
     open: true
     onConfirmed: root.confirmHits++
-    onCancelled: root.cancelHits++
   }
   ConfirmSlot {
     id: confirmArmed
@@ -332,7 +332,7 @@ Item {
   BodyText { id: btEmpty; x: 540; y: 400; width: 90; text: "" }
   BodyText { id: btStack; x: 540; y: 440; width: 90; text: "alpha beta gamma delta epsilon zeta eta theta" }
 
-  // Card, Notice, Title, Divider, CapsChip, CheckBox, Toggle, ProgressBar
+  // Card, Notice, Title, Divider, CheckBox, Toggle, ProgressBar
   // and the two button/row primitives, in pairs wherever "state must not
   // leak between two instances" is a claim worth making.
   Card { id: card; x: 0; y: 700; width: 200; height: 120 }
@@ -347,8 +347,6 @@ Item {
   Title { id: title5; x: 420; y: 760; level: 5; text: "abc" }
   Title { id: title0; x: 420; y: 780; level: 0; text: "abc" }
   Title { id: titleBig; x: 420; y: 800; level: 99; text: "abc" }
-  CapsChip { id: capsOff; x: 420; y: 820 }
-  CapsChip { id: capsOn; x: 480; y: 820; active: true }
   CheckBox { id: boxOn; x: 0; y: 620; checked: true }
   CheckBox { id: boxOff; x: 30; y: 620 }
   Toggle { id: togOn; x: 60; y: 620; width: 32; height: 16; checked: true }
@@ -384,7 +382,7 @@ Item {
   ZebraRow { id: zebraSelOdd; x: 100; y: 460; width: 90; height: 20; rowIndex: 1; selected: true }
   ZebraRow { id: zebraSelEven; x: 200; y: 460; width: 90; height: 20; rowIndex: 2; selected: true }
   ZebraRow { id: zebraCursor; x: 300; y: 460; width: 90; height: 20; rowIndex: 0; hoverCursor: true; hoverable: true }
-  ZebraRow { id: zebraStill; x: 0; y: 500; width: 90; height: 20; interactive: false }
+  ZebraRow { id: zebraStill; x: 0; y: 500; width: 90; height: 20; rowIndex: 0; interactive: false }
 
   // PanelCard: parented into sized hosts so its own `width` binding is the
   // one under test - assigning width on the card would replace the binding.
@@ -731,9 +729,28 @@ Item {
   // A child found by a property it uniquely carries, so the assertions do not
   // depend on the order children happen to be declared in.
   function childWith(obj, prop) {
+    if (obj === null || obj === undefined) return null
     const kids = obj.children
+    if (kids === undefined) return null
     for (let i = 0; i < kids.length; i++) {
       if (kids[i][prop] !== undefined) return kids[i]
+    }
+    return null
+  }
+  // A descendant at any depth carrying `prop`, searched over `data` —
+  // every declared child object — not `children`, which holds only child
+  // Items. Pointer handlers are not Items: DropdownButton's HoverHandler
+  // is a direct declared child of the wrapper yet invisible to a
+  // children-only search, which is how the first migration of the dbtn
+  // helpers missed it and read cursorShape on null.
+  function deepWith(obj, prop) {
+    if (obj === null || obj === undefined) return null
+    const kids = obj.data !== undefined ? obj.data : obj.children
+    if (kids === undefined) return null
+    for (let i = 0; i < kids.length; i++) {
+      if (kids[i][prop] !== undefined) return kids[i]
+      const inner = deepWith(kids[i], prop)
+      if (inner !== null) return inner
     }
     return null
   }
@@ -743,6 +760,22 @@ Item {
   function firstRect(o) { return o.children[0] }
   function labelOf(o) { return childWith(o, "text") }
   function areaOf(o) { return childWith(o, "cursorShape") }
+  // DropdownButton hosts a native Ctl.Button now: the label is the Text in
+  // the button's contentItem, the chrome (fill/border/corners) its
+  // background Rectangle, and the pointer cursor the wrapper's
+  // HoverHandler. A direct-child search for `text` lands on the native
+  // button itself — it carries a text property of its own — so the label
+  // is reached through contentItem instead.
+  function nativeBtnOf(o) { return childWith(o, "contentItem") }
+  function chromeOf(o) {
+    const b = nativeBtnOf(o)
+    return b !== null ? b.background : null
+  }
+  function hoverOf(o) { return deepWith(o, "cursorShape") }
+  function dropLabelOf(o) {
+    const b = nativeBtnOf(o)
+    return b !== null ? childWith(b.contentItem, "text") : null
+  }
   function baseOf(ic) { return childWith(ic, "source") }
   function loaderOf(ic) {
     const kids = ic.children
@@ -959,8 +992,16 @@ Item {
     kv("confirm.contentHeight", slotHost(confirm).height)
     kv("confirm.gap", confirm.gap)
     kv("confirm.buttonHits", confirmHits)
-    kv("confirm.cancelHits", cancelHits)
     kv("confirm.armed.text0", textsIn(confirmArmed)[0].text)
+    // The armed rectangle's pointer target: present on both slots,
+    // enabled only at stage >= 2 (confirmArmed is born armed, confirm
+    // is at the hint stage here). Found by cursorShape, the property
+    // only the MouseArea carries in this subtree.
+    kv("confirm.pointer.armedExists", deepWith(confirmArmed, "cursorShape") !== null)
+    kv("confirm.pointer.armedEnabled",
+      deepWith(confirmArmed, "cursorShape") !== null ? deepWith(confirmArmed, "cursorShape").enabled : "none")
+    kv("confirm.pointer.disarmedEnabled",
+      deepWith(confirm, "cursorShape") !== null ? deepWith(confirm, "cursorShape").enabled : "none")
     kv("confirm.armed.isStage", confirmArmed.stage)
     kv("confirm.armed.format", textsIn(confirmArmed)[0].textFormat === Text.StyledText)
 
@@ -1120,23 +1161,6 @@ Item {
     kv("bar.trackColor", barHalf.color)
     kv("bar.glideMs", barHalf.glideMs)
 
-    // CapsChip: sized from its own label, and both resting states.
-    kv("caps.label.iw", labelOf(capsOff).implicitWidth)
-    kv("caps.width", capsOff.width)
-    kv("caps.widthExpected", labelOf(capsOff).implicitWidth + 24)
-    kv("caps.height", capsOff.height)
-    kv("caps.heightExpected", labelOf(capsOff).implicitHeight + 10)
-    kv("caps.radius", capsOff.radius)
-    kv("caps.border", capsOff.border.width)
-    kv("caps.label.text", labelOf(capsOff).text)
-    kv("caps.label.ls", labelOf(capsOff).font.letterSpacing)
-    kv("caps.label.bold", labelOf(capsOff).font.bold)
-    kv("caps.label.px", labelOf(capsOff).font.pixelSize)
-    kv("caps.off.restOpacity", capsOff.opacity)
-    kv("caps.off.restScale", capsOff.scale)
-    kv("caps.on.mirrors", capsOn.on === capsOn.active)
-    kv("caps.on.opacity", capsOn.opacity)
-    kv("caps.on.scale", capsOn.scale)
 
     // Vignette: the opacity is the level times the progress, the shape
     // scales with the progress, and a level of nothing draws nothing. The
@@ -1151,35 +1175,50 @@ Item {
     kv("vig.none.hidden", !vigNone.visible)
 
     // DropdownButton: the disabled state as a full visual state, the resting
-    // colors, and the click wiring. A real press needs a compositor, so
-    // containsMouse/containsPress stay false and the hover/press tints are
-    // out of reach - the click itself is driven at the signal level.
+    // colors, and the click wiring. A real press needs a compositor, so the
+    // native button's hovered/pressed stay false and the hover/press tints
+    // are out of reach - the click itself is driven at the signal level.
+    // The chrome and label live inside the hosted native button (chromeOf /
+    // dropLabelOf above); the corners are the compositor rounding token's,
+    // not a hardcoded square.
     kv("dbtn.height", dbtnOn.height)
     kv("dbtn.heightExpected", Ui.buttonHeight)
     kv("dbtn.radius", dbtnOn.radius)
-    kv("dbtn.border", dbtnOn.border.width)
+    kv("dbtn.radiusExpected", RoundingPolicy.radius)
+    // Every helper reach below is null-guarded: a missing node prints the
+    // "null" sentinel and fails only its own assertion, never the phase.
+    kv("dbtn.chromeRadius", chromeOf(dbtnOn) !== null ? chromeOf(dbtnOn).radius : "null")
+    kv("dbtn.border", chromeOf(dbtnOn) !== null ? chromeOf(dbtnOn).border.width : "null")
     kv("dbtn.opacity", dbtnOn.opacity)
     kv("dbtn.color.resting", dbtnOn.color)
-    kv("dbtn.borderAlpha.resting", alphaOf(dbtnOn.border.color))
+    kv("dbtn.borderAlpha.resting", chromeOf(dbtnOn) !== null ? alphaOf(chromeOf(dbtnOn).border.color) : "null")
     kv("dbtn.accent", dbtnOn.accent)
     kv("dbtn.accent.isRedToken", String(dbtnOn.accent) === Theme.color("red"))
     kv("dbtn.scale.resting", dbtnOn.scale)
-    kv("dbtn.label.visible", labelOf(dbtnOn).visible)
-    kv("dbtn.label.color", labelOf(dbtnOn).color)
-    kv("dbtn.label.bold", labelOf(dbtnOn).font.bold)
-    kv("dbtn.label.px", labelOf(dbtnOn).font.pixelSize)
-    kv("dbtn.bare.labelVisible", labelOf(dbtnBare).visible)
+    // Sizing: an empty label is padding only (Ui.l per side, Button's padH
+    // default); a label sizes the button wider than that.
+    kv("dbtn.implicitWidthEmpty", dbtnBare.implicitWidth)
+    kv("dbtn.implicitWidthPadded", 2 * Ui.l)
+    kv("dbtn.implicitWidthLabelled", dbtnOn.implicitWidth)
+    kv("dbtn.implicitWidthLabelledWider", dbtnOn.implicitWidth > dbtnBare.implicitWidth)
+    kv("dbtn.accessibleName", nativeBtnOf(dbtnOn) !== null ? nativeBtnOf(dbtnOn).Accessible.name : "null")
+    kv("dbtn.label.visible", dropLabelOf(dbtnOn) !== null ? dropLabelOf(dbtnOn).visible : "null")
+    kv("dbtn.label.color", dropLabelOf(dbtnOn) !== null ? dropLabelOf(dbtnOn).color : "null")
+    kv("dbtn.label.bold", dropLabelOf(dbtnOn) !== null ? dropLabelOf(dbtnOn).font.bold : "null")
+    kv("dbtn.label.px", dropLabelOf(dbtnOn) !== null ? dropLabelOf(dbtnOn).font.pixelSize : "null")
+    kv("dbtn.bare.labelVisible", dropLabelOf(dbtnBare) !== null ? dropLabelOf(dbtnBare).visible : "null")
     kv("dbtn.off.opacity", dbtnOff.opacity)
     kv("dbtn.off.opacityExpected", Ui.disabledOpacity)
     kv("dbtn.off.color", dbtnOff.color)
-    // The area stays enabled on a disabled button so hover still reaches it and
-    // the pointer can read as a refusal; presses are refused through the
-    // accepted buttons instead.
-    kv("dbtn.off.areaEnabled", areaOf(dbtnOff).enabled)
-    kv("dbtn.on.areaEnabled", areaOf(dbtnOn).enabled)
-    kv("dbtn.off.areaButtons", areaOf(dbtnOff).acceptedButtons)
-    kv("dbtn.off.cursorForbidden", areaOf(dbtnOff).cursorShape === Qt.ForbiddenCursor)
-    kv("dbtn.on.cursorPointing", areaOf(dbtnOn).cursorShape === Qt.PointingHandCursor)
+    // The gate is the native button's enabled state (bound to the wrapper's,
+    // and re-checked in its onClicked): a disabled button's native control
+    // refuses the press outright. The HoverHandler is always declared, so
+    // its cursorShape binding still reads as a refusal on a disabled
+    // button and as clickable on a live one.
+    kv("dbtn.off.nativeEnabled", nativeBtnOf(dbtnOff) !== null ? nativeBtnOf(dbtnOff).enabled : "null")
+    kv("dbtn.on.nativeEnabled", nativeBtnOf(dbtnOn) !== null ? nativeBtnOf(dbtnOn).enabled : "null")
+    kv("dbtn.off.cursorForbidden", hoverOf(dbtnOff) !== null ? hoverOf(dbtnOff).cursorShape === Qt.ForbiddenCursor : "null")
+    kv("dbtn.on.cursorPointing", hoverOf(dbtnOn) !== null ? hoverOf(dbtnOn).cursorShape === Qt.PointingHandCursor : "null")
     kv("dbtn.clicks", dbtnClicks)
 
     // Card: the padded content host and the click-capture net under it.
@@ -1668,13 +1707,16 @@ Item {
     // the handler chain and the signal, not hit testing.
     confirm.confirmed()
     kv("confirm.confirmed.afterEmit", confirmHits)
-    kv("confirm.cancelled.afterEmit", cancelHits)
     dbtnOn.clicked()
     kv("dbtn.clicks.afterEmit", dbtnClicks)
     dbtnOff.clicked()
     kv("dbtn.offClicks.afterEmit", dbtnOffClicks)
-    kv("dbtn.offSignalIsUngated", dbtnOffClicks === 1)
-    kv("dbtn.enabledGateIsAcceptedButtons", areaOf(dbtnOff).acceptedButtons === Qt.NoButton)
+    // The wrapper signal's own emission is not the gate — the native
+    // button's enabled state is (asserted in the report section above, and
+    // re-read here after the drives so a drive cannot have flipped it).
+    kv("dbtn.enabledGateIsNativeEnabled",
+      nativeBtnOf(dbtnOff) !== null && nativeBtnOf(dbtnOn) !== null
+      && nativeBtnOf(dbtnOff).enabled === false && nativeBtnOf(dbtnOn).enabled === true)
     zebra0.clicked(null)
     kv("zebra.clicks.afterEmit", zebraClicks)
 
@@ -1752,7 +1794,6 @@ Item {
 
     // Start everything that is sampled in flight.
     glide.restart()
-    capsOff.active = true
     barEmpty.value = 100
     sweepGrid.sweepToEnd(true)
     kv("sweep.flagSetAtCall", sweepGrid.sweeping)
@@ -1794,8 +1835,6 @@ Item {
 
   function turn2() {
     sample(glideV, glideTarget.v)
-    sample(capsScaleV, capsOff.scale)
-    sample(capsOpacityV, capsOff.opacity)
     sample(barFillV, barEmpty.children[0].width)
     sample(sweepYV, sweepGrid.contentY)
     sample(gateHV, cardGate.height)
@@ -1806,10 +1845,6 @@ Item {
     kv("glide.v.s1", glideTarget.v)
     kv("glide.midFlight", between(glideTarget.v, 0, 100))
     kv("glide.neverOvershoots", glideTarget.v <= 100)
-    kv("caps.scale.s1", capsOff.scale)
-    kv("caps.opacity.s1", capsOff.opacity)
-    kv("caps.scale.midFlight", between(capsOff.scale, 0.9, 1))
-    kv("caps.neverOvershoots", capsOff.scale <= 1)
     kv("bar.fill.s1", barEmpty.children[0].width)
     kv("bar.fill.midFlight", between(barEmpty.children[0].width, 0, 100))
     kv("bar.fill.neverOvershoots", barEmpty.children[0].width <= 100)
@@ -1831,8 +1866,6 @@ Item {
 
   function turn3() {
     sample(glideV, glideTarget.v)
-    sample(capsScaleV, capsOff.scale)
-    sample(capsOpacityV, capsOff.opacity)
     sample(barFillV, barEmpty.children[0].width)
     sample(sweepYV, sweepGrid.contentY)
     sample(gateHV, cardGate.height)
@@ -1842,8 +1875,6 @@ Item {
     sample(slotTallOV, slotTall.opacity)
     kv("glide.v.s2", glideTarget.v)
     kv("glide.increased", glideTarget.v > 0)
-    kv("caps.scale.s2", capsOff.scale)
-    kv("caps.opacity.s2", capsOff.opacity)
     kv("bar.fill.s2", barEmpty.children[0].width)
     kv("sweep.contentY.s2", sweepGrid.contentY)
     kv("sweep.moving", sweepGrid.contentY > 0)
@@ -1859,8 +1890,6 @@ Item {
 
   function turn4() {
     sample(glideV, glideTarget.v)
-    sample(capsScaleV, capsOff.scale)
-    sample(capsOpacityV, capsOff.opacity)
     sample(barFillV, barEmpty.children[0].width)
     sample(sweepYV, sweepGrid.contentY)
     sample(gateHV, cardGate.height)
@@ -1869,8 +1898,6 @@ Item {
     sample(slotTallHV, slotTall.height)
     sample(slotTallOV, slotTall.opacity)
     kv("glide.v.s3", glideTarget.v)
-    kv("caps.scale.s3", capsOff.scale)
-    kv("caps.opacity.s3", capsOff.opacity)
     kv("bar.fill.s3", barEmpty.children[0].width)
     kv("sweep.contentY.s3", sweepGrid.contentY)
     kv("slotShort.height.s3", slotShort.height)
@@ -1881,8 +1908,6 @@ Item {
 
   function turn5() {
     sample(glideV, glideTarget.v)
-    sample(capsScaleV, capsOff.scale)
-    sample(capsOpacityV, capsOff.opacity)
     sample(barFillV, barEmpty.children[0].width)
     sample(sweepYV, sweepGrid.contentY)
     sample(gateHV, cardGate.height)
@@ -1891,8 +1916,6 @@ Item {
     sample(slotTallHV, slotTall.height)
     sample(slotTallOV, slotTall.opacity)
     kv("glide.v.s4", glideTarget.v)
-    kv("caps.scale.s4", capsOff.scale)
-    kv("caps.opacity.s4", capsOff.opacity)
     kv("bar.fill.s4", barEmpty.children[0].width)
     kv("sweep.contentY.s4", sweepGrid.contentY)
     kv("slotShort.height.s4", slotShort.height)
@@ -1901,8 +1924,6 @@ Item {
 
   function turn6() {
     sample(glideV, glideTarget.v)
-    sample(capsScaleV, capsOff.scale)
-    sample(capsOpacityV, capsOff.opacity)
     sample(barFillV, barEmpty.children[0].width)
     sample(sweepYV, sweepGrid.contentY)
     sample(gateHV, cardGate.height)
@@ -1911,7 +1932,6 @@ Item {
     sample(slotTallHV, slotTall.height)
     sample(slotTallOV, slotTall.opacity)
     kv("glide.v.s5", glideTarget.v)
-    kv("caps.scale.s5", capsOff.scale)
     kv("bar.fill.s5", barEmpty.children[0].width)
     kv("sweep.contentY.s5", sweepGrid.contentY)
     kv("slotShort.height.s5", slotShort.height)
@@ -1940,7 +1960,6 @@ Item {
     kv("slotShort.closeFinished", closeFinishedShort)
     kv("slotTall.closeFinished", closeFinishedTall)
     kv("confirm.stageText.staysArmed", textsIn(confirm)[0].text)
-    kv("confirm.cancelHits.staysZero", cancelHits)
   }
 
   // ---- later turns: the settled values -------------------------------
@@ -1950,13 +1969,6 @@ Item {
     kv("trace.glide.rising", rising(glideV))
     kv("trace.glide.neverOvershot", allBelow(glideV, 100))
     kv("trace.glide.firstInFlight", firstMovedBetween(glideV, 0, 100))
-    kv("trace.capsScale.samples", sampleCount(capsScaleV))
-    kv("trace.capsScale.rising", rising(capsScaleV))
-    kv("trace.capsScale.neverOvershot", allBelow(capsScaleV, 1))
-    kv("trace.capsScale.firstInFlight", firstMovedBetween(capsScaleV, 0.9, 1))
-    kv("trace.capsOpacity.samples", sampleCount(capsOpacityV))
-    kv("trace.capsOpacity.rising", rising(capsOpacityV))
-    kv("trace.capsOpacity.firstInFlight", firstMovedBetween(capsOpacityV, 0, 1))
     kv("trace.barFill.samples", sampleCount(barFillV))
     kv("trace.barFill.rising", rising(barFillV))
     kv("trace.barFill.neverOvershot", allBelow(barFillV, 100))
@@ -1982,13 +1994,10 @@ Item {
     kv("trace.gateH.neverOvershot", allBelow(gateHV, gateStartH))
     kv("trace.gateH.raw", gateHV.join(" "))
     kv("trace.glide.raw", glideV.join(" "))
-    kv("trace.capsScale.raw", capsScaleV.join(" "))
     kv("trace.barFill.raw", barFillV.join(" "))
     kv("trace.sweepY.raw", sweepYV.join(" "))
     kv("trace.slotShortH.raw", slotShortHV.join(" "))
     kv("trace.slotTallH.raw", slotTallHV.join(" "))
-    kv("caps.scale.s7", capsOff.scale)
-    kv("caps.opacity.s7", capsOff.opacity)
     kv("bar.fill.s7", barEmpty.children[0].width)
     kv("sweep.contentY.s7", sweepGrid.contentY)
     kv("slotTall.height.s7", slotTall.height)
@@ -2153,8 +2162,6 @@ Item {
     kv("pc.gate.shown", cardPlain.shown)
     kv("glide.target.released", glide.target === null)
     kv("glide.v.final", glideTarget.v)
-    kv("caps.scale.final", capsOff.scale)
-    kv("caps.opacity.final", capsOff.opacity)
     kv("bar.fill.final", barEmpty.children[0].width)
     kv("bar.fill.matchesTarget", feq(barEmpty.children[0].width, barEmpty.width * barEmpty.ratio))
     kv("bar.otherUnaffected", barHalf.children[0].width)
@@ -2186,7 +2193,6 @@ Item {
     kv("focus.probe.afterField", JSON.stringify(focusField.probe()))
     kv("focus.probe.mode", focusField.probe().mode)
     kv("confirm.confirmedHits", confirmHits)
-    kv("confirm.cancelledHits", cancelHits)
     kv("zebra.clicks.final", zebraClicks)
   }
 

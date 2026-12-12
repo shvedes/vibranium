@@ -777,6 +777,11 @@ Item {
           Repeater {
             model: Color.FORMATS
 
+            // Local on purpose, not the shared Chip: the active format is
+            // a solid accent segment with knockout text, where
+            // Chip.selected is only a 0.12 accent tint with an accent
+            // label - the fill level is the selection signal at this
+            // 18px size, and the tint would not carry it.
             Rectangle {
               id: chip
 

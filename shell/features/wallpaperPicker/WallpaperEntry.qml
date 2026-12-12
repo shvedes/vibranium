@@ -59,7 +59,7 @@ Rectangle {
   // the shell, off with the global switch.
   Behavior on opacity {
     enabled: MotionPolicy.enabled
-    Glide { duration: Ui.fastMs }
+    Glide { ms: Ui.fastMs }
   }
 
   readonly property string path: tile.file !== ""
@@ -114,7 +114,7 @@ Rectangle {
       opacity: status === Image.Ready ? 1 : 0
       Behavior on opacity {
         enabled: MotionPolicy.enabled
-        Glide { duration: Ui.normalMs }
+        Glide { ms: Ui.normalMs }
       }
     }
 
@@ -143,7 +143,7 @@ Rectangle {
       // rather than as a flash the moment the index changes.
       Behavior on opacity {
         enabled: MotionPolicy.enabled
-        Glide { duration: Ui.slowMs }
+        Glide { ms: Ui.slowMs }
       }
     }
 
@@ -165,7 +165,7 @@ Rectangle {
 
       Behavior on opacity {
         enabled: MotionPolicy.enabled
-        Glide { duration: Ui.fastMs }
+        Glide { ms: Ui.fastMs }
       }
     }
 
@@ -210,7 +210,7 @@ Rectangle {
 
       Behavior on height {
         enabled: MotionPolicy.enabled
-        Glide { duration: Ui.normalMs }
+        Glide { ms: Ui.normalMs }
       }
 
       Icon {
@@ -222,7 +222,7 @@ Rectangle {
 
         Behavior on opacity {
           enabled: MotionPolicy.enabled
-          Glide { duration: Ui.fastMs }
+          Glide { ms: Ui.fastMs }
         }
       }
     }

@@ -21,7 +21,6 @@ BarModule {
   implicitWidth: BarControl.iconSlot
   fillButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
   barTipText: "Downloader"
-  barTipActive: root.hovered && !root.islandOpen
 
   property bool downloading: false
   property string lastError: ""

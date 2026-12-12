@@ -30,6 +30,18 @@ import qs.common
 //     thickness: 3
 //   }
 //
+// `insetNeeded` (thickness + margin) is the right-edge strip rows reserve
+// so their content ends before the thumb: bind a row's right inset to it
+// instead of copying the bar's width. It covers that strip ONLY - the
+// top/bottom margins in the example stay consumer anchoring, because they
+// follow the list/header insets (8px at Bluetooth/Volume, the header row
+// at SystemUpdates/Downloader), not the bar. `margin` defaults to 8, the
+// Ui.s top/bottom convention, so an unset insetNeeded is a conservative
+// 11px at the default thickness; a surface whose gutter is already
+// measured (SystemUpdates/Downloader reserve 6px: a 1px right anchor
+// plus 2px of breathing room past a 3px thumb) sets margin to match -
+// 3 there - so insetNeeded reproduces its existing gutter instead of
+// widening it by five pixels.
 // The native ScrollBar owns the interaction: hit testing, press and hover
 // state, press-to-snap, the drag mapping, and the range arithmetic that
 // decides how long the thumb is and where it may travel. This wrapper owns
@@ -43,7 +55,21 @@ Item {
   // The drag target as var: consumers are either the shared List (which
   // routes contentY through seatTo) or a plain Flickable (raw write).
   readonly property var target: root.flickable
+  // Which writer takes a drag result. "auto" (default) is the detection
+  // _writePosition has always done: seatTo when the target offers it, the
+  // raw contentY write otherwise. "seat" states that preference
+  // explicitly (with the same raw fallback where no seatTo exists);
+  // "raw" forces the raw write and bypasses the seat's clamp/epoch - an
+  // explicit opt-in, never the default. No consumer sets this yet; it
+  // exists so a caller whose target kind is known need not rely on
+  // duck-typing. An unknown value falls back to the "auto" detection.
+  property string targetKind: "auto"
   property int thickness: 3
+  // Clearance beyond the thumb included in insetNeeded (see the header):
+  // a reservation token rows read, not an anchor - this item's position
+  // still comes entirely from the consumer's anchors.
+  property real margin: 8
+  readonly property real insetNeeded: thickness + margin
   property int minThumb: 24
   property int radius: RoundingPolicy.radius
   property bool autoHide: true
@@ -160,8 +186,10 @@ Item {
     }
     // `via` names which writer took the drag result, because a list with
     // seatTo clamps it and a plain Flickable does not, and the two land on
-    // different positions from the same thumb.
-    if (typeof f.seatTo === "function") {
+    // different positions from the same thumb. targetKind "raw" skips
+    // the seat even where one exists; "seat"/"auto" (and unknown values)
+    // prefer it where offered, with the raw write as the fallback.
+    if (root.targetKind !== "raw" && typeof f.seatTo === "function") {
       f.seatTo(y, false, "scrollbar")
     } else {
       f.contentY = y

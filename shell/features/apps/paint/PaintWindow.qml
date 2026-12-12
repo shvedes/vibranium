@@ -1016,6 +1016,7 @@ QtObject {
             objectName: "paintMenuButton"
             name: "list"
             tipText: "Menu"
+            tipSuppressed: root.menuOpen
             tipSide: "bottom"
             slotSize: 30
             iconSize: 16
@@ -1542,50 +1543,30 @@ QtObject {
     HoverHandler { id: tileHover }
   }
 
-  component ToolSlot: Item {
+  // The shared button at the rail's rectangle: explicit width/height
+  // replace IconButton's square targetSize binding, `flat` keeps the
+  // idle slot borderless, and `selected` (mirrored from `active`, the
+  // delegate's spelling) owns the toggle fill. The accent glyph is the
+  // consumer-side `colorKey`, since selected does not recolor the icon
+  // raster. takesFocus preserves the old MouseArea slot's contract: a
+  // press never moves keyboard focus off the drawing surface, where the
+  // tool shortcuts live.
+  component ToolSlot: IconButton {
     id: slot
 
     required property var meta
     property bool active: false
 
-    signal clicked()
-
     width: 40
     height: 38
-
-    Rectangle {
-      anchors.fill: parent
-      radius: RoundingPolicy.radius
-      color: slot.active ? Ui.tint("accent", 0.16)
-        : (slotMouse.containsMouse ? Ui.tint("foreground_1", 0.08) : "transparent")
-      border.width: 1
-      border.color: slot.active ? Ui.tint("accent", 0.45) : "transparent"
-
-      Behavior on color { ColorAnim {} }
-      Behavior on border.color { ColorAnim {} }
-    }
-
-    Icon {
-      anchors.centerIn: parent
-      name: slot.meta.icon
-      size: 18
-      colorKey: slot.active ? "accent" : "foreground_0"
-    }
-
-    MouseArea {
-      id: slotMouse
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: slot.clicked()
-    }
-
-    ToolTip {
-      anchorItem: slot
-      text: slot.meta.label + " (" + slot.meta.key + ")"
-      open: slotMouse.containsMouse
-      side: "right"
-      maxWidth: 200
-    }
+    name: slot.meta.icon
+    iconSize: 18
+    colorKey: slot.active ? "accent" : "foreground_0"
+    selected: slot.active
+    flat: true
+    takesFocus: false
+    tipText: slot.meta.label + " (" + slot.meta.key + ")"
+    tipSide: "right"
+    Accessible.name: slot.meta.label
   }
 }

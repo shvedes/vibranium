@@ -179,8 +179,8 @@ group('staged copy and public-text bridge', () => {
 
 group('selection verifies the displayed row', () => {
   contains('the panel seat is verified by id', PANEL, 'row.id !== entry.id')
-  contains('a pending renderer is busy', PANEL, 'list._inSwap === true')
-  contains('another row’s confirm is closed', PANEL, 'confirmStage.key !== index')
+  contains('a pending renderer is busy', PANEL, 'list.inSwap === true')
+  contains('another row’s confirm is closed', PANEL, 'confirmStage.key !== String(row.id)')
   contains('the seat uses the click cause', PANEL, 'list.seat(index, "click")')
   notContains('seatTo is not used for row indexes', PANEL, 'list.seatTo(index')
 })

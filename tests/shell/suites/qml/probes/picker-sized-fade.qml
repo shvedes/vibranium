@@ -71,7 +71,7 @@ Item {
   readonly property bool srcOneRootFade: root.fadeBindingCount === 1
     && root.rootOpacityBehaviorCount === 1
     && root.childPresenceBehaviorCount === 0
-    && root.slice("opacity: panel._fade ? 1 : 0", 160).indexOf("Glide { duration: Ui.fastMs }") >= 0
+    && root.slice("opacity: panel._fade ? 1 : 0", 160).indexOf("Glide { ms: Ui.fastMs }") >= 0
     && root.src.indexOf("opacity: panel._fade ? 1 : 0") < root.src.indexOf("id: stage")
   readonly property bool srcGeomGateKept: root.countOf(root.src, "enabled: MotionPolicy.enabled && panel._settled") >= 10
   readonly property bool srcContentChainKept: root.src.indexOf("contentBottom: footer.y - caption.implicitHeight - Ui.m * 2") >= 0

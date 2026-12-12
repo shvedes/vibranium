@@ -54,10 +54,13 @@ Item {
   property int idleElide: Text.ElideRight
 
   // Title nudges a vertically-centred label down by ~8% of its pixel size to
-  // sit on cap height. That is right for a chip, but the rows that hand-rolled
-  // this marquee centred their Text geometrically; they opt out here so their
-  // paint position does not move by a pixel when they adopt this component.
-  property bool opticalCenter: true
+  // sit on cap height. That is right for a chip, whose neighbours are icons
+  // with truly centred canvases - the mixer and audioSettings chips opt in
+  // with opticalCenter: true. The rows that hand-rolled this marquee centred
+  // their Text geometrically, so the default is false (geometric centring)
+  // and their paint position does not move by a pixel when they adopt this
+  // component. Every instantiation sets this explicitly now.
+  property bool opticalCenter: false
 
   // Timing. The head beat is a local reading pause; the end beat is the
   // shell-wide value. A row that starts moving immediately sets the first to
@@ -84,6 +87,25 @@ Item {
 
   readonly property real overflow: Math.max(0, label.implicitWidth - root.width)
   property real _offset: 0
+  // Coalescing snapshot for reset(): onTextChanged and onOverflowChanged
+  // both fire for one content change, and the second reset would stop
+  // and restart the leg the first just started. reset() records the
+  // (text, overflow, scrolling) it last acted on; a repeat call with the
+  // identical snapshot is a no-op. The snapshot must include text: a new
+  // string whose width happens to leave overflow unchanged (same pixel
+  // width, or text and width changing together) still has to go back to
+  // the head, and that change arrives only on the text edge - overflow
+  // alone cannot be the single reset edge. It must include scrolling:
+  // a gate edge is a genuine reset even when the content has not moved.
+  // `_resetSeen` distinguishes "never reset" from a first snapshot that
+  // happens to read empty/zero/false. A text edge that fires before the
+  // overflow binding has caught up records the stale overflow, so the
+  // overflow edge that follows still differs and resets again with the
+  // settled destination - coalesced only once both edges agree.
+  property bool _resetSeen: false
+  property string _resetText: ""
+  property real _resetOverflow: 0
+  property bool _resetScrolling: false
   readonly property bool scrollable: root.scrolling
     && Marquee.scrollable(overflow)
   readonly property int legMs: Marquee.legMs(overflow)
@@ -104,6 +126,13 @@ Item {
   // change - a new width, a new string - comes through here, and so does a
   // gate opening on a label that is already home.
   function reset() {
+    if (root._resetSeen && root._resetText === root.text
+        && root._resetOverflow === root.overflow
+        && root._resetScrolling === root.scrolling) return
+    root._resetSeen = true
+    root._resetText = root.text
+    root._resetOverflow = root.overflow
+    root._resetScrolling = root.scrolling
     returnLeg.stop()
     leg.stop()
     root._offset = 0
@@ -122,6 +151,12 @@ Item {
       root.reset()
       return
     }
+    // This path changes the leg's state without going through reset()
+    // (the return leg below owns the glide home), so the reset snapshot
+    // is stale from here: invalidate it or a gate reopening after the
+    // handback would compare equal to the pre-close snapshot and its
+    // reset would be suppressed, leaving the leg stopped at the head.
+    root._resetSeen = false
     leg.stop()
     returnLeg.from = from
     returnLeg.duration = Marquee.returnMs(-from)

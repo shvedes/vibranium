@@ -25,7 +25,7 @@ section('ToolTipHost: one deferred placement, captured winner')
 group('every deferred place goes through one coalescer', () => {
   eq('one coalescer declaration', (TIP.match(/property bool _placeQueued/g) || []).length, 1)
   eq('one requestPlace funnel', (TIP.match(/function requestPlace\(/g) || []).length, 1)
-  eq('all four deferred sites use it', (TIP.match(/root\.requestPlace\(\)/g) || []).length, 4)
+  eq('all five deferred sites use it', (TIP.match(/root\.requestPlace\(\)/g) || []).length, 5)
   notContains('no bare deferred place remains', TIP, 'Qt.callLater(root.place)')
 })
 

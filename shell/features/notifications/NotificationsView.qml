@@ -160,7 +160,7 @@ LayerSurface {
     enabled: win._dockSettled && !Notifications.snapReflow
       && Notifications.animationsEnabled
     Glide {
-      duration: Notifications.motionMs
+      ms: Notifications.motionMs
       easing.type: Notifications.motionEasing
     }
   }
@@ -168,7 +168,7 @@ LayerSurface {
     enabled: win._dockSettled && !Notifications.snapReflow
       && Notifications.animationsEnabled
     Glide {
-      duration: Notifications.motionMs
+      ms: Notifications.motionMs
       easing.type: Notifications.motionEasing
     }
   }
@@ -236,6 +236,43 @@ LayerSurface {
     }
     // The cards' box, not the window's: this is what the input region follows.
     height: Notifications.pileHeight()
+
+    // Dock-driven geometry edges for the snap-reflow release (see
+    // Notifications._checkSnapSettled): the box landing on its target
+    // height, or moving with a docked inset, is one of the moments the
+    // settled predicate is re-asked. Inert while no snap is armed.
+    onHeightChanged: Notifications._checkSnapSettled()
+    onYChanged: Notifications._checkSnapSettled()
+
+    // The snap-reflow settled predicate, asked by Notifications on every
+    // dock-driven geometry edge: has every value the suppression froze
+    // reached the target its binding names? The animated insets against
+    // their settled targets and this box against pileHeight(), within
+    // half a pixel. The card side of the agreement is the singleton's:
+    // pileHeight() is built from the published cardHeights, and each
+    // card's y writes yOf(entry) directly while suppressed, so box and
+    // insets landing on their targets with every cardHeight published
+    // (the singleton's half) is the whole agreement. While snapReflow
+    // holds the Behaviors are off, so these writes are direct and
+    // agreement means the flush has landed. On the pile itself so the
+    // box reads as its own height, not through the window's pile array.
+    function _snapGeometrySettled(): bool {
+      if (Math.abs(win._topInset - win.topInset) >= 0.5) return false
+      if (Math.abs(win._bottomInset - win.bottomInset) >= 0.5) return false
+      if (Math.abs(height - Notifications.pileHeight()) >= 0.5) return false
+      return true
+    }
+
+    // Register this box as the live-geometry owner for the snap-reflow
+    // release, and re-ask at once: a dock change armed before this view
+    // existed has no other edge until the next card write-back.
+    Component.onCompleted: {
+      Notifications._snapView = pile
+      Notifications._checkSnapSettled()
+    }
+    Component.onDestruction: {
+      if (Notifications._snapView === pile) Notifications._snapView = null
+    }
     // The pile docks straight to the chosen side. No animation on a switch:
     // an entrance or exit already owns each card's motion, and moving the
     // whole pile at the same time fights one that is in flight. Snapping also

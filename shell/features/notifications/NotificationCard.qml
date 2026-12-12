@@ -459,6 +459,12 @@ Rectangle {
     if (root.entry) Notifications.noteCardHeight(root.entry, root.height)
   }
 
+  // A card's y landing on its dock-flipped slot is one of the edges the
+  // snap-reflow release reads (see Notifications._checkSnapSettled);
+  // inert while no snap is armed. The height landing above re-asks
+  // through noteCardHeight.
+  onYChanged: Notifications._checkSnapSettled()
+
 
   // Fade with the slide: up on admission, down on release. The controller
   // keeps a released entry in the pile until this has landed, so the slide has

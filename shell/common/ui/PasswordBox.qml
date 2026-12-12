@@ -7,7 +7,6 @@ import QtQuick
 // back to the wrapper instead of to the Qt control.
 import QtQuick.Controls as Ctl
 import qs.common
-import "../motion/CapsJitter.js" as CapsJitter
 
 // Shared authentication field backing the lockscreen and the polkit dialog.
 // A flat 320x44 box whose border tells the state story (accent focused,
@@ -34,46 +33,6 @@ Rectangle {
   // echo glyph jumps on its own random rhythm, so the field is the indicator
   // and no chip has to sit above it.
   property bool capsActive: false
-
-  // Per-glyph jump state for capsActive. A tick is a new random pose; glyph
-  // i's pose is derived from the tick and its index, so a tick moves every
-  // glyph without touching the model and delegates never rebuild.
-  property int capsTick: 0
-
-  // This box is CapsJitter's reference field (44px box, 24px echo), so its
-  // share of the reference pose is exactly 1.
-  readonly property real _capsScale: 1
-
-  function jitterX(i) {
-    if (!MotionPolicy.enabled || !root.capsActive) return 0
-    return CapsJitter.offsetX(i, root.capsTick, root._capsScale)
-  }
-
-  function jitterY(i) {
-    if (!MotionPolicy.enabled || !root.capsActive) return 0
-    return CapsJitter.offsetY(i, root.capsTick, root._capsScale)
-  }
-
-  // Irregular cadence: a steady metronome reads as a wobble, while the point
-  // is a scramble that changes its own rhythm. The effect exists only while
-  // the global animation switch is on: with animations off the field stays
-  // still rather than jumping in one frame.
-  Timer {
-    id: capsJitter
-
-    repeat: true
-    running: MotionPolicy.enabled && root.capsActive && root.animated
-      && passwordInput.text.length > 0
-    interval: 110
-    onTriggered: {
-      root.capsTick += 1
-      interval = CapsJitter.nextInterval(root._capsScale)
-    }
-  }
-
-  // probe hook: capsTimer -> read by textinput.qml for
-  // tick sampling; inert in production
-  readonly property alias capsTimer: capsJitter
 
   // Silences border fades and the shake for minimal setups.
   property bool animated: true
@@ -129,6 +88,20 @@ Rectangle {
   }
 
   property alias text: passwordInput.text
+  // The same guarded bridge as InputField.value. The default binding makes
+  // `value` follow `text` on every internal edit, so an unbound reader can
+  // never see a stale secret; an owner binding (`value: source`, the
+  // lockscreen's mirrored password) replaces that default outright and
+  // stays alive for later source writes, however the text got there. The
+  // guarded push below is the only path that writes the control from
+  // `value`; it is a programmatic assignment, so it never fires edited(),
+  // and the equality guard keeps a same-value push from touching the
+  // control at all.
+  property string value: passwordInput.text
+  onValueChanged: {
+    if (root.input.text === value) return
+    root.input.text = value
+  }
   readonly property alias input: passwordInput
   readonly property bool focused: passwordInput.activeFocus
 
@@ -144,10 +117,13 @@ Rectangle {
   signal cancelled()
   // CapsLock pressed; consumers without a caps indicator ignore it.
   signal capsToggled()
-  // Left/Right arrows, forwarded only when the consumer opted in via
-  // arrowNavigation; otherwise the caret-swallow switch eats them (spec 19).
-  property bool arrowNavigation: false
-  signal navigate(int dir)
+  // Deferred-submission guard, in the shape of RequestGate's handles: a
+  // plain JS token the pending callLater closure keeps alive after this
+  // box is gone. Enter bumps the generation and captures it; destruction
+  // bumps it again, so a callback that outlives its box is a no-op that
+  // never touches the destroyed object - it reads only the token.
+  property var _submitGuard: ({ generation: 0 })
+  Component.onDestruction: _submitGuard.generation += 1
 
   function clear() {
     passwordInput.text = ""
@@ -193,7 +169,7 @@ Rectangle {
     enabled: root.animated && MotionPolicy.enabled
     ColorAnim {
       id: borderFadeColorAnim
-      duration: MotionPolicy.duration(root.feedbackMs)
+      ms: root.feedbackMs
     }
   }
 
@@ -303,26 +279,29 @@ Rectangle {
       root.edited(text)
     }
 
-    onAccepted: root.submitted(text)
+    // Submitted is emitted OUTSIDE the key event that produced it, like
+    // InputField.accepted: consumers routinely commit by tearing this box
+    // down (busy, a reset wipe, a closing dialog), and closing it during
+    // delivery makes Qt re-fire the same Return on whatever takes focus
+    // next. The text is captured first because that teardown may clear
+    // the field before the deferred turn runs; the guard generation is
+    // checked before anything touches this box again.
+    onAccepted: {
+      const submittedText = passwordInput.text
+      const guard = root._submitGuard
+      const generation = ++guard.generation
+      Qt.callLater(() => {
+        if (guard.generation !== generation) return
+        root.submitted(submittedText)
+      })
+    }
 
     Keys.onPressed: event => {
       root.keyPressed(event)
       if (event.accepted) return
       // No caret exists here (cursorDelegate is empty), so caret-motion
       // keys would only move the invisible insertion point and corrupt
-      // later typing. Swallow them with their modifiers - unless the
-      // consumer opted into arrow navigation, which claims Left/Right
-      // (and no other key) for itself.
-      if (root.arrowNavigation && event.key === Qt.Key_Left) {
-        root.navigate(-1)
-        event.accepted = true
-        return
-      }
-      if (root.arrowNavigation && event.key === Qt.Key_Right) {
-        root.navigate(1)
-        event.accepted = true
-        return
-      }
+      // later typing. Swallow them with their modifiers, unconditionally.
       switch (event.key) {
         case Qt.Key_Left:
         case Qt.Key_Right:
@@ -348,188 +327,31 @@ Rectangle {
     }
   }
 
-  // Per-glyph display mirroring passwordInput.text. The count lives in a
-  // ListModel so typing mutates it incrementally - a plain integer Repeater
-  // model would tear the whole row down on every press. Glyphs render
-  // statically; only their movement animates, through the row's eased
-  // recentring below.
-  Item {
+  // Per-glyph echo: the shared CapsEcho row, here as the standing echo
+  // (always visible, centred at spacing 6). The model lives in CapsEcho;
+  // the recentring leg runs on the one feedback clock above.
+  CapsEcho {
     id: displayRow
 
     anchors.fill: passwordInput
-    clip: true
-
-    function syncModel() {
-      const len = passwordInput.text.length
-      while (glyphModel.count > len) glyphModel.remove(glyphModel.count - 1)
-      while (glyphModel.count < len) glyphModel.append({})
-    }
-
-    Component.onCompleted: syncModel()
-
-    ListModel {
-      id: glyphModel
-    }
-
-    Connections {
-      target: passwordInput
-
-      function onTextChanged() {
-        displayRow.syncModel()
-      }
-    }
-
-    Row {
-      id: glyphRow
-
-      // Manual centring instead of anchors.centerIn so the recentering
-      // shift is a plain property: each new symbol nudges the settled ones
-      // aside in one eased glide, while the glyphs themselves render still.
-      x: (parent.width - width) / 2
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: 6
-
-      Behavior on x {
-        enabled: MotionPolicy.enabled
-        NumberAnimation {
-          id: rowRecenterAnim
-          duration: root.feedbackMs
-          easing.type: Easing.OutCubic
-        }
-      }
-
-      // Each new symbol nudges the settled ones aside, and this is that
-      // nudge. `glyphRow.x` is a position and carries nothing about what is
-      // in the row - not the count, not the glyphs, not the echo.
-
-      Repeater {
-        model: glyphModel
-
-        Item {
-          id: glyphCell
-
-          required property int index
-
-          // Which face is in front, and the character behind it. A departing
-          // glyph's delegate is rebound against the new, shorter text before
-          // the model trims it; the guard keeps the frame silent while the
-          // row is already on its way out.
-          readonly property bool masked: root.hidden && !root.revealed
-          readonly property string plainText: index < passwordInput.text.length
-            ? passwordInput.text[index] : ""
-          // The symbol this cell currently paints, for readers that measure
-          // the row instead of sampling its two faces.
-          readonly property string glyphChar: masked ? Ui.passwordEcho : plainText
-
-          // The cell takes the width of the face in front, tweened, so the
-          // row's eased recentring follows the symbol fading in instead of
-          // snapping to its measure.
-          width: masked ? maskGlyph.implicitWidth : plainGlyph.implicitWidth
-          height: Math.max(maskGlyph.implicitHeight, plainGlyph.implicitHeight)
-
-          Behavior on width {
-            enabled: MotionPolicy.enabled && root.animated
-            NumberAnimation {
-              duration: Ui.fastMs
-              easing.type: Easing.OutCubic
-            }
-          }
-
-          // Caps on: the tick is the only source of the pose. The one shared
-          // leg smooths between two poses and deliberately outlives a tick,
-          // so consecutive poses blend - the original look. A transform
-          // only, so the row's measure and its eased recentring never see the
-          // motion.
-          property real jx: root.jitterX(glyphCell.index)
-          property real jy: root.jitterY(glyphCell.index)
-
-          Behavior on jx {
-            enabled: MotionPolicy.enabled && root.animated
-            NumberAnimation {
-              id: capsJxAnim
-              duration: MotionPolicy.duration(CapsJitter.poseMs())
-              easing.type: Easing.OutCubic
-            }
-          }
-          Behavior on jy {
-            enabled: MotionPolicy.enabled && root.animated
-            NumberAnimation {
-              id: capsJyAnim
-              duration: MotionPolicy.duration(CapsJitter.poseMs())
-              easing.type: Easing.OutCubic
-            }
-          }
-          // probe hook: poseDuration -> read by textinput.qml for
-          // capsPose.behaviorMs; inert in production
-          readonly property int poseDuration: capsJxAnim.duration
-          // probe hook: poseDurationY -> read by textinput.qml for
-          // capsPose.behaviorYMs; inert in production
-          readonly property int poseDurationY: capsJyAnim.duration
-
-          transform: Translate {
-            x: glyphCell.jx
-            y: glyphCell.jy
-          }
-
-          // Two faces in one slot: the mask and the character crossfade on
-          // the reveal switch, so a mode change is a fade rather than a
-          // frame of different glyphs.
-          Text {
-            id: maskGlyph
-
-            anchors.centerIn: parent
-            text: Ui.passwordEcho
-            opacity: glyphCell.masked ? 1 : 0
-            color: Theme.color("foreground_0")
-            font.pixelSize: 24
-            font.family: Ui.fontFamily
-
-            Behavior on opacity {
-              enabled: MotionPolicy.enabled && root.animated
-              NumberAnimation {
-                duration: Ui.fastMs
-                easing.type: Easing.OutCubic
-              }
-            }
-          }
-
-          Text {
-            id: plainGlyph
-
-            anchors.centerIn: parent
-            text: glyphCell.plainText
-            opacity: glyphCell.masked ? 0 : 1
-            color: Theme.color("foreground_0")
-            font.pixelSize: 24
-            font.family: Ui.fontFamily
-
-            Behavior on opacity {
-              enabled: MotionPolicy.enabled && root.animated
-              NumberAnimation {
-                duration: Ui.fastMs
-                easing.type: Easing.OutCubic
-              }
-            }
-          }
-        }
-      }
-    }
+    text: passwordInput.text
+    masked: root.hidden && !root.revealed
+    capsActive: root.capsActive
+    animated: root.animated
+    fontSize: 24
+    textColor: Theme.color("foreground_0")
+    passwordCharacter: Ui.passwordEcho
+    spacing: 6
+    centered: true
+    recenterMs: root.feedbackMs
+    capsScale: 1
+    initialIntervalMs: 110
   }
 
-  // probe hook: borderFade -> read by textinput.qml for gate flag; inert in production
-  readonly property alias borderFade: borderFadeBehavior
-  // probe hook: borderFadeAnim -> read by textinput.qml for
-  // feedback borderMs; inert in production
-  readonly property alias borderFadeAnim: borderFadeColorAnim
-  // probe hook: recenterAnim -> read by textinput.qml for
-  // feedback rowMs; inert in production
-  readonly property alias recenterAnim: rowRecenterAnim
-  // probe hook: shakeXOffset -> read by textinput.qml for
-  // feedback shake peak; inert in production
-  readonly property alias shakeXOffset: shakeX.x
-  // probe hook: glyphRowX -> read by textinput.qml for
-  // feedback row motion; inert in production
-  readonly property alias glyphRowX: glyphRow.x
+  // No probe aliases here: textinput.qml reads the shake from the public
+  // transform, the row motion from CapsEcho (objectName capsGlyphRow),
+  // and the feedback durations/gate from the public feedbackMs/animated
+  // props gated by MotionPolicy.
 
   Text {
     anchors.fill: passwordInput

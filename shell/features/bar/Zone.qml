@@ -133,8 +133,10 @@ Item {
   // Ids added by the last animated toggle (simultaneous fade + grow).
   property var enteringIds: []
   // Departing ids stay here (id -> {kind, at}) with a shrinking width
-  // until the cleanup timer drops them, so removal slides shut instead
-  // of popping.
+  // until every retained delegate's grow factor lands on its destination
+  // (see _checkMembershipSettled), so removal slides shut instead of
+  // popping. The cleanup timer below is only the bounded fallback for a
+  // path that never publishes that landing.
   property var leaving: ({})
   // Cold-boot grace: the first Settings sync enables always-on slots
   // (workspaces) right after first paint - animating that churn
@@ -145,11 +147,53 @@ Item {
   // property, and N zones arming N timers for it would each be a copy of a
   // fact the shell already publishes.
   readonly property bool bootSettled: DesktopLayoutState.bootEntranceSettled
+  // Bounded fallback for the membership drop, NOT the release: the normal
+  // release is the grow terminal edge in _checkMembershipSettled below.
+  // The one path with no such edge is a motion-policy flip mid-tween,
+  // which stands the grow Behavior down with the factor frozen part-way
+  // (no terminal change is ever emitted) - or a departing delegate torn
+  // down before its factor lands. The interval is the grow tween's own
+  // duration plus a small margin, i.e. the bound by which the tween must
+  // be over; the edge release stops the timer, so it fires only when the
+  // edge never came. Owner: this zone. Set: per animated membership
+  // change (rebuildMemberModel). Cleared: on the edge release, or here.
   Timer {
     id: animTimer
     interval: Ui.slowMs + 120
     repeat: false
     onTriggered: root._dropLeaving()
+  }
+  // The membership terminal edge: every retained departure's grow factor
+  // has landed on 0 and every entering slot's on 1, read off the live
+  // delegates on their grow change edges (and at each delegate's birth,
+  // which covers a snap that lands without a later change). A departure
+  // with no live delegate yet is not settled - its birth is still owed,
+  // and that birth re-checks. Only then is the model recomputed from the
+  // live layout, which no longer contains the departed ids.
+  function _checkMembershipSettled() {
+    const leavingIds = Object.keys(root.leaving)
+    const entering = root.enteringIds || []
+    if (leavingIds.length === 0 && entering.length === 0) return
+    const byKey = {}
+    const byId = {}
+    const items = root._slotItems()
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i]
+      if (!it || !it.modelData) continue
+      byKey[ZoneGeometry.slotKey(it.modelData.kind, it.modelData.id)] = it
+      byId[it.modelData.id] = it
+    }
+    for (let i = 0; i < leavingIds.length; i++) {
+      const l = root.leaving[leavingIds[i]]
+      const it = l ? byKey[ZoneGeometry.slotKey(l.kind, leavingIds[i])] : null
+      if (!it || it.grow > 0.001) return
+    }
+    for (let i = 0; i < entering.length; i++) {
+      const it = byId[entering[i]]
+      if (!it || it.grow < 0.999) return
+    }
+    animTimer.stop()
+    root._dropLeaving()
   }
   // Forget finished departures (and stale entrances): recompute the model
   // from the live layout, which no longer contains them.
@@ -174,7 +218,8 @@ Item {
     // Animated toggles only past boot grace, outside drags, with motion
     // on: otherwise (boot sync, drag commits, killswitch) the model swaps
     // silently. Added ids fade + grow; removed ids are retained shrinking
-    // in `leaving` until animTimer drops them.
+    // in `leaving` until their grow factors land (the terminal edge in
+    // _checkMembershipSettled; animTimer is only its bounded fallback).
     const animate = !first && !root.dragActive && root.bootSettled
       && MotionPolicy.enabled
     const prev = {}
@@ -242,6 +287,18 @@ Item {
   function _targetGrow(id) {
     if (!MotionPolicy.enabled) return 1
     return root.leaving[id] !== undefined ? 0 : 1
+  }
+
+  // One boot-held slot's intro tween has landed on its destination.
+  // Reported to the accepted bar runtime through the facade's live seat:
+  // the runtime aggregates it with the strip slide's finished edge (see
+  // BarRuntime's played-milestone region). Guarded on the seat and on
+  // the function existing, so a slot built while no runtime is seated
+  // (off-state construction) reports nowhere and the runtime's own
+  // backstop milestone covers the shell.
+  function _noteBootIntroDone() {
+    const rt = BarControl.runtime
+    if (rt && typeof rt._noteBootIntroDone === "function") rt._noteBootIntroDone()
   }
 
   // --- row geometry snapshot ---
@@ -597,7 +654,7 @@ Item {
     if (from < 0) return
     // A glide-home from a cancelled carry may still be pending: stop it so
     // it cannot release this drag's working order mid-gesture.
-    homeTimer.stop()
+    root._cancelHomeRelease()
     // Seed the carry target BEFORE flipping carried on (below): the x
     // binding must never evaluate with a stale carryX (initial 0 or a
     // leftover from an earlier gesture), or the module snaps to garbage and
@@ -765,9 +822,16 @@ Item {
     }
     // Drop the carry NOW so the module eases into its gap (or home) while
     // the working order is still live; the order itself releases once the
-    // glide lands (identical values, so the release moves nothing).
+    // glide lands (identical values, so the release moves nothing). The
+    // moving item is captured BEFORE the carry drops, because clearDrag
+    // clears the drag fields the release edge is keyed on; the arm-time
+    // check in _armHomeRelease then covers the motion-off snap, whose x
+    // write lands inside clearDrag - before the arm exists.
+    const homeItem = root.activeSlotItem
+    const homeKind = homeItem && homeItem.modelData ? homeItem.modelData.kind : ""
+    const homeId = root.dragId
     root.clearDrag(true)
-    homeTimer.restart()
+    root._armHomeRelease(homeItem, homeKind, homeId)
   }
 
   // Commit a cross-zone drop into `dz`: insert the carried id into the
@@ -886,14 +950,71 @@ Item {
 
   // Release tail for every home release: the carry already dropped (the
   // module eases into its gap on the still-live working order), this only
-  // lets go of the order once the glide lands. Stopped by any fresh drag
-  // start so it cannot release a new gesture's order.
+  // lets go of the order once the glide lands. The release itself is the
+  // moving slot's x terminal edge (_checkHomeSettled, within half a pixel
+  // of its live destination - the PowerMenu settle tolerance); the timer
+  // below is only its bounded fallback.
+  //
+  // Arm/clear contract: armed by _armHomeRelease at every home commit
+  // (owner: this zone; the generation bumps so a stale check can never
+  // release a newer gesture's order). Cleared by the terminal check, by
+  // _cancelHomeRelease at any fresh drag start, and by the fallback
+  // timer itself. The fallback covers the paths with no x edge: a
+  // motion-policy flip standing the x Behavior down mid-glide (frozen
+  // part-way, no terminal write), and the released delegate being
+  // destroyed before it lands (its onDestruction drops the armed item,
+  // so no change edge can ever arrive from it). Its interval is the
+  // glide's own duration plus a small margin - the bound by which the
+  // glide must be over - and the edge release stops it.
+  property Item _homeItem: null
+  property string _homeKind: ""
+  property string _homeId: ""
+  property int _homeGen: 0
+
+  function _cancelHomeRelease() {
+    root._homeGen++
+    root._homeItem = null
+    homeTimer.stop()
+  }
+
+  function _armHomeRelease(item, kind, id) {
+    const gen = ++root._homeGen
+    root._homeItem = item || null
+    root._homeKind = kind || ""
+    root._homeId = id || ""
+    homeTimer.restart()
+    // Arm-time check: with motion off the snap writes the destination x
+    // in the same turn the carry drops - possibly before this arm runs,
+    // so its change edge fired with no armed item to answer it - and a
+    // release that never moved is already at its destination. Both
+    // release here instead of waiting for an edge that already fired.
+    root._checkHomeSettled(gen)
+  }
+
+  function _checkHomeSettled(gen) {
+    if (gen !== undefined && gen !== root._homeGen) return
+    const it = root._homeItem
+    if (!it || root.workList === null || root._homeId === "") return
+    // The destination is the live one (xForSlot over the row snapshot,
+    // never the animated x), so a width that moved mid-glide retargets
+    // the edge instead of stranding it at a stale coordinate.
+    const dest = root.xForSlot(root._homeKind, root._homeId)
+    if (Math.abs(it.x - dest) >= 0.5) return
+    root._homeGen++
+    root._homeItem = null
+    homeTimer.stop()
+    root.releaseWorkList()
+    root.clearDrag()
+  }
+
   Timer {
     id: homeTimer
 
     interval: Ui.expandMs + 20
     repeat: false
     onTriggered: {
+      root._homeGen++
+      root._homeItem = null
       root.releaseWorkList()
       root.clearDrag()
     }
@@ -1021,6 +1142,13 @@ Item {
       enabled: slot._bootHeld && MotionPolicy.enabled
       NumberAnimation { duration: Ui.slowMs; easing.type: Easing.OutCubic }
     }
+    // The intro tween's terminal edge, reported once per boot-held slot:
+    // BarRuntime's played milestone waits on it (with the strip slide).
+    // Every ready boot-held slot flips on the same binding edge and runs
+    // the same tween, so the first landing is the ready set's landing.
+    onIntroChanged: {
+      if (slot._bootHeld && slot.intro >= 0.999) root._noteBootIntroDone()
+    }
     property real enter: (root.enteringIds.indexOf(slot.modelData.id) >= 0 && MotionPolicy.enabled) ? 0 : 1
     // Width factor: entering slots grow 0->full, retained departures
     // shrink full->0, everything else rests at full. Alone this drives the
@@ -1038,6 +1166,12 @@ Item {
       if (root.enteringIds.indexOf(slot.modelData.id) >= 0) slot.enter = 1
       // A birth changes the row's delegates: publish this row's real width.
       root._invalidateRow()
+      // Birth check for the membership terminal edge: a slot born already
+      // at its destination (motion flipped between the toggle and this
+      // birth, so _initialGrow == _targetGrow) publishes no later grow
+      // change - this check is its landing. A tweening birth fails it
+      // (grow still at its start) and its own changes re-check.
+      root._checkMembershipSettled()
     }
     Behavior on enter {
       enabled: MotionPolicy.enabled
@@ -1045,7 +1179,7 @@ Item {
     }
     Behavior on grow {
       enabled: MotionPolicy.enabled
-      Glide { duration: Ui.slowMs }
+      Glide { ms: Ui.slowMs }
     }
 
     // A width change is the one geometry input a binding cannot derive
@@ -1054,6 +1188,23 @@ Item {
     // resolves against the copy, so any deferral leaves the two disagreeing
     // for a frame - see _scheduleGeometryRefresh.
     onWidthChanged: root._scheduleGeometryRefresh()
+
+    // The membership collapse/growth landing, checked live: this slot's
+    // own grow change is one of the edges the zone's terminal check
+    // reads (every departure at 0, every entrance at 1), so the landing
+    // slot itself - not a deadline - drops the retained model.
+    onGrowChanged: root._checkMembershipSettled()
+
+    // The home glide's terminal edge, from the moving slot itself: only
+    // the armed item answers, every other slot's glide is ignored.
+    onXChanged: if (slot === root._homeItem) root._checkHomeSettled()
+
+    // A released item destroyed before it lands takes its terminal edge
+    // with it: drop the arm so no later check reads a dead item's x. The
+    // zone's bounded fallback timer is the release for that path.
+    Component.onDestruction: {
+      if (slot === root._homeItem) root._homeItem = null
+    }
 
     Behavior on x {
       enabled: MotionPolicy.enabled && root.workList !== null

@@ -92,6 +92,14 @@ ListView {
   readonly property bool debugSeatsInstant: root._seatsInstant
   readonly property int debugScrollEasing: scrollAnim.easing.type
   readonly property int debugHoldLegMs: root._holdLegMs
+  // Public mirrors of the swap/sweep/seat state a consumer legitimately
+  // needs to read (fit gating, settled verdicts, cursor-memory provenance).
+  // The underscore fields stay private and single-writer inside this file;
+  // consumers read these and write only through the named actions below
+  // (suspendFollow, releaseHighlightHold, clearKeepCursor, noteModelWrite).
+  readonly property bool inSwap: root._inSwap
+  readonly property bool sweeping: root._sweeping
+  readonly property string lastSeatCause: root._lastSeatCause
 
   // Smooth-scroll seat motion when the consumer's animation gate is
   // on; instant otherwise. User-driven motion always wins.
@@ -165,6 +173,12 @@ ListView {
   // still glides. Swap/sweep closes call this too (see endSwap, _endSweep).
   function _stillPreempt() {
     root._landHold = false
+  }
+  // Public name for the stillness pre-empt (see _landHold): user motion
+  // re-arms the glide, so a consumer that has landed its row on a live
+  // edge releases the held landing instead of writing the lease itself.
+  function stillPreempt() {
+    root._stillPreempt()
   }
   // cause: "step" (user) | "land" (filter/swap/restore seat) |
   //        "click" (user, delegate-direct today)
@@ -447,6 +461,16 @@ ListView {
     root._hlHeld = true
     return true
   }
+  // Public release of the held bar geometry (see _hlHeld): the bar drops
+  // the latch and reads live cursor geometry (or nothing, when there is
+  // no cursor). A consumer releases it when it clears the cursor ahead
+  // of a wholesale install or seats a projection head - the stale row's
+  // geometry must not paint under a cursor that is leaving it. The pin
+  // (_hlPin) is a separate hold and keeps its own releases
+  // (unpinHighlight/unpinHighlightNow); this action never touches it.
+  function releaseHighlightHold() {
+    root._hlHeld = false
+  }
 
   Component {
     id: selHighlight
@@ -562,7 +586,7 @@ ListView {
       // Route the landing clamp through the one writer. In range this is
       // a no-op: seatTo returns before arming, so the epoch is untouched.
       root.seatTo(root.contentY, false, "land")
-      // A running pursuit already bends to a destination that moves under it
+      // A running pursuit already reseats to a destination that moves under it
       // (see pursue), so this is only a safety net for a destination that
       // changes on the landing edge itself. With nothing left to do the
       // target equals the current position and seatTo returns without
@@ -597,16 +621,28 @@ ListView {
   // needs it.
   property int _seatWrites: 0
   property string _lastWriteTag: ""
-  // Wall clock of the last swap-window close, ms. ListView settles a model
-  // reset asynchronously - delegates, layout AND the index land over the
-  // frames after the install - so an index change arriving just past the
-  // choreography window is the view echoing the swap, not a new cursor
-  // gesture, and following it with a tween scrolls settled content for no
-  // reason (the flip-slide). The auto-follow below stands down for one
-  // fastMs window after a swap closes; a real gesture re-follows on its
-  // next move. Self-healing by construction: time passes whether or not
-  // anything else runs.
-  property double _swapEndMs: 0
+  // Geometry edges since the last swap close or hold release, counted on
+  // the live contentY/contentHeight edges while no hold stands; -1 when
+  // no guard is armed. ListView settles a model reset asynchronously -
+  // delegates, layout AND the index land over the frames after the
+  // install - so an index change arriving just past the choreography
+  // window is the view echoing the swap, not a new cursor gesture, and
+  // following it with a tween scrolls settled content for no reason (the
+  // flip-slide). The auto-follow below stands down while this guard is
+  // fresh (or while a swap hold stands); a real gesture re-follows on
+  // its next move, and the guard is spent on the first echo it suppresses
+  // or expires after a few geometry edges with no echo. Derived from the
+  // swap state itself, never from a wall clock: a heal that takes longer
+  // than any guessed window is still covered, and a quiet list does not
+  // resurrect a stale guard from an old swap.
+  property int _swapGuardAge: -1
+  function _armSwapGuard() { root._swapGuardAge = 0 }
+  // One geometry edge (contentY or contentHeight change) since the swap
+  // close/release. Frozen while a hold stands - the hold itself is the
+  // guard then, and the release re-arms the count at zero.
+  function _tickSwapGuard() {
+    if (!root._swapHold && root._swapGuardAge >= 0) root._swapGuardAge++
+  }
   // Restore-sweep window (menu restore protocol): true while restoreAt
   // is re-seating after a model restore; consumers gate persistence on
   // it. Closed by _endSweep() or self-closed after the re-seat.
@@ -727,6 +763,15 @@ ListView {
   function keepCursor() {
     root._keepCursor = true
     root.pinHighlight()
+  }
+  // Spend the keep-cursor arm without firing it (see keepCursor): the
+  // consumer has seated the cursor itself (a restore install's landing
+  // seat, a stretch that is ending), so a later model echo must not put
+  // the cursor back on the row the arm remembered. The highlight pin
+  // the arm took is released separately (unpinHighlight); this action
+  // touches only the arm.
+  function clearKeepCursor() {
+    root._keepCursor = false
   }
   // Arm the next model change to restore a consumer-chosen row by identity.
   // keepCursor names the row the cursor is on now; this names a row the
@@ -984,6 +1029,11 @@ ListView {
 
   onIdentityRevisionChanged: root._syncIdentitySet()
   onModelChanged: {
+    // A model replacement is a landing, never user motion (see
+    // _lastSeatCause): reset here, at the write this view can see. A
+    // bound-model write that diffs inside a ScriptModel never reaches
+    // this handler, so that path calls noteModelWrite() itself.
+    root.noteModelWrite()
     root._clearHeightTable()
     // Re-project the replacement row set: the clear drops the old array, and
     // the count may not move (a same-size replacement), so this is the sync
@@ -1013,6 +1063,16 @@ ListView {
   // remembered seat. Reset on every model write, since anything the
   // cursor does after a write is non-volitional until the next seat.
   property string _lastSeatCause: "land"
+  // Name the provenance reset a model write owes (see _lastSeatCause):
+  // after the write, any cursor move is the view adjusting, not the
+  // user asking, until the next seat. onModelChanged calls this for a
+  // direct model assignment; a consumer whose write diffs inside its
+  // own ScriptModel (panel._records) calls it at its write site, which
+  // is the only place that knows the write happened. Read back through
+  // the public lastSeatCause mirror.
+  function noteModelWrite() {
+    root._lastSeatCause = "land"
+  }
   // Auto-follow: consumers set currentIndex directly (menu, launcher,
   // pass, filter resets, delegates) - the view must chase through the
   // one seat writer. That writer is the trigger for out-of-engine index
@@ -1061,13 +1121,21 @@ ListView {
     // lands above the viewport and is never shown.
     if (!root.selectionHighlight) return
     // _seatsInstant gates tweening too: snap restores and swap landings
-    // seat instantly even with animations on. The swap-recency term covers
-    // the view's own async echo: ListView lands a model reset's index
+    // seat instantly even with animations on. The swap term covers the
+    // view's own async echo: ListView lands a model reset's index
     // adjustment after the swap window closed, and that change is not a
     // gesture - following it would ease settled content on stale tall
-    // geometry. Within one fastMs of a swap close the follow seats
-    // instantly; a real cursor move re-follows animated on its next step.
-    const freshSwap = (Date.now() - root._swapEndMs) < Ui.fastMs
+    // geometry. It derives from the swap state itself: a standing hold,
+    // or the edge-counted guard armed at the swap close/hold release
+    // (_swapGuardAge, fresh for its first few geometry edges - the paired
+    // contentY/contentHeight edges of the frame or two the echo lands
+    // within). The follow seats instantly; a real cursor move re-follows
+    // animated on its next step, and a guard that suppressed this echo
+    // is spent on it, so it cannot keep taxing later raw writes.
+    const guardFresh = !root._swapHold && root._swapGuardAge >= 0
+      && root._swapGuardAge < 4
+    const freshSwap = root._swapHold || guardFresh
+    if (guardFresh) root._swapGuardAge = -1
     // An unguarded external write is still an index seat: route it through
     // seat() so it pre-empts a standing land lease, publishes step
     // provenance and spends the keep arm, instead of a bare center-follow
@@ -1509,7 +1577,8 @@ ListView {
       // Re-aiming a running tween by moving `to` alone does NOT work in
       // this engine: the endpoints are captured when the animation
       // starts, so a retarget is silently ignored and the tween lands on
-      // the target it was armed with. Every restart is therefore a new
+      // the target it was armed with (measured offscreen, see
+      // probes/list-retarget-tween.qml). Every restart is therefore a new
       // ease from zero velocity, which is what a stutter looks like.
 
       scrollAnim.restart()
@@ -1582,6 +1651,16 @@ ListView {
   // Index of the in-flight follow seat for the layout-shift retarget
   // below; -1 outside follow seats.
   property int _followIdx: -1
+  // Public release of the in-flight follow claim (see _followIdx): the
+  // layout-shift retarget and pursue() stop deriving seats from the
+  // claimed row. The running tween itself is untouched (it lands where
+  // it was aimed and its finish clears the claim) - this is for a
+  // consumer retiring the row set the claim names (page exit, page
+  // change, mode restore), where a retarget would seat against rows
+  // that are leaving.
+  function suspendFollow() {
+    root._followIdx = -1
+  }
   // Held-key leg. A repeat re-arms the seat before a stepMs-floored ease can
   // land, so the view would creep and the cursor trail the bar. A repeat leg
   // runs at the key's cadence instead. The bar reads the same duration and
@@ -1871,6 +1950,16 @@ ListView {
     root.followCursor(index, false, viewH)
   }
 
+  // Seat the view at the top, instantly, through the one-writer funnel
+  // (see seatTo): a page change or a mode entry parks the outgoing row
+  // set's offset before the install, so the swap captures the top
+  // rather than a scrolled offset. Routing through seatTo (never a raw
+  // contentY write) also spends the follow/pursuit claims and bumps
+  // the seat epoch, retiring deferred retries aimed at the old set.
+  function viewToTop() {
+    root.seatTo(0, false, "view-top")
+  }
+
   // Bring an index into view without moving the cursor beyond it.
   // Snap seats instantly; otherwise the center policy glides.
   // Scroll-only: seats no cursor and takes no landing lease, so the
@@ -1994,6 +2083,14 @@ ListView {
   // Composes with the lease: closing the window releases the landing
   // hold it arrived with, so a wrap one frame later still glides.
   function _endSweep() {
+    root.endSweep()
+  }
+  // Public close of the restore-sweep window (see _sweeping): the
+  // consumer's back-navigation seat has settled, so persistence and
+  // follow gates keyed on the window open again. Idempotent, and
+  // composes with the lease like _endSweep always did. _endSweep
+  // remains as the internal spelling.
+  function endSweep() {
     root._sweeping = false
     root._stillPreempt()
   }
@@ -2003,6 +2100,15 @@ ListView {
   // Bind `stableModel` instead of `model` when the list's data is
   // replaced wholesale: position is captured before the swap and
   // re-applied until the re-layout settles.
+  //
+  // Kept as its own adapter rather than folded into replaceModel: its
+  // restore discipline differs (an epoch-retired re-apply on the
+  // children/extent edges, with no swap window opened), and opening
+  // the replaceModel window here would change what bar-island lists
+  // observe while a snapshot lands - measurement learning, instant
+  // seats and pursuit all key off _inSwap. The capture-and-assign half
+  // is shared (onModelChanged's provenance reset); the window half is
+  // deliberately not taken.
   property var stableModel: undefined
   property real _stableY: -1
   property int _stableEpoch: -1
@@ -2059,15 +2165,21 @@ ListView {
   // arrives at the healed position on the frame the content heals, rather
   // than settling short and being pulled back by whatever seats next.
   property real _swapY: 0
-  // Whether the captured offset is still being re-asserted, and the watch
-  // that decides when it stops.
+  // Whether the captured offset is still being re-asserted. _swapObserve
+  // decides when it stops, off the live content edges alone (see there);
+  // there is no timer behind this hold.
   property bool _swapHold: false
-  property int _swapHoldTurns: 0
   property int _swapHoldStable: 0
   property double _swapHoldH: -1
   property int _swapSeenCount: -1
   property int _swapHoldWrites: 0
 
+  // Manual-window open step of the replaceModel core: a consumer whose
+  // replacement runs a multi-stage lifecycle of its own (an immediate
+  // same-turn close on one path, a deferred close interleaved with its
+  // own re-seat safety nets on another) drives the window open/closed
+  // itself around its write. Single-transaction consumers use
+  // replaceModel/swapRun instead; this is the same window, unbundled.
   function beginSwap() {
     root._swapToken++
     root._inSwap = true
@@ -2076,17 +2188,25 @@ ListView {
     scrollAnim.stop()
     root._swapY = root.contentY
     // A swap supersedes any hold still running: the offset it captured is
-    // the one this write is about to move.
+    // the one this write is about to move. A guard left over from that
+    // swap is superseded with it; the close of this swap arms a new one.
     root._swapRelease()
+    root._swapGuardAge = -1
     // Last moment the cursor row still exists: hold the bar's geometry
     // here, so the frames a model swap spends without a row to read keep
     // the plate instead of collapsing it to nothing and popping it back.
     if (root.selectionHighlight) root._holdHighlight()
     return root._swapToken
   }
+  // Manual-window close step (see beginSwap): ends the window and arms
+  // the echo guard, releasing the landing hold the window acquired.
   function endSwap() {
     root._inSwap = false
-    root._swapEndMs = Date.now()
+    // Arm the echo guard for an index adjustment the view may still deal
+    // past this close (see _swapGuardAge). If a hold stands it is frozen
+    // at zero until the hold releases and re-arms it; if none stands the
+    // coming geometry edges count it down.
+    root._armSwapGuard()
     // The swap window was the live edge holding the bar still; closing it
     // releases the landing hold so the next seat glides.
     root._stillPreempt()
@@ -2118,19 +2238,16 @@ ListView {
   }
   function _swapArm() {
     root._swapHold = true
-    root._swapHoldTurns = 0
     root._swapHoldStable = 0
     root._swapHoldH = -1
     root._swapSeenCount = -1
     root._swapHoldWrites = root._seatWrites
-    swapWatch.restart()
   }
-  // Every exit from the hold goes through here, because the watch is a
-  // running timer and a hold that released without stopping it would leave
-  // this list waking once a frame for the rest of the session.
+  // Every exit from the hold goes through here, so the standing state has
+  // exactly one writer. No timer is stopped here: none runs behind the
+  // hold, and none is restarted to guess at its end.
   function _swapRelease() {
     root._swapHold = false
-    swapWatch.stop()
   }
   // Read a live content edge (contentY or contentHeight change) while a
   // hold stands. The re-assert is event-driven - the edge puts the view
@@ -2140,10 +2257,23 @@ ListView {
   // mean the heal stopped moving, so the hold has nothing left to defend.
   // An edge that changed either number retires the stability count - the
   // heal cannot slip between two observations and be missed.
+  //
+  // This is the hold's only release. A timer used to force-release it
+  // after a fixed tick count regardless of geometry, which let go
+  // mid-heal whenever a heal outlasted the ticks (the view then stayed
+  // short until a later writer repaired it - the jump this hold exists
+  // to prevent). The one case with no further edge - delegates born at
+  // final height over already-settled content - needs no release to be
+  // correct: the view already stands at the wanted offset, so the
+  // re-assert is a no-op and the live extent is the clamp bound either
+  // way, and the first later seat or geometry edge takes the hold down
+  // through the foreign-write check below (a grab counts: it writes
+  // contentY without ever passing seatTo, so seatWrites alone would
+  // mistake it for the hold's own write and fight the drag).
   // Returns whether the hold still stands after this edge.
   function _swapObserve() {
     if (!root._swapHold) return false
-    if (!root._swapHoldsContentY()) {
+    if (root.moving || !root._swapHoldsContentY()) {
       root._swapRelease()
       return false
     }
@@ -2161,59 +2291,114 @@ ListView {
     root._swapSeenCount = count
     root._swapHoldH = h
     if (root._swapHoldStable >= 2) {
+      // The heal stopped moving: arm the echo guard at this release, so
+      // an index adjustment landing in the next few geometry edges is
+      // still read as the swap's echo and not as a gesture.
+      root._armSwapGuard()
       root._swapRelease()
       return false
     }
     return true
   }
-  // Bounded fallback for a model that legitimately never settles: a row
-  // set whose delegates are all born at final height and whose content
-  // fits emits no further content edge after the write, so no count/extent
-  // edge can release the hold. Time still passes here, so that case gives
-  // contentY back within one bounded window instead of holding forever.
-  // The normal release is _swapObserve's live edge; this only caps the
-  // no-edge case. One tick a frame, never a spin.
-  Timer {
-    id: swapWatch
-    interval: Math.max(8, Math.round(Ui.fastMs / 8))
-    repeat: true
-    onTriggered: root._swapWatch()
-  }
-  // The watch runs exactly while the hold is up. A release that left it
-  // running would keep this list waking once a frame for the rest of the
-  // session to do nothing, and nothing else in the file would say so.
-  readonly property bool _swapWatching: swapWatch.running
-  function _swapWatch() {
-    if (!root._swapHold) return
-    root._swapHoldTurns++
-    // The cap is what makes this self-healing: time passes whether or not
-    // anything else runs, so a hold nobody retires still cannot outlive its
-    // own swap by more than its own cap.
-    if (root._swapHoldTurns >= 24) root._swapRelease()
-  }
-  // Shared model-swap choreography: begin, run the caller's seat
-  // lambda inside the swap window, hold the scroll the write dropped,
-  // then deferred guarded close. The landing seat inside acquires the
-  // stillness lease; the close only ends the window and stamps the recency
-  // term, while observed release re-arms the glide. Panels pass their
-  // generation counter as `gen` and a live check as `isLive` so a newer
-  // swap wins over a stale close.
-  function swapRun(gen, isLive, settleFn) {
+  // --- the transactional model replacement ---
+  //
+  // replaceModel(nextModel, opts) is the one contract for replacing the
+  // row set under a seated view. Synchronous part (this call, in order):
+  //   1. live guard - a stale call (opts.live() false, or live === false)
+  //      retires WITHOUT touching the view: no capture, no assignment.
+  //   2. capture  - the cursor row's identity and the contentY offset,
+  //      read off the OLD model before anything is assigned.
+  //   3. window   - beginSwap(): token bump, highlight hold, scroll
+  //      capture (see beginSwap; manual-window consumers path below).
+  //   4. keep arm - opts.keepId (or opts.keep === true for the captured
+  //      cursor row) arms keepRow BEFORE the assign, at opts.offsetY
+  //      when given, else the captured offset, in opts.viewH.
+  //   5. assign   - root.model = nextModel when one is given, then the
+  //      seat-provenance reset (noteModelWrite).
+  //   6. seat     - opts.seatFn(index) runs INSIDE the window, where
+  //      index is the post-assign currentIndex (the view's echo). It
+  //      seats the row the caller chose and returns true when it did.
+  //   7. hold     - when the window moved nothing (no seat bumped the
+  //      epoch) and the captured offset is on screen, the scroll hold
+  //      stands (_swapArm) and re-asserts on live edges.
+  //   8. close    - deferred two idle ticks, guarded by the token and
+  //      a re-check of opts.live; a stale close ends only the window
+  //      and arms the echo guard.
+  // Asynchronous part (live edges only, never timers): the keep restore
+  // (_restoreKeptRow on the model/count/index edges) and the hold's
+  // release (_swapObserve stability on contentY/contentHeight edges).
+  // Returns the swap token, or false when the entry live guard retired
+  // the call.
+  //
+  // Bound-model form: a consumer whose model is a binding (a ScriptModel
+  // over its own records, an array it reassigns) must NOT hand List a
+  // model to assign - the assignment would break its binding and the
+  // next install would never reach the view. It passes nextModel ===
+  // undefined and its seatFn owns the write (its records assignment) and
+  // the seat, inside the window, exactly as swapRun's lambda always
+  // did. swapRun below is that form as an adapter; new direct assigns
+  // (a plain model value) use the assigning form. The keep restore is
+  // dropped by the consumer via dropKeepRow() once settled, as before.
+  function replaceModel(nextModel, opts) {
+    const o = opts || {}
+    const liveFn = typeof o.live === "function" ? o.live : null
+    // Stale at entry: retire without touching the view.
+    if (liveFn ? !liveFn() : o.live === false) return false
+    // Capture BEFORE assign: the cursor row by identity (the old model
+    // still answers _rowKey) and the offset the window will hold.
+    const capturedId = root.currentIndex >= 0
+      ? root._rowKey(root.currentIndex) : ""
+    const capturedY = root.contentY
     const token = root.beginSwap()
+    const offsetY = typeof o.offsetY === "number" && isFinite(o.offsetY)
+      ? o.offsetY : capturedY
+    if (typeof o.offsetY === "number" && isFinite(o.offsetY))
+      root._swapY = o.offsetY
+    // Arm the keep restore before the assign moves the cursor: the row
+    // is restored by identity after adoption (see keepRow), at the
+    // offset captured above unless the caller overrode it.
+    let keepId = typeof o.keepId === "string" ? o.keepId : ""
+    if (keepId === "" && o.keep === true) keepId = capturedId
+    const viewH = typeof o.viewH === "number" ? o.viewH : 0
+    if (keepId !== "") root.keepRow(keepId, offsetY, viewH)
     // A consumer that seats inside the window has said where the view
-    // belongs, and seating is the one thing that bumps the epoch - so the
-    // hold below stands down rather than undoing the seat it just made.
+    // belongs, and seating is the one thing that bumps the epoch - so
+    // the hold below stands down rather than undoing the seat it just
+    // made (the keep restore's own seat on the assign edge counts).
     const e = root._seatEpoch
-    settleFn()
-    if (root._swapY > 0 && e === root._seatEpoch) {
+    if (nextModel !== undefined) root.model = nextModel
+    // The bound-model form's write diffs inside the consumer's model and
+    // never reaches onModelChanged, so the provenance reset is owed
+    // here either way (idempotent with the handler's own reset).
+    root.noteModelWrite()
+    let seated = false
+    if (typeof o.seatFn === "function")
+      seated = o.seatFn(root.currentIndex) === true
+    if (!seated && root._swapY > 0 && e === root._seatEpoch) {
       root._swapArm()
       root._swapRestore()
     }
     Idle.run(() => {
       if (token !== root._swapToken) return
-      if (!isLive(gen)) { root._inSwap = false; root._swapEndMs = Date.now(); return }
+      if (liveFn ? !liveFn() : o.live === false) {
+        root._inSwap = false
+        root._armSwapGuard()
+        return
+      }
       root.endSwap()
     }, 2)
+    return token
+  }
+
+  // Adapter over replaceModel's bound-model form (see above): panels
+  // pass their generation counter as `gen` and a live check as `isLive`
+  // so a newer swap wins over a stale close, and their settle lambda
+  // owns the bound-model write (installRows / the records assignment)
+  // and the seat inside the window. The landing seat inside acquires
+  // the stillness lease; the close only ends the window and arms the
+  // echo guard, while observed release re-arms the glide.
+  function swapRun(gen, isLive, settleFn) {
+    root.replaceModel(undefined, { live: () => isLive(gen), seatFn: settleFn })
   }
 
   // --- pursuit (open-slot reveal) ---
@@ -2380,9 +2565,9 @@ ListView {
 
   // A pursuit tween re-aims itself. The claimed row keeps growing under
   // the tween, so every height step re-derives the bottom-align target and
-  // must bend the tween that is already running: waiting it out lands the
-  // row however far it grew after the tween was last armed, and the
-  // dropdown ends up short of its own track.
+  // must re-aim the tween that is already running (by reseat, see below):
+  // waiting it out lands the row however far it grew after the tween was
+  // last armed, and the dropdown ends up short of its own track.
   //
   // Invariant: the in-flight tween is re-aimable only when this row put it
   // there - by this row's own pursuit (_pursuitIdx) or this row's own
@@ -2402,7 +2587,7 @@ ListView {
     const mine = root._followIdx === index || root._pursuitIdx === index
     // The view reports `moving` while OUR seat tween runs. A claimed row can
     // still grow after that seat was armed (a filter landing reveals a group
-    // that expands on the next edge), so the owner must be allowed to bend
+    // that expands on the next edge), so the owner must be allowed to re-aim
     // its own flight. A foreign move still wins.
     if (root.moving && !mine) return
     const it = root.autoRevealItem || root.itemAtIndex(index)
@@ -2513,23 +2698,33 @@ ListView {
     if (Math.abs(target - root.contentY) <= 0.5) return
 
     if (scrollAnim.running && !mine) return
-    // A pursuit tween is NOT re-armed while it is in flight. seatTo always
-    // restarts, and restart() re-reads `from` at the current value, so a
-    // re-arm once per frame begins the easing from zero every time and the
-    // scroll advances by a fraction of what the target just moved. The
-    // result is a crawl: the dropdown finishes opening and the list is still
-    // catching up a beat later, which is the delay a bottom entry shows and
-    // a row with room to grow never does - a row with room never scrolls.
-    // Bending the running tween instead is not a re-arm: the ease keeps its
-    // clock and velocity and simply heads for the current destination. A
-    // slot publishes its height before its deferred body has measured, so
-    // the destination can grow a few pixels after the seat was armed; the
-    // tween now follows that growth and lands on it in one motion, leaving
-    // no remainder for the landing edge to snap.
-    if (scrollAnim.running && root._pursuitIdx === index) {
-      if (Math.abs(target - scrollAnim.to) >= 0.05) scrollAnim.to = target
-      return
-    }
+    // A running pursuit tween is re-aimed by reseat, never by mutating
+    // `to`: this engine captures a tween's endpoints when it starts, so
+    // writing `to` mid-flight is ignored and the tween lands on the
+    // target it was armed with (proven offscreen in
+    // probes/list-retarget-tween.qml: 0 -> 100 with `to` rewritten to
+    // 300 mid-flight still landed on 100, while a reseat from the
+    // current value landed on 300). The old bend-by-mutation therefore
+    // did nothing, and the landing edge in scrollAnim.onFinished had to
+    // repair the remainder as a second settle. The reseat below is the
+    // one retarget mechanism, the same one seatTo uses for the follow
+    // retarget in onContentHeightChanged.
+    //
+    // A reseat is still a restart - seatTo re-reads `from` at the current
+    // value and begins the easing from zero velocity - so it must not
+    // happen once per frame: a per-frame re-arm advances by a fraction
+    // of what the target just moved each time, and the list crawls
+    // behind the unfold. It happens only when the destination actually
+    // moved. The settled target is constant for the whole unfold, so
+    // the height steps of an unfold find the running tween already
+    // headed for `target` and keep its clock; a slot that publishes its
+    // height before its deferred body has measured can grow the
+    // destination a few pixels after the seat was armed, and only then
+    // does the seat below re-aim from the current position, with
+    // seatTo deriving the new duration from the remaining distance (and
+    // the slot pace, as below) exactly as it does for a fresh seat.
+    if (scrollAnim.running && root._pursuitIdx === index
+        && Math.abs(target - scrollAnim.to) < 0.05) return
     root._pursuitIdx = index
     // Make the view's own extent honest before writing a position inside
     // it. Qt applies a resized delegate to the rows BELOW it on its own
@@ -2687,6 +2882,7 @@ ListView {
   // --- reconciliation ---
 
   onContentYChanged: {
+    root._tickSwapGuard()
     if (root.traceDebug) root._trace("list.contentY", {
       y: Math.round(root.contentY * 10) / 10,
       total: Math.round(root.contentHeight * 10) / 10,
@@ -2726,6 +2922,7 @@ ListView {
   // while a seat tween is in flight - that seat owns contentY this
   // frame and scrollAnim.onFinished reclamps on landing.
   onContentHeightChanged: {
+    root._tickSwapGuard()
     // Live geometry edges drive the parked restores: a wholesale model
     // replacement re-applies until the extent agrees, and a restore re-seats
     // once against the measurement that just landed.

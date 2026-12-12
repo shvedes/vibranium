@@ -57,10 +57,10 @@ group('the shipped table conforms to its own schema', () => {
   eq('the shipped table validates', validate(), [])
 })
 
-group('the table is fifteen classes over twenty-four windows', () => {
+group('the table is fifteen classes over twenty-five windows', () => {
   eq('fifteen classes', names().length, 15)
-  eq('twenty-four windows', allClients().length, 24)
-  eq('a client maps exactly one class', new Set(allClients()).size, 24)
+  eq('twenty-five windows', allClients().length, 25)
+  eq('a client maps exactly one class', new Set(allClients()).size, 25)
 })
 
 group('every row carries the declared fields, in the declared order', () => {

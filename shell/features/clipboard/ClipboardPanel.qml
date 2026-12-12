@@ -229,11 +229,11 @@ PanelCard {
   // a DIFFERENT row is closed, so the seat cannot confirm someone else's
   // deletion.
   function seatIpcEntry(index, entry) {
-    if (panel._deleteInFlight === true || list._inSwap === true) return "busy"
+    if (panel._deleteInFlight === true || list.inSwap === true) return "busy"
     if (!Number.isInteger(index) || index < 0 || index >= panel.rows.length) return "invalid-index"
     const row = panel.rows[index]
     if (!row || !entry || row.id !== entry.id) return "invalid-index"
-    if (confirmStage.open && confirmStage.key !== index) panel.closeDelete()
+    if (confirmStage.open && confirmStage.key !== String(row.id)) panel.closeDelete()
     list.seat(index, "click")
     return "ok"
   }
@@ -241,8 +241,10 @@ PanelCard {
   function currentRow() { return list.currentItem }
   function moveSelection(dir) {
     if (!list.move(dir)) return
-    // Leaving the armed row closes its confirm dropdown.
-    if (confirmStage.open && !confirmStage.isArmed(list.currentIndex)) panel.closeDelete()
+    // Leaving the armed row closes its confirm dropdown. Keyed by the
+    // landed row's stable id: identity decides, so a seat that kept the
+    // index but swapped the record still closes the old row's confirm.
+    if (confirmStage.open && confirmStage.key !== panel._confirmKeyAt(list.currentIndex)) panel.closeDelete()
   }
 
   function jumpEnd(last) { list.jumpEnd(last) }
@@ -250,9 +252,10 @@ PanelCard {
   function activateCurrent() {
     // Open confirm takes precedence over activation, like the launcher.
     // Only the armed row itself confirms; landing on another row (click)
-    // just closes the dropdown.
+    // just closes the dropdown. The armed test is by stable record id,
+    // so it names the record, not whichever row now sits at the index.
     if (confirmStage.open) {
-      if (confirmStage.isArmed(list.currentIndex)) { panel.acceptDelete(); return }
+      if (confirmStage.isArmed(panel._confirmKeyAt(list.currentIndex))) { panel.acceptDelete(); return }
       panel.closeDelete()
     }
     let idx = list.currentIndex
@@ -283,9 +286,33 @@ PanelCard {
   property int _pendingRepairGen: -1
   property int _pendingRepairTarget: -1
   // Three-step confirm state for pinned rows: hint -> armed -> confirm.
-  // The state is shared; this panel owns the row-index key, the reveal
-  // claim and the service calls.
+  // The state is shared; this panel owns the stable-id key (the record
+  // id - the same identity objectProp and rowIdentity key rows by), the
+  // reveal claim and the service calls.
   ConfirmStage { id: confirmStage }
+  // The stable confirm key for the row at an index: its record id as a
+  // string (ids reach delegates whole and may be numbers), "" when the
+  // index names no record. ConfirmStage refuses ""/null keys, so an
+  // out-of-range seat can neither arm nor advance.
+  function _confirmKeyAt(idx) {
+    if (idx < 0 || idx >= panel.rows.length) return ""
+    const rec = panel.rows[idx]
+    if (!rec || rec.id === undefined || rec.id === null) return ""
+    const key = String(rec.id)
+    return key.trim() === "" ? "" : key
+  }
+  // The row index a confirm key names in the live set, -1 when it names
+  // none (the record left while the confirm stood). acceptDelete
+  // resolves its slide/settle geometry through this, never by treating
+  // the key as an index.
+  function _indexOfConfirmKey(key) {
+    if (key === null || key === undefined || key === "") return -1
+    for (let i = 0; i < panel.rows.length; i++) {
+      const rec = panel.rows[i]
+      if (rec && rec.id !== undefined && rec.id !== null && String(rec.id) === key) return i
+    }
+    return -1
+  }
   // Model-swap generation: re-arms restore the glide only for the
   // latest swap (see syncRows).
   property int _swapGen: 0
@@ -566,22 +593,36 @@ PanelCard {
   }
   // One staging body for every path that arms the confirm: the Delete key
   // on pinned rows, and Enter on rows already flagged missing. Same
-  // hint -> armed -> confirm either way.
+  // hint -> armed -> confirm either way. The verdict enum is the
+  // branching: "confirmed" executes, "armed" only reveals the reached
+  // stage, "ignored" (closed, or another row holds the confirm) arms
+  // this row fresh - the old different-row overwrite, by identity.
   function stageDeleteAt(idx) {
-    if (confirmStage.isArmed(idx)) {
-      if (confirmStage.advance(idx)) {
-        panel.acceptDelete()
-        return
-      }
-      list.autoRevealIndex = idx
+    const key = panel._confirmKeyAt(idx)
+    if (key === "") {
+      panel.closeDelete()
       return
     }
-    confirmStage.arm(idx)
+    const verdict = confirmStage.advance(key)
+    if (verdict === "confirmed") {
+      panel.acceptDelete()
+      return
+    }
+    if (verdict === "ignored") confirmStage.arm(key)
     list.autoRevealIndex = idx
   }
+  // The pointer-confirm edge: the armed slot emitted its row id. Runs
+  // the identical advance-then-execute body as the keyboard staging
+  // above - advance refuses ("ignored") any key but the open one, so a
+  // click from a stale delegate can never execute another row's delete.
+  function confirmDeleteByKey(key) {
+    if (confirmStage.advance(key) === "confirmed") panel.acceptDelete()
+  }
   function acceptDelete() {
-    // The closed key is null; keep the old -1 shape for the index guards.
-    const idx = confirmStage.open ? confirmStage.key : -1
+    // Resolve the open key to its live index before closing clears it:
+    // the key is a record id, and the slide/settle geometry below is
+    // addressed by the index the record occupies right now.
+    const idx = confirmStage.open ? panel._indexOfConfirmKey(confirmStage.key) : -1
     const row = idx >= 0 && idx < panel.rows.length ? panel.rows[idx] : null
     if (row) panel._armSlide(idx)
     if (row) panel._armSettle(idx)
@@ -621,7 +662,7 @@ PanelCard {
     // re-reveal - and the lease must stay held, because the bar is pinned
     // and a re-armed duration would make it lag the view down the settle.
     if (from >= n && want >= 0 && !list.settling) {
-      list._stillPreempt()
+      list.stillPreempt()
       list.reveal(want, false)
     }
     // A survivor removal hands the bar over BEFORE the ride: the pin still
@@ -961,7 +1002,7 @@ PanelCard {
           // stages its confirm (tracks it 1:1); an armed row left behind
           // must not freeze the bar mid-move. The card takes no growth
           // claim (fixed 6-row window), so gate on the slot state.
-          highlightMotion: MotionPolicy.enabled && !confirmStage.isArmed(list.currentIndex)
+          highlightMotion: MotionPolicy.enabled && !confirmStage.isArmed(panel._confirmKeyAt(list.currentIndex))
           // Fixed 3-row margin (vim-style scrolloff): with the panel's
           // 6-row window the view starts moving when the cursor reaches
           // the 4th row; the glide follows the same gate as the focus.
@@ -992,8 +1033,13 @@ PanelCard {
           autoRevealEnabled: true
           delegate: ClipboardEntry {
             restHeight: panel.rowH
-            deleteOpen: confirmStage.isArmed(index)
-            deleteStage: confirmStage.isArmed(index) ? confirmStage.stage : 0
+            // Stage by stable record id (the same derivation
+            // rowIdentity names at this list), never by index: the slot
+            // follows its record across a reorder and reads 0 for every
+            // other row.
+            deleteOpen: confirmStage.stageFor(panel._confirmKeyAt(index)) > 0
+            deleteStage: confirmStage.stageFor(panel._confirmKeyAt(index))
+            onDeleteConfirmed: rowId => panel.confirmDeleteByKey(rowId)
           }
         }
 

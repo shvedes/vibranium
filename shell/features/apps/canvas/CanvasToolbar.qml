@@ -5,9 +5,13 @@ import qs.common
 import "../../../common/image/CanvasTheme.js" as Theme
 import "CanvasModel.js" as Model
 
-// The left tool rail. The buttons are local because the rail carries selected
-// state that the shared IconButton does not model, but hints and popup chrome
-// come from qs.common so the rail reads like the rest of the shell.
+// The left tool rail. Non-geo tool slots are the shared IconButton with
+// `selected` owning the toggle chrome (explicit 40x38, so the rail's
+// rectangle replaces IconButton's square slot binding); hints and popup
+// chrome come from qs.common so the rail reads like the rest of the shell.
+// The geo slot and the shape palette stay local: their glyphs are Canvas
+// paths (Model.geoPath) painted per shape, and IconButton hosts an icon
+// name or a text glyph only - no Canvas content slot exists to host them.
 Item {
   id: root
 
@@ -106,7 +110,11 @@ Item {
           height: 38
           anchors.horizontalCenter: parent.horizontalCenter
 
+          // Geo-slot chrome only (see the header): the same fill/hairline
+          // contract the IconButton slots below no longer paint locally.
+          // Hidden for every other tool, whose IconButton owns its chrome.
           Rectangle {
+            visible: toolSlot.modelData.id === "geo"
             anchors.fill: parent
             radius: RoundingPolicy.radius
             color: root.tool === toolSlot.modelData.id ? Ui.tint("accent", 0.16)
@@ -121,12 +129,28 @@ Item {
             Behavior on border.color { ColorAnim {} }
           }
 
-          Icon {
+          // Non-geo tools ride the shared button: explicit width/height
+          // replace IconButton's square targetSize binding, so the rail's
+          // 40x38 rectangle and its 18px glyph are unchanged. `flat`
+          // keeps the idle slot borderless (the rail's resting look);
+          // selected is fill + the accent glyph `colorKey` below, since
+          // IconButton.selected does not recolor the icon raster itself.
+          // takesFocus preserves the old MouseArea slot's focus contract:
+          // a press never moves keyboard focus off the canvas surface.
+          IconButton {
             visible: toolSlot.modelData.id !== "geo"
-            anchors.centerIn: parent
+            width: 40
+            height: 38
             name: toolSlot.modelData.icon
-            size: 18
+            iconSize: 18
             colorKey: root.tool === toolSlot.modelData.id ? "accent" : "foreground_0"
+            selected: root.tool === toolSlot.modelData.id
+            flat: true
+            takesFocus: false
+            tipText: toolSlot.modelData.label
+            tipSide: "top"
+            Accessible.name: toolSlot.modelData.label
+            onClicked: root.activateTool(toolSlot.modelData.id)
           }
 
           // The shape key is a live silhouette of the selected geo, or of
@@ -168,9 +192,12 @@ Item {
             }
           }
 
+          // The geo slot's own press surface; every other tool's press is
+          // the IconButton above, whose hint is its internal ToolTip.
           MouseArea {
             id: mouse
             anchors.fill: parent
+            enabled: toolSlot.modelData.id === "geo"
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: root.activateTool(toolSlot.modelData.id)
@@ -181,7 +208,7 @@ Item {
           ToolTip {
             anchorItem: toolSlot
             text: toolSlot.modelData.label
-            open: mouse.containsMouse
+            open: toolSlot.modelData.id === "geo" && mouse.containsMouse
             side: "top"
             maxWidth: 200
           }
@@ -223,41 +250,22 @@ Item {
     width: 40
     height: 30
 
-    Rectangle {
-      anchors.fill: parent
-      radius: RoundingPolicy.radius
-      color: root.sticky ? Ui.tint("accent", 0.16)
-        : stickyMouse.containsMouse ? Ui.tint("foreground_1", 0.08) : "transparent"
-
-      Behavior on color { ColorAnim {} }
-
-      Text {
-        anchors.centerIn: parent
-        text: "Q"
-        color: root.sticky ? Ui.solid("accent") : Ui.tint("foreground_1", 0.7)
-        font.family: Ui.fontFamily
-        font.pixelSize: Ui.fontXs
-        font.bold: true
-
-        Behavior on color { ColorAnim {} }
-      }
-    }
-
-    MouseArea {
-      id: stickyMouse
-
-      anchors.fill: parent
-      cursorShape: Qt.PointingHandCursor
+    // The shared button in glyph mode: "Q" at the XS face, selected
+    // carrying the sticky toggle (accent fill + accent glyph, no edge -
+    // same flat form as the tool slots above). takesFocus keeps the old
+    // slot's focus contract.
+    IconButton {
+      width: 40
+      height: 30
+      glyph: "Q"
+      glyphColorKey: "foreground_1"
+      selected: root.sticky
+      flat: true
+      takesFocus: false
+      tipText: "Sticky tool (Q)"
+      tipSide: "top"
+      Accessible.name: "Sticky tool"
       onClicked: root.stickyToggled()
-      hoverEnabled: true
-    }
-
-    ToolTip {
-      anchorItem: stickySlot
-      text: "Sticky tool (Q)"
-      open: stickyMouse.containsMouse
-      side: "top"
-      maxWidth: 200
     }
   }
 
@@ -322,6 +330,9 @@ Item {
             Repeater {
               model: geoSection.modelData.geos
 
+              // Local on purpose: each cell's glyph is a Canvas painted
+              // from Model.geoPath (the shape the click makes), and the
+              // shared IconButton hosts an icon name or text glyph only.
               delegate: Rectangle {
                 id: geoCell
 

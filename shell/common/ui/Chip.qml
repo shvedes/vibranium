@@ -6,6 +6,20 @@ import qs.common
 // Generic chip / pill used inside text fields (launcher mode indicator,
 // filter tags, etc). Extracted from the former AppLauncher ModeChip so
 // InputField embeds it for the launcher's mode-chip presentation.
+//
+// The default contract is display-only, exactly as before: no internal
+// MouseArea exists and no signal fires, so every existing consumer keeps
+// the hit-test chain it had. `interactive` is the opt-in exception for a
+// chip that IS the click surface (a style-panel family, the downloader's
+// tool chips): only then does a Loader instantiate the sole internal
+// MouseArea, mirroring CheckBox.interactive - the area is the topmost
+// accepting area over the chip, an accepted press is consumed there, and
+// activating emits `clicked()` without touching `selected` (the owner
+// writes its own state, as a CheckBox owner writes back in toggled()).
+// While interactive is on the chip is a Button for assistive tools, and
+// hover lifts an unselected boxed edge to the selected tint; a disabled
+// chip emits nothing and shows no hover lift. `selected` semantics are
+// unchanged in both modes.
 Rectangle {
   id: root
 
@@ -20,6 +34,23 @@ Rectangle {
   property string iconName: ""
   property string iconColorKey: "foreground_1"
   property bool selected: false
+  // Opt-in self-click. False (the default for every display consumer)
+  // instantiates no MouseArea and emits nothing.
+  property bool interactive: false
+
+  signal clicked()
+
+  function _activate() {
+    if (!root.interactive || !root.enabled) return
+    root.clicked()
+  }
+
+  // Pointer state for the hover lift, written only by the interactive
+  // MouseArea below; gated by `interactive`/`enabled` again in _liveHover
+  // so a stale value left by an unloaded area can never paint.
+  property bool _hovered: false
+  readonly property bool _liveHover: root.interactive && root.enabled
+    && root._hovered
   // Type scale for the label (and, through it, the icon). Dense consumers -
   // the playlist's quality row - pass the small size so the chip reads as
   // chrome beside a section cap rather than as a button of its own.
@@ -46,9 +77,13 @@ Rectangle {
     : root.colorKey !== "" ? Ui.tint(root.accentKey, 0.07)
     : Ui.tint("background_2", 1)) : "transparent"
   border.width: root.boxed ? 1 : 0
-  border.color: root.selected ? Ui.tint(root.accentKey, 0.45)
+  border.color: root.selected || root._liveHover ? Ui.tint(root.accentKey, 0.45)
     : root.colorKey !== "" ? Ui.tint(root.accentKey, 0.3)
     : Ui.tint("background_3", 1)
+
+  Accessible.role: root.interactive ? Accessible.Button : Accessible.NoRole
+  Accessible.name: root.text
+  Accessible.onPressAction: root._activate()
 
   Behavior on color { ColorAnim {} }
   Behavior on border.color { ColorAnim {} }
@@ -76,6 +111,25 @@ Rectangle {
       font.family: Ui.fontFamily
       font.bold: root.selected
       textFormat: Text.PlainText
+    }
+  }
+
+  // Exists only while `interactive`; see the header. Declared last so the
+  // label row stays the first painted child, as before.
+  Loader {
+    active: root.interactive
+    anchors.fill: parent
+
+    sourceComponent: Component {
+      MouseArea {
+        anchors.fill: parent
+        enabled: root.enabled
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        propagateComposedEvents: false
+        onContainsMouseChanged: root._hovered = containsMouse
+        onClicked: root._activate()
+      }
     }
   }
 }

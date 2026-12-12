@@ -4,12 +4,19 @@ import QtQuick
 import qs.common
 
 // Standard number tween: Ui.fastMs on the shared OutCubic curve. Drop-in
-// for `Behavior on <number>` blocks; override duration per use.
+// for `Behavior on <number>` blocks; override pace per use via `ms:`.
 NumberAnimation {
+  id: root
+
+  // Pace-requested duration. Consumers set `ms:`, never `duration:`, so the
+  // MotionPolicy gate below cannot be silently replaced by an override.
+  property int ms: Ui.fastMs
+  property bool releaseTarget: true
+
   // MotionPolicy is the only global motion switch, and the primitive is
   // where a consumer gets it without asking: a site that does not repeat
   // the check on its own Behavior is covered by this binding.
-  duration: MotionPolicy.duration(Ui.fastMs)
+  duration: MotionPolicy.duration(root.ms)
   easing.type: Easing.OutCubic
 
   // There is no per-frame tick here, and the reason is the type rather than
@@ -62,7 +69,9 @@ NumberAnimation {
   //
   // Nothing is held between runs, which is the point of the release - a
   // one-shot owner pays nothing for it and a reusing owner pays one line.
-  onStopped: {
-    target = null
-  }
+  //
+  // Imperative reuse may instead set `releaseTarget: false` and manage
+  // `target` itself (re-assigning it on each drive, as above); the default
+  // `true` preserves the release-on-stop behaviour for one-shot uses.
+  onStopped: if (root.releaseTarget) target = null
 }

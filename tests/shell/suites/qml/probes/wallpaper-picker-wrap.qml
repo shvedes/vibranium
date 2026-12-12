@@ -56,7 +56,7 @@ Item {
   readonly property bool srcOneClock: root.srcDeckPos
     && root.cellGeomBehaviours === 0
     && root.countOf(root.src, "Behavior on deckPos {") === 1
-    && root.src.indexOf("duration: panel._deckTravelMs") >= 0
+    && root.src.indexOf("Glide { ms: panel._deckTravelMs }") >= 0
 
   // The wrap must arm a longer, length-derived travel; a plain one-tick
   // integer assignment is the regression this probe is here to catch.

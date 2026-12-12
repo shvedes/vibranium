@@ -20,6 +20,21 @@ import "../../common/text/Format.js" as Format
 //   numeric filter off for the entire edit, silently, on every row that
 //   declares a unit. The unit is chrome here so the field only ever holds a
 //   value, and "numeric only" is the validator's ordinary job.
+//
+// Raw TextInput on purpose, not InputField: this picker's contract is the
+// centred pair - digits centred in the box the unit's share leaves, the
+// unit floating immediately behind the last digit so the two read as one
+// run, with equal room either side. InputField centres its text inside a
+// viewport between leading/trailing insets instead: parking the unit at
+// the right inset (the UnitField arrangement) breaks that pair, and
+// reproducing the float over InputField would mean re-deriving its inner
+// viewport geometry (lead/right insets, the text control's own padding)
+// here. InputField also has no +/- step interception ahead of editing
+// (stepped() must fire live per keypress with clamp+quantize), no
+// validator property of its own (only via the internal control alias),
+// and traps Tab only through forwardNavigation, which also consumes
+// Up/Down as navigation. The +/- hints, the seeded-validator rule and
+// the deferred commit/cancel edges above are this component's own job.
 Rectangle {
   id: root
 

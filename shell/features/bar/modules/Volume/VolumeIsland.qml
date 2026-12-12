@@ -400,101 +400,32 @@ Item {
   }
 
   // --- reusable slider - sharp progress-bar style, no thumb ---
-  // Seek-lane rule: clicks glide to the point, sustained drags snap
-  // (past 6px the lane belongs to the finger) and commit on release.
-  component VSlider: Rectangle {
+  // The shared `SliderRow` in its track-only, 6px form, with the volume
+  // lane's no-jump rule (press writes nothing, drag writes past the
+  // threshold, release always writes) and its unity mark at `1 / maximum`
+  // while the cap runs past unity. `value`, `muted` and `moved` are the
+  // row's own; `maximum` is this lane's name for its `to`. Not a Tab stop:
+  // the island is a pointer surface, so its lanes take focus on click (and
+  // show the row's focus ring) without joining the tab chain.
+  component VSlider: SliderRow {
     id: slider
-    required property real value
-    required property real maximum
-    property bool muted: false
-    property bool dragging: false
-    property real pressX: 0
-    signal moved(real v)
 
+    required property real maximum
+
+    from: 0
+    to: slider.maximum
+    step: root.volumeStep
+    trackOnly: true
+    jumpOnPress: false
+    // The old lane's 6px track inside an 18px pointer target (-6px margins).
+    hitHeight: 18
+    unityAt: slider.maximum > 1 ? 1 / slider.maximum : -1
     implicitHeight: 6
     height: 6
-    radius: RoundingPolicy.radius
-    color: Ui.solid("background_2")
-    clip: true
+    activeFocusOnTab: false
 
-    Rectangle {
-      id: fill
-      anchors.left: parent.left
-      anchors.top: parent.top
-      anchors.bottom: parent.bottom
-      width: parent.width * (slider.muted ? 0 : Range.clamp01(slider.value / slider.maximum))
-      radius: RoundingPolicy.radius
-      color: Ui.solid("accent")
-      Behavior on width { enabled: !slider.dragging && MotionPolicy.enabled; Glide { duration: Ui.normalMs } }
-    }
-
-    // 100% mark. A track that runs past unity has to say where unity
-    // sits: the midpoint of a boosted output/mic track, two thirds across
-    // an app row's fixed 150%. The gate is the track itself, not the
-    // boost option - a 1.0 maximum has nothing beyond 100% to mark, so
-    // the line appears exactly where that slider's own cap sits above
-    // unity (output/mic under their boost toggles, app rows always).
-    //
-    // 3px, not a hairline: this is the one mark on a 6px track that has
-    // to be found at a glance rather than read, and a 1px stroke on a
-    // track this thin is a rounding artifact at fractional widths - it
-    // lands on a half pixel and antialiases into near-invisibility
-    // exactly when the user is looking for it.
-    Rectangle {
-      visible: slider.maximum > 1
-      width: 3
-      height: parent.height
-      // Half-width offset so the mark straddles the exact unity point
-      // instead of sitting entirely to its right.
-      x: parent.width / slider.maximum - width / 2
-      color: Ui.solid("red")
-    }
-
-    MouseArea {
-      anchors.fill: parent
-      anchors.topMargin: -6
-      anchors.bottomMargin: -6
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      acceptedButtons: Qt.LeftButton
-
-      function update(x) {
-        var r = Range.clamp01(x / width)
-        var v = r * slider.maximum
-        slider.moved(v)
-      }
-
-      onPressed: mouse => {
-        slider.pressX = mouse.x
-      }
-      onPositionChanged: mouse => {
-        if (!pressed) return
-        if (Math.abs(mouse.x - slider.pressX) > 6) {
-          slider.dragging = true
-          update(mouse.x)
-        }
-      }
-      onReleased: mouse => {
-        update(mouse.x)
-        slider.dragging = false
-      }
-      // Same release rule as the seek lane: an interrupted drag must
-      // never stick `dragging` on, or the fill glide stays dead.
-      onCanceled: slider.dragging = false
-    }
-
-    WheelHandler {
-      acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-      onWheel: event => {
-        var st = root.volumeStep
-        var d = event.angleDelta.y > 0 ? st : (event.angleDelta.y < 0 ? -st : 0)
-        if (d !== 0) {
-          var nx = Range.clamp(slider.value + d, 0, slider.maximum)
-          slider.moved(nx)
-        }
-      }
-    }
-
+    Accessible.name: "Volume"
+    Accessible.description: Format.percent(slider.value)
   }
 
   // In-place device selector: a chip naming the active device that opens
@@ -550,7 +481,7 @@ Item {
 
     Behavior on height {
       enabled: root.animationsEnabled
-      Glide { duration: Ui.expandMs; easing.type: Easing.OutCubic }
+      Glide { ms: Ui.expandMs; easing.type: Easing.OutCubic }
     }
 
     clip: true
@@ -572,7 +503,7 @@ Item {
 
       Behavior on opacity {
         enabled: root.animationsEnabled
-        Glide { duration: Ui.expandMs; easing.type: Easing.OutCubic }
+        Glide { ms: Ui.expandMs; easing.type: Easing.OutCubic }
       }
     }
 
@@ -595,7 +526,7 @@ Item {
 
       Behavior on opacity {
         enabled: root.animationsEnabled
-        Glide { duration: Ui.expandMs; easing.type: Easing.OutCubic }
+        Glide { ms: Ui.expandMs; easing.type: Easing.OutCubic }
       }
 
       Rectangle {
@@ -674,7 +605,7 @@ Item {
 
       Behavior on opacity {
         enabled: root.animationsEnabled
-        Glide { duration: Ui.expandMs; easing.type: Easing.OutCubic }
+        Glide { ms: Ui.expandMs; easing.type: Easing.OutCubic }
       }
 
       Column {

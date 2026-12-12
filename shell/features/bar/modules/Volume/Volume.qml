@@ -262,7 +262,7 @@ BarModule {
   property real sinkNameSlide: sinkFlash.active
     && root.sinkLabel !== "" && root.sinkLabel !== "Unknown" ? 1 : 0
   Behavior on sinkNameSlide {
-    Glide { duration: Ui.slowMs }
+    Glide { ms: Ui.slowMs }
   }
 
   // Volume and mute stay live because the ONE tracker set that keeps the
@@ -361,7 +361,7 @@ BarModule {
       property real pctSlide: root.showPercentage ? 1 : 0
       Behavior on pctSlide {
         enabled: root.bootSettled
-        Glide { duration: Ui.slowMs }
+        Glide { ms: Ui.slowMs }
       }
       readonly property int pctWidth: pctText.implicitWidth + 4
 
@@ -462,7 +462,8 @@ BarModule {
   // One tooltip per pill: the active one follows whichever surface the
   // cursor rests on (the mic pill's surface is disabled while hidden).
   ToolTipRequest {
-    active: micHover.containsMouse && !root.islandOpen
+    active: micHover.containsMouse
+    suppressed: root.islandOpen
     lines: root.micTipLines
     anchor: micBox
     window: root.barWindow
@@ -470,7 +471,8 @@ BarModule {
   }
 
   ToolTipRequest {
-    active: hoverArea.containsMouse && !root.islandOpen
+    active: hoverArea.containsMouse
+    suppressed: root.islandOpen
     lines: root.volumeTipLines
     anchor: volumeBox
     window: root.barWindow

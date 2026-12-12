@@ -25,7 +25,7 @@ BarModule {
   property bool flashActive: false
   property real tempSlide: (Core.Weather.showTemp || root.flashActive) ? 1 : 0
   Behavior on tempSlide {
-    Glide { duration: Ui.slowMs }
+    Glide { ms: Ui.slowMs }
   }
   Timer {
     id: flashTimer
@@ -173,7 +173,6 @@ BarModule {
     root.openIsland()
   }
 
-  barTipActive: root.hovered && !root.islandOpen
   barTipText: Core.Weather.tooltipText
   barTipLines: Core.Weather.tooltipLines
 

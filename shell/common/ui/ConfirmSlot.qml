@@ -3,8 +3,38 @@ import QtQuick
 import qs.common
 
 // Drop-in staged confirmation slot: hint -> armed -> confirmed.
-// Panels track stage externally and confirm through their key sink; this is
-// pure view with no pointer target of its own.
+//
+// STAGE VOCABULARY is ConfirmStage's, and this slot takes those stages
+// directly: stage 1 shows the hint with the button outlined, stage >= 2
+// shows the armed copy with the button filled red - the stage at which
+// the next advance executes. Panels pass confirmStage.stageFor(rowId)
+// (0 for every row but the open one), so the slot never re-derives which
+// row it belongs to. One deliberate non-ConfirmStage producer remains:
+// the menu Entry maps its single-stage confirms (descriptor stages === 1,
+// which arm immediately in Menu's own machine) to stage 2 so they render
+// armed. That mapping is Menu-owned and stays as-is; Menu's state
+// machine is kind-typed (rowConfirm(item, kind, ctx) - "delete" and
+// "activate" advance differently) and is not ConfirmStage, so migrating
+// it is out of scope here - see the confirmByPointer note below for the
+// pointer consequence.
+//
+// POINTER: at stage >= 2 the red rectangle is a real mouse target and a
+// click emits confirmed() - the same execute path the keyboard confirm
+// reaches, so pointer and keyboard cannot diverge. Hosts wire
+// onConfirmed to that path (their advance-then-execute body). A host
+// that cannot route a kind-less confirmed() to its execute path sets
+// confirmByPointer: false, which disables the target and leaves clicks
+// falling through exactly as they did before the target existed; that
+// is the menu Entry's case (its advance needs the confirm kind, which
+// a bare signal cannot name). There is deliberately no cancelled()
+// signal: cancel is the host's close edge (Escape / closeDelete /
+// stage-machine close), which the host already owns and performs -
+// nothing here ever had a cancel input of its own to report.
+//
+// TEXT: hintText and armedText render as StyledText, so armedText's
+// <b><u> markup is the host's. A host that splices dynamic text (a row
+// label or name) into either must escape that segment itself
+// (KeyHint.escape); confirmText is PlainText and needs no escape.
 //
 // PLACEMENT is owned here, not by each host. A confirm either hangs off a row
 // line (owns its lead and its trailing gap) or is a view inside another
@@ -21,6 +51,12 @@ DropdownSlot {
   property string hintText: "Press Delete to remove"
   property string armedText: "<b><u>Press again to confirm</u></b>"
 
+  // The armed rectangle takes pointer clicks (see POINTER above). Hosts
+  // that route confirmed() to their execute path leave this true; the
+  // menu Entry sets it false until Menu's kind-typed advance can be
+  // named from a pointer signal.
+  property bool confirmByPointer: true
+
   // Space between the row (or the slot above) and the hint text.
   property real lead: Ui.m
   // True when a host DropdownSlot wraps this body: its trailing gap is the
@@ -32,10 +68,6 @@ DropdownSlot {
   gap: root.embedded ? 0 : Ui.m
 
   signal confirmed()
-  // Declared and never raised by the component; ui-rest's probe connects
-  // onCancelled and pins the count at zero. A consumer that wires it hangs
-  // silently, so the empty surface stays until something emits it.
-  signal cancelled()
 
   Column {
     x: Ui.m
@@ -71,6 +103,17 @@ DropdownSlot {
         font.bold: root.stage >= 2
         textFormat: Text.PlainText
         Behavior on color { ColorAnim {} }
+      }
+
+      // The pointer half of the confirm: live only while armed, so a
+      // click at the hint stage does nothing here (the keyboard Delete
+      // that arms the slot is a deliberate two-press act) and a click
+      // at the armed stage is exactly the confirming press.
+      MouseArea {
+        anchors.fill: parent
+        enabled: root.confirmByPointer && root.open && root.stage >= 2
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.confirmed()
       }
     }
   }

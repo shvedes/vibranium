@@ -6,6 +6,7 @@ import Quickshell.Hyprland
 // qmllint enable import
 import Quickshell.Wayland
 import qs.common
+import "AnchorMap.js" as AnchorMap
 
 // A context menu that needs a surface of its own: the tray's DBusMenu and the
 // desktop's right-click menu. The bar's 30px strip cannot hold the tray card,
@@ -19,6 +20,13 @@ import qs.common
 // Point menus call `openAt(x, y)`; anchored menus set `anchorWindow` and
 // `anchorItem` and call `open = true` (the tray), letting the placement engine
 // put the card under or above the bar.
+//
+// ACTIVATION follows the ContextMenu/Dropdown contract: `activated(entry)`
+// is emitted while the surface is still open, and the host's own close is
+// generation-guarded the same way - a handler that closes the surface or
+// synchronously re-opens/re-anchors it (close then open, `openAt`, or a new
+// anchorItem/anchorWindow) is not killed by the trailing close; doing
+// nothing closes as before when `autoClose` is set.
 LayerSurface {
   id: root
 
@@ -84,19 +92,21 @@ LayerSurface {
 
   // The anchor's parent origin plus its own x/y, so the anchor's press scale is
   // not a move. The bar's strip is the top or bottom edge of the screen.
+  // AnchorMap.mappedRect reads every ancestor's geometry (ToolTip._watchPosition's
+  // dependency set) before mapping, which subscribes this binding to ancestor
+  // moves: a bar layout shift or scroll re-parks an open menu even when the
+  // anchor's own x/y are unchanged.
   readonly property var anchorRect: {
     if (root.anchorItem === null || root.anchorWindow === null)
       return ({ x: root.point.x, y: root.point.y, width: 1, height: 1 })
     try {
-      const content = root.anchorWindow.contentItem
-      const item = root.anchorItem
-      const p = item.parent !== null
-        ? item.parent.mapToItem(content, item.x, item.y)
-        : item.mapToItem(content, 0, 0)
+      const mapped = AnchorMap.mappedRect(root.anchorItem, root.anchorWindow.contentItem)
+      if (mapped === null)
+        return ({ x: 0, y: 0, width: 0, height: 0 })
       return ({
-        x: p.x,
+        x: mapped.x,
         y: root.barPosition === "bottom" ? root._screenH - root.anchorWindow.height : 0,
-        width: item.width,
+        width: mapped.width,
         height: root.anchorWindow.height
       })
     } catch (e) {
@@ -126,14 +136,42 @@ LayerSurface {
     root.open = false
   }
 
+  // The generation guard for the activation close below, mirroring the
+  // menu's own: bumped on every transition to open and on an explicit
+  // openAt while open; the anchor snapshot catches a re-anchor done by
+  // property assignment (the tray's openFor) with no transition at all.
+  property int _openGeneration: 0
+
+  function _presentationSnapshot() {
+    return ({
+      anchorItem: root.anchorItem,
+      anchorWindow: root.anchorWindow,
+      x: root.point.x,
+      y: root.point.y
+    })
+  }
+
+  function _samePresentation(generation, snapshot) {
+    return root.open && generation === root._openGeneration
+      && root.anchorItem === snapshot.anchorItem
+      && root.anchorWindow === snapshot.anchorWindow
+      && root.point.x === snapshot.x && root.point.y === snapshot.y
+  }
+
   function openAt(x, y) {
+    const wasOpen = root.open
     root.point = Qt.point(x, y)
     root.anchorItem = null
+    // A point-open must not keep feeding anchorScreen()/grabWindows() from
+    // the window a previous anchored open named.
+    root.anchorWindow = null
     root.open = true
+    if (wasOpen) root._openGeneration++
   }
 
   onOpenChanged: {
     if (root.open) {
+      root._openGeneration++
       root._takeClaim()
       Qt.callLater(function() {
         if (root.open) keyScope.forceActiveFocus()
@@ -171,7 +209,9 @@ LayerSurface {
     maxHeight: root.maxHeight
     // The card never closes itself: the host owns the one open flag, so an
     // activation cannot break the card's binding to it. The host applies
-    // `autoClose` after the consumer has seen the activation.
+    // `autoClose` after the consumer has seen the activation, guarded by
+    // the presentation snapshot so a handler that re-opened or re-anchored
+    // this surface synchronously is not closed by the trailing close.
     autoClose: false
     placement: root.anchorItem !== null && root.anchorWindow !== null
       ? "anchor" : "point"
@@ -182,8 +222,11 @@ LayerSurface {
     preferred: root.barPosition === "bottom" ? "top" : "bottom"
     edge: Ui.s
     onActivated: entry => {
+      const generation = root._openGeneration
+      const snapshot = root._presentationSnapshot()
       root.activated(entry)
-      if (root.autoClose) root.close()
+      if (root.autoClose && root._samePresentation(generation, snapshot))
+        root.close()
     }
   }
 

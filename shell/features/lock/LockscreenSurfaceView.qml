@@ -258,16 +258,6 @@ WlSessionLockSurface {
       }
       if (Lockscreen.requested && !Lockscreen.releasing) surface.grabFocus()
     }
-
-    function onPasswordChanged() {
-      // A real keystroke reaches every surface through the mirrored password,
-      // so the field reappears and the idle countdown restarts everywhere.
-      surface.resetAutohide()
-      // Programmatic assignment never fires edited, so sibling-screen syncs
-      // and resets stay silent by construction.
-      if (authBox.text === Lockscreen.password) return
-      authBox.text = Lockscreen.password
-    }
   }
 
   Connections {
@@ -548,6 +538,17 @@ WlSessionLockSurface {
       // glyph jumps, so the field itself carries the state.
       capsActive: Keyboard.capsOn
       placeholder: ""
+      // The one guarded bridge: every surface binds the shared password,
+      // so a keystroke on the focused screen reaches its siblings as a
+      // binding write, never an imperative mirror. The guarded push
+      // inside PasswordBox writes the control without firing edited(), so
+      // sibling syncs stay silent by construction; this surface's own
+      // typing comes back through onEdited below.
+      value: Lockscreen.password
+      // A real keystroke reaches every surface through the mirrored
+      // password, so the field reappears and the idle countdown restarts
+      // everywhere - the value edge is that reach, on this surface too.
+      onValueChanged: surface.resetAutohide()
 
       onSubmitted: Lockscreen.tryUnlock()
 
@@ -579,7 +580,7 @@ WlSessionLockSurface {
 
       Behavior on opacity {
         NumberAnimation {
-          duration: MotionPolicy.scaled(150)
+          duration: MotionPolicy.duration(MotionPolicy.scaled(150))
         }
       }
     }

@@ -68,9 +68,14 @@ CollapsibleSlot {
       : (stepped === true ? root._pendingDirection : 1)
     root._direction = dir
     root._pendingDirection = 1
-    // The first label is a reveal, not a switch: hand it to the collapse
-    // animation at zero travel duration.
-    if (root.label === "") root._armed = false
+    // Arm BEFORE the text lands: SlideSwap reads `duration` in the turn
+    // its `text` flips, so the armed state for this flip must already
+    // stand here - the glyph releases it on its `settled` edge, and
+    // every `_apply` re-arms before changing `label`. The exception is
+    // the first label, a reveal rather than a switch: it stays
+    // unarmed at zero travel duration for the collapse animation,
+    // then latches armed below for the switches that follow.
+    root._armed = root.label !== ""
     root.label = next
     root._armed = true
   }
@@ -113,6 +118,14 @@ CollapsibleSlot {
     fontSize: Math.round(Ui.fontM * root.textScale)
     fontFamily: Ui.fontFamily
     fontWeight: Font.Normal
+  }
+
+  // Release the per-flip arm on the swap's completion edge (the snap
+  // path emits it synchronously, so motion-off flips release too);
+  // the next `_apply` re-arms before it changes `label`.
+  Connections {
+    target: glyph
+    function onSettled() { root._armed = false }
   }
 
   // Both buttons run through the click contract, so

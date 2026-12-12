@@ -2307,6 +2307,28 @@ QtObject {
     content.forceActiveFocus()
   }
 
+  // The file menu's rows, in the shared menu's record shape: the same
+  // labels, shortcuts, icons and enablement the hand-drawn card carried,
+  // read live so the grid row's label and the exports' enablement follow
+  // the document. `runMenu` still dispatches on id, and the shortcuts
+  // themselves stay app-level in keyPressed.
+  readonly property var fileMenuEntries: [
+    { id: "new", label: "New", shortcut: "Ctrl+N", icon: "file" },
+    { id: "open", label: "Open", shortcut: "Ctrl+O", icon: "file-folder" },
+    { id: "save", label: "Save", shortcut: "Ctrl+S", icon: "save" },
+    { id: "saveAs", label: "Save as", shortcut: "Ctrl+Shift+S", icon: "save-all" },
+    { id: "copy", label: "Copy", shortcut: "Ctrl+C", icon: "copy" },
+    { id: "paste", label: "Paste", shortcut: "Ctrl+V", icon: "clipboard" },
+    { separator: true },
+    { id: "exportPng", label: "Export PNG", shortcut: "Ctrl+E", icon: "download", enabled: root.hasContent },
+    { id: "exportSvg", label: "Export SVG", icon: "download", enabled: root.hasContent && !root._hasImages() },
+    { id: "exportPngSelection", label: "Export selection PNG", icon: "crop", enabled: root.hasContent && root.selection.length > 0 },
+    { separator: true },
+    { id: "grid", label: root.grid ? "Hide grid" : "Show grid", icon: "grid" },
+    { id: "restore", label: "Restore autosave", icon: "undo-2", enabled: root.recoveryAvailable },
+    { id: "help", label: "Keyboard shortcuts", shortcut: "?", icon: "help" }
+  ]
+
   function runMenu(id) {
     root.menuOpen = false
     if (id === "grid") root.restoreFocus()
@@ -2862,6 +2884,7 @@ QtObject {
             flat: true
             takesFocus: false
             tipText: "Menu"
+            tipSuppressed: root.menuOpen
             onClicked: root.menuOpen = !root.menuOpen
           }
         }
@@ -2973,7 +2996,7 @@ QtObject {
             x: root.styleDockShown ? 0 : styleDock.width
             Behavior on x {
               enabled: MotionPolicy.enabled
-              Glide { duration: MotionPolicy.duration(Ui.normalMs) }
+              Glide { ms: Ui.normalMs }
             }
           }
 
@@ -3198,132 +3221,27 @@ QtObject {
         onWheel: wheel => wheel.accepted = true
       }
 
-      SoftShadow { host: fileMenu; z: 259; opacity: fileMenu.opacity }
-
-      Card {
+      ContextMenu {
         id: fileMenu
         objectName: "canvasFileMenu"
 
-        visible: root.menuOpen || fileMenu.opacity > 0.001
-        opacity: root.menuOpen ? 1 : 0
+        // The window owns the open flag, so activation cannot break the
+        // binding by closing the card itself; runMenu closes it instead.
+        // Point placement clamps the card inside the window with its
+        // right edge at the menu button's corner, as the hand-drawn card
+        // aligned them.
+        autoClose: false
+        open: root.menuOpen
+        entries: root.fileMenuEntries
+        placement: "point"
+        point: Qt.point(content.width - 8, topBar.height + 4)
+        boundWidth: content.width
+        boundHeight: content.height
+        edge: 8
+        // The width the hand-drawn card had; a wider entry still widens it.
+        minWidth: 272
         z: 260
-        Behavior on opacity {
-          enabled: MotionPolicy.enabled
-          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-        }
-        // Right edges line up: the menu opens under the button that summoned
-        // it rather than sliding in from the left of that corner.
-        x: Math.max(8, content.width - fileMenu.width - 8)
-        y: topBar.height + 4
-        width: 272
-        height: Math.min(menuColumn.implicitHeight + 16,
-          content.height - topBar.height - 16)
-
-        Flickable {
-          id: menuScroll
-
-          anchors.fill: parent
-          anchors.margins: 8
-          contentWidth: width
-          contentHeight: menuColumn.implicitHeight
-          clip: true
-          boundsBehavior: Flickable.StopAtBounds
-
-        Column {
-          id: menuColumn
-
-          width: menuScroll.width
-          spacing: 1
-
-          Repeater {
-            model: [
-              { id: "new", label: "New", shortcut: "Ctrl+N", icon: "file" },
-              { id: "open", label: "Open", shortcut: "Ctrl+O", icon: "file-folder" },
-              { id: "save", label: "Save", shortcut: "Ctrl+S", icon: "save" },
-              { id: "saveAs", label: "Save as", shortcut: "Ctrl+Shift+S", icon: "save-all" },
-              { id: "copy", label: "Copy", shortcut: "Ctrl+C", icon: "copy" },
-              { id: "paste", label: "Paste", shortcut: "Ctrl+V", icon: "clipboard" },
-              { id: "sep1", label: "", shortcut: "", icon: "" },
-              { id: "exportPng", label: "Export PNG", shortcut: "Ctrl+E", icon: "download", enabled: root.hasContent },
-              { id: "exportSvg", label: "Export SVG", shortcut: "", icon: "download", enabled: root.hasContent && !root._hasImages() },
-              { id: "exportPngSelection", label: "Export selection PNG", shortcut: "", icon: "crop", enabled: root.hasContent && root.selection.length > 0 },
-              { id: "sep2", label: "", shortcut: "", icon: "" },
-              { id: "grid", label: root.grid ? "Hide grid" : "Show grid", shortcut: "", icon: "grid" },
-              { id: "restore", label: "Restore autosave", shortcut: "", icon: "undo-2", enabled: root.recoveryAvailable },
-              { id: "help", label: "Keyboard shortcuts", shortcut: "?", icon: "help" }
-            ]
-
-            delegate: Item {
-              id: menuRow
-              objectName: "canvasMenuRow_" + menuRow.modelData.id
-
-              required property var modelData
-              width: menuColumn.width
-              height: menuRow.modelData.id.indexOf("sep") === 0 ? 9 : 30
-              opacity: menuRow.modelData.enabled === false ? Ui.disabledOpacity : 1
-
-              Rectangle {
-                visible: menuRow.modelData.id.indexOf("sep") !== 0
-                anchors.fill: parent
-                radius: RoundingPolicy.radius
-                // A menu row snaps between rest and hover. The fade made the
-                // pointer feel like it lagged behind the menu it was crossing.
-                color: rowMouse.containsMouse ? Ui.tint("foreground_1", 0.08) : "transparent"
-              }
-
-              Rectangle {
-                visible: menuRow.modelData.id.indexOf("sep") === 0
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width
-                height: 1
-                color: Ui.tint("foreground_1", 0.1)
-              }
-
-              Icon {
-                visible: menuRow.modelData.id.indexOf("sep") !== 0
-                anchors.left: parent.left
-                anchors.leftMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-                name: menuRow.modelData.icon
-                size: 14
-                colorKey: "foreground_1"
-              }
-
-              Text {
-                visible: menuRow.modelData.id.indexOf("sep") !== 0
-                anchors.left: parent.left
-                anchors.leftMargin: 30
-                anchors.verticalCenter: parent.verticalCenter
-                text: menuRow.modelData.label
-                color: Ui.solid("foreground_0")
-                font.family: Ui.fontFamily
-                font.pixelSize: Ui.fontS
-              }
-
-              Text {
-                visible: menuRow.modelData.id.indexOf("sep") !== 0
-                anchors.right: parent.right
-                anchors.rightMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-                text: menuRow.modelData.shortcut
-                color: Ui.tint("foreground_1", 0.55)
-                font.family: Ui.fontFamily
-                font.pixelSize: Ui.fontXs
-              }
-
-              MouseArea {
-                id: rowMouse
-                anchors.fill: parent
-                enabled: menuRow.modelData.enabled !== false
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.runMenu(menuRow.modelData.id)
-              }
-            }
-          }
-
-        }
-        }
+        onActivated: entry => root.runMenu(entry.id)
       }
 
       ContextMenu {

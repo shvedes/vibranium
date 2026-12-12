@@ -25,7 +25,9 @@ MouseArea {
   signal menuRequested(var handle, var anchor)
 
   // The tray suppresses its items' hints while it is collapsing or while one
-  // of their menus is the item's context.
+  // of their menus is the item's context. Passthrough only: the request
+  // below binds it to ToolTipRequest.suppressed, so Tray.qml is the sole
+  // writer and this item owns no gate of its own.
   property bool tipSuppressed: false
 
   implicitWidth: root._slot
@@ -92,7 +94,8 @@ MouseArea {
     host: root.barWindow ? root.barWindow.toolTipHost : null
     anchor: root
     window: root.barWindow
-    active: root.containsMouse && !root.tipSuppressed && root.tooltipText() !== ""
+    active: root.containsMouse && root.tooltipText() !== ""
+    suppressed: root.tipSuppressed
     text: root.tooltipText()
   }
 }

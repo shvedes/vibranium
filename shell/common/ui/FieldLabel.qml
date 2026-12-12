@@ -20,6 +20,9 @@ Item {
   property string text: ""
   property string help: ""
   property bool muted: false
+  // Suppress the help bubble while a popup owned by the labelled control
+  // is expanded (the shared ToolTip contract).
+  property bool helpSuppressed: false
   // Name reported by the glyph, so a probe can find one heading in a form
   // without depending on its position or its text.
   property string helpObjectName: "fieldHelp"
@@ -85,6 +88,7 @@ Item {
         anchorItem: helpIcon
         text: root.help
         open: helpArea.containsMouse
+        suppressed: root.helpSuppressed
         side: "bottom"
         maxWidth: 300
       }

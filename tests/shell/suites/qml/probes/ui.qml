@@ -61,7 +61,6 @@ Item {
   Notice { id: oddTone; tone: "not-a-tone" }
   Title { id: title1; level: 1; text: "T" }
   Title { id: title2; level: 2; text: "T" }
-  CapsChip { id: caps; active: false }
   Card { id: card }
   Divider { id: divider }
 
@@ -361,7 +360,6 @@ Item {
     kv("notice.unknownTone.danger", oddTone.danger)
     kv("notice.tone.isString", typeof notice.tone)
 
-    kv("caps.activeFalse.on", caps.on)
     kv("toggle.default.checked", tog.checked)
 
     // Toggle emits toggled() with the NEW value. A stale emit here is a real

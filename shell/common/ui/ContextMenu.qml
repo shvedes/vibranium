@@ -24,6 +24,7 @@ import "ContextMenuPlace.js" as Place
 // outside-click net, focus scope and screen geometry on top of that.
 //
 //   { label: "...",              // the row's text
+//     shortcut: "Ctrl+S",        // trailing muted shortcut text (optional)
 //     icon: "image",             // themed icon name (optional)
 //     iconSource: "file://...",  // image URL instead of a themed name (optional)
 //     enabled: false,            // dimmed, blocked cursor, click refused (default: true)
@@ -47,6 +48,19 @@ import "ContextMenuPlace.js" as Place
 // that can outgrow the screen - the tray's, whose remote entries are the
 // application's business - sets it and gets a flickable; the rest do not and
 // pay nothing for it.
+//
+// ACTIVATION CONTRACT (identical in ContextMenu and Dropdown)
+//   Activation emits `activated(entry)` first, while the surface is still
+//   open, and closes only afterwards. The trailing close is guarded: the
+//   opener captures its open-generation and anchor before the emit, and
+//   closes after it only if the generation is unchanged, the surface is
+//   still open, and the anchor is the same. A handler may therefore close
+//   the surface itself, or synchronously re-open/re-anchor it (close then
+//   open, or an explicit openAt/openFor/show), without a trailing close
+//   killing the new presentation; doing nothing closes as before. Merely
+//   reassigning the same anchor while already open is not a re-open: close
+//   first, or re-anchor, to keep the surface up. On the auto-close path
+//   `closed()` therefore always follows `activated()`.
 Item {
   id: root
 
@@ -69,8 +83,9 @@ Item {
   // already placed correctly.
   property real boundWidth: root.parent !== null ? root.parent.width : 0
   property real boundHeight: root.parent !== null ? root.parent.height : 0
-  // Close before emitting `activated`. The tray keeps its submenu stack open
-  // after a parent row and opts out.
+  // Close after emitting `activated`, subject to the generation guard in
+  // the header. The tray keeps its submenu stack open after a parent row
+  // and opts out.
   property bool autoClose: true
   // Hover delay for a nested cascade. The shared default is deliberately short.
   property int cascadeHoverMs: 100
@@ -99,6 +114,10 @@ Item {
 
   // Rows taller than this are scrolled (0 = no cap).
   property int maxHeight: 0
+  // Floor for the card width: an anchored menu never presents narrower
+  // than the control it hangs off, but wider entries still widen it (up
+  // to the bounds). Zero leaves the width entirely to the content.
+  property real minWidth: 0
 
   // The visible scroll offset. Writable so a caller that swaps the whole list
   // - the tray's submenu stack - can put the new level back at the top.
@@ -122,6 +141,50 @@ Item {
   readonly property int contentHeight: menuCol.implicitHeight
   readonly property int shownHeight: root.maxHeight > 0
     ? Math.min(root.contentHeight, root.maxHeight) : root.contentHeight
+
+  // Bumped on every transition to open and on every explicit re-anchor
+  // while open (openAt/openFor). The activation guard compares it across
+  // the `activated` emit: a handler that re-opened or re-anchored moved it,
+  // so the trailing close must not fire.
+  property int _openGeneration: 0
+
+  function _anchorSnapshot() {
+    const a = root.anchorRect
+    return ({
+      placement: root.placement,
+      pointX: root.point ? root.point.x : 0,
+      pointY: root.point ? root.point.y : 0,
+      hasAnchor: a !== null && a !== undefined,
+      anchorX: a ? Number(a.x) || 0 : 0,
+      anchorY: a ? Number(a.y) || 0 : 0,
+      anchorW: a ? Number(a.width) || 0 : 0,
+      anchorH: a ? Number(a.height) || 0 : 0,
+      // A handler that opens a cascade is presenting something new too:
+      // the trailing close must not take it down either.
+      cascadeOpen: root._cascadeOpen,
+      cascadeOwner: root._cascadeOwner
+    })
+  }
+
+  function _sameAnchor(s) {
+    const now = root._anchorSnapshot()
+    return now.placement === s.placement
+      && now.pointX === s.pointX && now.pointY === s.pointY
+      && now.hasAnchor === s.hasAnchor
+      && now.anchorX === s.anchorX && now.anchorY === s.anchorY
+      && now.anchorW === s.anchorW && now.anchorH === s.anchorH
+      && now.cascadeOpen === s.cascadeOpen
+      && now.cascadeOwner === s.cascadeOwner
+  }
+
+  function _isUnchanged(generation, snapshot) {
+    return root.open && generation === root._openGeneration
+      && root._sameAnchor(snapshot)
+  }
+
+  function _closeIfUnchanged(generation, snapshot) {
+    if (root._isUnchanged(generation, snapshot)) root.close()
+  }
 
   // Internal placement override used by recursive cascades. Normal menus use
   // ContextMenuPlace; a cascade already receives its clamped local origin.
@@ -259,9 +322,12 @@ Item {
   }
 
   function _cascadeActivated(entry) {
+    const generation = root._openGeneration
+    const snapshot = root._anchorSnapshot()
+    root.activated(entry)
+    if (!root._isUnchanged(generation, snapshot)) return
     if (root.autoClose) root.close()
     else root._closeCascade()
-    root.activated(entry)
   }
 
   function _onRowEntered(row) {
@@ -348,12 +414,15 @@ Item {
   // The one guard every activation goes through, so a disabled or separator
   // record can never fire a consumer action even if it is reached by keyboard
   // or by a test helper. An entry with its own cascade opens it instead of
-  // emitting a leaf activation.
+  // emitting a leaf activation. A leaf emits first and closes after, under
+  // the header's generation guard.
   function activate(entry) {
     if (!entry || entry.separator === true || entry.enabled === false) return false
     if (root._hasCascade(entry)) return root._openCascade(root._findRow(entry))
-    if (root.autoClose) root.close()
+    const generation = root._openGeneration
+    const snapshot = root._anchorSnapshot()
     root.activated(entry)
+    if (root.autoClose) root._closeIfUnchanged(generation, snapshot)
     return true
   }
 
@@ -365,19 +434,28 @@ Item {
   }
 
   function openAt(x, y) {
+    const wasOpen = root.open
     root.placement = "point"
     root.point = Qt.point(x, y)
     root.open = true
+    // Already open: no onOpenChanged fires, so the re-anchor bumps the
+    // generation itself (see the header contract).
+    if (wasOpen) root._openGeneration++
   }
 
   function openFor(rect) {
+    const wasOpen = root.open
     root.placement = "anchor"
     root.anchorRect = rect
     root.open = true
+    if (wasOpen) root._openGeneration++
   }
 
   onOpenChanged: {
-    if (root.open) return
+    if (root.open) {
+      root._openGeneration++
+      return
+    }
     root._closeCascade()
     root._hoveredRow = null
   }
@@ -390,8 +468,21 @@ Item {
 
   implicitWidth: root.contentWidth + 2 * root.padding
   implicitHeight: root.shownHeight + 2 * root.padding
-  width: implicitWidth
-  height: implicitHeight
+  // The card width follows the widest entry (never below `minWidth`) and
+  // yields only to the bounds: placement may clamp the position, but a
+  // card wider than its bounds would spill past the far edge no matter
+  // where it starts. A cascade assigns this width itself (the renderer
+  // clamps it to the space beside its parent), which still wins.
+  readonly property real _fittedWidth: root.boundWidth > 0
+    ? Math.min(Math.max(root.implicitWidth, root.minWidth),
+        Math.max(0, root.boundWidth - 2 * root.edge))
+    : Math.max(root.implicitWidth, root.minWidth)
+  readonly property real _fittedHeight: root.boundHeight > 0
+    ? Math.min(root.implicitHeight,
+        Math.max(0, root.boundHeight - 2 * root.edge))
+    : root.implicitHeight
+  width: root._fittedWidth
+  height: root._fittedHeight
   x: root._placeResult.x
   y: root._placeResult.y
 
@@ -477,6 +568,7 @@ Item {
             readonly property string iconSource: String(modelData.iconSource ?? "")
             readonly property bool hasIcon: entryRow.iconName !== "" || entryRow.iconSource !== ""
             readonly property string indicator: String(modelData.indicator ?? "")
+            readonly property string shortcut: String(modelData.shortcut ?? "")
             readonly property bool checked: modelData.checked === true
             readonly property bool partial: modelData.partial === true
             readonly property bool hasCascade: root._hasCascade(modelData)
@@ -529,9 +621,11 @@ Item {
             }
 
             // One row of content: optional indicator, optional icon, label,
-            // optional right-pinned chevron. The optional columns are hidden
-            // rather than zero-width, because a positioner skips hidden items -
-            // a zero-width column would still take its share of the spacing.
+            // optional right-pinned shortcut text and chevron. The optional
+            // columns are hidden rather than zero-width, because a positioner
+            // skips hidden items - a zero-width column would still take its
+            // share of the spacing. Absent shortcut and chevron contribute
+            // exactly nothing to the measured width.
             Item {
               id: entryContent
 
@@ -543,8 +637,10 @@ Item {
               anchors.verticalCenter: parent.verticalCenter
               readonly property real leadingWidth: (entryRow.indicator !== "" ? indicatorColumn.width + leadingContent.spacing : 0)
                 + (entryRow.hasIcon ? iconColumn.width + leadingContent.spacing : 0)
-              readonly property real trailingWidth: entryRow.hasChildren
-                ? leadingContent.spacing + cascadeChevron.implicitWidth : 0
+              readonly property real trailingWidth: (entryRow.hasChildren
+                  ? leadingContent.spacing + cascadeChevron.implicitWidth : 0)
+                + (entryRow.shortcut !== ""
+                  ? leadingContent.spacing + entryShortcut.implicitWidth : 0)
               implicitWidth: entryLabel.implicitWidth + leadingWidth + trailingWidth
               // Dimming rides the whole row, so the glyph and the label stay one
               // weight instead of the icon reading brighter than its word.
@@ -678,6 +774,27 @@ Item {
                 opacity: 0.6
                 font.pixelSize: Ui.fontM
                 font.family: Ui.fontFamily
+              }
+
+              // Shortcut text, right-pinned beside the chevron (or at the
+              // row's right edge when there is none): the canvas file menu's
+              // muted secondary face. Its implicit width is part of
+              // trailingWidth above only while the text is non-empty, so a
+              // menu without shortcuts measures exactly as before.
+              Text {
+                id: entryShortcut
+
+                objectName: "contextMenuRowShortcut"
+                anchors.right: entryRow.hasChildren ? cascadeChevron.left : parent.right
+                anchors.rightMargin: entryRow.hasChildren ? leadingContent.spacing : 0
+                anchors.verticalCenter: parent.verticalCenter
+                visible: entryRow.shortcut !== ""
+                width: Math.min(implicitWidth, Math.max(0, parent.width))
+                text: entryRow.shortcut
+                color: Ui.tint("foreground_1", 0.55)
+                font.family: Ui.fontFamily
+                font.pixelSize: Ui.fontXs
+                elide: Text.ElideRight
               }
             }
 

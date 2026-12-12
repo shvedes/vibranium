@@ -15,6 +15,20 @@ import qs.common
 // a single-frame switch. The box does not clip; hosts clip when the
 // travel could paint outside their chrome.
 //
+// Completion contract: `settled` fires once when an enter swap fully
+// completes - the fade-in tween's `finished`, or synchronously after
+// the trade on the motion-off snap path, so waiters are always
+// released. A flip superseded by a newer flip never emits for the old
+// text (a flip generation counter guards the edge); only the latest
+// flip settles. `animating` is true from flip until that edge, and
+// `totalMs` is the gated enter total (pause leg + fade-in tween).
+// ARM BEFORE FLIP: a consumer that gates a flip with `duration`
+// (0 to snap, >0 to animate) must set `duration` BEFORE changing
+// `text` in the same turn - the flip reads the tween durations bound
+// to `duration`, so arming after the text change snaps this flip and
+// only animates the next. Release the arm from `settled`, never from
+// a guessed timer.
+//
 // Triple-buffered: the incoming string always stages on an idle layer,
 // so a flip that lands while two swaps are still in flight never steals
 // a live layer - every outgoing string finishes its exit undisturbed.
@@ -64,6 +78,15 @@ Item {
     return typeof root.colorFor === "function" ? root.colorFor(s) : root.color
   }
 
+  // Emitted once when the latest flip's enter completes (see header).
+  signal settled()
+  // True from a flip until its `settled` edge (or the snap completes).
+  readonly property bool animating: root._animating
+  // Gated total enter time: the pause leg (`duration / 3`, an int
+  // PauseAnimation) plus the fade-in tween, each through the motion
+  // gate, so motion off reads 0. Mirrors the tween bindings below.
+  readonly property int totalMs: MotionPolicy.duration(root.duration) + MotionPolicy.duration(root.duration / 3)
+
   // The string currently fading (or faded) in, for readers that must
   // not sample a tween mid-flight.
   readonly property string currentText: root._front === 0 ? root._a : root._front === 1 ? root._b : root._c
@@ -99,6 +122,11 @@ Item {
   property int _dirA: 1
   property int _dirB: 1
   property int _dirC: 1
+  // Flip generation and its in-flight flag, for the `settled` edge:
+  // each flip bumps the generation, and only the fadeIn whose captured
+  // generation still matches may clear `animating` and emit.
+  property int _flipGen: 0
+  property bool _animating: false
   // Monotonic exit stamps: the victim of a flip with no idle layer is
   // the oldest exit.
   property int _exitSeq: 0
@@ -122,6 +150,9 @@ Item {
 
   onTextChanged: {
     if (text === root._layerText(root._front)) return
+    const gen = ++root._flipGen
+    root._animating = true
+    fadeIn.gen = gen
     let target = -1
     for (let i = 0; i < 3; i++) {
       if (i !== root._front && !root._layerExit(i)) { target = i; break }
@@ -174,6 +205,11 @@ Item {
       root._setLayerExit(0, false)
       root._setLayerExit(1, false)
       root._setLayerExit(2, false)
+      // The trade is done: clear then emit synchronously, so waiters
+      // always release on this path (a handler may flip again, which
+      // re-arms both before we return and is not overwritten here).
+      root._animating = false
+      root.settled()
     }
   }
 
@@ -272,7 +308,7 @@ Item {
     target: slideA
     property: "opacity"
     to: 0
-    duration: root.duration
+    duration: MotionPolicy.duration(root.duration)
     easing.type: Easing.OutCubic
     onFinished: {
       if (root._seqA === fadeOutA.stamp) root._exitA = false
@@ -284,7 +320,7 @@ Item {
     target: slideB
     property: "opacity"
     to: 0
-    duration: root.duration
+    duration: MotionPolicy.duration(root.duration)
     easing.type: Easing.OutCubic
     onFinished: {
       if (root._seqB === fadeOutB.stamp) root._exitB = false
@@ -296,7 +332,7 @@ Item {
     target: slideC
     property: "opacity"
     to: 0
-    duration: root.duration
+    duration: MotionPolicy.duration(root.duration)
     easing.type: Easing.OutCubic
     onFinished: {
       if (root._seqC === fadeOutC.stamp) root._exitC = false
@@ -304,13 +340,21 @@ Item {
   }
   SequentialAnimation {
     id: fadeIn
-    PauseAnimation { duration: root.duration / 3 }
+    // The flip generation this run belongs to, stamped per flip in
+    // onTextChanged; a superseded run's finish must not emit.
+    property int gen: -1
+    PauseAnimation { duration: MotionPolicy.duration(root.duration / 3) }
     NumberAnimation {
       id: fadeInTween
       property: "opacity"
       to: 1
-      duration: root.duration
+      duration: MotionPolicy.duration(root.duration)
       easing.type: Easing.OutCubic
+    }
+    onFinished: {
+      if (fadeIn.gen !== root._flipGen) return
+      root._animating = false
+      root.settled()
     }
   }
 }

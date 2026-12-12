@@ -30,24 +30,16 @@
 // test itself supplied, never against the arithmetic. `slot-growth.test.mjs`
 // asserts the arithmetic directly.
 //
-// The reveal margin is a PARAMETER, not an import. A .js cannot import the Ui
-// singleton in this tree (CalendarLib.js documents the same limitation and
-// duplicates the constant instead), and a rule that silently hardcoded its
-// own copy of the spacing would drift from the list's definition of
-// "revealed" - which is precisely the disagreement that made the card and
-// the list fight over one dropdown.
-
 // The region a card should show while a slot is open on `list`.
 //
 //   list     the List, for its claim, scroll offset and row geometry
 //   base     the resting region the card is already showing
 //   ceiling  the tallest region a card may be on this screen
-//   margin   the list's reveal margin (Ui.s), passed rather than imported
 //
 // Returns `base` unchanged in every case where the list can do the work
 // itself, so the caller's only job afterwards is to publish the result to
 // `list.growthH` - see the note on that property.
-function regionForSlot(list, base, ceiling, margin) {
+function regionForSlot(list, base, ceiling) {
   if (!(base > 0)) return base
   const claim = list.revealNeedH
   if (!(claim > 0)) return base
@@ -91,11 +83,11 @@ function regionForSlot(list, base, ceiling, margin) {
   // `rowTop - contentY`, positive until the seat puts the row's top at the
   // region's top, and zero there.
   //
-  // The margin is deliberately not added. The content ENDS at the row's
-  // bottom, so `rowBottom + Ui.s` is not a content row the viewport can
-  // scroll to; charging it to the region makes the card taller than the
-  // content meant to fill it, and the list is left permanently a margin
-  // short with nothing to spend it on.
+  // No extra allowance is added on top of the row height. The content ENDS
+  // at the row's bottom, so `rowBottom + Ui.s` is not a content row the
+  // viewport can scroll to; charging it to the region makes the card taller
+  // than the content meant to fill it, and the list is left permanently
+  // short with nothing to spend the difference on.
   const need = rowH
 
   // Past the ceiling the region stops: a card taller than the display is not a

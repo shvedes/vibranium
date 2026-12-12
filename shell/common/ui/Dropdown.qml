@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Effects
 import qs.common
 import "DropdownPlace.js" as Place
+import "ScrollMath.js" as ScrollMath
 
 // A list of choices that unfolds from the control that owns it.
 //
@@ -29,16 +30,79 @@ import "DropdownPlace.js" as Place
 // LIST CONFIGURATION
 //   rowHeight, rowSpacing, padding      the list rhythm (shared defaults)
 //   minWidth, maxWidth, maxHeight       panel size bounds
+//   fitAnchor                           panel takes the anchor's exact
+//                                       width (opt-in; content may clip)
 //   edge, gap                           surface inset, distance from trigger
 //   listObjectName                      probe/accessibility hook for the list
+//   isSelectable                        sovereign landing predicate (opt-in)
+//   hoverDisabled, wheelFallthrough     opt-in modes, see LANDING below
+//   externalCursor, externalIndex       holder-owned cursor, see LANDING
+//   accentMarking                       accent-bold current marking, see LANDING
 //
 // ENTRY RECORD (all optional except a label)
 //   { id: "...", label: "...", detail: "...", icon: "printer",
-//     disabled: false, default: false }
+//     disabled: false, disabledTip: "...", default: false }
 // `detail` is secondary text on the label's own line; `icon` names a themed
-// glyph; `default` accents that glyph; `disabled` dims the row, refuses
-// activation and keeps keyboard navigation off it. Separator records are
-// skipped as well.
+// glyph; `default` accents that glyph and the label; `disabled` dims the row
+// and always refuses activation. Whether a disabled row may still be landed
+// on (pointer hover and keyboard) is the `hoverDisabled` mode below.
+// `disabledTip` says why a disabled row is refused and is shown while it is
+// hovered in that mode. Separator records are skipped as well.
+//
+// LANDING vs ACTIVATION, AND THE WHEEL (opt-in modes; the defaults preserve
+// the original behavior exactly)
+//   Two predicates govern a row. ACTIVATION (`_entryEnabled`): the entry
+//   exists, is not a separator and `disabled !== true`; `_activate` refuses
+//   anything else in every mode - a click or Return on a landed disabled row
+//   emits nothing and closes nothing. LANDING (`_landable`): the entry exists,
+//   is not a separator, `isSelectable(index)` accepts it, and the row is not
+//   disabled unless `hoverDisabled` is set. `isSelectable` (default: accept
+//   every index) is sovereign for landing: `hoverDisabled` lifts only the
+//   `disabled` refusal, never an `isSelectable` refusal, for the pointer, for
+//   `_move`, and for the cursor's first seat in `_syncCurrent`. With
+//   `hoverDisabled` a disabled row may hold the cursor, keeps its dimming,
+//   wears the ArrowCursor, and may show its `disabledTip` while hovered.
+//
+//   `wheelFallthrough`: the list's Flickable stops taking the wheel (it goes
+//   non-interactive, drag included) and a handler on the panel drives it
+//   instead. While the list can scroll in the gesture's direction it
+//   consumes the gesture; when the content fits the viewport, or the list
+//   is already at the edge for that direction, `wheelAtEdge(notches)` fires
+//   instead (positive = wheel-up, in rows, fractions for trackpads) and
+//   the holder applies it to its page. The event is consumed, not
+//   propagated: these panels overlay siblings of the page rather than
+//   descending from its Flickable, so propagation would die at the outside
+//   net. Over the net the same signal fires only when the content fits. A
+//   gesture that reaches the edge mid-flight is consumed whole - no
+//   partial signal.
+//
+//   `externalCursor`: the holder owns the cursor. `externalIndex` is the
+//   holder's write (bind it from the holder's own index); this type never
+//   writes it. Hovering a landable row emits `pointed(index)` and leaving
+//   the panel emits `pointed(-1)`, Up/Down emit `cursorStep(±1)` and
+//   Home/End emit `cursorHome()`/`cursorEnd()` - three keyboard signals,
+//   not one delta with sentinels, because Home/End are aims rather than
+//   steps and a sentinel would make every holder decode a magic number to
+//   learn which. `_syncCurrent` and `_move` never decide a seat in this
+//   mode: they only mirror `externalIndex` into the list, the holder
+//   computes the landed index (stop-at-end, clear-on-leave and
+//   key-following rebuild stay its rules to keep) and writes it back, and
+//   this type highlights that row and positions the view on it. Activation
+//   reads the mirrored cursor, so Return commits the holder's row and a
+//   click commits its own row, both through `_entryEnabled` as always.
+//   `_landable` still gates what may be pointed at or highlighted, so a
+//   holder that wants disabled rows pointed at sets `hoverDisabled`. The
+//   selection itself stays the holder's by `currentId`, exactly as in the
+//   internal mode; only the cursor is external.
+//
+//   `accentMarking`: the current entry (`currentId`) is marked by accent
+//   bold label text instead of the check glyph, and the check slot is not
+//   reserved in the width measure (the delegate's implicitWidth drops it
+//   in this mode), so marking neither widens the panel nor reserves a
+//   blank column. With it off, marking is exactly the check as before.
+//
+//   Both default off, and every internal cursor write above is suppressed
+//   only under `externalCursor`, so existing consumers are unaffected.
 //
 // PLACEMENT
 //   Placement is one decision for every instance, owned by DropdownPlace.js:
@@ -61,10 +125,25 @@ import "DropdownPlace.js" as Place
 //   untouched; the list does not write the host's selection, so a rejected
 //   activation cannot leave a list and its trigger disagreeing.
 //
+// ACTIVATION CONTRACT (identical in ContextMenu and Dropdown)
+//   Activation emits `activated(entry)` first, while the surface is still
+//   open, and closes only afterwards. The trailing close is guarded: the
+//   opener captures its open-generation and anchor before the emit, and
+//   closes after it only if the generation is unchanged, the surface is
+//   still open, and the anchor is the same. A handler may therefore close
+//   the surface itself, or synchronously re-open/re-anchor it (close then
+//   open, or an explicit openAt/openFor/show), without a trailing close
+//   killing the new presentation; doing nothing closes as before. Merely
+//   reassigning the same anchor while already open is not a re-open: close
+//   first, or re-anchor, to keep the surface up. On the auto-close path
+//   `closed()` therefore always follows `activated()`.
+//
 // INPUT
 //   Up/Down/Home/End move, Return/Space/Enter commits, Escape/Tab dismisses,
 //   and a click anywhere outside the panel dismisses without reaching the
-//   surface underneath. Disabled rows refuse the pointer and the keyboard.
+//   surface underneath. Disabled rows refuse activation always; by default
+//   they also refuse the pointer and the keyboard landing (`hoverDisabled`
+//   lifts that landing refusal only, never activation).
 //   The list owns focus while open and returns it to the control that opened it
 //   when the panel closes, unless the host has already moved focus elsewhere.
 Item {
@@ -81,13 +160,46 @@ Item {
   property int padding: Ui.s
   property string listObjectName: "dropdownList"
   property real minWidth: 240
+  // Opt-in exact-anchor sizing: the panel is precisely as wide as its
+  // trigger, even when the widest entry wants more (entries clip). For
+  // compact fields whose trigger already fits the longest label.
+  property bool fitAnchor: false
   property real maxWidth: 640
   property real maxHeight: 360
   property int edge: Ui.m
   property int gap: Ui.s
+  // Sovereign landing predicate: indices it refuses may never hold the
+  // cursor, by pointer or by keyboard, in any mode. It does not gate
+  // activation (see `_entryEnabled`). Default accepts every index.
+  property var isSelectable: index => true
+  // Opt-in: disabled rows may be landed on (dimming retained, activation
+  // still refused). See LANDING in the header.
+  property bool hoverDisabled: false
+  // Opt-in: the wheel drives the list only while it can scroll in the
+  // gesture's direction, then reports `wheelAtEdge`. See LANDING above.
+  property bool wheelFallthrough: false
+  // Opt-in: the holder owns the cursor. It binds/writes `externalIndex`
+  // and receives `pointed`/`cursorStep`/`cursorHome`/`cursorEnd` instead
+  // of this type moving the cursor itself. See LANDING above.
+  property bool externalCursor: false
+  property int externalIndex: -1
+  // Opt-in: mark `currentId` by accent bold text, no check slot reserved
+  // in the width measure. See LANDING above.
+  property bool accentMarking: false
 
   signal activated(var entry)
   signal closed()
+  // The wheel had nowhere to scroll in the list (it fits, or is at the edge
+  // for that direction): `notches` rows of travel for the holder's page.
+  signal wheelAtEdge(real notches)
+  // External-cursor reports, emitted only when `externalCursor` is set: the
+  // pointer entered a landable row, or -1 when it left the panel. The
+  // holder writes the index back through `externalIndex`.
+  signal pointed(int index)
+  // An arrow asked for one step; the holder decides the landed index.
+  signal cursorStep(int delta)
+  signal cursorHome()
+  signal cursorEnd()
 
   readonly property int entryCount: root.entries !== null && root.entries !== undefined
     ? root.entries.length : 0
@@ -121,10 +233,29 @@ Item {
     root.entryCount * root.rowHeight
       + Math.max(0, root.entryCount - 1) * root.rowSpacing
       + 2 * root.padding, root.maxHeight)
+  readonly property real _contentHeight: root.entryCount * root.rowHeight
+    + Math.max(0, root.entryCount - 1) * root.rowSpacing + 2 * root.padding
+  // A scrolling list paints its scrollbar over the rows' right margin,
+  // so a list that will scroll reserves that strip in its width instead
+  // of covering the selection mark.
+  readonly property real _scrollReserve: root._contentHeight > root.maxHeight ? 12 : 0
+  // The widest row's natural width, read off the live delegates the same
+  // way ContextMenu measures its rows: each delegate's implicitWidth is
+  // computed from its own glyphs and text metrics, never from the laid
+  // out row width the panel itself is sizing.
+  readonly property real _contentWidth: {
+    let widest = 0
+    for (const row of rowColumn.children)
+      widest = Math.max(widest, row.implicitWidth || 0)
+    return Math.ceil(widest)
+  }
   readonly property real _desiredWidth: {
     const fit = Math.max(0, root.width - 2 * root.edge)
-    return Math.min(Math.max(root.anchorRect.width, root.minWidth),
-      Math.min(root.maxWidth, fit))
+    const need = root.fitAnchor
+      ? root.anchorRect.width
+      : Math.max(root.anchorRect.width, root.minWidth,
+          root._contentWidth + 2 * root.padding + root._scrollReserve)
+    return Math.min(need, Math.min(root.maxWidth, fit))
   }
   readonly property var _place: Place.place({
     anchor: root.anchorRect,
@@ -191,31 +322,63 @@ Item {
     return -1
   }
 
+  // Activation predicate: what `_activate` will emit. `hoverDisabled` and
+  // `isSelectable` never widen it.
   function _entryEnabled(index) {
     const entry = root.entries[index]
     return entry !== undefined && entry !== null
       && entry.separator !== true && entry.disabled !== true
   }
 
-  function _firstEnabled(from) {
+  // Landing predicate: what may hold the cursor, by pointer or by keyboard.
+  // `isSelectable` is sovereign; `hoverDisabled` lifts only the `disabled`
+  // refusal. With both defaults this is exactly `_entryEnabled`.
+  function _landable(index) {
+    const entry = root.entries[index]
+    if (entry === undefined || entry === null || entry.separator === true)
+      return false
+    if (root.isSelectable && !root.isSelectable(index)) return false
+    return root.hoverDisabled || entry.disabled !== true
+  }
+
+  function _firstLandable(from) {
     for (let step = 0; step < root.entryCount; step++) {
       const index = (from + step + root.entryCount) % root.entryCount
-      if (root._entryEnabled(index)) return index
+      if (root._landable(index)) return index
     }
     return -1
   }
 
   function _syncCurrent() {
+    // External cursor: never seat by currentId or by first landable - the
+    // holder owns the seat, this only mirrors it into the list so the
+    // highlight, activation and focus positioning read one cursor.
+    if (root.externalCursor) {
+      list.currentIndex = root.externalIndex
+      return
+    }
     if (root.entryCount === 0) {
       list.currentIndex = -1
       return
     }
     const found = root._indexOfCurrent()
-    if (found >= 0 && root._entryEnabled(found)) {
+    if (found >= 0 && root._landable(found)) {
       list.currentIndex = found
       return
     }
-    list.currentIndex = root._firstEnabled(found >= 0 ? found + 1 : 0)
+    list.currentIndex = root._firstLandable(found >= 0 ? found + 1 : 0)
+  }
+
+  // Bumped on every transition to open and on every explicit `show()` while
+  // already open. The activation guard compares it across the `activated`
+  // emit (see the header contract): a handler that re-opened or re-anchored
+  // moved it, so the trailing close must not fire.
+  property int _openGeneration: 0
+
+  function _closeIfUnchanged(generation, anchor) {
+    if (!root.open || generation !== root._openGeneration) return
+    if (root.anchorItem !== anchor) return
+    root.close()
   }
 
   function _focusList() {
@@ -237,6 +400,9 @@ Item {
     }
     root.anchorItem = anchor
     if (root.open) {
+      // An explicit re-show while open is a re-anchor: it must count
+      // against a trailing activation close (see the header contract).
+      root._openGeneration++
       root._syncCurrent()
       Qt.callLater(root._focusList)
       return true
@@ -259,12 +425,18 @@ Item {
   }
 
   function _move(delta) {
+    // External cursor: an arrow is a request, never a move - the holder
+    // computes the landed index and writes it through `externalIndex`.
+    if (root.externalCursor) {
+      root.cursorStep(delta)
+      return
+    }
     if (root.entryCount === 0) return
     let index = list.currentIndex >= 0 ? list.currentIndex : root._indexOfCurrent()
     if (index < 0) index = delta > 0 ? -1 : 0
     for (let step = 0; step < root.entryCount; step++) {
       index = (index + delta + root.entryCount) % root.entryCount
-      if (root._entryEnabled(index)) {
+      if (root._landable(index)) {
         list.currentIndex = index
         list.positionViewAtIndex(index, ListView.Contain)
         return
@@ -272,15 +444,36 @@ Item {
     }
   }
 
+  // Emit first, then close under the header's generation guard. A landed
+  // disabled row reaches here and is refused by `_entryEnabled` exactly as
+  // an unlanded one was: no emit, no close.
   function _activate(index) {
     const entry = root.entries[index]
     if (entry === undefined || entry === null || !root._entryEnabled(index)) return
+    const generation = root._openGeneration
+    const anchor = root.anchorItem
     root.activated(entry)
-    root.close()
+    root._closeIfUnchanged(generation, anchor)
+  }
+
+  // One wheel gesture in fallthrough mode: scroll while the list can move
+  // in its direction (the clamped offset changes), otherwise hand the
+  // gesture to the holder's page. A fitting list never moves, so it always
+  // hands over; a gesture reaching the edge mid-flight is consumed whole.
+  function _wheel(notches) {
+    if (!root.open || notches === 0) return
+    const next = ScrollMath.wheelOffset(list.contentY, list.contentHeight,
+      list.height, notches, root.rowHeight + root.rowSpacing)
+    if (next !== list.contentY) {
+      list.contentY = next
+      return
+    }
+    root.wheelAtEdge(notches)
   }
 
   onOpenChanged: {
     if (root.open) {
+      root._openGeneration++
       root._syncCurrent()
       Qt.callLater(root._focusList)
     } else {
@@ -289,6 +482,16 @@ Item {
     }
   }
   onCurrentIdChanged: if (root.open) root._syncCurrent()
+  // The holder moved the cursor: mirror it and keep its row in view.
+  // While closed the mirror is left alone instead: `_syncCurrent`
+  // re-seats it from `externalIndex` on the next open (before the focus
+  // positioning reads it), and leaving it keeps the closing fade's
+  // highlight until the fade ends.
+  onExternalIndexChanged: {
+    if (!root.externalCursor || !root.open) return
+    list.currentIndex = root.externalIndex
+    list.positionViewAtIndex(root.externalIndex, ListView.Contain)
+  }
   onEntriesChanged: {
     if (!root.open) return
     if (root.entryCount === 0) root.close()
@@ -298,13 +501,23 @@ Item {
   // The outside-click net sits below the panel and above the surface it
   // covers, so a press anywhere else dismisses without also reaching the
   // control underneath. Wheel events stop here too: scrolling the list must
-  // not scroll the configuration pane behind it.
+  // not scroll the configuration pane behind it. In fallthrough mode a
+  // fitting list has nothing to scroll, so the wheel over the net belongs
+  // to the holder's page (`wheelAtEdge`); a scrollable list still owns the
+  // surface outside its panel, whose wheel no gesture over the net could
+  // turn into list travel anyway.
   MouseArea {
     anchors.fill: parent
     enabled: root.open
     acceptedButtons: Qt.AllButtons
     onClicked: root.close()
-    onWheel: wheel => { wheel.accepted = true }
+    onWheel: wheel => {
+      if (root.wheelFallthrough && list.contentHeight <= list.height) {
+        const d = wheel.angleDelta.y
+        if (d !== 0) root.wheelAtEdge(d / 120)
+      }
+      wheel.accepted = true
+    }
   }
 
   RectangularShadow {
@@ -354,6 +567,11 @@ Item {
       contentWidth: width
       contentHeight: rowColumn.height
       boundsBehavior: Flickable.StopAtBounds
+      // Fallthrough mode: the panel's WheelHandler below is the wheel's only
+      // owner, so the Flickable must not take a gesture itself - drag
+      // included. Default mode keeps the native interactive Flickable
+      // exactly as before.
+      interactive: !root.wheelFallthrough
       focus: root.open
       activeFocusOnTab: false
 
@@ -383,12 +601,18 @@ Item {
           root._move(-1)
         } else if (event.key === Qt.Key_Home) {
           event.accepted = true
-          list.currentIndex = -1
-          root._move(1)
+          if (root.externalCursor) root.cursorHome()
+          else {
+            list.currentIndex = -1
+            root._move(1)
+          }
         } else if (event.key === Qt.Key_End) {
           event.accepted = true
-          list.currentIndex = 0
-          root._move(-1)
+          if (root.externalCursor) root.cursorEnd()
+          else {
+            list.currentIndex = 0
+            root._move(-1)
+          }
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
             || event.key === Qt.Key_Space) {
           event.accepted = true
@@ -415,14 +639,34 @@ Item {
             required property int index
 
             readonly property bool disabled: row.modelData.disabled === true
+            // The cursor's row wears the highlight. Landable, not merely
+            // enabled: in hoverDisabled mode a disabled row holding the
+            // cursor must still read as held (the border is row chrome,
+            // the dimming is the row's opacity, so both can show at once).
             readonly property bool current: list.currentIndex === row.index
-              && root._entryEnabled(row.index)
+              && root._landable(row.index)
+            // The selection's row, by id. The non-empty guard is what keeps
+            // accent marking from bolding every id-less row when no entry
+            // is current; the check glyph below keeps its older reading.
+            readonly property bool isCurrent: root.currentId !== ""
+              && String(row.modelData.id ?? "") === root.currentId
             readonly property string iconName: String(row.modelData.icon ?? "")
             readonly property string detail: String(row.modelData.detail ?? "")
 
             width: rowColumn.width
             height: root.rowHeight
             opacity: row.disabled ? 0.42 : 1
+            // Natural row width for the panel measure: leading margin and
+            // glyph, the label at full strength, the detail on the same
+            // line, and the trailing selection-mark slot (reserved on
+            // every row so marking a row never widens the panel). In
+            // accent-marking mode there is no check glyph to reserve -
+            // the label itself carries the mark - so only the right
+            // margin the laid-out row actually keeps is measured.
+            implicitWidth: (row.iconName !== "" ? Ui.m + 16 + Ui.s : Ui.m)
+              + entryLabel.implicitWidth
+              + (row.detail !== "" ? Ui.s + entryDetail.implicitWidth : 0)
+              + (root.accentMarking ? Ui.m : Ui.s + 14 + Ui.m)
 
             Rectangle {
               anchors.fill: parent
@@ -449,7 +693,8 @@ Item {
             Icon {
               id: selectedMark
 
-              visible: String(row.modelData.id ?? "") === root.currentId
+              visible: !root.accentMarking
+                && String(row.modelData.id ?? "") === root.currentId
               anchors.right: parent.right
               anchors.rightMargin: Ui.m
               anchors.verticalCenter: parent.verticalCenter
@@ -461,6 +706,7 @@ Item {
             Text {
               id: entryLabel
 
+              objectName: "dropdownEntryLabel"
               anchors.left: entryIcon.visible ? entryIcon.right : parent.left
               anchors.leftMargin: entryIcon.visible ? Ui.s : Ui.m
               anchors.verticalCenter: parent.verticalCenter
@@ -471,9 +717,14 @@ Item {
                 : Math.max(0, (selectedMark.visible ? selectedMark.left : parent.width)
                   - anchors.leftMargin - (selectedMark.visible ? Ui.s : Ui.m))
               text: String(row.modelData.label ?? "")
-              color: row.modelData.default === true
+              // Accent marking puts the selection on this label itself
+              // (accent ink, bold); without the mode the color is exactly
+              // the default-entry accent it was before.
+              color: ((root.accentMarking && row.isCurrent)
+                || row.modelData.default === true)
                 ? Ui.solid("accent") : Ui.solid("foreground_0")
               font.family: Ui.fontFamily
+              font.bold: root.accentMarking && row.isCurrent
               font.pixelSize: Ui.fontS
               elide: Text.ElideRight
               textFormat: Text.PlainText
@@ -501,10 +752,35 @@ Item {
 
               anchors.fill: parent
               hoverEnabled: true
-              acceptedButtons: row.disabled ? Qt.NoButton : Qt.LeftButton
-              cursorShape: row.disabled ? Qt.ForbiddenCursor : Qt.PointingHandCursor
-              onEntered: if (!row.disabled) list.currentIndex = row.index
+              // HoverDisabled: a disabled row answers the pointer so the
+              // cursor can land on it (and its tip can show); the click
+              // still reaches `_activate`, which refuses it - no emit, no
+              // close. Default mode is the original refusal, untouched.
+              acceptedButtons: row.disabled && !root.hoverDisabled
+                ? Qt.NoButton : Qt.LeftButton
+              cursorShape: row.disabled
+                ? (root.hoverDisabled ? Qt.ArrowCursor : Qt.ForbiddenCursor)
+                : Qt.PointingHandCursor
+              onEntered: {
+                if (!root._landable(row.index)) return
+                // External cursor: report the row, never seat it here -
+                // the holder writes the index back through externalIndex.
+                if (root.externalCursor) root.pointed(row.index)
+                else list.currentIndex = row.index
+              }
               onClicked: root._activate(row.index)
+            }
+
+            // Why the row is refused, shown only in the mode that lets the
+            // pointer land on it: a refusal with a reason is a rule, and
+            // the tip costs no layout (it reparents to the window surface).
+            ToolTip {
+              anchorItem: row
+              text: String(row.modelData.disabledTip ?? "")
+              open: root.hoverDisabled && row.disabled && text !== ""
+                && rowHover.containsMouse
+              side: "right"
+              maxWidth: 260
             }
           }
         }
@@ -519,6 +795,27 @@ Item {
       anchors.bottomMargin: root.padding
       flickable: list
       visible: list.contentHeight > list.height
+    }
+
+    // The wheel's fallthrough owner, inert unless the mode is on: disabled
+    // handlers receive nothing, so the default native Flickable wheel is
+    // untouched. Enabled, it receives every gesture the non-interactive
+    // list declines.
+    WheelHandler {
+      enabled: root.wheelFallthrough
+      acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+      onWheel: wheel => root._wheel(wheel.angleDelta.y / 120)
+    }
+
+    // External cursor only: leaving the panel clears the holder's
+    // highlight, so no stale row is left marked under a pointer that has
+    // gone (and Enter cannot commit a row nobody can see marked). The
+    // handler covers the whole panel - padding and scrollbar included -
+    // so moving from a row onto padding keeps the highlight, as a
+    // whole-panel hover reported it before this mode existed.
+    HoverHandler {
+      enabled: root.externalCursor
+      onHoveredChanged: if (!hovered && root.open) root.pointed(-1)
     }
   }
 }

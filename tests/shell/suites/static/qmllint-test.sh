@@ -238,32 +238,40 @@ UNTAGGED_EXPECTED=''
 # clean file: it moves only the count. The open-with picker is another clean
 # type: it reads singletons through its own id and adds no diagnostic.
 if [[ $(qt_version 2>/dev/null || true) == "6.12.1" ]]; then
-  RECORDED_FILE_COUNT=353
-  RECORDED_WARNING_COUNT=343
+  RECORDED_FILE_COUNT=382
+  RECORDED_WARNING_COUNT=351
   # Measured after Theme's fallback table became one readonly object, which
   # retired fifteen net unqualified reads, and Paint's state owner changes.
   # One Info disappeared in the earlier Paint chrome refactor. The Text
   # Editor adds five clean .qml files, including the native document client;
   # none of them carries an Info or a warning.
-  RECORDED_INFO_COUNT=57
+  #
+  # The six native migrations add 29 files (382 total) and move the counts:
+  # id-shadows-member +2 (the new shared FileSidebarRow), property-override
+  # +2 (SlideSwap's baselineOffset and BulkRename's enabled join the two
+  # recorded shadows; both are intentional public names), unqualified +5
+  # (singleton-read reshaping in migrated consumers), block-scope-var -1,
+  # and Infos +6 (unused imports in migrated files). The new backend
+  # client files themselves are clean.
+  RECORDED_INFO_COUNT=63
   RECORDED_UNRESOLVED_COUNT=10
   EXPECTED_UNRESOLVED_TYPES="AuthFlow
 BluetoothAdapter
 FileViewAdapter
 PanelWindow"
   UNTAGGED_EXPECTED='var declaration in block scope is hoisted to function scope'
-  RECORDED_WARNING_KINDS="block-scope-var-declaration 135
+  RECORDED_WARNING_KINDS="block-scope-var-declaration 134
 comma 1
 confusing-expression-statement 30
 eval 1
-id-shadows-member 10
+id-shadows-member 12
 import 23
 incompatible-type 4
 missing-property 68
-property-override 2
+property-override 4
 uncreatable-type 1
 unintentional-empty-block 1
-unqualified 58
+unqualified 63
 unresolved-type 9"
 fi
 

@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Wayland
 import qs.common
 import "../../common/ui/ToolTip.js" as Place
+import "../../common/ui/AnchorMap.js" as AnchorMap
 
 // The bar's tooltip host: one shared surface per BarView (per screen).
 //
@@ -16,10 +17,12 @@ import "../../common/ui/ToolTip.js" as Place
 // only the surface, the winner election and the screen-space placement.
 //
 // Requests: declarative ToolTipRequest objects push snapshots
-// {anchor, window, text, lines, markup, maxWidth} on every relevant change;
-// the tray's controls use the same declarative path. Highest activation
-// serial wins. Hidden always pays the hover delay; a winner change while
-// shown swaps instantly with no re-delay.
+// {anchor, window, suppressed, text, lines, markup, maxWidth} on every
+// relevant change; the tray's controls use the same declarative path.
+// Highest activation serial wins. Hidden always pays the hover delay; a
+// winner change while shown swaps instantly with no re-delay. A suppressed
+// snapshot cancels a pending reveal outright and hides a shown bubble;
+// clearing suppression re-arms the normal delay.
 //
 // The surface is a transparent full-screen overlay with an empty input
 // region: it must never take a pointer or a key, and it must not be the thing
@@ -41,9 +44,14 @@ LayerSurface {
   // the window is on screen. The bubble is opaque only once it has been placed.
   property bool _placed: false
   property bool _show: false
+  // Whether the served snapshot is suppressed. The bubble binds the same
+  // fact (ToolTip.suppressed owns its fade); this read owns the host's delay,
+  // so a suppression cancels a pending reveal and clearing it re-arms the
+  // normal delay instead of revealing on the host's already-fired edge.
+  readonly property bool _suppressed: root._req ? root._req.suppressed === true : false
 
-  // The served snapshot {bind, rev, anchor, window, text, lines, markup,
-  // maxWidth}, or null while nothing is served.
+  // The served snapshot {bind, rev, anchor, window, suppressed, text, lines,
+  // markup, maxWidth}, or null while nothing is served.
   property var _req: null
   // Active snapshots, at most one per bind plus the "tray" token.
   property var _reqs: []
@@ -78,6 +86,7 @@ LayerSurface {
       if (r.bind === bind) {
         next.push({
           bind: bind, rev: r.rev, anchor: snap.anchor, window: snap.window,
+          suppressed: snap.suppressed === true,
           text: snap.text, lines: snap.lines, markup: snap.markup,
           maxWidth: snap.maxWidth
         })
@@ -90,6 +99,7 @@ LayerSurface {
       root._rev++
       next.push({
         bind: bind, rev: root._rev, anchor: snap.anchor, window: snap.window,
+        suppressed: snap.suppressed === true,
         text: snap.text, lines: snap.lines, markup: snap.markup,
         maxWidth: snap.maxWidth
       })
@@ -120,6 +130,13 @@ LayerSurface {
       root._show = false
       return
     }
+    // A suppressed winner arms no delay while it cannot paint; clearing the
+    // suppression re-arms it (on_SuppressedChanged below).
+    if (best.suppressed === true) {
+      showTimer.stop()
+      root._show = false
+      return
+    }
     // Hidden or still delay-pending: a new winner pays the full delay. Shown:
     // swap instantly. Same winner updating: touch nothing.
     if (changed && !root._show) showTimer.restart()
@@ -140,8 +157,10 @@ LayerSurface {
 
     interval: root.delay
     onTriggered: {
-      // Revalidate: the winner may have retired while waiting.
+      // Revalidate: the winner may have retired (or been suppressed) while
+      // waiting.
       if (!root._req) return
+      if (root._req.suppressed === true) return
       root._show = true
     }
   }
@@ -195,6 +214,7 @@ LayerSurface {
     text: root._req ? root._req.text : ""
     lines: root._req ? root._req.lines : []
     markup: root._req ? root._req.markup : false
+    suppressed: root._req ? root._req.suppressed === true : false
     open: root._show && root._req !== null
     onWidthChanged: if (root._placed) root.place()
     onHeightChanged: if (root._placed) root.place()
@@ -228,6 +248,26 @@ LayerSurface {
     }
   }
 
+  // Live anchor tracking, ToolTip._watchPosition's technique adapted to this
+  // host's imperative place(): the key encodes the served anchor's and every
+  // ancestor's x/y/width/height/scale/rotation/transformOrigin up to the bar
+  // content item, so a module move under a shown bubble re-places it with no
+  // open, winner or content change. The re-place goes through requestPlace,
+  // which captures the current winner and whose timer rechecks it - a pass
+  // queued for a retiring winner stays inert, and on_WinnerChanged below
+  // retires the coalescer for the next winner's own settle hooks. Gated on
+  // _placed like the bubble-size handlers: before the first place the
+  // visible/mapping/configure hooks own placement and read live geometry
+  // when they run, so a pre-place move is not lost.
+  readonly property string _anchorWatch: {
+    const r = root._req
+    if (r === null || r === undefined || !r.anchor || !r.window) return ""
+    try {
+      return AnchorMap.watchKey(r.anchor, r.window.contentItem || null)
+    } catch (e) { return "" }
+  }
+  on_AnchorWatchChanged: if (root._placed) root.requestPlace()
+
   // Park the bubble next to the served module on every appearance, whenever
   // the surface maps/configures, and whenever the bubble's live size changes.
   // The settle is the SCREEN's, not the surface's: a mapping surface is still
@@ -246,17 +286,18 @@ LayerSurface {
     const anchor = root._req.anchor
     const content = root._req.window.contentItem
     // The anchor's parent origin plus its own x/y: its press scale is not a
-    // move, and the bar never transforms a module's laid-out box.
-    const point = anchor.parent !== null
-      ? anchor.parent.mapToItem(content, anchor.x, anchor.y)
-      : anchor.mapToItem(content, 0, 0)
+    // move, and the bar never transforms a module's laid-out box. Null when
+    // the anchor can no longer be mapped (destroyed mid-hover); the bubble
+    // keeps its last park rather than snapping anywhere on a dead read.
+    const mapped = AnchorMap.mappedRect(anchor, content)
+    if (mapped === null) return
     // The anchor in screen coordinates: the bar's strip is one rectangle at
     // the screen's top or bottom edge, and the module's x is within it.
     const result = Place.place({
       anchor: {
-        x: point.x,
+        x: mapped.x,
         y: root.barPosition === "bottom" ? screenH - barH : 0,
-        width: anchor.width,
+        width: mapped.width,
         height: barH
       },
       bounds: { width: screenW, height: screenH },
@@ -277,6 +318,18 @@ LayerSurface {
   // ends with the cursor still on the module, restart the hover delay.
   onDragModeActiveChanged: {
     if (root.dragModeActive) {
+      showTimer.stop()
+      root._show = false
+    } else if (root._req) {
+      showTimer.restart()
+    }
+  }
+  // Suppression is the same cancel/re-arm edge for the host's own delay as
+  // a drag is: stop a pending reveal, hide a shown bubble (its open edge
+  // falls with _show, and its suppressed binding drives the fade), then
+  // pay the normal delay again when the suppression clears.
+  on_SuppressedChanged: {
+    if (root._suppressed) {
       showTimer.stop()
       root._show = false
     } else if (root._req) {

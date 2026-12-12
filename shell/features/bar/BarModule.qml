@@ -83,18 +83,23 @@ Item {
   // Tooltip contract: a module declares what the bubble should say while
   // hovered, and this base owns the single ToolTipRequest that reports to the
   // shared host. Every module used to repeat the anchor/barWindow/host trio
-  // and its own hover gate; the gate now defaults to `hovered` and a module
-  // only narrows it when the bubble must also follow its own state.
+  // and its own hover gate; the gate now defaults to `hovered && !islandOpen`
+  // and a module only narrows it further when the bubble must also follow
+  // its own state. The island suppression is the base's either way: the
+  // request below also binds `suppressed: root.islandOpen`, so a module
+  // whose narrower gate replaces the default is still suppressed while its
+  // island is the open one.
   property string barTipText: ""
   property var barTipLines: []
   property bool barTipMarkup: false
   property int barTipMaxWidth: 260
-  property bool barTipActive: root.hovered
+  property bool barTipActive: root.hovered && !root.islandOpen
 
   ToolTipRequest {
     host: root.barWindow ? root.barWindow.toolTipHost : null
     anchor: root
     window: root.barWindow
+    suppressed: root.islandOpen
     active: root.barTipActive
       && (root.barTipText !== "" || root.barTipLines.length > 0)
     text: root.barTipText

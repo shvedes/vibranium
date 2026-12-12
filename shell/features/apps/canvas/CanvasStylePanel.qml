@@ -173,6 +173,17 @@ Item {
 
   // Opacity belongs to the colour row, not to a section of its own: the strip
   // edits the same ink the swatches above it choose.
+  //
+  // Local on purpose, not SliderRow: SliderRow's reset label and readout
+  // layout (name crossfading to an underlined "Reset" over the label's own
+  // width, readout right-aligned at the row edge) cannot reproduce this
+  // header - title and percent share one left-aligned run, the title text
+  // itself swaps to "Reset" under hover over the whole header, and the
+  // percent sits beside it at the small face. SliderRow trackOnly would
+  // also paint a 22px accent fill where this strip is a 16px foreground-0
+  // fill with a hairline riding the fill edge, which is the ink contract
+  // the swatch preview above depends on (the strip previews the chosen
+  // ink's alpha; an accent fill would preview the theme instead).
   component OpacityControl: Column {
     id: opacityControl
 
@@ -480,6 +491,8 @@ Item {
         font.bold: true
       }
 
+      // Local on purpose: each fill preview is a Canvas swatch (semi/
+      // solid/pattern paint), and the shared Chip is text+icon only.
       Grid {
         objectName: "canvasFillGrid"
         width: parent.width
@@ -593,6 +606,8 @@ Item {
         font.bold: true
       }
 
+      // Local on purpose: each dash preview is a Canvas line sample
+      // (solid/dashed/dotted paint), and the shared Chip is text+icon only.
       Grid {
         objectName: "canvasDashGrid"
         width: parent.width
@@ -693,35 +708,17 @@ Item {
         Repeater {
           model: Theme.sizes
 
-          delegate: Rectangle {
+          delegate: Chip {
             id: sizeChip
 
             required property var modelData
             width: (parent.width - 12) / 4
             height: 26
-            radius: RoundingPolicy.radius
-            color: root.style.size === sizeChip.modelData.id ? Ui.tint("accent", 0.16) : "transparent"
-            border.width: 1
-            border.color: root.style.size === sizeChip.modelData.id ? Ui.tint("accent", 0.55) : Ui.tint("foreground_1", 0.16)
-
-            Behavior on color { ColorAnim {} }
-            Behavior on border.color { ColorAnim {} }
-
-            Text {
-              anchors.centerIn: parent
-              text: sizeChip.modelData.label
-              color: root.style.size === sizeChip.modelData.id
-                ? Ui.solid("accent") : Ui.solid("foreground_0")
-              Behavior on color { ColorAnim {} }
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontXs
-            }
-
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.host.applyStyle("size", sizeChip.modelData.id)
-            }
+            interactive: true
+            text: sizeChip.modelData.label
+            fontSize: Ui.fontXs
+            selected: root.style.size === sizeChip.modelData.id
+            onClicked: root.host.applyStyle("size", sizeChip.modelData.id)
           }
         }
       }
@@ -734,6 +731,9 @@ Item {
         font.bold: true
       }
 
+      // Local on purpose: the preview glyph is "Aa" set in the family's
+      // own typeface, and that typeface is the datum. The shared Chip
+      // labels in the shell face only, so it cannot carry this preview.
       Grid {
         width: parent.width
         columns: 4
@@ -797,6 +797,10 @@ Item {
           font.bold: true
         }
 
+        // Local on purpose: B/I/U are momentary actions whose glyph style
+        // (bold, italic, underline per chip) is the preview. The shared
+        // Chip has no italic/underline spelling and ties bold to
+        // `selected`, which these actions never carry.
         Row {
           width: parent.width
           spacing: 4
@@ -862,37 +866,19 @@ Item {
         Repeater {
           model: [{ id: "start", label: "Left" }, { id: "middle", label: "Center" }, { id: "end", label: "Right" }]
 
-          delegate: Rectangle {
+          delegate: Chip {
             id: alignChip
             objectName: "canvasTextAlignChip"
 
             required property var modelData
             width: (parent.width - 8) / 3
             height: 30
-            radius: RoundingPolicy.radius
-            color: root.style.textAlign === alignChip.modelData.id ? Ui.tint("accent", 0.16) : "transparent"
-            border.width: 1
-            border.color: root.style.textAlign === alignChip.modelData.id ? Ui.tint("accent", 0.55) : Ui.tint("foreground_1", 0.16)
-
-            Behavior on color { ColorAnim {} }
-            Behavior on border.color { ColorAnim {} }
-
-            Text {
-              anchors.centerIn: parent
-              text: alignChip.modelData.label
-              color: root.style.textAlign === alignChip.modelData.id
-                ? Ui.solid("accent") : Ui.solid("foreground_0")
-              Behavior on color { ColorAnim {} }
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontXs
-            }
-
-              MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.host.applyStyle("textAlign", alignChip.modelData.id)
-              }
-            }
+            interactive: true
+            text: alignChip.modelData.label
+            fontSize: Ui.fontXs
+            selected: root.style.textAlign === alignChip.modelData.id
+            onClicked: root.host.applyStyle("textAlign", alignChip.modelData.id)
+          }
           }
         }
       }
@@ -917,36 +903,18 @@ Item {
         Repeater {
           model: [{ id: "start", label: "Start" }, { id: "middle", label: "Mid" }, { id: "end", label: "End" }]
 
-          delegate: Rectangle {
+          delegate: Chip {
             id: hChip
 
             required property var modelData
             objectName: "canvasLabelAlignChip"
             width: (parent.width - 8) / 3
             height: 26
-            radius: RoundingPolicy.radius
-            color: root.style.align === hChip.modelData.id ? Ui.tint("accent", 0.16) : "transparent"
-            border.width: 1
-            border.color: root.style.align === hChip.modelData.id ? Ui.tint("accent", 0.55) : Ui.tint("foreground_1", 0.16)
-
-            Behavior on color { ColorAnim {} }
-            Behavior on border.color { ColorAnim {} }
-
-            Text {
-              anchors.centerIn: parent
-              text: hChip.modelData.label
-              color: root.style.align === hChip.modelData.id
-                ? Ui.solid("accent") : Ui.solid("foreground_0")
-              Behavior on color { ColorAnim {} }
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontXs
-            }
-
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.host.applyStyle("align", hChip.modelData.id)
-            }
+            interactive: true
+            text: hChip.modelData.label
+            fontSize: Ui.fontXs
+            selected: root.style.align === hChip.modelData.id
+            onClicked: root.host.applyStyle("align", hChip.modelData.id)
           }
         }
       }
@@ -958,36 +926,18 @@ Item {
         Repeater {
           model: [{ id: "start", label: "Top" }, { id: "middle", label: "Middle" }, { id: "end", label: "Bottom" }]
 
-          delegate: Rectangle {
+          delegate: Chip {
             id: vChip
 
             required property var modelData
             objectName: "canvasLabelValignChip"
             width: (parent.width - 8) / 3
             height: 26
-            radius: RoundingPolicy.radius
-            color: root.style.valign === vChip.modelData.id ? Ui.tint("accent", 0.16) : "transparent"
-            border.width: 1
-            border.color: root.style.valign === vChip.modelData.id ? Ui.tint("accent", 0.55) : Ui.tint("foreground_1", 0.16)
-
-            Behavior on color { ColorAnim {} }
-            Behavior on border.color { ColorAnim {} }
-
-            Text {
-              anchors.centerIn: parent
-              text: vChip.modelData.label
-              color: root.style.valign === vChip.modelData.id
-                ? Ui.solid("accent") : Ui.solid("foreground_0")
-              Behavior on color { ColorAnim {} }
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontXs
-            }
-
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.host.applyStyle("valign", vChip.modelData.id)
-            }
+            interactive: true
+            text: vChip.modelData.label
+            fontSize: Ui.fontXs
+            selected: root.style.valign === vChip.modelData.id
+            onClicked: root.host.applyStyle("valign", vChip.modelData.id)
           }
         }
       }
@@ -1013,36 +963,18 @@ Item {
         Repeater {
           model: [{ id: "arc", label: "Curve" }, { id: "elbow", label: "Elbow" }]
 
-          delegate: Rectangle {
+          delegate: Chip {
             id: kindChip
 
             required property var modelData
             objectName: "canvasArrowKindChip"
             width: (parent.width - 4) / 2
             height: 26
-            radius: RoundingPolicy.radius
-            color: root.style.kind === kindChip.modelData.id ? Ui.tint("accent", 0.16) : "transparent"
-            border.width: 1
-            border.color: root.style.kind === kindChip.modelData.id ? Ui.tint("accent", 0.55) : Ui.tint("foreground_1", 0.16)
-
-            Behavior on color { ColorAnim {} }
-            Behavior on border.color { ColorAnim {} }
-
-            Text {
-              anchors.centerIn: parent
-              text: kindChip.modelData.label
-              color: root.style.kind === kindChip.modelData.id
-                ? Ui.solid("accent") : Ui.solid("foreground_0")
-              Behavior on color { ColorAnim {} }
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontXs
-            }
-
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.host.applyStyle("kind", kindChip.modelData.id)
-            }
+            interactive: true
+            text: kindChip.modelData.label
+            fontSize: Ui.fontXs
+            selected: root.style.kind === kindChip.modelData.id
+            onClicked: root.host.applyStyle("kind", kindChip.modelData.id)
           }
         }
       }
@@ -1063,35 +995,17 @@ Item {
         Repeater {
           model: Theme.arrowheads
 
-          delegate: Rectangle {
+          delegate: Chip {
             id: headChip
 
             required property var modelData
             width: (parent.width - 12) / 4
             height: 24
-            radius: RoundingPolicy.radius
-            color: root.style.headEnd === headChip.modelData.id ? Ui.tint("accent", 0.16) : "transparent"
-            border.width: 1
-            border.color: root.style.headEnd === headChip.modelData.id ? Ui.tint("accent", 0.55) : Ui.tint("foreground_1", 0.16)
-
-            Behavior on color { ColorAnim {} }
-            Behavior on border.color { ColorAnim {} }
-
-            Text {
-              anchors.centerIn: parent
-              text: headChip.modelData.label
-              color: root.style.headEnd === headChip.modelData.id
-                ? Ui.solid("accent") : Ui.solid("foreground_0")
-              Behavior on color { ColorAnim {} }
-              font.family: Ui.fontFamily
-              font.pixelSize: 9
-            }
-
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.host.applyStyle("headEnd", headChip.modelData.id)
-            }
+            interactive: true
+            text: headChip.modelData.label
+            fontSize: 9
+            selected: root.style.headEnd === headChip.modelData.id
+            onClicked: root.host.applyStyle("headEnd", headChip.modelData.id)
           }
         }
       }
@@ -1116,36 +1030,18 @@ Item {
         Repeater {
           model: [{ id: "line", label: "Straight" }, { id: "cubic", label: "Curved" }]
 
-          delegate: Rectangle {
+          delegate: Chip {
             id: splineChip
 
             required property var modelData
             objectName: "canvasLineSplineChip"
             width: (parent.width - 4) / 2
             height: 26
-            radius: RoundingPolicy.radius
-            color: root.style.spline === splineChip.modelData.id ? Ui.tint("accent", 0.16) : "transparent"
-            border.width: 1
-            border.color: root.style.spline === splineChip.modelData.id ? Ui.tint("accent", 0.55) : Ui.tint("foreground_1", 0.16)
-
-            Behavior on color { ColorAnim {} }
-            Behavior on border.color { ColorAnim {} }
-
-            Text {
-              anchors.centerIn: parent
-              text: splineChip.modelData.label
-              color: root.style.spline === splineChip.modelData.id
-                ? Ui.solid("accent") : Ui.solid("foreground_0")
-              Behavior on color { ColorAnim {} }
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontXs
-            }
-
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.host.applyStyle("spline", splineChip.modelData.id)
-            }
+            interactive: true
+            text: splineChip.modelData.label
+            fontSize: Ui.fontXs
+            selected: root.style.spline === splineChip.modelData.id
+            onClicked: root.host.applyStyle("spline", splineChip.modelData.id)
           }
         }
       }
@@ -1199,7 +1095,13 @@ Item {
             { id: "edit", icon: "text", label: "Edit text" }
           ]
 
-          delegate: Item {
+          // The shared button at the grid's rectangle: explicit w/h
+          // replace the square slot binding, the glyph stays in ink at
+          // its old 15px (hover lifts the ground only, as before), and
+          // `enabled` is the same actionEnabled gate - IconButton fades
+          // a hard-off slot by its disabled opacity. Flat keeps the
+          // borderless resting look of the old local slot.
+          delegate: IconButton {
             id: actionSlot
             objectName: "canvasAction_" + actionSlot.modelData.id
 
@@ -1207,43 +1109,15 @@ Item {
             width: (parent.width - 16) / 5
             height: 30
             enabled: root.actionEnabled(actionSlot.modelData.id)
-
-            Rectangle {
-              anchors.fill: parent
-              radius: RoundingPolicy.radius
-              color: actionMouse.containsMouse && actionSlot.enabled
-                ? Ui.tint("accent", 0.12) : "transparent"
-
-              Behavior on color { ColorAnim {} }
-            }
-
-            Icon {
-              anchors.centerIn: parent
-              name: actionSlot.modelData.icon
-              size: 15
-              // Hover lifts the ground only; the glyph stays in ink. Accent
-              // is reserved for a control that is actually active, and a
-              // command that cannot run now keeps a faded glyph.
-              colorKey: "foreground_0"
-              opacity: actionSlot.enabled ? 1 : Ui.disabledOpacity
-            }
-
-            MouseArea {
-              id: actionMouse
-              anchors.fill: parent
-              enabled: actionSlot.enabled
-              hoverEnabled: true
-              cursorShape: actionSlot.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-              onClicked: root.host.applyAction(actionSlot.modelData.id)
-            }
-
-            ToolTip {
-              anchorItem: actionSlot
-              text: actionSlot.modelData.label
-              open: actionMouse.containsMouse
-              side: "top"
-              maxWidth: 220
-            }
+            name: actionSlot.modelData.icon
+            iconSize: 15
+            colorKey: "foreground_0"
+            flat: true
+            takesFocus: false
+            tipText: actionSlot.modelData.label
+            tipSide: "top"
+            Accessible.name: actionSlot.modelData.label
+            onClicked: root.host.applyAction(actionSlot.modelData.id)
           }
         }
       }

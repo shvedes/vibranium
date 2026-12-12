@@ -130,7 +130,7 @@ PanelCard {
   // taller; see PanelCard._latchRestingBuffer.
   slotOpen: list.revealNeedH > 0
   slotRegionH: SlotGrowth.regionForSlot(
-    list, panel.restingListH, panel.screenMaxListH, Ui.s)
+    list, panel.restingListH, panel.screenMaxListH)
 
   readonly property bool searching: AppLauncher.entry !== ""
   readonly property bool primarySurface: visible
@@ -481,7 +481,7 @@ PanelCard {
     const rows = panel.rows || []
     if (rows.length === 0) return true
     if (!ws[0].guard || !ws[0].guard()) return false
-    if (list._inSwap) return false
+    if (list.inSwap) return false
     const verdict = panel._fitSlotVerdict()
     if (verdict === 1) return false
     if (verdict === 2) return true
@@ -869,10 +869,13 @@ PanelCard {
   readonly property bool showDescriptions: Settings.value("shell.launcher.showDescriptions") === true
 
   // A refused Delete still gets an answer: the row at this index shows a red
-  // "not deletable" notice for 1.5s. The notice owns its state and timers here
-  // in the resident panel rather than in a delegate, so a close can clear it
-  // before the next summon paints - a delegate reused across opens kept the
-  // notice and its remaining time alive otherwise.
+  // "not deletable" notice for 1.5s. The notice owns its state and display
+  // timer here in the resident panel rather than in a delegate, so a close
+  // can clear it before the next summon paints - a delegate reused across
+  // opens kept the notice and its remaining time alive otherwise. The
+  // motion arm (`_noticeMotion`) is released by the target row's SlideSwap
+  // `settled` edge (LauncherEntry's `noticeMotionDone`), never by a timer
+  // guessed against the swap's enter total.
   property int _noticeIndex: -1
   property bool _noticeOn: false
   property bool _noticeMotion: false
@@ -888,7 +891,6 @@ PanelCard {
   }
   function closeNotice() {
     noticeTimer.stop()
-    noticeMotionTimer.stop()
     panel._noticeIndex = -1
     panel._noticeOn = false
     panel._noticeMotion = false
@@ -899,36 +901,42 @@ PanelCard {
     interval: 1500
     onTriggered: {
       panel._noticeOn = false
-      // Keep motion armed through the return swap, then release it.
-      noticeMotionTimer.restart()
+      // Keep motion armed through the return swap; the target row
+      // releases `_noticeMotion` on its swap's `settled` edge.
     }
-  }
-  Timer {
-    id: noticeMotionTimer
-    interval: Ui.normalMs + 40
-    onTriggered: panel._noticeMotion = false
   }
 
   // The delete confirm lives in the shared stage machine; this panel keeps
-  // the key namespace (row indices), the service calls and the reveal claim.
+  // the key namespace (the record uid, through _rowKey - the identity
+  // keyedRows deduplicates and the height table files rows under), the
+  // service calls and the reveal claim.
   ConfirmStage { id: confirmStage }
+  // The stable confirm key for the row at an index, through _rowKey so
+  // the confirm namespace and the guard/height identity can never drift
+  // apart. "" when the index names no record (or a record with no usable
+  // uid): ConfirmStage refuses "" keys, so such a row cannot arm.
+  function _confirmKeyAt(idx) {
+    const rec = panel.currentRecord(idx)
+    return rec ? panel._rowKey(rec) : ""
+  }
 
   function debugConfirmNavigation(): string {
     const index = list.currentIndex
-    if (index < 0 || list.count < 2 || panel.dropdownOpen()) return "unavailable"
-    confirmStage.arm(index)
+    const key = panel._confirmKeyAt(index)
+    if (index < 0 || key === "" || list.count < 2 || panel.dropdownOpen()) return "unavailable"
+    confirmStage.arm(key)
     try {
       const results = []
-      for (const [key, modifiers] of [
+      for (const [navKey, modifiers] of [
         [Qt.Key_Tab, Qt.NoModifier], [Qt.Key_Tab, Qt.ShiftModifier],
         [Qt.Key_Backtab, Qt.ShiftModifier], [Qt.Key_Up, Qt.NoModifier],
         [Qt.Key_Down, Qt.NoModifier], [Qt.Key_Left, Qt.NoModifier],
         [Qt.Key_Right, Qt.NoModifier]
       ]) {
-        const event = { key, modifiers, text: "", accepted: false }
+        const event = { key: navKey, modifiers, text: "", accepted: false }
         panel.handleKey(event)
         results.push({ accepted: event.accepted, index: list.currentIndex,
-          open: confirmStage.isArmed(index) })
+          open: confirmStage.isArmed(key) })
       }
       return JSON.stringify({ index, results })
     } finally {
@@ -936,25 +944,34 @@ PanelCard {
     }
   }
 
-  // Three-step delete: hint -> armed -> confirm.
+  // Three-step delete: hint -> armed -> confirm. Keyed by the record's
+  // stable uid, so a re-rank that moves the armed app moves its confirm
+  // with it instead of leaving the stage on whichever app now holds the
+  // old index.
   function toggleDeleteCurrent() {
     const idx = list.currentIndex
-    // Different row: close current and open for the new one.
-    if (confirmStage.open && !confirmStage.isArmed(idx)) panel.closeDelete()
-    // Same row: advance stage.
-    if (confirmStage.isArmed(idx)) {
-      if (confirmStage.advance(idx)) {
+    const rec = panel.currentRecord()
+    const key = panel._confirmKeyAt(idx)
+    // Same row: advance stage. "confirmed" executes; "armed" is the
+    // press that reached the red stage - requestDelete already named
+    // the record when the slot first armed, so there is nothing to
+    // re-request here (the old stage===1 branch after advance could
+    // never hold: an advance that returns live has just left stage 1,
+    // and one at stage >= 2 returns "confirmed" above).
+    if (key !== "" && confirmStage.isArmed(key)) {
+      if (confirmStage.advance(key) === "confirmed") {
         panel.acceptDelete()
         return
       }
-      if (confirmStage.stage === 1) AppLauncher.requestDelete(panel.currentRecord())
       list.autoRevealIndex = idx
       return
     }
+    // Different row (or no live key): close current, then fresh-open
+    // for the new one below decides.
+    if (confirmStage.open) panel.closeDelete()
     // Fresh open.
-    const rec = panel.currentRecord()
-    if (rec && rec.removable === true) {
-      confirmStage.arm(idx)
+    if (rec && rec.removable === true && key !== "") {
+      confirmStage.arm(key)
       AppLauncher.requestDelete(rec)
       list.autoRevealIndex = idx
       return
@@ -1000,6 +1017,15 @@ PanelCard {
   function acceptDelete() {
     AppLauncher.confirmDelete()
     panel.closeDelete()
+  }
+
+  // The pointer-confirm edge: the armed slot emitted its record uid.
+  // Runs the same advance-then-accept body as the Delete-key staging
+  // in toggleDeleteCurrent - advance refuses ("ignored") any uid but
+  // the open one, so a click from a stale delegate cannot confirm a
+  // different app's deletion.
+  function confirmDeleteByKey(key) {
+    if (confirmStage.advance(key) === "confirmed") panel.acceptDelete()
   }
 
   function activateCurrent() {
@@ -1322,7 +1348,7 @@ PanelCard {
         // focused row stages something (tracks its slot 1:1); a slot left
         // behind must not freeze the bar mid-move.
         highlightMotion: MotionPolicy.enabled && panel._infoIndex !== list.currentIndex
-          && !confirmStage.isArmed(list.currentIndex)
+          && !confirmStage.isArmed(panel._confirmKeyAt(list.currentIndex))
         // Center-lock scrolloff: keyboard steps keep the cursor riding
         // the viewport middle while scrolling is possible (menu parity
         // with MenuPanel). Steps ease while animations run,
@@ -1352,12 +1378,17 @@ PanelCard {
         pursuitAnimated: true
         delegate: LauncherEntry {
           infoOpen: panel._infoIndex >= 0 && panel._infoIndex === index
-          deleteOpen: confirmStage.isArmed(index)
-          deleteStage: confirmStage.isArmed(index) ? confirmStage.stage : 0
+          // Stage by stable uid through _rowKey (the rowIdentity
+          // derivation at this list), never by index: the slot follows
+          // its app across a re-rank and reads 0 for every other row.
+          deleteOpen: confirmStage.stageFor(panel._confirmKeyAt(index)) > 0
+          deleteStage: confirmStage.stageFor(panel._confirmKeyAt(index))
+          onDeleteConfirmed: rowUid => panel.confirmDeleteByKey(rowUid)
           showDescriptions: panel.showDescriptions
           noticeTarget: panel._noticeIndex >= 0 && panel._noticeIndex === index
           noticeOn: panel._noticeOn
           noticeMotion: panel._noticeMotion
+          onNoticeMotionDone: panel._noticeMotion = false
         }
       }
     }

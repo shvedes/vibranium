@@ -991,7 +991,7 @@ BarModule {
   readonly property bool revealed: codeFlash.active && root.flashText !== ""
   property real codeSlide: root.revealed ? 1 : 0
   Behavior on codeSlide {
-    Glide { duration: Ui.slowMs }
+    Glide { ms: Ui.slowMs }
   }
 
   // --- module surface ---

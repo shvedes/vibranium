@@ -121,9 +121,10 @@ var SPECS = {
   // reappear when the visit closed.
   "vibranium:popup": { layer: OVERLAY, focus: "ondemand", exclusion: "ignore", mask: "none", mapped: "open", order: 0, rule: false, clients: ["tray", "wallpaper-menu"] },
 
-  // The passive read-outs: the OSD and the tooltip. They show text and take no
-  // pointer, so one click-through class covers both.
-  "vibranium:hud": { layer: OVERLAY, focus: "none", exclusion: "ignore", mask: "empty", mapped: "open", order: 0, rule: false, clients: ["osd", "tooltip"] },
+  // The passive read-outs: the OSD, the tooltip and the file drag
+  // preview card. They show text and take no pointer, so one
+  // click-through class covers all three.
+  "vibranium:hud": { layer: OVERLAY, focus: "none", exclusion: "ignore", mask: "empty", mapped: "open", order: 0, rule: false, clients: ["osd", "tooltip", "file-drag-preview"] },
 
   // The notification pile keeps its own class because it is the one overlay
   // ordered under the island, and a card is the only surface whose input region

@@ -30,8 +30,10 @@
 #
 # Not reachable here, and not claimed: posting an actual key press. There is
 # no compositor and no QTest, so InputField's escaped/backspaceEmpty and
-# PasswordBox's submitted/edited/cancelled/capsToggled/navigate cannot be
-# triggered. InputField's accepted payload is driven by emitting the native
+# PasswordBox's submitted/edited/cancelled/capsToggled cannot be
+# triggered - Left/Right caret keys included: PasswordBox swallows them
+# unconditionally and has no navigate routing left. InputField's accepted
+# payload is driven by emitting the native
 # control's accepted() signal directly, which exercises the wrapper's deferral
 # and payload without a key event. The other routing properties are asserted
 # instead, and every remaining gap is a t_skip rather than a silent pass.
@@ -465,7 +467,7 @@ t_eq "hidden is on by default" "true" "$(qp_get pw.default.hidden)"
 t_eq "revealed is off by default" "false" "$(qp_get pw.default.revealed)"
 t_eq "busy is off by default" "false" "$(qp_get pw.default.busy)"
 t_eq "animated is on by default" "true" "$(qp_get pw.default.animated)"
-t_eq "arrowNavigation is opt-in" "false" "$(qp_get pw.default.arrowNavigation)"
+t_eq "arrowNavigation is gone (no caret-routing opt-in remains)" "undefined" "$(qp_get pw.default.arrowNavigation.absent)"
 t_eq "the placeholder" "PASSWORD" "$(qp_get pw.default.placeholder)"
 t_eq "the failure text" "Wrong password!" "$(qp_get pw.default.failureText)"
 t_eq "the failure window" "1400" "$(qp_get pw.default.failureMs)"
@@ -489,8 +491,7 @@ t_eq "edited was silent before anything happened" "0" "$(qp_get pw.signal.edited
 t_eq "and so was submitted" "0" "$(qp_get pw.signal.submitted)"
 t_eq "and cancelled" "0" "$(qp_get pw.signal.cancelled)"
 t_eq "and capsToggled" "0" "$(qp_get pw.signal.capsToggled)"
-t_eq "and navigate" "0" "$(qp_get pw.signal.navigate)"
-t_eq "with no direction recorded" "99" "$(qp_get pw.signal.navigateDir)"
+t_eq "and navigate is gone (no signal to fire or misdirect)" "undefined" "$(qp_get pw.signal.navigate.absent)"
 # After every box has been written to, revealed, failed and cleared: still
 # nothing, which is the whole of the documented contract - a programmatic text
 # sync is not a keystroke.
@@ -498,7 +499,6 @@ t_eq "and edited stayed silent through the whole run" "0" "$(qp_get pw.signalAft
 t_eq "nothing was submitted either" "0" "$(qp_get pw.signalAfter.submitted)"
 t_eq "nothing was cancelled" "0" "$(qp_get pw.signalAfter.cancelled)"
 t_eq "no caps event either" "0" "$(qp_get pw.signalAfter.capsToggled)"
-t_eq "and no navigation" "0" "$(qp_get pw.signalAfter.navigate)"
 t_note "PasswordBox.edited is documented as 'Real keystrokes only - programmatic text syncs never fire this' (PasswordBox.qml:70), and the lockscreen relies on it: it assigns authBox.text to sync sibling surfaces (LockscreenSurfaceView.qml:112) with the comment 'Programmatic assignment never fires edited'."
 
 t_section "the box takes caps as an input and draws it on the glyphs"
@@ -509,7 +509,12 @@ t_skip "capsToggled fires for both directions" "needs a CapsLock key event; the 
 t_skip "the submitted payload and its single emission" "onAccepted needs Enter"
 t_skip "the edited payload on a real keystroke" "onTextEdited needs a keystroke; the negative contract is asserted above"
 t_skip "cancelled on Escape" "Keys.onPressed needs a key event"
-t_skip "navigate(int) directions and arrowNavigation's routing" "Keys.onPressed needs arrow keys; the default is asserted above"
+t_skip "Left/Right unconditional caret swallow" "Keys.onPressed needs arrow keys; the swallow is unconditional in PasswordBox.qml and the absence of any navigate routing is pinned above"
+t_section "PasswordBox caret: TextInput-owned, no navigation routing"
+t_eq "a mid-text insertion point placement stays put" "2" "$(qp_get pw.caret.placedMid)"
+t_eq "an end-of-text placement stays put" "6" "$(qp_get pw.caret.placedEnd)"
+t_empty "a lifecycle wipe empties the text" "$(qp_get pw.caret.afterClearText)"
+t_eq "and resets the caret with it" "0" "$(qp_get pw.caret.afterClear)"
 
 t_section "reveal, and the mask it is layered over"
 t_eq "hidden" "true" "$(qp_get pw.reveal.hidden)"
@@ -591,18 +596,21 @@ if [[ "$(qp_get probe.motion.enabled)" == "true" ]]; then
     "$(qp_get capsPose.in.inFlight)"
   t_eq "PasswordBox's scale-1 poses are byte-identical to the original two-argument call" "true" \
     "$(qp_get capsPose.pw.poseMatchesOriginal)"
-  t_note "After one hand-written tick, 24 short turns sample jx. The value rises from rest through several distinct in-flight poses toward the new pose: no instant jump and no frozen pose. The leg is longer than the cadence on purpose - consecutive poses blend, which is the original look. Both widgets take their duration from MotionPolicy.duration(CapsJitter.poseMs()) - one value in CapsJitter.js, no copy in either widget."
+  t_note "After one hand-written tick, 24 short turns sample jx. The value rises from rest through several distinct in-flight poses toward the new pose: no instant jump and no frozen pose. The leg is longer than the cadence on purpose - consecutive poses blend, which is the original look. Both fields take their duration from MotionPolicy.duration(CapsJitter.poseMs()) through the shared CapsEcho row - one value in CapsJitter.js, no copy in either widget."
 else
   t_skip "the shared smoothing leg" \
     "MotionPolicy is disabled on this host, so the Behavior is off and the in-flight motion cannot be observed"
 fi
 t_eq "an animated:false box never starts its jitter Timer" "0" "$(qp_get capsPose.still.tick1)"
 t_eq "and still has not ticked on the next turn" "0" "$(qp_get capsPose.still.tick2)"
-t_note "With animations off the caps Timer does not run, so capsTick stays at 0 and the echo does not move. PasswordBox gates the Timer on MotionPolicy.enabled && root.animated; InputField gates it through capsEcho.visible, which is root._capsPaint = capsActive && MotionPolicy.enabled && text.length > 0 && _capsField."
-if grep -q '220' "$SHELL_DIR/common/ui/PasswordBox.qml" "$SHELL_DIR/common/ui/InputField.qml"; then
-  t_no "no literal 220 remains in either widget" "$(grep -n '220' "$SHELL_DIR/common/ui/PasswordBox.qml" "$SHELL_DIR/common/ui/InputField.qml")"
+t_note "With animations off the caps Timer does not run, so the CapsEcho tick stays at 0 and the echo does not move. PasswordBox forwards animated to CapsEcho, whose timer runs on MotionPolicy.enabled && animated && capsActive && text.length > 0 && visible; InputField gates it through capsEcho.visible, which is root._capsPaint = capsActive && MotionPolicy.enabled && text.length > 0 && _capsField."
+if grep -q '220' "$SHELL_DIR/common/ui/PasswordBox.qml" \
+    "$SHELL_DIR/common/ui/InputField.qml" "$SHELL_DIR/common/ui/CapsEcho.qml"; then
+  t_no "no literal 220 remains in either widget or CapsEcho" \
+    "$(grep -n '220' "$SHELL_DIR/common/ui/PasswordBox.qml" \
+      "$SHELL_DIR/common/ui/InputField.qml" "$SHELL_DIR/common/ui/CapsEcho.qml")"
 else
-  t_ok "no literal 220 remains in either widget"
+  t_ok "no literal 220 remains in either widget or CapsEcho"
 fi
 
 t_section "UI-2: one feedback clock for the border, shake and recenter"
@@ -618,10 +626,6 @@ if [[ "$(qp_get probe.motion.enabled)" == "true" ]]; then
     feedback.borderMsFromToken true
   t_eq "with the token's duration, not a copied 150" "120" \
     "$(qp_get feedback.borderMs)"
-  qp_assert "the border tween is the ColorAnim template" \
-    feedback.borderTemplate ColorAnim
-  qp_assert "and its stop released the target" \
-    feedback.borderTargetReleased true
   qp_assert "the shake translation moves through in-flight frames" \
     feedback.shakeMoved true
   qp_assert "and comes home by the time the palette settles" \
@@ -633,8 +637,8 @@ else
     "$(qp_get feedback.borderMs)"
   t_eq "from the same clock" "true" \
     "$(qp_get feedback.borderMsFromToken)"
-  t_skip "the ColorAnim target release" \
-    "MotionPolicy is disabled on this host, so the tween never runs"
+  t_skip "the ColorAnim template/target-release reads" \
+    "removed with the borderFade probe aliases; the template is pinned by the source grep below"
   t_skip "the shake and recentre frame samples" \
     "MotionPolicy is disabled on this host, so the recentre snaps"
 fi
@@ -836,10 +840,10 @@ else
 fi
 
 t_section "the glyph model logs a warning per character of a secret it drops"
-# PasswordBox.qml:286 binds a delegate to `passwordInput.text[index]` while the
-# ListModel row count is trimmed separately by syncModel(), so on the turn a
-# secret is shortened the delegates that are on their way out re-evaluate
-# against a string that no longer has their index.
+# CapsEcho (PasswordBox's echo row) binds delegates through a guarded
+# charAt, so shortening a secret no longer re-evaluates departing glyphs
+# against a string without their index. Zero warnings is the expected
+# outcome now; the count below is kept as the tripwire.
 glyph_warnings="$(qp_out | grep -c 'Unable to assign \[undefined\] to QString' || true)"
 if ((glyph_warnings > 0)); then
   t_true "shortening a password logs an undefined-to-String warning per glyph" \

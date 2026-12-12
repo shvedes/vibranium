@@ -69,7 +69,7 @@ t_contains "on the shared delay" "interval: root.delay" "$TIPTIP_SRC"
 t_contains "the delay is a token" "property int delay: Ui.toolTipDelay" "$TIPTIP_SRC"
 t_contains "a pending reveal is not restarted by content" \
   "if (revealTimer.running) return" "$TIPTIP_SRC"
-t_contains "an empty request never opens" "if (!root.open) return" "$TIPTIP_SRC"
+t_contains "an empty request never opens" "if (!root.open || root.suppressed) return" "$TIPTIP_SRC"
 
 t_section "placement is the shared environment-aware engine"
 t_contains "the engine decides the side and the corner" "Place.place({" "$TIPTIP_SRC"
