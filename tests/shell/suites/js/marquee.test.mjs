@@ -36,22 +36,24 @@ group('overflow is the only gate', () => {
   eq('a numeric string works', M.scrollable('12'), true)
 })
 
-section('legMs keeps its reading pace')
-group('the duration is clamped', () => {
-  eq('the floor', M.legMs(0), 1800)
-  eq('a short overflow still gets the floor', M.legMs(-5), 1800)
-  eq('a long overflow is capped', M.legMs(100000), 9000)
-  eq('a malformed overflow uses the floor', M.legMs(NaN), 1800)
+section('legMs keeps a linear reading pace')
+group('duration is proportional to distance, with only a small floor', () => {
+  eq('the floor', M.legMs(0), 250)
+  eq('a short overflow still gets the floor', M.legMs(-5), 250)
+  eq('a short leg is proportional', M.legMs(50), 1200)
+  eq('twice the distance takes twice the time', M.legMs(200), 2 * M.legMs(100))
+  eq('a long overflow is not capped', M.legMs(100000), 2400000)
+  eq('a malformed overflow uses the floor', M.legMs(NaN), 250)
 })
 
-section('returnMs - a handed-back title parks on the same curve, faster')
+section('returnMs - a handed-back title parks on the same linear pace, faster')
 group('the return scales with distance but runs at a fraction of a leg', () => {
   is('the library publishes the return pace', M.returnMs,
     (v) => typeof v === 'function', 'a function')
-  eq('a short distance lands near the floor', M.returnMs(10), 163)
+  eq('a short distance lands near the floor', M.returnMs(10), 120)
   eq('a further offset takes longer', M.returnMs(200) > M.returnMs(50), true)
-  eq('the cap is a fraction of the full leg cap', M.returnMs(100000), 720)
-  eq('a malformed distance uses the floor', M.returnMs(NaN), 144)
+  eq('a long return keeps the same fraction of the leg', M.returnMs(100000), 192000)
+  eq('a malformed distance uses the floor', M.returnMs(NaN), 120)
   eq('the return is much quicker than the leg over the same distance',
     M.returnMs(200) < M.legMs(200), true)
   eq('the factor is published too', M.RETURN_FACTOR, 0.08)
