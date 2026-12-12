@@ -107,3 +107,4 @@ nav:
       - Performance: understanding/performance.md
   - Internals:
       - Internals: internals/index.md
+      - Dropdowns: internals/dropdown.md
