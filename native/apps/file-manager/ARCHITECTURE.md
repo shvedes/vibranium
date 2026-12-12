@@ -54,6 +54,22 @@ The installed File Manager generation contains one executable. The backend
 uses `/proc/self/exe` to launch worker mode from the running executable even
 if a rebuild has replaced its path.
 
+## FileManager1 service mode
+
+`vb-file-manager --filemanager1` is a separate, activation-only mode
+(`filemanager1service.{h,cpp}`, QtDBus adaptor mirroring the media
+player's MPRIS publisher): D-Bus starts it on the first
+`org.freedesktop.FileManager1` call, it claims the name without
+replacement (another manager's ownership is respected), forwards
+ShowFolders/ShowItems into the shell via detached `vb-shell app call`
+invocations, and quits after 120 s idle for re-activation. No
+filesystem backend, dispatcher or worker runs in this mode. The
+service file (`share/org.freedesktop.FileManager1.service`) is
+installed by migration `1797400000.sh` against the generation's
+stable `current/bin` path. QtDBus is an optional build dependency
+like GIO: without it the mode is unavailable and browsing is
+unaffected.
+
 ## Process and protocol
 
 `vb-file-manager` is a child of the shell. It reads one JSON object
@@ -132,7 +148,12 @@ address-space limit and loads the selected codec stack by its versioned
 library name. It reports an unavailable codec in its reply. The backend can
 kill a stalled child, and an unavailable codec leaves the
 other mode usable. Only encoded thumbnails cross the worker pipe. The backend
-owns the disk cache and returns paths to the shell.
+owns the disk cache and returns paths to the shell. Before decoding, a
+render also cross-reads (read-only) the Media Player's caches under its
+fingerprint formulas — image thumbs at the same bucket, and its 192px
+first-frame posters for video buckets it can cover — so a raster either
+app already produced serves both; each app still owns, counts and evicts
+only its own namespace.
 
 `usesAdminSession` selects Devices for both reads and mutations. An elevated
 Files mutation reserves both lanes in submission order so a pending transfer
@@ -146,8 +167,9 @@ back to the dispatcher. No mutex protects scheduler state.
 `FsBackend` itself is stateless for file operations. The one stateful member is
 `DeviceService` (GIO monitor + admin mount); the lane table above is what makes
 that safe. The directory watcher is created on the event thread, then moved to
-Browse before any job is accepted. It keeps two watch slots, one per pane,
-and shares the underlying watch when both panes display the same directory.
+Browse before any job is accepted. It keeps named watch slots (one per
+pane per window, namespaced by the owning window) and shares the
+underlying inotify descriptor when several slots watch one directory.
 The event thread initializes the GIO volume monitor on the first inventory
 snapshot. The window requests this snapshot after its initial folder loads.
 The facade requests `locations` when opening, so standard folders can load
@@ -698,6 +720,94 @@ matches `busnum`/`devnum` under `/sys/bus/usb/devices`, and reads `idVendor`,
 smartphone; other MTP/PTP devices stay generic portable devices. Every network
 snapshot row carries `smartphone`, `icon`, `usbVendor` and `usbProduct` so the
 sidebar, tab title and path field agree.
+
+### Capabilities and multi-window sharing
+
+Every filesystem capability the window offers comes from this backend;
+the window never derives writability from mode bits. Answers are
+tri-state — `supported` (confirmed), `denied` (confirmed refusal with a
+reason), `unknown` (the protocol cannot report this operation; the
+action stays enabled and execution arbitrates). The `capabilities`
+command answers one location with
+`{create, createState, createReason, rename, renameState, renameReason,
+remove, removeState, removeReason, readable, traversable, writable,
+writableState, writableReason, isDir}`. Booleans keep their legacy
+meaning (true = supported or unknown) so older readers degrade safely;
+`unknown` never disables an action:
+
+* Local: `directoryCapabilities` (`fileaccess.h`) asks the kernel —
+  `faccessat(AT_EACCESS)` for read/traverse/create, `fstatvfs` for a
+  read-only mount, `FS_IOC_GETFLAGS` for immutability. Rename/remove are
+  judged by the parent (`entryRemovable`: parent create capability,
+  sticky-bit ownership, immutability), never by the entry's own write
+  bit, because unlink never opens the entry. Bulk rename keeps its
+  deliberately stricter per-entry gate on top of this.
+* Remote: GIO's facts — `filesystem::readonly` wins, then the
+  directory's `access::can-write`. FTP reports can-write=false from
+  synthesized mode bits while STOR/MKD work, so for that scheme a false
+  can-write without a read-only filesystem stays optimistic and the
+  mutation arbitrates. Remote listings carry the same derivation in
+  `writable`/`writableReason` (previously hardcoded true, which left
+  every network share create-capable in the UI).
+* Root Mode: the admin mount's own facts through the Devices lane.
+
+Listings carry `writable` + `writableReason` for the displayed folder;
+the window caches them as its directory capability and quotes the
+reason in disabled menu entries and create/paste notices. Entry-level
+facts a listing cannot judge (a search row's parent) are probed with
+`capabilities` when the row menu opens and patched in asynchronously —
+never synchronously during menu construction. Execution always
+revalidates in the backend, so a stale UI answer can only over-offer,
+never corrupt.
+
+Several File Manager windows share this one backend process. Jobs are
+stateless and correlated by request id, so lanes and the GIO admin
+mount serve every window; what must stay per-window lives in the
+client: facade-issued window keys namespace every `replaceKey` and
+`watchSlot`, and operations carry their owning window's key for
+close protection and cancellation. The directory watcher therefore
+keeps named slots (`<window>-main`, `<window>-split`) instead of two
+fixed ones, sharing one inotify descriptor per distinct path. The
+process stops when the last window closes.
+
+### Multi-window shell ownership
+
+`FileManagerApp` (facade) owns the window list, per-window pending
+requests, preferences and stored sessions, and starts/stops the backend
+session by counting open windows — the window list is the authority, no
+parallel boolean. Each window is an `AppWindowLoader` over one shared
+compiled content component (`sharedContent`), so compilation happens
+once per shell session. Operations/notices are owner-tagged end to end:
+stop-and-close marks and cancels only the owning window's work, and
+unowned legacy operations fall back to every window so close protection
+never loses work on missing attribution. Sessions are stored per window
+(`{windows:[{id,snapshot}]}`) with a synchronous in-memory live map so
+two windows saving in the same turn cannot read-modify-write past each
+other; a legacy single-window snapshot restores into the first window
+that asks, closing the last window keeps its snapshot for
+reopen-restore, and every write prunes snapshots of dead processes.
+`present()` is the single launch action: every invocation adds exactly
+one window (or one tab under the "open new tabs instead of windows"
+preference, which explicit Ctrl+N/toolbar gestures bypass with
+`forceWindow`). Split view is per-window state seeded from the shared
+preference. Preview media info is probed immediately on selection
+change into a bounded per-window cache (path+mtime+size key, neighbour
+prefetch); GIFs play via an asynchronous uncached `AnimatedImage`.
+
+External drag-and-drop is native `text/uri-list` (CRLF, per-segment
+percent-encoded), Copy only. The drag preview card is presentation
+only: a lazy per-output click-through `vibranium:hud` surface with an
+empty input region, owned by an owner-tokened singleton with exactly
+one publisher at a time (the hovered File Manager window, or Hyprland's
+`cursorpos` outside FM windows) in global logical coordinates.
+
+Desktop integration: migration `1797400000.sh` installs the desktop
+entry, refreshes `mimeinfo.cache`, repairs the `inode/directory`
+default only when it is missing or dangling (a valid user choice is
+never replaced), and registers `org.freedesktop.FileManager1`
+activation against the generation's stable `current/bin` path,
+verifying the name is activatable afterwards. Fresh installs run the
+same migration from `install/post-install/43-native.sh`.
 
 ## Memory and ownership rules
 

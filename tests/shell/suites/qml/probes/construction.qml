@@ -91,9 +91,9 @@ Item {
 
   // Bounded so a case cannot loop: a type with an unbounded chain of required
   // properties, or a pathological one, has to end as a reported failure rather
-  // than as a run that never prints the sentinel. The tree's deepest is far
-  // below this.
-  readonly property int maxSupplies: 12
+  // than as a run that never prints the sentinel. The deepest required chain
+  // in the tree is the media player's exporter, at fourteen.
+  readonly property int maxSupplies: 20
 
   property var tallies: ({})
 
@@ -178,9 +178,34 @@ Item {
             command: "[]",
             serviceName: '""',
             positionMs: "0",
+            rowIndex: "0",
+            iconSize: "0",
+            edge: "0",
+            windowId: '""',
+            fontSize: "0",
+            artSize: "0",
+            iconName: '""',
+            iconColorKey: '""',
+            viewMode: '""',
             blurTop: "0",
             blurBottom: "0",
-            active: "false"
+            active: "false",
+            path: '""',
+            sourcePath: '""',
+            blurPlatePath: '""',
+            runtimeDir: '""',
+            readyGate: "false",
+            rotation: "0",
+            docWidth: "0",
+            docHeight: "0",
+            cropX: "0",
+            cropY: "0",
+            srcWidth: "0",
+            srcHeight: "0",
+            sourceW: "0",
+            sourceH: "0",
+            viewScale: "0",
+            viewRotation: "0"
           }
           const value = values[wanted[1]] !== undefined ? values[wanted[1]] : "null"
           // Bindings in a QML object are separated by ';' or a newline. A

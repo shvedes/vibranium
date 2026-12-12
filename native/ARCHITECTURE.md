@@ -16,9 +16,25 @@ native/
       ARCHITECTURE.md         # Application-specific architecture
       src/                    # C++ sources
       build/                  # Ignored local development output
+    file-picker/
+      Makefile
+      ARCHITECTURE.md         # Portal backend: protocol, lifecycle, validation
+      src/
+      share/                  # Portal descriptor and D-Bus service template
+      build/
     text-editor/
       Makefile
       ARCHITECTURE.md
+      src/
+      build/
+    media-player/
+      Makefile
+      ARCHITECTURE.md         # Metadata/previews/export/MPRIS/encode backend
+      src/
+      build/
+    audio-settings/
+      Makefile
+      ARCHITECTURE.md         # PipeWire graph/routing/links/equalizer backend
       src/
       build/
   lib/
@@ -26,6 +42,18 @@ native/
       Makefile
       build.mk               # Reusable static IPC build rules
       include/vb/ipc/
+      src/
+    mediainfo/
+      build.mk               # libmediainfo wrapper (facts + full JSON)
+      include/vb/mediainfo/
+      src/
+    worker/
+      build.mk               # Supervised child-process workers
+      include/vb/worker/
+      src/
+    image/
+      build.mk               # libvips image engine (probe/thumb/tile/compose)
+      include/vb/image/
       src/
 ```
 
@@ -206,11 +234,22 @@ The transport is JSON Lines over stdin/stdout. The frontend queues requests unti
 
 The File Manager now has one executable according to the latest project direction. A single executable does not imply a single process: preserve meaningful worker isolation, cancellation and resource limits where required. Consult its own architecture document and implementation for current worker modes and lifecycle details.
 
-The requested File Manager lifecycle is to stop the backend after an accepted window close, clean up workers, and start again on reopening. File-modifying operations should share authoritative busy-state and close-protection rules. This is a design requirement, not a claim that the latest requested refactor has already been implemented. Do not generalize window ownership to applications that legitimately require background services.
+The File Manager lifecycle is multi-window: one shared backend process
+serves every window, starts with the first and stops (workers cleaned
+up) when the last closes, and starts again on reopening. File-modifying
+operations carry their owning window's key, so busy-state and
+close-protection rules are per-window. Do not generalize window
+ownership to applications that legitimately require background
+services (Audio Settings' backend is facade-owned for exactly that
+reason).
 
-The Text Editor follows the same shape with a narrower scope. `TextEditorBackend.qml` resolves `vb-text-editor` through `VIBRANIUM_TEXT_EDITOR_BACKEND` or the native root's `current/bin/vb-text-editor`, and `TextEditorApp` starts it with the window and stops it after the window unloads. The QML view keeps the characters it paints and the Vim keystroke state; the service mirrors every document and owns analysis, change marks, search, atomic saves and the undo-journal write. See `native/apps/text-editor/ARCHITECTURE.md` for the protocol and limits.
+The Text Editor follows the same shape with a narrower scope. `TextEditorBackend.qml` resolves `vb-text-editor` through `VIBRANIUM_TEXT_EDITOR_BACKEND` or the native root's `current/bin/vb-text-editor`, and `TextEditorApp` starts it with the window and stops it after the window unloads. Presentation uses the shared `AppWindowLoader`: a lightweight `TextEditorSurface` maps while the retained, precompiled editor content attaches, so backend readiness never gates the first frame. The service is the authoritative owner of every document (text, history, Vim state, saved snapshot, file identity, journal and cursor positions) and speaks protocol 2: the window keeps a rendering projection, sends revision-checked editing intentions through one ordered pipeline, and applies the authoritative changes replies carry back. See `native/apps/text-editor/ARCHITECTURE.md` for the protocol and limits.
 
-Both application services also expose a user-private control socket so an update can ask whether a restart would discard work. The File Manager reports mutations in flight; the Text Editor reports unsaved documents (`setUnsaved` from the window, answered by `--ping`). `vb::file_manager_busy` and `vb::text_editor_busy` live in `bin/vb-lib-core`, and `vb-update` checks both before changing the checkout or runtime and again before reloading the shell. A missing socket means that application is not running, not that it is idle on a stale process.
+The File Manager, Text Editor, Media Player and File Picker backends also expose a user-private control socket so an update can ask whether a restart would discard work. The File Manager reports mutations in flight; the Text Editor reports unsaved documents from its own document states, answered by `--ping`; the Media Player reports exports/encodes in flight and unsaved edits; the File Picker portal reports a presented request. `vb::file_manager_busy`, `vb::text_editor_busy`, `vb::media_player_busy` and `vb::file_picker_busy` live in `bin/vb-lib-core`, and `vb-update` checks all of them before changing the checkout or runtime and again before reloading the shell. A missing socket means that application is not running, not that it is idle on a stale process.
+
+The Media Player follows the same shape with `vb-media-player` (protocol 1): `MediaPlayerBackend.qml` resolves it through `VIBRANIUM_MEDIA_PLAYER_BACKEND` or the native root's `current/bin/vb-media-player`, the controller starts it lazily with the window and stops it on teardown (encode jobs are retained inside the backend until they land). Playback, navigation and interactive editing stay in QML/Qt Multimedia; the backend owns metadata/artwork, video previews, export composition, trim encodes and the derived MPRIS publisher. Its control socket (`media-player.sock`, `vb::media_player_busy`) reports exports/encodes in flight and unsaved edits the frontend reported via `setState`. See `native/apps/media-player/ARCHITECTURE.md`. The supervised-worker mechanism (deadlines, kill-and-reap, resource limits) is shared as `native/lib/worker` between the File Manager thumbnail workers and the Media Player preview/image workers; MediaInfo facts and the full JSON dump are shared as `native/lib/mediainfo`; libvips probing/thumbnail/tile/compose primitives are shared as `native/lib/image` (the File Manager keeps its dlopen-based thumbnail decoder for now). Static archives from shared libs live under each component's obj dir, never the staged `lib/` dir, so generation staging cannot collide.
+
+Audio Settings follows the same shape with `vb-audio-settings` (protocol 1): `AudioSettingsBackend.qml` resolves it through `VIBRANIUM_AUDIO_SETTINGS_BACKEND` or the native root's `current/bin/vb-audio-settings`. One deliberate difference: the facade owns the backend rather than the window, because the equalizer and the persistent loopback route outlive the window. The facade starts it lazily (first window open, equalizer activation, or loopback enable) and stops it only when the window is closed and neither persistent owner needs it; the equalizer's DSP stays in the separate `vibranium-equalizer` systemd user unit. The backend owns the PipeWire graph facts Quickshell cannot express (ports, device profiles/routes, routing targets, link creation, monitor/loopback link ownership) and the whole equalizer lifecycle, while the shell-shared `PipeWireState` observation keeps serving the bar island, OSD and privacy indicators. See `native/apps/audio-settings/ARCHITECTURE.md`.
 
 ## Reusable libraries
 
