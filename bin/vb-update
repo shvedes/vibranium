@@ -153,6 +153,27 @@ _refuse_busy() {
 		detail=${detail# }
 		_fail "The File Manager is busy: $detail. Finish or cancel the operation, then run vb-update again."
 	fi
+
+	if detail=$(vb::text_editor_busy); then
+		detail=${detail#busy}
+		detail=${detail#:}
+		detail=${detail# }
+		_fail "The Text Editor is busy: $detail. Save or discard the unsaved document, then run vb-update again."
+	fi
+
+	if detail=$(vb::file_picker_busy); then
+		detail=${detail#busy}
+		detail=${detail#:}
+		detail=${detail# }
+		_fail "The File Picker is busy: $detail. Finish or cancel the selection, then run vb-update again."
+	fi
+
+	if detail=$(vb::media_player_busy); then
+		detail=${detail#busy}
+		detail=${detail#:}
+		detail=${detail# }
+		_fail "The Media Player is busy: $detail. Finish or cancel the job, then run vb-update again."
+	fi
 }
 
 _reload_target() {
@@ -163,6 +184,27 @@ _reload_target() {
 		detail=${detail#:}
 		detail=${detail# }
 		_fail "The update is installed, but the File Manager is busy: $detail. Finish it, then run vb-update again to reload the shell."
+	fi
+
+	if detail=$(vb::text_editor_busy); then
+		detail=${detail#busy}
+		detail=${detail#:}
+		detail=${detail# }
+		_fail "The update is installed, but the Text Editor is busy: $detail. Save or discard it, then run vb-update again to reload the shell."
+	fi
+
+	if detail=$(vb::file_picker_busy); then
+		detail=${detail#busy}
+		detail=${detail#:}
+		detail=${detail# }
+		_fail "The update is installed, but the File Picker is busy: $detail. Finish or cancel the selection, then run vb-update again to reload the shell."
+	fi
+
+	if detail=$(vb::media_player_busy); then
+		detail=${detail#busy}
+		detail=${detail#:}
+		detail=${detail# }
+		_fail "The update is installed, but the Media Player is busy: $detail. Finish it, then run vb-update again to reload the shell."
 	fi
 
 	_pending_write reloading "$target"

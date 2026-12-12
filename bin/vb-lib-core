@@ -173,6 +173,92 @@ vb::file_manager_busy() {
   printf '%s\n' "$_output"
 }
 
+# An open Text Editor with unsaved work would lose it when the shell restarts.
+# The service answers over its own private socket, and a missing socket means
+# no editor is running. Prints `busy: ...` and returns 0 when it reports work
+# that a reload would discard.
+vb::text_editor_busy() {
+  local _runtime=${VIBRANIUM_RUNTIME:-} _socket _binary _output
+
+  if [[ -z "$_runtime" && -n "${XDG_RUNTIME_DIR:-}" ]]; then
+    _runtime=$XDG_RUNTIME_DIR/vibranium
+  fi
+  [[ -n "$_runtime" ]] || return 1
+
+  _socket=${_runtime%/}/text-editor.sock
+  [[ -S "$_socket" ]] || return 1
+
+  _binary=$VIBRANIUM_NATIVE_ROOT/current/bin/vb-text-editor
+  [[ -x "$_binary" ]] || return 1
+
+  # The client has its own receive timeout. Redirecting stdin keeps an old
+  # binary that predates --ping from starting a service on the caller's tty.
+  if ! _output=$("$_binary" --ping < /dev/null 2> /dev/null); then
+    return 1
+  fi
+
+  [[ "$_output" == busy* ]] || return 1
+  printf '%s\n' "$_output"
+}
+
+# A pending portal file-selection request would be answered with an error
+# if the shell restarted underneath the external application waiting on
+# it. The portal service answers over its own private socket, and a
+# missing socket means no picker request is running. Prints `busy: ...`
+# and returns 0 when a request is pending.
+vb::file_picker_busy() {
+  local _runtime=${VIBRANIUM_RUNTIME:-} _socket _binary _output
+
+  if [[ -z "$_runtime" && -n "${XDG_RUNTIME_DIR:-}" ]]; then
+    _runtime=$XDG_RUNTIME_DIR/vibranium
+  fi
+  [[ -n "$_runtime" ]] || return 1
+
+  _socket=${_runtime%/}/file-picker-portal.sock
+  [[ -S "$_socket" ]] || return 1
+
+  _binary=$VIBRANIUM_NATIVE_ROOT/current/bin/vb-file-picker-portal
+  [[ -x "$_binary" ]] || return 1
+
+  # The client has its own receive timeout. Redirecting stdin keeps an old
+  # binary that predates --ping from starting a service on the caller's tty.
+  if ! _output=$("$_binary" --ping < /dev/null 2> /dev/null); then
+    return 1
+  fi
+
+  [[ "$_output" == busy* ]] || return 1
+  printf '%s\n' "$_output"
+}
+
+# An open Media Player with unsaved edits, an export or an encode in
+# flight would lose that work when the shell restarts. The service
+# answers over its own private socket, and a missing socket means no
+# player backend is running. Prints `busy: ...` and returns 0 when it
+# reports work that a reload would discard.
+vb::media_player_busy() {
+  local _runtime=${VIBRANIUM_RUNTIME:-} _socket _binary _output
+
+  if [[ -z "$_runtime" && -n "${XDG_RUNTIME_DIR:-}" ]]; then
+    _runtime=$XDG_RUNTIME_DIR/vibranium
+  fi
+  [[ -n "$_runtime" ]] || return 1
+
+  _socket=${_runtime%/}/media-player.sock
+  [[ -S "$_socket" ]] || return 1
+
+  _binary=$VIBRANIUM_NATIVE_ROOT/current/bin/vb-media-player
+  [[ -x "$_binary" ]] || return 1
+
+  # The client has its own receive timeout. Redirecting stdin keeps an old
+  # binary that predates --ping from starting a service on the caller's tty.
+  if ! _output=$("$_binary" --ping < /dev/null 2> /dev/null); then
+    return 1
+  fi
+
+  [[ "$_output" == busy* ]] || return 1
+  printf '%s\n' "$_output"
+}
+
 term::cursor_hide() {
   if ! term::tty_available; then
     return 0
