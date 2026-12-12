@@ -124,9 +124,13 @@ Item {
           fm.selectedPath = readOnlyRow.path
           const readOnlyEntries = fm._rowEntry()
           const readOnlyAction = payload => readOnlyEntries.find(entry => entry.payload === payload)
+          // Operation-specific capabilities: the entry's own write bit
+          // does not gate rename/delete/cut (the parent directory is
+          // writable, and unlink never opens the entry) nor copy (the
+          // entry is readable). Only the parent's capability decides.
           probe.kv("readOnlyMenu", readOnlyRow.writable === false
             && ["rename", "delete", "cut", "copy"].every(payload =>
-              readOnlyAction(payload)?.enabled === false)
+              readOnlyAction(payload)?.enabled !== false)
             && readOnlyAction("open")?.enabled !== false
             && readOnlyAction("copyPath")?.enabled !== false)
         } else {

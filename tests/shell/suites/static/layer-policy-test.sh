@@ -82,7 +82,7 @@ t_empty "no other file sets a namespace by hand" \
   "$(grep -rl "WlrLayershell\.namespace:" "$SHELL_DIR" --include=*.qml | grep -v "^$PRIMITIVE$")"
 
 SURFACES="$(grep -rho "LayerSurface {" "$SHELL_DIR" --include=*.qml | wc -l)"
-t_eq "the scan covers seventeen declarations" "17" "$SURFACES"
+t_eq "the scan covers eighteen declarations" "18" "$SURFACES"
 
 # ScrimWindow is the family's base and declares no key of its own; OverlayWindow
 # names the key its seven consumers set. Both are structural, not surfaces.
@@ -102,7 +102,7 @@ REG_KEYS="$(reg_namespaces)"
 t_unique "no namespace is declared twice in the registry" "$REG_KEYS"
 t_eq "the registry keeps fifteen surface classes" "15" \
   "$(printf '%s\n' "$REG_KEYS" | grep -c .)"
-t_eq "the classes account for every window the shell maps" "24" "$(reg_client_count)"
+t_eq "the classes account for every window the shell maps" "25" "$(reg_client_count)"
 t_eq "and every class names at least one client" "15" \
   "$(grep -E '^  "vibranium:' "$REGISTRY" | grep -c 'clients: \[')"
 

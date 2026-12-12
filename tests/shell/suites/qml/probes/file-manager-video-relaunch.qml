@@ -43,7 +43,7 @@ Item {
       const fm = probe.holder
       if (!fm || fm.loading) return
       if (probe.phase === 0) {
-        if (fm.dir !== probe.fixture || fm.rows.length !== 3) return
+        if (fm.dir !== probe.fixture || fm.rows.length !== 4) return
         const index = fm.rows.findIndex(row => row.name === "clip.mp4")
         if (index < 0) return
         fm._selectIndex(index, 0, true)

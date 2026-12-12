@@ -21,7 +21,8 @@ Item {
   }
 
   function showsAudio(item) {
-    if (item.visible && String(item.text ?? "").startsWith("Audio: PCM")) return true
+    // The Audio row renders as a static label plus a scrolling value.
+    if (item.visible && String(item.text ?? "").startsWith("Audio:")) return true
     return item.children.some(child => probe.showsAudio(child))
   }
 
@@ -32,6 +33,16 @@ Item {
       if (found) return found
     }
     return null
+  }
+
+  function innerElide(item) {
+    if (item === null || item === undefined) return -1
+    if (item.elide !== undefined && item.paintedWidth !== undefined) return item.elide
+    for (const child of item.children) {
+      const found = probe.innerElide(child)
+      if (found !== -1) return found
+    }
+    return -1
   }
 
   function rowIndex(name) {
@@ -82,7 +93,21 @@ Item {
       } else if (probe.phase === 2) {
         const label = probe.previewName(fm.window.contentItem)
         if (label === null || label.width >= label.implicitWidth) return
-        probe.report("narrowNameScrolls", label.scrollable === true)
+        // No elision in the preview title: an overflowing name marquees
+        // with the full text travelling (elide off while travelling).
+        probe.report("narrowNameScrolls", label.scrollable === true
+          && probe.innerElide(label) === Text.ElideNone)
+        // Widening the pane past the natural width parks the marquee
+        // and shows the whole title static. The sidebar closes first
+        // so the wide pane stays docked instead of flipping compact.
+        FileManagerApp.setPref("sidebarOpen", false)
+        fm.previewWidth = 460
+        probe.phase = 25
+      } else if (probe.phase === 25) {
+        const label = probe.previewName(fm.window.contentItem)
+        if (label === null || label.overflow > 0) return
+        probe.report("resizeStopsScroll", label.overflow === 0
+          && !label.scrollable && label._offset === 0)
         fm.previewWidth = 300
         probe.select(probe.shortName)
         probe.phase = 3

@@ -56,13 +56,14 @@ Item {
       const fm = probe.holder
       if (!fm || fm.loading) return
       if (probe.phase === 0) {
-        if (fm.dir !== probe.fixture || fm.rows.length !== 3) return
+        if (fm.dir !== probe.fixture || fm.rows.length !== 4) return
         if (!probe.selectFile(fm, "clip.mp4")) return
         probe.phase = 1
         probe.retries = 0
         return
       }
       const loader = probe.findNamed(fm.window.contentItem, "fileManagerPreviewVideo")
+      const gif = probe.findNamed(fm.window.contentItem, "fileManagerPreviewGif")
       const item = loader?.item ?? null
       const seek = item === null ? null : probe.findNamed(item, "fileManagerPreviewSeek")
       const surface = item === null ? null
@@ -139,7 +140,69 @@ Item {
       if (probe.phase === 5) {
         if (loader !== null && loader.item !== null && ++probe.retries < 50) return
         probe.report("videoReleased", loader === null || loader.item === null)
-        probe.finish()
+        probe.phase = 6
+        probe.retries = 0
+        return
+      }
+      if (probe.phase === 6) {
+        if (!probe.selectFile(fm, "anim.gif")) {
+          if (++probe.retries > 250) {
+            probe.report("gifPlaying", false)
+            probe.report("gifFillsFrame", false)
+            probe.report("gifAspectPreserved", false)
+            probe.finish()
+          }
+          return
+        }
+        probe.phase = 7
+        probe.retries = 0
+        return
+      }
+      if (probe.phase === 7) {
+        // GIFs play like videos but with no transport chrome at all.
+        if (gif !== null && gif.status === Image.Ready && gif.playing) {
+          probe.report("gifPlaying", true)
+          probe.report("gifAnimated", gif.frameCount > 1)
+          probe.report("gifNoTransport", item === null)
+          // AnimatedImage paints at natural size; the item scale must
+          // carry it to the frame extent on at least one axis.
+          probe.report("gifFillsFrame",
+            Math.abs(gif.width * gif.scale - gif.parent.width) < 2
+            || Math.abs(gif.height * gif.scale - gif.parent.height) < 2)
+          // The 320x180 fixture must keep its aspect: a two-dimensional
+          // sourceSize would squash the movie into that exact box.
+          probe.report("gifAspectPreserved",
+            gif.implicitHeight > 0
+            && Math.abs(gif.implicitWidth / gif.implicitHeight - 16 / 9) < 0.01)
+          if (!probe.selectFile(fm, "note.txt")) {
+            probe.report("gifReleased", false)
+            probe.finish()
+            return
+          }
+          probe.phase = 8
+          probe.retries = 0
+          return
+        }
+        if (++probe.retries > 250) {
+          probe.report("gifPlaying", false)
+          probe.report("gifAnimated", false)
+          probe.report("gifNoTransport", item === null)
+          probe.report("gifFillsFrame", false)
+          probe.report("gifAspectPreserved", false)
+          probe.finish()
+        }
+        return
+      }
+      if (probe.phase === 8) {
+        if (gif !== null && gif.status === Image.Null) {
+          probe.report("gifReleased", true)
+          probe.finish()
+          return
+        }
+        if (++probe.retries > 50) {
+          probe.report("gifReleased", false)
+          probe.finish()
+        }
       }
     }
   }

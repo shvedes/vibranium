@@ -7,13 +7,19 @@ FileManagerSurface {
   id: root
 
   required property var app
+  // The facade's identity for this surface. It namespaces backend
+  // replaceKeys and watch slots, tags its operations, and keys its
+  // stored session, so windows never share interaction state.
+  required property string windowId
   readonly property var window: root.contentView
   readonly property Window surface: root
   property bool _placesBudgetElapsed: false
   property bool _listingBudgetElapsed: false
 
-  presented: root.app.visible
-  contentProperties: ({ controller: root })
+  // The loader that owns this surface presents it for exactly the
+  // window's lifetime, so presence here is constant while it lives.
+  presented: true
+  contentProperties: ({ controller: root, windowId: root.windowId })
   // The loading surface owns the first frame; content fades in only once the
   // first listing is ready. The budget is the fallback for a slow or
   // unavailable location; normal local listings resolve well inside it.
@@ -71,7 +77,11 @@ FileManagerSurface {
     function onCapsToggleRequested() { Registry.call("keyboard", "toggleCaps") }
   }
 
-  onCloseRequested: root.app.close()
+  onVisibleChanged: {
+    if (root.visible) root.app._noteActiveWindow(root.windowId)
+  }
 
-  onContentFailed: (message) => root.app.windowFailed(message)
+  onCloseRequested: root.app.requestCloseWindow(root.windowId, "wm-close")
+
+  onContentFailed: (message) => root.app.windowFailed(message, root.windowId)
 }

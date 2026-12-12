@@ -23,6 +23,25 @@ works as expected. With no path it starts at Home on a cold shell; reopening
 it during the same session returns to the folder last visited and brings the
 window to the front. `openPath trash:` opens the Trash view directly.
 
+Several windows can be open at once, each with its own tabs, split view,
+history, selection and search state: `Ctrl+N`,
+`vb-shell app call fileManager newWindow [PATH]`, or simply invoking the
+File Manager again (keybind, launcher, `app open`) — every invocation adds
+one window. They share
+one native backend, so closing one never interrupts another's operations;
+the backend stops only when the last window closes, and a cold reopen
+restores the most recent window's tabs (subject to **Restore
+tabs**). The **Open new tabs instead of windows** setting (Settings →
+Windows) redirects external launches — `xdg-open`, "open containing
+folder", `ShowFolders`/`ShowItems` — to a new tab in the active window
+instead of a new window; `Ctrl+N` always open a
+window. A mounted network or disk row's context menu offers the same
+**Open in** group as a regular folder (New Tab, Split View, and Terminal
+for local mounts), so a drive can be opened directly in the preferred
+browsing mode. The shell also owns `org.freedesktop.FileManager1`, so
+other applications' "Show in Folder" actions open the folder here with
+the item selected.
+
 ## Archives
 
 Right-click a local archive and hover over **Extract**. **Extract here** uses

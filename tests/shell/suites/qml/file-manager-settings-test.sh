@@ -63,6 +63,7 @@ else
   qp_assert "thumbnail view switches gate their own view" thumbnailViewGate true
   qp_assert "GENERAL is the first settings section" settingsGeneralFirst true
   qp_assert "VIEW is the second settings section" settingsViewSecond true
+  qp_assert "the tabs-instead-of-windows toggle writes its preference" settingsTabsInstead true
   qp_assert "VIEW carries the hidden-files toggle" settingsHiddenFiles true
   qp_assert "GENERAL carries a Diagnostics entry" diagnosticsRow true
   qp_assert "GENERAL shows the thumbnail cache size" thumbnailCacheRow true

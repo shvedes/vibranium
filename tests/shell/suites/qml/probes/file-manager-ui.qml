@@ -565,8 +565,10 @@ Item {
               row.label === "Stream bandwidth" && row.value === "120 kbps")
               && videoRows.some(row => row.label === "Container type"
                 && row.value === "MPEG-4"))
-            probe.kv("mediaVideoNoResolution", !videoRows.some(row =>
-              row.label === "Resolution" || row.label === "Frame rate"))
+            probe.kv("mediaVideoResolution", videoRows.some(row =>
+              row.label === "Resolution" && row.value === "1920 x 1080")
+              && videoRows.some(row =>
+                row.label === "Codec" && row.value === "AVC"))
             const imageRows = fm._mediaRowsFromInfo({
               kind: "image", format: "PNG", width: 320, height: 180 })
             probe.kv("mediaImageRows", imageRows.map(row => row.label).join(","))

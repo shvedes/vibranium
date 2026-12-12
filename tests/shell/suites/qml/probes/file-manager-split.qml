@@ -117,12 +117,19 @@ Item {
             "fileManagerBookmarkColumn")
           const bookmarksBefore = fm.bookmarkedRows.map(row => row.path).join("|")
           if (bookmarkColumn !== null && bookmarkColumn.rows.length === 2) {
-            bookmarkColumn._drag(0, bookmarkColumn.unit)
-            const reorderLine = probe.findNamed(fm.window.contentItem,
-              "fileManagerBookmarkReorderLine")
+            // Public drag contract (scene Y): press at row 0's centre, then
+            // move one slot. The insertion line is the column's shared
+            // reorderInsertionLine, looked up inside this column because
+            // every reorderable section carries the same probe name.
+            const pressSceneY = bookmarkColumn.mapToItem(null, 0,
+              bookmarkColumn.rowHeight / 2).y
+            bookmarkColumn.beginDrag(0, pressSceneY)
+            bookmarkColumn.updateDrag(pressSceneY + bookmarkColumn.unit)
+            const reorderLine = probe.findNamed(bookmarkColumn,
+              "reorderInsertionLine")
             probe.kv("bookmarkReorderLine", reorderLine !== null
               && reorderLine.visible && reorderLine.height === 2)
-            bookmarkColumn._drop(0, bookmarkColumn.unit)
+            bookmarkColumn.endDrag()
             const bookmarksAfter = fm.bookmarkedRows.map(row => row.path).join("|")
             const rows = bookmarksBefore.split("|")
             probe.kv("bookmarkReorder", bookmarksAfter !== bookmarksBefore

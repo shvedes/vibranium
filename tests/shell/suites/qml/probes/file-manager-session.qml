@@ -75,7 +75,7 @@ Item {
           fm._syncTabLocation()
           fm._newTab(probe.fixture + "/alpha", true)
           fm._syncTabLocation()
-          FileManagerApp.setPref("splitOpen", true)
+          fm.splitOpen = true
           fm._ensureSplitView()
           fm._newSplitTab(probe.fixture + "/alpha", true)
           fm._syncSplitTabLocation()
@@ -88,7 +88,7 @@ Item {
         }
         if (probe.phase === 1) {
           if (probe.ticks < 4) return
-          probe.kv("sessionStored", (FileManagerApp.session?.tabs ?? []).length === 2)
+          probe.kv("sessionStored", (FileManagerApp.session?.windows?.[0]?.snapshot?.tabs ?? []).length === 2)
           probe.fm.destroy()
           probe.fm = null
           probe.phase = 2
@@ -113,7 +113,7 @@ Item {
           probe.kv("sessionActiveTab", active !== undefined
             && active.dir === probe.fixture + "/alpha" && fm.dir === probe.fixture + "/alpha")
           probe.kv("sessionIds", fm.tabs.map(tab => tab.id).join(",") === probe.firstIds)
-          const storedSplit = (FileManagerApp.session?.splitTabs ?? []).length
+          const storedSplit = (FileManagerApp.session?.windows?.[0]?.snapshot?.splitTabs ?? []).length
           probe.kv("sessionSplitRestored", storedSplit > 0
             && fm.splitOpen && fm.splitDir === probe.fixture + "/alpha"
             && fm.splitTabs.length === storedSplit)

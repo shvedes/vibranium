@@ -3,9 +3,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.common
 
-// The sidebar's reorderable section. The movement model is the shared
-// ReorderableColumn; the sidebar keeps its own insertion line, which sits
-// between sections rather than inside one.
-ReorderableColumn {
-  showInsertionLine: false
+// The sidebar reorder column lives in qs.common so the File Picker's
+// bookmark list reorders with the same engine; this wrapper keeps the
+// File Manager module's public type name.
+FileSidebarReorderColumn {
 }

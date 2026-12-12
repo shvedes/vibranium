@@ -32,6 +32,17 @@ BootGate 1.0 state/BootGate.qml
 singleton PlaybackClock 1.0 state/PlaybackClock.qml
 PlaybackClockHold 1.0 state/PlaybackClockHold.qml
 singleton FilePresence 1.0 state/FilePresence.qml
+singleton FileDragPreview 1.0 file/FileDragPreview.qml
+FileThumbnail 1.0 file/FileThumbnail.qml
+FileArtTile 1.0 file/FileArtTile.qml
+FileRowArtwork 1.0 file/FileRowArtwork.qml
+FileSelectionOutline 1.0 file/FileSelectionOutline.qml
+FileListRow 1.0 file/FileListRow.qml
+FileSidebarRow 1.0 file/FileSidebarRow.qml
+FileSidebarHeader 1.0 file/FileSidebarHeader.qml
+FilePreviewVideo 1.0 file/FilePreviewVideo.qml
+FileBookmarkColumn 1.0 file/FileBookmarkColumn.qml
+FileSidebarReorderColumn 1.0 file/FileSidebarReorderColumn.qml
 singleton OptionHost 1.0 runtime/OptionHost.qml
 singleton ProviderHost 1.0 runtime/ProviderHost.qml
 singleton PageHost 1.0 runtime/PageHost.qml

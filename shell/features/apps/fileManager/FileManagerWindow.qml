@@ -18,6 +18,8 @@ import "../../pickers/filePicker/FilePickerModel.js" as Model
 import "FileManagerLayout.js" as Layout
 import "FileManagerNetworkProtocols.js" as NetworkProtocols
 import "NotificationTimeout.js" as NotificationTimeout
+import "../../../common/file/NetworkDrives.js" as NetworkDrives
+import "../../../common/file/FileListLayout.js" as FileListLayout
 
 QtObject {
   id: root
@@ -28,6 +30,16 @@ QtObject {
   readonly property string windowTitle: root.trashOpen ? "Trash - File Manager"
     : root.dir === "" ? "File Manager" : root._locationName(root.dir) + " - File Manager"
   property var controller: null
+  // This window's facade identity, supplied at construction. It namespaces
+  // every backend replaceKey and watch slot this window owns and tags its
+  // operations, so two windows sharing the one backend process can never
+  // supersede, unwatch or cancel each other's work. Standalone probes
+  // that construct the window directly get a private key instead.
+  property string windowId: ""
+  readonly property string _standaloneKey: "standalone-"
+    + Math.random().toString(36).slice(2, 10)
+  readonly property string _windowKey: root.windowId !== ""
+    ? root.windowId : root._standaloneKey
   property bool capsOn: false
   signal capsToggleRequested()
   property string currentPath: root.trashOpen ? "trash:" : root.dir
@@ -93,13 +105,19 @@ QtObject {
   property string splitAnchorPath: ""
   property string splitDirOwner: ""
   property bool splitDirWritable: false
+  property string splitDirWritableReason: ""
   property real splitFreeBytes: -1
   property int _splitGen: 0
   property int _parkedSplitGen: -1
   property real _splitDragWidth: 0
   property real _splitResizeStartX: 0
   property real _splitResizeStartWidth: 0
-  readonly property bool splitOpen: root.prefs.splitOpen === true
+  // Split visibility is this window's own state: seeded from the shared
+  // preference (the template a fresh window opens with, and the value the
+  // last closed window left behind) and then written only here and in
+  // this window's session snapshot. Toggling split in one window never
+  // opens it in another.
+  property bool splitOpen: FileManagerApp.prefs.splitOpen === true
   // Responsive layout keeps the three facts separate:
   //   * requested visibility (prefs.sidebarOpen / prefs.preview) is what the
   //     user asked for and is never rewritten by a resize;
@@ -324,6 +342,8 @@ QtObject {
   property string _splitRootBrowseTarget: ""
   property bool _splitRootBrowseBusy: false
   property string _pendingSelect: ""
+  // ShowItems multi-selection pending the listing's settle edge.
+  property var _pendingSelectPaths: []
   property bool _firstLoad: true
   property int _loadGen: 0
   property int _openPathGen: 0
@@ -351,6 +371,10 @@ QtObject {
   property string _renderedSplitOrder: ""
   property string dirOwner: ""
   property bool dirWritable: false
+  // The backend's own reason when this directory refuses creation; feeds
+  // menu disabledTips and the create/paste notices so a greyed action
+  // explains itself with the filesystem's words, not a guess.
+  property string dirWritableReason: ""
   property real freeBytes: -1
   component ListingPage: QtObject {
     property string cursor: ""
@@ -590,6 +614,15 @@ QtObject {
     }
     return root._rowForPathIn(root.focusRows, root.focusSelectedPath)
   }
+  // The preview's animated-image branch: a local GIF row only. Remote
+  // URIs and trash entries keep the static thumbnail.
+  readonly property bool _previewGifEligible: !root.trashOpen
+    && root.focusSelectedRow !== null
+    && String(root.focusSelectedRow.path ?? "").startsWith("/")
+    && !root._isRemoteUri(root.focusSelectedRow.path)
+    && !String(root.focusSelectedRow.path ?? "").includes("\uFFFD")
+    && (String(root.focusSelectedRow.mime ?? "").toLowerCase() === "image/gif"
+      || /\.gif$/i.test(String(root.focusSelectedRow.path ?? "")))
   readonly property int focusSelectedCount:
     Math.max(root.focusSelectedKeys.length, root.focusSelectedPaths.length)
   readonly property bool focusTrashOpen: !root.splitFocused && root.trashOpen
@@ -669,6 +702,13 @@ QtObject {
     root.clipboardPaths.length > 0 || root.clipboardKeys.length > 0
   readonly property bool canCreateHere: !root.trashOpen && root.dir !== ""
     && (root.rootBrowseActive || root.dirWritable)
+  // Why creation is refused here, in the backend's words. The listing
+  // already answered it; guards and disabled menu entries quote it
+  // instead of inventing a generic read-only message.
+  readonly property string createBlockReason: root.dirWritableReason !== ""
+    ? root.dirWritableReason : "This folder is read-only"
+  readonly property string splitCreateBlockReason: root.splitDirWritableReason !== ""
+    ? root.splitDirWritableReason : "This folder is read-only"
 
   // ------------------------------------------------------------------ search
   // `searchOpen` means "a query bar owns this pane", not "searching the
@@ -836,63 +876,16 @@ QtObject {
   // Every live/pinned network row, including portable MTP/PTP/AFC devices.
   // The section viewers below partition this one authoritative list instead of
   // growing separate device models.
-  readonly property var allNetworkRows: {
-    const saved = Array.isArray(root.prefs.networks) ? root.prefs.networks : []
-    const connected = Array.isArray(root.networkConnected) ? root.networkConnected : []
-    const available = connected.concat(root.networkDiscovered)
-    const live = {}
-    for (const item of available) {
-      const key = root._networkUriKey(item.uri)
-      if (live[key] === undefined) live[key] = item
-    }
-    const out = []
-    const seen = {}
-    for (let i = 0; i < saved.length; i++) {
-      const item = saved[i]
-      const key = root._networkUriKey(item.uri)
-      if (key === "" || seen[key] === true) continue
-      seen[key] = true
-      const current = live[key]
-      out.push(Object.assign({}, current ?? {}, item, {
-        label: String(item.label ?? "") !== ""
-          ? String(item.label) : root._locationName(item.uri),
-        uri: String(item.uri ?? ""),
-        path: String(item.uri ?? ""),
-        // The live row owns the device identity: a saved share stays a link,
-        // a mounted phone keeps the phone glyph its USB metadata gave it.
-        icon: String(current?.icon ?? "file-network"),
-        smartphone: current?.smartphone === true,
-        pinned: true,
-        mounted: current?.mounted === true,
-        network: true
-      }))
-    }
-    for (const item of available) {
-      const key = root._networkUriKey(item.uri)
-      if (key === "" || seen[key] === true) continue
-      seen[key] = true
-      out.push(Object.assign({}, item, {
-        label: String(item.label ?? "") !== ""
-          ? String(item.label) : root._locationName(item.uri),
-        path: String(item.uri ?? item.path ?? ""),
-        icon: String(item.icon ?? "file-network"),
-        smartphone: item.smartphone === true,
-        pinned: false,
-        mounted: item.mounted === true,
-        network: true
-      }))
-    }
-    return out
-  }
+  readonly property var allNetworkRows: NetworkDrives.mergeRows(
+    Array.isArray(root.prefs.networks) ? root.prefs.networks : [],
+    root.networkConnected, root.networkDiscovered,
+    function(uri) { return root._locationName(uri) })
 
   // A portable device is a mounted volume whose transport is a media/device
   // protocol, not a network service. Classification comes from the backend's
   // protocol facts; the label is never consulted.
   function _portableRow(row) {
-    if (!row) return false
-    if (row.smartphone === true) return true
-    if (String(row.icon ?? "") === "camera") return true
-    return ["mtp", "ptp", "gphoto2", "afc"].includes(String(row.scheme ?? "").toLowerCase())
+    return NetworkDrives.portableRow(row)
   }
 
   readonly property var networkRows:
@@ -996,8 +989,19 @@ QtObject {
   }
 
   // --------------------------------------------------------------- operation
-  readonly property var fileTask: FileManagerBackend.fileTask
-  readonly property var archiveTask: FileManagerBackend.archiveTask
+  // Operation cards belong to the window that started the operation.
+  // The tick reads make the binding re-evaluate on every registry or
+  // notice replacement in the shared backend.
+  readonly property var fileTask: {
+    const tick = FileManagerBackend.operationCount
+      + Object.keys(FileManagerBackend._operationNotices).length
+    return FileManagerBackend.fileTaskFor(root._windowKey)
+  }
+  readonly property var archiveTask: {
+    const tick = FileManagerBackend.operationCount
+      + Object.keys(FileManagerBackend._operationNotices).length
+    return FileManagerBackend.archiveTaskFor(root._windowKey)
+  }
   readonly property bool operationBusy: root.fileTask?.running === true
   readonly property string operationKind: root.fileTask?.kind ?? ""
   readonly property string operationLabel: root._operationTitle(root.fileTask)
@@ -1559,11 +1563,19 @@ QtObject {
   // The pile's inputs come from the backend rather than from the two slot
   // properties the single card used to read: every task gets its own card,
   // and a task that settles keeps the card it already had.
+  // Cards are presentation owned by the window whose operation they
+  // report; a sibling window's work never cards here. Unowned tasks
+  // (direct backend callers) fall back to every window, matching the
+  // backend's busyFor rule.
+  function _noticeMine(task) {
+    return !task?.owner || task.owner === root._windowKey
+  }
+
   property Connections _noticeTasks: Connections {
     target: FileManagerBackend
 
     function onTaskStarted(task) {
-      if (!task || !task.slot || task.notified !== true) return
+      if (!task || !task.slot || task.notified !== true || !root._noticeMine(task)) return
       if (root._noticeEntryFor(task)) return
       const slot = String(task.slot)
       if (slot === "archive") root._dropPromptNotices(slot)
@@ -1571,6 +1583,7 @@ QtObject {
     }
 
     function onTaskUpdated(task) {
+      if (!root._noticeMine(task)) return
       const entry = root._noticeEntryFor(task)
       if (entry) {
         entry.task = task
@@ -1584,12 +1597,13 @@ QtObject {
     }
 
     function onTaskFinished(task) {
+      if (!root._noticeMine(task)) return
       const entry = root._noticeEntryFor(task)
       if (entry) root._releaseNotice(entry)
     }
 
     function onNoticeSettled(notice, slot) {
-      if (!notice) return
+      if (!notice || !root._noticeMine(notice)) return
       const prompt = notice.conflict !== undefined || notice.retry !== undefined
       const entry = root._noticeEntryFor(notice)
       if (entry) {
@@ -1608,7 +1622,8 @@ QtObject {
       })
     }
 
-    function onNoticeCleared(slot) {
+    function onNoticeCleared(slot, owner) {
+      if (owner && owner !== root._windowKey) return
       root._dropPromptNotices(String(slot))
     }
   }
@@ -1635,10 +1650,14 @@ QtObject {
   readonly property bool listActive: root.mainViewMode === "list"
   readonly property int zoom: Math.max(-3, Math.min(6,
     (Number(root.prefs.zoom) || 0) + root._zoomDisplayAdjust))
-  readonly property int viewFont: Math.max(11, Ui.fontS + 1 + root.zoom)
+  // The zoom-derived row metrics are the shared FileListLayout
+  // formulas (the picker sizes its rows and details header from the
+  // same functions); this window supplies its zoom steps. Search
+  // results keep the File Manager's denser fixed pitch instead.
+  readonly property int viewFont: FileListLayout.viewFont(Ui.fontS, root.zoom)
   readonly property int rowHeight: root.searchOpen && root.queryMode === "search"
-    ? 38 : Math.max(24, 34 + root.zoom * 4)
-  readonly property int rowIconSize: Math.max(14, 18 + root.zoom * 2)
+    ? 38 : FileListLayout.rowHeight(root.zoom)
+  readonly property int rowIconSize: FileListLayout.rowIconSize(root.zoom)
   readonly property real cellWidth: Layout.cellWidth(root.zoom)
   // Icon cells reserve three lines of filename under the artwork. The slot
   // is fixed, so every tile keeps the same footprint at a given zoom.
@@ -1667,42 +1686,56 @@ QtObject {
   // the result on the listing object, font and icon size, which are exactly
   // the inputs the width is derived from.
   readonly property bool listColumnsPresented: root.listActive || root.splitListActive
-  property var _listColumnMemo: ({ rows: null, font: 0, icon: 0, width: 0 })
-  property var _splitListColumnMemo: ({ rows: null, font: 0, icon: 0, width: 0 })
+  // Memo holders are mutated in place, never replaced: the width
+  // bindings read them without subscribing, so recording a measurement
+  // cannot re-enter the binding that produced it.
+  readonly property var _listColumnMemo: ({ rows: null, font: 0, icon: 0, width: 0 })
+  readonly property var _splitListColumnMemo: ({ rows: null, font: 0, icon: 0, width: 0 })
 
   function _measureListColumn(memo, rows, metrics, font, icon) {
     if (memo !== null && memo.rows === rows && memo.font === font
         && memo.icon === icon)
       return memo.width
     const sample = Math.min(rows.length, 600)
-    // Start at roughly eight characters so an empty folder still has a usable
-    // column at every zoom level.
-    let widest = font * 8
+    let widest = 0
     for (let i = 0; i < sample; i++)
       widest = Math.max(widest, metrics.advanceWidth(String(rows[i]?.name ?? "")))
-    return Math.min(440, Math.max(190, Math.ceil(widest) + icon + 3 * Ui.s))
+    // The shared clamp owns the floor (roughly eight characters), the
+    // icon-plus-spacing padding and the cap; this window only measures.
+    return FileListLayout.columnWidth(widest, font, icon, Ui.s)
   }
 
+  // The memo is recorded from the change edge, never written inside
+  // the binding itself: writing a property the binding read loops it
+  // (QML breaks the binding and the width freezes).
   readonly property real listColumnWidth: {
     if (!root.listActive) return 190
-    const width = root._measureListColumn(root._listColumnMemo, root.rows,
+    return root._measureListColumn(root._listColumnMemo, root.rows,
       root.listMetrics, root.viewFont, root.rowIconSize)
-    root._listColumnMemo = { rows: root.rows, font: root.viewFont,
-      icon: root.rowIconSize, width: width }
-    return width
+  }
+  onListColumnWidthChanged: {
+    const memo = root._listColumnMemo
+    memo.rows = root.rows
+    memo.font = root.viewFont
+    memo.icon = root.rowIconSize
+    memo.width = root.listColumnWidth
   }
   readonly property real splitListColumnWidth: {
     if (!root.splitListActive) return 190
-    const width = root._measureListColumn(root._splitListColumnMemo, root.splitRows,
+    return root._measureListColumn(root._splitListColumnMemo, root.splitRows,
       root.splitListMetrics, root.splitViewFont, root.splitRowIconSize)
-    root._splitListColumnMemo = { rows: root.splitRows, font: root.splitViewFont,
-      icon: root.splitRowIconSize, width: width }
-    return width
   }
-  readonly property int splitViewFont: Math.max(11, Ui.fontS + 1 + root.splitZoom)
+  onSplitListColumnWidthChanged: {
+    const memo = root._splitListColumnMemo
+    memo.rows = root.splitRows
+    memo.font = root.splitViewFont
+    memo.icon = root.splitRowIconSize
+    memo.width = root.splitListColumnWidth
+  }
+  readonly property int splitViewFont: FileListLayout.viewFont(Ui.fontS, root.splitZoom)
   readonly property int splitRowHeight: root.splitSearchOpen
-    && root.splitQueryMode === "search" ? 38 : Math.max(24, 34 + root.splitZoom * 4)
-  readonly property int splitRowIconSize: Math.max(14, 18 + root.splitZoom * 2)
+    && root.splitQueryMode === "search" ? 38 : FileListLayout.rowHeight(root.splitZoom)
+  readonly property int splitRowIconSize: FileListLayout.rowIconSize(root.splitZoom)
   readonly property real splitCellWidth: Layout.cellWidth(root.splitZoom)
   readonly property real splitCellHeight: Layout.cellHeight(root.splitZoom)
   // The width Behaviors stay off until the first frame is swapped: arming
@@ -1721,15 +1754,17 @@ QtObject {
   // the viewport and scrolls horizontally, which is what dragging its border
   // to the right does.
   property int nameColumnWidthPref: 120
-  property int sizeColumnWidth: 84
-  property int typeColumnWidth: 140
-  property int pathColumnWidth: 220
-  property int modifiedColumnWidth: 150
-  property int permissionsColumnWidth: 110
-  property int octalColumnWidth: 74
-  property int ownerColumnWidth: 110
-  property int groupColumnWidth: 110
-  property int createdColumnWidth: 150
+  // Starting widths are the shared FileListLayout fallbacks; the
+  // persisted prefs and column drags overwrite them below.
+  property int sizeColumnWidth: FileListLayout.detailColumnWidth("size")
+  property int typeColumnWidth: FileListLayout.detailColumnWidth("type")
+  property int pathColumnWidth: FileListLayout.detailColumnWidth("path")
+  property int modifiedColumnWidth: FileListLayout.detailColumnWidth("modified")
+  property int permissionsColumnWidth: FileListLayout.detailColumnWidth("permissions")
+  property int octalColumnWidth: FileListLayout.detailColumnWidth("octal")
+  property int ownerColumnWidth: FileListLayout.detailColumnWidth("owner")
+  property int groupColumnWidth: FileListLayout.detailColumnWidth("group")
+  property int createdColumnWidth: FileListLayout.detailColumnWidth("created")
   readonly property var detailColumnDefs: [
     { key: "size", label: "Size", alignRight: true },
     { key: "type", label: root.trashOpen ? "Original location" : "Type", alignRight: false },
@@ -2015,7 +2050,15 @@ QtObject {
     }
   }
 
-  Component.onDestruction: FileManagerBackend.release(root)
+  Component.onDestruction: {
+    // The shared splitOpen preference is only the template a fresh window
+    // seeds from; the last window to die leaves its own state there, which
+    // is what the single-window build always persisted.
+    FileManagerApp.setPref("splitOpen", root.splitOpen)
+    if (root._externalDragActive)
+      FileDragPreview.end(root._windowKey)
+    FileManagerBackend.release(root)
+  }
 
   // Mutation boundaries translate a selected identity into the backend's
   // lossless form. A display path without a known row stays a string and the
@@ -2037,6 +2080,15 @@ QtObject {
   function _prepareArgs(args) {
     if (!args || typeof args !== "object") return args
     const out = Object.assign({}, args)
+    // One backend serves every window, and replaceKeys are global there:
+    // an unnamespaced "directory" key would let one window's navigation
+    // supersede another's (and watch slots would overwrite each other).
+    // Every request this window makes funnels through here, so namespacing
+    // at this one edge keeps the rule total.
+    if (typeof out.replaceKey === "string" && out.replaceKey !== "")
+      out.replaceKey = root._windowKey + ":" + out.replaceKey
+    if (typeof out.watchSlot === "string" && out.watchSlot !== "")
+      out.watchSlot = root._windowKey + "-" + out.watchSlot
     const scalarKeys = { path: "pathKey", root: "rootKey", destination: "destinationKey" }
     for (const field in scalarKeys) {
       if (typeof out[field] !== "string" || out[scalarKeys[field]] !== undefined) continue
@@ -2067,7 +2119,8 @@ QtObject {
     const done = touchesTrash && typeof onOk === "function"
       ? result => { onOk(result); root._loadPlaces() }
       : onOk
-    return FileManagerBackend.mutate(command, args, done, onFail, notice)
+    return FileManagerBackend.mutate(command, args, done, onFail, notice, null,
+      root._windowKey)
   }
 
   property Connections backendConnection: Connections {
@@ -2088,11 +2141,13 @@ QtObject {
     function onCanCancelChanged() { root._syncClosePrompt() }
     function onOperationCountChanged() { root._syncClosePrompt() }
     function onArchiveConflictRequested() {
-      if (root.window?.visible && !root.modalActive && root.renamingPath === "" && !root.pathEditing)
+      if (root.window?.visible && !root.modalActive && root.renamingPath === "" && !root.pathEditing
+          && FileManagerBackend.archiveTaskFor(root._windowKey)?.conflict)
         root._openArchiveConflict()
     }
     function onArchivePasswordRequested() {
-      if (root.window?.visible && !root.modalActive && root.renamingPath === "" && !root.pathEditing)
+      if (root.window?.visible && !root.modalActive && root.renamingPath === "" && !root.pathEditing
+          && FileManagerBackend.archiveTaskFor(root._windowKey)?.retry)
         root._openArchiveRetry()
     }
   }
@@ -2793,6 +2848,7 @@ QtObject {
     root.rows = []
     root.dirOwner = ""
     root.dirWritable = false
+    root.dirWritableReason = ""
     root.freeBytes = -1
     root._page.adopt(null)
     root.loadError = ""
@@ -3071,14 +3127,11 @@ QtObject {
   }
 
   function _networkUriKey(uri) {
-    return String(uri ?? "").trim().replace(/\/+$/, "")
+    return NetworkDrives.uriKey(uri)
   }
 
   function _networkUsername(uri) {
-    const match = String(uri ?? "").match(/^[A-Za-z][A-Za-z0-9+.-]*:\/\/(?:([^@/]+)@)?/)
-    if (!match || !match[1]) return ""
-    // A URI may carry user:password; the dialog never echoes the password.
-    return root._decodeUriPart(match[1].split(":")[0])
+    return NetworkDrives.usernameFromUri(uri)
   }
 
   function _savedNetwork(uri) {
@@ -3186,17 +3239,7 @@ QtObject {
         uri: uri,
         username: username
       }
-      let at = -1
-      for (let i = 0; i < saved.length; i++) {
-        if (String(saved[i].id ?? "") === entry.id
-            || root._networkUriKey(saved[i].uri) === key) {
-          at = i
-          break
-        }
-      }
-      if (at >= 0) saved[at] = entry
-      else saved.push(entry)
-      FileManagerApp.setPref("networks", saved)
+      FileManagerApp.setPref("networks", NetworkDrives.upsertDrive(saved, entry))
       const connect = mode === "add"
       root._closeNetworkDialog()
       if (connect) root._connectNetwork(uri, username, password, pane)
@@ -3218,16 +3261,9 @@ QtObject {
   function _pinNetwork(row) {
     if (!row || !root._isRemoteUri(row.uri)) return
     const key = root._networkUriKey(row.uri)
-    const saved = Array.isArray(root.prefs.networks) ? root.prefs.networks.slice() : []
-    for (let i = 0; i < saved.length; i++) {
-      if (root._networkUriKey(saved[i].uri) === key) return
-    }
-    saved.push({
-      id: key,
-      label: String(row.label ?? "") !== "" ? String(row.label) : root._locationName(row.uri),
-      uri: String(row.uri),
-      username: String(row.username ?? root._networkUsername(row.uri))
-    })
+    const saved = NetworkDrives.upsertDrive(
+      Array.isArray(root.prefs.networks) ? root.prefs.networks : [],
+      NetworkDrives.pinEntry(row, function(uri) { return root._locationName(uri) }))
     FileManagerApp.setPref("networks", saved)
     root._showNotice("Pinned " + String(row.label ?? root._locationName(row.uri)))
   }
@@ -3236,7 +3272,7 @@ QtObject {
     if (!row) return
     const key = root._networkUriKey(row.uri)
     const saved = Array.isArray(root.prefs.networks) ? root.prefs.networks : []
-    const next = saved.filter(item => root._networkUriKey(item.uri) !== key)
+    const next = NetworkDrives.removeDrive(saved, row.uri)
     if (next.length === saved.length) return
     FileManagerApp.setPref("networks", next)
     root._showNotice("Removed " + String(row.label ?? root._locationName(row.uri)))
@@ -3275,8 +3311,7 @@ QtObject {
   }
 
   function _networkScheme(uri) {
-    const match = String(uri ?? "").match(/^([A-Za-z][A-Za-z0-9+.-]*):\/\//)
-    return match ? match[1].toLowerCase() : ""
+    return NetworkDrives.schemeOf(uri)
   }
 
   // The address field accepts a password in the userinfo slot, but Properties
@@ -3294,12 +3329,37 @@ QtObject {
       + authority.slice(at + 1) + tail
   }
 
+  // The Open in group a mounted sidebar entry offers is the regular
+  // directory row's group, payloads and conditions included: New Tab,
+  // Split View (while split is closed) and, for a local folder, Terminal.
+  // The menu target carries a synthetic directory row at the mount so
+  // those existing payloads navigate exactly as they do for a listed
+  // folder, accessibility and terminal checks included. A network mount
+  // has no local terminal, matching the remote row menu.
+  function _mountedOpenInEntry(location, local) {
+    const actions = [
+      { label: "Open in New Tab", icon: "file-folder", payload: "openNewTab" },
+      { label: "Open in Split View", icon: "split-mode",
+        payload: "openSplit", enabled: !root.splitOpen }
+    ]
+    if (local && !root.rootBrowseActive)
+      actions.push({ label: "Open in Terminal", icon: "tui", payload: "terminal" })
+    return root._openInEntry(actions)
+  }
+
+  function _mountedRow(location) {
+    return { path: String(location), isDir: true, readable: true,
+      executable: true, uid: -1 }
+  }
+
   function _openNetworkMenu(row, point) {
     if (!row) return
     const entries = [{
       label: row.mounted === true ? "Open" : "Connect",
       icon: "file-network", payload: "networkOpen"
     }]
+    if (row.mounted === true && String(row.uri ?? "") !== "")
+      entries.push(root._mountedOpenInEntry(String(row.uri), false))
     entries.push({ separator: true })
     entries.push({ label: "Edit", icon: "pencil", payload: "networkEdit" })
     if (row.mounted === true)
@@ -3312,7 +3372,9 @@ QtObject {
     entries.push({ separator: true })
     entries.push({ label: "Copy Address", icon: "link", payload: "networkCopyAddress" })
     entries.push({ label: "Properties", icon: "info", payload: "networkProperties" })
-    root._menuTarget = { kind: "network", network: row }
+    root._menuTarget = row.mounted === true && String(row.uri ?? "") !== ""
+      ? { kind: "rows", row: root._mountedRow(row.uri), network: row }
+      : { kind: "network", network: row }
     root._menuEntries = entries
     root.menuOpen = true
     contextMenu.openAt(point.x, point.y)
@@ -3707,7 +3769,12 @@ QtObject {
     }
     const mounted = device.mounted !== false
     const hidden = root._deviceHidden(device)
-    root._menuTarget = { kind: "device", device: device }
+    // A mounted disk's Open in group rides the regular directory-row
+    // payloads through a synthetic row at its mount point, exactly like
+    // a mounted network entry; device payloads keep target.device.
+    root._menuTarget = mounted && String(device.path ?? "") !== ""
+      ? { kind: "rows", row: root._mountedRow(device.path), device: device }
+      : { kind: "device", device: device }
     const hideEntry = hidden
       ? { label: "Unhide", icon: "eye", payload: "deviceUnhide" }
       : { label: "Hide from sidebar", icon: "eye-closed", payload: "deviceHide" }
@@ -3715,8 +3782,10 @@ QtObject {
     // device URI has no place under it, so those rows keep Open alone.
     const local = String(device.path ?? "").startsWith("/")
       && !root._isRemoteUri(String(device.path ?? ""))
+    const mountPath = String(device.path ?? "")
     const entries = mounted
       ? [{ label: "Open", icon: "file-folder", payload: "deviceOpen" },
+          ...(mountPath !== "" ? [root._mountedOpenInEntry(mountPath, local)] : []),
           ...(local ? [{ label: "Open as Root", icon: "lock",
             payload: "deviceRootBrowse" }] : []),
           { separator: true }]
@@ -3837,7 +3906,7 @@ QtObject {
       activeTabId: root.activeTabId,
       splitTabs: root.splitTabs,
       activeSplitTabId: root.activeSplitTabId,
-      splitOpen: root.prefs.splitOpen === true,
+      splitOpen: root.splitOpen,
       splitDir: root.splitDir
     }
   }
@@ -3845,7 +3914,7 @@ QtObject {
   function persistSession() {
     if (root.prefs.restoreTabs !== true || root._restoringSession
         || root.tabs.length === 0) return
-    FileManagerApp.saveSession(root.sessionSnapshot())
+    FileManagerApp.saveWindowSession(root._windowKey, root.sessionSnapshot())
   }
 
   function _scheduleSessionSave() {
@@ -3861,7 +3930,7 @@ QtObject {
   // state they were left in. A missing or unusable session falls back to the
   // remembered folder.
   function _restoreSession() {
-    const session = FileManagerApp.session
+    const session = FileManagerApp.takeSession(root._windowKey)
     if (!session || typeof session !== "object") return false
     const tabs = root._sessionTabs(session.tabs, "tab")
     if (tabs.length === 0) return false
@@ -3881,6 +3950,8 @@ QtObject {
       const requestedSplit = String(session.activeSplitTabId ?? "")
       root.activeSplitTabId = root._splitTabIndex(requestedSplit) >= 0
         ? requestedSplit : String(splitTabs[0].id)
+      if (typeof session.splitOpen === "boolean")
+        root.splitOpen = session.splitOpen
       if (root.splitOpen) {
         const tab = root.splitTabs[root._splitTabIndex(root.activeSplitTabId)]
         root._applySplitTab(tab)
@@ -4336,6 +4407,7 @@ QtObject {
       entries: root.splitBaseEntries,
       owner: root.splitDirOwner,
       writable: root.splitDirWritable,
+      writableReason: root.splitDirWritableReason,
       freeBytes: root.splitFreeBytes
     }
   }
@@ -4345,6 +4417,7 @@ QtObject {
     root.splitBaseEntries = Array.isArray(listing.entries) ? listing.entries : []
     root.splitDirOwner = String(listing.owner ?? "")
     root.splitDirWritable = listing.writable === true
+    root.splitDirWritableReason = String(listing.writableReason ?? "")
     root.splitFreeBytes = Number(listing.freeBytes ?? -1)
     root.splitLoading = false
     root.splitError = ""
@@ -4502,11 +4575,12 @@ QtObject {
       root.splitAnchorPath = ""
       root.splitDirOwner = ""
       root.splitDirWritable = false
+      root.splitDirWritableReason = ""
       root.splitFreeBytes = -1
       root._splitRootBrowsePath = ""
       root._splitRootBrowseTarget = ""
       root._splitRootBrowseBusy = false
-      FileManagerApp.setPref("splitOpen", false)
+      root.splitOpen = false
       root.activePane = "main"
       root._releaseRootMountIfUnused()
       return
@@ -4617,6 +4691,7 @@ QtObject {
       root.splitDirKey = String(result.rootKey ?? "")
       root.splitDirOwner = String(result.owner ?? "")
       root.splitDirWritable = result.writable === true
+      root.splitDirWritableReason = String(result.writableReason ?? "")
       root.splitFreeBytes = Number(result.freeBytes)
       root.splitLoading = false
       root.splitError = ""
@@ -4634,6 +4709,7 @@ QtObject {
       root._syncSplitRows()
       root.splitDirOwner = ""
       root.splitDirWritable = false
+      root.splitDirWritableReason = ""
       root.splitFreeBytes = -1
       root.splitLoading = false
       root.splitError = String(error.message ?? "Could not read this folder")
@@ -4646,7 +4722,7 @@ QtObject {
   function _toggleSplitView() {
     if (root.splitOpen) {
       root._closeSplitSearch(false)
-      FileManagerApp.setPref("splitOpen", false)
+      root.splitOpen = false
       return
     }
     if (root.trashOpen || root.dir === "") {
@@ -4654,20 +4730,28 @@ QtObject {
       return
     }
     root.activePane = "split"
-    FileManagerApp.setPref("splitOpen", true)
+    root.splitOpen = true
     root._ensureSplitView()
   }
 
   function _openInSplit(path) {
     if (root.splitOpen) return
-    const clean = Model.normalizePath(String(path ?? ""), Paths.home)
+    // A network URI is already a location: normalizePath would fold its
+    // scheme into a local path. Remote rows (and mounted drives) open
+    // split at the URI as written.
+    const clean = root._isRemoteUri(String(path ?? "")) ? String(path)
+      : Model.normalizePath(String(path ?? ""), Paths.home)
     if (clean === "" || clean === "trash:") return
     root._newSplitTab(clean, true)
-    FileManagerApp.setPref("splitOpen", true)
+    root.splitOpen = true
     root.activePane = "split"
   }
 
   onSplitOpenChanged: {
+    root._scheduleSessionSave()
+    // The shared preference is the template fresh windows seed from;
+    // this window's own property stays authoritative for its lifetime.
+    FileManagerApp.setPref("splitOpen", root.splitOpen)
     if (!root.splitOpen) {
       splitReloadTimer.stop()
       root._parkedSplitGen = ++root._splitGen
@@ -4887,19 +4971,24 @@ QtObject {
   }
 
   function adoptRequest() {
-    const request = FileManagerApp.takeRequest()
+    // Requests are addressed to one window: every window hears the
+    // facade's serial change, but only the addressed window takes its
+    // request, and a fresh window with nothing addressed falls through
+    // to its own startup folder.
+    const request = FileManagerApp.takeRequestFor(root._windowKey)
     if (request !== null && request.path !== undefined && String(request.path) === "trash:") {
       root._openTrash(true)
       return
     }
     if (request !== null && request.path !== undefined && String(request.path) !== "") {
-      root._openPath(String(request.path))
+      root._openPath(String(request.path), "", "",
+        Array.isArray(request.selectPaths) ? request.selectPaths : [])
       return
     }
     if (request !== null || root.dir === "") root._openStartupDir()
   }
 
-  function _openPath(path, password, username) {
+  function _openPath(path, password, username, selectPaths) {
     const raw = String(path ?? "").trim()
     const remote = root._isRemoteUri(raw)
     const clean = remote ? raw : Model.normalizePath(raw)
@@ -4919,6 +5008,10 @@ QtObject {
       root._remotePathProbe = ""
       if (result.isDir === true) {
         root._navigate(clean, false)
+        // ShowItems selections land after the listing settles, through
+        // the same pending-selection edge single-path opens use.
+        if (Array.isArray(selectPaths) && selectPaths.length > 0)
+          root._pendingSelectPaths = selectPaths.map(String)
         return
       }
       const parent = String(result.parent ?? root._parentLocation(clean))
@@ -5018,6 +5111,7 @@ QtObject {
     root.anchorIndex = -1
     root.anchorPath = ""
     root._pendingSelect = ""
+    root._pendingSelectPaths = []
     root._resetScroll()
     root._clearListing()
     root._loadTrash()
@@ -5041,6 +5135,7 @@ QtObject {
       root.baseEntries = Array.isArray(result.entries) ? result.entries : []
       root.dirOwner = ""
       root.dirWritable = false
+    root.dirWritableReason = ""
       root.freeBytes = -1
       root.dirKey = ""
       root._page.adopt(null)
@@ -5090,6 +5185,7 @@ QtObject {
       root.dirKey = String(result.rootKey ?? "")
       root.dirOwner = String(result.owner ?? "")
       root.dirWritable = result.writable === true
+      root.dirWritableReason = String(result.writableReason ?? "")
       root.freeBytes = Number(result.freeBytes)
       root._page.adopt(result)
       root.loading = false
@@ -5214,6 +5310,34 @@ QtObject {
   }
 
   function _selectPending() {
+    if (root._pendingSelectPaths.length > 0) {
+      const wantedPaths = root._pendingSelectPaths.slice()
+      root._pendingSelectPaths = []
+      const paths = []
+      const keys = []
+      let anchor = -1
+      for (const wantedPath of wantedPaths) {
+        for (let i = 0; i < root.rows.length; i++) {
+          if (root.rows[i].path === wantedPath) {
+            paths.push(wantedPath)
+            keys.push(root._rowIdentity(root.rows[i]))
+            if (anchor < 0) anchor = i
+            break
+          }
+        }
+      }
+      if (paths.length > 0) {
+        root.selectedPaths = paths
+        root.selectedKeys = keys
+        root.selectedKey = keys[keys.length - 1]
+        root.anchorPath = paths[0]
+        root.anchorIndex = anchor
+        if (root._pendingSelect === "") return
+      } else if (root._pendingSelect === "") {
+        root._showNotice("The requested path was not found", true)
+        return
+      }
+    }
     const wanted = root._pendingSelect
     if (wanted === "") return
     root._pendingSelect = ""
@@ -5297,6 +5421,7 @@ QtObject {
       searchOpen: root.searchOpen,
       owner: root.dirOwner,
       writable: root.dirWritable,
+      writableReason: root.dirWritableReason,
       freeBytes: root.freeBytes,
       dirKey: root.dirKey
     }
@@ -5306,6 +5431,7 @@ QtObject {
     root.baseEntries = Array.isArray(listing.entries) ? listing.entries : []
     root.dirOwner = String(listing.owner ?? "")
     root.dirWritable = listing.writable === true
+    root.dirWritableReason = String(listing.writableReason ?? "")
     root.freeBytes = Number(listing.freeBytes ?? -1)
     root.dirKey = String(listing.dirKey ?? "")
     root._page.adopt(null)
@@ -5430,7 +5556,7 @@ QtObject {
     // pane instead of silently jumping back to the left pane.
     if (root.splitFocused) {
       root._newSplitTab(clean, focus === true)
-      if (focus === true && !root.splitOpen) FileManagerApp.setPref("splitOpen", true)
+      if (focus === true && !root.splitOpen) root.splitOpen = true
       return
     }
     root._newTab(clean, focus === true)
@@ -5499,6 +5625,7 @@ QtObject {
     root.anchorIndex = Number(tab.anchorIndex) || -1
     root.anchorPath = String(tab.anchorPath ?? "")
     root._pendingSelect = ""
+    root._pendingSelectPaths = []
     if (cachedHere) {
       root._applyListing(cached)
       root._resetScroll()
@@ -5620,11 +5747,12 @@ QtObject {
     root.splitAnchorPath = ""
     root.splitDirOwner = ""
     root.splitDirWritable = false
+      root.splitDirWritableReason = ""
     root.splitFreeBytes = -1
     root._splitRootBrowsePath = ""
     root._splitRootBrowseTarget = ""
     root._splitRootBrowseBusy = false
-    FileManagerApp.setPref("splitOpen", false)
+    root.splitOpen = false
 
     root.activePane = "main"
     root._pendingMainScrollY = splitScrollY
@@ -6342,7 +6470,7 @@ QtObject {
     }
     if (!root.canPaste || root.dir === "") return
     if (!root.canCreateHere) {
-      root._showNotice("This folder is read-only", true)
+      root._showNotice(root.createBlockReason, true)
       return
     }
     const sources = (root.clipboardKeys.length > 0
@@ -6570,12 +6698,19 @@ QtObject {
     const readable = selected.every(row => row.isDir === true
       ? row.readable === true && row.executable === true
       : row.readable === true)
-    const canCompress = idle && capabilities !== null && readable
+    // The archive lands in the pane directory, so compression is a
+    // creation there and reads the same capability as New Folder.
+    const destinationWritable = root.splitFocused
+      ? root.splitDirWritable : root.dirWritable
+    const canCompress = idle && capabilities !== null && readable && destinationWritable
       && selected.every(row => (row.isRegular === true || row.isDir === true)
         && row.kind !== "device" && row.broken !== true)
     const entries = [
       { separator: true },
-      { label: "Compress", icon: "file-archive", payload: "archiveCompress", enabled: !!canCompress }
+      { label: "Compress", icon: "file-archive", payload: "archiveCompress",
+        enabled: !!canCompress,
+        disabledTip: destinationWritable ? ""
+          : (root.splitFocused ? root.splitCreateBlockReason : root.createBlockReason) }
     ]
     const row = selected[0]
     if (selected.length === 1 && row.kind === "archive" && row.isDir !== true) {
@@ -6625,7 +6760,7 @@ QtObject {
   }
 
   function _runArchive(spec, args) {
-    FileManagerBackend.startArchive(spec, args)
+    FileManagerBackend.startArchive(spec, args, root._windowKey)
   }
 
   function _openArchiveConflict() {
@@ -6644,7 +6779,7 @@ QtObject {
     const task = root.archiveTask
     if (!task?.retry) return
     archiveDialog.open(task.retry, task.retryMessage)
-    FileManagerBackend.dismissOperationNotice("archive")
+    FileManagerBackend.dismissOperationNotice("archive", root._windowKey)
   }
 
   function _runTransfer(sources, destination, cut, quiet, options) {
@@ -6718,6 +6853,14 @@ QtObject {
   function _removeSelection(command, split) {
     const identities = root._selectionIdentities(split)
     if (identities.length === 0) return
+    // The keyboard path obeys the same parent capability as the menu:
+    // trashing from a read-only folder is refused here with the
+    // backend's reason instead of failing mid-operation.
+    const block = root._paneEntryWriteBlock(split)
+    if (block !== "") {
+      root._showNotice(block, true)
+      return
+    }
     const paths = identities.map(identity => root._pathForIdentity(identity))
     const trash = command === "trash"
     const count = identities.length + (identities.length === 1 ? " item" : " items")
@@ -6751,7 +6894,7 @@ QtObject {
     if (!root.canCreateHere) {
       root._showNotice(root.trashOpen
         ? "Create folders in a normal folder, not the Trash"
-        : "This folder is read-only", true)
+        : root.createBlockReason, true)
       return
     }
     root.prompt = {
@@ -6775,7 +6918,7 @@ QtObject {
     if (!root.canCreateHere) {
       root._showNotice(root.trashOpen
         ? "Create files in a normal folder, not the Trash"
-        : "This folder is read-only", true)
+        : root.createBlockReason, true)
       return
     }
     root.prompt = {
@@ -6954,10 +7097,15 @@ QtObject {
   function _renameSelection() {
     if (root._selectedRows.length !== 1 || root.trashOpen) return
     const row = root._selectedRows[0]
-    // The row menu already disables Rename for a read-only entry; F2 reaches
-    // the same editor directly, so it has to refuse it too instead of letting
-    // the backend fail the write.
-    if (!row || row.writable === false) return
+    // The row menu disables Rename by the same parent capability; F2
+    // reaches the same editor directly, so it refuses on the same fact
+    // (with the backend's reason) instead of letting the write fail.
+    if (!row) return
+    const block = root._paneEntryWriteBlock(false)
+    if (block !== "") {
+      root._showNotice(block, true)
+      return
+    }
     let index = -1
     const identity = root._rowIdentity(row)
     for (let i = 0; i < root.rows.length; i++) {
@@ -7260,7 +7408,7 @@ QtObject {
   function _promptAccept() {
     if (root.closePrompt !== null) {
       root._dismissClosePrompt()
-      FileManagerApp.stopAndClose()
+      FileManagerApp.stopAndClose(root._windowKey)
       return
     }
     if (!root.promptOpen) return
@@ -7327,20 +7475,20 @@ QtObject {
   }
 
   function _requestClose() {
-    if (root.controller) return FileManagerApp.close()
-    if (FileManagerBackend.busy) root._showClosePrompt()
+    if (root.controller) return FileManagerApp.requestCloseWindow(root._windowKey, "chrome-close")
+    if (FileManagerBackend.busyFor(root._windowKey)) root._showClosePrompt()
     else if (root.window) root.window.visible = false
   }
 
   function _showClosePrompt() {
-    if (FileManagerBackend.closingAfterOperations) return
+    if (FileManagerBackend.closingFor(root._windowKey)) return
     const opening = root.closePrompt === null
     if (opening) root._closePromptFocus = root.window?.activeFocusItem ?? null
-    const canCancel = FileManagerBackend.canCancel
+    const canCancel = FileManagerBackend.canCancelFor(root._windowKey)
     root.closePrompt = {
       kind: "closeBusy",
       title: "Operation in progress",
-      message: FileManagerBackend.closeLabel() + " in progress."
+      message: FileManagerBackend.closeLabelFor(root._windowKey) + " in progress."
         + (canCancel
           ? " Stop cancellable work and close when all operations have finished, or keep working."
           : " Wait for the operation to finish before closing this window."),
@@ -7355,7 +7503,7 @@ QtObject {
 
   function _syncClosePrompt() {
     if (root.closePrompt === null) return
-    if (FileManagerBackend.busy) root._showClosePrompt()
+    if (FileManagerBackend.busyFor(root._windowKey)) root._showClosePrompt()
     else root._dismissClosePrompt()
   }
 
@@ -7383,46 +7531,103 @@ QtObject {
 
   // ------------------------------------------------------------------ menus
 
-  // A device node and a read-only entry cannot be mutated from the file
-  // manager. Disable the operations that would fail instead of letting the
-  // menu offer them and leaving the backend to reject the request. For a
-  // device the Open action is disabled too: opening /dev/null from here would
-  // launch it, which is never a useful file-manager action.
+  // Why removing the pane's selection from its parent is refused, in the
+  // backend's words, or "" when it is allowed or the listing facts cannot
+  // judge (search rows live under other parents; the entry-capability
+  // probe arbitrates those). Rename, trash, delete, cut and duplicate all
+  // act on the containing directory, so they read this one capability
+  // instead of the entry's own write bit: a read-only file in a writable
+  // folder renames and trashes fine, and a writable file in a read-only
+  // folder does neither. Menu construction and the keyboard entry points
+  // share this helper, so every path answers the same way.
+  function _paneEntryWriteBlock(split) {
+    if (root.trashOpen) return ""
+    const paneDir = split ? root.splitDir : root.dir
+    const writable = split ? root.splitDirWritable : root.dirWritable
+    if (paneDir === "" || writable) return ""
+    const rows = split ? root.splitSelectedRows : root._selectedRows
+    if (rows.length === 0) return ""
+    const children = rows.every(entry =>
+      root._parentLocation(String(entry?.path ?? "")) === paneDir)
+    if (!children) return ""
+    return split ? root.splitCreateBlockReason : root.createBlockReason
+  }
+
+  // A device node cannot be mutated from the file manager at all, and a
+  // folder the current permission context cannot enter is unusable for
+  // every action that has to read it. Disable the operations that would
+  // fail instead of letting the menu offer them and leaving the backend
+  // to reject the request. For a device the Open action is disabled too:
+  // opening /dev/null from here would launch it, which is never a useful
+  // file-manager action. Destination operations (Paste, copy/move to the
+  // other pane) are judged by their destination at construction time,
+  // never by the selected entry, so they are not disabled here.
   function _disableRowMenuOps(entries, selected, row) {
     const hasDevice = selected.some(entry => entry.kind === "device"
       || (entry.isDir !== true
         && String(entry.path ?? "").startsWith("/dev/")))
-    const hasUnwritable = selected.some(entry => entry.writable === false)
     // A folder the current permission context cannot enter is unusable for
     // every action that has to read it, not just for writes. The restriction
     // check is the same one that paints the row red and guards activation, so
     // Root Mode (which makes the check answer false) keeps every action open.
     const restricted = selected.some(entry =>
       root._restrictedFolder(entry, root.splitFocused))
-    if (!hasDevice && !hasUnwritable && !restricted) return entries
-    const writeOps = [
-      "cut", "copy", "paste", "copyToRight", "moveToRight", "rename",
-      "duplicate", "trash", "delete", "splitCut", "splitCopy", "splitPaste",
-      "splitCopyOther", "splitMoveOther", "splitDuplicate", "splitTrash",
-      "splitDelete"
+    const parentBlock = root._paneEntryWriteBlock(root.splitFocused)
+    const noneReadable = selected.length > 0
+      && selected.every(entry => entry.readable === false)
+    const removeOps = [
+      "rename", "cut", "duplicate", "trash", "delete",
+      "splitCut", "splitDuplicate", "splitTrash", "splitDelete"
+    ]
+    const copyOps = ["copy", "splitCopy"]
+    const destOps = [
+      "paste", "splitPaste", "copyToRight", "moveToRight",
+      "splitCopyOther", "splitMoveOther"
     ]
     const navigateOps = [
       "open", "openNewTab", "openSplit", "terminal", "splitOpen",
       "splitOpenNewTab", "splitOpenTerminal"
     ]
-    const deviceOps = writeOps.concat(navigateOps, [
-      "rootBrowse", "splitRootBrowse", "addBookmark", "removeBookmarkPath"
-    ])
-    const disabled = hasDevice ? deviceOps
-      : (restricted ? writeOps.concat(navigateOps) : writeOps)
+    const tips = {}
+    let disabled = []
+    if (hasDevice) {
+      disabled = removeOps.concat(copyOps, destOps, navigateOps, [
+        "rootBrowse", "splitRootBrowse", "addBookmark", "removeBookmarkPath"
+      ])
+    } else {
+      if (restricted)
+        disabled = disabled.concat(removeOps, copyOps, navigateOps)
+      if (parentBlock !== "") {
+        disabled = disabled.concat(removeOps)
+        for (const payload of removeOps) tips[payload] = parentBlock
+      }
+      if (noneReadable) {
+        disabled = disabled.concat(copyOps)
+        for (const payload of copyOps)
+          tips[payload] = "The selected item cannot be read"
+      }
+      // Split-pane transfers into the main pane are destination writes
+      // the split menu builder cannot judge at construction time.
+      if (root.splitFocused && !root.dirWritable && !root.trashOpen) {
+        disabled = disabled.concat(["splitCopyOther", "splitMoveOther"])
+        tips["splitCopyOther"] = root.createBlockReason
+        tips["splitMoveOther"] = root.createBlockReason
+      }
+    }
+    if (disabled.length === 0) return entries
     // A consolidated group carries its actions one level down, so the same
     // availability rule has to reach the children. An entry that already
-    // declared itself unavailable keeps that answer.
+    // declared itself unavailable keeps that answer and its reason.
     const disable = list => {
       for (let i = 0; i < list.length; i++) {
         const entry = list[i]
         if (entry.separator === true) continue
-        if (disabled.includes(String(entry.payload ?? ""))) entry.enabled = false
+        const payload = String(entry.payload ?? "")
+        if (disabled.includes(payload) && entry.enabled !== false) {
+          entry.enabled = false
+          if (tips[payload] !== undefined && !entry.disabledTip)
+            entry.disabledTip = tips[payload]
+        }
         const cascade = entry.cascade
         if (cascade !== null && cascade !== undefined
             && typeof cascade.length === "number") disable(cascade)
@@ -7430,6 +7635,57 @@ QtObject {
     }
     disable(entries)
     return entries
+  }
+
+  // Entry-level capabilities the listing facts cannot judge (a search
+  // row's parent is not the pane directory) are asked of the backend
+  // when the row menu opens and patched into the visible menu, the same
+  // no-wait pattern the original-location check uses. Only a refusal
+  // patches: an allowed answer leaves the synchronous construction as
+  // built, and a failed probe leaves the backend to arbitrate.
+  property int _entryCapsGen: 0
+
+  function _checkEntryCapabilities() {
+    const target = root._menuTarget
+    if (target === null || target === undefined) return
+    if (target.kind !== "rows" && target.kind !== "splitRows") return
+    if (target.network !== undefined || target.device !== undefined) return
+    if (root.trashOpen) return
+    const split = target.kind === "splitRows"
+    const rows = split ? root.splitSelectedRows : root._selectedRows
+    if (!rows || rows.length !== 1) return
+    const generation = ++root._entryCapsGen
+    root._request("capabilities", { path: root._rowIdentity(rows[0]),
+      replaceKey: "entryCaps" }, result => {
+      if (generation !== root._entryCapsGen || !root.menuOpen
+          || root._menuTarget !== target) return
+      root._patchEntryCaps(split, result)
+    }, () => {})
+  }
+
+  function _patchEntryCaps(split, caps) {
+    if (!caps || typeof caps !== "object") return
+    const renamePayload = split ? "splitRename" : "rename"
+    const map = split ? {
+        "splitCut": "rename", "splitTrash": "remove",
+        "splitDelete": "remove", "splitDuplicate": "rename"
+      } : {
+        "rename": "rename", "cut": "rename", "trash": "remove",
+        "delete": "remove", "duplicate": "rename"
+      }
+    map[renamePayload] = "rename"
+    root._menuEntries = root._menuEntries.map(entry => {
+      const key = map[String(entry?.payload ?? "")]
+      // Only a confirmed denial disables. An indeterminate answer
+      // (unknown: the protocol cannot report this operation) leaves
+      // the action enabled and the backend arbitrates at execution,
+      // exactly as a supported answer does.
+      if (key === undefined || caps[key] !== false
+          || caps[key + "State"] === "unknown") return entry
+      const reason = String(caps[key + "Reason"] ?? "")
+      return Object.assign({}, entry, { enabled: false,
+        disabledTip: reason !== "" ? reason : String(entry.disabledTip ?? "") })
+    })
   }
 
   // ------------------------------------------------------------ open with
@@ -7997,7 +8253,8 @@ QtObject {
     entries.push({ label: "Cut", icon: "scissors", payload: "cut" })
     entries.push({ label: "Copy", icon: "copy", payload: "copy" })
     entries.push({ label: "Paste", icon: "clipboard", payload: "paste",
-      enabled: root.canCreateHere && root.canPaste })
+      enabled: root.canCreateHere && root.canPaste,
+      disabledTip: root.canCreateHere ? "" : root.createBlockReason })
     if (root.splitOpen && !root.trashOpen && !root.rootBrowseActive) {
       entries.push({ separator: true })
       entries.push({ label: "Copy to Right Pane", icon: "copy",
@@ -8119,11 +8376,14 @@ QtObject {
     if (root.rootBrowseActive) {
       return [
         { label: "Create New Folder", icon: "file-folder", payload: "mkdir",
-          enabled: root.canCreateHere },
+          enabled: root.canCreateHere,
+          disabledTip: root.canCreateHere ? "" : root.createBlockReason },
         { label: "Create New File", icon: "file", payload: "newfile",
-          enabled: root.canCreateHere },
+          enabled: root.canCreateHere,
+          disabledTip: root.canCreateHere ? "" : root.createBlockReason },
         { label: "Paste", icon: "clipboard", payload: "paste",
-          enabled: root.canCreateHere && root.canPaste },
+          enabled: root.canCreateHere && root.canPaste,
+          disabledTip: root.canCreateHere ? "" : root.createBlockReason },
         { separator: true },
         root._openInEntry([
           { label: "Open in New Tab", icon: "file-folder", payload: "openNewTab" },
@@ -8139,11 +8399,14 @@ QtObject {
     }
     return [
       { label: "Create New Folder", icon: "file-folder", payload: "mkdir",
-        enabled: root.canCreateHere },
+        enabled: root.canCreateHere,
+        disabledTip: root.canCreateHere ? "" : root.createBlockReason },
       { label: "Create New File", icon: "file", payload: "newfile",
-        enabled: root.canCreateHere },
+        enabled: root.canCreateHere,
+        disabledTip: root.canCreateHere ? "" : root.createBlockReason },
       { label: "Paste", icon: "clipboard", payload: "paste",
-        enabled: root.canCreateHere && root.canPaste },
+        enabled: root.canCreateHere && root.canPaste,
+        disabledTip: root.canCreateHere ? "" : root.createBlockReason },
       { separator: true },
       root._openInEntry([
         { label: "Open in New Tab", icon: "file-folder", payload: "openNewTab" },
@@ -8219,6 +8482,7 @@ QtObject {
     root.menuOpen = true
     contextMenu.openAt(point.x, point.y)
     if (!root.trashOpen) root._resolveOpenWith(root._menuTarget.rows, "main")
+    root._checkEntryCapabilities()
     root._checkExtractHere()
     if (root.trashOpen && root._selectedRows.length === 1)
       root._checkOriginalLocation(row)
@@ -8249,6 +8513,7 @@ QtObject {
     root.menuOpen = true
     contextMenu.openAt(point.x, point.y)
     root._resolveOpenWith(root._menuTarget.rows, "split")
+    root._checkEntryCapabilities()
     root._checkExtractHere()
   }
 
@@ -8347,7 +8612,8 @@ QtObject {
     entries.push({ label: "Cut", icon: "scissors", payload: "splitCut" })
     entries.push({ label: "Copy", icon: "copy", payload: "splitCopy" })
     entries.push({ label: "Paste", icon: "clipboard", payload: "splitPaste",
-      enabled: root.canPaste && root.splitDirWritable })
+      enabled: root.canPaste && root.splitDirWritable,
+      disabledTip: root.splitDirWritable ? "" : root.splitCreateBlockReason })
     entries.push({ separator: true })
     entries.push({ label: selected.length > 1 ? "Copy All Paths" : "Copy Path",
       icon: "text-input", payload: "splitCopyPath" })
@@ -8383,11 +8649,14 @@ QtObject {
     const elevated = root.splitRootBrowseActive
     const entries = [
       { label: "Create New Folder", icon: "file-folder", payload: "splitMkdir",
-        enabled: root.splitDirWritable },
+        enabled: root.splitDirWritable,
+        disabledTip: root.splitDirWritable ? "" : root.splitCreateBlockReason },
       { label: "Create New File", icon: "file", payload: "splitNewfile",
-        enabled: root.splitDirWritable },
+        enabled: root.splitDirWritable,
+        disabledTip: root.splitDirWritable ? "" : root.splitCreateBlockReason },
       { label: "Paste", icon: "clipboard", payload: "splitPaste",
-        enabled: root.splitDirWritable && root.canPaste },
+        enabled: root.splitDirWritable && root.canPaste,
+        disabledTip: root.splitDirWritable ? "" : root.splitCreateBlockReason },
       { separator: true },
       root._openInEntry([
         { label: "Open in New Tab", icon: "file-folder", payload: "splitOpenNewTab" },
@@ -8463,7 +8732,7 @@ QtObject {
     const destination = root.splitDir
     if (destination === "" || destination === "trash:") return
     if (!root.splitDirWritable) {
-      root._showNotice("The right pane folder is read-only", true)
+      root._showNotice(root.splitCreateBlockReason, true)
       return
     }
     for (let i = 0; i < root.selectedPaths.length; i++) {
@@ -8483,7 +8752,7 @@ QtObject {
   function _splitPaste() {
     if (!root.canPaste || root.splitDir === "") return
     if (!root.splitDirWritable) {
-      root._showNotice("This folder is read-only", true)
+      root._showNotice(root.splitCreateBlockReason, true)
       return
     }
     const sources = (root.clipboardKeys.length > 0
@@ -8512,7 +8781,7 @@ QtObject {
 
   function _splitNewFolder() {
     if (!root.splitDirWritable) {
-      root._showNotice("This folder is read-only", true)
+      root._showNotice(root.splitCreateBlockReason, true)
       return
     }
     root.prompt = {
@@ -8527,7 +8796,7 @@ QtObject {
 
   function _splitNewFile() {
     if (!root.splitDirWritable) {
-      root._showNotice("This folder is read-only", true)
+      root._showNotice(root.splitCreateBlockReason, true)
       return
     }
     root.prompt = {
@@ -8878,12 +9147,30 @@ QtObject {
       : !root.trashOpen && !root.rootBrowseActive && root.dir !== ""
   }
 
+  // The text/uri-list payload for a native drag: local paths encoded
+  // per segment (spaces, #, non-ASCII survive), network URIs as written
+  // (GVfs already percent-encoded them). CRLF per RFC 2483.
   function _externalFileUris(paths) {
-    if (paths.length === 0 || !paths.every(path => String(path).startsWith("/"))) return ""
-    return paths.map(path => FileUri.toUri(path)).join("\r\n") + "\r\n"
+    if (paths.length === 0) return ""
+    const uris = []
+    for (const path of paths) {
+      const text = String(path ?? "")
+      if (text.startsWith("/")) uris.push(FileUri.toUri(text))
+      else if (root._isRemoteUri(text)) uris.push(text)
+      else return ""
+    }
+    return uris.join("\r\n") + "\r\n"
   }
 
+  property bool _externalDragActive: false
+
   function _updateFileDrag(source, mouse) {
+    // No publishing from the originating grab while the native drag
+    // runs: outside this window its reported position is clamped to
+    // the window, which teleported the card away from the pointer.
+    // DropAreas own FM territory; the compositor cursor feed owns
+    // everything else (one publisher at a time, see FileDragPreview).
+    if (root._externalDragActive && source.pressed) return true
     if (root._dragCandidatePaths.length === 0 || !source.pressed) return false
     if (!root._dragActive) {
       const dx = mouse.x - root._dragPressX
@@ -8905,6 +9192,13 @@ QtObject {
       if (payload !== "") {
         // Hand the existing pointer gesture to the platform once it leaves
         // the window. Pane and bookmark targets use the local gesture.
+        // The in-window preview cannot paint out here, so the shared
+        // preview card takes over from the boundary point; the native
+        // drag's own lifecycle ends it on drop or cancel.
+        const globalAt = content.mapToGlobal(at.x, at.y)
+        FileDragPreview.begin(root._windowKey, root._dragName, root._dragIcon,
+          root._dragIsDir, root._dragPaths.length, globalAt.x, globalAt.y)
+        root._externalDragActive = true
         root._dragReset()
         externalFileDrag.Drag.mimeData = { "text/uri-list": payload }
         externalFileDrag.Drag.active = true
@@ -9018,6 +9312,9 @@ QtObject {
       const rows = pane === "split" ? root.splitRows : root.rows
       const row = rows[index]
       if (row?.isDir !== true) continue
+      // A folder that refuses creation is not a drop destination; the
+      // row's own write fact is exactly the create-inside capability.
+      if (row.writable === false) continue
       const path = String(row.path ?? "")
       if (!root._dragDropFolderValid(path)) return null
       return { path: path, pane: pane }
@@ -9060,7 +9357,12 @@ QtObject {
     }
     if (folder === "" && pane === "split" && root._dragTabDir === ""
         && !root.splitDirWritable) {
-      root._showNotice("The right pane folder is read-only", true)
+      root._showNotice(root.splitCreateBlockReason, true)
+      return true
+    }
+    if (folder === "" && pane === "main" && root._dragTabDir === ""
+        && !root.canCreateHere) {
+      root._showNotice(root.createBlockReason, true)
       return true
     }
     if (root.operationBusy) {
@@ -9085,10 +9387,18 @@ QtObject {
     if (sources.length === 0) return true
     // Dragging between panes moves by default, the conventional two-pane
     // workflow. Holding Ctrl copies instead; the pointer label follows the
-    // modifier before the drop. Conflict checking is the same pass Paste
-    // uses, so an existing name opens the rename/overwrite prompt instead of
-    // being silently replaced or skipped.
-    const cut = (modifiers & Qt.ControlModifier) === 0
+    // modifier before the drop.
+    root._transferDropped(sources, destination, modifiers)
+    return true
+  }
+
+  // The one conflict-checked transfer every drop lands through (pane
+  // drops and native drops alike). Conflict checking is the same pass
+  // Paste uses, so an existing name opens the rename/overwrite prompt
+  // instead of being silently replaced or skipped.
+  function _transferDropped(sources, destination, modifiers, cutOverride) {
+    const cut = cutOverride !== undefined
+      ? cutOverride === true : (modifiers & Qt.ControlModifier) === 0
     root._request("conflicts", {
       sources: sources,
       destination: destination
@@ -9102,6 +9412,85 @@ QtObject {
     }, error => {
       root._showNotice(error.message ?? "Could not check the destination", true)
     })
+  }
+
+  // A native drop (another application, or a sibling File Manager
+  // window's external drag) resolves its destination under the pointer:
+  // a writable folder row wins, otherwise the pane directory, judged by
+  // the same creation capability as every other write. External drops
+  // copy, never move: the source application keeps its files.
+  function _dropExternalUrls(urls, x, y, modifiers) {
+    const paths = []
+    for (const url of (urls ?? [])) {
+      const text = String(url ?? "")
+      if (FileUri.isFileUri(text)) {
+        const local = FileUri.fromUri(text)
+        if (local !== "") paths.push(local)
+      } else if (root._isRemoteUri(text)) {
+        paths.push(text)
+      }
+    }
+    if (paths.length === 0) return false
+    if (root.trashOpen || root.dir === "") return false
+    if (root.operationBusy) {
+      root._showNotice("Wait for the current operation to finish")
+      return true
+    }
+    let destination = ""
+    let pane = "main"
+    const panes = ["main", "split"]
+    for (const candidate of panes) {
+      if (candidate === "split" && (!root.splitOpen || root.splitVisibleWidth < 1))
+        continue
+      const local = candidate === "split"
+        ? splitRubberBand.mapFromItem(content, x, y)
+        : rubberBand.mapFromItem(content, x, y)
+      const index = candidate === "split"
+        ? root._splitRowIndexAt(local.x, local.y) : root._rowIndexAt(local.x, local.y)
+      if (index === null || index < 0) continue
+      const rows = candidate === "split" ? root.splitRows : root.rows
+      const row = rows[index]
+      if (row?.isDir !== true || row.writable === false) continue
+      const folder = String(row.path ?? "")
+      let valid = folder !== ""
+      let moves = false
+      for (const source of paths) {
+        if (root._pathNestsIn(source, folder)) { valid = false; break }
+        if (root._parentLocation(source) !== folder) moves = true
+      }
+      if (valid && moves) {
+        destination = folder
+        pane = candidate
+        break
+      }
+    }
+    if (destination === "") {
+      const splitRect = root.splitOpen ? root._contentRect(splitPane) : null
+      const inSplit = splitRect !== null && x >= splitRect.x
+        && x <= splitRect.x + splitRect.width && y >= splitRect.y
+        && y <= splitRect.y + splitRect.height
+      pane = inSplit ? "split" : "main"
+      destination = pane === "split" ? root.splitDir : root.dir
+    }
+    if (pane === "main" && root.rootBrowseActive) return false
+    if (pane === "main" && destination === root.dir && !root.canCreateHere) {
+      root._showNotice(root.createBlockReason, true)
+      return true
+    }
+    if (pane === "split" && destination === root.splitDir && !root.splitDirWritable) {
+      root._showNotice(root.splitCreateBlockReason, true)
+      return true
+    }
+    if (destination === "" || destination === "trash:") return false
+    for (const source of paths) {
+      if (root._pathNestsIn(source, destination)) {
+        root._showNotice("A folder cannot be moved into itself", true)
+        return true
+      }
+    }
+    const sources = paths.filter(path => root._parentLocation(path) !== destination)
+    if (sources.length === 0) return true
+    root._transferDropped(sources, destination, modifiers, false)
     return true
   }
 
@@ -9360,6 +9749,13 @@ QtObject {
       return
     }
     if (payload === "terminal") {
+      // A mounted sidebar entry's synthetic row is the target; a listed
+      // row's terminal follows the selection the menu was opened on.
+      if (target.kind === "rows" && target.row?.isDir === true
+          && (target.network !== undefined || target.device !== undefined)) {
+        root._openTerminal(String(target.row.path ?? ""))
+        return
+      }
       const selected = target.kind === "empty" ? [] : root._selectedRows
       const path = selected.length === 1 && selected[0].isDir === true
         ? selected[0].path : selected.length === 1
@@ -10771,6 +11167,11 @@ QtObject {
       else root._newTab(root.trashOpen ? "trash:" : root.dir, true)
       return
     }
+    if (ctrl && event.key === Qt.Key_N && !shift) {
+      event.accepted = true
+      FileManagerApp.newWindow(root.trashOpen ? "trash:" : root.dir, true)
+      return
+    }
     if (ctrl && event.key === Qt.Key_W) {
       event.accepted = true
       if (root.splitFocused) root._closeSplitTab(root.activeSplitTabId)
@@ -10846,6 +11247,11 @@ QtObject {
 
   property var mediaRows: []
   property int _mediaGen: 0
+  // Probed rows keyed by _mediaKey (path + mtime + size). A hit paints
+  // in the same turn as the rest of the preview; a miss probes at once
+  // (the previous selection's probe is superseded by replaceKey, so no
+  // debounce is needed to keep scrolling cheap).
+  property var _mediaCache: new Map()
 
   // The selection path can change before the new pane's rows are available.
   // Probe once the selected entry resolves and again if that file changes.
@@ -10863,9 +11269,50 @@ QtObject {
 
   function _refreshPreview() {
     ++root._mediaGen
-    root.mediaRows = []
-    mediaInfoTimer.stop()
-    if (root._mediaPath !== "" && FileManagerBackend.ready) mediaInfoTimer.start()
+    const key = root._mediaKey
+    const cached = key !== "" ? root._mediaCache.get(key) : undefined
+    root.mediaRows = cached ?? []
+    if (cached === undefined && root._mediaPath !== ""
+        && FileManagerBackend.ready)
+      root._loadMediaInfo()
+    else if (cached !== undefined)
+      root._prefetchMediaNeighbours()
+  }
+
+  function _cacheMediaRows(key, rows) {
+    if (key === "") return
+    const cache = root._mediaCache
+    cache.set(key, rows)
+    // Bounded: drop the oldest entries past the cap.
+    while (cache.size > 64)
+      cache.delete(cache.keys().next().value)
+  }
+
+  // Warm the cache for the files the user is about to step to, so
+  // sequential navigation paints media rows in the same turn. Each
+  // direction supersedes its own previous prefetch.
+  function _prefetchMediaNeighbours() {
+    const row = root._mediaEntry
+    if (row === null || row === undefined) return
+    const split = root.splitFocused
+    const rows = split ? root.splitRows : root.rows
+    let index = -1
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].path === row.path) { index = i; break }
+    }
+    if (index < 0) return
+    const probe = (candidate, replaceKey) => {
+      if (!candidate || candidate.isDir === true || candidate.broken === true) return
+      const path = String(candidate.path ?? "")
+      if (path === "" || root._isRemoteUri(path)) return
+      const key = path + "\u0000" + candidate.modified + "\u0000" + candidate.size
+      if (root._mediaCache.has(key)) return
+      root._request("mediaInfo", { path: path, replaceKey: replaceKey }, result => {
+        root._cacheMediaRows(key, root._mediaRowsFromInfo(result.media))
+      }, () => {})
+    }
+    probe(rows[index + 1], "previewPrefetchNext")
+    probe(rows[index - 1], "previewPrefetchPrev")
   }
 
   function _formatMediaDuration(ms) {
@@ -10906,34 +11353,73 @@ QtObject {
       kind = video !== "" ? "video" : audio !== "" ? "audio"
         : (duration === "" ? "image" : "video")
 
-    if (kind === "audio") {
-      add("music", "Artist", artist)
+    const tag = key => String(info[key] ?? "").trim()
+    // Common tags first, for audio and video alike; empty ones never
+    // reach the pane.
+    add("music", "Artist", artist)
+    add("music", "Album artist", tag("albumArtist"))
+    if (kind === "audio")
       add("text", "Track name", title)
-      add("music", "Album", album)
-      add("info", "Year", year)
+    else if (kind === "video")
+      add("text", "Title", title)
+    add("music", "Album", album)
+    add("music", "Composer", tag("composer"))
+    add("music", "Genre", tag("genre"))
+    add("text", "Track", tag("track"))
+    add("music-album", "Disc", tag("disc"))
+    add("info", "Year", year)
+    add("text", "Description", description)
+    add("text", "Comment", tag("comment"))
+    add("info", "Copyright", tag("copyright"))
+    add("info", "Encoder", tag("encoder"))
+
+    if (kind === "audio") {
       add("clock", "Duration", duration)
-      add("text", "Description", description)
       if (audio !== "") {
         const parts = [audio]
         const channels = Number(info.channels) || 0
-        const sampleRate = Number(info.sampleRate) || 0
+        const layout = tag("channelLayout")
         if (channels > 0) parts.push(channels + (channels === 1 ? " channel" : " channels"))
+        if (layout !== "") parts.push(layout)
+        const sampleRate = Number(info.sampleRate) || 0
         if (sampleRate > 0) parts.push((Math.round(sampleRate / 100) / 10) + " kHz")
+        const bitDepth = Number(info.audioBitDepth) || 0
+        if (bitDepth > 0) parts.push(bitDepth + "-bit")
+        const bitRate = rate(info.bitRate)
+        if (bitRate !== "") parts.push(bitRate)
         add("headphones", "Audio", parts.join(" • "))
       }
     } else if (kind === "video") {
       add("clock", "Duration", duration)
+      add("clapperboard", "Codec", video)
+      add("gauge", "Profile", tag("codecProfile"))
+      if (width > 0 && height > 0)
+        add("frame", "Resolution", Math.round(width) + " x " + Math.round(height))
+      const frameRate = Number(info.frameRate) || 0
+      if (frameRate > 0) {
+        const whole = Math.round(frameRate)
+        add("clock", "Frame rate",
+          Math.abs(frameRate - whole) < 0.01 ? whole + " fps"
+            : Number(frameRate.toFixed(3)) + " fps")
+      }
+      const bitDepth = Number(info.videoBitDepth) || 0
+      if (bitDepth > 0) add("gauge", "Bit depth", bitDepth + "-bit")
+      add("monitor", "Scan type", tag("scanType"))
+      const hdr = [tag("hdrFormat"), tag("colorPrimaries"), tag("colorTransfer")]
+        .filter(part => part !== "")
+      if (hdr.length > 0) add("sun", "HDR", hdr.join(" · "))
       add("gauge", "Bitrate", rate(info.bitRate))
       add("clapperboard", "Container type", container)
       add("gauge", "Stream bandwidth", rate(info.streamBitRate))
-      add("text", "Title", title)
-      add("text", "Description", description)
     } else {
       // Only still images show dimensions. Audio cover art is classified as
       // audio above, so its artwork width cannot leak in as Resolution.
       add("file", "Format", format)
       if (width > 0 && height > 0)
         add("frame", "Resolution", Math.round(width) + " x " + Math.round(height))
+      const bitDepth = Number(info.imageBitDepth) || 0
+      if (bitDepth > 0) add("gauge", "Bit depth", bitDepth + "-bit")
+      add("image", "Color space", tag("colorSpace"))
     }
     return rows
   }
@@ -10941,10 +11427,14 @@ QtObject {
   function _loadMediaInfo() {
     const path = root._mediaPath
     if (path === "" || !FileManagerBackend.ready) return
+    const key = root._mediaKey
     const generation = ++root._mediaGen
     root._request("mediaInfo", { path: path, replaceKey: "preview" }, result => {
+      const rows = root._mediaRowsFromInfo(result.media)
+      root._cacheMediaRows(key, rows)
       if (generation !== root._mediaGen) return
-      root.mediaRows = root._mediaRowsFromInfo(result.media)
+      root.mediaRows = rows
+      root._prefetchMediaNeighbours()
     }, error => {
       if (generation === root._mediaGen) root.mediaRows = []
     })
@@ -11007,13 +11497,6 @@ QtObject {
       root._loadNetworks(true)
     }
   }
-
-  property Timer mediaInfoTimer: Timer {
-    id: mediaInfoTimer
-    interval: 120
-    onTriggered: root._loadMediaInfo()
-  }
-
 
   // Rotating address hints. The two-second beat is scheduling, not animation:
   // the field's own SlideSwap paints the change on the motion policy's clock,
@@ -11290,6 +11773,38 @@ QtObject {
         Drag.dragType: Drag.Automatic
         Drag.supportedActions: Qt.CopyAction
         Drag.proposedAction: Qt.CopyAction
+        // The visual preview's lifetime is the native drag's: drop,
+        // cancel and source destruction all pass through this edge.
+        Drag.onActiveChanged: {
+          if (!Drag.active) {
+            root._externalDragActive = false
+            FileDragPreview.end(root._windowKey)
+          }
+        }
+      }
+
+      // Native drops from other applications and from sibling File
+      // Manager windows. The data transfer is Qt's; this area only
+      // resolves the destination and runs the same conflict-checked
+      // transfer a pane drop uses. Motion over any window keeps the
+      // shared preview card on the pointer.
+      DropArea {
+        anchors.fill: parent
+        keys: ["text/uri-list"]
+        enabled: !root.modalActive && !root.trashOpen
+        // While the drag is over any FM window this DropArea is the
+        // card's only publisher (see FileDragPreview.dropHover).
+        onEntered: FileDragPreview.dropEnter()
+        onExited: FileDragPreview.dropLeave()
+        onPositionChanged: (drag) => {
+          const globalAt = mapToGlobal(drag.x, drag.y)
+          FileDragPreview.move(FileDragPreview.token, globalAt.x, globalAt.y)
+        }
+        onDropped: (drag) => {
+          FileDragPreview.dropLeave()
+          if (root._dropExternalUrls(drag.urls, drag.x, drag.y, drag.modifiers))
+            drag.accept()
+        }
       }
 
       Keys.onPressed: (event) => root._keyPressed(event)
@@ -11659,7 +12174,7 @@ QtObject {
         opacity: tool.presence * (tool.usable ? 1 : 0.38)
         Behavior on presence {
           enabled: MotionPolicy.enabled
-          Glide { duration: Ui.normalMs }
+          Glide { ms: Ui.normalMs }
         }
         Behavior on color {
           enabled: MotionPolicy.enabled
@@ -11701,303 +12216,24 @@ QtObject {
         }
       }
 
-      component SidebarRow: Rectangle {
-        id: side
-        objectName: side.rowRole !== "" ? side.rowRole
-          : side.tall ? "fileManagerDeviceRow" : ""
-        property string rowRole: ""
-        property string iconName: "file-folder"
-        property string iconColorKey: ""
-        // Per-row ink for the leading glyph (the Trash row reflects its own
-        // contents). The row's hover/active opacity stays the outer frame.
-        property real iconOpacity: 1
-        property string label: ""
-        // Italics mark a mounted remote location. The sidebar binds this to
-        // the live mount state of the row it draws.
-        property bool italic: false
-        // A caller that owns its own vertical rhythm (the Disks-style device
-        // and network columns) supplies the collapsed row height.
-        property real rowHeight: 0
-        property string path: ""
-        property string tip: ""
-        property string tipSide: "right"
-        property var tipLines: []
-        property real usageRatio: -1
-        property bool recentMount: false
-        property bool usageShown: usageRatio >= 0
-        property bool active: false
-        property bool usable: true
-        // A placeholder row keeps normal ink instead of the disabled 0.38
-        // frame, and takes the shared muted palette the "No bookmarks"
-        // empty state uses, so informational text reads dim, not disabled.
-        property bool muted: false
-        property bool busy: false
-        property bool dimmed: false
-        property bool tall: false
-        property bool settleInsert: false
-        property bool settleRemove: false
-        property bool _settledInsert: false
-        property bool reorderable: false
-        property int reorderIndex: -1
-        property bool bookmarkStar: false
-        property real _reveal: 1
-        property real _dragPressY: 0
-        property real _dragOffset: 0
-        property bool _dragging: false
-        property bool _dragged: false
-        readonly property bool usageVisible: !busy && usageRatio >= 0
-        signal activated()
-        signal middleClicked()
-        signal contextMenu(point p)
-        signal reorderDrag(int index, real offset)
-        signal reorderDrop(int index, real offset)
-        signal reorderCancel()
-        signal bookmarkStarClicked()
-        width: parent ? parent.width : 0
-        clip: true
-        height: side.settleRemove ? 0
-          : side.settleInsert && !side._settledInsert ? 0
-          : side.rowHeight > 0 ? side.rowHeight
-          : side.tall || side.usageVisible || side.busy ? 40 : 30
-        Behavior on height {
-          enabled: MotionPolicy.enabled && (side.settleInsert || side.settleRemove)
-          NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
-        }
-        Component.onCompleted: {
-          if (side.dimmed) {
-            side._reveal = 0
-            Qt.callLater(function() { side._reveal = 1 })
-          }
-          if (side.settleInsert)
-            Qt.callLater(function() { side._settledInsert = true })
-          if (!side.recentMount) return
-          side.usageShown = false
-          Qt.callLater(function() { side.usageShown = true })
-        }
-        radius: RoundingPolicy.radius
-        opacity: (side.dimmed ? 0.5 : side.active ? 1
-          : side.usable || side.muted ? 1 : 0.38) * side._reveal
-        Behavior on _reveal {
-          enabled: MotionPolicy.enabled && side.dimmed
-          NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
-        }
-        color: side.active ? Ui.tint("accent", 0.16)
-          : side.usable && (sideHover.containsMouse || bookmarkStarHover.containsMouse)
-            ? Ui.tint("accent", 0.07) : "transparent"
-        Behavior on opacity {
-          enabled: MotionPolicy.enabled
-          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-        }
-        Row {
-          z: 2
-          anchors.left: parent.left
-          anchors.leftMargin: Ui.s
-          anchors.right: parent.right
-          anchors.rightMargin: Ui.s
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: Ui.s
-          Item {
-            objectName: side.bookmarkStar ? "fileManagerBookmarkStar" : ""
-            visible: side.bookmarkStar
-            width: visible ? 16 : 0
-            height: 16
-            anchors.verticalCenter: parent.verticalCenter
-            z: 5
-            // Two rasters crossfade so hover changes ink instead of snapping.
-            Icon {
-              anchors.centerIn: parent
-              size: 15
-              name: "star-filled"
-              colorKey: "accent"
-              opacity: bookmarkStarHover.containsMouse ? 0 : 1
-              Behavior on opacity {
-                enabled: MotionPolicy.enabled
-                NumberAnimation {
-                  duration: MotionPolicy.duration(Ui.fastMs)
-                  easing.type: Easing.OutCubic
-                }
-              }
-            }
-            Icon {
-              anchors.centerIn: parent
-              size: 15
-              name: "star-filled"
-              colorKey: "foreground_0"
-              opacity: bookmarkStarHover.containsMouse ? 1 : 0
-              Behavior on opacity {
-                enabled: MotionPolicy.enabled
-                NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-              }
-            }
-            MouseArea {
-              id: bookmarkStarHover
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              // Leave wheel events to the sidebar Flickable; a MouseArea
-              // otherwise accepts them and stops the sidebar scrolling.
-              onWheel: (wheel) => wheel.accepted = false
-              onClicked: side.bookmarkStarClicked()
-            }
-          }
-          Item {
-            width: 16
-            height: 16
-            anchors.verticalCenter: parent.verticalCenter
-            Icon {
-              anchors.fill: parent
-              visible: !side.busy
-              size: 16
-              name: side.iconName
-              colorKey: side.iconColorKey !== "" ? side.iconColorKey
-                : side.active ? "accent" : "foreground_1"
-              opacity: side.iconOpacity * (side.muted ? 0.55 : 1)
-              Behavior on opacity {
-                enabled: MotionPolicy.enabled
-                NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-              }
-            }
-            BusySpinner {
-              width: 16
-              height: 16
-              visible: side.busy
-              running: side.busy
-              durationMs: 1800
-              size: 16
-              colorKey: "accent"
-            }
-          }
-          Item {
-            width: Math.max(0, parent.width - 40 - (side.bookmarkStar ? 24 : 0))
-            height: sideLabel.implicitHeight + (side.usageShown || side.busy ? 9 : 0)
-            anchors.verticalCenter: parent.verticalCenter
-            Behavior on height {
-              enabled: MotionPolicy.enabled && side.recentMount
-              NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
-            }
-            Text {
-              id: sideLabel
-              width: parent.width
-              y: 0
-              text: side.label
-              color: side.muted ? Ui.tint("foreground_1", 0.45)
-                : side.busy ? Ui.tint("accent", 0.9)
-                : side.active ? Ui.solid("foreground_0") : Ui.tint("foreground_1", 0.8)
-              font.family: Ui.fontFamily
-              font.pixelSize: side.muted ? Ui.fontXs : Ui.fontS
-              font.italic: side.italic
-              elide: Text.ElideMiddle
-              textFormat: Text.PlainText
-            }
-            ProgressBar {
-              objectName: side.busy ? "fileManagerDeviceProgress" : ""
-              visible: side.busy
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.bottom: parent.bottom
-              height: 3
-              indeterminate: true
-              dimWhenEmpty: false
-              animationsEnabled: MotionPolicy.enabled
-              fillColor: Ui.solid("accent")
-            }
-            // The usage meter sits under the entry title, inside the label
-            // column: it clears the icon on the left and the row edge on the
-            // right instead of running into either border.
-            ProgressBar {
-              objectName: "fileManagerDeviceUsageBar"
-              visible: side.usageVisible
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.top: sideLabel.bottom
-              anchors.topMargin: 2
-              height: 3
-              value: Math.max(0, side.usageRatio) * 100
-              opacity: side.usageShown ? 1 : 0
-              dimWhenEmpty: false
-              fillColor: side.usageRatio > 0.9 ? Ui.solid("red")
-                : side.usageRatio > 0.72 ? Ui.solid("orange") : Ui.solid("green")
-              Behavior on opacity {
-                enabled: MotionPolicy.enabled && side.recentMount
-                NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
-              }
-            }
-          }
-        }
-        MouseArea {
-          id: sideHover
-          anchors.fill: parent
-          enabled: side.usable && !root.modalActive
-          hoverEnabled: side.usable && !root.modalActive
-          acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-          preventStealing: side.reorderable
-          // Rows cover nearly the whole sidebar, so swallowing the wheel here
-          // made the sidebar look hard-capped at whatever fit on screen.
-          onWheel: (wheel) => wheel.accepted = false
-          cursorShape: side._dragging ? Qt.ClosedHandCursor
-            : side.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
-          onPressed: (mouse) => {
-            if (mouse.button !== Qt.LeftButton || !side.reorderable) return
-            side._dragPressY = mapToItem(content, mouse.x, mouse.y).y
-            side._dragOffset = 0
-            side._dragging = false
-            side._dragged = false
-          }
-          onPositionChanged: (mouse) => {
-            // A move event carries the held buttons, not always a `button`:
-            // older Qt versions report NoButton here while the left button is
-            // still down, which silently swallowed the drag start.
-            if (!side.reorderable || !pressed
-                || (mouse.buttons & Qt.LeftButton) === 0) return
-            const y = mapToItem(content, mouse.x, mouse.y).y
-            const offset = y - side._dragPressY
-            if (!side._dragging && Math.abs(offset) > 5) side._dragging = true
-            if (!side._dragging) return
-            side._dragOffset = offset
-            side.reorderDrag(side.reorderIndex, offset)
-          }
-          onReleased: {
-            if (!side._dragging) return
-            side._dragging = false
-            side._dragged = true
-            side.reorderDrop(side.reorderIndex, side._dragOffset)
-          }
-          onCanceled: {
-            if (side._dragging) side.reorderCancel()
-            side._dragging = false
-            side._dragged = false
-            side._dragOffset = 0
-          }
-          onClicked: (mouse) => {
-            if (mouse.button === Qt.MiddleButton) {
-              side.middleClicked()
-              return
-            }
-            if (mouse.button === Qt.RightButton) {
-              side.contextMenu(mapToItem(content, mouse.x, mouse.y))
-              return
-            }
-            if (side._dragged) {
-              side._dragged = false
-              return
-            }
-            side.activated()
-          }
-        }
-        ToolTip {
-          anchorItem: side
-          text: side.tip
-          lines: side.tipLines
-          open: sideHover.containsMouse && !side.busy && !side._dragging
-            && !root.modalActive && (side.tip !== "" || side.tipLines.length > 0)
-          side: side.tipSide
-          maxWidth: 320
-        }
+      // The sidebar row implementation is shared with the File Picker
+      // (shell/common/file/FileSidebarRow.qml); this alias only supplies
+      // the File Manager's modal suppression and content item.
+      component SidebarRow: FileSidebarRow {
+        suppressed: root.modalActive
+        hostItem: content
+        tallObjectName: "fileManagerDeviceRow"
+        bookmarkStarObjectName: "fileManagerBookmarkStar"
+        deviceProgressObjectName: "fileManagerDeviceProgress"
+        deviceUsageObjectName: "fileManagerDeviceUsageBar"
       }
+
 
       // One reorderable device section. Rows keep their uniform 36px height,
       // follow the pointer while dragging, and the other rows animate into the
-      // gap. A single accent line marks the insertion point.
+      // gap. Rows are declared through the column's rowContent path, so the
+      // shared engine owns the slots, the shift animation and the single
+      // accent insertion line.
       component DeviceColumn: SidebarReorderColumn {
         id: deviceList
         objectName: "fileManagerDeviceColumn"
@@ -12007,177 +12243,89 @@ QtObject {
         rowGap: 2
         collapseCheck: row => root._deviceRemoveKeys[root._deviceKey(row)] === true
 
-        Repeater {
-          model: deviceList.rows
-          delegate: SidebarRow {
-            required property int index
-            required property var modelData
-            // The row owns its own animated height; overriding it here made
-            // hiding a disk collapse instantly while bookmarks glided.
-            rowHeight: deviceList.rowHeight
-            y: deviceList._rowY(index)
-            Behavior on y {
-              enabled: deviceList._rowShiftAnimated(index)
-              NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-            }
-            iconName: modelData.icon
-            label: root._deviceLabel(modelData)
-            path: String(modelData.path ?? "")
-            tipLines: root._deviceTipLines(modelData)
-            tipSide: "top"
-            usageRatio: root._deviceUsageRatio(modelData)
-            tall: true
-            reorderable: true
-            reorderIndex: index
-            busy: root._deviceBusyKey === root._deviceKey(modelData)
-              || (root._networkBusyKey !== ""
-                && root._networkBusyKey === root._networkUriKey(modelData.uri))
-            dimmed: root._deviceHidden(modelData)
-            settleInsert: root._deviceRevealKeys[root._deviceKey(modelData)] === true
-            settleRemove: root._deviceRemoveKeys[root._deviceKey(modelData)] === true
-            recentMount: String(modelData.device ?? "") === root._recentMountDevice
-            active: modelData.mounted !== false && !root.focusTrashOpen
-              && root.focusDir === modelData.path
-            onActivated: root._activateDevice(modelData)
-            onMiddleClicked: root._openDeviceInNewTab(modelData)
-            onContextMenu: (point) => root._openDeviceMenu(modelData, point)
-            onReorderDrag: (at, offset) => deviceList._drag(at, offset)
-            onReorderDrop: (at, offset) => deviceList._drop(at, offset)
-            onReorderCancel: deviceList._cancel()
-          }
-        }
+        rowContent: Component {
+          Item {
+            id: deviceRow
 
-        Rectangle {
-          visible: deviceList._from >= 0
-          z: 20
-          x: 0
-          width: parent.width
-          height: 2
-          radius: 1
-          color: Ui.solid("accent")
-          y: (deviceList._from < deviceList._to
-            ? deviceList._naturalY(deviceList._to) + deviceList.rowHeight
-              + deviceList.rowGap / 2
-            : deviceList._naturalY(deviceList._to) - deviceList.rowGap / 2) - 1
+            property int rowIndex: -1
+            property var rowData: ({})
+
+            anchors.fill: parent
+
+            SidebarRow {
+              width: parent.width
+              // The row owns its own animated height; overriding it here made
+              // hiding a disk collapse instantly while bookmarks glided.
+              rowHeight: deviceList.rowHeight
+              iconName: String(deviceRow.rowData?.icon ?? "")
+              label: root._deviceLabel(deviceRow.rowData)
+              path: String(deviceRow.rowData?.path ?? "")
+              tipLines: root._deviceTipLines(deviceRow.rowData)
+              tipSide: "top"
+              usageRatio: root._deviceUsageRatio(deviceRow.rowData)
+              tall: true
+              reorderable: true
+              reorderIndex: deviceRow.rowIndex
+              busy: root._deviceBusyKey === root._deviceKey(deviceRow.rowData)
+                || (root._networkBusyKey !== ""
+                  && root._networkBusyKey
+                    === root._networkUriKey(deviceRow.rowData?.uri))
+              dimmed: root._deviceHidden(deviceRow.rowData)
+              settleInsert: root._deviceRevealKeys[root._deviceKey(deviceRow.rowData)] === true
+              settleRemove: root._deviceRemoveKeys[root._deviceKey(deviceRow.rowData)] === true
+              recentMount: String(deviceRow.rowData?.device ?? "") === root._recentMountDevice
+              active: deviceRow.rowData?.mounted !== false && !root.focusTrashOpen
+                && root.focusDir === deviceRow.rowData?.path
+              onActivated: root._activateDevice(deviceRow.rowData)
+              onMiddleClicked: root._openDeviceInNewTab(deviceRow.rowData)
+              onContextMenu: (point) => root._openDeviceMenu(deviceRow.rowData, point)
+              onReorderBegin: (at, sceneY) => deviceList.beginDrag(at, sceneY)
+              onReorderDrag: (at, sceneY) => deviceList.updateDrag(sceneY)
+              onReorderDrop: (at, sceneY) => {
+                deviceList.updateDrag(sceneY)
+                deviceList.endDrag()
+              }
+              onReorderCancel: deviceList.cancelDrag()
+            }
+          }
         }
       }
 
       // Bookmark rows keep the same drag-reorder and reveal vocabulary as the
       // drive lists, but they are a plain folder list, so every row is 30px.
-      component BookmarkColumn: SidebarReorderColumn {
-        id: bookmarkList
-        objectName: "fileManagerBookmarkColumn"
-        rowHeight: 30
-        rowGap: 1
-        emptyHeight: 34
-        collapseCheck: row => root._bookmarkRemovePath !== ""
-          && root._bookmarkRemovePath === String(row?.path ?? "")
-
-        function rowItem(index) { return bookmarkRepeater.itemAt(index) }
-
-        Repeater {
-          id: bookmarkRepeater
-          model: bookmarkList.rows
-          delegate: SidebarRow {
-            required property int index
-            required property var modelData
-            y: bookmarkList._rowY(index)
-            Behavior on y {
-              enabled: bookmarkList._rowShiftAnimated(index)
-              NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-            }
-            rowRole: "fileManagerBookmarkRow"
-            iconName: root._bookmarkIcon(modelData)
-            iconColorKey: "foreground_1"
-            bookmarkStar: true
-            label: modelData.label !== "" ? modelData.label : Model.basename(modelData.path)
-            path: modelData.path
-            active: !root.focusTrashOpen && root.focusDir === modelData.path
-            settleInsert: root._bookmarkNewPath === modelData.path
-            settleRemove: root._bookmarkRemovePath === modelData.path
-            reorderable: true
-            reorderIndex: index
-            onActivated: root._openLocation(modelData.path, true)
-            onMiddleClicked: root._openInNewTab(modelData.path, false)
-            onContextMenu: (point) => root._openBookmarkMenu(modelData, point)
-            onBookmarkStarClicked: root._removeBookmarkAnimated(modelData.path)
-            onReorderDrag: (at, offset) => bookmarkList._drag(at, offset)
-            onReorderDrop: (at, offset) => bookmarkList._drop(at, offset)
-            onReorderCancel: bookmarkList._cancel()
-          }
-        }
-
-        Item {
-          visible: bookmarkList.rows.length === 0
-          width: parent.width
-          height: 34
-          Text {
-            anchors.left: parent.left
-            anchors.leftMargin: Ui.s
-            anchors.verticalCenter: parent.verticalCenter
-            text: FilePicker.bookmarksReady ? "No bookmarks" : "Reading bookmarks..."
-            color: Ui.tint("foreground_1", 0.45)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            textFormat: Text.PlainText
-          }
-        }
-
-        Rectangle {
-          objectName: "fileManagerBookmarkReorderLine"
-          visible: bookmarkList._from >= 0
-          z: 20
-          x: 0
-          width: parent.width
-          height: 2
-          radius: 1
-          color: Ui.solid("accent")
-          y: (bookmarkList._from < bookmarkList._to
-            ? bookmarkList._naturalY(bookmarkList._to) + bookmarkList.rowHeight
-              + bookmarkList.rowGap / 2
-            : bookmarkList._naturalY(bookmarkList._to) - bookmarkList.rowGap / 2) - 1
-        }
+      // The bookmark list implementation is shared with the File Picker
+      // (shell/common/file/FileBookmarkColumn.qml); this alias supplies
+      // the File Manager's settle state and navigation actions.
+      component BookmarkColumn: FileBookmarkColumn {
+        currentPath: root.focusTrashOpen ? "" : root.focusDir
+        removePath: root._bookmarkRemovePath
+        newPath: root._bookmarkNewPath
+        rowRole: "fileManagerBookmarkRow"
+        bookmarksReady: FilePicker.bookmarksReady
+        hostItem: content
+        suppressed: root.modalActive
+        onActivated: (path) => root._openLocation(path, true)
+        onMiddleClicked: (path) => root._openInNewTab(path, false)
+        onContextMenu: (row, point) => root._openBookmarkMenu(row, point)
+        onStarClicked: (path) => root._removeBookmarkAnimated(path)
       }
 
-      component RowArtwork: Item {
+
+      // The row artwork itself is the shared FileRowArtwork; this alias
+      // supplies the File Manager's thumbnail policy, ink opacity and
+      // type-glyph mapping so the rows keep their exact public surface.
+      component RowArtwork: FileRowArtwork {
         id: artwork
-        required property var entry
-        required property int iconSize
-        required property int zoom
-        required property bool thumbnailsActive
-        property string viewMode: "details"
         property bool restricted: false
-        width: artwork.iconSize
-        height: artwork.iconSize
+        engine: FileManagerBackend
+        remoteMaxBytes: FileManagerApp.remoteThumbnailBudget()
+        localMaxBytes: FileManagerApp.localThumbnailBudget()
+        kindEnabled: FileManagerApp.thumbnailsEnabled(artwork.entry.kind, artwork.viewMode)
+        thumbnailsPaused: root.settingsOpen || root.thumbnailCacheBusy
+        thumbnailObjectName: "fileManagerRowThumbnail"
+        iconName: root._iconOf(artwork.entry)
+        iconColorKey: artwork.restricted ? "red" : root._iconColorKey(artwork.entry)
         opacity: root._entryInkOpacity(artwork.entry)
-
-        Loader {
-          id: thumbnailLoader
-          anchors.fill: parent
-          active: artwork.thumbnailsActive && artwork.entry.isDir !== true
-            && FileManagerApp.thumbnailsEnabled(artwork.entry.kind, artwork.viewMode)
-            && String(artwork.entry.path ?? "").startsWith("/")
-          asynchronous: true
-          sourceComponent: FileManagerThumbnail {
-            objectName: "fileManagerRowThumbnail"
-            entry: artwork.entry
-            zoom: artwork.zoom
-            viewMode: artwork.viewMode
-            edge: Math.max(32, artwork.iconSize * 2)
-            priority: 1
-            paused: root.settingsOpen || root.thumbnailCacheBusy
-            fillMode: Image.PreserveAspectCrop
-          }
-        }
-
-        Icon {
-          anchors.fill: parent
-          visible: thumbnailLoader.item?.showPlaceholder ?? true
-          size: artwork.iconSize
-          name: root._iconOf(artwork.entry)
-          colorKey: artwork.restricted ? "red" : root._iconColorKey(artwork.entry)
-          asynchronous: false
-        }
       }
 
       component FileRow: Rectangle {
@@ -12449,47 +12597,10 @@ QtObject {
             : root._selectedLookup[root._rowIdentity(row.paneRows[row.index + 1])] === true)
         readonly property bool isolatedSelection: row.picked
           && !row.runAbove && !row.runBelow
-        Rectangle {
-          visible: row.picked && !row.isolatedSelection
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.top: parent.top
-          height: 1
-          color: Ui.tint("accent", 0.5)
-          opacity: row.runAbove ? 0 : 1
-        }
-        Rectangle {
-          visible: row.picked && !row.isolatedSelection
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.bottom: parent.bottom
-          height: 1
-          color: Ui.tint("accent", 0.5)
-          opacity: row.runBelow ? 0 : 1
-        }
-        Rectangle {
-          visible: row.picked && !row.isolatedSelection
-          anchors.left: parent.left
-          anchors.top: parent.top
-          anchors.bottom: parent.bottom
-          width: 1
-          color: Ui.tint("accent", 0.5)
-        }
-        Rectangle {
-          visible: row.picked && !row.isolatedSelection
-          anchors.right: parent.right
-          anchors.top: parent.top
-          anchors.bottom: parent.bottom
-          width: 1
-          color: Ui.tint("accent", 0.5)
-        }
-        Rectangle {
-          visible: row.isolatedSelection
-          anchors.fill: parent
-          radius: RoundingPolicy.radius
-          color: "transparent"
-          border.width: 1
-          border.color: Ui.tint("accent", 0.5)
+        FileSelectionOutline {
+          selected: row.picked
+          joinAbove: row.runAbove
+          joinBelow: row.runBelow
         }
         MouseArea {
           id: rowHover
@@ -12572,9 +12683,8 @@ QtObject {
         readonly property int paneFont: cell.splitPane ? root.splitViewFont : root.viewFont
         readonly property int paneZoom: cell.splitPane ? root.splitZoom : root.zoom
         readonly property int labelLineHeight:
-          Math.ceil(Math.max(10, Ui.fontS + cell.paneZoom) * 1.35)
-        readonly property real artSize: Math.max(40,
-          Math.min(96, 58 + cell.paneZoom * 8))
+          FileListLayout.gridLabelLineHeight(Ui.fontS, cell.paneZoom)
+        readonly property real artSize: FileListLayout.artSize(cell.paneZoom)
         width: cell.splitPane ? root.splitCellWidth : root.cellWidth
         height: cell.splitPane ? root.splitCellHeight : root.cellHeight
         Rectangle {
@@ -12597,87 +12707,33 @@ QtObject {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 6
             opacity: cell.hiddenName ? 0.7 : 1
-            Rectangle {
+            // The artwork tile itself is the shared FileArtTile; this
+            // supplies the File Manager's thumbnail policy and ink.
+            FileArtTile {
               id: gridArt
-              objectName: "fileManagerGridArt"
-              width: cell.artSize
-              height: cell.artSize
               anchors.horizontalCenter: parent.horizontalCenter
-              radius: RoundingPolicy.radius
-              // An unreadable folder tints its artwork tile with a 70/30
-              // background/red mix instead of washing the whole cell red.
-              color: gridThumbnail.hasThumbnail ? "transparent"
-                : cell.restrictedFolder ? Ui.mix("background_2", "red", 0.3)
-                : Ui.solid("background_2")
-              clip: true
-              Loader {
-                anchors.fill: parent
-                opacity: (1 - cell.outputOpacity) / (1 - root._stagedInkOpacity)
-                active: opacity > 0 && !cell.pooled
-                sourceComponent: Canvas {
-                  id: checkerboard
-                  objectName: "fileManagerGridCheckerboard"
-                  readonly property color ink: Ui.tint("foreground_1", 0.18)
-                  readonly property real corner: gridArt.radius
-                  onInkChanged: requestPaint()
-                  onCornerChanged: requestPaint()
-                  onWidthChanged: requestPaint()
-                  onHeightChanged: requestPaint()
-
-                  onPaint: {
-                    const ctx = checkerboard.getContext("2d")
-                    const square = 8
-                    const radius = Math.min(checkerboard.corner, width / 2, height / 2)
-                    ctx.clearRect(0, 0, width, height)
-                    ctx.save()
-                    ctx.beginPath()
-                    ctx.moveTo(radius, 0)
-                    ctx.arcTo(width, 0, width, height, radius)
-                    ctx.arcTo(width, height, 0, height, radius)
-                    ctx.arcTo(0, height, 0, 0, radius)
-                    ctx.arcTo(0, 0, width, 0, radius)
-                    ctx.closePath()
-                    ctx.clip()
-                    ctx.fillStyle = checkerboard.ink
-                    for (let y = 0; y < height; y += square) {
-                      const start = y % (square * 2) === 0 ? 0 : square
-                      for (let x = start; x < width; x += square * 2)
-                        ctx.fillRect(x, y, square, square)
-                    }
-                    ctx.restore()
-                  }
-                }
-              }
-              FileManagerThumbnail {
-                id: gridThumbnail
-                objectName: "fileManagerGridThumbnail"
-                anchors.fill: parent
-                entry: cell.entry
-                opacity: cell.inkOpacity
-                active: cell.visible && !cell.pooled
-                viewMode: "icons"
-                paused: root.settingsOpen || root.thumbnailCacheBusy
-                priority: cell.inViewport ? 1 : 0
-                zoom: cell.paneZoom
-                edge: Math.ceil(cell.artSize * 2)
-                // Icons keep the source's proportions inside the fixed square
-                // tile. Cropping distorted every non-square image and video;
-                // the cell, selection bounds and label slot are unchanged.
-                fillMode: Image.PreserveAspectFit
-              }
-              Icon {
-                anchors.centerIn: parent
-                visible: gridThumbnail.showPlaceholder
-                opacity: cell.inkOpacity
-                objectName: "fileManagerGridIcon"
-                // The entry tile stays the same size; the glyph gets a
-                // little more of it so folders and file types read at a
-                // glance without making the grid denser.
-                size: Math.round(cell.artSize * 0.58)
-                name: root._iconOf(cell.entry)
-                colorKey: root._iconColorKey(cell.entry)
-                asynchronous: false
-              }
+              artObjectName: "fileManagerGridArt"
+              checkerboardObjectName: "fileManagerGridCheckerboard"
+              thumbnailObjectName: "fileManagerGridThumbnail"
+              iconObjectName: "fileManagerGridIcon"
+              entry: cell.entry
+              artSize: cell.artSize
+              zoom: cell.paneZoom
+              engine: FileManagerBackend
+              remoteMaxBytes: FileManagerApp.remoteThumbnailBudget()
+              localMaxBytes: FileManagerApp.localThumbnailBudget()
+              kindEnabled: FileManagerApp.thumbnailsEnabled(
+                String(cell.entry.path ?? "").startsWith("pending:")
+                  || cell.entry.isDir === true ? "" : String(cell.entry.kind ?? ""), "icons")
+              thumbnailActive: cell.visible && !cell.pooled
+              thumbnailPaused: root.settingsOpen || root.thumbnailCacheBusy
+              thumbnailPriority: cell.inViewport ? 1 : 0
+              inkOpacity: cell.inkOpacity
+              restricted: cell.restrictedFolder
+              checkerOpacity: (1 - cell.outputOpacity) / (1 - root._stagedInkOpacity)
+              checkerActive: !cell.pooled
+              iconName: root._iconOf(cell.entry)
+              iconColorKey: root._iconColorKey(cell.entry)
             }
             // The label keeps its fixed three-line slot while the editor is
             // up, so the name does not move when rename opens. A long name
@@ -12697,7 +12753,7 @@ QtObject {
                 text: cell.entry.name
                 color: cell.brokenLink ? Ui.tint("red", 0.72) : Ui.solid("foreground_0")
                 font.family: Ui.fontFamily
-                font.pixelSize: Math.max(10, Ui.fontS + cell.paneZoom)
+                font.pixelSize: FileListLayout.gridLabelFont(Ui.fontS, cell.paneZoom)
                 font.italic: cell.entry.isSymlink === true
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignTop
@@ -12718,7 +12774,7 @@ QtObject {
                 text: cell.searchHtml
                 color: cell.brokenLink ? Ui.tint("red", 0.72) : Ui.solid("foreground_0")
                 font.family: Ui.fontFamily
-                font.pixelSize: Math.max(10, Ui.fontS + cell.paneZoom)
+                font.pixelSize: FileListLayout.gridLabelFont(Ui.fontS, cell.paneZoom)
                 font.italic: cell.entry.isSymlink === true
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignTop
@@ -12737,7 +12793,7 @@ QtObject {
                 selectionColor: Ui.tint("accent", 0.45)
                 selectedTextColor: Ui.solid("foreground_0")
                 font.family: Ui.fontFamily
-                font.pixelSize: Math.max(10, Ui.fontS + cell.paneZoom)
+                font.pixelSize: FileListLayout.gridLabelFont(Ui.fontS, cell.paneZoom)
                 horizontalAlignment: TextInput.AlignHCenter
                 enabled: !root.renameBusy
                 selectByMouse: true
@@ -12775,7 +12831,7 @@ QtObject {
                 text: root._renameHighlightHtml()
                 textFormat: Text.RichText
                 font.family: Ui.fontFamily
-                font.pixelSize: Math.max(10, Ui.fontS + cell.paneZoom)
+                font.pixelSize: FileListLayout.gridLabelFont(Ui.fontS, cell.paneZoom)
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
                 wrapMode: Text.NoWrap
@@ -12825,7 +12881,13 @@ QtObject {
       // A conventional list row: a small icon beside the name. This is what
       // Windows Explorer calls List and Dolphin calls Compact — the details
       // columns belong to the details view, not to a headerless table.
-      component CompactRow: Rectangle {
+      // The cell itself is the shared FileListRow presentation; this
+      // wrapper supplies the File Manager's entry derivation, thumbnail
+      // policy and ink, its rename/search name slot, and its pane input
+      // (the split pane takes left/middle here, the main pane only the
+      // context menu — left input and drags stay with the surface
+      // rubber band, exactly as before).
+      component CompactRow: FileListRow {
         id: compact
         objectName: "fileManagerCompactRow"
         required property int index
@@ -12838,18 +12900,11 @@ QtObject {
         readonly property GridView viewport: GridView.view
         readonly property var paneRows: compact.splitPane
           ? root._splitViewModelRows : root._viewModelRows
-        readonly property var entry: compact.paneRows[index] ?? { name: "", path: "" }
         readonly property bool renaming: !compact.splitPane && compact.index >= 0
           && root.renamingPath !== ""
           && root.renamingPath === String(compact.entry.path ?? "")
-        readonly property bool picked: compact.splitPane
-          ? root._splitSelectedLookup[root._rowIdentity(compact.entry)] === true
-          : root._selectedLookup[root._rowIdentity(compact.entry)] === true
         readonly property bool cutPending:
           root._cutLookup[root._rowIdentity(compact.entry)] === true
-        readonly property bool dropTarget: root._dragActive
-          && root._dragDropFolderPane === (compact.splitPane ? "split" : "main")
-          && root._dragDropFolder === String(compact.entry.path ?? "")
         opacity: compact.cutPending ? 0.5 : 1
         Behavior on opacity {
           enabled: MotionPolicy.enabled
@@ -12864,178 +12919,173 @@ QtObject {
           compact.splitPane ? root.splitSearchQuery : root.searchQuery)
         readonly property int paneFont: compact.splitPane ? root.splitViewFont : root.viewFont
         readonly property int paneIconSize: compact.splitPane ? root.splitRowIconSize : root.rowIconSize
+
+        entry: compact.paneRows[index] ?? { name: "", path: "" }
         width: compact.splitPane ? root.splitListColumnWidth : root.listColumnWidth
         height: compact.splitPane ? root.splitRowHeight : root.rowHeight
-        color: "transparent"
-        Rectangle {
-          id: compactBody
-          anchors.fill: parent
-          anchors.margins: 2
-          radius: RoundingPolicy.radius
-          color: compact.dropTarget ? Ui.tint("accent", 0.22)
-            : compact.picked ? Ui.tint("accent", 0.16)
-            : compactHover.containsMouse ? Ui.tint("accent", 0.07) : "transparent"
-          border.width: compact.dropTarget ? 1 : compact.picked ? 1 : 0
-          border.color: compact.dropTarget ? Ui.tint("accent", 0.8)
-            : Ui.tint("accent", 0.5)
-          Row {
+        engine: FileManagerBackend
+        iconSize: compact.paneIconSize
+        fontSize: compact.paneFont
+        zoom: compact.splitPane ? root.splitZoom : root.zoom
+        picked: compact.splitPane
+          ? root._splitSelectedLookup[root._rowIdentity(compact.entry)] === true
+          : root._selectedLookup[root._rowIdentity(compact.entry)] === true
+        dropTarget: root._dragActive
+          && root._dragDropFolderPane === (compact.splitPane ? "split" : "main")
+          && root._dragDropFolder === String(compact.entry.path ?? "")
+        dimmed: compact.hiddenName
+        artworkOpacity: root._entryInkOpacity(compact.entry)
+        thumbnailsActive: compact.visible && compact.index >= 0 && !compact.pooled
+          && root._inViewport(compact, compact.viewport)
+        thumbnailsPaused: root.settingsOpen || root.thumbnailCacheBusy
+        kindEnabled: FileManagerApp.thumbnailsEnabled(compact.entry.kind, "list")
+        remoteMaxBytes: FileManagerApp.remoteThumbnailBudget()
+        localMaxBytes: FileManagerApp.localThumbnailBudget()
+        iconName: root._iconOf(compact.entry)
+        iconColorKey: compact.restrictedFolder ? "red" : root._iconColorKey(compact.entry)
+        thumbnailObjectName: "fileManagerRowThumbnail"
+        acceptedButtons: compact.splitPane
+          ? Qt.LeftButton | Qt.MiddleButton : Qt.RightButton
+        cursorShape: compact.splitPane ? Qt.PointingHandCursor : Qt.ArrowCursor
+        hoverEnabled: !root.modalActive && compact.entry.pending !== true
+
+        onClickedAt: (x, y, button) => {
+          if (compact.splitPane) {
+            if (button === Qt.MiddleButton) {
+              if (compact.entry.isDir === true)
+                root._openInNewTab(compact.entry.path, false)
+              return
+            }
+            if (button === Qt.LeftButton)
+              root._selectSplitRow(compact.entry.path)
+            return
+          }
+          if (button === Qt.RightButton) {
+            root._focusPane("main")
+            root._openRowMenu(compact.entry, compact.mapToItem(content, x, y))
+          }
+        }
+        onDoubleClickedAt: (x, y, button) => {
+          if (root._dismissClickPending) {
+            root._dismissClickPending = false
+            return
+          }
+          if (compact.splitPane && button === Qt.LeftButton)
+            root._activateSplitRow(compact.entry)
+        }
+
+        // The name slot: plain label, search-match highlight, rename
+        // editor and its invalid-base overlay share one slot so the
+        // name does not shift when the editor takes over — the File
+        // Manager's pieces, supplied to the shared row by composition.
+        labelContent: Component {
+          Item {
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.leftMargin: Ui.s
-            anchors.rightMargin: Ui.s
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Ui.s
-            opacity: compact.hiddenName ? 0.7 : 1
-            RowArtwork {
-              anchors.verticalCenter: parent.verticalCenter
-              iconSize: compact.paneIconSize
-              entry: compact.entry
-              restricted: compact.restrictedFolder
-              zoom: compact.splitPane ? root.splitZoom : root.zoom
-              thumbnailsActive: compact.visible && compact.index >= 0 && !compact.pooled
-                && root._inViewport(compact, compact.viewport)
-              viewMode: "list"
+            height: compactName.implicitHeight
+
+            Text {
+              id: compactName
+              anchors.fill: parent
+              opacity: compact.renaming ? 0
+                : compactNameSearch.visible ? 0 : root._entryInkOpacity(compact.entry)
+              text: compact.entry.name
+              color: compact.restrictedFolder ? Ui.tint("red", 0.9)
+                : compact.brokenLink ? Ui.tint("red", 0.72) : Ui.solid("foreground_0")
+              font.family: Ui.fontFamily
+              font.pixelSize: compact.paneFont
+              font.italic: compact.entry.isSymlink === true
+              elide: Text.ElideMiddle
+              textFormat: Text.PlainText
             }
-            Column {
-              width: Math.max(0, parent.width - compact.paneIconSize - Ui.s)
-              anchors.verticalCenter: parent.verticalCenter
-              spacing: 0
-              // Same slot as the label so the name does not shift when the
-              // editor takes over.
-              Item {
-                width: parent.width
-                height: compactName.implicitHeight
-                Text {
-                  id: compactName
-                  anchors.fill: parent
-                  opacity: compact.renaming ? 0
-                    : compactNameSearch.visible ? 0 : root._entryInkOpacity(compact.entry)
-                  text: compact.entry.name
-                  color: compact.restrictedFolder ? Ui.tint("red", 0.9)
-                    : compact.brokenLink ? Ui.tint("red", 0.72) : Ui.solid("foreground_0")
-                  font.family: Ui.fontFamily
-                  font.pixelSize: compact.paneFont
-                  font.italic: compact.entry.isSymlink === true
-                  elide: Text.ElideMiddle
-                  textFormat: Text.PlainText
-                }
-                Text {
-                  id: compactNameSearch
-                  objectName: "fileManagerSearchMatch"
-                  anchors.fill: parent
-                  visible: compact.searchResults && !compact.renaming
-                    && compact.searchHtml !== "" && !compactName.truncated
-                  text: compact.searchHtml
-                  color: compact.restrictedFolder ? Ui.tint("red", 0.9)
-                    : compact.brokenLink ? Ui.tint("red", 0.72) : Ui.solid("foreground_0")
-                  font.family: Ui.fontFamily
-                  font.pixelSize: compact.paneFont
-                  font.italic: compact.entry.isSymlink === true
-                  horizontalAlignment: Text.AlignLeft
-                  verticalAlignment: Text.AlignVCenter
-                  wrapMode: Text.NoWrap
-                  clip: true
-                  textFormat: Text.RichText
-                }
-                TextInput {
-                  id: compactRename
-                  objectName: "fileManagerListRename"
-                  anchors.fill: parent
-                  visible: compact.renaming
-                  text: root.renameDraft
-                  color: Ui.solid("foreground_0")
-                  selectionColor: Ui.tint("accent", 0.45)
-                  selectedTextColor: Ui.solid("foreground_0")
-                  font.family: Ui.fontFamily
-                  font.pixelSize: compact.paneFont
-                  enabled: !root.renameBusy
-                  selectByMouse: true
-                  clip: true
-                  onTextEdited: root.renameDraft = text
-                  onAccepted: root._commitRename()
-                  // Consume Return so the listing does not open the selected
-                  // row after the editor has already committed or cancelled.
-                  Keys.onPressed: (event) => {
-                    if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
-                    event.accepted = true
-                    root._commitRename()
-                  }
-                  Keys.onEscapePressed: root._cancelRename()
-                  onVisibleChanged: if (visible && compact.viewCurrent) {
-                    root._selectRenameBase(compactRename)
-                    Qt.callLater(function() {
-                      if (compactRename.visible && compact.viewCurrent) root._selectRenameBase(compactRename)
-                    })
-                  }
-                  onEnabledChanged: if (enabled && visible && compact.viewCurrent)
-                    Qt.callLater(compactRename.forceActiveFocus)
-                }
-                // Same overlay as the other two editors: only the base turns
-                // red, and the change eases in instead of snapping.
-                Text {
-                  objectName: "fileManagerListRenameInvalid"
-                  anchors.fill: parent
-                  visible: opacity > 0
-                  opacity: root.renameIllegal && compact.renaming ? 1 : 0
-                  Behavior on opacity {
-                    enabled: MotionPolicy.enabled
-                    NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-                  }
-                  text: root._renameHighlightHtml()
-                  textFormat: Text.RichText
-                  font.family: Ui.fontFamily
-                  font.pixelSize: compact.paneFont
-                  horizontalAlignment: Text.AlignLeft
-                  verticalAlignment: Text.AlignVCenter
-                  wrapMode: Text.NoWrap
-                  clip: true
-                }
+            Text {
+              id: compactNameSearch
+              objectName: "fileManagerSearchMatch"
+              anchors.fill: parent
+              visible: compact.searchResults && !compact.renaming
+                && compact.searchHtml !== "" && !compactName.truncated
+              text: compact.searchHtml
+              color: compact.restrictedFolder ? Ui.tint("red", 0.9)
+                : compact.brokenLink ? Ui.tint("red", 0.72) : Ui.solid("foreground_0")
+              font.family: Ui.fontFamily
+              font.pixelSize: compact.paneFont
+              font.italic: compact.entry.isSymlink === true
+              horizontalAlignment: Text.AlignLeft
+              verticalAlignment: Text.AlignVCenter
+              wrapMode: Text.NoWrap
+              clip: true
+              textFormat: Text.RichText
+            }
+            TextInput {
+              id: compactRename
+              objectName: "fileManagerListRename"
+              anchors.fill: parent
+              visible: compact.renaming
+              text: root.renameDraft
+              color: Ui.solid("foreground_0")
+              selectionColor: Ui.tint("accent", 0.45)
+              selectedTextColor: Ui.solid("foreground_0")
+              font.family: Ui.fontFamily
+              font.pixelSize: compact.paneFont
+              enabled: !root.renameBusy
+              selectByMouse: true
+              clip: true
+              onTextEdited: root.renameDraft = text
+              onAccepted: root._commitRename()
+              // Consume Return so the listing does not open the selected
+              // row after the editor has already committed or cancelled.
+              Keys.onPressed: (event) => {
+                if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
+                event.accepted = true
+                root._commitRename()
               }
-              Text {
-                width: parent.width
-                visible: compact.searchResults
-                  && root.renamingPath !== String(compact.entry.path ?? "")
-                text: compact.searchResults ? Model.parentPath(compact.entry.path) : ""
-                color: Ui.tint("foreground_1", 0.48)
-                font.family: Ui.fontFamily
-                font.pixelSize: Ui.fontXs
-                elide: Text.ElideMiddle
-                textFormat: Text.PlainText
+              Keys.onEscapePressed: root._cancelRename()
+              onVisibleChanged: if (visible && compact.viewCurrent) {
+                root._selectRenameBase(compactRename)
+                Qt.callLater(function() {
+                  if (compactRename.visible && compact.viewCurrent) root._selectRenameBase(compactRename)
+                })
               }
+              onEnabledChanged: if (enabled && visible && compact.viewCurrent)
+                Qt.callLater(compactRename.forceActiveFocus)
+            }
+            // Same overlay as the other two editors: only the base turns
+            // red, and the change eases in instead of snapping.
+            Text {
+              objectName: "fileManagerListRenameInvalid"
+              anchors.fill: parent
+              visible: opacity > 0
+              opacity: root.renameIllegal && compact.renaming ? 1 : 0
+              Behavior on opacity {
+                enabled: MotionPolicy.enabled
+                NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+              }
+              text: root._renameHighlightHtml()
+              textFormat: Text.RichText
+              font.family: Ui.fontFamily
+              font.pixelSize: compact.paneFont
+              horizontalAlignment: Text.AlignLeft
+              verticalAlignment: Text.AlignVCenter
+              wrapMode: Text.NoWrap
+              clip: true
             }
           }
         }
-        MouseArea {
-          id: compactHover
-          anchors.fill: parent
-          enabled: !root.modalActive && compact.entry.pending !== true
-          hoverEnabled: !root.modalActive
-          acceptedButtons: compact.splitPane
-            ? Qt.LeftButton | Qt.MiddleButton : Qt.RightButton
-          cursorShape: compact.splitPane ? Qt.PointingHandCursor : Qt.ArrowCursor
-          onClicked: (mouse) => {
-            if (compact.splitPane) {
-              if (mouse.button === Qt.MiddleButton) {
-                if (compact.entry.isDir === true)
-                  root._openInNewTab(compact.entry.path, false)
-                return
-              }
-              if (mouse.button === Qt.LeftButton)
-                root._selectSplitRow(compact.entry.path)
-              return
-            }
-            if (mouse.button === Qt.RightButton) {
-              root._focusPane("main")
-              root._openRowMenu(compact.entry, mapToItem(content, mouse.x, mouse.y))
-            }
-          }
-          onDoubleClicked: (mouse) => {
-            if (root._dismissClickPending) {
-              root._dismissClickPending = false
-              return
-            }
-            if (compact.splitPane && mouse.button === Qt.LeftButton)
-              root._activateSplitRow(compact.entry)
+
+        // The search parent path under the name, as before: shown in
+        // search results, hidden while this row is being renamed.
+        subLabelContent: Component {
+          Text {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            visible: compact.searchResults
+              && root.renamingPath !== String(compact.entry.path ?? "")
+            text: compact.searchResults ? Model.parentPath(compact.entry.path) : ""
+            color: Ui.tint("foreground_1", 0.48)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontXs
+            elide: Text.ElideMiddle
+            textFormat: Text.PlainText
           }
         }
       }
@@ -13957,26 +14007,7 @@ QtObject {
                   id: placesColumn
                   width: parent.width
                   spacing: 1
-                  Item {
-                    width: parent.width
-                    height: 36
-                    Row {
-                      anchors.left: parent.left
-                      anchors.leftMargin: Ui.s
-                      anchors.verticalCenter: parent.verticalCenter
-                      spacing: 7
-                      opacity: 0.6
-                      Text {
-                        text: "PLACES"
-                        color: Ui.solid("foreground_1")
-                        font.family: Ui.fontFamily
-                        font.pixelSize: Ui.fontS
-                        font.bold: true
-                        font.letterSpacing: 1.2
-                        textFormat: Text.PlainText
-                      }
-                    }
-                  }
+                  FileSidebarHeader { text: "PLACES" }
                   Repeater {
                     model: root.places
                     delegate: SidebarRow {
@@ -14029,26 +14060,9 @@ QtObject {
                 border.width: 0
                 clip: true
 
-                Item {
+                FileSidebarHeader {
                   id: bookmarkHeader
-                  width: parent.width
-                  height: 36
-                  Row {
-                    anchors.left: parent.left
-                    anchors.leftMargin: Ui.s
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 7
-                    opacity: 0.6
-                    Text {
-                      text: "BOOKMARKS"
-                      color: Ui.solid("foreground_1")
-                      font.family: Ui.fontFamily
-                      font.pixelSize: Ui.fontS
-                      font.bold: true
-                      font.letterSpacing: 1.2
-                      textFormat: Text.PlainText
-                    }
-                  }
+                  text: "BOOKMARKS"
                 }
 
                 Item {
@@ -14062,6 +14076,7 @@ QtObject {
 
                   BookmarkColumn {
                     id: bookmarkColumn
+                    objectName: "fileManagerBookmarkColumn"
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
@@ -14255,38 +14270,12 @@ QtObject {
                   id: disksColumn
                   width: parent.width
                   spacing: 1
-                  Item {
+                  FileSidebarHeader {
                     objectName: "fileManagerDevicesHeader"
-                    width: parent.width
-                    height: 36
-                    Row {
-                      anchors.left: parent.left
-                      anchors.leftMargin: Ui.s
-                      anchors.verticalCenter: parent.verticalCenter
-                      spacing: 7
-                      opacity: 0.6
-                      Text {
-                        text: "DISKS"
-                        color: Ui.solid("foreground_1")
-                        font.family: Ui.fontFamily
-                        font.pixelSize: Ui.fontS
-                        font.bold: true
-                        font.letterSpacing: 1.2
-                        textFormat: Text.PlainText
-                      }
-                    }
-                    MouseArea {
-                      id: headerHover
-                      anchors.fill: parent
-                      enabled: !root.modalActive
-                      acceptedButtons: Qt.RightButton
-                      onWheel: (wheel) => wheel.accepted = false
-                      onClicked: (mouse) => {
-                        if (mouse.button === Qt.RightButton)
-                          root._openDeviceHeaderMenu(
-                            mapToItem(content, mouse.x, mouse.y))
-                      }
-                    }
+                    text: "DISKS"
+                    hostItem: content
+                    suppressed: root.modalActive
+                    onContextMenu: (point) => root._openDeviceHeaderMenu(point)
                   }
                   DeviceColumn {
                     devices: root.fixedDevices
@@ -14321,25 +14310,9 @@ QtObject {
                       id: removableColumnBox
                       width: parent.width
                       spacing: 1
-                      Item {
-                        width: parent.width
-                        height: 40
-                        Row {
-                          anchors.left: parent.left
-                          anchors.leftMargin: Ui.s
-                          anchors.verticalCenter: parent.verticalCenter
-                          spacing: 7
-                          opacity: 0.6
-                          Text {
-                            text: "REMOVABLE DISKS"
-                            color: Ui.solid("foreground_1")
-                            font.family: Ui.fontFamily
-                            font.pixelSize: Ui.fontS
-                            font.bold: true
-                            font.letterSpacing: 1.2
-                            textFormat: Text.PlainText
-                          }
-                        }
+                      FileSidebarHeader {
+                        text: "REMOVABLE DISKS"
+                        headerHeight: 40
                       }
                       DeviceColumn {
                         id: removableColumn
@@ -15621,6 +15594,49 @@ QtObject {
                 zoom: root.splitFocused ? root.splitZoom : root.zoom
                 edge: 512
                 fillMode: Image.PreserveAspectFit
+                // The animated GIF replaces the still once it is ready;
+                // keeping both painted doubles the first frame behind
+                // the movie.
+                visible: previewGif.status !== Image.Ready
+              }
+              // GIFs animate in place, like videos but with no transport
+              // chrome: the thumbnail's first frame shows until the
+              // animation is ready, and a decode failure falls back to it.
+              AnimatedImage {
+                id: previewGif
+
+                objectName: "fileManagerPreviewGif"
+                // AnimatedImage paints the movie at its natural size,
+                // centred in the item, whatever the item size or
+                // fillMode: filling the frame would leave a small GIF
+                // floating over the thumbnail. Size it naturally and
+                // scale the item to fit the frame instead.
+                anchors.centerIn: parent
+                width: implicitWidth
+                height: implicitHeight
+                transformOrigin: Item.Center
+                scale: implicitWidth > 0 && implicitHeight > 0
+                  ? Math.min(parent.width / implicitWidth,
+                      parent.height / implicitHeight)
+                  : 1
+                smooth: true
+                // Width-only cap: a two-dimensional sourceSize forces
+                // the movie to that exact box, squashing wide GIFs
+                // into a square; one dimension keeps the aspect.
+                sourceSize: Qt.size(768, 0)
+                // Asynchronous and uncached, like the Media Player's
+                // animated image: a full-size decode must not block the
+                // GUI thread, and switching files must not retain a
+                // full-resolution pixmap per GIF in the shared cache.
+                asynchronous: true
+                cache: false
+                visible: status === Image.Ready
+                playing: root._previewGifEligible && previewPane.visible
+                  && !root.settingsOpen && !root.thumbnailCacheBusy
+                  && (root.window?.visible ?? true)
+                source: root._previewGifEligible
+                  ? FileUri.toUri(String(root.focusSelectedRow.path))
+                  : ""
               }
               Loader {
                 id: previewVideoLoader
@@ -15644,6 +15660,7 @@ QtObject {
                 anchors.centerIn: parent
                 visible: previewImage.showPlaceholder
                   && !(previewVideoLoader.item?.hasVideo ?? false)
+                  && previewGif.status !== Image.Ready
                 size: 48
                 name: root.focusSelectedRow !== null
                   ? root._iconOf(root.focusSelectedRow) : "file"
@@ -15661,7 +15678,11 @@ QtObject {
               color: Ui.solid("foreground_0")
               fontSize: Ui.fontM
               fontBold: true
-              idleElide: Text.ElideMiddle
+              // No elision in the preview title: it either fits whole,
+              // or the marquee travels to reveal the rest. Resizing the
+              // pane re-measures live — widening past the natural width
+              // parks the marquee, narrowing restarts it from the head.
+              idleElide: Text.ElideNone
               opticalCenter: false
               startPauseMs: 900
               textFormat: Text.PlainText
@@ -15746,6 +15767,10 @@ QtObject {
                   width: parent.width
                   height: 17
 
+                  // Only the hovered row travels; leaving it glides the
+                  // value back to its head instead of snapping.
+                  HoverHandler { id: mediaRowHover }
+
                   Icon {
                     width: 12
                     height: 12
@@ -15756,15 +15781,35 @@ QtObject {
                     colorKey: "foreground_1"
                   }
                   Text {
+                    id: mediaRowLabel
+
                     anchors.left: parent.left
                     anchors.leftMargin: 20
-                    anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    text: mediaRow.modelData.label + ": " + mediaRow.modelData.value
+                    text: mediaRow.modelData.label + ": "
                     color: Ui.tint("foreground_1", 0.68)
                     font.family: Ui.fontFamily
                     font.pixelSize: Ui.fontXs
-                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                  }
+                  ScrollLabel {
+                    anchors.left: mediaRowLabel.right
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: implicitHeight
+                    // Long values travel on hover only (one row at a
+                    // time, at its own pace); un-hovering glides the
+                    // value back to its head. Parked, the value keeps
+                    // the ordinary right elide so overflow reads at a
+                    // glance.
+                    scrolling: mediaRowHover.hovered
+                    returnOnGateClose: true
+                    idleElide: Text.ElideRight
+                    text: mediaRow.modelData.value
+                    color: Ui.tint("foreground_1", 0.68)
+                    fontSize: Ui.fontXs
+                    fontBold: false
+                    opticalCenter: false
                     textFormat: Text.PlainText
                   }
                 }
@@ -17673,6 +17718,17 @@ QtObject {
               lead: "Show"
               label: "Disks"
               subtext: "Mounted and removable drives"
+            }
+
+            FileManagerSectionTitle { text: "WINDOWS" }
+
+            SettingsToggleRow {
+              objectName: "fileManagerSettingsTabsInsteadRow"
+              preference: "openNewTabInstead"
+              title: "Open new tabs instead of windows"
+              subtext: "External launches (open containing folder, xdg-open) open a new tab in the active window"
+              subtextObjectName: "fileManagerSettingsTabsInsteadSubtext"
+              toggleObjectName: "fileManagerSettingsTabsInsteadToggle"
             }
 
             FileManagerSectionTitle { text: "STARTUP FOLDER" }

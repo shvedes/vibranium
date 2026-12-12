@@ -97,10 +97,48 @@ NativeBackend {
   property var _operationNotices: ({})
   property var _operationCapabilities: null
   property bool _batchCancel: false
-  property bool closingAfterOperations: false
+  // Windows close independently: a confirmed stop-and-close marks only its
+  // owning window's operations, so another window keeps working. The
+  // journal stays one backend registry; ownership is a tag on each task.
+  property var _closingOwners: ({})
+  readonly property bool closingAfterOperations: Object.keys(root._closingOwners).length > 0
   readonly property int operationCount: root._operations.length
   readonly property bool busy: root.operationCount > 0
   readonly property bool canCancel: root._operations.some(task => root.canCancelOperation(task))
+  // An operation with no owner tag (a direct backend caller outside a
+  // window) counts for every window: close protection must never lose
+  // work just because attribution is missing. Window-initiated work
+  // always carries its owner's key, so in production the fallback only
+  // ever fires for legacy internal callers.
+  function _taskOwnedBy(task, owner) {
+    return !owner || !task.owner || task.owner === owner
+  }
+  function busyFor(owner) {
+    return owner ? root._operations.some(task => root._taskOwnedBy(task, owner))
+      : root.busy
+  }
+  function canCancelFor(owner) {
+    return owner ? root._operations.some(task =>
+        root._taskOwnedBy(task, owner) && root.canCancelOperation(task)) : root.canCancel
+  }
+  function closingFor(owner) {
+    return owner ? root._closingOwners[owner] === true : root.closingAfterOperations
+  }
+  function beginCloseAfterOperations(owner) {
+    if (!owner) return
+    const next = Object.assign({}, root._closingOwners)
+    next[owner] = true
+    root._closingOwners = next
+  }
+  function endCloseAfterOperations(owner) {
+    if (!owner || root._closingOwners[owner] !== true) return
+    const next = Object.assign({}, root._closingOwners)
+    delete next[owner]
+    root._closingOwners = next
+  }
+  function closingWindowIds() {
+    return Object.keys(root._closingOwners)
+  }
   readonly property var fileTask: root._taskFor("files")
   readonly property var archiveTask: root._taskFor("archive")
   readonly property bool archiveBusy: root.archiveTask?.running === true
@@ -118,7 +156,7 @@ NativeBackend {
   signal taskUpdated(var task)
   signal taskFinished(var task)
   signal noticeSettled(var notice, string slot)
-  signal noticeCleared(string slot)
+  signal noticeCleared(string slot, string owner)
 
   property int _operationSeq: 0
   property int _thumbnailWorkers: 1
@@ -171,7 +209,7 @@ NativeBackend {
     root.acceptingRequests = false
     root.printStatusLoading = false
     root._printStatusDeadline.stop()
-    root.closingAfterOperations = false
+    root._closingOwners = ({})
     root._operationNotices = ({})
     root._archiveConflictArgs = null
     root.archiveCapabilities = null
@@ -243,16 +281,25 @@ NativeBackend {
     root._operations = root._operations.filter(item => item.key !== key)
   }
 
-  function dismissOperationNotice(slot) {
+  function dismissOperationNotice(slot, owner) {
     if (root._operations.some(task => task.slot === slot)) return
+    const current = root._operationNotices[slot]
+    // Notices are per-window presentation: one window dismissing its
+    // settled card must not clear another window's.
+    if (owner && current?.owner && current.owner !== owner) return
     root._operationNotices = Object.assign({}, root._operationNotices, { [slot]: null })
-    root.noticeCleared(String(slot))
+    root.noticeCleared(String(slot), String(owner ?? ""))
   }
 
   // Register before writing the request. The terminal reply follows all
   // backend cleanup, and a callback can register follow-up work in the same turn.
-  function mutate(command, args, onOk, onFail, notice, onSettled) {
-    if (!root.acceptingRequests || root.closingAfterOperations) return 0
+  // `owner` is the requesting window's key: it tags the task so close
+  // protection and cancellation stay scoped to that window while the
+  // backend process itself is shared.
+  function mutate(command, args, onOk, onFail, notice, onSettled, owner) {
+    const stamped = owner ? Object.assign({}, notice, { owner: owner }) : notice
+    if (!root.acceptingRequests || root.closingFor(owner)) return 0
+    notice = stamped
     const key = root._addOperation(command, notice)
     function settle(callback, value, succeeded) {
       const staged = root._stagedByRequest.get(id)
@@ -317,6 +364,28 @@ NativeBackend {
     root._cancelTasks(root._operations)
   }
 
+  function cancelOperationsFor(owner) {
+    root._cancelTasks(owner ? root._operations.filter(task => root._taskOwnedBy(task, owner))
+      : root._operations)
+  }
+
+  // The slot tasks one window may draw. Slots stay global in the backend
+  // (one Files lane, one Archives lane), but a card belongs to the window
+  // whose operation it reports; unowned tasks fall back to every window,
+  // matching busyFor above.
+  function fileTaskFor(owner) {
+    return owner ? (root._operations.find(task => task.slot === "files" && root._taskOwnedBy(task, owner))
+      ?? (root._taskOwnedBy(root._operationNotices["files"] ?? {}, owner)
+        && root._operationNotices["files"] ? root._operationNotices["files"] : null))
+      : root._taskFor("files")
+  }
+  function archiveTaskFor(owner) {
+    return owner ? (root._operations.find(task => task.slot === "archive" && root._taskOwnedBy(task, owner))
+      ?? (root._taskOwnedBy(root._operationNotices["archive"] ?? {}, owner)
+        && root._operationNotices["archive"] ? root._operationNotices["archive"] : null))
+      : root._taskFor("archive")
+  }
+
   // A caller may hold a copy of a task rather than the live entry: the pile
   // seeds its cards from property reads, and those marshal the object. Resolve
   // back to the queued task by its token before touching it, so a cancel still
@@ -364,14 +433,22 @@ NativeBackend {
       : root._operations.length + " operations"
   }
 
-  function startArchive(spec, args) {
-    if (root.archiveBusy || root.closingAfterOperations) return false
-    root.discardArchiveConflict()
-    return root._submitArchive(spec, spec.command, Object.assign({}, args, { resolveConflicts: true }),
-      String(args.destination)) !== 0
+  function closeLabelFor(owner) {
+    const mine = owner ? root._operations.filter(task => root._taskOwnedBy(task, owner))
+      : root._operations
+    if (mine.length === 0) return "A file operation"
+    return mine.length === 1 ? String(mine[0].label ?? "A file operation")
+      : mine.length + " operations"
   }
 
-  function _submitArchive(spec, command, args, destination) {
+  function startArchive(spec, args, owner) {
+    if (root.archiveBusy || root.closingFor(owner)) return false
+    root.discardArchiveConflict()
+    return root._submitArchive(spec, spec.command, Object.assign({}, args, { resolveConflicts: true }),
+      String(args.destination), owner) !== 0
+  }
+
+  function _submitArchive(spec, command, args, destination, owner) {
     const compressing = spec.command === "archiveCompress"
     const format = compressing
       ? (root.archiveCapabilities?.formats ?? []).find(option => option.id === args.format)
@@ -384,7 +461,8 @@ NativeBackend {
       archiveName: compressing && command === "archiveCompress"
         ? String(args.name ?? "") + String(format?.suffix ?? "") : "",
       phase: compressing ? "preparing" : "running",
-      unknownCounts: !compressing
+      unknownCounts: !compressing,
+      owner: owner ?? spec.owner ?? ""
     }
     return root.mutate(command, args, result => {
       if (result.conflict?.entries?.length > 0) {
@@ -407,21 +485,21 @@ NativeBackend {
       return { label: cancelled ? verb + " cancelled" : String(error.message ?? (verb + " failed")),
         cancelled: cancelled, failed: !cancelled }
     }, presentation, outcome => {
-      if (outcome?.conflict && !root.closingAfterOperations) root.archiveConflictRequested()
-      else if (outcome?.retry && !root.closingAfterOperations) root.archivePasswordRequested()
-    })
+      if (outcome?.conflict && !root.closingFor(owner)) root.archiveConflictRequested()
+      else if (outcome?.retry && !root.closingFor(owner)) root.archivePasswordRequested()
+    }, owner)
   }
 
   function resolveArchiveConflict(overwrite, name) {
     const task = root.archiveTask
     const conflict = task?.conflict
     if (!conflict) return
-    root.dismissOperationNotice("archive")
+    root.dismissOperationNotice("archive", task.owner)
     const spec = { command: task.kind }
     if (conflict.token) {
       root._submitArchive(spec, "archiveResolve", {
         token: conflict.token, overwrite: overwrite, name: name
-      }, conflict.destination)
+      }, conflict.destination, task.owner)
     } else {
       const first = conflict.entries[0]
       const args = Object.assign({}, root._archiveConflictArgs, {
@@ -430,7 +508,7 @@ NativeBackend {
         overwriteVersion: overwrite ? first.version : ""
       })
       root._archiveConflictArgs = null
-      root._submitArchive(spec, task.kind, args, conflict.destination)
+      root._submitArchive(spec, task.kind, args, conflict.destination, task.owner)
     }
   }
 
@@ -439,7 +517,7 @@ NativeBackend {
     if (!conflict) return
     if (conflict.token) root.request("archiveDiscard", { token: conflict.token })
     root._archiveConflictArgs = null
-    root.dismissOperationNotice("archive")
+    root.dismissOperationNotice("archive", root.archiveTask?.owner)
   }
 
   function subscribeThumbnail(key, args, priority, callback) {

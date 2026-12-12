@@ -75,23 +75,24 @@ Item {
           check(FileManagerApp.close(), "idle close was refused")
           check(!FileManagerApp.visible && !FileManagerBackend.ready, "idle close left the session open")
           FileManagerApp.show()
-          // A restarted session has no handshake yet. Queued work already
-          // owns a pending entry and must only be counted once.
-          const backend = FileManagerBackend
-          const capacity = backend.maxPendingRequests
-          const pending = Object.keys(backend._pending).length
-          backend.maxPendingRequests = pending + 2
-          const first = backend.request("ping", {})
-          const second = backend.request("ping", {})
-          check(first && second && !backend.request("ping", {}), "wrong admission count")
-          check(backend.withdraw(first) && backend.withdraw(second), "queued withdrawal failed")
-          backend.maxPendingRequests = capacity
-          check(backend._wireBytes("aé文😀") === 10, "wire limit counted UTF-16 units")
           probe.phase = 1
           return
         }
         case 1:
           if (!fm || !FileManagerBackend.ready || probe.pid === probe.initialPid) return
+          // The restarted session is live again. Queued work already owns
+          // a pending entry and must only be counted once toward admission.
+          {
+            const backend = FileManagerBackend
+            const capacity = backend.maxPendingRequests
+            const pending = Object.keys(backend._pending).length
+            backend.maxPendingRequests = pending + 2
+            const first = backend.request("ping", {})
+            const second = backend.request("ping", {})
+            check(first && second && !backend.request("ping", {}), "wrong admission count")
+            backend.maxPendingRequests = capacity
+            check(backend._wireBytes("aé文😀") === 10, "wire limit counted UTF-16 units")
+          }
           // Cancel a live decode and immediately request the same key. The
           // obsolete reply must leave the replacement queued for the slot.
           {

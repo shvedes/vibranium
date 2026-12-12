@@ -7,9 +7,11 @@ import Quickshell
 import qs.common
 import "../../../common/text/FileUri.js" as FileUri
 
-// The File Manager's resident facade. It owns visibility, the window request
-// queue and the presentation preferences. The content component can compile
-// in the background while the controller owns the lifetime of the window.
+// The File Manager's resident facade. It owns the open-window list, the
+// per-window request queue and the presentation preferences. Each window
+// is an ordinary AppWindowLoader surface with its own controller and
+// content instance; they share the one native backend process, whose
+// requests are owner-tagged so closing one window never disturbs another.
 Singleton {
   id: root
 
@@ -17,14 +19,31 @@ Singleton {
   readonly property string stateSection: "fileManager"
   readonly property string sessionSection: "fileManagerSession"
 
-  property bool visible: false
+  // The facade is visible while at least one window lives. The window list
+  // is the authority every lifecycle verb reads; there is no second bool.
+  readonly property bool visible: root.windowIds.length > 0
+  property var windowIds: []
+  property int _windowSeq: 0
+  property string _activeWindowId: ""
   property bool _prefsTouched: false
-  property var _pending: null
+  property var _pendingByWindow: ({})
   property int requestSerial: 0
 
-  readonly property var controller: windowLoader.surface
-  readonly property Component windowComponent: windowLoader.contentComponent
+  // The first live window's controller, for status readers that only ever
+  // had one window to ask. Null while no window lives.
+  property var controller: null
+  // The one compiled content component every window shares, owned by
+  // the facade-side compiler loader so it outlives every window and a
+  // reopen never recompiles the file manager graph.
+  readonly property Component windowComponent: _compiler.contentComponent
+  property AppWindowLoader _compiler: AppWindowLoader {
+    contentSource: Qt.resolvedUrl("FileManagerWindow.qml")
+    surfaceComponent: Component { QtObject {} }
+    precompileAfterEntrance: true
+    Component.onCompleted: prepare()
+  }
   readonly property bool facadeReady: true
+  readonly property int windowCount: root.windowIds.length
   readonly property string currentPath: String(root.controller?.window?.currentPath ?? "")
   readonly property int selectedCount: Number(root.controller?.window?.selectedCount) || 0
 
@@ -61,6 +80,10 @@ Singleton {
     startupMode: "last",
     startupPath: "",
     restoreTabs: true,
+    // External launches (xdg-open, ShowFolders/ShowItems) open a new tab
+    // in the active window instead of a new window. Explicit New Window
+    // gestures (Ctrl+N) always open a window.
+    openNewTabInstead: false,
     thumbnailRemote: false,
     thumbnailRemoteMaxBytes: 8388608,
     thumbnailLocalMaxBytes: 26214400,
@@ -343,6 +366,7 @@ Singleton {
       startupMode: startupMode,
       startupPath: startupPath,
       restoreTabs: s.restoreTabs !== false,
+      openNewTabInstead: s.openNewTabInstead === true,
       thumbnailRemote: s.thumbnailRemote === true,
       // Zero is the explicit unlimited budget. Finite budgets are whole MiB
       // between 1 and 100; anything above the ceiling normalizes to unlimited
@@ -445,7 +469,7 @@ Singleton {
       || key === "showHidden" || key === "splitShowHidden" || key === "preview"
       || key === "thumbnailImages" || key === "thumbnailVideos" || key === "thumbnailAudio"
       || key === "thumbnailIcons" || key === "thumbnailList" || key === "thumbnailDetails"
-      || key === "thumbnailRemote" || key === "restoreTabs"
+      || key === "thumbnailRemote" || key === "restoreTabs" || key === "openNewTabInstead"
       || key === "sidebarOpen" || key === "sidebarPlaces" || key === "sidebarBookmarks"
       || key === "sidebarNetworks" || key === "sidebarDisks"
       || key === "hiddenLast" || key === "foldersFirst"
@@ -631,19 +655,126 @@ Singleton {
 
   // --------------------------------------------------------------- session
 
-  // The previous session's tabs, kept in their own state section so a large
-  // tab set never rewrites the preference section every time a folder
-  // changes. The window validates and adopts it; this facade only stores it.
+  // The previous session's windows, kept in their own state section so a
+  // large tab set never rewrites the preference section every time a folder
+  // changes. Each entry is {id, snapshot}; the snapshot shape is the
+  // window's own (tabs, split state, selection). The pre-multi-window
+  // single snapshot (top-level tabs) is still handed to the first window
+  // that asks, so an upgrade restores exactly what the old build saved.
   readonly property var session: ShellState.section(root.sessionSection)
+  property var _sessionTaken: ({})
+  property bool _legacySessionTaken: false
+
+  // Live snapshots updated synchronously on every save, so two windows
+  // persisting in the same turn cannot read-modify-write past each
+  // other through the state store binding. The section is the durable
+  // copy; once any window saves, this map is authoritative in-session.
+  property var _liveSessions: ({})
+
+  function _storedSessions() {
+    const liveIds = Object.keys(root._liveSessions)
+    if (liveIds.length > 0)
+      return liveIds.map(id => ({ id: id, snapshot: root._liveSessions[id] }))
+    const stored = root.session
+    if (!stored || typeof stored !== "object" || !root._isListLike(stored.windows))
+      return []
+    const out = []
+    for (let i = 0; i < Number(stored.windows.length); i++) {
+      const entry = stored.windows[i]
+      if (entry === null || typeof entry !== "object") continue
+      const id = String(entry.id ?? "")
+      const snapshot = entry.snapshot
+      if (id !== "" && snapshot !== null && typeof snapshot === "object")
+        out.push({ id: id, snapshot: snapshot })
+    }
+    return out
+  }
+
+  function _markSessionTaken(id) {
+    const next = Object.assign({}, root._sessionTaken)
+    next[String(id)] = true
+    root._sessionTaken = next
+  }
+
+  property bool _restoreClaimed: false
+
+  function takeSession(windowId) {
+    const key = String(windowId ?? "")
+    if (root._sessionTaken[key] === true) return null
+    const stored = root._storedSessions()
+    let hit = null
+    for (const entry of stored) {
+      if (entry.id === key) { hit = entry; break }
+    }
+    // No exact match (window ids are session-local sequence numbers,
+    // not identities): the first window to ask in this process claims
+    // the most recently stored snapshot. Later windows start fresh —
+    // a cold launch creates exactly one window, never one per entry.
+    if (hit === null && stored.length > 0 && !root._restoreClaimed)
+      hit = stored[stored.length - 1]
+    if (hit !== null) {
+      root._restoreClaimed = true
+      root._markSessionTaken(key)
+      root._markSessionTaken(hit.id)
+      return hit.snapshot
+    }
+    const legacy = root.session
+    if (!root._legacySessionTaken && legacy !== null && typeof legacy === "object"
+        && root._isListLike(legacy.tabs) && Number(legacy.tabs.length) > 0) {
+      root._legacySessionTaken = true
+      root._restoreClaimed = true
+      root._markSessionTaken(key)
+      return legacy
+    }
+    return null
+  }
+
+  // Persist only snapshots that belong to live windows of this process
+  // (or the just-saved last-closed window held in the live map).
+  // Entries left in the section by earlier shell processes are pruned
+  // on the first write instead of accumulating across restarts.
+  function _writeStoredSessions(excludeId) {
+    const excluded = String(excludeId ?? "")
+    const windows = root._storedSessions().filter(entry =>
+      entry.id !== excluded
+      && (root.windowIds.indexOf(entry.id) !== -1
+        || root._liveSessions[entry.id] !== undefined))
+    return ShellState.setSection(root.sessionSection, { windows: windows })
+  }
+
+  function saveWindowSession(windowId, snapshot) {
+    if (!snapshot || typeof snapshot !== "object") return false
+    const id = String(windowId ?? "")
+    const live = Object.assign({}, root._liveSessions)
+    live[id] = snapshot
+    root._liveSessions = live
+    return root._writeStoredSessions("")
+  }
+
+  // Remove one window's stored snapshot. Used when a window closes while
+  // others stay open: the closed window must not resurrect on the next
+  // cold open, while the survivors' snapshots stay authoritative.
+  function _dropWindowSession(windowId) {
+    const id = String(windowId ?? "")
+    const live = Object.assign({}, root._liveSessions)
+    delete live[id]
+    root._liveSessions = live
+    root._writeStoredSessions(id)
+  }
 
   function saveSession(snapshot) {
-    if (!snapshot || typeof snapshot !== "object") return false
-    return ShellState.setSection(root.sessionSection, snapshot)
+    // Legacy single-window spelling, kept for callers outside the window
+    // list. Writes under the active window's id so takeSession finds it.
+    return root.saveWindowSession(root._activeWindowId, snapshot)
   }
 
   function clearSession() {
+    root._sessionTaken = ({})
+    root._liveSessions = ({})
+    root._restoreClaimed = false
+    root._legacySessionTaken = false
     return ShellState.setSection(root.sessionSection, {
-      tabs: [], splitTabs: [], activeTabId: "", activeSplitTabId: "",
+      windows: [], tabs: [], splitTabs: [], activeTabId: "", activeSplitTabId: "",
       splitDir: ""
     })
   }
@@ -651,68 +782,208 @@ Singleton {
   // ------------------------------------------------------------- lifecycle
 
   function show() {
-    if (root.visible) return true
-    // Map the loading surface before starting the child. The backend spawn is
-    // small, but it must never be a reason the first frame waits: the window
-    // shows its loading chrome while the backend and the listing catch up.
-    root.visible = true
-    FileManagerBackend.startSession()
-    // Start the print read while the window is still building its content.
-    // It runs on the backend's independent Print lane and is never awaited;
-    // the first row menu then has a snapshot instead of growing one live.
-    FileManagerBackend.refreshPrintStatus(true)
-    root._prefetchPlaces()
+    if (root.visible) {
+      root._focusActive()
+      return true
+    }
+    // A cold open creates exactly one window; it restores the most
+    // recent stored snapshot through takeSession, and stale entries
+    // from earlier shell processes are pruned on its first save.
+    // Recreating every stored entry here turned one invocation into
+    // a flood of windows after accumulated restarts.
+    root._createWindow(null)
     return root.visible
+  }
+
+  // Create one window surface. The pending request is registered before
+  // the model changes, so the new window's first adoptRequest finds it.
+  // The first window starts the shared backend session; the last close
+  // ends it. The backend spawn is small, but it must never be a reason
+  // the first frame waits: the window shows its loading chrome while the
+  // backend and the listing catch up.
+  function _createWindow(request, preferredId) {
+    const id = preferredId !== undefined && preferredId !== null && String(preferredId) !== ""
+      ? String(preferredId) : "win-" + (++root._windowSeq)
+    if (root.windowIds.indexOf(id) !== -1) return id
+    if (request !== null && request !== undefined) {
+      const pending = Object.assign({}, root._pendingByWindow)
+      pending[id] = request
+      root._pendingByWindow = pending
+      root.requestSerial += 1
+    }
+    const wasEmpty = root.windowIds.length === 0
+    root.windowIds = root.windowIds.concat([id])
+    root._activeWindowId = id
+    const loader = root._loaderComponent.createObject(root, { windowId: id })
+    if (loader === null) {
+      root.windowFailed("Could not create the window", id)
+      return id
+    }
+    const loaders = Object.assign({}, root._loaders)
+    loaders[id] = loader
+    root._loaders = loaders
+    Log.info("fileManager", "window created", id, "total", root.windowIds.length)
+    if (wasEmpty) {
+      FileManagerBackend.startSession()
+      // Start the print read while the window is still building its
+      // content. It runs on the backend's independent Print lane and is
+      // never awaited; the first row menu then has a snapshot instead of
+      // growing one live.
+      FileManagerBackend.refreshPrintStatus(true)
+      root._prefetchPlaces()
+    }
+    return id
+  }
+
+  // Loader delegates are QtObjects, so Repeater.itemAt cannot see them;
+  // each delegate registers its surface here instead.
+  property var _controllers: ({})
+
+  function _registerController(id, surface) {
+    const key = String(id ?? "")
+    const next = Object.assign({}, root._controllers)
+    if (surface !== null && surface !== undefined) next[key] = surface
+    else delete next[key]
+    root._controllers = next
+    root._syncController()
+  }
+
+  function _controllerFor(id) {
+    return root._controllers[String(id ?? "")] ?? null
+  }
+
+  function _windowFor(id) {
+    return root._controllerFor(id)?.window ?? null
+  }
+
+  function _focusActive() {
+    const target = root._controllerFor(root._activeWindowId) ?? root.controller
+    if (target) target.focusWindow()
+  }
+
+  function _noteActiveWindow(id) {
+    const key = String(id ?? "")
+    if (key !== "" && root.windowIds.indexOf(key) !== -1 && root._activeWindowId !== key)
+      root._activeWindowId = key
+  }
+
+  function _syncController() {
+    let found = null
+    for (const id of root.windowIds) {
+      const surface = root._controllers[String(id)]
+      if (surface !== null && surface !== undefined) { found = surface; break }
+    }
+    if (root.controller !== found) root.controller = found
   }
 
   function hide() {
     return root.close()
   }
 
-  function present() {
-    if (root.visible) {
-      root.controller?.focusWindow()
-      return true
+  // The authoritative launch action behind every external invocation
+  // (keybind app.open, launcher openPath, vb-shell app open): exactly
+  // one more window, or one more tab in the active window under the
+  // tabs-instead preference. The legacy present() focused-or-created,
+  // which made repeated invocations alternate instead of accumulate.
+  // Explicit New Window gestures bypass this via newWindow(path, true).
+  function launch() {
+    Log.info("fileManager", "launch, total", root.windowIds.length,
+      "tabsInstead", root._tabsInsteadOfWindows)
+    if (root._tabsInsteadOfWindows && root.visible) {
+      const win = root._activeWindow()
+      if (win !== null && win !== undefined) {
+        win._newTab(win.trashOpen ? "trash:" : win.dir, true)
+        root._focusActive()
+        return true
+      }
     }
-    return root.show()
-  }
-
-  function close() {
-    if (!root.visible) return true
-    if (FileManagerBackend.busy) {
-      root.controller?.window?._showClosePrompt()
-      return false
-    }
-    return root._finishClose()
-  }
-
-  function _finishClose() {
-    if (!root.visible || FileManagerBackend.busy) return false
-    // The window is released with the surface, so the session is captured
-    // while its live tab state still exists.
-    root.controller?.window?.persistSession?.()
-    root.visible = false
-    root._pending = null
-    FileManagerBackend.endSession()
+    // A cold launch keeps session restoration; a warm launch always
+    // adds exactly one window, even while others are still attaching.
+    if (!root.visible) return root.show() === true
+    root._createWindow(null)
     return true
   }
 
-  function stopAndClose() {
-    if (!root.visible || !FileManagerBackend.canCancel) return
-    FileManagerBackend.closingAfterOperations = true
-    FileManagerBackend.cancelOperations()
+  function present() {
+    return root.launch()
   }
 
-  function _finishConfirmedClose() {
-    if (FileManagerBackend.closingAfterOperations) root._finishClose()
+  // Host-level close: every window that can close does; a busy window
+  // prompts in place and stays. Returns true when nothing remains open.
+  function close() {
+    if (!root.visible) return true
+    Log.info("fileManager", "close-all requested, total", root.windowIds.length)
+    let pending = false
+    for (const id of root.windowIds.slice())
+      if (!root.requestCloseWindow(id, "close-all")) pending = true
+    return !pending
+  }
+
+  // One window's close, guarded by that window's own operations only.
+  function requestCloseWindow(id, reason) {
+    const key = String(id ?? "")
+    if (root.windowIds.indexOf(key) === -1) return true
+    if (FileManagerBackend.busyFor(key)) {
+      root._windowFor(key)?._showClosePrompt()
+      return false
+    }
+    return root._finishCloseWindow(key, String(reason ?? "close-request"))
+  }
+
+  function _finishCloseWindow(id, reason) {
+    const key = String(id ?? "")
+    if (root.windowIds.indexOf(key) === -1) return true
+    if (FileManagerBackend.busyFor(key)) return false
+    // The window is released with the surface, so its session is captured
+    // while its live tab state still exists. When other windows survive,
+    // this window's snapshot leaves the stored set with it; when it was
+    // the last window, the snapshot stays so a reopen restores the tabs.
+    root._windowFor(key)?.persistSession?.()
+    const wasLast = root.windowIds.length === 1
+    if (!wasLast) root._dropWindowSession(key)
+    const pending = Object.assign({}, root._pendingByWindow)
+    delete pending[key]
+    root._pendingByWindow = pending
+    root.windowIds = root.windowIds.filter(wid => wid !== key)
+    const loaders = Object.assign({}, root._loaders)
+    const loader = loaders[key]
+    delete loaders[key]
+    root._loaders = loaders
+    // Hide synchronously: destroy() is deferred, and a closing window
+    // must leave the screen in the same turn the close was accepted.
+    const surface = root._controllers[key]
+    if (surface !== null && surface !== undefined) surface.presented = false
+    if (loader !== null && loader !== undefined) loader.destroy()
+    if (root._activeWindowId === key)
+      root._activeWindowId = root.windowIds.length > 0
+        ? root.windowIds[root.windowIds.length - 1] : ""
+    if (root.windowIds.length === 0)
+      FileManagerBackend.endSession()
+    Log.info("fileManager", "window finished", key, String(reason ?? "close"),
+      "total", root.windowIds.length)
+    return root.windowIds.indexOf(key) === -1
+  }
+
+  function stopAndClose(windowId) {
+    const key = String(windowId ?? root._activeWindowId)
+    if (root.windowIds.indexOf(key) === -1 || !FileManagerBackend.canCancelFor(key)) return
+    FileManagerBackend.beginCloseAfterOperations(key)
+    FileManagerBackend.cancelOperationsFor(key)
+  }
+
+  function _settleClosingWindows() {
+    for (const id of FileManagerBackend.closingWindowIds()) {
+      if (!FileManagerBackend.busyFor(id)) {
+        FileManagerBackend.endCloseAfterOperations(id)
+        root._finishCloseWindow(id, "stop-and-close")
+      }
+    }
   }
 
   property Connections _backendLifecycle: Connections {
     target: FileManagerBackend
-    function onBusyChanged() {
-      if (!FileManagerBackend.busy && FileManagerBackend.closingAfterOperations)
-        Qt.callLater(root._finishConfirmedClose)
-    }
+    function onBusyChanged() { root._settleClosingWindows() }
+    function onOperationCountChanged() { root._settleClosingWindows() }
   }
 
   function _isRemoteLocation(value) {
@@ -721,41 +992,159 @@ Singleton {
     return !/^(file|admin):\/\//i.test(text)
   }
 
-  // An empty path means "just open". A concrete path is validated here, but
-  // whether it names a file or a folder is decided by the backend when the
-  // window adopts it: one stat answer covers both cases without guessing.
-  function openPath(raw) {
+  function _cleanOpenTarget(raw) {
     const asked = raw === undefined || raw === null ? "" : String(raw).trim()
-    let clean = ""
     if (asked === "trash:") {
       // A pseudo-location, not a filesystem path: the window knows how to
       // resolve it and never hands it to the native backend as a folder.
-      clean = "trash:"
-    } else if (asked !== "") {
-      if (root._isRemoteLocation(asked)) {
-        clean = asked
-      } else {
-        clean = FileUri.localAbsolutePath(asked)
-        if (clean === "") return { error: "invalid-argument" }
-      }
+      return "trash:"
     }
-    root._pending = { path: clean }
+    if (asked === "") return ""
+    if (root._isRemoteLocation(asked)) return asked
+    const local = FileUri.localAbsolutePath(asked)
+    return local === "" ? null : local
+  }
+
+  readonly property bool _tabsInsteadOfWindows: root.prefs.openNewTabInstead === true
+
+  function _activeWindow() {
+    return root._windowFor(root._activeWindowId) ?? root.controller?.window ?? null
+  }
+
+  // The tabs-instead-of-windows route for an external launch: a new tab
+  // in the active window. The tab starts at the parent guess and the
+  // window's own stat then decides folder vs file, exactly as a window
+  // adoption would. Returns false when no window can take the tab.
+  function _openTabInstead(clean, selectPaths) {
+    if (!root._tabsInsteadOfWindows || !root.visible) return false
+    const win = root._activeWindow()
+    if (win === null || win === undefined) return false
+    const parent = clean === "trash:" ? "trash:"
+      : root._isRemoteLocation(clean) ? root._parentUri(clean)
+      : root._parentPathOf(clean)
+    win._newTab(parent, true)
+    if (Array.isArray(selectPaths) && selectPaths.length > 0)
+      win._pendingSelectPaths = selectPaths.slice()
+    else if (parent !== clean)
+      win._openPath(clean)
+    return true
+  }
+
+  // An empty path means "just open". A concrete path is validated here, but
+  // whether it names a file or a folder is decided by the backend when the
+  // window adopts it: one stat answer covers both cases without guessing.
+  // With windows already open the active one adopts the path (or takes a
+  // new tab under the tabs-instead preference); with none, a fresh
+  // window carries it as its first request.
+  function openPath(raw) {
+    const clean = root._cleanOpenTarget(raw)
+    if (clean === null) return { error: "invalid-argument" }
+    if (clean !== "" && root._openTabInstead(clean, null))
+      return { state: "accepted", path: clean }
+    if (!root.visible) {
+      root._createWindow({ path: clean })
+      return { state: "accepted", path: clean }
+    }
+    const target = root.windowIds.indexOf(root._activeWindowId) !== -1
+      ? root._activeWindowId : root.windowIds[0]
+    const pending = Object.assign({}, root._pendingByWindow)
+    pending[target] = { path: clean }
+    root._pendingByWindow = pending
     root.requestSerial += 1
-    if (!root.show()) return { error: "unavailable" }
-    root.controller?.adoptRequest()
+    root._controllerFor(target)?.adoptRequest()
     return { state: "accepted", path: clean }
   }
 
-  function takeRequest() {
-    if (!root.visible) return null
-    const request = root._pending
-    root._pending = null
+  // Always a fresh, independent window. Used by the New Window action,
+  // multi-path external invocations and ShowFolders.
+  function openPathInNewWindow(raw) {
+    const clean = root._cleanOpenTarget(raw)
+    if (clean === null) return { error: "invalid-argument" }
+    if (clean !== "" && root._openTabInstead(clean, null))
+      return { state: "accepted", path: clean }
+    root._createWindow({ path: clean })
+    return { state: "accepted", path: clean }
+  }
+
+  // `forceWindow` marks a deliberate in-app gesture (Ctrl+N, the toolbar
+  // button): those always open a window, while external callers follow
+  // the tabs-instead preference.
+  function newWindow(raw, forceWindow) {
+    if (raw === undefined || raw === null || String(raw).trim() === "") {
+      if (forceWindow !== true && root._tabsInsteadOfWindows && root.visible) {
+        const win = root._activeWindow()
+        if (win !== null && win !== undefined) {
+          win._newTab(win.trashOpen ? "trash:" : win.dir, true)
+          return true
+        }
+      }
+      root._createWindow(null)
+      return true
+    }
+    const clean = root._cleanOpenTarget(raw)
+    if (clean === null) return { error: "invalid-argument" }
+    if (forceWindow !== true && root._openTabInstead(clean, null))
+      return { state: "accepted", path: clean }
+    root._createWindow({ path: clean })
+    return { state: "accepted", path: clean }
+  }
+
+  // org.freedesktop.FileManager1 ShowItems: group the items by parent
+  // folder and open each parent in its own window with its items
+  // selected. A single item is the conventional "Show in Folder" case.
+  function showItems(paths) {
+    const list = Array.isArray(paths) ? paths : [paths]
+    const byParent = new Map()
+    for (const value of list) {
+      const clean = root._cleanOpenTarget(value)
+      if (clean === null || clean === "" || clean === "trash:") continue
+      const parent = root._isRemoteLocation(clean)
+        ? root._parentUri(clean) : root._parentPathOf(clean)
+      if (parent === "") continue
+      if (!byParent.has(parent)) byParent.set(parent, [])
+      byParent.get(parent).push(clean)
+    }
+    if (byParent.size === 0) return { error: "invalid-argument" }
+    for (const [parent, items] of byParent) {
+      if (!root._openTabInstead(parent, items))
+        root._createWindow({ path: parent, selectPaths: items })
+    }
+    return { state: "accepted", count: byParent.size }
+  }
+
+  function _parentPathOf(path) {
+    const text = String(path ?? "")
+    const slash = text.lastIndexOf("/")
+    return slash > 0 ? text.slice(0, slash) : "/"
+  }
+
+  function _parentUri(uri) {
+    const text = String(uri ?? "")
+    const trimmed = text.replace(/\/+$/, "")
+    const slash = trimmed.lastIndexOf("/")
+    const schemeEnd = trimmed.indexOf("://")
+    if (slash <= schemeEnd + 2) return trimmed.slice(0, schemeEnd + 3)
+    return trimmed.slice(0, slash)
+  }
+
+  function takeRequestFor(windowId) {
+    const key = String(windowId ?? "")
+    const request = root._pendingByWindow[key] ?? null
+    if (request === null) return null
+    const pending = Object.assign({}, root._pendingByWindow)
+    delete pending[key]
+    root._pendingByWindow = pending
     return request
+  }
+
+  function takeRequest() {
+    return root.takeRequestFor(root._activeWindowId)
   }
 
   function status() {
     return JSON.stringify({
       visible: root.visible,
+      windows: root.windowIds.length,
       path: root.currentPath,
       trash: root.controller?.window?.trashOpen === true,
       selected: root.selectedCount,
@@ -771,20 +1160,54 @@ Singleton {
     })
   }
 
-  function windowFailed(message) {
+  function windowFailed(message, windowId) {
     Log.warn("fileManager", message)
+    // One window's load failure closes only that window; the host-level
+    // hide remains for failures with no attributable window.
+    const id = String(windowId ?? "")
+    if (id !== "" && root.windowIds.indexOf(id) !== -1 && root.windowIds.length > 1) {
+      root._finishCloseWindow(id, "load-failure")
+      return
+    }
     root.hide()
   }
 
-  property AppWindowLoader _windowLoader: AppWindowLoader {
-    id: windowLoader
+  // One loader per open window, created imperatively: the facade is a
+  // singleton (not an Item), and Repeater delegates that are plain
+  // objects do not reliably finish incubation under a non-visual
+  // parent. Every loader compiles the same content source; Qt's
+  // component cache keeps that to one compilation in practice, and
+  // each surface still owns an independent content tree.
+  property var _loaders: ({})
+  property Component _loaderComponent: Component {
+    AppWindowLoader {
+      id: loader
 
-    presented: root.visible
-    contentSource: Qt.resolvedUrl("FileManagerWindow.qml")
-    surfaceComponent: FileManagerController {
-      app: root
-      contentComponent: windowLoader.contentComponent
+      required property string windowId
+
+      presented: true
+      contentSource: Qt.resolvedUrl("FileManagerWindow.qml")
+      sharedContent: root._compiler.contentComponent
+      surfaceComponent: FileManagerController {
+        app: root
+        windowId: loader.windowId
+        contentComponent: loader.contentComponent
+      }
+      onSurfaceChanged: root._registerController(loader.windowId, loader.surface)
+      onLoadFailed: (message) => root.windowFailed(message, loader.windowId)
+      Component.onDestruction: root._registerController(loader.windowId, null)
     }
-    onLoadFailed: (message) => root.windowFailed(message)
+  }
+
+  // org.freedesktop.FileManager1 is served natively by vb-file-manager
+  // --filemanager1 (D-Bus activated, no resident helper here); its
+  // ShowFolders/ShowItems calls arrive through the vb-shell verbs above.
+
+  // Per-output click-through surfaces carrying the external drag preview
+  // card once a native drag leaves the originating window. The host is
+  // drag-scoped: layer surfaces exist only while a native drag runs.
+  property Loader _dragPreviewHost: Loader {
+    active: FileDragPreview.active
+    source: Qt.resolvedUrl("FileManagerDragPreview.qml")
   }
 }

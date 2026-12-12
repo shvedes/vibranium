@@ -310,7 +310,7 @@ else
   qp_assert "executable programs and scripts get green icons" executableGreen true
   qp_assert "shebang scripts use the code glyph" scriptKind true
   qp_assert "symlink icons keep the neutral colour" symlinkNeutral true
-  qp_assert "read-only entries disable write actions but keep Open" readOnlyMenu true
+  qp_assert "a read-only entry in a writable folder keeps parent-gated actions" readOnlyMenu true
   qp_assert "a finished copy selects its target" transferSelected true
   qp_assert "a finished copy deselects the old selection" transferDeselects true
   qp_assert "device nodes are classified by the backend" deviceKind true

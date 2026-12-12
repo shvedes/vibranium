@@ -218,14 +218,14 @@ qp_assert "root tab titles use their own state" rootTabTitleUsesOwnState true
 qp_assert "split tabs track their own root state" splitRootState true
 qp_assert "split root crumbs use their own base" splitRootCrumbs true
 qp_assert "the preview stays at the body top" previewNotPushed true
-qp_assert "audio metadata uses the requested rows" mediaAudioLabels "Artist,Track name,Album,Year,Duration,Description,Audio"
-qp_assert "audio metadata carries its values" mediaAudioValues "Artist Name|Track Name|Album Name|2019|4:05|Liner notes|AAC • 2 channels • 48 kHz"
+qp_assert "audio metadata uses the requested rows" mediaAudioLabels "Artist,Track name,Album,Year,Description,Duration,Audio"
+qp_assert "audio metadata carries its values" mediaAudioValues "Artist Name|Track Name|Album Name|2019|Liner notes|4:05|AAC • 2 channels • 48 kHz • 320 kbps"
 qp_assert "media durations use clock notation" mediaDurationDetail true
 qp_assert "audio codec and channel facts reach the preview" mediaAudioDetail true
 qp_assert "audio never shows artwork resolution or bitrate" mediaAudioNoResolution true
-qp_assert "video metadata uses the requested rows" mediaVideoLabels "Duration,Bitrate,Container type,Stream bandwidth,Title,Description"
+qp_assert "video metadata uses the requested rows" mediaVideoLabels "Title,Description,Duration,Codec,Resolution,Bitrate,Container type,Stream bandwidth"
 qp_assert "video carries container and stream bandwidth" mediaVideoDetail true
-qp_assert "video never shows resolution or frame rate" mediaVideoNoResolution true
+qp_assert "video shows codec and resolution" mediaVideoResolution true
 qp_assert "still images show format and resolution" mediaImageRows "Format,Resolution"
 qp_assert "the preview never shows text contents" previewNeverShowsText true
 qp_assert "numpad Home is a separate shortcut" numpadHomeShortcut true

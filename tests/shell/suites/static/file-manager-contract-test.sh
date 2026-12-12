@@ -24,6 +24,7 @@ APP="$FM/FileManagerApp.qml"
 WINDOW="$FM/FileManagerWindow.qml"
 MENU="$SHELL_DIR/common/ui/ContextMenu.qml"
 BACKEND_QML="$FM/FileManagerBackend.qml"
+SHARED_THUMB="$SHELL_DIR/common/file/FileThumbnail.qml"
 NATIVE_BACKEND_QML="$SHELL_DIR/common/process/NativeBackend.qml"
 APP_WINDOW="$SHELL_DIR/common/window/AppWindow.qml"
 APP_WINDOW_LOADER="$SHELL_DIR/common/window/AppWindowLoader.qml"
@@ -71,21 +72,28 @@ t_file_contains "status is a facade verb" "function status()" "$APP"
 t_file_contains "close is a facade verb" "function hide()" "$APP"
 t_file_contains "paths go through the shared file URI rule" "FileUri.localAbsolutePath" "$APP"
 t_file_contains "trash: is accepted as a pseudo-location" 'asked === "trash:"' "$APP"
-t_file_contains "the facade uses the shared window loader" 'property AppWindowLoader _windowLoader' "$APP"
-t_file_contains "showing the app maps its window before starting the backend" \
-  $'root.visible = true\n    FileManagerBackend.startSession()' "$APP"
+t_file_contains "the facade uses the shared window loader per window" 'AppWindowLoader {' "$APP"
+t_file_contains "the first window starts the backend session" \
+  'if (wasEmpty) {' "$APP"
+t_file_contains "the facade owns the open-window list" 'property var windowIds: []' "$APP"
+t_file_contains "visibility derives from the window list" \
+  'readonly property bool visible: root.windowIds.length > 0' "$APP"
+t_file_contains "newWindow is a facade verb" "function newWindow(" "$APP"
+t_file_contains "showItems is a facade verb" "function showItems(" "$APP"
 t_file_contains "the content compiles after the shell entrance" 'DesktopLayoutState.bootEntrancePlayed' "$APP_WINDOW_LOADER"
 t_file_contains "preparation compiles the content off-thread" 'Component.Asynchronous, root)' "$APP_WINDOW_LOADER"
 
 t_section "the AppHost row and IPC closures"
 t_file_contains "the host imports the module" "import qs.features.apps.fileManager" "$APP_HOST"
-t_file_contains "the host tracks facade readiness" "fileManagerFacadeReady: FileManagerApp.facadeReady" "$APP_HOST"
+t_file_contains "the host materializes the facade lazily on dispatch" 'case "fileManager": void FileManagerApp.facadeReady; break' "$APP_HOST"
 t_file_contains "the app table has a fileManager row" 'id: "fileManager"' "$APP_HOST"
-t_file_contains "the row offers open and status" 'verbs: ["openPath", "status"]' "$APP_HOST"
+t_file_contains "the row offers open, newWindow, showItems and status" 'verbs: ["openPath", "newWindow", "showItems", "status"]' "$APP_HOST"
+t_file_contains "newWindow has a dispatch closure" '"app.call.fileManager.newWindow"' "$APP_HOST"
+t_file_contains "showItems has a dispatch closure" '"app.call.fileManager.showItems"' "$APP_HOST"
 t_file_contains "openPath has a dispatch closure" 'function _openFileManagerPath(' "$APP_HOST"
 t_file_contains "the route is registered" '"app.call.fileManager.openPath"' "$APP_HOST"
 t_file_contains "status has a dispatch closure" '"app.call.fileManager.status"' "$APP_HOST"
-t_file_contains "the help table documents openPath" 'usage: "openPath [<PATH>]"' "$APP_HOST"
+t_file_contains "the help table documents openPath" 'usage: "openPath [<PATH>...]"' "$APP_HOST"
 t_file_contains "the help table documents trash:" 'openPath trash:' "$APP_HOST"
 
 t_section "the command catalog and desktop integration"
@@ -99,6 +107,13 @@ t_eq "it requires the private shell launcher" "vb-shell" "$(desktop_field TryExe
 t_eq "it is a file manager" "System;FileManager;" "$(desktop_field Categories)"
 t_eq "it claims directories" "inode/directory;" "$(desktop_field MimeType)"
 t_file_contains "a fresh install defaults directories to it" '[inode/directory]=file-manager.desktop' "$FIRST_RUN"
+FM1_MIGRATION="$VIBRANIUM_DIR/migrations/1797400000.sh"
+t_file_contains "the desktop migration installs the FileManager1 service" 'org.freedesktop.FileManager1.service' "$FM1_MIGRATION"
+t_file_contains "the desktop migration refreshes the MIME cache" 'update-desktop-database "$apps_dir"' "$FM1_MIGRATION"
+t_file_contains "the migration only repairs a dangling directory default" 'desktop_exists "$current"' "$FM1_MIGRATION"
+t_file_contains "the backend serves FileManager1 natively" 'runFileManager1Service' "$FM_BACKEND/src/filemanager1service.cpp"
+t_file_contains "the main binary dispatches the service mode" '"--filemanager1"' "$FM_BACKEND/src/main.cpp"
+t_not_contains "no Python FileManager1 publisher remains" 'fm1-publisher' "$(grep -rl fm1-publisher shell/features/apps/fileManager 2>/dev/null | paste -sd' ' -)"
 t_file_contains "Super+E opens the file manager through the shell shortcut table" \
   'Hypr.Helpers.BindShell(mainMod .. " + E", "fileManager.open"' "$BINDS"
 t_true "the build helper is executable" "$([ -x "$BUILD" ] && echo true || echo false)"
@@ -239,11 +254,11 @@ t_contains "the summary separates required from optional failures" 'requiredFail
 t_file_contains "the local thumbnail budget has a 250 MiB ceiling" \
   "250 * 1024 * 1024" "$APP"
 t_file_contains "local thumbnails send their own budget" "localMaxBytes: root.localMaxBytes" \
-  "$FM/FileManagerThumbnail.qml"
+  "$SHARED_THUMB"
 t_file_contains "a runtime local limit change rebinds the request" \
   "FileManagerApp.localThumbnailBudget()" "$FM/FileManagerThumbnail.qml"
 t_file_contains "the local budget is part of the thumbnail identity" \
-  "root.localMaxBytes]" "$FM/FileManagerThumbnail.qml"
+  "root.localMaxBytes]" "$SHARED_THUMB"
 t_contains "the backend enforces a local thumbnail budget" \
   'QStringLiteral("localMaxBytes")' "$(<"$FM_BACKEND/src/thumbnails.cpp")"
 t_contains "the local budget is checked before the cache and decoder" \
@@ -365,9 +380,27 @@ t_contains "pasting into the same folder still checks conflicts" 'if (!exists(ta
 t_contains "same-path Keep Both gets a numbered target" 'target = uniqueTarget(destination, requestedName)' "$FS_SRC"
 t_file_contains "empty trash summary names unremoved items" 'could not be deleted' "$WINDOW"
 t_file_contains "closing during work asks before stopping" 'kind: "closeBusy"' "$WINDOW"
-t_file_contains "the close prompt can stop and close" 'FileManagerBackend.closingAfterOperations = true' "$APP"
+t_file_contains "the close prompt can stop and close its own window" 'FileManagerBackend.beginCloseAfterOperations(key)' "$APP"
 t_file_contains "the native surface forwards close requests" 'root.closeRequested()' "$APP_WINDOW"
-t_file_contains "the window uses the app close guard" 'onCloseRequested: root.app.close()' "$CONTROLLER"
+t_file_contains "the window uses the app close guard" 'onCloseRequested: root.app.requestCloseWindow(root.windowId, "wm-close")' "$CONTROLLER"
+t_file_contains "the row menu parent block is one shared helper" 'function _paneEntryWriteBlock(' "$WINDOW"
+t_file_contains "rename refuses on the parent capability" 'const block = root._paneEntryWriteBlock(false)' "$WINDOW"
+t_contains "the backend exposes operation capabilities" 'command == QLatin1String("capabilities")' "$FS_SRC"
+t_contains "remote listings derive writability instead of assuming it" \
+  'writeAccessFor(uri, rootInfo.get(), space.get())' "$REMOTE_SRC"
+t_not_contains "remote listings no longer hardcode writable" \
+  'const bool writable = true;' "$REMOTE_SRC"
+t_contains "remote writability reads the filesystem readonly flag" \
+  'G_FILE_ATTRIBUTE_FILESYSTEM_READONLY' "$REMOTE_SRC"
+t_contains "the watcher keeps named per-window slots" 'QHash<QString, Slot> _slots' "$FS_SRC"
+t_file_contains "the tabs-instead preference exists" 'openNewTabInstead: false' "$APP"
+t_file_contains "the facade routes external opens to tabs on request" 'function _openTabInstead(' "$APP"
+t_file_contains "present is the authoritative launch action" 'function launch()' "$APP"
+t_file_contains "the host toggle launches for the file manager row" 'toggleLaunches: true' "$APP_HOST"
+t_file_contains "explicit New Window passes force" 'function newWindow(raw, forceWindow)' "$APP"
+t_file_contains "the mounted Open in group is shared" 'function _mountedOpenInEntry(' "$WINDOW"
+t_file_contains "the external drag preview ends with the native drag" \
+  'FileDragPreview.end(root._windowKey)' "$WINDOW"
 t_file_contains "read-only folders guard creation" 'if (!root.canCreateHere)' "$WINDOW"
 t_file_contains "only a finished listing enables directory writes" 'root.dirWritable = listing.writable === true' "$WINDOW"
 t_file_contains "create menu rows are disabled when unwritable" 'enabled: root.canCreateHere' "$WINDOW"
@@ -428,20 +461,20 @@ t_file_contains "the root banner warns and offers an exit" 'Root mode is active.
 t_section "media probes and preview"
 t_contains "media probes use their own lane" "Metadata" "$DISPATCH_HDR"
 t_contains "media facts include the serialized duration" 'result += ",\"durationMs\":' "$FS_SRC"
-t_contains "media facts carry the audio tag fields" "facts->artist = field" "$(<"$FM_BACKEND/src/mediainfo.cpp")"
-t_contains "media facts extract a year from date tags" "yearField(" "$(<"$FM_BACKEND/src/mediainfo.cpp")"
-t_contains "media facts classify audio separately from cover art" 'facts->kind = QStringLiteral("audio")' "$(<"$FM_BACKEND/src/mediainfo.cpp")"
+t_contains "media facts carry the audio tag fields" "facts->artist = field" "$(<"$VIBRANIUM_DIR/native/lib/mediainfo/src/mediainfo.cpp")"
+t_contains "media facts extract a year from date tags" "yearField(" "$(<"$VIBRANIUM_DIR/native/lib/mediainfo/src/mediainfo.cpp")"
+t_contains "media facts classify audio separately from cover art" 'facts->kind = QStringLiteral("audio")' "$(<"$VIBRANIUM_DIR/native/lib/mediainfo/src/mediainfo.cpp")"
 t_contains "video stream bandwidth is carried separately" "streamBitRate" "$FS_SRC"
-t_contains "video container format stays separate from codec fallback" "facts->container = field" "$(<"$FM_BACKEND/src/mediainfo.cpp")"
-t_contains "MediaInfo never opens non-regular files" "QFileInfo(path).isFile()" "$(<"$FM_BACKEND/src/mediainfo.cpp")"
+t_contains "video container format stays separate from codec fallback" "facts->container = field" "$(<"$VIBRANIUM_DIR/native/lib/mediainfo/src/mediainfo.cpp")"
+t_contains "MediaInfo never opens non-regular files" "QFileInfo(path).isFile()" "$(<"$VIBRANIUM_DIR/native/lib/mediainfo/src/mediainfo.cpp")"
 t_file_contains "the preview asks the backend for media facts" 'root._request("mediaInfo"' "$WINDOW"
-t_file_contains "preview audio is always muted" "muted: true" "$FM/FileManagerPreviewVideo.qml"
-t_file_contains "preview audio is held at zero volume" "volume: 0" "$FM/FileManagerPreviewVideo.qml"
+t_file_contains "preview audio is always muted" "muted: true" "$SHELL_DIR/common/file/FilePreviewVideo.qml"
+t_file_contains "preview audio is held at zero volume" "volume: 0" "$SHELL_DIR/common/file/FilePreviewVideo.qml"
 t_file_not_contains "the preview has no text-file loader" "FileView" "$WINDOW"
 
 t_section "printing stays optional and outside the UI"
 t_file_contains "CUPS is an optional pkg-config dependency" \
-  "PKG_DEPS_OPTIONAL := gio-2.0" "$FM_BACKEND/Makefile"
+  "PKG_DEPS_OPTIONAL := Qt6DBus gio-2.0" "$FM_BACKEND/Makefile"
 t_file_contains "the base package set can build the print lane" \
   "cups" "$VIBRANIUM_DIR/install/vb-base.pkgs"
 t_file_contains "the binary links only the dynamic loader" "LDLIBS += -ldl" "$FM_BACKEND/Makefile"
@@ -600,7 +633,7 @@ t_contains "media constraints filter sources" \
 t_contains "the option row paints the current value" 'text: root.value !== "" ? root.value' "$PRINT_ROW"
 t_contains "the option row paints an inline detail" "text: root.detail" "$PRINT_ROW"
 t_contains "the option row turns its chevron when expanded" \
-  "root.expanded || root.opensUp ? 270 : 90" "$PRINT_ROW"
+  "root.expanded === root.opensUp ? 90 : 270" "$PRINT_ROW"
 t_file_contains "the print menu is built from local rows and the status cache" \
   'root._printMenuEntries(selected, "main")' "$WINDOW"
 t_file_contains "the split menu has its own print entry point" \

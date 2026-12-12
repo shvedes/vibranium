@@ -78,6 +78,9 @@ Item {
     FileManagerApp.setPref("view", "details")
     probe.fm = fmComp.createObject(probe, {})
     probe.fm.dir = "/tmp/rename-probe"
+    // The fixture's folder is writable; rename now reads the directory
+    // capability a real listing would have supplied.
+    probe.fm.dirWritable = true
     probe.fm.baseEntries = [{ name: "photo.png", path: "/tmp/rename-probe/photo.png",
       isDir: false, size: 10, modified: 1, hidden: false, kind: "image",
       typeLabel: "PNG" }]

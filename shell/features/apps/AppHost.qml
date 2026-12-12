@@ -23,13 +23,24 @@ Singleton {
 
   readonly property string tag: "app"
 
-  // Canvas has no boot unit, so the host is its one resident importer. Reading
-  // the facade's readiness materializes the singleton, which registers the id
-  // before any `app` verb can look it up.
-  readonly property bool canvasFacadeReady: CanvasApp.facadeReady
-  readonly property bool paintFacadeReady: PaintApp.facadeReady
-  readonly property bool textEditorFacadeReady: TextEditorApp.facadeReady
-  readonly property bool fileManagerFacadeReady: FileManagerApp.facadeReady
+  // Facades materialize lazily, on the first verb that targets them.
+  // Binding each facade's readiness here would construct all four
+  // singletons (and scan/compile their backend/controller graphs) when
+  // this host is first touched during boot replay: measured at 1.5s of
+  // synchronous GUI-thread work inside UnitGate.refresh("app"), which
+  // froze the animating bar/wallpaper mid-boot. _ensureFacade is the
+  // one touch point: dispatch materializes the facade it is about to
+  // call, which registers its id before the _registered check passes.
+  // Read-only discovery (_list, _status) never ensures, so describing
+  // the catalog demands no controller.
+  function _ensureFacade(id) {
+    switch (id) {
+    case "canvas": void CanvasApp.facadeReady; break
+    case "paint": void PaintApp.facadeReady; break
+    case "textEditor": void TextEditorApp.facadeReady; break
+    case "fileManager": void FileManagerApp.facadeReady; break
+    }
+  }
 
   // The host's claim about every app it can dispatch to. Ids are
   // case-sensitive. `verbs` is the public allowlist published by
@@ -82,8 +93,11 @@ Singleton {
       title: "File Manager",
       description: "native file browsing, copying, moving, searching and trash",
       helpSummary: "File Manager: native browsing, transfers, search and freedesktop trash",
-      verbs: ["openPath", "status"],
-      closeVerb: "close"
+      verbs: ["openPath", "newWindow", "showItems", "status"],
+      closeVerb: "close",
+      // Every invocation launches another window (or tab, under the
+      // facade preference); toggle must never close-all for this app.
+      toggleLaunches: true
     }
   ]
 
@@ -155,13 +169,26 @@ Singleton {
     },
     fileManager: {
       openPath: {
-        usage: "openPath [<PATH>]", description: "Open a folder or reveal a file in <PATH>",
+        usage: "openPath [<PATH>...]", description: "Open a folder or reveal a file in <PATH>",
         arguments: [{ name: "PATH", type: "ref", optional: true, summary:
-          "One absolute path, `file:` URL or `trash:`; omit it to reopen the last folder" }],
+          "One or more absolute paths, `file:` URLs or `trash:`; the first reuses the active window and each further path opens a new one; omit it to reopen the last folder" }],
         examples: ["vb-shell app call fileManager openPath /home/user/Documents",
           "vb-shell app call fileManager openPath /home/user/Pictures/photo.png",
           "vb-shell app call fileManager openPath trash:",
           "vb-shell app call fileManager openPath"]
+      },
+      newWindow: {
+        usage: "newWindow [<PATH>...]", description: "Open a new File Manager window",
+        arguments: [{ name: "PATH", type: "ref", optional: true, summary:
+          "Each absolute path or `file:` URL opens in its own new window; omit it for a window at the startup folder" }],
+        examples: ["vb-shell app call fileManager newWindow",
+          "vb-shell app call fileManager newWindow /home/user/Documents"]
+      },
+      showItems: {
+        usage: "showItems <PATH>...", description: "Reveal items in their parent folders",
+        arguments: [{ name: "PATH", type: "ref", summary:
+          "One or more absolute paths or `file:` URLs; each parent folder opens in a new window with its items selected" }],
+        examples: ["vb-shell app call fileManager showItems /home/user/Pictures/photo.png"]
       },
       status: { usage: "status", description: "File Manager status",
         arguments: [], examples: ["vb-shell app call fileManager status"] }
@@ -231,6 +258,8 @@ Singleton {
       "app.call.textEditor.new": function () { return root._newTextEditor() },
       "app.call.textEditor.status": function () { return root._appStatus("textEditor") },
       "app.call.fileManager.openPath": function (a) { return root._openFileManagerPath(a.PATH) },
+      "app.call.fileManager.newWindow": function (a) { return root._newFileManagerWindow(a.PATH) },
+      "app.call.fileManager.showItems": function (a) { return root._showFileManagerItems(a.PATH) },
       "app.call.fileManager.status": function () { return root._appStatus("fileManager") },
       "app.status": function () { return root._status() },
       "app.ping": function () { return root._pong() }
@@ -295,6 +324,7 @@ Singleton {
   // Success is silent; only a refusal is reported.
   function _open(id) {
     if (root._row(id) === null) return _error("not-found", "unknown app")
+    root._ensureFacade(id)
     if (!root._registered(id)) return _error("unavailable", "app facade not registered")
     const answer = root._call(id, "present")
     if (answer !== true) return _error("unavailable", "app refused to present")
@@ -335,16 +365,22 @@ Singleton {
   }
 
   // One id. Success is silent; read the app's own status for the resulting
-  // open state.
+  // open state. Apps whose row sets toggleLaunches launch on toggle
+  // instead of closing: every invocation adds a window (or tab, under
+  // the app's own preference), so repeated invocations accumulate
+  // rather than alternate.
   function _toggle(id) {
     if (root._row(id) === null) return _error("not-found", "unknown app")
+    root._ensureFacade(id)
     if (!root._registered(id)) return _error("unavailable", "app facade not registered")
     const open = root._visible(id)
     const row = root._row(id)
-    const answer = open ? root._call(id, row.closeVerb || "hide")
+    const launches = open && row.toggleLaunches === true
+    const closes = open && !launches
+    const answer = closes ? root._call(id, row.closeVerb || "hide")
       : root._call(id, "present")
     // A close verb can complete immediately or put up a document prompt.
-    const ok = open ? answer === undefined || typeof answer === "boolean" : answer === true
+    const ok = closes ? answer === undefined || typeof answer === "boolean" : answer === true
     if (!ok) return _error("unavailable", "app refused to toggle")
     return _ok()
   }
@@ -413,7 +449,8 @@ Singleton {
   }
 
   function _openCanvasPath(path) {
-    if (!root.canvasFacadeReady || !root._registered("canvas"))
+    root._ensureFacade("canvas")
+    if (!root._registered("canvas"))
       return _error("unavailable", "canvas facade not registered")
     if (path === undefined || path === null || String(path).trim() === "")
       return root._open("canvas")
@@ -427,7 +464,8 @@ Singleton {
   }
 
   function _newCanvas() {
-    if (!root.canvasFacadeReady || !root._registered("canvas"))
+    root._ensureFacade("canvas")
+    if (!root._registered("canvas"))
       return _error("unavailable", "canvas facade not registered")
     if (root._call("canvas", "newDocument") !== true)
       return _error("unavailable", "canvas refused to open")
@@ -435,7 +473,8 @@ Singleton {
   }
 
   function _newPaint() {
-    if (!root.paintFacadeReady || !root._registered("paint"))
+    root._ensureFacade("paint")
+    if (!root._registered("paint"))
       return _error("unavailable", "paint facade not registered")
     if (root._call("paint", "newDocument") !== true)
       return _error("unavailable", "paint refused to open")
@@ -443,7 +482,8 @@ Singleton {
   }
 
   function _openTextEditorPath(path) {
-    if (!root.textEditorFacadeReady || !root._registered("textEditor"))
+    root._ensureFacade("textEditor")
+    if (!root._registered("textEditor"))
       return _error("unavailable", "text editor facade not registered")
     if (path === undefined || path === null || String(path).trim() === "")
       return root._open("textEditor")
@@ -457,25 +497,73 @@ Singleton {
   }
 
   function _newTextEditor() {
-    if (!root.textEditorFacadeReady || !root._registered("textEditor"))
+    root._ensureFacade("textEditor")
+    if (!root._registered("textEditor"))
       return _error("unavailable", "text editor facade not registered")
     if (root._call("textEditor", "newDocument") !== true)
       return _error("unavailable", "text editor refused to open")
     return _ok()
   }
 
-  function _openFileManagerPath(path) {
-    if (!root.fileManagerFacadeReady || !root._registered("fileManager"))
-      return _error("unavailable", "file manager facade not registered")
-    if (path === undefined || path === null || String(path).trim() === "")
-      return root._open("fileManager")
-    const answer = root._call("fileManager", "openPath", path)
+  // The catalog parses openPath's tail as a repeat, so the desktop entry's
+  // %U expansion (one invocation, many folders) arrives as a list: the
+  // first path reuses the active window, each further path gets a new
+  // one. A single path keeps the historical reuse semantics.
+  function _fileManagerPaths(path) {
+    if (Array.isArray(path)) return path.filter(p => String(p).trim() !== "")
+    if (path === undefined || path === null || String(path).trim() === "") return []
+    return [path]
+  }
+
+  function _fileManagerAnswer(answer) {
+    if (answer === true) return _ok()
     if (!answer || typeof answer !== "object")
       return _error("unavailable", "file manager did not accept the path")
     if (answer.error === "invalid-argument")
       return _error("invalid-argument", "absolute path, file: URL or trash: required")
     if (answer.error) return _error("unavailable", "file manager unavailable")
     return _ok()
+  }
+
+  function _openFileManagerPath(path) {
+    root._ensureFacade("fileManager")
+    if (!root._registered("fileManager"))
+      return _error("unavailable", "file manager facade not registered")
+    const paths = root._fileManagerPaths(path)
+    if (paths.length === 0) return root._open("fileManager")
+    const first = root._fileManagerAnswer(root._call("fileManager", "openPath", paths[0]))
+    if (first.error) return first
+    for (let i = 1; i < paths.length; i++) {
+      const extra = root._fileManagerAnswer(
+        root._call("fileManager", "openPathInNewWindow", paths[i]))
+      if (extra.error) return extra
+    }
+    return _ok()
+  }
+
+  function _newFileManagerWindow(path) {
+    root._ensureFacade("fileManager")
+    if (!root._registered("fileManager"))
+      return _error("unavailable", "file manager facade not registered")
+    const paths = root._fileManagerPaths(path)
+    if (paths.length === 0)
+      return root._call("fileManager", "newWindow") === true
+        ? _ok() : _error("unavailable", "file manager refused to open")
+    for (const item of paths) {
+      const answer = root._fileManagerAnswer(root._call("fileManager", "newWindow", item))
+      if (answer.error) return answer
+    }
+    return _ok()
+  }
+
+  function _showFileManagerItems(path) {
+    root._ensureFacade("fileManager")
+    if (!root._registered("fileManager"))
+      return _error("unavailable", "file manager facade not registered")
+    const paths = root._fileManagerPaths(path)
+    if (paths.length === 0)
+      return _error("invalid-argument", "at least one path is required")
+    return root._fileManagerAnswer(root._call("fileManager", "showItems", paths))
   }
 
   function _openTab(tab) {
@@ -497,6 +585,7 @@ Singleton {
   // demanded: a facade that has never been used still answers its own state.
   function _appStatus(id) {
     if (root._row(id) === null) return _error("not-found", "unknown app")
+    root._ensureFacade(id)
     if (!root._registered(id)) return _error("unavailable", "app facade not registered")
     const text = root._call(id, "status")
     if (typeof text !== "string") return _error("unavailable", "app has no status projection")

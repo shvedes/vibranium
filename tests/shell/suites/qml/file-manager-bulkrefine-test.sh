@@ -124,7 +124,7 @@ else
   qp_assert "F2 opens Bulk Rename for multiple files" f2MultipleFilesBulk true
   qp_assert "F2 refuses a mixed file/folder selection" f2MixedNoBulk true
   qp_assert "F2 keeps the inline rename for one file" f2SingleInline true
-  qp_assert "F2 ignores a read-only file" f2ReadOnlyIgnored true
+  qp_assert "F2 renames a read-only file in a writable folder" f2ReadOnlyIgnored true
   qp_assert "an all-ineligible selection keeps the toolbar action visible" ineligibleToolbarPresent true
   qp_assert "an all-ineligible selection disables the toolbar action" ineligibleToolbarDisabled true
   qp_assert "an all-ineligible selection has no bulk surface" ineligibleSurface true

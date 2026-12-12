@@ -704,8 +704,10 @@ Item {
           && probe.fm.renamingPath !== "")
         probe.key(Qt.Key_Escape, Qt.NoModifier)
         probe.fm.renamingPath = ""
-        // One read-only file: F2 stays inert instead of opening an editor
-        // the backend would refuse.
+        // One read-only file in a writable folder: rename is judged by
+        // the parent directory, so F2 opens the inline editor and the
+        // backend rename succeeds. (Bulk rename keeps its stricter
+        // per-entry gate below.)
         probe.fm.selectedPaths = [probe.rankByName("locked.txt")]
         probe.fm._focusView()
         probe.phase = 271
@@ -729,7 +731,8 @@ Item {
       if (probe.phase === 272) {
         if (probe.tick < 3) return
         probe.kv("f2ReadOnlyIgnored", probe.dialog()?.opened !== true
-          && probe.fm.renamingPath === "")
+          && probe.fm.renamingPath !== "")
+        probe.fm._cancelRename()
         // Two read-only entries are all ineligible.
         probe.fm.selectedPaths = [probe.rankByName("locked.txt"),
           probe.rankByName("locked2.txt")]

@@ -172,22 +172,31 @@ Item {
           probe.kv("settingsNoClose", card !== null
             && probe.findNamed(card, "fileManagerSettingsClose") === null)
           const sectionTitles = probe.findAllNamed(card, "fileManagerSettingsSectionTitle")
-          probe.kv("settingsSectionTitles", sectionTitles.length === 6)
-          probe.kv("settingsGeneralFirst", sectionTitles.length === 6
+          probe.kv("settingsSectionTitles", sectionTitles.length === 7)
+          probe.kv("settingsGeneralFirst", sectionTitles.length === 7
             && sectionTitles[0].text === "GENERAL"
             && sectionTitles[1].text === "VIEW"
             && sectionTitles[2].text === "THUMBNAILS"
             && sectionTitles[3].text === "PANELS"
             && sectionTitles[4].text === "SIDEBAR"
-            && sectionTitles[5].text === "STARTUP FOLDER")
-          probe.kv("settingsViewSecond", sectionTitles.length === 6
+            && sectionTitles[5].text === "WINDOWS"
+            && sectionTitles[6].text === "STARTUP FOLDER")
+          probe.kv("settingsViewSecond", sectionTitles.length === 7
             && sectionTitles[1].text === "VIEW")
+          const tabsInsteadToggle = probe.findNamed(card,
+            "fileManagerSettingsTabsInsteadToggle")
+          const tabsInsteadBefore = fm.prefs.openNewTabInstead === true
+          if (tabsInsteadToggle !== null) tabsInsteadToggle.toggle()
+          const tabsInsteadWritten = fm.prefs.openNewTabInstead === !tabsInsteadBefore
+          if (tabsInsteadToggle !== null) tabsInsteadToggle.toggle()
+          probe.kv("settingsTabsInstead", tabsInsteadToggle !== null && tabsInsteadWritten
+            && fm.prefs.openNewTabInstead === tabsInsteadBefore)
           const subtitle = probe.findNamed(card, "fileManagerSettingsSubtitle")
           const subtitleRule = probe.findNamed(card, "fileManagerSettingsSubtitleRule")
           probe.kv("settingsSubtitle", subtitle !== null && subtitle.text === "BY VIEW"
             && sectionTitles.length > 0 && subtitleRule === null
             && subtitle.font.pixelSize < sectionTitles[0].font.pixelSize)
-          probe.kv("settingsSectionStyle", sectionTitles.length === 6
+          probe.kv("settingsSectionStyle", sectionTitles.length === 7
             && Math.abs(sectionTitles[0].font.letterSpacing - 1.2) < 0.05
             && sectionTitles[0].font.bold === true
             && Math.abs(sectionTitles[0].opacity - 0.6) < 0.01)

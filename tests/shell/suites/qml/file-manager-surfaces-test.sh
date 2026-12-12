@@ -91,7 +91,8 @@ PY
     t_no "the media preview probe reached ##DONE##" "$(qp_out | tail -40)"
   else
     qp_assert "selecting an audio file renders its codec" selectionMedia true
-    qp_assert "an overflowing preview name scrolls" narrowNameScrolls true
+    qp_assert "an overflowing preview name marquees without elision" narrowNameScrolls true
+    qp_assert "widening the preview pane past the name stops the marquee" resizeStopsScroll true
     qp_assert "a preview name stops scrolling as soon as it fits" wideNameStaysStill true
     qp_assert "leaving the selected file clears its media facts" selectionCleared true
     qp_assert "restoring a tab restores its selected file metadata" restoredMedia true
@@ -107,6 +108,8 @@ if command -v ffmpeg >/dev/null && [[ -d "$(qmake6 -query QT_INSTALL_QML 2>/dev/
   mkdir -p "$START_DIR/video-preview" "$START_DIR/video-state"
   ffmpeg -v error -y -f lavfi -i "testsrc2=s=320x180:r=15" -t 2 -c:v mpeg4 \
     "$START_DIR/video-preview/clip.mp4"
+  ffmpeg -v error -y -f lavfi -i "testsrc2=s=320x180:r=10" -t 1 \
+    "$START_DIR/video-preview/anim.gif"
   cp "$START_DIR/video-preview/clip.mp4" "$START_DIR/video-preview/clip2.mp4"
   touch "$START_DIR/video-preview/note.txt"
   export VB_FM_VIDEO_DIR="$START_DIR/video-preview"
@@ -123,6 +126,12 @@ if command -v ffmpeg >/dev/null && [[ -d "$(qmake6 -query QT_INSTALL_QML 2>/dev/
     qp_assert "clicking again resumes playback" clickResumed true
     qp_assert "the seek bar moves playback" seekApplied true
     qp_assert "leaving the video releases its player" videoReleased true
+    qp_assert "a selected GIF animates in the preview" gifPlaying true
+    qp_assert "the GIF preview carries multiple frames" gifAnimated true
+    qp_assert "the GIF preview has no transport chrome" gifNoTransport true
+    qp_assert "the GIF scales to fill the preview frame" gifFillsFrame true
+    qp_assert "the GIF keeps its aspect ratio" gifAspectPreserved true
+    qp_assert "leaving the GIF releases its animation" gifReleased true
     t_eq "no preview volume reaches the state file" "null" \
       "$(jq -r '.data.fileManager.previewVolume // "null"' "$START_DIR/video-state/shell.jsonc")"
     t_eq "no preview mute state reaches the state file" "null" \

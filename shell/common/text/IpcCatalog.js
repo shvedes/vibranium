@@ -765,14 +765,32 @@ var targets = [
         examples: ["vb-shell app call textEditor status"]
       }),
     gateway("app.call.fileManager.openPath",
-      ["call", "fileManager", "openPath", opt([arg("PATH", "ref")])],
+      ["call", "fileManager", "openPath", opt([rep("PATH", "ref")])],
       "Open a folder or reveal a file in the File Manager", {
         parentHidden: true,
         output: { kind: "none", summary: "" },
-        notes: ["Omit the path to reopen the last folder; 'trash:' opens the Trash view"],
+        notes: ["Omit the path to reopen the last folder; 'trash:' opens the Trash view",
+          "With several paths the first reuses the active window and each further path opens a new window"],
         examples: ["vb-shell app call fileManager openPath /home/user/Documents",
           "vb-shell app call fileManager openPath trash:",
           "vb-shell app call fileManager openPath"]
+      }),
+    gateway("app.call.fileManager.newWindow",
+      ["call", "fileManager", "newWindow", opt([rep("PATH", "ref")])],
+      "Open a new File Manager window", {
+        parentHidden: true,
+        output: { kind: "none", summary: "" },
+        notes: ["Each path opens in its own window; omit paths for the startup folder"],
+        examples: ["vb-shell app call fileManager newWindow",
+          "vb-shell app call fileManager newWindow /home/user/Documents"]
+      }),
+    gateway("app.call.fileManager.showItems",
+      ["call", "fileManager", "showItems", rep("PATH", "ref")],
+      "Reveal items in their parent folders, selected", {
+        parentHidden: true,
+        output: { kind: "none", summary: "" },
+        notes: ["Implements org.freedesktop.FileManager1 ShowItems for 'Show in Folder' callers"],
+        examples: ["vb-shell app call fileManager showItems /home/user/Pictures/photo.png"]
       }),
     gateway("app.call.fileManager.status", ["call", "fileManager", "status"],
       "Show the File Manager's status", {

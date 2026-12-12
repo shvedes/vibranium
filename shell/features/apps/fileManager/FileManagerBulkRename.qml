@@ -674,7 +674,7 @@ FocusScope {
     // Exactly the trigger's width: a panel wider than the button it belongs
     // to reads as a detached popup. The trigger itself already fits the
     // longest preset name.
-    minWidth: 0
+    fitAnchor: true
     maxHeight: 340
     title: "Transformation rule"
     entries: dialog.ruleTypeEntries
