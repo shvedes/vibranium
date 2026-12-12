@@ -1,15 +1,22 @@
 pragma ComponentBehavior: Bound
 
-// The loader's item is a holder whose `window` member cannot be inferred by
-// qmllint; the read is the documented contract of FilePickerWindow.
-// qmllint disable missing-property
 import QtQuick
 import qs.common
 
-// Resident home for the picker window. Late boot constructs this host, not the
-// window: the first visit builds FilePickerWindow once, and later visits reuse
-// the same window and its already-scanned folder. A load failure retires the
-// request instead of leaving a visible flag with no surface behind it.
+// Resident home for the picker window, built on the shared
+// AppWindowLoader: the loader retains the compiled content component
+// between visits and presents the FilePickerSurface (with its loading
+// status bar) as soon as a request is accepted, while the content
+// compiles/attaches and the dedicated backend spawns in parallel.
+// Presentation is driven by FilePicker's own state — `presented` is
+// exactly "a request is on screen" — so cancellation, queueing and
+// reconnect re-presentation keep the service's lifecycle untouched:
+// unpresenting destroys the surface (and with it the content), so a
+// request cancelled during load can never resurrect a window, and a
+// re-presented request builds a fresh content tree from the retained
+// component. The backend session is owned here: started on the
+// presentation edge (request acceptance), ended once the surface is
+// gone. No filesystem process exists while the picker is closed.
 Item {
   id: root
 
@@ -17,60 +24,51 @@ Item {
   width: 0
   height: 0
 
-  readonly property var pickerWindow: loader.item
-  property bool _focusPending: false
+  // The attached content item (FilePickerWindow), for probes and hosts
+  // that need the live tree; null while nothing is presented/attached.
+  readonly property var pickerWindow: loader.surface !== null
+    && loader.surface !== undefined ? loader.surface.contentView : null
+  readonly property var surface: loader.surface
+  readonly property var contentComponent: loader.contentComponent
 
-  function arm() {
-    root._focusPending = true
-    // A failed load left the loader active with no item behind it. Retire it
-    // here so the next visit builds a fresh window instead of arming a dead
-    // loader forever.
-    if (loader.status === Loader.Error) loader.active = false
-    if (!loader.active) loader.active = true
-    Qt.callLater(root.focusWhenReady)
+  property FilePickerBackend _backend: FilePickerBackend {}
+
+  function prepare() {
+    loader.prepare()
   }
 
-  // Asynchronous loads have no item at arm() time. Focus is an intent, not a
-  // one-shot call: hold it until the loader reports Ready.
-  function focusWhenReady() {
-    if (!root._focusPending) return
-    const item = loader.item
-    if (item === null || item === undefined) return
-    root._focusPending = false
-    const win = item.window
-    if (win) win.requestActivate()
-  }
-
-  Component.onCompleted: {
-    if (FilePicker.visible) root.arm()
-  }
-
-  Connections {
-    target: FilePicker
-    function onVisibleChanged() {
-      if (FilePicker.visible) root.arm()
-      else root._focusPending = false
-    }
-  }
-
-  Loader {
+  AppWindowLoader {
     id: loader
 
-    active: false
-    asynchronous: true
-    source: Qt.resolvedUrl("FilePickerWindow.qml")
-    onStatusChanged: {
-      if (status === Loader.Ready) {
-        root.focusWhenReady()
-      } else if (status === Loader.Error) {
-        root._focusPending = false
-        Log.warn("filePicker", "window failed to load")
-        // Retire the failed loader before retiring the request: a dismissed
-        // handler may immediately ask again, and arm() then needs an inactive
-        // loader to reactivate instead of having this handler switch it off.
-        loader.active = false
-        FilePicker.dismiss()
+    presented: FilePicker.isOpen
+    contentSource: Qt.resolvedUrl("FilePickerWindow.qml")
+    surfaceComponent: FilePickerSurface {
+      contentComponent: loader.contentComponent
+      contentProperties: ({ backend: root._backend })
+      onCloseRequested: FilePicker.dismiss()
+      onContentFailed: (message) => root._loadFailed(message)
+    }
+    onLoadFailed: (message) => root._loadFailed(message)
+    onPresentedChanged: {
+      if (loader.presented) {
+        // Spawn overlaps surface creation and content compilation;
+        // listings queue in the backend client until the handshake.
+        root._backend.startSession()
       }
     }
+    onSurfaceChanged: {
+      // The surface is gone only after an unpresent unload; that edge
+      // ends the backend session (a queued follow-up request keeps
+      // `presented` true throughout and never reaches it).
+      if (!loader.presented && loader.surface === null)
+        root._backend.endSession()
+    }
+  }
+
+  // A load failure retires the request instead of leaving a visible
+  // flag with no surface behind it (the previous Loader.Error rule).
+  function _loadFailed(message) {
+    Log.warn("filePicker", message)
+    FilePicker.dismiss()
   }
 }

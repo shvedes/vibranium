@@ -187,47 +187,29 @@ group('streamed batches merge in place', () => {
   eq('an empty batch leaves the list alone', M.mergeRows(existing, [], 'name', false).length, 2)
 })
 
-section('mounts')
-group('the Devices list', () => {
-  const text = [
-    '/dev/nvme0n1p2 / btrfs rw,relatime 0 0',
-    'proc /proc proc rw 0 0',
-    'tmpfs /run tmpfs rw 0 0',
-    '/dev/sda /media/samsung btrfs rw 0 0',
-    '/dev/sdb1 /run/media/u/My\\040Drive exfat rw 0 0',
-    'server:/export /mnt/work nfs4 rw 0 0',
-    '/dev/loop0 /snap/core/1 squashfs ro 0 0',
-    '/dev/sdc1 /boot/efi vfat rw 0 0',
-    'gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0',
-    '/dev/sdd1 /media/disk ext4 rw 0 0',
-    '/dev/sdd1 /media/disk ext4 rw 0 0'
-  ].join('\n')
-  const rows = M.parseMounts(text)
-  eq('only real, user-facing mounts survive', rows.map(r => r.path),
-    ['/media/disk', '/run/media/u/My Drive', '/media/samsung', '/mnt/work'])
-  eq('a space in the mount point is decoded', rows[1].label, 'My Drive')
-  eq('the leaf names the row', rows[0].label, 'disk')
-  eq('a network mount is a device row', rows[3].label, 'work')
-  eq('duplicate targets collapse', rows.filter(r => r.path === '/media/disk').length, 1)
-  eq('a missing mount table is empty', M.parseMounts('').length, 0)
-})
-
-section('media summary')
-group('MediaInfo JSON becomes short icon rows', () => {
-  const sample = JSON.stringify({ media: { track: [
-    { '@type': 'General', Duration: '93.4', OverallBitRate: '4821000' },
-    { '@type': 'Video', Format: 'AVC', Width: 1920, Height: 1080, FrameRate: '29.970' },
-    { '@type': 'Audio', Format: 'AAC', Channels: 2, SamplingRate: 48000 }
-  ] } })
-  const rows = M.mediaSummary(sample)
-  eq('duration is clocked', rows[0].value, '1:33')
-  eq('resolution keeps both dimensions', rows[1].value, '1920 x 1080')
-  eq('video codec is shown', rows[2].value, 'AVC')
-  eq('audio codec is shown', rows[3].value, 'AAC')
-  eq('channel count is shown', rows[4].value, '2 ch')
-  eq('sample rate is shown', rows[5].value, '48 kHz')
-  eq('malformed output is empty', M.mediaSummary('{').length, 0)
-  eq('a non-media document is empty', M.mediaSummary('{}').length, 0)
+section('portal filters')
+group('exact glob and MIME semantics', () => {
+  const images = { name: 'Images', patterns: [
+    { type: 0, pattern: '*.png' }, { type: 1, pattern: 'image/*' }] }
+  const png = { name: 'a.png', mime: 'image/png', isDir: false }
+  const gif = { name: 'a.gif', mime: 'image/gif', isDir: false }
+  const text = { name: 'a.txt', mime: 'text/plain', isDir: false }
+  const folder = { name: 'sub', mime: 'inode/directory', isDir: true }
+  eq('a glob match admits the file', M.portalFilterMatches(png, images), true)
+  eq('a MIME wildcard admits by type, not name', M.portalFilterMatches(gif, images), true)
+  eq('a non-matching file is refused', M.portalFilterMatches(text, images), false)
+  eq('directories always stay navigable', M.portalFilterMatches(folder, images), true)
+  eq('portal globs are case-sensitive', M.portalFilterMatches(
+    { name: 'A.PNG', mime: 'application/octet-stream', isDir: false }, images), false)
+  eq('character classes work as spelled', M.portalFilterMatches(
+    { name: 'a.ICO', mime: 'image/x-icon', isDir: false },
+    { name: 'Ico', patterns: [{ type: 0, pattern: '*.[iI][cC][oO]' }] }), true)
+  eq('exact MIME patterns must match', M.mimeMatchesPattern('image/png', 'image/png'), true)
+  eq('exact MIME patterns refuse other subtypes', M.mimeMatchesPattern('image/gif', 'image/png'), false)
+  eq('a bare star MIME pattern accepts all', M.mimeMatchesPattern('text/plain', '*'), true)
+  eq('an empty filter accepts everything', M.portalFilterMatches(text, null), true)
+  eq('mnemonics strip for display', M.stripMnemonic('_Open'), 'Open')
+  eq('a doubled underscore is literal', M.stripMnemonic('Save__As'), 'Save_As')
 })
 
 section('JSON requests')

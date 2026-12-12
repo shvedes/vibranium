@@ -3,3 +3,5 @@ module qs.features.pickers.filePicker
 singleton FilePicker 1.0 FilePicker.qml
 FilePickerHost 1.0 FilePickerHost.qml
 FilePickerWindow 1.0 FilePickerWindow.qml
+internal FilePickerBackend FilePickerBackend.qml
+FilePickerSurface 1.0 FilePickerSurface.qml

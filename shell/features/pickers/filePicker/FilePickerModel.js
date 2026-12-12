@@ -1,12 +1,15 @@
 .pragma library
 
-// Pure file-picker model helpers (qs.features.pickers.filePicker).
+// Pure file-picker model helpers (qs.features.pickers.filePicker), shared
+// with the File Manager window, which uses the same sorting, merging and
+// formatting rules for its own listings.
 //
-// Everything here is data in, data out: request normalization, glob and size
-// gates, GTK bookmark parsing/serialization, lexical path math, sorting and
-// the two formatted readouts the window renders. No Qt imports, no filesystem
-// calls - the window owns FolderListModel and FileView, and the service owns
-// the request lifecycle.
+// Everything here is data in, data out: request normalization, legacy glob
+// and size gates, exact portal filter matching, GTK bookmark
+// parsing/serialization, lexical path math, sorting and the formatted
+// readouts the windows render. No Qt imports, no filesystem calls - the
+// native vb-file-manager backend owns enumeration, metadata, mounts and
+// media facts, and the service owns the request lifecycle.
 
 var MODES = ["open", "save", "folder"]
 
@@ -119,6 +122,113 @@ function nameMatchesFilter(name, filter) {
     if (nameMatchesGlob(name, filter.globs[i])) return true
   }
   return false
+}
+
+// Portal filter matching: exact specification semantics, deliberately
+// separate from the legacy internal matcher above. Portal patterns are
+// case-sensitive (the spec tells callers to spell `*.[iI][cC][oO]` when they
+// want both cases), support character classes, and MIME patterns may carry
+// a wildcard subtype. Directories are never filtered by the caller.
+var EXACT_GLOB_CACHE = Object.create(null)
+var EXACT_GLOB_CACHE_KEYS = []
+const EXACT_GLOB_CACHE_LIMIT = 512
+
+function globToRegExpExact(glob) {
+  const g = text(glob)
+  const cached = EXACT_GLOB_CACHE[g]
+  if (cached !== undefined) return cached
+  let out = "^"
+  for (let i = 0; i < g.length; i++) {
+    const c = g[i]
+    if (c === "*") out += ".*"
+    else if (c === "?") out += "."
+    else if (c === "[") {
+      let j = i + 1
+      let negate = false
+      if (j < g.length && (g[j] === "!" || g[j] === "^")) {
+        negate = true
+        j++
+      }
+      let body = ""
+      if (j < g.length && g[j] === "]") {
+        body += "\\]"
+        j++
+      }
+      while (j < g.length && g[j] !== "]") {
+        body += g[j] === "\\" ? "\\\\" : g[j]
+        j++
+      }
+      if (j >= g.length || body === "") {
+        out += "\\["
+      } else {
+        out += "[" + (negate ? "^" : "") + body + "]"
+        i = j
+      }
+    } else out += escapeRegExp(c)
+  }
+  out += "$"
+  let compiled
+  try {
+    compiled = new RegExp(out)
+  } catch (error) {
+    compiled = /^.*$/
+  }
+  EXACT_GLOB_CACHE[g] = compiled
+  EXACT_GLOB_CACHE_KEYS.push(g)
+  while (EXACT_GLOB_CACHE_KEYS.length > EXACT_GLOB_CACHE_LIMIT)
+    delete EXACT_GLOB_CACHE[EXACT_GLOB_CACHE_KEYS.shift()]
+  return compiled
+}
+
+function mimeMatchesPattern(mime, pattern) {
+  const m = text(mime).toLowerCase()
+  const p = text(pattern).trim().toLowerCase()
+  if (p === "" || p === "*" || p === "*/*") return true
+  if (p.endsWith("/*")) return m.startsWith(p.slice(0, -1))
+  if (p.includes("*") || p.includes("?")) return globToRegExpExact(p).test(m)
+  return m === p
+}
+
+// One portal filter ({name, patterns:[{type, pattern}]}) against a listing
+// entry. Type 0 is a case-sensitive glob on the name, type 1 a MIME pattern
+// matched against the backend-reported MIME type.
+function portalFilterMatches(entry, filter) {
+  if (!entry || entry.isDir === true) return true
+  if (!filter || !Array.isArray(filter.patterns) || filter.patterns.length === 0) return true
+  for (let i = 0; i < filter.patterns.length; i++) {
+    const pattern = filter.patterns[i]
+    if (!pattern) continue
+    if (Number(pattern.type) === 1) {
+      if (mimeMatchesPattern(entry.mime, pattern.pattern)) return true
+    } else if (globToRegExpExact(pattern.pattern).test(text(entry.name))) return true
+  }
+  return false
+}
+
+// Portal accept labels may carry a Gtk mnemonic ("_Open"); the button shows
+// the label without the marker.
+function stripMnemonic(label) {
+  return text(label).replace(/_([^_])/, "$1").replace(/__/g, "_")
+}
+
+// Legacy internal filters ({globs:[...]}) become backend patterns (type 2 =
+// case-insensitive glob) with exactly the normalization globToRegExp above
+// has always applied: a bare extension gains "*.", a leading dot gains
+// "*", and literal brackets are escaped for fnmatch's "[[]" idiom. Sending
+// pre-normalized patterns lets the native backend filter before paging
+// while preserving the internal semantics existing callers rely on.
+function legacyFilterPatterns(filter) {
+  if (!filter || !Array.isArray(filter.globs)) return []
+  const out = []
+  for (let i = 0; i < filter.globs.length; i++) {
+    let g = text(filter.globs[i]).trim()
+    if (g === "") continue
+    if (g.startsWith(".")) g = "*" + g
+    else if (!/[*?]/.test(g) && !g.includes("/")) g = "*." + g
+    g = g.replace(/\[/g, "[[]")
+    out.push({ type: 2, pattern: g })
+  }
+  return out
 }
 
 function nameMatchesQuery(name, query) {
@@ -449,81 +559,6 @@ function mergeRows(existing, incoming, key, descending, options) {
   return out
 }
 
-// Pseudo filesystems and system mounts that a file picker should never offer
-// as a destination. `/proc/mounts` carries dozens of them and only the real,
-// user-visible mounts belong in the sidebar.
-const PSEUDO_FS = {
-  proc: true, sysfs: true, devtmpfs: true, devpts: true, tmpfs: true,
-  ramfs: true, cgroup: true, cgroup2: true, securityfs: true, pstore: true,
-  efivarfs: true, bpf: true, autofs: true, debugfs: true, tracefs: true,
-  configfs: true, mqueue: true, hugetlbfs: true, fusectl: true,
-  binfmt_misc: true, rpc_pipefs: true, nsfs: true, selinuxfs: true,
-  nfsd: true, overlay: true, squashfs: true, "fuse.gvfsd-fuse": true,
-  "fuse.gvfs": true, "fuse.portal": true, "fuse.lxcfs": true,
-  "fuse.doc": true, none: true
-}
-
-const SYSTEM_MOUNT_ROOTS = ["/proc", "/sys", "/dev", "/run/user",
-  "/run/credentials", "/run/lock", "/boot", "/efi", "/snap",
-  "/var/lib", "/var/snap", "/etc", "/tmp"]
-
-// /proc/mounts escapes space, tab, newline and backslash as three octal
-// digits. A mount label with a space would otherwise split the line.
-function mountUnescape(value) {
-  return text(value).replace(/\\([0-7]{3})/g, function(_, oct) {
-    return String.fromCharCode(parseInt(oct, 8))
-  })
-}
-
-function visibleMount(source, target, fstype) {
-  if (target === "" || target === "/" || source === "") return false
-  if (fstype === "" || PSEUDO_FS[fstype] === true) return false
-  // A removable drive under /run/media is a real destination even though the
-  // rest of /run is system state.
-  if (!target.startsWith("/run/media/")) {
-    for (let i = 0; i < SYSTEM_MOUNT_ROOTS.length; i++) {
-      const root = SYSTEM_MOUNT_ROOTS[i]
-      if (target === root || target.startsWith(root + "/")) return false
-    }
-  }
-  if (source.startsWith("/dev/")) return true
-  if (target.startsWith("/media/") || target.startsWith("/mnt/")
-    || target.startsWith("/run/media/")) return true
-  // Network mounts can live anywhere under the home folder.
-  return fstype === "nfs" || fstype === "nfs4" || fstype === "cifs"
-    || fstype === "smb3" || fstype === "sshfs" || fstype === "davfs"
-    || fstype === "9p" || fstype === "ceph" || fstype === "glusterfs"
-    || fstype.startsWith("fuse.sshfs") || fstype.startsWith("fuse.davfs")
-}
-
-// The Devices section's rows, from the text of /proc/mounts. The target's leaf
-// is the label (underscores become spaces, as udisks2 formats them); the path
-// is what the row opens. Duplicate targets are collapsed, and the list is
-// alphabetical so a replugged drive keeps its place.
-function parseMounts(raw) {
-  const out = []
-  const seen = {}
-  const lines = text(raw).split("\n")
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim()
-    if (line === "" || line.startsWith("#")) continue
-    const parts = line.split(/\s+/)
-    if (parts.length < 3) continue
-    const source = mountUnescape(parts[0])
-    const target = mountUnescape(parts[1])
-    const fstype = mountUnescape(parts[2])
-    if (!visibleMount(source, target, fstype)) continue
-    const path = normalizePath(target)
-    if (path === "" || path === "/" || seen[path] === true) continue
-    seen[path] = true
-    let label = basename(path).replace(/_/g, " ")
-    if (label === "") label = source
-    out.push({ label: label, path: path, icon: "hard-drive" })
-  }
-  out.sort(function(a, b) { return compareText(a.label, b.label) })
-  return out
-}
-
 function formatSize(bytes) {
   const n = Number(bytes)
   if (!Number.isFinite(n) || n < 0) return ""
@@ -548,72 +583,9 @@ function formatModified(value) {
     + pad(date.getDate()) + " " + pad(date.getHours()) + ":" + pad(date.getMinutes())
 }
 
-function filterSummary(filters) {
-  if (!Array.isArray(filters) || filters.length === 0) return ""
-  return filters.map((f) => (Array.isArray(f.globs) ? f.globs.join(" ") : "")).join("; ")
-}
-
 function fileNameFor(path) {
   const name = basename(path)
   return name !== "" ? name : "Untitled"
-}
-
-// MediaInfo's JSON is much larger than a preview panel. Reduce it to the six
-// facts a person actually checks before opening a media file, each paired with
-// the icon the panel draws beside it. Malformed or empty output is not an
-// error: no rows simply means the panel stays compact.
-function mediaSummary(raw) {
-  let doc = null
-  try {
-    doc = JSON.parse(String(raw ?? ""))
-  } catch (error) {
-    return []
-  }
-  const media = doc && doc.media
-  const tracks = media && media.track
-  if (!Array.isArray(tracks)) return []
-  const trackOf = (type) => tracks.find((track) => String(track?.["@type"] ?? "").toLowerCase() === type) ?? null
-  const general = trackOf("general")
-  const video = trackOf("video")
-  const audio = trackOf("audio")
-  const valueOf = (track, key) => {
-    if (!track) return ""
-    return text(track[key + "_String"]) || text(track[key])
-  }
-  const out = []
-  const add = (icon, label, value) => {
-    const clean = text(value)
-    if (clean !== "") out.push({ icon: icon, label: label, value: clean })
-  }
-  const duration = (track) => {
-    if (!track) return ""
-    const seconds = Math.round(Number(track.Duration))
-    if (!Number.isFinite(seconds) || seconds <= 0) return valueOf(track, "Duration")
-    const h = Math.floor(seconds / 3600)
-    const m = Math.floor((seconds % 3600) / 60)
-    const s = seconds % 60
-    return h > 0 ? h + ":" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0")
-      : m + ":" + String(s).padStart(2, "0")
-  }
-
-  add("clock", "Duration", duration(general))
-  const width = Number(video?.Width)
-  const height = Number(video?.Height)
-  if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
-    add("frame", "Resolution", Math.round(width) + " x " + Math.round(height))
-  }
-  add("clapperboard", "Video", valueOf(video, "Format"))
-  add("headphones", "Audio", valueOf(audio, "Format"))
-  const channels = Number(audio?.Channels)
-  if (Number.isFinite(channels) && channels > 0) add("headset", "Channels", channels + " ch")
-  const rate = Number(audio?.SamplingRate)
-  if (Number.isFinite(rate) && rate > 0) add("chart", "Sample rate", Math.round(rate / 100) / 10 + " kHz")
-  const fps = Number(video?.FrameRate)
-  if (Number.isFinite(fps) && fps > 0) add("gauge", "Frame rate", Math.round(fps * 100) / 100 + " fps")
-  const bitrate = Number(general?.OverallBitRate) || Number(video?.BitRate) || Number(audio?.BitRate)
-  if (Number.isFinite(bitrate) && bitrate > 0) add("gauge", "Bitrate", Math.round(bitrate / 1000) + " kbps")
-  if (out.length === 0) add("file", "Format", valueOf(general, "Format"))
-  return out.slice(0, 6)
 }
 
 function requestFromJson(raw, home) {
@@ -664,12 +636,15 @@ if (typeof module !== "undefined") {
     normalizeOptions,
     isHiddenName,
     sortRows,
-    parseMounts,
+    mergeRows,
     formatSize,
     formatModified,
-    filterSummary,
-    mediaSummary,
     fileNameFor,
+    globToRegExpExact,
+    mimeMatchesPattern,
+    portalFilterMatches,
+    legacyFilterPatterns,
+    stripMnemonic,
     requestFromJson
   }
 }

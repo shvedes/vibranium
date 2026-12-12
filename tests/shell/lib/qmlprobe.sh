@@ -45,7 +45,17 @@ _QP_CFG=""
 # trap_add the first time a mirror exists, so a suite that forgets qp_teardown
 # (or replaces its own EXIT trap) still leaves no mirror and no probe output
 # behind.
+_QP_PID=""
+
 _qp_cleanup_all() {
+  # A suite killed mid-probe (timeout/OOM of the outer script) must not
+  # leave a headless qs behind: it loads the full shell graph, including
+  # the file picker socket client, and would steal portal presentation
+  # from the real shell.
+  if [[ -n "${_QP_PID:-}" ]]; then
+    kill -TERM -"$_QP_PID" 2>/dev/null || true
+    _QP_PID=""
+  fi
   if [[ -n $_QP_CFG && -d $_QP_CFG ]]; then
     rm -rf "$_QP_CFG"
     _QP_CFG=""
@@ -120,9 +130,13 @@ qp_run() {
 
   # setsid so the whole process group can be killed: qs spawns a render
   # thread and children that outlive a plain kill of the parent.
-  setsid env QT_QPA_PLATFORM="$platform" \
+  # Probes must never reach the production portal socket: every qs probe
+  # loads the FilePicker singleton, whose socket client would otherwise
+  # compete with the real shell for bridge ownership.
+  setsid env QT_QPA_PLATFORM="$platform" VB_FILE_PICKER_PORTAL_SOCKET="$cfg/portal-test.sock" \
     qs --no-color -p "$cfg/__probe.qml" >"$_QP_OUT" 2>&1 &
   local pid=$!
+  _QP_PID="$pid"
 
   local waited=0
   local limit=$((timeout * 20))

@@ -135,6 +135,21 @@ hl.window_rule({
   dim_around = true,
 })
 
+-- The Vibranium file chooser (portal backend and internal picker share
+-- this one window). It is a dialog, not a tiling citizen: float and
+-- center it so the size it requests is the size it gets, instead of a
+-- tile share. The title is a stable marker set by the picker window.
+hl.window_rule({
+  name = "Vibranium File Picker",
+  match = {
+    class = "^org\\.quickshell$",
+    title = "^Vibranium File Picker$",
+  },
+  float = true,
+  center = true,
+  dim_around = true,
+})
+
 hl.window_rule({
   match = { class = "gcr-prompter" },
   border_color = BorderAttention,

@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 // qmllint disable signal-handler-parameters
 import QtQuick
 import QtQml.Models
-import Qt.labs.folderlistmodel
 import Quickshell
 import Quickshell.Io
 import qs.common
@@ -11,30 +10,60 @@ import "FilePickerModel.js" as Model
 import "../../../common/theme/FileIcons.js" as FileIcons
 import "../../../common/text/Clock.js" as ClockFmt
 import "../../../common/text/FileUri.js" as FileUri
+import "../../../common/file/NetworkDrives.js" as NetworkDrives
+import "../../../common/file/FileListLayout.js" as ListLayout
 
 // The picker window. The root is a holder rather than the Window itself for
 // the same reason every app window in the shell is: a Window built inside a
 // loaded Item is a rendered sub-surface, not a compositor toplevel.
 //
-// Listing rows are a JS projection of one FolderListModel. Name filters and
-// the size gate run in the projection, so switching "All files" never
-// re-walks the directory and a folder mode does not pay for a second model.
-// Previews are native only: Image decodes image rows at thumbnail size, and a
-// small text row is read through FileView; nothing else is previewed.
-QtObject {
+// All filesystem work belongs to the native vb-file-manager backend in its
+// own picker session (FilePickerBackend): streamed listings, stat probes,
+// places/devices, mkdir, media facts and thumbnails. This file owns only
+// presentation and interaction - projection (filters), selection,
+// navigation history and the accept path, which stat-validates the final
+// selection against current filesystem state before settling a request.
+// The content the picker surface (FilePickerSurface, an AppWindow)
+// hosts: this item fills the surface window, and `window` is that surface.
+// The host owns presentation and the backend session; this item owns the
+// visit. Direct instantiation (probes) fills its parent instead.
+Item {
   id: root
 
-  property Window window: nativeWindow
+  anchors.fill: parent
+  readonly property Window window: Window.window
+  // Presentation state for navigation/focus decisions: a visit is on
+  // screen. This follows the request lifecycle (FilePicker.isOpen), not
+  // the surface's mapped edge — during _begin the surface may still be
+  // mapped from the previous visit while the new visit's listing must
+  // commit immediately, never fade-defer into an empty settle.
+  readonly property bool _presented: FilePicker.isOpen
   property var request: FilePicker.current
   readonly property var prefs: FilePicker.prefs
   readonly property string mode: root.request?.mode ?? "open"
   readonly property bool saveMode: root.mode === "save"
-  readonly property bool folderMode: root.mode === "folder"
+  readonly property bool folderMode: root.mode === "folder" || root.mode === "savefiles"
   readonly property bool multiple: root.request?.multiple === true
+  readonly property var portalFilters: root.request?.portalFilters ?? null
   readonly property var filters: root.request?.filters ?? [{ name: "All files", globs: ["*"] }]
   readonly property int filterIndex: Math.min(root._filterIndex,
     Math.max(0, root.filters.length - 1))
-  readonly property var activeFilter: root.filters[root.filterIndex] ?? { name: "All files", globs: ["*"] }
+  readonly property var activeFilter: root.filters[root.filterIndex]
+    ?? { name: "All files", globs: ["*"] }
+  readonly property var choices: root.request?.choices ?? []
+  readonly property bool choicesVisible: root.choices.length > 0
+
+  // The dedicated backend session. The host injects its instance (started
+  // at request acceptance, before this content attaches) through
+  // `backend`; direct instantiation falls back to a private instance with
+  // the previous start/stop ownership.
+  property var backend: null
+  property FilePickerBackend _ownBackend: FilePickerBackend {}
+  readonly property var _backend: root.backend !== null ? root.backend : root._ownBackend
+  // Readiness edge for the surface skeleton: true once the current visit's
+  // first listing has settled (applied or terminally failed).
+  property bool _firstPageSettled: false
+  readonly property bool firstPageReady: root._firstPageSettled
 
   property int _filterIndex: 0
   property string dir: ""
@@ -52,71 +81,56 @@ QtObject {
   property int anchorIndex: -1
   property string anchorPath: ""
   property var rows: []
-  // The views read this mirror, not `rows` directly. A tree edit is then an
-  // insert/remove on a ListModel; replacing a JS array model rebuilds the
-  // ListView content item and snaps contentY to 0 for a frame, which is the
-  // jump seen at both ends of a branch collapse.
+  // The views read this ListModel mirror, not `rows` directly. A projection
+  // edit is then an insert/remove on the model; replacing a JS array model
+  // rebuilds the ListView content item and snaps contentY to 0 for a frame.
   property ListModel _viewModel: ListModel { id: viewModel }
   property var _baseRows: []
-  property string _scannedDir: ""
+  // While a streamed listing runs, batches project from here; the previous
+  // folder's rows stay adoptable until the final reply lands.
+  property var _streamRows: null
+  // How many entries of the current source the projection has consumed.
+  // Streamed batches append, so the projection and the model sync only
+  // have to touch the tail instead of rescanning the whole listing per
+  // batch (which made a 100k folder take ~50 s to settle).
+  property int _projectedCount: 0
+  property bool _paging: false
+  property bool _loadAll: false
+  property bool _loadServerSorted: false
+  property bool _loadRetry: false
+  property bool _pendingSelectAll: false
+  property var _page: ({ cursor: "", snapshot: "", hasMore: false, truncated: false, loading: false })
+  property bool loading: false
+  property string loadError: ""
   property bool truncated: false
   property string notice: ""
   property string previewText: ""
   property var mediaRows: []
   property string _mediaPath: ""
-  property string _mediaProbeTarget: ""
-  property bool _mediaQueued: false
+  property int _mediaGen: 0
   property string pathText: ""
   property bool targetExists: false
-  // The Replace verdict is asynchronous too. Save stays disabled until it has
-  // answered, so a quick click cannot overwrite a file the probe has not seen.
+  // The Replace verdict is asynchronous. Save stays disabled until the stat
+  // probe has answered, so a quick click cannot overwrite a file the probe
+  // has not seen yet.
   property bool _targetProbed: false
-  property string _existsProbeTarget: ""
-  property bool _existsProbeQueued: false
-  property string _kindProbeTarget: ""
-  property bool _kindProbeQueued: false
+  property bool _kindProbed: false
   property bool replaceConfirmed: false
-  property bool _scanQueued: false
+  property bool _validating: false
   property var _back: []
   property var _forward: []
   property var _pendingSelect: null
+  property int _loadGen: 0
+  property var _choiceSelections: ({})
 
-  // Tree mode keeps one sorted top level and a lazy cache per expanded folder.
-  // `rows` is the rendered flattening, so selection, keyboard stepping and the
-  // delegates stay on one index space.
-  property var _treeCache: ({})
-  property var _treeExpanded: ({})
-  // A tree sheet stops at this many entries; the flat view still lists the
-  // whole folder. Rendering thousands of disclosure rows at once is what made
-  // a large branch freeze the window.
-  readonly property int treeChildLimit: 300
-  // Branches past this flattened size switch modes without the collapse
-  // animation, which would otherwise leave the viewport on collapsing rows.
-  readonly property int treeAnimateMax: 200
-  // Above this many children, open at full height instead of animating every
-  // row from zero; the stagger is what makes a big sheet feel frozen.
-  readonly property int treeOpenAnimateMax: 120
-  property var _treeTruncated: ({})
-  property string _treeLoadingPath: ""
-  property var _treeQueue: []
-  readonly property bool treeActive: root._treeModeOn()
-
-  // The pref-derived mode, callable mid-change. Do not use `treeActive` from a
-  // signal handler on `prefs`: its binding is one notification behind there.
-  function _treeModeOn() {
-    return root.prefs.tree === true && root.prefs.view === "details"
-  }
-
-  // The top path bar's completion state. The dropdown is a separate folder
-  // model aimed at the directory being typed.
+  // The top path bar's completion state, served by one backend list of the
+  // folder being typed.
   property bool pathPopupOpen: false
   property string pathDraft: ""
   property var pathSuggestions: []
-  property string _pathSuggestionBase: ""
-  property int pathSuggestIndex: -1
-  readonly property bool pathSuggestLoading: root.pathPopupOpen
-    && (completionModel.status !== FolderListModel.Ready
-      || root._pathSuggestionBase !== root.pathBase)
+  property bool _completionLoading: false
+  property string _completionBase: ""
+  readonly property bool pathSuggestLoading: root.pathPopupOpen && root._completionLoading
   readonly property var pathQuery: {
     const raw = String(root.pathDraft)
     if (raw.trim() === "") return { base: root.dir, prefix: "" }
@@ -127,13 +141,43 @@ QtObject {
   }
   readonly property string pathBase: root.pathQuery.base
   readonly property string pathPrefix: root.pathQuery.prefix
+  property int pathSuggestIndex: -1
 
-  property real sidebarWidth: 202
+  // Seeded from the persisted preference at construction so the first
+  // paint already carries the restored width; _begin re-syncs it in case
+  // prefs changed while closed, and drag commits write back via setPref.
+  property real sidebarWidth: FilePicker.prefs.sidebarWidth
+  // Compact layout (the File Manager's rule): when the window cannot fit
+  // sidebar + preview + a comfortable file viewport, the sidebar leaves
+  // the layout and becomes a hover-revealed overlay on one shared reveal
+  // progress; the preview leaves the layout entirely.
+  readonly property bool _sidebarRequested: FilePicker.prefs.bookmarksOpen === true
+  readonly property bool _previewRequested: FilePicker.prefs.preview === true
+  readonly property real _comfortableViewport: 5 * root.cellWidth + 2 * Ui.s
+  readonly property bool compactLayout: root.width > 0
+    && root.width - (_sidebarRequested ? root.sidebarWidth : 0)
+      - (_previewRequested ? 256 : 0) < root._comfortableViewport
+  property bool _overlayOpen: false
+  property bool _edgeHovered: false
+  property bool _panelHovered: false
+  property bool _overlayBlocked: false
+  property real _overlayReveal: root._overlayOpen ? 1 : 0
+  Behavior on _overlayReveal {
+    enabled: MotionPolicy.enabled
+    NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
+  }
+  onCompactLayoutChanged: root._overlayOpen = false
+  onMenusOpenChanged: {
+    if (root.menusOpen) {
+      root._overlayBlocked = true
+      root._overlayOpen = false
+    } else if (!root._edgeHovered) {
+      root._overlayBlocked = false
+    }
+  }
   property real _resizeSceneX: 0
   property real _resizeStartWidth: 202
-  // The file projection never paints against the panel edges. The two side
-  // gutters are user-resizable in detailed mode; the top/bottom gutter is the
-  // same 8px rhythm everywhere.
+  // The file projection never paints against the panel edges.
   readonly property real viewInset: Ui.s
   // Folder changes and view swaps fade faster than the shared fast beat.
   readonly property int fadeMs: Math.max(56, Math.round(Ui.fastMs * 0.55))
@@ -143,76 +187,92 @@ QtObject {
   readonly property real rightViewMargin: Ui.s
   readonly property real viewWidth: Math.max(1,
     listingArea.width - root.leftViewMargin - root.rightViewMargin)
-  // Tree mode's disclosure slot eases in and out instead of changing the
-  // table geometry in one frame.
-  property real treeChevronWidth: root.treeActive ? root.chevronSize : 0
-  Behavior on treeChevronWidth {
-    enabled: MotionPolicy.enabled
-    NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-  }
-  property string _hoverPath: ""
-  // A double click delivers two presses. Remember the first chevron press so
-  // the second cannot toggle the branch straight back closed.
-  property string _chevronPath: ""
-  property double _chevronAt: 0
 
   readonly property bool use12h: TimeFormat.use12h
   readonly property int zoom: FilePicker.prefs.zoom ?? 0
-  readonly property int viewFont: Math.max(11, Ui.fontS + 1 + root.zoom)
-  readonly property int rowHeight: Math.max(24, 34 + root.zoom * 4)
-  readonly property int rowIconSize: Math.max(14, 18 + root.zoom * 2)
-  readonly property int chevronSize: 14
-  readonly property real cellWidth: Math.max(84, 116 + root.zoom * 16)
-  readonly property real cellHeight: Math.max(84, 112 + root.zoom * 14)
+  // The zoom-derived row/grid metrics are the shared FileListLayout
+  // formulas — the File Manager's, which this picker already mirrored
+  // inline; the prefs store above clamps the zoom step itself.
+  readonly property int viewFont: ListLayout.viewFont(Ui.fontS, root.zoom)
+  readonly property int rowHeight: ListLayout.rowHeight(root.zoom)
+  readonly property int rowIconSize: ListLayout.rowIconSize(root.zoom)
+  readonly property real cellWidth: ListLayout.cellWidth(root.zoom)
+  readonly property real cellHeight: ListLayout.cellHeight(root.zoom)
   readonly property bool detailsActive: root.prefs.view === "details"
+  // Details columns mirror the File Manager's set and defaults: order
+  // size, type, path, modified, permissions, octal, owner, group,
+  // created, with the last five hidden until the header menu shows them.
+  readonly property var _allColumns: [
+    { key: "size", label: "Size" }, { key: "type", label: "Type" },
+    { key: "path", label: "Path" }, { key: "modified", label: "Modified" },
+    { key: "permissions", label: "Permissions" }, { key: "octal", label: "Octal" },
+    { key: "owner", label: "Owner" }, { key: "group", label: "Group" },
+    { key: "created", label: "Created" }
+  ]
+  readonly property var _visibleColumns: {
+    const visible = FilePicker.prefs.columnVisible ?? ({})
+    return root._allColumns.filter(function(c) { return visible[c.key] === true })
+  }
+  // The conventional List view flows top-to-bottom in columns sized
+  // from the names they show, like the File Manager's: each column is
+  // measured from the widest name (sampled, at the live font) instead
+  // of truncating every row. The measurement only runs while the list
+  // is presented, and the memo keys it on the listing object, font and
+  // icon size — exactly its inputs.
+  property FontMetrics listMetrics: FontMetrics {
+    font.family: Ui.fontFamily
+    font.pixelSize: root.viewFont
+  }
+  property var _listColumnMemo: ({ rows: null, font: 0, icon: 0, width: 0 })
+  readonly property real listColumnWidth: {
+    if (root.prefs.view !== "list") return 190
+    const memo = root._listColumnMemo
+    if (memo.rows === root.rows && memo.font === root.viewFont
+        && memo.icon === root.rowIconSize) return memo.width
+    const sample = Math.min(root.rows.length, 600)
+    let widest = 0
+    for (let i = 0; i < sample; i++)
+      widest = Math.max(widest, root.listMetrics.advanceWidth(String(root.rows[i]?.name ?? "")))
+    const width = ListLayout.columnWidth(widest, root.viewFont, root.rowIconSize, Ui.s)
+    root._listColumnMemo = { rows: root.rows, font: root.viewFont,
+      icon: root.rowIconSize, width: width }
+    return width
+  }
+  function _listRowsPerColumn() {
+    return ListLayout.rowsPerColumn(listGrid.height, root.rowHeight)
+  }
+  function _gridColumns() {
+    return Math.max(1, Math.floor(gridView.width / root.cellWidth))
+  }
+  property var _colWidths: FilePicker.prefs.columns
+  function _colW(key) {
+    const widths = root._colWidths ?? ({})
+    const n = Number(widths[key])
+    return Number.isFinite(n) && n > 0 ? n : ListLayout.detailColumnWidth(key)
+  }
+  readonly property real _visibleWidth: {
+    let total = 0
+    for (let i = 0; i < root._visibleColumns.length; i++)
+      total += root._colW(root._visibleColumns[i].key)
+    return total
+  }
   readonly property real tableWidth: {
-    if (root.prefs.view === "icons") return root.viewWidth
-    if (root.detailsActive) {
-      return Math.max(root.viewWidth, 16 + 48 + root.rowIconSize
-        + root.treeChevronWidth
-        + root.sizeColumnWidth + root.typeColumnWidth + root.modifiedColumnWidth + 120)
-    }
-    return Math.max(root.viewWidth, 16 + 32 + root.rowIconSize
-      + root.sizeColumnWidth + 120)
+    if (root.prefs.view !== "details") return root.viewWidth
+    return Math.max(root.viewWidth, 16 + 48 + root.rowIconSize
+      + root._visibleWidth + 120)
   }
   readonly property real rowWidth: root.tableWidth
-  property int sizeColumnWidth: FilePicker.prefs.columns.size
-  property int typeColumnWidth: FilePicker.prefs.columns.type
-  property int modifiedColumnWidth: FilePicker.prefs.columns.modified
-  readonly property int nameColumnWidth: root.detailsActive
-    ? Math.max(120, root.tableWidth - 16 - 48 - root.rowIconSize
-      - root.treeChevronWidth
-      - root.sizeColumnWidth - root.typeColumnWidth - root.modifiedColumnWidth)
-    : Math.max(120, root.tableWidth - 16 - 32 - root.rowIconSize - root.sizeColumnWidth)
+  readonly property int nameColumnWidth: Math.max(120,
+    root.tableWidth - 16 - 48 - root.rowIconSize - root._visibleWidth)
   property real _columnStartX: 0
   property int _columnStartWidth: 0
-  property int _columnStartNameWidth: 0
-  property int _columnStartSiblingWidth: 0
   property string _columnKey: ""
   property string _pendingNavPath: ""
   property string _pendingView: ""
   property bool _pendingNavRemember: true
   property bool pathIsDir: false
-  // Save is disabled until the kind probe answers for the current spelling.
-  // Otherwise a target that is really a folder could be accepted in the gap
-  // between typing and the asynchronous `test -d` result.
-  property bool _kindProbed: false
   property string _layoutKey: ""
-  property bool _holdRows: false
   property bool _scrollReset: true
-  property bool _treeOpening: false
-  property string _treeOpeningPath: ""
-  // Large sheets keep their full height and fade in; staggering every row's
-  // height is what made a big branch feel frozen.
-  property bool _treeOpenFade: false
-  property string _treeClosingPath: ""
-  property bool _treeModeClosing: false
-  property bool _treeWasActive: false
-  property bool _treeHold: false
-  property real _treeHoldY: 0
-  property bool _viewHold: false
-  property real _viewHoldY: 0
-  property int _viewHoldGen: 0
 
   property bool _rubberActive: false
   property real _rubberStartX: 0
@@ -220,8 +280,10 @@ QtObject {
   property real _rubberX: 0
   property real _rubberY: 0
 
-  property var mountedDevices: []
-  property var _existingPlaces: null
+  property var _placesBackend: [{ label: "Home", path: Paths.home, icon: "home" },
+    { label: "File System", path: "/", icon: "monitor" }]
+  property var _devicesBackend: []
+  property bool _devicesLoaded: false
 
   readonly property var stats: {
     let folders = 0
@@ -237,7 +299,7 @@ QtObject {
     return { folders: folders, files: files, bytes: bytes }
   }
   property real freeBytes: -1
-  property string _freeProbeDir: ""
+  property bool dirWritable: false
   property real viewOpacity: 1
   Behavior on viewOpacity {
     enabled: MotionPolicy.enabled
@@ -256,49 +318,69 @@ QtObject {
 
   Component.onCompleted: {
     if (FilePicker.current !== null) root._begin(FilePicker.current)
-    root._probePlaces()
+  }
+
+  Component.onDestruction: {
+    if (root.backend === null) root._backend.endSession()
   }
 
   property Connections pickerLink: Connections {
     target: FilePicker
     function onCurrentChanged() {
       if (FilePicker.current !== null) root._begin(FilePicker.current)
+      else root._teardown()
     }
   }
 
-  onDirChanged: {
-    root._syncFooter()
-    root._probeFree()
-  }
-  onPrefsChanged: {
-    root._refreshPreview()
-    const key = [root.prefs.view, root.prefs.tree, root.prefs.sortKey,
-      root.prefs.sortDescending, root.prefs.showHidden, root.prefs.hiddenLast,
-      root.prefs.foldersFirst].join("|")
-    if (key !== root._layoutKey) {
-      const wasTreeActive = root._treeWasActive
-      const treeOn = root._treeModeOn()
-      root._layoutKey = key
-      root._resortBase()
-      root._resortTreeCache()
-      // Read the mode from `prefs` itself. `treeActive` is a derived binding
-      // and is still stale inside this change handler, which is why turning
-      // tree mode off used to fall into the render-branch and leave every
-      // expanded row on screen.
-      if (wasTreeActive && !treeOn && root.prefs.tree !== true
-          && MotionPolicy.enabled && root._scannedDir === root.dir) {
-        if (root.rows.length > root.treeAnimateMax) root._closeTreeModeNow()
-        else root._beginTreeModeClose()
-      } else {
-        treeModeTimer.stop()
-        root._treeModeClosing = false
-        root._treeHold = false
-        if (root.prefs.tree !== true) root._treeExpanded = ({})
-        root._renderTree()
-        root._pruneSelection()
+  property Connections backendLink: Connections {
+    target: root._backend
+    function onEvent(payload) {
+      if (payload.event === "changed") root._directoryChanged(payload)
+      else if (payload.event === "devicesChanged") {
+        devicesTimer.restart()
+        root._loadNetworks()
       }
     }
-    root._treeWasActive = root._treeModeOn()
+    function onReadyChanged() {
+      if (!root._backend.ready) return
+      root._loadPlaces()
+      if (root._loadRetry) {
+        root._loadRetry = false
+    root._pendingSelectAll = false
+    root._loadAll = false
+        if (FilePicker.current !== null) root._loadDir()
+      }
+    }
+    function onFailedChanged() {
+      if (root._backend.failed && FilePicker.current !== null)
+        root._showNotice(String(root._backend.failure ?? "The file backend is unavailable"))
+    }
+  }
+
+  onDirChanged: root._syncFooter()
+  onPrefsChanged: {
+    root._refreshPreview()
+    const key = [root.prefs.sortKey, root.prefs.sortDescending,
+      root.prefs.hiddenLast, root.prefs.foldersFirst].join("|")
+    const hiddenKey = root.prefs.showHidden === true
+    if (root._layoutKey !== "") {
+      const prev = root._layoutKey.split("|")
+      if (prev[4] !== String(hiddenKey)) {
+        root._layoutKey = key + "|" + hiddenKey
+        if (root.dir !== "") root._loadDir()
+        return
+      }
+    }
+    // The first prefs change after construction only establishes the
+    // baseline (e.g. noteDirectory writing lastDirs during _begin); it is
+    // not a sort change and must not trigger a load-all.
+    if (root._layoutKey !== "" && key !== root._layoutKey.split("|").slice(0, 4).join("|")) {
+      root._layoutKey = key + "|" + hiddenKey
+      // Ordering is the backend's job: a fresh first page under the new
+      // sort is both correct and cheaper than resorting a partial
+      // client-side projection or chain-loading the rest.
+      if (root.dir !== "") root._loadDir()
+    }
   }
   onSelectedPathChanged: {
     // Rubber dragging updates selectedPath on every pointer move. Preview and
@@ -311,20 +393,36 @@ QtObject {
   }
   onPathTextChanged: {
     if (root.replaceConfirmed) root.replaceConfirmed = false
-    root.targetExists = false
-    root._targetProbed = false
-    root._kindProbed = false
-    root._probeLater()
-    root._probePathKindSoon()
+    if (root.saveMode) {
+      root.targetExists = false
+      root._targetProbed = false
+      root._kindProbed = false
+      probeTimer.restart()
+    }
   }
   onPathDraftChanged: {
     // A completion highlighted for the previous keystrokes must never become
-    // the target of the next Enter: typing a folder path and pressing Enter
-    // used to open a child of that folder instead.
+    // the target of the next Enter.
     root.pathSuggestIndex = -1
-    if (root.pathBase !== root._pathSuggestionBase) root.pathSuggestions = []
-    root._refreshPathSuggestions()
-    if (root.pathPopupOpen) pathRetry.restart()
+    if (root.pathPopupOpen) root._loadCompletions()
+  }
+
+  function _teardown() {
+    root._loadGen++
+    root._streamRows = null
+    root._paging = false
+    root._projectedCount = 0
+    root._loadRetry = false
+    root._pendingSelectAll = false
+    root._loadAll = false
+    root._page.loading = false
+    root.loading = false
+    root._validating = false
+    probeTimer.stop()
+    mediaProbeTimer.stop()
+    // A host-injected backend's session is the host's to end (on unpresent);
+    // a private instance ends with the visit as before.
+    if (root.backend === null) root._backend.endSession()
   }
 
   function _begin(req) {
@@ -332,86 +430,57 @@ QtObject {
     root._back = []
     root._forward = []
     root._filterIndex = Number(req.filterIndex) || 0
-    // Leave an in-flight find alone; its onExited handler drains any queued
-    // path for this visit. Killing it here let a second collector start before
-    // the old exit arrived, mixing one folder's output into another's rows.
-    root._treeCache = ({})
-    root._treeExpanded = ({})
-    root._treeTruncated = ({})
-    root._treeLoadingPath = ""
-    root._treeQueue = []
     root.pathPopupOpen = false
     root._closeMenus()
     root._menuEntries = []
     root._menuTarget = null
     root._rubberActive = false
+    root.newFolderOpen = false
+    root.newFolderName = ""
     navFade.stop()
     viewFade.stop()
     root._pendingNavPath = ""
     root._pendingView = ""
     root.viewOpacity = 1
-    root._treeOpening = false
-    root._treeOpeningPath = ""
-    root._treeOpenFade = false
-    root._treeClosingPath = ""
-    root._treeModeClosing = false
-    root._treeWasActive = false
-    root._treeHold = false
-    root._viewHold = false
-    root._viewHoldY = 0
-    root._viewHoldGen += 1
-    treeModeTimer.stop()
     root._columnKey = ""
     root.mediaRows = []
     root._mediaPath = ""
-    root._mediaProbeTarget = ""
-    root._mediaQueued = false
-    mediaTimer.stop()
-    if (mediaProbe.running) mediaProbe.running = false
-    probeTimer.stop()
-    pathKindTimer.stop()
-    root._holdRows = false
+    root._mediaGen++
+    mediaProbeTimer.stop()
     root._scrollReset = true
-    treeOpenTimer.stop()
-    treeCloseTimer.stop()
+    root._firstPageSettled = false
     root.sidebarWidth = FilePicker.prefs.sidebarWidth
-    root.sizeColumnWidth = FilePicker.prefs.columns.size
-    root.typeColumnWidth = FilePicker.prefs.columns.type
-    root.modifiedColumnWidth = FilePicker.prefs.columns.modified
+    root._colWidths = Object.assign({}, FilePicker.prefs.columns)
     root.selectedPath = ""
     root.selectedPaths = []
     root.anchorIndex = -1
     root.anchorPath = ""
     root._pendingSelect = null
     root.rows = []
-    root._syncRowModel([])
+    root._syncRowModel([], true)
     root._baseRows = []
+    root._streamRows = null
     root.previewText = ""
+    previewFile.path = ""
     root.notice = ""
+    root.loadError = ""
     root.truncated = false
-    root._hoverPath = ""
-    root._chevronPath = ""
-    root._chevronAt = 0
+    root.freeBytes = -1
     root.fileName = String(req.name ?? "")
     root.pathText = ""
     root.targetExists = false
     root._targetProbed = false
     root._kindProbed = false
-    root._existsProbeTarget = ""
-    root._existsProbeQueued = false
-    root._kindProbeTarget = ""
-    root._kindProbeQueued = false
     root.replaceConfirmed = false
+    root._validating = false
+    root._initChoices(req.choices ?? [])
+    root._layoutKey = root._sortStamp() + "|" + (FilePicker.prefs.showHidden === true)
+    root._backend.startSession()
+    root._loadPlaces()
     root._navigate(String(req.dir ?? Paths.home), false)
-    // Establish the mode owner for the first tree close animation; without
-    // this the first toggle after a visit took the non-animated branch.
-    root._treeWasActive = root._treeModeOn()
     if (root.saveMode) {
       root.pathText = Model.joinPath(root.dir, root.fileName)
-      // A save target is a file unless the path itself is a folder. Starting
-      // from the open-mode "folder" answer made an immediate Save look like a
-      // directory replacement before the kind probe had run.
-      root.pathIsDir = root.pathText.endsWith("/")
+      root.pathIsDir = false
       probeTimer.stop()
       root._probeTarget()
     } else {
@@ -420,22 +489,37 @@ QtObject {
     Qt.callLater(root._focusView)
   }
 
+  function _initChoices(choices) {
+    const selections = {}
+    for (let i = 0; i < choices.length; i++) {
+      const choice = choices[i]
+      const id = String(choice?.id ?? "")
+      if (id === "") continue
+      const options = Array.isArray(choice.options) ? choice.options : []
+      const wanted = String(choice.selected ?? "")
+      if (options.length === 0) {
+        selections[id] = wanted === "true" ? "true" : "false"
+      } else {
+        let found = false
+        for (let k = 0; k < options.length; k++) {
+          if (String(options[k]?.id ?? "") === wanted) found = true
+        }
+        selections[id] = found ? wanted : String(options[0]?.id ?? "")
+      }
+    }
+    root._choiceSelections = selections
+  }
+
   function _focusView() {
     if (root.pathPopupOpen) {
       root.pathPopupOpen = false
       root.pathSuggestIndex = -1
-      pathRetry.stop()
     }
-    if (pickerWindow.visible) content.forceActiveFocus()
+    if (root._presented) content.forceActiveFocus()
   }
 
-  function _clearSelection() {
-    root.selectedPath = ""
-    root.selectedPaths = []
-    root.anchorIndex = -1
-    root.anchorPath = ""
-    root.previewText = ""
-  }
+
+  // ------------------------------------------------------------ navigation
 
   function _navigate(path, remember) {
     const home = Paths.home
@@ -446,13 +530,13 @@ QtObject {
       navFade.stop()
       root._pendingNavPath = ""
       root.viewOpacity = 1
-      // Reopening the picker in the same folder takes this branch, so the
-      // footer still needs its path even though dir never emitted a change.
+      // Reopening the picker in the same folder still needs its listing and
+      // footer path even though dir never emitted a change.
       root._syncFooter()
-      root._scheduleScan()
+      root._loadDir()
       return true
     }
-    if (MotionPolicy.enabled && root.dir !== "" && pickerWindow.visible) {
+    if (MotionPolicy.enabled && root.dir !== "" && root._presented) {
       root._pendingNavPath = p
       root._pendingNavRemember = remember !== false
       root.viewOpacity = 0
@@ -473,34 +557,23 @@ QtObject {
     root.pathPopupOpen = false
     viewFade.stop()
     root._pendingView = ""
-    root._viewHold = false
     root.dir = p
-    root._treeLoadingPath = ""
-    root._treeQueue = []
-    root._treeCache = ({})
-    root._treeExpanded = ({})
-    root._treeTruncated = ({})
-    root._treeOpening = false
-    root._treeOpeningPath = ""
-    root._treeOpenFade = false
-    root._treeClosingPath = ""
-    root._treeModeClosing = false
-    root._treeWasActive = false
-    treeModeTimer.stop()
-    treeOpenTimer.stop()
-    treeCloseTimer.stop()
     root.selectedPath = ""
     root.selectedPaths = []
     root.anchorIndex = -1
     root.anchorPath = ""
     root.previewText = ""
+    previewFile.path = ""
+    root._mediaPath = ""
+    root.mediaRows = []
     root._pendingSelect = null
-    root._holdRows = false
     root._scrollReset = true
+    root._baseRows = []
+    root._streamRows = null
+    root.freeBytes = -1
     root.viewOpacity = MotionPolicy.enabled ? 0 : 1
-    root._scheduleScan()
+    root._loadDir()
     FilePicker.noteDirectory(p)
-    root._treeWasActive = root._treeModeOn()
     return true
   }
 
@@ -525,83 +598,10 @@ QtObject {
     root._navigate(Model.parentPath(root.dir), true)
   }
 
-  function _scheduleScan() {
-    if (root._scanQueued) return
-    root._scanQueued = true
-    Qt.callLater(root._scan)
-  }
+  // -------------------------------------------------------------- backend
 
-  function _warmFileIcons() {
-    const names = ["file-folder", "file", "file-code", "file-image", "file-music",
-      "file-archive", "file-pdf", "file-font", "file-xls", "file-db", "file-diff",
-      "file-svg", "file-network"]
-    const list = []
-    for (let i = 0; i < names.length; i++) {
-      list.push({ name: names[i], colorKey: "foreground_1" })
-      if (names[i] === "file-folder") list.push({ name: names[i], colorKey: "accent" })
-    }
-    fileIconWarmer.warm(list)
-  }
-
-  function _kindOf(name, isDir) {
-    if (isDir) return "folder"
-    const ext = Model.leafExtension(name)
-    if (FileIcons.ok(name) && !FileIcons.isAnimatedExt(ext)) return "image"
-    if (FileIcons.MUSIC_EXTS[ext] === 1) return "audio"
-    if (FileIcons.VIDEO_EXTS[ext] === 1) return "video"
-    if (FileIcons.ARCHIVE_EXTS[ext] === 1) return "archive"
-    if (FileIcons.PDF_EXTS[ext] === 1) return "pdf"
-    if (FileIcons.FONT_EXTS[ext] === 1) return "font"
-    if (FileIcons.CODE_EXTS[ext] === 1) return "text"
-    if (ext === "txt" || ext === "md" || ext === "log" || ext === "csv"
-      || ext === "tsv") return "text"
-    return "file"
-  }
-
-  function _iconOf(row) {
-    if (row.isDir) return "file-folder"
-    const icon = FileIcons.extIconName(row.name)
-    return icon !== "" ? icon : row.kind === "text" ? "file-code" : "file"
-  }
-
-  function _typeLabel(name, isDir) {
-    if (isDir) return "Folder"
-    const ext = Model.leafExtension(name)
-    return ext === "" ? "File" : ext.toUpperCase() + " file"
-  }
-
-  function _isText(row) {
-    if (!row || row.isDir || row.size > 1048576) return false
-    return row.kind === "text"
-  }
-
-  function _makeRow(name, path, isDir, size, modified) {
-    const kind = root._kindOf(name, isDir)
-    const row = {
-      name: name,
-      path: path,
-      isDir: isDir,
-      size: size,
-      modified: modified,
-      kind: kind,
-      typeLabel: root._typeLabel(name, isDir),
-      icon: "",
-      previewable: kind === "image" || kind === "text",
-      depth: 0,
-      expanded: false,
-      stripe: 0,
-      opening: false,
-      closing: false
-    }
-    row.icon = root._iconOf(row)
-    return row
-  }
-
-  function _rowAllowed(name, isDir, size) {
-    if (root.folderMode && !isDir) return false
-    if (!isDir && !Model.nameMatchesFilter(name, root.activeFilter)) return false
-    if (!isDir && !Model.sizeAllowed(size, root.request?.minSize, root.request?.maxSize)) return false
-    return true
+  function _request(command, args, onOk, onFail, onEvent) {
+    return root._backend.request(command, args, onOk, onFail, onEvent, root)
   }
 
   function _sortOptions() {
@@ -611,39 +611,375 @@ QtObject {
     }
   }
 
-  // Sort-option changes do not need a directory rescan: the projection is
-  // already in memory, so reorder it and let the tree re-sort its levels.
-  function _resortBase() {
-    if (root._baseRows.length === 0) return
-    root._baseRows = Model.sortRows(root._baseRows, root.prefs.sortKey,
-      root.prefs.sortDescending, root._sortOptions())
+  // The backend emits folders-first name order; when the prefs ask for
+  // exactly that, streamed rows are already sorted and re-sorting the
+  // whole listing in JS would be pure cost.
+  property string _loadSortKey: ""
+  function _sortStamp() {
+    // Same field order as the layout key in onPrefsChanged.
+    return [root.prefs.sortKey, root.prefs.sortDescending === true,
+      root.prefs.hiddenLast === true, root.prefs.foldersFirst !== false].join("|")
   }
 
-  // Cache sheets are sorted when they land. Re-sort them only when a sort
-  // preference actually changes, not on every tree render.
-  function _resortTreeCache() {
-    const keys = Object.keys(root._treeCache)
-    for (let i = 0; i < keys.length; i++) {
-      const list = root._treeCache[keys[i]]
-      if (Array.isArray(list))
-        root._treeCache[keys[i]] = Model.sortRows(list, root.prefs.sortKey,
+  function _isNativeOrder() {
+    return root.prefs.sortKey === "name" && root.prefs.sortDescending !== true
+      && root.prefs.foldersFirst !== false && root.prefs.hiddenLast !== true
+  }
+
+  function _iconOf(row) {
+    if (row.isDir) return "file-folder"
+    const icon = FileIcons.extIconName(row.name)
+    return icon !== "" ? icon : row.kind === "text" ? "file-code" : "file"
+  }
+
+  // One listing entry from the native backend becomes one view row. The
+  // backend's kind/mime/typeLabel are authoritative; the icon glyph keeps
+  // the picker's extension-based painter for continuity with the shell.
+  function _makeRow(entry) {
+    const row = {
+      name: String(entry?.name ?? ""),
+      path: String(entry?.path ?? ""),
+      pathKey: String(entry?.pathKey ?? ""),
+      isDir: entry?.isDir === true,
+      size: Number(entry?.size) || 0,
+      modified: Number(entry?.modified) || 0,
+      mime: String(entry?.mime ?? ""),
+      kind: String(entry?.kind ?? "file"),
+      typeLabel: String(entry?.typeLabel ?? ""),
+      created: Number(entry?.created) || 0,
+      permissions: String(entry?.permissions ?? ""),
+      octal: String(entry?.octal ?? ""),
+      owner: String(entry?.owner ?? ""),
+      group: String(entry?.group ?? ""),
+      isSymlink: entry?.isSymlink === true,
+      target: String(entry?.target ?? ""),
+      hidden: entry?.hidden === true,
+      stripe: 0,
+      icon: ""
+    }
+    row.icon = root._iconOf(row)
+    return row
+  }
+
+  function _rowAllowed(row) {
+    if (root.folderMode && !row.isDir) return false
+    if (row.isDir) return true
+    if (root._loadServerSorted) return true
+    if (root.portalFilters !== null)
+      return Model.portalFilterMatches(row, root.activeFilter)
+    if (!Model.nameMatchesFilter(row.name, root.activeFilter)) return false
+    if (!Model.sizeAllowed(row.size, root.request?.minSize, root.request?.maxSize)) return false
+    return true
+  }
+
+  // All requests now process ordering/filtering in the native backend
+  // (portal patterns verbatim; legacy internal globs pre-normalized by
+  // the model into case-insensitive patterns, plus the size gate). The
+  // backend-native order with no filter takes the historic fast path.
+  function _serverParams() {
+    let patterns = []
+    if (root.portalFilters !== null) {
+      patterns = Array.isArray(root.activeFilter?.patterns)
+        ? root.activeFilter.patterns : []
+      patterns = patterns.map(function(p) {
+        return { type: Number(p?.type) === 1 ? 1 : 0, pattern: String(p?.pattern ?? "") }
+      })
+    } else {
+      const globs = Array.isArray(root.activeFilter?.globs) ? root.activeFilter.globs : []
+      const allFiles = globs.length === 1 && globs[0] === "*"
+      if (!allFiles) patterns = Model.legacyFilterPatterns(root.activeFilter)
+    }
+    const sortNative = root.prefs.sortKey === "name"
+      && root.prefs.sortDescending !== true
+      && root.prefs.foldersFirst !== false
+      && root.prefs.hiddenLast !== true
+    const minSize = root.portalFilters !== null ? null : Model.finiteNumber(root.request?.minSize)
+    const maxSize = root.portalFilters !== null ? null : Model.finiteNumber(root.request?.maxSize)
+    if (sortNative && patterns.length === 0 && minSize === null && maxSize === null)
+      return ({})
+    const params = {
+      sortKey: root.prefs.sortKey,
+      sortDescending: root.prefs.sortDescending === true,
+      foldersFirst: root.prefs.foldersFirst !== false,
+      hiddenLast: root.prefs.hiddenLast === true,
+      filterPatterns: patterns
+    }
+    if (minSize !== null) params.minSize = minSize
+    if (maxSize !== null) params.maxSize = maxSize
+    return params
+  }
+
+  function _loadDir() {
+    if (root.dir === "") return
+    const requested = root.dir
+    const generation = ++root._loadGen
+    const live = () => generation === root._loadGen && root.dir === requested
+      && FilePicker.current !== null
+    root._page = { cursor: "", snapshot: "", hasMore: false, truncated: false, loading: true }
+    root._streamRows = []
+    root._paging = false
+    root._projectedCount = 0
+    root._loadRetry = false
+    root._pendingSelectAll = false
+    root._loadAll = false
+    root.rows = []
+    root._syncRowModel([], true)
+    root.loading = true
+    root.loadError = ""
+    if (root._scrollReset) {
+      listView.contentY = 0
+      listView.contentX = 0
+      listGrid.contentY = 0
+      listGrid.contentX = 0
+      gridView.contentY = 0
+      gridView.contentX = 0
+    }
+    root._loadAll = false
+    root._pendingSelectAll = false
+    const serverParams = root._serverParams()
+    root._loadServerSorted = Object.keys(serverParams).length > 0
+    const stream = { entries: [] }
+    root._loadSortKey = root._sortStamp()
+    const applyFinal = result => {
+        if (!live()) return
+      root._baseRows = result.streamed === true ? stream.entries
+        : (result.entries ?? []).map(function(e) { return root._makeRow(e) })
+      if (result.sorted !== true
+          && (!root._isNativeOrder() || root._loadSortKey !== root._sortStamp()))
+        root._baseRows = Model.sortRows(root._baseRows, root.prefs.sortKey,
           root.prefs.sortDescending, root._sortOptions())
+      const projectedBeforeFinal = root._projectedCount
+      root._streamRows = null
+      root._page = {
+        cursor: String(result.cursor ?? ""), snapshot: String(result.snapshot ?? ""),
+        hasMore: result.hasMore === true, truncated: result.truncated === true,
+        loading: false
+      }
+      root.truncated = root._page.truncated
+      if (typeof result.freeBytes === "number" && result.freeBytes >= 0)
+        root.freeBytes = Number(result.freeBytes)
+      root.dirWritable = result.writable === true
+      root.loading = false
+      root._firstPageSettled = true
+      root._scrollReset = false
+      root._project(true, projectedBeforeFinal)
+      root._resolvePendingSelect()
+      root.viewOpacity = 1
+      if (root._page.hasMore && root._loadAll) root._loadMore()
+    }
+    root._request("list", {
+      replaceKey: "pickerDirectory",
+      path: requested,
+      showHidden: root.prefs.showHidden === true,
+      stream: true,
+      // Measured: a 5,000-entry first page presents ~3x faster than
+      // 20,000 at 100k entries (202 ms vs 592 ms ask-to-settled in the
+      // perf probe) with no loss once scrolling pages the rest in.
+      limit: 5000
+    }, applyFinal, error => {
+      if (!live()) return
+      if (error.code === "backend-stopping") {
+        // The previous visit's backend is still shutting down; the
+        // restart is already requested and onReadyChanged re-runs this
+        // listing against the new process instead of stranding it.
+        root._loadRetry = true
+        return
+      }
+      root._streamRows = null
+      root._page.loading = false
+      root.loading = false
+      root.viewOpacity = 1
+      if (error.code === "stale-listing") {
+        root._loadDir()
+        return
+      }
+      root._firstPageSettled = true
+      root.loadError = String(error.message ?? "Could not read this folder")
+      root._showNotice(root.loadError)
+      // A start folder that does not exist (a portal caller can propose one)
+      // must not strand the dialog: fall back to Home once.
+      if (requested !== Paths.home
+          && (error.code === "not-found" || error.code === "not-directory")) {
+        root._navigate(Paths.home, false)
+      }
+    }, message => {
+      if (!live() || !Array.isArray(message.entries)) return
+      const batch = message.entries.map(function(e) { return root._makeRow(e) })
+      // Batches arrive in backend order (folders first, then name). Under
+      // the matching prefs that is already the sort order, so appending
+      // is the whole merge; anything else goes through the shared merge.
+      stream.entries = (root._loadServerSorted
+        || (root._isNativeOrder() && root._loadSortKey === root._sortStamp()))
+        ? stream.entries.concat(batch)
+        : Model.mergeRows(stream.entries, batch, root.prefs.sortKey,
+          root.prefs.sortDescending, root._sortOptions())
+      root._project(false)
+    })
+  }
+
+  function _loadMore() {
+    const page = root._page
+    if (!page.cursor || page.loading || root.dir === "") return
+    const requested = root.dir
+    const generation = root._loadGen
+    const live = () => generation === root._loadGen && root.dir === requested
+      && FilePicker.current !== null
+    root._page = Object.assign({}, page, { loading: true })
+    root._paging = true
+    const batch = { entries: [] }
+    root._request("list", Object.assign({
+      replaceKey: "pickerDirectory",
+      path: requested,
+      showHidden: root.prefs.showHidden === true,
+      stream: true,
+      limit: 5000,
+      cursor: page.cursor,
+      snapshot: page.snapshot
+    }, root._serverParams()), result => {
+      if (!live()) return
+      root._page = {
+        cursor: String(result.cursor ?? ""), snapshot: String(result.snapshot ?? ""),
+        hasMore: result.hasMore === true, truncated: result.truncated === true,
+        loading: false
+      }
+      root.truncated = root._page.truncated
+      if (result.streamed !== true && Array.isArray(result.entries)) {
+        const rows = result.entries.map(function(e) { return root._makeRow(e) })
+        root._baseRows = Model.mergeRows(root._baseRows, rows, root.prefs.sortKey,
+          root.prefs.sortDescending, root._sortOptions())
+      }
+      root._project(false)
+      root._paging = false
+      root._pruneSelection(root.rows)
+      if (root._page.hasMore && root._loadAll) root._loadMore()
+      else if (!root._page.hasMore && root._pendingSelectAll) {
+        root._pendingSelectAll = false
+        root._loadAll = false
+        root._selectAllRowsNow()
+      }
+    }, error => {
+      if (!live()) return
+      root._paging = false
+      root._page = Object.assign({}, root._page, { loading: false })
+      if (error.code === "stale-listing") {
+        root._loadDir()
+        return
+      }
+      root._showNotice(String(error.message ?? "Could not load more entries"))
+    }, message => {
+      if (!live() || !Array.isArray(message.entries)) return
+      const rows = message.entries.map(function(e) { return root._makeRow(e) })
+      root._baseRows = (root._loadServerSorted
+        || (root._isNativeOrder() && root._loadSortKey === root._sortStamp()))
+        ? root._baseRows.concat(rows)
+        : Model.mergeRows(root._baseRows, rows, root.prefs.sortKey,
+          root.prefs.sortDescending, root._sortOptions())
+      root._project(false)
+    })
+  }
+
+  // The watcher on the backend session reports either metadata patches for
+  // the current folder or a membership change that needs a fresh listing.
+  function _directoryChanged(payload) {
+    if (payload.path !== root.dir || FilePicker.current === null) return
+    if (!Array.isArray(payload.entries)) {
+      reloadTimer.generation = root._loadGen
+      reloadTimer.restart()
+      return
+    }
+    if (root._streamRows !== null) return // the running listing settles it
+    const updates = new Map()
+    for (let i = 0; i < payload.entries.length; i++) {
+      const entry = payload.entries[i]
+      updates.set(String(entry?.pathKey ?? "") !== "" ? String(entry.pathKey) : String(entry?.path ?? ""), entry)
+    }
+    let touched = false
+    for (let i = 0; i < root._baseRows.length; i++) {
+      const row = root._baseRows[i]
+      const key = row.pathKey !== "" ? row.pathKey : row.path
+      const update = updates.get(key)
+      if (update === undefined) continue
+      const fresh = root._makeRow(update)
+      fresh.stripe = row.stripe
+      root._baseRows[i] = fresh
+      touched = true
+    }
+    if (!touched) {
+      reloadTimer.generation = root._loadGen
+      reloadTimer.restart()
+      return
+    }
+    root._baseRows = Model.sortRows(root._baseRows, root.prefs.sortKey,
+      root.prefs.sortDescending, root._sortOptions())
+    root._project(true)
+    root._refreshPreview()
+  }
+
+  function _project(updateRoles, hintOverride) {
+    const source = root._streamRows !== null ? root._streamRows : root._baseRows
+    if (!Array.isArray(source)) return
+    const streaming = (root._streamRows !== null || root._paging) && updateRoles !== true
+    if (streaming) {
+      // Append-only: filter and stripe just the new tail, then sync the
+      // model from the previously projected count. The full rebuild below
+      // still runs for settled projections (sort/filter/watcher changes).
+      const before = root.rows.length
+      const next = root.rows.slice()
+      for (let i = root._projectedCount; i < source.length; i++) {
+        const row = source[i]
+        if (!root._rowAllowed(row)) continue
+        row.stripe = next.length % 2
+        next.push(row)
+      }
+      root._projectedCount = source.length
+      root.rows = next
+      root._syncRowModel(next, false, before)
+      return
+    }
+    const next = []
+    for (let i = 0; i < source.length; i++) {
+      const row = source[i]
+      if (!root._rowAllowed(row)) continue
+      row.stripe = next.length % 2
+      next.push(row)
+    }
+    const hint = hintOverride !== undefined ? Math.max(0, Number(hintOverride) || 0)
+      : ((root._streamRows !== null || root._paging) ? root._projectedCount : 0)
+    root._projectedCount = source.length
+    root.rows = next
+    root._syncRowModel(next, updateRoles === true, hint)
+    if (root._streamRows === null && !root._paging) root._pruneSelection(next)
+  }
+
+  function _pruneSelection(rows) {
+    if (root.selectedPaths.length === 0) return
+    const alive = Object.create(null)
+    for (let i = 0; i < rows.length; i++) alive[rows[i].path] = true
+    const kept = root.selectedPaths.filter(function(p) { return alive[p] === true })
+    if (kept.length !== root.selectedPaths.length) {
+      root.selectedPaths = kept
+      if (!alive[root.selectedPath]) root.selectedPath = kept.length > 0 ? kept[kept.length - 1] : ""
     }
   }
 
-  function _viewPathAt(index) {
-    if (index < 0 || index >= viewModel.count) return ""
-    const row = viewModel.get(index)
-    return row ? String(row.path ?? "") : ""
-  }
-
-  // Diff `rows` against the view model and apply only the changed slice. The
-  // row objects carry every role from birth (see _makeRow), so a ListModel
-  // append can never be missing a property that a later setProperty needs.
-  function _syncRowModel(next) {
+  // Diff `rows` against the view model and apply only the changed slice.
+  // Paths are the structural identity, so surviving rows keep their
+  // delegates. Role updates run only on settled projections: streamed
+  // batches append rows whose roles were minted with the row, and comparing
+  // every role of every painted row per batch is the cost the streaming
+  // merge exists to avoid.
+  function _syncRowModel(next, updateRoles, knownPrefix) {
     const out = Array.isArray(next) ? next : []
     const count = viewModel.count
     let prefix = 0
+    const hint = Number(knownPrefix) || 0
+    if (hint > 0 && hint <= out.length && hint <= count
+        && String(viewModel.get(hint - 1).path ?? "") === String(out[hint - 1].path ?? "")) {
+      // Append-only sync: everything before the hint already matches, by
+      // construction of the incremental projection. One boundary check
+      // guards the assumption; a mismatch falls back to the full scan.
+      prefix = hint
+    }
     while (prefix < out.length && prefix < count
       && String(viewModel.get(prefix).path ?? "")
         === String(out[prefix].path ?? "")) prefix++
@@ -655,15 +991,15 @@ QtObject {
     const insertCount = out.length - prefix - suffix
     if (removeCount > 0) viewModel.remove(prefix, removeCount)
     if (insertCount > 0) viewModel.insert(prefix, out.slice(prefix, prefix + insertCount))
-    const keys = ["name", "path", "isDir", "size", "modified", "kind",
-      "typeLabel", "icon", "previewable", "depth", "expanded", "stripe",
-      "opening", "closing"]
-    // Paths are the structural identity, so surviving rows keep their
-    // delegates. Every role still has to be compared: a rescan can change a
-    // file's size or modified time at the same moment another entry is added
-    // or removed, and tree flags move whenever a row shifts. setProperty only
-    // runs for an actual difference.
-    for (let i = 0; i < viewModel.count; i++) {
+    if (!updateRoles) return
+    const keys = ["name", "path", "pathKey", "isDir", "size", "modified", "mime",
+      "kind", "typeLabel", "created", "permissions", "octal", "owner", "group",
+      "isSymlink", "target", "icon", "hidden", "stripe"]
+    // Rows before the structural prefix kept their path and index; their
+    // roles only change when the caller forces a full pass (watcher
+    // patches, sort/filter rebuilds), which passes hint 0.
+    const roleStart = hint > 0 ? prefix : 0
+    for (let i = roleStart; i < viewModel.count; i++) {
       const row = out[i]
       const current = viewModel.get(i)
       if (row === undefined || current === undefined) continue
@@ -679,419 +1015,436 @@ QtObject {
     return root._selectedLookup[path] === true
   }
 
-  function _viewLabel(view) {
-    return view === "icons" ? "Icons" : view === "list" ? "List" : "Details"
+  function _viewPathAt(index) {
+    if (index < 0 || index >= viewModel.count) return ""
+    const row = viewModel.get(index)
+    return row ? String(row.path ?? "") : ""
   }
 
-  function _viewIcon(view) {
-    return view === "icons" ? "grid" : view === "list" ? "rows-3" : "list"
-  }
-
-  // One toolbar button walks the three projections forward; a right click walks
-  // the same ring backwards instead of opening a menu.
-  function _cycleView(delta) {
-    const order = ["icons", "list", "details"]
-    const at = Math.max(0, order.indexOf(String(root.prefs.view)))
-    const next = order[(at + delta + order.length) % order.length]
-    root._setView(next)
-  }
-
-  function _scan() {
-    root._scanQueued = false
-    root._scannedDir = root.dir
-    const model = listing
-    if (model.status !== FolderListModel.Ready) {
-      // Keep the previous projection on screen while the model swaps folders
-      // or hidden-file policy. Blanking here is what produced a one-frame
-      // "This folder is empty" flash.
-      if (root._holdRows && root._baseRows.length > 0) return
-      root._baseRows = []
-      root.rows = []
-      root._syncRowModel([])
-      root.truncated = false
-      root.notice = ""
-      if (model.status === FolderListModel.Null) root.viewOpacity = 1
-      return
-    }
-    const req = root.request
-    if (req === null) return
-    if (root._holdRows && listing.showHidden !== (root.prefs.showHidden === true)) return
-    root._holdRows = false
-    const limit = 6000
-    const out = []
-    const count = Math.min(model.count, limit)
-    for (let i = 0; i < count; i++) {
-      const name = String(model.get(i, "fileName") ?? "")
-      if (name === "") continue
-      const isDir = model.get(i, "fileIsDir") === true
-      const size = Number(model.get(i, "fileSize")) || 0
-      if (!root._rowAllowed(name, isDir, size)) continue
-      const path = String(model.get(i, "filePath") ?? "")
-      if (path === "") continue
-      const modifiedRaw = model.get(i, "fileModified")
-      const modified = modifiedRaw instanceof Date ? modifiedRaw.getTime()
-        : Number(new Date(modifiedRaw).getTime()) || 0
-      out.push(root._makeRow(name, path, isDir, size, modified))
-    }
-    root._baseRows = Model.sortRows(out, root.prefs.sortKey, root.prefs.sortDescending,
-      root._sortOptions())
-    root._renderTree()
-    root.truncated = model.count > limit || root.rows.length >= limit
-    root._pruneSelection()
-    if (root._pendingSelect !== null) {
-      const wanted = root._pendingSelect
-      root._pendingSelect = null
-      let found = -1
-      for (let i = 0; i < root.rows.length; i++) {
-        if (root.rows[i].path === wanted) {
-          found = i
-          break
-        }
-      }
-      if (found >= 0) root._selectIndex(found, 0, true)
-      else root._showNotice("Not found")
-    }
-    root.viewOpacity = 1
-  }
-
-  function _renderTree() {
-    if (root._scannedDir !== root.dir) return
-    root._stopWheelScroll()
-    const keepY = root._scrollReset ? 0
-      : root._viewHold ? root._viewHoldY
-      : root._treeHold ? root._treeHoldY : listView.contentY
-    root._scrollReset = false
-    const treeOn = root._treeModeOn()
-    let next = root._baseRows
-    if (treeOn) {
-      next = []
-      root._appendTreeRows(next, root._baseRows, 0)
+  function _statEntry(entry, onDone) {
+    const args = {}
+    if (entry !== null && typeof entry === "object") {
+      if (String(entry.pathKey ?? "") !== "") args.pathKey = String(entry.pathKey)
+      else args.path = String(entry.path ?? "")
     } else {
-      // The flat projection still carries a stripe role so the delegate never
-      // has to switch sources when tree mode toggles.
-      for (let i = 0; i < next.length; i++) next[i].stripe = i % 2
+      args.path = String(entry ?? "")
     }
-    root.rows = next
-    root._syncRowModel(next)
-    // Replacing a JS array model makes ListView rebuild its content item. Lay
-    // it out and restore contentY in the same event pass; waiting for the
-    // next tick renders one frame at the clamped position, which reads as a
-    // hard list jump. The deferred pass covers delegates still materialising.
-    if (root.prefs.view !== "icons") {
-      listView.forceLayout()
-      root._restoreListHold(keepY)
-      root._clampListScroll()
-      Qt.callLater(function() {
-        root._restoreListHold(keepY)
-        root._clampListScroll()
-      })
+    if (String(args.path ?? "") === "" && String(args.pathKey ?? "") === "") {
+      onDone(null, { code: "not-found", message: "This path does not exist" })
+      return
     }
+    root._request("stat", Object.assign({ countChildren: false }, args),
+      result => onDone(result, null),
+      error => onDone(null, error))
   }
 
-  function _clampListScroll() {
-    const maxY = Math.max(0, listView.contentHeight - listView.height)
-    if (listView.contentY > maxY) listView.contentY = maxY
-    const maxX = Math.max(0, listView.contentWidth - listView.width)
-    if (listView.contentX > maxX) listView.contentX = maxX
-  }
-
-  function _restoreListHold(fallbackY) {
-    let targetY = 0
-    if (root._viewHold) targetY = root._viewHoldY
-    else if (root._treeHold) targetY = root._treeHoldY
-    else if (fallbackY !== undefined) targetY = fallbackY
-    else return
-    const maxY = Math.max(0, listView.contentHeight - listView.height)
-    const target = Math.min(targetY, maxY)
-    if (Math.abs(listView.contentY - target) > 0.5) listView.contentY = target
-  }
-
-  function _appendTreeRows(out, list, depth, openingBranch, closingBranch, parentStripe) {
-    if (depth > 24) return
-    // Callers pass sheets in their current sort: _scan/_resortBase own the
-    // root and _treeLanded/_resortTreeCache own every cached child. Sorting
-    // the 6,000-row root again on each disclosure was pure repeated work.
-    // Striping by sibling sheet, not by flattened index: collapsing a branch
-    // removes rows without recoloring every row below it. Each sibling
-    // alternates with the one above, and a child alternates with its parent.
-    let stripe = Number.isFinite(parentStripe) ? parentStripe : -1
-    for (let i = 0; i < list.length && out.length < 6000; i++) {
-      stripe = stripe === 1 ? 0 : 1
-      const row = Object.assign({}, list[i])
-      row.depth = depth
-      row.stripe = stripe
-      row.expanded = root._treeExpanded[row.path] === true
-      row.opening = openingBranch === true
-      row.closing = closingBranch === true
-      out.push(row)
-      if (row.isDir && row.expanded && root._treeCache[row.path]) {
-        root._appendTreeRows(out, root._treeCache[row.path], depth + 1,
-          openingBranch === true || (root._treeOpening && root._treeOpeningPath === row.path),
-          closingBranch === true || root._treeClosingPath === row.path,
-          stripe)
+  function _loadPlaces() {
+    if (FilePicker.current === null) return
+    root._loadNetworks()
+    root._request("locations", {}, result => {
+      if (FilePicker.current === null) return
+      if (Array.isArray(result.places) && result.places.length > 0)
+        root._placesBackend = result.places
+    }, () => {})
+    root._request("places", {}, result => {
+      if (FilePicker.current === null) return
+      if (Array.isArray(result.devices)) {
+        root._devicesBackend = result.devices
+        root._devicesLoaded = true
       }
-    }
+    }, () => {})
   }
 
-  function _pruneSelection() {
-    const present = Object.create(null)
-    for (let i = 0; i < root.rows.length; i++) present[root.rows[i].path] = true
-    const keep = []
-    for (let i = 0; i < root.selectedPaths.length; i++) {
-      const p = root.selectedPaths[i]
-      if (present[p] === true) keep.push(p)
-    }
-    root.selectedPaths = keep
-    root.selectedPath = keep.length > 0 ? keep[keep.length - 1] : ""
-    if (keep.length === 0) {
-      root.anchorIndex = -1
-      root.anchorPath = ""
-    } else if (root.anchorIndex < 0 || root.anchorIndex >= root.rows.length
-      || root.rows[root.anchorIndex].path !== root.anchorPath) {
-      root.anchorIndex = -1
-      for (let i = 0; i < root.rows.length; i++) {
-        if (root.rows[i].path === root.anchorPath || root.rows[i].path === root.selectedPath) {
-          root.anchorIndex = i
-          root.anchorPath = root.rows[i].path
-          break
-        }
-      }
-    }
-    return keep.length
-  }
+  readonly property var fixedDevices: root._devicesBackend.filter(function(d) {
+    return d && d.removable !== true
+  })
+  readonly property var removableDevices:
+    root._devicesBackend.filter(function(d) { return d && d.removable === true })
+      .concat(root.portableDevices)
 
-  function _beginTreeModeClose() {
-    root._treeModeClosing = true
-    root._treeOpening = false
-    root._treeOpeningPath = ""
-    treeOpenTimer.stop()
-    treeCloseTimer.stop()
-    root._treeClosingPath = ""
-    root._treeHoldY = listView.contentY
-    root._treeHold = true
+  property var _networkConnected: []
+  property var _networkDiscovered: []
+  property bool _networkAvailable: false
+  property var _networkSchemes: []
+  property bool _networkLoaded: false
+  property var _networkUsage: ({})
+  property string _networkUsageSignature: ""
+  property bool _networkUsagePending: false
+  property string _networkBusyKey: ""
+
+  function _listOf(value) {
     const out = []
-    root._appendTreeRows(out, root._baseRows, 0)
-    for (let i = 0; i < out.length; i++) {
-      if ((out[i].depth ?? 0) > 0) {
-        out[i].opening = false
-        out[i].closing = true
+    if (value === null || value === undefined || typeof value !== "object") return out
+    const count = Number(value.length)
+    if (!Number.isFinite(count) || count < 0) return out
+    for (let i = 0; i < count; i++) out.push(value[i])
+    return out
+  }
+
+  function _networkUriKey(uri) {
+    return NetworkDrives.uriKey(uri)
+  }
+
+  function _networkScheme(uri) {
+    return NetworkDrives.schemeOf(uri)
+  }
+
+  function _networkUsername(uri) {
+    return NetworkDrives.usernameFromUri(uri)
+  }
+
+  function _locationName(uri) {
+    return NetworkDrives.locationName(uri)
+  }
+
+  function _portableRow(row) {
+    return NetworkDrives.portableRow(row)
+  }
+
+  readonly property var allNetworkRows: NetworkDrives.mergeRows(
+    root._listOf(ShellState.section("fileManager")?.networks),
+    root._networkConnected, root._networkDiscovered,
+    function(uri) { return root._locationName(uri) })
+
+  readonly property var networkRows:
+    root.allNetworkRows.filter(function(row) { return !root._portableRow(row) })
+
+  readonly property var portableDevices:
+    root.allNetworkRows.filter(function(row) { return root._portableRow(row) }).map(function(row) {
+      return Object.assign({}, row, { removable: true, portable: true,
+        path: String(row.uri ?? row.path ?? ""), device: String(row.uri ?? "") })
+    })
+
+  function _loadNetworks(onDone) {
+    root._request("networks", {}, result => {
+      root._networkAvailable = result.available === true
+      root._networkConnected = Array.isArray(result.connected) ? result.connected : []
+      root._networkDiscovered = Array.isArray(result.discovered) ? result.discovered : []
+      root._networkSchemes = Array.isArray(result.schemes) ? result.schemes : []
+      root._networkLoaded = true
+      root._refreshNetworkUsage()
+      if (typeof onDone === "function") onDone()
+    }, () => {
+      root._networkAvailable = false
+      root._networkConnected = []
+      root._networkDiscovered = []
+      root._networkLoaded = true
+      if (typeof onDone === "function") onDone()
+    })
+  }
+
+  function _refreshNetworkUsage() {
+    if (root._networkUsagePending) return
+    const uris = []
+    const mounted = {}
+    const rows = root.allNetworkRows
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].mounted !== true) continue
+      const key = root._networkUriKey(rows[i].uri)
+      if (key === "" || mounted[key] === true) continue
+      mounted[key] = true
+      uris.push(String(rows[i].uri))
+    }
+    const signature = uris.join("\n")
+    if (signature === root._networkUsageSignature) return
+    root._networkUsageSignature = signature
+    if (uris.length === 0) {
+      if (Object.keys(root._networkUsage).length > 0) root._networkUsage = ({})
+      return
+    }
+    root._networkUsagePending = true
+    root._request("networkUsage", { uris: uris }, result => {
+      root._networkUsagePending = false
+      const next = {}
+      const usage = Array.isArray(result.usage) ? result.usage : []
+      for (const item of usage) {
+        const key = root._networkUriKey(item.uri)
+        if (key !== "") next[key] = item
       }
-    }
-    root.rows = out
-    root._syncRowModel(out)
-    treeModeTimer.restart()
+      root._networkUsage = next
+    }, () => {
+      root._networkUsagePending = false
+      root._networkUsage = ({})
+    })
   }
 
-  function _finishTreeModeClose() {
-    if (!root._treeModeClosing) return
-    root._treeModeClosing = false
-    root._treeExpanded = ({})
-    treeModeTimer.stop()
-    root._renderTree()
-    root._pruneSelection()
-    // Hold the viewport through the flattening pass, then let the list settle
-    // before releasing it, so the collapsed rows cannot snap the scroll. A
-    // newer collapse owns the hold now; its own release must not be undone by
-    // this deferred callback from the previous mode close.
-    Qt.callLater(function() { Qt.callLater(function() {
-      if (root._treeModeClosing || root._treeClosingPath !== "") return
-      root._treeHold = false
-      root._clampListScroll()
-    }) })
+  function _networkUsageRatio(row) {
+    const usage = root._networkUsage[root._networkUriKey(row?.uri)] ?? null
+    if (usage === null) return -1
+    const total = Number(usage.totalBytes)
+    const free = Number(usage.freeBytes)
+    if (!(total > 0) || !(free >= 0) || free > total) return -1
+    return (total - free) / total
   }
 
-  // Large branches skip the row-by-row collapse: the visible rows are all
-  // closing children, so animating them leaves the viewport blank until the
-  // list finishes flattening. Return to the flat projection in one pass.
-  function _closeTreeModeNow() {
-    treeModeTimer.stop()
-    treeOpenTimer.stop()
-    treeCloseTimer.stop()
-    root._treeModeClosing = false
-    root._treeOpening = false
-    root._treeOpeningPath = ""
-    root._treeClosingPath = ""
-    root._treeExpanded = ({})
-    root._treeHold = false
-    root._scrollReset = true
-    root._renderTree()
-    root._pruneSelection()
-    root._clampListScroll()
-    Qt.callLater(function() { root._clampListScroll() })
+  function _networkRowIcon(row) {
+    if (row?.smartphone === true) return "smartphone"
+    if (String(row?.icon ?? "") === "camera") return "camera"
+    return "link"
   }
 
-  function _finishTreeClose() {
-    if (root._treeClosingPath === "") return
-    root._treeHoldY = listView.contentY
-    root._treeHold = true
-    delete root._treeExpanded[root._treeClosingPath]
-    root._treeClosingPath = ""
-    treeCloseTimer.stop()
-    root._renderTree()
-    root._pruneSelection()
-    // Let the list settle one layout pass before releasing the viewport. If
-    // another branch has already started closing (or tree mode is flushing),
-    // that owner holds the newer offset and must release it itself.
-    Qt.callLater(function() { Qt.callLater(function() {
-      if (root._treeClosingPath !== "" || root._treeModeClosing) return
-      root._treeHold = false
-      root._clampListScroll()
-    }) })
-  }
-
-  function _toggleTreeRow(row) {
-    if (!row || row.isDir !== true || !root.treeActive) return
-    root._focusView()
-    root._finishTreeClose()
-    root._treeHold = false
-    if (root._treeExpanded[row.path] === true) {
-      root._treeOpening = false
-      root._treeOpeningPath = ""
-      treeOpenTimer.stop()
-      root._treeHoldY = listView.contentY
-      root._treeHold = true
-      root._treeClosingPath = row.path
-      root._renderTree()
-      treeCloseTimer.restart()
+  function _activateNetwork(row) {
+    if (!row || !root._networkAvailable) {
+      if (!root._networkAvailable) root._showNotice("Networks are unavailable")
       return
     }
-    root._treeExpanded[row.path] = true
-    const cached = root._treeCache[row.path]
-    const fadeOnly = cached !== undefined && cached.length > root.treeOpenAnimateMax
-    root._treeOpening = true
-    root._treeOpeningPath = row.path
-    root._treeOpenFade = fadeOnly
-    root._renderTree()
-    if (cached) {
-      if (root._treeTruncated[row.path] === true)
-        root._showNotice("Showing the first " + root.treeChildLimit + " entries")
-      root._pruneSelection()
-      treeOpenTimer.restart()
+    const fuse = String(row.fusePath ?? "")
+    if (row.mounted === true && fuse.startsWith("/")) {
+      root._navigate(fuse, true)
       return
     }
-    root._treeLoad(row.path)
+    root._connectNetwork(row, String(row.username ?? ""), "")
   }
 
-  function _treeLoad(path) {
-    if (path === "" || root._treeCache[path] !== undefined) return
-    // One collector at a time. A navigation may leave the previous find alive
-    // briefly; queue behind it instead of racing two processes into one
-    // stdout buffer, which would parse the old folder as the new one.
-    if (treeProbe.running || root._treeLoadingPath !== "") {
-      if (!root._treeQueue.includes(path)) root._treeQueue = root._treeQueue.concat([path])
-      return
-    }
-    root._treeLoadingPath = path
-    // Direct argv: no wrapper shell to launch before find can walk the folder.
-    // -L follows directory symlinks so a linked folder is still expandable.
-    treeProbe.command = ["find", "-L", path + "/.", "-mindepth", "1", "-maxdepth", "1",
-      "-printf", "%y\\t%Y\\t%s\\t%T@\\t%f\\0"]
-    treeProbe.running = true
-  }
-
-  function _treePrefetch(path) {
-    if (!root.treeActive || path === "" || root._treeCache[path] !== undefined) return
-    if (treeProbe.running || root._treeLoadingPath !== "" || root._treeQueue.length > 0) return
-    root._treeLoad(path)
-  }
-
-  function _treeLanded(path) {
-    if (path === "" || path !== root._treeLoadingPath) return
-    const raw = String(treeOut.text ?? "")
-    const rows = []
-    const entries = raw.split("\u0000")
-    for (let i = 0; i < entries.length && rows.length < 6000; i++) {
-      const entry = entries[i]
-      if (entry === "") continue
-      const parts = entry.split("\t")
-      if (parts.length < 5) continue
-      const isDir = parts[1] === "d"
-      const name = parts.slice(4).join("\t")
-      if (name === "" || name === "." || name === "..") continue
-      if (root.prefs.showHidden !== true && name.startsWith(".")) continue
-      const size = Number(parts[2]) || 0
-      if (!root._rowAllowed(name, isDir, size)) continue
-      const modified = (Number(parts[3]) || 0) * 1000
-      // Keep the parse row light. Icons, kinds and previewability are only
-      // needed for the entries that survive the cap below.
-      rows.push({
-        name: name,
-        path: Model.joinPath(path, name),
-        isDir: isDir,
-        size: size,
-        modified: modified,
-        typeLabel: root._typeLabel(name, isDir)
+  function _connectNetwork(row, username, password) {
+    const uri = String(row?.uri ?? "")
+    if (uri === "") return
+    const key = root._networkUriKey(uri)
+    root._networkBusyKey = key
+    root._request("list", {
+      path: uri,
+      username: String(username ?? ""),
+      password: String(password ?? ""),
+      showHidden: true,
+      stream: false,
+      limit: 5
+    }, () => {
+      root._loadNetworks(() => {
+        root._networkBusyKey = ""
+        root.authOpen = false
+        let fuse = ""
+        const rows = root.allNetworkRows
+        for (let i = 0; i < rows.length; i++) {
+          if (root._networkUriKey(rows[i].uri) === key && rows[i].mounted === true)
+            fuse = String(rows[i].fusePath ?? "")
+        }
+        if (fuse.startsWith("/")) root._navigate(fuse, true)
+        else root._showNotice("Connected, but its local mount did not appear")
       })
-    }
-    const sorted = Model.sortRows(rows, root.prefs.sortKey,
-      root.prefs.sortDescending, root._sortOptions())
-    // Keep the sheet bounded. Sort first so the cap shows the first entries in
-    // the chosen order, not whichever ones find happened to print last.
-    const keptCount = Math.min(sorted.length, root.treeChildLimit)
-    const kept = []
-    for (let i = 0; i < keptCount; i++) {
-      const item = sorted[i]
-      kept.push(root._makeRow(item.name, item.path, item.isDir, item.size, item.modified))
-    }
-    root._treeCache[path] = kept
-    const clipped = sorted.length > kept.length
-    if (clipped) root._treeTruncated[path] = true
-    else delete root._treeTruncated[path]
-    root._treeLoadingPath = ""
-    // A hover prefetch only fills the cache. Repainting the whole tree for a
-    // branch that is not open was pure work and could disturb the viewport.
-    if (root._treeExpanded[path] === true) {
-      if (root._treeOpening && root._treeOpeningPath === path)
-        root._treeOpenFade = kept.length > root.treeOpenAnimateMax
-      root._renderTree()
-      root._pruneSelection()
-      if (clipped) root._showNotice("Showing the first " + root.treeChildLimit + " entries")
-      if (root._treeOpening && root._treeOpeningPath === path) treeOpenTimer.restart()
-    }
-    // Start the next collector on the next event turn, after the Process has
-    // finished its exited transition. Starting one synchronously from its own
-    // onExited handler can be ignored by the process runner.
-    Qt.callLater(root._treeNext)
+    }, error => {
+      root._networkBusyKey = ""
+      if (error?.code === "auth-required") {
+        root._authRow = row
+        root._authUsername = String(username ?? "") !== "" ? String(username)
+          : (String(row.username ?? "") !== "" ? String(row.username) : root._networkUsername(uri))
+        root._authSecret = String(password ?? "")
+        root.authOpen = true
+        Qt.callLater(function() {
+          if (authPasswordBox.visible) authPasswordBox.input.forceActiveFocus()
+        })
+      } else {
+        root._showNotice(String(error?.message ?? "Could not connect"))
+      }
+    })
   }
 
-  // Drain only paths that are still expanded; a branch collapsed while its
-  // prefetch waited must not trigger a wasteful background walk.
-  function _treeNext() {
-    // onExited normally reports running false, but a queued start can still
-    // observe the old process for one event turn. Retry then instead of losing
-    // the queue entry to a no-op _treeLoad.
-    if (treeProbe.running) {
-      if (root._treeQueue.length > 0) Qt.callLater(root._treeNext)
+  property bool authOpen: false
+  property var _authRow: null
+  property string _authUsername: ""
+  property string _authSecret: ""
+
+  property string _deviceBusyKey: ""
+  property string _recentMountDevice: ""
+
+  function _deviceKey(device) {
+    return String(device?.device ?? device?.path ?? "")
+  }
+
+  function _deviceLabel(device) {
+    const label = String(device?.label ?? "")
+    const name = String(device?.name ?? "")
+    const fs = String(device?.fstype ?? "")
+    const size = Number(device?.sizeBytes) > 0 ? Model.formatSize(Number(device.sizeBytes)) : ""
+    if (device?.mounted === false && name !== "" && label === name && fs !== "")
+      return [size, fs, "volume"].filter(function(part) { return part !== "" }).join(" ")
+    return label !== "" ? label : name
+  }
+
+  function _deviceUsageRatio(device) {
+    if (!device || device.mounted === false) return -1
+    const free = Number(device.freeBytes)
+    const total = Number(device.totalBytes)
+    if (!(total > 0) || free < 0) return -1
+    return Math.max(0, Math.min(1, 1 - free / total))
+  }
+
+  function _deviceTipLines(device) {
+    if (!device) return []
+    if (device.mounted === false)
+      return [device.locked === true
+        ? { icon: "lock", text: "Click to unlock" }
+        : { icon: "hard-drive", text: "Click to mount" }]
+    const lines = [{
+      icon: "hard-drive",
+      text: String(device.path ?? device.mountPath ?? "")
+    }]
+    const free = Number(device.freeBytes)
+    const total = Number(device.totalBytes)
+    if (free >= 0 && total > 0)
+      lines.push({ icon: "chart", text: Model.formatSize(free) + " / "
+        + Model.formatSize(total) + " free" })
+    return lines
+  }
+
+  function _activateDevice(device) {
+    if (!device) return
+    if (device.portable === true || root._portableRow(device)) {
+      root._activateNetwork(device)
       return
     }
-    while (root._treeQueue.length > 0) {
-      const next = root._treeQueue[0]
-      root._treeQueue = root._treeQueue.slice(1)
-      if (root._treeExpanded[next] === true && root._treeCache[next] === undefined) {
-        root._treeLoad(next)
-        return
-      }
+    if (device.mounted === false) {
+      if (device.locked === true) root._promptUnlock(device)
+      else root._mountDevice(device)
+      return
     }
+    const path = String(device.path ?? device.mountPath ?? "")
+    if (path !== "") root._navigate(path, true)
   }
 
-  function _clearTreeCache() {
-    root._treeCache = ({})
-    root._treeExpanded = ({})
-    root._treeTruncated = ({})
-    root._treeLoadingPath = ""
-    root._treeQueue = []
-    root._treeOpening = false
-    root._treeOpeningPath = ""
-    root._treeOpenFade = false
-    root._treeClosingPath = ""
-    root._treeModeClosing = false
-    root._treeWasActive = false
-    root._treeHold = false
-    treeModeTimer.stop()
-    treeOpenTimer.stop()
-    treeCloseTimer.stop()
-    root._renderTree()
+  function _mountDevice(device) {
+    if (!device || device.mounted !== false) return
+    if (device.locked === true) {
+      root._promptUnlock(device)
+      return
+    }
+    if (root._deviceBusyKey !== "") return
+    root._deviceBusyKey = root._deviceKey(device)
+    root._request("mount", {
+      device: String(device.device ?? ""),
+      gvfs: device.gvfs === true
+    }, result => {
+      const path = String(result.path ?? result.mountPath ?? "")
+      root._recentMountDevice = String(device.device ?? "")
+      recentMountTimer.restart()
+      root._deviceBusyKey = ""
+      root._loadPlaces()
+      if (path !== "") root._navigate(path, true)
+    }, error => {
+      root._deviceBusyKey = ""
+      root._showNotice(String(error.message ?? "Could not mount the volume"))
+    })
   }
+
+  function _unmountDevice(device) {
+    if (!device || device.mounted === false || device.system === true) return
+    if (root._deviceBusyKey !== "") return
+    const mountPath = String(device.path ?? "")
+    const inside = mountPath !== ""
+      && (root.dir === mountPath || root.dir.startsWith(mountPath + "/"))
+    root._deviceBusyKey = root._deviceKey(device)
+    root._request("unmount", {
+      device: String(device.device ?? ""),
+      gvfs: device.gvfs === true
+    }, () => {
+      root._deviceBusyKey = ""
+      root._loadPlaces()
+      if (inside) root._navigate(Paths.home, true)
+    }, error => {
+      root._deviceBusyKey = ""
+      root._showNotice(String(error.message ?? "Could not unmount the volume"))
+    })
+  }
+
+  function _promptUnlock(device) {
+    root._unlockTarget = device
+    root._unlockSecret = ""
+    root.unlockOpen = true
+    Qt.callLater(function() {
+      if (unlockBox.visible) unlockBox.input.forceActiveFocus()
+    })
+  }
+
+  function _submitUnlock(secret) {
+    const device = root._unlockTarget
+    const value = String(secret ?? "")
+    if (!device || value === "") return
+    root._deviceBusyKey = root._deviceKey(device)
+    root._request("unlock", {
+      device: String(device.device ?? ""),
+      secret: value
+    }, result => {
+      const path = String(result.path ?? result.mountPath ?? "")
+      root._recentMountDevice = String(device.device ?? "")
+      recentMountTimer.restart()
+      root._deviceBusyKey = ""
+      root.unlockOpen = false
+      root._unlockTarget = null
+      root._loadPlaces()
+      if (path !== "") root._navigate(path, true)
+    }, error => {
+      root._deviceBusyKey = ""
+      root._showNotice(String(error.message ?? "Could not unlock the volume"))
+    })
+  }
+
+  property bool unlockOpen: false
+  property string _unlockSecret: ""
+  property var _unlockTarget: null
+
+  property Timer _recentMountTimer: Timer {
+    id: recentMountTimer
+    interval: 1500
+    onTriggered: root._recentMountDevice = ""
+  }
+
+  // Visible bookmark indexes map onto the full GTK list (the picker hides
+  // bookmarks that duplicate Places rows), mirroring the File Manager's
+  // _moveBookmark mapping.
+  function _moveVisibleBookmark(from, to) {
+    const rows = root.bookmarkedRows
+    if (!Number.isFinite(from) || !Number.isFinite(to)
+        || from < 0 || to < 0 || from >= rows.length || to >= rows.length)
+      return
+    if (from === to) return
+    const fromPath = Model.normalizePath(String(rows[from]?.path ?? ""))
+    const toPath = Model.normalizePath(String(rows[to]?.path ?? ""))
+    let fullFrom = -1
+    let fullTo = -1
+    for (let i = 0; i < FilePicker.bookmarks.length; i++) {
+      const bookmark = FilePicker.bookmarks[i]
+      if (bookmark.local !== true) continue
+      const path = Model.normalizePath(String(bookmark.path ?? ""))
+      if (path === fromPath) fullFrom = i
+      if (path === toPath) fullTo = i
+    }
+    if (fullFrom < 0 || fullTo < 0) return
+    FilePicker.moveBookmark(fullFrom, fullTo)
+  }
+
+  readonly property var places: {
+    const out = []
+    const seen = {}
+    for (let i = 0; i < root._placesBackend.length; i++) {
+      const row = root._placesBackend[i]
+      const path = Model.normalizePath(String(row?.path ?? ""))
+      if (path === "" || seen[path] === true) continue
+      seen[path] = true
+      out.push({ label: String(row.label ?? Model.basename(path)), path: path,
+        icon: String(row.icon ?? "file-folder") })
+    }
+    if (seen["/"] !== true)
+      out.push({ label: "File System", path: "/", icon: "monitor" })
+    return out
+  }
+
+  readonly property var bookmarkedRows: {
+    const out = []
+    const placePaths = {}
+    for (let p = 0; p < root.places.length; p++)
+      placePaths[Model.normalizePath(root.places[p].path)] = true
+    const seen = {}
+    const list = FilePicker.bookmarks
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].local !== true || list[i].path === "") continue
+      const p = Model.normalizePath(list[i].path)
+      if (placePaths[p] === true || seen[p] === true) continue
+      seen[p] = true
+      out.push(list[i])
+    }
+    return out
+  }
+
+  // ------------------------------------------------------------- selection
 
   function _selectIndex(index, modifiers, silent) {
     if (index < 0 || index >= root.rows.length) return
@@ -1128,6 +1481,7 @@ QtObject {
 
   function _reveal(index) {
     if (root.prefs.view === "icons") gridView.positionViewAtIndex(index, GridView.Contain)
+    else if (root.prefs.view === "list") listGrid.positionViewAtIndex(index, GridView.Contain)
     else listView.positionViewAtIndex(index, ListView.Contain)
   }
 
@@ -1147,10 +1501,27 @@ QtObject {
       root.pathText = row.path
       return
     }
-    FilePicker.finish([row.path])
+    root._selectIndex(root.rows.indexOf(row), 0, true)
+    root._acceptSelection()
   }
 
   function _step(delta) {
+    if (root.rows.length === 0) return
+    // Up/Down walk one visual row: in the icon grid that is a whole
+    // row stride, in List (column flow) and Details it is one entry.
+    const stride = root.prefs.view === "icons" ? root._gridColumns() : 1
+    root._moveSelection(delta * stride)
+  }
+
+  // Left/Right walk one visual column: in List that is a whole
+  // top-to-bottom column; elsewhere one entry.
+  function _horizontalStep(delta) {
+    if (root.rows.length === 0) return
+    const stride = root.prefs.view === "list" ? root._listRowsPerColumn() : 1
+    root._moveSelection(delta * stride)
+  }
+
+  function _moveSelection(delta) {
     if (root.rows.length === 0) return
     let at = -1
     for (let i = 0; i < root.rows.length; i++) {
@@ -1160,7 +1531,6 @@ QtObject {
       }
     }
     // With no current row, Down selects the first entry and Up the last.
-    // The old `at < 0 ? 0 : at + delta` skipped the first row on Down.
     if (at < 0) at = delta > 0 ? 0 : root.rows.length - 1
     else at = Math.max(0, Math.min(root.rows.length - 1, at + delta))
     root._selectIndex(at, 0, false)
@@ -1180,24 +1550,22 @@ QtObject {
     return out
   }
 
-  function _acceptSelection() {
-    if (root.folderMode) {
-      const selected = root.selectedRow
-      const target = selected !== null && selected.isDir ? selected.path : root.dir
-      if (target !== "") FilePicker.finish([target])
-      return
+  function _rowForPath(path) {
+    for (let i = 0; i < root.rows.length; i++) {
+      if (root.rows[i].path === path) return root.rows[i]
     }
-    if (root.saveMode) {
-      root._acceptTarget(root.pathText)
-      return
-    }
-    const files = root._selectedFiles()
-    if (files.length > 0) {
-      FilePicker.finish(files)
-      return
-    }
-    if (root.selectedRow !== null && root.selectedRow.isDir) root._navigate(root.selectedRow.path, true)
+    return null
   }
+
+  function _clearSelection() {
+    root.selectedPath = ""
+    root.selectedPaths = []
+    root.anchorIndex = -1
+    root.anchorPath = ""
+    root.previewText = ""
+  }
+
+  // ------------------------------------------------------------- accepting
 
   function _saveTarget(raw) {
     const text = String(raw ?? "").trim()
@@ -1206,6 +1574,31 @@ QtObject {
     const absolute = Model.isAbsolutePath(expanded)
       ? expanded : Model.joinPath(root.dir, expanded)
     return Model.normalizePath(absolute, root.dir)
+  }
+
+  function _acceptSelection() {
+    if (root._validating || FilePicker.current === null) return
+    if (root.folderMode) {
+      const selected = root.selectedRow
+      const target = selected !== null && selected.isDir ? selected : null
+      const path = target !== null ? target.path : root.dir
+      if (path === "") return
+      root._validatePaths([target !== null ? target : { path: path, pathKey: "" }],
+        [true], path)
+      return
+    }
+    if (root.saveMode) {
+      root._acceptTarget(root.pathText)
+      return
+    }
+    const files = root._selectedFiles()
+    if (files.length > 0) {
+      const entries = files.map(function(p) { return root._rowForPath(p) })
+      root._validatePaths(entries, files.map(function() { return false }), null)
+      return
+    }
+    if (root.selectedRow !== null && root.selectedRow.isDir)
+      root._navigate(root.selectedRow.path, true)
   }
 
   function _acceptTarget(raw) {
@@ -1227,7 +1620,88 @@ QtObject {
       root._showNotice("Press Save again to replace the existing file")
       return
     }
-    FilePicker.finish([target])
+    // Final stat gate: the parent must still be a folder and the target
+    // must not have become one since the probe ran. Nothing is created,
+    // truncated or overwritten here; the caller owns the write that the
+    // portal grants it.
+    root._validating = true
+    const parent = Model.parentPath(target)
+    root._statEntry({ path: parent, pathKey: "" }, (parentFacts, parentError) => {
+      if (FilePicker.current === null) {
+        root._validating = false
+        return
+      }
+      if (parentError !== null || parentFacts?.isDir !== true) {
+        root._validating = false
+        root._showNotice("That folder is not available")
+        root._probeTarget()
+        return
+      }
+      const row = root._rowForPath(target)
+      root._statEntry(row !== null ? row : { path: target, pathKey: "" },
+        (facts, error) => {
+          root._validating = false
+          if (FilePicker.current === null) return
+          if (error === null && facts !== null && facts.isDir === true) {
+            root.replaceConfirmed = false
+            root.targetExists = true
+            root.pathIsDir = true
+            root._showNotice("That is a folder. Choose a file name.")
+            return
+          }
+          if (error !== null && error.code !== "not-found") {
+            // An inconclusive probe must not settle as a save.
+            root._probeTarget()
+            return
+          }
+          const key = row !== null ? String(row.pathKey ?? "") : ""
+          root._finishPaths([target], [key])
+        })
+    })
+  }
+
+  function _validatePaths(entries, expectDirs, folderPath) {
+    const paths = []
+    const keys = []
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i]
+      if (entry === null || entry === undefined) continue
+      paths.push(String(entry.path ?? ""))
+      keys.push(String(entry.pathKey ?? ""))
+    }
+    if (paths.length === 0) return
+    root._validating = true
+    let pending = paths.length
+    let failed = false
+    const settleOne = (facts, error, i) => {
+      if (FilePicker.current === null) {
+        root._validating = false
+        return
+      }
+      const wantDir = expectDirs[i] === true
+      if (error !== null || facts === null || (facts.isDir === true) !== wantDir)
+        failed = true
+      if (--pending > 0) return
+      root._validating = false
+      if (failed) {
+        root._showNotice("The selection changed. Choose again.")
+        root._loadDir()
+        return
+      }
+      root._finishPaths(folderPath !== null ? [folderPath] : paths,
+        folderPath !== null ? [keys[0] ?? ""] : keys)
+    }
+    for (let i = 0; i < entries.length; i++)
+      root._statEntry(entries[i], (facts, error) => settleOne(facts, error, i))
+  }
+
+  function _finishPaths(paths, pathKeys) {
+    FilePicker.finish(paths, {
+      pathKeys: pathKeys ?? [],
+      choices: Object.assign({}, root._choiceSelections),
+      filterIndex: root.filterIndex,
+      writable: true
+    })
   }
 
   function _syncFooter() {
@@ -1238,6 +1712,25 @@ QtObject {
       return
     }
     root.pathText = root.selectedPath !== "" ? root.selectedPath : root.dir
+    const row = root.selectedRow
+    root.pathIsDir = row !== null ? row.isDir === true : true
+    root._kindProbed = true
+    root._targetProbed = true
+  }
+
+  function _resolvePendingSelect() {
+    if (root._pendingSelect === null) return
+    const wanted = root._pendingSelect
+    root._pendingSelect = null
+    let found = -1
+    for (let i = 0; i < root.rows.length; i++) {
+      if (root.rows[i].path === wanted) {
+        found = i
+        break
+      }
+    }
+    if (found >= 0) root._selectIndex(found, 0, true)
+    else root._showNotice("Not found")
   }
 
   function _pathAccepted(raw) {
@@ -1259,7 +1752,7 @@ QtObject {
     const parent = Model.parentPath(p)
     root._pendingSelect = p
     if (parent !== root.dir) root._navigate(parent, true)
-    else root._scheduleScan()
+    else root._resolvePendingSelect()
   }
 
   function _showNotice(message) {
@@ -1267,13 +1760,45 @@ QtObject {
     if (root.notice !== "") noticeTimer.restart()
   }
 
+  function _probeTarget() {
+    if (!root.saveMode || FilePicker.current === null) return
+    const target = root._saveTarget(root.pathText)
+    if (target === "" || target === root.dir) {
+      root._targetProbed = true
+      root._kindProbed = true
+      root.pathIsDir = target === root.dir
+      root.targetExists = false
+      return
+    }
+    const generation = root._loadGen
+    root._statEntry({ path: target, pathKey: "" }, (facts, error) => {
+      if (FilePicker.current === null || generation !== root._loadGen) return
+      if (root._saveTarget(root.pathText) !== target) return
+      root._targetProbed = true
+      root._kindProbed = true
+      if (error === null && facts !== null) {
+        root.targetExists = true
+        root.pathIsDir = facts.isDir === true
+      } else {
+        root.targetExists = false
+        root.pathIsDir = false
+      }
+    })
+  }
+
+  // --------------------------------------------------------------- preview
+
+  function _isText(row) {
+    if (!row || row.isDir || row.size > 1048576) return false
+    return row.kind === "text"
+  }
+
   function _refreshPreview() {
     const row = root.selectedRow
     root.previewText = ""
     root.mediaRows = []
-    root._mediaQueued = false
-    mediaTimer.stop()
-    if (mediaProbe.running) mediaProbe.running = false
+    root._mediaGen++
+    mediaProbeTimer.stop()
     if (FilePicker.prefs.preview !== true || row === null) {
       root._mediaPath = ""
       previewFile.path = ""
@@ -1283,7 +1808,7 @@ QtObject {
     else previewFile.path = ""
     if (row.kind === "audio" || row.kind === "video") {
       root._mediaPath = row.path
-      mediaTimer.restart()
+      mediaProbeTimer.restart()
     } else {
       root._mediaPath = ""
     }
@@ -1291,85 +1816,137 @@ QtObject {
 
   function _loadMediaInfo() {
     const path = root._mediaPath
-    if (path === "" || path !== root.selectedRow?.path) return
-    // One mediainfo process at a time. Replacing it while it ran let the old
-    // JSON land under the new selection's path and describe the wrong file.
-    if (mediaProbe.running) {
-      root._mediaQueued = true
-      return
-    }
-    const command = Exec.setsidTimeoutCmd(["mediainfo", "--Full", "--Output=JSON", "--", path], 5)
-    if (command === null) {
-      root.mediaRows = []
-      return
-    }
-    root._mediaProbeTarget = path
-    mediaProbe.command = command
-    mediaProbe.running = true
+    const row = root.selectedRow
+    if (path === "" || row === null || row.path !== path) return
+    const generation = ++root._mediaGen
+    const live = () => generation === root._mediaGen
+      && root.selectedRow !== null && root.selectedRow.path === path
+    const args = String(row.pathKey ?? "") !== "" ? { pathKey: String(row.pathKey) } : { path: path }
+    root._request("mediaInfo", Object.assign({ replaceKey: "pickerPreview" }, args),
+      result => {
+        if (!live()) return
+        root.mediaRows = root._mediaRowsFromInfo(result.media)
+      }, () => {
+        if (live()) root.mediaRows = []
+      })
   }
 
-  function _previewLanded(path) {
-    if (path !== root.selectedRow?.path) return
+  function _mediaRowsFromInfo(info) {
+    if (info === null || typeof info !== "object") return []
+    const rows = []
+    const add = (icon, label, value) => {
+      const text = String(value ?? "").trim()
+      if (text !== "") rows.push({ icon: icon, label: label, value: text })
+    }
+    const durationMs = Number(info.durationMs) || 0
+    let duration = ""
+    if (durationMs > 0) {
+      const seconds = Math.round(durationMs / 1000)
+      const h = Math.floor(seconds / 3600)
+      const m = Math.floor((seconds % 3600) / 60)
+      const s = seconds % 60
+      duration = h > 0 ? h + ":" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0")
+        : m + ":" + String(s).padStart(2, "0")
+    }
+    const width = Number(info.width) || 0
+    const height = Number(info.height) || 0
+    if (width > 0 && height > 0)
+      add("frame", "Resolution", Math.round(width) + " x " + Math.round(height))
+    add("clock", "Duration", duration)
+    add("clapperboard", "Video", info.video)
+    add("headphones", "Audio", info.audio)
+    const channels = Number(info.channels) || 0
+    if (channels > 0) add("headset", "Channels", channels + " ch")
+    const rate = Number(info.sampleRate) || 0
+    if (rate > 0) add("chart", "Sample rate", Math.round(rate / 100) / 10 + " kHz")
+    const bitrate = Number(info.bitRate) || 0
+    if (bitrate > 0) add("gauge", "Bitrate", Math.round(bitrate / 1000) + " kbps")
+    if (rows.length === 0) add("file", "Format", info.format ?? info.container)
+    return rows.slice(0, 6)
+  }
+
+  function _previewLanded() {
+    const row = root.selectedRow
+    if (row === null || row.path !== previewFile.path) return
     const text = String(previewFile.text() ?? "")
     root.previewText = text.slice(0, 6000)
+  }
+
+  // ------------------------------------------------------------ view prefs
+
+  function _viewLabel(view) {
+    return view === "icons" ? "Icons" : view === "list" ? "List" : "Details"
+  }
+
+  function _viewIcon(view) {
+    return view === "icons" ? "grid" : view === "list" ? "rows-3" : "list"
+  }
+
+  // One toolbar button walks the three projections forward; a right click
+  // walks the same ring backwards instead of opening a menu.
+  function _cycleView(delta) {
+    const order = ["icons", "list", "details"]
+    const at = Math.max(0, order.indexOf(String(root.prefs.view)))
+    const next = order[(at + delta + order.length) % order.length]
+    root._setView(next)
   }
 
   function _setView(view) {
     if (!["icons", "list", "details"].includes(String(view))
         || String(view) === root.prefs.view) return
-    // The details view puts a header row above the list, moving its top edge
-    // down by exactly one row. Carrying contentY across unchanged would move
-    // every visible row down with it, which is the one-frame jump seen when
-    // list and details swap. Shift the held offset by the header's height.
     const next = String(view)
-    const headerShift = (next === "details" && root.prefs.view !== "details")
-      ? root.rowHeight
-      : (next !== "details" && root.prefs.view === "details") ? -root.rowHeight : 0
     root._stopWheelScroll()
-    // A switch that takes the direct path must retire an older fade, or that
-    // timer would later apply the superseded view and its hold release.
     viewFade.stop()
     root._pendingView = ""
-    const heldY = Math.max(0, listView.contentY + headerShift)
-    // A second view switch can start before an earlier release callback runs;
-    // only the latest switch may release the hold it owns.
-    const generation = root._viewHoldGen + 1
-    root._viewHoldGen = generation
-    if (!MotionPolicy.enabled || !pickerWindow.visible) {
-      root._viewHoldY = heldY
-      root._viewHold = true
+    if (!MotionPolicy.enabled || !root._presented) {
       root.viewOpacity = 1
       FilePicker.setPref("view", next)
-      Qt.callLater(function() {
-        if (generation === root._viewHoldGen) root._viewHold = false
-      })
       return
     }
-    // Hold contentY through the layout pass so the first frame does not render
-    // at the clamped position and then jump.
-    root._viewHoldY = heldY
-    root._viewHold = true
     root._pendingView = next
     root.viewOpacity = 0
     viewFade.restart()
   }
 
   function _toggleHidden() {
-    root._holdRows = true
     FilePicker.setPref("showHidden", FilePicker.prefs.showHidden !== true)
-    root._clearTreeCache()
-    root._scheduleScan()
   }
 
   function _setFilter(index) {
     root._focusView()
     root._filterIndex = index
-    root.selectedPath = ""
-    root.selectedPaths = []
-    root.anchorIndex = -1
-    root.anchorPath = ""
-    root._clearTreeCache()
-    root._scheduleScan()
+    root._clearSelection()
+    // Filtering happens in the backend before paging, so a fresh first
+    // page is already globally correct for the new filter (portal
+    // patterns verbatim, legacy globs pre-normalized by the model).
+    root._loadDir()
+    root._syncFooter()
+  }
+
+  // Select All must cover every matching entry, not just the loaded
+  // pages: chain-load the rest first when more pages exist.
+  function _selectAllRows() {
+    if (!root.multiple) return
+    if (root._page.hasMore && !root._page.loading) {
+      root._pendingSelectAll = true
+      root._loadAll = true
+      root._loadMore()
+      return
+    }
+    root._selectAllRowsNow()
+  }
+
+  function _selectAllRowsNow() {
+    const next = []
+    for (let i = 0; i < root.rows.length; i++) next.push(root.rows[i].path)
+    root.selectedPaths = next
+    // Keep the focus and range anchor coherent with the new selection;
+    // otherwise Shift-click after Ctrl+A extended from a stale row.
+    root.selectedPath = next.length > 0 ? next[next.length - 1] : ""
+    root.anchorIndex = next.length > 0 ? 0 : -1
+    root.anchorPath = next.length > 0 ? next[0] : ""
+    root._refreshPreview()
+    root._syncFooter()
   }
 
   function _setSort(key) {
@@ -1380,9 +1957,29 @@ QtObject {
       FilePicker.setPref("sortKey", key)
       FilePicker.setPref("sortDescending", false)
     }
-    // onPrefsChanged re-sorts the in-memory projection and re-renders the
-    // tree. A full FolderListModel rescan here repeated the same work for every
-    // sort click, including a 6,000-row rebuild in large folders.
+    // onPrefsChanged re-sorts the in-memory projection; no rescan.
+  }
+
+  function _openColumnsMenu(point) {
+    const entries = []
+    for (let i = 0; i < root._allColumns.length; i++) {
+      const col = root._allColumns[i]
+      entries.push({
+        label: col.label,
+        indicator: "check",
+        checked: FilePicker.prefs.columnVisible?.[col.key] === true,
+        payload: "col:" + col.key
+      })
+    }
+    root._menuTarget = { kind: "columns" }
+    root._menuEntries = entries
+    folderMenu.openAt(point.x, point.y)
+  }
+
+  function _toggleColumn(key) {
+    const next = Object.assign({}, FilePicker.prefs.columnVisible)
+    next[key] = next[key] !== true
+    FilePicker.setPref("columnVisible", next)
   }
 
   function _openSortMenu(rect) {
@@ -1404,21 +2001,29 @@ QtObject {
   }
 
   function _modifiedLabel(ms) {
-    return Number(ms) > 0 ? ClockFmt.formatTime(Number(ms), undefined, root.use12h) : ""
+    // The Modified column always names the day as well as the clock,
+    // including for an entry changed today (the File Manager's rule):
+    // `now` pinned to the epoch takes the formatter's other-day branch.
+    return Number(ms) > 0 ? ClockFmt.formatTime(Number(ms), 0, root.use12h) : ""
   }
 
+  // -------------------------------------------------------------- scrolling
+
   function _seekHorizontal(x) {
+    const view = horizontalBar.targetView
     const track = horizontalBar.width
-    const maxX = Math.max(0, listView.contentWidth - listView.width)
+    const maxX = Math.max(0, view.contentWidth - view.width)
     if (track <= 1 || maxX <= 0) return
     listScrollX.stop()
-    listView.contentX = Math.max(0, Math.min(maxX, (x / track) * maxX))
+    listGridScrollX.stop()
+    view.contentX = Math.max(0, Math.min(maxX, (x / track) * maxX))
   }
 
   function _wheelScroll(wheel) {
     const pixel = wheel.pixelDelta
     const angle = wheel.angleDelta
-    const view = root.prefs.view === "icons" ? gridView : listView
+    const view = root.prefs.view === "icons" ? gridView
+      : root.prefs.view === "list" ? listGrid : listView
     const step = root.prefs.view === "icons"
       ? Math.max(48, root.cellHeight * 0.6) : Math.max(48, root.rowHeight * 3)
     // A full notch often also carries a small pixel delta; prefer the angle
@@ -1466,72 +2071,81 @@ QtObject {
 
   function _scrollAnim(view, vertical) {
     if (view === gridView) return vertical ? gridScrollY : gridScrollX
+    if (view === listGrid) return vertical ? listGridScrollY : listGridScrollX
     return vertical ? listScrollY : listScrollX
   }
 
   function _stopWheelScroll() {
     listScrollY.stop()
     listScrollX.stop()
+    listGridScrollY.stop()
+    listGridScrollX.stop()
     gridScrollY.stop()
     gridScrollX.stop()
   }
+
+  // ------------------------------------------------------------- path popup
 
   function _openPathPopup() {
     root.pathDraft = root.dir.endsWith("/") ? root.dir : root.dir + "/"
     root.pathSuggestIndex = -1
     root.pathPopupOpen = true
-    if (root.pathBase !== root._pathSuggestionBase) root.pathSuggestions = []
-    root._refreshPathSuggestions()
-    pathRetry.restart()
+    root.pathSuggestions = []
+    root._loadCompletions()
     Qt.callLater(function() {
-      pathSuggestField.grabFocus()
-      pathSuggestField.input.selectAll()
+      if (pathSuggestField.visible) pathSuggestField.grabFocus()
     })
   }
 
   function _closePathPopup() {
     root.pathPopupOpen = false
     root.pathSuggestIndex = -1
-    pathRetry.stop()
+    root.pathSuggestions = []
     root._focusView()
   }
 
-  function _refreshPathSuggestions() {
-    // Completion is asynchronous. Keep the last populated list while the new
-    // folder model loads; replacing it with [] here is what made reopening the
-    // already-open field look empty until something else forced a refresh.
-    if (completionModel.status !== FolderListModel.Ready) return
-    if (String(completionModel.folder) !== FileUri.toUri(root.pathBase)) return
-    const out = []
+  function _loadCompletions() {
+    if (!root.pathPopupOpen) return
+    const base = root.pathBase
     const prefix = root.pathPrefix.toLowerCase()
-    const current = Model.normalizePath(root.dir)
-    for (let i = 0; i < completionModel.count && out.length < 12; i++) {
-      const name = String(completionModel.get(i, "fileName") ?? "")
-      if (name === "" || !name.toLowerCase().startsWith(prefix)) continue
-      const path = Model.joinPath(root.pathBase, name)
-      if (Model.normalizePath(path) === current) continue
-      out.push({ name: name, path: path, icon: "file-folder" })
-    }
-    root._pathSuggestionBase = root.pathBase
-    root.pathSuggestions = out
-    root.pathSuggestIndex = root.pathSuggestIndex >= 0 && root.pathSuggestIndex < out.length
-      ? root.pathSuggestIndex : -1
-  }
-
-  property Timer _pathRetry: Timer {
-    id: pathRetry
-    interval: 80
-    repeat: false
-    onTriggered: {
-      if (!root.pathPopupOpen) return
-      root._refreshPathSuggestions()
-      if (root._pathSuggestionBase !== root.pathBase
-          || completionModel.status === FolderListModel.Loading) pathRetry.restart()
-    }
+    const generation = root._loadGen
+    root._completionLoading = true
+    root._completionBase = base
+    root._request("list", {
+      replaceKey: "pickerCompletion",
+      path: base,
+      showHidden: true,
+      stream: false,
+      limit: 500
+    }, result => {
+      if (!root.pathPopupOpen || generation !== root._loadGen) return
+      root._completionLoading = false
+      if (root.pathBase !== base) {
+        root._loadCompletions()
+        return
+      }
+      const current = Model.normalizePath(root.dir)
+      const out = []
+      const entries = result.entries ?? []
+      for (let i = 0; i < entries.length && out.length < 12; i++) {
+        const entry = entries[i]
+        if (entry?.isDir !== true) continue
+        const name = String(entry.name ?? "")
+        if (!name.toLowerCase().startsWith(prefix)) continue
+        const path = String(entry.path ?? "")
+        if (Model.normalizePath(path) === current) continue
+        out.push({ name: name, path: path, icon: "file-folder" })
+      }
+      // Folders first, then name: the backend already emits that order.
+      root.pathSuggestions = out
+      root.pathSuggestIndex = root.pathSuggestIndex >= 0 && root.pathSuggestIndex < out.length
+        ? root.pathSuggestIndex : -1
+    }, () => {
+      if (generation === root._loadGen) root._completionLoading = false
+    })
   }
 
   function _pathPicked(path) {
-    root.pathDraft = String(path).endsWith("/") ? String(path) : String(path) + "/"
     root._closePathPopup()
     root._navigate(String(path), true)
   }
@@ -1567,66 +2181,586 @@ QtObject {
     }
   }
 
-  function _probeFree() {
+  // -------------------------------------------------------------- new folder
+
+  function _openNewFolder() {
     if (root.dir === "") return
-    if (freeProbe.running) freeProbe.running = false
-    root._freeProbeDir = root.dir
-    freeProbe.command = ["df", "-B1", "--output=avail", root.dir]
-    freeProbe.running = true
+    root.newFolderName = ""
+    root.newFolderOpen = true
+    Qt.callLater(function() { if (newFolderField.visible) newFolderField.grabFocus() })
   }
 
-  function _resizeSidebar(x) {
-    root.sidebarWidth = Math.max(140, Math.min(360, x))
+  function _createFolder() {
+    const name = Model.cleanName(root.newFolderName)
+    if (name === "") {
+      root._showNotice("Choose a folder name")
+      return
+    }
+    const target = Model.joinPath(root.dir, name)
+    root._request("mkdir", { path: target }, result => {
+      root.newFolderOpen = false
+      const created = String(result.entry?.path ?? target)
+      root._navigate(created, true)
+    }, error => {
+      root._showNotice(String(error.message ?? "Could not create the folder"))
+    })
   }
 
-  function _commitSidebarWidth() {
-    FilePicker.setPref("sidebarWidth", Math.round(root.sidebarWidth))
+  // ----------------------------------------------------------------- menus
+
+  property var _menuEntries: []
+  readonly property bool menusOpen: folderMenu.open || filterMenu.open
+    || sortMenu.open || choiceMenu.open
+  property var _menuTarget: null
+
+  property string _choiceMenuId: ""
+
+  function _openChoiceMenu(choiceId, fieldItem) {
+    const choice = root.choices.find(function(c) { return String(c?.id ?? "") === choiceId })
+    if (choice === undefined) return
+    root._choiceMenuId = choiceId
+    const entries = []
+    const options = Array.isArray(choice.options) ? choice.options : []
+    for (let i = 0; i < options.length; i++) {
+      entries.push({
+        label: String(options[i].label ?? options[i].id ?? ""),
+        indicator: "radio",
+        checked: String(options[i].id ?? "") === String(root._choiceSelections[choiceId] ?? ""),
+        payload: choiceId + "|" + String(options[i].id ?? "")
+      })
+    }
+    choiceMenu.entries = entries
+    choiceMenu.minWidth = fieldItem.width
+    choiceMenu.openFor(fieldItem.mapToItem(content, 0, 0, fieldItem.width, fieldItem.height))
+  }
+
+  function _choiceMenuActivated(entry) {
+    const payload = String(entry?.payload ?? "")
+    const at = payload.indexOf("|")
+    if (at < 0) return
+    const next = Object.assign({}, root._choiceSelections)
+    next[payload.substring(0, at)] = payload.substring(at + 1)
+    root._choiceSelections = next
+  }
+
+  function _warmFileIcons() {
+    const names = ["file-folder", "file", "file-code", "file-image", "file-music",
+      "file-archive", "file-pdf", "file-font", "file-xls", "file-db", "file-diff",
+      "file-svg", "file-network"]
+    const list = []
+    for (let i = 0; i < names.length; i++) {
+      list.push({ name: names[i], colorKey: "foreground_1" })
+      if (names[i] === "file-folder") list.push({ name: names[i], colorKey: "accent" })
+    }
+    fileIconWarmer.warm(list)
+  }
+
+  function _openKeyboardMenu() {
+    if (root.newFolderOpen || root.propsOpen || root.unlockOpen || root.authOpen) return
+    const row = root.selectedRow
+    let point = null
+    if (row !== null) {
+      const index = root.rows.indexOf(row)
+      const view = root.prefs.view === "icons" ? gridView
+        : root.prefs.view === "list" ? listGrid : listView
+      const item = view !== null && view !== undefined ? view.itemAtIndex(index) : null
+      if (item)
+        point = item.mapToItem(content, item.width / 2, item.height / 2)
+    }
+    if (point === null) {
+      if (row !== null) {
+        root._openFolderMenu(row, listingArea.mapToItem(content, listingArea.width / 2, listingArea.height / 2))
+        return
+      }
+      point = listingArea.mapToItem(content, listingArea.width / 2, listingArea.height / 2)
+    }
+    if (row !== null) root._openFolderMenu(row, point)
+    else root._openEmptyMenu(point)
+  }
+
+  function _openFolderMenu(row, point) {
+    if (!row) return
+    root._focusView()
+    if (root.selectedPaths.indexOf(row.path) === -1) {
+      for (let i = 0; i < root.rows.length; i++) {
+        if (root.rows[i].path === row.path) {
+          root._selectIndex(i, 0, true)
+          break
+        }
+      }
+    }
+    const bookmarkPath = row.isDir === true ? row.path : Model.parentPath(row.path)
+    if (bookmarkPath === "") return
+    const bookmarkLabel = row.isDir === true ? row.name : Model.basename(bookmarkPath)
+    const prefix = row.isDir === true ? "" : "parent folder "
+    const multiple = root.selectedPaths.length > 1
+    const items = []
+    if (row.isDir === true) {
+      items.push({ label: "Open in This Window", icon: "file-folder", payload: "open" })
+    } else {
+      items.push({ label: "Open", icon: "file", payload: "openFile" })
+    }
+    items.push({ label: multiple ? "Copy All Paths" : "Copy Path",
+      icon: "text-input", payload: "copyPath" })
+    items.push({ label: "Properties", icon: "info", payload: "properties" })
+    items.push({ separator: true })
+    if (FilePicker.isBookmarked(bookmarkPath)) {
+      items.push({ label: "Remove " + prefix + "bookmark", icon: "book", payload: "remove" })
+    } else {
+      items.push({ label: "Add " + prefix + "to bookmarks", icon: "book", payload: "add" })
+    }
+    root._menuEntries = items
+    root._menuTarget = { kind: "row", path: bookmarkPath, label: bookmarkLabel,
+      row: row, rows: root.selectedPaths.slice() }
+    folderMenu.openAt(point.x, point.y)
+  }
+
+  function _openBookmarkMenu(bookmark, point) {
+    root._menuEntries = [
+      { label: "Open", icon: "file-folder", payload: "open" },
+      { label: "Copy Path", icon: "text-input", payload: "copyPath" },
+      { separator: true },
+      { label: "Remove Bookmark", icon: "book", payload: "remove" }
+    ]
+    root._menuTarget = { kind: "bookmark", path: bookmark.path, label: bookmark.label }
+    folderMenu.openAt(point.x, point.y)
+  }
+
+  function _openPlaceMenu(place, point) {
+    root._menuEntries = [
+      { label: "Open", icon: "file-folder", payload: "open" },
+      { label: "Copy Path", icon: "text-input", payload: "copyPath" }
+    ]
+    root._menuTarget = { kind: "place", path: place.path, label: place.label }
+    folderMenu.openAt(point.x, point.y)
+  }
+
+  function _openNetworkHeaderMenu(point) {
+    root._menuTarget = { kind: "networksHeader" }
+    root._menuEntries = [
+      { label: "Add Network Drive...", icon: "link", payload: "driveAdd" }
+    ]
+    folderMenu.openAt(point.x, point.y)
+  }
+
+  function _openDriveDialog(mode, row) {
+    root._driveMode = mode === "edit" ? "edit" : "add"
+    root._driveEditId = mode === "edit" ? String(row?.id ?? "") : ""
+    root._driveLabel = mode === "edit" ? String(row?.label ?? "") : ""
+    root._driveUri = String(row?.uri ?? "")
+    root._driveUsername = mode === "edit" && String(row?.username ?? "") !== ""
+      ? String(row.username) : root._networkUsername(row?.uri)
+    root._driveSecret = ""
+    root._driveError = ""
+    root.driveOpen = true
+    Qt.callLater(function() {
+      if (driveUriField.visible) driveUriField.grabFocus()
+    })
+  }
+
+  function _savedDrives() {
+    return root._listOf(ShellState.section("fileManager")?.networks)
+  }
+
+  function _submitDrive() {
+    const uri = String(root._driveUri ?? "").trim()
+    const username = String(root._driveUsername ?? "").trim()
+    if (!NetworkDrives.isRemoteUri(uri)) {
+      root._driveError = "Enter a network address such as smb://server/share"
+      return
+    }
+    const scheme = NetworkDrives.schemeOf(uri)
+    const rest = uri.substring(uri.indexOf("://") + 3)
+    const authority = rest.split(/[/?#]/)[0]
+    if (scheme === "" || authority === "") {
+      root._driveError = "This address is incomplete"
+      return
+    }
+    if (root._networkSchemes.length > 0 && !root._networkSchemes.includes(scheme)) {
+      root._driveError = "This protocol is not available on this system"
+      return
+    }
+    const entry = {
+      id: root._driveEditId !== "" ? root._driveEditId : NetworkDrives.uriKey(uri),
+      label: String(root._driveLabel ?? "").trim() !== ""
+        ? String(root._driveLabel).trim() : root._locationName(uri),
+      uri: uri,
+      username: username
+    }
+    const wasAdd = root._driveMode === "add"
+    const secret = String(root._driveSecret ?? "")
+    ShellState.updateSection("fileManager",
+      { networks: NetworkDrives.upsertDrive(root._savedDrives(), entry) })
+    root.driveOpen = false
+    root._loadNetworks()
+    if (wasAdd)
+      root._connectNetwork(entry, username, secret)
+  }
+
+  function _removeDrive(row) {
+    const uri = String(row?.uri ?? "")
+    if (uri === "") return
+    ShellState.updateSection("fileManager",
+      { networks: NetworkDrives.removeDrive(root._savedDrives(), uri) })
+    root._loadNetworks()
+    root._showNotice("Removed " + String(row.label ?? root._locationName(uri)))
+  }
+
+  property bool driveOpen: false
+  property string _driveMode: "add"
+  property string _driveEditId: ""
+  property string _driveLabel: ""
+  property string _driveUri: ""
+  property string _driveUsername: ""
+  property string _driveSecret: ""
+  property string _driveError: ""
+
+  function _openNetworkMenu(row, point) {
+    if (!row) return
+    const connected = row.mounted === true
+    root._menuTarget = { kind: "network", device: row }
+    root._menuEntries = [
+      { label: connected ? "Open" : "Connect", icon: connected ? "file-folder" : "link",
+        payload: "deviceOpen" },
+      { label: "Copy Path", icon: "text-input", payload: "copyUri" },
+      ...(row.pinned === true ? [
+        { separator: true },
+        { label: "Edit Drive...", icon: "edit", payload: "driveEdit" },
+        { label: "Remove Drive", icon: "xmark", payload: "driveRemove" }
+      ] : []),
+      { separator: true },
+      { label: "Properties", icon: "info", payload: "deviceProperties" }
+    ]
+    folderMenu.openAt(point.x, point.y)
+  }
+
+  function _openDeviceMenu(device, point) {
+    if (!device) return
+    if (device.portable === true || root._portableRow(device)) {
+      root._openNetworkMenu(device, point)
+      return
+    }
+    const mounted = device.mounted !== false
+    const entries = []
+    if (mounted) {
+      entries.push({ label: "Open", icon: "file-folder", payload: "deviceOpen" })
+      if (device.system !== true) {
+        entries.push({ separator: true })
+        entries.push({ label: "Unmount", icon: "hard-drive", payload: "deviceUnmount" })
+      }
+    } else if (device.locked === true) {
+      entries.push({ label: "Unlock", icon: "lock", payload: "deviceUnlock" })
+    } else {
+      entries.push({ label: "Mount", icon: "hard-drive", payload: "deviceMount" })
+    }
+    entries.push({ separator: true })
+    entries.push({ label: "Properties", icon: "info", payload: "deviceProperties" })
+    entries.push({ label: "Refresh Disks", icon: "rotate-cw", payload: "refreshDevices" })
+    root._menuTarget = { kind: "device", device: device }
+    root._menuEntries = entries
+    folderMenu.openAt(point.x, point.y)
+  }
+
+  function _openDeviceHeaderMenu(point) {
+    root._menuTarget = { kind: "devicesHeader" }
+    root._menuEntries = [
+      { label: "Refresh Disks", icon: "rotate-cw", payload: "refreshDevices" }
+    ]
+    folderMenu.openAt(point.x, point.y)
+  }
+
+  function _openEmptyMenu(point) {
+    root._menuTarget = { kind: "empty" }
+    root._menuEntries = [
+      { label: "Create New Folder", icon: "file-folder", payload: "mkdir",
+        enabled: root._canCreateHere },
+      { separator: true },
+      { label: "Copy Path", icon: "text-input", payload: "copyCurrentPath" },
+      { label: "Select All", icon: "selection", payload: "selectAll",
+        enabled: root.multiple },
+      { label: "Show Hidden Files", icon: root.prefs.showHidden ? "eye" : "eye-closed",
+        indicator: "check", checked: root.prefs.showHidden === true,
+        payload: "toggleHidden" },
+      { separator: true },
+      { label: "Properties", icon: "info", payload: "folderProperties" }
+    ]
+    folderMenu.openAt(point.x, point.y)
+  }
+
+  readonly property bool _canCreateHere: root.dir !== "" && root.dirWritable
+
+  function _copyPaths(paths) {
+    const clean = (paths ?? []).filter(function(p) { return String(p ?? "") !== "" })
+    if (clean.length === 0) return
+    Quickshell.clipboardText = clean.join("\n")
+    root._showNotice(clean.length === 1 ? "Copied path" : "Copied " + clean.length + " paths")
+  }
+
+  function _menuActivated(entry) {
+    const target = root._menuTarget
+    if (!entry || target === null) return
+    if (String(entry.payload ?? "").startsWith("col:")) {
+      root._toggleColumn(String(entry.payload).substring(4))
+      return
+    }
+    switch (String(entry.payload ?? "")) {
+    case "open":
+      if (target.path) root._navigate(target.path, true)
+      break
+    case "openFile":
+      if (target.row) root._activateRow(target.row)
+      break
+    case "add":
+      FilePicker.addBookmark(target.path, target.label)
+      break
+    case "remove":
+      FilePicker.removeBookmark(target.path)
+      break
+    case "copyPath":
+      if (target.kind === "row")
+        root._copyPaths(target.rows && target.rows.length > 0 ? target.rows : [target.row?.path])
+      else if (target.path)
+        root._copyPaths([target.path])
+      break
+    case "copyCurrentPath":
+      root._copyPaths([root.dir])
+      break
+    case "selectAll":
+      root._selectAllRows()
+      break
+    case "toggleHidden":
+      root._toggleHidden()
+      break
+    case "mkdir":
+      root._openNewFolder()
+      break
+    case "properties":
+      if (target.row) root._showRowProperties(target.row)
+      break
+    case "folderProperties":
+      root._showFolderProperties()
+      break
+    case "deviceOpen":
+      if (target.device) root._activateDevice(target.device)
+      break
+    case "driveAdd":
+      root._openDriveDialog("add", null)
+      break
+    case "driveEdit":
+      if (target.device) root._openDriveDialog("edit", target.device)
+      break
+    case "driveRemove":
+      if (target.device) root._removeDrive(target.device)
+      break
+    case "copyUri":
+      if (target.device?.uri) root._copyPaths([String(target.device.uri)])
+      else if (target.device?.path) root._copyPaths([String(target.device.path)])
+      break
+    case "deviceMount":
+      if (target.device) root._mountDevice(target.device)
+      break
+    case "deviceUnlock":
+      if (target.device) root._promptUnlock(target.device)
+      break
+    case "deviceUnmount":
+      if (target.device) root._unmountDevice(target.device)
+      break
+    case "deviceProperties":
+      if (target.device) root._showDeviceProperties(target.device)
+      break
+    case "refreshDevices":
+      root._loadPlaces()
+      break
+    }
+  }
+
+  function _showProperties(title, rows) {
+    root._propsTitle = String(title ?? "")
+    root._propsRows = rows ?? []
+    root.propsOpen = true
+  }
+
+  function _showRowProperties(row) {
+    const apply = facts => {
+      const isDir = facts?.isDir === true || row.isDir === true
+      root._showProperties(row.name, [
+        { label: "Path", value: row.path },
+        { label: "Type", value: String(facts?.typeLabel ?? row.typeLabel ?? "") },
+        { label: "MIME Type", value: String(facts?.mime ?? row.mime ?? "") },
+        ...(isDir ? [] : [{ label: "Size", value: Model.formatSize(Number(facts?.size ?? row.size)) }]),
+        { label: "Modified", value: facts?.modified ? root._modifiedLabel(Number(facts.modified)) : "" },
+        { label: "Created", value: facts?.created ? root._modifiedLabel(Number(facts.created)) : "" },
+        { label: "Permissions", value: String(facts?.permissions ?? row.permissions ?? "") },
+        { label: "Owner", value: String(facts?.owner ?? row.owner ?? "") },
+        { label: "Group", value: String(facts?.group ?? row.group ?? "") },
+        ...(facts?.isSymlink === true || row.isSymlink === true
+          ? [{ label: "Link Target", value: String(facts?.target ?? row.target ?? "") }] : [])
+      ].filter(function(r) { return String(r.value ?? "") !== "" }))
+    }
+    if (String(row.pathKey ?? "") !== "" || String(row.path ?? "") !== "")
+      root._statEntry(row, (facts, error) => apply(error === null ? facts : row))
+    else
+      apply(row)
+  }
+
+  function _showFolderProperties() {
+    root._statEntry({ path: root.dir, pathKey: "" }, (facts, error) => {
+      if (error !== null || facts === null) {
+        root._showNotice(String(error?.message ?? "Could not read this folder"))
+        return
+      }
+      root._showRowProperties(Object.assign({}, facts, { name: Model.basename(root.dir) || root.dir }))
+    })
+  }
+
+  function _showDeviceProperties(device) {
+    const total = Number(device.totalBytes)
+    const free = Number(device.freeBytes)
+    root._showProperties(root._deviceLabel(device), [
+      { label: "Device", value: String(device.device ?? "") },
+      { label: "File System", value: String(device.fstype ?? "") },
+      { label: "Mount Point", value: String(device.mountPath ?? device.path ?? "") },
+      { label: "State", value: device.mounted === false ? "Not mounted" : "Mounted" },
+      ...(total > 0 ? [{ label: "Capacity", value: Model.formatSize(total) }] : []),
+      ...(free >= 0 && total > 0 ? [{ label: "Free Space", value: Model.formatSize(free) }] : [])
+    ].filter(function(r) { return String(r.value ?? "") !== "" }))
+  }
+
+  property bool propsOpen: false
+  property string _propsTitle: ""
+  property var _propsRows: []
+
+  function _closeMenus() {
+    if (folderMenu.open) folderMenu.open = false
+    if (filterMenu.open) filterMenu.open = false
+    if (sortMenu.open) sortMenu.open = false
+    if (choiceMenu.open) choiceMenu.open = false
+  }
+
+  function _escape() {
+    if (root.driveOpen) {
+      root.driveOpen = false
+      return
+    }
+    if (root.authOpen) {
+      root.authOpen = false
+      return
+    }
+    if (root.unlockOpen) {
+      root.unlockOpen = false
+      return
+    }
+    if (root.propsOpen) {
+      root.propsOpen = false
+      return
+    }
+    if (root.newFolderOpen) {
+      root.newFolderOpen = false
+      return
+    }
+    if (root.pathPopupOpen) {
+      root._closePathPopup()
+      return
+    }
+    if (folderMenu.open || filterMenu.open || sortMenu.open || choiceMenu.open) {
+      root._closeMenus()
+      return
+    }
+    FilePicker.dismiss()
+  }
+
+  // ------------------------------------------------------------------ keys
+
+  function _keyPressed(event) {
+    if (event.key === Qt.Key_Escape) {
+      event.accepted = true
+      root._escape()
+      return
+    }
+    if (event.key === Qt.Key_L && (event.modifiers & Qt.ControlModifier) !== 0) {
+      event.accepted = true
+      root._openPathPopup()
+      return
+    }
+    if (event.key === Qt.Key_H && (event.modifiers & Qt.ControlModifier) !== 0) {
+      event.accepted = true
+      root._toggleHidden()
+      return
+    }
+    const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+    if (ctrl && (event.key === Qt.Key_Plus || event.key === Qt.Key_Equal)) {
+      event.accepted = true
+      root._zoomBy(1)
+      return
+    }
+    if (ctrl && event.key === Qt.Key_Minus) {
+      event.accepted = true
+      root._zoomBy(-1)
+      return
+    }
+    if (ctrl && event.key === Qt.Key_0) {
+      event.accepted = true
+      root._resetZoom()
+      return
+    }
+    if (ctrl && event.key === Qt.Key_1) {
+      event.accepted = true
+      root._setView("icons")
+      return
+    }
+    if (ctrl && event.key === Qt.Key_2) {
+      event.accepted = true
+      root._setView("list")
+      return
+    }
+    if (ctrl && event.key === Qt.Key_3) {
+      event.accepted = true
+      root._setView("details")
+      return
+    }
+    if (event.key === Qt.Key_Menu
+        || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier) !== 0)) {
+      event.accepted = true
+      root._openKeyboardMenu()
+      return
+    }
+    if (pathField.focused || pathSuggestField.focused || newFolderField.focused
+        || (unlockBox.visible && unlockBox.input.activeFocus)
+        || (authPasswordBox.visible && authPasswordBox.input.activeFocus)
+        || (driveUriField.visible && driveUriField.focused)) return
+    if (event.key === Qt.Key_Down) {
+      event.accepted = true
+      root._step(1)
+    } else if (event.key === Qt.Key_Up) {
+      event.accepted = true
+      root._step(-1)
+    } else if (event.key === Qt.Key_Right) {
+      event.accepted = true
+      root._horizontalStep(1)
+    } else if (event.key === Qt.Key_Left) {
+      event.accepted = true
+      root._horizontalStep(-1)
+    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+      event.accepted = true
+      root._acceptSelection()
+    } else if (event.key === Qt.Key_Backspace) {
+      event.accepted = true
+      root._goUp()
+    } else if (event.key === Qt.Key_A && ctrl && root.multiple) {
+      event.accepted = true
+      root._selectAllRows()
+    }
   }
 
   function _zoomBy(delta) {
-    FilePicker.setPref("zoom", Math.max(-3, Math.min(6, root.zoom + delta)))
+    FilePicker.setPref("zoom", root.zoom + delta)
   }
 
   function _resetZoom() {
     FilePicker.setPref("zoom", 0)
   }
 
-  function _beginColumnResize(key, sceneX, startWidth) {
-    root._focusView()
-    root._columnKey = key
-    root._columnStartX = sceneX
-    root._columnStartWidth = startWidth
-    root._columnStartNameWidth = root.nameColumnWidth
-    root._columnStartSiblingWidth = root.sizeColumnWidth
-  }
-
-  function _moveColumnResize(sceneX) {
-    if (root._columnKey === "") return
-    const delta = sceneX - root._columnStartX
-    if (root._columnKey === "name") {
-      const maxName = root._columnStartNameWidth + root._columnStartSiblingWidth - 64
-      const width = Math.max(120, Math.min(maxName, root._columnStartNameWidth + delta))
-      root.sizeColumnWidth = Math.max(64, root._columnStartSiblingWidth
-        - (width - root._columnStartNameWidth))
-      return
-    }
-    const max = Math.max(64, root._columnStartNameWidth + root._columnStartWidth - 120)
-    const width = Math.max(64, Math.min(max, Math.min(320,
-      root._columnStartWidth + delta)))
-    if (root._columnKey === "size") root.sizeColumnWidth = width
-    else if (root._columnKey === "type") root.typeColumnWidth = width
-    else if (root._columnKey === "modified") root.modifiedColumnWidth = width
-  }
-
-  function _endColumnResize() {
-    if (root._columnKey === "") return
-    root._columnKey = ""
-    FilePicker.setPref("columns", {
-      size: root.sizeColumnWidth,
-      type: root.typeColumnWidth,
-      modified: root.modifiedColumnWidth
-    })
-  }
+  // ------------------------------------------------------------- rubber band
 
   function _rubberBegin(x, y) {
     root._focusView()
@@ -1647,7 +2781,7 @@ QtObject {
       const right = Math.max(a.x, b.x)
       const top = Math.min(a.y, b.y) + gridView.contentY
       const bottom = Math.max(a.y, b.y) + gridView.contentY
-      const columns = Math.max(1, Math.floor(gridView.width / root.cellWidth))
+      const columns = root._gridColumns()
       const firstCol = Math.max(0, Math.floor((left + gridView.contentX) / root.cellWidth))
       const lastCol = Math.max(0, Math.floor((right + gridView.contentX) / root.cellWidth))
       const firstRow = Math.max(0, Math.floor(top / root.cellHeight))
@@ -1655,6 +2789,28 @@ QtObject {
       for (let r = firstRow; r <= lastRow; r++) {
         for (let c = firstCol; c <= lastCol && c < columns; c++) {
           const index = r * columns + c
+          if (index >= 0 && index < root.rows.length) picked.push(root.rows[index].path)
+        }
+      }
+    } else if (root.prefs.view === "list") {
+      // Column flow: the band covers whole cells column by column, and
+      // the index walks down a column before moving right.
+      const a = listGrid.mapFromItem(rubberBand, root._rubberStartX, root._rubberStartY)
+      const b = listGrid.mapFromItem(rubberBand, root._rubberX, root._rubberY)
+      const left = Math.min(a.x, b.x)
+      const right = Math.max(a.x, b.x)
+      const top = Math.min(a.y, b.y) + listGrid.contentY - listGrid.originY
+      const bottom = Math.max(a.y, b.y) + listGrid.contentY - listGrid.originY
+      const rowsPerCol = root._listRowsPerColumn()
+      const firstCol = Math.max(0, Math.floor((left + listGrid.contentX
+        - listGrid.originX) / root.listColumnWidth))
+      const lastCol = Math.max(0, Math.floor((right + listGrid.contentX
+        - listGrid.originX) / root.listColumnWidth))
+      const firstRow = Math.max(0, Math.floor(top / root.rowHeight))
+      const lastRow = Math.min(rowsPerCol - 1, Math.floor(bottom / root.rowHeight))
+      for (let c = firstCol; c <= lastCol; c++) {
+        for (let r = firstRow; r <= lastRow; r++) {
+          const index = ListLayout.indexAt(c, r, rowsPerCol)
           if (index >= 0 && index < root.rows.length) picked.push(root.rows[index].path)
         }
       }
@@ -1701,10 +2857,20 @@ QtObject {
     if (root.prefs.view === "icons") {
       const p = gridView.mapFromItem(rubberBand, x, y)
       if (p.x < 0 || p.y < 0 || p.x >= gridView.width || p.y >= gridView.height) return -1
-      const columns = Math.max(1, Math.floor(gridView.width / root.cellWidth))
+      const columns = root._gridColumns()
       const col = Math.floor((p.x + gridView.contentX) / root.cellWidth)
       const row = Math.floor((p.y + gridView.contentY) / root.cellHeight)
       const index = row * columns + col
+      return index >= 0 && index < root.rows.length ? index : -1
+    }
+    if (root.prefs.view === "list") {
+      const q = listGrid.mapFromItem(rubberBand, x, y)
+      if (q.x < 0 || q.y < 0 || q.x >= listGrid.width || q.y >= listGrid.height) return -1
+      const col = Math.floor((q.x + listGrid.contentX
+        - listGrid.originX) / root.listColumnWidth)
+      const row = Math.floor((q.y + listGrid.contentY
+        - listGrid.originY) / root.rowHeight)
+      const index = ListLayout.indexAt(col, row, root._listRowsPerColumn())
       return index >= 0 && index < root.rows.length ? index : -1
     }
     const p = listView.mapFromItem(rubberBand, x, y)
@@ -1713,204 +2879,66 @@ QtObject {
     return index >= 0 && index < root.rows.length ? index : -1
   }
 
-  function _placeRows() {
-    const home = Paths.home
-    const env = (name) => String(Quickshell.env(name) ?? "")
-    return [
-      { label: "Home", path: home, icon: "home" },
-      { label: "Desktop", path: env("XDG_DESKTOP_DIR") || home + "/Desktop", icon: "monitor" },
-      { label: "Documents", path: env("XDG_DOCUMENTS_DIR") || home + "/Documents", icon: "file" },
-      { label: "Downloads", path: env("XDG_DOWNLOAD_DIR") || home + "/Downloads", icon: "download" },
-      { label: "Pictures", path: env("XDG_PICTURES_DIR") || home + "/Pictures", icon: "image" },
-      { label: "Music", path: env("XDG_MUSIC_DIR") || home + "/Music", icon: "sticky-note" },
-      { label: "Videos", path: env("XDG_VIDEOS_DIR") || home + "/Videos", icon: "clapperboard" },
-      { label: "File System", path: "/", icon: "monitor" }
-    ]
+  function _reconcileOverlay() {
+    if (root._overlayOpen && !root._edgeHovered && !root._panelHovered)
+      root._overlayOpen = false
   }
 
-  // Places are shortcuts, not promises: a desktop with no Music folder should
-  // not offer a Music row that fails on click. The probe runs once on load and
-  // again whenever the window is shown, so a folder created in another app
-  // appears without restarting the shell.
-  function _probePlaces() {
-    const rows = root._placeRows()
-    // -L follows the usual ~/Documents -> /media/... symlink; without it the
-    // type test sees a link and silently drops a place that opens fine.
-    const args = ["find", "-L"]
-    for (let i = 0; i < rows.length; i++) args.push(String(rows[i].path))
-    args.push("-maxdepth", "0", "-type", "d", "-print")
-    if (placeProbe.running) placeProbe.running = false
-    placeProbe.command = args
-    placeProbe.running = true
+  // The edge dwell is interaction scheduling, not an animation clock: the
+  // reveal itself runs on the shared _overlayReveal progress above.
+  property Timer _overlayDwell: Timer {
+    interval: 300
+    running: root.compactLayout && root._sidebarRequested && root._edgeHovered
+      && !root._overlayOpen && !root._overlayBlocked && !root.menusOpen
+    onTriggered: root._overlayOpen = true
   }
 
-  function _mountsLanded() {
-    root.mountedDevices = Model.parseMounts(String(mountTable.text() ?? ""))
+  function _resizeSidebar(x) {
+    root.sidebarWidth = Math.max(140, Math.min(360, x))
   }
 
-  readonly property var bookmarkedRows: {
-    const out = []
-    const placePaths = {}
-    for (let p = 0; p < root.places.length; p++) {
-      placePaths[Model.normalizePath(root.places[p].path)] = true
-    }
-    const seen = {}
-    const list = FilePicker.bookmarks
-    for (let i = 0; i < list.length; i++) {
-      if (list[i].local !== true || list[i].path === "") continue
-      const p = Model.normalizePath(list[i].path)
-      // Places and GTK bookmarks overlap on most desktops. Keep the GTK file
-      // untouched but show each destination once, preferring the Places row.
-      if (placePaths[p] === true || seen[p] === true) continue
-      seen[p] = true
-      out.push(list[i])
-    }
-    return out
-  }
-  readonly property var places: {
-    const all = root._placeRows()
-    if (root._existingPlaces === null) return all
-    const out = []
-    const seen = {}
-    for (let i = 0; i < all.length; i++) {
-      const path = Model.normalizePath(all[i].path)
-      // A desktop with XDG_DESKTOP_DIR pointed at $HOME gives Places two rows
-      // for one folder. Keep the first (Home) and drop the alias.
-      if (seen[path] === true) continue
-      seen[path] = true
-      // Home and the filesystem root are never probed away: they are the two
-      // rows that must exist for the picker to be navigable at all.
-      if (path === Model.normalizePath(Paths.home) || path === "/"
-          || root._existingPlaces[path] === true) out.push(all[i])
-    }
-    return out
+  function _commitSidebarWidth() {
+    FilePicker.setPref("sidebarWidth", Math.round(root.sidebarWidth))
   }
 
-  property var _menuEntries: []
-  readonly property bool menusOpen: folderMenu.open || filterMenu.open
-    || sortMenu.open
-  onMenusOpenChanged: if (root.menusOpen) root._hoverPath = ""
-  property var _menuTarget: null
-
-  function _openFolderMenu(row, point) {
-    if (!row) return
-    root._focusView()
-    if (root.selectedPaths.indexOf(row.path) === -1) {
-      for (let i = 0; i < root.rows.length; i++) {
-        if (root.rows[i].path === row.path) {
-          root._selectIndex(i, 0, true)
-          break
-        }
-      }
-    }
-    const bookmarkPath = row.isDir === true ? row.path : Model.parentPath(row.path)
-    if (bookmarkPath === "") return
-    const bookmarkLabel = row.isDir === true ? row.name : Model.basename(bookmarkPath)
-    const prefix = row.isDir === true ? "" : "parent folder "
-    const items = []
-    if (FilePicker.isBookmarked(bookmarkPath)) {
-      items.push({ label: "Remove " + prefix + "bookmark", icon: "book", payload: "remove" })
-    } else {
-      items.push({ label: "Add " + prefix + "to bookmarks", icon: "book", payload: "add" })
-    }
-    if (row.isDir === true) {
-      items.push({ separator: true })
-      items.push({ label: "Open in this window", icon: "file-folder", payload: "open" })
-    }
-    root._menuEntries = items
-    root._menuTarget = { path: bookmarkPath, label: bookmarkLabel, isDir: true }
-    folderMenu.openAt(point.x, point.y)
+  function _beginColumnResize(key, sceneX, startWidth) {
+    root._columnKey = String(key)
+    root._columnStartX = sceneX
+    root._columnStartWidth = startWidth
   }
 
-  function _openBookmarkMenu(bookmark, point) {
-    root._menuEntries = [{ label: "Remove bookmark", icon: "book", payload: "remove" }]
-    root._menuTarget = bookmark
-    folderMenu.openAt(point.x, point.y)
+  function _moveColumnResize(sceneX) {
+    const delta = Math.round(sceneX - root._columnStartX)
+    const next = Math.max(64, Math.min(320, root._columnStartWidth + delta))
+    const widths = Object.assign({}, root._colWidths)
+    widths[root._columnKey] = next
+    root._colWidths = widths
   }
 
-  function _menuActivated(entry) {
-    const target = root._menuTarget
-    if (!entry || target === null) return
-    if (entry.payload === "open") root._navigate(target.path, true)
-    else if (entry.payload === "add") FilePicker.addBookmark(target.path, target.label)
-    else if (entry.payload === "remove") FilePicker.removeBookmark(target.path)
+  function _endColumnResize() {
+    if (root._columnKey === "") return
+    FilePicker.setPref("columns", Object.assign({}, root._colWidths))
+    root._columnKey = ""
   }
 
-  function _closeMenus() {
-    if (folderMenu.open) folderMenu.open = false
-    if (filterMenu.open) filterMenu.open = false
-    if (sortMenu.open) sortMenu.open = false
+  function _cellText(key, row) {
+    if (row === null || row === undefined) return ""
+    switch (key) {
+    case "size": return row.isDir ? "" : Model.formatSize(row.size)
+    case "modified": return root._modifiedLabel(row.modified)
+    case "created": return root._modifiedLabel(row.created)
+    case "type": return String(row.typeLabel ?? "")
+    case "path": return String(row.path ?? "")
+    case "permissions": return String(row.permissions ?? "")
+    case "octal": return String(row.octal ?? "")
+    case "owner": return String(row.owner ?? "")
+    case "group": return String(row.group ?? "")
+    default: return ""
+    }
   }
 
-  function _escape() {
-    if (root.pathPopupOpen) {
-      root._closePathPopup()
-      return
-    }
-    if (folderMenu.open || filterMenu.open || sortMenu.open) {
-      root._closeMenus()
-      return
-    }
-    FilePicker.dismiss()
-  }
-
-  function _keyPressed(event) {
-    if (event.key === Qt.Key_Escape) {
-      event.accepted = true
-      root._escape()
-      return
-    }
-    if (event.key === Qt.Key_L && (event.modifiers & Qt.ControlModifier) !== 0) {
-      event.accepted = true
-      root._openPathPopup()
-      return
-    }
-    if (event.key === Qt.Key_H && (event.modifiers & Qt.ControlModifier) !== 0) {
-      event.accepted = true
-      root._toggleHidden()
-      return
-    }
-    const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
-    if (ctrl && (event.key === Qt.Key_Plus || event.key === Qt.Key_Equal)) {
-      event.accepted = true
-      root._zoomBy(1)
-      return
-    }
-    if (ctrl && event.key === Qt.Key_Minus) {
-      event.accepted = true
-      root._zoomBy(-1)
-      return
-    }
-    if (ctrl && event.key === Qt.Key_0) {
-      event.accepted = true
-      root._resetZoom()
-      return
-    }
-    if (pathField.focused || pathSuggestField.focused) return
-    if (event.key === Qt.Key_Down) {
-      event.accepted = true
-      root._step(1)
-    } else if (event.key === Qt.Key_Up) {
-      event.accepted = true
-      root._step(-1)
-    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-      event.accepted = true
-      root._acceptSelection()
-    } else if (event.key === Qt.Key_Backspace) {
-      event.accepted = true
-      root._goUp()
-    } else if (event.key === Qt.Key_A && ctrl && root.multiple) {
-      event.accepted = true
-      const next = []
-      for (let i = 0; i < root.rows.length; i++) next.push(root.rows[i].path)
-      root.selectedPaths = next
-      // Keep the focus and range anchor coherent with the new selection;
-      // otherwise Shift-click after Ctrl+A extended from a stale row.
-      root.selectedPath = next.length > 0 ? next[next.length - 1] : ""
-      root.anchorIndex = next.length > 0 ? 0 : -1
-      root.anchorPath = next.length > 0 ? next[0] : ""
-    }
-  }
+  property bool newFolderOpen: false
+  property string newFolderName: ""
 
   property Timer _noticeTimer: Timer {
     id: noticeTimer
@@ -1920,24 +2948,27 @@ QtObject {
 
   property Timer _probeTimer: Timer {
     id: probeTimer
-    interval: 220
+    interval: 180
     onTriggered: root._probeTarget()
   }
 
-  property Timer _pathKindTimer: Timer {
-    id: pathKindTimer
-    interval: 140
-    onTriggered: root._probePathKind()
+  property Timer _mediaTimer: Timer {
+    id: mediaProbeTimer
+    interval: 180
+    onTriggered: root._loadMediaInfo()
   }
 
   property Timer _navFade: Timer {
     id: navFade
     interval: root.fadeMs
     onTriggered: {
-      const path = root._pendingNavPath
+      const pending = root._pendingNavPath
       const remember = root._pendingNavRemember
       root._pendingNavPath = ""
-      root._commitNavigate(path, remember)
+      if (pending !== "" && FilePicker.current !== null)
+        root._commitNavigate(pending, remember)
+      else
+        root.viewOpacity = 1
     }
   }
 
@@ -1945,49 +2976,37 @@ QtObject {
     id: viewFade
     interval: root.fadeMs
     onTriggered: {
-      const view = root._pendingView
-      const generation = root._viewHoldGen
+      const pending = root._pendingView
       root._pendingView = ""
-      if (view !== "") FilePicker.setPref("view", view)
-      Qt.callLater(function() {
-        if (generation !== root._viewHoldGen) return
-        root.viewOpacity = 1
-        Qt.callLater(function() {
-          if (generation === root._viewHoldGen) root._viewHold = false
-        })
-      })
+      if (pending !== "" && FilePicker.current !== null)
+        FilePicker.setPref("view", pending)
+      root.viewOpacity = 1
     }
   }
 
-  property Timer _treeOpenTimer: Timer {
-    id: treeOpenTimer
-    interval: Ui.fastMs + 20
+  property Timer _reloadTimer: Timer {
+    id: reloadTimer
+    property int generation: -1
+    interval: 140
     onTriggered: {
-      root._treeOpening = false
-      root._treeOpeningPath = ""
-      root._treeOpenFade = false
+      if (generation === root._loadGen && FilePicker.current !== null)
+        root._loadDir()
     }
   }
 
-  property Timer _treeCloseTimer: Timer {
-    id: treeCloseTimer
-    interval: Ui.fastMs + 80
-    onTriggered: root._finishTreeClose()
+  property Timer _devicesTimer: Timer {
+    id: devicesTimer
+    interval: 200
+    onTriggered: root._loadPlaces()
   }
 
-  property Timer _treeModeTimer: Timer {
-    id: treeModeTimer
-    interval: Ui.fastMs + 80
-    onTriggered: root._finishTreeModeClose()
+  property Timer _placesPoll: Timer {
+    interval: 5000
+    repeat: true
+    running: root._presented
+    onTriggered: root._loadPlaces()
   }
 
-  property Timer _mediaTimer: Timer {
-    id: mediaTimer
-    interval: 180
-    onTriggered: root._loadMediaInfo()
-  }
-
-  // One notch per axis eases for a short beat; trackpads bypass these.
   property NumberAnimation _listScrollY: NumberAnimation {
     id: listScrollY
     target: listView
@@ -1995,7 +3014,6 @@ QtObject {
     duration: root.scrollMs
     easing.type: Easing.OutCubic
   }
-
   property NumberAnimation _listScrollX: NumberAnimation {
     id: listScrollX
     target: listView
@@ -2003,7 +3021,20 @@ QtObject {
     duration: root.scrollMs
     easing.type: Easing.OutCubic
   }
-
+  property NumberAnimation _listGridScrollY: NumberAnimation {
+    id: listGridScrollY
+    target: listGrid
+    property: "contentY"
+    duration: root.scrollMs
+    easing.type: Easing.OutCubic
+  }
+  property NumberAnimation _listGridScrollX: NumberAnimation {
+    id: listGridScrollX
+    target: listGrid
+    property: "contentX"
+    duration: root.scrollMs
+    easing.type: Easing.OutCubic
+  }
   property NumberAnimation _gridScrollY: NumberAnimation {
     id: gridScrollY
     target: gridView
@@ -2011,7 +3042,6 @@ QtObject {
     duration: root.scrollMs
     easing.type: Easing.OutCubic
   }
-
   property NumberAnimation _gridScrollX: NumberAnimation {
     id: gridScrollX
     target: gridView
@@ -2020,206 +3050,22 @@ QtObject {
     easing.type: Easing.OutCubic
   }
 
-  property FileView _mountTable: FileView {
-    id: mountTable
-    path: "/proc/mounts"
-    printErrors: false
-    watchChanges: true
-    onLoaded: root._mountsLanded()
-    onFileChanged: mountTable.reload()
-  }
-
-  // `find` with several starting points prints each one that exists and exits
-  // nonzero for the rest. One process answers the whole Places list.
-  property Process _placeProbe: Process {
-    id: placeProbe
-    stdout: StdioCollector { id: placeOut; waitForEnd: true }
-    stderr: StdioCollector {}
-    onExited: (code) => {
-      const found = {}
-      const lines = String(placeOut.text ?? "").split("\n")
-      for (let i = 0; i < lines.length; i++) {
-        const path = Model.normalizePath(lines[i])
-        if (path !== "") found[path] = true
-      }
-      root._existingPlaces = found
-    }
-  }
-
-  property Process _mediaProbe: Process {
-    id: mediaProbe
-    stdout: StdioCollector { id: mediaOut; waitForEnd: true }
-    stderr: StdioCollector {}
-    onExited: (code) => {
-      const target = root._mediaProbeTarget
-      root._mediaProbeTarget = ""
-      if (code === 0 && target !== "" && target === root._mediaPath
-          && target === root.selectedRow?.path) {
-        root.mediaRows = Model.mediaSummary(String(mediaOut.text ?? ""))
-      } else if (target === root._mediaPath) {
-        root.mediaRows = []
-      }
-      if (root._mediaQueued) {
-        root._mediaQueued = false
-        Qt.callLater(root._loadMediaInfo)
-      }
-    }
-  }
-
-  property Process _existsProbe: Process {
-    id: existsProbe
-    onExited: (code) => {
-      const target = root._existsProbeTarget
-      root._existsProbeTarget = ""
-      // A probe that finished after the path changed must not overwrite the
-      // new target's verdict. The serialized queue then probes the current
-      // value once more.
-      if (target !== "" && target === root._saveTarget(root.pathText)) {
-        root.targetExists = code === 0
-        root._targetProbed = true
-      }
-      if (root._existsProbeQueued) {
-        root._existsProbeQueued = false
-        Qt.callLater(root._probeTarget)
-      }
-    }
-  }
-
-  property Process _pathKindProbe: Process {
-    id: pathKindProbe
-    onExited: (code) => {
-      const target = root._kindProbeTarget
-      root._kindProbeTarget = ""
-      if (target !== "" && target === root._saveTarget(root.pathText)) {
-        root.pathIsDir = code === 0
-        root._kindProbed = true
-      }
-      if (root._kindProbeQueued) {
-        root._kindProbeQueued = false
-        Qt.callLater(root._probePathKind)
-      }
-    }
-  }
-
-  property Process _treeProbe: Process {
-    id: treeProbe
-    stdout: StdioCollector { id: treeOut; waitForEnd: true }
-    stderr: StdioCollector {}
-    onExited: (code) => {
-      if (root._treeLoadingPath !== "") root._treeLanded(root._treeLoadingPath)
-      else Qt.callLater(root._treeNext)
-    }
-  }
-
-  property Process _freeProbe: Process {
-    id: freeProbe
-    stdout: StdioCollector { id: freeOut; waitForEnd: true }
-    stderr: StdioCollector {}
-    onExited: (code) => {
-      if (root._freeProbeDir !== root.dir) return
-      const lines = String(freeOut.text ?? "").trim().split("\n")
-      const value = Number(lines[lines.length - 1])
-      root.freeBytes = Number.isFinite(value) ? value : -1
-    }
-  }
-
-  function _probeLater() {
-    if (!root.saveMode) return
-    probeTimer.restart()
-  }
-
-  function _probePathKindSoon() {
-    pathKindTimer.restart()
-  }
-
-  function _probePathKind() {
-    if (root.request === null) return
-    const target = root._saveTarget(root.pathText)
-    if (target === "") {
-      root.pathIsDir = true
-      root._kindProbed = true
-      root._kindProbeQueued = false
-      return
-    }
-    if (pathKindProbe.running) {
-      root._kindProbeQueued = true
-      return
-    }
-    root._kindProbeTarget = target
-    pathKindProbe.command = ["test", "-d", target]
-    pathKindProbe.running = true
-  }
-
-  function _probeTarget() {
-    const target = root._saveTarget(root.pathText)
-    if (target === "" || root.request === null) {
-      root._existsProbeQueued = false
-      root.targetExists = false
-      root._targetProbed = false
-      return
-    }
-    if (existsProbe.running) {
-      root._existsProbeQueued = true
-      return
-    }
-    root._existsProbeTarget = target
-    existsProbe.command = ["test", "-e", target]
-    existsProbe.running = true
-  }
-
   property FileView _previewFile: FileView {
     id: previewFile
     printErrors: false
-    onLoaded: root._previewLanded(path)
-    // No load-failure handler: _refreshPreview already cleared the pane for
-    // this path, and a late failure from the previous selection must not wipe
-    // the preview that replaced it.
+    preload: false
+    onLoaded: root._previewLanded()
   }
 
-  property FolderListModel _completion: FolderListModel {
-    id: completionModel
-    folder: root.pathBase === "" ? "file:///" : FileUri.toUri(root.pathBase)
-    showDirs: true
-    showFiles: false
-    showHidden: root.prefs.showHidden === true
-    showDotAndDotDot: false
-    showOnlyReadable: true
-    caseSensitive: false
-    sortField: FolderListModel.Name
-    onStatusChanged: root._refreshPathSuggestions()
-    onCountChanged: root._refreshPathSuggestions()
-  }
+  // The surface (FilePickerSurface) owns the toplevel: its stable title
+  // is what the Hyprland float rule matches. These edges keep the visit
+  // state in step with the surface mapping; a missed first edge is
+  // harmless because _begin runs the same places/focus work on attach.
+  Connections {
+    target: root.window
 
-  property FolderListModel _listing: FolderListModel {
-    id: listing
-    folder: root.dir === "" ? "file:///dev" : FileUri.toUri(root.dir)
-    showDirs: true
-    showFiles: root.folderMode !== true
-    showHidden: FilePicker.prefs.showHidden === true
-    showDotAndDotDot: false
-    showOnlyReadable: true
-    caseSensitive: false
-    sortField: FolderListModel.Name
-    onStatusChanged: root._scheduleScan()
-    onCountChanged: root._scheduleScan()
-  }
-
-  property Window nativeWindow: Window {
-    id: pickerWindow
-
-    visible: FilePicker.visible && FilePicker.current !== null
-    screen: WindowScreen.forScreen(Ui.primaryScreen)
-    color: Ui.solid("background_0")
-    title: "File Picker"
-    width: 1040
-    height: 700
-    minimumWidth: 780
-    minimumHeight: 520
-
-    onVisibleChanged: {
-      if (!pickerWindow.visible) {
-        // A close during a folder/view fade must not let the timer commit a
-        // navigation into a request that no longer exists.
+    function onVisibleChanged() {
+      if (!root._presented) {
         navFade.stop()
         viewFade.stop()
         root._pendingNavPath = ""
@@ -2230,34 +3076,28 @@ QtObject {
         previewFile.path = ""
         root.mediaRows = []
         root._mediaPath = ""
-        root._mediaQueued = false
-        mediaTimer.stop()
-        if (mediaProbe.running) mediaProbe.running = false
+        mediaProbeTimer.stop()
       } else {
-        root._probePlaces()
-        mountTable.reload()
+        root._loadPlaces()
         Qt.callLater(root._focusView)
       }
     }
-    onClosing: (close) => {
-      close.accepted = false
-      FilePicker.dismiss()
-    }
+  }
 
-          Item {
-        id: content
+    Item {
+      id: content
 
-        anchors.fill: parent
-        focus: true
+      anchors.fill: parent
+      focus: true
 
-        Keys.onPressed: (event) => root._keyPressed(event)
+      Keys.onPressed: (event) => root._keyPressed(event)
 
-        IconWarmer {
-          id: fileIconWarmer
-          visible: false
-          side: root.rowIconSize
-          Component.onCompleted: root._warmFileIcons()
-        }
+      IconWarmer {
+        id: fileIconWarmer
+        visible: false
+        side: root.rowIconSize
+        Component.onCompleted: root._warmFileIcons()
+      }
 
       component ToolbarButton: Rectangle {
         id: tool
@@ -2265,6 +3105,8 @@ QtObject {
         property string tip: ""
         property bool active: false
         property bool usable: true
+        // Suppress the hint while a popup this button opened is expanded.
+        property bool suppressed: false
         signal clicked()
         signal alternateClicked()
         width: 30
@@ -2305,6 +3147,7 @@ QtObject {
           anchorItem: tool
           text: tool.tip
           open: hover.containsMouse && tool.usable && tool.tip !== ""
+          suppressed: tool.suppressed
           side: "bottom"
           maxWidth: 220
         }
@@ -2323,7 +3166,7 @@ QtObject {
         Item {
           id: sortGlyphSlot
 
-                      width: column.sorted ? 20 : 0
+          width: column.sorted ? 20 : 0
           anchors.top: parent.top
           anchors.bottom: parent.bottom
           anchors.right: column.alignRight ? undefined : parent.right
@@ -2344,20 +3187,32 @@ QtObject {
           }
         }
 
-        SortHeader {
+        Text {
           anchors.top: parent.top
           anchors.bottom: parent.bottom
           anchors.left: column.alignRight ? sortGlyphSlot.right : parent.left
           anchors.right: column.alignRight ? parent.right : sortGlyphSlot.left
+          verticalAlignment: Text.AlignVCenter
           text: column.label
-          sortKey: column.key
-          activeKey: root.prefs.sortKey
-          activeColorKey: "foreground_0"
-          emphasizeActive: true
-          fontSize: root.viewFont
-          alignRight: column.alignRight
+          color: Ui.solid("foreground_0")
+          font.family: Ui.fontFamily
+          font.pixelSize: root.viewFont
+          font.bold: column.sorted
+          horizontalAlignment: column.alignRight ? Text.AlignRight : Text.AlignLeft
           rightPadding: column.alignRight ? 7 : 0
-          onClicked: root._setSort(column.key)
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+        }
+        MouseArea {
+          anchors.fill: parent
+          acceptedButtons: Qt.LeftButton | Qt.RightButton
+          cursorShape: Qt.PointingHandCursor
+          onClicked: (mouse) => {
+            if (mouse.button === Qt.RightButton)
+              root._openColumnsMenu(mapToItem(content, mouse.x, mouse.y))
+            else
+              root._setSort(column.key)
+          }
         }
         MouseArea {
           id: columnHandle
@@ -2386,71 +3241,6 @@ QtObject {
         }
       }
 
-      component SidebarRow: Rectangle {
-        id: side
-        width: parent ? parent.width : 0
-        property string iconName: "file-folder"
-        property string label: ""
-        property string path: ""
-        property bool active: false
-        property bool usable: true
-        signal activated()
-        signal contextMenu(point p)
-        height: 30
-        radius: RoundingPolicy.radius
-        // The current folder stays fully drawn even when it is also the
-        // disabled Home shortcut (same rule as the faded toolbar button).
-        opacity: side.active ? 1 : side.usable ? 1 : 0.38
-        color: side.active ? Ui.tint("accent", 0.16)
-          : side.usable && sideHover.containsMouse ? Ui.tint("foreground_1", 0.07) : "transparent"
-        Behavior on color {
-          enabled: MotionPolicy.enabled
-          ColorAnim {}
-        }
-        Behavior on opacity {
-          enabled: MotionPolicy.enabled
-          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-        }
-        Row {
-          anchors.left: parent.left
-          anchors.leftMargin: Ui.s
-          anchors.right: parent.right
-          anchors.rightMargin: Ui.s
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: Ui.s
-          Icon {
-            width: 16
-            height: 16
-            anchors.verticalCenter: parent.verticalCenter
-            size: 16
-            name: side.iconName
-            colorKey: side.active ? "accent" : "foreground_1"
-          }
-          Text {
-            width: Math.max(0, parent.width - 40)
-            anchors.verticalCenter: parent.verticalCenter
-            text: side.label
-            color: side.active ? Ui.solid("foreground_0") : Ui.tint("foreground_1", 0.8)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontS
-            elide: Text.ElideMiddle
-            textFormat: Text.PlainText
-          }
-        }
-        MouseArea {
-          id: sideHover
-          anchors.fill: parent
-          enabled: side.usable
-          hoverEnabled: true
-          acceptedButtons: Qt.LeftButton | Qt.RightButton
-          cursorShape: Qt.PointingHandCursor
-          onClicked: (mouse) => {
-            if (mouse.button === Qt.RightButton) side.contextMenu(mapToItem(content, mouse.x, mouse.y))
-            else side.activated()
-          }
-        }
-      }
-
       component FileRow: Rectangle {
         id: row
         required property int index
@@ -2461,64 +3251,16 @@ QtObject {
         readonly property bool belowPicked: row.picked
           && row.index + 1 < root.rows.length
           && root._pathSelected(root._viewPathAt(row.index + 1))
-        readonly property bool hiddenName: String(modelData.name).startsWith(".")
-        readonly property real treeIndent: (root.treeActive || root._treeModeClosing)
-          ? (modelData.depth ?? 0) * 14 : 0
-        readonly property bool opening: modelData.opening === true
-        readonly property bool closing: modelData.closing === true
-        property bool _settled: false
-        property bool _collapsed: false
+        readonly property bool hiddenName: modelData.hidden === true
+          || String(modelData.name).startsWith(".")
         width: root.rowWidth
-        height: !row._settled && row.opening && !root._treeOpenFade ? 0
-          : row._collapsed && row.closing ? 0 : root.rowHeight
-        opacity: !row._settled && row.opening ? 0
-          : row._collapsed && row.closing ? 0 : 1
+        height: root.rowHeight
+        radius: RoundingPolicy.radius
         clip: true
         color: row.picked ? Ui.tint("accent", 0.16)
-          : !root.menusOpen && (rowHover.containsMouse
-            || root._hoverPath === row.modelData.path)
-            ? Ui.tint("foreground_1", 0.06)
-          : row.modelData.stripe !== undefined
-            ? (row.modelData.stripe === 1 ? Ui.tint("foreground_1", 0.035) : "transparent")
-            : index % 2 === 1 ? Ui.tint("foreground_1", 0.035) : "transparent"
-        Behavior on height {
-          enabled: MotionPolicy.enabled
-          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-        }
-        Behavior on opacity {
-          enabled: MotionPolicy.enabled
-          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-        }
-        function _armTransition() {
-          if (row.opening) {
-            row._settled = false
-            Qt.callLater(function() { row._settled = true })
-          }
-          if (row.closing) {
-            // Keep the row at full height for the first pass. Flipping this
-            // in the same signal as `closing` would let the height binding
-            // collapse before the Behavior can start.
-            row._collapsed = false
-            Qt.callLater(function() { row._collapsed = true })
-          }
-        }
-        Component.onCompleted: {
-          if (row.opening || row.closing) row._armTransition()
-        }
-        // ListView reuses delegates by index, so a row that already exists
-        // when a branch closes never reruns Component.onCompleted. Arm the
-        // height transition when the reused modelData flips the flag, or the
-        // row stays at full height and disappears in one hard jump when the
-        // model finally drops it.
-        onOpeningChanged: if (row.opening) row._armTransition()
-        onClosingChanged: {
-          if (row.closing) row._armTransition()
-          else row._collapsed = false
-        }
-        onModelDataChanged: {
-          if (row.closing) row._armTransition()
-          else row._collapsed = false
-        }
+          : !root.menusOpen && rowHover.containsMouse
+            ? Ui.tint("accent", 0.07)
+            : row.modelData.stripe === 1 ? Ui.tint("foreground_1", 0.035) : "transparent"
         Row {
           anchors.left: parent.left
           anchors.leftMargin: Ui.s
@@ -2528,124 +3270,59 @@ QtObject {
           spacing: Ui.s
           // Dot entries stay reachable but read as secondary in every mode.
           opacity: row.hiddenName ? 0.7 : 1
-          Item { width: row.treeIndent; height: 1 }
-          Item {
-            width: root.treeChevronWidth
-            height: root.chevronSize
+          FileRowArtwork {
             anchors.verticalCenter: parent.verticalCenter
-            clip: true
-            rotation: row.modelData.expanded === true && !row.closing
-              && root._treeClosingPath !== row.modelData.path ? 90 : 0
-            Behavior on rotation {
-              enabled: MotionPolicy.enabled
-              NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-            }
-            CrossfadeIcon {
-              anchors.centerIn: parent
-              visible: row.modelData.isDir === true
-              size: root.chevronSize
-              name: "chevron-right"
-              opacity: root.treeChevronWidth > 0.5 ? 1 : 0
-              colorKey: row.modelData.expanded === true
-                || rowHover.containsMouse || root._hoverPath === row.modelData.path
-                ? "accent" : "foreground_1"
-              animate: MotionPolicy.enabled
-              Behavior on opacity {
-                enabled: MotionPolicy.enabled
-                NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-              }
-            }
-          }
-          Icon {
-            width: root.rowIconSize
-            height: root.rowIconSize
-            anchors.verticalCenter: parent.verticalCenter
-            size: root.rowIconSize
-            name: row.modelData.icon
-            colorKey: row.modelData.isDir ? "accent" : "foreground_1"
-            asynchronous: false
+            entry: row.modelData
+            iconSize: root.rowIconSize
+            zoom: root.zoom
+            thumbnailsActive: row.visible
+            viewMode: root.prefs.view === "list" ? "list" : "details"
+            engine: root._backend
+            kindEnabled: row.modelData.kind === "image"
+              || row.modelData.kind === "video" || row.modelData.kind === "audio"
+            iconName: row.modelData.icon
+            iconColorKey: row.modelData.isDir ? "accent" : "foreground_1"
           }
           Text {
-            width: Math.max(60, root.nameColumnWidth - row.treeIndent)
+            width: Math.max(60, root.nameColumnWidth)
             anchors.verticalCenter: parent.verticalCenter
             text: row.modelData.name
             color: Ui.solid("foreground_0")
             font.family: Ui.fontFamily
             font.pixelSize: root.viewFont
+            font.italic: row.modelData.isSymlink === true
             elide: Text.ElideMiddle
             textFormat: Text.PlainText
           }
-          Text {
-            visible: root.prefs.view === "details" || root.prefs.view === "list"
-            width: root.sizeColumnWidth
-            anchors.verticalCenter: parent.verticalCenter
-            text: row.modelData.isDir ? "" : Model.formatSize(row.modelData.size)
-            color: Ui.tint("foreground_1", 0.68)
-            font.family: Ui.fontFamily
-            font.pixelSize: root.viewFont
-            horizontalAlignment: Text.AlignRight
-            rightPadding: 7
-            textFormat: Text.PlainText
-          }
-          Text {
-            visible: root.prefs.view === "details"
-            width: root.typeColumnWidth
-            anchors.verticalCenter: parent.verticalCenter
-            text: row.modelData.typeLabel
-            color: Ui.tint("foreground_1", 0.68)
-            font.family: Ui.fontFamily
-            font.pixelSize: root.viewFont
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
-          }
-          Text {
-            visible: root.prefs.view === "details"
-            width: root.modifiedColumnWidth
-            anchors.verticalCenter: parent.verticalCenter
-            text: root._modifiedLabel(row.modelData.modified)
-            color: Ui.tint("foreground_1", 0.68)
-            font.family: Ui.fontFamily
-            font.pixelSize: root.viewFont
-            elide: Text.ElideRight
-            rightPadding: 7
-            textFormat: Text.PlainText
+          Repeater {
+            model: root._visibleColumns
+            delegate: Text {
+              required property var modelData
+              readonly property string colKey: String(modelData.key ?? "")
+              width: root._colW(colKey)
+              anchors.verticalCenter: parent.verticalCenter
+              readonly property string cellText: root._cellText(colKey, row.modelData)
+              text: cellText
+              color: Ui.tint("foreground_1", 0.68)
+              font.family: Ui.fontFamily
+              font.pixelSize: root.viewFont
+              horizontalAlignment: cellText === "" ? Text.AlignHCenter
+                : colKey === "size" ? Text.AlignRight : Text.AlignLeft
+              rightPadding: cellText !== "" && colKey === "size" ? 7 : 0
+              elide: cellText === "" ? Text.ElideNone
+                : colKey === "type" ? Text.ElideMiddle : Text.ElideRight
+              clip: true
+              wrapMode: Text.NoWrap
+              textFormat: Text.PlainText
+            }
           }
         }
-        // One outline per contiguous run of selected rows: the shared edges
-        // between neighbours are omitted, so a multi-row selection is framed
-        // once. The rectangles sit inside the row, so the row height is
-        // unchanged.
-        Rectangle {
-          visible: row.picked
-          anchors.left: parent.left
-          anchors.top: parent.top
-          anchors.bottom: parent.bottom
-          width: 1
-          color: Ui.tint("accent", 0.5)
-        }
-        Rectangle {
-          visible: row.picked
-          anchors.right: parent.right
-          anchors.top: parent.top
-          anchors.bottom: parent.bottom
-          width: 1
-          color: Ui.tint("accent", 0.5)
-        }
-        Rectangle {
-          visible: row.picked && !row.abovePicked
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.top: parent.top
-          height: 1
-          color: Ui.tint("accent", 0.5)
-        }
-        Rectangle {
-          visible: row.picked && !row.belowPicked
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.bottom: parent.bottom
-          height: 1
-          color: Ui.tint("accent", 0.5)
+        // One outline per contiguous run of selected rows (the shared
+        // FileSelectionOutline owns the run edges and the isolated border).
+        FileSelectionOutline {
+          selected: row.picked
+          joinAbove: row.abovePicked && row.picked
+          joinBelow: row.belowPicked && row.picked
         }
         MouseArea {
           id: rowHover
@@ -2654,21 +3331,41 @@ QtObject {
           // Left clicks, double clicks and rubber-band drags belong to the
           // full-surface rubberBand overlay; each row only owns its context
           // menu. Keeping a second left-click path here made the two surfaces
-          // disagree about double clicks and chevrons.
+          // disagree about double clicks.
           acceptedButtons: Qt.RightButton
-          onEntered: {
-            if (root.menusOpen) return
-            root._hoverPath = row.modelData.path
-            if (root.treeActive && row.modelData.isDir === true
-              && row.modelData.expanded !== true) root._treePrefetch(row.modelData.path)
-          }
-          onExited: {
-            if (root._hoverPath === row.modelData.path) root._hoverPath = ""
-          }
           onClicked: (mouse) => {
             if (mouse.button === Qt.RightButton)
               root._openFolderMenu(row.modelData, mapToItem(content, mouse.x, mouse.y))
           }
+        }
+      }
+
+      // The List view's cell: the shared FileListRow presentation with
+      // the picker's selection lookup and context menu supplied here.
+      // Left input stays with the rubberBand overlay, as in every mode.
+      component CompactRow: FileListRow {
+        id: compactRow
+        required property int index
+        required property var modelData
+        readonly property bool hiddenName: modelData.hidden === true
+          || String(modelData.name).startsWith(".")
+
+        width: listGrid.cellWidth
+        height: listGrid.cellHeight
+        entry: compactRow.modelData
+        engine: root._backend
+        iconSize: root.rowIconSize
+        fontSize: root.viewFont
+        zoom: root.zoom
+        picked: root._selectedLookup[modelData.path] === true
+        dimmed: compactRow.hiddenName
+        thumbnailsActive: listGrid.visible
+        kindEnabled: modelData.kind === "image"
+          || modelData.kind === "video" || modelData.kind === "audio"
+        iconName: modelData.icon
+        iconColorKey: modelData.isDir ? "accent" : "foreground_1"
+        onContextMenuAt: (x, y) => {
+          root._openFolderMenu(compactRow.modelData, compactRow.mapToItem(content, x, y))
         }
       }
 
@@ -2677,9 +3374,9 @@ QtObject {
         required property int index
         required property var modelData
         readonly property bool picked: root._selectedLookup[modelData.path] === true
-        readonly property bool thumb: modelData.kind === "image" && modelData.size < 67108864
-        readonly property bool hiddenName: String(modelData.name).startsWith(".")
-        readonly property real artSize: Math.max(40, Math.min(96, 58 + root.zoom * 8))
+        readonly property bool hiddenName: modelData.hidden === true
+          || String(modelData.name).startsWith(".")
+        readonly property real artSize: ListLayout.artSize(root.zoom)
         width: gridView.cellWidth
         height: gridView.cellHeight
         // The cell keeps the grid's measure; the tile inside it is inset so
@@ -2692,7 +3389,7 @@ QtObject {
           radius: RoundingPolicy.radius
           color: cell.picked ? Ui.tint("accent", 0.16)
             : !root.menusOpen && cellHover.containsMouse
-              ? Ui.tint("foreground_1", 0.06) : "transparent"
+              ? Ui.tint("accent", 0.07) : "transparent"
           border.width: cell.picked ? 1 : 0
           border.color: Ui.tint("accent", 0.5)
           Column {
@@ -2703,44 +3400,43 @@ QtObject {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 6
             opacity: cell.hiddenName ? 0.7 : 1
-            Rectangle {
-              width: cell.artSize
-              height: cell.artSize
+            FileArtTile {
               anchors.horizontalCenter: parent.horizontalCenter
-              radius: RoundingPolicy.radius
-              color: cell.thumb ? "transparent" : Ui.solid("background_2")
-              clip: true
-              Image {
-                anchors.fill: parent
-                visible: cell.thumb
-                source: cell.thumb ? FileUri.toUri(cell.modelData.path) : ""
-                asynchronous: true
-                sourceSize.width: Math.ceil(cell.artSize * 2)
-                sourceSize.height: Math.ceil(cell.artSize * 2)
-                fillMode: Image.PreserveAspectCrop
-                cache: true
-              }
-              Icon {
-                anchors.centerIn: parent
-                visible: !cell.thumb
-                size: Math.round(cell.artSize * 0.52)
-                name: cell.modelData.icon
-                colorKey: cell.modelData.isDir ? "accent" : "foreground_1"
-                asynchronous: false
-              }
+              artObjectName: "filePickerGridArt"
+              thumbnailObjectName: "filePickerGridThumbnail"
+              iconObjectName: "filePickerGridIcon"
+              entry: cell.modelData
+              artSize: cell.artSize
+              zoom: root.zoom
+              engine: root._backend
+              thumbnailActive: gridView.visible
+              thumbnailPriority: 1
+              kindEnabled: cell.modelData.kind === "image"
+                || cell.modelData.kind === "video" || cell.modelData.kind === "audio"
+              iconName: cell.modelData.icon
+              iconColorKey: cell.modelData.isDir ? "accent" : "foreground_1"
             }
-            Text {
+            // The label keeps its fixed three-line slot, so a long name
+            // wraps then elides on the third line instead of growing the
+            // cell or pushing the next grid row around.
+            Item {
               width: gridView.cellWidth - 20
+              height: ListLayout.gridLabelLineHeight(Ui.fontS, root.zoom) * 3
               anchors.horizontalCenter: parent.horizontalCenter
-              text: cell.modelData.name
-              color: Ui.solid("foreground_0")
-              font.family: Ui.fontFamily
-              font.pixelSize: Math.max(10, Ui.fontS + root.zoom)
-              horizontalAlignment: Text.AlignHCenter
-              elide: Text.ElideMiddle
-              maximumLineCount: 2
-              wrapMode: Text.Wrap
-              textFormat: Text.PlainText
+              Text {
+                anchors.fill: parent
+                text: cell.modelData.name
+                color: Ui.solid("foreground_0")
+                font.family: Ui.fontFamily
+                font.pixelSize: ListLayout.gridLabelFont(Ui.fontS, root.zoom)
+                font.italic: cell.modelData.isSymlink === true
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignTop
+                elide: Text.ElideRight
+                maximumLineCount: 3
+                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                textFormat: Text.PlainText
+              }
             }
           }
         }
@@ -2951,29 +3647,23 @@ QtObject {
             onAlternateClicked: root._cycleView(-1)
           }
           ToolbarButton {
-            iconName: "folder-tree"
-            tip: "Tree view"
-            usable: root.prefs.view === "details"
-            active: root.prefs.tree && root.prefs.view === "details"
-            onClicked: FilePicker.setPref("tree", FilePicker.prefs.tree !== true)
-          }
+            id: sortButton
 
-          ToolbarButton {
             iconName: "sort"
             tip: "Sort: " + (root.prefs.sortKey === "name" ? "Name"
               : root.prefs.sortKey === "size" ? "Size"
               : root.prefs.sortKey === "modified" ? "Modified" : "Type")
             active: sortMenu.open
+            suppressed: sortMenu.open
             onClicked: {
               root._focusView()
               if (sortMenu.open) {
                 sortMenu.close()
                 return
               }
-              root._openSortMenu(mapToItem(content, 0, 0, width, height))
+              root._openSortMenu(sortButton.mapToItem(content, 0, 0, sortButton.width, sortButton.height))
             }
           }
-
           ToolbarButton {
             iconName: FilePicker.prefs.showHidden ? "eye" : "eye-closed"
             tip: FilePicker.prefs.showHidden ? "Hide hidden files" : "Show hidden files"
@@ -3017,9 +3707,19 @@ QtObject {
           anchors.top: parent.top
           anchors.bottom: parent.bottom
           width: FilePicker.prefs.bookmarksOpen ? root.sidebarWidth : 0
-          visible: width > 0.5
+          visible: width > 0.5 && (!root.compactLayout || root._overlayReveal > 0.001)
+          z: root.compactLayout ? 40 : 0
           clip: true
           color: Ui.solid("background_1")
+          transform: Translate {
+            x: root.compactLayout ? -root.sidebarWidth * (1 - root._overlayReveal) : 0
+          }
+          HoverHandler {
+            onHoveredChanged: {
+              root._panelHovered = hovered
+              root._reconcileOverlay()
+            }
+          }
 
           Behavior on width {
             enabled: MotionPolicy.enabled
@@ -3050,116 +3750,200 @@ QtObject {
               width: sideFlick.width
               spacing: 1
 
-              Item {
-                width: parent.width
-                height: 24
-                Text {
-                  anchors.left: parent.left
-                  anchors.leftMargin: Ui.s
-                  anchors.verticalCenter: parent.verticalCenter
-                  text: "PLACES"
-                  color: Ui.tint("foreground_1", 0.5)
-                  font.family: Ui.fontFamily
-                  font.pixelSize: Ui.fontXs
-                  font.bold: true
-                  font.letterSpacing: 1.2
-                  textFormat: Text.PlainText
-                }
+              FileSidebarHeader {
+                text: "PLACES"
+                hostItem: content
               }
 
               Repeater {
                 model: root.places
-                delegate: SidebarRow {
+                delegate: FileSidebarRow {
                   required property var modelData
+                  rowRole: "filePickerPlaceRow"
+                  hostItem: content
+                  suppressed: root.newFolderOpen || root.pathPopupOpen
                   iconName: modelData.icon
                   label: modelData.label
                   path: modelData.path
                   active: root.dir === modelData.path
-                  usable: modelData.path !== Paths.home || root.dir !== Paths.home
+                  usable: true
                   onActivated: {
                     root._focusView()
                     root._navigate(modelData.path, true)
+                  }
+                  onContextMenu: (point) => root._openPlaceMenu(modelData, point)
+                }
+              }
+
+              FileSidebarHeader {
+                text: "BOOKMARKS"
+                hostItem: content
+              }
+
+              FileBookmarkColumn {
+                rows: root.bookmarkedRows
+                currentPath: root.dir
+                rowRole: "filePickerBookmarkRow"
+                bookmarksReady: FilePicker.bookmarksReady
+                hostItem: content
+                suppressed: root.newFolderOpen || root.pathPopupOpen
+                onActivated: (path) => {
+                  root._focusView()
+                  root._navigate(path, true)
+                }
+                onStarClicked: (path) => FilePicker.removeBookmark(path)
+                onContextMenu: (row, point) => root._openBookmarkMenu(row, point)
+                onMoved: (from, to) => root._moveVisibleBookmark(from, to)
+              }
+
+              Item {
+                width: parent.width
+                height: networksColumn.implicitHeight
+
+                Column {
+                  id: networksColumn
+                  width: parent.width
+                  spacing: 2
+
+                  FileSidebarHeader {
+                    text: "NETWORKS"
+                    hostItem: content
+                    suppressed: root.newFolderOpen || root.pathPopupOpen
+                    onContextMenu: (point) => root._openNetworkHeaderMenu(point)
+                  }
+
+                  Repeater {
+                    model: root.networkRows
+                    delegate: FileSidebarRow {
+                      required property var modelData
+                      rowRole: "filePickerNetworkRow"
+                      hostItem: content
+                      suppressed: root.newFolderOpen || root.pathPopupOpen
+                      iconName: root._networkRowIcon(modelData)
+                      label: String(modelData.label ?? "")
+                      path: String(modelData.uri ?? "")
+                      tipSide: "top"
+                      italic: modelData.mounted === true
+                      rowHeight: 36
+                      usageRatio: root._networkUsageRatio(modelData)
+                      usable: root._networkAvailable
+                      busy: root._networkBusyKey !== ""
+                        && root._networkBusyKey === root._networkUriKey(modelData.uri)
+                      active: modelData.mounted === true
+                        && String(modelData.fusePath ?? "") !== ""
+                        && (root.dir === String(modelData.fusePath)
+                          || root.dir.startsWith(String(modelData.fusePath) + "/"))
+                      tip: String(modelData.uri ?? "")
+                      tipLines: [{
+                        icon: "link",
+                        text: modelData.mounted === true ? "Connected" : "Click to connect"
+                      }, {
+                        icon: "file-network",
+                        text: root._networkScheme(modelData.uri).toUpperCase()
+                      }]
+                      onActivated: root._activateNetwork(modelData)
+                      onContextMenu: (point) => root._openNetworkMenu(modelData, point)
+                    }
+                  }
+
+                  FileSidebarRow {
+                    visible: root.networkRows.length === 0
+                    iconName: "ghost"
+                    label: root._networkLoaded ? "No known networks" : "Reading networks..."
+                    usable: false
+                    muted: true
                   }
                 }
               }
 
               Item {
+                visible: root.fixedDevices.length > 0
                 width: parent.width
-                height: 26
-                Text {
-                  anchors.left: parent.left
-                  anchors.leftMargin: Ui.s
-                  anchors.verticalCenter: parent.verticalCenter
-                  text: "BOOKMARKS"
-                  color: Ui.tint("foreground_1", 0.5)
-                  font.family: Ui.fontFamily
-                  font.pixelSize: Ui.fontXs
-                  font.bold: true
-                  font.letterSpacing: 1.2
-                  textFormat: Text.PlainText
-                }
-              }
+                height: fixedColumn.implicitHeight
 
-              Repeater {
-                model: root.bookmarkedRows
-                delegate: SidebarRow {
-                  required property var modelData
-                  iconName: "book"
-                  label: modelData.label !== "" ? modelData.label : Model.basename(modelData.path)
-                  path: modelData.path
-                  active: root.dir === modelData.path
-                  onActivated: {
-                    root._focusView()
-                    root._navigate(modelData.path, true)
+                Column {
+                  id: fixedColumn
+                  width: parent.width
+                  spacing: 1
+
+                  FileSidebarHeader {
+                    text: "DISKS"
+                    hostItem: content
+                    suppressed: root.newFolderOpen || root.pathPopupOpen
+                    onContextMenu: (point) => root._openDeviceHeaderMenu(point)
                   }
-                  onContextMenu: (point) => root._openBookmarkMenu(modelData, point)
+
+                  Repeater {
+                    model: root.fixedDevices
+                    delegate: FileSidebarRow {
+                      required property var modelData
+                      hostItem: content
+                      suppressed: root.newFolderOpen || root.pathPopupOpen
+                      iconName: String(modelData.icon ?? "hard-drive")
+                      label: root._deviceLabel(modelData)
+                      path: String(modelData.path ?? "")
+                      tipLines: root._deviceTipLines(modelData)
+                      tipSide: "top"
+                      usageRatio: root._deviceUsageRatio(modelData)
+                      tall: true
+                      rowHeight: 36
+                      busy: root._deviceBusyKey === root._deviceKey(modelData)
+                      recentMount: String(modelData.device ?? "") === root._recentMountDevice
+                      active: modelData.mounted !== false && root.dir === modelData.path
+                      onActivated: root._activateDevice(modelData)
+                      onContextMenu: (point) => root._openDeviceMenu(modelData, point)
+                    }
+                  }
                 }
               }
 
               Item {
+                id: removableSection
                 width: parent.width
-                height: root.bookmarkedRows.length === 0 ? 34 : 0
-                Text {
-                  anchors.left: parent.left
-                  anchors.leftMargin: Ui.s
-                  anchors.verticalCenter: parent.verticalCenter
-                  text: FilePicker.bookmarksReady ? "No bookmarks" : "Reading bookmarks..."
-                  color: Ui.tint("foreground_1", 0.45)
-                  font.family: Ui.fontFamily
-                  font.pixelSize: Ui.fontXs
-                  textFormat: Text.PlainText
+                readonly property bool populated: root.removableDevices.length > 0
+                property real presence: populated ? 1 : 0
+                property bool _settled: root._devicesLoaded
+                height: removableColumn.implicitHeight * presence
+                opacity: presence
+                clip: true
+                visible: presence > 0.001
+                Behavior on presence {
+                  enabled: MotionPolicy.enabled && removableSection._settled
+                  NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
                 }
-              }
 
-              Item {
-                visible: root.mountedDevices.length > 0
-                width: parent.width
-                height: 26
-                Text {
-                  anchors.left: parent.left
-                  anchors.leftMargin: Ui.s
-                  anchors.verticalCenter: parent.verticalCenter
-                  text: "DEVICES"
-                  color: Ui.tint("foreground_1", 0.5)
-                  font.family: Ui.fontFamily
-                  font.pixelSize: Ui.fontXs
-                  font.bold: true
-                  font.letterSpacing: 1.2
-                  textFormat: Text.PlainText
-                }
-              }
+                Column {
+                  id: removableColumn
 
-              Repeater {
-                model: root.mountedDevices
-                delegate: SidebarRow {
-                  required property var modelData
-                  iconName: modelData.icon
-                  label: modelData.label
-                  path: modelData.path
-                  active: root.dir === modelData.path
-                  onActivated: {
-                    root._focusView()
-                    root._navigate(modelData.path, true)
+                  width: parent.width
+                  spacing: 1
+
+                  FileSidebarHeader {
+                    text: "REMOVABLE DISKS"
+                    headerHeight: 40
+                    hostItem: content
+                  }
+
+                  Repeater {
+                    model: root.removableDevices
+                    delegate: FileSidebarRow {
+                      required property var modelData
+                      hostItem: content
+                      suppressed: root.newFolderOpen || root.pathPopupOpen
+                      iconName: String(modelData.icon ?? "hard-drive")
+                      label: root._deviceLabel(modelData)
+                      path: String(modelData.path ?? "")
+                      tipLines: root._deviceTipLines(modelData)
+                      tipSide: "top"
+                      usageRatio: root._deviceUsageRatio(modelData)
+                      tall: true
+                      rowHeight: 36
+                      busy: root._deviceBusyKey === root._deviceKey(modelData)
+                      recentMount: String(modelData.device ?? "") === root._recentMountDevice
+                      active: modelData.mounted !== false && root.dir === modelData.path
+                      onActivated: root._activateDevice(modelData)
+                      onContextMenu: (point) => root._openDeviceMenu(modelData, point)
+                    }
                   }
                 }
               }
@@ -3187,6 +3971,25 @@ QtObject {
           visible: sidebar.width > 0.5
         }
 
+        Item {
+          objectName: "filePickerLeftOverlayTrigger"
+          anchors.left: parent.left
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          width: 24
+          z: 39
+          visible: root.compactLayout && root._sidebarRequested && !root._overlayOpen
+
+          HoverHandler {
+            id: leftEdgeHover
+            onHoveredChanged: {
+              root._edgeHovered = hovered
+              if (!hovered) root._overlayBlocked = false
+              root._reconcileOverlay()
+            }
+          }
+        }
+
         Rectangle {
           id: sidebarResizer
 
@@ -3195,7 +3998,7 @@ QtObject {
           anchors.top: parent.top
           anchors.bottom: parent.bottom
           z: 3
-          visible: sidebar.width > 0.5
+          visible: sidebar.width > 0.5 && !root.compactLayout
           color: resizerHover.containsMouse || resizerHover.pressed
             ? Ui.tint("accent", 0.4) : "transparent"
 
@@ -3220,7 +4023,7 @@ QtObject {
         Rectangle {
           id: listingArea
 
-          anchors.left: sidebar.right
+          anchors.left: root.compactLayout ? parent.left : sidebar.right
           anchors.right: previewPane.left
           anchors.top: parent.top
           anchors.bottom: parent.bottom
@@ -3229,7 +4032,13 @@ QtObject {
 
           MouseArea {
             anchors.fill: parent
-            onClicked: root._focusView()
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: (mouse) => {
+              if (mouse.button === Qt.RightButton)
+                root._openEmptyMenu(mapToItem(content, mouse.x, mouse.y))
+              else
+                root._focusView()
+            }
           }
 
           Row {
@@ -3260,43 +4069,32 @@ QtObject {
               }
             }
 
-            Item { width: 0; height: 1 }
-            Item { width: root.treeChevronWidth; height: 1 }
+            Item { width: Ui.s; height: 1 }
             Item { width: root.rowIconSize; height: 1 }
             ColumnHeader {
               label: "Name"
               key: "name"
               colWidth: root.nameColumnWidth
               height: detailsHeader.height
-              resizable: true
             }
-            ColumnHeader {
-              label: "Size"
-              key: "size"
-              colWidth: root.sizeColumnWidth
-              height: detailsHeader.height
-              alignRight: true
-              resizable: true
-            }
-            ColumnHeader {
-              label: "Type"
-              key: "type"
-              colWidth: root.typeColumnWidth
-              height: detailsHeader.height
-              resizable: true
-            }
-            ColumnHeader {
-              label: "Modified"
-              key: "modified"
-              colWidth: root.modifiedColumnWidth
-              height: detailsHeader.height
-              resizable: true
+            Repeater {
+              model: root._visibleColumns
+              delegate: ColumnHeader {
+                required property var modelData
+                label: String(modelData.label ?? "")
+                key: String(modelData.key ?? "")
+                colWidth: root._colW(key)
+                height: detailsHeader.height
+                alignRight: key === "size"
+                resizable: true
+              }
             }
           }
 
           MouseArea {
             id: rubberBand
 
+            objectName: "filePickerRubberBand"
             anchors.fill: parent
             z: 2
             acceptedButtons: Qt.LeftButton
@@ -3304,20 +4102,6 @@ QtObject {
             onPressed: (mouse) => {
               const index = root._rowIndexAt(mouse.x, mouse.y)
               if (index >= 0) {
-                const row = root.rows[index]
-                              if (root.treeActive && row.isDir === true
-                && mouse.x < (row.depth ?? 0) * 14 + Ui.s + root.chevronSize + 6) {
-                  const now = Date.now()
-                  if (root._chevronPath === row.path && now - root._chevronAt < 260) {
-                    root._chevronPath = ""
-                    root._chevronAt = 0
-                    return
-                  }
-                  root._chevronPath = row.path
-                  root._chevronAt = now
-                  root._toggleTreeRow(row)
-                  return
-                }
                 root._clickRow(index, mouse.modifiers)
                 return
               }
@@ -3342,15 +4126,6 @@ QtObject {
               const index = root._rowIndexAt(mouse.x, mouse.y)
               if (index < 0) return
               const row = root.rows[index]
-              // The first click already toggled the chevron on press; a
-              // double click must not toggle it a second time.
-              if (root.treeActive && row.isDir === true
-                && mouse.x < (row.depth ?? 0) * 14 + Ui.s + root.chevronSize + 6)
-                return
-              if (root.treeActive && row.isDir === true) {
-                root._toggleTreeRow(row)
-                return
-              }
               root._activateRow(row)
             }
           }
@@ -3371,14 +4146,14 @@ QtObject {
           ListView {
             id: listView
 
-            visible: root.prefs.view !== "icons"
+            visible: root.prefs.view === "details"
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: root.prefs.view === "details" ? detailsHeader.bottom : parent.top
+            anchors.top: detailsHeader.bottom
             anchors.bottom: parent.bottom
             anchors.leftMargin: root.leftViewMargin
             anchors.rightMargin: root.rightViewMargin
-            anchors.topMargin: root.prefs.view === "details" ? 0 : root.viewInset
+            anchors.topMargin: 0
             anchors.bottomMargin: root.viewInset
             clip: true
             model: viewModel
@@ -3391,12 +4166,42 @@ QtObject {
             contentWidth: Math.max(width, root.rowWidth)
             opacity: root.viewOpacity
             delegate: FileRow {}
+            onContentYChanged: {
+              if (root._page.hasMore && !root._page.loading
+                  && contentY > contentHeight - height * 2)
+                root._loadMore()
+            }
+          }
 
-            onContentHeightChanged: root._restoreListHold()
-            onHeightChanged: root._restoreListHold()
-            // Input lives on rubberBand above, which owns clicks, rubber-band
-            // drags and the wheel for both projections. Handlers here were
-            // unreachable duplicates (and the tap coordinate shape was wrong).
+          // Conventional list: each row is a small icon and its name,
+          // filled down the current column and then into the next one.
+          // No header and no per-item column strip; the only overflow
+          // is horizontal.
+          GridView {
+            id: listGrid
+
+            objectName: "filePickerListGrid"
+            visible: root.prefs.view === "list"
+            anchors.fill: parent
+            anchors.leftMargin: root.leftViewMargin
+            anchors.rightMargin: root.rightViewMargin
+            anchors.topMargin: root.viewInset
+            anchors.bottomMargin: root.viewInset
+            clip: true
+            model: viewModel
+            flow: GridView.FlowTopToBottom
+            cellWidth: root.listColumnWidth
+            cellHeight: root.rowHeight
+            reuseItems: false
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: false
+            opacity: root.viewOpacity
+            delegate: CompactRow {}
+            onContentYChanged: {
+              if (root._page.hasMore && !root._page.loading
+                  && contentY > contentHeight - height * 2)
+                root._loadMore()
+            }
           }
 
           GridView {
@@ -3417,21 +4222,30 @@ QtObject {
             interactive: false
             opacity: root.viewOpacity
             delegate: GridCell {}
-            // See listView: rubberBand is the single pointer and wheel path.
+            onContentYChanged: {
+              if (root._page.hasMore && !root._page.loading
+                  && contentY > contentHeight - height * 2)
+                root._loadMore()
+            }
           }
 
           Item {
             anchors.right: parent.right
             anchors.rightMargin: 1
-            anchors.top: listView.top
+            anchors.top: root.prefs.view === "list" ? listGrid.top : listView.top
             anchors.topMargin: 4
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 4
             width: 3
             z: 4
             opacity: root.viewOpacity
-            visible: listView.visible
-            ScrollBar { anchors.fill: parent; flickable: listView; thickness: 3; restingOpacity: 0 }
+            visible: listView.visible || listGrid.visible
+            ScrollBar {
+              anchors.fill: parent
+              flickable: root.prefs.view === "list" ? listGrid : listView
+              thickness: 3
+              restingOpacity: 0.38
+            }
           }
 
           Item {
@@ -3445,11 +4259,16 @@ QtObject {
             z: 4
             opacity: root.viewOpacity
             visible: gridView.visible
-            ScrollBar { anchors.fill: parent; flickable: gridView; thickness: 3; restingOpacity: 0 }
+            ScrollBar { anchors.fill: parent; flickable: gridView; thickness: 3; restingOpacity: 0.38 }
           }
 
           Item {
             id: horizontalBar
+
+            // Details rows and conventional-list columns both overflow
+            // horizontally, so one hairline bar serves whichever is
+            // visible, exactly as the File Manager's does.
+            readonly property var targetView: root.prefs.view === "list" ? listGrid : listView
 
             anchors.left: parent.left
             anchors.right: parent.right
@@ -3458,13 +4277,13 @@ QtObject {
             height: 4
             z: 5
             opacity: root.viewOpacity * (horizontalHover.containsMouse
-              || horizontalHover.pressed || listView.moving ? 1 : 0)
+              || horizontalHover.pressed || horizontalBar.targetView.moving ? 1 : 0)
             Behavior on opacity {
               enabled: MotionPolicy.enabled
               NumberAnimation { duration: Ui.fastMs; easing.type: Easing.InOutQuad }
             }
             visible: root.prefs.view !== "icons"
-              && listView.contentWidth > listView.width + 0.5
+              && horizontalBar.targetView.contentWidth > horizontalBar.targetView.width + 0.5
 
             Rectangle {
               anchors.fill: parent
@@ -3474,11 +4293,12 @@ QtObject {
             Rectangle {
               id: horizontalThumb
               height: parent.height
-              width: Math.max(24, horizontalBar.width * listView.width
-                / Math.max(1, listView.contentWidth))
+              width: Math.max(24, horizontalBar.width * horizontalBar.targetView.width
+                / Math.max(1, horizontalBar.targetView.contentWidth))
               x: Math.max(0, Math.min(horizontalBar.width - width,
-                (horizontalBar.width - width) * listView.contentX
-                / Math.max(1, listView.contentWidth - listView.width)))
+                (horizontalBar.width - width) * horizontalBar.targetView.contentX
+                / Math.max(1, horizontalBar.targetView.contentWidth
+                  - horizontalBar.targetView.width)))
               radius: RoundingPolicy.radius
               color: horizontalHover.containsMouse || horizontalHover.pressed
                 ? Ui.tint("accent", 0.75) : Ui.tint("foreground_1", 0.4)
@@ -3498,10 +4318,10 @@ QtObject {
           EmptyState {
             anchors.centerIn: parent
             opacity: root.viewOpacity
-            visible: root.rows.length === 0
-            iconName: root.notice !== "" ? "circle-alert" : "file-folder"
-            text: root.notice !== "" ? root.notice
-              : FilePicker.bookmarksReady ? "This folder is empty" : "Loading"
+            visible: root.rows.length === 0 && root._streamRows === null
+            iconName: root.loadError !== "" ? "circle-alert" : "file-folder"
+            text: root.loading ? "Loading" : root.loadError !== ""
+              ? root.loadError : "This folder is empty"
             textSize: Ui.fontS
             iconSize: 42
           }
@@ -3511,9 +4331,10 @@ QtObject {
             anchors.leftMargin: Ui.m
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Ui.s
-            visible: root.truncated
+            visible: root.truncated || root._page.hasMore
             opacity: root.viewOpacity
-            text: "Showing the first 6000 entries"
+            text: root.truncated ? "Showing the first 250,000 entries"
+              : "Showing the first 5,000 entries — scroll for more"
             color: Ui.tint("foreground_1", 0.45)
             font.family: Ui.fontFamily
             font.pixelSize: Ui.fontXs
@@ -3535,7 +4356,7 @@ QtObject {
           anchors.right: parent.right
           anchors.top: parent.top
           anchors.bottom: parent.bottom
-          width: FilePicker.prefs.preview ? 256 : 0
+          width: root._previewRequested && !root.compactLayout ? 256 : 0
           visible: width > 0.5
           clip: true
           color: Ui.solid("background_1")
@@ -3564,30 +4385,50 @@ QtObject {
               id: previewFrame
 
               width: parent.width
-              height: previewImage.visible && previewImage.implicitWidth > 0
-                ? Math.max(90, Math.min(260, width * previewImage.implicitHeight
-                  / previewImage.implicitWidth))
+              height: previewThumb.hasThumbnail && previewThumb.implicitWidth > 0
+                ? Math.max(90, Math.min(260, width * previewThumb.implicitHeight
+                  / previewThumb.implicitWidth))
                 : 138
               radius: RoundingPolicy.radius
               color: Ui.solid("background_2")
               clip: true
 
-              Image {
-                id: previewImage
-
+              FileThumbnail {
+                id: previewThumb
                 anchors.fill: parent
-                visible: root.selectedRow !== null && root.selectedRow.kind === "image"
-                  && root.selectedRow.size < 67108864
-                source: visible ? FileUri.toUri(root.selectedRow.path) : ""
-                asynchronous: true
-                sourceSize.width: 512
-                sourceSize.height: 512
+                entry: root.selectedRow
+                active: previewPane.visible
+                priority: 2
+                zoom: root.zoom
+                edge: 512
+                engine: root._backend
+                remoteMaxBytes: 0
+                localMaxBytes: -1
+                kindEnabled: root.selectedRow !== null
+                  && (root.selectedRow.kind === "image" || root.selectedRow.kind === "video"
+                    || root.selectedRow.kind === "audio")
                 fillMode: Image.PreserveAspectFit
-                cache: true
+              }
+              Loader {
+                id: previewVideoLoader
+                anchors.fill: parent
+                // The multimedia backend is created only for a local video
+                // row in a visible preview pane (the File Manager's rule).
+                active: previewPane.visible && root.selectedRow !== null
+                  && String(root.selectedRow.kind ?? "") === "video"
+                  && String(root.selectedRow.path ?? "").startsWith("/")
+                sourceComponent: FilePreviewVideo {
+                  entry: root.selectedRow
+                  surfaceObjectName: "filePickerPreviewVideoSurface"
+                  transportObjectName: "filePickerPreviewTransport"
+                  seekObjectName: "filePickerPreviewSeek"
+                  durationObjectName: "filePickerPreviewDuration"
+                }
               }
               Icon {
                 anchors.centerIn: parent
-                visible: root.selectedRow === null || (!previewImage.visible)
+                visible: !previewThumb.hasThumbnail
+                  && !(previewVideoLoader.item?.hasVideo ?? false)
                 size: 48
                 name: root.selectedRow !== null ? root.selectedRow.icon : "file"
                 colorKey: "foreground_1"
@@ -3595,9 +4436,10 @@ QtObject {
             }
 
             ScrollLabel {
+              visible: root.selectedRow !== null
               width: parent.width
               height: implicitHeight
-              text: root.selectedRow !== null ? root.selectedRow.name : "No selection"
+              text: root.selectedRow !== null ? root.selectedRow.name : ""
               color: Ui.solid("foreground_0")
               fontSize: Ui.fontM
               fontBold: true
@@ -3633,6 +4475,17 @@ QtObject {
               textFormat: Text.PlainText
             }
 
+            Text {
+              width: parent.width
+              visible: root.selectedRow !== null && root.selectedRow.isSymlink === true
+              text: "-> " + (root.selectedRow !== null ? root.selectedRow.target : "")
+              color: Ui.tint("accent", 0.9)
+              font.family: Ui.fontFamily
+              font.pixelSize: Ui.fontXs
+              elide: Text.ElideMiddle
+              textFormat: Text.PlainText
+            }
+
             Divider { width: parent.width; visible: root.mediaRows.length > 0 }
 
             Column {
@@ -3649,41 +4502,26 @@ QtObject {
                   width: parent.width
                   height: 17
 
-                  Row {
+                  Icon {
+                    width: 12
+                    height: 12
                     anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 12
+                    name: mediaRow.modelData.icon
+                    colorKey: "foreground_1"
+                  }
+                  Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 20
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: Ui.s
-
-                    Icon {
-                      width: 12
-                      height: 12
-                      size: 12
-                      name: mediaRow.modelData.icon
-                      colorKey: "foreground_1"
-                    }
-                    Text {
-                      width: Math.max(0, parent.width - 20)
-                      anchors.verticalCenter: parent.verticalCenter
-                      text: mediaRow.modelData.value
-                      color: Ui.tint("foreground_1", 0.68)
-                      font.family: Ui.fontFamily
-                      font.pixelSize: Ui.fontXs
-                      elide: Text.ElideRight
-                      textFormat: Text.PlainText
-                    }
-                  }
-                  ToolTip {
-                    anchorItem: mediaRow
                     text: mediaRow.modelData.label + ": " + mediaRow.modelData.value
-                    open: mediaHover.containsMouse
-                    side: "left"
-                    maxWidth: 220
-                  }
-                  MouseArea {
-                    id: mediaHover
-                    anchors.fill: parent
-                    hoverEnabled: true
+                    color: Ui.tint("foreground_1", 0.68)
+                    font.family: Ui.fontFamily
+                    font.pixelSize: Ui.fontXs
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
                   }
                 }
               }
@@ -3714,11 +4552,11 @@ QtObject {
             Text {
               width: parent.width
               visible: root.selectedRow === null
-              text: "Select a file to preview it here. Images and small text files render natively; other formats keep their icon."
-              color: Ui.tint("foreground_1", 0.45)
+              text: "Select a file or a folder to see its detailed information."
+              color: Ui.tint("foreground_1", 0.6)
               font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontXs
-              wrapMode: Text.Wrap
+              font.pixelSize: Ui.fontS
+              wrapMode: Text.WordWrap
               textFormat: Text.PlainText
             }
           }
@@ -3947,7 +4785,7 @@ QtObject {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: statusBar.top
-        height: 54
+        height: 54 + (root.choicesVisible ? root.choices.length * 32 + 10 : 0)
         color: Ui.solid("background_1")
 
         Divider {
@@ -3956,213 +4794,775 @@ QtObject {
           anchors.top: parent.top
         }
 
-        MouseArea {
+        Column {
           anchors.fill: parent
-          onClicked: root._focusView()
-        }
+          spacing: 0
 
-        InputField {
-          id: pathField
+          Item {
+            width: parent.width
+            height: root.choicesVisible ? root.choices.length * 32 + 10 : 0
+            visible: root.choicesVisible
 
-          anchors.left: parent.left
-          anchors.leftMargin: Ui.s
-          anchors.right: filterField.left
-          anchors.rightMargin: Ui.s
-          anchors.verticalCenter: parent.verticalCenter
-          height: 30
-          placeholder: root.saveMode ? "Save as" : root.folderMode ? "Folder" : "Path"
-          leadingIcon: root.pathIsDir ? "file-folder" : "file"
-          fieldColor: Ui.solid("background_0")
-          clearable: false
-          pathSegmentKeys: true
-          trailingInset: root.pathText !== "" ? 28 : 0
-          fontSize: Ui.fontS
-          value: root.pathText
-          onEdited: (text) => { root.pathText = text }
-          onAccepted: (text) => root._pathAccepted(text)
-          onEscaped: root._escape()
-        }
+            Column {
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.top: parent.top
+              anchors.topMargin: 5
+              spacing: 2
 
-        Rectangle {
-          id: pathClear
+              Repeater {
+                model: root.choices
 
-          width: 24
-          height: 24
-          anchors.right: pathField.right
-          anchors.rightMargin: 3
-          anchors.verticalCenter: parent.verticalCenter
-          radius: RoundingPolicy.radius
-          visible: root.pathText !== ""
-          color: clearHover.containsMouse ? Ui.tint("red", 0.12) : "transparent"
+                delegate: Item {
+                  id: choiceRow
+                  required property var modelData
+                  width: parent.width
+                  height: 30
+                  readonly property string choiceId: String(modelData.id ?? "")
+                  readonly property var options: Array.isArray(modelData.options)
+                    ? modelData.options : []
+                  readonly property string selectedId: String(
+                    root._choiceSelections[choiceId] ?? "")
+                  readonly property string selectedLabel: {
+                    for (let i = 0; i < choiceRow.options.length; i++) {
+                      if (String(choiceRow.options[i].id ?? "") === choiceRow.selectedId)
+                        return String(choiceRow.options[i].label ?? choiceRow.options[i].id ?? "")
+                    }
+                    return choiceRow.selectedId
+                  }
 
-          Icon {
-            anchors.centerIn: parent
-            size: 13
-            name: "xmark"
-            colorKey: "foreground_1"
-            opacity: clearHover.containsMouse ? 0 : 1
-            Behavior on opacity {
-              enabled: MotionPolicy.enabled
-              NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+                  Row {
+                    anchors.left: parent.left
+                    anchors.leftMargin: Ui.m
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Ui.s
+
+                    Text {
+                      width: 150
+                      anchors.verticalCenter: parent.verticalCenter
+                      text: String(choiceRow.modelData.label ?? "")
+                      color: Ui.solid("foreground_0")
+                      font.family: Ui.fontFamily
+                      font.pixelSize: Ui.fontS
+                      elide: Text.ElideRight
+                      textFormat: Text.PlainText
+                    }
+
+                    Rectangle {
+                      id: choiceField
+                      visible: choiceRow.options.length > 0
+                      width: 210
+                      height: 26
+                      anchors.verticalCenter: parent.verticalCenter
+                      radius: RoundingPolicy.radius
+                      color: choiceHover.containsMouse || choiceMenu.open
+                        ? Ui.tint("foreground_1", 0.1) : Ui.solid("background_0")
+                      border.width: 1
+                      border.color: choiceHover.containsMouse || choiceMenu.open
+                        ? Ui.tint("accent", 0.5) : Ui.tint("foreground_1", 0.18)
+
+                      Text {
+                        anchors.left: parent.left
+                        anchors.leftMargin: Ui.s
+                        anchors.right: parent.right
+                        anchors.rightMargin: 28
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: choiceRow.selectedLabel
+                        color: Ui.solid("foreground_0")
+                        font.family: Ui.fontFamily
+                        font.pixelSize: Ui.fontS
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                      }
+                      Icon {
+                        anchors.right: parent.right
+                        anchors.rightMargin: Ui.s
+                        anchors.verticalCenter: parent.verticalCenter
+                        size: 12
+                        name: "chevron-right"
+                        colorKey: "foreground_1"
+                        rotation: choiceMenu.open && root._choiceMenuId === choiceRow.choiceId ? -90 : 90
+                      }
+                      MouseArea {
+                        id: choiceHover
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root._openChoiceMenu(choiceRow.choiceId, choiceField)
+                      }
+                    }
+
+                    Row {
+                      visible: choiceRow.options.length === 0
+                      anchors.verticalCenter: parent.verticalCenter
+                      spacing: Ui.s
+
+                      CheckBox {
+                        anchors.verticalCenter: parent.verticalCenter
+                        checked: choiceRow.selectedId === "true"
+                      }
+                      Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: choiceRow.selectedId === "true" ? "Yes" : "No"
+                        color: Ui.solid("foreground_0")
+                        font.family: Ui.fontFamily
+                        font.pixelSize: Ui.fontS
+                        textFormat: Text.PlainText
+                      }
+                      MouseArea {
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                          const next = Object.assign({}, root._choiceSelections)
+                          next[choiceRow.choiceId] = choiceRow.selectedId === "true"
+                            ? "false" : "true"
+                          root._choiceSelections = next
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             }
           }
-          Icon {
-            anchors.centerIn: parent
-            size: 13
-            name: "xmark"
-            colorKey: "red"
-            opacity: clearHover.containsMouse ? 1 : 0
-            Behavior on opacity {
-              enabled: MotionPolicy.enabled
-              NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-            }
-          }
-          MouseArea {
-            id: clearHover
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: {
-              root.pathText = ""
-              pathField.grabFocus()
-            }
-          }
-          ToolTip {
-            anchorItem: clearHover
-            text: "Clear path"
-            open: clearHover.containsMouse
-            side: "top"
-            maxWidth: 120
-          }
-        }
 
-        Rectangle {
-          id: filterField
+          Item {
+            id: footerMain
 
-          anchors.right: cancelButton.left
-          anchors.rightMargin: Ui.s
-          anchors.verticalCenter: parent.verticalCenter
-          width: Math.max(190, Math.min(filterFooterLabel.implicitWidth, 160) + 72)
-          height: 28
-          radius: RoundingPolicy.radius
-          color: filterFooterHover.containsMouse || filterMenu.open
-            ? Ui.tint("foreground_1", 0.1) : Ui.solid("background_1")
-          border.width: 1
-          border.color: filterFooterHover.containsMouse || filterMenu.open
-            ? Ui.tint("accent", 0.5) : Ui.tint("foreground_1", 0.18)
+            width: parent.width
+            height: 54
 
-          Row {
-            anchors.centerIn: parent
-            spacing: Ui.s
-            Icon {
-              width: 14
-              height: 14
-              size: 14
-              name: "filter"
-              colorKey: "foreground_1"
+            MouseArea {
+              anchors.fill: parent
+              onClicked: root._focusView()
             }
+
+            InputField {
+              id: pathField
+
+              objectName: "filePickerPathField"
+              anchors.left: parent.left
+              anchors.leftMargin: Ui.s
+              anchors.right: filterField.left
+              anchors.rightMargin: Ui.s
+              anchors.verticalCenter: parent.verticalCenter
+              height: 30
+              placeholder: root.saveMode ? "Save as" : root.folderMode ? "Folder" : "Path"
+              leadingIcon: root.pathIsDir ? "file-folder" : "file"
+              fieldColor: Ui.solid("background_0")
+              clearable: false
+              pathSegmentKeys: true
+              trailingInset: root.pathText !== "" ? 28 : 0
+              fontSize: Ui.fontS
+              value: root.pathText
+              onEdited: (text) => { root.pathText = text }
+              onAccepted: (text) => root._pathAccepted(text)
+              onEscaped: root._escape()
+            }
+
+            Rectangle {
+              id: pathClear
+
+              width: 24
+              height: 24
+              anchors.right: pathField.right
+              anchors.rightMargin: 3
+              anchors.verticalCenter: parent.verticalCenter
+              radius: RoundingPolicy.radius
+              visible: root.pathText !== ""
+              color: clearHover.containsMouse ? Ui.tint("red", 0.12) : "transparent"
+
+              Icon {
+                anchors.centerIn: parent
+                size: 13
+                name: "xmark"
+                colorKey: "foreground_1"
+                opacity: clearHover.containsMouse ? 0 : 1
+                Behavior on opacity {
+                  enabled: MotionPolicy.enabled
+                  NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+                }
+              }
+              Icon {
+                anchors.centerIn: parent
+                size: 13
+                name: "xmark"
+                colorKey: "red"
+                opacity: clearHover.containsMouse ? 1 : 0
+                Behavior on opacity {
+                  enabled: MotionPolicy.enabled
+                  NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+                }
+              }
+              MouseArea {
+                id: clearHover
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                  root.pathText = ""
+                  pathField.grabFocus()
+                }
+              }
+              ToolTip {
+                anchorItem: clearHover
+                text: "Clear path"
+                open: clearHover.containsMouse
+                side: "top"
+                maxWidth: 120
+              }
+            }
+
+            Rectangle {
+              id: filterField
+
+              objectName: "filePickerFilterField"
+              visible: root.filters.length > 1
+              anchors.right: cancelButton.left
+              // Hidden (single-filter request), the button collapses to
+              // zero width and margin: the path field anchors to its
+              // left edge, so it must sit flush at the Cancel button
+              // instead of reserving space for an invisible control.
+              anchors.rightMargin: visible ? Ui.s : 0
+              anchors.verticalCenter: parent.verticalCenter
+              // The button carries the full filter name; it yields only
+              // when the footer geometry (path field floor plus the
+              // action buttons) truly leaves no room for the whole name.
+              width: visible ? Math.min(Math.max(190, filterFooterLabel.implicitWidth + 72),
+                Math.max(190, footerMain.width - cancelButton.width
+                  - actionButton.width - 4 * Ui.s - 160)) : 0
+              height: 28
+              radius: RoundingPolicy.radius
+              color: filterFooterHover.containsMouse || filterMenu.open
+                ? Ui.tint("foreground_1", 0.1) : Ui.solid("background_1")
+              border.width: 1
+              border.color: filterFooterHover.containsMouse || filterMenu.open
+                ? Ui.tint("accent", 0.5) : Ui.tint("foreground_1", 0.18)
+
+              Row {
+                anchors.centerIn: parent
+                spacing: Ui.s
+                Icon {
+                  width: 14
+                  height: 14
+                  size: 14
+                  name: "filter"
+                  colorKey: "foreground_1"
+                }
+                Text {
+                  id: filterFooterLabel
+                  objectName: "filePickerFilterLabel"
+                  text: root.activeFilter.name ?? "All files"
+                  color: Ui.tint("foreground_1", 0.82)
+                  font.family: Ui.fontFamily
+                  font.pixelSize: Ui.fontXs
+                  elide: Text.ElideRight
+                  textFormat: Text.PlainText
+                }
+                Icon {
+                  width: 12
+                  height: 12
+                  size: 12
+                  name: "chevron-right"
+                  colorKey: "foreground_1"
+                  rotation: filterMenu.open ? -90 : 90
+                }
+              }
+
+              MouseArea {
+                id: filterFooterHover
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                  if (filterMenu.open) {
+                    filterMenu.close()
+                    return
+                  }
+                  const entries = []
+                  for (let i = 0; i < root.filters.length; i++) {
+                    entries.push({
+                      label: root.filters[i].name,
+                      indicator: "radio",
+                      checked: i === root.filterIndex,
+                      payload: i
+                    })
+                  }
+                  filterMenu.entries = entries
+                  filterMenu.openFor(filterField.mapToItem(content, 0, 0, filterField.width, filterField.height))
+                }
+              }
+              ToolTip {
+                objectName: "filePickerFilterTip"
+                anchorItem: filterFooterHover
+                text: "File type filter"
+                open: filterFooterHover.containsMouse
+                suppressed: filterMenu.open
+                side: "top"
+                maxWidth: 180
+              }
+            }
+
+            Button {
+              id: cancelButton
+
+              objectName: "filePickerCancelButton"
+              anchors.right: actionButton.left
+              anchors.rightMargin: 6
+              anchors.verticalCenter: parent.verticalCenter
+              height: 28
+              variant: "outline"
+              label: "Cancel"
+              onClicked: FilePicker.dismiss()
+            }
+
+            Button {
+              id: actionButton
+
+              anchors.right: parent.right
+              anchors.rightMargin: Ui.s
+              anchors.verticalCenter: parent.verticalCenter
+              height: 28
+              variant: "primary"
+              enabled: !root._validating && (root.folderMode ? root.dir !== ""
+                : root.saveMode ? root.pathText.trim() !== ""
+                  && root._kindProbed && root._targetProbed
+                : root._selectedFiles().length > 0)
+              label: {
+                if (root.saveMode)
+                  return root.targetExists && !root.replaceConfirmed ? "Replace"
+                    : (Model.stripMnemonic(root.request?.acceptLabel ?? "") || "Save")
+                if (root.folderMode)
+                  return Model.stripMnemonic(root.request?.acceptLabel ?? "") || "Select Folder"
+                if (root.multiple && root.selectedPaths.length > 1)
+                  return Model.stripMnemonic(root.request?.acceptLabel ?? "")
+                    || ("Open " + root.selectedPaths.length)
+                return Model.stripMnemonic(root.request?.acceptLabel ?? "") || "Open"
+              }
+              onClicked: root._acceptSelection()
+            }
+
             Text {
-              id: filterFooterLabel
-              width: Math.min(implicitWidth, 150)
-              text: root.activeFilter.name ?? "All files"
-              color: Ui.tint("foreground_1", 0.82)
+              anchors.left: pathField.left
+              anchors.right: pathField.right
+              anchors.bottom: pathField.top
+              anchors.bottomMargin: 1
+              visible: root.notice !== ""
+              text: root.notice
+              color: Ui.solid("red")
               font.family: Ui.fontFamily
               font.pixelSize: Ui.fontXs
               elide: Text.ElideRight
               textFormat: Text.PlainText
             }
-            Icon {
-              width: 12
-              height: 12
-              size: 12
-              name: "chevron-right"
-              colorKey: "foreground_1"
-              rotation: filterMenu.open ? -90 : 90
+          }
+        }
+      }
+
+      // ------------------------------------------------------------ popups
+      Rectangle {
+        visible: root.propsOpen || root.unlockOpen || root.authOpen || root.driveOpen
+        anchors.fill: parent
+        z: 44
+        color: "#66000000"
+
+        MouseArea {
+          anchors.fill: parent
+          onClicked: {
+            root.propsOpen = false
+            root.unlockOpen = false
+            root.authOpen = false
+            root.driveOpen = false
+          }
+        }
+      }
+
+      Rectangle {
+        visible: root.propsOpen
+        anchors.centerIn: parent
+        width: 440
+        height: propsColumn.implicitHeight + Ui.m * 2
+        z: 45
+        radius: RoundingPolicy.radius
+        color: Ui.solid("background_1")
+        border.width: 1
+        border.color: Ui.tint("foreground_1", 0.18)
+
+        MouseArea { anchors.fill: parent }
+
+        Column {
+          id: propsColumn
+          anchors.fill: parent
+          anchors.margins: Ui.m
+          spacing: Ui.s
+
+          Text {
+            width: parent.width
+            text: root._propsTitle
+            color: Ui.solid("foreground_0")
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontM
+            font.bold: true
+            elide: Text.ElideMiddle
+            textFormat: Text.PlainText
+          }
+
+          Repeater {
+            model: root._propsRows
+            delegate: Row {
+              required property var modelData
+              width: parent.width
+              spacing: Ui.s
+              Text {
+                width: 110
+                text: modelData.label + ":"
+                color: Ui.tint("foreground_1", 0.6)
+                font.family: Ui.fontFamily
+                font.pixelSize: Ui.fontS
+                textFormat: Text.PlainText
+              }
+              Text {
+                width: parent.width - 110 - Ui.s
+                text: modelData.value
+                color: Ui.solid("foreground_0")
+                font.family: Ui.fontFamily
+                font.pixelSize: Ui.fontS
+                elide: Text.ElideMiddle
+                textFormat: Text.PlainText
+              }
             }
           }
 
-          MouseArea {
-            id: filterFooterHover
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: {
-              if (filterMenu.open) {
-                filterMenu.close()
-                return
-              }
-              const entries = []
-              for (let i = 0; i < root.filters.length; i++) {
-                entries.push({
-                  label: root.filters[i].name,
-                  indicator: "radio",
-                  checked: i === root.filterIndex,
-                  payload: i
-                })
-              }
-              filterMenu.entries = entries
-              filterMenu.openFor(mapToItem(content, 0, 0, width, height))
+          Row {
+            anchors.right: parent.right
+            spacing: Ui.s
+            Button {
+              height: 28
+              variant: "primary"
+              label: "Close"
+              onClicked: root.propsOpen = false
             }
           }
-          ToolTip {
-            anchorItem: filterFooterHover
-            text: "File type filter"
-            open: filterFooterHover.containsMouse
-            side: "top"
-            maxWidth: 180
+        }
+      }
+
+      Rectangle {
+        visible: root.unlockOpen
+        anchors.centerIn: parent
+        width: 372
+        height: unlockColumn.implicitHeight + Ui.m * 2
+        z: 45
+        radius: RoundingPolicy.radius
+        color: Ui.solid("background_1")
+        border.width: 1
+        border.color: Ui.tint("foreground_1", 0.18)
+
+        MouseArea { anchors.fill: parent }
+
+        Column {
+          id: unlockColumn
+          anchors.fill: parent
+          anchors.margins: Ui.m
+          spacing: Ui.s
+
+          Text {
+            text: "Unlock volume"
+            color: Ui.solid("foreground_0")
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontM
+            font.bold: true
+            textFormat: Text.PlainText
+          }
+          Text {
+            width: parent.width
+            text: root._unlockTarget !== null
+              ? "Enter the passphrase for " + root._deviceLabel(root._unlockTarget) + "."
+              : ""
+            color: Ui.tint("foreground_1", 0.6)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontS
+            elide: Text.ElideMiddle
+            textFormat: Text.PlainText
+          }
+          PasswordBox {
+            id: unlockBox
+            width: parent.width
+            height: 44
+            text: root._unlockSecret
+            onEdited: (text) => { root._unlockSecret = text }
+            onSubmitted: (text) => root._submitUnlock(text)
+          }
+          Row {
+            anchors.right: parent.right
+            spacing: Ui.s
+            Button {
+              height: 28
+              variant: "outline"
+              label: "Cancel"
+              onClicked: root.unlockOpen = false
+            }
+            Button {
+              height: 28
+              variant: "primary"
+              label: "Unlock"
+              enabled: root._unlockSecret !== ""
+              onClicked: root._submitUnlock(root._unlockSecret)
+            }
           }
         }
+      }
 
-        Button {
-          id: cancelButton
+      Rectangle {
+        visible: root.authOpen
+        anchors.centerIn: parent
+        width: 372
+        height: authColumn.implicitHeight + Ui.m * 2
+        z: 45
+        radius: RoundingPolicy.radius
+        color: Ui.solid("background_1")
+        border.width: 1
+        border.color: Ui.tint("foreground_1", 0.18)
 
-          anchors.right: actionButton.left
-          anchors.rightMargin: 6
-          anchors.verticalCenter: parent.verticalCenter
-          height: 28
-          variant: "outline"
-          label: "Cancel"
-          onClicked: FilePicker.dismiss()
-        }
+        MouseArea { anchors.fill: parent }
 
-        Button {
-          id: actionButton
+        Column {
+          id: authColumn
+          anchors.fill: parent
+          anchors.margins: Ui.m
+          spacing: Ui.s
 
-          anchors.right: parent.right
-          anchors.rightMargin: Ui.s
-          anchors.verticalCenter: parent.verticalCenter
-          height: 28
-          variant: "primary"
-          enabled: root.folderMode ? root.dir !== ""
-            : root.saveMode ? root.pathText.trim() !== ""
-              && root._kindProbed && root._targetProbed
-            : root._selectedFiles().length > 0
-          label: {
-            if (root.saveMode) return root.targetExists && !root.replaceConfirmed ? "Replace" : "Save"
-            if (root.folderMode) return "Select Folder"
-            if (root.multiple && root.selectedPaths.length > 1) return "Open " + root.selectedPaths.length
-            return "Open"
+          Text {
+            text: "Connect to network location"
+            color: Ui.solid("foreground_0")
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontM
+            font.bold: true
+            textFormat: Text.PlainText
           }
-          onClicked: root._acceptSelection()
+          Text {
+            width: parent.width
+            text: root._authRow !== null ? String(root._authRow.uri ?? "") : ""
+            color: Ui.tint("foreground_1", 0.6)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontS
+            elide: Text.ElideMiddle
+            textFormat: Text.PlainText
+          }
+          InputField {
+            width: parent.width
+            height: 30
+            placeholder: "Username"
+            fieldColor: Ui.solid("background_0")
+            clearable: false
+            fontSize: Ui.fontS
+            value: root._authUsername
+            onEdited: (text) => { root._authUsername = text }
+          }
+          PasswordBox {
+            id: authPasswordBox
+            width: parent.width
+            height: 44
+            text: root._authSecret
+            onEdited: (text) => { root._authSecret = text }
+            onSubmitted: (text) => root._connectNetwork(root._authRow, root._authUsername, text)
+          }
+          Row {
+            anchors.right: parent.right
+            spacing: Ui.s
+            Button {
+              height: 28
+              variant: "outline"
+              label: "Cancel"
+              onClicked: root.authOpen = false
+            }
+            Button {
+              height: 28
+              variant: "primary"
+              label: "Connect"
+              onClicked: root._connectNetwork(root._authRow, root._authUsername, root._authSecret)
+            }
+          }
         }
+      }
 
-        Text {
-          anchors.left: pathField.left
-          anchors.right: pathField.right
-          anchors.bottom: pathField.top
-          anchors.bottomMargin: 1
-          visible: root.notice !== ""
-          text: root.notice
-          color: Ui.solid("red")
-          font.family: Ui.fontFamily
-          font.pixelSize: Ui.fontXs
-          elide: Text.ElideRight
-          textFormat: Text.PlainText
+      Rectangle {
+        visible: root.driveOpen
+        anchors.centerIn: parent
+        width: 400
+        height: driveColumn.implicitHeight + Ui.m * 2
+        z: 45
+        radius: RoundingPolicy.radius
+        color: Ui.solid("background_1")
+        border.width: 1
+        border.color: Ui.tint("foreground_1", 0.18)
+
+        MouseArea { anchors.fill: parent }
+
+        Column {
+          id: driveColumn
+          anchors.fill: parent
+          anchors.margins: Ui.m
+          spacing: Ui.s
+
+          Text {
+            text: root._driveMode === "edit" ? "Edit Network Drive" : "Add Network Drive"
+            color: Ui.solid("foreground_0")
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontM
+            font.bold: true
+            textFormat: Text.PlainText
+          }
+          InputField {
+            width: parent.width
+            height: 30
+            placeholder: "Label (optional)"
+            fieldColor: Ui.solid("background_0")
+            clearable: false
+            fontSize: Ui.fontS
+            value: root._driveLabel
+            onEdited: (text) => { root._driveLabel = text }
+          }
+          InputField {
+            id: driveUriField
+            width: parent.width
+            height: 30
+            placeholder: "Address, e.g. smb://server/share"
+            leadingIcon: "link"
+            fieldColor: Ui.solid("background_0")
+            clearable: false
+            fontSize: Ui.fontS
+            value: root._driveUri
+            onEdited: (text) => { root._driveUri = text; root._driveError = "" }
+            onAccepted: root._submitDrive()
+            onEscaped: root.driveOpen = false
+          }
+          InputField {
+            width: parent.width
+            height: 30
+            placeholder: "Username (optional)"
+            fieldColor: Ui.solid("background_0")
+            clearable: false
+            fontSize: Ui.fontS
+            value: root._driveUsername
+            onEdited: (text) => { root._driveUsername = text }
+          }
+          PasswordBox {
+            width: parent.width
+            height: 44
+            text: root._driveSecret
+            onEdited: (text) => { root._driveSecret = text }
+            onSubmitted: (text) => root._submitDrive()
+          }
+          Text {
+            visible: root._driveError !== ""
+            width: parent.width
+            text: root._driveError
+            color: Ui.solid("red")
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontXs
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+          }
+          Row {
+            anchors.right: parent.right
+            spacing: Ui.s
+            Button {
+              height: 28
+              variant: "outline"
+              label: "Cancel"
+              onClicked: root.driveOpen = false
+            }
+            Button {
+              height: 28
+              variant: "primary"
+              label: root._driveMode === "edit" ? "Save" : "Add and Connect"
+              onClicked: root._submitDrive()
+            }
+          }
+        }
+      }
+
+      // ---------------------------------------------------------- new folder
+      Rectangle {
+        visible: root.newFolderOpen
+        anchors.fill: parent
+        z: 44
+        color: "#66000000"
+
+        MouseArea {
+          anchors.fill: parent
+          onClicked: root.newFolderOpen = false
+        }
+      }
+
+      Rectangle {
+        visible: root.newFolderOpen
+        anchors.centerIn: parent
+        width: 360
+        height: 158
+        z: 45
+        radius: RoundingPolicy.radius
+        color: Ui.solid("background_1")
+        border.width: 1
+        border.color: Ui.tint("foreground_1", 0.18)
+
+        MouseArea { anchors.fill: parent }
+
+        Column {
+          anchors.fill: parent
+          anchors.margins: Ui.m
+          spacing: Ui.s
+
+          Text {
+            text: "New folder in " + root.dir
+            color: Ui.solid("foreground_0")
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontM
+            font.bold: true
+            elide: Text.ElideMiddle
+            width: parent.width
+            textFormat: Text.PlainText
+          }
+
+          InputField {
+            id: newFolderField
+            width: parent.width
+            height: 30
+            placeholder: "Folder name"
+            leadingIcon: "file-folder"
+            fieldColor: Ui.solid("background_0")
+            clearable: false
+            fontSize: Ui.fontS
+            value: root.newFolderName
+            onEdited: (text) => { root.newFolderName = text }
+            onAccepted: root._createFolder()
+            onEscaped: root.newFolderOpen = false
+          }
+
+          Row {
+            anchors.right: parent.right
+            spacing: Ui.s
+
+            Button {
+              height: 28
+              variant: "outline"
+              label: "Cancel"
+              onClicked: root.newFolderOpen = false
+            }
+            Button {
+              height: 28
+              variant: "primary"
+              label: "Create"
+              enabled: Model.cleanName(root.newFolderName) !== ""
+              onClicked: root._createFolder()
+            }
+          }
         }
       }
 
       MouseArea {
-        visible: folderMenu.open || filterMenu.open || sortMenu.open
+        visible: folderMenu.open || filterMenu.open || sortMenu.open || choiceMenu.open
         anchors.fill: parent
         z: 40
         onClicked: root._closeMenus()
@@ -4171,6 +5571,7 @@ QtObject {
 
       ContextMenu {
         id: folderMenu
+        objectName: "filePickerFolderMenu"
         entries: root._menuEntries
         boundWidth: content.width
         boundHeight: content.height
@@ -4180,8 +5581,9 @@ QtObject {
 
       ContextMenu {
         id: filterMenu
+        objectName: "filePickerFilterMenu"
         entries: []
-        width: filterField.width
+        minWidth: filterField.width
         boundWidth: content.width
         boundHeight: content.height
         preferred: "top"
@@ -4193,6 +5595,7 @@ QtObject {
 
       ContextMenu {
         id: sortMenu
+        objectName: "filePickerSortMenu"
         entries: []
         boundWidth: content.width
         boundHeight: content.height
@@ -4200,7 +5603,6 @@ QtObject {
         onActivated: (entry) => {
           if (entry.payload === "direction") {
             FilePicker.setPref("sortDescending", FilePicker.prefs.sortDescending !== true)
-            root._scheduleScan()
           } else if (entry.payload === "hiddenLast") {
             FilePicker.setPref("hiddenLast", FilePicker.prefs.hiddenLast !== true)
           } else if (entry.payload === "foldersFirst") {
@@ -4210,6 +5612,17 @@ QtObject {
           }
         }
       }
+
+      ContextMenu {
+        id: choiceMenu
+        objectName: "filePickerChoiceMenu"
+        entries: []
+        boundWidth: content.width
+        boundHeight: content.height
+        preferred: "top"
+        gap: 4
+        z: 41
+        onActivated: (entry) => root._choiceMenuActivated(entry)
+      }
     }
-  }
 }

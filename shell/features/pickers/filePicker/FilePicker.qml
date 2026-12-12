@@ -7,11 +7,16 @@ pragma ComponentBehavior: Bound
 // through `ask()` and listen to `accepted`/`dismissed`; scripts and any other
 // process use the `filePicker` IPC target, whose `pick` verb keeps answering
 // `{pending:true}` until the visit settles, exactly like the region picker's
-// public slot.
+// public slot. External applications arrive through the native portal
+// backend (vb-file-picker-portal): it connects to this service over a
+// private Unix socket and each presented request joins the same lifecycle.
 //
-// One request is live at a time. A second `ask()` while the window is up gets
-// id 0 instead of replacing a selection the user is making.
+// One request is presented at a time. A second `ask()` while the window is
+// up gets id 0 instead of replacing a selection the user is making; portal
+// requests queue FIFO behind the presented one and are never dropped by a
+// newer arrival.
 import QtQml
+import QtCore
 import Quickshell
 import Quickshell.Io
 import qs.common
@@ -36,11 +41,14 @@ Singleton {
     hiddenLast: false,
     foldersFirst: true,
     preview: true,
-    tree: false,
     bookmarksOpen: true,
     sidebarWidth: 202,
     zoom: 0,
-    columns: ({ size: 84, type: 120, modified: 144 }),
+    // Details-view column widths, aligned with the File Manager's defaults.
+    columns: ({ size: 84, type: 140, path: 220, modified: 150,
+      permissions: 110, octal: 74, owner: 110, group: 110, created: 150 }),
+    columnVisible: ({ size: true, type: true, path: true, modified: true,
+      permissions: false, octal: false, owner: false, group: false, created: false }),
     lastDirs: ({})
   })
 
@@ -49,7 +57,19 @@ Singleton {
   property var current: null
   property bool visible: false
   readonly property bool isOpen: root.visible && root.current !== null
-  readonly property bool busy: root.current !== null
+  readonly property bool busy: root.current !== null || root._portalQueue.length > 0
+
+  // Portal bridge state. `_portalQueue` holds normalized portal records
+  // waiting for presentation, in arrival order.
+  property var _portalQueue: []
+  property bool _portalConnected: false
+  readonly property string portalSocketPath: {
+    const override = String(Quickshell.env("VB_FILE_PICKER_PORTAL_SOCKET") ?? "")
+    if (override !== "") return override
+    if (Paths.vibraniumRuntime !== "") return Paths.vibraniumRuntime + "/file-picker-portal.sock"
+    const runtime = String(StandardPaths.writableLocation(StandardPaths.RuntimeLocation)).replace(/^file:\/\//, "")
+    return runtime + "/vibranium/file-picker-portal.sock"
+  }
 
   // GTK bookmarks. GTK3 and GTK4 keep separate files on some systems, so the
   // sidebar merges both rather than showing an empty list when the desktop
@@ -122,11 +142,19 @@ Singleton {
 
   function _normalizePrefs(raw) {
     const s = raw && typeof raw === "object" ? raw : {}
-    const width = Number(s.sidebarWidth)
-    const zoom = Number(s.zoom)
+    // A stored null/boolean is corrupt, not a number: Number(null) is 0
+    // and Number(true) is 1, which would clamp to a minimum instead of
+    // falling back. Only real numbers (or numeric strings) normalize.
+    const finiteNumber = (value) => {
+      if (value === null || value === undefined || typeof value === "boolean")
+        return NaN
+      return Number(value)
+    }
+    const width = finiteNumber(s.sidebarWidth)
+    const zoom = finiteNumber(s.zoom)
     const rawColumns = s.columns && typeof s.columns === "object" ? s.columns : {}
     const column = (key, fallback) => {
-      const n = Number(rawColumns[key])
+      const n = finiteNumber(rawColumns[key])
       return Number.isFinite(n) ? Math.max(64, Math.min(320, Math.round(n))) : fallback
     }
     const lastDirs = {}
@@ -146,17 +174,35 @@ Singleton {
       hiddenLast: s.hiddenLast === true,
       foldersFirst: s.foldersFirst !== false,
       preview: s.preview !== false,
-      tree: s.tree === true,
+      // The Tree view mode was removed; a persisted `tree` preference from an
+      // older shell simply falls back to the stored conventional view above.
       bookmarksOpen: s.bookmarksOpen !== false,
       sidebarWidth: Number.isFinite(width) ? Math.max(140, Math.min(360, Math.round(width))) : 202,
       zoom: Number.isFinite(zoom) ? Math.max(-3, Math.min(6, Math.round(zoom))) : 0,
       columns: {
         size: column("size", 84),
-        type: column("type", 120),
-        modified: column("modified", 144)
+        type: column("type", 140),
+        path: column("path", 220),
+        modified: column("modified", 150),
+        permissions: column("permissions", 110),
+        octal: column("octal", 74),
+        owner: column("owner", 110),
+        group: column("group", 110),
+        created: column("created", 150)
       },
+      columnVisible: root._normalizeColumnVisible(s.columnVisible),
       lastDirs: lastDirs
     }
+  }
+
+  function _normalizeColumnVisible(raw) {
+    const defaults = { size: true, type: true, path: true, modified: true,
+      permissions: false, octal: false, owner: false, group: false, created: false }
+    const src = raw && typeof raw === "object" ? raw : {}
+    const out = {}
+    for (const key of Object.keys(defaults))
+      out[key] = src[key] !== undefined ? src[key] === true : defaults[key]
+    return out
   }
 
   function setPref(key, value) {
@@ -168,14 +214,16 @@ Singleton {
       if (!["name", "size", "modified", "type"].includes(String(value))) return false
       next.sortKey = String(value)
     } else if (key === "sortDescending" || key === "showHidden" || key === "preview"
-      || key === "tree" || key === "bookmarksOpen" || key === "hiddenLast"
+      || key === "bookmarksOpen" || key === "hiddenLast"
       || key === "foldersFirst") {
       next[key] = value === true
     } else if (key === "sidebarWidth") {
+      if (value === null || value === undefined || typeof value === "boolean") return false
       const width = Number(value)
       if (!Number.isFinite(width)) return false
       next.sidebarWidth = Math.max(140, Math.min(360, Math.round(width)))
     } else if (key === "zoom") {
+      if (value === null || value === undefined || typeof value === "boolean") return false
       const zoom = Number(value)
       if (!Number.isFinite(zoom)) return false
       next.zoom = Math.max(-3, Math.min(6, Math.round(zoom)))
@@ -183,14 +231,25 @@ Singleton {
       if (value === null || typeof value !== "object") return false
       const base = root.prefs.columns
       const read = (entry, fallback) => {
+        if (entry === null || entry === undefined || typeof entry === "boolean")
+          return fallback
         const n = Number(entry)
         return Number.isFinite(n) ? Math.max(64, Math.min(320, Math.round(n))) : fallback
       }
       next.columns = {
         size: read(value.size, base.size),
         type: read(value.type, base.type),
-        modified: read(value.modified, base.modified)
+        path: read(value.path, base.path),
+        modified: read(value.modified, base.modified),
+        permissions: read(value.permissions, base.permissions),
+        octal: read(value.octal, base.octal),
+        owner: read(value.owner, base.owner),
+        group: read(value.group, base.group),
+        created: read(value.created, base.created)
       }
+    } else if (key === "columnVisible") {
+      if (value === null || typeof value !== "object") return false
+      next.columnVisible = root._normalizeColumnVisible(value)
     } else if (key === "lastDirs") {
       if (value === null || typeof value !== "object") return false
       const dirs = {}
@@ -212,9 +271,9 @@ Singleton {
   // re-click on the same place writes nothing.
   function noteDirectory(dir) {
     const req = root.current
-    if (req === null || req.source !== "internal") return
-    const caller = String(req.caller ?? "")
-    if (caller === "") return
+    if (req === null || (req.source !== "internal" && req.source !== "portal")) return
+    const caller = String(req.caller ?? "").trim().slice(0, 200)
+    if (caller === "" || /[\u0000-\u001f\u007f]/.test(caller)) return
     const p = Model.normalizePath(dir)
     if (p === "" || p === root.prefs.lastDirs[caller]) return
     const next = Object.assign({}, root.prefs.lastDirs)
@@ -252,15 +311,23 @@ Singleton {
     normalized.name = start.name !== "" ? start.name
       : normalized.mode === "save" ? root._saveName(normalized.filters) : ""
     normalized.filterIndex = 0
+    if (normalized.portalId === undefined) normalized.portalId = 0
+    if (normalized.acceptLabel === undefined) normalized.acceptLabel = ""
+    if (normalized.choices === undefined) normalized.choices = []
+    if (normalized.portalFilters === undefined) normalized.portalFilters = null
+    if (normalized.saveFiles === undefined) normalized.saveFiles = []
+    if (normalized.modal === undefined) normalized.modal = true
+    if (normalized.parentWindow === undefined) normalized.parentWindow = ""
     root.current = normalized
     root.visible = true
     return normalized.id
   }
 
-  // In-process entry point. Returns 0 when a request is already up, so a
-  // caller that ignores the return value cannot silently replace the visit.
+  // In-process entry point. Returns 0 when a request is already up (or a
+  // portal request is queued ahead of it), so a caller that ignores the
+  // return value cannot silently replace the visit.
   function ask(options, caller) {
-    if (root.current !== null) return 0
+    if (root.busy) return 0
     return root._begin(options, "internal", String(caller ?? "internal"))
   }
 
@@ -279,7 +346,9 @@ Singleton {
     root.current = null
     root.visible = false
     if (req.source === "ipc") root._ipcResult = { ok: false, at: Date.now() }
+    if (req.source === "portal") root._portalResult(req.portalId, 1, {})
     root.dismissed(req.id)
+    root._presentPortalNext()
     return true
   }
 
@@ -287,22 +356,43 @@ Singleton {
     return "'" + String(path).replace(/'/g, "'\\''") + "'"
   }
 
-  function finish(paths) {
+  // `meta` is the window's settlement detail: parallel raw path keys for
+  // non-UTF-8 names, the portal choice selections, the chosen filter index
+  // and the writable flag. Internal callers that finish with plain paths
+  // (and the test probes) keep working unchanged.
+  function finish(paths, meta) {
     const req = root.current
     if (req === null) return false
     const list = Array.isArray(paths) ? paths : [paths]
     const clean = []
+    const cleanKeys = []
+    const keys = meta && Array.isArray(meta.pathKeys) ? meta.pathKeys : []
     for (let i = 0; i < list.length; i++) {
       const p = Model.normalizePath(list[i])
       if (p === "" || p.includes("\0")) continue
-      if (!clean.includes(p)) clean.push(p)
+      if (!clean.includes(p)) {
+        clean.push(p)
+        cleanKeys.push(String(keys[i] ?? ""))
+      }
       if (req.multiple !== true) break
     }
     if (clean.length === 0) return false
-    if (req.mode === "save" || req.mode === "folder") clean.length = 1
+    if (req.mode === "save" || req.mode === "folder" || req.mode === "savefiles") {
+      clean.length = 1
+      cleanKeys.length = Math.min(cleanKeys.length, 1)
+    }
     root.current = null
     root.visible = false
     root._lastSelection = clean[0] ?? ""
+    if (req.source === "portal") {
+      root._portalResult(req.portalId, 0, {
+        uris: clean,
+        pathKeys: cleanKeys,
+        choices: meta?.choices ?? {},
+        currentFilterIndex: meta?.filterIndex ?? -1,
+        writable: meta?.writable !== false
+      })
+    }
     if (req.source === "ipc") {
       // The IPC surface is a shell-facing one: quote every path so a caller's
       // command substitution cannot word-split names with spaces.
@@ -313,10 +403,219 @@ Singleton {
       }
     }
     root.accepted(req.id, clean)
+    root._presentPortalNext()
     return true
   }
 
   function pendingId() { return root.current === null ? 0 : root.current.id }
+
+  // ---------------------------------------------------------------- portal bridge
+
+  // The native backend presents one request at a time and queues the rest
+  // itself; this queue covers the window being busy with an internal visit
+  // when a portal request arrives, so neither side needs a retry rule.
+  function _portalLine(line) {
+    let msg = null
+    try {
+      msg = JSON.parse(String(line ?? ""))
+    } catch (error) {
+      return
+    }
+    if (msg === null || typeof msg !== "object") return
+    if (msg.type === "cancel") {
+      const req = root.current
+      if (req !== null && req.source === "portal" && Number(req.portalId) === Number(msg.id))
+        root.dismiss()
+      return
+    }
+    if (msg.type === "sync") {
+      const req = root.current
+      if (req !== null && req.source === "portal"
+          && Number(req.portalId) !== Number(msg.presented))
+        root.dismiss()
+      return
+    }
+    if (msg.type !== "request") return
+    // A reconnecting backend re-presents the live request; the visit is
+    // already on screen in this shell, so a duplicate delivery is a no-op.
+    const live = root.current
+    if (live !== null && live.source === "portal" && Number(live.portalId) === Number(msg.id))
+      return
+    const record = root._portalRecord(msg)
+    if (record === null) {
+      root._portalResult(msg.id, 2, {})
+      return
+    }
+    if (root._portalQueue.length >= 8) {
+      // Deterministic overload answer instead of an unbounded wait.
+      root._portalResult(msg.id, 2, {})
+      return
+    }
+    root._portalQueue = root._portalQueue.concat([record])
+    root._presentPortalNext()
+  }
+
+  function _portalRecord(msg) {
+    const method = String(msg.method ?? "")
+    let mode = "open"
+    if (method === "SaveFile") mode = "save"
+    else if (method === "SaveFiles") mode = "savefiles"
+    else if (method === "OpenFile") mode = msg.directory === true ? "folder" : "open"
+    else return null
+    const currentFile = Model.normalizePath(String(msg.currentFile ?? ""))
+    let dir = Model.normalizePath(String(msg.currentFolder ?? ""))
+    let name = Model.cleanName(String(msg.currentName ?? ""))
+    if (dir === "" && currentFile !== "") {
+      dir = Model.parentPath(currentFile)
+      if (name === "") name = Model.basename(currentFile)
+    }
+    if (dir === "") {
+      const remembered = root.prefs.lastDirs[String(msg.appId ?? "")]
+      const rp = Model.normalizePath(String(remembered ?? ""))
+      dir = rp !== "" ? rp : Paths.home
+    }
+    const filters = Array.isArray(msg.filters) ? msg.filters : []
+    const portalFilters = filters.map(function(f) {
+      return {
+        name: String(f?.name ?? ""),
+        patterns: (Array.isArray(f?.patterns) ? f.patterns : []).map(function(p) {
+          return { type: Number(p?.type) === 1 ? 1 : 0, pattern: String(p?.pattern ?? "") }
+        })
+      }
+    })
+    const filterIndex = Number(msg.currentFilterIndex)
+    return {
+      mode: mode,
+      title: String(msg.title ?? "").trim().slice(0, 120)
+        || (mode === "save" ? "Save File" : mode === "folder" || mode === "savefiles"
+          ? "Select Folder" : "Open File"),
+      acceptLabel: String(msg.acceptLabel ?? ""),
+      multiple: mode === "open" && msg.multiple === true,
+      filters: portalFilters,
+      portalFilters: portalFilters,
+      filterIndex: Number.isFinite(filterIndex) && filterIndex >= 0 ? filterIndex : 0,
+      choices: Array.isArray(msg.choices) ? msg.choices : [],
+      saveFiles: Array.isArray(msg.files) ? msg.files.map(function(f) { return String(f ?? "") }) : [],
+      modal: msg.modal !== false,
+      parentWindow: String(msg.parentWindow ?? ""),
+      appId: String(msg.appId ?? ""),
+      path: dir,
+      dir: dir,
+      name: mode === "save" ? (name !== "" ? name : root._saveName(
+        portalFilters.map(function(f) {
+          return { globs: f.patterns.filter(function(p) { return p.type === 0 }).map(function(p) { return p.pattern }) }
+        }))) : "",
+      minSize: null,
+      maxSize: null,
+      source: "portal",
+      caller: String(msg.appId ?? ""),
+      portalId: Number(msg.id)
+    }
+  }
+
+  function _presentPortalNext() {
+    if (root.current !== null || root._portalQueue.length === 0) return
+    const record = root._portalQueue[0]
+    root._portalQueue = root._portalQueue.slice(1)
+    // The record is already normalized for the window; adopt it through the
+    // same start resolution internal requests use, keeping portal fields.
+    const normalized = Model.normalizeOptions({
+      mode: record.mode === "savefiles" ? "folder" : record.mode,
+      title: record.title,
+      multiple: record.multiple,
+      path: record.path,
+      name: record.name
+    })
+    Object.assign(normalized, {
+      mode: record.mode,
+      acceptLabel: record.acceptLabel,
+      portalFilters: record.portalFilters,
+      filters: record.portalFilters.length > 0 ? record.portalFilters
+        : [Model.allFilesFilter()],
+      choices: record.choices,
+      saveFiles: record.saveFiles,
+      modal: record.modal,
+      parentWindow: record.parentWindow,
+      appId: record.appId,
+      portalId: record.portalId
+    })
+    normalized.filterIndex = Math.min(record.filterIndex,
+      Math.max(0, normalized.filters.length - 1))
+    normalized.id = ++root._nextId
+    normalized.source = "portal"
+    normalized.caller = record.caller
+    normalized.dir = record.dir
+    root._ipcResult = null
+    root.current = normalized
+    root.visible = true
+  }
+
+  function _portalResult(id, response, extra) {
+    if (!root._portalConnected) return
+    const msg = Object.assign({ type: "result", id: Number(id), response: response }, extra ?? {})
+    portalSocket.write(JSON.stringify(msg) + "\n")
+    portalSocket.flush()
+  }
+
+  function _portalDisconnected() {
+    root._portalConnected = false
+    // Keep the presented visit and the queue alive across a reconnect:
+    // the backend re-presents the live request (deduped above) or tells
+    // us via sync that it already completed theirs while we were away.
+    // Only the backend's handshake budget expiring retires the visit,
+    // and that arrives as a sync on the next hello.
+    portalRetryTimer.restart()
+  }
+
+  property Socket _portalSocket: Socket {
+    id: portalSocket
+
+    path: root.portalSocketPath
+    connected: true
+    parser: SplitParser {
+      onRead: (line) => root._portalLine(line)
+    }
+    onConnectedChanged: {
+      if (connected) {
+        root._portalConnected = true
+        root._portalRetryDelay = 1000
+        portalRetryTimer.stop()
+        write(JSON.stringify({ type: "hello", protocol: 1 }) + "\n")
+        flush()
+      } else if (root._portalConnected) {
+        root._portalDisconnected()
+      } else {
+        portalRetryTimer.restart()
+      }
+    }
+    onError: (error) => {
+      if (!connected) portalRetryTimer.restart()
+    }
+  }
+
+  // Reconnect pacing only: the backend process is D-Bus activated by the
+  // next portal call, and this timer is how the shell notices it is back.
+  // The delay backs off (1 s to a 2 s cap, reset on connect): a failed
+  // connect to a nonexistent socket is effectively free, and a short cap
+  // keeps first-use latency at ~1 s worst case instead of letting the
+  // backoff itself become the portal's opening delay. Once connected the
+  // backend stays resident while the shell is (see PortalService), so
+  // this loop only ever runs before the first portal call of a session.
+  property int _portalRetryDelay: 1000
+  property Timer _portalRetryTimer: Timer {
+    id: portalRetryTimer
+    interval: root._portalRetryDelay
+    repeat: true
+    onTriggered: {
+      if (portalSocket.connected) {
+        stop()
+        return
+      }
+      root._portalRetryDelay = Math.min(2000, root._portalRetryDelay * 2)
+      portalSocket.connected = false
+      Qt.callLater(function() { portalSocket.connected = true })
+    }
+  }
 
   // ---------------------------------------------------------------- IPC
 
@@ -335,7 +634,7 @@ Singleton {
   function _ipcOpen(raw) {
     const parsed = root._parse(raw)
     if (parsed.error) return Protocol.error("invalid-argument", parsed.error)
-    if (root.current !== null) return Protocol.error("busy", "the file picker is already open")
+    if (root.busy) return Protocol.error("busy", "the file picker is already open")
     const id = root._begin(parsed.options, "standalone")
     return Protocol.ok({ id: id, pending: true }, { kind: "record" })
   }
@@ -346,8 +645,8 @@ Singleton {
       if (prior.ok === true) return Protocol.ok(prior.paths, { kind: "lines" })
       return Protocol.error("cancelled", "the selection was discarded")
     }
-    if (root.current !== null) {
-      if (root.current.source === "ipc") {
+    if (root.busy) {
+      if (root.current !== null && root.current.source === "ipc") {
         return Protocol.ok({ id: root.current.id, pending: true }, { kind: "record" })
       }
       return Protocol.error("busy", "another picker request is open")
