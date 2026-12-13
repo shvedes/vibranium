@@ -982,13 +982,13 @@ vb::ipc::Reply Service::handle(const QJsonObject &request)
         return vb::ipc::Reply::ok(QJsonObject{{QStringLiteral("entry"), presetEntry(presetId, {}, true, {})}});
     }
     if (cmd == QLatin1String("eqPresetExport")) {
-        const QString id = equalizer::presetId(request.value(QStringLiteral("name")).toString());
-        if (id.isEmpty())
+        const QString presetId = equalizer::presetId(request.value(QStringLiteral("name")).toString());
+        if (presetId.isEmpty())
             return failReply(QStringLiteral("invalid-argument"), QStringLiteral("preset is not in the list"));
-        const QString path = configDirPath() + QLatin1Char('/') + equalizer::presetFileName(id);
+        const QString path = configDirPath() + QLatin1Char('/') + equalizer::presetFileName(presetId);
         if (!QFile::exists(path))
             return failReply(QStringLiteral("not-found"), QStringLiteral("no such preset"));
-        return vb::ipc::Reply::ok(QJsonObject{{QStringLiteral("name"), id},
+        return vb::ipc::Reply::ok(QJsonObject{{QStringLiteral("name"), presetId},
                                               {QStringLiteral("text"), readFile(path)}});
     }
 
