@@ -1212,6 +1212,7 @@ Singleton {
     try {
       Quickshell.execDetached(Array.isArray(command) ? command : [String(command)])
     } catch (e) {
+      Log.warn("launcher: detached launch failed: " + e)
     }
   }
 

@@ -412,6 +412,11 @@ hl.bind(mainMod .. " + E", hl.dsp.exec_raw("vb-launch-cmd -- thunar"), { descrip
 Hypr.Helpers.BindShell("CTRL + ALT + V", "menu.main", { description = "Vibranium menu" })
 Hypr.Helpers.BindShell("XF86Tools", "menu.main", { description = "Vibranium menu" })
 Hypr.Helpers.BindShell("CTRL + ALT + U", "menu.utilities", { description = "Utilities menu" })
+hl.bind(
+  "CTRL + ALT + SHIFT + R",
+  hl.dsp.exec_raw("systemctl --user restart vibranium-shell.service"),
+  { description = "Restart Vibranium shell" }
+)
 hl.bind("CTRL + ALT + P", hl.dsp.exec_raw("qs -p \"$VIBRANIUM/shell\" ipc call pass open"), { description = "Password manager" })
 Hypr.Helpers.BindShell(mainMod .. " + period", "emojiPicker.toggle", { description = "Emoji picker" })
 
