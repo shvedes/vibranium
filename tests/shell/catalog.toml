@@ -3146,6 +3146,20 @@ estimate_s = 10
 profiles = ["headless", "all"]
 
 [[target]]
+id = "runner/summary"
+file = "tests/shell/selftests/summary-test.py"
+description = "CI job-summary adapter: corrupt results fail closed, never a fabricated pass"
+category = "runner"
+mechanisms = ["python"]
+capabilities = ["filesystem", "python3"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 300
+estimate_s = 3
+profiles = ["headless", "all"]
+
+[[target]]
 id = "runner/supervisor"
 file = "tests/shell/selftests/supervisor-test.py"
 description = "Per-target supervisor: detached, double-forked, env-scrubbed and cross-target cleanup"

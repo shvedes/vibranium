@@ -1,0 +1,248 @@
+# Headless test suite on a reproducible Arch Linux environment.
+#
+# One job, no matrix: build a disposable dependency image from the
+# pinned official Arch base (full digest) and the pinned Arch Linux
+# Archive snapshot (ci/Dockerfile is the single definition of both,
+# plus the package manifest), then run the complete cold headless
+# profile inside it as an unprivileged user with no network, no
+# capabilities and a read-only checkout. The image is built in this
+# run and never published; no executable artifact is restored from any
+# remote cache (native artifacts are built cold from this revision by
+# the test runner's own preparation mechanism).
+#
+# Security model: standard pull_request semantics (never
+# pull_request_target), permissions limited to contents: read, no
+# secrets, no persisted checkout credentials, and no token or host
+# environment passed into the test container. Repository-controlled
+# code (the tests and ci/summary.py) only ever executes inside the
+# disposable container; the host side orchestrates Docker and appends
+# the already-generated summary file. The test runner's environment
+# hygiene is not a sandbox — containment here is the hosted-runner VM
+# plus the container boundary, and a workflow definition from an
+# untrusted fork still runs with those limits, not with write access.
+
+name: Tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  headless:
+    name: Headless (Arch, cold)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      # actions/checkout v7.0.1
+      - name: Checkout (no persisted credentials)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Prepare isolated scratch and diagnostics
+        run: |
+          mkdir -p "$RUNNER_TEMP/ci/home" "$RUNNER_TEMP/ci/results" "$RUNNER_TEMP/ci/diag"
+          {
+            echo "date (UTC): $(date -u +%FT%TZ)"
+            echo "runner: $RUNNER_OS $RUNNER_ARCH ($(uname -sr))"
+            echo "docker: $(docker --version)"
+            echo "commit: $GITHUB_SHA"
+            echo "ref: $GITHUB_REF"
+            echo "run: $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT"
+          } > "$RUNNER_TEMP/ci/diag/host.txt"
+          {
+            echo "CI_SCRATCH=$RUNNER_TEMP/ci"
+            echo "TEST_UID=$(id -u)"
+            echo "TEST_GID=$(id -g)"
+          } >> "$GITHUB_ENV"
+
+      # Repository-influenced streams on the host (the image build log
+      # and, below, the complete test stdout) are fenced with the
+      # runner's documented ::stop-commands:: mechanism and a
+      # per-step unpredictable token generated here on the host. The
+      # token is a shell variable only: it is never exported and never
+      # passed into a container, so test output cannot guess the
+      # resume token. A leading-"::" text filter is NOT sufficient:
+      # the runner trims leading whitespace before recognizing "::"
+      # commands, still parses the legacy "##[name]" form anywhere in
+      # a line, and reads lines terminated by a bare CR.
+      - name: Build disposable pinned dependency image
+        run: |
+          stop_token="$(tr -d '\n' < /proc/sys/kernel/random/uuid)"
+          printf '::stop-commands::%s\n' "$stop_token"
+          set +e
+          set -o pipefail
+          docker build --pull=false --tag vibranium-ci-deps:test \
+            --file ci/Dockerfile . 2>&1 | tee "$CI_SCRATCH/diag/docker-build.log"
+          build_rc=${PIPESTATUS[0]}
+          printf '::%s::\n' "$stop_token"
+          exit "$build_rc"
+
+      # The runner's numeric UID/GID usually has no passwd/group entry
+      # in the image (only the image's own `tester` exists), and
+      # dbus-daemon refuses to start for a uid that getpwuid cannot
+      # resolve ("Could not get password database information for UID
+      # ... not found") — which also kills D-Bus-activated services
+      # such as the GVFS volume monitor. Rootless Podman masks this by
+      # synthesizing an entry for the mapped user; Docker does not.
+      # Materialize the image's passwd/group plus an entry for the
+      # runner identity and bind them read-only over /etc/passwd and
+      # /etc/group in every execution container below, preserving the
+      # numeric (unprivileged, ownership-exact) identity.
+      - name: Materialize passwd/group for the runner identity
+        run: |
+          docker run --rm --user 0:0 --network none --entrypoint cat \
+            vibranium-ci-deps:test /etc/passwd > "$CI_SCRATCH/passwd"
+          docker run --rm --user 0:0 --network none --entrypoint cat \
+            vibranium-ci-deps:test /etc/group > "$CI_SCRATCH/group"
+          if ! grep -q "^[^:]*:[^:]*:$TEST_UID:" "$CI_SCRATCH/passwd"; then
+            printf 'runner:x:%s:%s::/scratch/home:/bin/bash\n' \
+              "$TEST_UID" "$TEST_GID" >> "$CI_SCRATCH/passwd"
+          fi
+          if ! grep -q "^[^:]*:[^:]*:$TEST_GID:" "$CI_SCRATCH/group"; then
+            printf 'runner:x:%s:\n' "$TEST_GID" >> "$CI_SCRATCH/group"
+          fi
+
+      - name: Record provisioned environment
+        run: |
+          docker run --rm \
+            --user "$TEST_UID:$TEST_GID" \
+            --network none --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            -e HOME=/scratch/home \
+            -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$CI_SCRATCH/passwd:/etc/passwd:ro" \
+            -v "$CI_SCRATCH/group:/etc/group:ro" \
+            -v "$CI_SCRATCH:/scratch" \
+            vibranium-ci-deps:test \
+            bash --noprofile --norc -lc '
+              set -eu
+              {
+                echo "== identity"; id
+                echo "== os"; head -2 /etc/os-release
+                echo "== platform gate"; qs --version; /usr/lib/qt6/bin/qmllint --version
+                echo "== tools"; python3 --version; node --version; gcc --version | head -1; jq --version
+                echo "== pkg-config modules"
+                for m in Qt6Core Qt6DBus Qt6Gui Qt6Network libpipewire-0.3 libspa-0.2 wireplumber-0.5 libpulse libavformat libavcodec libswscale libavutil vips libmediainfo libarchive liblzma libzip cups gio-2.0 gio-unix-2.0 libffmpegthumbnailer; do
+                  printf "%s=" "$m"; pkg-config --modversion "$m"
+                done
+                echo "== fonts"; fc-match; fc-match sans
+                echo "== pacman mirror"; cat /etc/pacman.d/mirrorlist
+                echo "== installed packages"; pacman -Q
+              } > /scratch/diag/environment.txt 2>&1
+            '
+
+      # The runner's stdout is the live log. It is streamed verbatim
+      # to a file for the artifact and to this step's log while
+      # workflow-command processing is stopped (::stop-commands::
+      # with a host-generated token, resumed below), so
+      # repository-controlled test output can never be interpreted
+      # as a workflow command in any form — "::" after whitespace,
+      # the legacy "##[name]" form, or after a bare CR. The raw log
+      # is unmodified either way. The step exits with the runner's
+      # own status — nothing masks it.
+      - name: Run cold headless profile (unprivileged, offline)
+        run: |
+          stop_token="$(tr -d '\n' < /proc/sys/kernel/random/uuid)"
+          printf '::stop-commands::%s\n' "$stop_token"
+          set +e
+          docker run --rm \
+            --user "$TEST_UID:$TEST_GID" \
+            --network none --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            -e HOME=/scratch/home \
+            -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$CI_SCRATCH/passwd:/etc/passwd:ro" \
+            -v "$CI_SCRATCH/group:/etc/group:ro" \
+            -v "$GITHUB_WORKSPACE:/repo:ro" \
+            -v "$CI_SCRATCH:/scratch" \
+            --workdir /repo \
+            vibranium-ci-deps:test \
+            bash tests/shell/run-all.sh --cache-mode cold \
+              --results-dir /scratch/results --no-color \
+            2>&1 | tee "$CI_SCRATCH/diag/test-stdout.log"
+          test_rc=${PIPESTATUS[0]}
+          printf '::%s::\n' "$stop_token"
+          printf '%s\n' "$test_rc" > "$CI_SCRATCH/diag/test-exit.txt"
+          echo "test runner exit: $test_rc"
+          exit "$test_rc"
+
+      # ci/summary.py is repository-controlled code, so it runs inside
+      # the same disposable container (unprivileged, offline,
+      # capabilities dropped, checkout read-only) — never directly on
+      # the runner host. It only reads results.jsonl and writes the
+      # Markdown summary into scratch.
+      - name: Job summary from runner results
+        if: always()
+        run: |
+          set +e
+          summary_rc=0
+          # A pre-existing summary.md (possibly a symlink planted by
+          # test output) must never be followed: start from nothing.
+          rm -f "$CI_SCRATCH/summary.md"
+          if docker image inspect vibranium-ci-deps:test >/dev/null 2>&1; then
+            docker run --rm \
+              --user "$TEST_UID:$TEST_GID" \
+              --network none --cap-drop ALL \
+              --security-opt no-new-privileges:true \
+              -e HOME=/scratch/home \
+              -e PYTHONDONTWRITEBYTECODE=1 \
+              -v "$CI_SCRATCH/passwd:/etc/passwd:ro" \
+              -v "$CI_SCRATCH/group:/etc/group:ro" \
+              -v "$GITHUB_WORKSPACE:/repo:ro" \
+              -v "$CI_SCRATCH:/scratch" \
+              --workdir /repo \
+              vibranium-ci-deps:test \
+              python3 ci/summary.py \
+                --results /scratch/results/results.jsonl \
+                --out /scratch/summary.md || summary_rc=$?
+          else
+            printf '%s\n' \
+              '## Tests — headless (Arch, cold)' \
+              '' \
+              '**Provisioning failed before any test results were collected.**' \
+              'See `diag/docker-build.log` in the uploaded artifact.' \
+              > "$CI_SCRATCH/summary.md"
+            summary_rc=1
+          fi
+          if [ -f "$CI_SCRATCH/summary.md" ] && [ ! -L "$CI_SCRATCH/summary.md" ]; then
+            cat "$CI_SCRATCH/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # upload-artifact dereferences symlinks
+          # (followSymbolicLinks), and results/diag are written by
+          # repository-controlled test code inside the container:
+          # scrub any symlink so a planted absolute link can never
+          # pull host files into the uploaded artifact. The runner
+          # itself creates only regular files there.
+          find "$CI_SCRATCH/results" "$CI_SCRATCH/diag" -type l -delete \
+            2>/dev/null || true
+          exit "$summary_rc"
+
+      # actions/upload-artifact v7.0.2
+      - name: Upload test results and diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: test-results
+          path: |
+            ${{ env.CI_SCRATCH }}/results
+            ${{ env.CI_SCRATCH }}/diag
+            ${{ env.CI_SCRATCH }}/summary.md
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Clean up disposable image
+        if: always()
+        run: |
+          docker image rm vibranium-ci-deps:test || true

@@ -36,9 +36,10 @@ compositor` / `--ui`) reports `BLOCK` and exits 2: the isolated runner
 has no private compositor automation yet (deferred) and never attaches
 to the user's resident shell.
 
-Current state (final validation of the performance round): **255
-executed headless targets, 51,683 harness assertions passed plus
-25,025 internal wrapped checks (76,700 total verifications), 0
+Current state (final validation of the performance round, plus the
+CI `runner/summary` self-test): **256
+executed headless targets, 51,705 harness assertions passed plus
+25,037 internal wrapped checks (76,733 total verifications), 0
 failed** — **~65 s warm at `--jobs 16`** (591–601 descendant CPU-s,
 repeated) and **174 s at `--jobs 4`** (404 CPU-s) on this 16-core
 host; under real CPU constraint (`taskset`) **152 s on 4 CPUs** and
@@ -376,30 +377,92 @@ being assumed compatible.
   cleanup inside a command substitution; a reused `STATE_DIR` is released
   before the next section claims the variable.
 
-## CI dependency inventory
+## CI
 
-For the future CI assignment (not deployed here). Verified on this
-host by the full headless run; container/pinned-snapshot
-reproducibility is **not** yet verified.
+`.github/workflows/test.yml` (`Tests`, job `headless`) runs the
+complete cold headless profile on push/PR to `master` and on manual
+dispatch. One job, no matrix, no remote cache: native artifacts are
+built cold from the tested revision by the runner itself.
 
-| Dependency | Why |
+**Environment definition.** `ci/Dockerfile` is the single
+authoritative definition of the base image digest
+(`docker.io/library/archlinux@sha256:0324bd70…e6c6917` — always the
+full manifest digest, never a truncated prefix or floating tag), the
+Arch Linux Archive snapshot (`2026/12/10`, signature verification on,
+no rolling fallback), the complete package manifest, and the
+unprivileged `tester` user. To update a pin: resolve the new full
+digest, replace the snapshot date, rebuild, and run the full cold
+profile in the new image before committing.
+
+| Dependency group | Why |
 | --- | --- |
-| Arch Linux userland, pinned package snapshot | baseline environment |
-| Python ≥ 3.11 (stdlib `tomllib`) | runner + several suites |
-| Node.js | JS suites (`*.test.mjs`) and CLIs under test |
-| Quickshell 0.3.2 + Qt 6.12.1, `qmllint` at `/usr/lib/qt6/bin/qmllint` | platform gate (`lib/lib.sh`) |
-| `g++`, `make`, `pkg-config`, headers per `PKG_DEPS` in each `native/apps/*/Makefile` (Qt6Core/DBus/Gui/Network, gio, libmediainfo, libarchive, liblzma, libzip, vips, cups, libpipewire/libspa/wireplumber, libpulse presence, libavformat/codec/util/swscale) | native artifact builds |
-| `dbus-daemon`, `dbus-run-session`, `gdbus` | private buses, portal suite |
-| `xdg-desktop-portal` (frontend binary `/usr/lib/xdg-desktop-portal`) | `static/file-picker-portal` blocks without it |
-| `ffmpeg`, `ffprobe` | media-player fixtures |
-| `jq`, `readelf`, `python3` (suites), `git` (fingerprint paths are content-based; git not required by the runner) | assorted suites |
-| `bubblewrap` or equivalent | **not** required today; CI containment for untrusted code is a separate decision |
+| Python ≥ 3.11 (stdlib `tomllib`), Node.js | runner, JS suites, CLIs under test |
+| Quickshell 0.3.2 + Qt 6.12.1 (`qt6-multimedia`, `qt6-imageformats`, …), `qmllint` at `/usr/lib/qt6/bin/qmllint` | platform gate (`lib/lib.sh`) |
+| `gcc`/`g++`, `make`, `pkg-config`, headers per `PKG_DEPS` in each `native/apps/*/Makefile`, optional features included (gio, libmediainfo, libarchive/liblzma/libzip, vips, cups incl. `cups.pc`, libpipewire/libspa/wireplumber, libpulse, libavformat/codec/util/swscale, ffmpegthumbnailer) | native artifacts build with the same optional features as a development machine |
+| `dbus`, `glib2` (`gdbus`), `gvfs`/`gvfs-mtp`, `udisks2` | private buses, portal and File Manager remote layers |
+| `xdg-desktop-portal` + `-gtk` (frontend `/usr/lib/xdg-desktop-portal`), `python-gobject` | `static/file-picker-portal` fixture |
+| `ffmpeg`/`ffprobe`, `gpu-screen-recorder` (`gsr-cli`), `mediainfo`, `lua`, `jq`, `git`, `file`, `tar` | assorted suites and fixtures |
+| `fontconfig`, `noto-fonts` | deterministic effective font (`fc-match` recorded in CI diagnostics) |
 
-Unverified for CI: exact package names/versions for the pinned
-snapshot, fontconfig defaults in a clean container (several QML
-assertions are relational precisely to survive font differences, but
-a clean-container run has not been performed), and `/usr/lib/qt6/bin`
-layout under the snapshot.
+**Provisioning vs execution.** Building the dependency image is the
+only root step, and it happens at image-build time. The test container
+starts with an explicit unprivileged UID/GID (the runner's), dropped
+capabilities, `no-new-privileges`, no network (loopback stays up for
+the local D-Bus/Unix-socket/loopback fixtures), a read-only checkout
+bind mount, and writable scratch/results bind mounts only — no
+token, credential or host environment is passed in, and the checkout
+is fetched with credential persistence disabled. Results land in
+`--results-dir` on the scratch mount, owned by the runner UID. Two
+host-side details matter: the runner's numeric UID/GID usually has
+no passwd/group entry in the image, and `dbus-daemon` will not start
+for an unresolved uid (Podman's keep-id synthesis masks this in the
+local reproduction below; Docker does none), so the workflow binds a
+materialized passwd/group carrying the runner identity read-only
+over `/etc/passwd`/`/etc/group`; and repository-influenced stdout
+streams are fenced with `::stop-commands::` (host-generated token)
+rather than a leading-`::` filter, which leading whitespace, the
+legacy `##[…]` form and bare-CR splits all bypass.
+
+**Local reproduction** (rootless Podman; on the hosted runner the
+same commands run under Docker without `--userns=keep-id`, with the
+runner's UID/GID passed directly):
+
+```sh
+podman build --tag vibranium-ci-deps:test --file ci/Dockerfile .
+mkdir -p /tmp/vb-ci/home /tmp/vb-ci/results /tmp/vb-ci/diag
+podman run --rm --userns=keep-id --user "$(id -u):$(id -g)" \
+  --network none --cap-drop ALL --security-opt no-new-privileges:true \
+  -e HOME=/scratch/home -e PYTHONDONTWRITEBYTECODE=1 \
+  -v "$PWD:/repo:ro" -v /tmp/vb-ci:/scratch --workdir /repo \
+  vibranium-ci-deps:test \
+  bash tests/shell/run-all.sh --cache-mode cold \
+    --results-dir /scratch/results --no-color
+```
+
+**Results.** The job summary is generated by `ci/summary.py` from
+`results.jsonl` inside the same container (repository code never runs
+on the host side) and appended to the GitHub step summary; the
+`test-results` artifact (14-day retention) carries `results.jsonl`,
+per-target logs and TSV records, the recorded environment/package
+versions, the raw test stdout and the build log. The test step's exit
+status is the job result; the summary/upload steps run `always()` and
+never mask it.
+
+**Security boundaries and limitations.** `pull_request` semantics
+only (never `pull_request_target`), `contents: read`, no secrets.
+Isolation is the hosted VM plus this container boundary; the
+runner's per-target environment hygiene is explicitly *not* a
+sandbox (see `ARCHITECTURE.md`). Known environmental edges, all
+covered by suite-local fixtures rather than host access: no FUSE and
+no UDisks2 system service in the container (the File Manager backend
+suite owns a private pair of buses for its network/diagnostics reads
+and a mock IPP scheduler for functional printing), font-metric
+differences (the FunctionGraph header height is asserted as a
+relation to the effective font's line height, not a pinned pixel
+value), and loopback-only networking (no test requires external
+network). Hosted-runner behaviour is not proven by the local Podman
+reproduction — the first hosted run after merge is the validation
+of the Docker-on-VM path.
 
 ## What cannot be verified here
 

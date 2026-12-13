@@ -435,11 +435,54 @@ are not mistaken for regressions:
   (see Process supervision) and private compositor-based testing
   (see Compositor-dependent suites) remain deferred.
 
-## CI direction (not deployed here)
+## CI
 
-One automated headless job on Arch Linux with a pinned package
-snapshot, dependencies from the inventory in `README.md`
-("CI dependency inventory"), native artifacts built from the tested
-revision, no compositor execution, no remote executable cache. A
-successful local isolated run does not by itself prove container
-compatibility; that validation belongs to the CI assignment.
+`.github/workflows/test.yml` runs one automated headless job
+(`Headless (Arch, cold)`) on a GitHub-hosted Ubuntu runner.
+Dependency provisioning and test execution are separate privilege
+domains: the workflow builds a disposable Arch dependency image
+locally in the run — `ci/Dockerfile` pins the official base image by
+full digest, the Arch Linux Archive snapshot date, and the complete
+package manifest (`README.md` "CI" holds the inventory, the update
+procedure and the exact local reproduction command) — and then starts
+a fresh container from it as an unprivileged UID/GID with dropped
+capabilities, `no-new-privileges`, no network, a read-only checkout
+and writable scratch/results mounts only. No token or host
+environment enters the test container; checkout credentials are not
+persisted; permissions are `contents: read` under standard
+`pull_request` semantics.
+
+The Python runner remains the sole authority for selection,
+execution, resource management and classification: CI invokes
+`bash tests/shell/run-all.sh --cache-mode cold` with an explicit
+`--results-dir`, so every native artifact is compiled from the tested
+revision in the run (the cold headless profile already exercises all
+five artifact definitions and their output contracts; no separate
+compilation job exists). The runner's init-style stdout is the live
+log, fenced with the runner's `::stop-commands::` mechanism (a
+host-generated per-step token that never enters the container) so
+test output cannot become workflow commands in any form — a leading
+`::` text filter is bypassed by leading whitespace (the runner trims
+it), the legacy `##[name]` form anywhere in a line, and bare-CR line
+splits; the raw stream is kept unmodified in the artifact. Because
+the runner's numeric UID/GID normally has no passwd/group entry in
+the image and `dbus-daemon` refuses to start for an unresolved uid
+(rootless Podman's keep-id synthesis masks this locally; Docker does
+not synthesize one), the workflow materializes the image's
+passwd/group plus an entry for the runner identity and binds them
+read-only over `/etc/passwd`/`/etc/group`. Symlinks under the result
+and diagnostic directories are scrubbed host-side before upload
+(`upload-artifact` dereferences symlinks). `ci/summary.py` —
+stdlib-only, consuming the authoritative
+`results.jsonl` records and escaping every result string — runs
+inside the same disposable container to produce the job summary;
+missing/malformed/incomplete results are reported as such, never as
+a fabricated pass. The `test-results` artifact (14-day retention)
+carries results, logs, TSVs and recorded package/platform
+diagnostics, including for provisioning failures.
+
+Isolation limits are unchanged: the runner's per-target environment
+hygiene is not a sandbox, and CI containment is the VM plus container
+boundary. A successful local container run does not by itself prove
+hosted Docker behaviour (rootless Podman with `--userns=keep-id`
+locally vs rootful Docker with the runner's UID/GID on the VM).
