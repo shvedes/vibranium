@@ -1686,6 +1686,11 @@ VimResult VimEngine::executeCommand()
 
 std::optional<VimResult> VimEngine::normalKey(const QString &key)
 {
+    // One-key normal commands live here. Keys that need a second
+    // key (operators, r, Z, register ", g prefix, f/F/t/T find)
+    // record state and return nullopt so press() routes the next
+    // key to pendingKey/operatorKey instead of treating it as a
+    // fresh command. Motion-only keys fall through below.
     if (key == QLatin1String("i") || key == QLatin1String("a") || key == QLatin1String("I")
         || key == QLatin1String("A") || key == QLatin1String("o") || key == QLatin1String("O"))
         return enterInsert(key);
@@ -1890,6 +1895,8 @@ std::optional<VimResult> VimEngine::normalKey(const QString &key)
             ? finish(false)
             : std::optional<VimResult>(std::nullopt);
     }
+    // Operators do not execute yet: record the operator and the
+    // count it was given, then let the target key complete it.
     if (key == QLatin1String("d") || key == QLatin1String("c") || key == QLatin1String("y")
         || key == QLatin1String(">") || key == QLatin1String("<")) {
         _state.op = key;
