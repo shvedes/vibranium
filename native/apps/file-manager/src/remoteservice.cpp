@@ -727,6 +727,11 @@ Reply list(const QString &uri, bool showHidden, const QString &username,
     GInfoPtr rootInfo(probed);
     if (mount != MountStatus::Ready)
         return mountFailure(mount, error);
+    // The mount probe's root info is reused when present so the
+    // enumeration does not pay a second round trip, and a
+    // cancelled read reports `cancelled` rather than `unreadable`
+    // at every stage. Entries stream out in batches once the
+    // first batch fills, bounded by the entry and byte budgets.
     const auto interrupted = [] {
         return Reply::fail(QStringLiteral("cancelled"),
                            QStringLiteral("The folder read was cancelled"));
