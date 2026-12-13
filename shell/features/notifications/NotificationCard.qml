@@ -873,7 +873,7 @@ Rectangle {
           // sender's raw list: the cells tile the model they are built from,
           // and this is the window `_syncActionRows` keeps that model equal to.
           width: actionBar.width / Math.max(1, actionRows.count)
-          height: parent.height
+          height: parent ? parent.height : 0
 
           // Hover is a handler and the click is a plain MouseArea: the pile
           // freezes every deadline while the pointer is anywhere in it, and

@@ -166,7 +166,7 @@ MPD has no play-history API, so the backend tracks play starts itself:
 whenever a published snapshot shows `state: play` at a fresh position
 (elapsed ≤ 10 s) for a song key (file + songid) different from the last
 recorded one, it prepends a bounded record (file, title, artist, album,
-duration, timestamp; deduped by file, newest first, capped at 200) and
+duration, timestamp; deduped by file, newest first, capped at 50) and
 persists it atomically (debounced) to `recently-played.json` beside the
 artwork cache directory — history survives backend restarts, at most
 the last two seconds of starts are lost on abrupt exit.
@@ -275,6 +275,56 @@ completions re-enter through generation-fenced, `QPointer`-guarded
 callbacks. Shutdown stops admission, clears both queues, and drains only
 already-running jobs — queued thumbnails are never executed during
 destruction.
+
+## Artist banners
+
+Optional wide artist artwork for Artist-page headers, from
+[fanart.tv](https://fanart.tv) (`artistbackground`, else `musicbanner`;
+album covers are never substituted). The backend is the sole acquirer:
+
+- **Identity**: MusicBrainz Artist ID from track tags when present
+  (direct fanart.tv lookup); otherwise a MusicBrainz search requiring
+  exactly one exact normalized-name match — ambiguous names resolve to
+  no banner rather than a wrong artist. A session alias map
+  (name → MBID, ≤1024) prevents re-resolution within a session.
+- **Auth**: fanart.tv requires an API key. The key is user-supplied in
+  Settings (persisted like the MPD password, sent only as an `api-key`
+  header, never logged); no credential is embedded. Without a key the
+  backend falls back to TheAudioDB's public test key
+  (`artist-mb.php` by MBID, `search.php` by exact name;
+  `strArtistFanart`, else `strArtistWideThumb`) — no signup, but a
+  shared ~30 req/min/IP quota and the provider's terms apply, so a
+  user key is the recommended configuration. Disabled ⇒ zero external
+  requests. 401/403 settles as an invalid-key error.
+- **HTTP gate**: all banner HTTP (MusicBrainz, fanart.tv metadata, image
+  CDN) is serialized through one gate on the existing
+  `QNetworkAccessManager` — never through the MPD lanes — with ≥350 ms
+  spacing (≥1.1 s for MusicBrainz), 15 s deadlines, streamed body caps
+  (1 MiB metadata, 16 MiB image), and bounded 429 handling
+  (`Retry-After`, ≤2 retries, never negatively cached).
+- **Selection**: from metadata only — highest `likes`, tie-broken by
+  width — then exactly one image download.
+- **Cache**: `v2/banners/<sha1(provider|identity)>.<ext>`, identity =
+  `fanart.tv|mbid:<id>` or `fanart.tv|name:<normalized>` (no endpoint,
+  no partition, no credentials). Atomic publication and the shared
+  36 MP probe gate apply (oversized/corrupt results return bounded
+  errors and never reach the frontend decoder); thumbnails reuse the
+  shared thumb pipeline under a `banner:` identity. Banner files count
+  toward the same maintenance budgets as other cached originals.
+  Negative cache (shared 1024/10 min) covers definitive absence only
+  (404, no candidates, ambiguous name, oversized).
+- **Lifecycle**: demand-driven by the active Artist page only; flights
+  dedupe by identity, cancel via `cancelRead`
+  (`banner:<requestKey>`), and are fenced by identity/generation.
+  Disabling the feature cancels in-flight work and hides banners but
+  preserves cached files.
+
+The settings toggle (default off) and API-key field live in the
+Artwork settings section; the key commits on edit (debounced), on
+Enter, on Apply, and when the page hides. The pane-side state is
+driven by `artistBannerUrl` in the controller; the window renders the
+banner behind the collection header with a `background_0` scrim
+gradient and a motion-policy opacity fade, never affecting layout.
 
 ## Lyrics
 

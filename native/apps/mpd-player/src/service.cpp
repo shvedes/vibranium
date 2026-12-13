@@ -154,6 +154,20 @@ QString sha1Hex(const QString &text)
     return QString::fromLatin1(QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha1).toHex());
 }
 
+QString normalizeArtistName(const QString &name)
+{
+    QString out = name.trimmed().toLower();
+    out.replace(QRegularExpression(QStringLiteral("\\s+")), QStringLiteral(" "));
+    return out.trimmed();
+}
+
+bool validMbid(const QString &text)
+{
+    static const QRegularExpression re(
+        QStringLiteral("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"));
+    return re.match(text).hasMatch();
+}
+
 const QStringList &artworkExtensions()
 {
     static const QStringList exts = {QStringLiteral("jpg"), QStringLiteral("png"),
@@ -174,6 +188,14 @@ struct FlaggedJob : public QRunnable {
 Service::Service(QObject *parent)
     : QObject(parent)
 {
+    if (const QString envBase = qEnvironmentVariable("VB_FANART_BASE_URL"); !envBase.isEmpty())
+        _fanartBaseUrl = envBase;
+    if (const QString envBase = qEnvironmentVariable("VB_MB_BASE_URL"); !envBase.isEmpty())
+        _mbBaseUrl = envBase;
+    if (const QString envBase = qEnvironmentVariable("VB_AUDIODB_BASE_URL"); !envBase.isEmpty())
+        _audiodbBaseUrl = envBase;
+    _bannerGateTimer.setSingleShot(true);
+    connect(&_bannerGateTimer, &QTimer::timeout, this, [this] { pumpBannerHttpQueue(); });
     const int cpus = qMax(1, QThread::idealThreadCount());
     _interactivePool.setMaxThreadCount(cpus >= 4 ? 2 : 1);
     _bgPool.setMaxThreadCount(1);
@@ -937,7 +959,7 @@ void Service::ensureRecentPlaysLoaded()
         rec.playedAtMs = qint64(o.value(QStringLiteral("playedAt")).toDouble(0));
         if (!rec.file.isEmpty() && rec.playedAtMs > 0)
             _recentPlays.append(rec);
-        if (_recentPlays.size() >= 200)
+        if (_recentPlays.size() >= 50)
             break;
     }
 }
@@ -1011,7 +1033,7 @@ void Service::notePlayStart(const QJsonObject &snapshot)
     rec.playedAtMs = QDateTime::currentMSecsSinceEpoch();
     _recentPlays.removeIf([&file](const PlayRecord &r) { return r.file == file; });
     _recentPlays.prepend(rec);
-    while (_recentPlays.size() > 200)
+    while (_recentPlays.size() > 50)
         _recentPlays.removeLast();
     _recentSaveTimer.start();
 }
@@ -1034,7 +1056,7 @@ void Service::cacheMaintenance()
             // than an hour are removed first; live publications use
             // fresh temp names and are never matched by age.
             const QDateTime cutoff = QDateTime::currentDateTime().addSecs(-3600);
-            for (const QString &sub : {v2, v2 + QStringLiteral("/thumbs")}) {
+            for (const QString &sub : {v2, v2 + QStringLiteral("/thumbs"), v2 + QStringLiteral("/banners")}) {
                 QDir d(sub);
                 if (!d.exists())
                     continue;
@@ -1047,7 +1069,8 @@ void Service::cacheMaintenance()
             QDir dir(v2);
             if (!dir.exists())
                 return;
-            const QFileInfoList entries = dir.entryInfoList(QDir::Files);
+            QFileInfoList entries = dir.entryInfoList(QDir::Files);
+            entries += QDir(v2 + QStringLiteral("/banners")).entryInfoList(QDir::Files);
             qint64 totalBytes = 0;
             for (const QFileInfo &info : entries)
                 totalBytes += info.size();
@@ -1227,6 +1250,12 @@ void Service::completeFlight(ArtFlight *flight, bool ok, const Error &error)
     const double size = flight->size;
     const QString uri = flight->uri;
     _artFlights.remove(fetchKey);
+    for (auto it = _artRequestKeys.begin(); it != _artRequestKeys.end(); ) {
+        if (it.value() == fetchKey)
+            it = _artRequestKeys.erase(it);
+        else
+            ++it;
+    }
     delete flight;
     for (const ArtSubscriber &sub : subs) {
         if (!sub.done)
@@ -1410,9 +1439,12 @@ void Service::requestArtwork(const QString &uri, int edge, bool priority, bool f
             completeFlight(flight, true, {});
             return;
         }
-        if (_artworkMode == QLatin1String("local-first")) {
-            // already tried above
-        }
+        // Local before network in both modes: a music-directory file is
+        // served in place instead of being transferred over MPD and
+        // copied into the cache. (Cache probe above already ran, so
+        // previously fetched remote art still wins over local files.)
+        if (tryLocalAfterFetch(flight))
+            return;
     } else {
         // Fresh fetch: evict probed cache files first (frontend decode
         // recovery), then refetch. Bounded: caller retries once.
@@ -1559,6 +1591,614 @@ bool Service::tryLocalAfterFetch(ArtFlight *flight)
     }
     return false;
 }
+
+// --- artist banners (fanart.tv) ---------------------------------------------
+//
+// Provider contract: fanart.tv /v3.2/music/{mbid} needs a user-supplied
+// API key (never embedded, never logged); name-only artists resolve via
+// MusicBrainz search with an exact-match guard. All banner HTTP runs
+// through one gate (serialized, spaced; MusicBrainz >=1.1 s apart) and
+// never touches the MPD lanes. Positive results persist under
+// v2/banners/; definitive absence is negatively cached in memory;
+// transport/429/cancel failures never are.
+
+QString Service::bannersDirPath() const
+{
+    return cacheDirV2() + QStringLiteral("/banners");
+}
+
+QString Service::bannerCacheProbe(const QString &identity) const
+{
+    const QString dirPath = bannersDirPath();
+    const QString base = sha1Hex(identity);
+    for (const QString &ext : artworkExtensions()) {
+        const QString candidate = dirPath + QLatin1Char('/') + base + QLatin1Char('.') + ext;
+        const QFileInfo info(candidate);
+        if (info.isFile() && info.size() > 0)
+            return candidate;
+    }
+    return QString();
+}
+
+void Service::acquireBannerSlot(std::function<void()> task, bool musicBrainz)
+{
+    _bannerHttpQueue.append({std::move(task), musicBrainz});
+    pumpBannerHttpQueue();
+}
+
+void Service::pumpBannerHttpQueue()
+{
+    if (_bannerHttpBusy || _bannerHttpQueue.isEmpty())
+        return;
+    auto &head = _bannerHttpQueue.first();
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 earliest = head.second ? _lastMbCallMs + 1100 : _bannerNextAllowedMs;
+    if (now < earliest) {
+        _bannerGateTimer.start(int(earliest - now));
+        return;
+    }
+    auto task = std::move(head.first);
+    const bool isMb = head.second;
+    _bannerHttpQueue.removeFirst();
+    _bannerHttpBusy = true;
+    if (isMb)
+        _lastMbCallMs = now;
+    _bannerNextAllowedMs = now + 350;
+    task();
+}
+
+void Service::releaseBannerSlot()
+{
+    _bannerHttpBusy = false;
+    pumpBannerHttpQueue();
+}
+
+void Service::bannerHttpGet(const std::shared_ptr<BannerFlight> &flight, const QUrl &url,
+                            const QList<QPair<QString, QString>> &headers, qint64 capBytes,
+                            std::function<void(bool, int, const QByteArray &, int)> done)
+{
+    QNetworkRequest request(url);
+    request.setRawHeader("User-Agent", "vibranium-mpd-player/1.0");
+    for (const auto &header : headers)
+        request.setRawHeader(header.first.toUtf8(), header.second.toUtf8());
+    QNetworkReply *reply = _net.get(request);
+    flight->httpReply = reply;
+    QTimer::singleShot(15000, reply, &QNetworkReply::abort);
+    auto body = std::make_shared<QByteArray>();
+    auto tooLarge = std::make_shared<bool>(false);
+    connect(reply, &QNetworkReply::readyRead, this, [reply, body, tooLarge, capBytes] {
+        if (*tooLarge)
+            return;
+        QByteArray chunk = reply->read(64 * 1024);
+        if (body->size() + chunk.size() > capBytes) {
+            *tooLarge = true;
+            reply->abort();
+            return;
+        }
+        body->append(chunk);
+    });
+    connect(reply, &QNetworkReply::finished, this,
+            [this, flight, reply, body, tooLarge, done] {
+                if (flight->httpReply == reply)
+                    flight->httpReply = nullptr;
+                const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                int retryAfter = 0;
+                const QByteArray ra = reply->rawHeader("Retry-After");
+                if (!ra.isEmpty())
+                    retryAfter = ra.toInt();
+                const bool transportOk =
+                    reply->error() == QNetworkReply::NoError && !*tooLarge;
+                reply->deleteLater();
+                releaseBannerSlot();
+                done(transportOk, status, *body, retryAfter);
+            });
+}
+
+void Service::completeBannerFlight(const std::shared_ptr<BannerFlight> &flight, bool ok,
+                                   const QJsonObject &result, const Error &error)
+{
+    const QList<ArtSubscriber> subs = flight->subs;
+    _bannerFlights.remove(flight->identity);
+    for (const QString &key : _bannerRequestKeys.keys())
+        if (_bannerRequestKeys.value(key) == flight->identity)
+            _bannerRequestKeys.remove(key);
+    for (const ArtSubscriber &sub : subs) {
+        if (!sub.done)
+            continue;
+        if (!ok) {
+            sub.done(false, {}, error);
+            continue;
+        }
+        if (sub.edge <= 0) {
+            sub.done(true, result, {});
+            continue;
+        }
+        const QString path = result.value(QStringLiteral("path")).toString();
+        ensureThumbnail(path, QStringLiteral("banner:") + flight->identity, sub.edge, sub.priority,
+                        [sub, result](bool thumbOk, const QString &thumb, const QString &fatalReason) {
+                            if (thumb.isEmpty()) {
+                                sub.done(false, {},
+                                         localError(fatalReason.isEmpty()
+                                                        ? QStringLiteral("Artist banner image too large or corrupt")
+                                                        : fatalReason));
+                                return;
+                            }
+                            QJsonObject out = result;
+                            out.insert(QStringLiteral("thumbPath"), thumbOk ? thumb : result.value(QStringLiteral("path")).toString());
+                            sub.done(true, out, {});
+                        });
+    }
+}
+
+void Service::failBannerFlight(const std::shared_ptr<BannerFlight> &flight, const Error &error,
+                               bool definitiveAbsence)
+{
+    if (definitiveAbsence)
+        artworkNegativeStore(QStringLiteral("banner:") + flight->identity);
+    completeBannerFlight(flight, false, {}, error);
+}
+
+void Service::cancelBannerFlight(const QString &requestKey)
+{
+    const auto it = _bannerRequestKeys.constFind(requestKey);
+    if (it == _bannerRequestKeys.constEnd())
+        return;
+    const QString identity = it.value();
+    _bannerRequestKeys.remove(requestKey);
+    auto fit = _bannerFlights.find(identity);
+    if (fit == _bannerFlights.end())
+        return;
+    auto flight = fit.value();
+    flight->cancelled = true;
+    QList<ArtSubscriber> kept;
+    QList<ArtSubscriber> dropped;
+    for (const ArtSubscriber &sub : flight->subs) {
+        if (sub.requestKey == requestKey)
+            dropped.append(sub);
+        else
+            kept.append(sub);
+    }
+    flight->subs = kept;
+    const Error cancelled = localError(QStringLiteral("cancelled"));
+    for (const ArtSubscriber &sub : dropped)
+        if (sub.done)
+            sub.done(false, {}, cancelled);
+    if (flight->subs.isEmpty()) {
+        if (flight->httpReply)
+            flight->httpReply->abort();
+        // Terminal now: removes the flight so later requests for this
+        // identity start fresh instead of attaching to a dead flight.
+        // Late stage callbacks bail on `cancelled` without re-settling.
+        completeBannerFlight(flight, false, {}, cancelled);
+    }
+}
+
+void Service::bannerStageMusicBrainz(const std::shared_ptr<BannerFlight> &flight)
+{
+    auto start = [this, flight] {
+        if (flight->cancelled) {
+            releaseBannerSlot();
+            return;
+        }
+        QUrl url(_mbBaseUrl + QStringLiteral("/artist/"));
+        QUrlQuery query;
+        query.addQueryItem(QStringLiteral("query"),
+                           QStringLiteral("artist:\"%1\"").arg(flight->artist));
+        query.addQueryItem(QStringLiteral("fmt"), QStringLiteral("json"));
+        query.addQueryItem(QStringLiteral("limit"), QStringLiteral("10"));
+        url.setQuery(query);
+        bannerHttpGet(flight, url, {}, 1024 * 1024,
+                      [this, flight](bool transportOk, int status, const QByteArray &body, int) {
+                          if (flight->cancelled)
+                              return;
+                          if (!transportOk || status != 200) {
+                              failBannerFlight(flight, localError(QStringLiteral("Artist lookup failed")), false);
+                              return;
+                          }
+                          const QJsonDocument doc = QJsonDocument::fromJson(body);
+                          const QJsonArray artists = doc.object().value(QStringLiteral("artists")).toArray();
+                          const QString wanted = normalizeArtistName(flight->artist);
+                          QString foundMbid;
+                          int exactMatches = 0;
+                          for (const QJsonValue &value : artists) {
+                              const QJsonObject entry = value.toObject();
+                              if (normalizeArtistName(entry.value(QStringLiteral("name")).toString()) == wanted) {
+                                  exactMatches++;
+                                  foundMbid = entry.value(QStringLiteral("id")).toString();
+                              }
+                          }
+                          if (exactMatches != 1 || !validMbid(foundMbid)) {
+                              failBannerFlight(flight, localError(QStringLiteral("No unambiguous artist match")), true);
+                              return;
+                          }
+                          flight->mbid = foundMbid;
+                          if (_bannerMbidByName.size() > 1024)
+                              _bannerMbidByName.clear();
+                          _bannerMbidByName.insert(normalizeArtistName(flight->artist),
+                                                   foundMbid.toLower());
+                          const QString newIdentity = flight->provider + QStringLiteral("|mbid:") + foundMbid.toLower();
+                          // A previous visit may have cached under the mbid
+                          // identity: serve it without provider calls.
+                          if (const QString cached = bannerCacheProbe(newIdentity); !cached.isEmpty()) {
+                              const QFileInfo info(cached);
+                              for (auto it = _bannerRequestKeys.begin()
+                                   ; it != _bannerRequestKeys.end(); ++it)
+                                  if (it.value() == flight->identity)
+                                      it.value() = newIdentity;
+                              _bannerFlights.remove(flight->identity);
+                              flight->identity = newIdentity;
+                              _bannerFlights.insert(flight->identity, flight);
+                              QJsonObject result{
+                                  {QStringLiteral("path"), cached},
+                                  {QStringLiteral("thumbPath"), cached},
+                                  {QStringLiteral("provider"), QStringLiteral("fanart.tv")},
+                                  {QStringLiteral("artist"), flight->artist},
+                                  {QStringLiteral("mbid"), foundMbid},
+                                  {QStringLiteral("size"), double(info.size())},
+                              };
+                              completeBannerFlight(flight, true, result, {});
+                              return;
+                          }
+                          for (auto it = _bannerRequestKeys.begin(); it != _bannerRequestKeys.end(); ++it)
+                              if (it.value() == flight->identity)
+                                  it.value() = newIdentity;
+                          _bannerFlights.remove(flight->identity);
+                          flight->identity = newIdentity;
+                          _bannerFlights.insert(flight->identity, flight);
+                          bannerStageFanart(flight);
+                      });
+    };
+    acquireBannerSlot(std::move(start), true);
+}
+
+void Service::bannerStageFanart(const std::shared_ptr<BannerFlight> &flight)
+{
+    auto start = [this, flight] {
+        if (flight->cancelled) {
+            releaseBannerSlot();
+            return;
+        }
+        const QUrl url(QStringLiteral("%1/music/%2").arg(_fanartBaseUrl, flight->mbid));
+        bannerHttpGet(flight, url, {{QStringLiteral("api-key"), _fanartApiKey}}, 1024 * 1024,
+                      [this, flight](bool transportOk, int status, const QByteArray &body,
+                                     int retryAfterSec) {
+                          if (flight->cancelled)
+                              return;
+                          if (status == 429 && flight->retries429 < 2) {
+                              flight->retries429++;
+                              const int delayMs = qBound(1, retryAfterSec, 60) * 1000;
+                              QTimer::singleShot(delayMs, this,
+                                                  [this, flight] { bannerStageFanart(flight); });
+                              return;
+                          }
+                          if (status == 401 || status == 403) {
+                              failBannerFlight(flight,
+                                               localError(QStringLiteral("fanart.tv API key rejected")), false);
+                              return;
+                          }
+                          if (!transportOk || status != 200) {
+                              if (status == 404) {
+                                  failBannerFlight(flight, localError(QStringLiteral("No artist banner available")), true);
+                              } else {
+                                  failBannerFlight(flight, localError(QStringLiteral("Artist banner lookup failed")), false);
+                              }
+                              return;
+                          }
+                          const QJsonDocument doc = QJsonDocument::fromJson(body);
+                          const QJsonObject root = doc.object();
+                          auto pickUrl = [&root](const QString &field) {
+                              const QJsonArray items = root.value(field).toArray();
+                              QString bestUrl;
+                              int bestLikes = -1;
+                              qint64 bestWidth = -1;
+                              for (const QJsonValue &item : items) {
+                                  const QJsonObject o = item.toObject();
+                                  const QString candidateUrl = o.value(QStringLiteral("url")).toString();
+                                  if (candidateUrl.isEmpty())
+                                      continue;
+                                  const int likes = o.value(QStringLiteral("likes")).toString().toInt();
+                                  const qint64 width = o.value(QStringLiteral("width")).toString().toLongLong();
+                                  if (likes > bestLikes || (likes == bestLikes && width > bestWidth)) {
+                                      bestLikes = likes;
+                                      bestWidth = width;
+                                      bestUrl = candidateUrl;
+                                  }
+                              }
+                              return bestUrl;
+                          };
+                          QString imageUrl = pickUrl(QStringLiteral("artistbackground"));
+                          if (imageUrl.isEmpty())
+                              imageUrl = pickUrl(QStringLiteral("musicbanner"));
+                          if (imageUrl.isEmpty()) {
+                              failBannerFlight(flight, localError(QStringLiteral("No artist banner available")), true);
+                              return;
+                          }
+                          bannerStageDownload(flight, imageUrl);
+                      });
+    };
+    acquireBannerSlot(std::move(start), false);
+}
+
+
+void Service::bannerStageAudioDb(const std::shared_ptr<BannerFlight> &flight, bool byMbid)
+{
+    auto start = [this, flight, byMbid] {
+        if (flight->cancelled) {
+            releaseBannerSlot();
+            return;
+        }
+        QUrl url;
+        if (byMbid) {
+            url = QUrl(QStringLiteral("%1/artist-mb.php?i=%2").arg(_audiodbBaseUrl, flight->mbid));
+        } else {
+            QUrlQuery query;
+            query.addQueryItem(QStringLiteral("s"), flight->artist);
+            url = QUrl(_audiodbBaseUrl + QStringLiteral("/search.php"));
+            url.setQuery(query);
+        }
+        bannerHttpGet(flight, url, {}, 1024 * 1024,
+                      [this, flight, byMbid](bool transportOk, int status, const QByteArray &body, int) {
+                          if (flight->cancelled)
+                              return;
+                          if (!transportOk || status != 200) {
+                              failBannerFlight(flight, localError(QStringLiteral("Artist banner lookup failed")), false);
+                              return;
+                          }
+                          const QJsonDocument doc = QJsonDocument::fromJson(body);
+                          const QJsonArray artists = doc.object().value(QStringLiteral("artists")).toArray();
+                          const QJsonObject entry = artists.isEmpty() ? QJsonObject{} : artists.first().toObject();
+                          if (entry.isEmpty()) {
+                              failBannerFlight(flight, localError(QStringLiteral("No artist banner available")), true);
+                              return;
+                          }
+                          const QString wanted = normalizeArtistName(flight->artist);
+                          const QString foundName = entry.value(QStringLiteral("strArtist")).toString();
+                          const QString foundMbid = entry.value(QStringLiteral("strMusicBrainzID")).toString();
+                          if (byMbid) {
+                              // MBID lookup must echo the same MBID when the
+                              // provider reports one; a mismatch means the
+                              // record is not the artist we asked for.
+                              if (!foundMbid.isEmpty() && validMbid(foundMbid)
+                                  && foundMbid.compare(flight->mbid, Qt::CaseInsensitive) != 0) {
+                                  failBannerFlight(flight, localError(QStringLiteral("No unambiguous artist match")), true);
+                                  return;
+                              }
+                          } else {
+                              // Name search (free tier returns at most one):
+                              // accept only an exact normalized-name match.
+                              if (normalizeArtistName(foundName) != wanted) {
+                                  failBannerFlight(flight, localError(QStringLiteral("No unambiguous artist match")), true);
+                                  return;
+                              }
+                              if (validMbid(foundMbid)) {
+                                  if (_bannerMbidByName.size() > 1024)
+                                      _bannerMbidByName.clear();
+                                  _bannerMbidByName.insert(wanted, foundMbid.toLower());
+                                  flight->mbid = foundMbid.toLower();
+                                  const QString newIdentity = flight->provider + QStringLiteral("|mbid:") + flight->mbid;
+                                  for (auto it = _bannerRequestKeys.begin(); it != _bannerRequestKeys.end(); ++it)
+                                      if (it.value() == flight->identity)
+                                          it.value() = newIdentity;
+                                  _bannerFlights.remove(flight->identity);
+                                  flight->identity = newIdentity;
+                                  _bannerFlights.insert(flight->identity, flight);
+                                  if (const QString cached = bannerCacheProbe(newIdentity); !cached.isEmpty()) {
+                                      const QFileInfo info(cached);
+                                      QJsonObject result{
+                                          {QStringLiteral("path"), cached},
+                                          {QStringLiteral("thumbPath"), cached},
+                                          {QStringLiteral("provider"), flight->provider},
+                                          {QStringLiteral("artist"), flight->artist},
+                                          {QStringLiteral("mbid"), flight->mbid},
+                                          {QStringLiteral("size"), double(info.size())},
+                                      };
+                                      completeBannerFlight(flight, true, result, {});
+                                      return;
+                                  }
+                              }
+                          }
+                          QString imageUrl = entry.value(QStringLiteral("strArtistFanart")).toString();
+                          if (imageUrl.isEmpty())
+                              imageUrl = entry.value(QStringLiteral("strArtistWideThumb")).toString();
+                          if (imageUrl.isEmpty()) {
+                              failBannerFlight(flight, localError(QStringLiteral("No artist banner available")), true);
+                              return;
+                          }
+                          bannerStageDownload(flight, imageUrl);
+                      });
+    };
+    // TheAudioDB free tier allows ~30 requests/minute per IP: space these
+    // like MusicBrainz calls (≥1.1 s apart through the shared gate).
+    acquireBannerSlot(std::move(start), true);
+}
+
+void Service::bannerStageDownload(const std::shared_ptr<BannerFlight> &flight, const QString &url)
+{
+    auto start = [this, flight, url] {
+        if (flight->cancelled) {
+            releaseBannerSlot();
+            return;
+        }
+        bannerHttpGet(flight, QUrl(url), {}, 16 * 1024 * 1024,
+                      [this, flight](bool transportOk, int status, const QByteArray &body, int) {
+                          if (flight->cancelled)
+                              return;
+                          if (!transportOk || status != 200) {
+                              failBannerFlight(flight, localError(QStringLiteral("Artist banner download failed")), false);
+                              return;
+                          }
+                          const QString identity = flight->identity;
+                          const QString dirPath = bannersDirPath();
+                          struct PubJob final : public FlaggedJob {
+                              QString dirPath;
+                              QString identity;
+                              QByteArray bytes;
+                              QString artist;
+                              QString mbid;
+                              QString provider;
+                              QPointer<Service> guard;
+                              void run() override
+                              {
+                                  if (isCancelled())
+                                      return;
+                                  QDir().mkpath(dirPath);
+                                  const QString ext = sniffExtension(bytes, QString());
+                                  const QString path = dirPath + QLatin1Char('/')
+                                      + sha1Hex(identity) + QLatin1Char('.') + ext;
+                                  int outcome = 1;
+                                  {
+                                      QSaveFile file(path);
+                                      if (file.open(QIODevice::WriteOnly)
+                                          && file.write(bytes) == bytes.size() && file.commit()) {
+                                          outcome = 0;
+                                      }
+                                  }
+                                  if (outcome == 0) {
+                                      vb::image::Info info;
+                                      QString probeError;
+                                      const bool probeOk =
+                                          vb::image::probe(path, &info, &probeError) && info.width > 0;
+                                      if (!probeOk) {
+                                          QFile::remove(path);
+                                          outcome = 1;
+                                      } else if (qint64(info.width) * qint64(info.height) > 36000000LL) {
+                                          QFile::remove(path);
+                                          outcome = 2;
+                                      }
+                                  }
+                                  const int outcomeValue = outcome;
+                                  const QString finalPath = outcomeValue == 0 ? path : QString();
+                                  const QString idCopy = identity;
+                                  const QString artistCopy = artist;
+                                  const QString mbidCopy = mbid;
+                                  const QString providerCopy = provider;
+                                  const double size = double(bytes.size());
+                                  QPointer<Service> g = guard;
+                                  if (QObject *target = g.data()) {
+                                      QMetaObject::invokeMethod(target,
+                                          [g, idCopy, outcomeValue, finalPath, artistCopy, mbidCopy, providerCopy, size] {
+                                              if (!g)
+                                                  return;
+                                              auto it = g->_bannerFlights.find(idCopy);
+                                              if (it == g->_bannerFlights.end())
+                                                  return;
+                                              auto fl = it.value();
+                                              if (outcomeValue == 0) {
+                                                  g->_cacheBytesSinceSweep++;
+                                                  g->_cacheFilesSinceSweep++;
+                                                  QJsonObject result{
+                                                      {QStringLiteral("path"), finalPath},
+                                                      {QStringLiteral("thumbPath"), finalPath},
+                                                      {QStringLiteral("provider"), providerCopy},
+                                                      {QStringLiteral("artist"), artistCopy},
+                                                      {QStringLiteral("mbid"), mbidCopy},
+                                                      {QStringLiteral("size"), size},
+                                                  };
+                                                  g->completeBannerFlight(fl, true, result, {});
+                                              } else if (outcomeValue == 2) {
+                                                  g->failBannerFlight(fl, localError(QStringLiteral("Artist banner image too large")), true);
+                                              } else {
+                                                  g->failBannerFlight(fl, localError(QStringLiteral("Artist banner image corrupt")), false);
+                                              }
+                                          }, Qt::QueuedConnection);
+                                  }
+                              }
+                          };
+                          auto *pub = new PubJob();
+                          pub->dirPath = dirPath;
+                          pub->identity = identity;
+                          pub->bytes = body;
+                          pub->artist = flight->artist;
+                          pub->mbid = flight->mbid;
+                          pub->provider = flight->provider;
+                          pub->guard = QPointer<Service>(this);
+                          pub->cancel = std::make_shared<std::atomic<bool>>(false);
+                          const bool anyPriority =
+                              std::any_of(flight->subs.begin(), flight->subs.end(),
+                                          [](const ArtSubscriber &s) { return s.priority; });
+                          if (anyPriority)
+                              _interactivePool.start(pub);
+                          else
+                              _bgPool.start(pub);
+                      });
+    };
+    acquireBannerSlot(std::move(start), false);
+}
+
+void Service::requestArtistBanner(const QString &artist, const QString &mbidHint, int edge,
+                                  bool priority, const QString &requestKey, BannerDone done)
+{
+    if (!_artistBannersEnabled) {
+        done(false, {}, localError(QStringLiteral("Artist banners are disabled")));
+        return;
+    }
+    // Provider choice: fanart.tv when the user supplied a key, otherwise
+    // TheAudioDB's public test key (no signup). Both are MBID-keyed with
+    // exact-name fallback; see bannerStageAudioDb.
+    const QString provider = !_fanartApiKey.isEmpty() ? QStringLiteral("fanart.tv")
+                                                      : QStringLiteral("theaudiodb");
+    const QString artistName = artist.trimmed();
+    if (artistName.isEmpty()) {
+        done(false, {}, localError(QStringLiteral("Artist banners need an artist name")));
+        return;
+    }
+    QString mbid = validMbid(mbidHint) ? mbidHint.toLower() : QString();
+    if (mbid.isEmpty()) {
+        const QString alias = _bannerMbidByName.value(normalizeArtistName(artistName));
+        if (validMbid(alias))
+            mbid = alias;
+    }
+    const QString identity = !mbid.isEmpty()
+        ? provider + QStringLiteral("|mbid:") + mbid
+        : provider + QStringLiteral("|name:") + normalizeArtistName(artistName);
+
+    if (auto fit = _bannerFlights.find(identity); fit != _bannerFlights.end()) {
+        if (fit.value()->subs.size() >= 64) {
+            done(false, {}, localError(QStringLiteral("busy")));
+            return;
+        }
+        fit.value()->subs.append(ArtSubscriber{std::move(done), edge, priority, requestKey});
+        if (!requestKey.isEmpty())
+            _bannerRequestKeys.insert(requestKey, identity);
+        return;
+    }
+    if (artworkNegativeHit(QStringLiteral("banner:") + identity)) {
+        done(false, {}, localError(QStringLiteral("No artist banner available")));
+        return;
+    }
+    auto flight = std::make_shared<BannerFlight>();
+    flight->provider = provider;
+    flight->identity = identity;
+    flight->artist = artistName;
+    flight->mbid = mbid;
+    flight->subs.append(ArtSubscriber{std::move(done), edge, priority, requestKey});
+    _bannerFlights.insert(identity, flight);
+    if (!requestKey.isEmpty())
+        _bannerRequestKeys.insert(requestKey, identity);
+
+    if (const QString cached = bannerCacheProbe(identity); !cached.isEmpty()) {
+        const QFileInfo info(cached);
+        QJsonObject result{
+            {QStringLiteral("path"), cached},
+            {QStringLiteral("thumbPath"), cached},
+            {QStringLiteral("provider"), provider},
+            {QStringLiteral("artist"), artistName},
+            {QStringLiteral("mbid"), mbid},
+            {QStringLiteral("size"), double(info.size())},
+        };
+        completeBannerFlight(flight, true, result, {});
+        return;
+    }
+    if (provider == QLatin1String("fanart.tv")) {
+        if (!mbid.isEmpty())
+            bannerStageFanart(flight);
+        else
+            bannerStageMusicBrainz(flight);
+    } else {
+        bannerStageAudioDb(flight, !mbid.isEmpty());
+    }
+}
+
 
 // --- configuration discovery --------------------------------------------------
 
@@ -1768,7 +2408,32 @@ void Service::fetchLrcLib(const QString &title, const QString &artist, const QSt
             callback(std::nullopt, false);
             return;
         }
-        callback(lyrics::fromLrcLibPayload(doc.array(), durationSec), true);
+        // Parsing/classifying every candidate is CPU work: keep it off
+        // the event thread (the streaming body cap already bounds input).
+        struct ParseJob final : public FlaggedJob {
+            QJsonArray payload;
+            double durationSec = 0;
+            QPointer<Service> guard;
+            std::function<void(std::optional<lyrics::Candidate>, bool)> callback;
+            void run() override
+            {
+                auto candidate = lyrics::fromLrcLibPayload(payload, durationSec);
+                QPointer<Service> g = guard;
+                auto cb = callback;
+                if (QObject *target = g.data()) {
+                    QMetaObject::invokeMethod(target,
+                                              [cb, candidate] { cb(candidate, true); },
+                                              Qt::QueuedConnection);
+                }
+            }
+        };
+        auto *job = new ParseJob();
+        job->payload = doc.array();
+        job->durationSec = durationSec;
+        job->guard = QPointer<Service>(this);
+        job->callback = callback;
+        job->cancel = std::make_shared<std::atomic<bool>>(false);
+        _interactivePool.start(job);
     });
 }
 
@@ -2139,6 +2804,27 @@ vb::ipc::Reply Service::handle(const QJsonObject &request)
         const QString artworkMode = str(QStringLiteral("artworkMode"));
         if (validArtworkMode(artworkMode))
             _artworkMode = artworkMode;
+        {
+            const bool bannersEnabled = request.value(QStringLiteral("artistBanners")).toBool(false);
+            _fanartApiKey = str(QStringLiteral("fanartApiKey")).trimmed();
+            if (_artistBannersEnabled && !bannersEnabled) {
+                // Feature off: settle every flight as cancelled and abort
+                // in-flight HTTP. Cached banners are preserved on disk.
+                const auto flights = _bannerFlights.values();
+                _bannerFlights.clear();
+                _bannerRequestKeys.clear();
+                for (const auto &flight : flights) {
+                    flight->cancelled = true;
+                    if (flight->httpReply)
+                        flight->httpReply->abort();
+                    const Error cancelled = localError(QStringLiteral("cancelled"));
+                    for (const ArtSubscriber &sub : flight->subs)
+                        if (sub.done)
+                            sub.done(false, {}, cancelled);
+                }
+            }
+            _artistBannersEnabled = bannersEnabled;
+        }
         const Config resolved = resolvedConfig(config);
         // Endpoint-aware cache identity: only an endpoint change (not a
         // preferences-only configure) invalidates lyrics/album-resolver
@@ -2185,6 +2871,10 @@ vb::ipc::Reply Service::handle(const QJsonObject &request)
             dropped += _client.cancelQueued(key);
             if (key.startsWith(QLatin1String("art:"))) {
                 cancelArtFlight(key.mid(4));
+                dropped++;
+            }
+            if (key.startsWith(QLatin1String("banner:"))) {
+                cancelBannerFlight(key.mid(7));
                 dropped++;
             }
         }
@@ -3317,6 +4007,25 @@ vb::ipc::Reply Service::handle(const QJsonObject &request)
             return {};
         }
         doFind();
+        return {};
+    }
+    if (cmd == QLatin1String("artistBanner")) {
+        const QString artist = str(QStringLiteral("artist"));
+        const int edge = qBound(0, integer(QStringLiteral("edge"), 1600), 1600);
+        const bool priority = request.value(QStringLiteral("priority")).toBool(false);
+        const QString requestKey = str(QStringLiteral("requestKey"));
+        requestArtistBanner(artist, str(QStringLiteral("mbid")), edge, priority, requestKey,
+                            [done](bool ok, const QJsonObject &result, const Error &error) {
+                                if (!done)
+                                    return;
+                                if (ok)
+                                    done(true, result, {}, {});
+                                else
+                                    done(false, {}, codeForError(error),
+                                         error.describe().isEmpty()
+                                             ? QStringLiteral("No artist banner available")
+                                             : error.describe());
+                            });
         return {};
     }
     if (cmd == QLatin1String("lyrics")) {

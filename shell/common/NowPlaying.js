@@ -649,12 +649,27 @@ function lyricIndexAt(lines, time) {
   return found
 }
 
-// Plain lyrics, one trimmed non-empty row per line.
+// Plain lyrics, one trimmed non-empty row per line. Header rows carry
+// metadata, not words ([ti:...], [ar:...], ...), so they drop; a "[Verse]"
+// row is part of the words and stays. Spotify-style embeds join lines with
+// " / " on one physical line (headers included): split only when the row
+// clearly uses that convention (several separators), so an ordinary lyric
+// line containing " / " stays intact. Mirrors the MPD backend's parser.
 function parsePlainLyrics(text) {
   if (typeof text !== "string") return []
+  const headerRow = /^\[(?:ti|ar|al|by|offset|re|ve|length):.*\]$/i
   const out = []
   for (const row of text.split(/\r?\n/)) {
-    const x = row.trim()
+    let x = row.trim()
+    if (headerRow.test(x)) continue
+    if (x.split(" / ").length - 1 >= 2) {
+      for (let piece of x.split(" / ")) {
+        piece = piece.trim().replace(/^\/+/, "").trim().replace(/\/+$/, "").trim()
+        if (piece !== "" && !headerRow.test(piece)) out.push(piece)
+      }
+      continue
+    }
+    if (x.endsWith("/")) x = x.slice(0, -1).trim()
     if (x !== "") out.push(x)
   }
   return out

@@ -176,6 +176,40 @@ private:
     void ensureThumbnail(const QString &srcPath, const QString &identityKey, int edge,
                          bool priority, ThumbDone callback);
     std::optional<QString> localArtworkPath(const QString &uri) const;
+
+    // Artist banners (fanart.tv): distinct artwork category with its own
+    // HTTP gate, identity rules and cache namespace (v2/banners/).
+    struct BannerFlight {
+        QString identity; // <provider>|mbid:<id> or <provider>|name:<normalized>
+        QString provider; // "fanart.tv" (user key) or "theaudiodb" (public test key)
+        QString artist;
+        QString mbid;
+        QList<ArtSubscriber> subs;
+        bool cancelled = false;
+        QNetworkReply *httpReply = nullptr;
+        int retries429 = 0;
+    };
+    using BannerDone = ArtworkDone;
+    void requestArtistBanner(const QString &artist, const QString &mbidHint, int edge,
+                             bool priority, const QString &requestKey, BannerDone done);
+    void completeBannerFlight(const std::shared_ptr<BannerFlight> &flight, bool ok,
+                              const QJsonObject &result, const Error &error);
+    void failBannerFlight(const std::shared_ptr<BannerFlight> &flight, const Error &error,
+                          bool definitiveAbsence);
+    void cancelBannerFlight(const QString &requestKey);
+    void bannerStageMusicBrainz(const std::shared_ptr<BannerFlight> &flight);
+    void bannerStageAudioDb(const std::shared_ptr<BannerFlight> &flight, bool byMbid);
+    void bannerStageFanart(const std::shared_ptr<BannerFlight> &flight);
+    void bannerStageDownload(const std::shared_ptr<BannerFlight> &flight, const QString &url);
+    void acquireBannerSlot(std::function<void()> task, bool musicBrainz);
+    void bannerHttpGet(const std::shared_ptr<BannerFlight> &flight, const QUrl &url,
+                       const QList<QPair<QString, QString>> &headers, qint64 capBytes,
+                       std::function<void(bool transportOk, int httpStatus,
+                                          const QByteArray &body, int retryAfterSec)> done);
+    void pumpBannerHttpQueue();
+    void releaseBannerSlot();
+    QString bannerCacheProbe(const QString &identity) const;
+    QString bannersDirPath() const;
     QString artworkCacheProbe(const QString &identityKey) const;
     QString artworkIdentity(const QString &uri) const;
     bool artworkNegativeHit(const QString &fetchKey);
@@ -290,6 +324,19 @@ private:
     QHash<QString, QList<ThumbDone>> _thumbFlights;          // identity|edge -> subs
     QHash<QString, qint64> _artNegative;                     // identity -> expiry (ms)
     QHash<QString, QString> _albumResolver;                  // endpoint|album|artist -> uri
+    QHash<QString, std::shared_ptr<BannerFlight>> _bannerFlights;
+    QHash<QString, QString> _bannerRequestKeys;              // frontend key -> banner identity
+    QHash<QString, QString> _bannerMbidByName;               // normalized name -> mbid (session)
+    bool _artistBannersEnabled = false;
+    QString _fanartApiKey;
+    QString _fanartBaseUrl = QStringLiteral("https://webservice.fanart.tv/v3.2");
+    QString _audiodbBaseUrl = QStringLiteral("https://www.theaudiodb.com/api/v1/json/123");
+    QString _mbBaseUrl = QStringLiteral("https://musicbrainz.org/ws/2");
+    bool _bannerHttpBusy = false;
+    qint64 _bannerNextAllowedMs = 0;
+    qint64 _lastMbCallMs = 0;
+    QList<std::pair<std::function<void()>, bool>> _bannerHttpQueue;
+    QTimer _bannerGateTimer;
 
     // Lyrics state.
     QHash<QString, QList<Done>> _lyricsInFlight;

@@ -147,5 +147,7 @@ t_contains "queue sync bracketed server-side" \
   "plchanges" "$(<"$NATIVE/src/service.cpp")"
 t_contains "backend tracks recently played" \
   "recentlyPlayed" "$(<"$NATIVE/src/service.cpp")"
+t_contains "backend serves artist banners" \
+  "artistBanner" "$(<"$NATIVE/src/service.cpp")"
 
 t_summary

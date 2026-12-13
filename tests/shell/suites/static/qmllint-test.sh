@@ -42,7 +42,8 @@ t_init "qmllint" "lint baseline: 0 errors, classified warnings, deterministic"
 #   two more clean QtObjects in the same shape, so they likewise move only
 #   the count. The pilot adds two more: the generated provider-private
 #   shell/boot/generated/services/ServicesHandlers.qml and
-#   shell/boot/generated/features/FeaturesHandlers.qml.
+#   shell/boot/generated/features/FeaturesHandlers.qml. WheelBoost is one
+#   more clean shared type (a wheel-speed handler): it moves only the count.
 # RECORDED_WARNING_COUNT: 139 "Warning:" diagnostics. This is the sum of the
 #   per-kind breakdown below and is not an independent figure, so it cannot
 #   distinguish a kind that stopped firing from a kind that started. What makes
@@ -153,9 +154,9 @@ t_init "qmllint" "lint baseline: 0 errors, classified warnings, deterministic"
 # retiring the native effect toggles removes one Info diagnostic. The two
 # generated provider-private types under shell/boot/generated/ contribute one
 # more Info diagnostic between them; the warning set is unchanged.
-RECORDED_FILE_COUNT=287
-RECORDED_WARNING_COUNT=112
-RECORDED_INFO_COUNT=19
+RECORDED_FILE_COUNT=288
+RECORDED_WARNING_COUNT=118
+RECORDED_INFO_COUNT=25
 
 # The unresolved-type / uncreatable-type names this tree is allowed to leave
 # unresolved: Quickshell types registered from C++, which qmllint cannot see
@@ -190,7 +191,7 @@ eval 1
 missing-property 47
 property-override 1
 uncreatable-type 1
-unqualified 36
+unqualified 42
 unresolved-type 3"
 RECORDED_UNRESOLVED_COUNT=4
 # Untagged warnings are a classification hole on the pinned tool: none is
@@ -238,8 +239,8 @@ UNTAGGED_EXPECTED=''
 # clean file: it moves only the count. The open-with picker is another clean
 # type: it reads singletons through its own id and adds no diagnostic.
 if [[ $(qt_version 2>/dev/null || true) == "6.12.1" ]]; then
-  RECORDED_FILE_COUNT=382
-  RECORDED_WARNING_COUNT=351
+  RECORDED_FILE_COUNT=383
+  RECORDED_WARNING_COUNT=357
   # Measured after Theme's fallback table became one readonly object, which
   # retired fifteen net unqualified reads, and Paint's state owner changes.
   # One Info disappeared in the earlier Paint chrome refactor. The Text
@@ -253,13 +254,18 @@ if [[ $(qt_version 2>/dev/null || true) == "6.12.1" ]]; then
   # (singleton-read reshaping in migrated consumers), block-scope-var -1,
   # and Infos +6 (unused imports in migrated files). The new backend
   # client files themselves are clean.
-  RECORDED_INFO_COUNT=63
+  RECORDED_INFO_COUNT=69
   RECORDED_UNRESOLVED_COUNT=10
   EXPECTED_UNRESOLVED_TYPES="AuthFlow
 BluetoothAdapter
 FileViewAdapter
 PanelWindow"
   UNTAGGED_EXPECTED='var declaration in block scope is hoisted to function scope'
+  # The MPD player's per-artist credit line adds two unqualified
+  # reads from its inline ArtistList component and two Infos. The
+  # player's search-entity rows add four more unqualified reads (bare
+  # modelData in the entity delegate) and the views add four Infos,
+  # mirrored on the pinned baseline above.
   RECORDED_WARNING_KINDS="block-scope-var-declaration 134
 comma 1
 confusing-expression-statement 30
@@ -271,7 +277,7 @@ missing-property 68
 property-override 4
 uncreatable-type 1
 unintentional-empty-block 1
-unqualified 63
+unqualified 69
 unresolved-type 9"
 fi
 

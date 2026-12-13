@@ -444,6 +444,96 @@ struct FakeMpd {
     }
 };
 
+
+// --- isolated HTTP fixture for the banner provider ---------------------------
+
+struct FakeHttp {
+    QTcpServer server;
+    QHash<QString, int> hits;
+    QByteArray mbBody;
+    int mbStatus = 200;
+    QByteArray fanartBody;
+    int fanartStatus = 200;
+    QString fanart429Mbid;
+    bool fanart429Done = false;
+    QByteArray imageBody;
+    QByteArray audiodbMbidBody;
+    QByteArray audiodbSearchBody;
+    int fanartDelayMs = 0;
+
+    bool listen()
+    {
+        QObject::connect(&server, &QTcpServer::newConnection, [this] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            auto buffer = std::make_shared<QByteArray>();
+            QObject::connect(socket, &QTcpSocket::readyRead, [this, socket, buffer] {
+                *buffer += socket->readAll();
+                if (!buffer->contains("\r\n\r\n"))
+                    return;
+                const QString request = QString::fromUtf8(*buffer);
+                const QString path = request.split(QLatin1Char(' ')).value(1);
+                QString route;
+                int status = 200;
+                QByteArray body;
+                QString extra;
+                if (path.startsWith(QStringLiteral("/ws/2/artist"))) {
+                    route = QStringLiteral("mb");
+                    status = mbStatus;
+                    body = mbBody;
+                } else if (path.contains(QStringLiteral("/v3.2/music/"))) {
+                    const QString mbid = path.split(QLatin1Char('/')).last().split(QLatin1Char('?')).first();
+                    route = QStringLiteral("fanart:") + mbid;
+                    if (mbid == fanart429Mbid && !fanart429Done) {
+                        fanart429Done = true;
+                        status = 429;
+                        extra = QStringLiteral("Retry-After: 1\r\n");
+                        body = QByteArrayLiteral("{}");
+                    } else {
+                        status = fanartStatus;
+                        body = fanartBody;
+                    }
+                } else if (path.contains(QStringLiteral("/artist-mb.php"))) {
+                    route = QStringLiteral("audiodbMbid");
+                    body = audiodbMbidBody;
+                } else if (path.contains(QStringLiteral("/search.php"))) {
+                    route = QStringLiteral("audiodbSearch");
+                    body = audiodbSearchBody;
+                } else if (path.startsWith(QStringLiteral("/img"))) {
+                    route = QStringLiteral("img");
+                    body = imageBody;
+                } else {
+                    route = QStringLiteral("other");
+                    status = 404;
+                }
+                hits[route]++;
+                const QByteArray response = QStringLiteral("HTTP/1.1 %1 X\r\nContent-Length: %2\r\n%3Connection: close\r\n\r\n")
+                                                .arg(status).arg(body.size()).arg(extra)
+                                                .toUtf8() + body;
+                if (route.startsWith(QStringLiteral("fanart:")) && fanartDelayMs > 0) {
+                    const QPointer<QTcpSocket> guard(socket);
+                    QTimer::singleShot(fanartDelayMs, socket, [guard, response] {
+                        if (guard) {
+                            guard->write(response);
+                            guard->disconnectFromHost();
+                        }
+                    });
+                } else {
+                    socket->write(response);
+                    socket->disconnectFromHost();
+                }
+            });
+        });
+        return server.listen(QHostAddress::LocalHost, 0);
+    }
+    int port() const { return server.serverPort(); }
+    int totalHits() const
+    {
+        int n = 0;
+        for (int v : hits) n += v;
+        return n;
+    }
+};
+
 static void testPureHelpers()
 {
     CHECK(quoteArg(QStringLiteral("plain")) == QLatin1String("\"plain\""), "quote plain");
@@ -1281,6 +1371,231 @@ static void testServiceIntegration()
         CHECK(gotTwo, "second play start recorded newest-first");
         fake.currentFileOverride.clear();
         fake.fakeElapsed = 12.25;
+    }
+
+
+    {
+        // --- artist banners (fanart.tv via isolated HTTP fixture) ---
+        FakeHttp http;
+        CHECK(http.listen(), "banner http fixture listens");
+        qputenv("VB_FANART_BASE_URL",
+                QByteArrayLiteral("http://127.0.0.1:") + QByteArray::number(http.port()) + "/v3.2");
+        qputenv("VB_MB_BASE_URL",
+                QByteArrayLiteral("http://127.0.0.1:") + QByteArray::number(http.port()) + "/ws/2");
+        qputenv("VB_AUDIODB_BASE_URL",
+                QByteArrayLiteral("http://127.0.0.1:") + QByteArray::number(http.port()) + "/api");
+        QTemporaryDir bannerCache;
+        Service bs;
+        bs.setCacheDir(bannerCache.path() + QStringLiteral("/artwork"));
+        QHash<int, QByteArray> bframes;
+        QHash<int, int> bcounts;
+        bs.setResponder([&bframes, &bcounts](QJsonValue id, vb::ipc::Reply reply) {
+            bcounts[int(id.toDouble())]++;
+            bframes.insert(int(id.toDouble()), reply.frame(id));
+        });
+        bs.setEventSink([](const QJsonObject &) {});
+        auto sendB = [&bs, &bframes](int id, const QJsonObject &fields) {
+            QJsonObject request = fields;
+            request.insert(QStringLiteral("id"), id);
+            const vb::ipc::Reply reply = bs.handle(request);
+            if (!reply.isEmpty())
+                bframes.insert(id, reply.frame(request.value(QStringLiteral("id"))));
+        };
+        auto configureBanners = [&](bool enabled, const QString &key) {
+            sendB(900, QJsonObject{
+                           {QStringLiteral("cmd"), QStringLiteral("configure")},
+                           {QStringLiteral("host"), QStringLiteral("127.0.0.1")},
+                           {QStringLiteral("port"), fake.port()},
+                           {QStringLiteral("timeoutMs"), 3000},
+                           {QStringLiteral("artistBanners"), enabled},
+                           {QStringLiteral("fanartApiKey"), key},
+                       });
+        };
+        auto bannerReq = [&](int id, const QString &artist, const QString &mbid) {
+            sendB(id, QJsonObject{
+                          {QStringLiteral("cmd"), QStringLiteral("artistBanner")},
+                          {QStringLiteral("artist"), artist},
+                          {QStringLiteral("mbid"), mbid},
+                          {QStringLiteral("edge"), 96},
+                      });
+        };
+        const QString nirvanaMbid = QStringLiteral("f4a31f0a-51dd-4fa7-986d-3095c40c5ed9");
+        auto fanartOkFor = [&](const QString &mbid) {
+            const QString imgUrl = QStringLiteral("http://127.0.0.1:%1/img.jpg").arg(http.port());
+            return QStringLiteral(R"({"name":"Nirvana","artistbackground":[{"url":"%1","likes":"5","width":"1920","height":"1080"}]})")
+                .arg(imgUrl).toUtf8();
+        };
+
+        // Disabled: zero external requests.
+        configureBanners(false, QStringLiteral("testkey"));
+        bannerReq(901, QStringLiteral("Nirvana"), nirvanaMbid);
+        CHECK(waitUntil([&] { return bframes.contains(901); }), "disabled banner settled");
+        CHECK(http.totalHits() == 0, "disabled feature makes no external requests");
+
+        // Enabled without a fanart key: TheAudioDB public-key fallback,
+        // still zero fanart.tv requests.
+        configureBanners(true, QStringLiteral(""));
+        http.audiodbMbidBody = QStringLiteral(R"({"artists":[{"strArtist":"Nirvana","strMusicBrainzID":"%1","strArtistFanart":"http://127.0.0.1:%2/img.jpg","strArtistWideThumb":""}]})")
+                                       .arg(nirvanaMbid).arg(http.port()).toUtf8();
+        http.imageBody = kTinyJpeg;
+        bannerReq(902, QStringLiteral("Nirvana"), nirvanaMbid);
+        CHECK(waitUntil([&] { return bframes.contains(902); }), "keyless banner settled");
+        bool ok902 = false;
+        const QJsonObject res902 = frameResult(bframes.value(902), &ok902);
+        CHECK(ok902 && res902.value(QStringLiteral("provider")).toString() == QLatin1String("theaudiodb"),
+              "keyless fallback serves banner via TheAudioDB");
+        CHECK(http.hits.value(QStringLiteral("audiodbMbid")) == 1
+                  && http.hits.value(QStringLiteral("fanart:") + nirvanaMbid) == 0,
+              "keyless path hits only TheAudioDB");
+
+        // Keyless name-only resolution via TheAudioDB search (exact match).
+        configureBanners(true, QStringLiteral(""));
+        http.audiodbSearchBody = QStringLiteral(R"({"artists":[{"strArtist":"Name Band","strMusicBrainzID":"88888888-9999-aaaa-bbbb-cccccccccccc","strArtistFanart":"http://127.0.0.1:%1/img.jpg"}]})")
+                                       .arg(http.port()).toUtf8();
+        http.imageBody = kTinyJpeg;
+        bannerReq(915, QStringLiteral("Name Band"), QString());
+        CHECK(waitUntil([&] { return bframes.contains(915); }), "audiodb name-search banner arrived");
+        bool ok915 = false;
+        frameResult(bframes.value(915), &ok915);
+        CHECK(ok915 && http.hits.value(QStringLiteral("audiodbSearch")) == 1,
+              "name-only keyless banner resolves via TheAudioDB search");
+        configureBanners(true, QStringLiteral("testkey"));
+
+        // MBID direct path + disk cache reuse.
+        configureBanners(true, QStringLiteral("testkey"));
+        http.fanartBody = fanartOkFor(nirvanaMbid);
+        http.imageBody = kTinyJpeg;
+        bannerReq(903, nirvanaMbid.isEmpty() ? QString() : QStringLiteral("Nirvana"), nirvanaMbid);
+        CHECK(waitUntil([&] { return bframes.contains(903); }), "mbid banner reply arrived");
+        bool ok903 = false;
+        const QJsonObject res903 = frameResult(bframes.value(903), &ok903);
+        CHECK(ok903 && QFileInfo::exists(res903.value(QStringLiteral("path")).toString()),
+              "mbid banner downloaded and cached");
+        const int fanartHitsAfterFirst = http.hits.value(QStringLiteral("fanart:") + nirvanaMbid);
+        bannerReq(904, QStringLiteral("Nirvana"), nirvanaMbid);
+        CHECK(waitUntil([&] { return bframes.contains(904); }), "cached banner reply arrived");
+        CHECK(http.hits.value(QStringLiteral("fanart:") + nirvanaMbid) == fanartHitsAfterFirst,
+              "cached banner does not re-query provider");
+
+        // Name-only exact match via MusicBrainz.
+        const QString dedupeMbid = QStringLiteral("11111111-2222-3333-4444-555555555555");
+        http.mbBody = QStringLiteral(R"({"artists":[{"name":"Deduped Band","id":"%1","score":100}]})")
+                          .arg(dedupeMbid).toUtf8();
+        http.fanartBody = fanartOkFor(dedupeMbid);
+        bannerReq(905, QStringLiteral("Deduped Band"), QString());
+        CHECK(waitUntil([&] { return bframes.contains(905); }), "name-resolved banner arrived");
+        bool ok905 = false;
+        frameResult(bframes.value(905), &ok905);
+        CHECK(ok905, "exact name match resolves via MusicBrainz");
+
+        // Ambiguous name: two exact matches -> no banner, no fanart call.
+        http.mbBody = QStringLiteral(R"({"artists":[{"name":"Ambiguous","id":"11111111-2222-3333-4444-555555555555"},{"name":"Ambiguous","id":"22222222-3333-4444-5555-666666666666"}]})").toUtf8();
+        const int fanartBeforeAmbiguous = http.hits.value(QStringLiteral("fanart:") + dedupeMbid);
+        bannerReq(906, QStringLiteral("Ambiguous"), QString());
+        CHECK(waitUntil([&] { return bframes.contains(906); }), "ambiguous banner settled");
+        bool ok906 = true;
+        frameResult(bframes.value(906), &ok906);
+        CHECK(!ok906 && http.hits.value(QStringLiteral("fanart:") + dedupeMbid) == fanartBeforeAmbiguous,
+              "ambiguous name yields no banner and no provider call");
+
+        // Concurrent dedupe: two requests, one provider fetch.
+        const QString raceMbid = QStringLiteral("33333333-4444-5555-6666-777777777777");
+        http.fanartBody = fanartOkFor(raceMbid);
+        bannerReq(907, QStringLiteral("Race Band"), raceMbid);
+        bannerReq(908, QStringLiteral("Race Band"), raceMbid);
+        CHECK(waitUntil([&] { return bframes.contains(907) && bframes.contains(908); }),
+              "deduped banner replies arrived");
+        CHECK(http.hits.value(QStringLiteral("fanart:") + raceMbid) == 1,
+              "concurrent banner requests share one fetch");
+
+        // 429 with Retry-After: bounded retry then success.
+        const QString limitedMbid = QStringLiteral("44444444-5555-6666-7777-888888888888");
+        http.fanartBody = fanartOkFor(limitedMbid);
+        http.fanart429Mbid = limitedMbid;
+        http.fanart429Done = false;
+        bannerReq(909, QStringLiteral("Limited Band"), limitedMbid);
+        CHECK(waitUntil([&] { return bframes.contains(909); }, 15000), "429 retried reply arrived");
+        bool ok909 = false;
+        frameResult(bframes.value(909), &ok909);
+        CHECK(ok909 && http.hits.value(QStringLiteral("fanart:") + limitedMbid) == 2,
+              "429 honoured with bounded retry");
+
+        // Oversized dimensions: bounded error, no frontend path, negatively cached.
+        const QString hugeMbid = QStringLiteral("55555555-6666-7777-8888-999999999999");
+        http.fanartBody = fanartOkFor(hugeMbid);
+        http.imageBody = kHugeJpeg;
+        bannerReq(910, QStringLiteral("Huge Band"), hugeMbid);
+        CHECK(waitUntil([&] { return bframes.contains(910); }), "oversized banner settled");
+        bool ok910 = true;
+        const QJsonObject res910 = frameResult(bframes.value(910), &ok910);
+        CHECK(!ok910 && res910.value(QStringLiteral("path")).toString().isEmpty(),
+              "oversized banner yields no path");
+        const int hugeHits = http.hits.value(QStringLiteral("fanart:") + hugeMbid);
+        bannerReq(911, QStringLiteral("Huge Band"), hugeMbid);
+        CHECK(waitUntil([&] { return bframes.contains(911); }), "oversized repeat settled");
+        CHECK(http.hits.value(QStringLiteral("fanart:") + hugeMbid) == hugeHits,
+              "oversized absence negatively cached");
+
+        // Corrupt image: error, not negatively cached (retry reaches provider).
+        const QString corruptMbid = QStringLiteral("66666666-7777-8888-9999-aaaaaaaaaaaa");
+        http.fanartBody = fanartOkFor(corruptMbid);
+        http.imageBody = QByteArrayLiteral("definitely not an image");
+        bannerReq(912, QStringLiteral("Corrupt Band"), corruptMbid);
+        CHECK(waitUntil([&] { return bframes.contains(912); }), "corrupt banner settled");
+        bool ok912 = true;
+        frameResult(bframes.value(912), &ok912);
+        CHECK(!ok912, "corrupt banner rejected");
+        const int corruptHits = http.hits.value(QStringLiteral("fanart:") + corruptMbid);
+        bannerReq(913, QStringLiteral("Corrupt Band"), corruptMbid);
+        CHECK(waitUntil([&] { return bframes.contains(913); }), "corrupt retry settled");
+        CHECK(http.hits.value(QStringLiteral("fanart:") + corruptMbid) == corruptHits + 1,
+              "corrupt failure not negatively cached");
+
+        // Disabling mid-acquisition settles the flight as cancelled.
+        http.imageBody = kTinyJpeg;
+        const QString cancelMbid = QStringLiteral("77777777-8888-9999-aaaa-bbbbbbbbbbbb");
+        http.fanartBody = fanartOkFor(cancelMbid);
+        bannerReq(914, QStringLiteral("Cancel Band"), cancelMbid);
+        configureBanners(false, QStringLiteral("testkey"));
+        CHECK(waitUntil([&] { return bframes.contains(914); }), "disable settles in-flight banner");
+        CHECK(QString::fromUtf8(bframes.value(914)).contains(QStringLiteral("cancelled")),
+              "disable during acquisition settles cancelled");
+        configureBanners(true, QStringLiteral("testkey"));
+
+        {
+            // Cancel while the provider request is in flight: settles once
+            // as cancelled, and a later request for the same identity
+            // starts a fresh flight (no dead-flight trap).
+            const QString cancelMbid2 = QStringLiteral("88888888-9999-aaaa-bbbb-cccccccccccc");
+            http.fanartBody = fanartOkFor(cancelMbid2);
+            http.imageBody = kTinyJpeg;
+            http.fanartDelayMs = 400;
+            sendB(922, QJsonObject{
+                           {QStringLiteral("cmd"), QStringLiteral("artistBanner")},
+                           {QStringLiteral("artist"), QStringLiteral("Slow Band")},
+                           {QStringLiteral("mbid"), cancelMbid2},
+                           {QStringLiteral("edge"), 96},
+                           {QStringLiteral("requestKey"), QStringLiteral("banner:current")},
+                       });
+            sendB(923, QJsonObject{
+                           {QStringLiteral("cmd"), QStringLiteral("cancelRead")},
+                           {QStringLiteral("replaceKey"), QStringLiteral("banner:banner:current")},
+                       });
+            CHECK(waitUntil([&] { return bframes.contains(922); }), "in-flight banner cancel settled");
+            CHECK(QString::fromUtf8(bframes.value(922)).contains(QStringLiteral("cancelled")),
+                  "in-flight banner settles cancelled");
+            http.fanartDelayMs = 0;
+            bannerReq(924, QStringLiteral("Slow Band"), cancelMbid2);
+            CHECK(waitUntil([&] { return bframes.contains(924); }, 15000), "post-cancel banner settled");
+            bool ok924 = false;
+            frameResult(bframes.value(924), &ok924);
+            CHECK(ok924, "same identity succeeds after cancellation");
+            CHECK(bcounts.value(922) == 1, "cancelled banner settled exactly once");
+        }
+
+        qunsetenv("VB_FANART_BASE_URL");
+        qunsetenv("VB_MB_BASE_URL");
+        qunsetenv("VB_AUDIODB_BASE_URL");
     }
 
     send(11, QJsonObject{{QStringLiteral("cmd"), QStringLiteral("disconnect")}});

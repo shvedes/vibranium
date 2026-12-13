@@ -142,7 +142,7 @@ int main(int argc, char **argv)
                     QStringLiteral("stickerFind"), QStringLiteral("stats"), QStringLiteral("serverInfo"),
                     QStringLiteral("artwork"), QStringLiteral("artworkForAlbum"), QStringLiteral("lyrics"),
                      QStringLiteral("playlistChanges"), QStringLiteral("searchAdd"),
-                     QStringLiteral("addMany"), QStringLiteral("recentTracks"), QStringLiteral("recentlyPlayed"),
+                     QStringLiteral("addMany"), QStringLiteral("recentTracks"), QStringLiteral("recentlyPlayed"), QStringLiteral("artistBanner"),
                      QStringLiteral("cancelRead"),
                     QStringLiteral("rawCommand")}},
     });

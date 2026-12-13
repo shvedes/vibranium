@@ -28,6 +28,7 @@ Item {
   property string draftPassword: ""
   property string draftTimeout: ""
   property string draftMusicDir: ""
+  property string draftFanartKey: ""
   property bool _seeded: false
 
   function seedDraft() {
@@ -40,29 +41,60 @@ Item {
     root.draftPassword = String(s.password ?? "")
     root.draftTimeout = Number(s.timeoutMs) > 0 ? String(s.timeoutMs) : ""
     root.draftMusicDir = String(s.musicDirectory ?? "")
+    root.draftFanartKey = String(s.fanartApiKey ?? "")
     root._seeded = true
+  }
+
+  // The fanart key commits on edit (debounced), on Enter, on Apply, and
+  // when the page hides — never solely on Enter reaching the field.
+  function commitFanartKey() {
+    const c = root.controller
+    if (!c) return
+    const value = root.draftFanartKey.trim()
+    if (value !== String(c.settings.fanartApiKey ?? ""))
+      c.setSetting("fanartApiKey", value)
+    // Always re-apply: the backend may not have the key yet even when the
+    // persisted setting already does (edited stored it first).
+    c.applySettings()
+  }
+
+  Timer {
+    id: fanartKeyTimer
+
+    interval: 600
+    repeat: false
+    onTriggered: root.commitFanartKey()
   }
 
   onVisibleChanged: {
     if (visible) {
       if (!root._seeded) root.seedDraft()
+      else if (!fanartKeyField.activeFocus) {
+        const persisted = String(root.controller?.settings.fanartApiKey ?? "")
+        if (root.draftFanartKey !== persisted)
+          root.draftFanartKey = persisted
+      }
       if (root.controller) root.controller.loadServerLists()
+    } else {
+      fanartKeyTimer.stop()
+      root.commitFanartKey()
     }
   }
+
+  Component.onDestruction: root.commitFanartKey()
 
   function applyDraft() {
     const c = root.controller
     if (!c) return
-    const next = Object.assign({}, c.settings, {
+    c.applySettingsPatch({
       host: root.draftHost.trim(),
       port: parseInt(root.draftPort, 10) > 0 ? parseInt(root.draftPort, 10) : 0,
       socketPath: root.draftSocket.trim(),
       password: root.draftPassword,
       timeoutMs: parseInt(root.draftTimeout, 10) > 0 ? parseInt(root.draftTimeout, 10) : 0,
-      musicDirectory: root.draftMusicDir.trim()
+      musicDirectory: root.draftMusicDir.trim(),
+      fanartApiKey: root.draftFanartKey.trim()
     })
-    c.settings = next
-    c.applySettings()
     c.notify("Connection settings applied")
   }
 
@@ -70,8 +102,10 @@ Item {
 
   Flickable {
     id: settingsFlick
+    interactive: false
 
     anchors.fill: parent
+    anchors.rightMargin: settingsScrollBar.insetNeeded
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     contentHeight: settingsColumn.implicitHeight + 48
@@ -644,6 +678,70 @@ Item {
         }
       }
 
+      Column {
+        width: parent.width
+        spacing: 4
+
+        Row {
+          spacing: Ui.m
+
+          Text {
+            text: "Artist banners"
+            color: Ui.tint("foreground_1", 0.6)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontS
+          }
+
+          Toggle {
+            anchors.verticalCenter: parent.verticalCenter
+            checked: root.controller
+              && root.controller.settings.artistBanners === true
+            onToggled: function(on) {
+              root.controller.setSetting("artistBanners", on === true)
+              root.controller.applySettings()
+            }
+          }
+        }
+
+        Text {
+          width: parent.width
+          wrapMode: Text.WordWrap
+          text: "Download and display artist banner artwork from an online provider. Without a fanart.tv key, TheAudioDB free tier is used automatically. Cached banners are kept when disabled."
+          color: Ui.tint("foreground_1", 0.4)
+          font.family: Ui.fontFamily
+          font.pixelSize: Ui.fontXs
+        }
+
+        Column {
+          width: parent.width * 0.55
+          visible: root.controller && root.controller.settings.artistBanners === true
+          spacing: 4
+
+          Text {
+            text: "fanart.tv API key"
+            color: Ui.tint("foreground_1", 0.6)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontS
+          }
+
+          InputField {
+            id: fanartKeyField
+
+            width: parent.width
+            value: root.draftFanartKey
+            placeholder: "Optional fanart.tv key (fanart.tv/get-an-api-key)"
+            sensitive: true
+            revealable: true
+            onEdited: function(text) {
+              root.draftFanartKey = text
+              root.controller.setSetting("fanartApiKey", text.trim())
+              fanartKeyTimer.restart()
+            }
+            onAccepted: root.commitFanartKey()
+          }
+        }
+      }
+
       // ---- library and outputs ----
       Column {
         width: parent.width
@@ -902,6 +1000,8 @@ Item {
     }
 
     ScrollBar {
+      id: settingsScrollBar
+
       flickable: settingsFlick
       anchors.right: parent.right
       anchors.rightMargin: 1
@@ -911,6 +1011,32 @@ Item {
       anchors.bottomMargin: 8
       thickness: 3
     }
+
+    // Direct thumb drag for this page: with the Flickable non-interactive
+    // the native bar drag does not engage, so the strip maps pointer
+    // position to contentY itself (same absolute mapping as the bar).
+    MouseArea {
+      anchors.right: parent.right
+      anchors.top: parent.top
+      anchors.bottom: parent.bottom
+      anchors.topMargin: 8
+      anchors.bottomMargin: 8
+      width: 11
+      enabled: settingsFlick.contentHeight > settingsFlick.height
+      acceptedButtons: Qt.LeftButton
+      preventStealing: true
+      cursorShape: Qt.PointingHandCursor
+      onPressed: mouse => root._settingsThumbScrolled(mouse.y, height)
+      onPositionChanged: mouse => {
+        if (pressed) root._settingsThumbScrolled(mouse.y, height)
+      }
+    }
+  }
+
+  function _settingsThumbScrolled(y, h) {
+    const maxY = Math.max(0, settingsFlick.contentHeight - settingsFlick.height)
+    const ratio = Math.max(0, Math.min(1, y / Math.max(1, h)))
+    settingsFlick.contentY = ratio * maxY
   }
 
   function mixRampDelay() {

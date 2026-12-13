@@ -7,8 +7,10 @@ import "../../../common/NowPlaying.js" as NP
 // The MPD Player controller: the single owner between the native backend's
 // snapshots and what the window shows.
 //
-//   - Persisted intent (connection settings, view, panel toggles) lives in
-//     the ShellState `mpdPlayer` section and is written through here.
+//   - Persisted intent (connection settings, panel toggles, the library
+//     tab) lives in the ShellState `mpdPlayer` section and is written
+//     through here. The open view is deliberately not persisted: the
+//     player always launches on Home.
 //   - External facts (status, current song, outputs, stats) are wholesale
 //     replacements from backend `changed` events; nothing derives a second
 //     copy that could drift.
@@ -25,8 +27,9 @@ import "../../../common/NowPlaying.js" as NP
 Item {
   id: root
 
-  property var window: windowLoader.item
-  property bool _started: false
+  // The attached MpdPlayerWindow content (null until the facade's surface
+  // has compiled and created it).
+  readonly property var window: MpdPlayerApp.contentView
 
   // --- persisted settings ---------------------------------------------------
   property var settings: ({
@@ -38,7 +41,9 @@ Item {
     musicDirectory: "",
     lyricsSource: "embedded-first",
     artworkMode: "mpd-first",
-    view: "home",
+    artistBanners: false,
+    fanartApiKey: "",
+
     libraryMode: "tracks",
     showRightPanel: true,
     rightPanelWidth: 320,
@@ -53,7 +58,8 @@ Item {
     if (saved === null || saved === undefined || typeof saved !== "object") return
     const merged = Object.assign({}, root.settings)
     const keys = ["host", "port", "socketPath", "password", "timeoutMs",
-      "musicDirectory", "lyricsSource", "artworkMode", "view", "libraryMode",
+      "musicDirectory", "lyricsSource", "artworkMode", "artistBanners", "fanartApiKey",
+      "libraryMode",
       "showRightPanel", "rightPanelWidth", "sidebarLocked", "sortKey", "sortAsc"]
     for (let i = 0; i < keys.length; i++) {
       const key = keys[i]
@@ -72,11 +78,7 @@ Item {
     root.settings = merged
     root.sortKey = String(merged.sortKey ?? "")
     root.sortAsc = merged.sortAsc !== false
-    if (String(merged.view) === "queue") merged.view = "home"
-    if (["home", "search", "library", "settings", "folders", "playlists"].indexOf(String(merged.view)) < 0)
-      root.view = "home"
-    else
-      root.view = String(merged.view)
+    // The launch tab is never restored: the player always opens on Home.
     if (["tracks", "albums", "artists", "genres"].indexOf(String(merged.libraryMode)) >= 0)
       root.libraryMode = String(merged.libraryMode)
   }
@@ -108,6 +110,14 @@ Item {
   // fields actually changed.
   property var connectionInfo: ({})
 
+  // The one write path for a whole settings block (the settings page's
+  // connection draft): merge onto the current block, replace the object
+  // so bindings notify, then apply through here.
+  function applySettingsPatch(patch) {
+    root.settings = Object.assign({}, root.settings, patch ?? {})
+    root.applySettings()
+  }
+
   function applySettings() {
     root._persistSettings(true)
     backend.configure(root.settings,
@@ -117,6 +127,7 @@ Item {
       },
       function(error) { root._fail(error) })
     if (root.view === "lyrics") root._resetLyrics()
+    if (root.settings.artistBanners !== true) root.releaseArtistBanner()
   }
 
   Timer {
@@ -251,10 +262,8 @@ Item {
     }
     const file = root.currentSong ? String(root.currentSong.file ?? "") : ""
     if (file !== root._currentFile) {
-      const wasEmpty = root._currentFile === ""
       root._currentFile = file
       root._resetLyrics()
-      void wasEmpty
       if (root.view === "home") root.loadRecentlyPlayed()
     }
     if (subsystems.indexOf("playlist") >= 0) {
@@ -295,6 +304,21 @@ Item {
   function songArtist(song) {
     const artist = root.songTag(song, "artist", "")
     return artist !== "" ? artist : root.songTag(song, "albumArtist", "")
+  }
+
+  // Every credited artist as its own entry: the backend packs repeated
+  // artist tags as an array; a single comma-joined tag splits on ", ".
+  // Display joins these back with ", "; navigation uses them singly.
+  function songArtists(song) {
+    if (song === null || song === undefined || typeof song !== "object") return []
+    let raw = song.artist
+    if (raw === undefined || raw === null || raw === "") raw = song.albumArtist
+    if (Array.isArray(raw))
+      return raw.map(function(v) { return String(v) }).filter(function(v) { return v !== "" })
+    if (typeof raw === "string" && raw !== "")
+      return raw.split(", ").map(function(v) { return v.trim() })
+        .filter(function(v) { return v !== "" })
+    return []
   }
 
   function songAlbum(song) {
@@ -373,6 +397,42 @@ Item {
     backend.requestOwned("recentlyPlayed", { limit: 8, replaceKey: "recentPlayed" },
       function(result) { root.recentlyPlayed = result.songs ?? [] },
       function() { }, "recentPlayed")
+  }
+
+  // Artist banner (fanart.tv via backend; only while enabled and only
+  // for the active Artist collection). Empty string = existing header.
+  property string artistBannerUrl: ""
+  property int _bannerGen: 0
+
+  function loadArtistBanner() {
+    if (root.settings.artistBanners !== true || root.collectionSubtitle !== "Artist") {
+      root.artistBannerUrl = ""
+      return
+    }
+    const generation = ++root._bannerGen
+    let mbid = ""
+    const first = root.collectionSongs && root.collectionSongs.length > 0
+      ? root.collectionSongs[0] : null
+    if (first)
+      mbid = String(root.songTag(first, "musicbrainzArtistid", "")
+                    || root.songTag(first, "musicbrainzArtistId", ""))
+    backend.requestOwned("artistBanner",
+      { artist: root.collectionTitle, mbid: mbid, edge: 1600, priority: true,
+        requestKey: "banner:current", replaceKey: "banner:current" },
+      function(result) {
+        if (generation !== root._bannerGen) return
+        const path = String(result.thumbPath ?? result.path ?? "")
+        root.artistBannerUrl = path === "" ? "" : Paths.toFileUrl(path)
+      },
+      function() {
+        if (generation === root._bannerGen) root.artistBannerUrl = ""
+      }, "banner:current")
+  }
+
+  function releaseArtistBanner() {
+    root._bannerGen++
+    root.artistBannerUrl = ""
+    backend.releaseOwner("banner:current")
   }
 
   function loadRecentTracks() {
@@ -507,6 +567,12 @@ Item {
 
   function disconnectServer() {
     backend.disconnect()
+  }
+
+  function reconnectServer() {
+    backend.forceReconnect(
+      function() { root.notify("Reconnecting to MPD") },
+      function(error) { root._fail(error) })
   }
 
   function _filterEscape(value) {
@@ -644,6 +710,17 @@ Item {
 
   function ensureQueue() {
     if (root.queueVisible && (root._queueStale || !root.queueLoaded)) root.loadQueue()
+  }
+
+  // The window reports panel/peek visibility through these actions: the
+  // fact is the window's, the loading consequence is the controller's.
+  function noteQueueVisible(visible) {
+    root.queueVisible = visible === true
+    if (root.queueVisible) root.ensureQueue()
+  }
+
+  function setPanelForcedHidden(forced) {
+    root.panelForcedHidden = forced === true
   }
 
   property int _queueVersion: -1
@@ -842,6 +919,17 @@ Item {
       function(error) { root._fail(error) })
   }
 
+  function moveQueueSongTo(song, to) {
+    if (song === null || song === undefined || song.pos === undefined) return
+    const from = Number(song.pos)
+    const dest = Math.max(0, Math.round(Number(to) || 0))
+    const length = Number(root.status.playlistlength ?? 0)
+    if (dest === from || (length > 0 && dest >= length)) return
+    backend.request("movePos", { from: from, to: dest },
+      function() { root._invalidateQueueVersion(); root.loadQueue() },
+      function(error) { root._fail(error) })
+  }
+
   function moveQueueSong(song, direction) {
     if (song === null || song === undefined || song.pos === undefined) return
     const from = Number(song.pos)
@@ -853,10 +941,42 @@ Item {
       function(error) { root._fail(error) })
   }
 
+  // Clears everything except the currently playing song (which keeps
+  // playing uninterrupted); falls back to a full clear when stopped.
   function clearQueue() {
-    backend.request("clearQueue", {},
-      function() { root._invalidateQueueVersion(); root.loadQueue(); root.notify("Queue cleared") },
-      function(error) { root._fail(error) })
+    const current = root.currentSong
+    const songs = (root.queueSongs ?? []).filter(function(s) { return s && s.id !== undefined })
+    const curId = current ? current.id : undefined
+    const curFile = current ? String(current.file ?? "") : ""
+    const victims = current
+      ? songs.filter(function(s) {
+          return curId !== undefined && s.id !== undefined
+            ? Number(s.id) !== Number(curId)
+            : String(s.file ?? "") !== curFile
+        })
+      : []
+    function doneAll(failed) {
+      root._invalidateQueueVersion()
+      root.loadQueue()
+      if (!failed) root.notify("Queue cleared")
+    }
+    if (!current || victims.length === 0) {
+      backend.request("clearQueue", {},
+        function() { doneAll(false) },
+        function(error) { root._fail(error) })
+      return
+    }
+    let remaining = victims.length
+    let failed = false
+    const step = function() {
+      remaining--
+      if (remaining === 0) doneAll(failed)
+    }
+    for (let i = 0; i < victims.length; i++) {
+      backend.request("deleteId", { songId: Number(victims[i].id) },
+        step,
+        function(error) { failed = true; step() })
+    }
   }
 
   function shuffleQueue() {
@@ -944,6 +1064,23 @@ Item {
   property string searchTag: "any"
   property var searchResults: []
   property bool searchLoading: false
+
+  // Scopes that list entities instead of tracks.
+  readonly property bool searchEntityMode: ["artist", "album", "genre"].indexOf(root.searchTag) >= 0
+
+  readonly property var displaySearchEntities: {
+    if (!root.searchEntityMode) return []
+    const source = root.searchTag === "artist" ? root.artists
+      : root.searchTag === "album" ? root.albums : root.genres
+    return root._filterNames(source ?? [], root.searchQuery)
+  }
+
+  function openSearchEntity(name) {
+    if (name === "" || name === null || name === undefined) return
+    if (root.searchTag === "artist") root.openArtist(name)
+    else if (root.searchTag === "album") root.openAlbum(name)
+    else if (root.searchTag === "genre") root.openGenre(name)
+  }
   property bool searchDone: false
   property int _searchGeneration: 0
 
@@ -1000,16 +1137,47 @@ Item {
     return existing.concat(extra)
   }
 
+  // Search-field edits and scope chips enter through here; the window
+  // debounces edits before calling runSearch().
+  function editSearchQuery(text) {
+    root.searchQuery = String(text ?? "")
+  }
+
+  function selectSearchTag(tag) {
+    root.searchTag = String(tag ?? "any")
+    root.runSearch()
+  }
+
   function runSearch() {
     const query = String(root.searchQuery ?? "").trim()
+    root._searchGeneration++
+    const generation = root._searchGeneration
+    if (root.searchEntityMode) {
+      // Artist/Album/Genre scopes list entities (filtered locally over the
+      // server's full name list), not tracks matching the tag. Handled
+      // before the empty-query return so the full list shows (no
+      // placeholder) even with no query typed.
+      root.searchLoading = true
+      root.searchResults = []
+      const prop = root.searchTag === "artist" ? "artists"
+        : root.searchTag === "album" ? "albums" : "genres"
+      const finishEntities = function() {
+        if (generation !== root._searchGeneration) return
+        root.searchResults = []
+        root.searchDone = true
+        root.searchLoading = false
+      }
+      if ((root._listsLoadedFlags ?? {})[prop] === true || root[prop].length > 0)
+        finishEntities()
+      else root.loadListInto(root.searchTag, prop, finishEntities)
+      return
+    }
     if (query === "") {
       root.searchResults = []
       root.searchDone = false
       root.searchLoading = false
       return
     }
-    root._searchGeneration++
-    const generation = root._searchGeneration
     root.searchLoading = true
     root._searchCapped = false
     root._searchAnyOffset = 0
@@ -1121,6 +1289,7 @@ Item {
   property bool _searchCapped: false
 
   function loadMoreSearch() {
+    if (root.searchEntityMode) return
     if (root.searchResults.length >= 5000) {
       if (!root._searchCapped) {
         root._searchCapped = true
@@ -1184,28 +1353,79 @@ Item {
   property string collectionSubtitle: ""
   property var _collectionRequest: null
 
+  property var _listsLoadedFlags: ({})
+
   function setLibraryMode(mode) {
     root.libraryMode = mode
     root.setSetting("libraryMode", mode)
-    root._libraryStale = true
     root.loadLibraryMode()
   }
 
+  // Freshness-gated: switching tabs reuses already-loaded data instead
+  // of refetching it (the snapshot handler marks _libraryStale on
+  // database changes, which is what forces a refetch).
   function loadLibraryMode() {
-    if (root.libraryMode === "tracks") root.loadLibraryTracks(true)
-    else if (root.libraryMode === "albums") root.loadListInto("album", "albums")
-    else if (root.libraryMode === "artists") root.loadListInto("artist", "artists")
-    else if (root.libraryMode === "genres") root.loadListInto("genre", "genres")
+    if (root.libraryMode === "tracks") {
+      if (root._libraryStale || !root.tracksLoaded) root.loadLibraryTracks(true)
+    } else if (root.libraryMode === "albums") {
+      if (root._libraryStale || root._listsLoadedFlags.albums !== true)
+        root.loadListInto("album", "albums")
+    } else if (root.libraryMode === "artists") {
+      if (root._libraryStale || root._listsLoadedFlags.artists !== true)
+        root.loadListInto("artist", "artists")
+    } else if (root.libraryMode === "genres") {
+      if (root._libraryStale || root._listsLoadedFlags.genres !== true)
+        root.loadListInto("genre", "genres")
+    }
   }
 
-  function loadListInto(kind, propertyName) {
+  // Album -> artist, derived lazily from the library (one `find` per
+  // distinct album a tile actually shows) and cached for the session.
+  // Tiles paint it as their subtext once albumArtistReady lands.
+  signal albumArtistReady(string album, string artist)
+
+  property var _albumArtists: ({})
+  property var _albumArtistPending: ({})
+
+  function cachedAlbumArtist(album) {
+    return String(root._albumArtists[album] ?? "")
+  }
+
+  function ensureAlbumArtist(album) {
+    if (album === "" || album === null || album === undefined) return
+    if (root._albumArtists[album] !== undefined || root._albumArtistPending[album] === true) return
+    root._albumArtistPending[album] = true
+    backend.request("find", { tag: "album", query: album, offset: 0, limit: 1 },
+      function(result) {
+        const songs = result.songs ?? []
+        const artist = songs.length > 0 ? root.songArtist(songs[0]) : ""
+        root._albumArtists[album] = artist
+        delete root._albumArtistPending[album]
+        root.albumArtistReady(album, artist)
+      },
+      function() {
+        delete root._albumArtistPending[album]
+        root._albumArtists[album] = ""
+        root.albumArtistReady(album, "")
+      })
+  }
+
+  function loadListInto(kind, propertyName, onDone) {
     backend.requestOwned("libraryList", { kind: kind, replaceKey: "libList:" + propertyName },
       function(result) {
         // Untagged tracks contribute an empty album/artist value on some
         // servers; a blank card or row helps nobody.
         root[propertyName] = (result.values ?? []).filter(function(v) { return String(v) !== "" })
+        const flags = Object.assign({}, root._listsLoadedFlags)
+        flags[propertyName] = true
+        root._listsLoadedFlags = flags
+        root._libraryStale = false
+        if (typeof onDone === "function") onDone()
       },
-      function(error) { root._fail(error) }, "libList:" + propertyName)
+      function(error) {
+        root._fail(error)
+        if (typeof onDone === "function") onDone()
+      }, "libList:" + propertyName)
   }
 
   function loadLibraryTracks(reset) {
@@ -1316,6 +1536,14 @@ Item {
   property bool libraryTrackSearching: false
   property bool libraryTrackSearchDone: false
   property int _libTrackGeneration: 0
+
+  // The library search field's one write path, scoped by the active mode.
+  function setScopedLibraryQuery(text) {
+    if (root.libraryMode === "albums") root.libraryAlbumQuery = text
+    else if (root.libraryMode === "artists") root.libraryArtistQuery = text
+    else if (root.libraryMode === "genres") root.libraryGenreQuery = text
+    else root.libraryTrackQuery = text
+  }
 
   readonly property var filteredAlbums: root._filterNames(root.albums, root.libraryAlbumQuery)
   readonly property var filteredArtists: root._filterNames(root.artists, root.libraryArtistQuery)
@@ -1441,6 +1669,7 @@ Item {
         if (generation !== root._collectionGeneration) return
         root.collectionSongs = result.songs ?? []
         root.collectionLoading = false
+        if (subtitle === "Artist") root.loadArtistBanner()
         if ((result.songs ?? []).length < Number(request.args.limit ?? 500))
           root._collectionExhausted = true
         if (subtitle === "Artist") {
@@ -1723,6 +1952,11 @@ Item {
 
   property var _artCache: ({})
   property var _artPending: ({})
+  // Per-key consumer count: many rows share one album key, so demand is
+  // only withdrawn (queued entry dropped, pending fetch cancelled) when
+  // the last consumer releases — one delegate's death must never cancel
+  // artwork its visible siblings still need.
+  property var _artDemand: ({})
   // Transient failure marks with timestamps: retryable after a cooldown
   // (and immediately after reconnect), never permanent session poison.
   property var _artFailed: ({})
@@ -1836,10 +2070,18 @@ Item {
     }
   }
 
-  // Delegate lifecycle: withdraw demand when a delegate is destroyed or
-  // its identity changes, so queued work never outlives its consumer.
+  // Delegate lifecycle: withdraw one consumer's demand when a delegate
+  // is destroyed or its identity changes (ArtImage releases the old key
+  // before ensuring the new one); the queued/pending work is retired
+  // only when the last consumer for the key releases.
   function releaseArtworkDemand(key) {
     if (key === "") return
+    const demand = Number(root._artDemand[key] ?? 0)
+    if (demand > 1) {
+      root._artDemand[key] = demand - 1
+      return
+    }
+    delete root._artDemand[key]
     for (let i = root._artWaitQueue.length - 1; i >= 0; i--) {
       if (root._artWaitQueue[i].key === key)
         root._artWaitQueue.splice(i, 1)
@@ -1868,6 +2110,7 @@ Item {
   function ensureSongArtwork(song, edge) {
     const key = root.artworkKeyForSong(song, edge)
     if (key !== "") {
+      root._artDemand[key] = Number(root._artDemand[key] ?? 0) + 1
       const uri = root.songTag(song, "file", "")
       const isCurrent = root.currentSong !== null && root.currentSong !== undefined
         && String(root.currentSong.file ?? "") === uri
@@ -1879,10 +2122,12 @@ Item {
 
   function ensureAlbumArtwork(album, artist, edge) {
     const key = root.artworkKeyForAlbum(album, artist, edge)
-    if (key !== "")
+    if (key !== "") {
+      root._artDemand[key] = Number(root._artDemand[key] ?? 0) + 1
       root._requestArtworkKey(key, "artworkForAlbum",
         { album: String(album), albumArtist: String(artist ?? ""),
           edge: Math.round(Number(edge) || 0) }, false)
+    }
     return key
   }
 
@@ -1987,6 +2232,8 @@ Item {
 
   property var _viewHistory: []
   readonly property bool canGoBack: root._viewHistory.length > 0
+  property var _viewForward: []
+  readonly property bool canGoForward: root._viewForward.length > 0
 
   function setView(next, record) {
     if (next === root.view) {
@@ -1997,10 +2244,10 @@ Item {
       const history = root._viewHistory.slice()
       history.push(root.view)
       root._viewHistory = history.length > 20 ? history.slice(history.length - 20) : history
+      root._viewForward = []
     }
     if (next === "lyrics") root._viewBeforeLyrics = root.view
     root.view = next
-    root.setSetting("view", next === "lyrics" ? root._viewBeforeLyrics : next)
     root._enterView(next)
   }
 
@@ -2012,10 +2259,26 @@ Item {
     if (root._viewHistory.length === 0) return
     const prev = root._viewHistory[root._viewHistory.length - 1]
     root._viewHistory = root._viewHistory.slice(0, root._viewHistory.length - 1)
+    const forward = root._viewForward.slice()
+    forward.push(root.view)
+    root._viewForward = forward.length > 20 ? forward.slice(forward.length - 20) : forward
     root.setView(prev, false)
   }
 
+  function goForward() {
+    if (root.view === "lyrics") return
+    if (root._viewForward.length === 0) return
+    const next = root._viewForward[root._viewForward.length - 1]
+    root._viewForward = root._viewForward.slice(0, root._viewForward.length - 1)
+    const history = root._viewHistory.slice()
+    history.push(root.view)
+    root._viewHistory = history.length > 20 ? history.slice(history.length - 20) : history
+    root.setView(next, false)
+  }
+
   function _enterView(next) {
+    if (next !== "collection") root.releaseArtistBanner()
+    else if (root.collectionSubtitle === "Artist") root.loadArtistBanner()
     if (next === "library") root.loadLibraryMode()
     else if (next === "home") {
       if (root._libraryStale) {
@@ -2061,13 +2324,8 @@ Item {
   }
 
   // --- lifecycle --------------------------------------------------------------------------------------------
-  function _start() {
-    if (MpdPlayerApp.visible && Ui.primaryScreen !== null) root._started = true
-  }
-
   Component.onCompleted: {
     root._loadSettings()
-    root._start()
     backend.startSession()
     // No view entry here: _enterView fires from the configure completion
     // in onReadyChanged (and from applySettings), once the backend lane
@@ -2081,26 +2339,10 @@ Item {
     backend.endSession()
   }
 
-  Connections {
-    target: Ui
-    function onPrimaryScreenChanged() { root._start() }
-  }
-
   function focusWindow() {
     const win = root.window?.window
     if (!win?.visible) return false
     win.requestActivate()
     return true
-  }
-
-  Loader {
-    id: windowLoader
-
-    asynchronous: true
-    active: root._started
-    Component.onCompleted: setSource(Qt.resolvedUrl("MpdPlayerWindow.qml"), { controller: root })
-    onStatusChanged: {
-      if (status === Loader.Error) Qt.callLater(MpdPlayerApp.windowFailed, root)
-    }
   }
 }

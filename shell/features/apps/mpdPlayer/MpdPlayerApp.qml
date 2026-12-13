@@ -6,9 +6,9 @@ import Quickshell
 import qs.common
 
 // The MPD Player's resident facade, in the Paint shape: it registers its
-// one id, builds its controller lazily on the first open and holds no
-// window itself, so a shell that never opens the player pays for this file
-// and nothing else. The controller owns the native backend session: it
+// one id and builds its controller and window lazily on the first open,
+// so a shell that never opens the player pays for this file and nothing
+// else. The controller owns the native backend session: it
 // starts with the window and stops when the window goes away, because
 // playback itself lives in the MPD daemon, not in this process.
 Singleton {
@@ -50,7 +50,7 @@ Singleton {
 
   function present() {
     if (root.visible) {
-      if (!root._unloadPending) root.controller?.focusWindow()
+      if (!root._unloadPending) root.surface?.focusWindow()
       return true
     }
     return root.show()
@@ -60,10 +60,6 @@ Singleton {
     if (!root.visible) return true
     root.hide()
     return !root.visible
-  }
-
-  function windowFailed(controller) {
-    if (controller === root.controller && !root._unloadPending) root.hide()
   }
 
   function _finishClose() {
@@ -89,6 +85,48 @@ Singleton {
       controller: root.controller === null || root.controller === undefined
         ? "idle" : "ready"
     })
+  }
+
+  // The window is the File Manager's surface/content split: on show() a
+  // lightweight AppWindow maps at once (blank while loading), while the
+  // ~4.7k-line MpdPlayerWindow graph compiles in the background (and the
+  // controller loads beside it). The content is created only once both
+  // are ready and fades in; the compiled component is retained across
+  // close/reopen, so later opens skip the compile entirely.
+  readonly property var surface: windowLoader.surface
+  readonly property var contentView: root.surface?.contentView ?? null
+
+  property AppWindowLoader _windowLoader: AppWindowLoader {
+    id: windowLoader
+
+    presented: root.visible && !root._unloadPending
+    contentSource: Qt.resolvedUrl("MpdPlayerWindow.qml")
+    surfaceComponent: AppWindow {
+      id: surface
+
+      presented: true
+      fadeColdContent: true
+      // Silent cold load: the surface maps blank and the content fades
+      // in when ready; no centred loading text.
+      loadingLabel: ""
+      contentComponent: root.controller ? windowLoader.contentComponent : null
+      contentProperties: ({ controller: root.controller, surface: surface })
+      title: root.currentTitle !== "" ? root.currentTitle + " - MPD Player" : "MPD Player"
+      width: 1320
+      height: 840
+      minimumWidth: 800
+      minimumHeight: 560
+
+      onCloseRequested: root.hide()
+      onContentFailed: message => {
+        Log.warn("mpdPlayer: " + message)
+        if (!root._unloadPending) root.hide()
+      }
+    }
+    onLoadFailed: message => {
+      Log.warn("mpdPlayer: " + message)
+      if (!root._unloadPending) root.hide()
+    }
   }
 
   Loader {

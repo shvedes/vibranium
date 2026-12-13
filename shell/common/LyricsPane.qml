@@ -189,7 +189,7 @@ Item {
     root._followPending = true
     Qt.callLater(() => {
       root._followPending = false
-      root._follow()
+      if (typeof root._follow === "function") root._follow()
     })
   }
 

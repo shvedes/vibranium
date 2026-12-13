@@ -82,7 +82,9 @@ NativeBackend {
       timeoutMs: Math.round(Number(settings.timeoutMs) || 0),
       musicDirectory: settings.musicDirectory ?? "",
       lyricsSource: settings.lyricsSource ?? "embedded-first",
-      artworkMode: settings.artworkMode ?? "mpd-first"
+      artworkMode: settings.artworkMode ?? "mpd-first",
+      artistBanners: settings.artistBanners === true,
+      fanartApiKey: settings.fanartApiKey ?? ""
     }, onOk, onFail)
   }
 
@@ -91,7 +93,15 @@ NativeBackend {
     root.request("disconnect", {})
   }
 
+  // Force an immediate reconnect with the current config. Unlike
+  // configure(), this bypasses the same-connection short-circuit that
+  // leaves a backing-off retry untouched.
+  function forceReconnect(onOk, onFail) {
+    if (!root.acceptingRequests) return
+    root.request("reconnect", {}, onOk, onFail)
+  }
+
   function reconnect(settings) {
-    root.configure(settings)
+    root.forceReconnect()
   }
 }

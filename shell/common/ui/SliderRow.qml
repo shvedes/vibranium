@@ -227,7 +227,7 @@ Item {
     anchors.top: parent.top
     anchors.topMargin: root.trackOnly ? 0 : (root.compact ? 16 : 26)
     height: root.trackOnly ? root.height : (root.compact ? 4 : 8)
-    radius: root.trackOnly ? RoundingPolicy.radius : (root.compact ? 2 : 4)
+    radius: RoundingPolicy.radius
     color: Ui.solid("background_2")
   }
 
