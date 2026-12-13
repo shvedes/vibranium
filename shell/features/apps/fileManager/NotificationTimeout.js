@@ -15,7 +15,11 @@ var INTERACTIVE_MS = 900
 function plainText(value) {
   let text = String(value ?? "")
   text = text.replace(/<br\s*\/?>/gi, "\n")
-  text = text.replace(/<[^>]*>/g, "")
+  let previous
+  do {
+    previous = text
+    text = text.replace(/<[^>]*>/g, "")
+  } while (text !== previous)
   text = text.replace(/&nbsp;/gi, " ")
   text = text.replace(/&amp;/gi, "&")
   text = text.replace(/&lt;/gi, "<")
