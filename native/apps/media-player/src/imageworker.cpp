@@ -96,6 +96,11 @@ void paintStroke(QPainter &painter, const Stroke &stroke, const QString &family)
     painter.setPen(pen);
     painter.setBrush(color);
 
+    // Every tool paints from the same record: brush strokes are
+    // polylines, line and arrow tools use only the endpoints,
+    // shapes use the normalised rect, and text replays per line.
+    // The arrow head follows the final leg (b - a, or b - elbowMid
+    // for arrowCorner) and is drawn filled, with no pen outline.
     const QVector<Point> &pts = stroke.points;
     auto toPoint = [](const Point &pt) { return QPointF(pt.x, pt.y); };
 
@@ -137,6 +142,8 @@ void paintStroke(QPainter &painter, const Stroke &stroke, const QString &family)
             painter.drawPath(path);
         }
     } else if (stroke.tool == QLatin1String("arrowCorner")) {
+        // arrowCorner bends through elbowMid, so hx/hy follow the
+        // second leg rather than the overall a-to-b vector.
         const Point a = pts.first();
         const Point b = pts.last();
         const Point m = elbowMid(a, b);
