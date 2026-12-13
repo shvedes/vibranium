@@ -10,7 +10,8 @@ namespace {
 qint64 utf8Length(QStringView text)
 {
     qint64 bytes = 0;
-    for (qsizetype i = 0; i < text.size(); ++i) {
+    for (qsizetype i = 0, step = 1; i < text.size(); i += step) {
+        step = 1;
         const char16_t code = text.at(i).unicode();
         if (code < 0x80) {
             bytes += 1;
@@ -19,7 +20,7 @@ qint64 utf8Length(QStringView text)
         } else if (QChar::isHighSurrogate(code) && i + 1 < text.size()
                    && QChar::isLowSurrogate(text.at(i + 1).unicode())) {
             bytes += 4;
-            ++i;
+            step = 2;
         } else {
             bytes += 3;
         }
