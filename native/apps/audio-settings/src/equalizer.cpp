@@ -69,7 +69,7 @@ QJsonArray toArray(const QVector<double> &values)
 
 bool isCount(double value)
 {
-    return std::isfinite(value) && value == std::round(value) && value >= minCount && value <= maxCount;
+    return std::isfinite(value) && std::floor(value) >= value && value >= minCount && value <= maxCount;
 }
 
 QVector<double> frequenciesFor(int count)
