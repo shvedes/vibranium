@@ -1362,6 +1362,11 @@ Reply copy(const QJsonArray &sources, const QString &destination, bool cut,
         return Reply::fail(QStringLiteral("not-directory"),
                            QStringLiteral("The destination is not a folder"));
 
+    // Sources are handled one at a time with per-source failure
+    // collection, so one unreadable or conflicting item does not
+    // abandon the rest of the transfer. A source that is its own
+    // target (or an ancestor of it) is skipped or refused before
+    // any overwrite is considered.
     QJsonArray targets;
     QJsonArray failed;
     QJsonArray skipped;
@@ -1451,6 +1456,10 @@ Reply copy(const QJsonArray &sources, const QString &destination, bool cut,
             targetFile.reset(fileForLocation(target));
         }
 
+        // A cut tries a native move first and falls back to
+        // copy-then-remove where GIO cannot move it; a copied cut
+        // whose source removal fails still reports its target
+        // alongside the error.
         QString error;
         CopyTotals transferred;
         bool moved = false;
