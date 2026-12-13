@@ -2005,7 +2005,9 @@ vb::ipc::Reply Service::_stats(const QJsonObject &request)
         return vb::ipc::Reply::fail(QStringLiteral("no-document"),
                                      QStringLiteral("Unknown document."));
     const Snapshot live = snapshotOf(*doc);
-    const auto [gen, cancel] = beginJob(id, "stats");
+    const auto job = beginJob(id, "stats");
+    const int gen = job.first;
+    const auto cancel = job.second;
     const QString slotKey = id + QLatin1String("|stats");
     return _defer(_analysis, request.value(QStringLiteral("id")),
                   [live, cancel]() -> DeferredResult {
