@@ -296,11 +296,14 @@ bool graphemeSensitive(char32_t cp)
     if (cp >= 0xE0020 && cp <= 0xE007F)
         return true;
     // Indic blocks where GB9c linker/consonant context matters.
-    if ((cp >= 0x0900 && cp <= 0x0D7F) || (cp >= 0x1000 && cp <= 0x109F)
-        || (cp >= 0x1780 && cp <= 0x17FF) || (cp >= 0x1800 && cp <= 0x18AF)
-        || (cp >= 0x1A00 && cp <= 0x1C4F) || (cp >= 0xA980 && cp <= 0xA9DF)
-        || (cp >= 0xAA60 && cp <= 0xAA7F))
-        return true;
+    static constexpr char32_t indicRanges[][2] = {
+        {0x0900, 0x0D7F}, {0x1000, 0x109F}, {0x1780, 0x17FF}, {0x1800, 0x18AF},
+        {0x1A00, 0x1C4F}, {0xA980, 0xA9DF}, {0xAA60, 0xAA7F},
+    };
+    for (const auto &range : indicRanges) {
+        if (cp >= range[0] && cp <= range[1])
+            return true;
+    }
     return false;
 }
 
