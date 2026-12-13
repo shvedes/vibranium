@@ -5,7 +5,6 @@ const fs     = require('fs');
 const path   = require('path');
 const os     = require('os');
 
-const FALLBACK    = 'Default Dark Modern';
 const STATE_DIR = process.env.VIBRANIUM_STATE
     ?? path.join(process.env.XDG_STATE_HOME ?? path.join(os.homedir(), '.local', 'state'), 'vibranium');
 const THEME_FILE = path.join(STATE_DIR, 'theme', 'vscode.json');
