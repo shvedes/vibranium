@@ -916,24 +916,22 @@ function tryTime(query, now) {
       const offset = codeText === "" ? null : parseUtcOffset(codeText)
       if (offset !== null) {
         const read = offsetReading(offset, api.setting("shell.time.format") === "12")
-        if (read !== null) {
-          const subParts = [offset.display, read.offset, read.date]
-          return [{
-            kind: "time",
-            uid: "time:" + offset.display,
-            // The zone code already leads the subtext, so the title is just
-            // the clock reading rather than repeating "UTC+3 — " above it.
-            label: read.time,
-            sub: subParts.join(" • "),
-            subParts: subParts.slice(),
-            desc: "",
-            icon: icon,
-            timeValue: read.time,
-            timeExpr: offset.display,
-            timeInvalid: false,
-            item: { copyValue: read.time }
-          }]
-        }
+        const subParts = [offset.display, read.offset, read.date]
+        return [{
+          kind: "time",
+          uid: "time:" + offset.display,
+          // The zone code already leads the subtext, so the title is just
+          // the clock reading rather than repeating "UTC+3 — " above it.
+          label: read.time,
+          sub: subParts.join(" • "),
+          subParts: subParts.slice(),
+          desc: "",
+          icon: icon,
+          timeValue: read.time,
+          timeExpr: offset.display,
+          timeInvalid: false,
+          item: { copyValue: read.time }
+        }]
       }
       if (city === null) {
         // Typed-time conversion: "7:55pm cst" (case-insensitive) plus an
