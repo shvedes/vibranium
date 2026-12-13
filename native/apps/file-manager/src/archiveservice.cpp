@@ -1872,6 +1872,12 @@ Reply ExtractionSession::extract(const QJsonObject &request, const CancelToken &
 {
 #ifdef HAVE_LIBARCHIVE
     pending.reset();
+    // Extraction stages every member under a private temp
+    // directory first; Staged::publish then installs them
+    // all-or-nothing and negotiates conflicts from that staged
+    // copy. ZIP archives with enough independent members take
+    // the parallel path and fall back to the sequential reader
+    // below for everything else.
     const QString source = localPath(request.value(QStringLiteral("path")));
     const QString destination = localPath(request.value(QStringLiteral("destination")));
     if (source.isEmpty() || destination.isEmpty())
