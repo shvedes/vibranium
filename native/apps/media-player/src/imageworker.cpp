@@ -413,7 +413,7 @@ bool composePlan(const QJsonObject &doc, QString *error)
             if (!load(op.value(QStringLiteral("file")).toString(), turns % 2 != 0,
                       &layer, error))
                 return false;
-            if (turns % 2 == 1) {
+            if (turns % 2 != 0) {
                 Image rotated;
                 if (!rotate90(layer, turns, &rotated, error))
                     return false;
