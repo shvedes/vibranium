@@ -1557,7 +1557,7 @@ function polygonPath(ctx, cx, cy, rx, ry, sides) {
 }
 
 function geoPath(ctx, s) {
-  const y = 0, w = s.w, h = s.h
+  const w = s.w, h = s.h
   const cx = w / 2, cy = h / 2
   const geo = s.geo || "rectangle"
   if (geo === "ellipse" || geo === "oval") {
