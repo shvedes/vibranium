@@ -1430,8 +1430,7 @@ vb::ipc::Reply Service::_open(const QJsonObject &request)
                       fresh.identity = outcome->identity;
                       fresh.format = outcome->format;
                       fresh.vim = VimEngine::initialState(0);
-                      _docs.insert(id, std::move(fresh));
-                      DocState *doc = findDoc(id);
+                      DocState *doc = &_docs.insert(id, std::move(fresh)).value();
                       restoreJournal(doc, outcome->md5);
                       const int restoredCursor = applyRestoredPosition(doc, outcome->md5);
                       if (outcome->bytes > 8 * 1024 * 1024)
