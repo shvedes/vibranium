@@ -1834,7 +1834,9 @@ vb::ipc::Reply Service::_replaceAll(const QJsonObject &request)
     intField(request, "cursor", &cursorBefore);
     const Snapshot snapshot = snapshotOf(*doc);
     doc->seq += 1; // reserve the mutation slot; the scan runs on the snapshot
-    const auto [gen, cancel] = beginJob(id, "replaceAll");
+    const auto job = beginJob(id, "replaceAll");
+    const int gen = job.first;
+    const auto cancel = job.second;
     const QString slotKey = id + QLatin1String("|replaceAll");
     struct Outcome {
         int count = 0;
