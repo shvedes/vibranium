@@ -44,11 +44,15 @@ int main(int argc, char **argv)
     // the XDG/VIBRANIUM_RUNTIME resolution in the service.
     QString stateDir;
     QString runtimeDir;
-    for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--state-dir") == 0 && i + 1 < argc)
-            stateDir = QString::fromUtf8(argv[++i]);
-        else if (std::strcmp(argv[i], "--runtime-dir") == 0 && i + 1 < argc)
-            runtimeDir = QString::fromUtf8(argv[++i]);
+    for (int i = 1, step = 1; i < argc; i += step) {
+        step = 1;
+        if (std::strcmp(argv[i], "--state-dir") == 0 && i + 1 < argc) {
+            stateDir = QString::fromUtf8(argv[i + 1]);
+            step = 2;
+        } else if (std::strcmp(argv[i], "--runtime-dir") == 0 && i + 1 < argc) {
+            runtimeDir = QString::fromUtf8(argv[i + 1]);
+            step = 2;
+        }
     }
 
     if (::pipe2(signalPipe, O_CLOEXEC | O_NONBLOCK) != 0)
