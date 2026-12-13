@@ -447,7 +447,7 @@ bool composePlan(const QJsonObject &doc, QString *error)
             if (!resizeTo(region, int(docRect.width()), int(docRect.height()), &resized, error))
                 return false;
             region = std::move(resized);
-            if (turns % 2 == 1) {
+            if (turns % 2 != 0) {
                 Image rotated;
                 if (!rotate90(region, turns, &rotated, error))
                     return false;
