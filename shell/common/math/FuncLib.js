@@ -411,7 +411,7 @@ function isFunctionIncomplete(query) {
     let body = stripBody(query)
     if (body === "") return false
     try {
-        let rpn = compileBody(body)
+        compileBody(body)
         // compiled but <3 finite (e.g. "x/0"): still typing-ish, keep the
         // single entry so apps stay hidden like CalcLib's incomplete.
         return true
