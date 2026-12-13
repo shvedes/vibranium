@@ -1817,7 +1817,6 @@ QtObject {
   readonly property int splitNameColumnWidth: Math.max(root._nameColumnFloor,
     root.splitTableWidth - 16 - root.splitRowIconSize - root.detailsColumnsWidth
       - root.detailColumnGaps * Ui.s)
-  readonly property int scrollMs: Math.max(70, Math.round(Ui.fastMs * 0.75))
   readonly property real leftMargin: Ui.s
   readonly property real rightMargin: Ui.s
   readonly property bool use12h: TimeFormat.use12h
@@ -2887,10 +2886,11 @@ QtObject {
   }
 
   function _stopScrollAnims(view) {
-    const yAnim = root._scrollAnim(view, true)
-    const xAnim = root._scrollAnim(view, false)
-    if (yAnim) yAnim.stop()
-    if (xAnim) xAnim.stop()
+    mainWheelBoost.cancelScroll(view)
+  }
+
+  function _stopSplitScrollAnims(view) {
+    splitWheelBoost.cancelScroll(view)
   }
 
   function _clampScroll() {
@@ -10435,160 +10435,9 @@ QtObject {
   }
 
   // ----------------------------------------------------------------- scroll
-
-  function _scrollAnim(view, vertical) {
-    if (view === gridView) return vertical ? gridScrollY : gridScrollX
-    if (view === compactList) return vertical ? compactScrollY : compactScrollX
-    return vertical ? listScrollY : listScrollX
-  }
-
-  function _stopWheelScroll() {
-    listScrollY.stop()
-    listScrollX.stop()
-    gridScrollY.stop()
-    gridScrollX.stop()
-    compactScrollY.stop()
-    compactScrollX.stop()
-  }
-
-  function _wheelScroll(wheel) {
-    const pixel = wheel.pixelDelta
-    const angle = wheel.angleDelta
-    const mode = root.mainViewMode
-    const view = mode === "icons" ? gridView
-      : mode === "list" ? compactList : listView
-    const step = mode === "icons"
-      ? Math.max(48, root.cellHeight * 0.6)
-      : mode === "list" ? Math.max(48, root.listColumnWidth * 0.5)
-      : Math.max(48, root.rowHeight * 3)
-    // (the horizontal scrollbar below reuses the same tween through
-    // _scrollListXBy so a wheel there cannot snap the row strip)
-    const fullNotch = Math.abs(angle.y) >= 120 || Math.abs(angle.x) >= 120
-    const dy = angle.y !== 0 && (pixel.y === 0 || fullNotch) ? (angle.y / 120) * step : pixel.y
-    const dx = angle.x !== 0 && (pixel.x === 0 || fullNotch) ? (angle.x / 120) * step : pixel.x
-    if (dy === 0 && dx === 0) return
-    // A conventional list never overflows vertically, so its wheel walks the
-    // columns instead of trying to scroll a view that already fits it.
-    const moveX = mode === "list" ? (dx !== 0 ? dx : dy) : dx
-    const moveY = mode === "list" ? 0 : dy
-    const minY = root._viewMinScroll(view)
-    const maxY = root._viewMaxScroll(view)
-    const maxX = Math.max(0, view.contentWidth - view.width)
-    // A wheel notch is animated for smoothness only. With the motion policy
-    // disabled it moves by exactly one step in the same frame; no tween runs.
-    const direct = ((pixel.y !== 0 || pixel.x !== 0) && !fullNotch)
-      || !MotionPolicy.enabled
-    if (direct) {
-      root._stopWheelScroll()
-      view.contentY = Math.max(minY, Math.min(maxY, view.contentY - moveY))
-      view.contentX = Math.max(0, Math.min(maxX, view.contentX - moveX))
-      return
-    }
-    const yAnim = root._scrollAnim(view, true)
-    const xAnim = root._scrollAnim(view, false)
-    const targetY = Math.max(minY, Math.min(maxY,
-      (yAnim.running ? yAnim.to : view.contentY) - moveY))
-    const targetX = Math.max(0, Math.min(maxX,
-      (xAnim.running ? xAnim.to : view.contentX) - moveX))
-    yAnim.stop()
-    xAnim.stop()
-    if (Math.abs(targetY - view.contentY) > 0.5) {
-      yAnim.from = view.contentY
-      yAnim.to = targetY
-      yAnim.restart()
-    }
-    if (Math.abs(targetX - view.contentX) > 0.5) {
-      xAnim.from = view.contentX
-      xAnim.to = targetX
-      xAnim.restart()
-    }
-  }
-
-  function _splitScrollAnim(view, vertical) {
-    if (view === splitGrid) return vertical ? splitGridScrollY : splitGridScrollX
-    if (view === splitCompactList)
-      return vertical ? splitCompactScrollY : splitCompactScrollX
-    return vertical ? splitListScrollY : splitListScrollX
-  }
-
-  function _stopSplitWheelScroll() {
-    splitListScrollY.stop()
-    splitListScrollX.stop()
-    splitGridScrollY.stop()
-    splitGridScrollX.stop()
-    splitCompactScrollY.stop()
-    splitCompactScrollX.stop()
-  }
-
-  // The split pane used to leave wheel events to Flickable's drag/fling path,
-  // which made a mouse wheel feel like a touch swipe. It now uses the same
-  // discrete notch scrolling as the main pane.
-  function _wheelScrollSplit(wheel) {
-    const pixel = wheel.pixelDelta
-    const angle = wheel.angleDelta
-    const mode = root.splitViewMode
-    const view = mode === "icons" ? splitGrid
-      : mode === "list" ? splitCompactList : splitList
-    const step = mode === "icons"
-      ? Math.max(48, root.splitCellHeight * 0.6)
-      : mode === "list" ? Math.max(48, root.splitListColumnWidth * 0.5)
-      : Math.max(48, root.splitRowHeight * 3)
-    const fullNotch = Math.abs(angle.y) >= 120 || Math.abs(angle.x) >= 120
-    const dy = angle.y !== 0 && (pixel.y === 0 || fullNotch) ? (angle.y / 120) * step : pixel.y
-    const dx = angle.x !== 0 && (pixel.x === 0 || fullNotch) ? (angle.x / 120) * step : pixel.x
-    if (dy === 0 && dx === 0) return
-    const moveX = mode === "list" ? (dx !== 0 ? dx : dy) : dx
-    const moveY = mode === "list" ? 0 : dy
-    const minY = root._viewMinScroll(view)
-    const maxY = root._viewMaxScroll(view)
-    const maxX = Math.max(0, view.contentWidth - view.width)
-    const direct = ((pixel.y !== 0 || pixel.x !== 0) && !fullNotch)
-      || !MotionPolicy.enabled
-    if (direct) {
-      root._stopSplitWheelScroll()
-      view.contentY = Math.max(minY, Math.min(maxY, view.contentY - moveY))
-      view.contentX = Math.max(0, Math.min(maxX, view.contentX - moveX))
-      return
-    }
-    const yAnim = root._splitScrollAnim(view, true)
-    const xAnim = root._splitScrollAnim(view, false)
-    const targetY = Math.max(minY, Math.min(maxY,
-      (yAnim.running ? yAnim.to : view.contentY) - moveY))
-    const targetX = Math.max(0, Math.min(maxX,
-      (xAnim.running ? xAnim.to : view.contentX) - moveX))
-    yAnim.stop()
-    xAnim.stop()
-    if (Math.abs(targetY - view.contentY) > 0.5) {
-      yAnim.from = view.contentY
-      yAnim.to = targetY
-      yAnim.restart()
-    }
-    if (Math.abs(targetX - view.contentX) > 0.5) {
-      xAnim.from = view.contentX
-      xAnim.to = targetX
-      xAnim.restart()
-    }
-  }
-
-  function _scrollListXBy(delta) {
-    const view = root.listActive ? compactList : listView
-    const maxX = Math.max(0, view.contentWidth - view.width)
-    if (maxX <= 0 || delta === 0) return
-    const xAnim = root._scrollAnim(view, false)
-    const target = Math.max(0, Math.min(maxX,
-      (xAnim.running ? xAnim.to : view.contentX) - delta))
-    if (!MotionPolicy.enabled) {
-      xAnim.stop()
-      view.contentX = target
-      return
-    }
-    xAnim.stop()
-    if (Math.abs(target - view.contentX) > 0.5) {
-      xAnim.from = view.contentX
-      xAnim.to = target
-      xAnim.restart()
-    }
-  }
+  // Wheel scrolling lives in the WheelBoost instances below
+  // (mainWheelBoost / splitWheelBoost); per-pane steps and the
+  // compact-list column walk are their bindings.
 
   // -------------------------------------------------------------- rubber band
 
@@ -11590,102 +11439,6 @@ QtObject {
     id: recentMountTimer
     interval: 900
     onTriggered: root._recentMountDevice = ""
-  }
-
-  property NumberAnimation listScrollY: NumberAnimation {
-    id: listScrollY
-    target: listView
-    property: "contentY"
-    duration: root.scrollMs
-    easing.type: Easing.OutCubic
-  }
-
-  property NumberAnimation listScrollX: NumberAnimation {
-    id: listScrollX
-    target: listView
-    property: "contentX"
-    duration: root.scrollMs
-    easing.type: Easing.OutCubic
-  }
-
-  property NumberAnimation compactScrollY: NumberAnimation {
-    id: compactScrollY
-    target: compactList
-    property: "contentY"
-    duration: root.scrollMs
-    easing.type: Easing.OutCubic
-  }
-
-  property NumberAnimation compactScrollX: NumberAnimation {
-    id: compactScrollX
-    target: compactList
-    property: "contentX"
-    duration: root.scrollMs
-    easing.type: Easing.OutCubic
-  }
-
-  property NumberAnimation gridScrollY: NumberAnimation {
-    id: gridScrollY
-    target: gridView
-    property: "contentY"
-    duration: root.scrollMs
-    easing.type: Easing.OutCubic
-  }
-
-  property NumberAnimation gridScrollX: NumberAnimation {
-    id: gridScrollX
-    target: gridView
-    property: "contentX"
-    duration: root.scrollMs
-    easing.type: Easing.OutCubic
-  }
-
-  property NumberAnimation splitListScrollY: NumberAnimation {
-    id: splitListScrollY
-    target: splitList
-    property: "contentY"
-    duration: root.scrollMs
-    easing.type: Easing.OutCubic
-  }
-
-  property NumberAnimation splitListScrollX: NumberAnimation {
-    id: splitListScrollX
-    target: splitList
-    property: "contentX"
-    duration: root.scrollMs
-    easing.type: Easing.OutCubic
-  }
-
-  property NumberAnimation splitCompactScrollY: NumberAnimation {
-    id: splitCompactScrollY
-    target: splitCompactList
-    property: "contentY"
-    duration: root.scrollMs
-    easing.type: Easing.OutCubic
-  }
-
-  property NumberAnimation splitCompactScrollX: NumberAnimation {
-    id: splitCompactScrollX
-    target: splitCompactList
-    property: "contentX"
-    duration: root.scrollMs
-    easing.type: Easing.OutCubic
-  }
-
-  property NumberAnimation splitGridScrollY: NumberAnimation {
-    id: splitGridScrollY
-    target: splitGrid
-    property: "contentY"
-    duration: root.scrollMs
-    easing.type: Easing.OutCubic
-  }
-
-  property NumberAnimation splitGridScrollX: NumberAnimation {
-    id: splitGridScrollX
-    target: splitGrid
-    property: "contentX"
-    duration: root.scrollMs
-    easing.type: Easing.OutCubic
   }
 
   // ------------------------------------------------------------------- window
@@ -14594,11 +14347,14 @@ QtObject {
               root._rubberEnd()
             }
             onWheel: (wheel) => {
-              if ((wheel.modifiers & Qt.ControlModifier) !== 0)
+              if ((wheel.modifiers & Qt.ControlModifier) !== 0) {
                 root._zoomWheel(wheel, "main")
-              else
-                root._wheelScroll(wheel)
-              wheel.accepted = true
+                wheel.accepted = true
+              } else {
+                // MouseArea wheel auto-accepts by default; de-accept
+                // explicitly so plain wheel reaches mainWheelBoost.
+                wheel.accepted = false
+              }
             }
             onDoubleClicked: (mouse) => {
               if (mouse.button !== Qt.LeftButton) return
@@ -14772,6 +14528,25 @@ QtObject {
             delegate: GridCell {}
           }
 
+          // Declared after the views but below the z:2 rubber-band in
+          // the wheel chain: Ctrl-wheel is zoom (handled and accepted
+          // by the rubber-band first), plain wheel falls through it
+          // unaccepted to this shared detent handler, and accepted
+          // here it never reaches the views' own wheel handling.
+          WheelBoost {
+            id: mainWheelBoost
+
+            scrollTarget: root.mainViewMode === "icons" ? gridView
+              : root.mainViewMode === "list" ? compactList : listView
+            step: root.mainViewMode === "icons"
+              ? Math.max(48, root.cellHeight * 0.6)
+              : root.mainViewMode === "list"
+                ? Math.max(48, root.listColumnWidth * 0.5)
+                : Math.max(48, root.rowHeight * 3)
+            verticalToHorizontal: root.mainViewMode === "list"
+            ignoreModifiers: Qt.ControlModifier
+          }
+
           Item {
             anchors.right: parent.right
             anchors.rightMargin: 1
@@ -14869,7 +14644,7 @@ QtObject {
                   ? wheel.angleDelta.x : wheel.angleDelta.y
                 const delta = rawPixel !== 0 ? rawPixel : (rawAngle / 120) * 64
                 if (delta === 0) return
-                root._scrollListXBy(delta)
+                mainWheelBoost.scrollXBy(delta)
                 wheel.accepted = true
               }
               onPressed: (mouse) => {
@@ -15227,6 +15002,20 @@ QtObject {
                 delegate: GridCell { splitPane: true }
               }
 
+              WheelBoost {
+                id: splitWheelBoost
+
+                scrollTarget: root.splitViewMode === "icons" ? splitGrid
+                  : root.splitViewMode === "list" ? splitCompactList : splitList
+                step: root.splitViewMode === "icons"
+                  ? Math.max(48, root.splitCellHeight * 0.6)
+                  : root.splitViewMode === "list"
+                    ? Math.max(48, root.splitListColumnWidth * 0.5)
+                    : Math.max(48, root.splitRowHeight * 3)
+                verticalToHorizontal: root.splitViewMode === "list"
+                ignoreModifiers: Qt.ControlModifier
+              }
+
               MouseArea {
                 id: splitRubberBand
                 objectName: "fileManagerSplitRubberBand"
@@ -15318,11 +15107,12 @@ QtObject {
                   root._splitRubberEnd()
                 }
                 onWheel: (wheel) => {
-                  if ((wheel.modifiers & Qt.ControlModifier) !== 0)
+                  if ((wheel.modifiers & Qt.ControlModifier) !== 0) {
                     root._zoomWheel(wheel, "split")
-                  else
-                    root._wheelScrollSplit(wheel)
-                  wheel.accepted = true
+                    wheel.accepted = true
+                  } else {
+                    wheel.accepted = false
+                  }
                 }
                 onDoubleClicked: (mouse) => {
                   if (mouse.button !== Qt.LeftButton) return
