@@ -603,9 +603,7 @@ function deviceLinks(links, devices, current) {
     changed = true
   }
   if (changed) return out
-  let heldKeys = 0
-  for (const key in held) heldKeys++
-  return heldKeys === keys ? held : out
+  return Object.keys(held).length === keys ? held : out
 }
 
 // stream node id -> device node id, from the projected device link map. A
