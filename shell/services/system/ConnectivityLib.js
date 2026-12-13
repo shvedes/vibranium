@@ -634,6 +634,7 @@ if (typeof module !== "undefined") {
     anyLinkUp: anyLinkUp,
     wifiUp: wifiUp,
     wifiSsid: wifiSsid,
+    isSettingUp: isSettingUp,
     connectStep: connectStep,
     portalStep: portalStep,
     meteredStep: meteredStep,
