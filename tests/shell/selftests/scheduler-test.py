@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(REPO, "tests/shell"))
 from runner import catalog as catalog_mod
 from runner import isolation as isolation_mod
 from runner.artifacts import rmtree_force
-from runner.scheduler import Scheduler, budgets, compiler_jobs
+from runner.scheduler import Scheduler, budgets, compiler_jobs, flatten
 from runner.supervisor import verify_group_leader, verify_pid_identity
 
 
@@ -230,6 +230,28 @@ class MiniRunCase(unittest.TestCase):
         self.assertEqual(argv[argv.index("--make-target") + 1],
                          "@BUILD@/tests/te-unit")
         self.assertEqual(argv[argv.index("--produces") + 1], "tests/te-unit")
+
+    def test_derived_filenames_are_upload_safe(self):
+        # Artifact task ids carry a colon ("artifact:<name>"); derived
+        # log/job filenames must not, or upload-artifact rejects the
+        # whole results artifact on the hosted runner.
+        self.assertEqual(flatten("artifact:file-manager"),
+                         "artifact_file-manager")
+        self.assertEqual(flatten("qml/calendar-graph"), "qml__calendar-graph")
+        root = self._repo()
+        target = self._target("x/one", "ok.sh", artifacts=["a"])
+        cat = self._catalog(root, [target])
+        cat.artifacts = {"a": catalog_mod.Artifact(
+            name="a", component="native/apps/text-editor",
+            produces=["tests/te-unit"],
+            make_targets=["@BUILD@/tests/te-unit"])}
+        sched = Scheduler(cat, ["x/one"], profile="headless",
+                          results_dir=os.path.join(root, "results"),
+                          jobs_opt=1)
+        task = sched.tasks["artifact:a"]
+        sched._prepare_artifact_job(task)
+        for path in (task.log_path, task.job_file, task.result_file):
+            self.assertNotIn(":", os.path.basename(path))
 
     def test_failed_artifact_blocks_dependent_exactly_once(self):
         root = self._repo()

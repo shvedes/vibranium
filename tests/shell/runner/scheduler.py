@@ -118,7 +118,11 @@ def budgets(cpus, jobs_opt):
 
 
 def flatten(tid):
-    return tid.replace("/", "__")
+    # Derived filenames (per-target logs, artifact job files) must be
+    # valid on every filesystem and acceptable to artifact uploaders:
+    # artifact task ids carry a colon ("artifact:<name>") that
+    # upload-artifact rejects outright, failing the whole upload.
+    return tid.replace("/", "__").replace(":", "_")
 
 
 class Task:
