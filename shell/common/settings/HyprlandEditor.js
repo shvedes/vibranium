@@ -692,7 +692,7 @@ function hyprGetFile(file, path, opts) {
 
 function hyprEditFile(file, path, value, opts) {
   let content = ""
-  let filePath = file
+  let filePath
   try {
     const fs = require("fs")
     filePath = expand_path(file)
