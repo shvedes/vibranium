@@ -1161,4 +1161,4 @@ function isPotentialConstant(query) {
       }
     }
   }
-})()
+})();
