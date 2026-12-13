@@ -1934,6 +1934,10 @@ Reply adminStatResult(AdminSession &session, const QString &path,
 
 Reply adminCapabilitiesResult(AdminSession &session, const QString &path,
                               const CancelToken &cancel) {
+  // Capabilities are probed, not inferred from the path: mount
+  // first, then read the entry and its filesystem readonly flag,
+  // and ask the parent for rename/remove. A read-only mount
+  // denies creation even if the entry reports itself writable.
   QString error;
   if (!ensureAdminMounted(session, &error, cancel))
     return Reply::fail(QStringLiteral("mount-failed"), error);
