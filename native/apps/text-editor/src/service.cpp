@@ -624,7 +624,7 @@ bool Service::qintField(const QJsonObject &request, const char *key, qint64 *out
         return false;
     const double number = value.toDouble();
     if (!std::isfinite(number) || number < 0 || number > 9007199254740991.0
-        || std::floor(number) != number)
+        || std::floor(number) < number)
         return false;
     *out = qint64(number);
     return true;
