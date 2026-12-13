@@ -631,6 +631,7 @@ if (typeof module !== "undefined") {
     hasInternet: hasInternet,
     isMetered: isMetered,
     linkLostEdge: linkLostEdge,
+    anyLinkUp: anyLinkUp,
     connectStep: connectStep,
     portalStep: portalStep,
     meteredStep: meteredStep,
