@@ -1915,6 +1915,11 @@ std::optional<VimResult> VimEngine::pendingKey(const QString &key)
 {
     const QString pending = _state.pending;
     _state.pending.clear();
+    // Completes the two-key sequences normalKey deferred: find
+    // (f/F/t/T), replace (r), the Z prefix, a register, the g
+    // prefix, text objects, and operator-g/G. Escape cancels the
+    // find and replace forms; an inapplicable second key returns
+    // nullopt, which press() reports as a no-op.
     if (pending == QLatin1String("find")) {
         if (key == QLatin1String("Escape")) {
             clearCount();
