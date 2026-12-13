@@ -766,10 +766,8 @@ vb::ipc::Reply Service::handle(const QJsonObject &request)
     }
     if (cmd == QLatin1String("loopbackSet")) {
         const bool enabled = request.value(QStringLiteral("enabled")).toBool(false);
-        _graph.loopbackSet(enabled, [this, enabled, graphDone](bool ok, const QString &code, const QString &message, const QJsonObject &result) {
-            if (ok && !enabled) {
-                // desired state only; nothing persisted here
-            }
+        _graph.loopbackSet(enabled, [this, graphDone](bool ok, const QString &code, const QString &message, const QJsonObject &result) {
+            // Desired state only; nothing persisted here.
             graphDone(ok, code, message, result);
         });
         return vb::ipc::Reply{};
