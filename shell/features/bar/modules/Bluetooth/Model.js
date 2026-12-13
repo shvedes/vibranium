@@ -143,6 +143,7 @@ if (typeof module !== "undefined") {
     deviceLabel: deviceLabel,
     isKnown: isKnown,
     deviceRow: deviceRow,
+    deviceRowsEqual: deviceRowsEqual,
     deviceIconName: deviceIconName,
     sortDeviceRows: sortDeviceRows,
     sectionTitleFor: sectionTitleFor,
