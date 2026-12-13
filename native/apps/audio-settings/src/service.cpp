@@ -953,14 +953,14 @@ vb::ipc::Reply Service::handle(const QJsonObject &request)
                                                            _outputLabel, _activePreset, _favorites)}});
     }
     if (cmd == QLatin1String("eqPresetDelete")) {
-        const QString id = equalizer::presetId(request.value(QStringLiteral("name")).toString());
-        if (id.isEmpty())
+        const QString presetId = equalizer::presetId(request.value(QStringLiteral("name")).toString());
+        if (presetId.isEmpty())
             return failReply(QStringLiteral("invalid-argument"), QStringLiteral("preset is not in the list"));
-        const QString path = configDirPath() + QLatin1Char('/') + equalizer::presetFileName(id);
+        const QString path = configDirPath() + QLatin1Char('/') + equalizer::presetFileName(presetId);
         if (!QFile::remove(path) && QFile::exists(path))
             return failReply(QStringLiteral("failed"), QStringLiteral("could not remove preset"));
-        _favorites.removeAll(id);
-        if (_activePreset == id)
+        _favorites.removeAll(presetId);
+        if (_activePreset == presetId)
             _activePreset.clear();
         persistNow();
         publishEqState();
