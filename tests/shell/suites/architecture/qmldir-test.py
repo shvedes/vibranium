@@ -73,8 +73,8 @@ from harness_py import Harness  # noqa: E402
 from source_analysis import Snapshot  # noqa: E402
 
 # The two numbers shell/README.md:139 publishes.
-DOC_QMLDIRS = 57
-DOC_FEATURES_QMLDIRS = 54
+DOC_QMLDIRS = 58
+DOC_FEATURES_QMLDIRS = 55
 
 # shell/README.md:147 - the wrapper names an unaliased QtQuick.Controls
 # import would shadow.

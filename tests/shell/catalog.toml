@@ -2670,6 +2670,20 @@ estimate_s = 6
 profiles = ["headless", "all"]
 
 [[target]]
+id = "qml/mpd-lyrics-external"
+file = "tests/shell/suites/qml/mpd-lyrics-external-test.sh"
+description = "LyricsPane under externally managed acquisition (MPD Player)"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
 id = "qml/lyrics-seek-swap"
 file = "tests/shell/suites/qml/lyrics-seek-swap-test.sh"
 description = "one seek commit path and swap opacity restoration"
@@ -3537,6 +3551,20 @@ deadline_s = 600
 estimate_s = 45
 weight = 2
 profiles = ["headless", "all", "clean-build"]
+
+[[target]]
+id = "static/mpd-player-contract"
+file = "tests/shell/suites/static/mpd-player-contract-test.sh"
+description = "MPD Player registration, native component declaration and no-spawn invariant"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
 
 [[target]]
 id = "static/mpris-display-text"

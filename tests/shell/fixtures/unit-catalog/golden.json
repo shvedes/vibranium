@@ -316,6 +316,17 @@
         },
         {
           "helpOnly": false,
+          "id": "app.call.mpdPlayer.status",
+          "route": "gateway",
+          "summary": "Show the MPD Player's status",
+          "words": [
+            "call",
+            "mpdPlayer",
+            "status"
+          ]
+        },
+        {
+          "helpOnly": false,
           "id": "app.call.paint.new",
           "route": "gateway",
           "summary": "Open Paint with a blank canvas",

@@ -1,0 +1,7 @@
+module qs.features.apps.mpdPlayer
+
+singleton MpdPlayerApp 1.0 MpdPlayerApp.qml
+MpdPlayerController 1.0 MpdPlayerController.qml
+MpdPlayerWindow 1.0 MpdPlayerWindow.qml
+MpdPlayerSettings 1.0 MpdPlayerSettings.qml
+MpdPlayerBackend 1.0 MpdPlayerBackend.qml

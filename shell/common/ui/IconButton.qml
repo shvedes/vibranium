@@ -120,6 +120,10 @@ Item {
   // button's mouse edge untouched. The default stays true, matching
   // Button, so click-focus behaviour is unchanged for existing consumers.
   property bool takesFocus: true
+  // Whether a focused slot wears the accent ring (Button.focusRing parity).
+  // Transport rows opt out: a bordered accent pill among flat neighbours
+  // reads as a different kind of control after the first click.
+  property bool focusRing: true
 
   readonly property bool iconMode: root.name !== ""
   // One progress value drives both rasters. Animating the two opacities
@@ -223,8 +227,8 @@ Item {
         ? Ui.tint(root.borderKey,
             root.hovered || (root.live && root.selected) ? 0.55 : 0.3)
         : root.flat
-          ? (root._focused ? Ui.tint("accent", 0.15) : "transparent")
-          : root.bright || root.pressed || root._focused
+          ? (root._focused && root.focusRing ? Ui.tint("accent", 0.15) : "transparent")
+          : root.bright || root.pressed || (root._focused && root.focusRing)
             || (root.live && root.selected) ? Theme.color("accent")
           : root.hovered ? Ui.tint("foreground_1", 0.7)
           : Ui.tint("foreground_1", 0.4)

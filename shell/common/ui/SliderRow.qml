@@ -44,6 +44,13 @@ Item {
   // `jumpOnPress` for the pointer: in commit mode a press never emits and
   // never previews, exactly as `_seeking` only arms past the threshold.
   property bool commitOnRelease: false
+  // Transport lanes (seek, volume) opt out: the focus ring reads as a bug
+  // on a scrub lane. Default true keeps every other consumer's ring.
+  property bool showFocusRing: true
+  // Wheel increment, separate from `step` (the keyboard/drag grid): -1
+  // (the default) wheels by `step`, as every lane always has. A volume
+  // lane wheels by 5 while its drags stay on the 1 grid.
+  property real wheelStep: -1
   // Unity mark position as a fraction of the range: consumers with a cap
   // past unity pass the fraction at which unity sits (1 / maximum for a
   // 0..maximum volume lane). -1 (the default) and any value outside 0..1
@@ -274,7 +281,7 @@ Item {
     height: track.height
     radius: track.radius
     color: "transparent"
-    border.width: root.activeFocus ? 1 : 0
+    border.width: root.showFocusRing && root.activeFocus ? 1 : 0
     border.color: Ui.tint("accent", 0.9)
   }
 
@@ -398,7 +405,8 @@ Item {
     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
     onWheel: function(event) {
       if (event.angleDelta.y === 0) return
-      root._stepBy(event.angleDelta.y > 0 ? root.step : -root.step)
+      const s = root.wheelStep >= 0 ? root.wheelStep : root.step
+      root._stepBy(event.angleDelta.y > 0 ? s : -s)
     }
   }
 

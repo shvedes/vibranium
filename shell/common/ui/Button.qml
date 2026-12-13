@@ -39,6 +39,9 @@ Item {
   property string label: ""
   // Optional theme icon name rendered before the label.
   property string icon: ""
+  // Spins the icon while a one-shot action runs (a database update):
+  // opt-in, default off, so every existing consumer is unchanged.
+  property bool iconSpinning: false
   // Fill/hover/press hue for the "primary" variant. Defaults to the
   // theme accent; consumers opt into a semantic color (green confirm,
   // blue refresh) without leaving the shared primitive.
@@ -234,6 +237,17 @@ Item {
             size: 14
             colorKey: root.danger ? "red"
               : root.variant === "primary" ? "background_0" : "foreground_0"
+          }
+
+          NumberAnimation {
+            target: btnIcon
+            property: "rotation"
+            from: 0
+            to: 360
+            duration: 1000
+            loops: Animation.Infinite
+            running: root.iconSpinning && MotionPolicy.enabled
+            onRunningChanged: if (!running) btnIcon.rotation = 0
           }
         }
 

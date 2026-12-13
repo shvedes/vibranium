@@ -149,7 +149,7 @@ var IPC_OPTION_KEYS = [
 // literal UnitIpc help descriptions of the installed handlers; summaries that
 // were inaccurate in those blocks are corrected here.
 
-var appIds = ["audioSettings", "mediaPlayer", "canvas", "paint", "textEditor", "fileManager"]
+var appIds = ["audioSettings", "mediaPlayer", "canvas", "paint", "textEditor", "fileManager", "mpdPlayer"]
 
 var targets = [
   target("shell", "Shell", "Inspect the shell and run diagnostics", [
@@ -798,6 +798,13 @@ var targets = [
         output: { kind: "record", summary: "" },
         notes: [],
         examples: ["vb-shell app call fileManager status"]
+      }),
+    gateway("app.call.mpdPlayer.status", ["call", "mpdPlayer", "status"],
+      "Show the MPD Player's status", {
+        parentHidden: true,
+        output: { kind: "record", summary: "" },
+        notes: [],
+        examples: ["vb-shell app call mpdPlayer status"]
       })
   ], {
     call: {

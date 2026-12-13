@@ -8,6 +8,7 @@ import qs.common
 import qs.features.apps.canvas
 import qs.features.apps.paint
 import qs.features.apps.fileManager
+import qs.features.apps.mpdPlayer
 import qs.features.apps.textEditor
 import "../../common/text/IpcCatalog.js" as Catalog
 import "../../common/text/IpcProtocol.js" as Protocol
@@ -39,6 +40,7 @@ Singleton {
     case "paint": void PaintApp.facadeReady; break
     case "textEditor": void TextEditorApp.facadeReady; break
     case "fileManager": void FileManagerApp.facadeReady; break
+    case "mpdPlayer": void MpdPlayerApp.facadeReady; break
     }
   }
 
@@ -98,6 +100,13 @@ Singleton {
       // Every invocation launches another window (or tab, under the
       // facade preference); toggle must never close-all for this app.
       toggleLaunches: true
+    },
+    {
+      id: "mpdPlayer",
+      title: "MPD Player",
+      description: "Music Player Daemon client with library, queue, playlists and lyrics",
+      helpSummary: "MPD Player: Spotify-shaped native client for Music Player Daemon",
+      verbs: ["status"]
     }
   ]
 
@@ -192,6 +201,10 @@ Singleton {
       },
       status: { usage: "status", description: "File Manager status",
         arguments: [], examples: ["vb-shell app call fileManager status"] }
+    },
+    mpdPlayer: {
+      status: { usage: "status", description: "MPD Player status",
+        arguments: [], examples: ["vb-shell app call mpdPlayer status"] }
     }
   })
 
@@ -227,6 +240,10 @@ Singleton {
       notes: ["The file manager keeps its last folder and view in shell state; the native backend is installed by vb-update"],
       examples: ["vb-shell app call fileManager openPath /home/user/Documents",
         "vb-shell app call fileManager openPath", "vb-shell app call fileManager status"]
+    },
+    mpdPlayer: {
+      notes: ["Connection settings live on the in-app Settings page; playback itself stays in the MPD daemon"],
+      examples: ["vb-shell app call mpdPlayer status", "vb-shell app open mpdPlayer"]
     }
   })
 
@@ -261,6 +278,7 @@ Singleton {
       "app.call.fileManager.newWindow": function (a) { return root._newFileManagerWindow(a.PATH) },
       "app.call.fileManager.showItems": function (a) { return root._showFileManagerItems(a.PATH) },
       "app.call.fileManager.status": function () { return root._appStatus("fileManager") },
+      "app.call.mpdPlayer.status": function () { return root._appStatus("mpdPlayer") },
       "app.status": function () { return root._status() },
       "app.ping": function () { return root._pong() }
     }, root._describeApp)
