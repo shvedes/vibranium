@@ -254,12 +254,13 @@ void analyzeEndings(const QString &text, Service::FileFormat *format)
         return;
     // Mixed: record every separator in order (the slow path, taken only
     // for genuinely mixed files).
-    for (int i = start; i < text.size(); ++i) {
+    for (int i = start, step = 1; i < text.size(); i += step) {
+        step = 1;
         const QChar ch = text.at(i);
         if (ch == QLatin1Char('\r') && i + 1 < text.size()
             && text.at(i + 1) == QLatin1Char('\n')) {
             format->endings.append(QStringLiteral("\r\n"));
-            ++i;
+            step = 2;
         } else if (ch == QLatin1Char('\r')) {
             format->endings.append(QStringLiteral("\r"));
         } else if (ch == QLatin1Char('\n')) {
