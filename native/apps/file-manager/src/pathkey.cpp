@@ -220,7 +220,8 @@ bool decodeTrashPath(const QByteArray &encoded, QByteArray *raw)
             return glyph - 'a' + 10;
         return -1;
     };
-    for (int index = 0; index < encoded.size(); ++index) {
+    for (int index = 0, step = 1; index < encoded.size(); index += step) {
+        step = 1;
         if (encoded.at(index) != '%') {
             out += encoded.at(index);
             continue;
@@ -232,7 +233,7 @@ bool decodeTrashPath(const QByteArray &encoded, QByteArray *raw)
         if (high < 0 || low < 0)
             return false;
         out += char((high << 4) | low);
-        index += 2;
+        step = 3;
     }
     if (out.isEmpty() || out.contains('\0'))
         return false;
