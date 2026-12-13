@@ -2608,6 +2608,11 @@ Reply FsBackend::_restoreTrash(const QJsonObject &request, const CancelToken &ca
     bool countsExact = true;
     const qint64 total = paths.size();
     bool cancelled = false;
+    // Each entry is restored independently: a bad record or a
+    // failed move lands in `failed` and never stops the remaining
+    // entries. The trash info record is unlinked only after its
+    // data file has actually moved (or been copied across
+    // devices and the source removed).
     OperationProgress progress(_emitter, request, QStringLiteral("restore"));
     progress.publish({}, 0, total, 0, 0, 0, total);
     for (int index = 0; index < paths.size(); ++index) {
