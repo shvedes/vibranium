@@ -1572,6 +1572,12 @@ VimResult VimEngine::executeCommand()
     _state.commandCursor = 0;
     _state.mode = VimState::Mode::Normal;
 
+    // The command line is consumed exactly once, here: search
+    // prefixes run a search and remember it as lastSearch, a
+    // bare number is a goto-line, and substitute heads delegate
+    // to substitute(). File actions (w/q/wq) are returned as
+    // VimAction values for the service layer to perform, never
+    // against the document directly.
     if (prefix == QLatin1String("/") || prefix == QLatin1String("?")) {
         if (command.isEmpty())
             return finish(false);
