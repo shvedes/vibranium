@@ -71,6 +71,7 @@ ScrimWindow 1.0 ui/ScrimWindow.qml
 ScrollBar 1.0 ui/ScrollBar.qml
 Slider 1.0 ui/Slider.qml
 SliderRow 1.0 ui/SliderRow.qml
+WheelBoost 1.0 ui/WheelBoost.qml
 BodyText 1.0 ui/BodyText.qml
 Button 1.0 ui/Button.qml
 CapsEcho 1.0 ui/CapsEcho.qml
