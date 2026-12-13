@@ -410,7 +410,7 @@ bool composePlan(const QJsonObject &doc, QString *error)
             Image layer;
             // A quarter-turn transpose of the layer needs random access
             // on the (small, bbox-sized) layer file.
-            if (!load(op.value(QStringLiteral("file")).toString(), turns % 2 == 1,
+            if (!load(op.value(QStringLiteral("file")).toString(), turns % 2 != 0,
                       &layer, error))
                 return false;
             if (turns % 2 == 1) {
