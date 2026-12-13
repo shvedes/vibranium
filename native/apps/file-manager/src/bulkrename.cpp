@@ -1191,6 +1191,13 @@ Reply BulkRenameService::execute(const QJsonObject &request, const CancelToken &
 
 Reply BulkRenameService::undo(const QJsonObject &request, const CancelToken &cancel)
 {
+    // The journal is only trusted while the folder is still the
+    // same inode it was recorded against and every renamed entry
+    // still sits at its new name with its recorded inode; any
+    // drift aborts as stale-undo before anything moves. The swap
+    // is two-phase (aside to temp names, then to the old names)
+    // with rollback, so a mid-undo failure restores entries
+    // instead of leaving a renamed subset behind.
     const QString token = request.value(QStringLiteral("token")).toString();
     int index = -1;
     for (int i = 0; i < _journals.size(); ++i) {
