@@ -2047,7 +2047,9 @@ vb::ipc::Reply Service::_findAll(const QJsonObject &request)
                                      QStringLiteral("Invalid match limit."));
     const int revision = request.value(QStringLiteral("revision")).toInt(0);
     const Snapshot live = snapshotOf(*doc);
-    const auto [gen, cancel] = beginJob(id, "findAll");
+    const auto job = beginJob(id, "findAll");
+    const int gen = job.first;
+    const auto cancel = job.second;
     const QString slotKey = id + QLatin1String("|findAll");
     return _defer(_analysis, request.value(QStringLiteral("id")),
                   [live, query, matchCase, limit, revision, cancel]() -> DeferredResult {
