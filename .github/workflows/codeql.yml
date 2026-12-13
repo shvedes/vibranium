@@ -1,8 +1,11 @@
 # CodeQL advanced setup.
 #
-# Mirrors the settings the repository's CodeQL *default setup* used
-# (same languages, build modes and default query suite), plus one extra
-# step for JavaScript: the QML script libraries under shell/ begin with
+# Every language runs the `security-and-quality` query suite, which contains
+# all of `security-extended` plus maintainability and reliability checks.
+# C/C++ is analyzed from a real compile of the native components instead of
+# build-mode none, so CodeQL sees the exact flags, macros and headers.
+#
+# JavaScript also needs one extra step: the QML script libraries under shell/ begin with
 # Qt-only directives (`.pragma library`, `.import "x.js" as Y`) that are not
 # valid JavaScript. CodeQL's parser rejects those files outright ("Unexpected
 # token"), so about 139 files were never analyzed. The step below turns those
@@ -43,7 +46,7 @@ jobs:
           - language: actions
             build-mode: none
           - language: c-cpp
-            build-mode: none
+            build-mode: manual
           - language: go
             build-mode: autobuild
           - language: javascript-typescript
@@ -74,6 +77,36 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
+          # Superset of security-extended: every security query plus code
+          # quality (correctness, maintainability) queries.
+          queries: security-and-quality
+
+      # C/C++: compile every native component so CodeQL traces the real
+      # build. The packages are the Ubuntu equivalents of each Makefile's
+      # PKG_DEPS and PKG_DEPS_OPTIONAL, so optional code paths (thumbnails,
+      # archives, printing, PipeWire) are compiled and analyzed too. The
+      # sources need Qt >= 6.8 and recent PipeWire headers, which
+      # ubuntu-latest (26.04) provides.
+      - name: Install native build dependencies
+        if: matrix.language == 'c-cpp'
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            build-essential pkgconf qt6-base-dev \
+            libpipewire-0.3-dev libspa-0.2-dev \
+            libavformat-dev libavcodec-dev libswscale-dev libavutil-dev \
+            libvips-dev libmediainfo-dev libarchive-dev liblzma-dev libzip-dev \
+            libcups2-dev libglib2.0-dev
+
+      - name: Build native components
+        if: matrix.language == 'c-cpp'
+        run: |
+          set -euo pipefail
+          for dir in native/apps/*/; do
+            echo "::group::make ${dir}"
+            make -C "$dir" -j"$(nproc)" BUILD_DIR="$RUNNER_TEMP/native/$(basename "$dir")"
+            echo "::endgroup::"
+          done
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
