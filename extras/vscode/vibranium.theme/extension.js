@@ -12,7 +12,6 @@ const THEME_FILE = path.join(STATE_DIR, 'theme', 'vscode.json');
 let debounce;
 
 async function reloadTheme() {
-    const cfg = vscode.workspace.getConfiguration('workbench');
     await vscode.commands.executeCommand(
         'workbench.action.reloadWindow'
     );
