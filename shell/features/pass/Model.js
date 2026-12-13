@@ -639,6 +639,7 @@ if (typeof module !== "undefined" && module.exports) {
     parseFindOutput: parseFindOutput,
     isValidName: isValidName,
     storeDir: storeDir,
+    storeDirPath: storeDirPath,
     firstLine: firstLine,
     childrenOf: childrenOf,
     countUnder: countUnder,
