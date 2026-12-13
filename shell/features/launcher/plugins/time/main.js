@@ -1038,7 +1038,6 @@ function tryTime(query, now) {
         const offset = parseUtcOffset(city)
         if (offset !== null) {
           const read = offsetReading(offset, api.setting("shell.time.format") === "12")
-          if (read === null) return { error: "not-found" }
           return {
             city: offset.display, timezone: offset.display,
             time: read.time, date: read.date, code: read.offset
