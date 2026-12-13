@@ -137,7 +137,6 @@ function create(clock) {
         var id = out.causes[c]
         if (id <= 0 || id > seq) { violation('forwardCause', id); return null }
         // Any id in [1..seq] was allocated; classification may later be lost.
-        if (id > seq) { violation('forwardCause', id); return null }
       }
     }
     return out
