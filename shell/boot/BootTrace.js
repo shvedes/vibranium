@@ -325,7 +325,7 @@ function create(clock) {
     var cur = endpointEvent
     var seen = Object.create(null)
     var partial = []
-    while (cur && cur.causes && cur.causes.length) {
+    while (cur.causes && cur.causes.length) {
       var best = null
       var candidates = []
       for (var i = 0; i < cur.causes.length; i++) {
