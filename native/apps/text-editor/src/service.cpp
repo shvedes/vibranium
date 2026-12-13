@@ -309,13 +309,14 @@ ReadOutcome readWholeFile(const QString &path)
             units.append(char16_t(le ? (a | (b << 8)) : ((a << 8) | b)));
         }
         format.valid = (bytes.size() - 2) % 2 == 0;
-        for (qsizetype i = 0; format.valid && i < units.size(); ++i) {
+        for (qsizetype i = 0, step = 1; format.valid && i < units.size(); i += step) {
+            step = 1;
             const char16_t u = units.at(i);
             if (QChar::isHighSurrogate(u)) {
                 if (i + 1 >= units.size() || !QChar::isLowSurrogate(units.at(i + 1)))
                     format.valid = false;
                 else
-                    ++i;
+                    step = 2;
             } else if (QChar::isLowSurrogate(u)) {
                 format.valid = false;
             }
