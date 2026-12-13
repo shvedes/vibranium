@@ -344,7 +344,7 @@ function create(clock) {
       chain.unshift({ eventId: best.eventId, kind: best.kind, tMs: best.tMs, participant: best.participant })
       cur = best
     }
-    if (!cur || cur.kind !== 'boot.begin') partial.push({ reason: 'root' })
+    if (cur.kind !== 'boot.begin') partial.push({ reason: 'root' })
     return { status: partial.length ? 'partial' : 'complete', chain: chain, parallel: parallel, unobserved: partial }
   }
 
