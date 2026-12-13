@@ -21,11 +21,11 @@ function plainText(value) {
     text = text.replace(/<[^>]*>/g, "")
   } while (text !== previous)
   text = text.replace(/&nbsp;/gi, " ")
-  text = text.replace(/&amp;/gi, "&")
   text = text.replace(/&lt;/gi, "<")
   text = text.replace(/&gt;/gi, ">")
   text = text.replace(/&quot;/gi, "\"")
   text = text.replace(/&#39;/gi, "'")
+  text = text.replace(/&amp;/gi, "&")
   return text.replace(/[ \t]+/g, " ").trim()
 }
 
