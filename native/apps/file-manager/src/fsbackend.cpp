@@ -1945,7 +1945,7 @@ Reply FsBackend::_newFile(const QJsonObject &request)
     if (exists(path))
         return Reply::fail(QStringLiteral("exists"),
                            QStringLiteral("A file or folder with that name already exists"));
-    const int fd = ::open(path.constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+    const int fd = ::open(path.constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
     if (fd < 0)
         return Reply::fail(QStringLiteral("failed"), QStringLiteral("Could not create the file"));
     ::close(fd);
