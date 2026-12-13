@@ -16,7 +16,6 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
-#include <QDateTime>
 #include <QDir>
 #include <QImageWriter>
 #include <QJsonArray>
@@ -25,9 +24,9 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPen>
+#include <QTemporaryFile>
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -518,6 +517,21 @@ bool composePlan(const QJsonObject &doc, QString *error)
                 doc.value(QStringLiteral("quality")).toInt(92), error);
 }
 
+// Owner-private runtime dir (the same resolution as the control
+// socket): staging files created there by QTemporaryFile are O_EXCL
+// with a random name and 0600, never a predictable /tmp name.
+QString runtimeDir()
+{
+    QString runtime = qEnvironmentVariable("VIBRANIUM_RUNTIME");
+    if (runtime.isEmpty()) {
+        const QString base = qEnvironmentVariable("XDG_RUNTIME_DIR");
+        runtime = base.isEmpty() ? QDir::tempPath()
+                                 : base + QStringLiteral("/vibranium");
+    }
+    QDir().mkpath(runtime);
+    return runtime;
+}
+
 QByteArray readFileBytes(const QString &path)
 {
     QFile file(path);
@@ -573,17 +587,18 @@ int runImageWorker(int argc, char **argv)
             if (kind == QLatin1String("thumb") || kind == QLatin1String("preview")
                 || kind == QLatin1String("tile")) {
                 const QString path = request.value(QStringLiteral("path")).toString();
-                // Unique per worker process and per job: concurrent
-                // imagery lanes (preview/thumb/two tile workers) must
-                // never share a temp path — a millisecond timestamp
-                // alone collided across workers, deleting each
-                // other's half-written output.
-                static std::atomic<int> tmpCounter{0};
-                const QString tmp = QDir::tempPath() + QStringLiteral("/vb-img-")
-                    + QString::number(::getpid()) + QLatin1Char('-')
-                    + QString::number(QDateTime::currentMSecsSinceEpoch())
-                    + QLatin1Char('-') + QString::number(tmpCounter++)
-                    + QStringLiteral(".tmp");
+                // QTemporaryFile: an O_EXCL-created, randomly named file
+                // in the runtime dir per job, so concurrent imagery
+                // lanes (preview/thumb/two tile workers) never share a
+                // temp path. Its destructor removes the file.
+                QTemporaryFile tmp(QDir(runtimeDir()).filePath(
+                    QStringLiteral("vb-img-XXXXXX.tmp")));
+                if (!tmp.open()) {
+                    error = QStringLiteral("temp-unavailable:%1")
+                                .arg(tmp.errorString());
+                    return QByteArrayLiteral("ERR:") + error.toUtf8();
+                }
+                const QString tmpPath = tmp.fileName();
                 bool ok = false;
                 // The lane's single probe rides along in every request;
                 // the worker must not re-probe per job (on huge
@@ -596,12 +611,12 @@ int runImageWorker(int argc, char **argv)
                 known.height = request.value(QStringLiteral("height")).toInt();
                 if (kind == QLatin1String("thumb")) {
                     ok = vb::image::thumbnail(path, request.value(QStringLiteral("edge")).toInt(256),
-                                              tmp, 90, &error, &known);
+                                              tmpPath, 90, &error, &known);
                 } else if (kind == QLatin1String("preview")) {
                     ok = vb::image::preview(path, known,
                                             request.value(QStringLiteral("boxW")).toInt(1280),
                                             request.value(QStringLiteral("boxH")).toInt(1280),
-                                            tmp, &error);
+                                            tmpPath, &error);
                 } else {
                     vb::image::TileRequest tile;
                     tile.scale = request.value(QStringLiteral("scale")).toDouble(1.0);
@@ -622,15 +637,11 @@ int runImageWorker(int argc, char **argv)
                             full.displayHi = known.displayHi;
                         }
                     }
-                    ok = vb::image::tilePng(path, full, tile, tmp, &error);
+                    ok = vb::image::tilePng(path, full, tile, tmpPath, &error);
                 }
-                if (!ok) {
-                    QFile::remove(tmp);
+                if (!ok)
                     return QByteArrayLiteral("ERR:") + error.toUtf8();
-                }
-                const QByteArray bytes = readFileBytes(tmp);
-                QFile::remove(tmp);
-                return bytes;
+                return readFileBytes(tmpPath);
             }
             return QByteArrayLiteral("ERR:unknown-kind");
         },

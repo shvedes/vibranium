@@ -6,13 +6,13 @@
 #include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDBusInterface>
-#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QStandardPaths>
+#include <QTemporaryFile>
 #include <QVariantMap>
 
 #include <cerrno>
@@ -45,6 +45,21 @@ QString cacheRoot()
 QString imageryRoot(const QString &name)
 {
     return mediaCacheRoot() + QLatin1Char('/') + name;
+}
+
+// Owner-private runtime dir (the same resolution as the control
+// socket): staging files created there by QTemporaryFile are O_EXCL
+// with a random name and 0600, never a predictable /tmp name.
+QString runtimeDir()
+{
+    QString runtime = qEnvironmentVariable("VIBRANIUM_RUNTIME");
+    if (runtime.isEmpty()) {
+        const QString base = qEnvironmentVariable("XDG_RUNTIME_DIR");
+        runtime = base.isEmpty() ? QDir::tempPath()
+                                 : base + QStringLiteral("/vibranium");
+    }
+    QDir().mkpath(runtime);
+    return runtime;
 }
 
 template <typename LaneT>
@@ -341,11 +356,21 @@ void Dispatcher::handle(QJsonObject request)
                 QStringLiteral("The export document is too large to stage.")));
             return;
         }
-        const QString path = QDir::tempPath()
-            + QStringLiteral("/vb-media-export-")
-            + QString::number(QDateTime::currentMSecsSinceEpoch())
-            + QStringLiteral("-") + jobKey + QStringLiteral(".json");
-        QFile::remove(path);
+        QTemporaryFile staged(QDir(runtimeDir()).filePath(
+            QStringLiteral("vb-media-export-XXXXXX.json")));
+        if (!staged.open()) {
+            answer(vb::ipc::Reply::fail(
+                QStringLiteral("failed"),
+                QStringLiteral("Could not stage the export document.")));
+            return;
+        }
+        // The assembly outlives this object; its path-based cleanup
+        // (abort/commit/cancel/shutdown) owns removal from here on.
+        staged.setAutoRemove(false);
+        const QString path = staged.fileName();
+        staged.close();
+        if (auto existing = _assemblies.take(jobKey); !existing.path.isEmpty())
+            QFile::remove(existing.path);
         _assemblies.insert(jobKey, {path, total, 0, 0});
         answer(vb::ipc::Reply::ok());
         return;

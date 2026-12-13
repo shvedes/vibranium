@@ -63,9 +63,11 @@ Worker supervision is the shared `native/lib/worker` mechanism
 via its resolved real path, not literal `/proc/self/exe`, so the comm
 name reads `vb-media-player`), `PR_SET_PDEATHSIG`, `RLIMIT_AS`, low
 priority, one deadline covering start+write+read, kill-and-reap on
-expiry/cancel, unavailable-codec backoff, idle stop. Worker temp files
-are pid+counter-unique — millisecond-resolution names collided across
-concurrent workers and emptied each other's output. The File Manager
+expiry/cancel, unavailable-codec backoff, idle stop. Worker and
+export-assembly temp files are QTemporaryFile-created (O_EXCL, random
+name, 0600) in the runtime dir (`$VIBRANIUM_RUNTIME`, else
+`$XDG_RUNTIME_DIR/vibranium`), so concurrent workers never collide on a
+shared staging path. The File Manager
 thumbnail workers use the same library. Application protocols stay
 local: length-prefixed (big-endian u32) request lines /
 JPEG-or-status replies. Worker replies may reach 64 MiB (a 4096 px
