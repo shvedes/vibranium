@@ -1,0 +1,81 @@
+# CodeQL advanced setup.
+#
+# Mirrors the settings the repository's CodeQL *default setup* used
+# (same languages, build modes and default query suite), plus one extra
+# step for JavaScript: the QML script libraries under shell/ begin with
+# Qt-only directives (`.pragma library`, `.import "x.js" as Y`) that are not
+# valid JavaScript. CodeQL's parser rejects those files outright ("Unexpected
+# token"), so about 139 files were never analyzed. The step below turns those
+# directive lines into comments on the CI runner only, keeping line numbers,
+# so every file is extracted and alerts point at the right lines.
+#
+# Default setup must be switched off (Settings > Code security > CodeQL
+# analysis) for this workflow's results to be accepted.
+name: CodeQL
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  schedule:
+    - cron: "27 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      security-events: write
+      packages: read
+      actions: read
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+          - language: c-cpp
+            build-mode: none
+          - language: go
+            build-mode: autobuild
+          - language: javascript-typescript
+            build-mode: none
+          - language: python
+            build-mode: none
+          - language: rust
+            build-mode: none
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      # QML JavaScript libraries are not plain ECMAScript. Comment out their
+      # `.pragma` / `.import` directive lines so CodeQL can parse them.
+      # Only the runner's checkout is changed; nothing is committed.
+      - name: Make QML script libraries parseable
+        if: matrix.language == 'javascript-typescript'
+        run: |
+          mapfile -t files < <(grep -rlE --include='*.js' '^[[:space:]]*\.(pragma|import)\b' . || true)
+          echo "Rewriting ${#files[@]} QML script libraries"
+          if [ "${#files[@]}" -gt 0 ]; then
+            sed -i -E 's#^([[:space:]]*)\.(pragma|import)\b#\1// .\2#' "${files[@]}"
+          fi
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"
