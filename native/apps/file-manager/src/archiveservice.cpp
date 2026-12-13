@@ -1428,8 +1428,8 @@ Reply ExtractionSession::Staged::publish(bool overwrite, bool keepBoth, const QS
             continue;
         }
         bool rolledBack = error != ESTALE;
-        while (i > 0) {
-            const auto &old = changes[--i];
+        for (qsizetype rollback = i; rollback > 0; --rollback) {
+            const auto &old = changes[rollback - 1];
             const unsigned flags = old.replace ? RENAME_EXCHANGE : RENAME_NOREPLACE;
             if (::renameat2(destinationFd.get(), old.target.constData(),
                             stageFd.get(), old.member.constData(), flags) < 0)
