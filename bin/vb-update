@@ -120,23 +120,28 @@ _lock_all() {
 # Native commands write progress and errors for a direct terminal. Reprinting
 # each line through vb::print gives the update transcript one prefix and one
 # color contract, and keeps the text available for the up-to-date comparison.
+# Lines stream as vb-native emits them: prepare compiles every component in
+# sequence, so holding output until exit leaves the terminal silent for the
+# whole build while each finished component could already be reported. tee
+# retains a copy so NATIVE_OUTPUT is available after the run.
 _native_run() {
-	local line color=$Y status=0
+	local line status=0 tmp="$VIBRANIUM_STATE/.native-output.$$"
 
 	NATIVE_OUTPUT=""
-	NATIVE_OUTPUT=$("$VIBRANIUM/bin/vb-native" "$@" 2>&1) || status=$?
-	((status == 0)) || color=$R
 
-	while IFS= read -r line; do
+	"$VIBRANIUM/bin/vb-native" "$@" 2>&1 | tee "$tmp" | while IFS= read -r line || [[ -n "$line" ]]; do
 		[[ -n "$line" ]] || continue
 		# vb-native already prefixes its own lines. Re-prefixing would produce
 		# `[*] [*] Built ...`; only diagnostics without a marker get the wrapper.
 		if [[ "$line" == *"[*]"* ]]; then
 			printf '%s\n' "$line"
 		else
-			vb::print "$color" "$line"
+			vb::print "$Y" "$line"
 		fi
-	done <<< "$NATIVE_OUTPUT"
+	done || status=${PIPESTATUS[0]}
+
+	NATIVE_OUTPUT=$(<"$tmp")
+	rm -f "$tmp"
 
 	return "$status"
 }
