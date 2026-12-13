@@ -463,6 +463,8 @@ Item {
     function onApplicationsChanged() {
       // A rescan is queued behind any walk already in flight, so the new
       // entry set gets a fresh TryExec verdict without aborting the run.
+      // An entry can change even when the number of entries is unchanged.
+      root._indexFp = ""
       root._scanTryExec()
       root._rebuildAppIndex()
       root.recompute()
@@ -1074,12 +1076,19 @@ Item {
   //     entries use vb-launch-tui / vb-launch-webapp) run as-is.
   //   - Everything else goes through vb-launch-cmd -- <command>.
   function _launchApp(row) {
+    const entry = row.app
+    const args = LauncherLib.execArgs(entry)
+    if (args.length === 0) {
+      Log.warn("launcher: missing launch command for " + row.uid)
+      return
+    }
+    const command = LauncherLib.launchArgv(args, row.runInTerminal)
     // frequency sort: bump usage before closing so next open shows it on top
-    if (row.app && row.app.id) root._incrementUsage(row.app.id)
+    if (entry && entry.id) root._incrementUsage(entry.id)
     // Close first: the launcher must stop consuming keys before the app
     // surfaces, or a follow-up Enter re-fires on the same row.
     AppLauncher.close()
-    AppLauncher.execDetached(LauncherLib.launchArgv(LauncherLib.execArgs(row.app), row.runInTerminal))
+    AppLauncher.execDetached(command)
   }
 
   function _runWeb(row) {

@@ -74,6 +74,7 @@ These shortcuts open menus and Vibranium-specific functionality.
 | ++ctrl+alt+w++ | Next wallpaper |
 | ++ctrl+alt+c++ | Color picker |
 | ++ctrl+alt+r++ | Start/stop screen recording |
+| ++ctrl+alt+shift+r++ | Restart Vibranium shell |
 | ++ctrl+alt+p++ | Password manager |
 | ++ctrl+alt+l++ | Lock session |
 | ++ctrl+alt+delete++ | Power menu |
