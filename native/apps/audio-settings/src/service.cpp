@@ -933,21 +933,21 @@ vb::ipc::Reply Service::handle(const QJsonObject &request)
         return vb::ipc::Reply::ok(QJsonObject{{QStringLiteral("entry"), presetEntry(presetId, {}, true, {})}});
     }
     if (cmd == QLatin1String("eqPresetLoad")) {
-        const QString id = equalizer::presetId(request.value(QStringLiteral("name")).toString());
-        if (id.isEmpty())
+        const QString presetId = equalizer::presetId(request.value(QStringLiteral("name")).toString());
+        if (presetId.isEmpty())
             return failReply(QStringLiteral("invalid-argument"), QStringLiteral("preset is not in the list"));
-        const QString path = configDirPath() + QLatin1Char('/') + equalizer::presetFileName(id);
+        const QString path = configDirPath() + QLatin1Char('/') + equalizer::presetFileName(presetId);
         const equalizer::PresetCurve curve = equalizer::parsePresetText(readFile(path));
         if (!curve.ok)
             return failReply(QStringLiteral("invalid-preset"), QStringLiteral("preset is invalid: %1").arg(curve.reason));
         _ladder = curve.ladder;
         _limiter = curve.limiter;
         _preamp = curve.preamp;
-        _activePreset = id;
+        _activePreset = presetId;
         schedulePersist();
         applyEqParams();
         publishEqState();
-        return vb::ipc::Reply::ok(QJsonObject{{QStringLiteral("entry"), presetEntry(id, {}, true, {})},
+        return vb::ipc::Reply::ok(QJsonObject{{QStringLiteral("entry"), presetEntry(presetId, {}, true, {})},
                                               {QStringLiteral("desired"),
                                                desiredJson(this, _ladder, _limiter, _preamp, _enabled, _output,
                                                            _outputLabel, _activePreset, _favorites)}});
