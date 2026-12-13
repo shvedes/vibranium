@@ -71,6 +71,14 @@ Item {
   readonly property bool unavailable: root.status === "none"
   readonly property bool ready: root.status === "ready"
   property string _requestedKey: ""
+  // Externally managed acquisition (MPD Player): when true, this pane never
+  // issues its own provider request. The owner drives acquisition and
+  // reports "pending" | "ready" | "none" | "error" via externalState;
+  // results arrive through the shared NowPlaying lyrics cache (seeded by
+  // the owner) and the player metadata's embedded text. Default false:
+  // existing consumers keep the pane-owned LRCLIB fetch.
+  property bool externalLyrics: false
+  property string externalState: "idle"
   property var _request: null
   readonly property bool animOn: MotionPolicy.enabled
   // Whether a freshly applied sheet on a different track slides and fades in.
@@ -196,9 +204,39 @@ Item {
   // keep the cue in the middle without waiting for the next position tick.
   onHeightChanged: root._queueFollow()
 
+  onExternalStateChanged: {
+    if (root.externalLyrics) root._load()
+  }
+
   function _load() {
     if (root._exitingSheet) return
     const key = root.trackKey
+    if (root.externalLyrics && key !== "") {
+      root._abort()
+      if (root.externalState === "ready") {
+        const cached = NP.lyricsCacheGet(key)
+        root._apply(key, cached !== null ? cached.result : null)
+      } else if (root.externalState === "none") {
+        root._apply(key, null)
+      } else if (root.externalState === "error") {
+        const embedded = NP.parsePlainLyrics(root._embeddedText())
+        if (embedded.length > 0) {
+          root._apply(key, { synced: false, lines: embedded.map(x => ({ t: 0, x })) })
+        } else {
+          root.lines = []
+          root.synced = false
+          root.activeIndex = -1
+          root.status = "error"
+        }
+      } else {
+        root._requestedKey = key
+        root.lines = []
+        root.synced = false
+        root.activeIndex = -1
+        root.status = "loading"
+      }
+      return
+    }
     if (key === "") {
       root._abort()
       root._requestedKey = ""

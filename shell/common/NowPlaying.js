@@ -602,13 +602,17 @@ function parseLrc(text) {
   // they are stripped from the words rather than rendered as text.
   const wordStamp = /<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/g
   const offsetTag = /^\s*\[offset:\s*([+-]?\d+)\]\s*$/i
+  const rows = text.split(/\r?\n/)
+  // Global offset semantics: an [offset:] tag shifts every stamp in the
+  // file regardless of where it appears (last tag wins when repeated).
+  // Mirrors the MPD backend's parser.
   let offset = 0
-  for (const row of text.split(/\r?\n/)) {
+  for (const row of rows) {
     const tag = offsetTag.exec(row)
-    if (tag !== null) {
-      offset = Number(tag[1]) / 1000
-      continue
-    }
+    if (tag !== null) offset = Number(tag[1]) / 1000
+  }
+  for (const row of rows) {
+    if (offsetTag.test(row)) continue
     const times = []
     stamp.lastIndex = 0
     let match
