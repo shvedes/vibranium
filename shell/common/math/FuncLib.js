@@ -394,7 +394,6 @@ function isBareVariable(body) {
             }
             if (outer && depth === 0) {
                 s = s.substring(1, s.length - 1)
-                changed = true
                 continue
             }
         }
