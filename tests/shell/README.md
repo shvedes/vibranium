@@ -39,7 +39,7 @@ to the user's resident shell.
 Current state (final validation of the performance round, plus the
 CI `runner/summary` self-test): **256
 executed headless targets, 51,705 harness assertions passed plus
-25,037 internal wrapped checks (76,733 total verifications), 0
+25,038 internal wrapped checks (76,734 total verifications), 0
 failed** — **~65 s warm at `--jobs 16`** (591–601 descendant CPU-s,
 repeated) and **174 s at `--jobs 4`** (404 CPU-s) on this 16-core
 host; under real CPU constraint (`taskset`) **152 s on 4 CPUs** and
