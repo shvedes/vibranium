@@ -238,10 +238,13 @@ Reply ThumbnailService::thumbnail(const QJsonObject &request, const CancelToken 
     // undecodable name must still be refused, and a lossy display string must
     // not decide it.
     const QByteArray lowerName = remote ? QByteArray() : nameRawPath(rawPath).toLower();
-    if (cancel.cancelled() || (!image && !audio && family != QLatin1String("video"))
-        || (!remote && (rawPath.isEmpty() || !rawPath.startsWith('/') || rawPath.contains('\0')))
-        || (image && (lowerName.endsWith(".svg") || lowerName.endsWith(".svgz")))
-        || zoom < -3 || zoom > 6 || edge < ThumbnailWire::minEdge || edge > ThumbnailWire::maxEdge)
+    const bool unsupportedFamily = !image && !audio && family != QLatin1String("video");
+    const bool invalidLocalPath = !remote
+        && (rawPath.isEmpty() || !rawPath.startsWith('/') || rawPath.contains('\0'));
+    const bool svgImage = image && (lowerName.endsWith(".svg") || lowerName.endsWith(".svgz"));
+    const bool invalidRange = zoom < -3 || zoom > 6
+        || edge < ThumbnailWire::minEdge || edge > ThumbnailWire::maxEdge;
+    if (cancel.cancelled() || unsupportedFamily || invalidLocalPath || svgImage || invalidRange)
         return imageReply();
 
     // A local thumbnail is bounded by its own budget, checked before the cache
