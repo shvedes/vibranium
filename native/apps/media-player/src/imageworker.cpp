@@ -378,7 +378,7 @@ bool composePlan(const QJsonObject &doc, QString *error)
     bool havePlate = false;
     double plateK = 1.0;
     if (!platePath.isEmpty()) {
-        if (!load(platePath, turns % 2 == 1, &plate, error)) {
+        if (!load(platePath, turns % 2 != 0, &plate, error)) {
             *error = QStringLiteral("plate-unavailable:%1").arg(*error);
             return false;
         }
