@@ -186,12 +186,13 @@ QString expandTemplate(const QString &pattern, const QString &name, const QStrin
 {
     QString out;
     out.reserve(pattern.size() + name.size() + 16);
-    for (qsizetype i = 0; i < pattern.size(); ++i) {
+    for (qsizetype i = 0, step = 1; i < pattern.size(); i += step) {
+        step = 1;
         const QChar ch = pattern.at(i);
         if (ch == QLatin1Char('{')) {
             if (i + 1 < pattern.size() && pattern.at(i + 1) == QLatin1Char('{')) {
                 out += QLatin1Char('{');
-                ++i;
+                step = 2;
                 continue;
             }
             const qsizetype close = pattern.indexOf(QLatin1Char('}'), i + 1);
@@ -200,7 +201,7 @@ QString expandTemplate(const QString &pattern, const QString &name, const QStrin
                 return {};
             }
             const QString token = pattern.mid(i + 1, close - i - 1);
-            i = close;
+            step = close - i + 1;
             if (token == QLatin1String("name")) {
                 out += name;
             } else if (token == QLatin1String("ext")) {
@@ -231,7 +232,7 @@ QString expandTemplate(const QString &pattern, const QString &name, const QStrin
         if (ch == QLatin1Char('}') && i + 1 < pattern.size()
             && pattern.at(i + 1) == QLatin1Char('}')) {
             out += QLatin1Char('}');
-            ++i;
+            step = 2;
             continue;
         }
         out += ch;
