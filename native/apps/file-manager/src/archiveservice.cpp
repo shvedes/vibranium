@@ -1700,6 +1700,11 @@ Reply compress(const QJsonObject &request, const CancelToken &cancel, const Prog
 #ifdef HAVE_LIBARCHIVE
     Operation op(cancel, progress);
     op.publish({}, 0, 0, Phase::Preparing);
+    // The archive is built in a temp file inside the destination
+    // folder and published only once complete (installMember), so
+    // a cancelled or failed compression never leaves a partial
+    // archive at the chosen name. Overwrite is version-checked
+    // against the stat captured before the potentially long write.
     const QString formatId = request.value(QStringLiteral("format")).toString();
     const auto &capabilities = capabilityTable();
     size_t index = 0;
