@@ -377,6 +377,9 @@ SaveOutcome writeSnapshotFile(const QString &path, const QVector<QString> &block
     const bool be = format.encoding == QLatin1String("utf-16be");
     qint64 total = 0;
     QString pending;
+    // UTF-8 encoding carries a trailing high surrogate into the
+    // next chunk (`pending`) instead of splitting a pair across
+    // a chunk boundary into replacement characters.
     const auto encode = [&](const QString &text, QByteArray *out) {
         if (utf16) {
             out->reserve(text.size() * 2);
@@ -421,6 +424,9 @@ SaveOutcome writeSnapshotFile(const QString &path, const QVector<QString> &block
             return outcome;
         }
     }
+    // Endings replay per line index from the format recorded at
+    // open, falling back to the dominant spelling for lines the
+    // recording never reached.
     QString line;
     int lineIndex = 0;
     const auto flushLine = [&](const QString &ending) {
