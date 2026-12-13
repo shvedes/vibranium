@@ -966,7 +966,6 @@ function layerPlan(nodes, groups) {
     }
   }
   collectNodes()
-  const total = keys.length
   // Edges from and to each node, de-duplicated. A group repeated by a republish
   // is one edge: a node that feeds a node twice over two links is one node in
   // the graph, and letting the duplicate in would push the target a layer right
