@@ -1172,6 +1172,13 @@ std::optional<Reply> parallelZip(int sourceFd, int stageFd, const QByteArray &pa
     const zip_int64_t count = zip_get_num_entries(archive.get(), 0);
     if (count < 2 || count > 100000)
         return std::nullopt;
+    // Returns nullopt for anything the sequential libarchive path
+    // must handle itself: unsupported compression or encryption, a
+    // member without the stat fields needed to plan, or too little
+    // independent work for extra readers to pay for opening their
+    // own central directories. Folder entries are extracted first
+    // on the main thread, so workers only create regular files
+    // under directories that already exist in staging.
     QList<ZipMember> members;
     QList<ZipMember> folders;
     QSet<QString> topNames;
@@ -1283,6 +1290,9 @@ std::optional<Reply> parallelZip(int sourceFd, int stageFd, const QByteArray &pa
             }
         }
     };
+    // Workers claim members from the shared atomic index; the
+    // first failure recorded under progressMutex wins and stops
+    // the remaining workers.
     {
         std::vector<std::jthread> pool;
         for (int i = 1; i < workers; ++i) {
