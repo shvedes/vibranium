@@ -1373,6 +1373,11 @@ Reply ExtractionSession::Staged::publish(bool overwrite, bool keepBoth, const QS
         || !sameObject(anchored, currentDestination))
         return failure("archive-destination", QStringLiteral("The destination folder changed. Choose it again."));
 
+    // Publication is all-or-nothing from the caller's point of
+    // view: the destination is revalidated against the anchored
+    // fd, and a failure midway rolls installed members back to
+    // staging (exchange for overwritten files, norplace for new
+    // ones) instead of leaving a half-extracted tree behind.
     struct Change {
         QByteArray member;
         QByteArray target;
@@ -1434,6 +1439,8 @@ Reply ExtractionSession::Staged::publish(bool overwrite, bool keepBoth, const QS
     if (cancel.cancelled())
         return stopped();
 
+    // Install in sorted name order; rollback below unwinds in the
+    // exact reverse order, so each exchange pairs with its member.
     QJsonArray targets;
     for (qsizetype i = 0; i < changes.size(); ++i) {
         const auto &change = changes[i];
