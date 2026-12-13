@@ -1941,7 +1941,9 @@ vb::ipc::Reply Service::_analyse(const QJsonObject &request)
     const QString format = request.value(QStringLiteral("format")).toString();
     const Snapshot live = snapshotOf(*doc);
     const QVector<QString> savedBlocks = doc->savedBlocks;
-    const auto [gen, cancel] = beginJob(id, "analyse");
+    const auto job = beginJob(id, "analyse");
+    const int gen = job.first;
+    const auto cancel = job.second;
     const QString slotKey = id + QLatin1String("|analyse");
     return _defer(_analysis, request.value(QStringLiteral("id")),
                   [live, savedBlocks, revision, wantStats, wantCount, wantDiff, format, cancel]() -> DeferredResult {
