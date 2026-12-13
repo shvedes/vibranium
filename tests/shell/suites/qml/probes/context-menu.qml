@@ -75,7 +75,10 @@ Item {
     ]
   }
 
-  Component.onCompleted: menu.openAt(-20, 500)
+  Component.onCompleted: {
+    probe.kv("probe.error", "")
+    menu.openAt(-20, 500)
+  }
 
   Timer {
     interval: 80

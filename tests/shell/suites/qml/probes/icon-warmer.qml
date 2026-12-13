@@ -12,10 +12,12 @@ Item {
   property int step: 0
   property var warmer: null
   property bool warmed: false
+  property int readyWaits: 0
 
   function kv(key, value) { console.log("##KV## " + key + "=" + String(value)) }
 
   Component.onCompleted: {
+    kv("probe.error", "")
     root.warmer = Qt.createQmlObject(
       'import QtQuick; import qs.common; IconWarmer { side: 20 }', root)
   }
@@ -28,7 +30,19 @@ Item {
       root.step++
       if (root.step === 1) {
         // The scan must have published _raw before url() can serve anything.
-        if (!Icons.ready) return
+        // Wait for that observable readiness (bounded), instead of
+        // sampling it on the first tick only: under load the scan
+        // routinely takes longer than one 50ms turn, and the old
+        // step==1 gate then skipped warm() entirely.
+        if (!Icons.ready) {
+          root.step = 0
+          if (++root.readyWaits > 600) {
+            root.kv("warmers.ready", false)
+            console.log("##DONE##")
+            stop()
+          }
+          return
+        }
         root.warmer.warm([
           { name: "clock", colorKey: "foreground_0", accentKey: "" },
           { name: "clock", colorKey: "foreground_0", accentKey: "" },

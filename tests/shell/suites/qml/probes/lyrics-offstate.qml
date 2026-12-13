@@ -13,6 +13,7 @@ Item {
   function kv(key, value) { console.log("##KV## " + key + "=" + String(value).replace(/\n/g, "\\n")) }
 
   Component.onCompleted: {
+    kv("probe.error", "")
     try {
       kv("lyrics.exists", typeof Lyrics)
       kv("control.hasShowLyrics", typeof BarControl.showLyrics)

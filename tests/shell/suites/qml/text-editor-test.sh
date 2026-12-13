@@ -46,8 +46,22 @@ trap_add cleanup
 t_section "the native document service builds"
 TE_BACKEND="$VIBRANIUM_DIR/native/apps/text-editor"
 TE_BUILD="$WORK/backend"
-export VIBRANIUM_TEXT_EDITOR_BACKEND="$TE_BUILD/bin/vb-text-editor"
-if make -C "$TE_BACKEND" -s -j"$(nproc)" BUILD_DIR="$TE_BUILD" >"$WORK/backend-build.log" 2>&1; then
+if [[ -n ${VB_TEST_ARTIFACT_TEXT_EDITOR:-} ]]; then
+  # Runner-prepared artifact: this suite's contract is the window over
+  # the service, not a fresh compilation. The artifact result stream
+  # (built vs cache hit) is recorded by the runner, not claimed here.
+  export VIBRANIUM_TEXT_EDITOR_BACKEND="$VB_TEST_ARTIFACT_TEXT_EDITOR/bin/vb-text-editor"
+  t_file "the prepared document service binary" "$VIBRANIUM_TEXT_EDITOR_BACKEND"
+  t_ok "the document service is prepared" "runner artifact $VB_TEST_ARTIFACT_TEXT_EDITOR"
+elif [[ -n ${VB_TEST_RUN_ID:-} ]]; then
+  # Under the runner the declared artifact is the only resolution: the
+  # scheduler BLOCKs this target when it fails, so reaching here with
+  # VB_TEST_ARTIFACT_TEXT_EDITOR unset means the artifact env was not
+  # delivered. Fail closed instead of compiling a side binary.
+  # VB_TEST_RUN_ID is runner-only; direct runs keep the make fallback.
+  t_block "vb-text-editor: declared artifact VB_TEST_ARTIFACT_TEXT_EDITOR unset under runner"
+elif make -C "$TE_BACKEND" -s -j2 BUILD_DIR="$TE_BUILD" >"$WORK/backend-build.log" 2>&1; then
+  export VIBRANIUM_TEXT_EDITOR_BACKEND="$TE_BUILD/bin/vb-text-editor"
   t_ok "the document service compiles" "make BUILD_DIR=$TE_BUILD"
 else
   t_no "the document service compiles" "$(cat "$WORK/backend-build.log")"

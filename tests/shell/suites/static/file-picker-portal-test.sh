@@ -17,8 +17,18 @@ if [[ ! -x /usr/lib/xdg-desktop-portal ]]; then
   t_summary
   exit 0
 fi
-if [[ ! -x "$VIBRANIUM_DIR/native/apps/file-picker/build/bin/vb-file-picker-portal" ]]; then
-  t_block "vb-file-picker-portal not built; run make -C native/apps/file-picker"
+# Runner resolves this backend only via the declared file-picker-portal
+# artifact (fail-closed below if unset); VB_TEST_RUN_ID is set only by
+# the runner. Direct runs keep the legacy dev-build fallback.
+if [[ -z ${VB_TEST_RUN_ID:-} ]]; then
+  PORTAL_BIN="${VB_FILE_PICKER_PORTAL_BIN:-$VIBRANIUM_DIR/native/apps/file-picker/build/bin/vb-file-picker-portal}"
+elif [[ -z ${VB_FILE_PICKER_PORTAL_BIN:-} ]]; then
+  t_block "vb-file-picker-portal: declared artifact env VB_FILE_PICKER_PORTAL_BIN unset under runner"
+else
+  PORTAL_BIN="$VB_FILE_PICKER_PORTAL_BIN"
+fi
+if [[ ! -x "$PORTAL_BIN" ]]; then
+  t_block "vb-file-picker-portal not prepared (runner artifact or dev build missing)"
   t_summary
   exit 0
 fi
@@ -47,7 +57,7 @@ ln -s missing-target "$VB_PICKER_FIXTURE/broken-link"
 
 cp "$VIBRANIUM_DIR/native/apps/file-picker/share/vibranium.portal" \
   "$XDG_DATA_HOME/xdg-desktop-portal/portals/vibranium.portal"
-sed "s|@EXECUTABLE@|$VIBRANIUM_DIR/native/apps/file-picker/build/bin/vb-file-picker-portal|" \
+sed "s|@EXECUTABLE@|$PORTAL_BIN|" \
   "$VIBRANIUM_DIR/native/apps/file-picker/share/org.freedesktop.impl.portal.desktop.vibranium.service" \
   > "$XDG_DATA_HOME/dbus-1/services/org.freedesktop.impl.portal.desktop.vibranium.service"
 cat > "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf" <<'EOF'
@@ -87,7 +97,7 @@ fi
 
 # Impl-level lifecycle: delayed shell handshake, queued cancellation,
 # URI encoding incl. non-UTF-8 via pathKey, backend termination.
-export VB_PICKER_PORTAL_BIN="$VIBRANIUM_DIR/native/apps/file-picker/build/bin/vb-file-picker-portal"
+export VB_PICKER_PORTAL_BIN="$PORTAL_BIN"
 rm -f "$VB_FILE_PICKER_PORTAL_SOCKET"
 OUT2="$ROOT/out2.txt"
 VB_PICKER_IDLE_MS="${VB_PICKER_IDLE_MS:-700}" dbus-run-session -- bash -c \
@@ -117,6 +127,7 @@ else
   t_eq "a competing hello received nothing" "True" "$(kv2 rivalGotNothing)"
   t_eq "the competing hello did not complete the request" "True" "$(kv2 ownerKeptRequest)"
   t_eq "the owner shell completes normally" "True" "$(kv2 ownerCompletesNormally)"
+  t_note "portal backend poll details: keptAlive=$(kv2 idleKeptAliveWhilePresentedDetail) resident=$(kv2 idleResidentWhileShellConnectedDetail)"
   t_eq "the idle-test request presented" "True" "$(kv2 idlePresented)"
   t_eq "a presented request survives the idle boundary" "True" "$(kv2 idleKeptAliveWhilePresented)"
   t_eq "the idle timer did not complete it early" "True" "$(kv2 idleDidNotCompleteEarly)"
@@ -128,6 +139,7 @@ else
   t_eq "malformed input never reaches the shell" "True" "$(kv2 malformedNeverPresented)"
   t_eq "a broken symlink selection succeeds" "True" "$(kv2 brokenLinkAccepted)"
   t_eq "the kill-test request presented first" "True" "$(kv2 killPresented)"
+  t_note "portal kill detail: $(kv2 killSurfacedDetail)"
   t_eq "backend death surfaces as a call error" "True" "$(kv2 killSurfacedError)"
   t_eq "backend death does not hang the caller" "True" "$(kv2 killDidNotHang)"
 fi

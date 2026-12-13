@@ -67,6 +67,7 @@ Item {
   Component { id: fmComp; FileManagerWindow {} }
 
   Component.onCompleted: {
+    probe.report("error", "")
     MotionPolicy.debugForceOn = false
     FileManagerApp.setPref("view", "details")
     probe.fm = fmComp.createObject(probe, {})

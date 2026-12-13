@@ -22,6 +22,7 @@ Item {
   property var acceptedPaths: null
   property bool dismissedSeen: false
   property bool victimDeleted: false
+  property bool victimDeleteOk: false
   property int rapidCycles: 0
   property int parityStep: 0
   property int cancelStep: 0
@@ -279,8 +280,8 @@ Item {
             win._selectIndex(at, 0, true)
             const victim = probe.fixture + "/victim.txt"
             win._backend.request("delete", { paths: [victim] },
-              function() { probe.victimDeleted = true },
-              function() { probe.victimDeleted = true })
+              function() { probe.victimDeleted = true; probe.victimDeleteOk = true },
+              function() { probe.victimDeleted = true; probe.victimDeleteOk = false })
             return
           }
           win._acceptSelection()
@@ -288,12 +289,23 @@ Item {
           return
         }
         case 17:
-          // Either outcome is observable: a settled accept means the stat
-          // raced ahead of the delete; a still-open dialog with the
-          // "selection changed" notice is the validated rejection.
+          // Two distinct behaviours, recorded under distinct keys so
+          // neither can mask the other:
+          //  - the delete itself succeeded: the still-open dialog with
+          //    the "selection changed" notice is the validated
+          //    rejection (victimAccepted=false), and an accept of the
+          //    deleted path would be a genuine defect;
+          //  - the delete request failed/refused: the file still
+          //    exists, so accepting it is the legitimate existing-path
+          //    behaviour (victimAcceptedAfterDeleteFailure), not a race.
+          probe.kv("victimDeleteOk", probe.victimDeleteOk)
           if (probe.acceptedPaths !== null) {
             probe.kv("victimStillOpen", false)
-            probe.kv("victimAccepted", true)
+            if (probe.victimDeleteOk) {
+              probe.kv("victimAccepted", true)
+            } else {
+              probe.kv("victimAcceptedAfterDeleteFailure", true)
+            }
             probe.kv("victimNotice", false)
             probe.acceptedPaths = null
             probe.phase = 18
@@ -317,7 +329,10 @@ Item {
           probe.phase = 20
           return
         case 20:
-          if (win.loading || win._streamRows !== null) return
+          // The motion fade defers _commitNavigate. Reading while the
+          // pending path is still set observes the previous folder, not
+          // the navigation under test.
+          if (win._pendingNavPath !== "" || win.loading || win._streamRows !== null) return
           probe.kv("noaccessErrorShown", win.loadError !== "")
           probe.kv("noaccessDirKept", win.dir === probe.fixture + "/noaccess")
           win._navigate(probe.fixture, true)

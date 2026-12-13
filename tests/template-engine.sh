@@ -9,7 +9,7 @@
 
 SELF="${0##*/}"
 AWK_SCRIPT="$(cd "$(dirname "$0")/../awk" && pwd)/vb-theme-set-templates.awk"
-TMPDIR=$(mktemp -d /tmp/vb_test_tpl.XXXXXX)
+TMPDIR=$(mktemp -d "${TMPDIR:-/tmp}/vb_test_tpl.XXXXXX")
 trap 'rm -rf "$TMPDIR"' EXIT
 
 PASS=0

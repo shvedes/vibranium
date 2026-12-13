@@ -96,6 +96,7 @@ Window {
   }
 
   Component.onCompleted: {
+    probe.kv("probe.error", "")
     menu.openAt(20, 20)
     shortMenu.openAt(20, 200)
     longMenu.openAt(150, 200)

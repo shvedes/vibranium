@@ -13,6 +13,7 @@ Item {
   }
 
   Component.onCompleted: {
+    kv("probe.error", "")
     probe.kv("loadedHidden", JSON.stringify(FileManagerApp.prefs.hiddenDevices))
     probe.kv("loadedOrder", JSON.stringify(FileManagerApp.prefs.deviceOrder))
     probe.kv("loadedPathWidth", FileManagerApp.prefs.columns.path)

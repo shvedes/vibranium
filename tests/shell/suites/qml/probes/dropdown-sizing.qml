@@ -246,4 +246,5 @@ Item {
       }
     }
   }
+  Component.onCompleted: probe.kv("probe.error", "")
 }

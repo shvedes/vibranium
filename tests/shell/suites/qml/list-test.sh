@@ -462,6 +462,7 @@ t_note "THIS is the assertion the fix rests on. A model reset deals the view an 
 qp_assert "and the origin is still the row it was armed on" bp.originSurvivesEcho true
 qp_assert "a second pin keeps the origin it was armed with" bp.secondPinKeeps true
 qp_assert "unpinning drops it" bp.unpinDrops true
+qp_assert "a re-pin after unpinning arms the bar" bp.gestureRepinArms true
 qp_assert "a gesture takes the bar back from a pinned origin" bp.userSeatDropsPin true
 qp_assert "a landing seat does not: the repair seat is inside the window" bp.landKeepsPin true
 qp_assert "with no cursor row there is nothing to pin" bp.pinWithoutCursor true

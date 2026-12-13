@@ -52,6 +52,11 @@ Item {
     FileManagerApp.setPref("startupPath", probe.shortPath)
     probe.fm = fmComp.createObject(probe, {})
     probe.fm.window.visible = true
+    // A normal wide window: the fixture path (under the runner's
+    // private tmp root) has more leading segments than a bare /tmp
+    // path, and the contract under test is "fits a normal window",
+    // so size the window explicitly like the other FM probes do.
+    probe.fm.window.width = 1400
     tickTimer.start()
   }
 

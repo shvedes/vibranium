@@ -44,6 +44,7 @@ Item {
   }
 
   Component.onCompleted: {
+    probe.kv("probe.error", "")
     MotionPolicy.debugForceOn = true
     try {
       FileManagerApp.setPref("restoreTabs", true)

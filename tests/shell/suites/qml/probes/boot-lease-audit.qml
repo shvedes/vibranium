@@ -103,6 +103,7 @@ Item {
   }
 
   Component.onCompleted: {
+    kv("probe.error", "")
     try {
       run()
     } catch (e) {

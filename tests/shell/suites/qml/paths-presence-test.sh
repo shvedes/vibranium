@@ -525,7 +525,7 @@ if ! qp_run "$PROBE" 40; then
   t_summary
   exit $?
 fi
-t_not_empty "the probe produced observations" "$(qp_get paths.exists)"
+t_true "the probe produced observations" qp_probe_ran paths.exists
 t_eq "the probe ran in session mode" "env" "$(qp_get probe.mode)"
 t_eq "the probe ran every step it planned" "$(qp_get probe.steps.planned)" "$(qp_get probe.steps.ran)"
 t_eq "no probe step threw" "absent" "$(qp_probe_ran probe.error && printf present || printf absent)"

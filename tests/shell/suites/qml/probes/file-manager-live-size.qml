@@ -32,6 +32,7 @@ Item {
   }
 
   Component.onCompleted: {
+    console.log("##KV## probe.error=")
     MotionPolicy.debugDisabled = true
     FileManagerApp.setPref("view", "details")
     FileManagerApp.setPref("sortKey", "size")

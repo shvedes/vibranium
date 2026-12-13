@@ -1,0 +1,19 @@
+# Precise expected-failure registry.
+#
+# An entry waives exactly one assertion of exactly one target, and only
+# when the failure detail still matches `signature`. A different
+# failure under the same label is a plain failure. An entry whose
+# assertion now passes is XPASS and fails the gate. Entries cannot
+# waive infrastructure errors, blocks, timeouts, malformed or empty
+# results. Every entry requires reason, owner and an expiry date.
+#
+# Format (none are registered today — every selected target is
+# expected to run and pass):
+#
+# [[xfail]]
+# target = "qml/example"
+# assertion = "the exact assertion label"
+# signature = "regex matched against the failure detail"
+# reason = "why this is expected to fail"
+# owner = "who owns fixing it"
+# expires = 2027-01-01

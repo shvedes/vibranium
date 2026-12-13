@@ -29,6 +29,7 @@ Item {
   Component { id: fmComp; FileManagerWindow {} }
 
   Component.onCompleted: {
+    kv("probe.error", "")
     MotionPolicy.debugDisabled = true
     FileManagerApp.setPref("sidebarOpen", false)
     FileManagerApp.setPref("preview", false)

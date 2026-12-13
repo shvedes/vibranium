@@ -13,7 +13,16 @@ t_init "media-player-native" "vb-media-player protocol, previews, export pixels,
 
 require_tools python3 ffmpeg ffprobe gdbus dbus-daemon
 
-BIN="${VIBRANIUM_MEDIA_PLAYER_BACKEND:-$VIBRANIUM_DIR/native/apps/media-player/build/bin/vb-media-player}"
+# Runner resolves this backend only via the declared media-player
+# artifact (fail-closed below if unset); VB_TEST_RUN_ID is set only by
+# the runner. Direct runs keep the legacy dev-build fallback.
+if [[ -z ${VB_TEST_RUN_ID:-} ]]; then
+  BIN="${VIBRANIUM_MEDIA_PLAYER_BACKEND:-$VIBRANIUM_DIR/native/apps/media-player/build/bin/vb-media-player}"
+elif [[ -z ${VIBRANIUM_MEDIA_PLAYER_BACKEND:-} ]]; then
+  t_block "vb-media-player: declared artifact env VIBRANIUM_MEDIA_PLAYER_BACKEND unset under runner"
+else
+  BIN="$VIBRANIUM_MEDIA_PLAYER_BACKEND"
+fi
 [[ -f "$BIN" ]] || t_block "vb-media-player is not built; run make -C native/apps/media-player first"
 
 MP="$SHELL_DIR/features/apps/mediaPlayer"
@@ -314,10 +323,31 @@ dest=f"org.mpris.MediaPlayer2.VibraniumMediaPlayer.instance{p.pid}"
 def call(method,*a):
     r=subprocess.run(["gdbus","call","--session","--dest",dest,"--object-path","/org/mpris/MediaPlayer2","--method",method]+list(a),capture_output=True,text=True,env=env,timeout=10)
     return (r.stdout+r.stderr).strip()
-check("PlaybackStatus", "'Playing'" in call("org.freedesktop.DBus.Properties.Get","org.mpris.MediaPlayer2.Player","PlaybackStatus"))
-pos=call("org.freedesktop.DBus.Properties.Get","org.mpris.MediaPlayer2.Player","Position")
-check("Position extrapolated", "100" in pos, pos)
-check("Identity", "Media Player" in call("org.freedesktop.DBus.Properties.Get","org.mpris.MediaPlayer2","Identity"))
+# Wait for the service name to be owned on the private bus (bounded):
+# publishing is asynchronous in the backend, and calling into a name
+# nobody owns yet would race it.
+import re as _re
+_t0=time.time(); _owned=False
+while time.time()-_t0 < 10:
+    _r=subprocess.run(["gdbus","call","--session","--dest","org.freedesktop.DBus","--object-path","/org/freedesktop/DBus","--method","org.freedesktop.DBus.NameHasOwner",f"'{dest}'"],capture_output=True,text=True,env=env,timeout=10)
+    if "(true,)" in (_r.stdout+_r.stderr): _owned=True; break
+    time.sleep(0.05)
+check("MPRIS name owned on private bus", _owned, dest)
+def get_string(prop_iface, prop):
+    out=call("org.freedesktop.DBus.Properties.Get",prop_iface,prop)
+    m=_re.search(r"\('([^']*)',\)", out) or _re.search(r"'([^']*)'", out)
+    return m.group(1) if m else None
+def get_int64(prop_iface, prop):
+    out=call("org.freedesktop.DBus.Properties.Get",prop_iface,prop)
+    m=_re.search(r"<int64\s+(-?\d+)>", out) or _re.search(r"\((-?\d+),", out)
+    return int(m.group(1)) if m else None
+check("PlaybackStatus is the typed string 'Playing'", get_string("org.mpris.MediaPlayer2.Player","PlaybackStatus")=="Playing", call("org.freedesktop.DBus.Properties.Get","org.mpris.MediaPlayer2.Player","PlaybackStatus"))
+_mpris_publish_t=time.time()
+pos=get_int64("org.mpris.MediaPlayer2.Player","Position")
+# Snapshot position was 1.0s at rate 1.0: extrapolated Position must
+# be a typed int64 >= 1_000_000us and below the 8s duration.
+check("Position extrapolated (>=1s, <8s duration, typed int64)", pos is not None and 1000000 <= pos < 8000000, str(pos))
+check("Identity is the typed string 'Media Player'", get_string("org.mpris.MediaPlayer2","Identity")=="Media Player", call("org.freedesktop.DBus.Properties.Get","org.mpris.MediaPlayer2","Identity"))
 def pp():
     call("org.mpris.MediaPlayer2.Player.PlayPause")
 th=threading.Thread(target=pp); th.start()

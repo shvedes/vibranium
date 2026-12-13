@@ -44,9 +44,16 @@ Item {
 
   Component.onCompleted: {
     MotionPolicy.debugDisabled = true
+    probe.report("error", "")
     try {
       FileManagerApp.setPref("view", "details")
       probe.fm = fmComp.createObject(probe, {})
+      // Open the driver's fixture directory. Without a path the window
+      // lists "" and rows never arrive (the old 16s "listing never
+      // loaded" timeout) — a probe bug, not a backend delay: the
+      // driver exports VB_FM_START_DIR with example.txt in it.
+      const startDir = String(Quickshell.env("VB_FM_START_DIR") ?? "")
+      if (startDir !== "") probe.fm._openPath(startDir)
       probe.fm.window.visible = true
       FileManagerApp.setPref("sidebarOpen", true)
       FileManagerApp.setPref("preview", true)

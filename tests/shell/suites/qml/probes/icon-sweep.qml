@@ -53,4 +53,5 @@ Item {
       }
     }
   }
+  Component.onCompleted: kv("probe.error", "")
 }

@@ -73,6 +73,7 @@ QtObject {
   }
 
   Component.onCompleted: {
+    kv("probe.error", "")
     kv("construct.barHookNull", root.bar.barHooks === null)
     kv("construct.demandHookNull", root.demand.annotationsHooks === null)
     kv("construct.bootCalls", root.calls)

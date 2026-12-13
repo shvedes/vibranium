@@ -330,6 +330,10 @@ Item {
     }
   }
 
+  property real _layoutPrevWidth: -1
+  property real _layoutSettledWidth: -1
+  property bool _layoutConverged: false
+
   Timer {
     id: extPump
     interval: 50
@@ -337,11 +341,28 @@ Item {
     running: true
     onTriggered: {
       root.extTick++
+      // Layout completion boundary: the chip width equals its
+      // implicit width AND has stopped moving between turns. Font
+      // metrics can take several turns to settle under load, so this
+      // polls the observable state (bounded by the pump's own end)
+      // instead of assuming one turn is enough.
+      const lw = chipBoxedText.width
+      if (lw === chipBoxedText.implicitWidth && lw === root._layoutPrevWidth
+          && !root._layoutConverged) {
+        root._layoutConverged = true
+        root._layoutSettledWidth = lw
+      }
+      root._layoutPrevWidth = lw
       // tick 1: A exits (fadeOutA runs for 1200ms). tick 9: a second flip
       // pushes the old wall-clock retire to 9+24 ticks, past A's finish at 25.
       if (root.extTick === 1) swap.text = "two"
       if (root.extTick === 9) swap.text = "three"
       if (root.extTick === 32) {
+        root.kv("layout.width.converged", root._layoutConverged
+          && root._layoutSettledWidth === chipBoxedText.width
+          && chipBoxedText.width === chipBoxedText.implicitWidth)
+        root.kv("layout.width.settled", root._layoutSettledWidth)
+        root.kv("layout.width.final", chipBoxedText.width)
         root.kv("ui4.exitA.atFinish", root.exitAAtFinish)
         root.kv("ui4.currentText", swap.currentText)
         root.kv("ui4.exitA.now", swap._exitA)
@@ -412,6 +433,7 @@ Item {
     animatedChip.selected = true
   }
 
+  property real _chipWidthTick1: -1
   property real animStartAlpha: -1
   property real animMidAlpha: -1
   property real animEndAlpha: -1
@@ -450,6 +472,7 @@ Item {
     kv("anim.tick1.alpha", animMidAlpha)
     kv("anim.tick1.isValidColor", isArgb(animMidText))
     kv("anim.tick1.eventLoopRan", true)
+    root._chipWidthTick1 = chipBoxedText.width
     kv("chip.settledWidth", chipBoxedText.width)
   }
 
@@ -486,6 +509,10 @@ Item {
     kv("anim.landed.isColor", typeof animatedChip.color === "string" || animatedChip.color !== undefined)
     kv("layout.width.afterTicks", chipBoxedText.width)
     kv("layout.width.stable", chipBoxedText.width === chipBoxedText.implicitWidth)
+    kv("layout.width.tick1", root._chipWidthTick1)
+    // layout.width.converged / .settled are reported by the extended
+    // pump when the width actually stops moving (see extPump): three
+    // 5ms pump turns are not a layout completion boundary under load.
   }
 
   function finish() {

@@ -127,6 +127,7 @@ Item {
   }
 
   Component.onCompleted: {
+    probe.kv("probe.error", "")
     // The probe asserts real reveal frames, so it cannot depend on the host's
     // Hyprland animation setting. The live suites use the same test-only gate.
     MotionPolicy.debugForceOn = true

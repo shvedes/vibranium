@@ -4,54 +4,71 @@ Exhaustive, headless tests for the Quickshell shell in `shell/`. Every suite
 runs without a compositor, a display, or a network.
 
 ```sh
-bash tests/shell/run-all.sh                    # CLI suites, classified
-bash tests/shell/run-all.sh --ui               # also the live-UI suites
-bash tests/shell/run-all.sh --list             # the suites and what they cover
+bash tests/shell/run-all.sh                    # headless profile (default gate)
+bash tests/shell/run-all.sh --list             # catalog targets (no execution)
 bash tests/shell/run-all.sh --only menu,unitgate -v
+bash tests/shell/run-all.sh --only qml/file-manager-windows
+bash tests/shell/run-all.sh --only js/         # a whole group
 bash tests/shell/run-all.sh --jobs 8           # bound the parallel budget
-bash tests/shell/run-all.sh --baseline         # recorded pre-existing failures
+bash tests/shell/run-all.sh --profile compositor   # BLOCKs (see below)
+bash tests/shell/run-all.sh --ui               # legacy spelling of --profile all
+bash tests/shell/run-all.sh --baseline         # expected-failure registry (none)
+bash tests/shell/run-all.sh --cache-mode cold  # rebuild native artifacts fresh
+bash tests/shell/run-all.sh --profile clean-build --cache-mode cold  # verify clean native compilation (6 targets)
+bash tests/shell/run-all.sh --results-dir ./test-results
 bash tests/shell/suites/js/menu.test.mjs       # one suite, directly
 ```
 
-The default run is CLI-only: suites that drive the running shell over IPC and
-read back what the user sees (`menu-nested-live`) are left out. Pass `--ui` to
-include them; they block when `vibranium-shell.service` is not active. An
-explicit `--only <that-suite>` runs it even without `--ui`.
+The runner is the Python package in `runner/` behind that launcher;
+`ARCHITECTURE.md` in this directory is its contract (catalog,
+supervision, isolation, artifacts, exit codes). `--list` and
+`--baseline` are discovery-only: no compilation, no services, no
+execution. An invalid `--only` selection is an error before anything
+runs — it never falls back to the whole suite.
 
-Current state: **237 suites, about 50,700 assertions** — **43-44 s warm / 55 s
-cold** on a 16-core machine at the default `--jobs 16`. Cold means the native
-File Manager build cache is empty; the cache is keyed on sources, headers, the
-Makefile, the compiler version and pkg-config versions, so a source touch
-rebuilds (28 s) while a repeat run reuses objects (10-11 s). The wall clock is
-now set by the File Manager interaction and UI suites (24-33 s each), not by
-the lint pass.
+The default profile is `headless`: the seven compositor-dependent
+suites (`menu-nested-live`, `menu-result-fade`, `menu-result-geometry`,
+`menu-dropdown-scrolloff`, `menu-lib-live`, `launcher-keys-live`,
+`menu-dynamic-flow-live`) are reported `SKIP` with the reason, and the
+two manual benchmark/demo targets likewise. They are never counted as
+passed. Explicitly selecting a compositor suite (or `--profile
+compositor` / `--ui`) reports `BLOCK` and exits 2: the isolated runner
+has no private compositor automation yet (deferred) and never attaches
+to the user's resident shell.
 
-For comparison, the pre-change test tree (`HEAD`, run against the same
-production sources in a throwaway copy) took **59 s** for 225 suites and
-reported 92 failed assertions / 24 regressions. This tree covers 12 more
-suites and ~1,300 more passing assertions in less wall clock, with no
-regressions outside the recorded baseline.
+Current state (final validation of the performance round): **255
+executed headless targets, 51,683 harness assertions passed plus
+25,025 internal wrapped checks (76,700 total verifications), 0
+failed** — **~65 s warm at `--jobs 16`** (591–601 descendant CPU-s,
+repeated) and **174 s at `--jobs 4`** (404 CPU-s) on this 16-core
+host; under real CPU constraint (`taskset`) **152 s on 4 CPUs** and
+**303 s on 2 CPUs**, all five native artifacts cache hits
+(0.2–0.5 s fingerprint resolution each) on warm runs. No suite
+compiles production components itself any more: the text-editor and
+audio-settings service+unit binaries are single prepared builds
+with shared translation units, clean compilation is verified by
+`--profile clean-build --cache-mode cold`, and the wall clock is
+set by the File Manager interaction/backend groups
+(`qml/file-manager-interaction` ~52 s, `static/file-manager-backend`
+~42 s — the backend suite is wait-bound: 40 s wall vs 5.6 CPU-s).
+Descendant CPU and sampled peak PSS (≈3.5 GB at 16 slots, ≈1.9 GB
+at 4) are measured with `tests/shell/bench/measure.py`; concurrency
+and waiting time are derivable from the `started_at`/`finished_at`/
+`wait_ms` fields in `results.jsonl` (see `ARCHITECTURE.md`).
 
-The old audit baseline of **230 s** was measured with the suites run one at a
-time: the same `HEAD` tree takes **253 s** at `--jobs 1` and **59 s** at the
-default `--jobs 16`. The difference is parallelism, not a slowdown that the
-new suites introduced.
-
-`baseline.txt` is **empty**: no pre-existing failure is recorded, and the two
-defects it held were fixed rather than accepted. The File Manager archive and
-preview surfaces now draw their sliders through the shared `qs.common.Slider`
-wrapper, and Super+E goes through the shell shortcut table's `fileManager.open`
-entry instead of spawning `vb-shell` per keypress. Every suite is green, and any
-failure is a regression.
+There is no baseline waiver: `expected-failures.toml` registers **no**
+expected failures, and every selected target is expected to run and
+pass. Any failure is a regression (exit 1) or an infrastructure
+failure (exit 2).
 
 ## What is covered
 
 | Area | Suites | What it tests |
 | --- | --- | --- |
-| Pure JS libraries | 99 | every `.pragma library` file, every exported function, plus the seven drop-in launcher plugins |
-| QML components, live | 88 | 28 `common/ui` components driven across event-loop turns, plus `UnitGate`, `Registry`, `Bus`, `Paths`, `FilePresence`, the split File Manager probe groups |
+| Pure JS libraries | 98 | every `.pragma library` file, every exported function, plus the seven drop-in launcher plugins |
+| QML components, live | 99 | 28 `common/ui` components driven across event-loop turns, plus `UnitGate`, `Registry`, `Bus`, `Paths`, `FilePresence`, the split File Manager probe groups |
 | Architecture | 4 | the four-layer import contract, every import edge, module declarations, and the assertion kit itself |
-| Static data | 35 | the 52-unit boot catalog, the nine IPP templates, lint baseline, shipped assets, the settings catalog, the themes, the File Manager native backend |
+| Static data | 42 | the 52-unit boot catalog, the nine IPP templates, lint baseline, shipped assets, the settings catalog, the themes, the File Manager native backend |
 | CLI | 11 | the node CLI over the Hyprland config editor, as a subprocess |
 
 The pure-JS libraries are the bulk of the shell's logic — about 13,400 lines
@@ -72,7 +89,7 @@ grepping the suites for a filename, which a single comment can fake.
 | `.qml` statically analysed | **272/272 (100%)** | imports, module declarations, lint, construction |
 | Launcher plugins | **8/8** | through the real `PluginInstance.qml` host contract |
 | Settings catalog | 32 config entries | `suites/static/settings-catalog-test.sh` |
-| Themes | 44 | `suites/static/themes-test.sh` |
+| Themes | 44 | `suites/static/themes-test.py` |
 | JS engine load | 64/64 libraries | every `.pragma library` file imported by a live Quickshell, `suites/static/js-engine-test.sh` |
 
 **The honest headline is the QML line.** Every `.qml` file is checked for import
@@ -170,14 +187,19 @@ immediately gets a plausible wrong answer rather than an obvious failure.
 
 ```
 tests/shell/
-  run-all.sh            the runner
-  baseline.txt          empty: no pre-existing failure is recorded
-  KNOWN_ISSUES.md       38 verified defects, severity-ordered
+  run-all.sh            thin launcher -> runner package (Python 3.11+)
+  ARCHITECTURE.md       runner contract: catalog, supervision, isolation, artifacts, exits
+  catalog.toml          the declarative target registry (validated before execution)
+  expected-failures.toml  precise xfail registry (currently empty)
+  runner/               cli, catalog, scheduler, supervisor, isolation, artifacts, collector
+  selftests/            runner regression suites (runner/* catalog targets)
+  wrappers/             template-engine and native-unit adapters to the TSV transport
+  KNOWN_ISSUES.md       verified product defects, severity-ordered
   lib/
     lib.sh              paths, the Quickshell/Qt platform gate, trap_add, and
                         the shared whole-tree lint baseline
     harness.sh          bash assertion kit, file assertions, bounded details
-    nativebuild.sh      cached, parallel native File Manager builds
+    nativebuild.sh      thin adapter onto the runner artifact manager
     qmlloader.mjs       node loader for QML .pragma library scripts
     assert.mjs          JS assertion kit
     qmlprobe.sh         headless Quickshell probe runner
@@ -190,16 +212,20 @@ tests/shell/
     cli/                the Hyprland editor CLI
 ```
 
-A suite is discovered by name: `<name>-test.sh` or `<name>.test.mjs`, anywhere
-under `suites/`. Its **identity** is the path without the suffix
-(`qml/context-menu`, `static/context-menu`), which keeps same-named suites
-apart in work files and baseline entries. The short name remains the display
-name and the `--only` handle; `--only menu` is unchanged, and an ambiguous
-short name selects every suite that carries it. `bench/` is deliberately not
-discovered: it holds comparison harnesses and the manual `unit-pilot`, which
-are run by hand, not as part of the suite. A suite that records **no assertions at all** is reported as
-`NO-ASSERTIONS` and fails the run — a suite that asserts nothing has not
-demonstrated anything, and that must never be able to pass silently.
+Registration is declarative: every `<name>-test.sh` /
+`<name>-test.py` / `<name>.test.mjs` under `suites/` must appear
+in `catalog.toml` (validation rejects unregistered suites before
+anything runs), plus the template-engine, native-unit and runner
+self-test targets that live outside `suites/`. A target's
+**identity** is its stable catalog
+id (`qml/context-menu`, `static/context-menu`), which keeps
+same-named suites apart; the short name remains a `--only` handle
+only when unique — `--only menu` is `js/menu`, and an ambiguous short
+name is an error naming the qualified ids. `bench/` and `demos/` are
+manual-profile targets, never regression coverage. A suite that
+records **no meaningful assertions** is reported `EMPTY` and fails
+the run (exit 2) — a suite that asserts nothing has not demonstrated
+anything, and that must never be able to pass silently.
 `suites/architecture/harness-test.sh` exists for the same reason one level up:
 it tests the kit, so a broken harness cannot report a green run.
 
@@ -231,8 +257,15 @@ console.log("##KV## " + key + "=" + value)   // one per observation
 console.log("##DONE##")                       // exactly one, last
 ```
 
-`qp_run` returns 0 only when `##DONE##` was seen, so a probe that fails to
-construct is a failure and not a silently empty result set.
+`qp_run` validates the completion record (exactly one `##DONE##`, no
+malformed KV, no observation after DONE, no `##ERROR##`) and writes a
+`.meta` record, so a probe that fails to construct, times out, or
+prints DONE from an error path is a failure, not an empty pass.
+`qp_get` on a key the probe never printed returns a sentinel
+(`__QP_MISSING__:<key>`) that satisfies no assertion — present-but-empty
+still reads empty, and `qp_probe_ran` distinguishes the two. The last
+emission of a key wins, so an initial clean error value overwritten on
+a failure path reports the failure.
 
 `Qt.quit()` and `Qt.exit()` are both no-ops in this configuration, which is why
 the sentinel-and-kill protocol exists rather than a clean exit.
@@ -246,29 +279,36 @@ because the resolver found nothing is worse than no rule at all.
 
 ## The runner
 
-Each suite is classified, and the classification is the point:
+Status lines are emitted the moment a target's result is final, one
+per reportable target, and the same record goes to `results.jsonl`
+(schema v1: run id, profile, status, assertion counts, duration,
+exit code, reason, log path, artifact outcomes). There is no final
+table and no cursor manipulation; logs stay in the results directory.
 
 | Status | Meaning |
 | --- | --- |
-| `PASS` | every assertion passed |
-| `BASELINE` | red by exactly the failures recorded in `baseline.txt` |
-| `RESOLVED` | green, but still carries a baseline entry — prune it |
-| `BLOCKED` | could not run here. **Never** counted as a pass. |
-| `REGRESSION` | a failure outside the baseline. The runner exits 1. |
+| `OK` | executed and passed |
+| `FAIL` | assertion failure |
+| `SKIP` | excluded by the selected profile, with the reason (never a pass) |
+| `BLOCK` | a selected required target cannot execute here (incl. compositor suites) |
+| `TIMEOUT` / `ERROR` / `CRASH` / `MALFORMED` / `EMPTY` | infrastructure-class failures (exit 2) |
+| `CANCELLED` | interrupted before finishing |
+| `XFAIL` / `XPASS` | precisely-authorized expected failure / its unexpected pass (exit 1) |
 
-A baseline is a claim that must stay true, not a waiver: a suite that is red
-beyond its recorded failures is a regression, not an expected state. Entries
-require a reason, because a baseline line without one is indistinguishable
-from a test nobody got round to writing.
+Exit codes: 0 satisfied, 1 assertion failure or XPASS, 2
+infrastructure/blocked/timeout/malformed/empty/invalid plan, 130
+SIGINT, 143 SIGTERM. Signal cancellation wins over other classes;
+infrastructure beats assertion failure.
 
-Suites run up to `--jobs` at a time (default: `nproc`) and are reported in
-discovery order, so the table is byte-identical whatever order they finish in.
-The run is bounded by its slowest suite rather than by their sum: the two
-File Manager probe groups take 24-33 s each under full load, and most of the
-other suites finish well inside that. `--jobs 8` was measured at 60 s — more
-jobs genuinely help here, because the long suites are probe-latency-bound,
-not CPU-bound. Live-UI suites always run one at a time because they share the
-single running shell.
+Scheduling is dependency-aware longest-processing-time-first under a
+weighted budget derived from effective CPUs (affinity ∩ cgroup
+quota): heavy targets weigh 2, exclusive targets take the budget,
+native builds are serialised with compiler parallelism 1/2/4 by CPU
+count (schedulable on 2 CPUs). `--jobs N` caps concurrent targets;
+an explicit override may oversubscribe at most 2× effective CPUs in
+weighted units. Every target runs under its own supervisor process
+(child subreaper, pidfd-tracked worker, bounded TERM→KILL cleanup of
+its own descendant tree only — see `ARCHITECTURE.md`).
 
 ## Writing a suite
 
@@ -316,11 +356,16 @@ being assumed compatible.
 - **File assertions read once.** `t_file_contains`, `t_file_not_contains` and
   `t_file_match` take a path, so a suite can check source properties without
   reloading the file per assertion.
-- **Native builds are cached and bounded.** `lib/nativebuild.sh` builds in a
-  private directory with `-j` capped at 4, publishes by rename, and copies on
-  a cache hit. The key covers sources, headers, `Makefile`/`.mk` files, the
-  compiler version and pkg-config versions. Measured: 28 s cold, 10-11 s warm,
-  and a single source touch rebuilds.
+- **Native artifacts are prepared once by the runner.** Identity is the
+  production `make fingerprint` (component-relative sources, compiler,
+  flags, package versions, all `native/build/*.mk`, make version) plus
+  declared make variables; builds publish atomically into a read-only
+  cache and resolve in ~0.05–0.27 s warm (File Manager cold build ~31 s).
+  Suites receive binaries only through the run's artifact plan
+  (`VIBRANIUM_*_BACKEND` env), never from a developer build dir;
+  `lib/nativebuild.sh` is a thin copy adapter onto the same manager.
+  `--cache-mode cold|off` disables reuse; a cache hit is reported as a
+  hit, never as a fresh compile.
 - **Probes are condition-driven.** Fixed `sleep`s and one-turn samples were
   replaced with bounded waits on the state under test (scroll movement, reveal
   progress, history push, focus opacity). Two animation samples that timed
@@ -331,10 +376,35 @@ being assumed compatible.
   cleanup inside a command substitution; a reused `STATE_DIR` is released
   before the next section claims the variable.
 
+## CI dependency inventory
+
+For the future CI assignment (not deployed here). Verified on this
+host by the full headless run; container/pinned-snapshot
+reproducibility is **not** yet verified.
+
+| Dependency | Why |
+| --- | --- |
+| Arch Linux userland, pinned package snapshot | baseline environment |
+| Python ≥ 3.11 (stdlib `tomllib`) | runner + several suites |
+| Node.js | JS suites (`*.test.mjs`) and CLIs under test |
+| Quickshell 0.3.2 + Qt 6.12.1, `qmllint` at `/usr/lib/qt6/bin/qmllint` | platform gate (`lib/lib.sh`) |
+| `g++`, `make`, `pkg-config`, headers per `PKG_DEPS` in each `native/apps/*/Makefile` (Qt6Core/DBus/Gui/Network, gio, libmediainfo, libarchive, liblzma, libzip, vips, cups, libpipewire/libspa/wireplumber, libpulse presence, libavformat/codec/util/swscale) | native artifact builds |
+| `dbus-daemon`, `dbus-run-session`, `gdbus` | private buses, portal suite |
+| `xdg-desktop-portal` (frontend binary `/usr/lib/xdg-desktop-portal`) | `static/file-picker-portal` blocks without it |
+| `ffmpeg`, `ffprobe` | media-player fixtures |
+| `jq`, `readelf`, `python3` (suites), `git` (fingerprint paths are content-based; git not required by the runner) | assorted suites |
+| `bubblewrap` or equivalent | **not** required today; CI containment for untrusted code is a separate decision |
+
+Unverified for CI: exact package names/versions for the pinned
+snapshot, fontconfig defaults in a clean container (several QML
+assertions are relational precisely to survive font differences, but
+a clean-container run has not been performed), and `/usr/lib/qt6/bin`
+layout under the snapshot.
+
 ## What cannot be verified here
 
 Stated so nobody reads a skip as a pass. All of it is environmental, and every
-one of the 76 skips in the suite carries its reason inline.
+one of the 71 skipped assertions in the suite carries its reason inline.
 
 - **No compositor, and no screens at all.** `Quickshell.screens` is *empty*
   under `offscreen` - not one virtual screen - so `Ui.primaryScreen` is `null`

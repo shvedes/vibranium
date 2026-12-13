@@ -6,6 +6,7 @@
 // application, "corrupt" runs against a hand-seeded invalid section.
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import qs.features.pickers.filePicker
 import qs.common
 
@@ -22,6 +23,10 @@ Item {
   property int phase: 0
   property int ticks: 0
   property string snapshot: ""
+  property int flushWaits: 0
+
+  property bool flushSaved: false
+  property bool flushHooked: false
 
   function kv(key, value) {
     console.log("##KV## " + key + "=" + String(value).replace(/\n/g, "\\n"))
@@ -43,6 +48,7 @@ Item {
   }
 
   Component.onCompleted: {
+    probe.kv("probe.error", "")
     MotionPolicy.debugForceOn = true
     probe.winHost = hostComp.createObject(probe, {})
     stateTimer.start()
@@ -99,7 +105,38 @@ Item {
           probe.kv("rejectWidthBool", FilePicker.setPref("sidebarWidth", true) === false)
           probe.kv("rejectBadView", FilePicker.setPref("view", "tree") === false)
           FilePicker.dismiss()
-          probe.done()
+          // Persistence is a Qt.callLater-coalesced FileView write:
+          // DONE on this tick races the flush, and under load the
+          // harness kill lands first and the check process reads
+          // defaults. Wait for the observable boundary instead:
+          // the state file on disk carrying the written value.
+          probe.phase = 12
+          return
+        }
+        case 12: {
+          if (++probe.flushWaits > 150) {
+            probe.kv("flushPersisted", false)
+            probe.done()
+            return
+          }
+          // The slot view emits `saved` when the coalesced write
+          // lands; its own text() also reflects the written bytes.
+          // Either is the flush completion boundary (the write may
+          // already have landed before this phase connected).
+          const slot = AppState._slots ? AppState._slots["shell"] : null
+          if (slot && slot.view) {
+            if (!probe.flushHooked) {
+              probe.flushHooked = true
+              slot.view.saved.connect(() => { probe.flushSaved = true })
+            }
+            let text = ""
+            try { text = String(slot.view.text() ?? "") } catch (e) { text = "" }
+            probe.kv("flushStateText", text.slice(0, 160).replace(/\n/g, " "))
+            if (probe.flushSaved || /"sidebarWidth"\s*:\s*333/.test(text)) {
+              probe.kv("flushPersisted", true)
+              probe.done()
+            }
+          }
           return
         }
         // ------------------------------------------------------- corrupt

@@ -10,7 +10,14 @@ t_init "media-player" "backend client and preview queue against vb-media-player"
 
 require_qs
 require_tools python3 ffmpeg
-export VIBRANIUM_MEDIA_PLAYER_BACKEND="${VIBRANIUM_MEDIA_PLAYER_BACKEND:-$VIBRANIUM_DIR/native/apps/media-player/build/bin/vb-media-player}"
+# Runner resolves this backend only via the declared media-player
+# artifact (fail-closed below if unset); VB_TEST_RUN_ID is set only by
+# the runner. Direct runs keep the legacy dev-build fallback.
+if [[ -z ${VB_TEST_RUN_ID:-} ]]; then
+  export VIBRANIUM_MEDIA_PLAYER_BACKEND="${VIBRANIUM_MEDIA_PLAYER_BACKEND:-$VIBRANIUM_DIR/native/apps/media-player/build/bin/vb-media-player}"
+elif [[ -z ${VIBRANIUM_MEDIA_PLAYER_BACKEND:-} ]]; then
+  t_block "vb-media-player: declared artifact env VIBRANIUM_MEDIA_PLAYER_BACKEND unset under runner"
+fi
 [[ -x "$VIBRANIUM_MEDIA_PLAYER_BACKEND" ]] || t_block "vb-media-player is not built; run make -C native/apps/media-player first"
 
 FIX="$(mktemp -d "${TMPDIR:-/tmp}/vb-mp-qml.XXXXXX")"

@@ -94,6 +94,18 @@ Item {
   property int closeFinishedTall: 0
   property var cycleBody: null
   property var reopenBody: null
+  // The ConfirmSlot stage switch, driven only once the slot sits at its
+  // settled height (see tryConfirmStageSwitch).
+  property bool confirmStageSwitched: false
+  property real confirmPreStageHeight: 0
+  // During-transition watch after the stage switch: height sampled on
+  // every pump turn until turn48, so an excursion that leaves and
+  // returns (or settles elsewhere) is caught in flight, not only at
+  // the endpoints.
+  property real confirmWatchTarget: 0
+  property real confirmWatchMaxDev: 0
+  property int confirmWatchSamples: 0
+  property bool confirmWatchKept: true
 
   function kv(key, value) {
     console.log("##KV## " + key + "=" + String(value).replace(/\n/g, "\\n"))
@@ -685,6 +697,12 @@ Item {
       // a cycle that never started.
       else if (root.phase >= 31 && root.phase <= 37) fitTurn()
       else if (root.phase === 50) finish()
+      if (root.confirmStageSwitched && root.phase < 48) {
+        root.confirmWatchSamples++
+        const dev = Math.abs(confirm.height - root.confirmWatchTarget)
+        if (dev > root.confirmWatchMaxDev) root.confirmWatchMaxDev = dev
+        if (!feq(confirm.height, root.confirmWatchTarget)) root.confirmWatchKept = false
+      }
     }
   }
 
@@ -1881,11 +1899,39 @@ Item {
     kv("slotShort.height.s2", slotShort.height)
     kv("slotShort.opacity.s2", slotShort.opacity)
     kv("slotTall.height.s2", slotTall.height)
+    tryConfirmStageSwitch()
+  }
+
+  // Switch the confirm slot's stage only on the turn the slot is
+  // settled, and capture the height in probe state around the switch.
+  // The slot's height is a Behavior toward settledH (topGap + content +
+  // gap), so a switch sampled while the boot unfold is still in flight
+  // reads a mid-tween height that has nothing to do with the stage: the
+  // original turn-3 read was only ever true because the icon scan kept
+  // the pump waiting past the 120ms unfold. Polling the settled edge
+  // (height == settledH) instead of a fixed turn makes the switch-turn
+  // height capture deterministic: pre-switch height, post-switch height
+  // in the same turn, and the settledH the height must keep. A stage
+  // switch that resized the slot would change settledH (the armed and
+  // hint texts are the same single line at the same size, so it must
+  // not) and the settled check at turn48 would land on the new height.
+  function tryConfirmStageSwitch() {
+    if (root.confirmStageSwitched) return
+    const settledBefore = confirm.settledH
+    if (!feq(confirm.height, settledBefore)) return
+    root.confirmStageSwitched = true
+    root.confirmPreStageHeight = confirm.height
+    root.confirmWatchTarget = settledBefore
     kv("confirm.stageText.before", textsIn(confirm)[0].text)
     confirm.stage = 2
     kv("confirm.stageText.after", textsIn(confirm)[0].text)
     kv("confirm.stageText.isArmed", textsIn(confirm)[0].text === confirm.armedText)
-    kv("confirm.stageKeepsHeight", feq(confirm.height, slotHost(confirm).height + confirm.gap))
+    kv("confirm.stageHeight.pre", root.confirmPreStageHeight)
+    kv("confirm.stageHeight.atSwitch", confirm.height)
+    kv("confirm.stageHeight.settledTarget", settledBefore)
+    kv("confirm.stageKeepsHeight", feq(root.confirmPreStageHeight, confirm.height)
+      && feq(confirm.height, settledBefore)
+      && feq(confirm.settledH, settledBefore))
   }
 
   function turn4() {
@@ -1904,6 +1950,7 @@ Item {
     kv("slotShort.opacity.s3", slotShort.opacity)
     kv("slotTall.height.s3", slotTall.height)
     kv("slotTall.opacity.s3", slotTall.opacity)
+    tryConfirmStageSwitch()
   }
 
   function turn5() {
@@ -1920,6 +1967,7 @@ Item {
     kv("sweep.contentY.s4", sweepGrid.contentY)
     kv("slotShort.height.s4", slotShort.height)
     kv("slotShort.opacity.s4", slotShort.opacity)
+    tryConfirmStageSwitch()
   }
 
   function turn6() {
@@ -1959,7 +2007,11 @@ Item {
     kv("slotTall.nestedW", slotTall.nestedItem.width)
     kv("slotShort.closeFinished", closeFinishedShort)
     kv("slotTall.closeFinished", closeFinishedTall)
-    kv("confirm.stageText.staysArmed", textsIn(confirm)[0].text)
+    tryConfirmStageSwitch()
+    // staysArmed is read at turn24, after the last switch attempt: the
+    // boot unfold can still be in flight as late as the slotMs cap
+    // (260ms) past construction if the icon scan finishes fast, so the
+    // settled edge - not a fixed early turn - decides when to switch.
   }
 
   // ---- later turns: the settled values -------------------------------
@@ -2011,6 +2063,7 @@ Item {
     kv("slotShort.height.s7", slotShort.height)
     kv("slotShort.opacity.s7", slotShort.opacity)
     kv("slotShort.heightFraction.s7", slotShort.height / (slotHost(slotShort).height + slotShort.gap))
+    tryConfirmStageSwitch()
   }
 
   function turn12() {
@@ -2049,6 +2102,7 @@ Item {
     kv("reopen.closingAtClose", slotReopen.closing)
     root.reopenBody = slotReopen.nestedItem
     kv("reopen.nestedHeldDuringClose", slotReopen.nestedItem === null ? "null" : "obj")
+    tryConfirmStageSwitch()
   }
 
   function turn14() {
@@ -2057,6 +2111,7 @@ Item {
     kv("reopen.graceStopped", slotReopen.closeGrace.running)
     kv("reopen.sameBodyInstance", slotReopen.nestedItem === root.reopenBody)
     kv("reopen.closeFinishedDuringGrace", closeFinishedReopen)
+    tryConfirmStageSwitch()
   }
 
   // ScrollBar position: the thumb's travel over the reachable range, and the
@@ -2095,6 +2150,7 @@ Item {
     kv("bar.fat.minimumSizeIsClamped", controlOf(barFat).minimumSize === 1)
     kv("bar.shadow.contentHeightMirrors", shadowOf(barLong).contentHeight)
     kv("bar.short.minimumSize", controlOf(barShort).minimumSize)
+    tryConfirmStageSwitch()
   }
 
   // PanelCard's width pass: called only now, once the font metrics have
@@ -2120,6 +2176,7 @@ Item {
     // Well past Ui.resizeMs: the escape-driven tween has landed, and it landed
     // on the binding's value rather than short of it.
     kv("pc.gate.landedOnTarget", feq(cardGate.height, cardGate.cardHeight))
+    tryConfirmStageSwitch()
   }
 
   function turn24() {
@@ -2156,6 +2213,10 @@ Item {
     cfIcon.name = ""
     kv("crossfade.empty.snapped", cfIcon._swapPending === false && cfIcon._aFront === front0)
     kv("crossfade.empty.visible", cfIcon.visible)
+    // Last switch attempt, then the stays-armed read: by turn24 the
+    // 260ms-capped boot unfold has landed whatever the icon scan did.
+    tryConfirmStageSwitch()
+    kv("confirm.stageText.staysArmed", textsIn(confirm)[0].text)
   }
 
   function turn30() {
@@ -2197,6 +2258,14 @@ Item {
   }
 
   function turn48() {
+    // At 576ms every slot tween has landed, including a tall stage body.
+    // turn8 ran at 96ms, before a slow slotMs tween could finish.
+    kv("confirm.stageKeepsHeightSettled",
+      feq(confirm.height, slotHost(confirm).height + confirm.gap))
+    kv("confirm.stageHeightDuringSamples", root.confirmWatchSamples)
+    kv("confirm.stageHeightDuringMaxDev", root.confirmWatchMaxDev)
+    kv("confirm.stageKeepsHeightDuring",
+      root.confirmWatchKept && root.confirmWatchSamples >= 5)
     // CrossfadeIcon color tween: the front layer holds a decoded glyph.
     const before = cfColor.visible
     cfColor.colorKey = "#123456"

@@ -63,6 +63,28 @@ Window {
   property real inTick: 0
   property string pwSamples: ""
   property string inSamples: ""
+  // Same-turn evidence around the caps toggle (see startSmoothSample):
+  // the pose read before the toggle, the pose read immediately after it
+  // in the same turn, whether that read still sits at the start pose,
+  // and how many sampled poses landed strictly between start and target.
+  property real pwStartX: 0
+  property real pwPostX: 0
+  property bool pwSameTurnHeld: false
+  property int pwIntermediates: 0
+  property real inStartX: 0
+  property real inPostX: 0
+  property bool inSameTurnHeld: false
+  property int inIntermediates: 0
+  // Multi-leg progression evidence (see finishSmoothLeg): a leg sampled
+  // with no intermediate pose is retried up to three legs total, so one
+  // starved frame gap cannot pass for a hold-then-jump transition nor
+  // fail a healthy one. Best intermediates and the all-legs same-turn
+  // hold are aggregated across legs here.
+  property int smoothLegs: 1
+  property int pwBestIntermediates: 0
+  property int inBestIntermediates: 0
+  property bool pwAllSameTurnHeld: true
+  property bool inAllSameTurnHeld: true
 
   // UI-2 frame samples: the shake translation and the glyph row's recentre
   // are the two visible legs the border's grouped color cannot show here.
@@ -1211,6 +1233,15 @@ Window {
     return 1
   }
 
+  // For a retry leg: the first tick whose pose is a big step away from
+  // the pose the previous leg settled on.
+  function farTick(scale, currentX) {
+    for (let t = 1; t < 60; t++) {
+      if (Math.abs(CapsJitter.offsetX(0, t, scale) - currentX) > 1.5 * scale) return t
+    }
+    return posedTick(scale)
+  }
+
   function ceTick() {
     const ce = capsEchoOf(ifCapsSmooth)
     return ce ? ce.tick : "missing"
@@ -1240,10 +1271,38 @@ Window {
     const ce = capsEchoOf(ifCapsSmooth)
     const inScale = ce ? ce.capsScale : 1
 
-    root.pwTick = posedTick(pwScale)
-    root.inTick = posedTick(inScale)
+    // A delegate created after the tick is set would be born at the
+    // posed value, with no motion to sample. Wait for both delegates:
+    // the 1ms kick retries on the next turn.
+    const pwBase = poseAt(pwCapsSmooth, 0)
+    const inBase = poseAt(ifCapsSmooth, 0)
+    if (!pwBase || !inBase) {
+      smoothKick.restart()
+      return
+    }
+    root.pwStartX = pwBase.x
+    root.inStartX = inBase.x
+    root.pwFirstX = pwBase.x
+    root.inFirstX = inBase.x
+    root.pwLastX = pwBase.x
+    root.inLastX = inBase.x
+
+    root.pwTick = root.smoothLegs > 1 ? farTick(pwScale, pwBase.x) : posedTick(pwScale)
+    root.inTick = root.smoothLegs > 1 ? farTick(inScale, inBase.x) : posedTick(inScale)
     root.pwToX = CapsJitter.offsetX(0, root.pwTick, pwScale)
     root.inToX = CapsJitter.offsetX(0, root.inTick, inScale)
+
+    root.smoothTurn = 0
+    root.pwSamples = ""
+    root.inSamples = ""
+    root.pwRises = 0
+    root.inRises = 0
+    root.pwIntermediates = 0
+    root.inIntermediates = 0
+    root.pwSameTurnHeld = false
+    root.inSameTurnHeld = false
+    // The sampler runs from the toggle turn, not after it.
+    smoothSampler.start()
 
     pwCapsSmooth.capsActive = true
     if (pwCe) pwCe.tick = root.pwTick
@@ -1257,16 +1316,57 @@ Window {
     const inTimer = ce ? findNamed(ce, "capsJitterTimer") : null
     if (inTimer) inTimer.stop()
 
-    root.smoothTurn = 0
-    root.pwSamples = ""
-    root.inSamples = ""
-    root.pwFirstX = 0
-    root.pwLastX = 0
-    root.pwRises = 0
-    root.inFirstX = 0
-    root.inLastX = 0
-    root.inRises = 0
-    smoothSampler.start()
+    // Same-turn reads, after the toggle and before any frame can advance
+    // the Behavior: an animated pose still sits at its start value here,
+    // because no frame has run inside this synchronous turn. A snapped
+    // pose (Behavior disabled or zero duration) would already read its
+    // target. That distinction is load-independent - starvation delays
+    // frames, it cannot move a read inside the turn that set the tick.
+    // It is not, by itself, proof an intermediate frame was rendered:
+    // a frame clock that coalesces the whole leg into one post>220ms gap
+    // still lands the first rendered frame on the target. The sampler
+    // below records whether an intermediate was in fact sampled.
+    const pwPost = poseAt(pwCapsSmooth, 0)
+    const inPost = poseAt(ifCapsSmooth, 0)
+    root.pwPostX = pwPost ? pwPost.x : root.pwStartX
+    root.inPostX = inPost ? inPost.x : root.inStartX
+    root.pwSameTurnHeld = !!pwPost
+      && Math.abs(root.pwPostX - root.pwStartX) < 1e-6
+      && Math.abs(root.pwPostX - root.pwToX) > 0.05
+    root.inSameTurnHeld = !!inPost
+      && Math.abs(root.inPostX - root.inStartX) < 1e-6
+      && Math.abs(root.inPostX - root.inToX) > 0.05
+    root.pwLastX = root.pwPostX
+    root.inLastX = root.inPostX
+    root.pwSamples = root.pwPostX.toFixed(3) + "/" + root.pwTick
+    root.inSamples = root.inPostX.toFixed(3) + "/" + root.inTick
+  }
+
+  // One leg has settled (or timed out). Aggregate its evidence, then
+  // either report or re-drive: if no leg has yet shown an intermediate
+  // pose for either field, drive another leg (up to three in total).
+  // A transition that holds its start value and then jumps straight to
+  // the target - or the whole leg coalescing into one starved frame -
+  // produces no intermediate on a single leg; only the first is
+  // transient. Requiring observed progression on at least one leg,
+  // with the same-turn hold on every leg, therefore separates a real
+  // hold-then-jump wiring (fails every leg) from one starved sample
+  // (fails at most one), which neither the configured duration, the
+  // same-turn read, nor the settled landing alone can do.
+  function finishSmoothLeg(p, i) {
+    root.pwBestIntermediates = Math.max(root.pwBestIntermediates, root.pwIntermediates)
+    root.inBestIntermediates = Math.max(root.inBestIntermediates, root.inIntermediates)
+    root.pwAllSameTurnHeld = root.pwAllSameTurnHeld && root.pwSameTurnHeld
+    root.inAllSameTurnHeld = root.inAllSameTurnHeld && root.inSameTurnHeld
+    const progressed = root.pwBestIntermediates >= 1 && root.inBestIntermediates >= 1
+    if (progressed || root.smoothLegs >= 3 || root.smoothTurn >= 400) {
+      smoothSampler.stop()
+      reportSmoothArrival(p, i)
+      return
+    }
+    root.smoothLegs++
+    smoothSampler.stop()
+    startSmoothSample()
   }
 
   function sampleSmooth() {
@@ -1274,23 +1374,30 @@ Window {
     const p = poseAt(pwCapsSmooth, 0)
     if (p) {
       const pwCeNow = capsEchoOf(pwCapsSmooth)
-      if (root.smoothTurn === 1) root.pwFirstX = p.x
       if (p.x > root.pwLastX + 1e-6) root.pwRises++
       root.pwLastX = p.x
-      root.pwSamples += (root.smoothTurn > 1 ? "," : "") + p.x.toFixed(3)
+      if (p.x > Math.min(root.pwStartX, root.pwToX) + 0.05
+        && p.x < Math.max(root.pwStartX, root.pwToX) - 0.05) root.pwIntermediates++
+      root.pwSamples += (root.pwSamples.length > 0 ? "," : "") + p.x.toFixed(3)
         + "/" + (pwCeNow ? pwCeNow.tick : "missing")
     }
     const i = poseAt(ifCapsSmooth, 0)
     if (i) {
-      if (root.smoothTurn === 1) root.inFirstX = i.x
       if (i.x > root.inLastX + 1e-6) root.inRises++
       root.inLastX = i.x
-      root.inSamples += (root.smoothTurn > 1 ? "," : "") + i.x.toFixed(3)
+      if (i.x > Math.min(root.inStartX, root.inToX) + 0.05
+        && i.x < Math.max(root.inStartX, root.inToX) - 0.05) root.inIntermediates++
+      root.inSamples += (root.inSamples.length > 0 ? "," : "") + i.x.toFixed(3)
         + "/" + (ceTick())
     }
-    if (root.smoothTurn >= 24) {
-      smoothSampler.stop()
-      reportSmoothArrival(p, i)
+    // Poll to the observable completion edge: the Behavior lands
+    // exactly on the target pose. 24 turns was a wall-clock guess
+    // that read "not in flight" whenever a loaded machine crossed
+    // the 220ms leg between samples; settling is load-independent.
+    const pwDone = p && Math.abs(p.x - root.pwToX) < 1e-9
+    const inDone = i && Math.abs(i.x - root.inToX) < 1e-9
+    if ((pwDone && inDone) || root.smoothTurn >= 400) {
+      finishSmoothLeg(p, i)
     }
   }
 
@@ -1318,9 +1425,19 @@ Window {
     kv("capsPose.pw.toX", root.pwToX)
     kv("capsPose.pw.rises", root.pwRises)
     kv("capsPose.pw.samples", root.pwSamples)
-    kv("capsPose.pw.inFlight", root.pwRises >= 2
-      && root.pwFirstX < root.pwToX - 0.05
-      && root.pwLastX > root.pwFirstX + 0.05)
+    kv("capsPose.pw.startX", root.pwStartX)
+    kv("capsPose.pw.postToggleX", root.pwPostX)
+    kv("capsPose.pw.sameTurnHeld", root.pwSameTurnHeld)
+    kv("capsPose.pw.allLegsSameTurnHeld", root.pwAllSameTurnHeld)
+    kv("capsPose.pw.intermediates", root.pwIntermediates)
+    kv("capsPose.pw.bestIntermediates", root.pwBestIntermediates)
+    kv("capsPose.legsTried", root.smoothLegs)
+    // Motion observed: a sampled pose strictly between start and target
+    // on at least one leg (see finishSmoothLeg). The same-turn hold is
+    // asserted separately on every leg, so a snapped pose fails there
+    // and a hold-then-jump pose fails here.
+    kv("capsPose.pw.inFlight", root.pwBestIntermediates >= 1)
+    kv("capsPose.pw.settled", Math.abs(root.pwLastX - root.pwToX) < 1e-9)
 
     kv("capsPose.in.behaviorMs", i ? i.dur : "missing")
     kv("capsPose.in.behaviorYMs", i ? i.durY : "missing")
@@ -1334,9 +1451,14 @@ Window {
     kv("capsPose.in.toX", root.inToX)
     kv("capsPose.in.rises", root.inRises)
     kv("capsPose.in.samples", root.inSamples)
-    kv("capsPose.in.inFlight", root.inRises >= 2
-      && root.inFirstX < root.inToX - 0.05
-      && root.inLastX > root.inFirstX + 0.05)
+    kv("capsPose.in.startX", root.inStartX)
+    kv("capsPose.in.postToggleX", root.inPostX)
+    kv("capsPose.in.sameTurnHeld", root.inSameTurnHeld)
+    kv("capsPose.in.allLegsSameTurnHeld", root.inAllSameTurnHeld)
+    kv("capsPose.in.intermediates", root.inIntermediates)
+    kv("capsPose.in.bestIntermediates", root.inBestIntermediates)
+    kv("capsPose.in.inFlight", root.inBestIntermediates >= 1)
+    kv("capsPose.in.settled", Math.abs(root.inLastX - root.inToX) < 1e-9)
   }
 
   // ---- the event-loop turns -------------------------------------------
@@ -1426,7 +1548,10 @@ Window {
     pwWiped.text = "typed"
     pwWiped.revealed = true
     pwWiped.clear()
-    kv("clear.text", pwWiped.text)
+    // pw.clear.text, not clear.text: clear.text is InputField's clear()
+    // above, and qp_get's last-emission-wins would silently read this
+    // PasswordBox value for that assertion (and vice versa).
+    kv("pw.clear.text", pwWiped.text)
     kv("clear.revealed", pwWiped.revealed)
     pwWiped.revealed = true
     pwWiped.clear()

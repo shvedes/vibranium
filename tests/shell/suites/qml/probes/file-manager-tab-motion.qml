@@ -95,6 +95,7 @@ Item {
   }
 
   Component.onCompleted: {
+    probe.kv("probe.error", "")
     MotionPolicy.debugForceOn = true
     try {
       probe.fm = fmComp.createObject(probe, {})

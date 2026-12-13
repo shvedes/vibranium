@@ -540,7 +540,7 @@ if [[ -n ${VB_CT_DEBUG:-} ]]; then
   printf '###RAWOUT-BEGIN\n%s\n###RAWOUT-END\n' "$(qp_out)"
 fi
 
-t_not_empty "the probe reported how many cases it built" "$(qp_get probe.cases)"
+t_true "the probe reported how many cases it built" qp_probe_ran probe.cases
 t_count "the generated list holds one case per declared entry plus its terminator" \
   "$(( CASE_COUNT + 1 ))" "$(qp_get probe.listed)"
 t_count "it built one case per generated row" "$CASE_COUNT" "$(qp_get probe.cases)"
@@ -550,7 +550,7 @@ t_eq "no case escaped its own try/catch" "" "$(qp_get probe.case.error)"
 
 # The isolation is only worth having if the probe process actually saw it, so it
 # is read back out of the probe rather than assumed from the exports.
-t_not_empty "the probe reported the environment it built in" "$(qp_get probe.isolation)"
+t_true "the probe reported the environment it built in" qp_probe_ran probe.isolation
 OFF_ROOTS=""
 for var in XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME VIBRANIUM_RUNTIME; do
   value="$(sed -n "s/.*$var=\([^ ]*\).*/\1/p" <<<"$(qp_get probe.isolation)")"

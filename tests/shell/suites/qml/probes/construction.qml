@@ -229,6 +229,8 @@ Item {
   }
 
   Component.onCompleted: {
+    kv("probe.error", "")
+    kv("probe.case.error", "")
     if (worklist.item === null) {
       // The generated list did not load, so nothing was covered. A run that
       // cannot report is not a run that passed. Loader.status is reported

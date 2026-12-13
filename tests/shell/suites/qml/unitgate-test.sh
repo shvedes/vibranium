@@ -24,7 +24,7 @@ if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/unitgate.qml" 25; then
   exit $?
 fi
 
-t_not_empty "the probe produced observations" "$(qp_get gate.exists)"
+t_true "the probe produced observations" qp_probe_ran gate.exists
 
 t_section "the gate is reachable and starts empty"
 t_eq "the singleton is constructed" "object" "$(qp_get gate.exists)"

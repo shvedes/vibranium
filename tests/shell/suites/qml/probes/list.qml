@@ -1071,7 +1071,7 @@ Item {
     // naming a row, and a bar still easing from another transition's
     // origin would leave the cursor somewhere it is not.
     pinned.pinHighlight()
-    kv("bp.repinArms", pinned._hlPin)
+    kv("bp.gestureRepinArms", pinned._hlPin)
     pinned.move(1)
     kv("bp.userSeatDropsPin", pinned._hlPin === false)
     // A landing does not: that is how the repair seat stays inside the

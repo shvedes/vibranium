@@ -11,7 +11,14 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
 t_init "file-manager-regression" "File Manager rubber-band identity regression"
 
 require_qs
-export VIBRANIUM_FILE_MANAGER_BACKEND="${VIBRANIUM_FILE_MANAGER_BACKEND:-$VIBRANIUM_DIR/native/apps/file-manager/build/bin/vb-file-manager}"
+# Runner resolves this backend only via the declared file-manager
+# artifact (fail-closed below if unset); VB_TEST_RUN_ID is set only by
+# the runner. Direct runs keep the legacy dev-build fallback.
+if [[ -z ${VB_TEST_RUN_ID:-} ]]; then
+  export VIBRANIUM_FILE_MANAGER_BACKEND="${VIBRANIUM_FILE_MANAGER_BACKEND:-$VIBRANIUM_DIR/native/apps/file-manager/build/bin/vb-file-manager}"
+elif [[ -z ${VIBRANIUM_FILE_MANAGER_BACKEND:-} ]]; then
+  t_block "vb-file-manager: declared artifact env VIBRANIUM_FILE_MANAGER_BACKEND unset under runner"
+fi
 DIR="$(mktemp -d "${TMPDIR:-/tmp}/vb-fm-rubber.XXXXXX")"
 STATE="$(mktemp -d "${TMPDIR:-/tmp}/vb-fm-rubber-state.XXXXXX")"
 for i in $(seq -w 1 80); do printf 'x\n' > "$DIR/file-$i.txt"; done

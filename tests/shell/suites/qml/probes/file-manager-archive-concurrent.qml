@@ -40,7 +40,10 @@ Item {
 
   TestCase { id: pointer; when: false }
   Component { id: contentComponent; FileManagerWindow {} }
-  Component.onCompleted: probe.openWindow()
+  Component.onCompleted: {
+    console.log("##KV## probe.error=")
+    probe.openWindow()
+  }
 
   Timer {
     interval: 35

@@ -288,12 +288,201 @@ QML
     t_no "qp_run returns 0 when the sentinel arrives" "$(qp_out)"
   fi
   # The distinction that keeps a broken probe from looking like a passing one.
-  t_eq "a key the probe never printed reads as empty" "" "$(qp_get never.printed)"
+  t_eq "a key the probe never printed reads as the missing sentinel" "__QP_MISSING__:never.printed" "$(qp_get never.printed)"
   if qp_probe_ran never.printed; then
     t_no "qp_probe_ran is false for a key that was not printed" "it reported true"
   else
     t_ok "qp_probe_ran is false for a key that was not printed"
   fi
+
+  # Malformed completion records must fail qp_run and set qp_malformed:
+  # a duplicate ##DONE##, a ##KV## after ##DONE##, and a ##ERROR## line
+  # are all broken completion records, distinct from a probe that
+  # simply never finished.
+  cat >"$WORK/dup-done-probe.qml" <<'QML'
+import QtQuick
+Item { Component.onCompleted: { console.log("##KV## probe.value=42"); console.log("##DONE##"); console.log("##DONE##") } }
+QML
+  if qp_run "$WORK/dup-done-probe.qml" 15; then
+    t_no "qp_run rejects a probe that prints ##DONE## twice" "qp_run returned 0"
+  else
+    t_ok "qp_run rejects a probe that prints ##DONE## twice"
+  fi
+  if qp_malformed; then
+    t_ok "and qp_malformed is set for a duplicate ##DONE##"
+  else
+    t_no "and qp_malformed is set for a duplicate ##DONE##" "qp_malformed reported false"
+  fi
+
+  cat >"$WORK/kv-after-done-probe.qml" <<'QML'
+import QtQuick
+Item { Component.onCompleted: { console.log("##KV## probe.value=42"); console.log("##DONE##"); console.log("##KV## probe.after=1") } }
+QML
+  if qp_run "$WORK/kv-after-done-probe.qml" 15; then
+    t_no "qp_run rejects a probe that emits after ##DONE##" "qp_run returned 0"
+  else
+    t_ok "qp_run rejects a probe that emits after ##DONE##"
+  fi
+  if qp_malformed; then
+    t_ok "and qp_malformed is set for an emission after ##DONE##"
+  else
+    t_no "and qp_malformed is set for an emission after ##DONE##" "qp_malformed reported false"
+  fi
+
+  cat >"$WORK/error-probe.qml" <<'QML'
+import QtQuick
+Item { Component.onCompleted: { console.log("##KV## probe.value=42"); console.log("##ERROR## boom"); console.log("##DONE##") } }
+QML
+  if qp_run "$WORK/error-probe.qml" 15; then
+    t_no "qp_run rejects a probe that prints ##ERROR##" "qp_run returned 0"
+  else
+    t_ok "qp_run rejects a probe that prints ##ERROR##"
+  fi
+  if qp_malformed; then
+    t_ok "and qp_malformed is set for a ##ERROR## probe"
+  else
+    t_no "and qp_malformed is set for a ##ERROR## probe" "qp_malformed reported false"
+  fi
+
+  # A key emitted twice is not malformed: qp_get returns the last
+  # emission, which is how probes overwrite an initial clean value
+  # with a later error (see qp_get in lib/qmlprobe.sh).
+  cat >"$WORK/twice-probe.qml" <<'QML'
+import QtQuick
+Item { Component.onCompleted: { console.log("##KV## probe.value=first"); console.log("##KV## probe.value=second"); console.log("##DONE##") } }
+QML
+  if qp_run "$WORK/twice-probe.qml" 15; then
+    t_ok "qp_run accepts a probe that emits a key twice"
+    t_eq "and the last emission wins" "second" "$(qp_get probe.value)"
+  else
+    t_no "qp_run accepts a probe that emits a key twice" "$(qp_out)"
+  fi
+  if qp_malformed; then
+    t_no "and a repeated key is not malformed" "qp_malformed reported true"
+  else
+    t_ok "and a repeated key is not malformed"
+  fi
+
+  # Structural completion records (lib/qmlprobe.sh): only a record that
+  # *is* ##DONE## ends a probe. The token inside a KV value is data, a
+  # ##KV## record with an empty key or no "=" is malformed, and a
+  # "##DONE##x" line is not a DONE at all - so a probe printing only that
+  # has zero DONE records and reads as unfinished (timeout), which is
+  # distinct from malformed.
+  cat >"$WORK/value-token-probe.qml" <<'QML'
+import QtQuick
+Item { Component.onCompleted: { console.log("##KV## probe.value=pre##DONE##post"); console.log("##DONE##") } }
+QML
+  if qp_run "$WORK/value-token-probe.qml" 15; then
+    t_ok "qp_run accepts a value containing the literal ##DONE## token"
+    t_eq "and the value reads back whole" "pre##DONE##post" "$(qp_get probe.value)"
+  else
+    t_no "qp_run accepts a value containing the literal ##DONE## token" "$(qp_out)"
+  fi
+  if qp_malformed; then
+    t_no "and a token inside a value is not a duplicate ##DONE##" "qp_malformed reported true"
+  else
+    t_ok "and a token inside a value is not a duplicate ##DONE##"
+  fi
+
+  cat >"$WORK/empty-key-probe.qml" <<'QML'
+import QtQuick
+Item { Component.onCompleted: { console.log("##KV## =x"); console.log("##KV## probe.value=42"); console.log("##DONE##") } }
+QML
+  if qp_run "$WORK/empty-key-probe.qml" 15; then
+    t_no "qp_run rejects a ##KV## record with an empty key" "qp_run returned 0"
+  else
+    t_ok "qp_run rejects a ##KV## record with an empty key"
+  fi
+  if qp_malformed; then
+    t_ok "and qp_malformed is set for an empty-key ##KV## record"
+  else
+    t_no "and qp_malformed is set for an empty-key ##KV## record" "qp_malformed reported false"
+  fi
+
+  cat >"$WORK/no-equals-probe.qml" <<'QML'
+import QtQuick
+Item { Component.onCompleted: { console.log("##KV## probe.noequals"); console.log("##KV## probe.value=42"); console.log("##DONE##") } }
+QML
+  if qp_run "$WORK/no-equals-probe.qml" 15; then
+    t_no "qp_run rejects a ##KV## record with no equals sign" "qp_run returned 0"
+  else
+    t_ok "qp_run rejects a ##KV## record with no equals sign"
+  fi
+  if qp_malformed; then
+    t_ok "and qp_malformed is set for a ##KV## record with no equals sign"
+  else
+    t_no "and qp_malformed is set for a ##KV## record with no equals sign" "qp_malformed reported false"
+  fi
+
+  cat >"$WORK/exact-done-probe.qml" <<'QML'
+import QtQuick
+Item { Component.onCompleted: { console.log("##KV## probe.value=42"); console.log("##DONE##") } }
+QML
+  if qp_run "$WORK/exact-done-probe.qml" 15; then
+    t_ok "qp_run accepts an exact ##DONE## record"
+  else
+    t_no "qp_run accepts an exact ##DONE## record" "$(qp_out)"
+  fi
+  if qp_malformed; then
+    t_no "and an exact ##DONE## record is not malformed" "qp_malformed reported true"
+  else
+    t_ok "and an exact ##DONE## record is not malformed"
+  fi
+
+  # A short timeout bounds this case: the probe never prints a structural
+  # DONE, so the wait runs to the timeout instead of ending on the junk
+  # line. Zero DONE is unfinished, not malformed - qp_malformed stays
+  # clear and the meta outcome stays "timeout".
+  cat >"$WORK/junk-done-probe.qml" <<'QML'
+import QtQuick
+Item { Component.onCompleted: { console.log("##KV## probe.value=42"); console.log("##DONE##x") } }
+QML
+  if qp_run "$WORK/junk-done-probe.qml" 3; then
+    t_no "qp_run does not count ##DONE##x as ##DONE##" "qp_run returned 0"
+  else
+    t_ok "qp_run does not count ##DONE##x as ##DONE##"
+  fi
+  if qp_malformed; then
+    t_no "and zero structural ##DONE## is unfinished, not malformed" "qp_malformed reported true"
+  else
+    t_ok "and zero structural ##DONE## is unfinished, not malformed"
+  fi
+  t_eq "and the meta outcome is timeout with done_count 0" "outcome=timeout done_count=0" \
+    "$(grep -E '^(outcome|done_count)=' "$_QP_META" | tr '\n' ' ' | sed 's/ $//')"
+
+  # Parser equivalence (lib/qmlprobe.sh): the awk completion
+  # validation and the bash one-pass map must agree on what a valid
+  # KV record is. A key containing vertical whitespace (VT/FF) is
+  # malformed to both, and a record after ##DONE## never enters the
+  # map - the pre-DONE value stands and an after-DONE-only key is
+  # absent, even though qp_run rejects the stream either way.
+  cat >"$WORK/vt-key-probe.qml" <<'QML'
+import QtQuick
+Item { Component.onCompleted: { console.log("##KV## probe.a\vb=1"); console.log("##KV## probe.c\fd=2"); console.log("##KV## probe.value=42"); console.log("##DONE##") } }
+QML
+  if qp_run "$WORK/vt-key-probe.qml" 15; then
+    t_no "qp_run rejects a KV key containing vertical whitespace" "qp_run returned 0"
+  else
+    t_ok "qp_run rejects a KV key containing vertical whitespace"
+  fi
+  if qp_malformed; then
+    t_ok "and qp_malformed is set for a vertical-whitespace key"
+  else
+    t_no "and qp_malformed is set for a vertical-whitespace key" "qp_malformed reported false"
+  fi
+
+  cat >"$WORK/after-done-value-probe.qml" <<'QML'
+import QtQuick
+Item { Component.onCompleted: { console.log("##KV## probe.value=before"); console.log("##DONE##"); console.log("##KV## probe.value=after"); console.log("##KV## probe.after=1") } }
+QML
+  if qp_run "$WORK/after-done-value-probe.qml" 15; then
+    t_no "qp_run rejects the after-DONE override probe" "qp_run returned 0"
+  else
+    t_ok "qp_run rejects the after-DONE override probe"
+  fi
+  t_eq "and the pre-DONE value stands in the map" "before" "$(qp_get probe.value)"
+  t_eq "and an after-DONE-only key is absent from the map" "__QP_MISSING__:probe.after" "$(qp_get probe.after)"
   qp_teardown
 else
   t_skip "the probe harness" "qs is unavailable on this host"

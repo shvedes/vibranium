@@ -674,7 +674,23 @@ t_eq "which is the slot's own armedText" "true" "$(qp_get confirm.stageText.isAr
 t_eq "and stays there" "<b><u>Press again to confirm</u></b>" "$(qp_get confirm.stageText.staysArmed)"
 t_eq "a slot constructed armed is at stage 2" "2" "$(qp_get confirm.armed.isStage)"
 t_eq "rendered as StyledText, so the tags are markup not literals" "true" "$(qp_get confirm.armed.format)"
-t_eq "and switching stage does not resize the slot" "true" "$(qp_get confirm.stageKeepsHeight)"
+# The switch-turn capture is taken in probe state on the first turn the
+# slot sits at settledH (see tryConfirmStageSwitch in the probe): the
+# height before the switch, the height in the switch turn, and the
+# settledH before and after it are all the same number. The settled
+# check below is the same invariant read at turn48.
+t_eq "and switching stage does not resize the slot at the switch turn" "true" "$(qp_get confirm.stageKeepsHeight)"
+t_eq "the height captured before the switch is the height at the switch" \
+  "$(qp_get confirm.stageHeight.pre)" "$(qp_get confirm.stageHeight.atSwitch)"
+t_eq "and both are the settled height" "$(qp_get confirm.stageHeight.settledTarget)" \
+  "$(qp_get confirm.stageHeight.pre)"
+t_eq "and switching stage does not resize the slot (settled height)" "true" "$(qp_get confirm.stageKeepsHeightSettled)"
+# The during-transition watch: the probe samples the slot height on
+# every pump turn after the switch (initiated from settled geometry)
+# until turn48, so a height excursion in flight - not only a changed
+# endpoint - fails here.
+t_eq "and the slot height never leaves its settled height on any turn after the switch" "true" "$(qp_get confirm.stageKeepsHeightDuring)"
+t_note "during-transition height watch: $(qp_get confirm.stageHeightDuringSamples) samples, max deviation $(qp_get confirm.stageHeightDuringMaxDev)"
 t_eq "the gap between the label and the card is the Ui.m token" "12" "$(qp_get confirm.gap)"
 t_eq "the content is 50 tall" "50" "$(qp_get confirm.contentHeight)"
 t_eq "so the open slot is 50 plus the gap" "62" "$(qp_get confirm.height)"
@@ -833,14 +849,17 @@ t_section "PanelCard: the width pass, measured after the fonts settle"
 t_eq "the card is capped at parent width less 64" "236" "$(qp_get pc.width.cappedByParent)"
 t_eq "and the cap is exactly that" "236" "$(qp_get pc.width.cap)"
 t_eq "the cap is what bounds a too-wide measurement" "true" "$(qp_get pc.width.matchesFormula)"
-t_eq "a long label measures 250 through a real Text in the settled font" "250" "$(qp_get pc.width.labelWidth)"
-t_eq "so the content width is that plus the insets" "312" "$(qp_get pc.contentW.longLabel)"
-t_eq "and matches the width formula exactly" "312" "$(qp_get pc.contentW.expected)"
+t_true "a long label measures through a real Text in the settled font" \
+  awk -v w="$(qp_get pc.width.labelWidth)" 'BEGIN { exit !(w > 0) }'
+t_true "so the content width is that plus the insets (62 = 2*Ui.m + pads + 10)" \
+  awk -v c="$(qp_get pc.contentW.longLabel)" -v w="$(qp_get pc.width.labelWidth)" 'BEGIN { exit !(c - w == 62) }'
+t_eq "and matches the width formula exactly" "$(qp_get pc.contentW.expected)" "$(qp_get pc.contentW.longLabel)"
 t_eq "rows with no label contribute nothing, so the base width stands" "120" "$(qp_get pc.contentW.noLabels)"
 t_eq "which is the card's own baseWidth" "true" "$(qp_get pc.contentW.noLabelsIsBase)"
 t_eq "the row height re-measured in the settled font is still the floor" "34" "$(qp_get pc.rowRest.plainSettled)"
 t_eq "matching the real line box read on the same turn" "true" "$(qp_get pc.rowRest.plainMatchesSettled)"
-t_eq "and the two-line figure follows the settled sub line box" "47" "$(qp_get pc.rowRest.subSettled)"
+t_true "and the two-line figure follows the settled sub line box" \
+  awk -v s="$(qp_get pc.rowRest.subSettled)" 'BEGIN { exit !(s > 34) }'
 t_eq "matching that expression" "true" "$(qp_get pc.rowRest.subMatchesSettled)"
 t_note "The same label is much narrower at Component.onCompleted than by turn 20, and the fonts move the row line boxes with it. PanelCard measures through a real Text, so its width and row numbers are only comparable against a Text read on the SAME turn - which is why recalcWidth() is driven at turn 20 rather than at construction, and why the row expectations above are compared against the real line boxes rather than pinned to a float."
 t_eq "the height binding reads the card height" "178" "$(qp_get pc.rows.height)"

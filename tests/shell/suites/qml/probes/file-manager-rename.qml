@@ -71,6 +71,7 @@ Item {
   }
 
   Component.onCompleted: {
+    kv("probe.error", "")
     MotionPolicy.debugForceOn = true
     FileManagerApp.setPref("sidebarOpen", false)
     FileManagerApp.setPref("preview", false)

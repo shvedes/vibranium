@@ -91,8 +91,12 @@ t_eq "with the same room either side of the pair" \
   "$(qp_get np.long.roomAtRight)" "$(qp_get np.long.roomAtLeft)"
 t_eq "and the pair stays inside the field" "true" "$(qp_get np.long.insideField)"
 t_eq "while the field still holds the bare value" '"6"' "$(qp_get np.long.textStillBare)"
-t_eq "switching back to the shipped unit restores its own centring" \
-  "73.72" "$(qp_get np.back.roomAtRight)"
+# The contract is restoration of the *initial* centring, measured on
+# this same probe run — not a stale literal from an older font build.
+# np.back.gap above (0.00 in the audit) already pins adjacency; this
+# pins that coming back to "min" reproduces the first measurement.
+t_eq "switching back to the shipped unit restores its original centring" \
+  "$(qp_get np.suffix.roomAtRight)" "$(qp_get np.back.roomAtRight)"
 t_note "The unit's width is the input's right padding and half the pair's centring, so a longer unit is where a placement tuned for one short unit would come apart. Read both ways: the arrangement is a function of the unit rather than a position someone picked."
 t_note "The unit is placed, not anchored: its x is the number's left edge plus the number's width, and the number's left edge is where the input centres its own text inside the box its right padding leaves - that padding being the unit's share. So the two read as the one centred run they read as when the unit was part of the field's text, and the field never holds a string its validator refuses. Anchoring the unit to the right edge instead parks it at the far right of a wide field, which is not where a unit belongs."
 

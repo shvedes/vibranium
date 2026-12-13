@@ -66,6 +66,7 @@ Item {
   }
 
   Component.onCompleted: {
+    probe.kv("error", "")
     // The probe asserts destinations, not frames: the shared motion override
     // lands every reveal in the tick it starts, so a synchronous sample reads
     // the value the transition was heading for.

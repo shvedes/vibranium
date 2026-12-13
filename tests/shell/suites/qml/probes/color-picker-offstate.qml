@@ -21,6 +21,7 @@ Item {
   }
 
   Component.onCompleted: {
+    kv("probe.error", "")
     try {
       kv("controller.exists", typeof ColorPickerController)
       kv("seat.empty", ColorPickerController.activePicker === null)

@@ -114,8 +114,19 @@ _t_record() {
   # escape is linear in the detail but the detail can be a whole source file.
   detail="$(_t_detail_head "$detail")"
   detail="${detail//$'\n'/\\n}"
+  detail="${detail//$'\r'/\\r}"
   detail="${detail//$'\t'/\\t}"
-  printf '%s\t%s\t%s\t%s\n' "$status" "$T_SECTION" "$label" "$detail" >>"$_T_RESULTS"
+  # The label itself is free text too (multi-line NOTE texts are
+  # labels): escape it and the section the same way, or one
+  # assertion becomes several malformed rows (host-button, js/menu).
+  # A carriage return counts: splitlines() treats it as a line break.
+  label="${label//$'\n'/\\n}"
+  label="${label//$'\r'/\\r}"
+  label="${label//$'\t'/\\t}"
+  local section_esc="${T_SECTION//$'\n'/\\n}"
+  section_esc="${section_esc//$'\r'/\\r}"
+  section_esc="${section_esc//$'\t'/\\t}"
+  printf '%s\t%s\t%s\t%s\n' "$status" "$section_esc" "$label" "$detail" >>"$_T_RESULTS"
 }
 
 _t_ok() {

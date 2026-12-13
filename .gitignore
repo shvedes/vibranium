@@ -4,6 +4,7 @@ site/
 specs/
 docs/.obsidian/
 bin/__pycache__/
+__pycache__/
 
 # Build output
 native/apps/*/build/

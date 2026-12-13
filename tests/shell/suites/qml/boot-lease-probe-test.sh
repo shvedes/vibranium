@@ -36,7 +36,7 @@ fi
 
 t_section "the probe and its stated limitation"
 t_eq "the probe ran without throwing" "" "$(qp_get probe.error)"
-t_not_empty "the probe reported its limitation" "$(qp_get limitation)"
+t_true "the probe reported its limitation" qp_probe_ran limitation
 t_note "$(qp_get limitation)"
 t_eq "the shortcut target is the pinned word list" \
   "$(fx moments.json shortcutWords)" "$(qp_get shortcut.words)"

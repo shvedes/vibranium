@@ -590,13 +590,39 @@ if [[ "$(qp_get probe.motion.enabled)" == "true" ]]; then
     "$(qp_get capsPose.pw.bigStep)"
   t_eq "the input step is big enough to observe" "true" \
     "$(qp_get capsPose.in.bigStep)"
-  t_eq "the password pose moves through distinct in-flight values" "true" \
+  t_eq "the password pose lands exactly on its target pose" "true" \
+    "$(qp_get capsPose.pw.settled)"
+  t_eq "the input pose lands exactly on its target pose" "true" \
+    "$(qp_get capsPose.in.settled)"
+  # Hard motion contract, restored (713539c0 asserted inFlight directly):
+  # the pose is read in the very turn its tick is set, before any frame
+  # can advance it. An animated Behavior still sits at its start pose
+  # there; a snapped one (disabled or zero duration) reads its target in
+  # that same turn - that read is inside one synchronous turn, so
+  # machine load cannot move it. Intermediate progression is asserted
+  # separately and hard: the probe samples every 4ms and, if a leg
+  # shows no intermediate pose, re-drives it (up to three legs), so a
+  # transition that holds its start value and then jumps directly to
+  # the target fails every leg, while a single starved frame gap
+  # coalescing one leg fails at most one. Neither the configured
+  # duration, the same-turn read, nor the settled landing alone is
+  # claimed as progression evidence.
+  t_eq "the password pose does not snap in the turn it is toggled" "true" \
+    "$(qp_get capsPose.pw.sameTurnHeld)"
+  t_eq "and neither does the input pose" "true" \
+    "$(qp_get capsPose.in.sameTurnHeld)"
+  t_eq "and the password pose holds its start on every sampled leg" "true" \
+    "$(qp_get capsPose.pw.allLegsSameTurnHeld)"
+  t_eq "and neither does the input pose on any leg" "true" \
+    "$(qp_get capsPose.in.allLegsSameTurnHeld)"
+  t_eq "the password pose moved through distinct in-flight values" "true" \
     "$(qp_get capsPose.pw.inFlight)"
-  t_eq "the input pose moves through distinct in-flight values" "true" \
+  t_eq "the input pose moved through distinct in-flight values" "true" \
     "$(qp_get capsPose.in.inFlight)"
+  t_note "progression legs tried: $(qp_get capsPose.legsTried); best intermediate poses sampled: password $(qp_get capsPose.pw.bestIntermediates), input $(qp_get capsPose.in.bestIntermediates) (a leg with none is retried, up to three legs, before inFlight is required)"
   t_eq "PasswordBox's scale-1 poses are byte-identical to the original two-argument call" "true" \
     "$(qp_get capsPose.pw.poseMatchesOriginal)"
-  t_note "After one hand-written tick, 24 short turns sample jx. The value rises from rest through several distinct in-flight poses toward the new pose: no instant jump and no frozen pose. The leg is longer than the cadence on purpose - consecutive poses blend, which is the original look. Both fields take their duration from MotionPolicy.duration(CapsJitter.poseMs()) through the shared CapsEcho row - one value in CapsJitter.js, no copy in either widget."
+  t_note "After one hand-written tick, jx is read in the toggle turn itself (sameTurnHeld: still at the start pose, which a snapped Behavior cannot do in that turn) and then sampled on every sampler turn until it settles exactly on target (capsPose.*.samples/intermediates record the trace). The leg is longer than the cadence on purpose - consecutive poses blend, which is the original look. Both fields take their duration from MotionPolicy.duration(CapsJitter.poseMs()) through the shared CapsEcho row - one value in CapsJitter.js, no copy in either widget. A leg that lands with no sampled intermediate is re-driven up to three legs in all: hold-then-jump fails every leg, one starved frame gap fails at most one."
 else
   t_skip "the shared smoothing leg" \
     "MotionPolicy is disabled on this host, so the Behavior is off and the in-flight motion cannot be observed"
@@ -695,7 +721,7 @@ t_eq "but the failure flash survives" "true" "$(qp_get tick2.fail.withText.failu
 t_note "Deliberate per the source comment at PasswordBox.qml:38-39 ('fail() arms it, typing or clearFailure() ends the flash early'), and correct on its own terms: a consumer that clears the field to show a fresh prompt does not thereby claim the flash is over. It is a trap for the polkit case in reverse - clear() looks like a reset, and a consumer that reaches for it to silence the red border gets the border back. clearFailure() is the call that stops the flash."
 
 t_section "clear() takes the text and the reveal state together"
-t_eq "the text empties" "" "$(qp_get clear.text)"
+t_eq "the text empties" "" "$(qp_get pw.clear.text)"
 t_eq "and the reveal state is dropped" "false" "$(qp_get clear.revealed)"
 t_eq "a second clear keeps it dropped" "false" "$(qp_get clear.revealedAgain)"
 t_eq "toggleReveal can still set it afterwards" "true" "$(qp_get clear.revealedAfterToggle)"

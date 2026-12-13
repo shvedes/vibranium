@@ -33,7 +33,10 @@ Item {
     return win !== null && win !== undefined && !win.loading
   }
 
-  Component.onCompleted: MotionPolicy.debugForceOn = true
+  Component.onCompleted: {
+    report("probe.error", "")
+    MotionPolicy.debugForceOn = true
+  }
 
   Timer {
     interval: 16

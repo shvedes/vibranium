@@ -70,6 +70,7 @@ t_eq "the exported PNG is not empty" true \
   "$([[ -s $CANVAS_TEST_OUT ]] && echo true || echo false)"
 qp_assert "the exported image source was loaded before capture" export.imageLoaded true
 qp_assert "the export canvas cleared its pending path" export.pendingCleared true
+qp_assert "and the export retired (canvas collapsed after the save verdict)" export.canvasRetired true
 
 # ---------------------------------------------------------------- facade
 t_section "the resident facade and the app gateway"

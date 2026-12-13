@@ -221,6 +221,7 @@ Item {
   TestCase { id: pointer; when: false }
 
   Component.onCompleted: {
+    kv("error", "")
     MotionPolicy.debugDisabled = true
     FileManagerApp.setPref("sidebarOpen", false)
     FileManagerApp.setPref("preview", false)

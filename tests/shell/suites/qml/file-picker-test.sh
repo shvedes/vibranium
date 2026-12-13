@@ -11,7 +11,14 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
 t_init "file-picker" "picker window against the native backend, portal queue and Tree removal"
 
 require_qs
-export VIBRANIUM_FILE_MANAGER_BACKEND="${VIBRANIUM_FILE_MANAGER_BACKEND:-$VIBRANIUM_DIR/native/apps/file-manager/build/bin/vb-file-manager}"
+# Runner resolves this backend only via the declared file-manager
+# artifact (fail-closed below if unset); VB_TEST_RUN_ID is set only by
+# the runner. Direct runs keep the legacy dev-build fallback.
+if [[ -z ${VB_TEST_RUN_ID:-} ]]; then
+  export VIBRANIUM_FILE_MANAGER_BACKEND="${VIBRANIUM_FILE_MANAGER_BACKEND:-$VIBRANIUM_DIR/native/apps/file-manager/build/bin/vb-file-manager}"
+elif [[ -z ${VIBRANIUM_FILE_MANAGER_BACKEND:-} ]]; then
+  t_block "vb-file-manager: declared artifact env VIBRANIUM_FILE_MANAGER_BACKEND unset under runner"
+fi
 FIXTURE=""
 trap_add 'chmod 755 "${FIXTURE:-}/noaccess" 2>/dev/null; rm -rf "${FIXTURE:-}" "${STATE_DIR:-}"; qp_teardown'
 
@@ -77,15 +84,34 @@ else
   qp_assert "an existing save target is detected" overwriteTargetExists true
   qp_assert "overwrite needs a second press" overwriteArmed true
   qp_assert "the confirmed overwrite returns the target" overwriteAccepted "$FIXTURE/a.txt"
-  qp_assert "a deleted selection is not accepted" victimAccepted false
-  if [[ "$(qp_get victimStillOpen)" == "true" && "$(qp_get victimNotice)" == "true" ]]; then
-    t_ok "a deleted selection keeps the dialog open with a notice"
+  if [[ "$(qp_get victimDeleteOk)" == "true" ]]; then
+    qp_assert "a deleted selection is not accepted" victimAccepted false
+    if [[ "$(qp_get victimStillOpen)" == "true" && "$(qp_get victimNotice)" == "true" ]]; then
+      t_ok "a deleted selection keeps the dialog open with a notice"
+    else
+      t_no "a deleted selection keeps the dialog open with a notice" \
+        "stillOpen=$(qp_get victimStillOpen) notice=$(qp_get victimNotice)"
+    fi
   else
-    t_no "a deleted selection keeps the dialog open with a notice" \
-      "stillOpen=$(qp_get victimStillOpen) notice=$(qp_get victimNotice)"
+    # Distinct behaviour: the delete request itself did not succeed,
+    # so the selected file still exists and accepting it is the
+    # validated existing-path outcome - not the deleted-selection
+    # rejection above, and not a masked form of it.
+    qp_assert "a selection whose delete failed is accepted as the existing file" \
+      victimAcceptedAfterDeleteFailure true
+    t_note "the backend delete of the selected victim did not succeed this run (victimDeleteOk=$(qp_get victimDeleteOk)); the deleted-selection rejection is therefore not exercised by this run"
   fi
-  qp_assert "an unreadable folder reports an error" noaccessErrorShown true
-  qp_assert "an unreadable folder keeps its path" noaccessDirKept true
+  # A mode-000 directory is only an access restriction for a
+  # non-privileged effective uid: root (CAP_DAC_OVERRIDE) lists it
+  # successfully, which would make these assertions meaningless
+  # rather than failed. Skip explicitly under root instead.
+  if [[ "$(id -u)" == "0" ]]; then
+    t_skip "an unreadable folder reports an error" "running as root: DAC override lists a mode-000 directory, so the fixture does not represent the restriction"
+    t_skip "an unreadable folder keeps its path" "running as root: DAC override lists a mode-000 directory, so the fixture does not represent the restriction"
+  else
+    qp_assert "an unreadable folder reports an error" noaccessErrorShown true
+    qp_assert "an unreadable folder keeps its path" noaccessDirKept true
+  fi
   qp_assert "the empty menu creates folders" emptyMenuHasMkdir true
   qp_assert "the mkdir menu entry opens the dialog" mkdirViaMenuOpens true
   if [[ "$(qp_get devicesListed)" =~ ^[0-9]+$ && "$(qp_get devicesListed)" -ge 1 ]]; then
@@ -185,6 +211,8 @@ if pref_run set; then
   qp_assert "set: zoom null rejected" rejectZoomNull true
   qp_assert "set: bool sidebar width rejected" rejectWidthBool true
   qp_assert "set: bad view rejected" rejectBadView true
+  t_note "prefs flush state file head: $(qp_get flushStateText)"
+  qp_assert "set: prefs flushed to the state file before DONE" flushPersisted true
 fi
 
 if pref_run check; then

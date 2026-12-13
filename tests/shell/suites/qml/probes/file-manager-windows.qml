@@ -56,7 +56,10 @@ Item {
     }
   }
 
-  Component.onCompleted: MotionPolicy.debugForceOn = true
+  Component.onCompleted: {
+    MotionPolicy.debugForceOn = true
+    probe.report("probe.error", "")
+  }
 
   Timer {
     interval: 16
@@ -195,12 +198,23 @@ Item {
         const accepted = b._dropExternalUrls(["file://" + probe.dirA + "/a.txt"],
           b.surfaceContent.width / 2, b.surfaceContent.height / 2, 0)
         probe.report("externalDropAccepted", accepted === true)
+        probe._waitTicks = 0
         probe.phase = 47
       } else if (probe.phase === 47) {
+        // The drop starts an asynchronous, conflict-checked copy. Wait
+        // for the resulting model state (the copied row appears in the
+        // destination listing) on a bounded deadline — not one 16ms
+        // tick after starting the transfer.
         const b = probe.win(probe.idB)
-        const landed = b.rows.some(row => String(row.path ?? "") === probe.dirB + "/a.txt")
-        probe.report("externalDropLanded", landed)
-        probe.phase = 5
+        const landed = b !== null && b !== undefined && !b.loading
+          && b.rows.some(row => String(row.path ?? "") === probe.dirB + "/a.txt")
+        if (landed) {
+          probe.report("externalDropLanded", true)
+          probe.phase = 5
+        } else if (++probe._waitTicks > 400) {
+          probe.report("externalDropLanded", false)
+          probe.phase = 5
+        }
       } else if (probe.phase === 5) {
         // Closing one window leaves the others and the backend alive.
         const closed = FileManagerApp.requestCloseWindow(probe.idB)

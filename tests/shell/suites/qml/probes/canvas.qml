@@ -1417,13 +1417,25 @@ Item {
     onTriggered: probe.run()
   }
 
+  property int exportPolls: 0
+
+  // Poll the export completion boundary instead of sleeping a fixed
+  // 1100ms: _retireExport (after grabToImage's saveToFile verdict)
+  // nulls the request, which clears pendingPath AND collapses the
+  // export canvas to 1x1. Both halves are reported; the driver
+  // additionally asserts the written file exists and is non-empty,
+  // since pendingPath clears on failure retire too.
   Timer {
     id: exportTestTimer
-    interval: 1100
-    repeat: false
+    interval: 25
+    repeat: true
     running: false
     onTriggered: {
       const exportCanvas = probe.named(win.window.contentItem, "canvasExportCanvas")
+      const retired = exportCanvas !== null && exportCanvas.pendingPath === ""
+        && exportCanvas.width === 1 && exportCanvas.height === 1
+      if (!retired && ++probe.exportPolls <= 400) return
+      exportTestTimer.stop()
       kv("export.canvasFound", exportCanvas !== null)
       kv("export.source", probe.exportTestSource)
       kv("export.pendingValue", exportCanvas !== null ? exportCanvas.pendingPath : "missing")
@@ -1431,6 +1443,8 @@ Item {
       kv("export.imageLoaded", exportCanvas !== null
         && exportCanvas.isImageLoaded(probe.exportTestSource))
       kv("export.pendingCleared", exportCanvas !== null && exportCanvas.pendingPath === "")
+      kv("export.canvasRetired", retired)
+      kv("export.polls", probe.exportPolls)
       layoutTimer.start()
     }
   }

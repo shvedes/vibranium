@@ -35,7 +35,12 @@ qp_assert "so the verdict is continues-to-old" a.verdict continues-to-old
 qp_assert "and it finished rather than stopping" a.finished true
 
 t_section "reseating from the current value bends to the new target"
-qp_assert "the reseat took off from the mid-flight value" b.reseat.atValue 10
+# Mid-flight is the contract (strictly between start and the old
+# target), not an exact sample: the reseat turn's wall-clock position
+# varies under load (10.0 nominal, 10.1 measured at 16 jobs).
+t_true "the reseat took off from a mid-flight value" \
+  awk -v v="$(qp_get b.reseat.atValue)" 'BEGIN { exit !(v > 0 && v < 50) }'
+t_eq "and the reseat starts from exactly that value" "$(qp_get b.reseat.atValue)" "$(qp_get b.reseat.from)"
 qp_assert "with the new target" b.reseat.to 300
 qp_assert "and the tween landed on it" b.final 300
 qp_assert "so the verdict is bends-to-new" b.verdict bends-to-new

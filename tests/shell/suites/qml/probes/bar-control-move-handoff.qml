@@ -38,6 +38,7 @@ Item {
   function show(key, value) { kv(key, JSON.stringify(value)) }
 
   Component.onCompleted: {
+    kv("probe.error", "")
     try { run() } catch (e) { kv("probe.error", "" + (e && e.message ? e.message : e)) }
     console.log("##DONE##")
   }

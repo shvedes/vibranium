@@ -35,10 +35,10 @@ fi
 if qp_probe_ran "probe.error"; then
   t_no "the probe ran to the end without throwing" "$(qp_get probe.error)"
 else
-  t_empty "the probe ran to the end without throwing" "$(qp_get probe.error)"
+  t_ok "the probe ran to the end without throwing"
 fi
 
-t_not_empty "the probe produced observations" "$(qp_get both.registry.reachable)"
+t_true "the probe produced observations" qp_probe_ran both.registry.reachable
 
 # --- reachability -----------------------------------------------------------
 

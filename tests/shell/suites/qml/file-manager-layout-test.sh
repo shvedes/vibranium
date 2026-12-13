@@ -11,7 +11,14 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
 t_init "file-manager-layout" "File Manager compact layout, search and thumbnails"
 
 require_qs
-export VIBRANIUM_FILE_MANAGER_BACKEND="${VIBRANIUM_FILE_MANAGER_BACKEND:-$VIBRANIUM_DIR/native/apps/file-manager/build/bin/vb-file-manager}"
+# Runner resolves this backend only via the declared file-manager
+# artifact (fail-closed below if unset); VB_TEST_RUN_ID is set only by
+# the runner. Direct runs keep the legacy dev-build fallback.
+if [[ -z ${VB_TEST_RUN_ID:-} ]]; then
+  export VIBRANIUM_FILE_MANAGER_BACKEND="${VIBRANIUM_FILE_MANAGER_BACKEND:-$VIBRANIUM_DIR/native/apps/file-manager/build/bin/vb-file-manager}"
+elif [[ -z ${VIBRANIUM_FILE_MANAGER_BACKEND:-} ]]; then
+  t_block "vb-file-manager: declared artifact env VIBRANIUM_FILE_MANAGER_BACKEND unset under runner"
+fi
 PREVIEW_BACKEND="$VIBRANIUM_FILE_MANAGER_BACKEND"
 START_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vb-fm-surfaces.XXXXXX")"
 STATE_DIR=""
@@ -75,7 +82,7 @@ if [[ -n "$START_DIR" ]]; then
   if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/file-manager-qol.qml" 25 "$START_DIR/screen.json"; then
     t_no "the quality-of-life probe reached ##DONE##" "$(qp_out | tail -40)"
   else
-    t_eq "the quality-of-life probe ran without throwing" "" "$(qp_get probe.error)"
+    t_eq "the quality-of-life probe ran without throwing" "" "$(qp_get error)"
     qp_assert "MTP and PTP do not appear in NETWORKS" portableNotInNetworks true
     qp_assert "MTP and PTP appear under REMOVABLE DISKS" portableInRemovableDisks true
     qp_assert "portable rows keep their protocol glyph in the path field" portableKeepsProtocolGlyph true
@@ -115,9 +122,11 @@ CRUMB_STATE="$(mktemp -d "${TMPDIR:-/tmp}/vb-fm-crumb-state.XXXXXX")"
 export VIBRANIUM_STATE="$CRUMB_STATE"
 export VB_FM_CRUMB_SHORT="$CRUMB_SHORT"
 export VB_FM_CRUMB_LONG="$CRUMB_LONG"
-if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/file-manager-path-elision.qml" 25; then
+printf '{"screens":[{"name":"File Manager test","width":1920,"height":1080}]}\n' > "$CRUMB_FIXTURES/screen.json"
+if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/file-manager-path-elision.qml" 25 "$CRUMB_FIXTURES/screen.json"; then
   t_no "the path-elision probe reached ##DONE##" "$(qp_out | tail -40)"
 else
+  t_note "path-elision measurements: stripWidths=$(qp_get stripWidths) labels=$(qp_get shortPathLabels)"
   qp_assert "a path that fits is shown whole" shortPathKeptWhole true
   qp_assert "the measured full-path width fits the live strip" fullPathFits true
   qp_assert "the strip content width follows the measured row" contentWidthIsLive true

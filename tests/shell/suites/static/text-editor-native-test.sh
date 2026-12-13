@@ -1,19 +1,27 @@
 #!/bin/bash
 # Suite: text-editor-native - the Text Editor's C++ document service.
 #
-# The backend is compiled into a temporary BUILD_DIR and driven over
-# stdin/stdout, so this suite exercises the real protocol: chunked seeding,
-# UTF-16 splices, word and byte counts, change runs, search, the durable undo
-# journal and the shutdown handshake. The static half pins the wiring the
-# runtime cannot: the component contract, the QML client, and the absence of
+# The backend comes from the declared `text-editor` artifact (the same
+# prepared build the QML suite and the unit binary consume; under the
+# runner this suite never compiles anything itself, and a preparation
+# failure BLOCKs it before it starts). Clean compilation of the
+# component is verified by the clean-build profile (see
+# ARCHITECTURE.md: --profile clean-build --cache-mode cold), which
+# forces artifact preparation to build from source.
+# The prepared binary is driven over stdin/stdout, so this suite
+# exercises the real protocol: chunked seeding, UTF-16 splices, word
+# and byte counts, change runs, search, the durable undo journal and
+# the shutdown handshake. The static half pins the wiring the runtime
+# cannot: the component contract, the QML client, and the absence of
 # the Node subprocesses the service replaced.
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/nativebuild.sh"
 
-t_init "text-editor-native" "Text Editor document service: build, protocol and client wiring"
+t_init "text-editor-native" "Text Editor document service: prepared artifact, protocol and client wiring"
 
-require_tools make pkg-config python3 jq grep find
+require_tools python3 grep find readelf
 
 EDITOR="$SHELL_DIR/features/apps/textEditor"
 BACKEND_QML="$EDITOR/TextEditorBackend.qml"
@@ -38,19 +46,34 @@ t_eq "there are no optional system packages" "PKG_DEPS_OPTIONAL :=" \
 t_contains "the IPC archive is linked statically" "VB_NATIVE_IPC_LIBRARY" "$(<"$NATIVE/Makefile")"
 t_not_contains "no private shared library is produced" "libvb-text-editor.so" "$(<"$NATIVE/Makefile")"
 
-t_section "the service builds cleanly"
-if make -C "$NATIVE" -s BUILD_DIR="$TMP/build" >"$TMP/build.log" 2>&1; then
-  t_ok "the service compiles" "make BUILD_DIR=$TMP/build"
+t_section "the prepared service artifact"
+# Under the runner the artifact plan owns compilation (fail-closed:
+# VB_TEST_ARTIFACT_TEXT_EDITOR is set only for the declared artifact).
+# Standalone, native_build prepares/copies through the same artifact
+# manager - still no suite-local compilation.
+if [[ -n ${VB_TEST_RUN_ID:-} ]]; then
+  BUILD_ROOT="${VB_TEST_ARTIFACT_TEXT_EDITOR:-}"
+  if [[ -z $BUILD_ROOT || ! -d $BUILD_ROOT/bin ]]; then
+    t_block "vb-text-editor: declared text-editor artifact unset under runner"
+  fi
+  t_ok "the service artifact is prepared" "$BUILD_ROOT"
+  t_eq "the artifact env resolves to the prepared executable" \
+    "$BUILD_ROOT/bin/vb-text-editor" "${VIBRANIUM_TEXT_EDITOR_BACKEND:-}"
 else
-  t_no "the service compiles" "$(cat "$TMP/build.log")"
-  t_summary
-  exit 1
+  if native_build "$NATIVE" "$TMP/build" >"$TMP/build.log" 2>&1; then
+    BUILD_ROOT="$TMP/build"
+    t_ok "the service artifact is prepared" "native_build into $TMP/build"
+  else
+    t_no "the service artifact is prepared" "$(cat "$TMP/build.log")"
+    t_summary
+    exit 1
+  fi
 fi
-BIN="$TMP/build/bin/vb-text-editor"
+BIN="$BUILD_ROOT/bin/vb-text-editor"
 t_file "the executable is produced" "$BIN"
-t_eq "the build produces one executable" "$BIN" "$(find "$TMP/build/bin" -type f)"
-t_file "the IPC static archive is produced" "$TMP/build/obj/libvb-native-ipc.a"
-t_empty "the component installs no library payload" "$(find "$TMP/build/lib" -type f 2>/dev/null)"
+t_eq "the build produces one executable" "$BIN" "$(find "$BUILD_ROOT/bin" -type f)"
+t_file "the IPC static archive is produced" "$BUILD_ROOT/obj/libvb-native-ipc.a"
+t_empty "the component installs no library payload" "$(find "$BUILD_ROOT/lib" -type f 2>/dev/null)"
 if readelf -d "$BIN" | grep -Eq 'NEEDED.*libQt6Core'; then
   t_ok "the service links Qt6Core dynamically" "$(readelf -d "$BIN" | grep NEEDED | paste -sd' ' -)"
 else

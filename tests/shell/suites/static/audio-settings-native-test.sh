@@ -1,22 +1,32 @@
 #!/bin/bash
 # Suite: audio-settings-native - the Audio Settings C++ backend.
 #
-# The backend is compiled into a temporary BUILD_DIR and driven over
-# stdin/stdout with isolated state/runtime dirs and no PipeWire daemon, so
-# this suite exercises the real protocol (handshake, equalizer persistence
-# and presets, refusal shapes, clean shutdown) without touching any live
-# audio session. The static half pins the wiring the runtime cannot: the
-# component contract, the QML client, and the absence of the external audio
-# commands the backend replaced. Graph behaviour against a daemon was
-# verified in isolated PipeWire/WirePlumber instances with virtual
-# devices (see native/apps/audio-settings/ARCHITECTURE.md).
+# The backend comes from the declared `audio-settings` artifact (the
+# same prepared build whose unit binary the
+# `native/audio-settings-unit` target runs; under the runner this
+# suite never compiles anything itself, and a preparation failure
+# BLOCKs it before it starts). Clean compilation is verified by the
+# clean-build profile (see ARCHITECTURE.md: --profile clean-build
+# --cache-mode cold), which forces artifact preparation to build from
+# source. The pairing/equalizer unit tests are asserted by
+# `native/audio-settings-unit`, not recompiled here.
+# The prepared binary is driven over stdin/stdout with isolated
+# state/runtime dirs and no PipeWire daemon, so this suite exercises
+# the real protocol (handshake, equalizer persistence and presets,
+# refusal shapes, clean shutdown) without touching any live audio
+# session. The static half pins the wiring the runtime cannot: the
+# component contract, the QML client, and the absence of the external
+# audio commands the backend replaced. Graph behaviour against a
+# daemon was verified in isolated PipeWire/WirePlumber instances with
+# virtual devices (see native/apps/audio-settings/ARCHITECTURE.md).
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/nativebuild.sh"
 
-t_init "audio-settings-native" "Audio Settings backend: build, protocol, client wiring, no shell commands"
+t_init "audio-settings-native" "Audio Settings backend: prepared artifact, protocol, client wiring, no shell commands"
 
-require_tools make pkg-config python3 grep find
+require_tools python3 grep find readelf
 
 APP_DIR="$SHELL_DIR/features/apps/audioSettings"
 AUDIO_SVC="$SHELL_DIR/services/audio"
@@ -41,30 +51,43 @@ t_not_contains "libpulse is not linked" "-lpulse" "$(<"$NATIVE/Makefile")"
 t_not_contains "libwireplumber is not linked directly" "-lwireplumber" "$(<"$NATIVE/Makefile")"
 t_contains "the IPC archive is linked statically" "VB_NATIVE_IPC_LIBRARY" "$(<"$NATIVE/Makefile")"
 
-t_section "the service builds cleanly"
-if make -C "$NATIVE" -s BUILD_DIR="$TMP/build" >"$TMP/build.log" 2>&1; then
-  t_ok "the service compiles" "make BUILD_DIR=$TMP/build"
+t_section "the prepared service artifact"
+# Under the runner the artifact plan owns compilation (fail-closed:
+# VB_TEST_ARTIFACT_AUDIO_SETTINGS is set only for the declared
+# artifact). Standalone, native_build prepares/copies through the
+# same artifact manager - still no suite-local compilation.
+if [[ -n ${VB_TEST_RUN_ID:-} ]]; then
+  BUILD_ROOT="${VB_TEST_ARTIFACT_AUDIO_SETTINGS:-}"
+  if [[ -z $BUILD_ROOT || ! -d $BUILD_ROOT/bin ]]; then
+    t_block "vb-audio-settings: declared audio-settings artifact unset under runner"
+  fi
+  t_ok "the service artifact is prepared" "$BUILD_ROOT"
+  t_eq "the artifact env resolves to the prepared executable" \
+    "$BUILD_ROOT/bin/vb-audio-settings" "${VIBRANIUM_AUDIO_SETTINGS_BACKEND:-}"
 else
-  t_no "the service compiles" "$(cat "$TMP/build.log")"
-  t_summary
-  exit 1
+  if native_build "$NATIVE" "$TMP/build" >"$TMP/build.log" 2>&1; then
+    BUILD_ROOT="$TMP/build"
+    t_ok "the service artifact is prepared" "native_build into $TMP/build"
+  else
+    t_no "the service artifact is prepared" "$(cat "$TMP/build.log")"
+    t_summary
+    exit 1
+  fi
 fi
-BIN="$TMP/build/bin/vb-audio-settings"
+BIN="$BUILD_ROOT/bin/vb-audio-settings"
 t_file "the executable is produced" "$BIN"
-t_eq "the build produces one executable" "$BIN" "$(find "$TMP/build/bin" -type f)"
-t_empty "the component installs no library payload" "$(find "$TMP/build/lib" -type f 2>/dev/null)"
+t_eq "the build produces one executable" "$BIN" "$(find "$BUILD_ROOT/bin" -type f)"
+t_empty "the component installs no library payload" "$(find "$BUILD_ROOT/lib" -type f 2>/dev/null)"
 if readelf -d "$BIN" | grep -Eq 'NEEDED.*libpipewire'; then
   t_ok "the service links libpipewire dynamically" "$(readelf -d "$BIN" | grep NEEDED | paste -sd' ' -)"
 else
   t_no "the service links libpipewire dynamically" "$(readelf -d "$BIN")"
 fi
 
-t_section "native unit tests (pairing + equalizer)"
-if make -C "$NATIVE" -s BUILD_DIR="$TMP/build" test >"$TMP/unit.log" 2>&1; then
-  t_ok "pairing and equalizer unit tests pass" "$(tail -1 "$TMP/unit.log")"
-else
-  t_no "pairing and equalizer unit tests pass" "$(tail -20 "$TMP/unit.log")"
-fi
+# The pairing/equalizer unit tests run as the prepared artifact's
+# unit binary under `native/audio-settings-unit`; they are not
+# recompiled or re-run here (that duplication was the redundant
+# compilation this suite used to carry).
 
 t_section "the protocol against isolated state"
 if timeout 60s python3 "$FIXTURE" "$BIN" >"$TMP/protocol.log" 2>&1; then

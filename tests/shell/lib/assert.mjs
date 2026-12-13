@@ -51,7 +51,9 @@ function record(status, label, detail = '') {
     // becomes a second row - which could even forge a status for the runner
     // that classifies on this file.
     const flat = String(detail).replace(/\n/g, '\\n').replace(/\t/g, '\\t')
-    fs.appendFileSync(resultsFile, `${status}\t${section_}\t${label}\t${flat}\n`)
+    // Labels/sections are free text too: one assertion is exactly one row.
+    const esc = (v) => String(v).replace(/\n/g, '\\n').replace(/\t/g, '\\t')
+    fs.appendFileSync(resultsFile, `${status}\t${esc(section_)}\t${esc(label)}\t${flat}\n`)
   } catch {
     // A results file that cannot be written must not fail the suite; the
     // runner falls back to the exit status.

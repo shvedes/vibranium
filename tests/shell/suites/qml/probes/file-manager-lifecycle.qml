@@ -42,7 +42,10 @@ Item {
     }
   }
 
-  Component.onCompleted: FileManagerApp.show()
+  Component.onCompleted: {
+    console.log("##KV## probe.error=")
+    FileManagerApp.show()
+  }
 
   Timer {
     interval: 25

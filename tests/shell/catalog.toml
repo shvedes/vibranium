@@ -1,0 +1,3763 @@
+# Declarative test catalog — the single authoritative registry of targets.
+#
+# Every executable regression test under tests/shell/suites/ must be
+# registered here (validation rejects unregistered suites). Identity is
+# the stable `id`; it does not change when a file moves within its
+# directory. See tests/shell/ARCHITECTURE.md for the schema.
+#
+# Profiles:
+#   headless    default automated regression gate (no compositor, no manual)
+#   compositor  compositor-dependent suites only (BLOCKed by the isolated
+#               runner until private compositor automation exists)
+#   all         headless + compositor
+#   benchmark   manual benchmarks/demonstrations (never regression coverage)
+
+[meta]
+description = "Vibranium shell test catalog (schema v1)"
+
+[profiles.headless]
+description = "Default automated headless regression gate"
+
+[profiles.compositor]
+description = "Compositor-dependent suites (deferred private automation)"
+
+[profiles.all]
+description = "Headless plus compositor-dependent suites"
+
+[profiles.benchmark]
+description = "Manual benchmarks and demonstrations"
+
+[profiles.clean-build]
+description = "Native compilation verification: run with --cache-mode cold so every declared artifact is rebuilt from source"
+
+[artifacts.file-manager]
+component = "native/apps/file-manager"
+env_var = "VIBRANIUM_FILE_MANAGER_BACKEND"
+description = "File Manager native backend (vb-file-manager)"
+
+[artifacts.text-editor]
+component = "native/apps/text-editor"
+env_var = "VIBRANIUM_TEXT_EDITOR_BACKEND"
+produces = ["bin/vb-text-editor", "tests/te-unit"]
+make_targets = ["all", "@BUILD@/tests/te-unit"]
+output_env = { VB_TEXT_EDITOR_UNIT_BIN = "tests/te-unit" }
+description = "Text Editor native service and unit-test binary (one build, shared objects)"
+
+[artifacts.media-player]
+component = "native/apps/media-player"
+env_var = "VIBRANIUM_MEDIA_PLAYER_BACKEND"
+description = "Media Player native backend (vb-media-player)"
+
+[artifacts.audio-settings]
+component = "native/apps/audio-settings"
+env_var = "VIBRANIUM_AUDIO_SETTINGS_BACKEND"
+produces = ["bin/vb-audio-settings", "tests/as-unit"]
+make_targets = ["all", "@BUILD@/tests/as-unit"]
+output_env = { VB_AUDIO_SETTINGS_UNIT_BIN = "tests/as-unit" }
+description = "Audio Settings native backend and unit-test binary (one build, shared objects)"
+
+[artifacts.file-picker-portal]
+component = "native/apps/file-picker"
+env_var = "VB_FILE_PICKER_PORTAL_BIN"
+description = "File Picker portal backend (vb-file-picker-portal)"
+
+[[target]]
+id = "architecture/harness"
+file = "tests/shell/suites/architecture/harness-test.sh"
+description = "the assertion kit fails when it should, and reports it faithfully"
+category = "static-architecture"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "architecture/imports"
+file = "tests/shell/suites/architecture/imports-test.py"
+description = "every import, module entry and alias in shell/ resolves"
+category = "static-architecture"
+mechanisms = ["python"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 240
+estimate_s = 1
+profiles = ["headless", "all"]
+
+[[target]]
+id = "architecture/layers"
+file = "tests/shell/suites/architecture/layers-test.py"
+description = "the four-layer import-direction contract from shell/README.md"
+category = "static-architecture"
+mechanisms = ["python"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 300
+estimate_s = 1
+profiles = ["headless", "all"]
+
+[[target]]
+id = "architecture/qmldir"
+file = "tests/shell/suites/architecture/qmldir-test.py"
+description = "module boundaries: the qmldir table, and every member read resolved through a declaration"
+category = "static-architecture"
+mechanisms = ["python"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 300
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "bench/boot-bench"
+file = "tests/shell/bench/boot-bench.sh"
+description = "Boot benchmark (manual)"
+category = "benchmark"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "live"
+deadline_s = 600
+estimate_s = 120
+manual = true
+profiles = ["benchmark"]
+
+[[target]]
+id = "cli/app-help-golden"
+file = "tests/shell/suites/cli/app-help-golden-test.sh"
+description = "four byte-exact app help pages and no Output sections"
+category = "cli"
+mechanisms = ["bash", "node-cli"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "cli/clipboard-copy-ipc"
+file = "tests/shell/suites/cli/clipboard-copy-ipc-test.sh"
+description = "wl-copy argv/bytes, MIME validation, ping gate and no-leak rules"
+category = "cli"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "cli/downloader-cli"
+file = "tests/shell/suites/cli/downloader-cli-test.sh"
+description = "routing, the wget file contract and history delegation"
+category = "cli"
+mechanisms = ["bash", "node-cli"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "cli/hyprland-editor-cli"
+file = "tests/shell/suites/cli/hyprland-editor-cli-test.sh"
+description = "the one-line result contract of HyprlandEditorCli.js"
+category = "cli"
+mechanisms = ["bash", "node-cli"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "cli/ipc-b-migrations"
+file = "tests/shell/suites/cli/ipc-b-migrations-test.sh"
+description = "callers and defaults follow the new app and audio verbs"
+category = "cli"
+mechanisms = ["bash", "node-cli"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "cli/recording-backend"
+file = "tests/shell/suites/cli/recording-backend-test.sh"
+description = "recording lifecycle with a fake encoder and real gsr-cli"
+category = "cli"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "cli/tools-picker"
+file = "tests/shell/suites/cli/tools-picker-test.sh"
+description = "a standalone region pick via the public CLI"
+category = "cli"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "cli/vb-pkg-remove"
+file = "tests/shell/suites/cli/vb-pkg-remove-test.sh"
+description = "systemd unit prompts, especially the sticky all answer"
+category = "cli"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "cli/vb-shell-cli"
+file = "tests/shell/suites/cli/vb-shell-cli-test.sh"
+description = "argv preservation, wire contract, rendering and paging"
+category = "cli"
+mechanisms = ["bash", "node-cli"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "cli/vb-shell-help"
+file = "tests/shell/suites/cli/vb-shell-help-test.sh"
+description = "exact help snapshots, widths, aliases and JSON shapes"
+category = "cli"
+mechanisms = ["bash", "node-cli"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "cli/video-downloader-cli"
+file = "tests/shell/suites/cli/video-downloader-cli-test.sh"
+description = "the yt-dlp wrapper's result, history and file contract"
+category = "cli"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "demo/battery-alert"
+file = "tests/shell/demos/battery-alert-synthetic.mjs"
+description = "Battery alert demo (manual)"
+category = "demo"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "live"
+deadline_s = 600
+estimate_s = 120
+manual = true
+profiles = ["benchmark"]
+
+[[target]]
+id = "js/annotation-overlay-capture"
+file = "tests/shell/suites/js/annotation-overlay-capture.test.mjs"
+description = "OVL-4 frame identity, OVL-5 retry edge"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/appearance"
+file = "tests/shell/suites/js/appearance.test.mjs"
+description = "Light, dark and system resolution for document surfaces"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/arch-updates"
+file = "tests/shell/suites/js/arch-updates.test.mjs"
+description = "SystemUpdatesLib.parseUpdates"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/arch-updates-cycles"
+file = "tests/shell/suites/js/arch-updates-cycles.test.mjs"
+description = "queued fetch generations and clean result slots"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/audio-node-kind"
+file = "tests/shell/suites/js/audio-node-kind.test.mjs"
+description = "one classifier for the mixer and the audio IPC surface"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/bar-blink-clock"
+file = "tests/shell/suites/js/bar-blink-clock.test.mjs"
+description = "BAR-7 and BAR-14: one clock behind two glyphs"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/bar-catalog"
+file = "tests/shell/suites/js/bar-catalog.test.mjs"
+description = "module metadata, visibility, islands and explicit triggers"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/bar-models"
+file = "tests/shell/suites/js/bar-models.test.mjs"
+description = "BarLib + the bar module models + common/NowPlaying"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/bar-placement-epoch"
+file = "tests/shell/suites/js/bar-placement-epoch.test.mjs"
+description = "BAR-11: coalesced, epoch-guarded bubble and card parking"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/bar-privacy-flash"
+file = "tests/shell/suites/js/bar-privacy-flash.test.mjs"
+description = "the capture glyph flash and its source-owned dwell"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/bar-show-reveal"
+file = "tests/shell/suites/js/bar-show-reveal.test.mjs"
+description = "a visibility show replays the boot entrance"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/bar-surface"
+file = "tests/shell/suites/js/bar-surface.test.mjs"
+description = "exact bar summaries and retired rows"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/bar-tray-trigger"
+file = "tests/shell/suites/js/bar-tray-trigger.test.mjs"
+description = "BAR-4: the tray owns its chevron trigger and drag freeze"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/boot-lease-contract"
+file = "tests/shell/suites/js/boot-lease-contract.test.mjs"
+description = "static pins and fixtures for the conditional lease investigation"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/boot-loader-contract"
+file = "tests/shell/suites/js/boot-loader-contract.test.mjs"
+description = "two Boot-owned loaders, inline creation removed, §1.1 order preserved, trace hygiene"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/boot-pump"
+file = "tests/shell/suites/js/boot-pump.test.mjs"
+description = "Boot delegation, observer adapter, module registration and literal pump contract"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/boot-trace-fixtures"
+file = "tests/shell/suites/js/boot-trace-fixtures.test.mjs"
+description = "44 fixture gates against the production recorder and codec"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/boot-trace-integration"
+file = "tests/shell/suites/js/boot-trace-integration.test.mjs"
+description = "installed boot.time surface, frozen wire fit, CLI purity"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/canvas-model"
+file = "tests/shell/suites/js/canvas-model.test.mjs"
+description = "native Canvas JSON documents, geometry and export"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/canvas-model-deep"
+file = "tests/shell/suites/js/canvas-model-deep.test.mjs"
+description = "Canvas documents: repair, transforms, hit testing, paint and SVG"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/canvas-theme"
+file = "tests/shell/suites/js/canvas-theme.test.mjs"
+description = "Canvas document colors, swatches and geometric metrics"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/capture-annotations"
+file = "tests/shell/suites/js/capture-annotations.test.mjs"
+description = "RectMath, ShotLib, AnnotationTools, AnnotationPaint"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/clipboard"
+file = "tests/shell/suites/js/clipboard.test.mjs"
+description = "ClipboardLib.js (107 fns)"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/clipboard-controllers"
+file = "tests/shell/suites/js/clipboard-controllers.test.mjs"
+description = "window/list/purge/clear controllers"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/clipboard-empty"
+file = "tests/shell/suites/js/clipboard-empty.test.mjs"
+description = "empty-bucket errors and bad-index errors"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/clipboard-ipc"
+file = "tests/shell/suites/js/clipboard-ipc.test.mjs"
+description = "safe projections, protected rows and gateway owners"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/clock-face-swap"
+file = "tests/shell/suites/js/clock-face-swap.test.mjs"
+description = "BAR-13: one animated swap owns the rendered faces"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/collections"
+file = "tests/shell/suites/js/collections.test.mjs"
+description = "BoundedCache, FrozenFootprint, EntryMap, ZoneGeometry"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/color-picker"
+file = "tests/shell/suites/js/color-picker.test.mjs"
+description = "WAL-5 capture grace, WAL-6 scalar placement, WAL-13 one report"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/color-picker-keybind"
+file = "tests/shell/suites/js/color-picker-keybind.test.mjs"
+description = "the pick verb works with no statusbar module"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/connectivity"
+file = "tests/shell/suites/js/connectivity.test.mjs"
+description = "ConnectivityLib"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/context-menu-placement"
+file = "tests/shell/suites/js/context-menu-placement.test.mjs"
+description = "point and anchor placement for one shared card"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/drop-payload"
+file = "tests/shell/suites/js/drop-payload.test.mjs"
+description = "DropPayload - one drag payload to one wallpaper uri"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/dropdown-placement"
+file = "tests/shell/suites/js/dropdown-placement.test.mjs"
+description = "one placement decision for every dropdown"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/emoji-picker-ipc"
+file = "tests/shell/suites/js/emoji-picker-ipc.test.mjs"
+description = "glyph, code point and keyword resolution"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/equalizer-model"
+file = "tests/shell/suites/js/equalizer-model.test.mjs"
+description = "the configurable ladder, its gains and its labels"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/file-list-layout"
+file = "tests/shell/suites/js/file-list-layout.test.mjs"
+description = "one column width and flow mapping for both file surfaces"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/file-manager-network-protocols"
+file = "tests/shell/suites/js/file-manager-network-protocols.test.mjs"
+description = "Network protocol definitions and address examples"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/file-picker-model"
+file = "tests/shell/suites/js/file-picker-model.test.mjs"
+description = "requests, filters, paths, bookmarks and sorting"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/graph-model"
+file = "tests/shell/suites/js/graph-model.test.mjs"
+description = "GraphModel view geometry: clamp, zoom, bounds, fit"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/gtk-settings"
+file = "tests/shell/suites/js/gtk-settings.test.mjs"
+description = "GtkSettings.parseIni, cursorThemeOf, cursorSizeOf"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/hyprland-settings-batches"
+file = "tests/shell/suites/js/hyprland-settings-batches.test.mjs"
+description = "generation-scoped fetches and preset chains"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/idle-arm-guard"
+file = "tests/shell/suites/js/idle-arm-guard.test.mjs"
+description = "a missing or non-positive seconds field can never arm a timer"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/idle-timeout-guard"
+file = "tests/shell/suites/js/idle-timeout-guard.test.mjs"
+description = "a malformed timer never arms an immediate idle monitor"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/inhibitor-cycle"
+file = "tests/shell/suites/js/inhibitor-cycle.test.mjs"
+description = "targetSec-based cycling from the real core methods"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/ipc-b-targets"
+file = "tests/shell/suites/js/ipc-b-targets.test.mjs"
+description = "typed app, launcher and audio gateway rows"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/ipc-catalog"
+file = "tests/shell/suites/js/ipc-catalog.test.mjs"
+description = "frozen retained surface: records, grammar, registration"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/ipc-d-targets"
+file = "tests/shell/suites/js/ipc-d-targets.test.mjs"
+description = "typed settings, idle, inhibitor and session lock rows"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/ipc-protocol"
+file = "tests/shell/suites/js/ipc-protocol.test.mjs"
+description = "v1 framing, strict requests, complete grammar, typed results"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/keybind-spellings"
+file = "tests/shell/suites/js/keybind-spellings.test.mjs"
+description = "audio keybinds use the nested verbs"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/keyboard-layout-flag"
+file = "tests/shell/suites/js/keyboard-layout-flag.test.mjs"
+description = "configured code, country flag and step direction"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/launcher"
+file = "tests/shell/suites/js/launcher.test.mjs"
+description = "LauncherLib, PluginPolicy, TimeLib, FxLib, eight drop-in plugins"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/launcher-gateway-qol"
+file = "tests/shell/suites/js/launcher-gateway-qol.test.mjs"
+description = "empty history, silent reloads and bare branch nouns"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/launcher-help-text"
+file = "tests/shell/suites/js/launcher-help-text.test.mjs"
+description = "exact appLauncher summaries and retired verbs"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/layerspec"
+file = "tests/shell/suites/js/layerspec.test.mjs"
+description = "the layer-shell table against its own schema and validator"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/log"
+file = "tests/shell/suites/js/log.test.mjs"
+description = "LogScope, LogSpec, LogCore"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/marquee"
+file = "tests/shell/suites/js/marquee.test.mjs"
+description = "the shared text-scroll overflow gate"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/math-calc-color"
+file = "tests/shell/suites/js/math-calc-color.test.mjs"
+description = "FuncLib, CalcLib, ColorMath, ColorLib, UnitLib"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/media-player-info"
+file = "tests/shell/suites/js/media-player-info.test.mjs"
+description = "MediaInfo sections, detail fields, and payload filtering"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/menu"
+file = "tests/shell/suites/js/menu.test.mjs"
+description = "the menu framework\\"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/menu-ipc"
+file = "tests/shell/suites/js/menu-ipc.test.mjs"
+description = "MenuIpc.js + MenuState.js - the pure half of the menu gateway."
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/mixer-model"
+file = "tests/shell/suites/js/mixer-model.test.mjs"
+description = "node classification, labels, levels, the Pulse list parser"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/modules-wallpaper"
+file = "tests/shell/suites/js/modules-wallpaper.test.mjs"
+description = "UnitIpc + Battery/Bluetooth/Network models + pass/Model + WallpaperTrans"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/moon-phase"
+file = "tests/shell/suites/js/moon-phase.test.mjs"
+description = "the moon phase and four-day forecast for the clock island"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/nav-keys"
+file = "tests/shell/suites/js/nav-keys.test.mjs"
+description = "one direction table and one step rule, shared by every keyboard surface"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/network"
+file = "tests/shell/suites/js/network.test.mjs"
+description = "Model.ssidWithStatus, Model.linkNoteText, Model.subtextFor"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/notification-timeout"
+file = "tests/shell/suites/js/notification-timeout.test.mjs"
+description = "NotificationTimeout - content earns reading time within bounds"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/notifications"
+file = "tests/shell/suites/js/notifications.test.mjs"
+description = "NotificationsLib.js: replaceTagOf, tag-aware pushHistory, vol lane"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/paint-deep"
+file = "tests/shell/suites/js/paint-deep.test.mjs"
+description = "Paint edge cases: pixels, geometry, projects, history and speed"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/paint-model"
+file = "tests/shell/suites/js/paint-model.test.mjs"
+description = "Paint formats, geometry, pixels and history"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/panel-list"
+file = "tests/shell/suites/js/panel-list.test.mjs"
+description = "PanelList attach and detach"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/path-process-runtime"
+file = "tests/shell/suites/js/path-process-runtime.test.mjs"
+description = "PathPolicy, CommandSpec, IpcManifest"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/per-frame-sync-fixes"
+file = "tests/shell/suites/js/per-frame-sync-fixes.test.mjs"
+description = "animated geometry stays off frame-critical state"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/photo-adjust"
+file = "tests/shell/suites/js/photo-adjust.test.mjs"
+description = "PhotoAdjust matrix, offset and magick argv"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/pickers-reactive"
+file = "tests/shell/suites/js/pickers-reactive.test.mjs"
+description = "keybindings window lifecycle and cursor size answers"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/privacy-overlay-surface"
+file = "tests/shell/suites/js/privacy-overlay-surface.test.mjs"
+description = "the capture dots animate inside a fixed surface"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/recording-intent"
+file = "tests/shell/suites/js/recording-intent.test.mjs"
+description = "the state file is the only writer of recording state"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/row-metrics"
+file = "tests/shell/suites/js/row-metrics.test.mjs"
+description = "how tall is this list is one rule, and its answer is a whole-row sum"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/secret-ownership"
+file = "tests/shell/suites/js/secret-ownership.test.mjs"
+description = "SecretOwnership untrack/forget/releaseAll"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/services-action-epochs"
+file = "tests/shell/suites/js/services-action-epochs.test.mjs"
+description = "SVC-7 and SVC-8: snapshot and action ordering"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/services-calendar-weather"
+file = "tests/shell/suites/js/services-calendar-weather.test.mjs"
+description = "PrivacyLib, PrintersLib, weather/Model.js"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/services-power"
+file = "tests/shell/suites/js/services-power.test.mjs"
+description = "BatteryModel.js: deviceKey, resolveLevels, alertFor, isRunningDown, notifyArgv"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/settings"
+file = "tests/shell/suites/js/settings.test.mjs"
+description = "SettingsLib, HyprlandEditor"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/slide-swap-direction"
+file = "tests/shell/suites/js/slide-swap-direction.test.mjs"
+description = "enter side of the shared text swap"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/slot-growth"
+file = "tests/shell/suites/js/slot-growth.test.mjs"
+description = "the one rule for how tall a slot-bearing card gets"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/sun-times"
+file = "tests/shell/suites/js/sun-times.test.mjs"
+description = "solar times and day length for the clock island"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/system-updates"
+file = "tests/shell/suites/js/system-updates.test.mjs"
+description = "renamed target, typed dumps, and the owner update call"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/text"
+file = "tests/shell/suites/js/text.test.mjs"
+description = "StringUtils, EditUtils, ImageExts"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/text-editor-model"
+file = "tests/shell/suites/js/text-editor-model.test.mjs"
+description = "Text Editor lines, cursor, search and zoom"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/theme-picker-reactive"
+file = "tests/shell/suites/js/theme-picker-reactive.test.mjs"
+description = "WAL-3 focus writer + WAL-4 queued scan retirement"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/tooltip-placement"
+file = "tests/shell/suites/js/tooltip-placement.test.mjs"
+description = "side selection, flips, clamps and size caps for one bubble"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/unit-extractor"
+file = "tests/shell/suites/js/unit-extractor.test.mjs"
+description = "top-level authored handlers and the declaration hook grammar"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/unit-generation"
+file = "tests/shell/suites/js/unit-generation.test.mjs"
+description = "full discovery, hooks, byte-exact publication and rollback"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/units-catalog"
+file = "tests/shell/suites/js/units-catalog.test.mjs"
+description = "ordered catalog, adapter presence semantics, digest and tests-only identity cross-checks"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/video-downloader"
+file = "tests/shell/suites/js/video-downloader.test.mjs"
+description = "yt-dlp info and download history parsers"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/video-downloader-integration"
+file = "tests/shell/suites/js/video-downloader-integration.test.mjs"
+description = "boundaries, fuzz and the cross-component round trip"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/weather-cycles"
+file = "tests/shell/suites/js/weather-cycles.test.mjs"
+description = "refresh generations retire stale provider answers"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "js/window-match"
+file = "tests/shell/suites/js/window-match.test.mjs"
+description = "WindowMatch.js: identity normalisation, the three match phases, the recency tie-break"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "native/audio-settings-unit"
+file = "tests/shell/wrappers/native-unit.py"
+description = "Audio Settings native unit tests (pairing and equalizer)"
+category = "native-unit"
+mechanisms = ["python", "native-unit"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = ["audio-settings"]
+isolation = "target"
+deadline_s = 180
+estimate_s = 5
+args = ["--bin-env", "VB_AUDIO_SETTINGS_UNIT_BIN", "--label", "audio-settings unit tests"]
+profiles = ["headless", "all", "clean-build"]
+
+[[target]]
+id = "native/text-editor-unit"
+file = "tests/shell/wrappers/native-unit.py"
+description = "Text Editor native unit tests (document, history, Vim, graphemes)"
+category = "native-unit"
+mechanisms = ["python", "native-unit"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = ["text-editor"]
+isolation = "target"
+deadline_s = 180
+estimate_s = 5
+args = ["--bin-env", "VB_TEXT_EDITOR_UNIT_BIN", "--label", "text-editor unit tests"]
+profiles = ["headless", "all", "clean-build"]
+
+[[target]]
+id = "qml/annotation-actions"
+file = "tests/shell/suites/qml/annotation-actions-test.sh"
+description = "not-ready is retryable; a readiness edge retires a terminal denial"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/audio-ipc"
+file = "tests/shell/suites/qml/audio-ipc-test.sh"
+description = "nested audio/launcher dispatch and retired verb absence"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/bar-charge-entrance"
+file = "tests/shell/suites/qml/bar-charge-entrance-test.sh"
+description = "one charge session seed, one module-release edge"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/bar-control-move-handoff"
+file = "tests/shell/suites/qml/bar-control-move-handoff-test.sh"
+description = "early move views are replayed when the bar runtime attaches"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/bar-control-offstate"
+file = "tests/shell/suites/qml/bar-control-offstate-test.sh"
+description = "BarControl answers settings, IPC and layout with the visual bar absent"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/bar-pill-frames"
+file = "tests/shell/suites/qml/bar-pill-frames-test.sh"
+description = "one clock per bar pill, one source for the cycle row"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/bar-track-flash-defer"
+file = "tests/shell/suites/qml/bar-track-flash-defer-test.sh"
+description = "the track flash parks its last event while fullscreen"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/boot-gate"
+file = "tests/shell/suites/qml/boot-gate-test.sh"
+description = "BootGate: one fire per path, and a single-milestone ready flag"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/boot-lease-probe"
+file = "tests/shell/suites/qml/boot-lease-probe-test.sh"
+description = "no-change lease contract: four startup moments plus pending/failed/blocked facades"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/boot-loader-probe"
+file = "tests/shell/suites/qml/boot-loader-probe-test.sh"
+description = "AsyncLoader request matrix, exact callback order, ids and cancellation"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/boot-pump"
+file = "tests/shell/suites/qml/boot-pump-test.sh"
+description = "literal FIFO, per-entry tokens, fault-contained observer, coordinator shutdown"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/boot-trace-arrival"
+file = "tests/shell/suites/qml/boot-trace-arrival-test.sh"
+description = "the recorder in a QML engine, driven by the copied fixtures"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/boot-trace-parity"
+file = "tests/shell/suites/qml/boot-trace-parity-test.sh"
+description = "same provider, milestone, timer, queue and IPC order with and without capture"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/boot-trace-registration"
+file = "tests/shell/suites/qml/boot-trace-registration-test.sh"
+description = "gateway failure is observation-only; catalog failure aborts"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/boot-trace-transport"
+file = "tests/shell/suites/qml/boot-trace-transport-test.sh"
+description = "real boot.time gateway and native handler with one frozen report"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/calendar-graph"
+file = "tests/shell/suites/qml/calendar-graph-test.sh"
+description = "Calendar's month grid and FunctionGraph's plot: the wrappers, over a real event loop"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/canvas"
+file = "tests/shell/suites/qml/canvas-test.sh"
+description = "the Canvas app: model actions, tabs, surface gestures, panel, file I/O and layout"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 300
+estimate_s = 40
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/color-picker-offstate"
+file = "tests/shell/suites/qml/color-picker-offstate-test.sh"
+description = "Standalone picker gateway works with no bar runtime"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/construction"
+file = "tests/shell/suites/qml/construction-test.sh"
+description = "every qmldir-declared type builds headlessly, and the ones that cannot say why"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 300
+estimate_s = 25
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/context-menu"
+file = "tests/shell/suites/qml/context-menu-test.sh"
+description = "the shared card places, guards and closes"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/context-menu-cascade"
+file = "tests/shell/suites/qml/context-menu-cascade-test.sh"
+description = "nested menus, 100ms hover, chevrons and dynamic size"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/downloader-island"
+file = "tests/shell/suites/qml/downloader-island-test.sh"
+description = "general Recent mode, empty-history placeholder and mode gates"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/dropdown-land"
+file = "tests/shell/suites/qml/dropdown-land-test.sh"
+description = "a landed slot still tracks its content height"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/dropdown-sizing"
+file = "tests/shell/suites/qml/dropdown-sizing-test.sh"
+description = "panel width follows entries; expanded list suppresses the trigger tip"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/exit-edge-token"
+file = "tests/shell/suites/qml/exit-edge-token-test.sh"
+description = "notification fallback token and OSD live fade edge"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/file-manager-bulkrefine"
+file = "tests/shell/suites/qml/file-manager-bulkrefine-test.sh"
+description = "Bulk Rename refinement and path query buttons"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe", "native-proc"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = ["file-manager"]
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/file-manager-bulkrename"
+file = "tests/shell/suites/qml/file-manager-bulkrename-test.sh"
+description = "Bulk Rename and zoom behavior"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe", "native-proc"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = ["file-manager"]
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/file-manager-interaction"
+file = "tests/shell/suites/qml/file-manager-interaction-test.sh"
+description = "File Manager list, details, rename, undo and cut"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe", "native-proc"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = ["file-manager"]
+isolation = "probe"
+deadline_s = 600
+estimate_s = 40
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/file-manager-invoke"
+file = "tests/shell/suites/qml/file-manager-invoke-test.sh"
+description = "File Manager invocation accumulation regression"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe", "native-proc"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = ["file-manager"]
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/file-manager-layout"
+file = "tests/shell/suites/qml/file-manager-layout-test.sh"
+description = "File Manager compact layout, search and thumbnails"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe", "native-proc"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = ["file-manager"]
+isolation = "probe"
+deadline_s = 600
+estimate_s = 45
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/file-manager-lifecycle"
+file = "tests/shell/suites/qml/file-manager-lifecycle-test.sh"
+description = "File Manager networks, archive progress and backend lifecycle"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe", "native-proc"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = ["file-manager"]
+isolation = "probe"
+deadline_s = 600
+estimate_s = 40
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/file-manager-open-with"
+file = "tests/shell/suites/qml/file-manager-open-with-test.sh"
+description = "File Manager Open with cascade, picker and launching"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe", "native-proc"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = ["file-manager"]
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/file-manager-openwith-regression"
+file = "tests/shell/suites/qml/file-manager-openwith-regression-test.sh"
+description = "Open With discovery and actual launching"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe", "native-proc"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = ["file-manager"]
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/file-manager-print"
+file = "tests/shell/suites/qml/file-manager-print-test.sh"
+description = "Print menu gating and Print as preference normalization"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe", "native-proc"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = ["file-manager"]
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/file-manager-regression"
+file = "tests/shell/suites/qml/file-manager-regression-test.sh"
+description = "File Manager rubber-band identity regression"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe", "native-proc"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = ["file-manager"]
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/file-manager-settings"
+file = "tests/shell/suites/qml/file-manager-settings-test.sh"
+description = "File Manager Settings toggles, startup policy and Diagnostics"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe", "native-proc"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = ["file-manager"]
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/file-manager-surfaces"
+file = "tests/shell/suites/qml/file-manager-surfaces-test.sh"
+description = "File Manager startup and media preview"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe", "native-proc"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = ["file-manager"]
+isolation = "probe"
+deadline_s = 600
+estimate_s = 45
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/file-manager-ui"
+file = "tests/shell/suites/qml/file-manager-ui-test.sh"
+description = "File Manager tabs, persistence, split pane and close guard"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe", "native-proc"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = ["file-manager"]
+isolation = "probe"
+deadline_s = 600
+estimate_s = 45
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/file-manager-windows"
+file = "tests/shell/suites/qml/file-manager-windows-test.sh"
+description = "File Manager multi-window, mounted menus and capabilities"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe", "native-proc"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = ["file-manager"]
+isolation = "probe"
+deadline_s = 300
+estimate_s = 15
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/file-picker"
+file = "tests/shell/suites/qml/file-picker-test.sh"
+description = "picker window against the native backend, portal queue and Tree removal"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe", "native-proc"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = ["file-manager"]
+isolation = "probe"
+deadline_s = 300
+estimate_s = 20
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/file-picker-perf"
+file = "tests/shell/suites/qml/file-picker-perf-test.sh"
+description = "picker latency by directory size and held-open PSS"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe", "native-proc"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = ["file-manager"]
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/focus"
+file = "tests/shell/suites/qml/focus-test.sh"
+description = "common/ui/PanelFocus.qml: the focus gate against a consumer's own editors"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/generated-hook-inertness"
+file = "tests/shell/suites/qml/generated-hook-inertness-test.sh"
+description = "bar/demand generated types: no hook load until a handler is called"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/gridlist-seat"
+file = "tests/shell/suites/qml/gridlist-seat-test.sh"
+description = "common/ui/GridList.qml: one seat funnel, no stale rewind"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/host-button"
+file = "tests/shell/suites/qml/host-button-test.sh"
+description = "IslandHost: state machine, frozen footprint, anchoring; IconButton: derived state, gates, geometry"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/icon-sweep"
+file = "tests/shell/suites/qml/icon-sweep-test.sh"
+description = "IconSweep: forced downward phase travel and idle parking"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/icon-warmer"
+file = "tests/shell/suites/qml/icon-warmer-test.sh"
+description = "IconWarmer: deduped warm set and a warm first-frame cache hit"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/internal-notification"
+file = "tests/shell/suites/qml/internal-notification-test.sh"
+description = "the in-process post: object, send, slot/tag replace, DND, deadlines, bound, history, Exec route and fallback"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/ipc-app-help"
+file = "tests/shell/suites/qml/ipc-app-help-test.sh"
+description = "per-app help pages, concrete tab ids and dispatch parity"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/ipc-branch-help"
+file = "tests/shell/suites/qml/ipc-branch-help-test.sh"
+description = "flat parent pages, one help page per branch"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/ipc-c-completion"
+file = "tests/shell/suites/qml/ipc-c-completion-test.sh"
+description = "a batch C singleton finishes onCompleted and registers offscreen"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/ipc-c-routing"
+file = "tests/shell/suites/qml/ipc-c-routing-test.sh"
+description = "bar/clipboard/emoji grammar, fixed keywords and ownership in IpcRouter"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/ipc-color-alias"
+file = "tests/shell/suites/qml/ipc-color-alias-test.sh"
+description = "one picker seat, two spellings, no index duplication"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/ipc-launcher-help"
+file = "tests/shell/suites/qml/ipc-launcher-help-test.sh"
+description = "real-router plugin help pages, argument docs and cross-plugin isolation"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/ipc-system-updates"
+file = "tests/shell/suites/qml/ipc-system-updates-test.sh"
+description = "renamed target, typed dumps and invalid-argument classification"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/ipc-transport"
+file = "tests/shell/suites/qml/ipc-transport-test.sh"
+description = "IpcRouter in an offscreen engine; v1 echo on installed qs"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/ipc-usage-hint"
+file = "tests/shell/suites/qml/ipc-usage-hint-test.sh"
+description = "instant help pages for known paths, errors for real mistakes"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/launcher-delete-fold-hold"
+file = "tests/shell/suites/qml/launcher-delete-fold-hold-test.sh"
+description = "a confirmation folds before the row set swaps"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/launcher-dot-phase"
+file = "tests/shell/suites/qml/launcher-dot-phase-test.sh"
+description = "derived loading dots in LauncherEntry"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/launcher-fit-edge"
+file = "tests/shell/suites/qml/launcher-fit-edge-test.sh"
+description = "fit measurement on settled edges, not a poll"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/launcher-keys-live"
+file = "tests/shell/suites/qml/launcher-keys-live-test.sh"
+description = "delete confirmation keeps the launcher cursor in place"
+category = "compositor"
+mechanisms = ["bash", "shell-ipc"]
+capabilities = ["compositor", "filesystem", "quickshell", "systemd-user"]
+services = ["vibranium-shell", "wayland"]
+artifacts = []
+isolation = "live"
+deadline_s = 300
+estimate_s = 60
+profiles = ["compositor", "all"]
+
+[[target]]
+id = "qml/launcher-reactive-guards"
+file = "tests/shell/suites/qml/launcher-reactive-guards-test.sh"
+description = "generation, cap, claim and teardown guards"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/list"
+file = "tests/shell/suites/qml/list-test.sh"
+description = "common/ui/List.qml: selection, keyboard steps and the scroll/velocity model"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/list-follow-curve"
+file = "tests/shell/suites/qml/list-follow-curve-test.sh"
+description = "keyboard follow and reveal pick their own easing"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/list-hold"
+file = "tests/shell/suites/qml/list-hold-test.sh"
+description = "held-key centre lock: a pinned bar and sliding rows"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/list-instantiation"
+file = "tests/shell/suites/qml/list-instantiation-test.sh"
+description = "common/ui/List.qml: what the cacheBuffer policy actually instantiates"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/list-retarget-tween"
+file = "tests/shell/suites/qml/list-retarget-tween-test.sh"
+description = "tween retarget: to-mutation ignored, reseat bends"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/lyrics-offstate"
+file = "tests/shell/suites/qml/lyrics-offstate-test.sh"
+description = "Lyrics owner exists with no bar runtime attached"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/lyrics-scroll-return"
+file = "tests/shell/suites/qml/lyrics-scroll-return-test.sh"
+description = "no teleport under a flick; gliding return"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/lyrics-seek-swap"
+file = "tests/shell/suites/qml/lyrics-seek-swap-test.sh"
+description = "one seek commit path and swap opacity restoration"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/media-player"
+file = "tests/shell/suites/qml/media-player-test.sh"
+description = "backend client and preview queue against vb-media-player"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe", "native-proc"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = ["media-player"]
+isolation = "probe"
+deadline_s = 300
+estimate_s = 20
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/menu-close-shrink-frames"
+file = "tests/shell/suites/qml/menu-close-shrink-frames-test.sh"
+description = "a dropdown close carries the shrink in frames"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/menu-dropdown-scrolloff"
+file = "tests/shell/suites/qml/menu-dropdown-scrolloff-test.sh"
+description = "long group dropdowns cap and scroll inside the card"
+category = "compositor"
+mechanisms = ["bash", "shell-ipc"]
+capabilities = ["compositor", "filesystem", "quickshell", "systemd-user"]
+services = ["vibranium-shell", "wayland"]
+artifacts = []
+isolation = "live"
+deadline_s = 300
+estimate_s = 60
+profiles = ["compositor", "all"]
+
+[[target]]
+id = "qml/menu-dynamic-flow-live"
+file = "tests/shell/suites/qml/menu-dynamic-flow-live-test.sh"
+description = "nested staged flow across dynamic page republish, uid change and delete"
+category = "compositor"
+mechanisms = ["bash", "shell-ipc"]
+capabilities = ["compositor", "filesystem", "quickshell", "systemd-user"]
+services = ["vibranium-shell", "wayland"]
+artifacts = []
+isolation = "live"
+deadline_s = 300
+estimate_s = 60
+profiles = ["compositor", "all"]
+
+[[target]]
+id = "qml/menu-ipc-synthetic"
+file = "tests/shell/suites/qml/menu-ipc-synthetic-test.sh"
+description = "synthetic-menu gateway: refs, guards, staged actions and protection"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/menu-lib-live"
+file = "tests/shell/suites/qml/menu-lib-live-test.sh"
+description = "frame-level menu trace: two seeded walks, motion on and off"
+category = "compositor"
+mechanisms = ["bash", "shell-ipc"]
+capabilities = ["compositor", "filesystem", "quickshell", "systemd-user"]
+services = ["vibranium-shell", "wayland"]
+artifacts = []
+isolation = "live"
+deadline_s = 300
+estimate_s = 60
+profiles = ["compositor", "all"]
+
+[[target]]
+id = "qml/menu-nested-live"
+file = "tests/shell/suites/qml/menu-nested-live-test.sh"
+description = "reveal restore, layered Escape and staged swaps on the live shell"
+category = "compositor"
+mechanisms = ["bash", "shell-ipc"]
+capabilities = ["compositor", "filesystem", "quickshell", "systemd-user"]
+services = ["vibranium-shell", "wayland"]
+artifacts = []
+isolation = "live"
+deadline_s = 300
+estimate_s = 60
+profiles = ["compositor", "all"]
+
+[[target]]
+id = "qml/menu-result-fade"
+file = "tests/shell/suites/qml/menu-result-fade-test.sh"
+description = "one handoff progress behind four result presentations"
+category = "compositor"
+mechanisms = ["bash", "shell-ipc"]
+capabilities = ["compositor", "filesystem", "quickshell", "systemd-user"]
+services = ["vibranium-shell", "wayland"]
+artifacts = []
+isolation = "live"
+deadline_s = 300
+estimate_s = 60
+profiles = ["compositor", "all"]
+
+[[target]]
+id = "qml/menu-result-geometry"
+file = "tests/shell/suites/qml/menu-result-geometry-test.sh"
+description = "card and scroll geometry through a result landing and folds"
+category = "compositor"
+mechanisms = ["bash", "shell-ipc"]
+capabilities = ["compositor", "filesystem", "quickshell", "systemd-user"]
+services = ["vibranium-shell", "wayland"]
+artifacts = []
+isolation = "live"
+deadline_s = 300
+estimate_s = 60
+profiles = ["compositor", "all"]
+
+[[target]]
+id = "qml/menu-row-height"
+file = "tests/shell/suites/qml/menu-row-height-test.sh"
+description = "a row's resting height is a function of its kind, at every font scale"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/numberpicker"
+file = "tests/shell/suites/qml/numberpicker-test.sh"
+description = "features/menu/NumberPicker.qml: the numeric filter, and the unit as chrome"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/paint"
+file = "tests/shell/suites/qml/paint-test.sh"
+description = "Paint: surface painting, four save formats, appearance, undo and the window tree"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/panel-card-release-grow"
+file = "tests/shell/suites/qml/panel-card-release-grow-test.sh"
+description = "a slot release into a larger row set glides"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/paths-presence"
+file = "tests/shell/suites/qml/paths-presence-test.sh"
+description = "resolved XDG/Vibranium paths, the schema catalog, and the refcounted presence tracker"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/picker-sized-fade"
+file = "tests/shell/suites/qml/picker-sized-fade-test.sh"
+description = "live size gate, one root fade"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/playback-clock-reactive"
+file = "tests/shell/suites/qml/playback-clock-reactive-test.sh"
+description = "one live position, sampled on every frame"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/polkit-flow-contract"
+file = "tests/shell/suites/qml/polkit-flow-contract-test.sh"
+description = "actions use the wired flow; the flash has its own token"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/power-menu"
+file = "tests/shell/suites/qml/power-menu-test.sh"
+description = "reset and dispatch epochs, one query source"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/provider-claim"
+file = "tests/shell/suites/qml/provider-claim-test.sh"
+description = "provider ids are claimed in one place, and the claim behaves"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/registry-bus"
+file = "tests/shell/suites/qml/registry-bus-test.sh"
+description = "Registry and Bus: the service locator and the state bus"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/settings-toggle-frames"
+file = "tests/shell/suites/qml/settings-toggle-frames-test.sh"
+description = "a toggle rebuilds its menu and reads live before flush"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/stream-guard"
+file = "tests/shell/suites/qml/stream-guard-test.sh"
+description = "common/process/StreamGuard.qml: spawn window, line currency, stop, failure"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/text-editor"
+file = "tests/shell/suites/qml/text-editor-test.sh"
+description = "Text Editor: file I/O, gutter, status bar, find/replace, zoom and close guard"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe", "native-proc"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = ["text-editor"]
+isolation = "probe"
+deadline_s = 300
+estimate_s = 20
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/textinput"
+file = "tests/shell/suites/qml/textinput-test.sh"
+description = "common/ui/InputField and PasswordBox: echo, reveal, failure window, signals"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 300
+estimate_s = 15
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/tools-picker-help"
+file = "tests/shell/suites/qml/tools-picker-help-test.sh"
+description = "the pick leaf documents its options without notes"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/ui"
+file = "tests/shell/suites/qml/ui-test.sh"
+description = "common/ui: layout, derived state, signals and animation, in a real event loop"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/ui-rest"
+file = "tests/shell/suites/qml/ui-rest-test.sh"
+description = "common/ui part two: Icon resolution, grid/scroll geometry, state machines and motion"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 300
+estimate_s = 20
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/unitgate"
+file = "tests/shell/suites/qml/unitgate-test.sh"
+description = "boot lifecycle: register, ensure, leases, retry, graph, shell verdict"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/wallpaper-picker-wrap"
+file = "tests/shell/suites/qml/wallpaper-picker-wrap-test.sh"
+description = "wrap is a journey, not a one-frame switch"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "runner/artifacts"
+file = "tests/shell/selftests/artifacts-test.py"
+description = "Artifact identity, publication, reuse and pruning leases"
+category = "runner"
+mechanisms = ["python"]
+capabilities = ["filesystem", "python3"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 300
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "runner/catalog"
+file = "tests/shell/selftests/catalog-test.py"
+description = "Catalog validation, selection rules and xfail registry"
+category = "runner"
+mechanisms = ["python"]
+capabilities = ["filesystem", "python3"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 300
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "runner/isolation"
+file = "tests/shell/selftests/isolation-test.py"
+description = "Private environments never expose the host session"
+category = "runner"
+mechanisms = ["python"]
+capabilities = ["filesystem", "python3"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 300
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "runner/scheduler"
+file = "tests/shell/selftests/scheduler-test.py"
+description = "Scheduling plans, budgets, dependencies and exit codes"
+category = "runner"
+mechanisms = ["python"]
+capabilities = ["filesystem", "python3"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 300
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "runner/supervisor"
+file = "tests/shell/selftests/supervisor-test.py"
+description = "Per-target supervisor: detached, double-forked, env-scrubbed and cross-target cleanup"
+category = "runner"
+mechanisms = ["python"]
+capabilities = ["filesystem", "python3"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 300
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/assets"
+file = "tests/shell/suites/static/assets-test.py"
+description = "shipped icons: resolvable, referenced, loadable, documented"
+category = "static-data"
+mechanisms = ["python"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 1
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/audio-nodes"
+file = "tests/shell/suites/static/audio-nodes-test.sh"
+description = "the Pipewire graph observation: handler names against the real typeinfo"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/audio-settings-native"
+file = "tests/shell/suites/static/audio-settings-native-test.sh"
+description = "Audio Settings backend: prepared artifact, protocol, client wiring, no shell commands"
+category = "native-integration"
+mechanisms = ["bash", "native-proc", "python-fixture"]
+capabilities = ["filesystem", "private-dbus", "python3"]
+services = ["private-home"]
+artifacts = ["audio-settings"]
+isolation = "target"
+deadline_s = 600
+estimate_s = 15
+profiles = ["headless", "all", "clean-build"]
+
+[[target]]
+id = "static/boot-catalog"
+file = "tests/shell/suites/static/boot-catalog-test.sh"
+description = "the _catalog data: counts, the essential 14, activation modes, graph, descriptor validity"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/caffeine-idle-gate"
+file = "tests/shell/suites/static/caffeine-idle-gate-test.sh"
+description = "both Caffeine controls dim when the Idle daemon is off"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/canvas-contract"
+file = "tests/shell/suites/static/canvas-contract-test.sh"
+description = "Canvas registration, allowlist, desktop/MIME integration and shipped assets"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/card-ceiling"
+file = "tests/shell/suites/static/card-ceiling-test.sh"
+description = "a card's ceiling comes from the screen, not from the window it sizes"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/context-menu"
+file = "tests/shell/suites/static/context-menu-test.sh"
+description = "one library owns rows, placement, fade, dismissal and the surface host"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/emoji-bundle"
+file = "tests/shell/suites/static/emoji-bundle-test.sh"
+description = "generated bundles: marker, grid layout, command, disjoint pages, no duplicate values"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/file-manager-backend"
+file = "tests/shell/suites/static/file-manager-backend-test.sh"
+description = "the native File Manager protocol and its runtime guarantees"
+category = "native-integration"
+mechanisms = ["bash", "native-proc", "python-fixture"]
+capabilities = ["cpp-toolchain", "filesystem", "private-dbus", "python3"]
+services = ["private-home"]
+artifacts = ["file-manager"]
+isolation = "target"
+deadline_s = 600
+estimate_s = 60
+profiles = ["headless", "all", "clean-build"]
+
+[[target]]
+id = "static/file-manager-contract"
+file = "tests/shell/suites/static/file-manager-contract-test.sh"
+description = "File Manager module, IPC, security and backend contracts"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/file-manager-migration"
+file = "tests/shell/suites/static/file-manager-migration-test.sh"
+description = "File Manager desktop registration migration in simulated installs"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/file-picker-contract"
+file = "tests/shell/suites/static/file-picker-contract-test.sh"
+description = "shared picker module, native backend, portal bridge and app wiring"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/file-picker-migration"
+file = "tests/shell/suites/static/file-picker-migration-test.sh"
+description = "portal backend registration migration in simulated installs"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/file-picker-portal"
+file = "tests/shell/suites/static/file-picker-portal-test.sh"
+description = "FileChooser backend through the xdg-desktop-portal frontend"
+category = "native-integration"
+mechanisms = ["bash", "native-proc", "python-fixture"]
+capabilities = ["cpp-toolchain", "filesystem", "private-dbus", "python3"]
+services = ["private-home"]
+artifacts = ["file-picker-portal"]
+isolation = "target"
+deadline_s = 300
+estimate_s = 20
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/glide-gate"
+file = "tests/shell/suites/static/glide-gate-test.sh"
+description = "a consumer duration override cannot replace the MotionPolicy gate Glide/ColorAnim carry"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/grace-scenarios"
+file = "tests/shell/suites/static/grace-scenarios-test.sh"
+description = "grace across lock, sleep, settings and idle rearm"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/idle-wizard"
+file = "tests/shell/suites/static/idle-wizard-test.sh"
+description = "the Add timer wizard: seconds, then the command to run, and never an action picker"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/ipptool"
+file = "tests/shell/suites/static/ipptool-test.sh"
+description = "the nine IPP request templates: grammar, requesting-user-name, requested-attributes, subscription identity"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/js-engine"
+file = "tests/shell/suites/static/js-engine-test.sh"
+description = "every .pragma library JS file parses and binds in the QML engine"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 240
+estimate_s = 15
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/layer-policy"
+file = "tests/shell/suites/static/layer-policy-test.sh"
+description = "every layer surface keeps its layer, namespace, focus and exclusion contract"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/lockscreen-grace"
+file = "tests/shell/suites/static/lockscreen-grace-test.sh"
+description = "grace arms only on idle locks, and a suspend consumes its window"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/lockscreen-release-fade"
+file = "tests/shell/suites/static/lockscreen-release-fade-test.sh"
+description = "the exit fade releases the lock, and every surface layer follows it"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/lyrics-autonomous"
+file = "tests/shell/suites/static/lyrics-autonomous-test.sh"
+description = "one gate disables every lyrics input handler"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/media-player-motion"
+file = "tests/shell/suites/static/media-player-motion-test.sh"
+description = "overlay chrome, hover reveal, solid bars, file-switch fade, guarded close"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/media-player-native"
+file = "tests/shell/suites/static/media-player-native-test.sh"
+description = "vb-media-player protocol, previews, export pixels, MPRIS, encode"
+category = "native-integration"
+mechanisms = ["bash", "native-proc", "python-fixture"]
+capabilities = ["cpp-toolchain", "filesystem", "private-dbus", "python3"]
+services = ["private-home"]
+artifacts = ["media-player"]
+isolation = "target"
+deadline_s = 600
+estimate_s = 45
+weight = 2
+profiles = ["headless", "all", "clean-build"]
+
+[[target]]
+id = "static/mpris-display-text"
+file = "tests/shell/suites/static/mpris-display-text-test.sh"
+description = "metadata is one line on every surface"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/native-lifecycle"
+file = "tests/shell/suites/static/native-lifecycle-test.sh"
+description = "native component lifecycle and recovery"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/native-packages-migration"
+file = "tests/shell/suites/static/native-packages-migration-test.sh"
+description = "native media package provisioning migration in a simulated install"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/paint-contract"
+file = "tests/shell/suites/static/paint-contract-test.sh"
+description = "Paint registration, allowlist, desktop integration and shared components"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/pass-menu-reactive"
+file = "tests/shell/suites/static/pass-menu-reactive-test.sh"
+description = "one derivation owns the two Pass pages"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/playback-clock-reactive"
+file = "tests/shell/suites/static/playback-clock-reactive-test.sh"
+description = "one live position, derived by every surface"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/player-view-meta-marquee"
+file = "tests/shell/suites/static/player-view-meta-marquee-test.sh"
+description = "title and artist scroll when they overflow"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/printers-dismiss"
+file = "tests/shell/suites/static/printers-dismiss-test.sh"
+description = "a single-job dismiss lights all-done and the two verbs share one commit"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/qmllint"
+file = "tests/shell/suites/static/qmllint-test.sh"
+description = "lint baseline: 0 errors, classified warnings, deterministic"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 300
+estimate_s = 30
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/row-metrics"
+file = "tests/shell/suites/static/row-metrics-test.sh"
+description = "how tall is this list is one rule, and a row the vocabulary cannot read is not measured as empty"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/settings-catalog"
+file = "tests/shell/suites/static/settings-catalog-test.sh"
+description = "the unified catalog.jsonc on disk, through the real SettingsLib validators"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 240
+estimate_s = 15
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/template-engine"
+file = "tests/shell/wrappers/template-engine.sh"
+description = "Template engine: substitution, format suffixes and pipe operations"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 300
+estimate_s = 15
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/text-editor-contract"
+file = "tests/shell/suites/static/text-editor-contract-test.sh"
+description = "Text Editor registration, allowlist, desktop integration and view controls"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/text-editor-native"
+file = "tests/shell/suites/static/text-editor-native-test.sh"
+description = "Text Editor document service: prepared artifact, protocol and client wiring"
+category = "native-integration"
+mechanisms = ["bash", "native-proc", "python-fixture"]
+capabilities = ["filesystem", "private-dbus", "python3"]
+services = ["private-home"]
+artifacts = ["text-editor"]
+isolation = "target"
+deadline_s = 600
+estimate_s = 20
+profiles = ["headless", "all", "clean-build"]
+
+[[target]]
+id = "static/themes"
+file = "tests/shell/suites/static/themes-test.py"
+description = "the 51 shipped palettes: required files, the derived color set, neovim.lua, backgrounds"
+category = "static-data"
+mechanisms = ["python"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 240
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/tooltip"
+file = "tests/shell/suites/static/tooltip-test.sh"
+description = "one library owns placement, fade, delay, lifecycle and the surface backend"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/urgent-notification"
+file = "tests/shell/suites/static/urgent-notification-test.sh"
+description = "an urgent card is the theme's background, shifted toward the theme's red"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]

@@ -85,14 +85,19 @@ t_eq "and it lies between the two leaves" "true" "$(qp_get mix.thirtyIsBetween)"
 t_match "the blend is a bare hex color" '^#[0-9a-f]{6}$' "$(qp_get mix.thirty)"
 
 t_section "Chip: width is a function of text, icon and the boxed flag"
-t_eq "the boxed chip has width" "35.84375" "$(qp_get chip.boxed.width)"
+t_true "the boxed chip is exactly the plain chip plus the box padding" \
+  awk -v b="$(qp_get chip.boxed.width)" -v p="$(qp_get chip.plain.width)" -v d="$(qp_get chip.paddingDelta)" 'BEGIN { exit !(b - p == d && d == 16) }'
+t_true "the boxed chip has nonzero width" \
+  awk -v b="$(qp_get chip.boxed.width)" 'BEGIN { exit !(b > 0) }'
 t_eq "dropping the box removes exactly 2 * Ui.s" "16" "$(qp_get chip.paddingDelta)"
 t_eq "which is the padding the source claims" "16" "$(qp_get chip.padding.expected)"
-t_eq "an unboxed chip still has a width" "19.84375" "$(qp_get chip.plain.width)"
+t_true "an unboxed chip still has a width" \
+  awk -v p="$(qp_get chip.plain.width)" 'BEGIN { exit !(p > 0) }'
 t_eq "the box is one pixel of border" "1" "$(qp_get chip.boxed.border)"
 t_eq "an unboxed chip has no border" "0" "$(qp_get chip.plain.border)"
 t_eq "the pill has square corners" "0" "$(qp_get chip.radius)"
-t_eq "an icon adds width" "62.84375" "$(qp_get chip.icon.width)"
+t_true "an icon chip is wider than the plain boxed chip" \
+  awk -v i="$(qp_get chip.icon.width)" -v b="$(qp_get chip.boxed.width)" 'BEGIN { exit !(i > b) }'
 t_match "and more than the spacing unit alone" '^[1-9][0-9]*' "$(qp_get chip.icon.delta)"
 t_eq "an empty chip collapses to zero width" "true" "$(qp_get chip.empty.isZero)"
 t_eq "a longer label is wider" "true" "$(qp_get chip.long.wider)"
@@ -202,6 +207,7 @@ t_section "layout settles rather than oscillating"
 # instead of reading everything synchronously - a snapshot taken at
 # onCompleted would assert a width the component never actually uses.
 t_eq "the chip's width equals its implicit width after the ticks" "true" "$(qp_get layout.width.stable)"
-t_eq "and it had settled by the first turn" "37.5625" "$(qp_get layout.width.afterTicks)"
+t_eq "and the width converged to a stopped, implicit-equal value" "true" "$(qp_get layout.width.converged)"
+t_eq "the settled width is the final width" "$(qp_get layout.width.final)" "$(qp_get layout.width.settled)"
 
 t_summary

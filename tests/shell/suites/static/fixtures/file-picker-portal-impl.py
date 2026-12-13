@@ -251,6 +251,7 @@ def main():
     kv("idlePresented", req_e is not None)
     time.sleep(2.2)
     kv("idleKeptAliveWhilePresented", proc.poll() is None)
+    kv("idleKeptAliveWhilePresentedDetail", proc.poll())
     kv("idleDidNotCompleteEarly", call_e.result is None and call_e.error is None)
     if req_e:
         shell.send({"type": "result", "id": req_e["id"], "response": 1})
@@ -258,6 +259,7 @@ def main():
     kv("idleRequestStillCompletes", call_e.result == (1, {}))
     time.sleep(1.2)
     kv("idleResidentWhileShellConnected", proc.poll() is None)
+    kv("idleResidentWhileShellConnectedDetail", proc.poll())
     shell.sock.shutdown(socket.SHUT_RDWR)
     shell.sock.close()
     exited = proc.wait(timeout=6) is not None
@@ -288,6 +290,7 @@ def main():
     # clean (2, {}) reply or a transport error - both are terminal and
     # prompt, unlike a hang.
     kv("killSurfacedError", call_d.result == (2, {}) or call_d.error is not None)
+    kv("killSurfacedDetail", f"result={call_d.result!r} error={call_d.error!r} poll={proc.poll()}")
     kv("killDidNotHang", not call_d.is_alive())
 
     print("##DONE##", flush=True)
