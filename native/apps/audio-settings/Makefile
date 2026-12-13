@@ -89,9 +89,18 @@ $(OBJ_DIR)/as/%.o: src/%.cpp Makefile
 
 TEST_BIN := $(BUILD_DIR)/tests/as-unit
 
-$(TEST_BIN): tests/unit_main.cpp $(UNIT_SOURCES) src/equalizer.h src/pairing.h Makefile
+# The unit binary links the same translation-unit objects the service
+# binary is built from, so one make invocation that builds both (the
+# test artifact preparation does) compiles each shared source once.
+UNIT_OBJECTS := $(patsubst src/%.cpp,$(OBJ_DIR)/as/%.o,$(UNIT_SOURCES))
+
+$(TEST_BIN): $(UNIT_OBJECTS) $(OBJ_DIR)/as/unit_main.o src/equalizer.h src/pairing.h Makefile
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Isrc -o $@ tests/unit_main.cpp $(UNIT_SOURCES) $(LDLIBS)
+	$(CXX) $(LDFLAGS) -o $@ $(UNIT_OBJECTS) $(OBJ_DIR)/as/unit_main.o $(LDLIBS)
+
+$(OBJ_DIR)/as/unit_main.o: tests/unit_main.cpp src/equalizer.h src/pairing.h Makefile
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Isrc -c -o $@ $<
 
 test: $(TEST_BIN)
 	$(TEST_BIN)

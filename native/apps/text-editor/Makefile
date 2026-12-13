@@ -64,9 +64,18 @@ TEST_BIN := $(BUILD_DIR)/tests/te-unit
 BENCH_BIN := $(BUILD_DIR)/tests/te-bench
 GRAPHEME_BIN := $(BUILD_DIR)/tests/te-grapheme
 
-$(TEST_BIN): tests/unit_main.cpp $(UNIT_SOURCES) src/document.h src/history.h src/vim.h src/linediff.h Makefile
+# The unit binary links the same translation-unit objects the service
+# binary is built from, so one make invocation that builds both (the
+# test artifact preparation does) compiles each shared source once.
+UNIT_OBJECTS := $(patsubst src/%.cpp,$(OBJ_DIR)/te/%.o,$(UNIT_SOURCES))
+
+$(TEST_BIN): $(UNIT_OBJECTS) $(OBJ_DIR)/te/unit_main.o src/document.h src/history.h src/vim.h src/linediff.h Makefile
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -o $@ tests/unit_main.cpp $(UNIT_SOURCES) $(LDLIBS)
+	$(CXX) $(LDFLAGS) -o $@ $(UNIT_OBJECTS) $(OBJ_DIR)/te/unit_main.o $(LDLIBS)
+
+$(OBJ_DIR)/te/unit_main.o: tests/unit_main.cpp src/document.h src/history.h src/vim.h src/linediff.h Makefile
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c -o $@ $<
 
 $(BENCH_BIN): tests/bench.cpp src/document.cpp src/history.cpp src/vim.cpp src/document.h src/vim.h src/history.h Makefile
 	@mkdir -p $(@D)

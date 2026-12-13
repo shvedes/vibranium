@@ -140,7 +140,7 @@ PATH configuration belongs to session defaults and migrations, not a standalone 
 
 ## Build lifecycle
 
-For each discovered component, `vb-native` reads metadata and computes a fingerprint from source files, declared dependencies, architecture, compiler identity, relevant flags, package versions/presence and shared build rules. Source hashes are relative to the component directory so equivalent archived and working-tree sources can match.
+For each discovered component, `vb-native` reads metadata and computes a fingerprint from source files, declared dependencies, architecture, compiler identity, relevant flags, package versions/presence, shared build rules (all `native/build/*.mk`) and the make version. Source hashes are relative to the component directory so equivalent archived and working-tree sources can match.
 
 A cached build is reusable only when its fingerprint matches and declared artifacts are present. Otherwise the component is rebuilt and checked before its fingerprint is recorded. Parallel compilation uses `VB_NATIVE_JOBS`.
 
