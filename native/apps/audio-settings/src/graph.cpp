@@ -48,19 +48,6 @@ QString dictGet(const spa_dict *dict, const char *key)
     return item && item->value ? QString::fromUtf8(item->value) : QString{};
 }
 
-QJsonObject propsJson(const spa_dict *dict)
-{
-    QJsonObject out;
-    if (dict == nullptr)
-        return out;
-    for (uint32_t i = 0; i < dict->n_items; ++i) {
-        const spa_dict_item *item = &dict->items[i];
-        if (item->key && item->value)
-            out.insert(QString::fromUtf8(item->key), QString::fromUtf8(item->value));
-    }
-    return out;
-}
-
 QString channelName(int id)
 {
     static const char *names[] = {
