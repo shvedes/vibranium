@@ -12,7 +12,13 @@ function key(name, color) {
 }
 
 function plain(styled) {
-  return String(styled).replace(/<[^>]*>/g, "")
+  var current = String(styled)
+  var next = current.replace(/<[^>]*>/g, "")
+  while (next !== current) {
+    current = next
+    next = current.replace(/<[^>]*>/g, "")
+  }
+  return next
 }
 
 // The confirm legend splices a file name into styled text. Delegate rather
