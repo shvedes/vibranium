@@ -2104,4 +2104,4 @@ function tryAll(query) {
       }
     }
   }
-})()
+})();
