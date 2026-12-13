@@ -383,7 +383,7 @@ bool composePlan(const QJsonObject &doc, QString *error)
             return false;
         }
         havePlate = true;
-        plateK = srcW > 0 ? plate.width() / double(srcW) : 1.0;
+        plateK = plate.width() / double(srcW);
     }
 
     const int radiusDoc = qMax(2, int(std::round(
