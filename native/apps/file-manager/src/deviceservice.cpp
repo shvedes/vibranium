@@ -2789,6 +2789,9 @@ Reply DeviceService::deviceInfo(const QJsonObject &request,
     return Reply::fail(QStringLiteral("invalid-argument"),
                        QStringLiteral("A drive is required"));
 
+  // Every line goes through add, which drops empty values, so a
+  // fact its source could not provide omits the row instead of
+  // showing a guessed placeholder.
   QJsonArray lines;
   const auto add = [&lines](const QString &label, const QString &value) {
     const QString text = value.trimmed();
@@ -2927,6 +2930,8 @@ Reply DeviceService::deviceInfo(const QJsonObject &request,
     add(QStringLiteral("Sysfs"), sys);
   }
 
+  // Live usage comes from the mount itself, and mount options
+  // are read back with findmnt for that target.
   const QStorageInfo storage(mountPath);
   if (!mountPath.isEmpty() && storage.isValid() && storage.isReady()) {
     add(QStringLiteral("Total size"), bytesText(storage.bytesTotal()));
