@@ -20,4 +20,8 @@ set -uo pipefail
 RUNNER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PYTHONPATH="$RUNNER_DIR${PYTHONPATH:+:$PYTHONPATH}"
 export PYTHONPATH
-exec python3 -m runner.cli "$@"
+# No bytecode in the checkout: the runner's own imports must not race
+# a concurrent target's fresh-checkout integrity digest (the isolated
+# per-target environments set this too; -B covers the runner itself).
+export PYTHONDONTWRITEBYTECODE=1
+exec python3 -B -m runner.cli "$@"

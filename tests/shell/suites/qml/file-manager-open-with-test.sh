@@ -86,6 +86,7 @@ else
   qp_assert "unavailable history is left out" cascadeRecentsExcludeUnavailable true
   qp_assert "a recent compatible application is not duplicated" cascadeRecentDeduped true
   qp_assert "the recent group keeps its own layout" cascadeRecentLayout true
+  t_note "open-with cascade payloads: $(qp_get cascadePayloads) (apps: $(qp_get cascadeAppIds))"
   qp_assert "Open shows the shared default application icon" openIconShown true
   qp_assert "the picker instance exists" pickerExists true
   qp_assert "the title starts with Open" titleLead "Open"

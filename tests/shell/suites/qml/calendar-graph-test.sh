@@ -78,7 +78,14 @@ t_eq "the graph's sample count is final" "280" "$(qp_get settle.graph.sampleN)"
 t_eq "the snapshot agreed about that too" "true" "$(qp_get settle.graph.sampleNMatchesSnapshot)"
 t_eq "the graph item is as wide as its implicit width" "280" "$(qp_get settle.graph.width)"
 t_eq "which is the documented default" "280" "$(qp_get settle.graph.implicitWidth)"
-t_eq "the plot box plus header is not collapsed" "173" "$(qp_get settle.graph.implicitHeight)"
+# The graph header height is a font metric (max Text implicitHeight at
+# Ui.fontS, plus Ui.s), not a CalendarLib-style layout constant: it is
+# 173px on the development host and 172px in the clean Arch container
+# (same Qt/pixel size, different effective font line height). The exact
+# total is therefore asserted relationally below (header section); here
+# the settled value must simply agree with the fixed-mode instance.
+t_eq "the plot box plus header is not collapsed" \
+  "$(qp_get g.headerOn.implicitHeight)" "$(qp_get settle.graph.implicitHeight)"
 # A probe top-level Item is not in a Window, so Window.window is null and the
 # DPR expression must take its 1 fallback. What matters is that it is never 0
 # or NaN: the Canvas size and scale are both divided by it.
@@ -494,8 +501,10 @@ t_section "the sample count is per pixel column, and clamped at both ends"
 t_eq "an item 420px tall still samples 280 columns" "280" "$(qp_get g.tall.sampleN)"
 t_eq "a 12px-tall plot box still samples 280 columns" "280" "$(qp_get g.short.sampleN)"
 t_eq "so graphH does not move the sample count" "true" "$(qp_get g.heightIndependentOfSampleN)"
-t_eq "a 12px plot box is that much shorter overall" "35" "$(qp_get g.short.implicitHeight)"
-t_eq "a 420px item still reports 173, because graphH sizes the plot" "173" "$(qp_get g.tall.implicitHeight)"
+t_eq "a 12px plot box is the header block plus its 12px plot" "true" \
+  "$(qp_get g.shortIsHeaderPlusPlot)"
+t_eq "a 420px item still reports the fixed-mode height, because graphH sizes the plot" \
+  "$(qp_get g.headerOn.implicitHeight)" "$(qp_get g.tall.implicitHeight)"
 # _sampleN = max(80, min(300, round(graphBox.width || root.width || 240)))
 # (FunctionGraph.qml:78). graphBox is anchored to the item, so the count is
 # driven by width and nothing else.
@@ -534,17 +543,29 @@ t_section "the header and the fill mode are honest about their size"
 # In fixed mode implicitHeight is the header block plus Ui.s plus graphH, so
 # turning the header off leaves exactly graphH - which is the only way to read
 # graphBox.height through a public property.
-t_eq "with the header, 150 + a 23px header block" "173" "$(qp_get g.headerOn.implicitHeight)"
-t_eq "without it, exactly the plot height" "150" "$(qp_get g.headerOff.implicitHeight)"
-t_eq "so the header block is 23px" "23" "$(qp_get g.headerBlock)"
+# The header block is a font metric, not a layout constant (see the
+# settle section): pinning 23px here made the suite red in a clean
+# container whose effective font reports a 14px line height instead of
+# 15px, with identical Qt, pixel size and spacing. The contract that
+# matters is the relation — header block = tallest header text's line
+# height + Ui.s — plus the font-independent 150px plot height.
+t_note "effective font family is '$(qp_get font.family)' (Ui.fontS=$(qp_get font.sPixelSize)px); header text line heights: fontS=$(qp_get font.headerTextSHeight)px, fontXs=$(qp_get font.headerTextXsHeight)px, header block=$(qp_get g.headerBlock)px — environment metrics, recorded so a future 1px drift is diagnosable instead of a mystery"
+t_not_empty "an effective font family was resolved" "$(qp_get font.family)"
+t_eq "the header block is the header text height plus Ui.s" "true" \
+  "$(qp_get g.headerBlockIsTextPlusSpacing)"
+t_eq "and it is a plausible single line of text, not a collapsed or doubled header" "true" \
+  "$(qp_get g.headerBlockPlausible)"
+t_eq "without the header, exactly the plot height" "150" "$(qp_get g.headerOff.implicitHeight)"
 t_eq "and hiding the header removes the whole block, margin included" "true" \
   "$(qp_get g.headerIsThemeless)"
 # FunctionGraph.qml:36-43: in fill mode it reports max(80, graphH) as a
 # resting estimate rather than the live box height, because reporting the live
 # height would close height -> implicitHeight -> height.
 t_note "FunctionGraph.qml:36-43 reports a resting estimate (max(80, graphH) + the header block) in fill mode, deliberately not the live plot-box height, to avoid a binding loop. The consequence, asserted here, is that implicitHeight in fill mode is IDENTICAL for a 400px host and a 0px host and identical to fixed mode - so the 80px floor in graphBox.height (FunctionGraph.qml:151) cannot be observed through any public property."
-t_eq "a 400px fill host reports the resting estimate" "173" "$(qp_get g.fill400.implicitHeight)"
-t_eq "and a fill host with no explicit height reports the same" "173" "$(qp_get g.fill0.implicitHeight)"
+t_eq "a 400px fill host reports the resting estimate" \
+  "$(qp_get g.headerOn.implicitHeight)" "$(qp_get g.fill400.implicitHeight)"
+t_eq "and a fill host with no explicit height reports the same" \
+  "$(qp_get g.headerOn.implicitHeight)" "$(qp_get g.fill0.implicitHeight)"
 t_eq "so the estimate does not track the host" "true" "$(qp_get g.fillIndependent)"
 t_eq "and it matches fixed mode exactly" "true" "$(qp_get g.fillEqualsFixed)"
 
@@ -624,7 +645,8 @@ t_eq "with every column finite" "280/0/0" "$(qp_get d.tan.counts)"
 # A zero plot height is a host mistake, but it must not reach the sampler.
 t_eq "a zero plot height does not change the sample count" "280" "$(qp_get d.zeroH.sampleN)"
 t_eq "nor empty the sample" "yes(len=280,finite=280,nan=0,valid=280)" "$(qp_get d.zeroH.ok)"
-t_eq "it only removes the plot box" "23" "$(qp_get d.zeroH.implicitHeight)"
+t_eq "it only removes the plot box, leaving exactly the header block" "true" \
+  "$(qp_get d.zeroHIsHeaderBlock)"
 t_eq "leaving a finite, non-collapsed height" "true" "$(qp_get d.zeroH.heightFinite)"
 
 t_section "the same degenerate inputs, straight through FuncLib"

@@ -295,13 +295,28 @@ Item {
           probe.kv("cascadeRecentDeduped",
             ids.filter(id => id === "vb-openwith-probe.desktop").length === 1)
           const payloads = probe.cascadePayloads()
-          const groupAt = payloads.indexOf("separator")
+          probe.kv("cascadePayloads", payloads.join(","))
+          probe.kv("cascadeAppIds", ids.join(","))
+          // Layout contract: recents first, a separator closing the
+          // recent group, then any remaining compatible apps, then a
+          // separator and the picker entry last. The remaining group is
+          // legitimately empty when the only compatible application is
+          // itself recent (a clean container with no system text/plain
+          // applications) — then the two separators are one and the
+          // same. Asserting a second group must exist pinned the host's
+          // installed system applications, not the menu contract.
+          const firstSep = payloads.indexOf("separator")
+          const lastSep = payloads.lastIndexOf("separator")
+          const betweenSeps = payloads.slice(firstSep + 1, lastSep)
           probe.kv("cascadeRecentLayout", ids.slice(0, 2).join(",")
             === "vb-openwith-unrelated.desktop,vb-openwith-probe.desktop"
-            && groupAt === 2
+            && firstSep === 2
+            && lastSep >= firstSep
             && payloads[payloads.length - 1] === "openWithPicker"
             && payloads[payloads.length - 2] === "separator"
-            && groupAt < payloads.length - 2)
+            && lastSep === payloads.length - 2
+            && betweenSeps.every(p => p === "openWithApp")
+            && betweenSeps.length === Math.max(0, ids.length - 2))
           const open = probe.openEntry()
           probe.kv("openIconShown", open !== null && String(open.iconSource ?? "") !== ""
             && String(open.icon) === "file")

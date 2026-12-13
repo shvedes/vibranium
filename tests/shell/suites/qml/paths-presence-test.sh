@@ -130,12 +130,31 @@ signature() {
   stat -c '%F|%s' -- "$1" 2>/dev/null || printf 'MISSING'
 }
 
-# tree_digest - a hash of the checkout's file list and sizes, .git excluded. This
-# is what proves the probe wrote nothing into the repo, including into a schema
-# file it only ever had a read-only FileView on.
-tree_digest() {
-  find "$VIBRANIUM_DIR" -path "$VIBRANIUM_DIR/.git" -prune -o -type f -printf '%p|%s\n' 2>/dev/null \
+# tree_digest_root <dir> - a hash of a tree's file list and sizes, .git
+# excluded. This is what proves the probe wrote nothing into the repo,
+# including into a schema file it only ever had a read-only FileView on.
+#
+# Python bytecode (`__pycache__/*.pyc|*.pyo`) is the one explicitly
+# permitted generated artifact: the runner sets PYTHONDONTWRITEBYTECODE=1
+# for every target and for itself, but a suite invoked outside the runner
+# can still have created bytecode before this digest was taken, and a
+# concurrent suite must not be able to move the digest by writing it.
+# The exclusion is limited to bytecode files inside a `__pycache__`
+# directory beside the module that produced them — a source file dropped
+# into such a directory is still hashed (see the regression section at
+# the end of this suite), so the exclusion cannot conceal a source
+# mutation. Private test scratch lives outside the checkout entirely
+# (the runner's per-target roots), so nothing else needs excluding.
+tree_digest_root() {
+  local root="$1"
+  find "$root" -path "$root/.git" -prune -o -type f \
+    ! -path '*/__pycache__/*.pyc' ! -path '*/__pycache__/*.pyo' \
+    -printf '%p|%s\n' 2>/dev/null \
     | LC_ALL=C sort | sha256sum | cut -d' ' -f1
+}
+
+tree_digest() {
+  tree_digest_root "$VIBRANIUM_DIR"
 }
 
 # dir_listing <dir> - the entries of a directory, one per line, sorted.
@@ -662,5 +681,35 @@ t_eq "the cache fallback is the value the code actually produced" \
   "$(path_value cacheHome)" "$(qp_get paths.cacheHome.fallbackValue)"
 t_eq "the fallback is the XDG cache root" "true" \
   "$(qp_get paths.cacheHome.fallbackIsXdgRoot)"
+
+# ---------------------------------------------------------------------------
+# The integrity digest itself: bytecode is permitted, source drift is not.
+#
+# tree_digest_root is exercised against a scratch tree shaped like a
+# checkout, so the regression cannot race concurrent suites by writing
+# into the real tree. A real source mutation (changed size, new source
+# file, even a source file dropped inside a __pycache__ directory) must
+# move the digest; bytecode alone must not.
+# ---------------------------------------------------------------------------
+t_section "the checkout digest ignores bytecode but still sees source changes"
+DIGEST_TMP="$(mktemp -d "${TMPDIR:-/tmp}/vb-tree-digest.XXXXXX")"
+trap_add 'rm -rf "${DIGEST_TMP:-}"'
+mkdir -p "$DIGEST_TMP/shell" "$DIGEST_TMP/tests/shell/runner/__pycache__"
+printf 'x = 1\n' >"$DIGEST_TMP/shell/example.py"
+printf '#!/bin/sh\ntrue\n' >"$DIGEST_TMP/shell/example.sh"
+digest_base="$(tree_digest_root "$DIGEST_TMP")"
+printf 'fake bytecode payload\n' >"$DIGEST_TMP/tests/shell/runner/__pycache__/cli.cpython-314.pyc"
+t_eq "bytecode alone does not move the checkout digest" \
+  "$digest_base" "$(tree_digest_root "$DIGEST_TMP")"
+printf 'x = 22222\n' >"$DIGEST_TMP/shell/example.py"
+t_ne "a real source mutation moves the checkout digest" \
+  "$digest_base" "$(tree_digest_root "$DIGEST_TMP")"
+printf 'new source\n' >"$DIGEST_TMP/shell/new-source.txt"
+digest_with_new="$(tree_digest_root "$DIGEST_TMP")"
+printf 'sneaky source\n' >"$DIGEST_TMP/tests/shell/runner/__pycache__/sneaky.py"
+t_ne "a source file inside __pycache__ still moves the digest" \
+  "$digest_with_new" "$(tree_digest_root "$DIGEST_TMP")"
+rm -rf "$DIGEST_TMP"
+DIGEST_TMP=""
 
 t_summary

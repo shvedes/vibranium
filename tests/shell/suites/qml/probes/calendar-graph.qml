@@ -363,6 +363,17 @@ Item {
   // Fixed defaults. In Qt 6.11 an Item's width/height default to its implicit
   // size, so a FunctionGraph with no explicit width still measures
   // implicitWidth (280) and the sample count follows that.
+  // Replicas of FunctionGraph's header texts (ypre/exprText at Ui.fontS,
+  // domainText at Ui.fontXs), so the header block height can be asserted as
+  // a font-metric relation instead of a pinned pixel total: the header is
+  // `max(text implicitHeights) + Ui.s`, and a text's implicit height on one
+  // line is the effective font's line height — an environment fact (host
+  // 15px at 11px Noto Sans, clean Arch container 14px), not a layout
+  // constant of the component. Calendar's geometry, by contrast, comes
+  // from CalendarLib constants and stays exactly pinned in the suite.
+  Text { id: headerTextS; text: "y = "; font.pixelSize: Ui.fontS; font.family: Ui.fontFamily }
+  Text { id: headerTextXs; text: "x ∈ [-10, 10]"; font.pixelSize: Ui.fontXs; font.family: Ui.fontFamily }
+
   FunctionGraph { id: gDef; funcBody: "x^2" }
   FunctionGraph { id: gSin; width: 280; funcBody: "sin(x)" }
   // width: 0 exercises the `|| 240` fallback in the sample-count expression
@@ -990,6 +1001,24 @@ Item {
     kv("g.headerOff.implicitHeight", gNoHeader.implicitHeight)
     kv("g.headerBlock", gDef.implicitHeight - gNoHeader.implicitHeight)
     kv("g.headerIsThemeless", gNoHeader.implicitHeight === gDef.graphH)
+    // The header block is the tallest header text's line height plus the
+    // Ui.s spacing under it (FunctionGraph.qml headerRow + implicitHeight).
+    // That line height is the effective font metric in this environment,
+    // so it is measured here rather than pinned: the suite asserts the
+    // relation, and reports the family/metric as diagnostics.
+    kv("font.family", Ui.fontFamily)
+    kv("font.sPixelSize", Ui.fontS)
+    kv("font.headerTextSHeight", headerTextS.implicitHeight)
+    kv("font.headerTextXsHeight", headerTextXs.implicitHeight)
+    kv("g.headerTextHeight", Math.max(headerTextS.implicitHeight, headerTextXs.implicitHeight))
+    kv("g.headerBlockIsTextPlusSpacing",
+      (gDef.implicitHeight - gNoHeader.implicitHeight)
+        === Math.max(headerTextS.implicitHeight, headerTextXs.implicitHeight) + Ui.s)
+    kv("g.headerBlockPlausible",
+      (gDef.implicitHeight - gNoHeader.implicitHeight) > Ui.s
+        && (gDef.implicitHeight - gNoHeader.implicitHeight) < Ui.s + 3 * Ui.fontS)
+    kv("g.shortIsHeaderPlusPlot", gShort.implicitHeight
+      === (gDef.implicitHeight - gNoHeader.implicitHeight) + gShort.graphH)
     // fillHeight reports a resting estimate, not the host height: reporting the
     // live box height would close a binding loop (FunctionGraph.qml:36-43).
     kv("g.fill400.implicitHeight", gFill400.implicitHeight)
@@ -1069,6 +1098,9 @@ Item {
     kv("d.zeroH.ok", sampleOk(gZeroH._sample))
     kv("d.zeroH.implicitHeight", gZeroH.implicitHeight)
     kv("d.zeroH.heightFinite", isFinite(gZeroH.implicitHeight))
+    // With graphH 0 the implicit height is exactly the header block.
+    kv("d.zeroHIsHeaderBlock", gZeroH.implicitHeight
+      === (gDef.implicitHeight - gNoHeader.implicitHeight))
   }
 
   // ---- phase 17: the same degenerate domains, straight through FuncLib --

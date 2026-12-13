@@ -14,7 +14,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/nativebuild.sh"
 
 t_init "file-manager-backend" "the native File Manager protocol and its runtime guarantees"
 
-require_tools awk c++ cc grep jq make mkfifo pkg-config python3 readelf sed seq sort timeout truncate
+require_tools awk c++ cc dbus-daemon grep jq make mkfifo pkg-config python3 readelf sed seq sort timeout truncate
 
 FM_BACKEND="$VIBRANIUM_DIR/native/apps/file-manager"
 BUILD="$VIBRANIUM_DIR/bin/vb-native"
@@ -137,20 +137,142 @@ t_eq "hidden entries stay out when hidden is off" "0" \
 t_eq "hidden entries arrive when hidden is on" "1" \
   "$(jq -r 'select(.id == "s3" and has("ok")) | .result.count' "$TMP/search-replies")"
 
+# Private bus fixture for the network/diagnostics reads. These two
+# commands instantiate the GIO volume monitor, whose unix monitor
+# activates gvfs-udisks2-volume-monitor on the session bus; that daemon
+# in turn needs a system bus to reach UDisks2. A clean container has no
+# system bus socket at all, and GLib then writes one warning to the
+# backend's stderr ("remote volume monitor with dbus name
+# org.gtk.vfs.UDisks2VolumeMonitor is not supported") even though the
+# GVfs VFS itself — the source of the scheme list these commands report
+# — works through session-bus activation of gvfsd. Physical-drive
+# enumeration is not what is under test here (the mounts section below
+# drives lsblk/udisksctl fixtures); the monitor only has to start
+# cleanly and report the drives of a machine with none. So this suite
+# owns both buses: an empty private system bus and a private session
+# bus started with DBUS_SYSTEM_BUS_ADDRESS pointing at it, which the
+# D-Bus-activated monitor daemon inherits. No host bus, device or FUSE
+# mount is involved, and both daemons are killed on cleanup below.
+VB_FM_SYSBUS_PID="" VB_FM_SESSBUS_PID=""
+fm_diag_fixture_cleanup() {
+  local pid _try
+  for pid in "${VB_FM_SESSBUS_PID:-}" "${VB_FM_SYSBUS_PID:-}"; do
+    [[ -n $pid ]] || continue
+    kill -TERM "$pid" 2>/dev/null || true
+  done
+  for pid in "${VB_FM_SESSBUS_PID:-}" "${VB_FM_SYSBUS_PID:-}"; do
+    [[ -n $pid ]] || continue
+    for _try in $(seq 1 50); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.02
+    done
+    kill -KILL "$pid" 2>/dev/null || true
+  done
+}
+trap_add fm_diag_fixture_cleanup
+mkdir -p "$TMP/buses"
+mapfile -t _fm_bus_lines < <(dbus-daemon --session \
+  --address="unix:path=$TMP/buses/sys.sock" --fork \
+  --print-address=1 --print-pid=1)
+VB_FM_SYSBUS_ADDR="${_fm_bus_lines[0]:-}"
+VB_FM_SYSBUS_PID="${_fm_bus_lines[1]:-}"
+mapfile -t _fm_bus_lines < <(DBUS_SYSTEM_BUS_ADDRESS="$VB_FM_SYSBUS_ADDR" \
+  dbus-daemon --session --address="unix:path=$TMP/buses/sess.sock" --fork \
+  --print-address=1 --print-pid=1)
+VB_FM_SESSBUS_ADDR="${_fm_bus_lines[0]:-}"
+VB_FM_SESSBUS_PID="${_fm_bus_lines[1]:-}"
+t_not_empty "the private system bus fixture started" "$VB_FM_SYSBUS_ADDR"
+t_not_empty "the private session bus fixture started" "$VB_FM_SESSBUS_ADDR"
+
+# A CUPS endpoint with nothing listening, so the diagnostics CUPS rows
+# are deterministic on every host (a developer machine may have a real
+# scheduler and a default printer; the assertions below pin the
+# no-scheduler reporting instead of whichever the host happens to run).
+# Functional printing against a live scheduler is covered separately
+# by fixtures/file-manager-cups.py against its own mock IPP server.
+VB_FM_CLOSED_CUPS_PORT="$(python3 -c \
+  'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
+
+diag_state() {
+  jq -r --arg name "$1" \
+    'select(.id == "diag") | .result.daemons[] | select(.name == $name) | .state' \
+    "$TMP/diagnostic-replies"
+}
+diag_cause() {
+  jq -r --arg name "$1" \
+    'select(.id == "diag") | .result.daemons[] | select(.name == $name) | .cause' \
+    "$TMP/diagnostic-replies"
+}
+
 printf '{"id":"networks","cmd":"networks"}\n' > "$TMP/network-requests"
+DBUS_SESSION_BUS_ADDRESS="$VB_FM_SESSBUS_ADDR" \
+DBUS_SYSTEM_BUS_ADDRESS="$VB_FM_SYSBUS_ADDR" \
 HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" < "$TMP/network-requests" > "$TMP/network-replies" 2>"$TMP/network-errors"
 t_empty "the network inventory writes no stderr" "$(<"$TMP/network-errors")"
 t_eq "the network inventory answers with a scheme list and live mounts" "true" \
   "$(jq -r 'select(.id == "networks") | (.ok == true) and (.result.available | type == "boolean") and (.result.schemes | type == "array") and (.result.connected | type == "array")' "$TMP/network-replies")"
 printf '{"id":"diag","cmd":"diagnostics"}\n' > "$TMP/diagnostic-requests"
+DBUS_SESSION_BUS_ADDRESS="$VB_FM_SESSBUS_ADDR" \
+DBUS_SYSTEM_BUS_ADDRESS="$VB_FM_SYSBUS_ADDR" \
+CUPS_SERVER="127.0.0.1:$VB_FM_CLOSED_CUPS_PORT" \
 HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" < "$TMP/diagnostic-requests" > "$TMP/diagnostic-replies" 2>"$TMP/diagnostic-errors"
 t_empty "the diagnostics read writes no stderr" "$(<"$TMP/diagnostic-errors")"
 t_eq "the handshake exposes the thumbnail worker budget" "true" \
   "$(jq -r 'select(.event == "ready") | ((.thumbnailWorkers | type == "number" and . >= 1) and (has("startupMs") | not))' "$TMP/diagnostic-replies")"
 t_eq "diagnostics include thumbnail, archive, desktop-entry and print libraries" "gvfs,gvfs-mtp,glib,mediainfo,libvips,libffmpegthumbnailer,libarchive,liblzma,libzip,cups,cupsd,cups-default" \
   "$(jq -r 'select(.id == "diag") | .result.daemons | map(.name) | join(",")' "$TMP/diagnostic-replies")"
+# The documented state vocabulary (native/apps/file-manager/src/
+# diagnostics.h) is healthy|degraded|missing|blocked; "blocked" is a
+# row whose prerequisite was not available to check (the summary count
+# assertion below already accounted for it). Omitting it here made the
+# suite red wherever a row was legitimately blocked — in a clean
+# container, cups-default with no scheduler running.
 t_eq "diagnostics carry a state for every dependency" "true" \
-  "$(jq -r 'select(.id == "diag") | .result.daemons | all(.state == "healthy" or .state == "degraded" or .state == "missing")' "$TMP/diagnostic-replies")"
+  "$(jq -r 'select(.id == "diag") | .result.daemons | all(.state == "healthy" or .state == "degraded" or .state == "missing" or .state == "blocked")' "$TMP/diagnostic-replies")"
+
+# The GVfs rows are derived from the same inventory the networks
+# command just reported, so they must agree with it: a transport
+# scheme (sftp/smb/ftp/dav/davs/webdav/nfs/afp — the backend's own
+# list in DeviceService::diagnostics) makes the gvfs row healthy, no
+# schemes at all makes it missing, and gvfs-mtp is blocked only when
+# GVfs itself is unavailable.
+gvfs_expected="missing"
+mtp_seen=""
+for _scheme in $(jq -r 'select(.id == "networks") | .result.schemes[]' "$TMP/network-replies"); do
+  case "$_scheme" in
+    sftp|smb|ftp|dav|davs|webdav|nfs|afp) gvfs_expected="healthy" ;;
+    mtp) mtp_seen="1" ;;
+  esac
+done
+mtp_expected="blocked"
+if [[ $gvfs_expected == "healthy" ]]; then
+  mtp_expected="missing"
+  [[ -n $mtp_seen ]] && mtp_expected="healthy"
+fi
+t_eq "the GVfs diagnostics row follows the network inventory" \
+  "$gvfs_expected" "$(diag_state gvfs)"
+t_eq "the GVfs-MTP diagnostics row follows the network inventory" \
+  "$mtp_expected" "$(diag_state gvfs-mtp)"
+
+# With the CUPS library compiled in and no scheduler at the configured
+# endpoint, the authoritative reporting is: library healthy, scheduler
+# degraded (service-unreachable), default printer blocked on the
+# scheduler. That is the unavailable-service contract; the functional
+# contract against a reachable scheduler is file-manager-cups.py.
+if pkg-config --exists cups; then
+  t_eq "the CUPS library row is healthy when the library is compiled in" \
+    "healthy" "$(diag_state cups)"
+  t_eq "an unreachable scheduler reports degraded" \
+    "degraded" "$(diag_state cupsd)"
+  t_eq "and names the service-unreachable cause" \
+    "service-unreachable" "$(diag_cause cupsd)"
+  t_eq "the default-printer row is blocked on the unreachable scheduler" \
+    "blocked" "$(diag_state cups-default)"
+  t_eq "and names its scheduler dependency" \
+    "dependency" "$(diag_cause cups-default)"
+else
+  t_note "no CUPS development files in this environment; CUPS diagnostics rows are not pinned"
+fi
 
 t_eq "diagnostics groups follow functional responsibility" \
   "printing,filesystem,media,archives" \
@@ -161,6 +283,27 @@ t_eq "every check carries the structured diagnostic contract" "true" \
   "$(jq -r 'select(.id == "diag") | .result.groups | map(.checks[]) | all(has("id") and has("category") and has("description") and has("state") and has("message") and (.details | type == "array") and has("impact") and has("resolution") and has("optional"))' "$TMP/diagnostic-replies")"
 t_eq "the health summary derives from every check" "true" \
   "$(jq -r 'select(.id == "diag") | .result.summary as $s | (($s.total == 12) and ($s.counts.healthy + $s.counts.degraded + $s.counts.missing + $s.counts.blocked == 12) and (["healthy", "partial", "degraded"] | index($s.state) != null))' "$TMP/diagnostic-replies")"
+
+# The unavailable-GVfs reporting contract, forced deterministically
+# with the local VFS (the same device the remote section below uses):
+# no GVfs at all means the gvfs row is missing and the dependent
+# gvfs-mtp row is blocked — reported, not crashed or silent.
+printf '{"id":"diag-unavailable","cmd":"diagnostics"}\n' > "$TMP/diagnostic-unavailable-requests"
+GIO_USE_VFS=local \
+DBUS_SESSION_BUS_ADDRESS="$VB_FM_SESSBUS_ADDR" \
+DBUS_SYSTEM_BUS_ADDRESS="$VB_FM_SYSBUS_ADDR" \
+CUPS_SERVER="127.0.0.1:$VB_FM_CLOSED_CUPS_PORT" \
+HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" \
+  < "$TMP/diagnostic-unavailable-requests" \
+  > "$TMP/diagnostic-unavailable-replies" 2>"$TMP/diagnostic-unavailable-errors"
+t_empty "the unavailable-VFS diagnostics read writes no stderr" \
+  "$(<"$TMP/diagnostic-unavailable-errors")"
+t_eq "without a GVfs VFS the gvfs row reports missing" "missing" \
+  "$(jq -r 'select(.id == "diag-unavailable") | .result.daemons[] | select(.name == "gvfs") | .state' "$TMP/diagnostic-unavailable-replies")"
+t_eq "and the dependent gvfs-mtp row reports blocked" "blocked" \
+  "$(jq -r 'select(.id == "diag-unavailable") | .result.daemons[] | select(.name == "gvfs-mtp") | .state' "$TMP/diagnostic-unavailable-replies")"
+fm_diag_fixture_cleanup
+VB_FM_SYSBUS_PID="" VB_FM_SESSBUS_PID=""
 
 # A network URI must reach the GIO lane instead of failing the local path
 # validator. Force a missing VFS here. The network fixture separately
@@ -267,52 +410,118 @@ t_eq "emptyTrash leaves no files under Trash/files" "0" \
   "$(find "$TMP/data/Trash/files" -mindepth 1 2>/dev/null | wc -l | tr -d ' ')"
 
 t_section "a running copy can be cancelled from the request stream"
-mkdir -p "$TMP/cancel-src" "$TMP/cancel-dst" "$TMP/runtime"
-truncate -s 1G "$TMP/cancel-src/big.bin"
-mkfifo "$TMP/cancel-in" "$TMP/cancel-out"
-HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" VIBRANIUM_RUNTIME="$TMP/runtime" "$BIN" --control \
-  < "$TMP/cancel-in" > "$TMP/cancel-out" 2>"$TMP/cancel-err" &
-CANCEL_PID=$!
-exec 7>"$TMP/cancel-in" 8<"$TMP/cancel-out"
-if IFS= read -r -t 3 -u 8 ready && [[ "$ready" == *'"ready"'* ]]; then
-  t_ok "the cancellable backend starts" "ready=$ready"
+# Deterministic in-flight copy: an LD_PRELOAD shim holds the worker
+# inside its first copy_file_range chunk until this suite removes the
+# gate file (fixtures/file-manager-copy-stall.c, the same gate pattern
+# as the archive stall fixture). The previous fixture assumed a 1 GiB
+# sparse copy would still be running when the cancel arrived; on
+# overlayfs copy_file_range reflinks it in milliseconds, so the copy
+# had already finished — ping idle, cancel refused, target present.
+# Here the operation is observably held (entered marker + busy ping)
+# for exactly as long as the test needs, with an 8 MiB fixture, on any
+# filesystem, and no production copy path is slowed or altered.
+if cc -shared -fPIC -o "$TMP/file-manager-copy-stall.so" \
+    "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-copy-stall.c" \
+    -ldl 2>"$TMP/copy-stall-build.log"; then
+  mkdir -p "$TMP/cancel-src" "$TMP/cancel-dst" "$TMP/runtime"
+  truncate -s 8M "$TMP/cancel-src/big.bin"
+  printf 'small\n' > "$TMP/cancel-src/small.txt"
+  mkfifo "$TMP/cancel-in" "$TMP/cancel-out"
+  : > "$TMP/copy-gate"
+  rm -f "$TMP/copy-entered"
+  VB_FM_COPY_GATE="$TMP/copy-gate" VB_FM_COPY_ENTERED="$TMP/copy-entered" \
+  LD_PRELOAD="$TMP/file-manager-copy-stall.so" \
+  HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" VIBRANIUM_RUNTIME="$TMP/runtime" "$BIN" --control \
+    < "$TMP/cancel-in" > "$TMP/cancel-out" 2>"$TMP/cancel-err" &
+  CANCEL_PID=$!
+  exec 7>"$TMP/cancel-in" 8<"$TMP/cancel-out"
+  if IFS= read -r -t 3 -u 8 ready && [[ "$ready" == *'"ready"'* ]]; then
+    t_ok "the cancellable backend starts" "ready=$ready"
+  else
+    t_no "the cancellable backend starts" "no ready line"
+  fi
+  printf '{"id":"copy-1","cmd":"copy","sources":["%s"],"destination":"%s"}\n' \
+    "$TMP/cancel-src/big.bin" "$TMP/cancel-dst" >&7
+  : > "$TMP/cancel-replies"
+  # Wait for the observable hold point, not for elapsed copy time: the
+  # shim creates the entered marker while the worker is inside the
+  # first chunk. Cancel only once the operation has claimed the
+  # engine: the reader thread's answer is honest, so a cancel that
+  # beats the copy would report false.
+  for _ in $(seq 1 200); do
+    [[ -f "$TMP/copy-entered" ]] && break
+    sleep 0.025
+  done
+  if [[ -f "$TMP/copy-entered" ]]; then
+    t_ok "the copy reached the held chunk" "entered marker present"
+  else
+    t_no "the copy reached the held chunk" "no entered marker within 5s"
+  fi
+  BUSY_REPORT=$(VIBRANIUM_RUNTIME="$TMP/runtime" "$BIN" --ping 2>/dev/null) || BUSY_REPORT=""
+  t_contains "the control ping reports a running mutation" "busy" "$BUSY_REPORT"
+  t_contains "the busy report names the operation" "copy" "$BUSY_REPORT"
+  printf '{"id":"cancel-1","cmd":"cancel"}\n' >&7
+  # The cancel reply arrives while the worker is still held; collect
+  # it (and any progress lines queued ahead of it) before opening the
+  # gate, so "cancel answers immediately" is measured against a copy
+  # that is provably still running.
+  cancel_seen=""
+  for _ in $(seq 1 50); do
+    if IFS= read -r -t 1 -u 8 line; then
+      printf '%s\n' "$line" >> "$TMP/cancel-replies"
+      if jq -e 'select(.id == "cancel-1" and has("ok"))' >/dev/null 2>&1 <<<"$line"; then
+        cancel_seen="1"
+        break
+      fi
+    fi
+  done
+  if [[ -n $cancel_seen ]]; then
+    t_ok "cancel answers while the copy is held" "cancel reply before gate release"
+  else
+    t_no "cancel answers while the copy is held" "no cancel reply within 50s"
+  fi
+  rm -f "$TMP/copy-gate"
+  for _ in $(seq 1 200); do
+    if ! IFS= read -r -t 5 -u 8 line; then break; fi
+    printf '%s\n' "$line" >> "$TMP/cancel-replies"
+    if jq -e 'select(.id == "copy-1" and has("ok"))' >/dev/null 2>&1 <<<"$line"; then break; fi
+  done
+  IDLE_REPORT=$(VIBRANIUM_RUNTIME="$TMP/runtime" "$BIN" --ping 2>/dev/null) || IDLE_REPORT=""
+  t_eq "the control ping returns to idle after the mutation" "idle" "$IDLE_REPORT"
+  # Snapshot the destination before the control copy below lands a
+  # file in it: the cancelled copy must have left nothing behind.
+  cancel_partial_count="$(find "$TMP/cancel-dst" -type f 2>/dev/null | wc -l | tr -d ' ')"
+  # Subsequent usability, and the mutation control for the stall: with
+  # the gate gone the same shimmed backend completes a copy normally,
+  # so the cancellation above was the cancel request's doing, not the
+  # fixture's.
+  printf '{"id":"copy-after-cancel","cmd":"copy","sources":["%s/small.txt"],"destination":"%s"}\n' \
+    "$TMP/cancel-src" "$TMP/cancel-dst" >&7
+  for _ in $(seq 1 200); do
+    if ! IFS= read -r -t 5 -u 8 line; then break; fi
+    printf '%s\n' "$line" >> "$TMP/cancel-replies"
+    if jq -e 'select(.id == "copy-after-cancel" and has("ok"))' >/dev/null 2>&1 <<<"$line"; then break; fi
+  done
+  t_eq "the backend copies again after a cancellation" "true" \
+    "$(jq -r 'select(.id == "copy-after-cancel" and has("ok")) | .ok' "$TMP/cancel-replies" | head -1)"
+  t_file "the post-cancel copy landed" "$TMP/cancel-dst/small.txt"
+  t_eq "the post-cancel copy is byte-identical" "small" \
+    "$(cat "$TMP/cancel-dst/small.txt" 2>/dev/null)"
+  exec 7>&- 8<&-
+  wait "$CANCEL_PID" 2>/dev/null || true
+  t_empty "the cancellable backend writes no stderr" "$(<"$TMP/cancel-err")"
+  t_eq "cancel answers immediately" "true" \
+    "$(jq -r 'select(.id == "cancel-1") | .result.cancelled' "$TMP/cancel-replies" | head -1)"
+  t_eq "the copy reports that it was cancelled" "true" \
+    "$(jq -r 'select(.id == "copy-1" and has("ok")) | .result.cancelled' "$TMP/cancel-replies" | head -1)"
+  t_eq "a cancelled copy leaves no partial target" "0" "$cancel_partial_count"
+  t_status "a missing control socket is not busy" 1 \
+    env VIBRANIUM_RUNTIME="$TMP/no-runtime" "$BIN" --ping
+  NONE_REPORT=$(VIBRANIUM_RUNTIME="$TMP/no-runtime" "$BIN" --ping 2>/dev/null || true)
+  t_empty "a missing control socket prints nothing" "$NONE_REPORT"
 else
-  t_no "the cancellable backend starts" "no ready line"
+  t_no "the copy stall fixture builds" "$(cat "$TMP/copy-stall-build.log")"
 fi
-printf '{"id":"copy-1","cmd":"copy","sources":["%s"],"destination":"%s"}\n' \
-  "$TMP/cancel-src/big.bin" "$TMP/cancel-dst" >&7
-: > "$TMP/cancel-replies"
-# Cancel only once the operation has claimed the engine: the reader thread's
-# answer is honest, so a cancel that beats the copy would report false.
-for _ in $(seq 1 100); do
-  if ! IFS= read -r -t 5 -u 8 line; then break; fi
-  printf '%s\n' "$line" >> "$TMP/cancel-replies"
-  if jq -e 'select(.event == "progress")' >/dev/null 2>&1 <<<"$line"; then break; fi
-done
-BUSY_REPORT=$(VIBRANIUM_RUNTIME="$TMP/runtime" "$BIN" --ping 2>/dev/null) || BUSY_REPORT=""
-t_contains "the control ping reports a running mutation" "busy" "$BUSY_REPORT"
-t_contains "the busy report names the operation" "copy" "$BUSY_REPORT"
-printf '{"id":"cancel-1","cmd":"cancel"}\n' >&7
-for _ in $(seq 1 200); do
-  if ! IFS= read -r -t 5 -u 8 line; then break; fi
-  printf '%s\n' "$line" >> "$TMP/cancel-replies"
-  if jq -e 'select(.id == "copy-1" and has("ok"))' >/dev/null 2>&1 <<<"$line"; then break; fi
-done
-IDLE_REPORT=$(VIBRANIUM_RUNTIME="$TMP/runtime" "$BIN" --ping 2>/dev/null) || IDLE_REPORT=""
-t_eq "the control ping returns to idle after the mutation" "idle" "$IDLE_REPORT"
-exec 7>&- 8<&-
-wait "$CANCEL_PID" 2>/dev/null || true
-t_empty "the cancellable backend writes no stderr" "$(<"$TMP/cancel-err")"
-t_eq "cancel answers immediately" "true" \
-  "$(jq -r 'select(.id == "cancel-1") | .result.cancelled' "$TMP/cancel-replies" | head -1)"
-t_eq "the copy reports that it was cancelled" "true" \
-  "$(jq -r 'select(.id == "copy-1" and has("ok")) | .result.cancelled' "$TMP/cancel-replies" | head -1)"
-t_eq "a cancelled copy leaves no partial target" "0" \
-  "$(find "$TMP/cancel-dst" -type f 2>/dev/null | wc -l | tr -d ' ')"
-t_status "a missing control socket is not busy" 1 \
-  env VIBRANIUM_RUNTIME="$TMP/no-runtime" "$BIN" --ping
-NONE_REPORT=$(VIBRANIUM_RUNTIME="$TMP/no-runtime" "$BIN" --ping 2>/dev/null || true)
-t_empty "a missing control socket prints nothing" "$NONE_REPORT"
 
 t_section "interactive work stays responsive during a slow mount"
 if timeout 30s python3 "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-identity.py" "$BIN"; then

@@ -106,6 +106,10 @@ def build_env(base_env, root, *, bus_address="", extra=None, no_color=True):
     env["TMPDIR"] = os.path.join(root, "tmp")
 
     env["QT_QPA_PLATFORM"] = "offscreen"
+    # No suite may write Python bytecode into the checkout: concurrent
+    # targets would otherwise race the fresh-checkout integrity digest
+    # in `qml/paths-presence` (see suites/qml/paths-presence-test.sh).
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
     if no_color:
         env["NO_COLOR"] = "1"
     env["TERM"] = "dumb"
@@ -175,6 +179,9 @@ def build_build_env(base_env, root, *, token="", extra=None):
     env["LC_ALL"] = "C.UTF-8"
     env["TZ"] = "UTC"
     env["NO_COLOR"] = "1"
+    # Same bytecode policy as target jobs: artifact builds must not
+    # leave __pycache__ in the checkout either.
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
 
     for sub in ("home", "config", "cache", "state", "data", "run", "tmp"):
         path = os.path.join(root, sub)
