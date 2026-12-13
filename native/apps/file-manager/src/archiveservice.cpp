@@ -543,6 +543,10 @@ Reply visitSource(int parent, const QByteArray &rawName, const QString &member,
         return stopped();
     if (depth > 256)
         return failure("name-too-long", QStringLiteral("The selection contains too many levels of nested folders."));
+    // One walk serves both phases: with no writer it only totals the
+    // selection, with a writer it streams each entry into the archive.
+    // Symlinks are stored, never followed, so a quoted target must stay
+    // inside the archive (safeLink below).
     const QByteArray &leaf = rawName;
     const QString name = displayNameText(rawName);
     const QByteArray archiveName = member.toUtf8();
@@ -606,6 +610,8 @@ Reply visitSource(int parent, const QByteArray &rawName, const QString &member,
                 op.completed.bytes += count;
                 reportCompression(member, op);
             }
+            // Re-stat after copying: a source resized or retimed
+            // mid-write must fail rather than ship truncated bytes.
             struct stat after;
             if (::fstat(file.get(), &after) < 0)
                 return ioError(errno, name, false);
