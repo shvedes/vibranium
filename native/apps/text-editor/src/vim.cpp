@@ -1334,11 +1334,15 @@ std::optional<VimResult> VimEngine::visualKey(const QString &key)
         const QString original = slice(range.start, range.end);
         QString joined;
         joined.reserve(original.size());
-        for (int i = 0; i < original.size(); ++i) {
+        for (int i = 0, step = 1; i < original.size(); i += step) {
+            step = 1;
             if (original.at(i) == QLatin1Char('\n')) {
                 joined += QLatin1Char(' ');
-                while (i + 1 < original.size() && isSpaceUnit(original.at(i + 1).unicode()))
-                    ++i;
+                int skipped = 0;
+                while (i + 1 + skipped < original.size()
+                       && isSpaceUnit(original.at(i + 1 + skipped).unicode()))
+                    ++skipped;
+                step = 1 + skipped;
             } else {
                 joined += original.at(i);
             }
