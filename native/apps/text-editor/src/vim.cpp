@@ -35,12 +35,13 @@ QString normalizeNewlines(const QString &text)
 {
     QString out;
     out.reserve(text.size());
-    for (int i = 0; i < text.size(); ++i) {
+    for (int i = 0, step = 1; i < text.size(); i += step) {
+        step = 1;
         const QChar ch = text.at(i);
         if (ch == QLatin1Char('\r')) {
             out += QLatin1Char('\n');
             if (i + 1 < text.size() && text.at(i + 1) == QLatin1Char('\n'))
-                ++i;
+                step = 2;
         } else {
             out += ch;
         }
