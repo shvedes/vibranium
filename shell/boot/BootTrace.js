@@ -234,14 +234,6 @@ function create(clock) {
     return true
   }
   function hasHistoricalPlayed() { return historicalPlayed }
-  function openSources() {
-    var out = []
-    for (var i = 0; i < sourceKeys.length; i++) {
-      var id = sourceKeys[i]
-      if (ledger[id].arrived && ledger[id].terminal === null) out.push(id)
-    }
-    return out
-  }
   function seal(reason) {
     if (sealed) return detached(finalReport)
     if (reason === 'normal' && !normalAllowed()) {
