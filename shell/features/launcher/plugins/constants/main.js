@@ -1054,7 +1054,7 @@ function tryConstants(query) {
     // The reading is a record of its own, so the guess has to be copied onto
     // every reading of the answer. Relations are not guesses and stay clean.
     if (q.typo === true) r.typo = true;
-    out.push(r)
+    out.push(r);
   }
   // Relations after the readings, one of each thing whatever the quantity was:
   // "3 starships" is still one Super Heavy next to them. They share CON_MAX
