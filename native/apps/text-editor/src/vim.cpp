@@ -2061,6 +2061,13 @@ VimResult VimEngine::press(const QString &key)
     _editedFlag = false;
     _state.cursor = clampPos(_state.cursor);
     _state.anchor = clampPos(_state.anchor);
+    // Single entry point for every key: edits are cleared per
+    // keypress and the cursor is clamped before dispatch, so a
+    // stale cursor from a shrinking document never reaches a
+    // handler. Routing is by mode (insert, command, then
+    // normal); in normal mode a pending sequence or operator
+    // takes the key before normalKey, and digits accumulate a
+    // count instead of dispatching.
 
     if (_state.mode == VimState::Mode::Insert) {
         if (key == QLatin1String("Escape"))
