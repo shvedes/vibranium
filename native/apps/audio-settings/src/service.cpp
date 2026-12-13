@@ -919,18 +919,18 @@ vb::ipc::Reply Service::handle(const QJsonObject &request)
                                                }()}});
     }
     if (cmd == QLatin1String("eqPresetSave")) {
-        const QString id = equalizer::presetId(request.value(QStringLiteral("name")).toString());
-        if (id.isEmpty())
+        const QString presetId = equalizer::presetId(request.value(QStringLiteral("name")).toString());
+        if (presetId.isEmpty())
             return failReply(QStringLiteral("invalid-argument"), QStringLiteral("preset name is not usable"));
         QString error;
-        const QString path = configDirPath() + QLatin1Char('/') + equalizer::presetFileName(id);
+        const QString path = configDirPath() + QLatin1Char('/') + equalizer::presetFileName(presetId);
         const QString text = equalizer::presetDocument(_ladder, _limiter, _preamp);
         if (!writeAtomic(path, text.toUtf8(), error))
             return failReply(QStringLiteral("failed"), error.isEmpty() ? QStringLiteral("could not write preset") : error);
-        _activePreset = id;
+        _activePreset = presetId;
         persistNow();
         publishEqState();
-        return vb::ipc::Reply::ok(QJsonObject{{QStringLiteral("entry"), presetEntry(id, {}, true, {})}});
+        return vb::ipc::Reply::ok(QJsonObject{{QStringLiteral("entry"), presetEntry(presetId, {}, true, {})}});
     }
     if (cmd == QLatin1String("eqPresetLoad")) {
         const QString id = equalizer::presetId(request.value(QStringLiteral("name")).toString());
