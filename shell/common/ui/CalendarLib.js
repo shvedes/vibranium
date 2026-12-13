@@ -160,6 +160,7 @@ if (typeof module !== "undefined") {
     yearProgressPercent: yearProgressPercent,
     monthGrid: monthGrid,
     stepMonth: stepMonth,
-    gridW: gridW
+    gridW: gridW,
+    contentHeight: contentHeight
   }
 }
