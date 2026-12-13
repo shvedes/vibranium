@@ -834,6 +834,11 @@ std::optional<VimEngine::Motion> VimEngine::motion(const QString &key)
     int pos = at;
     bool linewise = false;
     bool inclusive = false;
+    // Motions only compute a target plus the linewise/inclusive
+    // flags an operator needs; they never edit. Counts repeat
+    // the step (per grapheme for h/l, per line for j/k). A lone
+    // `g` returns no motion: pendingKey owns gg, while G below
+    // is the linewise end-of-document motion.
 
     if (key == QLatin1String("h") || key == QLatin1String("Left")) {
         for (int i = 0; i < count; ++i) {
