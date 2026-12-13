@@ -469,6 +469,12 @@ QByteArray applyRules(const Settings &settings, const Candidate &candidate, int 
     splitName(candidate.name, candidate.directory, &stem, &extension);
     QByteArray work = stem;
     bool wholeName = false;
+    // Rules run as a pipeline over the stem bytes; the extension
+    // is carried untouched unless a template rule rewrites the
+    // whole name (wholeName) or an extension rule replaces it.
+    // Rules that need character semantics go through requireText,
+    // so a name that is not valid UTF-8 fails those rules instead
+    // of being mangled by a lossy decode.
 
     const auto requireText = [&](const char *what) -> bool {
         QString ignored;
@@ -576,6 +582,8 @@ QByteArray applyRules(const Settings &settings, const Candidate &candidate, int 
         }
     }
 
+    // The result must be one path component; the length cap is
+    // the 255-byte NAME_MAX the rename itself assumes.
     QByteArray proposed = work;
     if (!wholeName)
         proposed += extension;
