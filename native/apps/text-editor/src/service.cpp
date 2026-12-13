@@ -1563,8 +1563,7 @@ vb::ipc::Reply Service::_blobEnd(const QJsonObject &request)
         fresh.savedStateId = -1;
         fresh.pendingJournalRestore = true;
     }
-    _docs.insert(id, std::move(fresh));
-    DocState *installed = findDoc(id);
+    DocState *installed = &_docs.insert(id, std::move(fresh)).value();
     int restoredCursor = 0;
     if (clean) {
         restoreJournal(installed, hash);
