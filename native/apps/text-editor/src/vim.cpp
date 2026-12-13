@@ -1403,11 +1403,13 @@ std::optional<VimResult> VimEngine::substitute(const QString &command)
     ++index;
     QStringList parts;
     QString current;
-    for (; index < command.size(); ++index) {
+    for (int step = 1; index < command.size(); index += step) {
+        step = 1;
         const QChar ch = command.at(index);
         if (ch == QLatin1Char('\\') && index + 1 < command.size()) {
             current += ch;
-            current += command.at(++index);
+            current += command.at(index + 1);
+            step = 2;
         } else if (ch == delimiter) {
             parts.append(current);
             current.clear();
