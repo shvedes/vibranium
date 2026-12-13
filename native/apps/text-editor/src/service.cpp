@@ -611,7 +611,7 @@ bool Service::intField(const QJsonObject &request, const char *key, int *out)
         return false;
     const double number = value.toDouble();
     if (!std::isfinite(number) || number < 0 || number > double(INT_MAX)
-        || std::floor(number) != number)
+        || std::floor(number) < number)
         return false;
     *out = int(number);
     return true;
