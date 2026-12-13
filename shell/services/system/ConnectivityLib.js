@@ -633,6 +633,7 @@ if (typeof module !== "undefined") {
     linkLostEdge: linkLostEdge,
     anyLinkUp: anyLinkUp,
     wifiUp: wifiUp,
+    wifiSsid: wifiSsid,
     connectStep: connectStep,
     portalStep: portalStep,
     meteredStep: meteredStep,
