@@ -18,7 +18,7 @@ bool nonNegativeInt(const QJsonValue &value, int *out)
         return false;
     const double number = value.toDouble();
     if (!std::isfinite(number) || number < 0 || number > double(std::numeric_limits<int>::max())
-        || std::floor(number) != number)
+        || std::floor(number) < number)
         return false;
     *out = int(number);
     return true;
