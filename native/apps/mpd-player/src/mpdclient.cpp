@@ -1393,9 +1393,11 @@ void Client::onArtDisconnected(const QString &reason)
 }
 
 // Drives the dedicated artwork socket as a state machine. Each pass of the
-// loop consumes exactly one unit of input and either `continue`s to look for
-// more or `return`s to wait for the next readyRead. Order matters: greeting,
-// then the binarylimit reply, then raw binary payload, then text lines.
+// loop consumes one text line, or, while a binary chunk is being read, as many
+// raw bytes as are buffered (up to the bytes still expected), and then either
+// `continue`s to look for more or `return`s to wait for the next readyRead.
+// Order matters: greeting, then the binarylimit reply, then raw binary
+// payload, then text lines.
 void Client::processArtwork()
 {
     _artLinesThisTurn = 0;
