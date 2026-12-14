@@ -1,9 +1,12 @@
 pragma Singleton
 
 // qmllint disable signal-handler-parameters
+import QtQml
 import Quickshell
+import Quickshell.Io
 import qs.common
 import "../collections/BoundedCache.js" as BoundedCache
+import "AppIconProbe.js" as AppIconProbe
 
 // App and window identity -> a loadable icon URL. This is the one place the
 // two-step lookup lives: the shell's own themed asset set first
@@ -31,10 +34,17 @@ import "../collections/BoundedCache.js" as BoundedCache
 // and reading Theme.color there is what makes caller bindings depend on the
 // palette and re-evaluate on a switch. Caching the data URL instead would pin
 // the first palette's color into every entry (a dark-theme icon stays white
-// after switching to a light theme). An install that adds an icon mid-session
-// is picked up when the entry is evicted rather than by watching the icon
-// theme (which would cost a watcher per distinct app for a lookup that is
-// correct the overwhelming majority of times).
+// after switching to a light theme).
+//
+// An app installed mid-session is the one case the platform leg cannot
+// serve: Qt indexes the icon theme once per process and never refreshes it,
+// so a package's icon stays invisible until the shell restarts, whatever
+// this memo holds. A theme miss therefore queues the name for a filesystem
+// probe (AppIconProbe: hicolor and pixmaps, where packages install). A hit
+// replaces the cached miss and bumps `rev`, which every caller binding reads
+// through url(), so the icon appears in place. A new desktop entry clears
+// the probe's memory of earlier misses, so a name that had no icon before an
+// install is looked for again after it.
 Singleton {
   id: root
 
@@ -58,6 +68,24 @@ Singleton {
   readonly property int urlCacheCap: 128
   property var _cache: BoundedCache.create(root.urlCacheCap)
 
+  // Moved only when the filesystem probe changes an answer; url() reads it so
+  // every caller binding re-evaluates then and at no other time.
+  property int rev: 0
+  // name -> file: URL the probe found. Read before queueing a probe, so a
+  // resolved name never probes twice. Bounded by the names that ever missed
+  // the theme AND have an icon on disk - a handful per session.
+  property var _probeHits: ({})
+  // name -> true for names probed with no result, so a genuinely iconless
+  // window class costs one probe per desktop-entry change, not one per
+  // repaint. Cleared when the application set changes.
+  property var _probeMisses: ({})
+  // name -> candidate list, waiting for the next probe run. Mutated in place
+  // from inside caller bindings (see _cache for why that must not notify).
+  property var _probeQueue: ({})
+  property bool _probeScheduled: false
+  // Cache keys whose entry is a theme miss (see _noteMiss).
+  property var _missKeys: ({})
+
   // Resolved URL for one app or window identity, or "" when nothing
   // resolves. `fallback` is an optional icon name returned instead of ""
   // on a miss; without it a miss is "" so a caller can show a letter tile
@@ -67,6 +95,9 @@ Singleton {
   // "" as a real key and resolves Theme.color("") to #000000, so an absent
   // tone must reach it as undefined.
   function url(name, fallback, colorKey): string {
+    // Read first, so a caller binding depends on it even when the name is
+    // already cached: a probe hit moves it to re-run exactly these bindings.
+    void root.rev
     const n = String(name ?? "").trim()
     if (n === "") return ""
     const fb = String(fallback ?? "")
@@ -85,6 +116,7 @@ Singleton {
     if (resolved === undefined) {
       resolved = root._resolve(n, fb, tone)
       BoundedCache.put(root._cache, ck, resolved)
+      if (resolved.miss === true) root._noteMiss(ck)
     }
     // Regenerate the themed URL on every call. Icons.url keys its data URL on
     // the resolved palette hex, so a theme switch rebuilds a shipped glyph's
@@ -152,8 +184,120 @@ Singleton {
       const hit = String(Quickshell.iconPath(candidate, true))
       if (hit !== "") return { url: hit }
     }
-    if (fallback !== "") return { url: String(Quickshell.iconPath(lower, fallback)) }
-    return { url: "" }
+    // The theme missed. A file the probe already found is the answer;
+    // otherwise queue one probe and serve the miss until it lands. `miss`
+    // marks the entry so a probe hit or a new desktop entry can drop it.
+    const found = root._probeHits[name]
+    if (found !== undefined) return { url: found }
+    root._queueProbe(name, cands)
+    if (fallback !== "") return { url: String(Quickshell.iconPath(lower, fallback)), miss: true }
+    return { url: "", miss: true }
+  }
+
+  // --- mid-session installs (see the header and AppIconProbe.js) ---
+
+  function _queueProbe(name, cands) {
+    if (root._probeMisses[name] === true || root._probeQueue[name] !== undefined
+      || probeProc._asked.indexOf(name) >= 0) return
+    root._probeQueue[name] = cands
+    if (root._probeScheduled) return
+    root._probeScheduled = true
+    // Out of the caller's binding evaluation, and one run per batch: a
+    // launcher open asks for every row in the same frame.
+    Qt.callLater(root._startProbe)
+  }
+
+  function _startProbe() {
+    root._probeScheduled = false
+    if (probeProc.running) {
+      // The queue is kept and drained when the run in flight exits.
+      root._probeScheduled = true
+      return
+    }
+    const names = Object.keys(root._probeQueue)
+    if (names.length === 0) return
+    const records = names.map(k => ({ key: k, cands: root._probeQueue[k] }))
+    root._probeQueue = ({})
+    const argv = AppIconProbe.argv(AppIconProbe.roots(
+      Quickshell.env("XDG_DATA_HOME"), Quickshell.env("XDG_DATA_DIRS"), Paths.home), records)
+    if (argv === null) {
+      for (const k of names) root._probeMisses[k] = true
+      return
+    }
+    probeProc._asked = names
+    probeProc._found = ({})
+    probeProc.command = argv
+    probeProc.running = true
+  }
+
+  function _onProbed() {
+    const found = probeProc._found
+    let changed = false
+    for (const k of probeProc._asked) {
+      const url = found[k]
+      if (url) {
+        root._probeHits[k] = url
+        changed = true
+      } else {
+        root._probeMisses[k] = true
+      }
+    }
+    probeProc._asked = []
+    if (changed) root._dropMisses(n => !!found[n])
+    if (root._probeScheduled) Qt.callLater(root._startProbe)
+  }
+
+  // Drop the cached misses whose raw name passes `test` (every miss when
+  // none is given) and move `rev`, so the bindings that served them resolve
+  // again.
+  function _dropMisses(test) {
+    let dropped = false
+    for (const ck of Object.keys(root._missKeys)) {
+      if (test && !test(ck.substring(0, ck.indexOf("\u0000")))) continue
+      delete root._missKeys[ck]
+      if (BoundedCache.remove(root._cache, ck)) dropped = true
+    }
+    if (dropped) root.rev++
+  }
+
+  // Remember a cached miss by its cache key. Kept beside the cache rather
+  // than read out of it, because a sweep is not a use and BoundedCache.get
+  // would refresh recency. Keys the cache has since evicted are pruned once
+  // the set outgrows the cache, so it stays bounded by the cache's own cap.
+  function _noteMiss(ck) {
+    root._missKeys[ck] = true
+    const keys = Object.keys(root._missKeys)
+    if (keys.length <= root.urlCacheCap) return
+    for (const k of keys)
+      if (!BoundedCache.has(root._cache, k)) delete root._missKeys[k]
+  }
+
+  Process {
+    id: probeProc
+
+    property var _asked: []
+    property var _found: ({})
+
+    stdout: SplitParser {
+      onRead: data => {
+        const rec = AppIconProbe.parseLine(data)
+        if (rec !== null) probeProc._found[rec.key] = rec.url
+      }
+    }
+
+    onExited: root._onProbed()
+  }
+
+  // A new or changed desktop entry is the signal that something was
+  // installed: forget which names had no icon on disk and re-resolve every
+  // cached miss, which queues a fresh probe for the ones still missing.
+  Connections {
+    target: DesktopEntries
+
+    function onApplicationsChanged() {
+      root._probeMisses = ({})
+      root._dropMisses(null)
+    }
   }
 
   // Live entry count of the URL cache. A function and not a property: the

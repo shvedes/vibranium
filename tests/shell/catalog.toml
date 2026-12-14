@@ -680,6 +680,20 @@ estimate_s = 2
 profiles = ["headless", "all"]
 
 [[target]]
+id = "js/app-icon-probe"
+file = "tests/shell/suites/js/app-icon-probe.test.mjs"
+description = "AppIconProbe: filesystem fallback for icons installed mid-session"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
 id = "js/collections"
 file = "tests/shell/suites/js/collections.test.mjs"
 description = "BoundedCache, FrozenFootprint, EntryMap, ZoneGeometry"
