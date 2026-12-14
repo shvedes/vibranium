@@ -202,7 +202,11 @@ Item {
           if (fm._historyBusy || fm.loading) return
           probe.stat(probe.dest + "/copy.txt", exists => {
             probe.kv("copy.undo", exists === false)
-            if (fm._redoStack.length === 0 && ++probe.undoWait <= 200) return
+            // _redo() also refuses while the backend is busy (the stat above
+            // and the post-undo reload both use it) or the shortcut is
+            // unavailable, so wait for those too, not only the redo stack.
+            if ((fm._redoStack.length === 0 || FileManagerBackend.busy
+                || !fm.historyShortcutAvailable) && ++probe.undoWait <= 200) return
             probe.undoWait = 0
             const accepted = probe.sendUndo(true)
             probe.kv("keyboard.redoAccepted", accepted)
@@ -246,6 +250,9 @@ Item {
         }
         if (probe.phase === 19) {
           if (fm._historyBusy) return
+          if ((FileManagerBackend.busy || !fm.historyShortcutAvailable)
+              && ++probe.undoWait <= 200) return
+          probe.undoWait = 0
           const accepted = probe.sendUndo(true)
           probe.kv("move.redoAccepted", accepted)
           probe.phase = 20
