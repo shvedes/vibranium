@@ -72,6 +72,11 @@ Singleton {
     // A reply belongs to the layout generation current when it was asked.
     // An activelayout event since then has already published newer truth.
     root._syncLayoutGen = root._layoutGen
+    // Assigning true to an already-connected socket changes nothing, so no
+    // fresh j/devices goes out and a reply still in flight from before this
+    // sync would be taken as the answer. Drop the connection first so the
+    // reconnect always asks again.
+    if (devicesSocket.connected) devicesSocket.connected = false
     devicesSocket.connected = true
   }
 
