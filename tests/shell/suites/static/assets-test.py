@@ -25,6 +25,11 @@ RECORDED_SUBDIRS = "battery file hypr player weather"
 RECORDED_SYMLINKS = 4
 RECORDED_BATTERY = "battery-0\nbattery-1\nbattery-2\nbattery-3\nbattery-charging"
 RECORDED_ORPHANS = ""
+# Shipped glyphs that stand in for a third-party app's own icon. AppIcons
+# serves them by the app's desktop Icon= name or window class (lower-cased),
+# so no .qml/.js literal names them; they are exempt from the orphan check
+# and listed here so a new one is a deliberate addition.
+APP_IDENTITY_ICONS = {"epicgameslauncher"}
 RECORDED_WEATHER_NAMES = """weather-clear-day
 weather-clear-night
 weather-drizzle
@@ -146,7 +151,9 @@ def main():
     literals = {m.group(1)
                 for _f, txt in snap.texts_for_suffixes((".qml", ".js", ".json", ".jsonc"))
                 for m in lit_re.finditer(txt)}
-    orphans = sorted(set(keys) - literals)
+    orphans = sorted(set(keys) - literals - APP_IDENTITY_ICONS)
+    t.empty("every app-identity icon is shipped",
+            " ".join(sorted(APP_IDENTITY_ICONS - set(keys))))
     t.note(f"{len(orphans)} shipped svgs are referenced by no .qml/.js literal. "
            f"Paths: {' '.join(orphans)}")
     t.eq("no shipped svg is an orphan", RECORDED_ORPHANS, " ".join(orphans))
