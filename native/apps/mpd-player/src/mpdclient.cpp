@@ -1392,12 +1392,18 @@ void Client::onArtDisconnected(const QString &reason)
         _artRetryTimer.start();
 }
 
+// Drives the dedicated artwork socket as a state machine. Each pass of the
+// loop consumes exactly one unit of input and either `continue`s to look for
+// more or `return`s to wait for the next readyRead. Order matters: greeting,
+// then the binarylimit reply, then raw binary payload, then text lines.
 void Client::processArtwork()
 {
     _artLinesThisTurn = 0;
     while (true) {
         Pending *active = _artActive.get();
 
+        // Phase 1: the socket has not finished its handshake, so the only
+        // thing that can arrive is the "OK MPD x.y.z" greeting line.
         if (_art.stage != Stage::Ready) {
             if (_art.rx.size() > kMaxGreetingBytes && _art.rx.indexOf('\n') < 0) {
                 onArtDisconnected(QStringLiteral("Oversized greeting from MPD"));
@@ -1416,6 +1422,8 @@ void Client::processArtwork()
             continue;
         }
 
+        // Phase 2: the reply to our `binarylimit` command (OK or ACK) sits in
+        // front of any albumart chunk and carries nothing we need.
         if (_artBinaryLimitPending) {
             // Consume the binarylimit reply (OK or ACK) before any chunk.
             const int newline = _art.rx.indexOf('\n');
@@ -1427,6 +1435,9 @@ void Client::processArtwork()
             continue;
         }
 
+        // Phase 3: a `binary: N` header was seen, so the next N bytes are raw
+        // image data that may contain newlines and must not be parsed as
+        // lines. Accumulate until the chunk is complete.
         if (active != nullptr && active->binaryStarted && !active->binaryDone) {
             const int need = active->binaryExpected - int(active->binaryData.size());
             if (need > 0) {
@@ -1444,6 +1455,8 @@ void Client::processArtwork()
             continue;
         }
 
+        // Phase 4: ordinary text protocol lines. A line longer than the cap
+        // without a terminator is a protocol violation, not a partial read.
         const int newline = _art.rx.indexOf('\n');
         if (newline < 0) {
             if (_art.rx.size() > kMaxProtocolLineBytes)
@@ -1463,6 +1476,8 @@ void Client::processArtwork()
             line.chop(1);
         if (qEnvironmentVariableIsSet("VB_MPD_DEBUG"))
             std::fprintf(stderr, "[mpd art rx] %s\n", qPrintable(line.left(120)));
+        // Yield to the event loop after kLinesPerTurn lines so a chatty or
+        // hostile server cannot starve the UI thread; resume via a 0ms timer.
         if (++_artLinesThisTurn > kLinesPerTurn) {
             if (!_artYieldPending) {
                 _artYieldPending = true;
@@ -1480,6 +1495,8 @@ void Client::processArtwork()
 
         Pending *pending = _artActive.get();
 
+        // The final chunk was read; only the trailing `type:` metadata and the
+        // terminating OK/ACK remain before the request is complete.
         if (pending->binaryDone) {
             if (line.isEmpty())
                 continue;
@@ -1510,6 +1527,8 @@ void Client::processArtwork()
             }
         }
 
+        // Header lines of the albumart/readpicture reply: `size`, `type`, any
+        // extra key/value pairs, and finally `binary` which switches to Phase 3.
         const QPair<QString, QString> pair = splitPair(line);
         if (!pending->binaryStarted) {
             if (pair.first.compare(QStringLiteral("binary"), Qt::CaseInsensitive) == 0) {
@@ -1517,6 +1536,7 @@ void Client::processArtwork()
                 pending->binaryExpected = pair.second.toInt(&ok);
                 if (!ok || pending->binaryExpected < 0
                     || pending->binaryExpected > kMaxBinaryChunkBytes) {
+                    // Reject negative or oversized lengths before allocating.
                     Response done;
                     done.ok = false;
                     done.entries = pending->entries;

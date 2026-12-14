@@ -2012,9 +2012,15 @@ void Service::bannerStageAudioDb(const std::shared_ptr<BannerFlight> &flight, bo
     acquireBannerSlot(std::move(start), true);
 }
 
+// Final stage of an artist-banner flight: download the image, then validate
+// and store it on a worker thread, then publish the result on the service
+// thread. The download waits for a rate-limit slot (acquireBannerSlot) so the
+// provider's per-IP quota is respected.
 void Service::bannerStageDownload(const std::shared_ptr<BannerFlight> &flight, const QString &url)
 {
     auto start = [this, flight, url] {
+        // The flight may have been cancelled while it waited for its slot;
+        // give the slot back so queued flights are not stalled.
         if (flight->cancelled) {
             releaseBannerSlot();
             return;
@@ -2027,8 +2033,13 @@ void Service::bannerStageDownload(const std::shared_ptr<BannerFlight> &flight, c
                               failBannerFlight(flight, localError(QStringLiteral("Artist banner download failed")), false);
                               return;
                           }
+                          // Everything the worker needs is copied by value: the
+                          // flight and the service may change before it runs.
                           const QString identity = flight->identity;
                           const QString dirPath = bannersDirPath();
+                          // Worker job: write the file atomically, check that it
+                          // decodes and is not absurdly large, then hand the
+                          // outcome back to the service thread.
                           struct PubJob final : public FlaggedJob {
                               QString dirPath;
                               QString identity;
@@ -2045,8 +2056,12 @@ void Service::bannerStageDownload(const std::shared_ptr<BannerFlight> &flight, c
                                   const QString ext = sniffExtension(bytes, QString());
                                   const QString path = dirPath + QLatin1Char('/')
                                       + sha1Hex(identity) + QLatin1Char('.') + ext;
+                                  // outcome: 0 = stored, 1 = write or decode failure,
+                                  // 2 = image exceeds the pixel budget.
                                   int outcome = 1;
                                   {
+                                      // QSaveFile writes to a temp file and renames on
+                                      // commit, so readers never see a partial banner.
                                       QSaveFile file(path);
                                       if (file.open(QIODevice::WriteOnly)
                                           && file.write(bytes) == bytes.size() && file.commit()) {
@@ -2061,11 +2076,14 @@ void Service::bannerStageDownload(const std::shared_ptr<BannerFlight> &flight, c
                                       if (!probeOk) {
                                           QFile::remove(path);
                                           outcome = 1;
+                                      // 36 megapixels: refuse decompression-bomb sized images.
                                       } else if (qint64(info.width) * qint64(info.height) > 36000000LL) {
                                           QFile::remove(path);
                                           outcome = 2;
                                       }
                                   }
+                                  // Copy results into plain locals: the lambda below runs
+                                  // later on the service thread, after this job is gone.
                                   const int outcomeValue = outcome;
                                   const QString finalPath = outcomeValue == 0 ? path : QString();
                                   const QString idCopy = identity;
@@ -2077,6 +2095,7 @@ void Service::bannerStageDownload(const std::shared_ptr<BannerFlight> &flight, c
                                   if (QObject *target = g.data()) {
                                       QMetaObject::invokeMethod(target,
                                           [g, idCopy, outcomeValue, finalPath, artistCopy, mbidCopy, providerCopy, size] {
+                                              // The service or the flight may be gone by now.
                                               if (!g)
                                                   return;
                                               auto it = g->_bannerFlights.find(idCopy);
@@ -2104,6 +2123,9 @@ void Service::bannerStageDownload(const std::shared_ptr<BannerFlight> &flight, c
                                   }
                               }
                           };
+                          // The pool takes ownership of the job. Run it on the
+                          // interactive pool if any subscriber is waiting on screen,
+                          // otherwise on the background pool.
                           auto *pub = new PubJob();
                           pub->dirPath = dirPath;
                           pub->identity = identity;

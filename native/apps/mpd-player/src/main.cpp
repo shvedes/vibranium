@@ -47,9 +47,17 @@ int main(int argc, char **argv)
     app.setApplicationVersion(QStringLiteral("1.0"));
 
     QString cacheDir;
-    for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--cache-dir") == 0 && i + 1 < argc)
-            cacheDir = QString::fromUtf8(argv[++i]);
+    // `--cache-dir` takes a value, so a match consumes two arguments. The
+    // index is advanced in one place per iteration instead of being bumped
+    // inside the body.
+    int argIndex = 1;
+    while (argIndex < argc) {
+        if (std::strcmp(argv[argIndex], "--cache-dir") == 0 && argIndex + 1 < argc) {
+            cacheDir = QString::fromUtf8(argv[argIndex + 1]);
+            argIndex += 2;
+        } else {
+            ++argIndex;
+        }
     }
 
     if (::pipe2(signalPipe, O_CLOEXEC | O_NONBLOCK) != 0)
