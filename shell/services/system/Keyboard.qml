@@ -175,6 +175,13 @@ Singleton {
   Connections {
     target: Hyprland
     function onRawEvent(event) {
+      // A config reload can add or drop layouts (input:kb_layout) without
+      // switching the active one, so no activelayout follows it and the
+      // layout count would stay stale until the next switch.
+      if (event.name === "configreloaded") {
+        root.sync()
+        return
+      }
       if (event.name !== "activelayout") return
       const sep = event.data.indexOf(",")
       if (sep !== -1) root._publishLayout(event.data.slice(sep + 1))
