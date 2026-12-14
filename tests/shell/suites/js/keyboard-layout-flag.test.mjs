@@ -176,4 +176,30 @@ group('the first label is a reveal, not a switch', () => {
   eq('and the swap is armed afterwards', m.root._armed, true)
 })
 
+section('the module shows only with more than one layout')
+
+group('single-layout collapse', () => {
+  const shown = (SRC.match(/^\s*collapseShown:\s*(.+)$/m) ?? [])[1] ?? ''
+  contains('collapse waits for a label', shown, 'root.label !== ""')
+  contains('and for a second configured layout', shown, 'Keyboard.layoutCount > 1')
+})
+
+group('a config reload refreshes the layout count', () => {
+  const at = SVC.indexOf('function onRawEvent(event)')
+  is('the raw event handler is present', at, (v) => v !== -1)
+  const body = bracedBody(SVC, SVC.indexOf('{', at))
+  contains('configreloaded is observed', body, '"configreloaded"')
+  is('and asks the socket for a fresh snapshot',
+    /"configreloaded"\)\s*\{\s*root\.sync\(\)/.test(body), (v) => v === true)
+})
+
+group('the module is on in the default bar layout', () => {
+  const catalog = read('common', 'settings', 'catalog.jsonc')
+  const at = catalog.indexOf('"key": "shell.statusbar.layout"')
+  is('the bar layout option is present', at, (v) => v !== -1)
+  const disabled = catalog.slice(catalog.indexOf('"disabled"', at))
+  const list = disabled.slice(disabled.indexOf('['), disabled.indexOf(']') + 1)
+  is('keyboardLayout is not disabled by default', list.includes('"keyboardLayout"'), (v) => v === false)
+})
+
 finish()

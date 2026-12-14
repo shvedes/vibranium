@@ -72,6 +72,11 @@ Singleton {
     // A reply belongs to the layout generation current when it was asked.
     // An activelayout event since then has already published newer truth.
     root._syncLayoutGen = root._layoutGen
+    // Assigning true to an already-connected socket changes nothing, so no
+    // fresh j/devices goes out and a reply still in flight from before this
+    // sync would be taken as the answer. Drop the connection first so the
+    // reconnect always asks again.
+    if (devicesSocket.connected) devicesSocket.connected = false
     devicesSocket.connected = true
   }
 
@@ -175,6 +180,13 @@ Singleton {
   Connections {
     target: Hyprland
     function onRawEvent(event) {
+      // A config reload can add or drop layouts (input:kb_layout) without
+      // switching the active one, so no activelayout follows it and the
+      // layout count would stay stale until the next switch.
+      if (event.name === "configreloaded") {
+        root.sync()
+        return
+      }
       if (event.name !== "activelayout") return
       const sep = event.data.indexOf(",")
       if (sep !== -1) root._publishLayout(event.data.slice(sep + 1))

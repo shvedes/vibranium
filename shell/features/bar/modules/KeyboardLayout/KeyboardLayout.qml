@@ -11,8 +11,9 @@ import qs.features.bar.control
 // shell.statusbar.keyboardLayoutFlag is on (default off). Clicking switches
 // layouts; the label slidefades in, from the top on next and from the bottom
 // on prev. Reads the shared Keyboard singleton (hyprland request socket at
-// boot, activelayout events after), so switching layouts updates instantly
-// and there is no second socket or process here.
+// boot, activelayout and configreloaded events after), so switching layouts
+// updates instantly and there is no second socket or process here. With a
+// single configured layout the module collapses away.
 CollapsibleSlot {
   id: root
 
@@ -95,10 +96,12 @@ CollapsibleSlot {
   // inter-module spacing at any bar scale. The slide also carries the idle
   // collapse: the socket has named no layout yet, and a slot holding
   // nothing but two insets is a hole in the bar, so the empty module has to
-  // collapse away. clip
-  // keeps the centered glyph inside the shrinking box, so the label is
+  // collapse away. A single configured layout collapses it too: there is
+  // nothing to switch to, so the module is on by default and appears only
+  // once a second layout is added (the service resyncs on config reload).
+  // clip keeps the centered glyph inside the shrinking box, so the label is
   // revealed from its own centre rather than sliding off an edge.
-  collapseShown: root.label !== ""
+  collapseShown: root.label !== "" && Keyboard.layoutCount > 1
   collapseFull: glyph.implicitWidth + BarControl.slotInset * 2
 
   // The label, centered in the slot exactly like the other bar modules'
