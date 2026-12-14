@@ -74,14 +74,14 @@ Singleton {
   // name -> file: URL the probe found. Read before queueing a probe, so a
   // resolved name never probes twice. Bounded by the names that ever missed
   // the theme AND have an icon on disk - a handful per session.
-  property var _probeHits: ({})
+  property var _probeHits: Object.create(null)
   // name -> true for names probed with no result, so a genuinely iconless
   // window class costs one probe per desktop-entry change, not one per
   // repaint. Cleared when the application set changes.
-  property var _probeMisses: ({})
+  property var _probeMisses: Object.create(null)
   // name -> candidate list, waiting for the next probe run. Mutated in place
   // from inside caller bindings (see _cache for why that must not notify).
-  property var _probeQueue: ({})
+  property var _probeQueue: Object.create(null)
   property bool _probeScheduled: false
   // Cache keys whose entry is a theme miss (see _noteMiss).
   property var _missKeys: ({})
