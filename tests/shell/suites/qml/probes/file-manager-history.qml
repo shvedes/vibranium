@@ -206,7 +206,7 @@ Item {
             // and the post-undo reload both use it) or the shortcut is
             // unavailable, so wait for those too, not only the redo stack.
             if ((fm._redoStack.length === 0 || FileManagerBackend.busy
-                || !fm.historyShortcutAvailable) && ++probe.undoWait <= 200) return
+                || !fm.historyShortcutAvailable) && ++probe.undoWait <= 80) return
             probe.undoWait = 0
             const accepted = probe.sendUndo(true)
             probe.kv("keyboard.redoAccepted", accepted)
@@ -251,7 +251,7 @@ Item {
         if (probe.phase === 19) {
           if (fm._historyBusy) return
           if ((FileManagerBackend.busy || !fm.historyShortcutAvailable)
-              && ++probe.undoWait <= 200) return
+              && ++probe.undoWait <= 80) return
           probe.undoWait = 0
           const accepted = probe.sendUndo(true)
           probe.kv("move.redoAccepted", accepted)
