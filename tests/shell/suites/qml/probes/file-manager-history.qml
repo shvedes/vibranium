@@ -202,7 +202,7 @@ Item {
           if (fm._historyBusy || fm.loading) return
           probe.stat(probe.dest + "/copy.txt", exists => {
             probe.kv("copy.undo", exists === false)
-            if (fm._redoStack.length === 0 && ++probe.undoWait <= 40) return
+            if (fm._redoStack.length === 0 && ++probe.undoWait <= 200) return
             probe.undoWait = 0
             const accepted = probe.sendUndo(true)
             probe.kv("keyboard.redoAccepted", accepted)

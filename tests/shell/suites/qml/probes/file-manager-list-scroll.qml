@@ -198,11 +198,17 @@ Item {
           const pageDown = { key: Qt.Key_PageDown, modifiers: 0, accepted: false }
           fm._keyPressed(pageDown)
           probe.kv("pageDownAccepted", pageDown.accepted)
+          probe.pageWait = 0
           probe.phase = 8
           return
         }
         if (probe.phase === 8) {
           const grid = probe.findNamed(content, "fileManagerGrid")
+          // Same bounded wait as Page Up above: the scroll is an animation,
+          // so one fixed tick can read contentY before it has moved.
+          if (grid.contentY <= probe.scrollBefore + 0.5) {
+            if (++probe.pageWait <= 30) return
+          }
           probe.kv("pageDownScrolls", grid.contentY > probe.scrollBefore + 0.5)
           const home = { key: Qt.Key_Home, modifiers: 0, accepted: false }
           fm._keyPressed(home)
