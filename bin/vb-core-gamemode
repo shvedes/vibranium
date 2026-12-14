@@ -24,6 +24,9 @@ Notes:
   gamescope flags and their values. Unknown flags
   are ignored.
 
+  Adaptive sync (VRR) is off unless requested:
+  --gamescope-options="--adaptive-sync"
+
   LD_PRELOAD workaround: See #163 on ValveSoftware/gamescope
   for more information.
 
@@ -358,17 +361,17 @@ if $USE_MANGOHUD; then
 fi
 log Info "Mangohud added, total prefix: ${#EXEC_CMDLINE[@]} commands"
 
-# Build defaults only for options absent as exact user tokens. Most defaults
-# use short and long spellings; adaptive-sync and fullscreen both test `-h`
-# literally, and each default is appended only when both checks fail.
+# Build defaults only for options absent as exact user tokens; each default is
+# skipped when the user passed either its short or long spelling.
+# Adaptive sync is deliberately not a default: gamescope has no flag to turn it
+# back off, so forcing it would leave no opt-out. Pass --adaptive-sync to opt in.
 GAMESCOPE_DEFAULTS=()
 has_extra_flag -r || has_extra_flag --nested-refresh || GAMESCOPE_DEFAULTS+=(--nested-refresh "$MONITOR_REFRESH_RATE")
 has_extra_flag -W || has_extra_flag --output-width || GAMESCOPE_DEFAULTS+=(-W "$MONITOR_W")
 has_extra_flag -H || has_extra_flag --output-height || GAMESCOPE_DEFAULTS+=(-H "$MONITOR_H")
 has_extra_flag -w || has_extra_flag --nested-width || GAMESCOPE_DEFAULTS+=(-w "$MONITOR_W")
 has_extra_flag -h || has_extra_flag --nested-height || GAMESCOPE_DEFAULTS+=(-h "$MONITOR_H")
-has_extra_flag -h || has_extra_flag --adaptive-sync || GAMESCOPE_DEFAULTS+=(--adaptive-sync)
-has_extra_flag -h || has_extra_flag --fullscreen || GAMESCOPE_DEFAULTS+=(--fullscreen)
+has_extra_flag -f || has_extra_flag --fullscreen || GAMESCOPE_DEFAULTS+=(--fullscreen)
 has_extra_flag -S || has_extra_flag --scaler || GAMESCOPE_DEFAULTS+=(-S auto)
 log Info "Gamescope defaults: ${GAMESCOPE_DEFAULTS[*]}"
 
