@@ -234,6 +234,49 @@ Item {
     return true
   }
 
+  // QQuickItem.transform has no NOTIFY, so a binding cannot subscribe to a
+  // sliding ancestor's Translate: reading it in _watchPosition only warned
+  // on every evaluation (non-bindable dependency) and never re-ran the
+  // placement when the transform moved. Watch each ancestor transform's
+  // x/y imperatively instead, only while shown (the one state placement is
+  // consumed in), and let a move bump _transformRev, which anchorPoint
+  // reads to re-place; mapToItem already accounts for the transform.
+  property int _transformRev: 0
+  property var _transformWatchers: []
+  Component {
+    id: transformWatcher
+
+    Connections {
+      function onXChanged() { root._transformRev++ }
+      function onYChanged() { root._transformRev++ }
+    }
+  }
+
+  function _syncTransformWatch() {
+    for (let i = 0; i < root._transformWatchers.length; i++)
+      root._transformWatchers[i].destroy()
+    root._transformWatchers = []
+    if (!root._shown || !root.autoPlace) return
+    const stop = root.bounds
+    for (let item = root._placeItem; item !== null && item !== stop;
+      item = item.parent) {
+      const transforms = item.transform ?? []
+      for (let i = 0; i < transforms.length; i++) {
+        // Only Translate carries x/y; other transforms are covered by the
+        // bindable geometry reads in _watchPosition.
+        if (transforms[i].x === undefined) continue
+        root._transformWatchers.push(
+          transformWatcher.createObject(root, { target: transforms[i] }))
+      }
+    }
+    // Re-place once on the show edge, so a bubble slid while hidden does
+    // not paint at its creation-time position.
+    root._transformRev++
+  }
+  on_PlaceItemChanged: root._syncTransformWatch()
+  onBoundsChanged: root._syncTransformWatch()
+  on_ShownChanged: root._syncTransformWatch()
+
   function _pointInBounds(item, x, y) {
     const bounds = root.bounds
     if (item === null || bounds === null) return Qt.point(0, 0)
@@ -245,6 +288,7 @@ Item {
   // The anchor's parent origin plus its own x/y: the anchor's own scale and
   // rotation are deliberately excluded, so a press push is not a move.
   readonly property point anchorPoint: {
+    void root._transformRev
     const item = root._placeItem
     if (item === null) return Qt.point(0, 0)
     if (item.parent !== null) return root._pointInBounds(item.parent, item.x, item.y)
