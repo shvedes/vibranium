@@ -1,4 +1,4 @@
-#include "lyrics.h"
+#include "library.h"
 #include "mpdclient.h"
 #include "service.h"
 
@@ -601,61 +601,6 @@ static void testPureHelpers()
     }
     CHECK(boolValue(Entries{{QStringLiteral("repeat"), QStringLiteral("1")}}, QStringLiteral("repeat")),
           "boolValue");
-}
-
-static void testLyricsPure()
-{
-    const QList<lyrics::Line> lines = lyrics::parseLrc(QStringLiteral(
-        "[offset:-500]\n[ar:Someone]\n[00:01.00][00:10.00]Repeated line\n"
-        "[00:02.50]<00:02.60>Word timed\n[00:03.00]\nplain row\n"));
-    CHECK(lines.size() == 3, "lrc line count");
-    if (lines.size() == 3) {
-        CHECK(near(lines.at(0).t, 0.5), "lrc offset applied");
-        CHECK(lines.at(0).x == QLatin1String("Repeated line"), "lrc words");
-        CHECK(near(lines.at(1).t, 2.0), "lrc second stamp");
-        CHECK(lines.at(1).x == QLatin1String("Word timed"), "lrc word stamps stripped");
-    }
-    // Global offset: a late [offset:] shifts earlier lines too.
-    const QList<lyrics::Line> lateOffset = lyrics::parseLrc(QStringLiteral(
-        "[00:02.00]early line\n[offset:-1000]\n[00:05.00]late line\n"));
-    CHECK(lateOffset.size() == 2 && near(lateOffset.at(0).t, 1.0) && near(lateOffset.at(1).t, 4.0),
-          "lrc offset applies globally regardless of position");
-
-    const QStringList plain = lyrics::parsePlain(QStringLiteral(" one \n\ntwo\n"));
-    CHECK(plain == QStringList({QStringLiteral("one"), QStringLiteral("two")}), "plain lines");
-
-    const QStringList spotify = lyrics::parsePlain(QStringLiteral(
-        "[ti:nee-nah] / [ar:21 Savage] / [by:Spotiflac] / / I took a ballerina down / "
-        "She rode out in a coupe / Averaging two K a show"));
-    CHECK(spotify.size() == 3, "spotify slash-joined lines split");
-    if (spotify.size() == 3) {
-        CHECK(spotify.at(0) == QLatin1String("I took a ballerina down"), "spotify headers dropped");
-        CHECK(spotify.at(2) == QLatin1String("Averaging two K a show"), "spotify last line");
-    }
-    const QStringList headed = lyrics::parsePlain(QStringLiteral(
-        "[ti:Song]\n[ar:Artist]\n[Verse]\nfirst line /\nsecond line"));
-    CHECK(headed.size() == 3 && headed.at(0) == QLatin1String("[Verse]"),
-          "header rows dropped, section row kept");
-    CHECK(headed.size() == 3 && headed.at(1) == QLatin1String("first line"),
-          "trailing slash separator trimmed");
-
-    const auto classified = lyrics::classify(QStringLiteral("just\nwords"));
-    CHECK(classified.has_value() && !classified->synced, "classify plain");
-    CHECK(!lyrics::classify(QStringLiteral("  \n")).has_value(), "classify empty");
-
-    const QJsonArray payload = QJsonDocument::fromJson(
-                                   QStringLiteral("[{\"syncedLyrics\":\"[00:01.00]Synced\",\"plainLyrics\":\"Plain\","
-                                                  "\"duration\":200},{\"plainLyrics\":\"Only plain\",\"duration\":10}]")
-                                       .toUtf8())
-                                   .array();
-    const auto picked = lyrics::fromLrcLibPayload(payload, 200);
-    CHECK(picked.has_value() && picked->synced, "lrclib prefers synced");
-    const auto pickedShort = lyrics::fromLrcLibPayload(payload, 11);
-    CHECK(pickedShort.has_value(), "lrclib picks something");
-
-    QJsonObject tags;
-    tags.insert(QStringLiteral("UNSYNCEDLYRICS"), QStringLiteral("embedded words"));
-    CHECK(lyrics::embeddedFromTags(tags) == QLatin1String("embedded words"), "embedded tag scan");
 }
 
 static QJsonObject frameResult(const QByteArray &frame, bool *okOut)
@@ -1612,11 +1557,229 @@ static void testServiceIntegration()
     }), "disconnect event");
 }
 
+
+// --- library index ----------------------------------------------------------
+
+static Entries songRecord(const QString &file, const QList<QPair<QString, QString>> &tags)
+{
+    Entries e{{QStringLiteral("file"), file}};
+    e.append(tags);
+    return e;
+}
+
+static void testLibraryIndex()
+{
+    CHECK(foldForSearch(QStringLiteral("Björk")) == QLatin1String("bjork"), "fold strips diacritics");
+    CHECK(foldForSearch(QStringLiteral("DØVES")) == QLatin1String("doves"), "fold transliterates ø");
+    CHECK(foldForSearch(QStringLiteral("Straße")) == QLatin1String("strasse"), "fold case-folds ß");
+    CHECK(foldForSearch(QStringLiteral("AC/DC")) == QLatin1String("ac/dc"), "ascii fast path lowers");
+
+    LibraryIndex index;
+    Entries page;
+    auto add = [&page](const Entries &record) { page.append(record); };
+    // Album with AlbumArtist, tracks out of order on disk.
+    add(songRecord(QStringLiteral("Pink Floyd/DSOTM/02 Money.flac"),
+                   {{QStringLiteral("Title"), QStringLiteral("Money")},
+                    {QStringLiteral("Artist"), QStringLiteral("Pink Floyd")},
+                    {QStringLiteral("AlbumArtist"), QStringLiteral("Pink Floyd")},
+                    {QStringLiteral("Album"), QStringLiteral("The Dark Side of the Moon")},
+                    {QStringLiteral("Track"), QStringLiteral("6/10")},
+                    {QStringLiteral("Date"), QStringLiteral("1973-03-01")},
+                    {QStringLiteral("duration"), QStringLiteral("382.5")},
+                    {QStringLiteral("Added"), QStringLiteral("2024-01-02T00:00:00Z")}}));
+    add(songRecord(QStringLiteral("Pink Floyd/DSOTM/01 Speak.flac"),
+                   {{QStringLiteral("Title"), QStringLiteral("Speak to Me")},
+                    {QStringLiteral("Artist"), QStringLiteral("Pink Floyd")},
+                    {QStringLiteral("AlbumArtist"), QStringLiteral("Pink Floyd")},
+                    {QStringLiteral("Album"), QStringLiteral("The Dark Side of the Moon")},
+                    {QStringLiteral("Track"), QStringLiteral("1")},
+                    {QStringLiteral("Date"), QStringLiteral("1973")},
+                    {QStringLiteral("duration"), QStringLiteral("68")},
+                    {QStringLiteral("Added"), QStringLiteral("2024-01-01T00:00:00Z")}}));
+    // Untagged compilation (no AlbumArtist): one album by directory,
+    // credited to "Various Artists".
+    add(songRecord(QStringLiteral("Comp/a.mp3"),
+                   {{QStringLiteral("Title"), QStringLiteral("Lovely Day")},
+                    {QStringLiteral("Artist"), QStringLiteral("Bill Withers")},
+                    {QStringLiteral("Album"), QStringLiteral("Greatest Hits")},
+                    {QStringLiteral("Track"), QStringLiteral("2")},
+                    {QStringLiteral("Added"), QStringLiteral("2025-05-05T00:00:00Z")}}));
+    add(songRecord(QStringLiteral("Comp/b.mp3"),
+                   {{QStringLiteral("Title"), QStringLiteral("Jóga")},
+                    {QStringLiteral("Artist"), QStringLiteral("Björk")},
+                    {QStringLiteral("Album"), QStringLiteral("Greatest Hits")},
+                    {QStringLiteral("Track"), QStringLiteral("1")},
+                    {QStringLiteral("Genre"), QStringLiteral("Electronic")}}));
+    // Same album name, different artist and directory: a different album.
+    add(songRecord(QStringLiteral("Queen/GH/01.mp3"),
+                   {{QStringLiteral("Title"), QStringLiteral("Bohemian Rhapsody")},
+                    {QStringLiteral("Artist"), QStringLiteral("Queen")},
+                    {QStringLiteral("AlbumArtist"), QStringLiteral("Queen")},
+                    {QStringLiteral("Album"), QStringLiteral("Greatest Hits")},
+                    {QStringLiteral("Composer"), QStringLiteral("Freddie Mercury")}}));
+    // No tags at all: title from the file name.
+    add(songRecord(QStringLiteral("loose/Untitled Demo.ogg"), {}));
+
+    CHECK(index.addRecords(page, 0) == 6, "index parses six records");
+    CHECK(index.addRecords(page, 8) == -1, "index refuses past the song cap");
+
+    // Fresh index without the over-cap partial page for exact counts.
+    LibraryIndex lib;
+    lib.addRecords(page, 0);
+    lib.finalize();
+    CHECK(lib.songCount() == 6, "six songs");
+    CHECK(lib.albumCount() == 3, "greatest hits splits by artist/dir: 3 albums");
+    CHECK(lib.song(5).title == QLatin1String("Untitled Demo"), "untagged title from file name");
+
+    // Search: multi-token across fields, diacritics, ranking.
+    auto titles = [&lib](const QList<int> &hits) {
+        QStringList out;
+        for (int i : hits)
+            out.append(lib.song(i).title);
+        return out;
+    };
+    std::optional<QList<int>> hits = lib.search(QStringLiteral("pink money"), QStringLiteral("any"));
+    CHECK(hits && titles(*hits) == QStringList{QStringLiteral("Money")}, "tokens AND across artist+title");
+    hits = lib.search(QStringLiteral("BJORK"), QStringLiteral("any"));
+    CHECK(hits && titles(*hits) == QStringList{QStringLiteral("Jóga")}, "diacritic-insensitive artist match");
+    hits = lib.search(QStringLiteral("joga"), QStringLiteral("title"));
+    CHECK(hits && hits->size() == 1, "title scope folds too");
+    hits = lib.search(QStringLiteral("greatest"), QStringLiteral("artist"));
+    CHECK(hits && hits->isEmpty(), "artist scope ignores album text");
+    hits = lib.search(QStringLiteral("mercury"), QStringLiteral("composer"));
+    CHECK(hits && titles(*hits) == QStringList{QStringLiteral("Bohemian Rhapsody")}, "composer scope");
+    hits = lib.search(QStringLiteral("demo"), QStringLiteral("any"));
+    CHECK(hits && hits->size() == 1, "file path is searchable under any");
+    hits = lib.search(QStringLiteral("x"), QStringLiteral("nonsense"));
+    CHECK(!hits.has_value(), "unknown scope defers to MPD");
+    hits = lib.search(QStringLiteral("lo"), QStringLiteral("any"));
+    // "Lovely Day" (title prefix) ranks before "Pink Floyd" / "Greatest
+    // Hits" style matches and file-path-only matches.
+    CHECK(hits && !hits->isEmpty() && lib.song(hits->first()).title == QLatin1String("Lovely Day"),
+          "title prefix ranks first");
+
+    // Albums: track order, artist attribution, representative URI.
+    const QList<int> dsotm = lib.albumSongs({}, QStringLiteral("the dark side of the moon"), {});
+    CHECK(titles(dsotm) == QStringList({QStringLiteral("Speak to Me"), QStringLiteral("Money")}),
+          "album songs in track order");
+    const QList<int> queenGh = lib.albumSongs({}, QStringLiteral("Greatest Hits"), QStringLiteral("queen"));
+    CHECK(titles(queenGh) == QStringList{QStringLiteral("Bohemian Rhapsody")}, "album narrowed by artist");
+    const QList<int> anyGh = lib.albumSongs({}, QStringLiteral("Greatest Hits"), {});
+    CHECK(anyGh.size() == 3, "album by name spans same-named albums");
+    const QJsonArray albums = lib.albumsJson({});
+    bool sawVarious = false;
+    QString compKey;
+    for (const QJsonValue &v : albums) {
+        const QJsonObject a = v.toObject();
+        if (a.value(QStringLiteral("artist")).toString() == QLatin1String("Various Artists")) {
+            sawVarious = true;
+            compKey = a.value(QStringLiteral("key")).toString();
+            CHECK(a.value(QStringLiteral("tracks")).toInt() == 2, "compilation has both tracks");
+            CHECK(a.value(QStringLiteral("uri")).toString() == QLatin1String("Comp/b.mp3"),
+                  "compilation uri is track 1");
+        }
+    }
+    CHECK(sawVarious, "mixed-artist untagged album is Various Artists");
+    CHECK(lib.albumSongs(compKey, {}, {}).size() == 2, "album by key");
+    CHECK(lib.albumUri(QStringLiteral("The Dark Side of the Moon"), QStringLiteral("Pink Floyd"))
+              == QLatin1String("Pink Floyd/DSOTM/01 Speak.flac"), "albumUri picks first track");
+    CHECK(lib.albumsJson(QStringLiteral("queen")).size() == 1, "album filter matches artist");
+
+    // Artists include album-artist credits; artist albums newest first.
+    CHECK(lib.artistSongs(QStringLiteral("PINK FLOYD")).size() == 2, "artist lookup folds case");
+    CHECK(lib.namedJson(true, {}).size() == 4, "four artists");
+    CHECK(lib.namedJson(false, {}).size() == 1, "one genre");
+    CHECK(lib.genreSongs(QStringLiteral("electronic")).size() == 1, "genre lookup");
+
+    // Sorting: descending primary key, ascending album order within.
+    QList<int> all = lib.allSongs();
+    lib.sortSongs(all, LibraryIndex::Sort::Album, true);
+    CHECK(titles(all).indexOf(QStringLiteral("Speak to Me")) + 1
+              == titles(all).indexOf(QStringLiteral("Money")), "desc album sort keeps track order");
+    all = lib.allSongs();
+    lib.sortSongs(all, LibraryIndex::Sort::Duration, true);
+    CHECK(lib.song(all.first()).title == QLatin1String("Money"), "duration desc");
+    const QList<int> recent = lib.recentlyAdded(2);
+    CHECK(titles(recent) == QStringList({QStringLiteral("Lovely Day"), QStringLiteral("Money")}),
+          "recently added newest first");
+    CHECK(LibraryIndex::parseSort(QStringLiteral("year")) == LibraryIndex::Sort::Date, "year alias");
+
+    // Indexed JSON equals the direct MPD conversion.
+    const QJsonArray direct = recordsToJson(page, {QStringLiteral("file")});
+    CHECK(lib.songsJson(lib.allSongs(), 0, -1) == direct, "indexed song JSON matches recordsToJson");
+}
+
+// Regression: a response longer than the per-turn line budget, delivered in
+// one burst, must arrive complete (the yield used to drop one line).
+static void testLongResponseYield()
+{
+    QTcpServer server;
+    CHECK(server.listen(QHostAddress::LocalHost), "yield server listens");
+    // Tiny lines so one socket read carries far more than the 8192-line
+    // turn budget (the condition that used to drop a line).
+    const int songs = 8000; // 4 lines each: 32k lines in ~200 KiB
+    QObject::connect(&server, &QTcpServer::newConnection, [&server, songs] {
+        while (QTcpSocket *sock = server.nextPendingConnection()) {
+            sock->write("OK MPD 0.25.0\n");
+            auto buffer = std::make_shared<QByteArray>();
+            QObject::connect(sock, &QTcpSocket::readyRead, sock, [sock, buffer, songs] {
+                buffer->append(sock->readAll());
+                int nl;
+                while ((nl = buffer->indexOf('\n')) >= 0) {
+                    const QByteArray line = buffer->left(nl);
+                    buffer->remove(0, nl + 1);
+                    if (line.startsWith("idle")) {
+                        continue; // hold
+                    } else if (line.startsWith("noidle")) {
+                        sock->write("OK\n");
+                    } else if (line.startsWith("commands")) {
+                        sock->write("command: search\nOK\n");
+                    } else if (line.startsWith("search")) {
+                        QByteArray out;
+                        out.reserve(songs * 64);
+                        for (int i = 0; i < songs; ++i) {
+                            out += "file: " + QByteArray::number(i) + "\n";
+                            out += "Title: t\nArtist: a\nduration: 1\n";
+                        }
+                        out += "OK\n";
+                        sock->write(out);
+                    } else {
+                        sock->write("OK\n");
+                    }
+                }
+            });
+        }
+    });
+    Client client;
+    Config config;
+    config.host = QStringLiteral("127.0.0.1");
+    config.port = server.serverPort();
+    config.timeoutMs = 5000;
+    client.configure(config);
+    bool done = false;
+    Response got;
+    client.execQuery(QStringLiteral("search"), {QStringLiteral("(base '')")},
+                     [&](const Response &response) {
+                         got = response;
+                         done = true;
+                     });
+    CHECK(waitUntil([&] { return done; }), "long response settles");
+    CHECK(got.ok, "long response ok");
+    CHECK(got.entries.size() == songs * 4, "long response keeps every line across yields");
+    int files = 0;
+    for (const auto &pair : got.entries)
+        if (pair.first == QLatin1String("file"))
+            ++files;
+    CHECK(files == songs, "every record boundary survives");
+    client.shutdown();
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     testPureHelpers();
-    testLyricsPure();
+    testLibraryIndex();
+    testLongResponseYield();
     testServiceIntegration();
     std::cout << "mpd-unit: " << checks << " checks, " << failures << " failures\n";
     return failures == 0 ? 0 : 1;

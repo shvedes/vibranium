@@ -1,6 +1,6 @@
 #pragma once
 
-#include "lyrics.h"
+#include "library.h"
 #include "mpdclient.h"
 
 #include <QJsonObject>
@@ -10,6 +10,7 @@
 #include <QThreadPool>
 #include <QTimer>
 #include <vb/ipc/reply.h>
+#include <vb/lyrics/lyrics.h>
 
 #include <atomic>
 #include <chrono>
@@ -108,6 +109,30 @@ private:
     bool _recentPlaysLoaded = false;
     QString _lastPlayKey;
     QTimer _recentSaveTimer;
+
+    // Library index (see library.h): built from paged Query-lane reads on
+    // connect and on `database` idle, swapped in whole on commit. While
+    // no index is committed every library command falls back to MPD.
+    void scheduleIndexBuild(int delayMs);
+    void startIndexBuild();
+    void fetchIndexPage(int generation, int offset);
+    void commitIndex(int generation);
+    void failIndexBuild(int generation, const QString &reason);
+    void emitLibraryEvent();
+    QJsonObject libraryStatusJson() const;
+    std::shared_ptr<const LibraryIndex> _index;
+    std::unique_ptr<LibraryIndex> _indexStaging;
+    int _indexGen = 0;
+    bool _indexBuilding = false;
+    QString _indexEndpoint;
+    QString _indexError;
+    qint64 _indexBuiltMs = 0;
+    qint64 _indexBuildStartMs = 0;
+    double _indexBuildMs = 0;
+    int _indexRetries = 0;
+    QTimer _indexTimer;
+    static constexpr int kIndexPageSongs = 1000;
+    static constexpr int kIndexMaxSongs = 250000;
 
     // Snapshot coordinator.
     void requestRefresh(quint32 mask);
@@ -224,13 +249,13 @@ private:
                       const QString &code, const QString &message);
     void fetchLrcLib(const QString &title, const QString &artist, const QString &album,
                      double durationSec,
-                     std::function<void(std::optional<lyrics::Candidate>, bool transportOk)> callback,
+                     std::function<void(std::optional<vb::lyrics::Candidate>, bool transportOk)> callback,
                      const QString &replyKey = {});
     QString localPathFor(const QString &uri) const;
     QString configuredMusicDirectory() const;
-    QList<lyrics::Candidate> embeddedLocalCandidates(const QString &localPath) const;
-    QList<lyrics::Candidate> sidecarCandidates(const QString &localPath) const;
-    std::optional<lyrics::Candidate> mediaInfoCandidate(const QString &localPath) const;
+    QList<vb::lyrics::Candidate> embeddedLocalCandidates(const QString &localPath) const;
+    QList<vb::lyrics::Candidate> sidecarCandidates(const QString &localPath) const;
+    std::optional<vb::lyrics::Candidate> mediaInfoCandidate(const QString &localPath) const;
     void lyricsCachePut(const QString &key, const QJsonObject &result);
     struct LyricsLocalState {
         QString key;
@@ -246,7 +271,7 @@ private:
         bool apiTransportFailed = false;
         std::shared_ptr<std::atomic<bool>> cancel;
     };
-    void onLyricsLocalDone(int generation, QList<lyrics::Candidate> candidates);
+    void onLyricsLocalDone(int generation, QList<vb::lyrics::Candidate> candidates);
     QHash<int, std::shared_ptr<LyricsLocalState>> _lyricsJobs;
     QString _lyricsCurrentKey;
     QHash<QString, QNetworkReply *> _lyricsReplies;

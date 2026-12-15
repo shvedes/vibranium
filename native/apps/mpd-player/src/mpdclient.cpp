@@ -25,6 +25,14 @@ constexpr qsizetype kMaxProtocolLineBytes = 8 * 1024 * 1024;
 constexpr qint64 kMaxQueuedWireBytesPerLane = 16 * 1024 * 1024;
 constexpr int kMaxBinaryChunkBytes = 8 * 1024 * 1024;
 constexpr int kLinesPerTurn = 8192;
+
+// Read once: the per-line receive loops used to query the environment
+// (a locked getenv) for every protocol line.
+bool debugEnabled()
+{
+    static const bool enabled = qEnvironmentVariableIsSet("VB_MPD_DEBUG");
+    return enabled;
+}
 constexpr int kOperationDeadlineMs = 120000;
 
 const QHash<QString, QString> &knownKeyMap()
@@ -890,7 +898,7 @@ void Client::sendNext(TextLane &lane)
         return;
     lane.active = std::move(lane.queue.front());
     lane.queue.pop_front();
-    if (qEnvironmentVariableIsSet("VB_MPD_DEBUG"))
+    if (debugEnabled())
         std::fprintf(stderr, "[mpd tx%s] %s", isCtrl ? "" : "q", lane.active->wire.constData());
     sock.device->write(lane.active->wire);
     noteActivity(lane);
@@ -975,7 +983,7 @@ void Client::failLane(TextLane &lane, const QString &reason)
 
 void Client::onTextDisconnected(SockKind kind, const QString &reason)
 {
-    if (qEnvironmentVariableIsSet("VB_MPD_DEBUG"))
+    if (debugEnabled())
         std::fprintf(stderr, "[mpd disconnect %d] %s\n", int(kind), qPrintable(reason));
     if (kind == SockKind::Query) {
         if (_query.sock.device == nullptr && !_query.ready && !_query.active && _query.queue.empty())
@@ -1217,42 +1225,23 @@ void Client::processText(TextLane &lane, SockKind kind)
             continue;
         }
 
-        {
-            const int nlNow = sock.rx.indexOf('\n');
-            if ((nlNow < 0 && sock.rx.size() > kMaxProtocolLineBytes)
-                || nlNow > kMaxProtocolLineBytes) {
-                const Error tooLarge = localError(QStringLiteral("response-too-large"));
-                if (lane.active)
-                    finishActive(lane, Response{false, lane.active->entries, tooLarge});
-                onTextDisconnected(kind, QStringLiteral("Oversized response from MPD"));
-                return;
-            }
-        }
-        if (lane.active) {
-            lane.active->wireBytes += sock.rx.size() > 0 && sock.rx.indexOf('\n') >= 0
-                ? qsizetype(sock.rx.indexOf('\n') + 1)
-                : 0;
-            if (lane.active->wireBytes > lane.active->maxWireBytes) {
-                const Error tooLarge = localError(QStringLiteral("response-too-large"));
-                finishActive(lane, Response{false, lane.active ? lane.active->entries : Entries{}, tooLarge});
-                onTextDisconnected(kind, QStringLiteral("Oversized response from MPD"));
-                return;
-            }
-        }
-
         const int newline = sock.rx.indexOf('\n');
+        if ((newline < 0 && sock.rx.size() > kMaxProtocolLineBytes)
+            || newline > kMaxProtocolLineBytes) {
+            const Error tooLarge = localError(QStringLiteral("response-too-large"));
+            if (lane.active)
+                finishActive(lane, Response{false, lane.active->entries, tooLarge});
+            onTextDisconnected(kind, QStringLiteral("Oversized response from MPD"));
+            return;
+        }
         if (newline < 0)
             return;
-        QString line = QString::fromUtf8(sock.rx.left(newline));
-        sock.rx.remove(0, newline + 1);
-        if (line.endsWith(QLatin1Char('\r')))
-            line.chop(1);
-        if (qEnvironmentVariableIsSet("VB_MPD_DEBUG"))
-            std::fprintf(stderr, "[mpd rx] %s\n", qPrintable(line.left(120)));
-        if (++lane.linesThisTurn > kLinesPerTurn) {
-            // Bounded turn: resume from a scheduled continuation so a huge
-            // response cannot monopolize the event loop. State lives in
-            // the lane/pending, so resuming loses nothing.
+        // Bounded turn: resume from a scheduled continuation so a huge
+        // response cannot monopolize the event loop. Checked BEFORE the
+        // line is consumed: the line stays buffered for the continuation
+        // (consuming it first silently dropped one line per yield — a
+        // merged song record, or a lost OK that hung the request).
+        if (lane.linesThisTurn >= kLinesPerTurn) {
             if (!lane.yieldPending) {
                 lane.yieldPending = true;
                 QTimer::singleShot(0, this, [this, kind] {
@@ -1264,6 +1253,23 @@ void Client::processText(TextLane &lane, SockKind kind)
             }
             return;
         }
+        ++lane.linesThisTurn;
+        if (lane.active) {
+            lane.active->wireBytes += qsizetype(newline + 1);
+            if (lane.active->wireBytes > lane.active->maxWireBytes) {
+                const Error tooLarge = localError(QStringLiteral("response-too-large"));
+                finishActive(lane, Response{false, lane.active ? lane.active->entries : Entries{}, tooLarge});
+                onTextDisconnected(kind, QStringLiteral("Oversized response from MPD"));
+                return;
+            }
+        }
+
+        QString line = QString::fromUtf8(sock.rx.constData(), newline);
+        sock.rx.remove(0, newline + 1);
+        if (line.endsWith(QLatin1Char('\r')))
+            line.chop(1);
+        if (debugEnabled())
+            std::fprintf(stderr, "[mpd rx] %s\n", qPrintable(line.left(120)));
 
         if (lane.active == nullptr)
             continue; // stray line between commands
@@ -1328,7 +1334,7 @@ void Client::sendNextArtwork()
         return;
     _artActive = std::move(_artQueue.front());
     _artQueue.pop_front();
-    if (qEnvironmentVariableIsSet("VB_MPD_DEBUG"))
+    if (debugEnabled())
         std::fprintf(stderr, "[mpd art tx] %s", _artActive->wire.constData());
     _art.device->write(_artActive->wire);
     noteArtActivity();
@@ -1380,7 +1386,7 @@ void Client::failArtworkAll(const QString &reason)
 
 void Client::onArtDisconnected(const QString &reason)
 {
-    if (qEnvironmentVariableIsSet("VB_MPD_DEBUG"))
+    if (debugEnabled())
         std::fprintf(stderr, "[mpd art disconnect] %s\n", qPrintable(reason));
     if (_art.device == nullptr && !_artReady && !_artActive && _artQueue.empty())
         return;
@@ -1472,15 +1478,10 @@ void Client::processArtwork()
             onArtDisconnected(QStringLiteral("Oversized response from MPD"));
             return;
         }
-        QString line = QString::fromUtf8(_art.rx.left(newline));
-        _art.rx.remove(0, newline + 1);
-        if (line.endsWith(QLatin1Char('\r')))
-            line.chop(1);
-        if (qEnvironmentVariableIsSet("VB_MPD_DEBUG"))
-            std::fprintf(stderr, "[mpd art rx] %s\n", qPrintable(line.left(120)));
         // Yield to the event loop after kLinesPerTurn lines so a chatty or
-        // hostile server cannot starve the UI thread; resume via a 0ms timer.
-        if (++_artLinesThisTurn > kLinesPerTurn) {
+        // hostile server cannot starve the UI thread; resume via a 0ms
+        // timer. Checked before the line is consumed (see processText).
+        if (_artLinesThisTurn >= kLinesPerTurn) {
             if (!_artYieldPending) {
                 _artYieldPending = true;
                 QTimer::singleShot(0, this, [this] {
@@ -1491,6 +1492,13 @@ void Client::processArtwork()
             }
             return;
         }
+        ++_artLinesThisTurn;
+        QString line = QString::fromUtf8(_art.rx.left(newline));
+        _art.rx.remove(0, newline + 1);
+        if (line.endsWith(QLatin1Char('\r')))
+            line.chop(1);
+        if (debugEnabled())
+            std::fprintf(stderr, "[mpd art rx] %s\n", qPrintable(line.left(120)));
 
         if (_artActive == nullptr)
             continue;
@@ -1612,7 +1620,7 @@ void Client::processIdle()
                 const QRegularExpressionMatch match = unrecognized.match(ack.message);
                 if (match.hasMatch() && _idleSubs.contains(match.captured(1))) {
                     _idleSubs.removeAll(match.captured(1));
-                    if (qEnvironmentVariableIsSet("VB_MPD_DEBUG"))
+                    if (debugEnabled())
                         std::fprintf(stderr, "[mpd idle] pruned subsystem %s\n",
                                      qPrintable(match.captured(1)));
                     armIdleSocket();

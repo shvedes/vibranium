@@ -35,7 +35,7 @@ COMPONENT_REQUIRED := 1
 COMPONENT_PROBE := 1
 COMPONENT_EXECUTABLES := vb-mpd-player
 COMPONENT_LIBRARIES :=
-COMPONENT_SOURCE_PATHS := . ../../lib/ipc ../../lib/mediainfo ../../lib/image
+COMPONENT_SOURCE_PATHS := . ../../lib/ipc ../../lib/mediainfo ../../lib/image ../../lib/lyrics
 PKG_DEPS := Qt6Core Qt6Network vips
 PKG_DEPS_OPTIONAL := libmediainfo
 VB_FINGERPRINT_CPPFLAGS := $(filter -D%,$(CPPFLAGS))
@@ -50,9 +50,10 @@ include ../../build/component.mk
 include ../../lib/ipc/build.mk
 include ../../lib/mediainfo/build.mk
 include ../../lib/image/build.mk
+include ../../lib/lyrics/build.mk
 
 TARGET := $(BIN_DIR)/vb-mpd-player
-SOURCES := src/main.cpp src/mpdclient.cpp src/service.cpp src/lyrics.cpp
+SOURCES := src/main.cpp src/mpdclient.cpp src/service.cpp src/library.cpp
 OBJECTS := $(patsubst src/%.cpp,$(OBJ_DIR)/mpd/%.o,$(SOURCES))
 DEPS := $(OBJECTS:.o=.d)
 
@@ -61,23 +62,23 @@ DEPS := $(OBJECTS:.o=.d)
 
 all: $(TARGET)
 
-$(TARGET): $(OBJECTS) $(VB_NATIVE_IPC_LIBRARY) $(VB_MEDIAINFO_LIBRARY) $(VB_IMAGE_LIBRARY)
+$(TARGET): $(OBJECTS) $(VB_NATIVE_IPC_LIBRARY) $(VB_MEDIAINFO_LIBRARY) $(VB_IMAGE_LIBRARY) $(VB_LYRICS_LIBRARY)
 	@mkdir -p $(@D)
-	$(CXX) $(LDFLAGS) -o $@ $(OBJECTS) $(VB_NATIVE_IPC_LIBRARY) $(VB_MEDIAINFO_LIBRARY) $(VB_IMAGE_LIBRARY) $(LDLIBS)
+	$(CXX) $(LDFLAGS) -o $@ $(OBJECTS) $(VB_NATIVE_IPC_LIBRARY) $(VB_MEDIAINFO_LIBRARY) $(VB_IMAGE_LIBRARY) $(VB_LYRICS_LIBRARY) $(LDLIBS)
 
 $(OBJ_DIR)/mpd/%.o: src/%.cpp Makefile
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c -o $@ $<
 
 TEST_BIN := $(BUILD_DIR)/tests/mpd-unit
-UNIT_SOURCES := src/mpdclient.cpp src/service.cpp src/lyrics.cpp
+UNIT_SOURCES := src/mpdclient.cpp src/service.cpp src/library.cpp
 UNIT_OBJECTS := $(patsubst src/%.cpp,$(OBJ_DIR)/mpd/%.o,$(UNIT_SOURCES))
 
-$(TEST_BIN): $(UNIT_OBJECTS) $(OBJ_DIR)/mpd/unit_main.o $(VB_NATIVE_IPC_LIBRARY) $(VB_MEDIAINFO_LIBRARY) $(VB_IMAGE_LIBRARY) Makefile
+$(TEST_BIN): $(UNIT_OBJECTS) $(OBJ_DIR)/mpd/unit_main.o $(VB_NATIVE_IPC_LIBRARY) $(VB_MEDIAINFO_LIBRARY) $(VB_IMAGE_LIBRARY) $(VB_LYRICS_LIBRARY) Makefile
 	@mkdir -p $(@D)
-	$(CXX) $(LDFLAGS) -o $@ $(UNIT_OBJECTS) $(OBJ_DIR)/mpd/unit_main.o $(VB_NATIVE_IPC_LIBRARY) $(VB_MEDIAINFO_LIBRARY) $(VB_IMAGE_LIBRARY) $(LDLIBS)
+	$(CXX) $(LDFLAGS) -o $@ $(UNIT_OBJECTS) $(OBJ_DIR)/mpd/unit_main.o $(VB_NATIVE_IPC_LIBRARY) $(VB_MEDIAINFO_LIBRARY) $(VB_IMAGE_LIBRARY) $(VB_LYRICS_LIBRARY) $(LDLIBS)
 
-$(OBJ_DIR)/mpd/unit_main.o: tests/unit_main.cpp src/mpdclient.h src/service.h src/lyrics.h Makefile
+$(OBJ_DIR)/mpd/unit_main.o: tests/unit_main.cpp src/mpdclient.h src/service.h src/library.h Makefile
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Isrc -c -o $@ $<
 

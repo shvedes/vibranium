@@ -123,10 +123,10 @@ Item {
     backend.configure(root.settings,
       function(result) {
         root.connectionInfo = result
-        if (root.view !== "lyrics") root._enterView(root.view)
+        root._enterView(root.view)
       },
       function(error) { root._fail(error) })
-    if (root.view === "lyrics") root._resetLyrics()
+    if (root.lyricsVisible) root._resetLyrics()
     if (root.settings.artistBanners !== true) root.releaseArtistBanner()
   }
 
@@ -152,7 +152,7 @@ Item {
             // Startup gate: initial data acquisition begins only now that
             // the backend is configured (queueing loads before configure
             // used to flush them into an unconfigured backend to fail).
-            if (root.view !== "lyrics") root._enterView(root.view)
+            root._enterView(root.view)
           },
           function() { })
     }
@@ -162,6 +162,39 @@ Item {
     function onMpdMessage(channel, text) {
       root.notify(channel !== "" ? channel + ": " + text : text)
     }
+    function onLibraryChanged(status) {
+      root._onLibrary(status)
+    }
+  }
+
+  // --- library index ---------------------------------------------------------
+  // The backend keeps an in-memory index of the MPD database (rebuilt on
+  // connect and on `database` idle, see native ARCHITECTURE "Library
+  // index"). Search, entity lists, sorting and collections are served
+  // from it in ~1 ms; until it is ready the same commands fall back to
+  // MPD with identical reply shapes. A new revision refreshes whatever
+  // library-derived data is loaded, and retires cached collections.
+  property var libraryStatus: ({ ready: false, building: false, revision: 0 })
+  readonly property bool libraryIndexed: root.libraryStatus.ready === true
+  property double _libraryRevision: 0
+
+  function _onLibrary(status) {
+    if (status === null || status === undefined) return
+    root.libraryStatus = status
+    const revision = Number(status.revision ?? 0)
+    if (status.ready !== true || revision === root._libraryRevision) return
+    const first = root._libraryRevision === 0
+    root._libraryRevision = revision
+    root._collectionCache = ({})
+    root._collectionCacheOrder = []
+    root._libraryStale = true
+    root._listsLoadedFlags = ({})
+    // Re-read what is on screen from the fresh index. The first commit
+    // after launch also upgrades lists that were answered by the MPD
+    // fallback (e.g. album artists, server-side sort and totals).
+    if (first || root.view === "home" || root.view === "library") root._enterView(root.view)
+    if (root.view === "search" && String(root.searchQuery ?? "").trim() !== "") root.runSearch()
+    if (root.view === "collection" && root._collectionRequest !== null) root._reopenCollection()
   }
 
   function _fail(error) {
@@ -186,6 +219,41 @@ Item {
   readonly property real volume: Number(root.status ? root.status.volume : -1)
   readonly property string currentTitle: root.displayTitle(root.currentSong)
   readonly property string currentArtist: root.songArtist(root.currentSong)
+
+  // --- shared music adapter surface (qs.common.music) --------------------------
+  // Normalized current track for the shared components; toTrack is
+  // defined with the queue contract below.
+  readonly property var currentTrack: root.toTrack(root.currentSong)
+  readonly property bool backendReady: root.connected
+  readonly property bool canPlay: root.connected && root.currentSong !== null
+  readonly property bool idleEmpty: root.currentSong === null
+  readonly property bool seekable: root.connected && root.durationSec > 0
+  readonly property real bufferedEndSec: root.durationSec
+  readonly property bool playbackBusy: false
+  readonly property bool wantPlay: root.isPlaying
+  readonly property bool shuffle: root.status?.random === true
+  readonly property string repeat: String(root.status?.singleMode ?? "off") !== "off"
+    ? "one" : (root.status?.repeat === true ? "all" : "off")
+  readonly property real volume01: root.volume >= 0
+    ? Math.min(1, root.volume / 100) : 0
+  readonly property bool liked: false
+  readonly property bool disliked: false
+  readonly property bool likedKnown: false
+  readonly property bool dislikedKnown: false
+  readonly property bool accountWrites: false
+  readonly property string signInRequiredReason: ""
+  readonly property bool offline: false
+  readonly property string contextArtistId: ""
+  readonly property string playbackErrorText: ""
+  readonly property bool errorRetryable: false
+  readonly property bool canConfirmContent: false
+  // Capabilities: local playback has no like/download/plays surface,
+  // so the shared rows and bar hide those lanes entirely.
+  readonly property bool canLike: false
+  readonly property bool canDislike: false
+  readonly property bool canDownload: false
+  readonly property bool hasPlays: false
+  readonly property bool canEditPlaylist: false
 
   property real _elapsedBase: 0
   property real _positionStamp: 0
@@ -272,7 +340,13 @@ Item {
     }
     if (subsystems.indexOf("database") >= 0 || subsystems.indexOf("update") >= 0
         || subsystems.indexOf("stored_playlist") >= 0) {
-      root._libraryStale = true
+      // With an index, the backend rebuilds on `database` and its
+      // `library` event (see _onLibrary) is the freshness edge; reloading
+      // here would read the pre-rebuild index and then read again.
+      if (!root.libraryIndexed) {
+        root._libraryStale = true
+        root._listsLoadedFlags = ({})
+      }
       root.loadPlaylists()
     }
   }
@@ -350,6 +424,34 @@ Item {
     }
     root.setSetting("sortKey", root.sortKey)
     root.setSetting("sortAsc", root.sortAsc)
+    // Index-backed lists re-read in the new order (the backend sorts the
+    // whole result set, not just the loaded window); others re-project.
+    if (root.libraryIndexed) {
+      if (root.tracksLoaded) root.loadLibraryTracks(true)
+      if (root.searchDone && !root.searchEntityMode) root.runSearch()
+      if (root.libraryTrackSearchDone) root.runLibraryTrackSearch()
+    }
+  }
+
+  // Backend sort arguments for the current display order. "pos" (queue
+  // order) and unknown keys are display-only and stay client-side.
+  readonly property string _sortSig: root.sortKey === "" ? "" : root.sortKey + "|" + (root.sortAsc ? "asc" : "desc")
+  readonly property bool _serverSortable: ["title", "artist", "album", "duration"].indexOf(root.sortKey) >= 0
+  function _sortArgs(args) {
+    if (root._serverSortable) {
+      args.sort = root.sortKey
+      args.desc = !root.sortAsc
+    }
+    return args
+  }
+  // A list is already in display order when the backend sorted it with
+  // the current signature (or no sort is active).
+  function _displayOrder(list, sortedSig) {
+    if (root._sortSig === "" || sortedSig === root._sortSig) return list ?? []
+    return root._sorted(list)
+  }
+  function _sigFor(result) {
+    return result && result.sorted === true ? root._sortSig : ""
   }
 
   function _sortValue(song, key) {
@@ -378,10 +480,81 @@ Item {
     return decorated.map(function(d) { return d.song })
   }
 
-  readonly property var displaySearchResults: root._sorted(root.searchResults)
-  readonly property var displayLibraryTracks: root._sorted(root.libraryTracks)
+  readonly property var displaySearchResults: root._displayOrder(root.searchResults, root._searchSortedSig)
+  readonly property var displayLibraryTracks: root._displayOrder(root.libraryTracks, root._tracksSortedSig)
   readonly property var displayCollectionSongs: root._sorted(root.collectionSongs)
-  readonly property var displayTrackSearchResults: root._sorted(root.libraryTrackResults)
+  readonly property var displayTrackSearchResults: root._displayOrder(root.libraryTrackResults, root._libTrackSortedSig)
+
+  // Incremental ListModel mirrors of the display lists: the source
+  // arrays are replaced wholesale per page (concat), which would
+  // reset every delegate and lose scroll if bound directly. The
+  // mirror diffs by song identity (common prefix/suffix) so appends
+  // land as single-row inserts and existing delegates keep their
+  // identity, scroll offset and artwork demand.
+  function _songKey(song) {
+    if (song === null || song === undefined || typeof song !== "object")
+      return ""
+    return String(song.file ?? "") + "|" + String(song.id ?? "")
+  }
+
+  function _mirrorInto(model, prev, next) {
+    const keyOf = root._songKey
+    let lo = 0
+    while (lo < prev.length && lo < next.length
+        && keyOf(prev[lo]) === keyOf(next[lo])) lo++
+    let hiPrev = prev.length - 1
+    let hiNext = next.length - 1
+    while (hiPrev >= lo && hiNext >= lo
+        && keyOf(prev[hiPrev]) === keyOf(next[hiNext])) {
+      hiPrev--
+      hiNext--
+    }
+    for (let i = hiPrev; i >= lo; i--) {
+      model.remove(i, 1)
+      prev.splice(i, 1)
+    }
+    for (let i = lo; i <= hiNext; i++) {
+      model.insert(i, { modelData: next[i] })
+      prev.splice(i, 0, next[i])
+    }
+    for (let i = 0; i < next.length; i++) {
+      if (prev[i] !== next[i]) {
+        model.set(i, { modelData: next[i] })
+        prev[i] = next[i]
+      }
+    }
+    return prev
+  }
+
+  readonly property ListModel searchModel: searchListModel
+  ListModel { id: searchListModel }
+  property var _searchMirror: []
+  onDisplaySearchResultsChanged: root._searchMirror = root._mirrorInto(
+    searchListModel, root._searchMirror, root.displaySearchResults ?? [])
+
+  readonly property ListModel libraryTracksModel: libraryTracksListModel
+  ListModel { id: libraryTracksListModel }
+  property var _libraryTracksMirror: []
+  onDisplayLibraryTracksChanged: root._libraryTracksMirror = root._mirrorInto(
+    libraryTracksListModel, root._libraryTracksMirror,
+    root.displayLibraryTracks ?? [])
+
+  readonly property ListModel libraryTrackSearchModel: libraryTrackSearchListModel
+  ListModel { id: libraryTrackSearchListModel }
+  property var _libraryTrackMirror: []
+  onDisplayTrackSearchResultsChanged: root._libraryTrackMirror = root._mirrorInto(
+    libraryTrackSearchListModel, root._libraryTrackMirror,
+    root.displayTrackSearchResults ?? [])
+
+  readonly property ListModel collectionModel: collectionListModel
+  ListModel { id: collectionListModel }
+  property var _collectionMirror: []
+  onDisplayCollectionSongsChanged: root._collectionMirror = root._mirrorInto(
+    collectionListModel, root._collectionMirror,
+    root.displayCollectionSongs ?? [])
+  property string _searchSortedSig: ""
+  property string _tracksSortedSig: ""
+  property string _libTrackSortedSig: ""
 
   // Recently added, for Home: the database `Added` stamp the server sends
   // with every song record, newest first.
@@ -541,6 +714,78 @@ Item {
   function setRepeat(on) { root._request("setRepeat", { on: on === true }) }
   function setRandom(on) { root._request("setRandom", { on: on === true }) }
   function setSingleMode(mode) { root._request("setSingle", { mode: mode }) }
+
+  // Shared-bar intents over the same setters: shuffle toggles the
+  // random flag; repeat cycles off -> all -> one -> off.
+  function toggleShuffle() {
+    if (root.connected) root.setRandom(root.status?.random !== true)
+  }
+
+  function cycleRepeat() {
+    const single = String(root.status?.singleMode ?? "off") !== "off"
+    const repeating = root.status?.repeat === true
+    if (single) {
+      root.setSingleMode("off")
+      if (repeating) root.setRepeat(false)
+    } else if (repeating) {
+      root.setSingleMode("on")
+    } else {
+      root.setRepeat(true)
+    }
+  }
+
+  function setVolume01(value01) {
+    const level = Math.max(0, Math.min(1, Number(value01) || 0))
+    root.setVolume(Math.round(level * 100))
+  }
+
+  // Details-list column contract for the shared TrackRow /
+  // DetailsHeader (same derivation rule as YT Music: a column exists
+  // iff some track carries the fact; secondary columns hide at
+  // <=900px). Raw local songs carry duration/date instead of the
+  // normalized durationSec/year, so both shapes read here.
+  readonly property int detailsNumW: 28
+  readonly property int detailsThumbW: 40
+  readonly property int detailsAlbumW: 170
+  readonly property int detailsDurationW: 64
+  readonly property int detailsButtonsW: 68
+  readonly property int detailsStreamsW: 84
+  readonly property int detailsYearW: 52
+
+  function trackColumns(tracks, rowWidth) {
+    const cols = { album: false, year: false, streams: false, duration: false }
+    const list = tracks !== null && tracks !== undefined
+      && typeof tracks.length === "number" ? tracks : []
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i] ?? {}
+      const song = t.song ?? t
+      if (String(t.album ?? song.album ?? "") !== "") cols.album = true
+      const year = Number(t.year ?? 0) > 0 ? Number(t.year)
+        : Number(String(song.date ?? "").slice(0, 4)) || 0
+      if (year > 0) cols.year = true
+      const dur = Number(t.durationSec ?? song.duration ?? song.time ?? 0) || 0
+      if (dur > 0) cols.duration = true
+      if (cols.album && cols.year && cols.duration) break
+    }
+    if (Number(rowWidth) <= 900) {
+      cols.album = false
+      cols.year = false
+      cols.streams = false
+    }
+    return cols
+  }
+
+  function detailsTitleWidth(rowWidth, columns, extraW) {
+    const w = Number(rowWidth) || 0
+    const cols = columns ?? {}
+    let used = 16 + root.detailsNumW + root.detailsThumbW
+      + root.detailsButtonsW + 12 * 4 + Math.max(0, Number(extraW) || 0)
+    if (cols.album === true) used += 12 + root.detailsAlbumW
+    if (cols.year === true) used += 12 + root.detailsYearW
+    if (cols.streams === true) used += 12 + root.detailsStreamsW
+    if (cols.duration === true) used += 12 + root.detailsDurationW
+    return Math.max(80, w - used)
+  }
   function setConsumeMode(mode) { root._request("setConsume", { mode: mode }) }
   function setCrossfade(seconds) {
     root._request("setCrossfade", { seconds: Math.round(Number(seconds) || 0) })
@@ -651,57 +896,13 @@ Item {
   // --- queue ----------------------------------------------------------------------
   property var queueSongs: []
 
-  // Incremental ListModel mirror of queueSongs for the panel queue list.
-  // queueSongs itself is replaced wholesale on every sync, which would
-  // reset every delegate; the mirror diffs by song id (common prefix and
-  // suffix) so appends, removals and consumes land as single-row model
-  // operations the view can animate.
-  readonly property ListModel queueModel: queueListModel
-
-  ListModel { id: queueListModel }
-
-  property var _queueMirror: []
-
-  onQueueSongsChanged: root._syncQueueModel()
-
-  function _syncQueueModel() {
-    const next = root.queueSongs ?? []
-    const prev = root._queueMirror
-    const keyOf = function(s) {
-      return s && s.id !== undefined ? "id:" + s.id : "f:" + (s ? String(s.file ?? "") : "")
-    }
-    let lo = 0
-    while (lo < prev.length && lo < next.length && keyOf(prev[lo]) === keyOf(next[lo])) lo++
-    let hiPrev = prev.length - 1
-    let hiNext = next.length - 1
-    while (hiPrev >= lo && hiNext >= lo && keyOf(prev[hiPrev]) === keyOf(next[hiNext])) {
-      hiPrev--
-      hiNext--
-    }
-    for (let i = hiPrev; i >= lo; i--) {
-      queueListModel.remove(i, 1)
-      prev.splice(i, 1)
-    }
-    for (let i = lo; i <= hiNext; i++) {
-      queueListModel.insert(i, { modelData: next[i] })
-      prev.splice(i, 0, next[i])
-    }
-    for (let i = 0; i < next.length; i++) {
-      if (prev[i] !== next[i]) {
-        queueListModel.set(i, { modelData: next[i] })
-        prev[i] = next[i]
-      }
-    }
-    root._queueMirror = prev
-  }
-
   property bool queueLoaded: false
   property bool queueLoading: false
   property bool _queueStale: true
   property int _queueGeneration: 0
 
-  // The window sets this while the now-playing panel (which carries the
-  // queue list) is shown; idle playlist changes then keep it live.
+  // The window sets this while the panel carrying the queue list is
+  // shown; idle playlist changes then keep it live.
   property bool queueVisible: false
 
   // The window sets this while the panel toggle is on but the window is
@@ -716,11 +917,81 @@ Item {
   // fact is the window's, the loading consequence is the controller's.
   function noteQueueVisible(visible) {
     root.queueVisible = visible === true
+    root.queuePanelOpen = root.queueVisible
     if (root.queueVisible) root.ensureQueue()
   }
 
   function setPanelForcedHidden(forced) {
     root.panelForcedHidden = forced === true
+  }
+
+  // --- shared queue-panel contract (same surface as YtMusicController) --------
+  // queueEntries: [{entryId, track, queueIndex}] where entryId is the MPD
+  // song id (string), queueIndex the queue position and track the
+  // normalized row (see toTrack). Derived from queueSongs, the one
+  // authoritative resident window.
+  readonly property var queueEntries: (root.queueSongs ?? []).map(function(song, i) {
+    return {
+      entryId: String(song.id ?? ""),
+      queueIndex: Number(song.pos ?? i),
+      track: root.toTrack(song)
+    }
+  })
+  readonly property int queueLength: root._queueLength >= 0 ? root._queueLength
+    : Number(root.status?.playlistlength ?? root.queueSongs.length)
+  readonly property bool queueHasMore: root.queueSongs.length < root.queueLength
+    && root.queueSongs.length < 10000
+  readonly property string currentEntryId: root.currentSong && root.currentSong.id !== undefined
+    ? String(root.currentSong.id) : ""
+  property bool queuePanelOpen: false
+  readonly property bool queuePanelPref: root.settings.showRightPanel === true
+  readonly property int queuePanelWidthSetting: {
+    const w = Number(root.settings.rightPanelWidth) || 360
+    return Math.max(320, Math.min(560, w))
+  }
+
+  function toggleQueuePanel() { root.setSetting("showRightPanel", !root.queuePanelPref) }
+  function closeQueuePanel() { if (root.queuePanelPref) root.setSetting("showRightPanel", false) }
+
+  // Normalized track row shared with the YT Music surfaces: the fields a
+  // shared TrackRow reads, plus `song` (the raw MPD record) for
+  // MPD-specific actions. `id` is the file URI (stable library identity).
+  function toTrack(song) {
+    if (song === null || song === undefined) return null
+    const artists = root.songArtists(song)
+    return {
+      id: root.songTag(song, "file", ""),
+      title: root.displayTitle(song),
+      artist: artists.join(", "),
+      artists: artists.map(function(name) { return { name: name } }),
+      album: root.songAlbum(song),
+      albumArtist: root.songTag(song, "albumArtist", ""),
+      durationSec: root._songDuration(song),
+      trackNumber: Number(String(song.track ?? "").split("/")[0]) || 0,
+      year: Number(String(song.date ?? "").slice(0, 4)) || 0,
+      songId: song.id !== undefined ? Number(song.id) : -1,
+      pos: song.pos !== undefined ? Number(song.pos) : -1,
+      local: true,
+      song: song
+    }
+  }
+
+  function playQueueEntry(entryId) {
+    const id = Number(entryId)
+    if (String(entryId ?? "") === "" || !(id >= 0)) return
+    root._request("playId", { songId: id })
+  }
+
+  function removeQueueEntry(entryId) {
+    const song = (root.queueSongs ?? []).find(function(s) { return String(s.id ?? "") === String(entryId ?? "") })
+    if (song) root.removeQueueSong(song)
+  }
+
+  // toIndex: global queue position; localToIndex: slot in the resident
+  // window (identical unless the window does not start at 0).
+  function moveQueueEntry(entryId, toIndex, localToIndex) {
+    const song = (root.queueSongs ?? []).find(function(s) { return String(s.id ?? "") === String(entryId ?? "") })
+    if (song) root.moveQueueSongTo(song, Number(toIndex))
   }
 
   property int _queueVersion: -1
@@ -748,20 +1019,11 @@ Item {
     // Same length, version advanced, bounded window: incremental sync.
     if (root.queueLoaded && length >= 0 && length === root._queueLength
         && version > root._queueVersion && root.queueSongs.length <= 5000) {
-      root._fetchQueueChanges(version, Math.min(root.queueSongs.length, 5000), generation)
+      root._fetchQueueChanges(root._queueVersion, Math.min(root.queueSongs.length, 5000), generation)
       return
     }
-    // Window refetch bracket: remember the version/length the fetch is
-    // FOR. Pages are verified against it on completion (see
-    // _verifyQueueFetch); a later status is never used to label older
-    // records as current.
-    root._queueFetchVersion = version
-    root._queueFetchLength = length
-    root._fetchQueuePage(0, target, generation)
+    root._fetchQueueWindow(0, target, generation, -1)
   }
-
-  property int _queueFetchVersion: -1
-  property int _queueFetchLength: -1
 
   function _fetchQueueChanges(baseVersion, windowSize, generation) {
     backend.requestOwned("playlistChanges",
@@ -797,9 +1059,7 @@ Item {
       function(error) {
         if (generation !== root._queueGeneration) return
         // Unsupported/failing incremental sync: bounded window refetch.
-        root._queueFetchVersion = root._statusQueueVersion()
-        root._queueFetchLength = root._statusQueueLength()
-        root._fetchQueuePage(0, Math.max(300, root.queueSongs.length), generation)
+        root._fetchQueueWindow(0, Math.max(300, root.queueSongs.length), generation, -1)
       }, "queue")
   }
 
@@ -807,6 +1067,7 @@ Item {
     if (root._queueSyncRetry < 2 && root.queueVisible) {
       root._queueSyncRetry++
       root._queueStale = true
+      root._invalidateQueueVersion()
       Qt.callLater(root.loadQueue)
     } else {
       root._queueVersion = -1
@@ -814,46 +1075,6 @@ Item {
       root._queueStale = true
       root.queueLoading = false
     }
-  }
-
-  // Verify a completed window refetch against its captured bracket via
-  // playlistChanges(baseVersion): same length => consistent (splice any
-  // late changes, commit the batch version); different length => the
-  // queue moved during paging: bounded retry or explicit stale.
-  function _verifyQueueFetch(generation) {
-    const baseVersion = root._queueFetchVersion
-    const baseLength = root._queueFetchLength
-    const windowSize = Math.min(5000, Math.max(300, root.queueSongs.length))
-    backend.requestOwned("playlistChanges",
-      { version: Math.max(0, baseVersion), offset: 0, limit: windowSize, replaceKey: "queue" },
-      function(result) {
-        if (generation !== root._queueGeneration) return
-        const batchLength = Number(result.length ?? -1)
-        root.queueLoading = false
-        if (batchLength === baseLength) {
-          const changed = result.songs ?? []
-          if (changed.length > 0) {
-            const next = root.queueSongs.slice()
-            for (let i = 0; i < changed.length; i++) {
-              const song = changed[i]
-              const pos = Number(song.pos ?? -1)
-              if (pos >= 0 && pos < next.length) next[pos] = song
-            }
-            root.queueSongs = next
-          }
-          root.queueLoaded = true
-          root._queueVersion = Number(result.version ?? baseVersion)
-          root._queueLength = batchLength
-          root._queueSyncRetry = 0
-        } else {
-          root._queueRetryOrStale(generation)
-        }
-      },
-      function(error) {
-        if (generation !== root._queueGeneration) return
-        root.queueLoading = false
-        root._queueRetryOrStale(generation)
-      }, "queue")
   }
 
   property bool _queueCapped: false
@@ -866,10 +1087,10 @@ Item {
       }
       return
     }
-    if (root.queueLoading) return
+    if (root.queueLoading || !root.queueHasMore) return
     root.queueLoading = true
-    root._fetchQueuePage(root.queueSongs.length, root.queueSongs.length + 500,
-      root._queueGeneration)
+    root._fetchQueueWindow(root.queueSongs.length, root.queueSongs.length + 500,
+      root._queueGeneration, root._queueVersion)
   }
 
   // Force the next loadQueue past the version gate (own mutations whose
@@ -879,31 +1100,57 @@ Item {
     root._queueLength = -1
   }
 
-  function _fetchQueuePage(offset, target, generation) {
-    const limit = Math.min(500, Math.max(1, target - offset))
-    backend.requestOwned("playlist", { offset: offset, limit: limit, replaceKey: "queue" },
+  // `queueWindow` reads status + playlistinfo in one server-side command
+  // list (MPD never interleaves another client inside it), so its
+  // version/length label exactly the rows returned: no verify read.
+  // Pages after the first must carry the same version (`expectVersion`),
+  // else the queue moved mid-paging and the window is refetched.
+  function _fetchQueueWindow(offset, target, generation, expectVersion) {
+    const limit = Math.min(5000, Math.max(1, target - offset))
+    backend.requestOwned("queueWindow", { offset: offset, limit: limit, replaceKey: "queue" },
       function(result) {
         if (generation !== root._queueGeneration) return
+        const version = Number(result.version ?? -1)
+        if (offset > 0 && expectVersion >= 0 && version !== expectVersion) {
+          root.queueLoading = false
+          root._queueRetryOrStale(generation)
+          return
+        }
         const songs = result.songs ?? []
         root.queueSongs = offset === 0 ? songs : root.queueSongs.concat(songs)
-        if (songs.length >= limit && root.queueSongs.length < target) {
-          root._fetchQueuePage(root.queueSongs.length, target, generation)
+        root._queueVersion = version
+        root._queueLength = Number(result.length ?? root.queueSongs.length)
+        if (songs.length >= limit && root.queueSongs.length < target
+            && root.queueSongs.length < root._queueLength) {
+          root._fetchQueueWindow(root.queueSongs.length, target, generation, version)
           return
         }
         root.queueLoaded = true
-        if (offset === 0) {
-          // Window refetch: verify against the captured bracket before
-          // claiming any version for this data.
-          root._verifyQueueFetch(generation)
-        } else {
-          root.queueLoading = false
-        }
+        root.queueLoading = false
+        root._queueSyncRetry = 0
       },
       function(error) {
         if (generation !== root._queueGeneration) return
         root.queueLoading = false
         root._fail(error)
       }, "queue")
+  }
+
+  // Optimistic local edits: applied in the same frame as the gesture, then
+  // reconciled by the playlist wakeup (version gate forced open). A
+  // failed mutation reloads the window from the server.
+  function _optimisticQueue(next) {
+    root.queueSongs = next.map(function(song, i) {
+      return Number(song.pos ?? -1) === i ? song : Object.assign({}, song, { pos: i })
+    })
+    root._invalidateQueueVersion()
+  }
+
+  function _queueMutationFailed(error) {
+    root._invalidateQueueVersion()
+    root._queueStale = true
+    if (root.queueVisible) root.loadQueue()
+    root._fail(error)
   }
 
   function playQueueSong(song) {
@@ -914,69 +1161,53 @@ Item {
 
   function removeQueueSong(song) {
     if (song === null || song === undefined || song.id === undefined) return
-    backend.request("deleteId", { songId: Number(song.id) },
-      function() { root._invalidateQueueVersion(); root.loadQueue() },
-      function(error) { root._fail(error) })
+    const id = Number(song.id)
+    root._optimisticQueue((root.queueSongs ?? []).filter(function(s) { return Number(s.id) !== id }))
+    backend.request("deleteId", { songId: id },
+      function() { },
+      function(error) { root._queueMutationFailed(error) })
   }
 
   function moveQueueSongTo(song, to) {
-    if (song === null || song === undefined || song.pos === undefined) return
+    if (song === null || song === undefined || song.id === undefined) return
     const from = Number(song.pos)
     const dest = Math.max(0, Math.round(Number(to) || 0))
     const length = Number(root.status.playlistlength ?? 0)
     if (dest === from || (length > 0 && dest >= length)) return
-    backend.request("movePos", { from: from, to: dest },
-      function() { root._invalidateQueueVersion(); root.loadQueue() },
-      function(error) { root._fail(error) })
+    const next = (root.queueSongs ?? []).slice()
+    const at = next.findIndex(function(s) { return Number(s.id) === Number(song.id) })
+    if (at >= 0 && dest < next.length) {
+      const moved = next.splice(at, 1)[0]
+      next.splice(dest, 0, moved)
+      root._optimisticQueue(next)
+    }
+    backend.request("queueMove", { songId: Number(song.id), to: dest },
+      function() { },
+      function(error) { root._queueMutationFailed(error) })
   }
 
   function moveQueueSong(song, direction) {
     if (song === null || song === undefined || song.pos === undefined) return
-    const from = Number(song.pos)
-    const to = from + (Number(direction) < 0 ? -1 : 1)
+    const to = Number(song.pos) + (Number(direction) < 0 ? -1 : 1)
     const length = Number(root.status.playlistlength ?? 0)
     if (to < 0 || (length > 0 && to >= length)) return
-    backend.request("movePos", { from: from, to: to },
-      function() { root._invalidateQueueVersion(); root.loadQueue() },
-      function(error) { root._fail(error) })
+    root.moveQueueSongTo(song, to)
   }
 
   // Clears everything except the currently playing song (which keeps
   // playing uninterrupted); falls back to a full clear when stopped.
+  // Clears everything except the currently playing song (which keeps
+  // playing uninterrupted); a full clear when stopped. One backend
+  // command (two range deletes server-side), never one request per entry.
   function clearQueue() {
     const current = root.currentSong
-    const songs = (root.queueSongs ?? []).filter(function(s) { return s && s.id !== undefined })
-    const curId = current ? current.id : undefined
-    const curFile = current ? String(current.file ?? "") : ""
-    const victims = current
-      ? songs.filter(function(s) {
-          return curId !== undefined && s.id !== undefined
-            ? Number(s.id) !== Number(curId)
-            : String(s.file ?? "") !== curFile
-        })
-      : []
-    function doneAll(failed) {
-      root._invalidateQueueVersion()
-      root.loadQueue()
-      if (!failed) root.notify("Queue cleared")
-    }
-    if (!current || victims.length === 0) {
-      backend.request("clearQueue", {},
-        function() { doneAll(false) },
-        function(error) { root._fail(error) })
-      return
-    }
-    let remaining = victims.length
-    let failed = false
-    const step = function() {
-      remaining--
-      if (remaining === 0) doneAll(failed)
-    }
-    for (let i = 0; i < victims.length; i++) {
-      backend.request("deleteId", { songId: Number(victims[i].id) },
-        step,
-        function(error) { failed = true; step() })
-    }
+    const keep = current && root.playState !== "stop" && root.playState !== ""
+    root._optimisticQueue(keep
+      ? (root.queueSongs ?? []).filter(function(s) { return Number(s.id) === Number(current.id) })
+      : [])
+    backend.request("queueClear", { keepCurrent: keep === true },
+      function() { root.notify("Queue cleared") },
+      function(error) { root._queueMutationFailed(error) })
   }
 
   function shuffleQueue() {
@@ -1084,59 +1315,6 @@ Item {
   property bool searchDone: false
   property int _searchGeneration: 0
 
-  // The MPD filter grammar has no OR operator, so an "anywhere" search is
-  // two scoped searches (metadata `any` + `file`) merged client-side and
-  // deduped by file+id+duration. onDone receives the merged list, or
-  // null when both halves failed.
-  function _anySearch(query, offset, limit, onDone, owner) {
-    let pending = 2
-    let firstError = null
-    const parts = { any: null, file: null }
-    function settle(part, songs, error) {
-      parts[part] = songs
-      if (error && firstError === null) firstError = error
-      if (--pending > 0) return
-      if (parts.any === null && parts.file === null) {
-        onDone(null, firstError)
-        return
-      }
-      const seen = ({})
-      const merged = []
-      const both = (parts.any ?? []).concat(parts.file ?? [])
-      for (let i = 0; i < both.length; i++) {
-        const song = both[i]
-        const key = String(song.file ?? "") + "|" + String(song.id ?? "")
-          + "|" + String(song.duration ?? "")
-        if (seen[key] === true) continue
-        seen[key] = true
-        merged.push(song)
-      }
-      onDone(merged, firstError)
-    }
-    const keyBase = owner ?? "search"
-    backend.requestOwned("search", { tag: "any", query: query, offset: offset, limit: limit, replaceKey: keyBase + ":any" },
-      function(result) { settle("any", result.songs ?? [], null) },
-      function(error) { settle("any", null, error) }, keyBase)
-    backend.requestOwned("search", { tag: "file", query: query, offset: offset, limit: limit, replaceKey: keyBase + ":file" },
-      function(result) { settle("file", result.songs ?? [], null) },
-      function(error) { settle("file", null, error) }, keyBase)
-  }
-
-  function _dedupeAppend(existing, incoming) {
-    const seen = ({})
-    for (let i = 0; i < existing.length; i++) {
-      const song = existing[i]
-      seen[String(song.file ?? "") + "|" + String(song.id ?? "")
-        + "|" + String(song.duration ?? "")] = true
-    }
-    const extra = (incoming ?? []).filter(function(song) {
-      const key = String(song.file ?? "") + "|" + String(song.id ?? "")
-        + "|" + String(song.duration ?? "")
-      return seen[key] !== true
-    })
-    return existing.concat(extra)
-  }
-
   // Search-field edits and scope chips enter through here; the window
   // debounces edits before calling runSearch().
   function editSearchQuery(text) {
@@ -1154,9 +1332,8 @@ Item {
     const generation = root._searchGeneration
     if (root.searchEntityMode) {
       // Artist/Album/Genre scopes list entities (filtered locally over the
-      // server's full name list), not tracks matching the tag. Handled
-      // before the empty-query return so the full list shows (no
-      // placeholder) even with no query typed.
+      // full name list), not tracks matching the tag. Handled before the
+      // empty-query return so the full list shows with no query typed.
       root.searchLoading = true
       root.searchResults = []
       const prop = root.searchTag === "artist" ? "artists"
@@ -1174,31 +1351,28 @@ Item {
     }
     if (query === "") {
       root.searchResults = []
+      root.searchTotal = -1
       root.searchDone = false
       root.searchLoading = false
       return
     }
     root.searchLoading = true
     root._searchCapped = false
-    root._searchAnyOffset = 0
-    root._searchFileOffset = 0
-    root._searchAnyExhausted = false
-    root._searchFileExhausted = false
     backend.releaseOwner("search")
-    if (root.searchTag === "any") {
-      root._anySearch(query, 0, 200, function(merged, error) {
-        if (generation !== root._searchGeneration) return
-        root.searchLoading = false
-        root.searchDone = true
-        root.searchResults = merged ?? []
-        if (merged === null && error) root._fail(error)
-      }, "search")
-      return
-    }
-    backend.requestOwned("search", { tag: root.searchTag, query: query, offset: 0, limit: 200, replaceKey: "search:scoped" },
+    root._searchPage(query, 0, generation)
+  }
+
+  function _searchPage(query, offset, generation) {
+    const limit = 200
+    backend.requestOwned("librarySearch", root._sortArgs({
+      query: query, tag: root.searchTag, offset: offset, limit: limit, replaceKey: "search" }),
       function(result) {
         if (generation !== root._searchGeneration) return
-        root.searchResults = result.songs ?? []
+        const songs = result.songs ?? []
+        root._searchSortedSig = root._sigFor(result)
+        root.searchResults = offset === 0 ? songs : root.searchResults.concat(songs)
+        root.searchTotal = Number(result.total ?? -1)
+        root._searchLastPageFull = songs.length >= limit
         root.searchDone = true
         root.searchLoading = false
       },
@@ -1208,54 +1382,6 @@ Item {
         root.searchDone = true
         root._fail(error)
       }, "search")
-  }
-
-  // Paged dual search with independent per-half cursors. Halves that
-  // returned fewer than `limit` songs are exhausted and not queried again.
-  function _anySearchPaged(query, limit, onDone) {
-    let pending = 0
-    let firstError = null
-    const parts = { any: null, file: null }
-    function settle(part, songs, error) {
-      parts[part] = songs
-      if (error && firstError === null) firstError = error
-      if (--pending > 0) return
-      if (parts.any === null && parts.file === null) { onDone(null, firstError); return }
-      const seen = ({})
-      const merged = []
-      const both = (parts.any ?? []).concat(parts.file ?? [])
-      for (let i = 0; i < both.length; i++) {
-        const song = both[i]
-        const key = String(song.file ?? "") + "|" + String(song.id ?? "") + "|" + String(song.duration ?? "")
-        if (seen[key] === true) continue
-        seen[key] = true
-        merged.push(song)
-      }
-      onDone(merged, firstError)
-    }
-    if (!root._searchAnyExhausted) {
-      pending++
-      backend.requestOwned("search", { tag: "any", query: query, offset: root._searchAnyOffset, limit: limit, replaceKey: "search:any" },
-        function(result) {
-          const songs = result.songs ?? []
-          root._searchAnyOffset += songs.length
-          if (songs.length < limit) root._searchAnyExhausted = true
-          settle("any", songs, null)
-        },
-        function(error) { settle("any", null, error) }, "search")
-    }
-    if (!root._searchFileExhausted) {
-      pending++
-      backend.requestOwned("search", { tag: "file", query: query, offset: root._searchFileOffset, limit: limit, replaceKey: "search:file" },
-        function(result) {
-          const songs = result.songs ?? []
-          root._searchFileOffset += songs.length
-          if (songs.length < limit) root._searchFileExhausted = true
-          settle("file", songs, null)
-        },
-        function(error) { settle("file", null, error) }, "search")
-    }
-    if (pending === 0) onDone([], null)
   }
 
   function runSearchExpression(expression) {
@@ -1279,12 +1405,14 @@ Item {
       }, "search")
   }
 
-  // Per-half pagination cursors for the dual any/file search. The merged
-  // deduped count is NOT a valid offset for either half.
-  property int _searchAnyOffset: 0
-  property int _searchFileOffset: 0
-  property bool _searchAnyExhausted: false
-  property bool _searchFileExhausted: false
+  // One `librarySearch` per page: the backend matches every token across
+  // all tags and the path (the old metadata+file double scan), so the
+  // offset is a true offset into one result list and `total` is known
+  // when the index answered (-1 = unknown, MPD fallback).
+  property int searchTotal: -1
+  readonly property bool searchHasMore: root.searchTotal < 0
+    ? root._searchLastPageFull : root.searchResults.length < root.searchTotal
+  property bool _searchLastPageFull: false
 
   property bool _searchCapped: false
 
@@ -1297,35 +1425,10 @@ Item {
       }
       return
     }
-    if (root.searchLoading || !root.searchDone || root.searchResults.length === 0) return
-    const generation = root._searchGeneration
-    const offset = root.searchResults.length
+    if (root.searchLoading || !root.searchDone || !root.searchHasMore) return
     root.searchLoading = true
-    if (root.searchTag === "any") {
-      root._anySearchPaged(String(root.searchQuery ?? "").trim(), 200,
-        function(merged, error) {
-          if (generation !== root._searchGeneration) return
-          root.searchLoading = false
-          if (merged === null) {
-            if (error) root._fail(error)
-            return
-          }
-          root.searchResults = root._dedupeAppend(root.searchResults, merged)
-        })
-      return
-    }
-    backend.requestOwned("search", { tag: root.searchTag, query: String(root.searchQuery ?? "").trim(),
-      offset: offset, limit: 200, replaceKey: "search:scoped" },
-      function(result) {
-        if (generation !== root._searchGeneration) return
-        root.searchLoading = false
-        root.searchResults = root.searchResults.concat(result.songs ?? [])
-      },
-      function(error) {
-        if (generation !== root._searchGeneration) return
-        root.searchLoading = false
-        root._fail(error)
-      })
+    root._searchPage(String(root.searchQuery ?? "").trim(), root.searchResults.length,
+      root._searchGeneration)
   }
 
   function searchArtist(artist) {
@@ -1365,17 +1468,17 @@ Item {
   // of refetching it (the snapshot handler marks _libraryStale on
   // database changes, which is what forces a refetch).
   function loadLibraryMode() {
+    const fresh = function(prop) {
+      return !root._libraryStale && root._listsLoadedFlags[prop] === true
+    }
     if (root.libraryMode === "tracks") {
-      if (root._libraryStale || !root.tracksLoaded) root.loadLibraryTracks(true)
+      if (!root.tracksLoaded || root._tracksRevision !== root._libraryRevision) root.loadLibraryTracks(true)
     } else if (root.libraryMode === "albums") {
-      if (root._libraryStale || root._listsLoadedFlags.albums !== true)
-        root.loadListInto("album", "albums")
+      if (!fresh("albums")) root.loadListInto("album", "albums")
     } else if (root.libraryMode === "artists") {
-      if (root._libraryStale || root._listsLoadedFlags.artists !== true)
-        root.loadListInto("artist", "artists")
+      if (!fresh("artists")) root.loadListInto("artist", "artists")
     } else if (root.libraryMode === "genres") {
-      if (root._libraryStale || root._listsLoadedFlags.genres !== true)
-        root.loadListInto("genre", "genres")
+      if (!fresh("genres")) root.loadListInto("genre", "genres")
     }
   }
 
@@ -1388,11 +1491,17 @@ Item {
   property var _albumArtistPending: ({})
 
   function cachedAlbumArtist(album) {
+    const info = root._albumInfoByName[album]
+    if (info !== undefined) return String(info.artist ?? "")
     return String(root._albumArtists[album] ?? "")
   }
 
+  // Album tiles used to issue one `find` each to learn their artist; the
+  // album list now carries it, so this only fires for names the loaded
+  // list does not know (e.g. an album card fed from a song record).
   function ensureAlbumArtist(album) {
     if (album === "" || album === null || album === undefined) return
+    if (root._albumInfoByName[album] !== undefined) return
     if (root._albumArtists[album] !== undefined || root._albumArtistPending[album] === true) return
     root._albumArtistPending[album] = true
     backend.request("find", { tag: "album", query: album, offset: 0, limit: 1 },
@@ -1410,12 +1519,79 @@ Item {
       })
   }
 
+  // Entity lists. `albums`/`artists`/`genres` stay plain name arrays
+  // (existing string delegates); the *Entries arrays carry the rich rows
+  // the backend now returns:
+  //   albumEntries:  {key, album, artist, year, tracks, duration, addedMs, uri}
+  //   artistEntries: {name, tracks, albums}   genreEntries: {name, tracks, albums}
+  // (MPD fallback rows carry only album+artist / name.)
+  property var albumEntries: []
+  property var artistEntries: []
+  property var genreEntries: []
+  // album name -> first album entry (artist, uri, year) for name-keyed
+  // consumers (album tiles, artwork); replaced wholesale per load.
+  property var _albumInfoByName: ({})
+
+  // Newest albums first (Home "recently added"); index-only (needs addedMs).
+  readonly property var recentAlbums: {
+    const list = root.albumEntries ?? []
+    if (list.length === 0 || list[0].addedMs === undefined) return []
+    return list.slice().sort(function(a, b) {
+      return Number(b.addedMs ?? 0) - Number(a.addedMs ?? 0)
+    }).slice(0, 24)
+  }
+
+  // Bounded Home rows, owned here so the window binds models
+  // directly instead of slicing on every albums/artists change.
+  // Recent-album rows prefer the truly-recent list and fall back to
+  // the album entries while the index has no added stamps (MPD
+  // fallback before indexing completes).
+  readonly property var homeQuickAlbums: {
+    const recent = root.recentAlbums
+    return recent.length > 0 ? recent.slice(0, 8)
+      : (root.albumEntries ?? []).slice(0, 8)
+  }
+  readonly property var homeAlbumEntries: {
+    const recent = root.recentAlbums
+    return recent.length > 0 ? recent.slice(0, 12)
+      : (root.albumEntries ?? []).slice(0, 12)
+  }
+  readonly property var homeArtistItems: (root.artistEntries ?? []).slice(0, 12).map(
+    function(e) {
+      return { kind: "artist", title: String(e.name ?? ""), subtitle: "Artist",
+        name: String(e.name ?? ""), tracks: e.tracks, albums: e.albums }
+    })
+  readonly property var homeGenreNames: (root.genreEntries ?? []).slice(0, 16).map(
+    function(e) { return String(e.name ?? "") })
+
   function loadListInto(kind, propertyName, onDone) {
-    backend.requestOwned("libraryList", { kind: kind, replaceKey: "libList:" + propertyName },
+    const command = kind === "album" ? "libraryAlbums"
+      : kind === "artist" ? "libraryArtists" : "libraryGenres"
+    backend.requestOwned(command, { replaceKey: "libList:" + propertyName },
       function(result) {
-        // Untagged tracks contribute an empty album/artist value on some
-        // servers; a blank card or row helps nobody.
-        root[propertyName] = (result.values ?? []).filter(function(v) { return String(v) !== "" })
+        if (kind === "album") {
+          const entries = (result.albums ?? []).filter(function(a) { return String(a.album ?? "") !== "" })
+          const info = ({})
+          const names = []
+          for (let i = 0; i < entries.length; i++) {
+            const name = String(entries[i].album)
+            if (info[name] === undefined) {
+              info[name] = entries[i]
+              names.push(name)
+            }
+          }
+          root._albumInfoByName = info
+          root.albumEntries = entries
+          root.albums = names
+        } else {
+          const key = kind === "artist" ? "artists" : "genres"
+          const entries = (result[key] ?? []).filter(function(e) { return String(e.name ?? "") !== "" })
+          if (kind === "artist") root.artistEntries = entries
+          else root.genreEntries = entries
+          // Untagged tracks contribute an empty value on some servers; a
+          // blank card or row helps nobody (filtered above).
+          root[propertyName] = entries.map(function(e) { return String(e.name) })
+        }
         const flags = Object.assign({}, root._listsLoadedFlags)
         flags[propertyName] = true
         root._listsLoadedFlags = flags
@@ -1433,13 +1609,17 @@ Item {
     const generation = root._tracksGeneration
     const offset = reset === true ? 0 : root.libraryTracks.length
     root.tracksLoading = true
-    backend.requestOwned("libraryTracks", { offset: offset, limit: 300, replaceKey: "libTracks" },
+    backend.requestOwned("libraryTracks", root._sortArgs({ offset: offset, limit: 300, replaceKey: "libTracks" }),
       function(result) {
         if (generation !== root._tracksGeneration) return
         const songs = result.songs ?? []
+        root._tracksSortedSig = root._sigFor(result)
         root.libraryTracks = offset === 0 ? songs : root.libraryTracks.concat(songs)
+        root.libraryTracksTotal = Number(result.total ?? -1)
+        root._tracksLastPageFull = songs.length >= 300
         root.tracksLoaded = true
         root.tracksLoading = false
+        root._tracksRevision = root._libraryRevision
         root._libraryStale = false
       },
       function(error) {
@@ -1448,6 +1628,12 @@ Item {
         root._fail(error)
       }, "libTracks")
   }
+
+  property int libraryTracksTotal: -1
+  property bool _tracksLastPageFull: false
+  property double _tracksRevision: -1
+  readonly property bool libraryTracksHasMore: root.libraryTracksTotal < 0
+    ? root._tracksLastPageFull : root.libraryTracks.length < root.libraryTracksTotal
 
   property bool _libTracksCapped: false
 
@@ -1459,7 +1645,7 @@ Item {
       }
       return
     }
-    if (!root.tracksLoading) root.loadLibraryTracks(false)
+    if (!root.tracksLoading && root.libraryTracksHasMore) root.loadLibraryTracks(false)
   }
 
   // --- folder browser (lsinfo) ----------------------------------------------------------------------
@@ -1549,6 +1735,25 @@ Item {
   readonly property var filteredArtists: root._filterNames(root.artists, root.libraryArtistQuery)
   readonly property var filteredGenres: root._filterNames(root.genres, root.libraryGenreQuery)
 
+  // Rich-row counterparts for the album/artist/genre views: the
+  // grids render entries (artist, year, counts) instead of bare
+  // names, under the same local filter.
+  readonly property var filteredAlbumEntries: root._filterEntries(
+    root.albumEntries, root.libraryAlbumQuery, "album")
+  readonly property var filteredArtistEntries: root._filterEntries(
+    root.artistEntries, root.libraryArtistQuery, "name")
+  readonly property var filteredGenreEntries: root._filterEntries(
+    root.genreEntries, root.libraryGenreQuery, "name")
+
+  function _filterEntries(list, query, key) {
+    const source = list ?? []
+    const q = String(query ?? "").trim().toLowerCase()
+    if (q === "") return source
+    return source.filter(function(e) {
+      return String(e?.[key] ?? "").toLowerCase().indexOf(q) >= 0
+    })
+  }
+
   function _filterNames(list, query) {
     const source = list ?? []
     const q = String(query ?? "").trim().toLowerCase()
@@ -1558,137 +1763,167 @@ Item {
 
   function runLibraryTrackSearch() {
     const query = String(root.libraryTrackQuery ?? "").trim()
+    root._libTrackGeneration++
     if (query === "") {
       root.libraryTrackResults = []
+      root.libraryTrackTotal = -1
       root.libraryTrackSearchDone = false
       root.libraryTrackSearching = false
       return
     }
-    root._libTrackGeneration++
-    const generation = root._libTrackGeneration
     root.libraryTrackSearching = true
-    root._libAnyOffset = 0
-    root._libFileOffset = 0
-    root._libAnyExhausted = false
-    root._libFileExhausted = false
     backend.releaseOwner("libTrackSearch")
-    root._anySearch(query, 0, 300, function(merged, error) {
-      if (generation !== root._libTrackGeneration) return
-      root.libraryTrackSearching = false
-      root.libraryTrackSearchDone = true
-      root.libraryTrackResults = merged ?? []
-      if (merged === null && error) root._fail(error)
-    }, "libTrackSearch")
+    root._libTrackPage(query, 0, root._libTrackGeneration)
   }
 
-  property int _libAnyOffset: 0
-  property int _libFileOffset: 0
-  property bool _libAnyExhausted: false
-  property bool _libFileExhausted: false
+  function _libTrackPage(query, offset, generation) {
+    const limit = 300
+    backend.requestOwned("librarySearch", root._sortArgs({
+      query: query, tag: "any", offset: offset, limit: limit, replaceKey: "libTrackSearch" }),
+      function(result) {
+        if (generation !== root._libTrackGeneration) return
+        const songs = result.songs ?? []
+        root._libTrackSortedSig = root._sigFor(result)
+        root.libraryTrackResults = offset === 0 ? songs : root.libraryTrackResults.concat(songs)
+        root.libraryTrackTotal = Number(result.total ?? -1)
+        root._libTrackLastPageFull = songs.length >= limit
+        root.libraryTrackSearching = false
+        root.libraryTrackSearchDone = true
+      },
+      function(error) {
+        if (generation !== root._libTrackGeneration) return
+        root.libraryTrackSearching = false
+        root.libraryTrackSearchDone = true
+        root._fail(error)
+      }, "libTrackSearch")
+  }
+
+  property int libraryTrackTotal: -1
+  property bool _libTrackLastPageFull: false
+  readonly property bool libraryTrackSearchHasMore: root.libraryTrackTotal < 0
+    ? root._libTrackLastPageFull
+    : root.libraryTrackResults.length < root.libraryTrackTotal
 
   function loadMoreLibraryTrackSearch() {
     if (root.libraryTrackSearching || !root.libraryTrackSearchDone) return
-    const generation = root._libTrackGeneration
+    const more = root.libraryTrackTotal < 0 ? root._libTrackLastPageFull
+      : root.libraryTrackResults.length < root.libraryTrackTotal
+    if (!more) return
     root.libraryTrackSearching = true
-    root._anySearchPagedLib(String(root.libraryTrackQuery ?? "").trim(), 300,
-      function(merged, error) {
-        if (generation !== root._libTrackGeneration) return
-        root.libraryTrackSearching = false
-        if (merged === null) {
-          if (error) root._fail(error)
-          return
-        }
-        root.libraryTrackResults = root._dedupeAppend(root.libraryTrackResults, merged)
-      })
+    root._libTrackPage(String(root.libraryTrackQuery ?? "").trim(), root.libraryTrackResults.length,
+      root._libTrackGeneration)
   }
 
-  function _anySearchPagedLib(query, limit, onDone) {
-    let pending = 0
-    let firstError = null
-    const parts = { any: null, file: null }
-    function settle(part, songs, error) {
-      parts[part] = songs
-      if (error && firstError === null) firstError = error
-      if (--pending > 0) return
-      if (parts.any === null && parts.file === null) { onDone(null, firstError); return }
-      const seen = ({})
-      const merged = []
-      const both = (parts.any ?? []).concat(parts.file ?? [])
-      for (let i = 0; i < both.length; i++) {
-        const song = both[i]
-        const key = String(song.file ?? "") + "|" + String(song.id ?? "") + "|" + String(song.duration ?? "")
-        if (seen[key] === true) continue
-        seen[key] = true
-        merged.push(song)
-      }
-      onDone(merged, firstError)
-    }
-    if (!root._libAnyExhausted) {
-      pending++
-      backend.requestOwned("search", { tag: "any", query: query, offset: root._libAnyOffset, limit: limit, replaceKey: "libTrackSearch:any" },
-        function(result) {
-          const songs = result.songs ?? []
-          root._libAnyOffset += songs.length
-          if (songs.length < limit) root._libAnyExhausted = true
-          settle("any", songs, null)
-        },
-        function(error) { settle("any", null, error) }, "libTrackSearch")
-    }
-    if (!root._libFileExhausted) {
-      pending++
-      backend.requestOwned("search", { tag: "file", query: query, offset: root._libFileOffset, limit: limit, replaceKey: "libTrackSearch:file" },
-        function(result) {
-          const songs = result.songs ?? []
-          root._libFileOffset += songs.length
-          if (songs.length < limit) root._libFileExhausted = true
-          settle("file", songs, null)
-        },
-        function(error) { settle("file", null, error) }, "libTrackSearch")
-    }
-    if (pending === 0) onDone([], null)
-  }
-
+  // Collections (album / artist / genre / stored playlist). Library
+  // collections are one `collection` request answered by the index
+  // (songs in reading order, real total, and for artists the
+  // discography newest first); playlists keep `listPlaylist`.
+  // Completed index-backed collections are kept in a small LRU keyed by
+  // request, so Back/Forward and re-opening repaint in the same frame;
+  // the cache is retired on every index revision (see _onLibrary).
+  property var artistAlbumEntries: []
+  property int collectionTotal: -1
+  property var _collectionCache: ({})
+  property var _collectionCacheOrder: []
   property int _collectionGeneration: 0
+  property bool _collectionExhausted: false
+  // Real collection tail: with a known total the loaded count
+  // decides; without one the last page's short read does.
+  readonly property bool collectionHasMore: root.collectionTotal >= 0
+    ? root.collectionSongs.length < root.collectionTotal
+    : !root._collectionExhausted
+  property bool _collectionCapped: false
+
+  function _collectionCacheKey(request) {
+    return request.cmd + "|" + JSON.stringify(request.args)
+  }
+
+  function _collectionCachePut(key, entry) {
+    root._collectionCache[key] = entry
+    const order = root._collectionCacheOrder.filter(function(k) { return k !== key })
+    order.push(key)
+    while (order.length > 12) delete root._collectionCache[order.shift()]
+    root._collectionCacheOrder = order
+  }
+
+  function _applyCollectionAlbums(result, subtitle) {
+    if (subtitle !== "Artist") {
+      root.artistAlbums = []
+      root.artistAlbumEntries = []
+      return
+    }
+    const entries = (result.albums ?? []).filter(function(a) { return String(a.album ?? "") !== "" })
+    root.artistAlbumEntries = entries
+    const seen = ({})
+    const names = []
+    for (let i = 0; i < entries.length; i++) {
+      const name = String(entries[i].album)
+      if (seen[name] === true) continue
+      seen[name] = true
+      names.push(name)
+    }
+    root.artistAlbums = names
+  }
 
   function _openCollection(title, subtitle, request) {
     root._collectionGeneration++
-    const generation = root._collectionGeneration
     root.collectionTitle = title
     root.collectionSubtitle = subtitle
     root._collectionRequest = request
-    root.collectionSongs = []
-    root.artistAlbums = []
-    root.collectionLoading = true
-    root._collectionExhausted = false
     root._collectionCapped = false
     backend.releaseOwner("collection")
+    const cached = root._collectionCache[root._collectionCacheKey(request)]
+    if (cached !== undefined) {
+      root.collectionSongs = cached.songs
+      root.collectionTotal = cached.total
+      root._applyCollectionAlbums(cached, subtitle)
+      root._collectionExhausted = true
+      root.collectionLoading = false
+      root.setView("collection")
+      if (subtitle === "Artist") root.loadArtistBanner()
+      return
+    }
+    root.collectionSongs = []
+    root.artistAlbums = []
+    root.artistAlbumEntries = []
+    root.collectionTotal = -1
+    root.collectionLoading = true
+    root._collectionExhausted = false
     root.setView("collection")
-    const args = Object.assign({}, request.args, { replaceKey: "collection" })
+    root._fetchCollectionPage(0, root._collectionGeneration, true)
+  }
+
+  // Re-read the open collection in place (index revision): no blanking.
+  function _reopenCollection() {
+    if (root._collectionRequest === null) return
+    root._collectionGeneration++
+    root._collectionExhausted = false
+    root._fetchCollectionPage(0, root._collectionGeneration, true)
+  }
+
+  function _fetchCollectionPage(offset, generation, replace) {
+    const request = root._collectionRequest
+    const subtitle = root.collectionSubtitle
+    const limit = Number(request.args.limit ?? 500)
+    const args = Object.assign({}, request.args, { offset: offset, replaceKey: "collection" })
+    root.collectionLoading = true
     backend.requestOwned(request.cmd, args,
       function(result) {
         if (generation !== root._collectionGeneration) return
-        root.collectionSongs = result.songs ?? []
+        const songs = result.songs ?? []
+        root.collectionSongs = replace ? songs : root.collectionSongs.concat(songs)
+        const total = Number(result.total ?? -1)
+        root.collectionTotal = total
+        root._collectionExhausted = songs.length < limit
+          || (total >= 0 && root.collectionSongs.length >= total)
+        if (replace) root._applyCollectionAlbums(result, subtitle)
         root.collectionLoading = false
-        if (subtitle === "Artist") root.loadArtistBanner()
-        if ((result.songs ?? []).length < Number(request.args.limit ?? 500))
-          root._collectionExhausted = true
-        if (subtitle === "Artist") {
-          const seen = ({})
-          const albums = []
-          for (let i = 0; i < root.collectionSongs.length; i++) {
-            const album = root.songAlbum(root.collectionSongs[i])
-            if (album !== "" && seen[album] !== true) {
-              seen[album] = true
-              albums.push(album)
-            }
-          }
-          albums.sort(function(a, b) {
-            const ka = a.toLowerCase()
-            const kb = b.toLowerCase()
-            return ka < kb ? -1 : (ka > kb ? 1 : 0)
+        if (replace && subtitle === "Artist") root.loadArtistBanner()
+        if (root._collectionExhausted && result.source === "index")
+          root._collectionCachePut(root._collectionCacheKey(request), {
+            songs: root.collectionSongs, total: total,
+            albums: subtitle === "Artist" ? root.artistAlbumEntries : []
           })
-          root.artistAlbums = albums
-        }
       },
       function(error) {
         if (generation !== root._collectionGeneration) return
@@ -1696,10 +1931,6 @@ Item {
         root._fail(error)
       }, "collection")
   }
-
-  property bool _collectionExhausted: false
-
-  property bool _collectionCapped: false
 
   function loadMoreCollection() {
     if (root.collectionSongs.length >= 10000) {
@@ -1711,62 +1942,34 @@ Item {
     }
     if (root.collectionLoading || root._collectionExhausted || root._collectionRequest === null)
       return
-    const generation = root._collectionGeneration
-    const request = root._collectionRequest
-    const args = Object.assign({}, request.args, {
-      offset: root.collectionSongs.length,
-      replaceKey: "collection"
-    })
-    root.collectionLoading = true
-    backend.requestOwned(request.cmd, args,
-      function(result) {
-        if (generation !== root._collectionGeneration) return
-        const songs = result.songs ?? []
-        root.collectionSongs = root.collectionSongs.concat(songs)
-        root.collectionLoading = false
-        if (songs.length < Number(request.args.limit ?? 500))
-          root._collectionExhausted = true
-        if (root.collectionSubtitle === "Artist") {
-          const seen = ({})
-          const albums = []
-          for (let i = 0; i < root.collectionSongs.length; i++) {
-            const album = root.songAlbum(root.collectionSongs[i])
-            if (album !== "" && seen[album] !== true) {
-              seen[album] = true
-              albums.push(album)
-            }
-          }
-          albums.sort(function(a, b) {
-            const ka = a.toLowerCase()
-            const kb = b.toLowerCase()
-            return ka < kb ? -1 : (ka > kb ? 1 : 0)
-          })
-          root.artistAlbums = albums
-        }
-      },
-      function(error) {
-        if (generation !== root._collectionGeneration) return
-        root.collectionLoading = false
-        root._fail(error)
-      }, "collection")
+    root._fetchCollectionPage(root.collectionSongs.length, root._collectionGeneration, false)
   }
 
-  function openAlbum(album) {
-    if (album === "") return
-    root._openCollection(album, "Album",
-      { cmd: "find", args: { tag: "album", query: album, offset: 0, limit: 500 } })
+  // `artist` narrows same-named albums ("Greatest Hits"); `key` (from an
+  // albumEntries / artistAlbumEntries row) names one album exactly.
+  function openAlbum(album, artist, key) {
+    if (album === "" || album === null || album === undefined) return
+    const args = { kind: "album", name: String(album), limit: 2000 }
+    if (artist) args.artist = String(artist)
+    if (key) args.key = String(key)
+    root._openCollection(String(album), "Album", { cmd: "collection", args: args })
+  }
+
+  function openAlbumEntry(entry) {
+    if (!entry) return
+    root.openAlbum(String(entry.album ?? ""), String(entry.artist ?? ""), String(entry.key ?? ""))
   }
 
   function openArtist(artist) {
     if (artist === "") return
     root._openCollection(artist, "Artist",
-      { cmd: "find", args: { tag: "artist", query: artist, offset: 0, limit: 500 } })
+      { cmd: "collection", args: { kind: "artist", name: String(artist), limit: 2000 } })
   }
 
   function openGenre(genre) {
     if (genre === "") return
     root._openCollection(genre, "Genre",
-      { cmd: "find", args: { tag: "genre", query: genre, offset: 0, limit: 500 } })
+      { cmd: "collection", args: { kind: "genre", name: String(genre), limit: 2000 } })
   }
 
   function playCollection() {
@@ -2124,11 +2327,92 @@ Item {
     const key = root.artworkKeyForAlbum(album, artist, edge)
     if (key !== "") {
       root._artDemand[key] = Number(root._artDemand[key] ?? 0) + 1
-      root._requestArtworkKey(key, "artworkForAlbum",
-        { album: String(album), albumArtist: String(artist ?? ""),
-          edge: Math.round(Number(edge) || 0) }, false)
+      // The indexed album list names a representative track: fetch its
+      // artwork directly instead of resolving the album with a `find`.
+      const info = root._albumInfoByName[String(album)]
+      const uri = info !== undefined ? String(info.uri ?? "") : ""
+      const artistMatches = artist === undefined || artist === null || String(artist) === ""
+        || String(info?.artist ?? "") === String(artist)
+      if (uri !== "" && artistMatches)
+        root._requestArtworkKey(key, "artwork",
+          { uri: uri, edge: Math.round(Number(edge) || 0) }, false)
+      else
+        root._requestArtworkKey(key, "artworkForAlbum",
+          { album: String(album), albumArtist: String(artist ?? ""),
+            edge: Math.round(Number(edge) || 0) }, false)
     }
     return key
+  }
+
+  // Shared-kit artwork surface (qs.common.music): one {key, url}
+  // read plus demand registration for every input shape the kit
+  // hands over — normalized track (`song` raw record), raw song,
+  // album entry {album, artist, uri}, or a bare album name.
+  function _artSongOf(input) {
+    if (input === null || input === undefined || typeof input !== "object")
+      return null
+    if (input.song !== null && input.song !== undefined) return input.song
+    if (input.file !== undefined) return input
+    return null
+  }
+
+  function artworkFor(input, edge) {
+    if (input === null || input === undefined) return { key: "", url: "" }
+    if (typeof input === "string") {
+      const k = root.artworkKeyForAlbum(input, "", edge)
+      return { key: k, url: root.cachedArtwork(k) }
+    }
+    const song = root._artSongOf(input)
+    if (song !== null) {
+      const k = root.artworkKeyForSong(song, edge)
+      return k === "" ? { key: "", url: "" }
+        : { key: k, url: root.cachedArtwork(k) }
+    }
+    const album = String(input.album ?? "")
+    if (album !== "") {
+      const k = root.artworkKeyForAlbum(album,
+        String(input.artist ?? input.albumArtist ?? ""), edge)
+      return { key: k, url: root.cachedArtwork(k) }
+    }
+    return { key: "", url: "" }
+  }
+
+  function ensureArtworkFor(input, edge) {
+    if (input === null || input === undefined) return ""
+    if (typeof input === "string") return root.ensureAlbumArtwork(input, "", edge)
+    const song = root._artSongOf(input)
+    if (song !== null) return root.ensureSongArtwork(song, edge)
+    const album = String(input.album ?? "")
+    if (album !== "")
+      return root.ensureAlbumArtwork(album,
+        String(input.artist ?? input.albumArtist ?? ""), edge)
+    return ""
+  }
+
+  function releaseArtworkFor(key, edge) {
+    root.releaseArtworkDemand(String(key ?? ""))
+  }
+
+  // Decode-failure recovery for the kit: the demand key alone names
+  // the song ("u:<uri>@<edge>") or album ("a:<album>|<artist>@<edge>")
+  // the cached file came from.
+  function invalidateArtworkFor(key, edge) {
+    const k = String(key ?? "")
+    const at = k.lastIndexOf("@")
+    const e = Math.round(Number(edge) || 0)
+    if (k.startsWith("u:")) {
+      const uri = at > 2 ? k.slice(2, at) : k.slice(2)
+      root.artworkDecodeFailed(k, "artwork", { uri: uri, edge: e })
+      return
+    }
+    if (k.startsWith("a:")) {
+      const body = at > 2 ? k.slice(2, at) : k.slice(2)
+      const bar = body.indexOf("|")
+      root.artworkDecodeFailed(k, "artworkForAlbum", {
+        album: bar >= 0 ? body.slice(0, bar) : body,
+        albumArtist: bar >= 0 ? body.slice(bar + 1) : "",
+        edge: e })
+    }
   }
 
   // --- lyrics --------------------------------------------------------------------------------------
@@ -2172,6 +2456,28 @@ Item {
   // "pending" | "ready" | "none" | "error". The pane never fetches itself
   // in this mode; results arrive via the NowPlaying cache seed below.
   property string lyricsState: "idle"
+
+  // Shared LyricsPanel surface (qs.common.music): the local
+  // pending/ready/none/error state under the bar's vocabulary.
+  readonly property string lyricsStatus: root.lyricsState === "pending"
+    ? "loading" : root.lyricsState
+  readonly property bool lyricsReady: root.lyricsState === "ready"
+  readonly property bool lyricsUnavailable: root.lyricsState === "none"
+  readonly property string lyricsPaneState: root.lyricsState
+
+  // Lyrics are an overlay over the current view (the YT Music
+  // shape), never a routed view: showing them leaves the page
+  // loaded underneath untouched, and navigating closes them.
+  property bool lyricsVisible: false
+
+  function setLyricsVisible(visible) {
+    root.lyricsVisible = visible === true
+    if (root.lyricsVisible) root._resetLyrics()
+  }
+
+  function toggleLyrics() {
+    root.setLyricsVisible(!root.lyricsVisible)
+  }
 
   function _resetLyrics() {
     root._lyricsGeneration++
@@ -2228,7 +2534,6 @@ Item {
 
   // --- views -----------------------------------------------------------------------------------------
   property string view: "home"
-  property string _viewBeforeLyrics: "home"
 
   property var _viewHistory: []
   readonly property bool canGoBack: root._viewHistory.length > 0
@@ -2236,24 +2541,30 @@ Item {
   readonly property bool canGoForward: root._viewForward.length > 0
 
   function setView(next, record) {
-    if (next === root.view) {
-      if (next === "lyrics") root._resetLyrics()
+    // Lyrics never route: setView("lyrics") only raises the
+    // overlay over the current page, for callers written against
+    // the old view shape.
+    if (next === "lyrics") {
+      root.setLyricsVisible(true)
       return
     }
-    if (record !== false && next !== "lyrics" && root.view !== "lyrics") {
+    if (next === root.view) return
+    // Navigating closes the overlay; the panel slides out over
+    // the incoming page.
+    root.setLyricsVisible(false)
+    if (record !== false) {
       const history = root._viewHistory.slice()
       history.push(root.view)
       root._viewHistory = history.length > 20 ? history.slice(history.length - 20) : history
       root._viewForward = []
     }
-    if (next === "lyrics") root._viewBeforeLyrics = root.view
     root.view = next
     root._enterView(next)
   }
 
   function goBack() {
-    if (root.view === "lyrics") {
-      root.closeLyrics()
+    if (root.lyricsVisible) {
+      root.setLyricsVisible(false)
       return
     }
     if (root._viewHistory.length === 0) return
@@ -2266,7 +2577,6 @@ Item {
   }
 
   function goForward() {
-    if (root.view === "lyrics") return
     if (root._viewForward.length === 0) return
     const next = root._viewForward[root._viewForward.length - 1]
     root._viewForward = root._viewForward.slice(0, root._viewForward.length - 1)
@@ -2285,7 +2595,6 @@ Item {
         root.loadListInto("album", "albums")
         root.loadListInto("artist", "artists")
         root.loadListInto("genre", "genres")
-        root.loadLibraryTracks(true)
         root.loadRecentTracks()
         root.loadRecentlyPlayed()
       }
@@ -2295,15 +2604,11 @@ Item {
       root.loadPlaylists()
     } else if (next === "folders") {
       if (!root.folderLoading && !root.folderLoaded) root.loadFolder(root.folderPath)
-    } else if (next === "lyrics") {
-      // Re-resolve on entry: the lyrics source may have changed in
-      // settings since the sheet was seeded for this track.
-      root._resetLyrics()
     }
   }
 
   function closeLyrics() {
-    root.setView(root._viewBeforeLyrics)
+    root.setLyricsVisible(false)
   }
 
   // --- toast --------------------------------------------------------------------------------------------

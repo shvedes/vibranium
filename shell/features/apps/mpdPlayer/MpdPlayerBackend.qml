@@ -39,6 +39,10 @@ NativeBackend {
 
   signal snapshotChanged(var snapshot, var subsystems)
   signal mpdMessage(string channel, string text)
+  // Library index status (`library` event): {ready, building, revision,
+  // songs, albums, artists, genres, buildMs, error?}. A new `revision`
+  // means the index was rebuilt; library views refresh from it.
+  signal libraryChanged(var status)
 
   property Connections events: Connections {
     target: root
@@ -48,6 +52,8 @@ NativeBackend {
         root.snapshotChanged(payload.snapshot ?? ({}), payload.subsystems ?? [])
       else if (payload.event === "message")
         root.mpdMessage(String(payload.channel ?? ""), String(payload.text ?? ""))
+      else if (payload.event === "library")
+        root.libraryChanged(payload)
     }
   }
 

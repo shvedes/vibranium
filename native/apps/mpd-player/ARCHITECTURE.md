@@ -123,7 +123,10 @@ is now built by a single-flight coordinator (`Service`, fragment bits):
 - Coalescing is bounded: the first dirty event starts an 80 ms window;
   later events accumulate without extending it, so sustained activity
   cannot starve updates. At most one refresh is in flight; wakeups
-  during flight accumulate for one immediate follow-up.
+  during flight accumulate for one immediate follow-up. (Known cost:
+  the window also delays the visible result of the client's own
+  actions by up to 80 ms. A 16 ms window was tried and breaks the
+  partition-isolation test — investigate before shortening.)
 - The refresh batch contains only subsystems the dirty fragments need
   (`status`/`currentsong`/`replay_gain_status`/`outputs`/`stats` in
   `command_list_ok_begin`), plus the `playlistid` next-song lookup when
@@ -137,6 +140,18 @@ is now built by a single-flight coordinator (`Service`, fragment bits):
   position only when status/current-song revisions advance.
 
 ## Queue synchronization
+
+`queueWindow {offset, limit}` reads `status` + `playlistinfo` in one
+command list (MPD never interleaves another client inside a list), so
+`{songs, version, length, currentId, currentPos}` label exactly the rows
+returned — a window refetch is one round trip with no verify read; later
+pages must carry the same version or the window is refetched. Bulk
+edits are single commands: `queueClear {keepCurrent}` (status, then at
+most two range deletes, tail first), `queueRemove {ids}` (one
+`deleteid` batch) and `queueMove {songId, to}`. The controller applies
+removes/moves/clears optimistically in the same frame and reconciles on
+the playlist wakeup (version gate forced open); a failed mutation
+reloads the window.
 
 The controller keeps a bounded loaded window plus the queue version and
 length from `status` (`playlist`/`playlistlength`). On playlist
@@ -191,6 +206,55 @@ with no client-side accumulation beyond the server's own answer.
 Artwork URL/failure caches are bounded (4096-entry LRU / pruned
 failure marks); scroll-restoration state is a fixed key set.
 
+## Library index
+
+The backend keeps a read-only in-memory projection of the database
+(`src/library.{h,cpp}`, `LibraryIndex`), built on connect and on the
+`database` idle event (250 ms debounce) from paged
+`search "(base '')" window` reads of 1000 songs on the Query lane — one
+page at a time, so an interactive read waits at most one page. The
+build is generation-fenced, cross-checked against `count "(base '')"`
+before commit (a short page can never publish a partial index), and
+swapped in whole; the previous index keeps serving during a rebuild
+(same endpoint only — an endpoint change drops it). Failures retry with
+1/2/4/8 s backoff; libraries over 250,000 songs stay on the MPD paths.
+Commit emits `{event:"library", ready, building, revision, songs,
+albums, artists, genres, buildMs, error?}`; `libraryStatus` returns the
+same object.
+
+Song JSON comes from the same `entriesToObject` the direct paths use.
+Search folds case, compatibility forms, combining marks and a few
+non-decomposing letters (ø æ œ ł đ ð þ ß), splits on whitespace and
+requires every token to match some field of the scope (`any` = all
+textual tags + path, `artist` = artist + album artist, or one of
+album/albumartist/title/genre/composer/performer/file). Ranking: title
+prefix, then phrase by field priority, then spread tokens; ties keep DB
+order. Albums are keyed by (album, AlbumArtist), or (album, directory)
+without an AlbumArtist tag; their artist is the AlbumArtist, else the
+common track artist, else "Various Artists". Artists include album-artist
+credits.
+
+Commands (index first, MPD fallback with the same shape and
+`source:"mpd"`): `librarySearch {query, tag, offset, limit, sort, desc}`
+→ `{songs, total, offset, sorted, source}` (fallback: one `any`+`file`
+batch merged here, `total:-1` when unknown); `libraryTracks` (adds
+`sort`/`desc`/`total`); `libraryAlbums {filter}` → `{albums:[{key, album,
+artist, year, tracks, duration, addedMs, uri}]}` (fallback `list album
+group albumartist`); `libraryArtists`/`libraryGenres` → `{name, tracks,
+albums}`; `collection {kind: album|artist|genre, name, key?, artist?,
+offset, limit, sort?, desc?}` → `{songs, total, albums?}` (albums in disc/
+track order; artists/genres default to date order; artist replies carry
+the discography newest first); `recentTracks` (newest `Added`). Sort keys:
+title, artist, album, duration, added, date/year, track; descending
+reverses the primary key only, album order stays ascending.
+
+Measured on a real MPD 0.25 with 6,999 songs (local): build ≈ 0.2–0.4 s;
+search 1.5–2.6 ms (was two server scans, ~63 + 75 ms); albums with
+artists 9 ms for 1,941 albums (was one `find` per tile); collection
+≤ 0.1 ms; sorted 300-row library page 2.9 ms. Raw MPD costs that shaped
+the fallbacks: `(file contains '')` 36 ms vs `(base '')` 6 ms for the
+same 300 songs; recent-by-`added` 34 ms vs 3.3 ms.
+
 ## Search and library
 
 `search`/`find`/`searchExpression`/`libraryTracks` build filter
@@ -199,9 +263,11 @@ argument is ACKed by real servers). The frontend's dual `any`+`file`
 search keeps independent per-half pagination cursors and exhaustion
 flags; the merged deduped count is never used as an offset. Library
 browsing is windowed server-side throughout; no local mirror is kept.
-“Recent” tracks use server-side `sort "-added"` when the server accepts
-it, cached until library invalidation, with a truthful unsorted fallback
-(`sorted:false`).
+“Recent” tracks come from the index; without it, server-side
+`sort "-added"` over `(base '')` when the server accepts it, with a
+truthful unsorted fallback (`sorted:false`). Match-all reads use
+`(base '')`, never `(file contains '')` (a per-path string match, ~6×
+slower).
 
 ## Artwork
 
@@ -378,7 +444,10 @@ the affected lane; recovery is reconnect, never mid-response resync):
 - Binary chunk ≤ 8 MiB (negotiated 4 MiB); accumulated artwork ≤ 32 MiB
   actual bytes; artwork transfer deadline 30 s.
 - Per-turn parsing ≤ 8192 lines, then a scheduled continuation yields
-  the event loop without losing state.
+  the event loop without losing state. The budget is checked *before*
+  a line is consumed (it used to drop the line at the yield point —
+  a merged song record or a lost `OK` on any response over ~8k lines;
+  regression-tested with a 32k-line burst).
 - Absolute operation lifetime 120 s (queued or active); per-request
   inactivity timeout from settings (minimum 1 s).
 - Frontend admission caps (controller): artwork ≤16 registered backend

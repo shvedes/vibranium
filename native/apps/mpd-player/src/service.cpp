@@ -218,8 +218,27 @@ Service::Service(QObject *parent)
         }
     });
 
-    _client.connected = [this](const QString &) { requestRefresh(FragFull); };
+    _indexTimer.setSingleShot(true);
+    connect(&_indexTimer, &QTimer::timeout, this, [this] { startIndexBuild(); });
+
+    _client.connected = [this](const QString &) {
+        requestRefresh(FragFull);
+        // A different server's index must never answer for this one; a
+        // reconnect to the same endpoint keeps serving the old index
+        // until the rebuild commits.
+        if (_client.endpointKey() != _indexEndpoint) {
+            _index.reset();
+            _indexEndpoint = _client.endpointKey();
+        }
+        _indexRetries = 0;
+        scheduleIndexBuild(0);
+    };
     _client.disconnected = [this](const QString &reason) {
+        // Retire any build in flight; its pages were settled by the lane.
+        ++_indexGen;
+        _indexBuilding = false;
+        _indexStaging.reset();
+        _indexTimer.stop();
         _snapInFlight = false;
         _snapDirty = 0;
         _snapRetryMask = 0;
@@ -265,6 +284,10 @@ Service::Service(QObject *parent)
         }
         if (subsystems.contains(QStringLiteral("message")))
             fetchMessages();
+        // `update` precedes `database` while a scan runs; only the latter
+        // means the song set changed. Debounced: rescans emit bursts.
+        if (subsystems.contains(QStringLiteral("database")))
+            scheduleIndexBuild(250);
         if (mask != 0)
             requestRefresh(mask);
     };
@@ -646,6 +669,127 @@ void Service::finishRefresh(quint32 mask, bool ok, const QList<Response> &result
         if (dirty != 0)
             launchRefresh(dirty);
     }
+}
+
+// --- library index -------------------------------------------------------
+
+void Service::scheduleIndexBuild(int delayMs)
+{
+    if (_shutdown)
+        return;
+    _indexTimer.start(qMax(0, delayMs));
+}
+
+void Service::startIndexBuild()
+{
+    if (_shutdown || !_client.isConfigured())
+        return;
+    const int generation = ++_indexGen;
+    _indexBuilding = true;
+    _indexError.clear();
+    _indexStaging = std::make_unique<LibraryIndex>();
+    _indexBuildStartMs = QDateTime::currentMSecsSinceEpoch();
+    fetchIndexPage(generation, 0);
+}
+
+void Service::fetchIndexPage(int generation, int offset)
+{
+    // One page at a time on the Query lane: an interactive read queued
+    // behind the build waits for at most one page (~25 ms per 1000 songs
+    // on a local server), never for the whole library.
+    _client.execQuery(
+        QStringLiteral("search"),
+        {QStringLiteral("(base '')"), QStringLiteral("window"),
+         buildRange(offset, offset + kIndexPageSongs)},
+        [this, generation, offset](const Response &response) {
+            if (generation != _indexGen || !_indexStaging)
+                return;
+            if (!response.ok) {
+                failIndexBuild(generation, response.error.describe());
+                return;
+            }
+            const int added = _indexStaging->addRecords(response.entries, kIndexMaxSongs);
+            if (added < 0) {
+                failIndexBuild(generation, QStringLiteral("too-large"));
+                return;
+            }
+            if (added >= kIndexPageSongs) {
+                fetchIndexPage(generation, offset + added);
+                return;
+            }
+            // Short page = end of the database. Cross-check the total
+            // against the server's own count before committing, so a
+            // truncated page can never publish a silently partial index.
+            _client.execQuery(QStringLiteral("count"), {QStringLiteral("(base '')")},
+                              [this, generation](const Response &count) {
+                if (generation != _indexGen || !_indexStaging)
+                    return;
+                const int expected = count.ok ? intValue(count.entries, QStringLiteral("songs"), -1) : -1;
+                if (expected >= 0 && expected != _indexStaging->songCount()) {
+                    failIndexBuild(generation, QStringLiteral("incomplete: %1 of %2 songs")
+                                                   .arg(_indexStaging->songCount()).arg(expected));
+                    return;
+                }
+                commitIndex(generation);
+            }, QStringLiteral("lib:index"));
+        },
+        QStringLiteral("lib:index"), 16 * 1024 * 1024);
+}
+
+void Service::commitIndex(int generation)
+{
+    if (generation != _indexGen || !_indexStaging)
+        return;
+    _indexStaging->finalize();
+    _index = std::shared_ptr<const LibraryIndex>(_indexStaging.release());
+    _indexBuilding = false;
+    _indexRetries = 0;
+    _indexBuiltMs = QDateTime::currentMSecsSinceEpoch();
+    _indexBuildMs = double(_indexBuiltMs - _indexBuildStartMs);
+    emitLibraryEvent();
+}
+
+void Service::failIndexBuild(int generation, const QString &reason)
+{
+    if (generation != _indexGen)
+        return;
+    _indexBuilding = false;
+    _indexStaging.reset();
+    _indexError = reason;
+    // Oversized libraries stay on the MPD paths for the session; other
+    // failures (lane drop, partition reseat) retry with bounded backoff.
+    if (reason != QLatin1String("too-large") && _indexRetries < 4 && !_shutdown) {
+        const int delay = 1000 << _indexRetries;
+        ++_indexRetries;
+        scheduleIndexBuild(delay);
+    }
+    emitLibraryEvent();
+}
+
+QJsonObject Service::libraryStatusJson() const
+{
+    QJsonObject status{
+        {QStringLiteral("ready"), _index != nullptr},
+        {QStringLiteral("building"), _indexBuilding},
+        {QStringLiteral("revision"), double(_indexBuiltMs)},
+    };
+    if (_index) {
+        status.insert(QStringLiteral("songs"), _index->songCount());
+        status.insert(QStringLiteral("albums"), _index->albumCount());
+        status.insert(QStringLiteral("artists"), _index->artistCount());
+        status.insert(QStringLiteral("genres"), _index->genreCount());
+        status.insert(QStringLiteral("buildMs"), _indexBuildMs);
+    }
+    if (!_indexError.isEmpty())
+        status.insert(QStringLiteral("error"), _indexError);
+    return status;
+}
+
+void Service::emitLibraryEvent()
+{
+    QJsonObject event = libraryStatusJson();
+    event.insert(QStringLiteral("event"), QStringLiteral("library"));
+    emitEvent(event);
 }
 
 void Service::runObject(const QString &verb, const QStringList &args, Done done, Client::Lane lane,
@@ -2333,9 +2477,9 @@ QString Service::localPathFor(const QString &uri) const
     return QDir::cleanPath(musicDir + QLatin1Char('/') + uri);
 }
 
-QList<lyrics::Candidate> Service::sidecarCandidates(const QString &localPath) const
+QList<vb::lyrics::Candidate> Service::sidecarCandidates(const QString &localPath) const
 {
-    QList<lyrics::Candidate> out;
+    QList<vb::lyrics::Candidate> out;
     const QFileInfo info(localPath);
     if (!info.isFile())
         return out;
@@ -2350,14 +2494,14 @@ QList<lyrics::Candidate> Service::sidecarCandidates(const QString &localPath) co
         if (!QFileInfo::exists(sidecar))
             continue;
         const QString text = readTextFileCapped(sidecar, 2 * 1024 * 1024);
-        if (auto candidate = lyrics::classify(text))
+        if (auto candidate = vb::lyrics::classify(text))
             out.append(*candidate);
         break; // the first existing sidecar is the sidecar
     }
     return out;
 }
 
-std::optional<lyrics::Candidate> Service::mediaInfoCandidate(const QString &localPath) const
+std::optional<vb::lyrics::Candidate> Service::mediaInfoCandidate(const QString &localPath) const
 {
     if (!vb::mediainfo::available())
         return std::nullopt;
@@ -2368,12 +2512,12 @@ std::optional<lyrics::Candidate> Service::mediaInfoCandidate(const QString &loca
     const QString text = findLyricsValue(doc.object());
     if (text.isEmpty())
         return std::nullopt;
-    return lyrics::classify(text);
+    return vb::lyrics::classify(text);
 }
 
-QList<lyrics::Candidate> Service::embeddedLocalCandidates(const QString &localPath) const
+QList<vb::lyrics::Candidate> Service::embeddedLocalCandidates(const QString &localPath) const
 {
-    QList<lyrics::Candidate> out = sidecarCandidates(localPath);
+    QList<vb::lyrics::Candidate> out = sidecarCandidates(localPath);
     if (auto candidate = mediaInfoCandidate(localPath))
         out.append(*candidate);
     return out;
@@ -2381,7 +2525,7 @@ QList<lyrics::Candidate> Service::embeddedLocalCandidates(const QString &localPa
 
 void Service::fetchLrcLib(const QString &title, const QString &artist, const QString &album,
                           double durationSec,
-                          std::function<void(std::optional<lyrics::Candidate>, bool)> callback,
+                          std::function<void(std::optional<vb::lyrics::Candidate>, bool)> callback,
                           const QString &replyKey)
 {
     if (title.trimmed().isEmpty()) {
@@ -2436,10 +2580,10 @@ void Service::fetchLrcLib(const QString &title, const QString &artist, const QSt
             QJsonArray payload;
             double durationSec = 0;
             QPointer<Service> guard;
-            std::function<void(std::optional<lyrics::Candidate>, bool)> callback;
+            std::function<void(std::optional<vb::lyrics::Candidate>, bool)> callback;
             void run() override
             {
-                auto candidate = lyrics::fromLrcLibPayload(payload, durationSec);
+                auto candidate = vb::lyrics::fromLrcLibPayload(payload, durationSec);
                 QPointer<Service> g = guard;
                 auto cb = callback;
                 if (QObject *target = g.data()) {
@@ -2494,7 +2638,7 @@ void Service::lyricsSettle(const QString &key, bool ok, const QJsonObject &resul
     }
 }
 
-void Service::onLyricsLocalDone(int generation, QList<lyrics::Candidate> candidates)
+void Service::onLyricsLocalDone(int generation, QList<vb::lyrics::Candidate> candidates)
 {
     auto stateIt = _lyricsJobs.find(generation);
     if (stateIt == _lyricsJobs.end())
@@ -2510,8 +2654,8 @@ void Service::onLyricsLocalDone(int generation, QList<lyrics::Candidate> candida
     if (!_lyricsInFlight.contains(state->key))
         return; // already settled (e.g. api-first won) — result cached by caller paths
 
-    auto pickEmbedded = [](const QList<lyrics::Candidate> &list) -> std::optional<lyrics::Candidate> {
-        for (const lyrics::Candidate &candidate : list) {
+    auto pickEmbedded = [](const QList<vb::lyrics::Candidate> &list) -> std::optional<vb::lyrics::Candidate> {
+        for (const vb::lyrics::Candidate &candidate : list) {
             if (candidate.synced)
                 return candidate;
         }
@@ -2519,7 +2663,7 @@ void Service::onLyricsLocalDone(int generation, QList<lyrics::Candidate> candida
             return list.first();
         return std::nullopt;
     };
-    const std::optional<lyrics::Candidate> picked = pickEmbedded(candidates);
+    const std::optional<vb::lyrics::Candidate> picked = pickEmbedded(candidates);
 
     auto settleOk = [this, state](const QJsonObject &result) {
         lyricsCachePut(state->key, result);
@@ -2527,35 +2671,35 @@ void Service::onLyricsLocalDone(int generation, QList<lyrics::Candidate> candida
     };
 
     if (state->mode == QLatin1String("embedded")) {
-        settleOk(picked ? lyrics::toJson(*picked, QStringLiteral("embedded"))
-                        : lyrics::noneJson(QStringLiteral("embedded")));
+        settleOk(picked ? vb::lyrics::toJson(*picked, QStringLiteral("embedded"))
+                        : vb::lyrics::noneJson(QStringLiteral("embedded")));
         return;
     }
     if (state->mode == QLatin1String("api-first")) {
         // Local ran as fallback after an API miss/failure (see resolveLyrics).
         if (picked)
-            settleOk(lyrics::toJson(*picked, QStringLiteral("embedded")));
+            settleOk(vb::lyrics::toJson(*picked, QStringLiteral("embedded")));
         else if (state->apiTransportFailed)
             lyricsSettle(state->key, false, {}, QStringLiteral("lyrics-unavailable"),
                          QStringLiteral("Could not fetch lyrics from LRCLIB"));
         else
-            settleOk(lyrics::noneJson(state->mode));
+            settleOk(vb::lyrics::noneJson(state->mode));
         return;
     }
     // embedded-first
     if (picked) {
-        settleOk(lyrics::toJson(*picked, QStringLiteral("embedded")));
+        settleOk(vb::lyrics::toJson(*picked, QStringLiteral("embedded")));
         return;
     }
     fetchLrcLib(state->title, state->artist, state->album, state->durationSec,
-                [this, state, settleOk](std::optional<lyrics::Candidate> candidate, bool transportOk) {
+                [this, state, settleOk](std::optional<vb::lyrics::Candidate> candidate, bool transportOk) {
                     if (candidate) {
-                        settleOk(lyrics::toJson(*candidate, QStringLiteral("api")));
+                        settleOk(vb::lyrics::toJson(*candidate, QStringLiteral("api")));
                     } else if (!transportOk) {
                         lyricsSettle(state->key, false, {}, QStringLiteral("lyrics-unavailable"),
                                      QStringLiteral("Could not fetch lyrics from LRCLIB"));
                     } else {
-                        settleOk(lyrics::noneJson(state->mode));
+                        settleOk(vb::lyrics::noneJson(state->mode));
                     }
                 });
 }
@@ -2572,7 +2716,7 @@ void Service::resolveLyrics(const QJsonObject &request, Done done)
     const QString key = _client.endpointKey() + QLatin1Char('|') + uri + QLatin1Char('|')
         + title + QLatin1Char('|') + artist + QLatin1Char('|') + album + QLatin1Char('|')
         + QString::number(qRound(durationSec)) + QLatin1Char('|') + mode;
-    const QString tagText = lyrics::embeddedFromTags(request.value(QStringLiteral("tags")).toObject());
+    const QString tagText = vb::lyrics::embeddedFromTags(request.value(QStringLiteral("tags")).toObject());
 
     // Supersede the previous track's acquisition (cancel its local job and
     // abort its HTTP reply; subscribers settle as cancelled exactly once
@@ -2596,7 +2740,7 @@ void Service::resolveLyrics(const QJsonObject &request, Done done)
         return; // duplicate acquisition: the in-flight owner settles us too
 
     if (mode == QLatin1String("off")) {
-        const QJsonObject result = lyrics::noneJson(QStringLiteral("off"));
+        const QJsonObject result = vb::lyrics::noneJson(QStringLiteral("off"));
         lyricsCachePut(key, result);
         lyricsSettle(key, true, result, {}, {});
         return;
@@ -2637,7 +2781,7 @@ void Service::resolveLyrics(const QJsonObject &request, Done done)
             QPointer<Service> guard;
             void run() override
             {
-                QList<lyrics::Candidate> candidates;
+                QList<vb::lyrics::Candidate> candidates;
                 auto hasSynced = [&candidates] {
                     for (const auto &c : candidates)
                         if (c.synced)
@@ -2645,11 +2789,11 @@ void Service::resolveLyrics(const QJsonObject &request, Done done)
                     return false;
                 };
                 if (!tagText.isEmpty()) {
-                    if (auto c = lyrics::classify(tagText))
+                    if (auto c = vb::lyrics::classify(tagText))
                         candidates.append(*c);
                 }
                 if (!findText.isEmpty()) {
-                    if (auto c = lyrics::classify(findText))
+                    if (auto c = vb::lyrics::classify(findText))
                         candidates.append(*c);
                 }
                 if (!hasSynced() && !isCancelled()) {
@@ -2666,7 +2810,7 @@ void Service::resolveLyrics(const QJsonObject &request, Done done)
                             if (!QFileInfo::exists(sidecar))
                                 continue;
                             const QString text = readTextFileCapped(sidecar, 2 * 1024 * 1024);
-                            if (auto c = lyrics::classify(text))
+                            if (auto c = vb::lyrics::classify(text))
                                 candidates.append(*c);
                             break;
                         }
@@ -2678,7 +2822,7 @@ void Service::resolveLyrics(const QJsonObject &request, Done done)
                         const QJsonDocument doc = QJsonDocument::fromJson(json);
                         const QString text = findLyricsValue(doc.object());
                         if (!text.isEmpty()) {
-                            if (auto c = lyrics::classify(text))
+                            if (auto c = vb::lyrics::classify(text))
                                 candidates.append(*c);
                         }
                     }
@@ -2728,7 +2872,7 @@ void Service::resolveLyrics(const QJsonObject &request, Done done)
                                   const QList<Entries> records =
                                       splitRecords(response.entries, {QStringLiteral("file")});
                                   if (!records.isEmpty())
-                                      findText = lyrics::embeddedFromTags(entriesToObject(records.first()));
+                                      findText = vb::lyrics::embeddedFromTags(entriesToObject(records.first()));
                               }
                               launchLocal(findText, apiTransportFailed);
                           });
@@ -2737,15 +2881,15 @@ void Service::resolveLyrics(const QJsonObject &request, Done done)
     if (mode == QLatin1String("api")) {
         // API only: no find leg, no local extraction at all.
         fetchLrcLib(title, artist, album, durationSec,
-                    [this, key, mode, settleOk](std::optional<lyrics::Candidate> candidate,
+                    [this, key, mode, settleOk](std::optional<vb::lyrics::Candidate> candidate,
                                                 bool transportOk) {
                         if (candidate) {
-                            settleOk(lyrics::toJson(*candidate, QStringLiteral("api")));
+                            settleOk(vb::lyrics::toJson(*candidate, QStringLiteral("api")));
                         } else if (!transportOk) {
                             lyricsSettle(key, false, {}, QStringLiteral("lyrics-unavailable"),
                                          QStringLiteral("Could not fetch lyrics from LRCLIB"));
                         } else {
-                            settleOk(lyrics::noneJson(mode));
+                            settleOk(vb::lyrics::noneJson(mode));
                         }
                     }, key);
         return;
@@ -2754,10 +2898,10 @@ void Service::resolveLyrics(const QJsonObject &request, Done done)
     if (mode == QLatin1String("api-first")) {
         // API first; embedded fallback (find leg + local worker) only on miss.
         fetchLrcLib(title, artist, album, durationSec,
-                    [this, key, settleOk, findThenLocal](std::optional<lyrics::Candidate> candidate,
+                    [this, key, settleOk, findThenLocal](std::optional<vb::lyrics::Candidate> candidate,
                                                          bool transportOk) {
                         if (candidate) {
-                            settleOk(lyrics::toJson(*candidate, QStringLiteral("api")));
+                            settleOk(vb::lyrics::toJson(*candidate, QStringLiteral("api")));
                             return;
                         }
                         findThenLocal(!transportOk);
@@ -3100,6 +3244,12 @@ vb::ipc::Reply Service::handle(const QJsonObject &request)
     }
     if (cmd == QLatin1String("recentTracks")) {
         const int limit = qBound(1, integer(QStringLiteral("limit"), 8), 100);
+        if (_index) {
+            return vb::ipc::Reply::ok(QJsonObject{
+                {QStringLiteral("songs"), _index->songsJson(_index->recentlyAdded(limit), 0, limit)},
+                {QStringLiteral("sorted"), true},
+                {QStringLiteral("source"), QStringLiteral("index")}});
+        }
         const QString range = buildRange(0, limit);
         auto deliver = [done](const Response &response, bool sorted) {
             if (!done)
@@ -3113,7 +3263,7 @@ vb::ipc::Reply Service::handle(const QJsonObject &request)
             }
         };
         _client.execQuery(QStringLiteral("search"),
-                          {QStringLiteral("(file contains '')"), QStringLiteral("sort"),
+                          {QStringLiteral("(base '')"), QStringLiteral("sort"),
                            QStringLiteral("-added"), QStringLiteral("window"), range},
                           [this, done, deliver, range, replaceKey](const Response &response) {
                               if (response.ok) {
@@ -3122,7 +3272,7 @@ vb::ipc::Reply Service::handle(const QJsonObject &request)
                               }
                               // Sort unsupported on this server: truthful unsorted fallback.
                               _client.execQuery(QStringLiteral("search"),
-                                                  {QStringLiteral("(file contains '')"),
+                                                  {QStringLiteral("(base '')"),
                                                    QStringLiteral("window"), range},
                                                   [deliver](const Response &retry) { deliver(retry, false); },
                                                   replaceKey);
@@ -3414,13 +3564,353 @@ vb::ipc::Reply Service::handle(const QJsonObject &request)
     }
 
     // Database search and browsing (Query lane).
+    // --- library index commands ------------------------------------------
+    // Served synchronously from the committed index; before the first
+    // commit (or for libraries over the index cap) they fall back to MPD
+    // with the same reply shape and `source: "mpd"`.
+    if (cmd == QLatin1String("libraryStatus"))
+        return vb::ipc::Reply::ok(libraryStatusJson());
+    if (cmd == QLatin1String("librarySearch")) {
+        const QString query = str(QStringLiteral("query")).trimmed();
+        const QString tag = str(QStringLiteral("tag"), QStringLiteral("any"));
+        const int offset = qBound(0, integer(QStringLiteral("offset")), 1000000000);
+        const int limit = qBound(1, integer(QStringLiteral("limit"), 200), 5000);
+        const LibraryIndex::Sort sort = LibraryIndex::parseSort(str(QStringLiteral("sort")));
+        const bool desc = request.value(QStringLiteral("desc")).toBool(false);
+        if (query.isEmpty()) {
+            return vb::ipc::Reply::ok(QJsonObject{
+                {QStringLiteral("songs"), QJsonArray{}}, {QStringLiteral("total"), 0},
+                {QStringLiteral("offset"), offset}, {QStringLiteral("source"),
+                 _index ? QStringLiteral("index") : QStringLiteral("mpd")}});
+        }
+        if (_index) {
+            if (std::optional<QList<int>> hits = _index->search(query, tag)) {
+                _index->sortSongs(*hits, sort, desc);
+                return vb::ipc::Reply::ok(QJsonObject{
+                    {QStringLiteral("songs"), _index->songsJson(*hits, offset, limit)},
+                    {QStringLiteral("total"), int(hits->size())},
+                    {QStringLiteral("offset"), offset},
+                    {QStringLiteral("sorted"), sort != LibraryIndex::Sort::None},
+                    {QStringLiteral("source"), QStringLiteral("index")}});
+            }
+        }
+        // MPD fallback. `any` keeps the merged metadata+path semantics in
+        // one server batch (one round trip, deduped here); the merged list
+        // is windowed after the merge, so each half reads offset+limit.
+        const QStringList tags = tag == QLatin1String("any")
+            ? QStringList{QStringLiteral("any"), QStringLiteral("file")} : QStringList{tag};
+        QList<QStringList> batch;
+        for (const QString &t : tags) {
+            bool filterOk = false;
+            const QStringList filterArgs =
+                buildFilterArgs({{t, query}}, QStringLiteral("contains"), &filterOk);
+            if (!filterOk)
+                return failNow(QStringLiteral("invalid-argument"), QStringLiteral("Invalid search tag."));
+            batch.append(QStringList{QStringLiteral("search")} + filterArgs
+                         + QStringList{QStringLiteral("window"), buildRange(0, offset + limit)});
+        }
+        _client.execBatch(batch, [done, offset, limit](bool ok, const QList<Response> &results,
+                                                       const Error &error) {
+            if (!done)
+                return;
+            if (results.isEmpty() && !ok) {
+                done(false, {}, codeForError(error), error.describe());
+                return;
+            }
+            QJsonArray merged;
+            QSet<QString> seen;
+            bool full = false;
+            for (const Response &part : results) {
+                if (!part.ok)
+                    continue;
+                const QJsonArray songs = recordsToJson(part.entries, {QStringLiteral("file")});
+                full = full || songs.size() >= offset + limit;
+                for (const QJsonValue &song : songs) {
+                    const QString file = song.toObject().value(QStringLiteral("file")).toString();
+                    if (seen.contains(file))
+                        continue;
+                    seen.insert(file);
+                    merged.append(song);
+                }
+            }
+            QJsonArray page;
+            for (int i = offset; i < merged.size() && i < offset + limit; ++i)
+                page.append(merged.at(i));
+            done(true, QJsonObject{
+                {QStringLiteral("songs"), page},
+                {QStringLiteral("total"), full ? -1 : int(merged.size())},
+                {QStringLiteral("offset"), offset},
+                {QStringLiteral("source"), QStringLiteral("mpd")}}, {}, {});
+        }, Q, 16 * 1024 * 1024);
+        return {};
+    }
+    if (cmd == QLatin1String("libraryTracks") && _index) {
+        const int offset = qBound(0, integer(QStringLiteral("offset")), 1000000000);
+        const int limit = qBound(1, integer(QStringLiteral("limit"), 200), 5000);
+        QList<int> all = _index->allSongs();
+        const LibraryIndex::Sort sort = LibraryIndex::parseSort(str(QStringLiteral("sort")));
+        _index->sortSongs(all, sort, request.value(QStringLiteral("desc")).toBool(false));
+        return vb::ipc::Reply::ok(QJsonObject{
+            {QStringLiteral("songs"), _index->songsJson(all, offset, limit)},
+            {QStringLiteral("total"), int(all.size())},
+            {QStringLiteral("offset"), offset},
+            {QStringLiteral("sorted"), sort != LibraryIndex::Sort::None},
+            {QStringLiteral("source"), QStringLiteral("index")}});
+    }
+    if (cmd == QLatin1String("libraryAlbums")) {
+        if (_index) {
+            return vb::ipc::Reply::ok(QJsonObject{
+                {QStringLiteral("albums"), _index->albumsJson(str(QStringLiteral("filter")))},
+                {QStringLiteral("source"), QStringLiteral("index")}});
+        }
+        // `list album group albumartist` names every album with its
+        // artist in one read (~6 ms for 2k albums) — never a find per tile.
+        _client.execQuery(QStringLiteral("list"),
+                          {QStringLiteral("album"), QStringLiteral("group"), QStringLiteral("albumartist")},
+                          [done](const Response &response) {
+            if (!done)
+                return;
+            if (!response.ok) {
+                done(false, {}, codeForError(response.error), response.error.describe());
+                return;
+            }
+            QJsonArray albums;
+            QString artist;
+            for (const auto &pair : response.entries) {
+                if (pair.first.compare(QLatin1String("AlbumArtist"), Qt::CaseInsensitive) == 0) {
+                    artist = pair.second;
+                } else if (pair.first.compare(QLatin1String("Album"), Qt::CaseInsensitive) == 0
+                           && !pair.second.isEmpty()) {
+                    albums.append(QJsonObject{{QStringLiteral("album"), pair.second},
+                                              {QStringLiteral("artist"), artist},
+                                              {QStringLiteral("key"), QString()}});
+                }
+            }
+            done(true, QJsonObject{{QStringLiteral("albums"), albums},
+                                   {QStringLiteral("source"), QStringLiteral("mpd")}}, {}, {});
+        }, replaceKey);
+        return {};
+    }
+    if (cmd == QLatin1String("libraryArtists") || cmd == QLatin1String("libraryGenres")) {
+        const bool artists = cmd == QLatin1String("libraryArtists");
+        if (_index) {
+            return vb::ipc::Reply::ok(QJsonObject{
+                {artists ? QStringLiteral("artists") : QStringLiteral("genres"),
+                 _index->namedJson(artists, str(QStringLiteral("filter")))},
+                {QStringLiteral("source"), QStringLiteral("index")}});
+        }
+        const QString kind = artists ? QStringLiteral("artist") : QStringLiteral("genre");
+        _client.execQuery(QStringLiteral("list"), {kind}, [done, kind, artists](const Response &response) {
+            if (!done)
+                return;
+            if (!response.ok) {
+                done(false, {}, codeForError(response.error), response.error.describe());
+                return;
+            }
+            QJsonArray values;
+            for (const auto &pair : response.entries)
+                if (pair.first.compare(kind, Qt::CaseInsensitive) == 0 && !pair.second.isEmpty())
+                    values.append(QJsonObject{{QStringLiteral("name"), pair.second}});
+            done(true, QJsonObject{{artists ? QStringLiteral("artists") : QStringLiteral("genres"), values},
+                                   {QStringLiteral("source"), QStringLiteral("mpd")}}, {}, {});
+        }, replaceKey);
+        return {};
+    }
+    if (cmd == QLatin1String("collection")) {
+        // kind: album (key, else name [+ artist]) | artist | genre.
+        const QString kind = str(QStringLiteral("kind"));
+        const QString name = str(QStringLiteral("name"));
+        const QString key = str(QStringLiteral("key"));
+        const QString artist = str(QStringLiteral("artist"));
+        const int offset = qBound(0, integer(QStringLiteral("offset")), 1000000000);
+        const int limit = qBound(1, integer(QStringLiteral("limit"), 2000), 10000);
+        if (kind != QLatin1String("album") && kind != QLatin1String("artist")
+            && kind != QLatin1String("genre"))
+            return failNow(QStringLiteral("invalid-argument"), QStringLiteral("Invalid collection kind."));
+        if (name.isEmpty() && key.isEmpty())
+            return failNow(QStringLiteral("invalid-argument"), QStringLiteral("A collection name is required."));
+        if (_index) {
+            QList<int> songs = kind == QLatin1String("album") ? _index->albumSongs(key, name, artist)
+                : kind == QLatin1String("artist")              ? _index->artistSongs(name)
+                                                               : _index->genreSongs(name);
+            QString sortKey = str(QStringLiteral("sort"));
+            // Albums read in disc/track order; artists and genres read
+            // as a discography (oldest album first, tracks in order).
+            if (sortKey.isEmpty() && kind != QLatin1String("album"))
+                sortKey = QStringLiteral("date");
+            _index->sortSongs(songs, LibraryIndex::parseSort(sortKey),
+                              request.value(QStringLiteral("desc")).toBool(false));
+            QJsonObject result{
+                {QStringLiteral("songs"), _index->songsJson(songs, offset, limit)},
+                {QStringLiteral("total"), int(songs.size())},
+                {QStringLiteral("offset"), offset},
+                {QStringLiteral("source"), QStringLiteral("index")}};
+            if (kind == QLatin1String("artist"))
+                result.insert(QStringLiteral("albums"), _index->artistAlbumsJson(name));
+            return vb::ipc::Reply::ok(result);
+        }
+        const QString tag = kind == QLatin1String("album") ? QStringLiteral("album") : kind;
+        QList<QPair<QString, QString>> conditions = {{tag, name}};
+        if (kind == QLatin1String("album") && !artist.isEmpty())
+            conditions.append({QStringLiteral("albumartist"), artist});
+        bool filterOk = false;
+        const QStringList filterArgs = buildFilterArgs(conditions, QStringLiteral("=="), &filterOk);
+        if (!filterOk)
+            return failNow(QStringLiteral("invalid-argument"), QStringLiteral("Invalid collection."));
+        _client.execQuery(QStringLiteral("find"),
+                          filterArgs + QStringList{QStringLiteral("window"), buildRange(offset, offset + limit)},
+                          [done, offset, limit, kind](const Response &response) {
+            if (!done)
+                return;
+            if (!response.ok) {
+                done(false, {}, codeForError(response.error), response.error.describe());
+                return;
+            }
+            const QJsonArray songs = recordsToJson(response.entries, {QStringLiteral("file")});
+            QJsonObject result{
+                {QStringLiteral("songs"), songs},
+                {QStringLiteral("total"), songs.size() >= limit ? -1 : int(offset + songs.size())},
+                {QStringLiteral("offset"), offset},
+                {QStringLiteral("source"), QStringLiteral("mpd")}};
+            if (kind == QLatin1String("artist")) {
+                QJsonArray albums;
+                QSet<QString> seen;
+                for (const QJsonValue &song : songs) {
+                    const QString album = song.toObject().value(QStringLiteral("album")).toString();
+                    if (album.isEmpty() || seen.contains(album))
+                        continue;
+                    seen.insert(album);
+                    albums.append(QJsonObject{{QStringLiteral("album"), album},
+                                              {QStringLiteral("key"), QString()}});
+                }
+                result.insert(QStringLiteral("albums"), albums);
+            }
+            done(true, result, {}, {});
+        }, replaceKey, 16 * 1024 * 1024);
+        return {};
+    }
+
+    // --- queue window and bulk mutations ------------------------------------
+    if (cmd == QLatin1String("queueWindow")) {
+        // One atomic server batch: MPD runs a command list without
+        // interleaving other clients, so the version/length/current labels
+        // describe exactly the rows returned (no separate verify read).
+        const int offset = qBound(0, integer(QStringLiteral("offset")), 1000000000);
+        const int limit = qBound(1, integer(QStringLiteral("limit"), 200), 5000);
+        const QList<QStringList> batch = {
+            {QStringLiteral("status")},
+            {QStringLiteral("playlistinfo"), buildRange(offset, offset + limit)},
+        };
+        _client.execBatch(batch, [done, offset](bool ok, const QList<Response> &results,
+                                                const Error &error) {
+            if (!done)
+                return;
+            if (!ok || results.size() < 2) {
+                done(false, {}, codeForError(error), error.describe());
+                return;
+            }
+            const Entries &status = results.at(0).entries;
+            done(true, QJsonObject{
+                {QStringLiteral("songs"), recordsToJson(results.at(1).entries, {QStringLiteral("file")})},
+                {QStringLiteral("offset"), offset},
+                {QStringLiteral("version"), intValue(status, QStringLiteral("playlist"), -1)},
+                {QStringLiteral("length"), intValue(status, QStringLiteral("playlistlength"), 0)},
+                {QStringLiteral("currentId"), intValue(status, QStringLiteral("songid"), -1)},
+                {QStringLiteral("currentPos"), intValue(status, QStringLiteral("song"), -1)},
+            }, {}, {});
+        }, Q, 8 * 1024 * 1024);
+        return {};
+    }
+    if (cmd == QLatin1String("queueClear")) {
+        // keepCurrent: everything but the playing/paused entry goes in at
+        // most two range deletes (tail first so the head range stays
+        // valid) — one round trip instead of one deleteid per entry.
+        const bool keepCurrent = request.value(QStringLiteral("keepCurrent")).toBool(false);
+        if (!keepCurrent) {
+            runThenRefresh(QStringLiteral("clear"), {}, done);
+            return {};
+        }
+        _client.exec(QStringLiteral("status"), {}, [this, done](const Response &response) {
+            if (!response.ok) {
+                if (done)
+                    done(false, {}, codeForError(response.error), response.error.describe());
+                return;
+            }
+            const QString state = firstValue(response.entries, QStringLiteral("state"));
+            const int pos = intValue(response.entries, QStringLiteral("song"), -1);
+            const int length = intValue(response.entries, QStringLiteral("playlistlength"), 0);
+            if (state == QLatin1String("stop") || pos < 0) {
+                runThenRefresh(QStringLiteral("clear"), {}, done);
+                return;
+            }
+            QList<QStringList> deletes;
+            if (pos + 1 < length)
+                deletes.append({QStringLiteral("delete"), buildRange(pos + 1, -1)});
+            if (pos > 0)
+                deletes.append({QStringLiteral("delete"), buildRange(0, pos)});
+            if (deletes.isEmpty()) {
+                if (done)
+                    done(true, QJsonObject{{QStringLiteral("removed"), 0}}, {}, {});
+                return;
+            }
+            const int removed = length - 1;
+            _client.execBatch(deletes, [this, done, removed](bool ok, const QList<Response> &,
+                                                              const Error &error) {
+                if (ok)
+                    requestRefresh(FragMutationBasic);
+                if (!done)
+                    return;
+                if (ok)
+                    done(true, QJsonObject{{QStringLiteral("removed"), removed}}, {}, {});
+                else
+                    done(false, {}, codeForError(error), error.describe());
+            });
+        });
+        return {};
+    }
+    if (cmd == QLatin1String("queueRemove")) {
+        const QJsonArray ids = request.value(QStringLiteral("ids")).toArray();
+        QList<QStringList> deletes;
+        for (const QJsonValue &id : ids) {
+            const int songId = int(qRound(id.toDouble(-1)));
+            if (songId >= 0)
+                deletes.append({QStringLiteral("deleteid"), QString::number(songId)});
+        }
+        if (deletes.isEmpty())
+            return failNow(QStringLiteral("invalid-argument"), QStringLiteral("Song ids are required."));
+        if (deletes.size() > 10000)
+            return failNow(QStringLiteral("invalid-argument"), QStringLiteral("Too many ids."));
+        const int count = int(deletes.size());
+        _client.execBatch(deletes, [this, done, count](bool ok, const QList<Response> &,
+                                                       const Error &error) {
+            if (ok)
+                requestRefresh(FragMutationBasic);
+            if (!done)
+                return;
+            if (ok)
+                done(true, QJsonObject{{QStringLiteral("removed"), count}}, {}, {});
+            else
+                done(false, {}, codeForError(error), error.describe());
+        });
+        return {};
+    }
+    if (cmd == QLatin1String("queueMove")) {
+        const int songId = integer(QStringLiteral("songId"), -1);
+        const int to = integer(QStringLiteral("to"), -1);
+        if (songId < 0 || to < 0)
+            return failNow(QStringLiteral("invalid-argument"), QStringLiteral("A song id and target are required."));
+        runThenRefresh(QStringLiteral("moveid"), {QString::number(songId), QString::number(to)}, done,
+                       FragMutationBasic);
+        return {};
+    }
+
     if (cmd == QLatin1String("search") || cmd == QLatin1String("find")
         || cmd == QLatin1String("libraryTracks")) {
         QStringList args;
         const int offset = qBound(0, integer(QStringLiteral("offset")), 1000000000);
         const int limit = qBound(1, integer(QStringLiteral("limit"), 200), 5000);
         if (cmd == QLatin1String("libraryTracks")) {
-            args = {QStringLiteral("(file contains '')"), QStringLiteral("window"),
+            args = {QStringLiteral("(base '')"), QStringLiteral("window"),
                     buildRange(offset, offset + limit)};
         } else {
             QString tag = str(QStringLiteral("tag"), QStringLiteral("any"));
