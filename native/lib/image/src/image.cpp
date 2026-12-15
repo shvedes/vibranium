@@ -23,8 +23,19 @@ bool initOnce()
         // Bounded internal caches: compose pipelines chain many
         // operations; an unbounded cache would retain whole intermediates
         // of hundred-megapixel images.
-        vips_cache_set_max(20);
-        vips_cache_set_max_mem(64 * 1024 * 1024);
+        // VB_IMAGE_CACHE_MIB overrides the memory bound; 0 disables the
+        // operation cache entirely, for processes that only run one-shot
+        // pipelines (thumbnails) where a hit is impossible and the cache
+        // would only pin decoded intermediates.
+        int cacheMiB = 64;
+        if (const char *env = std::getenv("VB_IMAGE_CACHE_MIB")) {
+            char *end = nullptr;
+            const long parsed = std::strtol(env, &end, 10);
+            if (end != env && parsed >= 0 && parsed <= 4096)
+                cacheMiB = int(parsed);
+        }
+        vips_cache_set_max(cacheMiB > 0 ? 20 : 0);
+        vips_cache_set_max_mem(size_t(cacheMiB) * 1024 * 1024);
         // Thread pool size is process policy: the export worker keeps
         // the default (user-waiting work), the imagery worker lowers it
         // via VB_IMAGE_CONCURRENCY so background thumbnail bursts draw
