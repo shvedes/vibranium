@@ -87,6 +87,7 @@ Item {
   // Whether a cue change glides the transcript to its new centre. The island
   // has room for the travel; a caller can turn it off to place cues directly.
   property bool glide: true
+  readonly property int cueHandoffMs: MotionPolicy.scaled(320)
   // Type multiplier for the cue column. The island's cover slot sets the
   // baseline; a wider surface without artwork can spend that space on larger
   // words.
@@ -330,7 +331,7 @@ Item {
     // from wherever the last transcript was left.
     root._pinnedByUser = false
     root._returnPending = false
-    root._freshSheet = true
+    root._freshSheet = root.synced
     root._freshAnchor = false
     const switched = root._shownKey !== "" && root._shownKey !== key
     root._shownKey = key
@@ -387,28 +388,22 @@ Item {
     root._placing = false
   }
 
-  // Glide to a cue instead of dropping onto it. The row is read off the view
-  // because the next cue is always the row just below the centred one, which
-  // is laid out for real; a row the view has not created yet (a seek landing
-  // several lines away) has only a guessed y, so that move is the view's own
-  // placement and happens at once.
+  // Follow the laid-out row when it exists and estimate the target otherwise.
   function _centre(index) {
     const row = view.itemAtIndex(index)
-    // A fresh sheet is a cut rather than a cue change: it is placed on its
-    // line instead of gliding there from the offset the previous track left.
-    // The flag stays up through the layout settle, so a placement made before
-    // the delegates exist is corrected in place rather than gliding into view.
-    // No motion policy, or a caller that disables gliding, is a cut too.
+    // The initial placement of a sheet is immediate, as is following
+    // with motion disabled. Finish placement in this layout pass so a
+    // cached sheet can start gliding without a size or scroll signal.
     if (root._freshSheet || !root.animOn || !root.glide) {
       scrollTo.stop()
       root._placing = true
-      // A new model only schedules a layout, so the first placement used to
-      // run against the previous sheet's geometry. Force it, then use the
-      // same explicit target as the glide: ListView.Center measures against
-      // the half-view header/footer and lands the cue off-centre, which the
-      // settle pass then "corrected" by scrolling the fresh sheet away.
       view.forceLayout()
-      const freshRow = view.itemAtIndex(index)
+      let freshRow = view.itemAtIndex(index)
+      if (root._freshSheet && freshRow === null) {
+        view.positionViewAtIndex(index, ListView.Contain)
+        view.forceLayout()
+        freshRow = view.itemAtIndex(index)
+      }
       const freshY = freshRow !== null ? freshRow.y : root._estimatedCueY(index)
       const freshH = freshRow !== null ? freshRow.height : 0
       const freshTarget = freshY + freshH / 2 - view.height / 2
@@ -416,6 +411,7 @@ Item {
       // view's resting contentY is negative, and forcing zero drops the cue
       // to the bottom. ListView applies its own bounds to the assignment.
       view.contentY = freshTarget
+      root._freshSheet = false
       root._placing = false
       return
     }
@@ -440,6 +436,12 @@ Item {
       scrollTo.to = to
       return
     }
+    // Let even short hops travel over the full cue handoff. Longer
+    // moves get more time so tall panes don't rush through their rows.
+    scrollTo.duration = Math.max(root.cueHandoffMs,
+      Math.min(MotionPolicy.scaled(650),
+        MotionPolicy.scaled(Math.round(
+          Math.abs(to - view.contentY) / 0.45))))
     scrollTo.to = to
     scrollTo.start()
   }
@@ -471,17 +473,17 @@ Item {
     target: view
     property: "contentY"
     duration: Ui.normalMs
-    easing.type: Easing.OutCubic
+    easing.type: Easing.InOutCubic
   }
 
-  // A layout settle - the first delegates, a track's sheet, a weight change on
-  // a wrapped line - moves contentY without the reader touching it. Those
+  // A layout settle after adding delegates, swapping sheets or resizing
+  // can move contentY without the reader touching it. Those
   // moves are not a scroll and must not claim the view, or a freshly opened
   // pane would sit off centre until the timer handed it back. The timer also
   // re-arms on the real movement-end and bounds edges; its trigger is gated on
   // live moving state, so it cannot fire mid-flick and centre in one frame.
-  // When it does fire it releases the fresh-sheet cut and glides any return a
-  // cue edge armed while the reader was scrolling.
+  // When it fires, it glides any return a cue edge armed while the reader was
+  // scrolling. First placement finishes in _centre regardless of this timer.
   Timer {
     id: settleGuard
 
@@ -504,12 +506,9 @@ Item {
         return
       }
       if (root.synced) root._follow()
-      // Keep any late correction an instant cut; cue changes after the settle
-      // still glide because the flag is released only here. The anchor then
-      // holds this placement until the cue moves or the reader takes over.
+      // Hold this placement until the cue moves or the reader takes over.
       root._freshAnchor = true
       root._freshAnchorIndex = root.currentIndex
-      root._freshSheet = false
     }
   }
 
@@ -667,33 +666,34 @@ Item {
         // Pointer over a neighbour: a whisper brighter, so the transcript
         // reads as clickable without a hover competing with the accent.
         property bool lineHovered: false
+        property real emphasis: index === root.currentIndex ? 1 : 0
+        readonly property color quietColor: Ui.tint("foreground_1",
+          root.interactive && lineHovered ? 0.65 : 0.4)
+        readonly property color accentColor: Ui.solid("accent")
+        Behavior on emphasis {
+          enabled: root.animOn
+          NumberAnimation {
+            duration: root.cueHandoffMs
+            easing.type: Easing.InOutCubic
+          }
+        }
         visible: inWindow
         width: view.width
         text: modelData.x
         // The cue under the playhead is the one the eye is on: full size and
         // in the accent, its neighbours drawn down and held faint so the
         // column reads as one line with context rather than as a list.
-        color: index === root.currentIndex
-          ? Ui.solid("accent")
-          : Ui.tint("foreground_1", root.interactive && lineHovered ? 0.65 : 0.4)
-
-        // The cue changing is a color handover as well as a scroll, so the
-        // old line dims as the new one takes the accent instead of both
-        // swapping in one frame.
-        Behavior on color {
-          // The opening cue is born in the accent: there is no line above it
-          // to have come from, so it must not animate as if there were.
-          enabled: root.animOn && line.index !== 0
-          ColorAnimation {
-            duration: Ui.normalMs
-            easing.type: Easing.OutCubic
-          }
+        color: {
+          const quiet = line.quietColor
+          const accent = line.accentColor
+          return Qt.rgba(quiet.r + (accent.r - quiet.r) * line.emphasis,
+            quiet.g + (accent.g - quiet.g) * line.emphasis,
+            quiet.b + (accent.b - quiet.b) * line.emphasis,
+            quiet.a + (accent.a - quiet.a) * line.emphasis)
         }
         // Held playback is its own transition, separate from the cue handover:
         // the accent fades toward the surface on pause and back on resume,
-        // whether or not this row animates its color. Fading alpha over the
-        // same accent is the muted tint, just carried by a property that the
-        // opening row is allowed to animate.
+        // with opacity so it can also animate independently on pause/resume.
         opacity: index === root.currentIndex && !root.playing ? 0.55 : 1
         Behavior on opacity {
           enabled: root.animOn
@@ -702,24 +702,12 @@ Item {
             easing.type: Easing.OutCubic
           }
         }
-        // Every row is shaped at the large size and the quiet ones are drawn
-        // down, so a cue change never re-wraps or re-measures text: the rows
-        // keep their geometry and the growth runs on the scene graph. That
-        // fixed layout is what keeps the transition smooth and the cue still.
+        // Keep font metrics fixed throughout the handoff so wrapped
+        // lines never move the ListView's layout under the glide.
         font.pixelSize: Math.round(Ui.fontL * root.textScale)
-        scale: index === root.currentIndex ? 1 : root.quietScale
-        Behavior on scale {
-          enabled: root.animOn && line.index !== 0
-          NumberAnimation {
-            duration: MotionPolicy.scaled(320)
-            easing.type: Easing.InOutCubic
-          }
-        }
+        scale: root.quietScale + (1 - root.quietScale) * line.emphasis
         font.family: Ui.fontFamily
-        // The weight swap is one re-measure at the switch, not a per-frame
-        // re-shape: the size travel above is a transform, so only the layout
-        // pass at the moment the cue moves actually costs anything.
-        font.bold: index === root.currentIndex
+        font.bold: root.synced
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
         textFormat: Text.PlainText

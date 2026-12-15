@@ -146,6 +146,7 @@ Item {
 
     const lines = [
       'import QtQml',
+      'import qs.common',
       'QtObject {',
       '  id: root',
       '  property bool active: true',
@@ -160,6 +161,7 @@ Item {
       '  property bool _returnPending: false',
       '  property bool glide: true',
       '  property bool animOn: true',
+      '  readonly property int cueHandoffMs: MotionPolicy.scaled(320)',
       '  property bool rowExists: true',
       '  property int instantPlacements: 0',
       '  property int scrollStarts: 0',
@@ -190,6 +192,7 @@ Item {
       '  }',
       '  property QtObject scrollTo: QtObject {',
       '    property real to: 0',
+      '    property int duration: 0',
       '    property bool running: false',
       '    function stop() { running = false; root.scrollStops++ }',
       '    function start() {',

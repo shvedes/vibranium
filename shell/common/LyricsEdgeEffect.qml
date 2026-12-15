@@ -19,6 +19,31 @@ Item {
     visible: false
   }
 
+  // A live capture re-grabs only while its texture is marked dirty,
+  // and that flag is set by the layer renderer's own sync — dormant
+  // between grabs, so animations inside the source subtree (the
+  // pane's cue color/scale Behaviors, its scroll glide) never set
+  // it: the texture held the pre-switch frame through the whole
+  // transition and jumped at settle (pixel-probed: two
+  // mid-transition grabs were identical, the settled grab was not).
+  // scheduleUpdate alone cannot grab either (same dirty gate), but
+  // flipping `live` marks the texture dirty on every change, so
+  // alternate it per frame while the effect is up. The cost is one
+  // subtree re-render per frame, bounded to surfaces actually
+  // showing the blurred transcript. A timer drives it rather than a
+  // FrameAnimation: the toggle must land before a frame renders,
+  // and a frame clock only ticks for frames the window is already
+  // drawing — the hidden subtree's own animations request none.
+  Timer {
+    interval: 16
+    repeat: true
+    running: capture.sourceItem !== null
+    onTriggered: {
+      capture.live = !capture.live
+      capture.scheduleUpdate()
+    }
+  }
+
   MultiEffect {
     anchors.fill: parent
     source: capture
