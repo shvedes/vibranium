@@ -47,6 +47,19 @@ Item {
   // Transport lanes (seek, volume) opt out: the focus ring reads as a bug
   // on a scrub lane. Default true keeps every other consumer's ring.
   property bool showFocusRing: true
+  // Busy (loading ahead of the buffer): the fill fades out and a
+  // moving barber pole at 45% takes its place over the elapsed
+  // span — the seek lane's stall indicator. Fades follow motion
+  // policy; the pole's drift never stops while busy.
+  property bool busy: false
+  // Track bed color: the default background_2, or an elevated
+  // surface for a seek lane (the YouTube-style raised groove).
+  property color trackColor: Ui.solid("background_2")
+  // Buffered-ahead extent as a fraction of the range (-1 = none):
+  // the span between the fill's end and this fraction paints in
+  // bufferedColor, ahead of the elapsed part (seek lanes).
+  property real bufferedRatio: -1
+  property color bufferedColor: Ui.tint("foreground_1", 0.0625)
   // Wheel increment, separate from `step` (the keyboard/drag grid): -1
   // (the default) wheels by `step`, as every lane always has. A volume
   // lane wheels by 5 while its drags stay on the 1 grid.
@@ -139,6 +152,15 @@ Item {
 
   readonly property string readout: root.valueText !== ""
     ? root.valueText : root._readout()
+  // The preview-aware value behind the readout, for consumers
+  // formatting their own readout (e.g. "Off" at zero): the
+  // pointer's rounded value during a commit drag, the committed
+  // value otherwise.
+  readonly property real shownValue: root._shownValue
+  readonly property var trackItem: track
+  readonly property var fillItem: fill
+  readonly property var poleItem: pole
+  readonly property var bufferedItem: bufferedSeg
 
   implicitHeight: (root.compact || root.trackOnly) ? 22 : 42
   implicitWidth: 220
@@ -228,7 +250,29 @@ Item {
     anchors.topMargin: root.trackOnly ? 0 : (root.compact ? 16 : 26)
     height: root.trackOnly ? root.height : (root.compact ? 4 : 8)
     radius: RoundingPolicy.radius
-    color: Ui.solid("background_2")
+    color: root.trackColor
+  }
+
+  // Buffered-ahead span: from the fill's end to bufferedRatio.
+  Rectangle {
+    id: bufferedSeg
+    objectName: "sliderBuffered"
+
+    visible: root.bufferedRatio > Math.max(0, fill.b)
+    x: track.x + track.width * fill.b
+    y: track.y
+    // A real buffer can be a couple of seconds on a long track
+    // (sub-pixel at seek widths): keep a readable minimum tick
+    // whenever anything is buffered ahead.
+    width: {
+      const span = track.width * (Math.min(1, root.bufferedRatio) - fill.b)
+      const remain = track.width * (1 - fill.b)
+      return root.bufferedRatio > fill.b
+        ? Math.min(remain, Math.max(3, span)) : 0
+    }
+    height: track.height
+    radius: RoundingPolicy.radius
+    color: root.bufferedColor
   }
 
   Rectangle {
@@ -243,7 +287,63 @@ Item {
     height: track.height
     radius: RoundingPolicy.radius
     color: Ui.solid("accent")
+    opacity: root.busy ? 0 : 1
+    Behavior on opacity {
+      enabled: MotionPolicy.enabled
+      NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+    }
+  }
 
+  // Barber pole over the elapsed span while busy: diagonal
+  // stripes drifting one pattern period per 500ms, clipped to
+  // the fill span, faded to 45% (policy-snapped when motion is
+  // off; the drift itself always runs while busy).
+  Item {
+    id: pole
+
+    x: fill.x
+    y: track.y
+    width: fill.width
+    height: track.height
+    clip: true
+    opacity: root.busy ? 0.45 : 0
+    Behavior on opacity {
+      enabled: MotionPolicy.enabled
+      NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+    }
+
+    Item {
+      id: poleStripes
+
+      // Stripes run well past the lane on both sides, so the
+      // clipped span shows continuous diagonal bands edge to
+      // edge — never stripe ends inside the lane.
+      y: -track.height * 1.5
+      height: track.height * 4
+
+      Repeater {
+        model: root.busy ? Math.ceil(track.width / 16) + 4 : 0
+
+        delegate: Rectangle {
+          required property int index
+
+          x: index * 16
+          width: 10
+          height: parent.height
+          rotation: 45
+          color: Ui.solid("accent")
+        }
+      }
+
+      NumberAnimation on x {
+        running: root.busy
+        loops: Animation.Infinite
+        from: -16
+        to: 0
+        duration: 500
+        easing.type: Easing.Linear
+      }
+    }
   }
 
   // Neutral tick for a signed control: a 2px mark finds the resting point
