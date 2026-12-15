@@ -93,11 +93,11 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-            build-essential pkgconf qt6-base-dev \
+            build-essential pkgconf qt6-base-dev qt6-svg-dev \
             libpipewire-0.3-dev libspa-0.2-dev \
             libavformat-dev libavcodec-dev libswscale-dev libavutil-dev \
             libvips-dev libmediainfo-dev libarchive-dev liblzma-dev libzip-dev \
-            libcups2-dev libglib2.0-dev
+            libcups2-dev libglib2.0-dev libsqlite3-dev
 
       - name: Build native components
         if: matrix.language == 'c-cpp'

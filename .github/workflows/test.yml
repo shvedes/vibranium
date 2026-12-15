@@ -134,7 +134,7 @@ jobs:
                 echo "== platform gate"; qs --version; /usr/lib/qt6/bin/qmllint --version
                 echo "== tools"; python3 --version; node --version; gcc --version | head -1; jq --version
                 echo "== pkg-config modules"
-                for m in Qt6Core Qt6DBus Qt6Gui Qt6Network libpipewire-0.3 libspa-0.2 wireplumber-0.5 libpulse libavformat libavcodec libswscale libavutil vips libmediainfo libarchive liblzma libzip cups gio-2.0 gio-unix-2.0 libffmpegthumbnailer; do
+                for m in Qt6Core Qt6DBus Qt6Gui Qt6Network Qt6Svg libpipewire-0.3 libspa-0.2 wireplumber-0.5 libpulse libavformat libavcodec libswscale libswresample libavutil sqlite3 vips libmediainfo libarchive liblzma libzip cups gio-2.0 gio-unix-2.0 libffmpegthumbnailer; do
                   printf "%s=" "$m"; pkg-config --modversion "$m"
                 done
                 echo "== fonts"; fc-match; fc-match sans
