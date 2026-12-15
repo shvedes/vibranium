@@ -458,10 +458,16 @@ Item {
   onOpenChanged: {
     if (root.open) {
       root._openGeneration++
+      ContextMenuState.openCount++
       return
     }
+    ContextMenuState.openCount = Math.max(0, ContextMenuState.openCount - 1)
     root._closeCascade()
     root._hoveredRow = null
+  }
+  Component.onDestruction: {
+    if (root.open)
+      ContextMenuState.openCount = Math.max(0, ContextMenuState.openCount - 1)
   }
   onEntriesChanged: root._closeCascade()
   on_ShownChanged: root._syncOpen()
@@ -621,7 +627,13 @@ Item {
               // it was reached by a key or by the pointer.
               border.width: 1
               border.color: Ui.solid("background_3")
-              opacity: rowMa.containsMouse && entryRow.rowEnabled ? 1 : 0
+              // The fill also stays lit while the pointer is in
+              // this row's open cascade submenu: the row is still
+              // the hovered branch even though the cursor left it.
+              opacity: (rowMa.containsMouse
+                  || (root._cascadeOpen && root._cascadeOwner === entryRow
+                      && root._cascadeChildPointerInside()))
+                && entryRow.rowEnabled ? 1 : 0
             }
 
             // One row of content: optional indicator, optional icon, label,

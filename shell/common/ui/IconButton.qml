@@ -154,7 +154,13 @@ Item {
     : root.faint ? Ui.tint("foreground_1", 0.07) : "transparent"
 
   readonly property bool pressed: btn.pressed && root.live
-  readonly property bool hovered: (btn.hovered || root.forceHover) && root.live
+  // A context menu open anywhere makes button hover inert shell-
+  // wide (ContextMenuState, published by the ContextMenu type):
+  // covered buttons must not wash under an open menu. forceHover
+  // (armed two-press confirms) is not a cursor hover and keeps
+  // painting.
+  readonly property bool hovered: ((btn.hovered && !ContextMenuState.anyOpen)
+    || root.forceHover) && root.live
   readonly property bool _focused: btn.activeFocus
 
   signal clicked()

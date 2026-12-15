@@ -29,6 +29,7 @@ AppWindow 1.0 window/AppWindow.qml
 AppWindowLoader 1.0 window/AppWindowLoader.qml
 singleton FullscreenProbe 1.0 window/FullscreenProbe.qml
 singleton DesktopLayoutState 1.0 state/DesktopLayoutState.qml
+singleton ContextMenuState 1.0 state/ContextMenuState.qml
 BootGate 1.0 state/BootGate.qml
 singleton PlaybackClock 1.0 state/PlaybackClock.qml
 PlaybackClockHold 1.0 state/PlaybackClockHold.qml
