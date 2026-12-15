@@ -145,6 +145,7 @@ UnitLease 1.0 runtime/UnitLease.qml
 SettingsCard 1.0 ui/SettingsCard.qml
 SettingsSection 1.0 ui/SettingsSection.qml
 SettingsToggleRow 1.0 ui/SettingsToggleRow.qml
+SettingsChoiceRow 1.0 ui/SettingsChoiceRow.qml
 SettingsActionRow 1.0 ui/SettingsActionRow.qml
 SettingsNavRow 1.0 ui/SettingsNavRow.qml
 SettingsFieldRow 1.0 ui/SettingsFieldRow.qml
