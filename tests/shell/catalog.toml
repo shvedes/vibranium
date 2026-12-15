@@ -820,6 +820,20 @@ estimate_s = 2
 profiles = ["headless", "all"]
 
 [[target]]
+id = "js/file-manager-listing"
+file = "tests/shell/suites/js/file-manager-listing.test.mjs"
+description = "File Manager listing identities and projection helpers"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = []
+isolation = "run"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
 id = "js/file-manager-network-protocols"
 file = "tests/shell/suites/js/file-manager-network-protocols.test.mjs"
 description = "Network protocol definitions and address examples"

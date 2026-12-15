@@ -104,10 +104,12 @@ display path must be canonical UTF-8. A path containing U+FFFD needs a key
 because it may display multiple byte spellings. A malformed key fails the
 request even when display text is supplied.
 
-QML resolves a path-only selection in a single pass over its pane. Watcher
-metadata patches and selected local rows use the raw path key when present.
-The window indexes keys and exact display paths for scalar and array requests,
-retaining selected and clipboard identities across navigation. Remote URIs
+QML selection actions publish keys before display paths. External path-only
+writes resolve once against their pane. Each pane derives row indices by key
+and by unambiguous display path, so selection and keyboard steps can resolve
+the current row without scanning the listing. Watcher patches and selected
+local rows use raw path keys when present. The window retains selected and
+clipboard identities across navigation for scalar and array requests. Remote URIs
 and unkeyed virtual paths stay strings. Relocating cached rows across the
 Root Mode boundary drops keys until the destination supplies its own.
 
@@ -343,14 +345,26 @@ The window can paint the first batch while the worker describes the rest.
 The final reply carries the totals without repeating the rows. Superseding a
 listing cancels its worker and drops queued batches.
 
-QML merges every batch with `FilePickerModel.mergeRows`, which uses the same
-comparator as the full sort. Each pane synchronizes a path-only `ListModel`
-against its previous row array. The diff preserves delegates in unchanged
-prefixes and suffixes. The local directory watcher batches inotify events for
-250 ms and reads metadata for the affected entries. A `changed` event carries
-those entries, so the listing and status bar can update in place. Membership
-changes, watch overflow and a blocked IPC output trigger a full refresh. The
-existing rows remain available until that replacement arrives.
+QML paints the first batch immediately and coalesces later batches at the
+frame boundary. The target batch grows with the displayed listing to avoid
+rebuilding a large projection for every small batch. A partial batch is
+published once it reaches 90 ms of frame time, even if the stream has
+stalled. The terminal reply synchronously flushes any pending rows.
+Only the active request can publish. Each merge uses
+`FilePickerModel.mergeRows`, which shares the full-sort comparator. Each pane
+synchronizes a structural `ListModel` by stable row identity. Insertion and
+removal runs preserve all surviving delegates.
+
+The local directory watcher batches inotify events for 250 ms and reads
+metadata for the affected names. A `changed` event carries existing entries
+in `entries` and raw path keys of vanished names in `removed`. A File Manager
+pane with a complete listing merges the entries into its sort order and
+drops removed identities. A pane with a continuation reloads because its
+directory snapshot can be stale. The File Picker reloads membership so its
+Tree and paging projections use the same listing. An unavailable directory,
+hard-link alias, watch retirement or overflow, more than 128 changed names,
+or blocked IPC output requests a full refresh. Existing rows remain
+available until the replacement arrives.
 
 Writers that stage local outputs register a descriptor with Browse while they
 work. The watcher samples active stages for the displayed folders and sends
@@ -450,7 +464,7 @@ not Qt section delegates, and every row has the same height. Qt's section
 bookkeeping keeps a separate content estimate that moves as section headings
 are realized; the moving height re-clamps `contentY` and interrupts motion near
 the list ends. Uniform ordinary rows keep `contentHeight` exact from the first
-frame. The headings themselves are the settings `FileManagerSectionTitle`
+frame. The headings themselves are the shared settings `SettingsSection`
 component, the scrollbar gets a reserved column derived from its width plus
 `Ui.s` so it never overlaps a row and never changes row width when the thumb
 fades, and the status bar reads the selected desktop id rather than a hint.

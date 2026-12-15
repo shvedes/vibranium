@@ -637,7 +637,10 @@ FocusScope {
 
             // The settings heading is the only heading pattern: same label,
             // rule and spacing, not a second visual implementation.
-            FileManagerSectionTitle {
+            SettingsSection {
+              objectName: "fileManagerSettingsSectionHeader"
+              labelObjectName: "fileManagerSettingsSectionTitle"
+              ruleObjectName: "fileManagerSettingsSectionRule"
               width: parent.width
               anchors.verticalCenter: parent.verticalCenter
               text: rowItem.section

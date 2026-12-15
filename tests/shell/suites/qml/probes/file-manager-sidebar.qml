@@ -17,7 +17,10 @@ Item {
   property int phase: 0
   property var compactSamples: []
   property bool peekSeen: false
+  property bool sampledSlide: false
+  property bool slideAligned: true
   readonly property string expectedNotice: "Not enough space to show the sidebar"
+  readonly property string fixture: Quickshell.env("VB_FM_START_DIR")
 
   function kv(key, value) {
     console.log("##KV## " + key + "=" + String(value).replace(/\n/g, "\\n"))
@@ -60,6 +63,8 @@ Item {
     FileManagerApp.setPref("preview", false)
     FileManagerApp.setPref("sidebarOpen", true)
     FileManagerApp.setPref("sidebarWidth", 320)
+    FileManagerApp.setPref("startupMode", "path")
+    FileManagerApp.setPref("startupPath", probe.fixture)
     try {
       probe.fm = fmComp.createObject(probe, {})
       probe.fm.window.width = 828
@@ -81,9 +86,18 @@ Item {
       if (!fm) return
       const sidebar = probe.findNamed(fm.window?.contentItem, "fileManagerSidebar")
       try {
+        if (probe.phase >= 3 && sidebar?.visible
+            && fm.sidebarLayoutWidth > 1 && fm.sidebarLayoutWidth < fm.sidebarWidth - 1) {
+          const right = sidebar.mapToItem(sidebar.parent, sidebar.width, 0).x
+          const resizer = probe.findNamed(fm.window.contentItem, "fileManagerSidebarResizer")
+          probe.sampledSlide = true
+          probe.slideAligned = probe.slideAligned
+            && Math.abs(right - fm.sidebarLayoutWidth) < 0.5
+            && Math.abs(resizer.x + resizer.width / 2 - right) < 0.5
+        }
         if (probe.phase === 0) {
           if (!fm._paneMotionReady || !fm.compactLayout
-              || fm.compactReveal < 0.999) return
+              || fm.compactReveal < 0.999 || fm.loading || fm.dir !== probe.fixture) return
           probe.kv("startupCompact", fm.compactLayout)
           probe.kv("startupNoCompactMotion",
             !probe.compactSamples.some(value => value > 0.001 && value < 0.999))
@@ -98,7 +112,7 @@ Item {
           return
         }
         if (probe.phase === 1) {
-          if (fm.prefs.sidebarOpen !== false || fm.dockedSidebarProgress > 0.5) return
+          if (fm.prefs.sidebarOpen !== false || fm.sidebarLayoutWidth > 0.5) return
           probe.kv("hideHasNoNotice", fm.notice === "")
           fm._keyPressed({ key: Qt.Key_E, modifiers: Qt.ControlModifier,
             accepted: false })
@@ -108,12 +122,10 @@ Item {
         }
         if (probe.phase === 2) {
           if (sidebar !== null && sidebar.visible && !fm.sidebarEffective
-              && fm.sidebarOverlayReveal < 0.001 && fm.sidebarLayoutWidth < 0.5)
+              && fm.sidebarOverlayReveal < 0.001)
             probe.peekSeen = true
-          // The hidden panel snaps to its requested width; resize right after
-          // the request, before the layout has caught up, so the requested
-          // state and the eventually docked layout are still tested together.
-          if (fm.prefs.sidebarOpen !== true || fm.dockedSidebarProgress <= 1) return
+          // Widen while the requested panel is still constrained by compact mode.
+          if (fm.prefs.sidebarOpen !== true || !fm.compactLayout) return
           probe.kv("compactShowNotifies", fm.notice === probe.expectedNotice)
           probe.kv("compactShowNoPeek", !probe.peekSeen)
           probe.kv("compactShowStaysRequested",
@@ -124,7 +136,7 @@ Item {
         }
         if (probe.phase === 3) {
           if (fm.compactLayout || fm.compactReveal > 0.001
-              || fm.dockedSidebarProgress < fm.sidebarWidth - 0.5) return
+              || fm.sidebarLayoutWidth < fm.sidebarWidth - 0.5) return
           probe.kv("resizeRestoresSidebar", fm.sidebarEffective && fm.sidebarDocked
             && sidebar !== null && sidebar.visible
             && fm.sidebarLayoutWidth >= fm.sidebarWidth - 0.5)
@@ -135,7 +147,7 @@ Item {
           return
         }
         if (probe.phase === 4) {
-          if (fm.prefs.sidebarOpen !== false || fm.dockedSidebarProgress > 0.5) return
+          if (fm.prefs.sidebarOpen !== false || fm.sidebarLayoutWidth > 0.5) return
           probe.kv("wideHideHasNoNotice", fm.notice === "")
           fm._keyPressed({ key: Qt.Key_E, modifiers: Qt.ControlModifier,
             accepted: false })
@@ -144,9 +156,10 @@ Item {
         }
         if (probe.phase === 5) {
           if (fm.prefs.sidebarOpen !== true
-              || fm.dockedSidebarProgress < fm.sidebarWidth - 0.5) return
+              || fm.sidebarLayoutWidth < fm.sidebarWidth - 0.5) return
           probe.kv("wideShowRestores", fm.sidebarEffective && sidebar !== null
             && sidebar.visible && fm.notice === "")
+          probe.kv("sidebarSlideAlignsWithListing", probe.sampledSlide && probe.slideAligned)
           console.log("##DONE##")
           timer.stop()
         }

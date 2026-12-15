@@ -140,3 +140,9 @@ Vignette 1.0 ui/Vignette.qml
 LyricsPane 1.0 LyricsPane.qml
 LyricsEdgeEffect 1.0 LyricsEdgeEffect.qml
 UnitLease 1.0 runtime/UnitLease.qml
+SettingsCard 1.0 ui/SettingsCard.qml
+SettingsSection 1.0 ui/SettingsSection.qml
+SettingsToggleRow 1.0 ui/SettingsToggleRow.qml
+SettingsActionRow 1.0 ui/SettingsActionRow.qml
+SettingsNavRow 1.0 ui/SettingsNavRow.qml
+SettingsFieldRow 1.0 ui/SettingsFieldRow.qml

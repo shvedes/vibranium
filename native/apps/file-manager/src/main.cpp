@@ -59,8 +59,10 @@ int main(int argc, char **argv)
             using Delivery = JsonChannel::EventDelivery;
             // Latest can replace earlier batches for this folder while the
             // pipe is backed up. A full invalidation covers all of them.
-            if (outputBlocked && kind == QLatin1String("changed"))
+            if (outputBlocked && kind == QLatin1String("changed")) {
                 event.remove(QStringLiteral("entries"));
+                event.remove(QStringLiteral("removed"));
+            }
             if (kind == QLatin1String("progress"))
                 channel.sendEvent(event, Delivery::DropWhenBlocked);
             else

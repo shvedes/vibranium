@@ -887,8 +887,7 @@ private:
             offset += sizeof(event) + event.len;
             const bool overflow = event.mask & IN_Q_OVERFLOW;
             const bool retired = event.mask & (IN_MOVE_SELF | IN_DELETE_SELF | IN_UNMOUNT | IN_IGNORED);
-            const bool relist = overflow || retired || !event.len
-                || (event.mask & (IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO));
+            const bool relist = overflow || retired || !event.len;
             for (auto slotIt = _slots.begin(); slotIt != _slots.end(); ++slotIt) {
                 Slot &slot = slotIt.value();
                 if (slot.descriptor < 0 || (!overflow && slot.descriptor != event.wd))
@@ -935,17 +934,25 @@ private:
         if (!directory.isOpen())
             return;
         QByteArray entries = "[";
+        QJsonArray removed;
         for (const QByteArray &name : names) {
             EntryFacts facts;
-            if (!describeAt(directory.fd(), path, name, &facts, nullptr, true)
-                || (facts.isRegular && facts.links > 1))
-                return; // A vanished entry or hard-link alias needs a fresh listing.
+            int error = 0;
+            if (!describeAt(directory.fd(), path, name, &facts, &error, true)) {
+                if (error != ENOENT)
+                    return;
+                removed.append(QString::fromLatin1(pathKeyOf(joinRawPath(path, name))));
+                continue;
+            }
+            if (facts.isRegular && facts.links > 1)
+                return; // A hard-link alias needs a fresh listing.
             if (entries.size() > 1)
                 entries += ',';
             appendEntry(entries, facts);
         }
         entries += ']';
         event.insert(QStringLiteral("entries"), QJsonDocument::fromJson(entries).array());
+        event.insert(QStringLiteral("removed"), removed);
         struct statvfs space;
         if (::fstatvfs(directory.fd(), &space) == 0)
             event.insert(QStringLiteral("freeBytes"), qint64(space.f_bavail * space.f_frsize));

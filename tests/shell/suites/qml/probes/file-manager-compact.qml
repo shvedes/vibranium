@@ -17,6 +17,7 @@ Item {
   property bool trackingEntry: false
   property bool trackingExit: false
   property bool glowReported: false
+  readonly property string fixture: Quickshell.env("VB_FM_START_DIR")
 
   function report(key, value) {
     console.log("##KV## " + key + "=" + value)
@@ -51,6 +52,8 @@ Item {
     FileManagerApp.setPref("zoom", 0)
     FileManagerApp.setPref("sidebarOpen", true)
     FileManagerApp.setPref("preview", true)
+    FileManagerApp.setPref("startupMode", "path")
+    FileManagerApp.setPref("startupPath", probe.fixture)
     try {
       probe.fm = fmComp.createObject(probe, {})
       probe.fm.window.width = 1180
@@ -77,7 +80,8 @@ Item {
         if (probe.phase === 0) {
           // Cross the threshold after the first painted frame, the way a real
           // resize does; boot itself starts directly in the correct layout.
-          if (!fm._paneMotionReady || fm.compactLayout) return
+          if (!fm._paneMotionReady || fm.compactLayout || fm.loading
+              || fm.dir !== probe.fixture || !fm._placesLoaded) return
           probe.entrySamples = []
           probe.trackingEntry = true
           Qt.callLater(() => { fm.window.width = 828 })

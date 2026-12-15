@@ -1422,25 +1422,27 @@ Item {
             return
           }
           if (probe.tick >= 2 && probe.tick <= 9 && sidebar !== null)
-            probe.sidebarCloseSamples.push(sidebar.width)
+            probe.sidebarCloseSamples.push(sidebar.mapToItem(sidebar.parent, sidebar.width, 0).x)
           if (probe.tick === 9) {
             probe.kv("sidebarCloseAnimated", probe.sidebarCloseSamples.some(width =>
               width > 0.5 && width < fm.sidebarWidth - 0.5))
-            probe.kv("sidebarCloseLanded", sidebar !== null && sidebar.width < 0.5)
+            probe.kv("sidebarCloseLanded", sidebar !== null && !sidebar.visible
+              && fm.sidebarLayoutWidth < 0.5)
             probe.sidebarOpenSamples = []
             FileManagerApp.setPref("sidebarOpen", true)
             return
           }
           if (probe.tick >= 10 && probe.tick <= 17 && sidebar !== null)
-            probe.sidebarOpenSamples.push(sidebar.width)
+            probe.sidebarOpenSamples.push(sidebar.mapToItem(sidebar.parent, sidebar.width, 0).x)
           if (probe.tick === 17) {
             probe.kv("sidebarOpenAnimated", probe.sidebarOpenSamples.some(width =>
               width > 0.5 && width < fm.sidebarWidth - 0.5))
             probe.kv("sidebarOpenFrames", probe.sidebarOpenSamples.join(","))
             probe.kv("sidebarOpenGeometry", [fm.sidebarWidth,
               fm.compactLayout, fm._paneMotionReady])
-            probe.kv("sidebarOpenLanded", sidebar !== null
-              && Math.abs(sidebar.width - fm.sidebarWidth) < 0.5)
+            probe.kv("sidebarOpenLanded", sidebar !== null && sidebar.visible
+              && Math.abs(sidebar.mapToItem(sidebar.parent, sidebar.width, 0).x
+                - fm.sidebarWidth) < 0.5)
             probe.previewCloseSamples = []
             FileManagerApp.setPref("preview", false)
             return

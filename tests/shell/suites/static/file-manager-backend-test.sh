@@ -560,6 +560,12 @@ else
   t_no "navigation, pane watches, stalled output and safe replacement" "protocol fixture failed"
 fi
 
+if timeout 15s python3 "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-watch-membership.py" "$BIN"; then
+  t_ok "watcher create, rename and delete report entries and raw removed keys" "protocol fixture passed"
+else
+  t_no "watcher create, rename and delete report entries and raw removed keys" "protocol fixture failed"
+fi
+
 if pkg-config --exists gio-2.0 gio-unix-2.0; then
   t_section "network browsing and transfers stay responsive and recoverable"
   FIXTURES="$TESTS_SHELL_DIR/suites/static/fixtures"

@@ -22,6 +22,7 @@ FM_BACKEND="$VIBRANIUM_DIR/native/apps/file-manager"
 QMLDIR="$FM/qmldir"
 APP="$FM/FileManagerApp.qml"
 WINDOW="$FM/FileManagerWindow.qml"
+LISTING="$FM/FileManagerListing.js"
 MENU="$SHELL_DIR/common/ui/ContextMenu.qml"
 BACKEND_QML="$FM/FileManagerBackend.qml"
 SHARED_THUMB="$SHELL_DIR/common/file/FileThumbnail.qml"
@@ -121,7 +122,11 @@ t_true "the build helper is executable" "$([ -x "$BUILD" ] && echo true || echo 
 t_section "the native protocol and listing contract"
 t_file_contains "it lists through the native backend" 'root._request("list"' "$WINDOW"
 t_file_contains "it asks for streamed listings" 'stream: wantStream' "$WINDOW"
-t_file_contains "watcher reloads replace instead of merging" 'root._loadDir(false)' "$WINDOW"
+WATCH_CHANGE="$(awk '/function _directoryChanged\(/,/^  }$/' "$WINDOW")"
+t_contains "watcher reloads paged listings" 'page.cursor !== ""' "$WATCH_CHANGE"
+t_contains "watcher patches complete listings with removed identities" \
+  'new Set(payload.removed ?? [])' "$WATCH_CHANGE"
+t_file_contains "model edits preserve an ordered subsequence" 'function subsequenceEdits' "$LISTING"
 t_file_contains "streamed rows merge into the current sort" 'Model.mergeRows' "$WINDOW"
 t_file_contains "the shared sorter exposes a linear merge" 'function mergeRows' "$SHELL_DIR/features/pickers/filePicker/FilePickerModel.js"
 t_file_contains "the backend routes id-tagged events" 'entry.onEvent(message)' "$NATIVE_BACKEND_QML"
@@ -298,7 +303,7 @@ t_file_contains "the picker title names the target" \
 t_file_contains "the target is accent coloured" 'color: Ui.solid("accent")' \
   "$FM/FileManagerOpenWithPicker.qml"
 t_file_contains "the categories reuse the settings heading" \
-  'FileManagerSectionTitle {' "$FM/FileManagerOpenWithPicker.qml"
+  'SettingsSection {' "$FM/FileManagerOpenWithPicker.qml"
 t_file_contains "headings are ordinary rows with stable ids" \
   '"__header:" + label' "$FM/FileManagerOpenWithPicker.qml"
 t_file_contains "headings keep their probe identity" \
@@ -311,10 +316,14 @@ t_file_contains "the status bar reads the selection" \
   'objectName: "fileManagerOpenWithStatusInfo"' "$FM/FileManagerOpenWithPicker.qml"
 t_file_not_contains "the status bar carries no hint" 'Click again or Enter to open' \
   "$FM/FileManagerOpenWithPicker.qml"
-t_file_contains "the settings heading has one shared definition" \
-  'objectName: "fileManagerSettingsSectionTitle"' "$FM/FileManagerSectionTitle.qml"
+t_file_contains "the settings heading has one shared definition in common ui" \
+  'SettingsSection 1.0 ui/SettingsSection.qml' "$COMMON_QMLDIR"
+t_file_contains "the file manager keeps its heading probe identity" \
+  'labelObjectName: "fileManagerSettingsSectionTitle"' "$WINDOW"
 t_file_not_contains "the window no longer defines its own heading" \
   "component SettingsSectionTitle" "$WINDOW"
+t_file_not_contains "the window no longer defines its own section heading" \
+  "component FileManagerSectionTitle" "$WINDOW"
 t_file_contains "the icon column paints exactly one icon" \
   'entryRow.iconSource === "" || entryIcon.status === Image.Error' "$MENU"
 t_file_contains "one click selects and a second confirms" "function _click(index)" \
@@ -352,7 +361,7 @@ t_file_contains "network Properties redacts the address userinfo" 'function _net
 t_file_contains "encrypted prompts still mask their passphrase" 'sensitive: root.displayPrompt.sensitive === true' "$WINDOW"
 t_file_contains "the password prompt uses the shared field" 'objectName: "fileManagerPromptField"' "$WINDOW"
 t_file_contains "Caps Lock reaches the shared password field" 'capsActive: root.displayPrompt.sensitive === true && root.capsOn' "$WINDOW"
-t_file_contains "remote file URIs are rejected" 'authority.toLowerCase() !== "localhost"' "$WINDOW"
+t_file_contains "remote file URIs are rejected" 'authority.toLowerCase() !== "localhost"' "$LISTING"
 t_file_contains "remote file URIs show a notice" 'Only local file links can be opened' "$WINDOW"
 t_file_contains "copy absolute path is shell-quoted" \
   'Quickshell.clipboardText = root._absolutePathForClipboard(target.path)' "$WINDOW"

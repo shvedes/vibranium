@@ -301,6 +301,8 @@ NativeBackend {
     if (!root.acceptingRequests || root.closingFor(owner)) return 0
     notice = stamped
     const key = root._addOperation(command, notice)
+    // A rejected admission invokes onFail synchronously.
+    let id = 0
     function settle(callback, value, succeeded) {
       const staged = root._stagedByRequest.get(id)
       root._stagedByRequest.delete(id)
@@ -330,9 +332,6 @@ NativeBackend {
       }
       if (typeof onSettled === "function" && root.acceptingRequests) onSettled(outcome)
     }
-    // A rejected admission invokes onFail synchronously, so the id must exist
-    // before the call rather than being initialized by its return value.
-    let id = 0
     id = root.request(command, args, result => settle(onOk, result, true),
       error => settle(onFail, error, false), event => {
         if (event.event === "progress")

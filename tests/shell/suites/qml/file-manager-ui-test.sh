@@ -331,7 +331,7 @@ qp_assert "the resting horizontal scrollbar is hidden" horizontalScrollbarRestin
   qp_assert "pane width motion waits for the first frame" paneMotionDeferredAtBoot true
   qp_assert "pane width motion arms once the window has painted" paneMotionReadyAfterBoot true
   qp_assert "closing the sidebar slides it shut" sidebarCloseAnimated true
-  qp_assert "a closed sidebar reaches zero width" sidebarCloseLanded true
+  qp_assert "a closed sidebar gives its space back to the listing" sidebarCloseLanded true
   qp_assert "opening the sidebar slides it out" sidebarOpenAnimated true
   qp_assert "an open sidebar reaches its stored width" sidebarOpenLanded true
   qp_assert "closing the preview slides it shut" previewCloseAnimated true

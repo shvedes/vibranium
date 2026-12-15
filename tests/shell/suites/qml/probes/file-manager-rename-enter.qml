@@ -59,6 +59,7 @@ Item {
         if (probe.phase === 1) {
           if (!content || probe.tick < 3) return
           fm.dir = probe.fixture
+          fm.dirWritable = true
           fm.baseEntries = [{ name: "keepdir", path: probe.fixture + "/keepdir",
             isDir: true, size: 10, modified: 1, hidden: false, kind: "folder",
             typeLabel: "Folder" }]

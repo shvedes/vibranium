@@ -72,6 +72,7 @@ if [[ -n "$START_DIR" ]]; then
     qp_assert "a wider window restores the requested sidebar" resizeRestoresSidebar true
     qp_assert "a wide hide does not notify" wideHideHasNoNotice true
     qp_assert "a wide show is silent" wideShowRestores true
+    qp_assert "the sidebar and resize handle track the listing during the slide" sidebarSlideAlignsWithListing true
   fi
   unset VIBRANIUM_STATE
   rm -rf "$SIDEBAR_STATE"
