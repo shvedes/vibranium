@@ -498,6 +498,9 @@ function rowSortOrder(key, descending, options) {
   }
 }
 
+// Exported library surface: FileManagerWindow.qml and the JS suites call
+// this as Model.rowComparator; intra-file analysis cannot see those uses.
+// codeql[js/unused-local-variable]
 function rowComparator(key, descending, options) {
   return compareRowsBy(rowSortOrder(key, descending, options))
 }
