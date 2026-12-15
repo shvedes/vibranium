@@ -70,6 +70,10 @@ Item {
   // resized slot keep generous internal gaps instead of a scaled-up glyph.
   property real iconSize: 0
   property real iconOpacity: 1
+  // Spin the glyph while an action is in flight (Button parity:
+  // consumers swap `name` to a refresh glyph and set this).
+  // MotionPolicy-gated like Button's own spin.
+  property bool iconSpinning: false
   // Pad variant (opt-in island pads, the Now Playing controls): bespoke
   // outer slot (0 = the token sizes below), rounded corners, no border.
   // Defaults keep every existing consumer pixel-identical.
@@ -100,6 +104,10 @@ Item {
   // selects a stable layer when the button's own subtree is clipped or
   // transformed - null uses the window's content item.
   property string tipText: ""
+  // Why the button is inert, shown instead of tipText while the soft
+  // gate refuses clicks (ContextMenu/Dropdown `disabledTip` parity).
+  // Empty keeps an inert button hint-free, as before.
+  property string disabledTip: ""
   property string tipSide: "left"
   property Item tipHost: null
   // Suppress the hint while a popup this button opened is expanded (the
@@ -257,6 +265,17 @@ Item {
         opacity: root.iconOpacity * (1 - root._hoverMix)
       }
 
+      NumberAnimation {
+        target: icon
+        property: "rotation"
+        from: 0
+        to: 360
+        duration: 1000
+        loops: Animation.Infinite
+        running: root.iconSpinning && MotionPolicy.enabled
+        onRunningChanged: if (!running) icon.rotation = 0
+      }
+
       Text {
         anchors.centerIn: parent
         visible: !root.iconMode
@@ -289,16 +308,31 @@ Item {
   // requested. The gate is the native hovered rather than root.hovered,
   // because the armed look is not a cursor: forceHover paints the fill
   // without popping a bubble.
-  readonly property bool tipRequested: btn.hovered && root.tipText !== ""
-    && root.live
+  readonly property string _effectiveTip: root.live
+    ? root.tipText : root.disabledTip
+  readonly property bool tipRequested: btn.hovered && root._effectiveTip !== ""
 
-  ToolTip {
-    host: root.tipHost
-    anchorItem: root
-    text: root.tipText
-    side: root.tipSide
-    open: root.tipRequested
-    suppressed: root.tipSuppressed
-    maxWidth: 240
+  // Demand-loaded: a ToolTip evaluates its anchor placement on
+  // every ancestor geometry change, so an always-instantiated one
+  // per button made long lists pay per scroll frame for hints
+  // nobody is hovering. Created on hover, kept alive until its
+  // fade-out lands (opacity back to 0 releases it).
+  Loader {
+    // qmllint disable missing-property
+    active: root.tipRequested
+      || (item !== null && item !== undefined && item.opacity > 0)
+    // qmllint enable missing-property
+
+    sourceComponent: Component {
+      ToolTip {
+        host: root.tipHost
+        anchorItem: root
+        text: root._effectiveTip
+        side: root.tipSide
+        open: root.tipRequested
+        suppressed: root.tipSuppressed
+        maxWidth: 240
+      }
+    }
   }
 }

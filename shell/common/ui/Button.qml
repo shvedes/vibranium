@@ -39,6 +39,11 @@ Item {
   property string label: ""
   // Optional theme icon name rendered before the label.
   property string icon: ""
+  // Optional icon ink override (theme color key). Empty keeps the
+  // state-derived ink (danger red / primary knockout / foreground);
+  // a consumer with a permanently semantic glyph (a trash icon)
+  // sets this instead of entering the danger state for the tint.
+  property string iconColorKey: ""
   // Spins the icon while a one-shot action runs (a database update):
   // opt-in, default off, so every existing consumer is unchanged.
   property bool iconSpinning: false
@@ -102,6 +107,10 @@ Item {
   // the implicit width. Ui.l is the panel-row answer; a dense surface holding
   // short labels of its own (a notification card's action buttons) lowers it.
   property int padH: Ui.l
+  // Whole-button scale for hero actions (a detail page's Play row):
+  // height, label and icon grow together off the one factor. 1 is
+  // the unchanged button.
+  property real textScale: 1
   // Kill switch: disables color/scale tweens; the final state still
   // lands instantly. Defaults on for standalone consumers off the menu.
   property bool animationsEnabled: true
@@ -126,6 +135,11 @@ Item {
   // makes the button inert.
   property bool actionable: true
   readonly property bool live: root.enabled && root.actionable
+  // Why the button is inert, shown while hovered and not live
+  // (ContextMenu/Dropdown `disabledTip` parity; IconButton carries
+  // the same pair). Empty keeps an inert button hint-free.
+  property string disabledTip: ""
+  property string tipSide: "bottom"
 
   readonly property bool pressed: btn.pressed && root.live
   // Qt keeps hovered true over a disabled control, so the shell's ground
@@ -136,7 +150,7 @@ Item {
   signal clicked()
 
   implicitWidth: row.implicitWidth + 2 * root.padH
-  implicitHeight: Ui.buttonHeight
+  implicitHeight: Math.round(Ui.buttonHeight * root.textScale)
   opacity: root.live ? 1 : Ui.disabledOpacity
 
   scale: root.pressed ? 0.97 : 1
@@ -154,6 +168,8 @@ Item {
   // control owns the press; the hard `enabled` lock is out of hover delivery
   // and can set no cursor at all.
   HoverHandler {
+    id: hoverTrap
+
     cursorShape: root.live ? Qt.ArrowCursor : Qt.ForbiddenCursor
   }
 
@@ -226,16 +242,17 @@ Item {
         Item {
           visible: root.icon !== ""
           anchors.verticalCenter: parent.verticalCenter
-          width: visible ? 14 : 0
-          height: visible ? 14 : 0
+          width: visible ? Math.round(14 * root.textScale) : 0
+          height: visible ? Math.round(14 * root.textScale) : 0
 
           Icon {
             id: btnIcon
             anchors.centerIn: parent
             visible: root.icon !== ""
             name: root.icon
-            size: 14
-            colorKey: root.danger ? "red"
+            size: Math.round(14 * root.textScale)
+            colorKey: root.iconColorKey !== "" ? root.iconColorKey
+              : root.danger ? "red"
               : root.variant === "primary" ? "background_0" : "foreground_0"
           }
 
@@ -257,12 +274,28 @@ Item {
           visible: root.label !== ""
           color: root.danger ? Ui.solid("red")
             : root.variant === "primary" ? Theme.color("background_0") : root.labelColor
-          font.pixelSize: Ui.fontS
+          font.pixelSize: Math.round(Ui.fontS * root.textScale)
           font.family: Ui.fontFamily
           font.bold: root.variant === "primary" || root.danger
           textFormat: Text.PlainText
         }
       }
+    }
+  }
+
+  // The refusal hint, demand-loaded on the text existing so a
+  // button with no refusal lore pays nothing for it. The wrapper's
+  // own HoverHandler tracks the pointer (the native control is
+  // disabled while inert, so its hovered is not the signal here).
+  Loader {
+    active: root.disabledTip !== ""
+
+    sourceComponent: ToolTip {
+      anchorItem: root
+      text: root.disabledTip
+      side: root.tipSide
+      open: hoverTrap.hovered && !root.live && root.disabledTip !== ""
+      maxWidth: 240
     }
   }
 }
