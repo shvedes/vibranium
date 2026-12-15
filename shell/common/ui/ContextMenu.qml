@@ -116,8 +116,10 @@ Item {
   property int maxHeight: 0
   // Floor for the card width: an anchored menu never presents narrower
   // than the control it hangs off, but wider entries still widen it (up
-  // to the bounds). Zero leaves the width entirely to the content.
-  property real minWidth: 0
+  // to the bounds). The default keeps even a short menu (or a
+  // single-entry cascade) at a full-size card instead of collapsing
+  // to its widest label.
+  property real minWidth: 190
 
   // The visible scroll offset. Writable so a caller that swaps the whole list
   // - the tray's submenu stack - can put the new level back at the top.
@@ -345,7 +347,8 @@ Item {
   readonly property var _cascadeSize: {
     const item = cascadeLoader.item
     if (item === null || item === undefined) return ({ width: 0, height: 0 })
-    return ({ width: item.implicitWidth, height: item.implicitHeight })
+    return ({ width: Math.max(item.implicitWidth, item.minWidth),
+      height: item.implicitHeight })
   }
 
   readonly property var _cascadeRenderedPlace: {
@@ -356,6 +359,11 @@ Item {
         width: root.width, height: root.height },
       ancestors: root._ancestorBounds,
       rowY: root._boundsOrigin.y + rowY,
+      // Entry-to-entry alignment is the engine's contract: the
+      // child card's first entry sits padding+border (the card's
+      // 1px edge) below its top, so the engine aims that far
+      // above the owner row's top.
+      entryInset: root.padding + 1,
       size: root._cascadeSize,
       bounds: { width: root.boundWidth, height: root.boundHeight },
       edge: root.edge,
@@ -859,6 +867,7 @@ Item {
       menu.autoClose = false
       menu.entries = Qt.binding(function() { return root._cascadeEntries })
       menu.maxHeight = Qt.binding(function() { return root.maxHeight })
+      menu.minWidth = Qt.binding(function() { return root.minWidth })
 
       menu.padding = Qt.binding(function() { return root.padding })
       menu.rowHeight = Qt.binding(function() { return root.rowHeight })

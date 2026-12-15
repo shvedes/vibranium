@@ -149,8 +149,14 @@ function cascadePlace(spec) {
   const side = best.side
   const x = side === "right" ? best.left : side === "left" ? best.right - width
     : _clamp(parent.x, best.left, best.right - width)
+  // Side placements align entry-to-entry: `rowY` is the owner
+  // row's top and `entryInset` is the child card's own chrome
+  // above its first entry (padding + border), so the first
+  // entries line up instead of the card tops. Bounds clamping
+  // still wins near the edges. Bottom/top placements ignore it.
+  const entryInset = _num(spec.entryInset, 0)
   const y = side === "bottom" ? best.top : side === "top" ? best.bottom - height
-    : _clamp(spec.rowY, best.top, best.bottom - height)
+    : _clamp(_num(spec.rowY, 0) - entryInset, best.top, best.bottom - height)
   // Rounded like pointPlace/anchorPlace above: every engine returns integer
   // window coordinates, and a fractional cascade origin would paint the
   // child card a sub-pixel off its parent.

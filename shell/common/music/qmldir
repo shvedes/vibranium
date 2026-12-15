@@ -1,0 +1,14 @@
+module qs.common.music
+
+MusicAdapter 1.0 MusicAdapter.qml
+ArtImage 1.0 ArtImage.qml
+TrackRow 1.0 TrackRow.qml
+QueuePanel 1.0 QueuePanel.qml
+MediaCard 1.0 MediaCard.qml
+ArtistLine 1.0 ArtistLine.qml
+SectionHeading 1.0 SectionHeading.qml
+StickyPageTitle 1.0 StickyPageTitle.qml
+DetailsHeader 1.0 DetailsHeader.qml
+LoadMoreCard 1.0 LoadMoreCard.qml
+PlaybackBar 1.0 PlaybackBar.qml
+LyricsPanel 1.0 LyricsPanel.qml
