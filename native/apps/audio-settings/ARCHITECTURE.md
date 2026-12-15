@@ -124,6 +124,18 @@ filter (`vibranium_eq`) with hardware remaining the default.
 - Output changes retarget via `filters` metadata (`filter.smart.target`),
   then move application streams onto the new device (`target.object`);
   no chain restart, no stream moves on power toggle.
+- Metadata writes are deduplicated against the values observed from
+  property events: rewriting an identical `filter.smart.target` /
+  `filter.smart.disabled` value makes WirePlumber recreate the filter
+  device session item, and its `mpris-pause` hook then pauses every
+  MPRIS player linked through the filter — so merely launching this
+  backend (which adopts the live chain on start) paused playback.
+  Adoption now writes only values that actually differ. Adoption is
+  also deferred until the filter node's *info* props have merged
+  (the limiter/preamp markers ride info props, not registry-global
+  props): treating their early absence as a pre-stage chain
+  restarted a healthy filter chain on every launch, with the same
+  mpris-pause consequence.
 - Backend lifetime: started lazily by the facade (first window open, EQ
   activation, or loopback enable); stopped only when the window is closed
   and both persistent owners are off. The systemd unit is deliberately

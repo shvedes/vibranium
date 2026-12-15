@@ -482,7 +482,8 @@ bool Service::adoptFilterNode()
     QString nodeId;
     bool hasLimiter = false;
     bool hasPreamp = false;
-    const bool found = _graph.findFilterNode(ref, nodeId, hasLimiter, hasPreamp);
+    bool infoReady = false;
+    const bool found = _graph.findFilterNode(ref, nodeId, hasLimiter, hasPreamp, infoReady);
     if (!found) {
         if (!_eqNodeRef.isEmpty()) {
             // The adopted node retired (service restart, crash, reload).
@@ -494,6 +495,15 @@ bool Service::adoptFilterNode()
             if (!_output.isEmpty())
                 ensureChain();
         }
+        return false;
+    }
+    if (!infoReady) {
+        // The node's info props (which carry the limiter/preamp
+        // markers) have not merged yet: absence proves nothing, and
+        // treating it as a pre-stage chain restarted a healthy
+        // filter on every backend launch — WirePlumber then paused
+        // every player linked through it. Defer: ensureChain's probe
+        // retries adoption until the info event lands.
         return false;
     }
     if (!hasLimiter || !hasPreamp) {

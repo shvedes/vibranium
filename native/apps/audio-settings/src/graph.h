@@ -105,7 +105,8 @@ public:
 
     // Synchronous state for the service's equalizer adoption check. Called on
     // the Qt thread; takes the state mutex briefly and copies facts out.
-    bool findFilterNode(QString &refOut, QString &nodeIdOut, bool &hasLimiter, bool &hasPreamp);
+    bool findFilterNode(QString &refOut, QString &nodeIdOut, bool &hasLimiter, bool &hasPreamp,
+                        bool &infoReady);
     bool nodePresent(const QString &name) const;
     QString defaultSinkName() const;
     QString defaultSourceName() const;

@@ -109,6 +109,7 @@ struct Graph::Impl {
         spa_hook hook{};
         QHash<QString, QString> props;
         int state = 0;
+        bool infoSeen = false; // a nodeInfo event merged info props (global props alone lack filter.smart.*)
         bool volumeKnown = false;
         double volume = 0;
         bool muted = false;
@@ -627,6 +628,7 @@ void nodeInfo(void *data, const pw_node_info *info)
     auto it = impl->nodes.find(ud->id);
     if (it == impl->nodes.end())
         return;
+    it.value().infoSeen = true;
     if (info->props)
         mergeProps(it.value().props, info->props);
     it.value().state = int(info->state);
@@ -1453,6 +1455,39 @@ pw_metadata *findMetadata(Graph::Impl *impl, const QString &name)
     return nullptr;
 }
 
+// Current value of one metadata property as observed from property
+// events (empty when never observed). Rewriting a value the metadata
+// already holds is not free: WirePlumber's smart-filter policy
+// re-evaluates the filter device on every write, recreating its
+// session item — and its mpris-pause hook then pauses every player
+// linked through the filter (the "launching Audio Settings pauses
+// playback" bug). Writers below compare before writing.
+QString metadataProp(Graph::Impl *impl, const QString &name, quint32 subject, const char *key)
+{
+    for (auto it = impl->metadatas.begin(); it != impl->metadatas.end(); ++it) {
+        if (it.value().name == name)
+            return it.value().bySubjectKey.value(QStringLiteral("%1:%2").arg(subject).arg(key));
+    }
+    return {};
+}
+
+bool filterTargetMatches(const QString &current, const QString &targetName)
+{
+    const int first = current.indexOf(QLatin1Char('"'));
+    const int last = current.lastIndexOf(QLatin1Char('"'));
+    if (first >= 0 && last > first)
+        return current.mid(first + 1, last - first - 1) == targetName;
+    return current.trimmed() == targetName;
+}
+
+bool filterDisabledMatches(const QString &current, bool disabled)
+{
+    QString value = current.trimmed();
+    if (value.size() >= 2 && value.startsWith(QLatin1Char('"')) && value.endsWith(QLatin1Char('"')))
+        value = value.mid(1, value.size() - 2);
+    return value == QLatin1String(disabled ? "true" : "false");
+}
+
 void destroyLinkByRef(Graph::Impl *impl, const QString &ref)
 {
     quint32 id = 0;
@@ -2031,6 +2066,15 @@ void Graph::setFilterDisabled(const QString &nodeRef, bool disabled, Done done)
             postDone(done, false, QStringLiteral("not-found"), QStringLiteral("The filter node or its metadata is unavailable."));
             return;
         }
+        // Unchanged values are not rewritten (see metadataProp): the
+        // write itself churns the filter device in WirePlumber.
+        if (filterDisabledMatches(metadataProp(impl, QStringLiteral("filters"), node->id,
+                                               "filter.smart.disabled"),
+                                  disabled)) {
+            postDone(done, true, {}, {}, QJsonObject{{QStringLiteral("submitted"), false},
+                                                      {QStringLiteral("skipped"), true}});
+            return;
+        }
         // The shell has always written this as a JSON boolean string, which
         // is the spelling WirePlumber's smart-filter policy parses.
         const int result = pw_metadata_set_property(metadata, node->id, "filter.smart.disabled",
@@ -2050,6 +2094,14 @@ void Graph::setFilterTarget(const QString &nodeRef, const QString &targetName, D
             postDone(done, false, QStringLiteral("not-found"), QStringLiteral("The filter node or its metadata is unavailable."));
             return;
         }
+        // Unchanged values are not rewritten (see metadataProp).
+        if (filterTargetMatches(metadataProp(impl, QStringLiteral("filters"), node->id,
+                                             "filter.smart.target"),
+                                targetName)) {
+            postDone(done, true, {}, {}, QJsonObject{{QStringLiteral("submitted"), false},
+                                                      {QStringLiteral("skipped"), true}});
+            return;
+        }
         // The exact spelling the shell has always written through
         // pw-metadata: a spa-dict text naming the target node.
         const QString json = QStringLiteral("{ node.name = \"%1\" }").arg(targetName);
@@ -2061,8 +2113,12 @@ void Graph::setFilterTarget(const QString &nodeRef, const QString &targetName, D
 
 // --- Qt-thread queries ---
 
-bool Graph::findFilterNode(QString &refOut, QString &nodeIdOut, bool &hasLimiter, bool &hasPreamp)
+bool Graph::findFilterNode(QString &refOut, QString &nodeIdOut, bool &hasLimiter, bool &hasPreamp,
+                           bool &infoReady)
 {
+    hasLimiter = false;
+    hasPreamp = false;
+    infoReady = false;
     std::lock_guard<std::mutex> lock(_impl->mutex);
     for (auto it = _impl->nodes.constBegin(); it != _impl->nodes.constEnd(); ++it) {
         const Impl::Node &node = it.value();
@@ -2073,6 +2129,10 @@ bool Graph::findFilterNode(QString &refOut, QString &nodeIdOut, bool &hasLimiter
             continue;
         refOut = refOf(_impl, node.id);
         nodeIdOut = QString::number(node.id);
+        // The limiter/preamp markers ride node *info* props, not the
+        // registry-global props this node was created from: until an
+        // info event merged them, their absence proves nothing.
+        infoReady = node.infoSeen;
         hasLimiter = node.props.value(QStringLiteral("filter.smart.limiter")) == QLatin1String("true");
         hasPreamp = node.props.value(QStringLiteral("filter.smart.preamp")) == QLatin1String("true");
         return true;
