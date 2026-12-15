@@ -408,6 +408,10 @@ Item {
     }
     fade.from = root._fadeOpacity
     fade.to = root._shown ? 1 : 0
+    // A plain fade both ways; dismissal is the quicker of the two
+    // so a closed menu never lingers as a ghost over the surface.
+    fade.duration = root._shown ? Ui.fastMs
+      : Math.max(1, Math.round(Ui.fastMs * 0.5))
     fade.start()
   }
 

@@ -17,6 +17,12 @@ import qs.common
 // tone "warning": yellow cautionary fill (settings warnings)
 // tone "danger":  red fill (editor validation errors)
 // tone "success": green settled-state fill (completed actions)
+// tone "info":    blue informational fill (descriptive copy)
+//
+// alignment is declarative per instance (default AlignHCenter, so
+// every existing consumer renders exactly as before): set it to
+// Text.AlignLeft for body-copy boxes whose wrapped paragraphs
+// should read left-aligned instead of centred announcements.
 //
 // markup=true switches to StyledText for declarative copy carrying the
 // whitelisted inline tags (<b>/<i>/<u>, \n breaks via MenuLib.styledMarkup);
@@ -28,11 +34,14 @@ Item {
   property string tone: "warning"
   property bool markup: false
   property string surfaceKey: "background_0"
+  // Declarative label alignment; centered by default.
+  property int alignment: Text.AlignHCenter
 
   readonly property bool danger: root.tone === "danger"
   readonly property bool success: root.tone === "success"
+  readonly property bool info: root.tone === "info"
   readonly property string tintKey: root.danger ? "red"
-    : root.success ? "green" : "yellow"
+    : root.success ? "green" : root.info ? "blue" : "yellow"
   readonly property real fillMix: 0.12
   readonly property real borderMix: 0.5
 
@@ -63,7 +72,7 @@ Item {
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
       anchors.margins: 10
-      horizontalAlignment: Text.AlignHCenter
+      horizontalAlignment: root.alignment
       wrapMode: Text.WordWrap
       text: root.message
       color: Ui.tint(root.tintKey, 1)
