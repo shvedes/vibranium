@@ -123,7 +123,10 @@ _lock_all() {
 # Lines stream as vb-native emits them: prepare compiles every component in
 # sequence, so holding output until exit leaves the terminal silent for the
 # whole build while each finished component could already be reported. tee
-# retains a copy so NATIVE_OUTPUT is available after the run.
+# retains a copy so NATIVE_OUTPUT is available after the run. Spinner frames
+# never enter this pipe: term::spinner presents them on the controlling
+# terminal and sends only each final line to stdout, so the capture stays
+# line-oriented while the build still animates on the terminal.
 _native_run() {
 	local line status=0 tmp="$VIBRANIUM_STATE/.native-output.$$"
 

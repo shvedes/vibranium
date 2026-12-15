@@ -499,6 +499,7 @@ term::spinner() {
   local spinstr=('/' '-' $'\\' '|')
   local clear_line=$'\r\e[K'
   local interactive=false
+  local to_tty=false
   local exit_code
   local i
   local int_trap term_trap
@@ -508,11 +509,16 @@ term::spinner() {
 
   _term_spinner_active=0
 
-  # Animation is terminal presentation. A redirected stdout stays free of
-  # carriage-return frames. NO_COLOR suppresses color, not progress: the
-  # frames are ASCII, so a color preference must not hide a running task.
-  if [[ -t 1 ]] && term::tty_available; then
+  # Animation is terminal presentation, so it belongs on the controlling
+  # terminal. A redirected stdout stays free of carriage-return frames: when
+  # stdout is not a terminal, frames and the clearing sequence go to /dev/tty
+  # and only the final line goes to stdout, so a pipe or capture file keeps
+  # just the finished line while the terminal still animates. NO_COLOR
+  # suppresses color, not progress: the frames are ASCII, so a color
+  # preference must not hide a running task.
+  if term::tty_available; then
     interactive=true
+    [[ -t 1 ]] || to_tty=true
 
     # Restore the terminal before exiting on a signal when the caller has not
     # installed its own handler. A caller-owned trap keeps ownership of
@@ -522,11 +528,19 @@ term::spinner() {
     term_trap=
     IFS= read -r term_trap < <(trap -p TERM) || term_trap=
     if [[ -z "$int_trap" ]]; then
-      trap 'printf "\n"; term::enable_input; exit 130' INT
+      if $to_tty; then
+        trap 'printf "\n" 2> /dev/null > /dev/tty; term::enable_input; exit 130' INT
+      else
+        trap 'printf "\n"; term::enable_input; exit 130' INT
+      fi
       trapped_int=true
     fi
     if [[ -z "$term_trap" ]]; then
-      trap 'printf "\n"; term::enable_input; exit 143' TERM
+      if $to_tty; then
+        trap 'printf "\n" 2> /dev/null > /dev/tty; term::enable_input; exit 143' TERM
+      else
+        trap 'printf "\n"; term::enable_input; exit 143' TERM
+      fi
       trapped_term=true
     fi
 
@@ -539,7 +553,11 @@ term::spinner() {
     # a fast removal or compact build never shows the spinner at all.
     while :; do
       for i in "${spinstr[@]}"; do
-        printf '\r%s %s' "$msg" "${i} "
+        if $to_tty; then
+          printf '\r%s %s' "$msg" "${i} " 2> /dev/null > /dev/tty || true
+        else
+          printf '\r%s %s' "$msg" "${i} "
+        fi
         sleep "$delay" || true
         frames=$((frames + 1))
         if ((frames >= min_frames)) && ! kill -0 "$pid" 2> /dev/null; then
@@ -557,7 +575,11 @@ term::spinner() {
   fi
 
   if $interactive; then
-    printf '%s' "$clear_line" || true
+    if $to_tty; then
+      printf '%s' "$clear_line" 2> /dev/null > /dev/tty || true
+    else
+      printf '%s' "$clear_line" || true
+    fi
     term::enable_input
     _term_spinner_active=0
     if $trapped_int; then

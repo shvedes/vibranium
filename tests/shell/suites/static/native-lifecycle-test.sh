@@ -183,6 +183,29 @@ t_match "the build reports elapsed seconds" \
 t_not_contains "the build has no separate progress line" "Building" "$BUILD_OUT"
 t_not_contains "the build prints no artifact path" "->" "$BUILD_OUT"
 
+t_section "a piped build still spins on the terminal"
+if command -v script > /dev/null; then
+  cat > "$TMP/piped-build.sh" << EOF
+#!/bin/bash
+"$VIBRANIUM_BIN/vb-native" build --force 2>&1 | tee "$TMP/tee.out" | while IFS= read -r line || [[ -n "\$line" ]]; do printf '%s\n' "\$line"; done
+EOF
+  PIPED_STATUS=0
+  PIPED_OUT=$(script -qec \
+    "env HOME='$FAKE_HOME' VIBRANIUM='$REPO' VIBRANIUM_RUNTIME='$FAKE_RUNTIME' \
+VIBRANIUM_NATIVE_ROOT='$TMP/native' VIBRANIUM_NATIVE_CACHE='$TMP/cache' \
+VIBRANIUM_NATIVE_STATE='$TMP/state/native' VIBRANIUM_STATE='$TMP/state' \
+PKG_CONFIG='$FAKE_BIN/pkg-config' VB_NATIVE_JOBS=1 PATH='$FAKE_BIN:$VIBRANIUM_BIN:$PATH' \
+bash '$TMP/piped-build.sh'" /dev/null 2>&1) || PIPED_STATUS=$?
+  t_eq "the piped build succeeds" "0" "$PIPED_STATUS"
+  t_contains "the piped build shows the live spinner on the terminal" "Building" "$PIPED_OUT"
+  t_contains "the piped build reports completion on the terminal" "Built" "$PIPED_OUT"
+  t_contains "the tee capture keeps the finished build line" "Built" "$(<"$TMP/tee.out")"
+  t_not_contains "the tee capture carries no spinner frames" "Building" "$(<"$TMP/tee.out")"
+  t_not_contains "the tee capture carries no carriage returns" $'\r' "$(<"$TMP/tee.out")"
+else
+  t_skip "a piped build still spins on the terminal" "script is unavailable"
+fi
+
 t_section "prepare, commit and verify"
 t_status "prepare builds and validates a generation" 0 run_native prepare HEAD
 t_file "the pending file records the target" "$TMP/state/native/native-pending.json"

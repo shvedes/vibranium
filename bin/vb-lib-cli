@@ -185,6 +185,8 @@ operation::result() {
   if [[ ${_term_spinner_active:-0} == 1 ]]; then
     if [[ -t 1 ]]; then
       printf '\r\e[K' || true
+    elif term::tty_available; then
+      printf '\r\e[K' 2> /dev/null > /dev/tty || true
     fi
     _term_spinner_active=0
   fi
