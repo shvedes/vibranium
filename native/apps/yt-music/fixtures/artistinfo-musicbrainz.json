@@ -1,0 +1,22 @@
+{
+  "_fixture": {"synthetic": true, "note": "Hand-authored minimal MusicBrainz artist-search shape for parser tests. Not captured from any live response. The artist, id and facts are fictional; the id must never reach parser output.", "capturedFrom": null},
+  "created": "2026-01-01T00:00:00.000Z",
+  "count": 1,
+  "offset": 0,
+  "artists": [
+    {
+      "id": "11111111-2222-4333-8444-555555555555",
+      "type": "Group",
+      "type-id": "e431f5f6-b087-4a97-8d03-b93ad066016a",
+      "score": 100,
+      "name": "The Example Band",
+      "country": "SE",
+      "life-span": {"begin": "1999-01-01", "end": "2020-05-01", "ended": true},
+      "tags": [
+        {"count": 2, "name": "rock"},
+        {"count": 1, "name": "indie rock"}
+      ],
+      "disambiguation": "Fictional example band"
+    }
+  ]
+}

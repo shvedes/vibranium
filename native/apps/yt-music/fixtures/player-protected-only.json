@@ -1,0 +1,54 @@
+{
+ "_fixture": {
+  "synthetic": true,
+  "note": "Hand-authored synthetic player response mirroring the live structure (2026-12-14). Not a capture: ids, hosts and query values are synthetic."
+ },
+ "responseContext": {
+  "visitorData": "fixtureVisitor0"
+ },
+ "playabilityStatus": {
+  "status": "OK"
+ },
+ "videoDetails": {
+  "videoId": "fixtureVid1",
+  "lengthSeconds": "238",
+  "title": "Fixture"
+ },
+ "attestation": {
+  "playerAttestationRenderer": {
+   "challenge": "fixture-challenge-ignored"
+  }
+ },
+ "playbackTracking": {},
+ "playerConfig": {},
+ "storyboards": {},
+ "trackingParams": "fixture",
+ "streamingData": {
+  "expiresInSeconds": "21540",
+  "adaptiveFormats": [
+   {
+    "itag": 251,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 146713,
+    "audioSampleRate": "48000",
+    "audioChannels": 2,
+    "contentLength": "3966494",
+    "approxDurationMs": "237821",
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "signatureCipher": "s=fixture&sp=sig&url=x"
+   },
+   {
+    "itag": 140,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate": 131188,
+    "audioSampleRate": "44100",
+    "audioChannels": 2,
+    "contentLength": "3851426",
+    "approxDurationMs": "237821",
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?expire=1999999999&ei=fixture&id=o-fixture&itag=140&source=youtube&mime=audio%2Fwebm&dur=237.821&lmt=1&sig=fixturesig&n=fixtureChallenge"
+   }
+  ],
+  "serverAbrStreamingUrl": "https://rr1---sn-fixture.googlevideo.com/sabr?ignored=1"
+ }
+}

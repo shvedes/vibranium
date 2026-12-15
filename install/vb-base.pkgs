@@ -85,6 +85,7 @@ gcc
 make
 pkgconf
 qt6-base
+qt6-svg
 # CUPS headers let the native File Manager build its print lane. The client
 # library is still resolved at runtime, so a system without it keeps every
 # other File Manager feature.

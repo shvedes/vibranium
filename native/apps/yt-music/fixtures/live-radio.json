@@ -1,0 +1,204 @@
+{
+ "_fixture": {
+  "synthetic": true,
+  "note": "Hand-authored synthetic structure mirroring live-observed renderer shapes (2026-12-14). Not a capture: all ids, names, tokens and artwork URLs are synthetic."
+ },
+ "responseContext": {
+  "visitorData": "fixtureVisitor0",
+  "serviceTrackingParams": [
+   {
+    "service": "GFEEDBACK",
+    "params": [
+     {
+      "key": "logged_in",
+      "value": "0"
+     }
+    ]
+   }
+  ]
+ },
+ "contents": {
+  "singleColumnMusicWatchNextResultsRenderer": {
+   "tabbedRenderer": {
+    "watchNextTabbedResultsRenderer": {
+     "tabs": [
+      {
+       "tabRenderer": {
+        "content": {
+         "musicQueueRenderer": {
+          "content": {
+           "playlistPanelRenderer": {
+            "playlistId": "RDAMVMfixtureRad1",
+            "isInfinite": true,
+            "contents": [
+             {
+              "playlistPanelVideoRenderer": {
+               "title": {
+                "runs": [
+                 {
+                  "text": "Seed Song"
+                 }
+                ]
+               },
+               "videoId": "fixtureRad1",
+               "lengthText": {
+                "runs": [
+                 {
+                  "text": "3:58"
+                 }
+                ]
+               },
+               "longBylineText": {
+                "runs": [
+                 {
+                  "text": "Seed Artist",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCfixtureSeed"
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "Seed Album",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "MPREbfixtureSeed"
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "2001"
+                 }
+                ]
+               },
+               "thumbnail": {
+                "thumbnails": [
+                 {
+                  "url": "https://example.invalid/art/fixtureRad1-120.jpg",
+                  "width": 120,
+                  "height": 90
+                 },
+                 {
+                  "url": "https://example.invalid/art/fixtureRad1-544.jpg",
+                  "width": 544,
+                  "height": 544
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "watchEndpoint": {
+                 "videoId": "fixtureRad1",
+                 "playlistId": "RDAMVMfixtureRad1"
+                }
+               }
+              }
+             },
+             {
+              "playlistPanelVideoRenderer": {
+               "title": {
+                "runs": [
+                 {
+                  "text": "Radio Next"
+                 }
+                ]
+               },
+               "videoId": "fixtureRad2",
+               "lengthText": {
+                "runs": [
+                 {
+                  "text": "6:44"
+                 }
+                ]
+               },
+               "longBylineText": {
+                "runs": [
+                 {
+                  "text": "Other Artist",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCfixtureOther2"
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "Other Album",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "MPREbfixtureOther2"
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "1998"
+                 }
+                ]
+               },
+               "thumbnail": {
+                "thumbnails": [
+                 {
+                  "url": "https://example.invalid/art/fixtureRad2-120.jpg",
+                  "width": 120,
+                  "height": 90
+                 },
+                 {
+                  "url": "https://example.invalid/art/fixtureRad2-544.jpg",
+                  "width": 544,
+                  "height": 544
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "watchEndpoint": {
+                 "videoId": "fixtureRad2",
+                 "playlistId": "RDAMVMfixtureRad1"
+                }
+               }
+              }
+             }
+            ],
+            "continuations": [
+             {
+              "nextRadioContinuationData": {
+               "continuation": "fixture-radio-2"
+              }
+             }
+            ]
+           }
+          }
+         }
+        }
+       }
+      },
+      {
+       "tabRenderer": {
+        "content": {
+         "sectionListRenderer": {
+          "continuations": [
+           {
+            "nextContinuationData": {
+             "continuation": "fixture-related-tab-ignored"
+            }
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+}

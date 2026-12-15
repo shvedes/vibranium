@@ -1,0 +1,98 @@
+{
+ "onResponseReceivedActions": [
+  {
+   "openPopupAction": {
+    "popupType": "DIALOG",
+    "popup": {
+     "dismissableDialogRenderer": {
+      "title": "Song credits",
+      "sections": [
+       {
+        "dismissableDialogContentSectionRenderer": {
+         "title": {
+          "runs": [
+           {
+            "text": "Performed by"
+           }
+          ]
+         },
+         "subtitle": {
+          "runs": [
+           {
+            "text": "Fixture Artist"
+           }
+          ]
+         }
+        }
+       },
+       {
+        "dismissableDialogContentSectionRenderer": {
+         "title": {
+          "runs": [
+           {
+            "text": "Written by"
+           }
+          ]
+         },
+         "subtitle": {
+          "runs": [
+           {
+            "text": "Writer One"
+           },
+           {
+            "text": ", "
+           },
+           {
+            "text": "Writer Two"
+           }
+          ]
+         }
+        }
+       }
+      ],
+      "metadata": {
+       "musicMultiRowListItemRenderer": {
+        "title": {
+         "runs": [
+          {
+           "text": "Fixture Song",
+           "navigationEndpoint": {
+            "watchEndpoint": {
+             "videoId": "fixtureVid1",
+             "watchEndpointMusicSupportedConfigs": {
+              "watchEndpointMusicConfig": {
+               "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+              }
+             }
+            }
+           }
+          }
+         ]
+        },
+        "subtitle": {
+         "runs": [
+          {
+           "text": "Fixture Artist",
+           "navigationEndpoint": {
+            "browseEndpoint": {
+             "browseId": "UCfixtureArtist000000001"
+            }
+           }
+          }
+         ]
+        },
+        "description": {
+         "runs": [
+          {
+           "text": "Lyrics not available"
+          }
+         ]
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ ]
+}

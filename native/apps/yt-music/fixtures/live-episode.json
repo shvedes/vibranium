@@ -1,0 +1,124 @@
+{
+ "contents": {
+  "twoColumnBrowseResultsRenderer": {
+   "secondaryContents": {
+    "sectionListRenderer": {
+     "contents": [
+      {
+       "musicDescriptionShelfRenderer": {
+        "description": {
+         "runs": [
+          {
+           "text": "Full episode notes, "
+          },
+          {
+           "text": "line two."
+          }
+         ]
+        }
+       }
+      }
+     ]
+    }
+   },
+   "tabs": [
+    {
+     "tabRenderer": {
+      "content": {
+       "sectionListRenderer": {
+        "contents": [
+         {
+          "musicResponsiveHeaderRenderer": {
+           "thumbnail": {
+            "musicThumbnailRenderer": {
+             "thumbnail": {
+              "thumbnails": [
+               {
+                "url": "https://i.ytimg.com/vi/fixtureEp01/hq720.jpg",
+                "width": 226,
+                "height": 226
+               }
+              ]
+             }
+            }
+           },
+           "buttons": [
+            {
+             "toggleButtonRenderer": {
+              "isToggled": true,
+              "defaultIcon": {
+               "iconType": "ADD_CIRCLE"
+              },
+              "toggledServiceEndpoint": {
+               "playlistEditEndpoint": {
+                "playlistId": "SE",
+                "actions": [
+                 {
+                  "action": "ACTION_REMOVE_VIDEO_BY_VIDEO_ID",
+                  "removedVideoId": "fixtureEp01"
+                 }
+                ],
+                "params": "cGQ%3D"
+               }
+              }
+             }
+            }
+           ],
+           "title": {
+            "runs": [
+             {
+              "text": "Episode One"
+             }
+            ]
+           },
+           "subtitle": {
+            "runs": [
+             {
+              "text": "3.2M views"
+             },
+             {
+              "text": " \u2022 "
+             },
+             {
+              "text": "Aug 24, 2025"
+             }
+            ]
+           },
+           "progress": {
+            "musicPlaybackProgressRenderer": {
+             "playbackProgressPercentage": 25,
+             "durationText": {
+              "runs": [
+               {
+                "text": " \u2022 "
+               },
+               {
+                "text": "1 hr 22 min"
+               }
+              ]
+             }
+            }
+           },
+           "straplineTextOne": {
+            "runs": [
+             {
+              "text": "Fixture Show",
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "MPSPPLfixtureShow0001"
+               }
+              }
+             }
+            ]
+           }
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  }
+ }
+}

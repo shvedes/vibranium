@@ -1,0 +1,52 @@
+{
+  "_fixture": {"synthetic": true, "note": "Hand-authored minimal charts page (FEmusic_charts shape): ranked musicResponsiveListItemRenderer rows carrying customIndexColumn rank/trend. Not captured from any live response; all ids are fictional."},
+  "responseContext": {"visitorData": "fixture-visitor-0001"},
+  "contents": {
+    "singleColumnBrowseResultsRenderer": {
+      "tabs": [{
+        "tabRenderer": {
+          "content": {"sectionListRenderer": {
+            "contents": [
+              {"musicShelfRenderer": {
+                "title": {"runs": [{"text": "Top songs"}]},
+                "contents": [
+                  {"musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Chart Song One", "navigationEndpoint": {"watchEndpoint": {"videoId": "fixtureCh01"}}}]}}},
+                      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Chart Artist", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCfixtureChartA"}}}]}}}
+                    ],
+                    "fixedColumns": [
+                      {"musicResponsiveListItemFixedColumnRenderer": {"text": {"runs": [{"text": "3:01"}]}}}
+                    ],
+                    "customIndexColumn": {"musicCustomIndexColumnRenderer": {
+                      "text": {"runs": [{"text": "1"}]},
+                      "icon": {"iconType": "ARROW_DROP_UP"}
+                    }},
+                    "thumbnail": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [{"url": "https://example.invalid/art/chart1-226.jpg", "width": 226, "height": 226}]}}},
+                    "navigationEndpoint": {"watchEndpoint": {"videoId": "fixtureCh01"}}
+                  }},
+                  {"musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Chart Song Two", "navigationEndpoint": {"watchEndpoint": {"videoId": "fixtureCh02"}}}]}}},
+                      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Chart Artist", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCfixtureChartA"}}}]}}}
+                    ],
+                    "fixedColumns": [
+                      {"musicResponsiveListItemFixedColumnRenderer": {"text": {"runs": [{"text": "2:47"}]}}}
+                    ],
+                    "customIndexColumn": {"musicCustomIndexColumnRenderer": {
+                      "text": {"runs": [{"text": "2"}]},
+                      "icon": {"iconType": "ARROW_DROP_DOWN"}
+                    }},
+                    "thumbnail": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [{"url": "https://example.invalid/art/chart2-226.jpg", "width": 226, "height": 226}]}}},
+                    "navigationEndpoint": {"watchEndpoint": {"videoId": "fixtureCh02"}}
+                  }}
+                ],
+                "continuations": [{"nextContinuationData": {"continuation": "fixture-charts-shelf-2"}}]
+              }}
+            ]
+          }}
+        }
+      }]
+    }
+  }
+}

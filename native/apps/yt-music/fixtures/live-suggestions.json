@@ -1,0 +1,131 @@
+{
+ "_fixture": {
+  "synthetic": true,
+  "note": "Hand-authored synthetic structure mirroring live-observed renderer shapes (2026-12-14). Not a capture: all ids, names, tokens and artwork URLs are synthetic."
+ },
+ "responseContext": {
+  "visitorData": "fixtureVisitor0",
+  "serviceTrackingParams": [
+   {
+    "service": "GFEEDBACK",
+    "params": [
+     {
+      "key": "logged_in",
+      "value": "0"
+     }
+    ]
+   }
+  ]
+ },
+ "contents": [
+  {
+   "searchSuggestionsSectionRenderer": {
+    "contents": [
+     {
+      "searchSuggestionRenderer": {
+       "suggestion": {
+        "runs": [
+         {
+          "text": "fixture artist"
+         }
+        ]
+       },
+       "navigationEndpoint": {
+        "searchEndpoint": {
+         "query": "fixture artist"
+        }
+       }
+      }
+     },
+     {
+      "searchSuggestionRenderer": {
+       "suggestion": {
+        "runs": [
+         {
+          "text": "fixture artist song"
+         }
+        ]
+       },
+       "navigationEndpoint": {
+        "searchEndpoint": {
+         "query": "fixture artist song"
+        }
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "searchSuggestionsSectionRenderer": {
+    "contents": [
+     {
+      "musicResponsiveListItemRenderer": {
+       "flexColumns": [
+        {
+         "musicResponsiveListItemFlexColumnRenderer": {
+          "text": {
+           "runs": [
+            {
+             "text": "Suggested Song",
+             "navigationEndpoint": {
+              "watchEndpoint": {
+               "videoId": "fixtureSg01"
+              }
+             }
+            }
+           ]
+          }
+         }
+        },
+        {
+         "musicResponsiveListItemFlexColumnRenderer": {
+          "text": {
+           "runs": [
+            {
+             "text": "Song"
+            },
+            {
+             "text": " • "
+            },
+            {
+             "text": "Sugg Artist",
+             "navigationEndpoint": {
+              "browseEndpoint": {
+               "browseId": "UCfixtureSugg"
+              }
+             }
+            }
+           ]
+          }
+         }
+        }
+       ],
+       "playlistItemData": {
+        "videoId": "fixtureSg01"
+       },
+       "thumbnail": {
+        "musicThumbnailRenderer": {
+         "thumbnail": {
+          "thumbnails": [
+           {
+            "url": "https://example.invalid/art/fixtureSg01-60.jpg",
+            "width": 60,
+            "height": 60
+           },
+           {
+            "url": "https://example.invalid/art/fixtureSg01-226.jpg",
+            "width": 226,
+            "height": 226
+           }
+          ]
+         }
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

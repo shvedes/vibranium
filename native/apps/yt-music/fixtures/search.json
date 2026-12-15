@@ -1,0 +1,62 @@
+{
+  "_fixture": {"synthetic": true, "note": "Hand-authored minimal InnerTube-shaped structure for parser tests. Not captured from any live response, account, or stream. All ids and artwork URLs are fictional.", "capturedFrom": null},
+  "responseContext": {
+    "visitorData": "fixture-visitor-0002",
+    "serviceTrackingParams": [{"service": "GFEEDBACK", "params": [{"key": "logged_in", "value": "0"}]}]
+  },
+  "contents": {
+    "tabbedSearchResultsRenderer": {
+      "tabs": [{
+        "tabRenderer": {
+          "title": "Search",
+          "content": {"sectionListRenderer": {
+            "contents": [
+              {"musicShelfRenderer": {
+                "title": {"runs": [{"text": "Songs"}]},
+                "contents": [
+                  {"musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Fixture Song One"}]}}},
+                      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [
+                        {"text": "Fixture Artist", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCfixture000001"}}},
+                        {"text": " • "},
+                        {"text": "Fixture Album One", "navigationEndpoint": {"browseEndpoint": {"browseId": "MPREb_fixture0001"}}}
+                      ]}}},
+                      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "3:21"}]}}}
+                    ],
+                    "thumbnail": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [{"url": "https://example.invalid/artwork/fixture0001.jpg", "width": 60, "height": 60}]}}}
+                  }},
+                  {"musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Fixture Song Three"}]}}},
+                      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [
+                        {"text": "Second Fixture Artist", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCfixture000002"}}},
+                        {"text": " • "},
+                        {"text": "Fixture Single"}
+                      ]}}},
+                      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "4:02"}]}}}
+                    ],
+                    "thumbnail": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [{"url": "https://example.invalid/artwork/fixture0003.jpg", "width": 60, "height": 60}]}}},
+                    "badges": [{"musicInlineBadgeRenderer": {"icon": {"iconType": "MUSIC_EXPLICIT_BADGE"}}}]
+                  }}
+                ]
+              }},
+              {"musicCarouselShelfRenderer": {
+                "header": {"musicCarouselShelfBasicHeaderRenderer": {"title": {"runs": [{"text": "Artists"}]}}},
+                "items": [
+                  {"musicTwoRowItemRenderer": {
+                    "title": {"runs": [{"text": "Fixture Artist"}]},
+                    "subtitle": {"runs": [{"text": "Artist • 1.2M subscribers"}]},
+                    "thumbnailRenderer": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [{"url": "https://example.invalid/artwork/fixture-artist-1.jpg", "width": 120, "height": 120}]}}},
+                    "navigationEndpoint": {"browseEndpoint": {"browseId": "UCfixture000001"}}
+                  }}
+                ]
+              }}
+            ],
+            "continuations": [{"nextContinuationData": {"continuation": "fixture-continuation-search-0"}}]
+          }}
+        }
+      }]
+    }
+  }
+}

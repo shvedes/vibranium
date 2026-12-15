@@ -1,0 +1,29 @@
+{
+  "_fixture": {"synthetic": true, "note": "Hand-authored minimal Wikipedia REST summary shape for parser tests. Not captured from any live response. The extract and URL are fictional.", "capturedFrom": null},
+  "type": "standard",
+  "title": "The Example Band",
+  "displaytitle": "The Example Band",
+  "namespace": {"id": 0, "text": ""},
+  "wikibase_item": "Q0000000",
+  "titles": {"canonical": "The_Example_Band", "normalized": "The Example Band", "display": "The Example Band"},
+  "pageid": 1002,
+  "lang": "en",
+  "dir": "ltr",
+  "timestamp": "2026-01-01T00:00:00Z",
+  "description": "Examplelandic rock band",
+  "extract": "The Example Band is a fictional rock band from Exampleland, formed in 1999. Their invented sound mixes guitar rock with studio experiments.",
+  "content_urls": {
+    "desktop": {
+      "page": "https://example.invalid/wiki/The_Example_Band",
+      "revisions": "https://example.invalid/w/index.php?title=The_Example_Band&action=history",
+      "edit": "https://example.invalid/w/index.php?title=The_Example_Band&action=edit",
+      "talk": "https://example.invalid/w/index.php?title=Talk:The_Example_Band&action=edit"
+    },
+    "mobile": {
+      "page": "https://example.invalid/wiki/The_Example_Band",
+      "revisions": "https://example.invalid/w/index.php?title=The_Example_Band&action=history",
+      "edit": "https://example.invalid/w/index.php?title=The_Example_Band&action=edit",
+      "talk": "https://example.invalid/w/index.php?title=Talk:The_Example_Band&action=edit"
+    }
+  }
+}

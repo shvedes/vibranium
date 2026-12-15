@@ -1,0 +1,125 @@
+{
+ "_fixture": {
+  "synthetic": true,
+  "note": "Hand-authored synthetic structure mirroring live-observed renderer shapes (2026-12-14). Not a capture: all ids, names, tokens and artwork URLs are synthetic."
+ },
+ "responseContext": {
+  "visitorData": "fixtureVisitor0",
+  "serviceTrackingParams": [
+   {
+    "service": "GFEEDBACK",
+    "params": [
+     {
+      "key": "logged_in",
+      "value": "0"
+     }
+    ]
+   }
+  ]
+ },
+ "onResponseReceivedActions": [
+  {
+   "appendContinuationItemsAction": {
+    "continuationItems": [
+     {
+      "musicResponsiveListItemRenderer": {
+       "flexColumns": [
+        {
+         "musicResponsiveListItemFlexColumnRenderer": {
+          "text": {
+           "runs": [
+            {
+             "text": "Playlist Track Three",
+             "navigationEndpoint": {
+              "watchEndpoint": {
+               "videoId": "fixturePl03"
+              }
+             }
+            }
+           ]
+          }
+         }
+        },
+        {
+         "musicResponsiveListItemFlexColumnRenderer": {
+          "text": {
+           "runs": [
+            {
+             "text": "Solo",
+             "navigationEndpoint": {
+              "browseEndpoint": {
+               "browseId": "UCfixtureSolo"
+              }
+             }
+            }
+           ]
+          }
+         }
+        },
+        {
+         "musicResponsiveListItemFlexColumnRenderer": {
+          "text": {
+           "runs": [
+            {
+             "text": "Solo Album",
+             "navigationEndpoint": {
+              "browseEndpoint": {
+               "browseId": "MPREbfixtureSolo"
+              }
+             }
+            }
+           ]
+          }
+         }
+        }
+       ],
+       "playlistItemData": {
+        "videoId": "fixturePl03"
+       },
+       "fixedColumns": [
+        {
+         "musicResponsiveListItemFixedColumnRenderer": {
+          "text": {
+           "runs": [
+            {
+             "text": "2:59"
+            }
+           ]
+          }
+         }
+        }
+       ],
+       "thumbnail": {
+        "musicThumbnailRenderer": {
+         "thumbnail": {
+          "thumbnails": [
+           {
+            "url": "https://example.invalid/art/fixturePl03-60.jpg",
+            "width": 60,
+            "height": 60
+           },
+           {
+            "url": "https://example.invalid/art/fixturePl03-226.jpg",
+            "width": 226,
+            "height": 226
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "continuationItemRenderer": {
+       "continuationEndpoint": {
+        "continuationCommand": {
+         "token": "fixture-playlist-members-3"
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

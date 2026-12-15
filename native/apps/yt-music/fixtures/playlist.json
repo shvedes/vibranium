@@ -1,0 +1,183 @@
+{
+ "_fixture": {
+  "synthetic": true,
+  "note": "Playlist page fixture."
+ },
+ "header": {
+  "musicHeaderRenderer": {
+   "title": {
+    "runs": [
+     {
+      "text": "Fixture Playlist"
+     }
+    ]
+   },
+   "subtitle": {
+    "runs": [
+     {
+      "text": "Vb Fixtures"
+     }
+    ]
+   }
+  }
+ },
+ "contents": {
+  "sectionListRenderer": {
+   "contents": [
+    {
+     "musicShelfRenderer": {
+      "title": {
+       "runs": [
+        {
+         "text": "Tracks"
+        }
+       ]
+      },
+      "contents": [
+       {
+        "musicResponsiveListItemRenderer": {
+         "flexColumns": [
+          {
+           "musicResponsiveListItemFlexColumnRenderer": {
+            "text": {
+             "runs": [
+              {
+               "text": "Fixture Song One"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "musicResponsiveListItemFlexColumnRenderer": {
+            "text": {
+             "runs": [
+              {
+               "text": "Fixture Artist",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "UCfixture000001"
+                }
+               }
+              },
+              {
+               "text": " \u2022 "
+              },
+              {
+               "text": "Fixture Album One",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "MPREb_fixture0001"
+                }
+               }
+              }
+             ]
+            }
+           }
+          },
+          {
+           "musicResponsiveListItemFlexColumnRenderer": {
+            "text": {
+             "runs": [
+              {
+               "text": "3:21"
+              }
+             ]
+            }
+           }
+          }
+         ],
+         "thumbnail": {
+          "musicThumbnailRenderer": {
+           "thumbnail": {
+            "thumbnails": [
+             {
+              "url": "https://example.invalid/artwork/fixture0001.jpg",
+              "width": 60,
+              "height": 60
+             }
+            ]
+           }
+          }
+         }
+        }
+       },
+       {
+        "musicResponsiveListItemRenderer": {
+         "flexColumns": [
+          {
+           "musicResponsiveListItemFlexColumnRenderer": {
+            "text": {
+             "runs": [
+              {
+               "text": "Fixture Song Three"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "musicResponsiveListItemFlexColumnRenderer": {
+            "text": {
+             "runs": [
+              {
+               "text": "Second Fixture Artist",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "UCfixture000002"
+                }
+               }
+              },
+              {
+               "text": " \u2022 "
+              },
+              {
+               "text": "Fixture Single"
+              }
+             ]
+            }
+           }
+          },
+          {
+           "musicResponsiveListItemFlexColumnRenderer": {
+            "text": {
+             "runs": [
+              {
+               "text": "4:02"
+              }
+             ]
+            }
+           }
+          }
+         ],
+         "thumbnail": {
+          "musicThumbnailRenderer": {
+           "thumbnail": {
+            "thumbnails": [
+             {
+              "url": "https://example.invalid/artwork/fixture0003.jpg",
+              "width": 60,
+              "height": 60
+             }
+            ]
+           }
+          }
+         },
+         "badges": [
+          {
+           "musicInlineBadgeRenderer": {
+            "icon": {
+             "iconType": "MUSIC_EXPLICIT_BADGE"
+            }
+           }
+          }
+         ]
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ }
+}

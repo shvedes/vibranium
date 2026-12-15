@@ -1,0 +1,69 @@
+{
+  "_fixture": {"synthetic": true, "note": "Hand-authored minimal InnerTube-shaped structure for parser tests. Not captured from any live response, account, or stream. All ids and artwork URLs are fictional.", "capturedFrom": null},
+  "responseContext": {
+    "visitorData": "fixture-visitor-0001",
+    "serviceTrackingParams": [{"service": "GFEEDBACK", "params": [{"key": "logged_in", "value": "0"}]}]
+  },
+  "contents": {
+    "singleColumnBrowseResultsRenderer": {
+      "tabs": [{
+        "tabRenderer": {
+          "title": "Home",
+          "content": {"sectionListRenderer": {
+            "contents": [
+              {"musicCarouselShelfRenderer": {
+                "header": {"musicCarouselShelfBasicHeaderRenderer": {"title": {"runs": [{"text": "Fixture quick picks"}]}}},
+                "items": [
+                  {"musicTwoRowItemRenderer": {
+                    "title": {"runs": [{"text": "Fixture Song One"}]},
+                    "subtitle": {"runs": [{"text": "Fixture Artist", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCfixture000001"}}}]},
+                    "thumbnailRenderer": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [{"url": "https://example.invalid/artwork/fixture0001.jpg", "width": 120, "height": 120}]}}},
+                    "navigationEndpoint": {"watchEndpoint": {"videoId": "fixture0001", "playlistId": "VLfixture0001"}}
+                  }},
+                  {"musicTwoRowItemRenderer": {
+                    "title": {"runs": [{"text": "Fixture Album One"}]},
+                    "subtitle": {"runs": [{"text": "Album"}]},
+                    "thumbnailRenderer": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [{"url": "https://example.invalid/artwork/fixture-album-1.jpg", "width": 120, "height": 120}]}}},
+                    "navigationEndpoint": {"browseEndpoint": {"browseId": "MPREb_fixture0001"}}
+                  }}
+                ]
+              }},
+              {"musicShelfRenderer": {
+                "title": {"runs": [{"text": "Fixture top songs"}]},
+                "contents": [
+                  {"musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Fixture Song One"}]}}},
+                      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [
+                        {"text": "Fixture Artist", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCfixture000001"}}},
+                        {"text": " • "},
+                        {"text": "Fixture Album One", "navigationEndpoint": {"browseEndpoint": {"browseId": "MPREb_fixture0001"}}}
+                      ]}}},
+                      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "3:21"}]}}}
+                    ],
+                    "thumbnail": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [{"url": "https://example.invalid/artwork/fixture0001.jpg", "width": 60, "height": 60}]}}},
+                    "badges": [{"musicInlineBadgeRenderer": {"icon": {"iconType": "MUSIC_EXPLICIT_BADGE"}}}]
+                  }},
+                  {"musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Fixture Song Two"}]}}},
+                      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [
+                        {"text": "Fixture Artist", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCfixture000001"}}},
+                        {"text": " • "},
+                        {"text": "Fixture Album One", "navigationEndpoint": {"browseEndpoint": {"browseId": "MPREb_fixture0001"}}}
+                      ]}}},
+                      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "2:47"}]}}}
+                    ],
+                    "thumbnail": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [{"url": "https://example.invalid/artwork/fixture0002.jpg", "width": 60, "height": 60}]}}}
+                  }},
+                  {"continuationItemRenderer": {"continuationEndpoint": {"continuationCommand": {"token": "fixture-continuation-home-shelf-1"}}}}
+                ]
+              }}
+            ],
+            "continuations": [{"nextContinuationData": {"continuation": "fixture-continuation-home-0"}}]
+          }}
+        }
+      }]
+    }
+  }
+}

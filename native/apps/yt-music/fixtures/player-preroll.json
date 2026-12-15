@@ -1,0 +1,144 @@
+{
+ "_fixture": {
+  "synthetic": true,
+  "note": "Hand-authored synthetic player response mirroring the live structure (2026-12-14). Not a capture: ids, hosts and query values are synthetic."
+ },
+ "responseContext": {
+  "visitorData": "fixtureVisitor0"
+ },
+ "playabilityStatus": {
+  "status": "OK"
+ },
+ "videoDetails": {
+  "videoId": "fixtureVid1",
+  "lengthSeconds": "238",
+  "title": "Fixture"
+ },
+ "attestation": {
+  "playerAttestationRenderer": {
+   "challenge": "fixture-challenge-ignored"
+  }
+ },
+ "playbackTracking": {},
+ "playerConfig": {},
+ "storyboards": {},
+ "trackingParams": "fixture",
+ "streamingData": {
+  "expiresInSeconds": "21540",
+  "adaptiveFormats": [
+   {
+    "itag": 137,
+    "mimeType": "video/mp4; codecs=\"avc1.640028\"",
+    "bitrate": 4000000,
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?expire=1999999999&ei=fixture&id=o-fixture&itag=137&source=youtube&mime=audio%2Fwebm&dur=237.821&lmt=1&sig=fixturesig"
+   },
+   {
+    "itag": 139,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"",
+    "bitrate": 50559,
+    "audioSampleRate": "22050",
+    "audioChannels": 2,
+    "contentLength": "1452253",
+    "approxDurationMs": "237821",
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?expire=1999999999&ei=fixture&id=o-fixture&itag=139&source=youtube&mime=audio%2Fwebm&dur=237.821&lmt=1&sig=fixturesig"
+   },
+   {
+    "itag": 140,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate": 131188,
+    "audioSampleRate": "44100",
+    "audioChannels": 2,
+    "contentLength": "3851426",
+    "approxDurationMs": "237821",
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?expire=1999999999&ei=fixture&id=o-fixture&itag=140&source=youtube&mime=audio%2Fwebm&dur=237.821&lmt=1&sig=fixturesig"
+   },
+   {
+    "itag": 249,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 57175,
+    "audioSampleRate": "48000",
+    "audioChannels": 2,
+    "contentLength": "1506655",
+    "approxDurationMs": "237821",
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?expire=1999999999&ei=fixture&id=o-fixture&itag=249&source=youtube&mime=audio%2Fwebm&dur=237.821&lmt=1&sig=fixturesig"
+   },
+   {
+    "itag": 251,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 146713,
+    "audioSampleRate": "48000",
+    "audioChannels": 2,
+    "contentLength": "3966494",
+    "approxDurationMs": "237821",
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?expire=1999999999&ei=fixture&id=o-fixture&itag=251&source=youtube&mime=audio%2Fwebm&dur=237.821&lmt=1&sig=fixturesig"
+   },
+   {
+    "itag": 250,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 75224,
+    "audioSampleRate": "48000",
+    "audioChannels": 2,
+    "contentLength": "1994945",
+    "approxDurationMs": "237821",
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?expire=1999999999&ei=fixture&id=o-fixture&itag=250&source=youtube&mime=audio%2Fwebm&dur=237.821&lmt=1&sig=fixturesig"
+   }
+  ],
+  "serverAbrStreamingUrl": "https://rr1---sn-fixture.googlevideo.com/sabr?ignored=1"
+ },
+ "adPlacements": [
+  {
+   "adPlacementRenderer": {
+    "config": {
+     "adPlacementConfig": {
+      "kind": "AD_PLACEMENT_KIND_START"
+     }
+    },
+    "renderer": {
+     "instreamVideoAdRenderer": {
+      "skipOffsetMilliseconds": 5000,
+      "playerVars": "length_seconds=30"
+     }
+    }
+   }
+  },
+  {
+   "adPlacementRenderer": {
+    "config": {
+     "adPlacementConfig": {
+      "kind": "AD_PLACEMENT_KIND_MILLISECONDS"
+     }
+    },
+    "renderer": {
+     "instreamVideoAdRenderer": {
+      "playerVars": "length_seconds=99"
+     }
+    }
+   }
+  }
+ ],
+ "adSlots": [
+  {
+   "adSlotRenderer": {
+    "adSlotMetadata": {
+     "triggerEvent": "SLOT_TRIGGER_EVENT_BEFORE_CONTENT"
+    },
+    "fulfillmentContent": {
+     "fulfilledLayout": {
+      "playerBytesAdLayoutRenderer": {
+       "renderingContent": {
+        "instreamVideoAdRenderer": {
+         "playerVars": "length_seconds=15&other=1"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ ]
+}

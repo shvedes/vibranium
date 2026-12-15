@@ -1,0 +1,1000 @@
+{
+ "releases": [
+  {
+   "id": "9d14c055-4c82-44c7-bf12-e3741ee86e84",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "081823f7-573c-43e9-a25a-541ecc832706",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "Cassette",
+     "track-count": 2
+    }
+   ]
+  },
+  {
+   "id": "527992ea-944f-3f5e-a078-3841f39afcec",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "12\" Vinyl",
+     "track-count": 13
+    },
+    {
+     "format": "12\" Vinyl",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "d2ef6b62-9d76-40eb-92c0-f5d677c40ea1",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "12\" Vinyl",
+     "track-count": 13
+    },
+    {
+     "format": "12\" Vinyl",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "b800b4d5-b6e5-4e5e-a964-6b3e6fa4aa30",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "92d9789e-d93e-475b-928b-6d98c6dafefc",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "a48597cd-6f20-4243-b45b-4c1eb3c1b8fb",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "Digital Media",
+     "track-count": 13
+    },
+    {
+     "format": "Digital Media",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "107ec9ce-33cb-414b-80ed-96cd8ef46e51",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 12
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "118b5e37-d344-40ee-951a-5f8db76d4cfe",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "d4611812-e7cd-42bf-885a-b1cea9fd52bc",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "f90d0f5c-edb5-4d3e-8776-9c9cd629c694",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "74f99b2d-de3f-43b5-a7d9-3d9d9f1c054a",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "8e084f59-9eee-4dd1-9449-462ae7a9747f",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "2ad1817a-3305-437f-b3c4-37cb17af999a",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "457a2f00-a4d0-4afc-a66a-b9b6229ea679",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "57af82e7-3bea-4789-ab4f-d2084555c2fb",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "12\" Vinyl",
+     "track-count": 13
+    },
+    {
+     "format": "12\" Vinyl",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "98627ecf-12c6-42b1-8468-7129f18df4df",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "fe60fc9c-0f14-4680-aa86-35c697a370e2",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "Digital Media",
+     "track-count": 26
+    }
+   ]
+  },
+  {
+   "id": "ecad6753-4d61-492f-96f5-f438f612bbf0",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "Digital Media",
+     "track-count": 13
+    },
+    {
+     "format": "Digital Media",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "5da676af-eee4-46a7-a18a-5fde07fc8acf",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "Cassette",
+     "track-count": 26
+    }
+   ]
+  },
+  {
+   "id": "3c6cfce2-ea1b-4599-b964-ba7a737cf619",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "12\" Vinyl",
+     "track-count": 13
+    },
+    {
+     "format": "12\" Vinyl",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "38c18ef3-57df-442a-aded-5c12d95a43e0",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "b13b64f6-85fc-3c1c-8aae-e5adb94d7181",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "ac2e7f37-b95c-3cc6-bf99-8f2a991d01d1",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "4825a33d-51dc-41ae-8c77-c412fc7fad9a",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "12\" Vinyl",
+     "track-count": 13
+    },
+    {
+     "format": "12\" Vinyl",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "688373f3-9907-4596-bd70-2731ad1de22d",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "Digital Media",
+     "track-count": 13
+    },
+    {
+     "format": "Digital Media",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "bc016df6-19f6-480b-9155-13d57b219784",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "Digital Media",
+     "track-count": 13
+    },
+    {
+     "format": "Digital Media",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "9242c5db-6f55-4107-88a9-1a103bde5813",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "93f10fc9-e027-4553-aadb-85bf3291a70b",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "8006e37d-045b-4693-a824-9471cf1c7209",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "Digital Media",
+     "track-count": 13
+    },
+    {
+     "format": "Digital Media",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "8f00b573-7302-41c3-a667-1c75fe64b4a9",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "12\" Vinyl",
+     "track-count": 13
+    },
+    {
+     "format": "12\" Vinyl",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "02a26364-1e0c-434b-bbba-c5d28fa91a4a",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 27
+    }
+   ]
+  },
+  {
+   "id": "5bf6aba0-fb72-4343-ba49-d6391e4f1fde",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "14db3839-4007-3b46-9e7c-619f37ac19a4",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "12\" Vinyl",
+     "track-count": 13
+    },
+    {
+     "format": "12\" Vinyl",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "c1adac5d-a176-49e2-946e-aff7b70a592f",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "9d188442-bc79-4349-9516-92788978a4ca",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "25d7c256-6c79-4d59-ad5c-624263817dfe",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "d6d1d745-afa6-4464-ae89-aa6f8f4e8069",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "269b702a-3ded-4fc7-90f4-00e499800bc9",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "Digital Media",
+     "track-count": 26
+    }
+   ]
+  },
+  {
+   "id": "d08eb63d-99c2-4174-9cf0-76d9d37490ae",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "0f598088-e9e6-4733-aee5-d3c3316a1f3b",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "",
+     "track-count": 26
+    }
+   ]
+  },
+  {
+   "id": "91822cba-dd9e-4c48-b704-d62ff5fa9abd",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "Digital Media",
+     "track-count": 13
+    },
+    {
+     "format": "Digital Media",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "b778d90c-8bef-46ae-a1e0-373293eea08b",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "Digital Media",
+     "track-count": 13
+    },
+    {
+     "format": "Digital Media",
+     "track-count": 13
+    },
+    {
+     "format": "Digital Media",
+     "track-count": 27
+    },
+    {
+     "format": "Digital Media",
+     "track-count": 8
+    },
+    {
+     "format": "Digital Media",
+     "track-count": 1
+    }
+   ]
+  },
+  {
+   "id": "e550e2ce-cefe-4581-bffe-badb59e21040",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "Digital Media",
+     "track-count": 13
+    },
+    {
+     "format": "Digital Media",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "b70208bf-21da-49aa-a484-fc68bc3377f2",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "12\" Vinyl",
+     "track-count": 13
+    },
+    {
+     "format": "12\" Vinyl",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "def42db3-de46-4538-b856-403bfbafc66c",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "1b4cbd13-9a32-4840-bc74-83fad4e45146",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "d5978848-feca-4921-8ea6-59aadd13a779",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "fe013b66-f3e4-4d4e-af5c-412b5485be90",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  },
+  {
+   "id": "fc7a2018-3b8b-46cc-9e91-ddec6e57ef75",
+   "title": "The Wall",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd",
+     "joinphrase": ""
+    }
+   ],
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    },
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  }
+ ]
+}

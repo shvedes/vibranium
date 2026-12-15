@@ -1,0 +1,41 @@
+{
+  "_fixture": {"synthetic": true, "note": "Hand-authored FEmusic_moods_and_genres shape modeled on ytmusicapi get_mood_categories (mixins/explore.py): gridRenderer header.gridHeaderRenderer.title.runs carries the section title, items are musicNavigationButtonRenderer tiles; the carousel section models the strapline-only header fallback (parsers/browsing.py). Not captured live; ids/params fictional."},
+  "responseContext": {"visitorData": "fixture-visitor-0001"},
+  "contents": {
+    "singleColumnBrowseResultsRenderer": {
+      "tabs": [{
+        "tabRenderer": {
+          "content": {"sectionListRenderer": {
+            "contents": [
+              {"gridRenderer": {
+                "header": {"gridHeaderRenderer": {"title": {"runs": [{"text": "Moods & moments"}]}}},
+                "items": [
+                  {"musicNavigationButtonRenderer": {
+                    "buttonText": {"runs": [{"text": "Chill"}]},
+                    "clickCommand": {"browseEndpoint": {"browseId": "FEmusic_moods_and_genres_category", "params": "fixtureChillParams"}},
+                    "solid": {"leftStripeColor": 4278190080}
+                  }},
+                  {"musicNavigationButtonRenderer": {
+                    "buttonText": {"runs": [{"text": "Commute"}]},
+                    "clickCommand": {"browseEndpoint": {"browseId": "FEmusic_moods_and_genres_category", "params": "fixtureCommuteParams"}},
+                    "solid": {"leftStripeColor": 4278190080}
+                  }}
+                ]
+              }},
+              {"musicCarouselShelfRenderer": {
+                "header": {"musicCarouselShelfBasicHeaderRenderer": {"strapline": {"runs": [{"text": "Moods & genres"}]}}},
+                "contents": [
+                  {"musicNavigationButtonRenderer": {
+                    "buttonText": {"runs": [{"text": "African"}]},
+                    "clickCommand": {"browseEndpoint": {"browseId": "FEmusic_moods_and_genres_category", "params": "fixtureAfricanParams"}},
+                    "solid": {"leftStripeColor": 4278190080}
+                  }}
+                ]
+              }}
+            ]
+          }}
+        }
+      }]
+    }
+  }
+}

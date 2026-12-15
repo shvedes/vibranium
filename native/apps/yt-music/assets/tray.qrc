@@ -1,0 +1,11 @@
+<RCC>
+  <qresource prefix="/yt-music/tray">
+    <file>vibranium-yt-music.svg</file>
+    <file>open.svg</file>
+    <file>play.svg</file>
+    <file>pause.svg</file>
+    <file>skip-forward.svg</file>
+    <file>skip-back.svg</file>
+    <file>power.svg</file>
+  </qresource>
+</RCC>

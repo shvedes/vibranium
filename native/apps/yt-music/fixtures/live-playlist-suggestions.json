@@ -1,0 +1,137 @@
+{
+ "continuationContents": {
+  "sectionListContinuation": {
+   "contents": [
+    {
+     "musicShelfRenderer": {
+      "title": {
+       "runs": [
+        {
+         "text": "Suggestions"
+        }
+       ]
+      },
+      "contents": [
+       {
+        "musicResponsiveListItemRenderer": {
+         "flexColumns": [
+          {
+           "musicResponsiveListItemFlexColumnRenderer": {
+            "text": {
+             "runs": [
+              {
+               "text": "Suggested One",
+               "navigationEndpoint": {
+                "watchEndpoint": {
+                 "videoId": "fixtureSug1"
+                }
+               }
+              }
+             ]
+            }
+           }
+          },
+          {
+           "musicResponsiveListItemFlexColumnRenderer": {
+            "text": {
+             "runs": [
+              {
+               "text": "Fixture Artist",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "UCfixtureArtist000000001"
+                }
+               }
+              }
+             ]
+            }
+           }
+          }
+         ],
+         "fixedColumns": [
+          {
+           "musicResponsiveListItemFixedColumnRenderer": {
+            "text": {
+             "runs": [
+              {
+               "text": "3:21"
+              }
+             ]
+            }
+           }
+          }
+         ]
+        }
+       },
+       {
+        "musicResponsiveListItemRenderer": {
+         "flexColumns": [
+          {
+           "musicResponsiveListItemFlexColumnRenderer": {
+            "text": {
+             "runs": [
+              {
+               "text": "Suggested Two",
+               "navigationEndpoint": {
+                "watchEndpoint": {
+                 "videoId": "fixtureSug2"
+                }
+               }
+              }
+             ]
+            }
+           }
+          },
+          {
+           "musicResponsiveListItemFlexColumnRenderer": {
+            "text": {
+             "runs": [
+              {
+               "text": "Fixture Artist",
+               "navigationEndpoint": {
+                "browseEndpoint": {
+                 "browseId": "UCfixtureArtist000000001"
+                }
+               }
+              }
+             ]
+            }
+           }
+          }
+         ],
+         "fixedColumns": [
+          {
+           "musicResponsiveListItemFixedColumnRenderer": {
+            "text": {
+             "runs": [
+              {
+               "text": "3:21"
+              }
+             ]
+            }
+           }
+          }
+         ]
+        }
+       }
+      ],
+      "continuations": [
+       {
+        "reloadContinuationData": {
+         "continuation": "fixtureSuggestionsReload"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "continuations": [
+    {
+     "nextContinuationData": {
+      "continuation": "fixtureRelatedPlaylists"
+     }
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,317 @@
+{
+ "contents": {
+  "twoColumnBrowseResultsRenderer": {
+   "secondaryContents": {
+    "sectionListRenderer": {
+     "contents": [
+      {
+       "musicShelfRenderer": {
+        "contents": [
+         {
+          "musicMultiRowListItemRenderer": {
+           "thumbnail": {
+            "musicThumbnailRenderer": {
+             "thumbnail": {
+              "thumbnails": [
+               {
+                "url": "https://i.ytimg.com/vi/fixtureEp01/hq720.jpg",
+                "width": 226,
+                "height": 226
+               }
+              ]
+             }
+            }
+           },
+           "onTap": {
+            "watchEndpoint": {
+             "videoId": "fixtureEp01",
+             "watchEndpointMusicSupportedConfigs": {
+              "watchEndpointMusicConfig": {
+               "musicVideoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+              }
+             }
+            }
+           },
+           "title": {
+            "runs": [
+             {
+              "text": "Episode One",
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "MPEDfixtureEp01"
+               }
+              }
+             }
+            ]
+           },
+           "subtitle": {
+            "runs": [
+             {
+              "text": "11K views"
+             },
+             {
+              "text": " \u2022 "
+             },
+             {
+              "text": "2h ago"
+             }
+            ]
+           },
+           "playbackProgress": {
+            "musicPlaybackProgressRenderer": {
+             "playbackProgressPercentage": 0,
+             "durationText": {
+              "runs": [
+               {
+                "text": " \u2022 "
+               },
+               {
+                "text": "1 hr 7 min"
+               }
+              ]
+             },
+             "playedText": {
+              "runs": [
+               {
+                "text": " \u2022 "
+               },
+               {
+                "text": "Played"
+               }
+              ]
+             }
+            }
+           },
+           "description": {
+            "runs": [
+             {
+              "text": "A synthetic episode description."
+             }
+            ]
+           },
+           "menu": {
+            "menuRenderer": {
+             "items": [
+              {
+               "menuServiceItemRenderer": {
+                "icon": {
+                 "iconType": "QUEUE_PLAY_NEXT"
+                },
+                "serviceEndpoint": {
+                 "queueAddEndpoint": {}
+                }
+               }
+              }
+             ]
+            }
+           }
+          }
+         },
+         {
+          "musicMultiRowListItemRenderer": {
+           "thumbnail": {
+            "musicThumbnailRenderer": {
+             "thumbnail": {
+              "thumbnails": [
+               {
+                "url": "https://i.ytimg.com/vi/fixtureEp02/hq720.jpg",
+                "width": 226,
+                "height": 226
+               }
+              ]
+             }
+            }
+           },
+           "onTap": {
+            "watchEndpoint": {
+             "videoId": "fixtureEp02",
+             "watchEndpointMusicSupportedConfigs": {
+              "watchEndpointMusicConfig": {
+               "musicVideoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+              }
+             }
+            }
+           },
+           "title": {
+            "runs": [
+             {
+              "text": "Episode Two",
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "MPEDfixtureEp02"
+               }
+              }
+             }
+            ]
+           },
+           "subtitle": {
+            "runs": [
+             {
+              "text": "11K views"
+             },
+             {
+              "text": " \u2022 "
+             },
+             {
+              "text": "May 18"
+             }
+            ]
+           },
+           "playbackProgress": {
+            "musicPlaybackProgressRenderer": {
+             "playbackProgressPercentage": 40,
+             "durationText": {
+              "runs": [
+               {
+                "text": " \u2022 "
+               },
+               {
+                "text": "51 min"
+               }
+              ]
+             },
+             "playedText": {
+              "runs": [
+               {
+                "text": " \u2022 "
+               },
+               {
+                "text": "Played"
+               }
+              ]
+             }
+            }
+           },
+           "description": {
+            "runs": [
+             {
+              "text": "A synthetic episode description."
+             }
+            ]
+           },
+           "menu": {
+            "menuRenderer": {
+             "items": [
+              {
+               "menuServiceItemRenderer": {
+                "icon": {
+                 "iconType": "QUEUE_PLAY_NEXT"
+                },
+                "serviceEndpoint": {
+                 "queueAddEndpoint": {}
+                }
+               }
+              }
+             ]
+            }
+           }
+          }
+         }
+        ],
+        "continuations": [
+         {
+          "nextContinuationData": {
+           "continuation": "fixturePodcastNext"
+          }
+         }
+        ]
+       }
+      }
+     ],
+     "header": {
+      "chipCloudRenderer": {
+       "chips": [
+        {
+         "chipCloudChipRenderer": {
+          "text": {
+           "runs": [
+            {
+             "text": "Latest"
+            }
+           ]
+          },
+          "navigationEndpoint": {
+           "browseSectionListReloadEndpoint": {}
+          }
+         }
+        }
+       ]
+      }
+     }
+    }
+   },
+   "tabs": [
+    {
+     "tabRenderer": {
+      "content": {
+       "sectionListRenderer": {
+        "contents": [
+         {
+          "musicResponsiveHeaderRenderer": {
+           "thumbnail": {
+            "musicThumbnailRenderer": {
+             "thumbnail": {
+              "thumbnails": [
+               {
+                "url": "https://i.ytimg.com/pl_c/PLfixtureShow0001/studio_square_thumbnail.jpg",
+                "width": 226,
+                "height": 226
+               }
+              ]
+             }
+            }
+           },
+           "buttons": [
+            {
+             "toggleButtonRenderer": {
+              "isToggled": false,
+              "defaultIcon": {
+               "iconType": "BOOKMARK_BORDER"
+              },
+              "toggledIcon": {
+               "iconType": "BOOKMARK"
+              }
+             }
+            }
+           ],
+           "title": {
+            "runs": [
+             {
+              "text": "Fixture Show"
+             }
+            ]
+           },
+           "straplineTextOne": {
+            "runs": [
+             {
+              "text": "Fixture Host",
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "UCfixtureHost00000000001"
+               }
+              }
+             }
+            ]
+           },
+           "description": {
+            "musicDescriptionShelfRenderer": {
+             "description": {
+              "runs": [
+               {
+                "text": "A synthetic show about fixtures."
+               }
+              ]
+             }
+            }
+           }
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  }
+ }
+}

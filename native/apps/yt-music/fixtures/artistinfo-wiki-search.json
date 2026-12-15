@@ -1,0 +1,26 @@
+{
+  "_fixture": {"synthetic": true, "note": "Hand-authored minimal MediaWiki REST search-page shape for parser tests. Not captured from any live response. All titles are fictional.", "capturedFrom": null},
+  "pages": [
+    {
+      "id": 1001,
+      "key": "Exampletown",
+      "title": "Exampletown",
+      "excerpt": "Exampletown is a fictional town in Exampleland.",
+      "description": "Town in Exampleland"
+    },
+    {
+      "id": 1002,
+      "key": "The_Example_Band",
+      "title": "The Example Band",
+      "excerpt": "The Example Band is a fictional rock band from Exampleland.",
+      "description": "Examplelandic rock band"
+    },
+    {
+      "id": 1003,
+      "key": "Example_Band_(song)",
+      "title": "Example Band (song)",
+      "excerpt": "A fictional song.",
+      "description": "Song by a fictional artist"
+    }
+  ]
+}
