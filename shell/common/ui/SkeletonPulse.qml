@@ -3,9 +3,18 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.common
 
-// The placeholder pulse an island runs while a section is loading: dim,
+// The placeholder pulse for sites hosted inside their own animation: dim,
 // up to full, dim again, forever, with the rows offset from each other so
-// a list of placeholders travels instead of blinking as one block.
+// a nearby set of placeholders travels instead of blinking as one block.
+//
+// SkeletonBar no longer runs this per bar - its shapes are static and
+// the shared SkeletonWave front sweeps a clipped highlight band over
+// them instead, so bars spawned at different moments still move as one
+// wave and never drift. This fragment remains
+// for the sites that must hand control back at a cycle boundary (the
+// NowPlaying cover flash) and for whole-surface washes; the trailing
+// pause below keeps every index on the same total period, so staggered
+// rows stay in step cycle after cycle instead of re-phasing each loop.
 //
 // Declared as `SequentialAnimation on opacity` inside the target, so the
 // target owns the animation - including its `running` gate - and the
@@ -57,4 +66,10 @@ SequentialAnimation {
   PauseAnimation { duration: root._delay }
   NumberAnimation { to: 1.0; duration: root.fadeMs; easing.type: Easing.InOutQuad }
   NumberAnimation { to: root.lowOpacity; duration: root.fadeMs; easing.type: Easing.InOutQuad }
+  // The leading pause is inside the loop, so without this pad every
+  // index ran a different period (delay + 2*fade) and staggered rows
+  // drifted out of step within a few cycles. Padding each cycle back
+  // up to cycleMs + 2*fade makes the period one number for all rows;
+  // the pad sits at the trough, where the block already rests.
+  PauseAnimation { duration: root.cycleMs - root._delay }
 }

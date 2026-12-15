@@ -21,6 +21,7 @@ singleton AppState 1.0 state/State.qml
 singleton ShellState 1.0 state/ShellState.qml
 singleton ShellCache 1.0 state/ShellCache.qml
 singleton MotionPolicy 1.0 motion/MotionPolicy.qml
+singleton SkeletonWave 1.0 motion/SkeletonWave.qml
 singleton RoundingPolicy 1.0 motion/RoundingPolicy.qml
 singleton WindowFocus 1.0 window/WindowFocus.qml
 singleton WindowScreen 1.0 window/WindowScreen.qml
