@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=YouTube Music
+GenericName=YouTube Music Player
+Icon=appimagekit-youtube-music
+Comment=Native YouTube Music client, in Vibranium
+Exec=vb-shell app call ytMusic openUri %u
+MimeType=x-scheme-handler/ytmusic;
+Categories=AudioVideo;Audio;Player;
+Keywords=ytmusic;youtube;music;player;streaming;
+OnlyShowIn=Hyprland;

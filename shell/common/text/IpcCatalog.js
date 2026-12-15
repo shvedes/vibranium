@@ -149,7 +149,7 @@ var IPC_OPTION_KEYS = [
 // literal UnitIpc help descriptions of the installed handlers; summaries that
 // were inaccurate in those blocks are corrected here.
 
-var appIds = ["audioSettings", "mediaPlayer", "canvas", "paint", "textEditor", "fileManager", "mpdPlayer"]
+var appIds = ["audioSettings", "mediaPlayer", "canvas", "paint", "textEditor", "fileManager", "mpdPlayer", "ytMusic"]
 
 var targets = [
   target("shell", "Shell", "Inspect the shell and run diagnostics", [
@@ -805,6 +805,21 @@ var targets = [
         output: { kind: "record", summary: "" },
         notes: [],
         examples: ["vb-shell app call mpdPlayer status"]
+      }),
+    gateway("app.call.ytMusic.openUri",
+      ["call", "ytMusic", "openUri", opt([arg("URI", "ref")])],
+      "Open a YouTube Music link", {
+        parentHidden: true,
+        output: { kind: "none", summary: "" },
+        notes: [],
+        examples: ["vb-shell app call ytMusic openUri 'https://music.youtube.com/watch?v=dQw4w9WgXcQ'"]
+      }),
+    gateway("app.call.ytMusic.status", ["call", "ytMusic", "status"],
+      "Show the YouTube Music status", {
+        parentHidden: true,
+        output: { kind: "record", summary: "" },
+        notes: [],
+        examples: ["vb-shell app call ytMusic status"]
       })
   ], {
     call: {

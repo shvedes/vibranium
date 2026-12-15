@@ -3,6 +3,7 @@
 declare -A mime_apps=(
   [x-scheme-handler/http]=chromium.desktop
   [x-scheme-handler/https]=chromium.desktop
+  [x-scheme-handler/ytmusic]=yt-music.desktop
   [text/html]=chromium.desktop
 
   [application/pdf]=org.pwmt.zathura.desktop

@@ -9,6 +9,7 @@ import qs.features.apps.canvas
 import qs.features.apps.paint
 import qs.features.apps.fileManager
 import qs.features.apps.mpdPlayer
+import qs.features.apps.ytMusic
 import qs.features.apps.textEditor
 import "../../common/text/IpcCatalog.js" as Catalog
 import "../../common/text/IpcProtocol.js" as Protocol
@@ -41,6 +42,7 @@ Singleton {
     case "textEditor": void TextEditorApp.facadeReady; break
     case "fileManager": void FileManagerApp.facadeReady; break
     case "mpdPlayer": void MpdPlayerApp.facadeReady; break
+    case "ytMusic": void YtMusicApp.facadeReady; break
     }
   }
 
@@ -107,6 +109,13 @@ Singleton {
       description: "Music Player Daemon client with library, queue, playlists and lyrics",
       helpSummary: "MPD Player: Spotify-shaped native client for Music Player Daemon",
       verbs: ["status"]
+    },
+    {
+      id: "ytMusic",
+      title: "YT Music",
+      description: "YouTube Music client with home, search, queue and playback",
+      helpSummary: "YT Music: Vibranium-native YouTube Music client",
+      verbs: ["openUri", "status"]
     }
   ]
 
@@ -205,6 +214,16 @@ Singleton {
     mpdPlayer: {
       status: { usage: "status", description: "MPD Player status",
         arguments: [], examples: ["vb-shell app call mpdPlayer status"] }
+    },
+    ytMusic: {
+      openUri: {
+        usage: "openUri [<URI>]", description: "Open a YouTube Music link",
+        arguments: [{ name: "URI", type: "ref", optional: true, summary:
+          "A YouTube Music web link or ytmusic: URI. Omit it to open the app." }],
+        examples: ["vb-shell app call ytMusic openUri 'https://music.youtube.com/watch?v=dQw4w9WgXcQ'"]
+      },
+      status: { usage: "status", description: "YT Music status",
+        arguments: [], examples: ["vb-shell app call ytMusic status"] }
     }
   })
 
@@ -244,6 +263,10 @@ Singleton {
     mpdPlayer: {
       notes: ["Connection settings live on the in-app Settings page; playback itself stays in the MPD daemon"],
       examples: ["vb-shell app call mpdPlayer status", "vb-shell app open mpdPlayer"]
+    },
+    ytMusic: {
+      notes: [],
+      examples: ["vb-shell app call ytMusic status", "vb-shell app open ytMusic"]
     }
   })
 
@@ -279,6 +302,8 @@ Singleton {
       "app.call.fileManager.showItems": function (a) { return root._showFileManagerItems(a.PATH) },
       "app.call.fileManager.status": function () { return root._appStatus("fileManager") },
       "app.call.mpdPlayer.status": function () { return root._appStatus("mpdPlayer") },
+      "app.call.ytMusic.openUri": function (a) { return root._openYtMusicUri(a.URI) },
+      "app.call.ytMusic.status": function () { return root._appStatus("ytMusic") },
       "app.status": function () { return root._status() },
       "app.ping": function () { return root._pong() }
     }, root._describeApp)
@@ -520,6 +545,15 @@ Singleton {
       return _error("unavailable", "text editor facade not registered")
     if (root._call("textEditor", "newDocument") !== true)
       return _error("unavailable", "text editor refused to open")
+    return _ok()
+  }
+
+  function _openYtMusicUri(uri) {
+    const link = String(uri ?? "").trim()
+    if (link === "") return root._open("ytMusic")
+    root._ensureFacade("ytMusic")
+    if (!root._registered("ytMusic") || root._call("ytMusic", "openUri", link) !== true)
+      return _error("unavailable", "YouTube Music could not open the link")
     return _ok()
   }
 
