@@ -81,6 +81,7 @@ ColorAnim 1.0 ui/ColorAnim.qml
 Chevron 1.0 ui/Chevron.qml
 SkeletonPulse 1.0 ui/SkeletonPulse.qml
 SkeletonBar 1.0 ui/SkeletonBar.qml
+IconSweep 1.0 ui/IconSweep.qml
 Divider 1.0 ui/Divider.qml
 Dot 1.0 ui/Dot.qml
 Dropdown 1.0 ui/Dropdown.qml

@@ -1,11 +1,10 @@
-// Probe: modules/Downloader/IconSweep.qml - the top-to-bottom accent
+// Probe: common/ui/IconSweep.qml - the top-to-bottom accent
 // wave and its idle parking. The sweep is forced even when global motion is
 // off, because it is the bar's only busy indicator. Plain Item, so the
 // offscreen backend can construct it (unlike the bar module itself).
 
 import QtQuick
 import qs.common
-import qs.features.bar.modules.Downloader
 
 Item {
   id: root
