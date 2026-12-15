@@ -740,7 +740,7 @@ FZF_FLAGS=(
 	--info 'hidden'
 	--border 'bold'
 
-	--border-label ' alt-p: toggle description, alt-j/k: scroll description, alt-b/B: PKGBUILD, alt-i: info, ctrl-j/k: next/prev item, tab: multi-select '
+	--border-label ' alt-p: toggle description, alt-j/k: scroll description, alt-b/B: PKGBUILD, alt-i: info, ctrl-j/k: next/prev item, tab: select & clear filter '
 	--border-label-pos 'bottom'
 
 	--list-label 'Package list'
@@ -754,6 +754,7 @@ FZF_FLAGS=(
 	--preview-window 'up:55%:wrap'
 	--preview-label 'Package Information'
 
+	--bind 'tab:toggle+clear-query'
 	--bind 'alt-p:toggle-preview'
 	--bind 'alt-d:preview-half-page-down,alt-u:preview-half-page-up'
 	--bind 'alt-k:preview-up,alt-j:preview-down'
