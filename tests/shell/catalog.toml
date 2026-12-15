@@ -56,6 +56,14 @@ make_targets = ["all", "@BUILD@/tests/as-unit"]
 output_env = { VB_AUDIO_SETTINGS_UNIT_BIN = "tests/as-unit" }
 description = "Audio Settings native backend and unit-test binary (one build, shared objects)"
 
+[artifacts.yt-music]
+component = "native/apps/yt-music"
+env_var = "VIBRANIUM_YT_MUSIC_BACKEND"
+produces = ["bin/vb-yt-music", "tests/yt-unit"]
+make_targets = ["all", "@BUILD@/tests/yt-unit"]
+output_env = { VB_YT_MUSIC_UNIT_BIN = "tests/yt-unit" }
+description = "YouTube Music native service and unit-test binary (one build, shared objects)"
+
 [artifacts.file-picker-portal]
 component = "native/apps/file-picker"
 env_var = "VB_FILE_PICKER_PORTAL_BIN"
@@ -1956,6 +1964,202 @@ estimate_s = 40
 profiles = ["headless", "all"]
 
 [[target]]
+id = "qml/yt-music-residency"
+file = "tests/shell/suites/qml/yt-music-residency-test.sh"
+description = "YT Music controller residency bounds: search/detail pagination trims oldest beyond caps"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell", "python3"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 15
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/yt-music-sticky-title"
+file = "tests/shell/suites/qml/yt-music-sticky-title-test.sh"
+description = "YT Music title geometry across scroll, reversals, resize and artist variants"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 30
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/yt-music-browse-shelves"
+file = "tests/shell/suites/qml/yt-music-browse-shelves-test.sh"
+description = "YT Music Explore and Search All headings and sortable track shelves"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 30
+estimate_s = 2
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/yt-music-artwork-retry"
+file = "tests/shell/suites/qml/yt-music-artwork-retry-test.sh"
+description = "YT Music artwork cache retries failures, empty replies, disconnects and vanished files until visible cards decode"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 90
+estimate_s = 5
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/yt-music-panel-slide"
+file = "tests/shell/suites/qml/yt-music-panel-slide-test.sh"
+description = "YT Music queue panel slides by transform, drag-resizes by surface preview, and reflows exactly once per toggle/commit"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 90
+estimate_s = 5
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/yt-music-home-pagination"
+file = "tests/shell/suites/qml/yt-music-home-pagination-test.sh"
+description = "YT Music home paginates by continuation with append-preserved delegates, chip-switch fencing, and footer retry"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 90
+estimate_s = 5
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/yt-music-crossfade"
+file = "tests/shell/suites/qml/yt-music-crossfade-test.sh"
+description = "YT Music PLAYBACK crossfade slider commits once on release, formats Off/seconds, and refuses inline"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 90
+estimate_s = 5
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/yt-music-offline-library"
+file = "tests/shell/suites/qml/yt-music-offline-library-test.sh"
+description = "YT Music downloads progress and offline library navigation"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell", "python3"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 40
+estimate_s = 3
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/yt-music-lyrics-glide"
+file = "tests/shell/suites/qml/yt-music-lyrics-glide-test.sh"
+description = "YT Music lyrics current-line switch glides through intermediate scale and scroll values"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell", "python3"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 40
+estimate_s = 3
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/yt-music-auth-gates"
+file = "tests/shell/suites/qml/yt-music-auth-gates-test.sh"
+description = "YT Music login-gated controls stay visible but inert signed out, with the sign-in reason as their tip; lyrics button glyph is accent while its panel is open"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell", "python3"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 40
+estimate_s = 3
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/yt-music-settings"
+file = "tests/shell/suites/qml/yt-music-settings-test.sh"
+description = "YT Music settings as the shared SettingsCard: every backend key round-trips through its control, invalid values revert inline, sidecar gating, diagnostics sub-view developer controls, card reveal/close"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell", "python3"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 90
+estimate_s = 3
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/yt-music-album-discs"
+file = "tests/shell/suites/qml/yt-music-album-discs-test.sh"
+description = "YT Music multi-disc albums: Disc headings and per-disc numbering from albumDiscs, none when sorted or unknown, against the fake backend"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell", "python3"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 60
+estimate_s = 4
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/yt-music-account-actions"
+file = "tests/shell/suites/qml/yt-music-account-actions-test.sh"
+description = "YT Music owned-playlist remove/reorder/delete, history removal, and the search top-result hero against the fake backend"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell", "python3"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 60
+estimate_s = 5
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/yt-music-inplace-episodes"
+file = "tests/shell/suites/qml/yt-music-inplace-episodes-test.sh"
+description = "YT Music account writes update in place (no reload, scroll and delegate identity kept) and episode rows get a consistent three-line layout"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell", "python3"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 60
+estimate_s = 5
+profiles = ["headless", "all"]
+
+[[target]]
 id = "qml/color-picker-offstate"
 file = "tests/shell/suites/qml/color-picker-offstate-test.sh"
 description = "Standalone picker gateway works with no bar runtime"
@@ -2673,6 +2877,34 @@ profiles = ["headless", "all"]
 id = "qml/lyrics-scroll-return"
 file = "tests/shell/suites/qml/lyrics-scroll-return-test.sh"
 description = "no teleport under a flick; gliding return"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/mpd-queue-panel"
+file = "tests/shell/suites/qml/mpd-queue-panel-test.sh"
+description = "Shared kit QueuePanel under the MPD controller adapter surface (hide strip, reorder, clear-keeps-current, load more, empty state)"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/mpd-lyrics-panel"
+file = "tests/shell/suites/qml/mpd-lyrics-panel-test.sh"
+description = "Embedded kit LyricsPanel slides out over the host view on close, unpresenting on slide completion (MPD Player)"
 category = "qml-headless"
 mechanisms = ["bash", "qml-probe"]
 capabilities = ["filesystem", "offscreen", "quickshell"]
@@ -3570,6 +3802,49 @@ profiles = ["headless", "all", "clean-build"]
 id = "static/mpd-player-contract"
 file = "tests/shell/suites/static/mpd-player-contract-test.sh"
 description = "MPD Player registration, native component declaration and no-spawn invariant"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "native/yt-music-unit"
+file = "tests/shell/wrappers/native-unit.py"
+description = "YouTube Music native unit tests (queue, PCM ring, clock, decoder samples)"
+category = "native-unit"
+mechanisms = ["python", "native-unit"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = ["yt-music"]
+isolation = "target"
+deadline_s = 180
+estimate_s = 5
+args = ["--bin-env", "VB_YT_MUSIC_UNIT_BIN", "--label", "yt-music unit tests"]
+profiles = ["headless", "all", "clean-build"]
+
+[[target]]
+id = "static/yt-music-native"
+file = "tests/shell/suites/static/yt-music-native-test.sh"
+description = "YouTube Music backend: independent socket service lifecycle, fixture playback, provider fixtures, robustness"
+category = "native-integration"
+mechanisms = ["bash", "native-proc", "python-fixture"]
+capabilities = ["filesystem", "python3"]
+services = ["private-home"]
+artifacts = ["yt-music"]
+isolation = "target"
+deadline_s = 600
+estimate_s = 30
+profiles = ["headless", "all", "clean-build"]
+
+[[target]]
+id = "static/yt-music-contract"
+file = "tests/shell/suites/static/yt-music-contract-test.sh"
+description = "YouTube Music registration, native component declaration, no-spawn and audio-path invariants"
 category = "static-data"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]

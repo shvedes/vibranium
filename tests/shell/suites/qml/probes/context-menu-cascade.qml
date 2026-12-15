@@ -173,6 +173,10 @@ Window {
       const innerMenu = childCard?.parent
       pointer.tryVerify(() => innerMenu?.visible && innerMenu.opacity >= 0.99, 1800)
       probe.kv("childRendered", child.visible && innerMenu.opacity >= 0.99)
+      probe.kv("cascadeRowsAligned", Math.abs(
+        child.mapToItem(probe.contentItem, 0, 0).y
+        - parent.mapToItem(probe.contentItem, 0, 0).y) < 1.5)
+      probe.kv("childMinWidth", innerMenu.width >= 190)
       const childX = innerMenu.mapToItem(probe.contentItem, 0, 0).x
       probe.kv("cardsSeparated", childX >= menu.x + menu.width + menu.gap)
       probe.kv("recursiveChevron", grandParent?.hasCascade === true)
@@ -182,6 +186,10 @@ Window {
       childAction.enabled = true
       pointer.wait(200)
       probe.kv("hoverOverChild", menu._cascadeOpen && innerMenu.pointerInside)
+
+      const parentFill = probe.findAll(parent, "contextMenuRowFill", [])[0] ?? null
+      probe.kv("parentFillWhileInChild", parentFill !== null
+        && parentFill.opacity === 1)
       probe.kv("updatedLeafInPlace", disabled && child.rowEnabled
         && probe.rows(menu).find(row => row.modelData.payload === 3) === child)
 

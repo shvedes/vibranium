@@ -204,6 +204,15 @@ group('the bottom would leave the bounds', () => {
   eq('clamps vertically', r.y, BOUNDS.height - 50 - 8)
 })
 
+group('entryInset aligns first entries, not card tops', () => {
+  const r = cascade({ entryInset: 9 })
+  eq('card sits one inset above the owner row', r.y, 130 - 9)
+  const clamped = cascade({ rowY: 10, entryInset: 9 })
+  eq('bounds still clamp the alignment', clamped.y, 8)
+  const below = cascade({ bounds: { width: 300, height: 350 }, entryInset: 9 })
+  eq('bottom placement ignores the inset', below.y, 206)
+})
+
 group('flipping the next level would cover an ancestor', () => {
   const r = cascade({ parent: { x: 246, y: 100, width: 100, height: 50 },
     ancestors: { left: 100, top: 100, right: 240, bottom: 200 },

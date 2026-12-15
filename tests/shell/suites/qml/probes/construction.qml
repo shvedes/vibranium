@@ -205,7 +205,11 @@ Item {
             sourceW: "0",
             sourceH: "0",
             viewScale: "0",
-            viewRotation: "0"
+            viewRotation: "0",
+            sourceX: "0",
+            sourceY: "0",
+            titleSize: "16",
+            title: '""'
           }
           const value = values[wanted[1]] !== undefined ? values[wanted[1]] : "null"
           // Bindings in a QML object are separated by ';' or a newline. A

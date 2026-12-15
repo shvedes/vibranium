@@ -86,8 +86,20 @@ t_contains "the backend client is a NativeBackend" "NativeBackend {" \
   "$(<"$APP/MpdPlayerBackend.qml")"
 t_contains "settings persist through ShellState" "ShellState.section(\"mpdPlayer\")" \
   "$(<"$APP/MpdPlayerController.qml")"
-t_contains "lyrics render through the shared LyricsPane" "LyricsPane {" \
+t_contains "lyrics render through the shared kit LyricsPanel" "LyricsPanel {" \
   "$(<"$APP/MpdPlayerWindow.qml")"
+t_contains "the kit lyrics panel hosts the shared LyricsPane" "LyricsPane {" \
+  "$(<"$SHELL_DIR/common/music/LyricsPanel.qml")"
+t_contains "the right panel hosts the shared kit QueuePanel" "QueuePanel {" \
+  "$(<"$APP/MpdPlayerWindow.qml")"
+t_contains "the transport is the shared kit PlaybackBar" "PlaybackBar {" \
+  "$(<"$APP/MpdPlayerWindow.qml")"
+t_eq "the window has no inline PanelQueueRow copy" "0" \
+  "$(grep -c 'PanelQueueRow' "$APP/MpdPlayerWindow.qml")"
+t_eq "the window has no now-playing card" "0" \
+  "$(grep -c 'Now playing' "$APP/MpdPlayerWindow.qml")"
+t_eq "the controller has no queueModel mirror" "0" \
+  "$(grep -c 'queueModel\|_syncQueueModel\|_queueMirror' "$APP/MpdPlayerController.qml")"
 t_contains "the settings page uses the shared Toggle" "Toggle {" \
   "$(<"$APP/MpdPlayerSettings.qml")"
 t_contains "the settings page uses the shared SliderRow" "SliderRow {" \
@@ -107,7 +119,7 @@ t_eq "the window has no speaker button" "0" \
 t_eq "the window has no topbar view title" "0" \
   "$(grep -c 'viewTitle' "$APP/MpdPlayerWindow.qml")"
 t_eq "both transport lanes opt out of the SliderRow focus ring" "2" \
-  "$(grep -c 'showFocusRing: false' "$APP/MpdPlayerWindow.qml")"
+  "$(grep -c 'showFocusRing: false' "$SHELL_DIR/common/music/PlaybackBar.qml")"
 t_contains "the controller browses folders through lsinfo" '"lsinfo"' \
   "$(<"$APP/MpdPlayerController.qml")"
 t_eq "the rail has no playlists column" "0" \
@@ -133,7 +145,9 @@ for view in home search library collection folders playlists; do
     "$(<"$APP/MpdPlayerWindow.qml")"
 done
 t_contains "lyrics pane runs under external acquisition" \
-  "externalLyrics: true" "$(<"$APP/MpdPlayerWindow.qml")"
+  "externalLyrics: true" "$(<"$SHELL_DIR/common/music/LyricsPanel.qml")"
+t_contains "MPD lyrics view embeds the shared panel" \
+  "embedded: true" "$(<"$APP/MpdPlayerWindow.qml")"
 t_contains "shared pane supports external acquisition mode" \
   "property bool externalLyrics: false" "$(<"$SHELL_DIR/common/LyricsPane.qml")"
 t_contains "controller publishes lyrics acquisition state" \

@@ -1,0 +1,100 @@
+#!/bin/bash
+# Suite: yt-music-contract - the wiring of the YouTube Music app that
+# behavior suites cannot see: the QML module declaration, the AppHost
+# allowlist and dispatch closure, the IPC catalog row, the desktop
+# entry, the native component declaration, and the invariants the
+# design rests on (no spawned process anywhere in the backend, the
+# facade — not the window — owns the backend session, playback goes
+# through libavformat + native PipeWire, never a helper process).
+
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
+
+t_init "yt-music-contract" "YouTube Music registration and native component invariants"
+
+require_tools awk sed grep sort wc cut
+
+APP="$SHELL_DIR/features/apps/ytMusic"
+QMLDIR="$APP/qmldir"
+APP_HOST="$SHELL_DIR/features/apps/AppHost.qml"
+CATALOG="$SHELL_DIR/common/text/IpcCatalog.js"
+DESKTOP="$VIBRANIUM_DIR/applications/yt-music.desktop"
+NATIVE="$VIBRANIUM_DIR/native/apps/yt-music"
+MAKEFILE="$NATIVE/Makefile"
+
+t_section "the module and its public types"
+t_file "the ytMusic qmldir exists" "$QMLDIR"
+t_contains "it declares the ytMusic module" "module qs.features.apps.ytMusic" "$(<"$QMLDIR")"
+
+DECLARED="$(awk '$1 == "singleton" { print $2 } $1 != "singleton" && $1 != "internal" && NF && $1 != "module" { print $1 }' "$QMLDIR" | LC_ALL=C sort | paste -sd' ' -)"
+t_eq "the qmldir declares exactly the nineteen public types" \
+  "CreatePlaylistPopup CreditsDialog DeletePlaylistDialog DetailPage DownloadsPanel EditPlaylistPopup EpisodePage ExplorePage HomePage LibraryPage LikedPage PagePage PodcastPage SearchPage SettingsPage YtMusicApp YtMusicBackend YtMusicController YtMusicWindow" "$DECLARED"
+t_eq "every entry is version 1.0" "0" \
+  "$(awk '$1 == "singleton" && $3 != "1.0" { n++ } $1 != "singleton" && $1 != "internal" && NF && $1 != "module" && $2 != "1.0" { n++ } END { print n + 0 }' "$QMLDIR")"
+
+for file in YtMusicApp YtMusicBackend YtMusicController YtMusicWindow HomePage \
+            LibraryPage SearchPage DetailPage DownloadsPanel SettingsPage ExplorePage PagePage LikedPage \
+            CreatePlaylistPopup EditPlaylistPopup CreditsDialog DeletePlaylistDialog PodcastPage EpisodePage; do
+  t_file "$file.qml exists" "$APP/$file.qml"
+done
+# The shared music components live in the qs.common.music kit now.
+for file in PlaybackBar QueuePanel LyricsPanel TrackRow MediaCard LoadMoreCard DetailsHeader SectionHeading ArtistLine StickyPageTitle; do
+  t_file "kit $file.qml exists" "$SHELL_DIR/common/music/$file.qml"
+  t_not_contains "the ytMusic qmldir no longer declares $file" "$file" \
+    "$(grep -E "^$file |^internal $file " "$QMLDIR" || true)"
+done
+t_eq "YtMusicApp is the one singleton" "singleton YtMusicApp 1.0 YtMusicApp.qml" \
+  "$(grep -E '^singleton ' "$QMLDIR")"
+t_eq "the window is a QtObject holder, not a second Window root" "QtObject {" \
+  "$(grep -m1 '^[A-Z]' "$APP/YtMusicWindow.qml" | sed 's/ *$//')"
+
+t_section "the AppHost and catalog registration"
+t_contains "the host imports the module" "import qs.features.apps.ytMusic" "$(<"$APP_HOST")"
+t_contains "the facade materializes lazily" '"ytMusic"' "$(<"$APP_HOST")"
+t_contains "the facade-ready touch is named" "YtMusicApp.facadeReady" "$(<"$APP_HOST")"
+t_contains "the app row names the player" 'id: "ytMusic"' "$(<"$APP_HOST")"
+t_contains "status has a dispatch closure" '"app.call.ytMusic.status"' "$(<"$APP_HOST")"
+t_contains "openUri has a dispatch closure" '"app.call.ytMusic.openUri"' "$(<"$APP_HOST")"
+t_contains "the catalog lists the app id" '"ytMusic"' "$(<"$CATALOG")"
+t_contains "the catalog documents status" '"app.call.ytMusic.status"' "$(<"$CATALOG")"
+t_contains "the catalog documents openUri" '"app.call.ytMusic.openUri"' "$(<"$CATALOG")"
+
+t_section "the desktop entry opens the player"
+t_file "the desktop entry exists" "$DESKTOP"
+t_contains "it opens a single URI through the app host" "Exec=vb-shell app call ytMusic openUri %u" "$(<"$DESKTOP")"
+t_contains "it advertises the ytmusic URI scheme" "MimeType=x-scheme-handler/ytmusic;" "$(<"$DESKTOP")"
+
+t_section "the native component declaration"
+t_file "the component Makefile exists" "$MAKEFILE"
+t_contains "the component id is apps/yt-music" "COMPONENT_ID := apps/yt-music" "$(<"$MAKEFILE")"
+t_contains "the executable is vb-yt-music" "COMPONENT_EXECUTABLES := vb-yt-music" "$(<"$MAKEFILE")"
+t_contains "the shared IPC archive is linked" "lib/ipc/build.mk" "$(<"$MAKEFILE")"
+t_contains "the shared image archive is linked" "lib/image/build.mk" "$(<"$MAKEFILE")"
+t_contains "the component probe is on" "COMPONENT_PROBE := 1" "$(<"$MAKEFILE")"
+t_contains "the unit test target exists" "test: \$(TEST_BIN)" "$(<"$MAKEFILE")"
+t_file "the unit test source exists" "$NATIVE/tests/unit_main.cpp"
+t_file "the component architecture doc exists" "$NATIVE/ARCHITECTURE.md"
+t_file "the provider research doc exists" "$NATIVE/PROVIDER-RESEARCH.md"
+
+t_section "the backend spawns nothing and owns its audio path"
+t_eq "no system(), popen or exec spawn helpers in the native sources" "0" \
+  "$(grep -rEc 'std::system\(|[^_]system\(|popen\(|execl|posix_spawn' "$NATIVE/src" | awk -F: '{ s += $2 } END { print s + 0 }')"
+t_eq "the only QProcess use is the detached shell-activation spawn" "1" \
+  "$(grep -c 'startDetached' "$NATIVE/src/service.cpp")"
+t_eq "QProcess appears in no other native source" "0" \
+  "$(grep -rEc 'QProcess' "$NATIVE/src" | grep -v 'service\.cpp' | awk -F: '{ s += $2 } END { print s + 0 }')"
+t_contains "the transport is the shared JSON channel" "#include <vb/ipc/jsonchannel.h>" \
+  "$(<"$NATIVE/src/main.cpp")"
+t_contains "demultiplexing is libavformat in-process" "avformat_open_input" \
+  "$(<"$NATIVE/src/decoder.cpp")"
+t_contains "decoding uses the send/receive API" "avcodec_send_packet" \
+  "$(<"$NATIVE/src/decoder.cpp")"
+t_contains "output is a native PipeWire stream" "pw_stream_connect" \
+  "$(<"$NATIVE/src/pipewireout.cpp")"
+t_not_contains "read-only status never launches the daemon" "ensureStarted" "$(grep -A6 'function status' "$APP/YtMusicApp.qml")"
+t_contains "the facade owns the backend, not the window" "YtMusicBackend" \
+  "$(<"$APP/YtMusicApp.qml")"
+t_contains "shell destruction only disconnects the socket client" "disconnectOnly()" \
+  "$(grep -A8 "Component.onDestruction" "$APP/YtMusicApp.qml")" 
+
+t_summary
