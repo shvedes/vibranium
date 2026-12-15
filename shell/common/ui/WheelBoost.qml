@@ -36,15 +36,21 @@ WheelHandler {
   // Compact-list walk: no vertical overflow, so vertical wheel travel
   // drives contentX instead (horizontal travel still drives X).
   property bool verticalToHorizontal: false
+  // Per-surface wheel-speed override: multiplies wheel travel at
+  // intake (detent-normalized and pixel streams alike) before any
+  // axis remap. 1 = library behavior; programmatic glides
+  // (glideTo/boostBy/scrollXBy) are NOT scaled. Non-positive
+  // values fall back to 1.
+  property real speed: 1
   // Wheel chords owned by another handler below (e.g. Ctrl+wheel
   // zoom): events carrying all of these modifiers are left
   // unaccepted for the next handler in the chain.
   property int ignoreModifiers: Qt.NoModifier
 
-  // The detent tween's fixed pace (File Manager `scrollMs`): short
-  // enough that retargeting from the current position on the next
-  // tick reads as one continuous scroll.
-  readonly property int _wheelMs: Math.max(70, Math.round(Ui.fastMs * 0.75))
+  // The detent tween's pace: long enough that per-tick retargeting
+  // from the current position reads as one continuous glide
+  // instead of a stutter of short restarts.
+  readonly property int _wheelMs: Math.max(220, Math.round(Ui.normalMs * 1.45))
 
   acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
   onWheel: event => {
@@ -59,6 +65,11 @@ WheelHandler {
       ? (angle.y / 120) * root.step : pixel.y
     let dx = (angle.x !== 0 && (pixel.x === 0 || fullNotch))
       ? (angle.x / 120) * stepX : pixel.x
+    const spd = root.speed > 0 ? root.speed : 1
+    if (spd !== 1) {
+      dy *= spd
+      dx *= spd
+    }
     if (root.verticalToHorizontal) {
       dx = dx !== 0 ? dx : dy
       dy = 0
