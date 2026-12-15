@@ -878,22 +878,22 @@ Item {
     })
   }
 
-  // The watcher on the backend session reports either metadata patches for
-  // the current folder or a membership change that needs a fresh listing.
+  // Refresh picker membership from the listing, including its paging and
+  // Tree projection. In-place patches update facts on existing rows.
   function _directoryChanged(payload) {
     if (payload.path !== root.dir || FilePicker.current === null) return
-    if (!Array.isArray(payload.entries)) {
+    if (!Array.isArray(payload.entries) || (payload.removed?.length ?? 0) > 0
+        || root._streamRows !== null) {
       reloadTimer.generation = root._loadGen
       reloadTimer.restart()
       return
     }
-    if (root._streamRows !== null) return // the running listing settles it
     const updates = new Map()
     for (let i = 0; i < payload.entries.length; i++) {
       const entry = payload.entries[i]
       updates.set(String(entry?.pathKey ?? "") !== "" ? String(entry.pathKey) : String(entry?.path ?? ""), entry)
     }
-    let touched = false
+    const patched = []
     for (let i = 0; i < root._baseRows.length; i++) {
       const row = root._baseRows[i]
       const key = row.pathKey !== "" ? row.pathKey : row.path
@@ -901,14 +901,15 @@ Item {
       if (update === undefined) continue
       const fresh = root._makeRow(update)
       fresh.stripe = row.stripe
-      root._baseRows[i] = fresh
-      touched = true
+      patched.push({ index: i, row: fresh })
+      updates.delete(key)
     }
-    if (!touched) {
+    if (patched.length === 0 || updates.size > 0) {
       reloadTimer.generation = root._loadGen
       reloadTimer.restart()
       return
     }
+    for (const update of patched) root._baseRows[update.index] = update.row
     root._baseRows = Model.sortRows(root._baseRows, root.prefs.sortKey,
       root.prefs.sortDescending, root._sortOptions())
     root._project(true)
