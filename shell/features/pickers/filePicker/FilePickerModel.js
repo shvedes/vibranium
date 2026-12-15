@@ -464,10 +464,12 @@ function normalizeOptions(raw) {
   }
 }
 
+function compareFoldedText(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
 function compareText(a, b) {
-  const x = text(a).toLowerCase()
-  const y = text(b).toLowerCase()
-  return x < y ? -1 : x > y ? 1 : 0
+  return compareFoldedText(text(a).toLowerCase(), text(b).toLowerCase())
 }
 
 function isHiddenName(name) {
@@ -476,25 +478,32 @@ function isHiddenName(name) {
 
 // Directories first, then the requested column. `descending` reverses only
 // the rows inside each group, so a descending sort never buries folders under
-// files. The sort is stable for equal keys (creation order), which keeps two
-// files with the same timestamp from swapping on every repaint.
+// files. Equal keys retain input order. Numeric and type ties use ascending
+// names even when the primary field is descending.
 //
 // `options.foldersFirst` (default true) turns the directory grouping off, so a
 // name sort interleaves folders and files. `options.hiddenLast` pins dot
 // entries to the end regardless of the column direction, matching the two
 // checkboxes in the picker's sort menu.
-// One comparator factory, so a full sort and a streamed merge can never
-// disagree about where a row belongs. Building it once per batch keeps the
-// per-row cost to the actual field comparison.
-function rowComparator(key, descending, options) {
+// Normalize the order once for direct comparisons and projected sort keys.
+function rowSortOrder(key, descending, options) {
   const field = ["name", "size", "modified", "type"].includes(key) ? key : "name"
-  const dir = descending === true
   const opts = options && typeof options === "object" ? options : {}
-  // Type sorting is a request to see types together. Folder grouping would
-  // split those groups, so it is ignored for this column only; the stored
-  // preference is untouched and applies again on the next sort column.
-  const foldersFirst = field !== "type" && opts.foldersFirst !== false
-  const hiddenLast = opts.hiddenLast === true
+  return {
+    field,
+    descending: descending === true,
+    // Type sorting groups all entries by type, regardless of foldersFirst.
+    foldersFirst: field !== "type" && opts.foldersFirst !== false,
+    hiddenLast: opts.hiddenLast === true
+  }
+}
+
+function rowComparator(key, descending, options) {
+  return compareRowsBy(rowSortOrder(key, descending, options))
+}
+
+function compareRowsBy(order) {
+  const { field, descending: dir, foldersFirst, hiddenLast } = order
   return (a, b) => {
     if (hiddenLast) {
       const ah = isHiddenName(a?.name)
@@ -526,10 +535,79 @@ function rowComparator(key, descending, options) {
   }
 }
 
-function sortRows(rows, key, descending, options) {
-  const list = Array.isArray(rows) ? rows.slice() : []
-  list.sort(rowComparator(key, descending, options))
+// A large unordered listing makes the comparator revisit each row many
+// times. Extract its sort keys once, for this sort only.
+function sortProjectedRows(list, order) {
+  const { field, descending, foldersFirst, hiddenLast } = order
+  const byType = field === "type"
+  const numeric = field === "size" || field === "modified"
+  const direction = descending ? -1 : 1
+  const projected = list.map(row => {
+    const name = text(row?.name)
+    const group = (hiddenLast && name.startsWith(".") ? 2 : 0)
+      + (foldersFirst && row?.isDir !== true ? 1 : 0)
+    return {
+      row, group, name: name.toLowerCase(),
+      primary: numeric ? Number(row?.[field]) || 0
+        : byType ? text(row?.typeLabel).toLowerCase() : ""
+    }
+  })
+  projected.sort((a, b) => {
+    const group = a.group - b.group
+    if (group !== 0) return group
+    if (byType) {
+      const type = compareFoldedText(a.primary, b.primary)
+      return type !== 0 ? direction * type : compareFoldedText(a.name, b.name)
+    }
+    if (numeric) {
+      const value = a.primary - b.primary
+      return value === 0 ? compareFoldedText(a.name, b.name) : direction * value
+    }
+    return direction * compareFoldedText(a.name, b.name)
+  })
+  for (let i = 0; i < projected.length; i++) list[i] = projected[i].row
   return list
+}
+
+function sortedRowCopy(rows, order, compare) {
+  const list = Array.isArray(rows) ? rows.slice() : []
+  // Backend batches can already match the active sort. Preserve that order
+  // after a single scan. Only unordered batches pay for key extraction.
+  for (let i = 1; i < list.length; i++) {
+    if (compare(list[i - 1], list[i]) > 0) {
+      if (list.length >= 64 && !list.includes(undefined))
+        return sortProjectedRows(list, order)
+      list.sort(compare)
+      break
+    }
+  }
+  return list
+}
+
+function sortRows(rows, key, descending, options) {
+  const order = rowSortOrder(key, descending, options)
+  return sortedRowCopy(rows, order, compareRowsBy(order))
+}
+
+// A small patch needs few comparisons even when its rows land far apart.
+// Find each insertion point, then copy the intervening run in one pass.
+function mergeSparseRows(left, right, compare) {
+  const out = new Array(left.length + right.length)
+  let index = 0
+  let at = 0
+  for (const row of right) {
+    let low = index
+    let high = left.length
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2)
+      if (compare(left[mid], row) <= 0) low = mid + 1
+      else high = mid
+    }
+    while (index < low) out[at++] = left[index++]
+    out[at++] = row
+  }
+  while (index < left.length) out[at++] = left[index++]
+  return out
 }
 
 // Merge one streamed batch into an already sorted list. `existing` is sorted
@@ -538,13 +616,14 @@ function sortRows(rows, key, descending, options) {
 // that has already painted.
 function mergeRows(existing, incoming, key, descending, options) {
   const left = Array.isArray(existing) ? existing : []
-  const compare = rowComparator(key, descending, options)
-  const right = Array.isArray(incoming) ? incoming.slice() : []
-  right.sort(compare)
+  const order = rowSortOrder(key, descending, options)
+  const compare = compareRowsBy(order)
+  const right = sortedRowCopy(incoming, order, compare)
   if (left.length === 0) return right
   if (right.length === 0) return left
   if (compare(left[left.length - 1], right[0]) <= 0) return left.concat(right)
   if (compare(right[right.length - 1], left[0]) < 0) return right.concat(left)
+  if (right.length * 64 <= left.length) return mergeSparseRows(left, right, compare)
   const out = []
   out.length = left.length + right.length
   let i = 0

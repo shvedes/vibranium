@@ -187,6 +187,63 @@ group('streamed batches merge in place', () => {
   eq('an empty batch leaves the list alone', M.mergeRows(existing, [], 'name', false).length, 2)
 })
 
+group('sparse batches preserve the full sort order and stable ties', () => {
+  const rows = Array.from({ length: 256 }, (_, i) => ({
+    name: 'file-' + String(i * 2).padStart(3, '0'), modified: i % 16, id: i
+  }))
+  const incoming = [
+    { name: 'file-300', modified: 6, id: 'tie-a' },
+    { name: 'file-001', modified: 0, id: 'insert' },
+    { name: 'file-300', modified: 6, id: 'tie-b' }
+  ]
+  for (const [key, descending] of [['name', false], ['modified', true]]) {
+    const existing = M.sortRows(rows, key, descending)
+    const expected = M.sortRows(existing.concat(incoming), key, descending)
+    eq(`sparse merge matches a stable full sort for ${key}`,
+      M.mergeRows(existing, incoming, key, descending).map(row => row.id),
+      expected.map(row => row.id))
+  }
+})
+
+group('already sorted batches keep their order and array ownership', () => {
+  const rows = [{ name: 'a' }, { name: 'b' }, { name: 'c' }]
+  const sorted = M.sortRows(rows, 'name', false)
+  eq('ordered rows preserve identity and order', sorted.every((row, i) => row === rows[i]), true)
+  eq('the ordered fast path still returns a separate array', sorted === rows, false)
+  eq('an inversion at the end still triggers sorting',
+    M.sortRows(rows.concat({ name: 'aa' }), 'name', false).map(row => row.name),
+    ['a', 'aa', 'b', 'c'])
+})
+
+group('large unordered batches agree with direct row comparison', () => {
+  const rows = Array.from({ length: 330 }, (_, id) => ({
+    id,
+    name: ['zeta', 'Île', 'delta', 'île', '.hidden', 'DELTA'][id % 6],
+    typeLabel: ['Text', 'PNG', 'text', 'Folder'][id % 4],
+    size: id % 9,
+    modified: 13 - id % 7,
+    isDir: id % 5 === 0
+  }))
+  const ids = result => result.map(row => row?.id)
+  for (const key of ['name', 'size', 'modified', 'type']) {
+    for (const descending of [false, true]) {
+      for (const options of [{}, { foldersFirst: false, hiddenLast: true }, { hiddenLast: true }]) {
+        const label = `${key} ${descending ? 'descending' : 'ascending'} ${JSON.stringify(options)}`
+        const compare = M.rowComparator(key, descending, options)
+        const expected = rows.slice().sort(compare)
+        eq(`prepared keys match direct sorting for ${label}`,
+          ids(M.sortRows(rows, key, descending, options)), ids(expected))
+        const existing = rows.slice(0, 160).sort(compare)
+        eq(`merged batches keep the same order and ties for ${label}`,
+          ids(M.mergeRows(existing, rows.slice(160), key, descending, options)), ids(expected))
+      }
+    }
+  }
+  eq('undefined entries still follow JavaScript sort rules',
+    ids(M.sortRows(rows.concat(undefined), 'name', false)),
+    ids(rows.concat(undefined).sort(M.rowComparator('name', false))))
+})
+
 section('portal filters')
 group('exact glob and MIME semantics', () => {
   const images = { name: 'Images', patterns: [
