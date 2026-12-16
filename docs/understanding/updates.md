@@ -20,7 +20,7 @@ The channel is selected during installation (release, upstream, or a typed branc
 vb-dev-switch-channel <release|upstream|branch>
 ```
 
-Without an argument, `vb-update` detects the channel automatically: a detached HEAD follows releases, while any attached branch follows its own remote ref.
+Without an argument, `vb-update` detects the channel automatically: a detached HEAD follows releases, while any attached branch follows `upstream`. `vb-update` always fetches `origin/master` and, if another branch is checked out, switches the checkout to `master`. Local changes are stashed before the switch and re-applied afterwards, and commits on the previous branch are left untouched. To keep following a feature branch, pass it explicitly (`vb-update <branch>`).
 
 Switching channels performs a repository checkout operation.  
 If the installation contains uncommitted changes, the operation is refused until they are handled.

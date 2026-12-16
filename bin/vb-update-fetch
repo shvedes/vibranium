@@ -83,15 +83,19 @@ if [[ -z "$branch" ]]; then
 		notify_update "To update, open Vibranium Menu"
 	fi
 else
-	# Any attached branch tracks itself, so installs cloned from a custom
-	# branch are checked against that branch's remote ref.
-	if ! git -C "$VIBRANIUM" rev-parse --verify "origin/$branch" &> /dev/null; then
+	# Updates always follow origin/master, whichever branch is checked out;
+	# vb-update switches the checkout to master.
+	if ! git -C "$VIBRANIUM" rev-parse --verify "origin/master" &> /dev/null; then
 		exit 0
 	fi
 
 	# A missing or invalid remote ref makes rev-list emit zero, suppressing
-	# notifications when an update count cannot be established.
-	behind=$(git -C "$VIBRANIUM" rev-list "HEAD..origin/$branch" --count 2> /dev/null || echo 0)
+	# notifications when an update count cannot be established. Being on
+	# another branch always counts as an available update (switch to master).
+	behind=$(git -C "$VIBRANIUM" rev-list "HEAD..origin/master" --count 2> /dev/null || echo 0)
+	if [[ "$branch" != "master" ]] && ((behind == 0)); then
+		behind=1
+	fi
 
 	if ((behind > 0)); then
 		echo "$behind" > "$VIBRANIUM_STATE/update.available"

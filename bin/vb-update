@@ -314,9 +314,9 @@ Options:
 EOF
 }
 
-# A detached HEAD tracks the release channel; any attached branch tracks
-# itself, so updates follow whatever branch the install was cloned from
-# (master included) without extra configuration.
+# A detached HEAD tracks the release channel. Any attached branch follows
+# upstream (origin/master): updates always fetch master, whatever branch the
+# checkout happens to be on, and _update switches the checkout to master.
 _detect_channel() {
 	local -n _dc_out=$1
 	local _dc_branch
@@ -324,7 +324,18 @@ _detect_channel() {
 	if [[ -z "$_dc_branch" ]]; then
 		_dc_out="release"
 	else
-		_dc_out="$_dc_branch"
+		_dc_out="upstream"
+	fi
+}
+
+# Switch the checkout to local branch $1, creating it from $2 when it does not
+# exist yet. Local work must already be stashed by the caller.
+_switch_branch() {
+	local branch=$1 remote_ref=$2
+	if git -C "$VIBRANIUM" show-ref --verify --quiet "refs/heads/$branch"; then
+		git -C "$VIBRANIUM" switch -q "$branch"
+	else
+		git -C "$VIBRANIUM" switch -q --track -c "$branch" "$remote_ref"
 	fi
 }
 
@@ -473,15 +484,17 @@ _update() {
 		vb::print "$G" "Vibranium updated to $latest_tag"
 
 	else
-		local remote_ref
+		local remote_ref target_branch current_branch
 		case "$channel" in
 			upstream)
-				remote_ref="origin/master"
+				target_branch="master"
 				;;
 			*)
-				remote_ref="origin/$channel"
+				target_branch="$channel"
 				;;
 		esac
+		remote_ref="origin/$target_branch"
+		current_branch=$(git -C "$VIBRANIUM" branch --show-current)
 
 		if ! git -C "$VIBRANIUM" rev-parse --verify "$remote_ref" &> /dev/null; then
 			_fail "Remote branch '$remote_ref' not found. Verify your channel name or check available remotes with 'git branch -r'."
@@ -500,7 +513,9 @@ _update() {
 
 		# behind == 0 leaves the worktree untouched, including dirty state. A positive
 		# remote-only count triggers the guarded fast-forward even for divergent HEAD.
-		if ((behind == 0)); then
+		# A checkout on another branch is never up to date: it must move to the
+		# target branch first.
+		if ((behind == 0)) && [[ "$current_branch" == "$target_branch" ]]; then
 			if [[ "$current_commit" == "$remote_commit" ]]; then
 				vb::print "$G" "You are up to date"
 			else
@@ -514,24 +529,53 @@ _update() {
 			return 0
 		fi
 
-		vb::print "$Y" "$behind new commit(s) available"
+		local prepare_commit=$remote_commit switched=false
+		if [[ "$current_branch" != "$target_branch" ]]; then
+			# A local target branch that already contains the remote tip stays as is.
+			local local_tip
+			if local_tip=$(git -C "$VIBRANIUM" rev-parse --verify -q "refs/heads/$target_branch") &&
+				git -C "$VIBRANIUM" merge-base --is-ancestor "$remote_commit" "$local_tip"; then
+				prepare_commit=$local_tip
+			fi
+			vb::print "$Y" "Switching from '${current_branch:-detached HEAD}' to $target_branch"
+		else
+			vb::print "$Y" "$behind new commit(s) available"
+		fi
 
 		_lock_all
 		_refuse_busy
-		_prepare_target "$remote_commit"
+		_prepare_target "$prepare_commit"
 		_check_and_stash
 
-		vb::print "$Y" "Updating to latest $channel..."
-
-		# We already fetched, so merge rather than pull to avoid a second fetch
-		if ! git -C "$VIBRANIUM" merge --ff-only "$remote_ref" -q; then
-			_restore_stash_and_fail "Failed to merge upstream changes."
+		if [[ "$current_branch" != "$target_branch" ]]; then
+			# Local changes are already stashed, so the switch cannot clobber them.
+			# The previous branch and its commits are left untouched.
+			if ! _switch_branch "$target_branch" "$remote_ref"; then
+				_restore_stash_and_fail "Failed to switch to $target_branch. Nothing was changed."
+			fi
+			switched=true
+			behind=$(git -C "$VIBRANIUM" rev-list HEAD.."$remote_ref" --count)
 		fi
 
-		_commit_target "$remote_commit"
+		vb::print "$Y" "Updating to latest $target_branch..."
+
+		# We already fetched, so merge rather than pull to avoid a second fetch
+		if ((behind > 0)) && ! git -C "$VIBRANIUM" merge --ff-only "$remote_ref" -q; then
+			if [[ "$switched" == true ]]; then
+				# Go back to where the user was so the stash restores onto its origin.
+				if [[ -n "$current_branch" ]]; then
+					git -C "$VIBRANIUM" switch -q "$current_branch" || true
+				else
+					git -C "$VIBRANIUM" switch -q --detach "$current_commit" || true
+				fi
+			fi
+			_restore_stash_and_fail "Failed to merge upstream changes into $target_branch (local $target_branch has diverged from $remote_ref)."
+		fi
+
+		_commit_target "$(git -C "$VIBRANIUM" rev-parse HEAD)"
 		_apply_stash
-		_finish_update "$remote_commit"
-		vb::print "$G" "Vibranium updated to $remote_short ($channel)"
+		_finish_update "$(git -C "$VIBRANIUM" rev-parse HEAD)"
+		vb::print "$G" "Vibranium updated to $remote_short ($target_branch)"
 	fi
 
 	_release_locks

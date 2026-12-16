@@ -126,7 +126,7 @@ exec "\$@"
 EOF
 chmod +x "$FAKE_BIN/pacman" "$FAKE_BIN/sudo"
 
-git -C "$REPO" init -q
+git -C "$REPO" init -q -b master
 git -C "$REPO" config user.email test@example.com
 git -C "$REPO" config user.name Test
 git -C "$REPO" add -A
