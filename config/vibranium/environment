@@ -26,7 +26,7 @@ export MANPAGER="$EDITOR +Man!"
 #                      LIBVA_DRIVER_NAME
 #                      VDPAU_DRIVER
 #
-if ! [[ "$CHASSIS_STATE" == "vm" ]]; then
+if ! [[ "$CHASSIS_TYPE" == "vm" ]]; then
   source "$VIBRANIUM/default/uwsm/gpu-env"
 fi
 
