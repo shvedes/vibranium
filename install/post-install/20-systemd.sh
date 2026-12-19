@@ -17,6 +17,10 @@ if [[ "$CHASSIS_TYPE" != vm ]]; then
 	user_services+=("wshift")
 fi
 
+if [[ "$CHASSIS_TYPE" == vm && "$(systemd-detect-virt 2> /dev/null)" == vmware ]]; then
+	system_services+=("vmtoolsd" "vmware-vmblock-fuse")
+fi
+
 user_timers=(
 	"vibranium-update"
 )

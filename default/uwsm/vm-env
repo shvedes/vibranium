@@ -1,0 +1,36 @@
+#!/bin/bash
+# shellcheck shell=bash
+# This file linked to $VIBRANIUM. DO NOT EDIT!!!
+#
+# Sourced by default/uwsm/env when CHASSIS_TYPE is "vm".
+#
+# Virtual GPUs (vmwgfx on VMware, virtio-gpu/QXL on QEMU, vboxvideo on
+# VirtualBox) have weak or missing 3D support and no usable hardware cursor,
+# so Hyprland either fails to start under uwsm or starts with an invisible
+# cursor. These variables make it start reliably.
+#
+# Every variable is only set when it is not set already, and the user file
+# ($XDG_CONFIG_HOME/vibranium/environment) is sourced after this one, so it
+# can still override any of them.
+
+_vm_export_default() {
+	[[ -n "${!1:-}" ]] || export "$1=$2"
+}
+
+# Let the renderer fall back to llvmpipe instead of refusing to start.
+_vm_export_default WLR_RENDERER_ALLOW_SOFTWARE 1
+
+# The virtual GPU has no hardware cursor plane. Hyprland's own
+# cursor:no_hardware_cursors is set for VMs in default/hypr/general.lua.
+_vm_export_default WLR_NO_HARDWARE_CURSORS 1
+
+# Without 3D acceleration (for example "Accelerate 3D graphics" turned off in
+# VMware) the guest has no DRM render node, and GL clients must use Mesa's
+# software rasterizer. With 3D acceleration on, keep hardware GL.
+if ! compgen -G "/dev/dri/renderD*" > /dev/null; then
+	_vm_export_default LIBGL_ALWAYS_SOFTWARE 1
+fi
+
+unset -f _vm_export_default
+
+# vim:ft=bash

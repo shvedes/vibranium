@@ -17,6 +17,12 @@ if [[ "$CHASSIS_TYPE" != vm ]]; then
   )
 fi
 
+# VMware guests need open-vm-tools for display resizing, clipboard and the
+# vmwgfx driver to work well with Hyprland.
+if [[ "$CHASSIS_TYPE" == vm && "$(systemd-detect-virt 2> /dev/null)" == vmware ]]; then
+  packages+=(open-vm-tools)
+fi
+
 rm -f /tmp/vibranium.packages
 
 for pkg in "${packages[@]}" "${hardware[@]}"; do
