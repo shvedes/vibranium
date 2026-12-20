@@ -272,6 +272,47 @@ export FAKE_PKG_VERSION=1.0
 t_ne "the fingerprint change creates a new generation" "$BEFORE" "$(current_generation)"
 t_status "the rebuilt runtime verifies" 0 run_native verify --required HEAD
 
+t_section "unrelated files do not rebuild a component"
+fake_fp() {
+  PKG_CONFIG="$FAKE_BIN/pkg-config" \
+    make -s --no-print-directory -C "$REPO/src/apps/fake" "$@"
+}
+FP_BEFORE="$(fake_fp fingerprint)"
+BFP_BEFORE="$(fake_fp build-fingerprint)"
+printf '# Fake component\n' > "$REPO/src/apps/fake/ARCHITECTURE.md"
+t_eq "a documentation change keeps the full fingerprint" \
+  "$FP_BEFORE" "$(fake_fp fingerprint)"
+t_eq "a documentation change keeps the build fingerprint" \
+  "$BFP_BEFORE" "$(fake_fp build-fingerprint)"
+DOCS_OUT="$(run_native build 2>&1)"
+t_contains "documentation leaves the build up to date" "Up to date" "$DOCS_OUT"
+INODE_BEFORE="$(stat -c %i "$REPO/src/apps/fake/build/bin/fake-daemon")"
+printf 'import QtQuick\nItem {}\n' > "$REPO/src/apps/fake/Main.qml"
+t_ne "a QML change changes the full fingerprint" \
+  "$FP_BEFORE" "$(fake_fp fingerprint)"
+t_eq "a QML change keeps the build fingerprint" \
+  "$BFP_BEFORE" "$(fake_fp build-fingerprint)"
+QML_OUT="$(run_native build 2>&1)"
+t_contains "a QML change reuses the compiled binary" "Up to date" "$QML_OUT"
+t_eq "the binary was not recompiled" \
+  "$INODE_BEFORE" "$(stat -c %i "$REPO/src/apps/fake/build/bin/fake-daemon")"
+mkdir -p "$REPO/src/apps/fake/share" "$REPO/config/systemd/user"
+printf '[D-BUS Service]\nName=org.vibranium.Fake\nExec=@EXECUTABLE@\nSystemdService=app-org.vibranium.Fake.service\n' \
+  > "$REPO/src/apps/fake/share/org.vibranium.Fake.service"
+printf '[Unit]\nDescription=one\n' \
+  > "$REPO/config/systemd/user/app-org.vibranium.Fake.service"
+BFP_UNIT="$(fake_fp build-fingerprint)"
+printf '[Unit]\nDescription=two\n' \
+  > "$REPO/config/systemd/user/app-org.vibranium.Fake.service"
+t_ne "a systemd unit change changes the build fingerprint" \
+  "$BFP_UNIT" "$(fake_fp build-fingerprint)"
+rm -rf "$REPO/src/apps/fake/ARCHITECTURE.md" "$REPO/src/apps/fake/Main.qml" \
+  "$REPO/src/apps/fake/share" "$REPO/config"
+
+# A build fingerprint persisted by the new rules is needed before the next
+# reuse check; settle the dev build directory back to the clean source tree.
+run_native build > /dev/null 2>&1 || true
+
 t_section "a moved checkout refuses a stale commit"
 t_status "prepare the old target" 0 run_native prepare HEAD
 git -C "$REPO" commit --allow-empty -qm moved

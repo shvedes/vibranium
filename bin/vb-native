@@ -203,6 +203,11 @@ _fingerprint() {
 	make -s --no-print-directory -C "$dir" fingerprint
 }
 
+_build_fingerprint() {
+	local dir=$1
+	make -s --no-print-directory -C "$dir" build-fingerprint
+}
+
 _artifacts_ok() {
 	local build=$1 executables=$2 libraries=$3 item
 
@@ -215,21 +220,44 @@ _artifacts_ok() {
 	done
 }
 
-# Build one component. A matching fingerprint reuses the build directory; any
-# change, including an optional package version, falls back to a clean build so
-# stale optional executables cannot be installed.
+# Build one component. A matching build fingerprint reuses the compiled
+# artifacts; a changed payload fingerprint only refreshes the staged files.
+# Any compile input change, including an optional package version, falls back
+# to a clean build so stale optional executables cannot be installed.
 _build_one() {
-	local dir=$1 build=$2 fp=$3 executables=$4 libraries=$5 id=$6
+	local dir=$1 build=$2 bfp=$3 fp=$4 executables=$5 libraries=$6 id=$7 bundle_qml=$8
 	local logfile="$CACHE/logs/$id.log"
 	local built_msg="${G}[*]${RS} Built ${B}$id${RS}"
+	local saved_fp=""
+	local -a refresh=(stage-assets)
 
 	BUILD_REUSED=0
 
-	if ((FORCE == 0)) && [[ -f "$build/fingerprint.env" ]]; then
-		if [[ "$(< "$build/fingerprint.env")" == "$fp" ]] &&
-			_artifacts_ok "$build" "$executables" "$libraries"; then
+	if ((FORCE == 0)) && [[ -f "$build/build-fingerprint.env" ]] &&
+		[[ "$(< "$build/build-fingerprint.env")" == "$bfp" ]] &&
+		_artifacts_ok "$build" "$executables" "$libraries"; then
+		if [[ -f "$build/fingerprint.env" ]]; then
+			saved_fp=$(< "$build/fingerprint.env")
+		fi
+		if [[ "$saved_fp" == "$fp" ]]; then
 			BUILD_REUSED=1
 			log Info "reusing $id from $build"
+			return 0
+		fi
+
+		if [[ -n "$bundle_qml" ]]; then
+			refresh+=(stage-qml)
+		fi
+		mkdir -p "${logfile%/*}"
+		log Info "refreshing $id payload in $build"
+		if (
+			if ! make -s --no-print-directory -C "$dir" BUILD_DIR="$build" "${refresh[@]}"; then
+				exit 1
+			fi
+			_artifacts_ok "$build" "$executables" "$libraries"
+		) > "$logfile" 2>&1; then
+			printf '%s\n' "$fp" > "$build/fingerprint.env"
+			BUILD_REUSED=1
 			return 0
 		fi
 	fi
@@ -257,6 +285,7 @@ _build_one() {
 		return 1
 	fi
 
+	printf '%s\n' "$bfp" > "$build/build-fingerprint.env"
 	printf '%s\n' "$fp" > "$build/fingerprint.env"
 }
 
@@ -265,7 +294,7 @@ _build_one() {
 _prepare_components() {
 	local source_root=$1 build_root=$2
 	local -a dirs=()
-	local dir id fp build
+	local dir id fp bfp build
 
 	COMPONENT_ORDER=()
 	COMPONENT_BUILD=()
@@ -288,9 +317,10 @@ _prepare_components() {
 		[[ -z "${COMPONENT_BUILD[$id]:-}" ]] || _die "duplicate component id: $id"
 
 		fp=$(_fingerprint "$dir") || _die "cannot fingerprint component: $id"
+		bfp=$(_build_fingerprint "$dir") || _die "cannot fingerprint build inputs for component: $id"
 		build="$build_root/${id//\//__}"
 
-		if ! _build_one "$dir" "$build" "$fp" "${meta[executables]}" "${meta[libraries]}" "$id"; then
+		if ! _build_one "$dir" "$build" "$bfp" "$fp" "${meta[executables]}" "${meta[libraries]}" "$id" "${meta[bundle_qml]:-}"; then
 			if [[ "${meta[required]:-1}" == 0 ]]; then
 				_warn "Skipping optional component: $id"
 				continue
@@ -1509,7 +1539,7 @@ _commit_locked() {
 }
 
 _cmd_build() {
-	local force=0 dir fp build id
+	local force=0 dir fp bfp build id
 	local -a dirs=()
 
 	while (($#)); do
@@ -1534,8 +1564,9 @@ _cmd_build() {
 		_load_meta "$dir" meta || _die "cannot read component metadata: $dir"
 		id=${meta[id]}
 		fp=$(_fingerprint "$dir") || _die "cannot fingerprint component: $id"
+		bfp=$(_build_fingerprint "$dir") || _die "cannot fingerprint build inputs for component: $id"
 
-		if ! _build_one "$dir" "$dir/build" "$fp" "${meta[executables]}" "${meta[libraries]}" "$id"; then
+		if ! _build_one "$dir" "$dir/build" "$bfp" "$fp" "${meta[executables]}" "${meta[libraries]}" "$id" "${meta[bundle_qml]:-}"; then
 			if [[ "${meta[required]:-1}" == 0 ]]; then
 				_warn "Skipping optional component: $id"
 				continue

@@ -125,7 +125,7 @@ This is a skeleton, not a complete Makefile. Follow the existing component for a
 | `COMPONENT_EXECUTABLES` | Public required executables |
 | `COMPONENT_OPTIONAL_EXECUTABLES` | Optional helper executables |
 | `COMPONENT_LIBRARIES` | Private runtime libraries to install and validate |
-| `COMPONENT_SOURCE_PATHS` | Source inputs, including shared libraries |
+| `COMPONENT_SOURCE_PATHS` | Source inputs, including shared libraries; `build-fingerprint` hashes only compile inputs |
 | `COMPONENT_REQUIRED := 0` | Allow component build failure without failing the whole installation |
 | `COMPONENT_PROBE` / `COMPONENT_PROTOCOL` | Enable and define the ready-handshake validation |
 | `PKG_DEPS` / `PKG_DEPS_OPTIONAL` | Package dependencies and fingerprint inputs |
@@ -184,9 +184,9 @@ PATH configuration belongs to session defaults and migrations, not a standalone 
 
 ## Build lifecycle
 
-For each discovered component, `vb-native` reads metadata and computes a fingerprint from source files, declared dependencies, architecture, compiler identity, relevant flags, package versions/presence, shared build rules (all `src/build/*.mk`) and the make version. Source hashes are relative to the component directory so equivalent archived and working-tree sources can match.
+For each discovered component, `vb-native` reads metadata and computes two path-independent fingerprints from source files, declared dependencies, architecture, compiler identity, relevant flags, package versions/presence, shared build rules (all `src/build/*.mk`) and the make version. Source hashes are relative to the component directory so equivalent archived and working-tree sources can match. `make fingerprint` is the full component identity for generation ids and test artifacts: every source file except documentation (`*.md`), bytecode caches and `.gitignore`, plus QML, icons, shared QML and the systemd units named by the component's activation files. `make build-fingerprint` covers only compile inputs: C/C++ sources and headers, Makefiles and build fragments, generated-code inputs (`*.xml`, `*.qrc`, assets outside `qml/`), the same systemd units and the toolchain. It decides build reuse, so documentation, QML and test-data changes do not recompile an unchanged component.
 
-A cached build is reusable only when its fingerprint matches and declared artifacts are present. Otherwise the component is rebuilt and checked before its fingerprint is recorded. Parallel compilation uses `VB_NATIVE_JOBS`.
+A cached build is reusable only when its build fingerprint matches and declared artifacts are present; a changed payload fingerprint with the same compile inputs only refreshes the staged files. Any compile input change rebuilds the component cleanly, and the artifacts are checked before the fingerprints are recorded. Parallel compilation uses `VB_NATIVE_JOBS`.
 
 Shared library changes must invalidate consuming components through `COMPONENT_SOURCE_PATHS`. Do not rely solely on timestamps or Git commit IDs to detect changes.
 

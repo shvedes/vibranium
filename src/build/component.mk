@@ -18,7 +18,7 @@
 #   COMPONENT_BUNDLE_QML            QML source dir, relative to COMPONENT_DIR;
 #                                   its top-level entries are merged into the
 #                                   generation qml/ and precompiled at install
-#   COMPONENT_SOURCE_PATHS          paths hashed by the fingerprint
+#   COMPONENT_SOURCE_PATHS          paths hashed by fingerprint and build-fingerprint
 #   PKG_DEPS, PKG_DEPS_OPTIONAL     pkg-config names hashed by the fingerprint
 #   VB_FINGERPRINT_CPPFLAGS         caller flags before component -I additions
 
@@ -71,7 +71,7 @@ VB_FINGERPRINT_CPPFLAGS ?= $(CPPFLAGS)
 PKG_CONFIG ?= pkg-config
 AR ?= ar
 
-.PHONY: metadata fingerprint stage-assets
+.PHONY: metadata fingerprint build-fingerprint stage-assets
 
 all: stage-assets
 
@@ -112,7 +112,17 @@ metadata:
 # Dirs outside COMPONENT_SOURCE_PATHS are covered only to that extent.
 # Sources hash symlinks too: link path + target content for files, link
 # path + readlink + direct entry names for dirs (never recursed).
-fingerprint:
+#
+# `fingerprint` is the full component identity for generation ids and test
+# artifacts: every source file except documentation and caches, plus QML,
+# icons and shared QML. `build-fingerprint` covers only compiled inputs
+# (C/C++ sources and headers, Makefiles and build fragments, generated-code
+# inputs, systemd units and the toolchain) and drives build reuse, so docs,
+# QML or test data changes never recompile an unchanged binary.
+fingerprint: FINGERPRINT_MODE := all
+build-fingerprint: FINGERPRINT_MODE := build
+
+fingerprint build-fingerprint:
 	@printf 'id=%s\n' '$(COMPONENT_ID)'
 	@printf 'protocol=%s\n' '$(COMPONENT_PROTOCOL)'
 	@printf 'required=%s\n' '$(COMPONENT_REQUIRED)'
@@ -167,7 +177,7 @@ fingerprint:
 						else \
 							printf 'include-content=%s|missing\n' "$$rd"; \
 						fi ;; \
-				esac; \
+									esac; \
 			fi; \
 		done; \
 	} | sha256sum | cut -d' ' -f1)"
@@ -183,8 +193,25 @@ fingerprint:
 	else \
 		printf 'qt6-declarative=absent\n'; \
 	fi
-	@cd '$(COMPONENT_DIR)' && reg=$$(find $(COMPONENT_SOURCE_PATHS) -type d -name build -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1); \
-	links=$$(find $(COMPONENT_SOURCE_PATHS) -type d -name build -prune -o -type l -print0 | LC_ALL=C sort -z | tr '\0' '\n' | while IFS= read -r link; do \
+	@cd '$(COMPONENT_DIR)' || exit 1; \
+	mode='$(FINGERPRINT_MODE)'; \
+	list_sources() { \
+		if [ "$$mode" = build ]; then \
+			find $(COMPONENT_SOURCE_PATHS) -type d \( -name build -o -name __pycache__ \) -prune -o \
+				-type "$$1" \( -name '*.c' -o -name '*.cc' -o -name '*.cpp' -o -name '*.cxx' \
+					-o -name '*.h' -o -name '*.hh' -o -name '*.hpp' -o -name '*.hxx' \
+					-o -name '*.ipp' -o -name '*.inl' \
+					-o -name 'Makefile' -o -name 'GNUmakefile' -o -name 'makefile' -o -name '*.mk' \
+					-o -name '*.xml' -o -name '*.qrc' \
+					-o -name '*.service' -o -name '*.service.in' -o -name '*.path' -o -name '*.timer' \
+					-o \( -path '*/assets/*' ! -path '*/qml/*' \) \) -print0; \
+		else \
+			find $(COMPONENT_SOURCE_PATHS) -type d \( -name build -o -name __pycache__ \) -prune -o \
+				-type "$$1" ! -name '*.md' ! -name '*.pyc' ! -name '.gitignore' -print0; \
+		fi; \
+	}; \
+	reg=$$(list_sources f | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1); \
+	links=$$(list_sources l | LC_ALL=C sort -z | tr '\0' '\n' | while IFS= read -r link; do \
 		if [ -f "$$link" ]; then \
 			printf 'link-file %s %s\n' "$$link" "$$(sha256sum < "$$link" | cut -d' ' -f1)"; \
 		elif [ -d "$$link" ]; then \
@@ -199,25 +226,49 @@ fingerprint:
 		printf 'source=%s\n' "$$(printf '%s\n%s\n' "$$reg" "$$links" | sha256sum | cut -d' ' -f1)"; \
 	else \
 		printf 'source=%s\n' "$$reg"; \
+	fi; \
+	units=$$(for svc in '$(COMPONENT_DIR)'/share/*.service '$(COMPONENT_DIR)'/share/*.service.in; do \
+		[ -f "$$svc" ] || continue; \
+		unit=$$(sed -n 's/^SystemdService=//p' "$$svc" | head -n 1); \
+		[ -n "$$unit" ] || continue; \
+		for candidate in '$(NATIVE_ROOT)/../config/systemd/user/'"$$unit" '$(COMPONENT_DIR)'/share/"$$unit"; do \
+			[ -f "$$candidate" ] || continue; \
+			printf '%s %s\n' "$${candidate##*/}" "$$(sha256sum < "$$candidate" | cut -d' ' -f1)"; \
+			case "$$unit" in \
+				*.service) \
+					path_unit="$${unit%.service}.path"; \
+					for candidate in '$(NATIVE_ROOT)/../config/systemd/user/'"$$path_unit" '$(COMPONENT_DIR)'/share/"$$path_unit"; do \
+						[ -f "$$candidate" ] || continue; \
+						printf '%s %s\n' "$${candidate##*/}" "$$(sha256sum < "$$candidate" | cut -d' ' -f1)"; \
+						break; \
+					done ;; \
+			esac; \
+			break; \
+		done; \
+	done | LC_ALL=C sort); \
+	if [ -n "$$units" ]; then \
+		printf 'units=%s\n' "$$(printf '%s\n' "$$units" | sha256sum | cut -d' ' -f1)"; \
 	fi
 	@printf 'make=%s\n' "$$(make --version | head -n1)"
 	@printf 'build=%s\n' "$$(cd '$(NATIVE_ROOT)' && sha256sum build/*.mk | sha256sum | cut -d' ' -f1)"
-	@if [ -d '$(VB_ICON_ASSETS_SRC)' ]; then \
-		printf 'icons=%s\n' "$$(cd '$(NATIVE_ROOT)/..' && find shell/assets/icons \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1)"; \
-	else \
-		printf 'icons=missing\n'; \
-	fi
-	@if [ -n '$(COMPONENT_BUNDLE)' ]; then \
-		if [ -d '$(NATIVE_ROOT)/../qml/Vibranium/Common' ]; then \
-			printf 'common=%s\n' "$$(cd '$(NATIVE_ROOT)/..' && find qml/Vibranium/Common \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1)"; \
+	@if [ '$(FINGERPRINT_MODE)' = all ]; then \
+		if [ -d '$(VB_ICON_ASSETS_SRC)' ]; then \
+			printf 'icons=%s\n' "$$(cd '$(NATIVE_ROOT)/..' && find shell/assets/icons \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1)"; \
 		else \
-			printf 'common=missing\n'; \
+			printf 'icons=missing\n'; \
 		fi; \
-		if [ -n '$(COMPONENT_BUNDLE_QML)' ]; then \
-			if [ -d '$(COMPONENT_DIR)/$(COMPONENT_BUNDLE_QML)' ]; then \
-				printf 'bundle_qml_src=%s\n' "$$(cd '$(COMPONENT_DIR)' && find '$(COMPONENT_BUNDLE_QML)' \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1)"; \
+		if [ -n '$(COMPONENT_BUNDLE)' ]; then \
+			if [ -d '$(NATIVE_ROOT)/../qml/Vibranium/Common' ]; then \
+				printf 'common=%s\n' "$$(cd '$(NATIVE_ROOT)/..' && find qml/Vibranium/Common \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1)"; \
 			else \
-				printf 'bundle_qml_src=missing\n'; \
+				printf 'common=missing\n'; \
+			fi; \
+			if [ -n '$(COMPONENT_BUNDLE_QML)' ]; then \
+				if [ -d '$(COMPONENT_DIR)/$(COMPONENT_BUNDLE_QML)' ]; then \
+					printf 'bundle_qml_src=%s\n' "$$(cd '$(COMPONENT_DIR)' && find '$(COMPONENT_BUNDLE_QML)' \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1)"; \
+				else \
+					printf 'bundle_qml_src=missing\n'; \
+				fi; \
 			fi; \
 		fi; \
 	fi
