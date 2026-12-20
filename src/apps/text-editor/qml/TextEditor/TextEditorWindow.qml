@@ -2288,16 +2288,11 @@ QtObject {
     root.wordCount = 0
     root._setDiffMarks([])
     root._useVirtualEditor = true
-    const starts = Model.lineStartsOfParts(parts)
-    root._lineStarts = starts
+    const lineIndex = virtualInput.buildLineIndex(parts, totalLength)
+    root._lineStarts = lineIndex
     root.documentBytes = Model.byteLengthParts(parts)
-    let longest = 0
-    for (let i = 0; i < starts.length; i++) {
-      const lineEnd = i + 1 < starts.length ? starts[i + 1] - 1 : totalLength
-      longest = Math.max(longest, lineEnd - starts[i])
-    }
-    const widthEstimate = longest * editorMetrics.averageCharacterWidth
-    virtualInput.loadDocumentParts(parts, totalLength, starts, root.documentBytes, widthEstimate)
+    const widthEstimate = lineIndex.longest * editorMetrics.averageCharacterWidth
+    virtualInput.loadDocumentParts(parts, totalLength, lineIndex, root.documentBytes, widthEstimate)
     view.layoutWidth = view.requestedLayoutWidth
     editorLayoutClock.stop()
   }

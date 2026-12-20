@@ -1,6 +1,7 @@
 #include "ytmusicbackendbridge.h"
 
 #include "ytmusicsocket.h"
+#include "vb/host/allocator.h"
 
 #include <QCoreApplication>
 #include <QJsonArray>
@@ -11,6 +12,11 @@
 #include <cstdio>
 
 namespace vb::ytapp {
+
+void YtMusicBackendBridge::reclaimMemory()
+{
+    vb::host::trimAllocator();
+}
 
 namespace {
 

@@ -101,6 +101,47 @@ export class LineIndex {
       count += block.rows.length
     }
     this.length = count
+    this.longest = 0
+  }
+
+  // Build a compact index directly from fetched parts. Large listings can
+  // carry millions of newlines; a Uint32Array block keeps four bytes per line
+  // and avoids the raw starts array plus its copied block slices. The scan
+  // also measures the longest line, replacing a second whole-document walk.
+  static fromParts(parts, totalLength) {
+    const Kind = totalLength <= 0xFFFFFFFF ? Uint32Array : Float64Array
+    const blocks = []
+    let rows = new Kind(LINES_PER_BLOCK)
+    let count = 0
+    rows[count++] = 0
+    let base = 0
+    let lineStart = 0
+    let longest = 0
+    for (let p = 0; p < parts.length; p++) {
+      const text = String(parts[p] ?? "")
+      let at = -1
+      while ((at = text.indexOf("\n", at + 1)) >= 0) {
+        const position = base + at
+        if (position - lineStart > longest) longest = position - lineStart
+        lineStart = position + 1
+        if (count === LINES_PER_BLOCK) {
+          blocks.push({ rows, shift: 0 })
+          rows = new Kind(LINES_PER_BLOCK)
+          count = 0
+        }
+        rows[count++] = position + 1
+      }
+      base += text.length
+    }
+    if (totalLength - lineStart > longest) longest = totalLength - lineStart
+    if (count > 0) {
+      blocks.push({
+        rows: count === LINES_PER_BLOCK ? rows : rows.slice(0, count), shift: 0
+      })
+    }
+    const index = new LineIndex(null, blocks)
+    index.longest = longest
+    return index
   }
 
   at(index) {
@@ -119,8 +160,11 @@ export class LineIndex {
     const shift = added.length - (end - start)
     const inserted = lineStartsOf(added)
     if (firstLine === lastLine && shift === 0 && inserted.length === 1) return this
-    const rows = begin.rows.slice(0, firstLine - this.firstLines[first] + 1)
-      .map(row => row + begin.shift)
+    // Blocks may be typed arrays after a large open; collect only the two
+    // touched block fragments into a plain array for splitRows.
+    const rows = []
+    const keep = firstLine - this.firstLines[first] + 1
+    for (let i = 0; i < keep; i++) rows.push(begin.rows[i] + begin.shift)
     for (let i = 1; i < inserted.length; i++) rows.push(start + inserted[i])
     for (let i = lastLine - this.firstLines[last] + 1; i < finish.rows.length; i++) {
       rows.push(finish.rows[i] + finish.shift + shift)

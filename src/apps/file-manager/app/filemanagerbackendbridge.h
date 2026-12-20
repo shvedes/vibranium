@@ -69,6 +69,7 @@ public:
                                const QJSValue &onEvent, const QJSValue &owner);
     Q_INVOKABLE void release(const QJSValue &owner);
     Q_INVOKABLE bool withdraw(double id);
+    Q_INVOKABLE void reclaimMemory();
     QString busyDetail() const;
     int laneCount() const;
     int workerCount() const;

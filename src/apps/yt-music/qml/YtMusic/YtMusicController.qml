@@ -5,6 +5,7 @@ import Vibranium.Common.Ui 1.0
 import Vibranium.Common.Core 1.0
 import Vibranium.Host 1.0
 import "../Vibranium/Common/Ui/NowPlaying.js" as NP
+import "../Vibranium/Common/Core/collections/BoundedCache.js" as BoundedCache
 
 // The YT Music controller: the single owner between the resident
 // backend and whatever window is currently showing it.
@@ -19,9 +20,8 @@ import "../Vibranium/Common/Ui/NowPlaying.js" as NP
 // acquires the clock only while playing and attached.
 // - Browse work is generation-fenced through RequestGate: a
 // superseded search/detail/home reply can never land.
-// - Artwork demand is a bounded LRU keyed by size|url (128
-// entries); page changes prune everything but the current
-// track's artwork, and visible rows re-demand on sight.
+// - Artwork paths are kept warm in a bounded cache; visible
+// rows own demand and release it as they leave the viewport.
 //
 // The backend transport belongs to the facade (YtMusicApp.backend):
 // this controller never starts or stops the process. It reports
@@ -1315,18 +1315,12 @@ Item {
   function _publishDetail(detail) {
     root.detail = detail
     if (root.detailItem !== null && root.detailItem !== undefined)
-      root._cachePut(root._detailCache, root._detailCacheOrder,
-        root._detailKey(root.detailItem), detail)
+      root._cachePage(root._detailKey(root.detailItem), detail)
   }
 
   function _forgetDetailCache(item) {
     const key = root._detailKey(item)
-    if (key === "" || root._detailCache[key] === undefined) return
-    const cache = Object.assign({}, root._detailCache)
-    delete cache[key]
-    root._detailCache = cache
-    root._detailCacheOrder = root._detailCacheOrder.filter(
-      function(k) { return k !== key })
+    BoundedCache.remove(root._browsePageCache, key)
   }
 
   // Hide the playlist entry named by setVideoId in place (the
@@ -1831,9 +1825,10 @@ Item {
 
   function _flattenKind(sections, kind) {
     const out = []
-    const flat = root._flatten(sections)
-    for (let i = 0; i < flat.length; i++) {
-      if (String(flat[i].kind ?? "track") === kind) out.push(flat[i])
+    for (const section of sections ?? []) {
+      for (const item of section.items ?? []) {
+        if (String(item.kind ?? "track") === kind) out.push(item)
+      }
     }
     return out
   }
@@ -2185,56 +2180,50 @@ Item {
   // loaded page out for its skeleton mid-scroll.
   property bool detailLoading: false
   property bool detailAppending: false
-  // Bounded in-memory page cache (kind|id -> page): reopening
-  // a visited detail renders instantly from here - no skeleton, no
-  // artwork re-demand - while one silent revalidation refreshes it;
-  // an identical reply never swaps the page object, so a warm open
-  // cannot reflow. The backend browse cache (1h) backs this across
-  // restarts; this cache is the session layer in front of it.
-  property var _detailCache: ({})
-  property var _detailCacheOrder: []
-  property var _genericCache: ({})
-  property var _genericCacheOrder: []
-  readonly property int _pageCacheLimit: 16
-  readonly property int _pageCacheItemLimit: 2500
+  // Share one budget across detail and generic browse pages. A small
+  // recently visited page can reopen immediately during revalidation;
+  // the backend disk cache handles older and oversized pages.
+  property var _browsePageCache: BoundedCache.create(12, 1200)
+  property int _browseRepliesSinceTrim: 0
+
+  Timer {
+    id: browseReclaimTimer
+    interval: 2500
+    onTriggered: {
+      if (root.detailLoading || root.detailAppending
+          || root.genericPageLoading || root.genericAppending) return
+      root._browseRepliesSinceTrim = 0
+      root.backend?.reclaimMemory()
+    }
+  }
+
+  function _browseReplyReceived() {
+    if (++root._browseRepliesSinceTrim >= 4) browseReclaimTimer.restart()
+  }
 
   function _detailKey(item) {
-    return String(item !== null && item !== undefined
+    return "detail|" + String(item !== null && item !== undefined
         ? (item.kind ?? "playlist") : "playlist") + "|"
       + String(item !== null && item !== undefined ? (item.id ?? "") : "")
   }
 
   function _genericKey(item) {
-    return String(item !== null && item !== undefined
+    return "page|" + String(item !== null && item !== undefined
         ? (item.kind ?? "page") : "page") + "|"
       + String(item !== null && item !== undefined ? (item.id ?? "") : "") + "|"
       + String(item !== null && item !== undefined ? (item.params ?? "") : "")
   }
 
-  function _cachePut(cache, order, key, page) {
-    if (key === "" || page === null || page === undefined) return
-    let items = 0
+  function _cachePage(key, page) {
+    if (page === null || page === undefined) return
+    let weight = 1
     for (const section of page.sections ?? [])
-      items += section.items?.length ?? 0
-    cache[key] = { page: page, items: items }
-    const at = order.indexOf(key)
-    if (at >= 0) order.splice(at, 1)
-    order.push(key)
-    let totalItems = 0
-    for (const id of order)
-      totalItems += cache[id].items
-    while (order.length > root._pageCacheLimit || totalItems > root._pageCacheItemLimit) {
-      const dead = order.shift()
-      totalItems -= cache[dead].items
-      delete cache[dead]
-    }
+      weight += 1 + (section.items?.length ?? 0)
+    BoundedCache.put(root._browsePageCache, key, page, weight)
   }
 
   function _cacheForgetAll() {
-    root._detailCache = ({})
-    root._detailCacheOrder = []
-    root._genericCache = ({})
-    root._genericCacheOrder = []
+    BoundedCache.clear(root._browsePageCache)
   }
   property string _detailReturnPage: "home"
   // Detail-to-detail navigation stack (Artist -> Album ->...):
@@ -2262,13 +2251,14 @@ Item {
   // Disc layouts per album (albumDiscs): browseId -> per-disc track
   // counts ([13, 13]); [] when the backend found no confident layout.
   // YouTube Music itself has no disc numbers (backend album_discs.h).
-  property var albumDiscLayouts: ({})
-  property var _albumDiscRequests: ({})
+  property var _albumDiscLayouts: BoundedCache.create(64)
+  property var _albumDiscRequests: new Set()
+  property var _currentAlbumDiscs: null
   readonly property var detailDiscLayout: {
     if (root.detail === null || root.detailItem === null
         || String(root.detailItem.kind ?? "") !== "album") return []
-    const layout = root.albumDiscLayouts[String(root.detailItem.id ?? "")]
-    return Array.isArray(layout) ? layout : []
+    return root._currentAlbumDiscs?.browseId === root.detailItem.id
+      ? root._currentAlbumDiscs.discs : []
   }
   // The open detail with disc facts applied: album tracks carry
   // discNumber and a per-disc trackNumber, so rows, playback and
@@ -2313,27 +2303,36 @@ Item {
     const browseId = String(root.detailItem.id ?? "")
     const title = String(root.detail.title ?? "")
     const artist = String(root.detail.info?.artist ?? "")
-    const tracks = root._flattenKind(root.detail.sections ?? [], "track")
-    if (!browseId.startsWith("MPRE") || title === "" || artist === "" || tracks.length < 2
+    if (!browseId.startsWith("MPRE") || title === "" || artist === ""
         || String(root.detail.continuation ?? "") !== "") return
-    const key = browseId + "|" + tracks.length
-    if (root._albumDiscRequests[key] === true) return
-    root._albumDiscRequests[key] = true
+    let trackCount = 0
+    for (const section of root.detail.sections ?? []) {
+      for (const item of section.items ?? []) {
+        if (String(item.kind ?? "track") === "track") trackCount++
+      }
+    }
+    if (trackCount < 2) return
+    const key = browseId + "|" + trackCount
+    const hit = BoundedCache.get(root._albumDiscLayouts, key)
+    if (hit !== undefined) {
+      root._currentAlbumDiscs = hit
+      return
+    }
+    if (root._albumDiscRequests.has(key)) return
+    root._albumDiscRequests.add(key)
     root._call("albumDiscs", { browseId: browseId, title: title, artist: artist,
-                               trackCount: tracks.length },
+                               trackCount: trackCount },
       function(result) {
-        // A failed lookup (MusicBrainz busy, offline) is "unknown", not
-        // "single disc": record nothing so the next open asks again.
-        if (result.transient === true) {
-          delete root._albumDiscRequests[key]
-          return
-        }
-        const layouts = Object.assign({}, root.albumDiscLayouts)
-        layouts[browseId] = Array.isArray(result.discs) ? result.discs : []
-        root.albumDiscLayouts = layouts
+        root._albumDiscRequests.delete(key)
+        // A transient failure leaves the album eligible for a later lookup.
+        if (result.transient === true) return
+        const layout = { browseId: browseId,
+          discs: Array.isArray(result.discs) ? result.discs : [] }
+        BoundedCache.put(root._albumDiscLayouts, key, layout)
+        if (String(root.detailItem?.id ?? "") === browseId)
+          root._currentAlbumDiscs = layout
       }, function() {
-        // Unknown layout is the normal state; allow a later retry.
-        delete root._albumDiscRequests[key]
+        root._albumDiscRequests.delete(key)
       })
   }
 
@@ -2356,7 +2355,14 @@ Item {
       : root.page === "episode" ? root.episodeItem : null
     if (cur !== null && cur !== undefined
         && String(cur.id ?? "") !== String(item.id ?? "")) {
-      root._detailStack = root._detailStack.concat([cur])
+      const entry = root._sessionEntry(cur)
+      if (entry !== null) {
+        // The live back stack also supplies the detail header before
+        // the refreshed page arrives.
+        entry.artworkUrl = String(cur.artworkUrl ?? "")
+        entry.subtitle = String(cur.subtitle ?? "")
+        root._detailStack = root._detailStack.concat([entry])
+      }
     } else if (cur === null || cur === undefined) {
       root._detailReturnPage = root.page
       root._detailStack = []
@@ -2446,12 +2452,12 @@ Item {
   function loadDetail(item) {
     const token = root._gate("detail")
     const key = root._detailKey(item)
-    const hit = root._detailCache[key]
+    const hit = BoundedCache.get(root._browsePageCache, key)
     root.detailAppending = false
     if (hit !== undefined) {
       // Warm open: show the cached page right away (no skeleton)
       // and revalidate silently below.
-      root.detail = hit.page
+      root.detail = hit
       root.detailLoading = false
     } else {
       root.detail = null
@@ -2467,10 +2473,10 @@ Item {
           reply.title = String(item.title ?? "")
         if (!Array.isArray(reply.sections)) reply.sections = []
         reply.sections = root._trimSections(reply.sections, root.detailResidentLimit)
+        root._browseReplyReceived()
         const unchanged = hit !== undefined
-          && JSON.stringify(hit.page) === JSON.stringify(reply)
-        root._cachePut(root._detailCache, root._detailCacheOrder, key,
-          unchanged ? hit.page : reply)
+          && JSON.stringify(hit) === JSON.stringify(reply)
+        root._cachePage(key, unchanged ? hit : reply)
         // Identical revalidation: keep the page object the user is
         // already looking at - no delegate rebuild, no reflow.
         if (!unchanged && root.detailItem !== null
@@ -2505,11 +2511,11 @@ Item {
           (root.detail.sections ?? []).concat(root._sections(result)),
           root.detailResidentLimit)
         merged.continuation = String(result.continuation ?? "")
+        root._browseReplyReceived()
         root.detail = merged
         // The cache now holds the merged page: a warm reopen shows
         // everything loaded so far, continuation included.
-        root._cachePut(root._detailCache, root._detailCacheOrder,
-          root._detailKey(item), merged)
+        root._cachePage(root._detailKey(item), merged)
       },
       function(error) {
         if (!root._gateOk(token)) return
@@ -2893,14 +2899,17 @@ Item {
   function sortTrackItems(items, column, descending) {
     const source = Array.isArray(items) ? items : []
     const col = String(column ?? "")
-    if (col === "" || col === "index") return source.slice()
+    if (col === "" || col === "index") return source
+    return root.trackOrder(source, col, descending).map(index => source[index])
+  }
+
+  function trackOrder(source, col, descending) {
+    const order = Array.from({ length: source.length }, (_, index) => index)
+    if (col === "" || col === "index") return order
     const dir = descending === true ? -1 : 1
-    const decorated = source.map(function(item, idx) {
-      return { item: item, idx: idx }
-    })
-    decorated.sort(function(a, b) {
-      const ta = a.item ?? {}
-      const tb = b.item ?? {}
+    order.sort(function(a, b) {
+      const ta = source[a] ?? {}
+      const tb = source[b] ?? {}
       let cmp = 0
       if (col === "duration") {
         cmp = (Number(ta.durationSec ?? 0) || 0)
@@ -2919,7 +2928,7 @@ Item {
         else if (pb === null) cmp = -dir
         else cmp = (pa - pb) * dir
         if (cmp !== 0) return cmp
-        return a.idx - b.idx
+        return a - b
       } else {
         const keyA = col === "title" ? String(ta.title ?? "")
           : col === "artist" ? String(ta.artist ?? ta.subtitle ?? "")
@@ -2932,9 +2941,9 @@ Item {
         cmp = sa < sb ? -1 : sa > sb ? 1 : 0
       }
       if (cmp !== 0) return cmp * dir
-      return a.idx - b.idx
+      return a - b
     })
-    return decorated.map(function(entry) { return entry.item })
+    return order
   }
 
   function _pageArgs(item, continuation) {
@@ -2989,13 +2998,13 @@ Item {
   function _loadGenericPage(item, continuation) {
     const token = root._gate("page")
     const key = root._genericKey(item)
-    const hit = continuation === "" ? root._genericCache[key] : undefined
+    const hit = continuation === "" ? BoundedCache.get(root._browsePageCache, key) : undefined
     if (continuation === "") {
       root.genericAppending = false
       if (hit !== undefined) {
         // Warm open (see loadDetail): cached page now, silent
         // revalidation below, skeleton only on a true first fetch.
-        root.genericPage = hit.page
+        root.genericPage = hit
         root.genericPageLoading = false
       } else {
         root.genericPage = null
@@ -3011,6 +3020,7 @@ Item {
       const reply = Object.assign({}, result ?? ({}))
       if (!Array.isArray(reply.sections)) reply.sections = []
       reply.sections = root._trimSections(reply.sections, root.detailResidentLimit)
+      root._browseReplyReceived()
       if (continuation !== "" && root.genericPage !== null) {
         const merged = Object.assign({}, root.genericPage)
         merged.sections = root._trimSections(
@@ -3018,12 +3028,11 @@ Item {
           root.detailResidentLimit)
         merged.continuation = String(reply.continuation ?? "")
         root.genericPage = merged
-        root._cachePut(root._genericCache, root._genericCacheOrder, key, merged)
+        root._cachePage(key, merged)
       } else {
         const unchanged = hit !== undefined
-          && JSON.stringify(hit.page) === JSON.stringify(reply)
-        root._cachePut(root._genericCache, root._genericCacheOrder, key,
-          unchanged ? hit.page : reply)
+          && JSON.stringify(hit) === JSON.stringify(reply)
+        root._cachePage(key, unchanged ? hit : reply)
         // Identical revalidation keeps the warm page object (no
         // delegate rebuild); a changed page swaps in whole, once.
         if (!unchanged && root.genericPageItem !== null
@@ -4432,7 +4441,7 @@ Item {
   property var _artworkOrder: []
   property var _artworkWanted: ({})
   property var _artworkFailed: ({})
-  property var _artworkInvalidated: ({})
+  property var _artworkInvalidated: BoundedCache.create(512)
   readonly property int artworkCacheLimit: 512
 
   Timer {
@@ -4548,11 +4557,9 @@ Item {
     if (u === "" || root.backend === null) return
     const sz = Math.round(Number(size) || 96)
     const key = root._artKey(u, sz)
-    const wanted = Object.assign({}, root._artworkWanted)
-    const prev = wanted[key]
-    wanted[key] = { url: u, size: sz,
-      refs: (prev !== undefined ? prev.refs : 0) + 1 }
-    root._artworkWanted = wanted
+    const previous = root._artworkWanted[key]
+    if (previous !== undefined) previous.refs += 1
+    else root._artworkWanted[key] = { url: u, size: sz, refs: 1 }
     if (root._artworkPaths[key] !== undefined) {
       root._artTouch(key)
       return
@@ -4568,27 +4575,22 @@ Item {
 
   function _fetchArtwork(key, url, size) {
     if (root._artworkPending[key] === true) return
-    const pending = Object.assign({}, root._artworkPending)
-    pending[key] = true
-    root._artworkPending = pending
+    root._artworkPending[key] = true
     root._call("artwork", { url: url, size: size },
       function(result) {
-        const next = Object.assign({}, root._artworkPending)
-        delete next[key]
-        root._artworkPending = next
+        delete root._artworkPending[key]
         const path = String(result?.path ?? "")
         if (path !== "") root._storeArtwork(key, path)
         else root._failArtwork(key)
       },
       function() {
-        const next = Object.assign({}, root._artworkPending)
-        delete next[key]
-        root._artworkPending = next
+        delete root._artworkPending[key]
         root._failArtwork(key)
       })
   }
 
   function _failArtwork(key) {
+    if (root._artworkWanted[key] === undefined) return
     const attempts = (root._artworkFailed[key]?.attempts ?? 0) + 1
     const delays = [1000, 4000, 15000, 60000]
     const delay = delays[Math.min(attempts - 1, delays.length - 1)]
@@ -4653,12 +4655,11 @@ Item {
     const keys = Object.keys(incoming)
     if (keys.length === 0) return
     const failed = Object.assign({}, root._artworkFailed)
-    const inv = Object.assign({}, root._artworkInvalidated)
     const paths = Object.assign({}, root._artworkPaths)
     const fresh = {}
     for (let i = 0; i < keys.length; i++) {
       delete failed[keys[i]]
-      delete inv[keys[i]]
+      BoundedCache.remove(root._artworkInvalidated, keys[i])
       paths[keys[i]] = incoming[keys[i]]
       fresh[keys[i]] = true
     }
@@ -4678,7 +4679,6 @@ Item {
       kept.push(k)
     }
     root._artworkFailed = failed
-    root._artworkInvalidated = inv
     root._artworkOrder = kept
     root._publishArtworkPaths(paths)
   }
@@ -4687,20 +4687,13 @@ Item {
     const key = root._artKey(url, size)
     const want = root._artworkWanted[key]
     if (want === undefined) return
-    const wanted = Object.assign({}, root._artworkWanted)
-    const refs = (want.refs ?? 1) - 1
-    if (refs > 0) {
-      wanted[key] = { url: want.url, size: want.size, refs: refs }
-    } else {
-      delete wanted[key]
-      if (root._artworkFailed[key] !== undefined) {
-        const failed = Object.assign({}, root._artworkFailed)
-        delete failed[key]
-        root._artworkFailed = failed
-        root._armArtworkRetry()
-      }
+    want.refs -= 1
+    if (want.refs > 0) return
+    delete root._artworkWanted[key]
+    if (root._artworkFailed[key] !== undefined) {
+      delete root._artworkFailed[key]
+      root._armArtworkRetry()
     }
-    root._artworkWanted = wanted
   }
 
   // An Image that failed to load a remembered path (backend disk
@@ -4712,7 +4705,7 @@ Item {
     const stalePath = root.artworkSourceForUrl(u, size)
     if (stalePath === "") return
     const now = Date.now()
-    if (now - (root._artworkInvalidated[requestedKey] ?? 0) < 60000
+    if (now - (BoundedCache.get(root._artworkInvalidated, requestedKey) ?? 0) < 60000
         && root._artworkFailed[requestedKey] === undefined
         && root._artworkPaths[requestedKey] !== undefined) return
     // The Image may be showing a fallback tier (bare URL or another
@@ -4729,17 +4722,15 @@ Item {
     })
     const rateKeys = [requestedKey].concat(deadKeys, wantedKeys)
     for (let i = 0; i < rateKeys.length; i++) {
-      if (now - (root._artworkInvalidated[rateKeys[i]] ?? 0) < 60000
-          && root._artworkInvalidated[rateKeys[i]] !== undefined)
+      const invalidatedAt = BoundedCache.get(root._artworkInvalidated, rateKeys[i])
+      if (invalidatedAt !== undefined && now - invalidatedAt < 60000)
         return
     }
-    const inv = Object.assign({}, root._artworkInvalidated)
     const failed = Object.assign({}, root._artworkFailed)
     for (let i = 0; i < rateKeys.length; i++) {
-      inv[rateKeys[i]] = now
+      BoundedCache.put(root._artworkInvalidated, rateKeys[i], now)
       delete failed[rateKeys[i]]
     }
-    root._artworkInvalidated = inv
     root._artworkFailed = failed
     const paths = Object.assign({}, root._artworkPaths)
     for (let i = 0; i < deadKeys.length; i++) {
@@ -4783,9 +4774,7 @@ Item {
     const key = root._artKey(u, size)
     if (root._artworkWanted[key] === undefined
         || root._artworkPaths[key] !== undefined) return
-    const pending = Object.assign({}, root._artworkPending)
-    delete pending[key]
-    root._artworkPending = pending
+    delete root._artworkPending[key]
     root._storeArtwork(key, p)
   }
 
@@ -5999,7 +5988,7 @@ Item {
       root._artworkOrder = []
       root._artworkPending = ({})
       root._artworkFailed = ({})
-      root._artworkInvalidated = ({})
+      BoundedCache.clear(root._artworkInvalidated)
       artworkRetryTimer.stop()
       root._cacheForgetAll()
       root.notify("Cache cleared")

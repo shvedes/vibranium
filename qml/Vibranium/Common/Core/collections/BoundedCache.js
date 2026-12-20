@@ -6,8 +6,8 @@
 // that walks through themes, palettes and caller-supplied variants pays
 // for every combination it ever passed through and releases none of
 // them. Here an entry is dropped oldest-use-first once the capacity is
-// exceeded, and the capacity is a field a caller reads rather than
-// believes.
+// exceeded. Callers with uneven value sizes can also supply a weight
+// budget in their own units.
 //
 // Mutation is in place, deliberately, and that is the one place this
 // differs from FrozenFootprint's copy-on-write store. The usual owner is
@@ -31,10 +31,6 @@
 // not be undefined, so a miss and a stored value are distinguishable
 // without a sentinel - a caller can use the result of a read directly.
 //
-//.pragma library with no imports, so the capacity, the recency order and
-// the diagnostics stay unit-drivable from a plain.js harness as well as
-// from Quickshell's engine.
-
 .pragma library
 
 .import "Recency.js" as Recency
@@ -78,12 +74,8 @@ function _slot(cache, key) {
 // smaller key - at one pass instead of a key array and a sort, and removing it
 // makes the next scan pick the next entry of that same order.
 function _evict(cache, keep) {
-  let over = _count(cache.size) - _count(cache.capacity)
-  if (over <= 0)
-    return
   const entries = _entries(cache)
-  let dropped = 0
-  while (dropped < over) {
+  while (cache.size > cache.capacity || cache.weight > cache.maxWeight) {
     let victim = ""
     let victimStamp = 0
     for (const key in entries) {
@@ -98,20 +90,20 @@ function _evict(cache, keep) {
     }
     if (victim === "")
       break
-    delete entries[victim]
-    dropped += 1
+    remove(cache, victim)
+    cache.evictions += 1
   }
-  cache.size = _count(cache.size) - dropped
-  cache.evictions = _count(cache.evictions) + dropped
 }
 
 // An empty map with a normalized capacity. A capacity that is not a
 // usable positive integer falls back to one: a map with no bound at all
 // is the unbounded memo this library exists to remove.
-function create(capacity) {
+function create(capacity, maxWeight) {
   return {
     capacity: StoreGuards.capacityOf(capacity),
     size: 0,
+    maxWeight: maxWeight === undefined ? Infinity : StoreGuards.capacityOf(maxWeight),
+    weight: 0,
     clock: 0,
     hits: 0,
     misses: 0,
@@ -133,16 +125,24 @@ function size(cache) {
 // recently used entries if the write took the map past its capacity.
 // Returns whether the value was stored: a key that is not a non-empty
 // string is refused and leaves the map exactly as it was.
-function put(cache, key, value) {
+function put(cache, key, value, weight) {
   if (!_isCache(cache) || !StoreGuards.isKey(key) || value === undefined)
     return false
-  const known = _slot(cache, key) !== null
-  cache.entries[key] = { value: value, stamp: ++cache.clock }
-  if (!known) {
+  const cost = Number.isFinite(weight) && weight >= 1 ? Math.ceil(weight) : 1
+  // An oversized replacement invalidates the old value without
+  // displacing any unrelated entries.
+  if (cost > cache.maxWeight) {
+    remove(cache, key)
+    return false
+  }
+  const previous = _slot(cache, key)
+  cache.entries[key] = { value: value, stamp: ++cache.clock, weight: cost }
+  cache.weight = _count(cache.weight) + cost - (previous?.weight ?? 0)
+  if (previous === null) {
     cache.size = _count(cache.size) + 1
     cache.stores = _count(cache.stores) + 1
-    _evict(cache, key)
   }
+  _evict(cache, key)
   return true
 }
 
@@ -180,6 +180,7 @@ function remove(cache, key) {
   const entries = _entries(cache)
   if (!Object.prototype.hasOwnProperty.call(entries, key))
     return false
+  cache.weight = _count(cache.weight) - entries[key].weight
   delete entries[key]
   cache.size = _count(cache.size) - 1
   return true
@@ -192,6 +193,7 @@ function clear(cache) {
   if (!_isCache(cache))
     return cache
   cache.size = 0
+  cache.weight = 0
   cache.entries = Object.create(null)
   return cache
 }

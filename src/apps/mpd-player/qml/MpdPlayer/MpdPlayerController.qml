@@ -4,6 +4,7 @@ import QtQuick
 import Vibranium.Common.Ui 1.0
 import Vibranium.Host 1.0
 import "../Vibranium/Common/Ui/NowPlaying.js" as NP
+import "../Vibranium/Common/Core/collections/BoundedCache.js" as BoundedCache
 
 // The MPD Player controller: the single owner between the native backend's
 // snapshots and what the window shows.
@@ -187,8 +188,7 @@ Item {
     if (status.ready !== true || revision === root._libraryRevision) return
     const first = root._libraryRevision === 0
     root._libraryRevision = revision
-    root._collectionCache = ({})
-    root._collectionCacheOrder = []
+    BoundedCache.clear(root._collectionCache)
     root._libraryStale = true
     root._listsLoadedFlags = ({})
     // Re-read what is on screen from the fresh index. The first commit
@@ -1820,13 +1820,11 @@ Item {
   // collections are one `collection` request answered by the index
   // (songs in reading order, real total, and for artists the
   // discography newest first); playlists keep `listPlaylist`.
-  // Completed index-backed collections are kept in a small LRU keyed by
-  // request, so Back/Forward and re-opening repaint in the same frame;
-  // the cache is retired on every index revision (see _onLibrary).
+  // Keep recent completed collections within one song/album record
+  // budget. The native index serves older and oversized collections.
   property var artistAlbumEntries: []
   property int collectionTotal: -1
-  property var _collectionCache: ({})
-  property var _collectionCacheOrder: []
+  property var _collectionCache: BoundedCache.create(12, 2500)
   property int _collectionGeneration: 0
   property bool _collectionExhausted: false
   // Real collection tail: with a known total the loaded count
@@ -1841,11 +1839,8 @@ Item {
   }
 
   function _collectionCachePut(key, entry) {
-    root._collectionCache[key] = entry
-    const order = root._collectionCacheOrder.filter(function(k) { return k !== key })
-    order.push(key)
-    while (order.length > 12) delete root._collectionCache[order.shift()]
-    root._collectionCacheOrder = order
+    BoundedCache.put(root._collectionCache, key, entry,
+      1 + entry.songs.length + entry.albums.length)
   }
 
   function _applyCollectionAlbums(result, subtitle) {
@@ -1874,7 +1869,7 @@ Item {
     root._collectionRequest = request
     root._collectionCapped = false
     backend.releaseOwner("collection")
-    const cached = root._collectionCache[root._collectionCacheKey(request)]
+    const cached = BoundedCache.get(root._collectionCache, root._collectionCacheKey(request))
     if (cached !== undefined) {
       root.collectionSongs = cached.songs
       root.collectionTotal = cached.total

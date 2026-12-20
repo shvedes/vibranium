@@ -95,6 +95,7 @@ public:
     Q_INVOKABLE void annotationDone(int token, const QString &savedPath);
     Q_INVOKABLE void annotationCancelled(int token);
     Q_INVOKABLE void noteSessionDirty();
+    Q_INVOKABLE void reclaimMemory();
 
     // Session checkpoint. restoreSessionIfNeeded runs once after
     // the root loads; writeCleanSession on clean exit.

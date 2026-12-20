@@ -4,6 +4,7 @@
 #include "../src/fsbackend.h"
 #include "../src/pathkey.h"
 #include "../src/thumbnailrunner.h"
+#include "vb/host/allocator.h"
 
 #include <QJsonArray>
 #include <QJsonValue>
@@ -1290,6 +1291,13 @@ void FileManagerBackendBridge::deliverListingServiceEvent(const ListingServiceEv
     payload.setProperty(QStringLiteral("entries"),
                         listingEntriesToJsValue(_engine, outputs.entries));
     emit event(payload);
+}
+
+void FileManagerBackendBridge::reclaimMemory()
+{
+    if (_engine != nullptr)
+        _engine->collectGarbage();
+    vb::host::trimAllocator();
 }
 
 void FileManagerBackendBridge::release(const QJSValue &owner)

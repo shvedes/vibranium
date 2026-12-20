@@ -67,6 +67,18 @@ QtObject {
     if (root._backendBridge) root._backendBridge.release(owner)
   }
 
+  function scheduleMemoryReclaim() {
+    memoryReclaimTimer.restart()
+  }
+
+  property Timer memoryReclaimTimer: Timer {
+    id: memoryReclaimTimer
+    // Let large model replacements finish publishing before collecting
+    // their retired rows. A navigation burst needs just one collection.
+    interval: 800
+    onTriggered: root._backendBridge?.reclaimMemory()
+  }
+
   function withdraw(id) {
     return root._backendBridge ? root._backendBridge.withdraw(id) : false
   }

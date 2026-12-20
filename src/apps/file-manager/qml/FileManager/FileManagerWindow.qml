@@ -56,6 +56,10 @@ QtObject {
   property var _forward: []
   property bool trashOpen: false
   property var tabs: []
+  // Warm listings are optional projections. Tab identity, navigation and
+  // selection state survive cache eviction.
+  readonly property int _tabListingBudget: 4096
+  property double _tabListingUse: 0
   property string activeTabId: ""
   property int _tabSeq: 0
   property bool tabsShown: false
@@ -256,6 +260,12 @@ QtObject {
   Behavior on splitReveal {
     enabled: MotionPolicy.enabled
     NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
+  }
+  onSplitRevealChanged: {
+    if (!root.splitOpen && root.splitReveal <= 0.001)
+      Qt.callLater(root._evictParkedSplitListing)
+    else if (root.splitOpen && root.splitReveal >= 0.999)
+      Qt.callLater(root._restoreParkedSplitScroll)
   }
   // A view-mode switch takes one frame: the incoming listing, its column
   // headers and the dependent geometry all land in their final state together,
@@ -2768,6 +2778,8 @@ QtObject {
   }
 
   function _clearListing() {
+    if (root.baseEntries.length > root._tabListingBudget)
+      FileManagerBackend.scheduleMemoryReclaim()
     root.baseEntries = []
     root.rows = []
     root.dirOwner = ""
@@ -4300,6 +4312,40 @@ QtObject {
 
   // ------------------------------------------------------------- split view
 
+  property var _parkedSplitScroll: null
+
+  function _splitScrollViews() {
+    return [splitList, splitCompactList, splitGrid]
+  }
+
+  function _evictParkedSplitListing() {
+    if (root.splitOpen || root.splitReveal > 0.001
+        || root.splitBaseEntries.length <= root._tabListingBudget) return
+    const scroll = root._parkedSplitScroll
+    if (scroll?.tab !== root.activeSplitTabId || scroll.dir !== root.splitDir) return
+    root.splitBaseEntries = []
+    root.splitRows = []
+    root.splitViewModel.clear()
+    root._splitViewModelRows = []
+    FileManagerBackend.scheduleMemoryReclaim()
+  }
+
+  function _restoreParkedSplitScroll() {
+    const scroll = root._parkedSplitScroll
+    if (scroll === null || !root.splitOpen || root.splitLoading
+        || root.splitReveal < 0.999) return
+    root._parkedSplitScroll = null
+    if (scroll.tab !== root.activeSplitTabId || scroll.dir !== root.splitDir) return
+    const views = root._splitScrollViews()
+    for (let i = 0; i < views.length; i++) {
+      const view = views[i]
+      view.forceLayout()
+      view.contentX = scroll.views[i].x
+      view.contentY = view.originY + scroll.views[i].y
+    }
+    root._clampSplitScroll()
+  }
+
   function _rebuildSplit(stream, batch) {
     const filtering = root.splitSearchOpen && root.splitQueryMode === "filter"
     const source = root.splitSearchOpen
@@ -4395,9 +4441,10 @@ QtObject {
       selectedKey: root.splitSelectedKey,
       anchorIndex: root.splitAnchorIndex,
       anchorPath: root.splitAnchorPath,
-      listing: listing
+      listing: listing,
+      listingUse: ++root._tabListingUse
     })
-    root.splitTabs = next
+    root.splitTabs = Listing.trimTabListings(next, root._tabListingBudget)
   }
 
   function _syncSplitTabLocation() {
@@ -4591,7 +4638,7 @@ QtObject {
     }
     root._syncSplitTabLocation()
     if (hadRoot && root._splitRootBrowsePath === "") root._releaseRootMountIfUnused()
-    const paintBatches = changed && !quiet
+    const paintBatches = !quiet && (changed || root.splitBaseEntries.length === 0)
     const live = () => generation === root._splitGen && root.splitDir === clean
     const stream = { entries: [], pending: [], signature: "", paint: paintBatches, live }
     const remote = root._isRemoteUri(clean)
@@ -4629,6 +4676,7 @@ QtObject {
       if (root.splitDetailsActive) splitList?.forceLayout()
       root.splitLoading = false
       root._pruneSplitSelection()
+      Qt.callLater(root._restoreParkedSplitScroll)
     }, error => {
       root._dropListingFlush(stream, true)
       if (!live()) return
@@ -4654,6 +4702,15 @@ QtObject {
   function _toggleSplitView() {
     if (root.splitOpen) {
       root._closeSplitSearch(false)
+      if (root.splitBaseEntries.length > root._tabListingBudget) {
+        root._parkedSplitScroll = {
+          tab: root.activeSplitTabId,
+          dir: root.splitDir,
+          views: root._splitScrollViews().map(view => ({
+            x: view.contentX, y: view.contentY - view.originY
+          }))
+        }
+      }
       root.splitOpen = false
       return
     }
@@ -4693,12 +4750,15 @@ QtObject {
       root._request("unwatch", { watchSlot: "split" })
       root._splitDragWidth = 0
       root.activePane = "main"
+      Qt.callLater(root._evictParkedSplitListing)
       return
     }
     const resumeWatch = root._parkedSplitGen === root._splitGen && root.splitDir !== ""
     root._ensureSplitView()
-    if (resumeWatch && root._parkedSplitGen === root._splitGen)
-      root._loadSplitDir(root.splitDir, false, undefined, true)
+    if (resumeWatch && root._parkedSplitGen === root._splitGen) {
+      const warm = root._parkedSplitScroll === null || root.splitBaseEntries.length > 0
+      root._loadSplitDir(root.splitDir, false, undefined, warm)
+    }
   }
 
   function _splitRowForPath(path) {
@@ -5329,7 +5389,7 @@ QtObject {
       entries: root.baseEntries,
       // Tabs restore the already sorted, filtered rows. Rescanning a large
       // folder is what made a click on a warm tab feel like a directory load.
-      rows: root.rows,
+      rows: root.searchOpen ? null : root.rows,
       order: root._listingOrder(false).signature,
       showHidden: root.prefs.showHidden === true,
       searchOpen: root.searchOpen,
@@ -5402,9 +5462,10 @@ QtObject {
       selectedKey: root.selectedKey,
       anchorIndex: root.anchorIndex,
       anchorPath: root.anchorPath,
-      listing: listing
+      listing: listing,
+      listingUse: ++root._tabListingUse
     })
-    root.tabs = next
+    root.tabs = Listing.trimTabListings(next, root._tabListingBudget)
   }
 
   function _syncTabLocation() {
@@ -5604,7 +5665,11 @@ QtObject {
     const promoted = []
     for (let i = 0; i < root.splitTabs.length; i++) {
       const tab = root.splitTabs[i]
-      const listing = tab.listing ?? null
+      // The visible pane can hand off its live listing even when it is
+      // too large to keep as an inactive-tab snapshot.
+      const listing = i === activeAt && root.splitDir !== "" && root.splitError === ""
+          && (!root.splitLoading || root.splitBaseEntries.length > 0)
+        ? root._splitListingSnapshot() : tab.listing ?? null
       promoted.push({
         id: "tab-" + (++root._tabSeq),
         dir: String(tab.dir ?? ""),
@@ -5617,6 +5682,7 @@ QtObject {
           ? tab.selectedPaths.slice() : [],
         anchorIndex: Number(tab.anchorIndex) || -1,
         anchorPath: String(tab.anchorPath ?? ""),
+        listingUse: tab.listingUse ?? 0,
         listing: listing === null ? null : {
           dir: String(tab.dir ?? ""),
           trashOpen: false,
@@ -5668,9 +5734,10 @@ QtObject {
 
     root.activePane = "main"
     root._pendingMainScrollY = splitScrollY
-    root.tabs = promoted
-    root.activeTabId = String(promoted[Math.min(activeAt, promoted.length - 1)].id)
-    root._applyTab(root.tabs[root._tabIndex(root.activeTabId)])
+    const active = promoted[Math.min(activeAt, promoted.length - 1)]
+    root.tabs = Listing.trimTabListings(promoted, root._tabListingBudget)
+    root.activeTabId = String(active.id)
+    root._applyTab(active)
     root._releaseRootMountIfUnused()
     root._focusView()
     return true

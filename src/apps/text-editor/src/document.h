@@ -101,10 +101,13 @@ private:
     struct Block {
         QString text{};
         int newlines = 0;
-        // Offsets of '\n' inside `text`, ascending. Rebuilt only when this
-        // block's text changes, so line lookup stays O(log blocks + log
-        // newlines in block) instead of scanning the block prefix.
-        QVector<quint16> newlineAt{};
+        // Sparse blocks store sorted offsets. Dense blocks store a prefix
+        // count and a bitmap for every group of code units.
+        QVector<quint16> newlineIndex{};
+        bool newlineBitmap = false;
+
+        int newlinesBefore(int offset) const;
+        int offsetOfNewline(int ordinal) const;
     };
 
     static constexpr int MaxBlockUnits = 32768;

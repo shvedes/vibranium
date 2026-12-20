@@ -66,6 +66,14 @@ QtObject {
     function resolve(name) { return "" }
     function url(name) { return "" }
   }
+  function iconUrl(name, key, accent, layer, tiers, pixels) {
+    // The injected native catalog exposes the physical-size variant.
+    // qmllint disable missing-property
+    if (typeof root.icons.urlAtSize === "function")
+      return root.icons.urlAtSize(name, key, accent, layer, tiers, pixels)
+    return root.icons.url(name, key, accent, layer, tiers)
+    // qmllint enable missing-property
+  }
   property QtObject appIcons: QtObject {
     function url(name, fallback, colorKey) { return "" }
   }

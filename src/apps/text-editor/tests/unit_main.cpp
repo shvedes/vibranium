@@ -218,6 +218,24 @@ static void testDocumentLarge()
     expect(restored.offsetOfNewline(140000) == 139999
                && restored.newlineCount() == 140000,
            "oversized snapshot blocks are split before indexing");
+
+    const QString burst = QStringLiteral("a\n").repeated(128);
+    const QString quiet(1024, QLatin1Char('x'));
+    const QString mixed = burst + quiet + burst + QStringLiteral("end\n");
+    Document changingDensity;
+    changingDensity.appendChunk(mixed);
+    checkInvariants(changingDensity, mixed, "dense index with empty bitmap groups and partial tail");
+    changingDensity.splice(0, mixed.size(), quiet + QStringLiteral("\n"));
+    checkInvariants(changingDensity, quiet + QStringLiteral("\n"), "dense-to-sparse index edit");
+    changingDensity.splice(0, changingDensity.length(), mixed);
+    checkInvariants(changingDensity, mixed, "sparse-to-dense index edit");
+
+    Document joined;
+    joined.appendChunk(QString(1, QChar(0xd83d)));
+    joined.appendChunk(QStringLiteral("remove\n"));
+    joined.appendChunk(QString(1, QChar(0xde42)));
+    joined.splice(1, 8, QString());
+    checkInvariants(joined, QStringLiteral("🙂"), "deletion joins surrogate halves across blocks");
 }
 
 static void testHistory()

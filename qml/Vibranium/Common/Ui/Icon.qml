@@ -14,17 +14,10 @@ import Vibranium.Common.Context 1.0
 // comes from the bar tokens (Ui.barIconSlot / Ui.barIconCanvas), so there
 // is one place to resize the whole bar.
 //
-// Device-pixel-ratio rasterization: the served SVG carries a large
-// width/height stamp (Icons.rasterSide), so the data: URL itself decodes
-// full-size and every display size only ever downscales from it - Qt
-// ignores Image.sourceSize for data: URL loads on this build (measured,
-// see Icons._rasterSize), so sourceSize cannot steer the decode here.
-// sourceSize is still set to canvas * devicePixelRatio: it is the
-// documented raster contract the suite pins (canvas times DPR, exactly),
-// and it steers the decode on any source or build where the stamp does
-// not. The ratio is read from the item's OWN window (bar windows can move
-// screens), so a DPR change re-evaluates the binding instead of relying
-// on a primary screen.
+// The native icon catalog stamps SVGs for the canvas's physical size.
+// Qt can decode data URLs at their intrinsic dimensions, so sizing the
+// SVG also bounds the raster on that path. The containing window supplies
+// the DPR so moving the icon between displays updates the raster.
 Item {
   id: root
 
@@ -183,12 +176,8 @@ Item {
     // A names chain bypasses the recolor pipeline (platform glyphs paint
     // as shipped) and takes the resolved URL.
     source: root._useNames ? root.namesResolved
-      : root._layered
-      ? VbContext.icons.url(root.name, root.colorKey, root.accentKey, "base", root.dimTiers)
-      : VbContext.icons.url(root.name, root.colorKey, root.accentKey, "", root.dimTiers)
-    // Target raster size (canvas logical * DPR). For the stamped data:
-    // URLs this documents the contract rather than steering the decode
-    // (see the header note); the item still paints at canvas logical px.
+      : VbContext.iconUrl(root.name, root.colorKey, root.accentKey,
+        root._layered ? "base" : "", root.dimTiers, root._canvas * root._dpr)
     sourceSize: Qt.size(root._canvas * root._dpr, root._canvas * root._dpr)
     width: root._canvas
     height: root._canvas

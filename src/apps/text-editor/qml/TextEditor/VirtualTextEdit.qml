@@ -52,6 +52,10 @@ FocusScope {
     font: root.font
   }
 
+  function buildLineIndex(parts, total) {
+    return Buffer.LineIndex.fromParts(parts, total)
+  }
+
   function loadDocument(value, starts, bytes, widthEstimate) {
     root._installBuffer(new Buffer.TextBuffer(value), String(value ?? "").length,
       starts, bytes, widthEstimate)
@@ -66,11 +70,13 @@ FocusScope {
     root._updating = true
     root._anchor = 0
     root.cursorPosition = 0
+    const lineStarts = starts instanceof Buffer.LineIndex
+      ? starts : new Buffer.LineIndex(starts)
     // Wide documents have fewer paragraphs per page, keeping the visible
     // window of text affordable to shape.
-    const average = Math.max(1, total / starts.length)
+    const average = Math.max(1, total / lineStarts.length)
     root._linesPerPage = Math.max(1, Math.min(96, Math.floor(16384 / average)))
-    root.lineStarts = new Buffer.LineIndex(starts)
+    root.lineStarts = lineStarts
     root.byteCount = bytes
     root._widest = widthEstimate
     root._measured = []

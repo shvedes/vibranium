@@ -12,6 +12,16 @@ const move = (index, to) => ({ kind: 'move', index, to })
 
 suite('file-manager-listing', 'File Manager listing identities and projection helpers')
 
+section('tab listing budget')
+const oldTab = { id: 'old', selectedKeys: ['key'], listingUse: 1, listing: { entries: [1, 2] } }
+const newTab = { id: 'new', listingUse: 2, listing: { entries: [1, 2] } }
+const largeTab = { id: 'large', listingUse: 3, listing: { entries: [1, 2, 3, 4] } }
+const limited = Listing.trimTabListings([oldTab, newTab, largeTab], 3)
+eq('oversized listings and oldest snapshots drop first', limited.map(tab => tab.listing),
+  [null, newTab.listing, null])
+eq('eviction keeps selection state and leaves the prior snapshot intact',
+  [limited[0].selectedKeys, oldTab.listing.entries], [['key'], [1, 2]])
+
 section('structural ListModel edits')
 eq('unchanged row identities need no edits',
   Listing.pathModelEdits(rows('a', 'b'), rows('a', 'b')), [])

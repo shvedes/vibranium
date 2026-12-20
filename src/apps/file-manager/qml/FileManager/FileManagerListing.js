@@ -2,6 +2,34 @@
 
 .import Vibranium.Common.Io as Io
 
+// The caller owns the tab array, but individual tabs may be shared with a
+// view or an in-progress switch. Replace only the objects we evict.
+function trimTabListings(tabs, budget) {
+  const cached = []
+  let total = 0
+  for (let i = 0; i < tabs.length; i++) {
+    const tab = tabs[i]
+    if (!tab.listing) continue
+    const count = tab.listing.entries.length
+    if (count > budget) {
+      tabs[i] = Object.assign({}, tab, { listing: null })
+      continue
+    }
+    cached.push(i)
+    total += count
+  }
+  if (total <= budget) return tabs
+
+  cached.sort((a, b) => (tabs[a].listingUse ?? 0) - (tabs[b].listingUse ?? 0))
+  for (const i of cached) {
+    const tab = tabs[i]
+    total -= tab.listing.entries.length
+    tabs[i] = Object.assign({}, tab, { listing: null })
+    if (total <= budget) break
+  }
+  return tabs
+}
+
 function isRemoteUri(value) {
   const text = String(value ?? "").trim()
   if (!/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(text)) return false

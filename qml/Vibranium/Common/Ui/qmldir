@@ -58,6 +58,7 @@ LyricsEdgeEffect 1.0 LyricsEdgeEffect.qml
 LyricsPane 1.0 LyricsPane.qml
 Marquee 1.0 Marquee.js
 MenuOverlayShadow 1.0 MenuOverlayShadow.qml
+NativeIconCatalog 1.0 NativeIconCatalog.qml
 NavKeys 1.0 NavKeys.js
 NetworkDrives 1.0 NetworkDrives.js
 Notice 1.0 Notice.qml

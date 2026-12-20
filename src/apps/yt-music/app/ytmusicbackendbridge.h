@@ -30,6 +30,7 @@ public:
 
     Q_INVOKABLE bool start();
     Q_INVOKABLE void request(const QVariantMap &request);
+    Q_INVOKABLE void reclaimMemory();
     bool ready() const { return _ready; }
     bool connected() const;
 

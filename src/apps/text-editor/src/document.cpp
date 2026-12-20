@@ -4,9 +4,15 @@
 #include <QStringView>
 
 #include <algorithm>
+#include <bit>
 #include <utility>
 
 namespace {
+
+constexpr int NewlineWordBits = 16;
+constexpr int NewlineWordsPerGroup = 16;
+constexpr int NewlineGroupUnits = NewlineWordBits * NewlineWordsPerGroup;
+constexpr int NewlineGroupSlots = 1 + NewlineWordsPerGroup;
 
 qint64 utf8Length(QStringView text)
 {
@@ -29,6 +35,17 @@ qint64 utf8Length(QStringView text)
     return bytes;
 }
 
+qint64 utf8SpanLength(QStringView span, QChar &previous)
+{
+    if (span.isEmpty())
+        return 0;
+    // Two separately counted surrogate halves cost three bytes each.
+    // Across a span boundary their joined code point costs four.
+    const int joined = previous.isHighSurrogate() && span.front().isLowSurrogate() ? 2 : 0;
+    previous = span.back();
+    return utf8Length(span) - joined;
+}
+
 // The whitespace set the status bar counts words with: ASCII space, tab
 // through carriage return, and the Unicode separators JavaScript treats as
 // \s. Deliberately not QChar::isSpace, which would change the counts the
@@ -47,24 +64,104 @@ bool isSpace(ushort code)
 
 int Document::countNewlines(const QString &text)
 {
-    int count = 0;
-    for (const QChar ch : text) {
-        if (ch == QLatin1Char('\n'))
-            ++count;
-    }
-    return count;
+    return int(text.count(QLatin1Char('\n')));
 }
 
 void Document::buildNewlineIndex(Block &block)
 {
     Q_ASSERT(block.text.size() <= MaxBlockUnits);
-    block.newlineAt.clear();
-    block.newlineAt.reserve(size_t(block.newlines));
-    for (int i = 0; i < block.text.size(); ++i) {
-        if (block.text.at(i) == QLatin1Char('\n'))
-            block.newlineAt.append(quint16(i));
+    const int size = int(block.text.size());
+    block.newlines = countNewlines(block.text);
+    const int groups = (size + NewlineGroupUnits - 1) / NewlineGroupUnits;
+    const int bitmapSlots = groups * NewlineGroupSlots;
+    const bool bitmap = bitmapSlots + NewlineWordBits <= block.newlines;
+    const int indexSize = bitmap ? bitmapSlots : block.newlines;
+    if (block.newlineIndex.capacity() > 2 * indexSize)
+        block.newlineIndex = {};
+    block.newlineIndex.resize(indexSize);
+    block.newlineBitmap = bitmap;
+
+    if (!bitmap) {
+        int index = 0;
+        for (qsizetype offset = block.text.indexOf(QLatin1Char('\n')); offset >= 0;
+             offset = block.text.indexOf(QLatin1Char('\n'), offset + 1)) {
+            block.newlineIndex[index++] = quint16(offset);
+        }
+        return;
     }
-    block.newlines = int(block.newlineAt.size());
+
+    const QChar *text = block.text.constData();
+    int count = 0;
+    for (int group = 0; group < groups; ++group) {
+        quint16 *bits = block.newlineIndex.data() + group * NewlineGroupSlots;
+        *bits++ = quint16(count);
+        const int groupStart = group * NewlineGroupUnits;
+        for (int word = 0; word < NewlineWordsPerGroup; ++word) {
+            const int start = groupStart + word * NewlineWordBits;
+            const int end = std::min(start + NewlineWordBits, size);
+            unsigned mask = 0;
+            for (int offset = start; offset < end; ++offset)
+                mask |= unsigned(text[offset] == QLatin1Char('\n')) << (offset - start);
+            bits[word] = quint16(mask);
+            count += std::popcount(mask);
+        }
+    }
+}
+
+int Document::Block::newlinesBefore(int offset) const
+{
+    if (!newlines || offset == 0)
+        return 0;
+    if (offset >= text.size())
+        return newlines;
+    if (!newlineBitmap) {
+        const auto first = newlineIndex.cbegin();
+        return int(std::lower_bound(first, newlineIndex.cend(), offset) - first);
+    }
+    const int group = offset / NewlineGroupUnits;
+    const int withinGroup = offset % NewlineGroupUnits;
+    const int word = withinGroup / NewlineWordBits;
+    const quint16 *bits = newlineIndex.constData() + group * NewlineGroupSlots;
+    int count = *bits++;
+    for (int i = 0; i < word; ++i)
+        count += std::popcount(bits[i]);
+    const unsigned mask = (1u << (withinGroup % NewlineWordBits)) - 1;
+    return count + std::popcount(bits[word] & mask);
+}
+
+int Document::Block::offsetOfNewline(int ordinal) const
+{
+    if (ordinal <= 0 || ordinal > newlines)
+        return -1;
+    if (!newlineBitmap)
+        return newlineIndex.at(ordinal - 1);
+
+    // Find the last group whose prefix is strictly below this 1-based
+    // ordinal. Empty groups can carry identical prefix counts.
+    const quint16 *index = newlineIndex.constData();
+    int first = 0;
+    int last = int(newlineIndex.size()) / NewlineGroupSlots;
+    while (last - first > 1) {
+        const int middle = first + (last - first) / 2;
+        if (index[middle * NewlineGroupSlots] < ordinal)
+            first = middle;
+        else
+            last = middle;
+    }
+    const quint16 *bits = index + first * NewlineGroupSlots;
+    ordinal -= *bits++;
+    for (int word = 0; word < NewlineWordsPerGroup; ++word) {
+        unsigned mask = bits[word];
+        const int count = std::popcount(mask);
+        if (ordinal > count) {
+            ordinal -= count;
+            continue;
+        }
+        for (int i = 1; i < ordinal; ++i)
+            mask &= mask - 1;
+        return first * NewlineGroupUnits + word * NewlineWordBits + std::countr_zero(mask);
+    }
+    return -1;
 }
 
 QVector<Document::Block> Document::chunkBlocks(const QString &text)
@@ -105,9 +202,8 @@ void Document::appendChunk(const QString &chunk)
 {
     if (chunk.isEmpty())
         return;
-    const QString context = _length > 0 && !_blocks.isEmpty() && !_blocks.last().text.isEmpty()
-        ? QString(1, _blocks.last().text.back()) : QString();
-    _bytes += utf8Length(QStringView(context + chunk)) - utf8Length(QStringView(context));
+    QChar previous = _length > 0 ? _blocks.constLast().text.back() : QChar();
+    _bytes += utf8SpanLength(chunk, previous);
     QVector<Block> blocks = chunkBlocks(chunk);
     _length += chunk.size();
     const int appendAt = (_blocks.size() == 1 && _blocks.first().text.isEmpty())
@@ -318,17 +414,30 @@ void Document::splice(int start, int end, const QString &inserted)
     if (start == end && inserted.isEmpty())
         return;
 
-    const QString removed = slice(start, end);
-    const QString leftUnit = start > 0 ? QString(1, unitAt(start - 1)) : QString();
-    const QString rightUnit = end < oldLength ? QString(1, unitAt(end)) : QString();
-    const qint64 byteDelta = utf8Length(QStringView(leftUnit + inserted + rightUnit))
-        - utf8Length(QStringView(leftUnit + removed + rightUnit));
-    const int insertedNewlines = countNewlines(inserted);
-    const int removedNewlines = countNewlines(removed);
-    const qint64 lenDelta = qint64(inserted.size()) - (end - start);
-
     const Located first = locate(start);
     const Located last = locate(end);
+    const QChar left = first.inner > 0 ? _blocks.at(first.block).text.at(first.inner - 1)
+        : first.block > 0 ? _blocks.at(first.block - 1).text.back() : QChar();
+    const QChar right = end < oldLength ? _blocks.at(last.block).text.at(last.inner) : QChar();
+    QChar addedTail = left;
+    QChar removedTail = left;
+    qint64 byteDelta = utf8SpanLength(inserted, addedTail);
+    int removedNewlines = 0;
+    if (start < end) {
+        for (int i = first.block; i <= last.block; ++i) {
+            const Block &block = _blocks.at(i);
+            const int from = i == first.block ? first.inner : 0;
+            const int to = i == last.block ? last.inner : int(block.text.size());
+            byteDelta -= utf8SpanLength(QStringView(block.text).sliced(from, to - from), removedTail);
+            removedNewlines += block.newlinesBefore(to) - block.newlinesBefore(from);
+        }
+    }
+    if (right.isLowSurrogate()) {
+        byteDelta += 2 * int(removedTail.isHighSurrogate());
+        byteDelta -= 2 * int(addedTail.isHighSurrogate());
+    }
+    const int insertedNewlines = countNewlines(inserted);
+    const qint64 lenDelta = qint64(inserted.size()) - (end - start);
 
     if (first.block == last.block && !_bulk
         && _blocks.at(first.block).text.size() + lenDelta <= 2 * MaxBlockUnits) {
@@ -424,8 +533,7 @@ int Document::newlinesBefore(int offset) const
     ensureFenwick();
     const Located at = locate(clamped);
     qint64 count = fenwickPrefix(_bitLines, at.block);
-    const auto &index = _blocks.at(at.block).newlineAt;
-    count += std::lower_bound(index.begin(), index.end(), at.inner) - index.begin();
+    count += _blocks.at(at.block).newlinesBefore(at.inner);
     return int(count);
 }
 
@@ -437,11 +545,8 @@ int Document::offsetOfNewline(int ordinal) const
     const int block = fenwickFindNewlines(ordinal);
     const qint64 before = fenwickPrefix(_bitLines, block);
     const qint64 position = fenwickPrefix(_bitLen, block);
-    const auto &index = _blocks.at(block).newlineAt;
-    const int within = int(ordinal - before - 1);
-    if (within < 0 || within >= index.size())
-        return -1;
-    return int(position + index.at(within));
+    const int within = _blocks.at(block).offsetOfNewline(int(ordinal - before));
+    return within < 0 ? -1 : int(position + within);
 }
 
 int Document::offsetForLine(int line) const

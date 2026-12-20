@@ -1,4 +1,5 @@
 #include "mediaplayerbridge.h"
+#include "vb/host/allocator.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -339,6 +340,13 @@ void MediaPlayerBridge::noteSessionDirty()
 {
     if (_sessionTimer != nullptr)
         _sessionTimer->start();
+}
+
+void MediaPlayerBridge::reclaimMemory()
+{
+    // The Qt Multimedia decoder and scene-graph textures free large arenas
+    // when VideoPlayback unloads; return those pages after teardown settles.
+    vb::host::trimAllocator();
 }
 
 void MediaPlayerBridge::writeSessionDocument(const QVariantMap &doc) const

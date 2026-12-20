@@ -56,7 +56,8 @@ Item {
     retainWhileLoading: true
     asynchronous: true
     source: root.iconLayered
-      ? VbContext.icons.url(root.iconName, root.iconColorKey, root.iconAccentKey, "indicator", root.iconDimTiers)
+      ? VbContext.iconUrl(root.iconName, root.iconColorKey, root.iconAccentKey,
+        "indicator", root.iconDimTiers, root.width * root._dpr)
       : ""
     sourceSize: Qt.size(root.width * root._dpr, root.height * root._dpr)
     onVisibleChanged: if (visible) opacity = 1

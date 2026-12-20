@@ -4352,6 +4352,14 @@ QtObject {
           asynchronous: true
           source: Qt.resolvedUrl("VideoPlayback.qml")
 
+          onActiveChanged: {
+            if (!active) {
+              Qt.callLater(function() {
+                if (!videoPlayback.active) vbMediaPlayer?.reclaimMemory()
+              })
+            }
+          }
+
           onLoaded: {
             item.source = Qt.binding(() => root.currentFile)
             item.previewPath = Qt.binding(() => root.currentPath)

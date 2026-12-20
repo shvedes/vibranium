@@ -70,6 +70,10 @@ QtObject {
     return root._request(command, args, onOk, onFail, undefined)
   }
 
+  function reclaimMemory() {
+    root._backendBridge?.reclaimMemory()
+  }
+
   function requestOwned(command, args, onOk, onFail, owner) {
     return root._request(command, args, onOk, onFail, owner)
   }

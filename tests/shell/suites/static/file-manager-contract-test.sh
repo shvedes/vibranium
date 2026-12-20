@@ -501,7 +501,8 @@ t_contains "MediaInfo never opens non-regular files" "QFileInfo(path).isFile()" 
 t_file_contains "the preview asks the backend for media facts" 'root._request("mediaInfo"' "$WINDOW"
 t_file_contains "preview audio is always muted" "muted: true" "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/FilePreviewVideo.qml"
 t_file_contains "preview audio is held at zero volume" "volume: 0" "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/FilePreviewVideo.qml"
-t_file_not_contains "the preview has no text-file loader" "FileView" "$WINDOW"
+t_not_match "the preview has no text-file loader" \
+  '(^|[^[:alnum:]_])(Vb)?FileView[[:space:]]*\{' "$(<"$WINDOW")"
 
 t_section "printing stays optional and outside the UI"
 t_file_contains "QtDBus, GIO and libvips are required build dependencies" \

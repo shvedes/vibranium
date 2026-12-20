@@ -49,7 +49,8 @@ Item {
   }
 
   function _url(req) {
-    return VbContext.icons.url(String(req.name), String(req.colorKey), String(req.accentKey), "", 0)
+    return VbContext.iconUrl(String(req.name), String(req.colorKey), String(req.accentKey),
+      "", 0, root.side * root._dpr)
   }
 
   // Add requests to the warm set without dropping earlier ones: Menu warms

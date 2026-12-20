@@ -18,16 +18,15 @@ Column {
   property bool sortDescending: false
   property int selectedIndex: -1
 
-  // Repeater can copy model objects. Carry the loaded index through sorting
-  // so selection and numbering identify one row even with duplicate tracks.
+  // Keep the loaded index through sorting so duplicate tracks retain
+  // individual row identity without making a second copy of every track.
   readonly property var displayTracks: root.metadata === null ? root.tracks
     : root.tracks.map(track => root.withMetadata(track))
-  readonly property var indexedTracks: root.displayTracks.map((track, index) =>
-    Object.assign({}, track, { loadedIndex: index }))
-  readonly property var sortedRows: root.controller !== null
-    ? root.controller.sortTrackItems(root.indexedTracks, root.sortColumn, root.sortDescending)
-    : root.indexedTracks
-  readonly property var sortedTracks: root.sortedRows.map(row => root.displayTracks[row.loadedIndex])
+  readonly property var sortedOrder: root.controller !== null
+    ? root.controller.trackOrder(root.displayTracks, root.sortColumn, root.sortDescending)
+    : Array.from({ length: root.displayTracks.length }, (_, index) => index)
+  readonly property var sortedTracks: root.sortColumn === "" ? root.displayTracks
+    : root.sortedOrder.map(index => root.displayTracks[index])
   // Playback siblings exclude in-place hidden rows; the delegate
   // model itself is untouched (hidden rows collapse in their slot).
   readonly property var visibleSortedTracks: root.controller !== null
@@ -101,23 +100,24 @@ Column {
     onPositioningComplete: positioned = true
 
     Repeater {
-      model: root.sortedRows
+      model: root.sortedOrder
       onModelChanged: rows.positioned = false
 
       delegate: Item {
         id: slot
 
-        required property var modelData
+        required property int modelData
         required property int index
 
-        readonly property int loadedIndex: slot.modelData.loadedIndex
+        readonly property int loadedIndex: slot.modelData
+        readonly property var track: root.displayTracks[slot.loadedIndex]
         readonly property bool hiddenItem: root.controller !== null
-          && root.controller.isItemHidden(root.displayTracks[slot.loadedIndex])
+          && root.controller.isItemHidden(slot.track)
 
         width: root.width
         height: slot.hiddenItem ? 0
-          : (String(slot.modelData.itemType ?? "") === "episode"
-              || String(slot.modelData.videoType ?? "") === "episode"
+          : (String(slot.track?.itemType ?? "") === "episode"
+              || String(slot.track?.videoType ?? "") === "episode"
               ? 84 : 52)
         visible: !slot.hiddenItem
         clip: true
@@ -132,7 +132,7 @@ Column {
           sourceComponent: TrackRow {
             controller: root.controller
             siblings: root.visibleSortedTracks
-            modelData: root.displayTracks[slot.loadedIndex]
+            modelData: slot.track
             index: slot.index
             detailsMode: true
             columns: root.listColumns
