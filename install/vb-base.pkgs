@@ -78,6 +78,8 @@ gvfs-dnssd
 qt5ct
 qt6ct
 mpv
+# nvim -> MarkdownPreview plugin
+npm
 
 ##### Native components
 # Compiler (clang; its gcc dependency provides the libstdc++ headers)
