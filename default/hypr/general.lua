@@ -54,3 +54,14 @@ hl.config({
     zoom_detached_camera = false,
   },
 })
+
+-- Virtual GPUs (vmwgfx, virtio-gpu, QXL) have no hardware cursor plane, so the
+-- cursor is invisible or frozen unless Hyprland draws it in software.
+-- CHASSIS_TYPE comes from hostnamectl via the session environment.
+if os.getenv("CHASSIS_TYPE") == "vm" then
+  hl.config({
+    cursor = {
+      no_hardware_cursors = true,
+    },
+  })
+end
