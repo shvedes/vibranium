@@ -1,7 +1,7 @@
 #!/bin/bash
 # Reproducible frontend benchmark for streamed listing adoption.
 #
-#   tests/benchmarks/file-manager-listing-model.sh
+# tests/benchmarks/file-manager-listing-model.sh
 #
 # Feeds 10 000 synthetic entries through the File Manager window's real merge,
 # sort, filter, identity-index and ListModel-diff path in backend-sized
@@ -19,7 +19,7 @@ if ! command -v qs > /dev/null; then
   exit 2
 fi
 
-export VIBRANIUM_FILE_MANAGER_BACKEND="${VIBRANIUM_FILE_MANAGER_BACKEND:-$VIBRANIUM_DIR/native/apps/file-manager/build/bin/vb-file-manager}"
+export VIBRANIUM_FILE_MANAGER_BACKEND="${VIBRANIUM_FILE_MANAGER_BACKEND:-$VIBRANIUM_DIR/src/apps/file-manager/build/bin/vb-app-file-manager}"
 BENCH_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vb-fm-listing-model.XXXXXX")"
 trap 'rm -rf "$BENCH_DIR"' EXIT
 export VIBRANIUM_STATE="$BENCH_DIR/state"

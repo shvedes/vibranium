@@ -213,7 +213,7 @@ Item {
   // Reassigning the same URL is a no-op, so the folder is blanked first on a
   // later turn. `_listed` drops while the re-aim is in flight, so the
   // transient listing the blank folder resolves to is never scanned. Only
-  // ever called from a page's open() and the dir-watcher handler, never from
+  // ever called from a page's open and the dir-watcher handler, never from
   // the listing-ready handler and never from a count event, so a flash can
   // never retrigger its own re-aim in a loop.
   function rearmUnready() {

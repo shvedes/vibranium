@@ -2,9 +2,9 @@
 // Suite: the color-pick keybind works without its statusbar module
 // (gateway fallback owner).
 //
-//   shell/features/bar/BarRuntime.qml          the gateway verbs and the fallback slot
-//   shell/features/bar/BarView.qml      the headless engine's real window
-//   shell/features/bar/modules/ColorPicker/ColorPicker.qml
+// shell/features/bar/BarRuntime.qml the gateway verbs and the fallback slot
+// shell/features/bar/BarView.qml the headless engine's real window
+// shell/features/bar/modules/ColorPicker/ColorPicker.qml
 //
 // A live IpcHandler needs a running shell, so this suite lifts the owner
 // methods from the shipped QML by brace matching and drives them with a stub

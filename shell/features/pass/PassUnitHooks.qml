@@ -4,7 +4,7 @@ import qs.features.pass
 // Authored hooks for the "pass" unit. Inert at construction: the Connections
 // target starts null so Pass is not instantiated before its turn. The lazy
 // observation is attached once, on first resolve, and carries only later
-// readiness transitions (boot refreshes the unit right after resolve()).
+// readiness transitions (boot refreshes the unit right after resolve).
 // Source: shell/boot/BootLate.qml:124-131 and 190-200.
 QtObject {
   id: root

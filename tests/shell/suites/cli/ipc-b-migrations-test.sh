@@ -12,16 +12,17 @@ t_init "ipc-b-migrations" "callers and defaults follow the new app and audio ver
 t_section "the media player desktop entry"
 
 OLD_WRAPPER="$VIBRANIUM_DIR/bin/vb-app-imageviewer"
-DESKTOP="$VIBRANIUM_DIR/applications/media-player.desktop"
+DESKTOP="$VIBRANIUM_DIR/src/apps/media-player/share/org.vibranium.MediaPlayer.desktop"
 t_eq "the old zenity wrapper is gone" "false" \
   "$([ -e "$OLD_WRAPPER" ] && echo true || echo false)"
 t_file "the desktop entry is present" "$DESKTOP"
-t_file "the desktop rename migration is installed" \
-  "$VIBRANIUM_DIR/migrations/1796306000.sh"
+t_file "the consolidated app migration is installed" \
+  "$VIBRANIUM_DIR/migrations/1798900000.sh"
 t_contains "the entry is named Media Player" 'Name=Media Player' "$(cat "$DESKTOP")"
-t_contains "the entry launches the public IPC verb" \
-  'Exec=vb-shell app call mediaPlayer openPath %f' "$(cat "$DESKTOP")"
-t_contains "TryExec resolves to the CLI" 'TryExec=vb-shell' "$(cat "$DESKTOP")"
+t_contains "the entry activates the standalone app" \
+  'DBusActivatable=true' "$(cat "$DESKTOP")"
+t_contains "the entry execs the app binary" \
+  'Exec=@EXECUTABLE@ %F' "$(cat "$DESKTOP")"
 t_contains "the entry is a media player, not a photo viewer" 'Categories=AudioVideo;Player;Viewer;' "$(cat "$DESKTOP")"
 t_contains "the entry advertises images" 'image/png' "$(cat "$DESKTOP")"
 t_contains "the entry advertises video" 'video/mp4' "$(cat "$DESKTOP")"
@@ -68,11 +69,7 @@ const fs = require('fs')
 // router even when the owner has registered its closure.
 const dir = process.argv[2]
 const src = fs.readFileSync(path.join(dir, 'common/text/IpcCatalog.js'), 'utf8')
-const ids = ['app.list', 'app.open', 'app.close', 'app.kill', 'app.toggle', 'app.call.list',
-  'app.call.mediaPlayer.openPath', 'app.call.audioSettings.openTab',
-  'app.call.canvas.openPath', 'app.call.canvas.new', 'app.call.canvas.status',
-  'app.call.paint.new', 'app.call.paint.status',
-  'audio.volume.up', 'audio.volume.down', 'audio.volume.set', 'audio.sink.list',
+const ids = ['audio.volume.up', 'audio.volume.down', 'audio.volume.set', 'audio.sink.list',
   'audio.stream.route', 'audio.stream.route-status', 'appLauncher.plugin.list', 'appLauncher.history.show',
   'appLauncher.plugin.command.calc.eval',
   'appLauncher.plugin.command.websearch.url']
@@ -82,5 +79,14 @@ process.exit(missing.length === 0 ? 0 : 1)
 NODE
 }
 t_status "the B rows exist in the catalog" 0 catalog_rows
+
+# The app verbs left the QS catalog with the AppHost retirement: the
+# vb-shell D-Bus client owns their fixed tables now, and the toggle
+# spelling the volume clicks use above routes through it.
+VB_SHELL="$VIBRANIUM_DIR/bin/vb-shell"
+t_contains "the client knows the mediaPlayer verbs" '"openPath": {' "$(sed -n '/_APP_CALL_SPEC = {/,/^}/p' "$VB_SHELL" | sed -n '/    "mediaPlayer": {/,/    "canvas": {/p')"
+t_contains "the client knows the canvas verbs" '"openPath": {' "$(sed -n '/_APP_CALL_SPEC = {/,/^}/p' "$VB_SHELL" | sed -n '/    "canvas": {/,/    "paint": {/p')"
+t_contains "the client knows the audioSettings tabs" '"openTab": {' "$(sed -n '/_APP_CALL_SPEC = {/,/^}/p' "$VB_SHELL" | sed -n '/    "audioSettings": {/,/    "mediaPlayer": {/p')"
+t_contains "the client holds the toggle route" '"toggle"' "$(<"$VB_SHELL")"
 
 t_summary

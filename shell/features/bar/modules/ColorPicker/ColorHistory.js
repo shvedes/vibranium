@@ -1,12 +1,11 @@
 .pragma library
 
-.import "../../../../common/math/Color.js" as Color
-.import "../../../../common/collections/StoreGuards.js" as StoreGuards
+.import Vibranium.Common.Core 1.0 as Core
 
 // The picker's stored-history shapes: the dedupe key a record is matched by,
 // the formats map the store accepts, and the parser that turns the persisted
 // document back into records. The color channel layer itself lives in
-// common/math/Color.js; this file only owns what is specific to history rows,
+// common/math/Core.Color.js; this file only owns what is specific to history rows,
 // so the module that renders them imports the canonical color table directly.
 
 // The identity two records share when they name the same color, alpha and
@@ -15,7 +14,7 @@
 function recordKey(rec) {
   const f = rec && typeof rec.fmt === "string" ? rec.fmt : "hex"
   return String(rec && rec.color || "")
-    + "|" + Color.clampAlpha(rec && rec.alpha).toFixed(3) + "|" + f
+    + "|" + Core.Color.clampAlpha(rec && rec.alpha).toFixed(3) + "|" + f
 }
 
 // The format map a record may carry: only known format names with a
@@ -23,9 +22,9 @@ function recordKey(rec) {
 function sanitizeFormats(raw) {
   const out = {}
   if (!raw || typeof raw !== "object") return out
-  for (let k = 0; k < Color.FORMATS.length; k++) {
-    const v = raw[Color.FORMATS[k]]
-    if (typeof v === "string" && v !== "") out[Color.FORMATS[k]] = v
+  for (let k = 0; k < Core.Color.FORMATS.length; k++) {
+    const v = raw[Core.Color.FORMATS[k]]
+    if (typeof v === "string" && v !== "") out[Core.Color.FORMATS[k]] = v
   }
   return out
 }
@@ -44,21 +43,21 @@ function parseHistory(text) {
   }
   function _recordFrom(o) {
     if (o === null || typeof o !== "object") return null
-    const c = Color.parse(o.color)
+    const c = Core.Color.parse(o.color)
     if (c === null) return null
-    const a = typeof o.alpha === "number" ? Color.clampAlpha(o.alpha) : 1
+    const a = typeof o.alpha === "number" ? Core.Color.clampAlpha(o.alpha) : 1
     const t = typeof o.timestamp === "number" && isFinite(o.timestamp) ? o.timestamp : 0
-    const rec = { color: Color.hex6(c), alpha: a, timestamp: t }
+    const rec = { color: Core.Color.hex6(c), alpha: a, timestamp: t }
     if (o.formats && typeof o.formats === "object") {
       const fmts = {}
-      const names = Color.FORMATS
+      const names = Core.Color.FORMATS
       for (let k = 0; k < names.length; k++) {
         const v = o.formats[names[k]]
         if (typeof v === "string" && v !== "") fmts[names[k]] = v
       }
       rec.formats = fmts
     }
-    if (typeof o.fmt === "string" && Color.FORMATS.indexOf(o.fmt) >= 0) rec.fmt = o.fmt
+    if (typeof o.fmt === "string" && Core.Color.FORMATS.indexOf(o.fmt) >= 0) rec.fmt = o.fmt
     return rec
   }
   const s = String(text === undefined || text === null ? "" : text).trim()
@@ -66,10 +65,10 @@ function parseHistory(text) {
   if (s.charAt(0) === "{") {
     let wrap = null
     try { wrap = JSON.parse(s) } catch (e) { wrap = null }
-    if (StoreGuards.isPlainObject(wrap) && wrap.data !== undefined) {
+    if (Core.StoreGuards.isPlainObject(wrap) && wrap.data !== undefined) {
       const inner = wrap.data
       if (Array.isArray(inner)) return _recordsFromArray(inner)
-      if (StoreGuards.isPlainObject(inner) && Array.isArray(inner.records)) return _recordsFromArray(inner.records)
+      if (Core.StoreGuards.isPlainObject(inner) && Array.isArray(inner.records)) return _recordsFromArray(inner.records)
       return []
     }
   }
@@ -90,9 +89,9 @@ function parseHistory(text) {
       const rec = _recordFrom(o)
       if (rec !== null) out.push(rec)
     } else {
-      const c = Color.parse(line)
+      const c = Core.Color.parse(line)
       if (c === null) continue
-      out.push({ color: Color.hex6(c), alpha: c.a, timestamp: 0 })
+      out.push({ color: Core.Color.hex6(c), alpha: c.a, timestamp: 0 })
     }
   }
   return out

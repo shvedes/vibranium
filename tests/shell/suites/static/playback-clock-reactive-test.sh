@@ -2,10 +2,10 @@
 # Suite: playback-clock-reactive - position is derived, never copied.
 #
 # The reactive-design invariants this pins:
-#   one writer per value  - no surface writes its shown position; the player
-#                           owns that value and the preview owns only itself.
-#   derive, do not copy   - every surface reads a binding on the live player.
-#   one clock at source   - one refcounted driver, no per-surface timer.
+# one writer per value - no surface writes its shown position; the player
+# owns that value and the preview owns only itself.
+# derive, do not copy - every surface reads a binding on the live player.
+# one clock at source - one refcounted driver, no per-surface timer.
 #
 # The driver is a Timer because an interpolated DBus value must advance while
 # no window is rendering; a FrameAnimation stalled at the opening frame. No
@@ -24,7 +24,7 @@ t_init "playback-clock-reactive" "one live position, derived by every surface"
 CLOCK="$SHELL_DIR/common/state/PlaybackClock.qml"
 OVERLAY="$SHELL_DIR/features/bar/modules/NowPlaying/LyricsFullscreenOverlay.qml"
 ISLAND="$SHELL_DIR/features/bar/modules/NowPlaying/NowPlayingIsland.qml"
-LOCK="$SHELL_DIR/features/lock/NowPlaying.qml"
+LOCK="$SHELL_DIR/features/lock/LockNowPlaying.qml"
 t_file "the shared clock source exists" "$CLOCK"
 t_file "the player view source exists" "$OVERLAY"
 t_file "the bar island source exists" "$ISLAND"
@@ -58,7 +58,7 @@ for pair in "player view:$OV_SRC" "bar island:$IS_SRC"; do
     "function onTrackChanged() { if (root.player) root.player.positionChanged() }" "$src"
   t_contains "$label re-reads on a state edge" "function onPlaybackStateChanged()" "$src"
 done
-PANE_SRC="$(<"$SHELL_DIR/common/LyricsPane.qml")"
+PANE_SRC="$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/LyricsPane.qml")"
 t_contains "a backward jump retires the reader pin" \
   "root.position + 0.5 < root._lastPosition" "$PANE_SRC"
 
@@ -69,7 +69,7 @@ for pair in "player view:$OV_SRC" "bar island:$IS_SRC" "lock pill:$LK_SRC"; do
   t_contains "$label declares a readonly shown position" \
     "readonly property real shownPosition:" "$src"
   t_contains "$label reads the live player through the shared accessor" \
-    "NP.reanchorPosition(root.player, root.lengthSec)" "$src"
+    "NowPlaying.reanchorPosition(root.player, root.lengthSec)" "$src"
   t_not_match "$label never writes the shown position" 'shownPosition =' "$src"
   t_not_match "$label keeps no reanchor copy" 'function reanchor\(' "$src"
 done
@@ -80,9 +80,9 @@ t_contains "the player view declares one preview" \
 t_contains "the bar island declares one preview" \
   "property real previewPosition: 0" "$IS_SRC"
 t_contains "the player view gates the lane on the drag" \
-  "readonly property real shownPosition: root._seeking ? root.previewPosition : NP.reanchorPosition(root.player, root.lengthSec)" "$OV_SRC"
+  "readonly property real shownPosition: root._seeking ? root.previewPosition : NowPlaying.reanchorPosition(root.player, root.lengthSec)" "$OV_SRC"
 t_contains "the bar island gates the lane on the drag" \
-  "readonly property real shownPosition: root._seeking ? root.previewPosition : NP.reanchorPosition(root.player, root.lengthSec)" "$IS_SRC"
+  "readonly property real shownPosition: root._seeking ? root.previewPosition : NowPlaying.reanchorPosition(root.player, root.lengthSec)" "$IS_SRC"
 t_eq "only the two seeking surfaces write a preview" "2" \
   "$(grep -l 'previewPosition =' "$OVERLAY" "$ISLAND" "$LOCK" | wc -l)"
 t_not_match "the lock pill has no preview to write" 'previewPosition' "$LK_SRC"

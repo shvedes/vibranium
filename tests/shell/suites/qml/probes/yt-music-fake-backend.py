@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fake protocol-1 vb-yt-music socket backend for the residency probe.
+"""Fake protocol-1 vb-app-yt-music socket backend for the residency probe.
 
 Binds the unix socket path given as argv[1], speaks the ready
 handshake + JSON-lines commands the frontend uses, and serves
@@ -15,12 +15,12 @@ Everything else answers ok with an empty result. No real daemon, no
 live session contact: the suite points XDG_RUNTIME_DIR at a private
 dir and this server owns that socket.
 
-Wave-2 (WP-7/WP-10/WP-11/WP-13/WP-15) scripted surfaces, minimal but
+Wave-2 scripted surfaces, minimal but
 contract-shaped so QML probes can drive the real controller:
   downloads: pre-seeded active/queued/failed/done jobs; `download`,
     `downloadCollection`, `downloads`, `downloadCancel`,
     `downloadRemove`; `downloadsChanged` events are emitted after the
-    reply that caused them. Per-collection progress (WP-36) mirrors
+    reply that caused them. Per-collection progress mirrors
     the real manager: `downloads{}` and every `downloadsChanged`
     carry `collections` keyed by browse id, computed live from the
     job lists (finished includes already-downloaded tracks).
@@ -39,7 +39,7 @@ contract-shaped so QML probes can drive the real controller:
   settingsGet/settingsSet mirror Service::settingsSet: the known
   key whitelist, the same coarse validation/messages, unknown keys
   rejected invalid-argument, success echoing {settings}.
-  account (WP-12): scripted signInAvailable, SAPISID validation with
+  account: scripted signInAvailable, SAPISID validation with
   the real invalid-cookie message, verifying -> signedIn via the
   `fakeVerifySignIn` helper (plus `fakeInvalidateSignIn` /
   `fakeSetPersistence`), signOut, and library/history browse gated
@@ -69,8 +69,8 @@ SNAPSHOT = {
                      "libraryModification": False, "playback": True},
 }
 
-# WP-12 scripted account: state machine mirrored into the snapshot
-# by sync_account(); ACCOUNT_PERSISTENCE is what signIn will report
+# scripted account: state machine mirrored into the snapshot
+# by sync_account; ACCOUNT_PERSISTENCE is what signIn will report
 # (the fakeSetPersistence helper flips it for the session-only UI).
 ACCOUNT = {"state": "signedOut"}
 ACCOUNT_PERSISTENCE = "secret-service"
@@ -174,7 +174,6 @@ SETTINGS = {
     "discordPresence": False,
     "songsOnly": False,
     "trackCacheMiB": 1024,
-    "keepPlayingOnShellRestart": True,
     "crossfadeSec": 0,
 }
 ARTWORK_DISK_BYTES = 1310720
@@ -336,7 +335,7 @@ def dl_move(item, src, dst, state, progress=None):
     dst.append(item)
 
 
-# WP-36 collections: browseId -> {"trackIds": [...], "preparing": bool}.
+# collections: browseId -> {"trackIds": [...], "preparing": bool}.
 COLLECTIONS = {}
 
 
@@ -734,7 +733,7 @@ def browse(req):
         return {"kind": "page", "title": page_id, "sections": [],
                 "continuation": "", "source": "remote"}
     if kind == "track":
-        # WP-25 track page: Up next rows + Related shelves, with a
+        # track page: Up next rows + Related shelves, with a
         # one-step continuation so load-more reuse is probeable.
         vid = str(req.get("browseId", "") or "")
         if cont:
@@ -1555,8 +1554,7 @@ def handle(conn):
                     SETTINGS[skey] = sval
             elif skey == "trayEnabled":
                 SETTINGS[skey] = sval if isinstance(sval, bool) else False
-            elif skey in ("discordPresence", "songsOnly", "lyricsSidecar",
-                          "keepPlayingOnShellRestart"):
+            elif skey in ("discordPresence", "songsOnly", "lyricsSidecar"):
                 if not isinstance(sval, bool):
                     error = reject(f"{skey} must be a boolean.")
                 else:

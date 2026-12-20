@@ -1,18 +1,17 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQml
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Pipewire
 import qs.common
 import qs.services as Core
-import "../../common/process/CommandSpec.js" as CommandSpec
 import "../../common/text/UnitIpc.js" as UnitIpc
 import "PrivacyLib.js" as PrivacyLib
-import "../../common/process/JobResult.js" as Job
-import "../../common/collections/EntryMap.js" as EntryMap
+
 import "../../common/audio/AudioNodeKind.js" as Kind
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // Privacy service - single source of truth for capture indicators (mic,
 // camera, screenshare). Owns the per-app usage ledger, the severed-link
@@ -62,7 +61,7 @@ Singleton {
   // Raw graph state from the shell's one PipeWire state owner: the node set
   // whole (this service applies its own capture/video filters to it), the raw
   // link list, and the default source. `links` needs no tracker of its own -
-  // PwLink.source, .target and .id are documented as available on an unbound
+  // PwLink.source,.target and.id are documented as available on an unbound
   // object, and only PwLink.state is not (nothing here reads it).
   // qmllint disable unresolved-type missing-property
   // (the singleton line for PipeWireState in shell/services/qmldir is spec
@@ -74,14 +73,11 @@ Singleton {
   readonly property var sink: Core.PipeWireState.sink
   // qmllint enable unresolved-type missing-property
 
-  // Shell-owned "Hear my voice" loopback (shell.audio.loopback): a direct
-  // source -> sink device route the Audio service creates with pw-link.
-  // The mic is live while it routes, and it leaves no stream node behind
-  // for the ledger to attribute - so the guard below names it explicitly
-  // and the ledger carries a synthetic row for it. Reads the same setting
-  // the Audio service reads, not the service, so this file keeps no
-  // dependency on it.
-  readonly property bool _loopbackOn: Settings.value("shell.audio.loopback") === true
+  // "Hear my voice" loopback is observed from the graph, not from the
+  // setting: a direct source -> sink device route leaves no stream node
+  // behind for the ledger to attribute, so the guard below names the
+  // topology explicitly and the ledger carries a synthetic row for it.
+  // Intent alone never lights the indicator; the route links must exist.
 
   // Raw links as id pairs for the library's loopback predicates. The
   // topology rule itself lives in PrivacyLib (unit-tested); this is only
@@ -104,10 +100,9 @@ Singleton {
   // loopback shape: device-to-device, no app stream involved. Any peer
   // that is not the sink - an app capture stream - answers false, so a
   // real capture alongside the loopback still lights the dot.
-  readonly property bool _sourceOnlyLoopback: root._loopbackOn
-    && PrivacyLib.isLoopbackOnly(root._linkPairs,
-      root.source ? root.source.id : undefined,
-      root.sink ? root.sink.id : undefined)
+  readonly property bool _sourceOnlyLoopback: PrivacyLib.isLoopbackOnly(root._linkPairs,
+    root.source ? root.source.id : undefined,
+    root.sink ? root.sink.id : undefined)
 
   // Audio capture streams, mirrored from the microphone module's Model
   // (isCaptureStream): any app holding the mic shows the green dot.
@@ -233,16 +228,16 @@ Singleton {
   // A screen share is not one event. Three distinct facts, and collapsing them
   // is how "my share indicator is on but nothing is being shared" happens:
   //
-  //   shareSources        a portal screencast SOURCE exists. The portal creates
-  //                       one when the user picks what to share, and it can sit
-  //                       there unconsumed.
-  //   shareSourceLive     one of those sources is actually FEEDING something,
-  //                       which is a link fact, not a node fact. A session
-  //                       nobody consumes is not a sharing indicator - the
-  //                       existing comment above `liveShareSourceIds` says so.
-  //   the app             who is sharing. That is `application.name` on the
-  //                       node, which the redaction contract forbids raw and
-  //                       permits only through `_shortApp`.
+  // shareSources a portal screencast SOURCE exists. The portal creates
+  // one when the user picks what to share, and it can sit
+  // there unconsumed.
+  // shareSourceLive one of those sources is actually FEEDING something,
+  // which is a link fact, not a node fact. A session
+  // nobody consumes is not a sharing indicator - the
+  // existing comment above `liveShareSourceIds` says so.
+  // the app who is sharing. That is `application.name` on the
+  // node, which the redaction contract forbids raw and
+  // permits only through `_shortApp`.
   //
   // A source that appears and never goes live is a real state a user can be
   // in, so the two booleans are kept apart rather than collapsed.
@@ -376,7 +371,7 @@ Singleton {
   // `Connections` on the booleans would report "started using mic" with no app
   // in it, which is the half of the sentence a reader needs.
   //
-  // The name goes through `_shortApp()`, the same 48-character bound the toast
+  // The name goes through `_shortApp`, the same 48-character bound the toast
   // takes: it is client-controlled text off a PipeWire node, and this service's
   // own rule is that no surface shows one whole. No node id, no link quad and
   // no `pw-dump` text is reachable from here either - none of it is kept.
@@ -584,7 +579,7 @@ Singleton {
 
   // Gate key of one pair: the scope's own prefix plus a fixed-width digest of
   // the slot. RequestGate refuses a label longer than its own 128-character
-  // limit and answers a refused begin() with 0, so a gate key built from the
+  // limit and answers a refused begin with 0, so a gate key built from the
   // slot would let any client that sets an over-long PipeWire application name
   // refuse the user's own cut, every time, silently. The key is therefore 18
   // characters for an app name of any length, and the gate stores the digest,
@@ -627,7 +622,7 @@ Singleton {
     const run = root._runs[slot]
     if (run !== undefined) {
       const jobs = run.jobs.slice()
-      for (let i = 0; i < jobs.length; i++) Job.stopJob(jobs[i], reason)
+      for (let i = 0; i < jobs.length; i++) JobResult.stopJob(jobs[i], reason)
     }
     root._dropRun(slot)
   }
@@ -686,12 +681,12 @@ Singleton {
       return false
     }
     if (!RequestGate.current(record.handle)) {
-      Job.stopJob(job, "stale")
+      JobResult.stopJob(job, "stale")
       return false
     }
     const run = root._runs[record.slot]
     if (run === undefined) {
-      Job.stopJob(job, "stale")
+      JobResult.stopJob(job, "stale")
       return false
     }
     run.jobs.push(job)
@@ -746,7 +741,7 @@ Singleton {
   // and it did not.
   function _spawnPhaseCommand(record, phase, spec) {
     root._spawn(record, spec, root._cmdTimeoutMs,
-      (result) => root._countCommand(record, phase, Job.succeeded(result)),
+      (result) => root._countCommand(record, phase, JobResult.succeeded(result)),
       () => root._countCommand(record, phase, false))
   }
 
@@ -761,8 +756,8 @@ Singleton {
       // Nothing linked (already torn down externally): remember the bare
       // state so the row still reads cut.
       root.severed = EntryMap.withEntry(root.severed, root._slot(app, key), { links: [] })
-      // It is a cut that had nothing to cut, not a failure: the mark is what
-      // the user asked for, and the later restore reports `nothing_to_restore`
+      // It is a cut that had nothing to cut, not a failure: the mark records
+      // the intended cut, and the later restore reports `nothing_to_restore`
       // off it.
       return "ok"
     }
@@ -793,7 +788,7 @@ Singleton {
   // of this pair and dropped.
   function _onDumpSettled(record, result) {
     if (!RequestGate.current(record.handle)) return
-    const links = Job.succeeded(result)
+    const links = JobResult.succeeded(result)
       ? PrivacyLib.linkQuads(String(result.stdout || ""), record.ids) : []
     root.severed = EntryMap.withEntry(root.severed, record.slot, { links: links })
     root._cutByIds(record)
@@ -897,7 +892,7 @@ Singleton {
       const owned = run.jobs.slice()
       RequestGate.invalidateScope(root._gateScope, root._gateKey(slots[i]))
       for (let j = 0; j < owned.length; j++) {
-        Job.stopJob(owned[j], "destroyed")
+        JobResult.stopJob(owned[j], "destroyed")
         try {
           owned[j].destroy()
         } catch (ignored) {
@@ -1114,20 +1109,19 @@ Singleton {
   }
 
   // Per-app usage ledger: app -> {app, icon, targets, line1, line2}.
-  // Plus the shell's own loopback row while it routes: a device link
+  // Plus a loopback row while the route links exist: a device link
   // leaves no stream node to attribute, so the ledger would otherwise
   // stay empty behind a lit dot. The need decision lives in PrivacyLib
   // (unit-tested); this only resolves the row icon through the same
   // shell-asset-first lookup stream rows use, so the island never gets a
   // bare asset name IconImage cannot load. Not actionable by design -
   // there is no stream to cut, and cutting device links would fight the
-  // Audio service that owns and reconciles them - so the island shows a
+  // coordinator that owns and reconciles them - so the island shows a
   // plain glyph instead of a cut button for it.
   // qmllint disable unresolved-type missing-property
   readonly property var appEntries: {
     const base = PrivacyLib.ledger(root._ledgerRows(), root.severed)
     const need = PrivacyLib.needsLoopbackRow({
-      loopbackOn: root._loopbackOn,
       micOn: root.micOn,
       entries: base,
       pairs: root._linkPairs,
@@ -1156,7 +1150,7 @@ Singleton {
 
   // Tooltip rows for the bar bubble: one icon-led row per app per lit
   // target, assembled in PrivacyLib like the island rows above. The app
-  // name span resolves through the theme lookup here (a .js file holds
+  // name span resolves through the theme lookup here (a.js file holds
   // no QML types); the verb stays the host foreground.
   readonly property var tooltipRows:
     PrivacyLib.tooltipRows(root.appEntries, root._litTargets, root.severed,

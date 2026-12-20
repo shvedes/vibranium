@@ -1,20 +1,20 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 // A lunar disc painted from a phase fraction (0 = new, 0.5 = full).
 //
 // The lit region is a path made of the lit hemisphere's arc and the curved
 // terminator: an ellipse whose horizontal radius is r * |cos(theta)|. Qt's
-// Canvas 2D has no ellipse(), so the terminator is two cubic Beziers per half
+// Canvas 2D has no ellipse, so the terminator is two cubic Beziers per half
 // using the standard 0.55228 quarter-circle control factor. When the curve
 // bulges into the lit side the phase is a crescent; into the dark side it is
 // gibbous. Filling that path is the point of the widget, so the lit color is
 // strong and the dark half nearly disappears into the card.
 //
 // A Canvas onPaint is a signal, not a binding, so every input that can change
-// the picture calls requestPaint() explicitly. canvasSize is bound to the
+// the picture calls requestPaint explicitly. canvasSize is bound to the
 // item size: the backing store does not follow width/height on its own.
 Canvas {
   id: root

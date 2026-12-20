@@ -1,9 +1,9 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import qs.common
 import qs.services as Core
-import "../../../../common/math/Range.js" as Range
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // Weather island: the detail popup behind the bar module. Same information
 // architecture as Omarchy's weather Panel (hero icon + temperature,
@@ -111,9 +111,9 @@ Item {
 
   // Step the suggestion cursor, keeping it inside the scrolled viewport.
   // The shared reveal policy owns cursor placement: this list has no
-  // smoothScroll, so the seat lands instantly. reveal() runs the
+  // smoothScroll, so the seat lands instantly. reveal runs the
   // center-lock follow, the only shared policy that keeps the cursor
-  // visible in BOTH directions - revealEnd() only ever moves down, which
+  // visible in BOTH directions - revealEnd only ever moves down, which
   // would strand the cursor above the viewport when arrowing back up.
   // With five or fewer suggestions the content fits and both are no-ops.
   function moveSuggestion(dir) {
@@ -832,7 +832,7 @@ Item {
 
                 SkelTitle {
                   width: parent.width
-                  // No `height: visible ? implicitHeight : 0` here: that
+                  // No `height: visible ? implicitHeight: 0` here: that
                   // edge trips the loop detector. The Column already skips
                   // invisible children, so the collapse is not this row's
                   // to do.

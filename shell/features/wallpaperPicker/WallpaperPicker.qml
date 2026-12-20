@@ -12,19 +12,18 @@ import Quickshell
 import Quickshell.Io
 import Qt.labs.folderlistmodel
 import qs.common
+import qs.common as QSCommon
 import qs.features.wallpaper
-import "../../common/process/CommandSpec.js" as CommandSpec
 import "../../common/text/UnitIpc.js" as UnitIpc
-import "../../common/text/ImageExts.js" as ImageExts
-import "../../common/text/StringUtils.js" as SU
-import "../../common/process/JobResult.js" as Job
+
 import "../../common/process/PanelList.js" as PanelList
+import Vibranium.Common.Core 1.0
 
 // Efficient user wallpaper picker - the cascade overlay's data service.
 //
 // Data sources: $XDG_CONFIG_HOME/vibranium/themes/$current_theme/backgrounds
 // (user picks) and $VIBRANIUM/themes/$current_theme/backgrounds (shipped).
-// For community themes (user dir has .git), only git-untracked files in the
+// For community themes (user dir has.git), only git-untracked files in the
 // user dir count as user wallpapers (shipped ones are tracked). A user pick
 // shadows a shipped file of the same basename, and a shipped file listed in
 // HiddenWallpapers is not offered at all. The listing is fully native,
@@ -32,11 +31,11 @@ import "../../common/process/PanelList.js" as PanelList
 //
 // Efficiency tricks:
 // - One FolderListModel over the user backgrounds dir (Qt's async, watches
-//   for changes)
+// for changes)
 // - One bounded `find` per theme for the shipped directory, which does not
-//   change under a running session
-// - Git ls-files as a bounded registry job, only for .git themes, re-run
-//   whenever the backgrounds dir changes so drops show up live
+// change under a running session
+// - Git ls-files as a bounded registry job, only for.git themes, re-run
+// whenever the backgrounds dir changes so drops show up live
 // - The deck's rows derived via JS, never a rescan of the FS
 // - The deck decodes a bounded window of previews, asynchronously
 // - Delete via one bounded rm job, list mutated in-place, no full rescan
@@ -61,7 +60,7 @@ Singleton {
     // directories rather than stored, so neither can disagree with the
     // directory it names. Both spell the URL unencoded, which is the form
     // that round-trips through this property: `folder` is a QUrl, and
-    // Quickshell hands it to JS via QUrl::toString(), whose default is
+    // Quickshell hands it to JS via QUrl::toString, whose default is
     // PrettyDecoded. TolerantMode parsing accepts a literal space and literal
     // non-ASCII in the path, and PrettyDecoded writes both back unescaped, so
     // `String(model.folder)` equals what was written. Measured on this build
@@ -94,7 +93,7 @@ Singleton {
     property var _builtinFiles: []
     // Whether the shipped listing has answered; empty is an answer.
     property bool _builtinListed: false
-    // The deck's rows: one record per offered wallpaper, in listing order.
+    // The deck's rows: one record per offered wallpa, in listing order.
     property var filtered: []
     // How many of this theme's shipped wallpapers the user disabled, whether or
     // not the deck is currently revealing them. The picker's legend has no
@@ -106,7 +105,7 @@ Singleton {
     property bool _gitRunning: false
     // Whether the shipped-wallpaper listing is in flight.
     property bool _builtinRunning: false
-    // Whether the theme dir carries .git (re-derived on every _updateDirs)
+    // Whether the theme dir carries.git (re-derived on every _updateDirs)
     property bool _hasGit: false
     // Whether the cached untracked set is current for this _updateDirs pass;
     // when the folder keeps changing while a git run is in flight this
@@ -123,7 +122,7 @@ Singleton {
 
     // --- request identity ---
     // Every asynchronous step here settles after the theme it was issued
-    // for can be gone: the .git probe, the listing, the debounced refresh,
+    // for can be gone: the.git probe, the listing, the debounced refresh,
     // and each deletion. A RequestGate generation is the identity of that
     // work. Scope is drawn per instance and keys are per operation, so a
     // second picker and a second file never retire each other's requests.
@@ -162,6 +161,13 @@ Singleton {
     // registry's label limit beside the per-instance gate scope.
     readonly property string _jobOwner: "wallpaperPicker"
 
+    // --- daemon removal ---
+    //
+    // A delete routes through `vibranium wallpaper remove` (the daemon
+    // unlinks a user image or hides a builtin, and advances the pointer
+    // when the removed image was current). There is no direct rm path:
+    // the daemon is the only remover of wallpaper files and mirrors.
+
     // --- path policy ---
     // A theme name and a wallpaper name both become path segments, and a
     // theme name also becomes a git -C argument and an rm target. Names are
@@ -172,7 +178,7 @@ Singleton {
     readonly property int _nameLimit: 96
 
     function _nameError(name): string {
-        return PathPolicy.segmentError(name, root._nameLimit)
+        return QSCommon.PathPolicy.segmentError(name, root._nameLimit)
     }
 
     // The single path gate: the name must be safe, then the candidate must
@@ -184,7 +190,7 @@ Singleton {
     function _checkedPath(name, base, relative, options): var {
         const nameError = root._nameError(name)
         if (nameError !== "") return { ok: false, code: nameError, path: "" }
-        const verdict = PathPolicy.check(base, relative, options)
+        const verdict = QSCommon.PathPolicy.check(base, relative, options)
         if (verdict.ok !== true) return { ok: false, code: verdict.code, path: "" }
         return { ok: true, code: verdict.code, path: verdict.path, containment: verdict.containment }
     }
@@ -201,7 +207,7 @@ Singleton {
         root._refusal = String(code)
     }
 
-    // The handle current() and invalidate() compare: the generation plus the
+    // The handle current and invalidate compare: the generation plus the
     // pair that owns it. A refused generation is reported, never treated as
     // live work.
     function _beginWork(key): var {
@@ -363,7 +369,7 @@ Singleton {
         root._builtinRunning = false
         root._recomputeFiltered()
         root._runBuiltinList(theme, root.builtinDir)
-        // Check for .git. The probe is issued under its own generation, so
+        // Check for.git. The probe is issued under its own generation, so
         // the answer describes the directory it named.
         root._probeGit(theme, dir.path)
     }
@@ -408,11 +414,11 @@ Singleton {
         root._builtinRunning = false
         if (record.theme !== root.currentTheme || record.dir !== root.builtinDir) return
         root._builtinListed = true
-        const raw = Job.succeeded(result) ? String(result.stdout === undefined ? "" : result.stdout) : ""
+        const raw = JobResult.succeeded(result) ? String(result.stdout === undefined ? "" : result.stdout) : ""
         const lines = raw.split("\n")
         const names = []
         for (let i = 0; i < lines.length; i++) {
-            const name = SU.basename(lines[i].trim())
+            const name = StringUtils.basename(lines[i].trim())
             if (name === "" || !root._imgOk(name)) continue
             names.push(name)
         }
@@ -607,7 +613,7 @@ Singleton {
             root._runGitLs()
             return
         }
-        if (!Job.succeeded(result)) {
+        if (!JobResult.succeeded(result)) {
             root._failGitList()
             return
         }
@@ -628,7 +634,7 @@ Singleton {
     }
 
     // Terminal verdict of a listing that produced no set. An unknown
-    // untracked set offers no file as a user wallpaper, and is marked fresh so
+    // untracked set offers no file as a user wallpa, and is marked fresh so
     // the empty list reads as the answer it is rather than as a listing still
     // in flight. A later directory change or a fresh open asks the repository
     // again; a failed run never arms the debounce on its own.
@@ -808,7 +814,7 @@ Singleton {
     }
 
     // The hidden set is shared state: an edit to hidden-wallpapers.json (or
-    // another surface disabling a wallpaper) retires the row here as well.
+    // another surface disabling a wallpa) retires the row here as well.
     Connections {
         target: HiddenWallpapers
         function onRevChanged() { root._recomputeFiltered() }
@@ -878,7 +884,7 @@ Singleton {
     // deck goes with it. Applying no longer dismisses (the deck sets the wall
     // while it is still up), which leaves this as the one place that unwinds
     // the stack; without it a menu opened behind the picker would still be up
-    // once the deck is gone. Menu.close() is a no-op when no menu is open.
+    // once the deck is gone. Menu.close is a no-op when no menu is open.
     function close() {
         if (!root.visible) return "ok"
         root.visible = false
@@ -931,7 +937,7 @@ Singleton {
     }
 
     // Apply and end the visit: the deck's accept path and the IPC/menu callers
-    // both land here. close() unwinds the whole menu stack rather than one
+    // both land here. close unwinds the whole menu stack rather than one
     // level, which is what "close the chain" means here - the picker is
     // usually summoned from a submenu, and popping a single level would leave
     // the menu sitting on the page it was opened from.
@@ -1020,12 +1026,11 @@ Singleton {
             root._abortDelete(name, "wallpaper_not_listed")
             return
         }
-        // Both mirrors are authorized before either is removed: the themed
-        // copy under the themes root, and the generated copy under the
-        // theme state dir. A refused path removes nothing. A shipped image
-        // has no writable copy of its own in the install tree; the overlay
-        // copy Wallpaper.set makes when it is applied is removed here, and
-        // the shipped file itself is disabled below instead.
+        // Both mirrors are authorized before the daemon remove runs: the
+        // themed copy under the themes root, and the generated copy under
+        // the theme state dir. A refused path removes nothing. A shipped
+        // image has no writable copy of its own in the install tree; the
+        // daemon hides it instead.
         const themed = root._checkedPath(name, Paths.themesUserRoot, theme + "/backgrounds/" + name, {
             mode: "write", operation: "leaf_delete", allowLeaf: true, allowExisting: true
         })
@@ -1038,17 +1043,20 @@ Singleton {
         }
         root._refusal = ""
         // The handle comes from requestDelete and rides through the deferred
-        // commit, so the rm job answers the intent the panel armed. One
+        // commit, so the remove job answers the intent the panel armed. One
         // generation per file keeps two deletions from retiring each other,
         // and the theme travels with it so a swap cannot make an old removal
         // edit the new theme's list.
         const record = Object.freeze({ handle: handle, theme: theme, file: name, shipped: row.shipped === true })
-        // Step 1: rm both mirrors. Leaf removal only - no recursive flag, no
-        // shell, and both authorized paths travel as arguments after `--`. The
-        // job bounds the child, so an absent rm settles as a failure instead
-        // of holding the optimistic row pending.
+        // `vibranium wallpaper remove <theme>/<base>` unlinks a user
+        // image or hides a builtin daemon-side, advancing the pointer
+        // when the removed image was current; the following publication
+        // repaints. The key reaches the child as one argv element after
+        // the same PathPolicy authorization above. The job bounds the
+        // child, so an absent daemon settles as a failure instead of
+        // holding the optimistic row pending.
         root._spawn(
-            CommandSpec.argv(["rm", "-f", "--", themed.path, mirror.path]),
+            CommandSpec.argv(["vibranium", "wallpaper", "remove", theme + "/" + name]),
             { timeoutMs: root._deleteTimeoutMs, spawnWatchdogMs: root._deleteSpawnMs },
             (result) => root._onDeleteDone(record, result)
         )
@@ -1064,15 +1072,14 @@ Singleton {
     function _onDeleteDone(record, result) {
         if (root._closing) return
         if (!RequestGate.current(record.handle)) return
-        if (!Job.succeeded(result)) {
-            root._abortDelete(record.file, "delete_" + Job.failedCode(result))
+        if (!JobResult.succeeded(result)) {
+            root._abortDelete(record.file, "delete_" + JobResult.failedCode(result))
             return
         }
         root.optimistic.confirm(record.file)
-        // A shipped wallpaper is disabled for the theme that owns it, whether
-        // or not that theme is still the active one. The record is the whole
-        // delete for it: the install tree stays untouched.
-        if (record.shipped) HiddenWallpapers.hide(record.theme, record.file)
+        // A shipped wallpaper was disabled by the daemon as part of the
+        // remove (the install tree stays untouched, and hiding it again
+        // here would only queue a second transaction for the same key).
         if (record.theme !== root.currentTheme) return
         // Update local list without full rescan
         root._rawFiles = root._rawFiles.filter(f => f !== record.file)
@@ -1080,21 +1087,10 @@ Singleton {
         root.finishDelete(record.file)
         // A count is enough to confirm the removal without logging a filename.
         Log.info("deleted user wallpaper, total " + root._userFiles.length)
-        // Step 2: check if deleted file was the current wallpaper
-        const cur = Wallpaper.current
-        const base = SU.basename(cur)
-        if (base === record.file) {
-            // The basename comparison is the whole test - `Wallpaper.current`
-            // is a path and `record.file` is not, so the strip above is what
-            // makes them comparable - and the decision it drives is invisible:
-            // the desktop changing under the user because they removed the
-            // picture they were looking at is the most surprising thing this
-            // file does, and nothing else here says it happened. No
-            // summariser on the filename, either: this component never names
-            // a wallpaper, and the count above is the whole of what it says.
-            Log.debug("deleted user wallpaper: was the applied one, advancing to the next")
-            Wallpaper.next()
-        }
+        // Step 2: if the deleted file was the current wallpa, the
+        // daemon's remove already advanced the pointer; stepping again
+        // here would skip an image. The publication adoption in
+        // Wallpaper.qml repaints the committed current.
         // Step 3: check if backgroundsDir empty via bgModel
         Qt.callLater(() => {
             if (!RequestGate.current(record.handle)) return

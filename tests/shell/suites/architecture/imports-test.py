@@ -27,6 +27,26 @@ from harness_py import Harness  # noqa: E402
 from source_analysis import PIN, Snapshot  # noqa: E402
 
 
+def _augment_common_symlinks(snap):
+    """Symlink forwarders: moved Common files leave a symlink at their old
+    shell path (the snapshot skips symlinks). An import naming an old
+    path resolves through the symlink to qml/Vibranium/Common, so the
+    symlink paths and the boot VibraniumContext directory join the
+    exists set under their old shell-relative names.
+    """
+    for root, dirs, names in os.walk(snap.shell_dir):
+        dirs.sort()
+        for name in names:
+            full = os.path.join(root, name)
+            if os.path.islink(full) and name.endswith((".qml", ".js")):
+                snap.exists.add(snap.rel(full))
+    ctx_dir = os.path.join(snap.shell_dir, "boot", "VibraniumContext")
+    if os.path.isdir(ctx_dir):
+        for name in sorted(os.listdir(ctx_dir)):
+            if name.endswith((".qml", ".js")) or name == "qmldir":
+                snap.exists.add(f"shell/boot/VibraniumContext/{name}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--shell-dir", default=None,
@@ -40,6 +60,7 @@ def main():
 
     t = Harness("imports", "every import, module entry and alias in shell/ resolves")
     snap = Snapshot.build(shell_dir)
+    _augment_common_symlinks(snap)
     edges = snap.resolve()
 
     def zero(label, pred):
@@ -59,8 +80,9 @@ def main():
          lambda e: e.kind == "module" and e.how == "unknown-module")
     ext_bad = [e for e in edges if e.kind == "module" and e.how == "external"
                and not re.match(r"^Qt[.A-Z]", e.detail)
-               and not re.match(r"^Quickshell([.]|$)", e.detail)]
-    t.eq("every module edge is either a declared qs.* module or a Qt/Quickshell module",
+               and not re.match(r"^Quickshell([.]|$)", e.detail)
+               and not re.match(r"^Vibranium\.Common([.]|$)", e.detail)]
+    t.eq("every module edge is either a declared qs.* module or a Qt/Quickshell/Vibranium.Common module",
          "0", str(len(ext_bad)))
     declared = [mod for _d, mod, _ln in snap.qmldir_mods]
     declared_set = set(declared)
@@ -134,10 +156,22 @@ def main():
     unal_re = re.compile(r"^[ \t]*import[ \t]+QtQuick\.Controls[ \t]*$")
     aliased_re = re.compile(r"^[ \t]*import[ \t]+QtQuick\.Controls[ \t]+as[ \t]+")
     any_ctl_re = re.compile(r"^[ \t]*import[ \t]+QtQuick\.Controls")
+    #: the Controls wrappers live in Vibranium.Common.Ui (outside
+    # the shell snapshot), so scan that module's files directly or
+    # the trap rule would go vacuous exactly where it matters most.
+    scan_files = list(snap.qml_files + snap.js_files)
+    ui_root = os.path.join(os.path.dirname(os.path.abspath(shell_dir.rstrip("/"))),
+                           "qml", "Vibranium", "Common", "Ui")
+    for root, _dirs, names in os.walk(ui_root):
+        for name in sorted(names):
+            if name.endswith((".qml", ".js")):
+                full = os.path.join(root, name)
+                scan_files.append(full)
+                snap.read_text(full)
     unaliased = []
     ctl_files = []
     any_files = []
-    for full in sorted(snap.qml_files + snap.js_files):
+    for full in sorted(scan_files):
         lines = snap.texts[full].splitlines()
         for idx, ln in enumerate(lines, 1):
             if unal_re.match(ln):
@@ -155,21 +189,27 @@ def main():
                 ctl_files)
     t.eq("every file that imports QtQuick.Controls aliases it",
          str(len(ctl_files)), str(len(any_files)))
-    outside = [f for f in ctl_files
-               if not snap.rel(f).startswith("shell/common/")]
-    t.eq("every QtQuick.Controls importer is one of the shell/common/ wrappers",
+    def _allowed_ctl(f):
+        rel = snap.rel(f)
+        return rel.startswith("shell/common/") or "/qml/Vibranium/Common/Ui/" in f.replace(os.sep, "/")
+    outside = [f for f in ctl_files if not _allowed_ctl(f)]
+    t.eq("every QtQuick.Controls importer is one of the Vibranium.Common.Ui wrappers",
          "0", str(len(outside)))
     if outside:
-        t.note("importers outside shell/common/:\n" + "\n".join(
-            snap.rel(f)[len("shell/"):] for f in outside))
-    common_ents = {name for d, name, _v, _f, _ln, _m in snap.qmldir_entries
-                   if d == "shell/common"}
+        t.note("importers outside the Ui wrappers:\n" + "\n".join(
+            snap.rel(f) for f in outside))
+    ui_ents = set()
+    with open(os.path.join(ui_root, "qmldir")) as fh:
+        for ln in fh:
+            fields = ln.split()
+            if len(fields) >= 3 and fields[0] != "module":
+                ui_ents.add(fields[-3] if fields[0] == "singleton" else fields[0])
     for wrapper in ["ScrollBar", "Button", "CheckBox", "Toggle", "ProgressBar"]:
-        t.true(f"qs.common exports {wrapper}, the colliding name the README names",
-               wrapper in common_ents)
+        t.true(f"Vibranium.Common.Ui exports {wrapper}, the colliding name the README names",
+               wrapper in ui_ents)
     alias_re = re.compile(
         r"^[ \t]*import[ \t]+QtQuick\.Controls[ \t]+as[ \t]+([A-Za-z_][A-Za-z0-9_]*)")
-    used_aliases = sorted({m.group(1) for f in snap.qml_files
+    used_aliases = sorted({m.group(1) for f in scan_files
                            for m in (alias_re.match(ln)
                                      for ln in snap.texts[f].splitlines()) if m})
     t.note("aliases used for QtQuick.Controls: " + " ".join(used_aliases)

@@ -7,9 +7,8 @@ import Quickshell
 import qs.common
 import qs.features.wallpaper
 import qs.features.wallpaperPicker
-import "../../common/text/StringUtils.js" as SU
-import "../../common/ui/KeyHint.js" as KeyHint
-import "../../common/ui/PanelKeys.js" as PanelKeys
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // Wallpaper picker overlay: a horizontal cascade of wallpaper previews.
 //
@@ -410,7 +409,7 @@ Item {
     let ms = Ui.slowMs
     if (wrapped) {
       // A lap crosses every entry between the ends. Keep the committed index
-      // at the destination (Enter applies what the user asked for) but let the
+      // at the destination (Enter applies the committed choice) but let the
       // one deck clock traverse the whole list, the way the old List picker's
       // wrap lap glided contentY across the rows instead of jumping to them.
       // The span, not a fixed delay, sets the length of the journey.
@@ -421,7 +420,7 @@ Item {
 
   function _isApplied(file) {
     if (file === "") return false
-    const cur = SU.basename(String(Wallpaper.current))
+    const cur = StringUtils.basename(String(Wallpaper.current))
     return cur !== "" && cur === file
   }
 
@@ -534,7 +533,7 @@ Item {
     leaveAnim.stop()
     panel._leavingFile = ""
     panel._leaveProgress = 0
-    const applied = SU.basename(String(Wallpaper.current))
+    const applied = StringUtils.basename(String(Wallpaper.current))
     const index = panel._indexOf(applied)
     panel._keepFile = index >= 0 ? applied : ""
     // A new visit is a fresh seat, never a journey from the last visit's

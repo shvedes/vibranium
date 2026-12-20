@@ -1,13 +1,12 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQml
 import Quickshell
 
 // Neutral store for credential material.
 //
-// Posture: a value enters through stash() under a caller-chosen handle and
-// leaves through feed(), which hands it to a sink and then forgets it. Nothing
+// Posture: a value enters through stash under a caller-chosen handle and
+// leaves through feed, which hands it to a sink and then forgets it. Nothing
 // is written to disk, no cipher key is derived or held here, and no value is
 // exposed as a QML property, so a list row, a DTO, or an IPC projection has
 // nothing to copy out. The only sink in this tree is a child process stdin
@@ -17,10 +16,10 @@ import Quickshell
 // Persistence would need a key that does not sit beside the ciphertext it
 // protects. Quickshell 0.3.1 ships no QML keyring type, so the only reachable
 // posture is memory-only, and a captured credential lives exactly as long as
-// the session that captured it. enableHelper() exists for a future validated
+// the session that captured it. enableHelper exists for a future validated
 // helper: it judges the executable shape and the expected protocol version
 // first, hands back a nonce, and the posture stays memory-only until
-// confirmHelper() proves the helper answered that exact nonce. No function
+// confirmHelper proves the helper answered that exact nonce. No function
 // here takes a key, so no reversible key can reach this file even from a
 // caller that would like to store one.
 Singleton {
@@ -33,7 +32,7 @@ Singleton {
   // Maintained alongside _slots: count is read from a binding, and
   // Object.keys().length rebuilt the key list on every evaluation of every
   // reader. One increment at the mutation boundary is cheaper than a key
-  // enumeration per read. _setSlots() is that boundary and the only writer
+  // enumeration per read. _setSlots is that boundary and the only writer
   // of both fields, so the mirror cannot drift.
   property var _slots: ({})
   property int _count: 0
@@ -77,8 +76,8 @@ Singleton {
   }
 
   // Direct read, for the cases that need the bytes twice (feeding one child
-  // and then another) or need to compare before committing. Prefer feed():
-  // it forgets the value on the way out, peek() does not.
+  // and then another) or need to compare before committing. Prefer feed:
+  // it forgets the value on the way out, peek does not.
   function peek(handle) {
     const key = asText(handle)
     if (key === "") return ""
@@ -133,7 +132,7 @@ Singleton {
   // --- optional trusted helper ---
   // Path shape only: absolute, no whitespace, no shell metacharacter, no
   // traversal. Whether the file is executable and whether it speaks the
-  // expected protocol is settled by confirmHelper(), never inferred here, and
+  // expected protocol is settled by confirmHel, never inferred here, and
   // this function deliberately takes no key to hand the helper.
   function enableHelper(execPath, protocolVersion) {
     if (root._helperOk) return { ok: false, code: "already_enabled" }
@@ -154,7 +153,7 @@ Singleton {
   }
 
   // The caller proves the executable is runnable and that the helper echoed
-  // the nonce enableHelper() handed out. Until then every value stays in
+  // the nonce enableHelper handed out. Until then every value stays in
   // memory: an unproven helper is indistinguishable from a key stored beside
   // its own ciphertext.
   function confirmHelper(nonce) {

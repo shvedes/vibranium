@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Screenshot
+Comment=Screenshot capture tool (one-shot, not a resident service)
+Exec=@EXECUTABLE@
+Icon=org.vibranium.Screenshot
+NoDisplay=true
+X-Vibranium-Component=tools/screenshot

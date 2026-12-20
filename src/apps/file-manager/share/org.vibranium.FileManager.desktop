@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=File Manager
+GenericName=File Manager
+Icon=system-file-manager
+Comment=Browse, search, copy, move and trash files
+Exec=@EXECUTABLE@ %U
+DBusActivatable=true
+MimeType=inode/directory;
+Categories=System;FileManager;
+Keywords=files;folders;explorer;manager;browse;trash;
+OnlyShowIn=Hyprland;
+X-Vibranium-Component=apps/file-manager

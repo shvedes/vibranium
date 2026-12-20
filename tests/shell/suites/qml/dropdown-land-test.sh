@@ -1,15 +1,15 @@
 #!/bin/bash
 # Suite: dropdown-land - a landed DropdownSlot keeps following its content.
 #
-# land() snaps the slot to its destination with the Behavior disabled, which
+# land snaps the slot to its destination with the Behavior disabled, which
 # is how a region-growing reveal avoids animating the same height twice. The
 # landing goes through Binding objects so the declarative height and opacity
 # stay live: content that collapses later must shrink the slot with it, with
 # no empty plate left under the shorter view.
 #
-# The landing credential is an epoch: a land() deferred through callLater may
+# The landing credential is an epoch: a land deferred through callLater may
 # only write its hold if that epoch is still current and the hold still live.
-# A land() followed by a release() before the deferred turn must leave the
+# A land followed by a release before the deferred turn must leave the
 # released slot unheld, so it cannot be frozen on a stale target.
 #
 # The probe also closes a separate, never-landed slot. Its deferred body must

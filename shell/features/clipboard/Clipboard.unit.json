@@ -11,6 +11,7 @@
     "backoffMs": 200,
     "maxBackoffMs": 800
   },
-  "hasReady": false,
-  "hasTeardown": false
+  "hasReady": true,
+  "hasTeardown": false,
+  "hooks": "shell/features/clipboard/ClipboardUnitHooks.qml"
 }

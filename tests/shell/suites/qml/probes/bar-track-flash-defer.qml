@@ -1,17 +1,17 @@
 // Probe: fullscreen deferral of the Now Playing track flash.
 //
-//   1. Model check. A burst of next/prev events while fullscreen must leave
-//      ONE held event - the last one - with no flash until exit. Replay drops
-//      a held key that no longer names the active track, an in-flight flash
-//      is parked as an event, a replay cut off by a fast return to fullscreen
-//      is dropped rather than parked again, a later track still gets its own
-//      reveal, and a disabled flash parks nothing.
-//   2. Source check. The suite passes the two real files in through the
-//      environment, so the structural half of the contract is checked against
-//      the files under test rather than a copy of their shape.
-
+// 1. Model check. A burst of next/prev events while fullscreen must leave
+// ONE held event - the last one - with no flash until exit. Replay drops
+// a held key that no longer names the active track, an in-flight flash
+// is parked as an event, a replay cut off by a fast return to fullscreen
+// is dropped rather than parked again, a later track still gets its own
+// reveal, and a disabled flash parks nothing.
+// 2. Source check. The suite passes the two real files in through the
+// environment, so the structural half of the contract is checked against
+// the files under test rather than a copy of their shape.
 import QtQuick
 import Quickshell
+import Vibranium.Common.Ui 1.0
 
 Item {
   id: root

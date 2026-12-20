@@ -1,5 +1,5 @@
 #!/bin/bash
-# shellcheck disable=SC2034  # globals are consumed by functions sourced below
+# shellcheck disable=SC2034 # globals are consumed by functions sourced below
 # Suite: vb-pkg-remove systemd unit prompts.
 # Drives the real _disable_systemd_units with stubbed prompts and systemctl so
 # the "all" answer is checked without touching a package manager or a service.

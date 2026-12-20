@@ -10,12 +10,12 @@ require_qs
 trap_add qp_teardown
 # Private settings so the probe cannot touch the user's configuration.
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-bar-control.XXXXXX")"
-mkdir -p "$WORK/config" "$WORK/state" "$WORK/cache" "$WORK/data" "$WORK/run"
+mkdir -p "$WORK/config" "$WORK/state" "$WORK/cache" "$WORK/data" "$WORK/run" "$WORK/run/vibranium"
 export XDG_CONFIG_HOME="$WORK/config"
 export XDG_STATE_HOME="$WORK/state"
 export XDG_CACHE_HOME="$WORK/cache"
 export XDG_DATA_HOME="$WORK/data"
-export VIBRANIUM_RUNTIME="$WORK/run"
+export VIBRANIUM_RUNTIME="$WORK/run/vibranium"
 trap_add 'qp_teardown; rm -rf "$WORK"'
 if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/bar-control-offstate.qml" 30; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"

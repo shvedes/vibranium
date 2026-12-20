@@ -15,8 +15,9 @@ import "PluginPolicy.js" as PluginPolicy
 import "../../common/text/IpcCatalog.js" as Catalog
 import "../../common/text/IpcProtocol.js" as Protocol
 import "../../common/text/UnitIpc.js" as UnitIpc
-import "../../common/collections/BoundedCache.js" as BoundedCache
 import "../../common/process/PanelList.js" as PanelList
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // Native application launcher service: desktop-entry search and
 // launching, action plugins, web-search plugins and per-plugin
@@ -100,7 +101,7 @@ Singleton {
 
   // --- mode state (view state, outlives a single open) ---
   // "normal" | plugin type of the active mode ("websearch")
-  // - assigned by enterMode()/exitMode()/reset(); nothing else may
+  // - assigned by enterMode/exitMode/reset; nothing else may
   // assign it. The owner is an id, not a config object: a controller
   // teardown and rebuild mints fresh plugin objects, and a mode that held
   // one would be filtering against a dead owner.
@@ -113,7 +114,7 @@ Singleton {
   property var modePlugin: null
 
   // Token for the exclusive-surface claim this open holds, released by
-  // close() and by Component.onDestruction.
+  // close and by Component.onDestruction.
   property var _claimToken: null
 
   // Row activation debounce: key repeat or a second Enter landing before
@@ -213,10 +214,10 @@ Singleton {
   // The clear-history row's offer gate, not a verdict about the cache: it
   // stays true until a controller has published the real answer, so a
   // history this shell has not read yet is never hidden. The factual read
-  // is hasHistory(), which answers "unavailable" while usageKnown is false.
+  // is hasHistory, which answers "unavailable" while usageKnown is false.
   property bool hasUsageHistory: true
   property bool pluginsKnown: false
-  // Plain plugin records, exactly what pluginSummary() produced.
+  // Plain plugin records, exactly what pluginSummary produced.
   property var pluginRows: []
   // The published enablement map (plugin id -> bool), or null while no
   // controller has published one.
@@ -301,7 +302,7 @@ Singleton {
     return out
   }
 
-  // Per-group provenance for status(), so a consumer can tell an empty
+  // Per-group provenance for status, so a consumer can tell an empty
   // answer from an answer nobody has collected yet.
   function _readStates() {
     const ready = "ready"
@@ -369,7 +370,7 @@ Singleton {
     return false
   }
 
-  // Registered panel instances (one per screen); tests and status()
+  // Registered panel instances (one per screen); tests and status
   // reach keyboard truth through here. Panels live and die with the
   // controller, so this list empties with it.
   property var _panels: []
@@ -381,7 +382,6 @@ Singleton {
   function _detachPanel(panel) {
     root._panels = PanelList.detach(root._panels, panel)
   }
-
 
   // Ids of the plugin toggle rows the launcher overlays. One source for
   // registration and teardown, so the two sets cannot drift apart.
@@ -728,11 +728,11 @@ Singleton {
     Qt.callLater(root._prewarm)
     // A reload with the panel open lands here with visible already true
     // and no claim (a claim is memory-only), so the open is replayed
-    // through open() after clearing the flag: the claim and the
+    // through open after clearing the flag: the claim and the
     // controller come back exactly as they were before the reload.
     if (root.visible) {
       root._replaying = true
-      // Drive the flag false so open() takes the whole open path again. With
+      // Drive the flag false so open takes the whole open path again. With
       // visible already true it returns before demanding or claiming, and a
       // claim is memory-only - the reload cannot restore one by itself.
       root.visible = false
@@ -759,7 +759,7 @@ Singleton {
   // --- open/close/toggle ---
 
   // True while an open is waiting for the clipboard suggestion's stat
-  // verdict before its first paint (see open()). The window stays hidden
+  // verdict before its first paint (see open). The window stays hidden
   // until the verdict lands or the timeout fires, so the suggestion is
   // ready before any UI is drawn and no row is added, dropped or resized
   // after the open.
@@ -863,8 +863,8 @@ Singleton {
   // the rows here would replay the open layout behind the close fade -
   // with a query typed, the card visibly jumps from the filtered list
   // back to the full one on every close. Freshness is covered where the
-  // rows are actually read: open() recomputes via onOpened(), and the
-  // reload verb recomputes via discoverPlugins().
+  // rows are actually read: open recomputes via onOpened, and the
+  // reload verb recomputes via discoverPlugins.
   function reset() {
     root.mode = "normal"
     root.modePluginId = ""
@@ -1151,7 +1151,7 @@ Singleton {
   }
 
   // The granted PATH scan, forwarded for the same reason. The verdict cache
-  // is projected above, so cachedBinaries() answers with no controller and
+  // is projected above, so cachedBinaries answers with no controller and
   // only the request half needs one.
   function _requestBinaries() {
     const ctrl = lease.controller
@@ -1160,7 +1160,7 @@ Singleton {
   }
 
   // The granted clock probe, forwarded for the same reason. The verdict
-  // cache is projected above, so cachedTime() answers with no controller.
+  // cache is projected above, so cachedTime answers with no controller.
   function _requestTime(tz) {
     const ctrl = lease.controller
     if (ctrl === null) return
@@ -1171,7 +1171,7 @@ Singleton {
   // here rather than in the controller because this is the boundary the
   // security contract pins: only https may leave the process, and a plugin
   // that asks for anything else gets no request at all rather than a
-  // rewritten one. The body cache is projected above, so cachedNet()
+  // rewritten one. The body cache is projected above, so cachedNet
   // answers with no controller.
   // The path is cut at 32 characters before it reaches a line: a PLUGIN
   // supplies this url, and an API key pasted into a query string would
@@ -1272,7 +1272,7 @@ Singleton {
 
   // Drop the controller and the lease, then state the outcome. The flag is
   // what keeps the teardown the gate performs on the way out - it runs
-  // teardownController() from inside the release - from restating
+  // teardownController from inside the release - from restating
   // "unloaded" in the middle of a demand that is about to report why it
   // failed, so the state sequence a consumer sees is the facade's own.
   // A demand that does not open the panel reaches the same resident tree
@@ -1485,7 +1485,7 @@ Singleton {
 
   // --- plugin summary for the read-only verbs ---
   // Plain records from the controller while it is up, the published
-  // projection after it. status() must answer an object either way, so an
+  // projection after it. status must answer an object either way, so an
   // uncollected list is [] with reads.plugins reporting it as such.
   function _pluginSummary() {
     const ctrl = lease.controller

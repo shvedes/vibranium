@@ -1,7 +1,7 @@
 #!/bin/bash
 # Gate 4: paired launch benchmark, powerProfile.status and appLauncher.status.
 #
-#   bash tests/shell/bench/unit-pilot/paired-launch-bench.sh
+# bash tests/shell/bench/unit-pilot/paired-launch-bench.sh
 #
 # FULL PROTOCOL ONLY. No synthetic headless pilot and no static check is
 # substituted: an endpoint is a real launch of the selected test instance

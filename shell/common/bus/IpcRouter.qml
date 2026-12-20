@@ -1,5 +1,4 @@
 pragma Singleton
-
 import QtQml
 import Quickshell
 import qs.common
@@ -13,7 +12,6 @@ import qs.common
 //
 // This is a singleton, not a `.pragma library`; the two JS modules below are
 // library imports.
-
 import "../text/IpcCatalog.js" as Catalog
 import "../text/IpcProtocol.js" as Protocol
 
@@ -64,6 +62,12 @@ Singleton {
     if (!data.startsWith(prefix)) return
     const action = data.slice(prefix.length)
     if (!Object.prototype.hasOwnProperty.call(root._shortcutWords, action)) return
+    // The file manager is a standalone app: its shortcut opens it
+    // through the vb-shell D-Bus client, not a shell IPC target.
+    if (action === "fileManager.open") {
+      Exec.detached(["vb-shell", "app", "open", "fileManager"])
+      return
+    }
     const result = Protocol.decode(root._invokeWords(root._shortcutWords[action]))
     if (result && !result.ok) Log.warn("shortcut", action, result.error.code)
   }
@@ -74,6 +78,17 @@ Singleton {
   property var _snapshots: Object.create(null)
   property var _cursors: Object.create(null)
   property int _sequence: 0
+
+  // Transport state for one synchronous handle() call. QML runs one call at
+  // a time, so the active sink and reply limit are saved and restored around
+  // each request. Pending operations keep their own sink and limit.
+  property var _activeSink: null
+  property int _activeLimit: Protocol.MAX_REPLY_BYTES
+  property var _activeConnection: null
+  property var _activePending: null
+  property bool _activeFinalSent: false
+  property int _pendingSeq: 0
+  property var _pending: Object.create(null)
 
   // Quickshell's ElapsedTimer starts at construction; one shared clock for
   // every snapshot means a single monotonic source for all TTL decisions.
@@ -103,7 +118,13 @@ Singleton {
 
   function reply(frame) {
     var text = Protocol.encode(frame)
-    if (Protocol.asciiBytes(text) > Protocol.MAX_REPLY_BYTES) {
+    var limit = root._activeLimit
+    if (Protocol.asciiBytes(text) > limit) {
+      if (limit > Protocol.MAX_REPLY_BYTES && frame && frame.ok === true
+          && frame.data && Array.isArray(frame.data.items)) {
+        const paged = root._pageLarge(frame, limit)
+        if (paged !== null) return paged
+      }
       return error("oversize", "reply too large")
     }
     return text
@@ -123,7 +144,8 @@ Singleton {
       var r = Catalog.findRow(id)
       if (!r || r.id.slice(0, target.length + 1) !== target + ".") return false
       if (r.route === "injected" && r.id !== target + ".status" && r.id !== target + ".ping") return false
-      if (r.route === "clipboard-copy" || r.route === "log-read") return false
+      if (r.route === "clipboard-copy") return false
+      if (r.route === "log-read" && target !== "log") return false
       flat[id] = map[id]
     }
     root._owners[target] = owner
@@ -285,9 +307,9 @@ Singleton {
       if (!r) continue
       var tail = _tailWords(r, rest)
       if (!tail || tail.length === 0) tail = r.words
-      // Rows author a full path from the target root (`copy entry ...`), so a
+      // Rows author a full path from the target root (`copy entry...`), so a
       // branch page must project that path into its own command table instead
-      // of repeating the branch keyword (`copy copy entry ...`).
+      // of repeating the branch keyword (`copy copy entry...`).
       var usage = typeof r.usage === "string" ? r.usage : Protocol.usage(tail)
       var branchPrefix = rest.join(" ") + " "
       if (usage.indexOf(branchPrefix) === 0) usage = usage.slice(branchPrefix.length)
@@ -417,7 +439,7 @@ Singleton {
           if (Array.isArray(extra.examples) && extra.examples.length > 0) examples = extra.examples
           if (extra.output && typeof extra.output === "object") output = extra.output
         }
-      } catch (e) { /* generic help stays available */ }
+      } catch (e) { /* generic help stays available*/ }
     }
     return _plainCopy({
       path: path.slice(),
@@ -449,10 +471,11 @@ Singleton {
     }
   }
 
-  function _snapshot(items, meta, kind) {
+  function _snapshot(items, meta, kind, maxBytes) {
     var frozen = JSON.parse(JSON.stringify({ items: items, meta: meta === undefined ? null : meta }))
     var encoded = Protocol.asciiJson(frozen)
-    if (Protocol.asciiBytes(encoded) > Protocol.MAX_SNAPSHOT_BYTES) return null
+    var limit = typeof maxBytes === "number" ? maxBytes : Protocol.MAX_SNAPSHOT_BYTES
+    if (Protocol.asciiBytes(encoded) > limit) return null
     root._sequence++
     var id = String(root._sequence)
     root._snapshots[id] = {
@@ -485,6 +508,63 @@ Singleton {
       delete root._snapshots[id]
     }
     return reply(frame)
+  }
+
+  function _nextOverhead(nextAt, total) {
+    if (nextAt >= total) return 0
+    var c = Protocol.cursor(root.incarnation, nextAt)
+    // Adding `next` replaces the frame's final `}` with
+    // `,"next":{"cursor":"..."}}`; the delta is the comma, the key and
+    // the cursor object.
+    return 8 + Protocol.asciiBytes(Protocol.asciiJson({ cursor: c }))
+  }
+
+  function _pageLimited(s, id, seq, cursor, limit) {
+    if (s.seq !== seq) return error("stale", "cursor already consumed")
+    if (clock.elapsedMs() - s.at > Protocol.SNAPSHOT_TTL_MS) {
+      _dropCursorsFor(id)
+      delete root._snapshots[id]
+      return error("stale", "snapshot expired")
+    }
+    if (cursor) delete root._cursors[cursor]
+    var all = s.data.items
+    var part = []
+    var at = seq
+    // Measure the empty page once, then add each item's encoded size. The
+    // previous implementation re-encoded the whole candidate for every item,
+    // which is quadratic for multi-megabyte pages in the QML engine.
+    var used = Protocol.asciiBytes(Protocol.encode(Protocol.page([], s.data.meta, null)))
+    while (at < all.length) {
+      const itemText = Protocol.asciiJson(all[at])
+      const add = Protocol.asciiBytes(itemText) + (part.length > 0 ? 1 : 0)
+      const nextOverhead = _nextOverhead(at + 1, all.length)
+      if (used + add + nextOverhead > limit) {
+        if (part.length === 0) return error("oversize", "item too large")
+        break
+      }
+      part.push(all[at])
+      used += add
+      at++
+    }
+    var nextCursor = at < all.length ? Protocol.cursor(root.incarnation, at) : null
+    var frame = Protocol.page(part, s.data.meta, nextCursor)
+    if (nextCursor) root._cursors[nextCursor] = id
+    s.seq = at
+    if (s.seq >= all.length) {
+      _dropCursorsFor(id)
+      delete root._snapshots[id]
+    }
+    var text = Protocol.encode(frame)
+    if (Protocol.asciiBytes(text) > limit) return error("oversize", "reply too large")
+    return text
+  }
+
+  function _pageLarge(frame, limit) {
+    var items = frame.data.items
+    var meta = frame.data.meta === undefined ? null : frame.data.meta
+    var s = _snapshot(items, meta, "socket", Protocol.MAX_SOCKET_SNAPSHOT_BYTES)
+    if (!s) return null
+    return _pageLimited(s.snapshot, s.id, 0, null, limit)
   }
 
   function _indexPage() {
@@ -557,7 +637,15 @@ Singleton {
       args: args || {},
       tokens: tokens || {},
       words: words || [],
-      incarnation: root.incarnation
+      incarnation: root.incarnation,
+      hasSink: root._activeSink !== null,
+      pending: function (cancel) {
+        var token = root.beginPending(target, cancel)
+        root._activePending = token
+        return token
+      },
+      settle: function (token, frame) { return root.settlePending(token, frame) },
+      progress: function (token, value) { return root.progressPending(token, value) }
     }
     var value
     try {
@@ -566,7 +654,7 @@ Singleton {
       return error("internal", "owner failed")
     }
     if (value && typeof value === "object" && typeof value.ok === "boolean"
-        && (row.route === "gateway" || (row.route === "injected" && value.v === Protocol.VERSION))) {
+        && (row.route === "gateway" || ((row.route === "injected" || row.route === "log-read") && value.v === Protocol.VERSION))) {
       // A successful gateway answer to an order carries no public projection,
       // even when the owner returned one for its own convenience. Errors keep
       // their frame: only ok=true is stripped.
@@ -609,7 +697,10 @@ Singleton {
   }
 
   function _invokeCommon(target, row, verb) {
-    if (row.route === "clipboard-copy" || row.route === "log-read") {
+    if (row.route === "clipboard-copy") {
+      return error("unsupported", "this route is client-owned")
+    }
+    if (row.route === "log-read" && !(target === "log" && registered(target))) {
       return error("unsupported", "this route is client-owned")
     }
     if (verb === "help") {
@@ -666,6 +757,10 @@ Singleton {
   }
 
   function invoke(requestText) {
+    return root.handle("invoke", requestText, null, null)
+  }
+
+  function _handleInvoke(requestText) {
     if (typeof requestText !== "string"
         || Protocol.asciiBytes(requestText) > Protocol.MAX_REQUEST_BYTES) {
       return error("oversize", "request too large")
@@ -757,6 +852,10 @@ Singleton {
   }
 
   function describe(requestText) {
+    return root.handle("describe", requestText, null, null)
+  }
+
+  function _handleDescribe(requestText) {
     if (typeof requestText !== "string"
         || Protocol.asciiBytes(requestText) > Protocol.MAX_REQUEST_BYTES) {
       return error("oversize", "request too large")
@@ -775,5 +874,100 @@ Singleton {
     }
     if (validated.kind === "index") return _indexPage()
     return _helpPage(validated.path)
+  }
+
+  // --- transport-neutral entry point --------------------------------------
+
+  // One decoded request, one reply. `sink` is null for the synchronous
+  // IpcHandler adapter, or { progress(value), final(text) } for the socket.
+  // `options.maxReplyBytes` selects the 24 KiB IpcHandler cap or the 4 MiB
+  // socket cap; `options.connection` tags pending work for disconnect cancel.
+  function handle(kind, requestText, sink, options) {
+    var prevSink = root._activeSink
+    var prevLimit = root._activeLimit
+    var prevConnection = root._activeConnection
+    var prevPending = root._activePending
+    var prevFinalSent = root._activeFinalSent
+    root._activeSink = sink || null
+    root._activeLimit = options && typeof options.maxReplyBytes === "number"
+      ? options.maxReplyBytes : Protocol.MAX_REPLY_BYTES
+    root._activeConnection = options && options.connection !== undefined
+      ? options.connection : null
+    root._activePending = null
+    root._activeFinalSent = false
+    var text
+    try {
+      text = kind === "invoke" ? root._handleInvoke(requestText) : root._handleDescribe(requestText)
+      if (root._activePending !== null && root._activeSink
+          && typeof root._activeSink.progress === "function") {
+        root._activeSink.progress({ state: "pending" })
+      } else if (root._activeSink && !root._activeFinalSent
+          && typeof root._activeSink.final === "function") {
+        root._activeSink.final(text)
+      }
+    } finally {
+      root._activeSink = prevSink
+      root._activeLimit = prevLimit
+      root._activeConnection = prevConnection
+      root._activePending = prevPending
+      root._activeFinalSent = prevFinalSent
+    }
+    return text
+  }
+
+  function beginPending(owner, cancel) {
+    root._pendingSeq++
+    var token = "p" + String(root._pendingSeq)
+    root._pending[token] = {
+      owner: owner,
+      cancel: typeof cancel === "function" ? cancel : null,
+      sink: root._activeSink,
+      limit: root._activeLimit,
+      connection: root._activeConnection
+    }
+    return token
+  }
+
+  function settlePending(token, frame) {
+    var p = root._pending[token]
+    if (!p) return false
+    delete root._pending[token]
+    if (root._activePending === token) root._activePending = null
+    var sameHandle = p.sink !== null && root._activeSink === p.sink
+    var prevSink = root._activeSink
+    var prevLimit = root._activeLimit
+    root._activeSink = p.sink
+    root._activeLimit = p.limit
+    var text = root.reply(frame)
+    root._activeSink = prevSink
+    root._activeLimit = prevLimit
+    if (p.sink && typeof p.sink.final === "function") p.sink.final(text)
+    if (sameHandle) root._activeFinalSent = true
+    return true
+  }
+
+  function progressPending(token, value) {
+    var p = root._pending[token]
+    if (!p || !p.sink || typeof p.sink.progress !== "function") return false
+    p.sink.progress(value)
+    return true
+  }
+
+  function cancelPending(token) {
+    var p = root._pending[token]
+    if (!p) return false
+    delete root._pending[token]
+    if (root._activePending === token) root._activePending = null
+    if (p.cancel) {
+      try { p.cancel() } catch (e) { /* owner teardown is best effort */ }
+    }
+    return true
+  }
+
+  function cancelConnection(connection) {
+    const keys = Object.keys(root._pending)
+    for (let i = 0; i < keys.length; i++) {
+      if (root._pending[keys[i]].connection === connection) root.cancelPending(keys[i])
+    }
   }
 }

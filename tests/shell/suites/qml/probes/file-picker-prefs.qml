@@ -9,6 +9,7 @@ import Quickshell
 import Quickshell.Io
 import qs.features.pickers.filePicker
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 Item {
   id: probe
@@ -120,7 +121,7 @@ Item {
             return
           }
           // The slot view emits `saved` when the coalesced write
-          // lands; its own text() also reflects the written bytes.
+          // lands; its own text also reflects the written bytes.
           // Either is the flush completion boundary (the write may
           // already have landed before this phase connected).
           const slot = AppState._slots ? AppState._slots["shell"] : null

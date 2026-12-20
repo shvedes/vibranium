@@ -3,8 +3,8 @@
 // identifier to its country flag ("Spanish" -> "es" -> 🇪🇸) and slides that
 // value in from the top on next, from the bottom on prev.
 //
-//   shell/features/bar/modules/KeyboardLayout/KeyboardLayout.qml
-//   shell/services/system/Keyboard.qml
+// shell/features/bar/modules/KeyboardLayout/KeyboardLayout.qml
+// shell/services/system/Keyboard.qml
 //
 // The module needs a compositor and the bar, so construction is out of reach
 // offscreen. This suite lifts the real functions and drives them with

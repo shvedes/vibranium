@@ -7,36 +7,36 @@
 // NOTE: live clock formatting for NAMED zones lives in AppLauncher.qml via
 // `TZ=<zone> date` (Process), not here, and the format that probe asks for is
 // the zone's own dial rather than the OS's (LauncherLib.timeProbeFormat) - so
-// the readings formatTimeIn() returns below, pinned to 24 hours for a stable
+// the readings formatTimeIn returns below, pinned to 24 hours for a stable
 // test, are not the shape a city row shows. A fixed UTC/GMT offset has no
 // zone rules to probe, so the plugin formats that row itself with Date
-// arithmetic on the shell-wide `shell.time.format` dial. formatTimeIn() and
-// tryTime() are Node/test-only helpers that need Intl and are never called
-// from QML. tryConvert() needs no Intl and runs on both paths.
+// arithmetic on the shell-wide `shell.time.format` dial. formatTimeIn and
+// tryTime are Node/test-only helpers that need Intl and are never called
+// from QML. tryConvert needs no Intl and runs on both paths.
 //
 // Usage (QML + tests):
-//   TimeLib.parseTimeQuery(query) -> null | city string ("" when empty)
-//   TimeLib.parseUtcOffset(text) -> null | { display, offsetMin }
-//   TimeLib.resolveTimezone(city) -> IANA string | null
-//   TimeLib.toDisplayName(city) -> title-cased display string
-//   TimeLib.zoneContinent(tz) -> "Europe" for "Europe/Madrid"
-//   TimeLib.parseConvertQuery(query) -> null | { time, date, tz }
-//   TimeLib.tryConvert(query, now?) -> null | { ok:true, label, sub, ... }
+// TimeLib.parseTimeQuery(query) -> null | city string ("" when empty)
+// TimeLib.parseUtcOffset(text) -> null | { display, offsetMin }
+// TimeLib.resolveTimezone(city) -> IANA string | null
+// TimeLib.toDisplayName(city) -> title-cased display string
+// TimeLib.zoneContinent(tz) -> "Europe" for "Europe/Madrid"
+// TimeLib.parseConvertQuery(query) -> null | { time, date, tz }
+// TimeLib.tryConvert(query, now?) -> null | { ok:true, label, sub,... }
 // Usage (Node/tests only, need Intl):
-//   TimeLib.formatTimeIn(tz, now?) / TimeLib.tryTime(query, now?)
+// TimeLib.formatTimeIn(tz, now?) / TimeLib.tryTime(query, now?)
 //
 // Matching is case-insensitive: "time in Madrid", "TIME IN BANGKOK" and
 // "time in chicago" all resolve, as do "7:55pm cst" and "7:55PM CST".
 // The "tiem in" transposition is accepted as "time in" too. Unknown cities
 // return ok:false so the caller can render an error entry; a query that is
-// neither "time in ...", a fixed "UTC+3"/"GMT-5:30" code, nor a typed
+// neither "time in...", a fixed "UTC+3"/"GMT-5:30" code, nor a typed
 // "<time> <tz>" claims nothing. A fixed offset has no zone rules, so the
 // plugin reads it with plain Date arithmetic instead of the TZ probe.
 
 // Explicit city -> IANA map (keys are normalized: lowercased, underscores
 // and dashes folded to spaces, whitespace collapsed). Covers capitals,
 // major metros and aliases whose names are NOT their zone names
-// (beijing -> Asia/Shanghai, new york -> America/New_York, ...). Any other
+// (beijing -> Asia/Shanghai, new york -> America/New_York,...). Any other
 // zone city (e.g. "oslo" -> Europe/Oslo) resolves dynamically by scanning
 // Intl.supportedValuesOf("timeZone") for a matching tail segment.
 var CITY_TO_TZ = {
@@ -503,8 +503,8 @@ function formatTimeIn(tz, now) {
 // High-level entry: null when not a time query, otherwise
 // { ok:true, city, display, timezone, time, date } or
 // { ok:false, city, display, timezone, error: "empty"|"unknown"|"format" }.
-// Node/test-only: needs Intl via formatTimeIn(); QML resolves the zone with
-// resolveTimezone() and formats via the TZ=date process instead.
+// Node/test-only: needs Intl via formatTimeIn; QML resolves the zone with
+// resolveTimezone and formats via the TZ=date process instead.
 function tryTime(query, now) {
     let city = parseTimeQuery(query)
     if (city === null) return null

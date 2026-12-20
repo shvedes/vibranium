@@ -13,8 +13,7 @@
 // Callers pass todayString ("yyyy-MM-dd") and formatters in; the module
 // never reads the clock itself.
 
-.import "../../common/math/Range.js" as Range
-.import "../../common/text/Format.js" as Format
+.import Vibranium.Common.Core 1.0 as Core
 
 // A latitude/longitude pair is usable only when both members are finite
 // numbers inside their real range. An isNaN-only check is not enough:
@@ -29,7 +28,7 @@ function coordinatesOf(latitude, longitude) {
   return { latitude: lat, longitude: lon }
 }
 
-// weather.json holds {"name": ..., "latitude": ..., "longitude": ...}.
+// weather.json holds {"name":..., "latitude":..., "longitude":...}.
 // Missing, blank, or unparseable means IP auto-detect; so does a pair that
 // fails the range check, which lands in the same name-only state.
 function parseLocationFile(raw) {
@@ -86,7 +85,7 @@ function locationCommit(text, suggestions, selectedIndex) {
   let name = String(text || "").trim()
   if (name === "") return { name: "", latitude: null, longitude: null }
   let choices = suggestions || []
-  let index = Range.clamp(parseInt(selectedIndex, 10) || 0, 0, Math.max(0, choices.length - 1))
+  let index = Core.Range.clamp(parseInt(selectedIndex, 10) || 0, 0, Math.max(0, choices.length - 1))
   let suggestion = choices[index]
   if (suggestion) return suggestion
   return { name: name, latitude: null, longitude: null }
@@ -98,12 +97,12 @@ function isFutureForecastDate(dateString, todayString) {
 }
 
 function roundedTemp(value) {
-  let n = Format.numberOrNull(value)
+  let n = Core.Format.numberOrNull(value)
   return n === null ? "" : String(Math.round(n))
 }
 
 function celsiusToFahrenheit(value) {
-  let n = Format.numberOrNull(value)
+  let n = Core.Format.numberOrNull(value)
   return n === null ? "" : (n * 9 / 5) + 32
 }
 
@@ -115,21 +114,21 @@ function formatTemp(value, useImperial) {
 // One decimal, for readings whose integer part alone is too coarse to be
 // honest: 0.4 mm of rain rounds to no rain at all.
 function oneDecimal(value) {
-  let n = Format.numberOrNull(value)
-  return n === null ? "" : String(Range.round(n, 1))
+  let n = Core.Format.numberOrNull(value)
+  return n === null ? "" : String(Core.Range.round(n, 1))
 }
 
 // Both providers report pressure in hPa (wttr.in calls it mbar, the same
 // unit under its older name); imperial reads it in inHg. The divisor
 // spells the constant rather than carrying a pre-multiplied factor.
 function hpaToInHg(value) {
-  let n = Format.numberOrNull(value)
-  return n === null ? "" : String(Range.round(n / 33.8639, 2))
+  let n = Core.Format.numberOrNull(value)
+  return n === null ? "" : String(Core.Range.round(n / 33.8639, 2))
 }
 
 function mmToInches(value) {
-  let n = Format.numberOrNull(value)
-  return n === null ? "" : String(Range.round(n / 25.4, 2))
+  let n = Core.Format.numberOrNull(value)
+  return n === null ? "" : String(Core.Range.round(n / 25.4, 2))
 }
 
 function normalizedUnit(value) {
@@ -204,7 +203,7 @@ function openMeteoForecastDays(dailyForecastReport, todayString, count) {
 
 // km/h -> mph, ""-tolerant like the temperature helpers.
 function kmhToMph(value) {
-  let n = Format.numberOrNull(value)
+  let n = Core.Format.numberOrNull(value)
   return n === null ? "" : n * 0.621371
 }
 
@@ -475,14 +474,14 @@ function iconForCode(code, night) {
 
 // REQUIRED ICON SET (shell/assets/icons/*.svg, monochrome so Icons.qml
 // can recolor them to the palette - see the answer notes for sources):
-//   weather-clear-day, weather-clear-night,
-//   weather-partly-cloudy-day, weather-partly-cloudy-night,
-//   weather-overcast,
-//   weather-fog-day, weather-fog-night,
-//   weather-drizzle,
-//   weather-showers-day, weather-showers-night,
-//   weather-snow-showers-day, weather-snow-showers-night,
-//   weather-sleet, weather-thunderstorm, weather-snow, weather-rain
+// weather-clear-day, weather-clear-night,
+// weather-partly-cloudy-day, weather-partly-cloudy-night,
+// weather-overcast,
+// weather-fog-day, weather-fog-night,
+// weather-drizzle,
+// weather-showers-day, weather-showers-night,
+// weather-snow-showers-day, weather-snow-showers-night,
+// weather-sleet, weather-thunderstorm, weather-snow, weather-rain
 // (16 files; weather-overcast doubles as the unknown-code fallback.)
 
 if (typeof module !== "undefined") {

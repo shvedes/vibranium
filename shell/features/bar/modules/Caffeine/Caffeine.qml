@@ -5,6 +5,7 @@ import QtQuick
 import qs.common
 import qs.features.bar
 import qs.features.bar.control
+import Vibranium.Common.Ui 1.0
 
 // Caffeine indicator. Owned slot that appears while an inhibit is
 // active: a caffeine icon on the left plus a countdown pill on the right

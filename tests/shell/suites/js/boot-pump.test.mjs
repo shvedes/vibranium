@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Suite: Phase 1 pump contract, checked against the shipped QML sources.
+// Suite: FIFO pump contract, checked against the shipped QML sources.
 //
 // The behavioural half lives in suites/qml/boot-pump-test.sh, which drives the
 // real BootPump in an engine. This suite pins the wiring that an offscreen
@@ -58,7 +58,7 @@ function matchingBrace(src, open) {
   }
   return src.length - 1
 }
-// Blanks the body of every `if (... token ...)` block, so a call that is only
+// Blanks the body of every `if (... token...)` block, so a call that is only
 // reachable inside a token guard disappears while the rest of the function
 // stays visible to the caller's assertions.
 function stripTokenGuardedBodies(src) {

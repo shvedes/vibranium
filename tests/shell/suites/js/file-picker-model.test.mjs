@@ -8,7 +8,7 @@ import {
   suite, section, group, eq, is, finish, SHELL_DIR
 } from '../../lib/assert.mjs'
 
-const M = loadLib(path.join(SHELL_DIR, 'features/pickers/filePicker/FilePickerModel.js'))
+const M = loadLib(path.join(SHELL_DIR, '..', 'qml/Vibranium/Common/Io/FilePickerModel.js'))
 
 suite('file-picker-model', 'requests, filters, paths, bookmarks and sorting')
 

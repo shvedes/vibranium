@@ -9,7 +9,7 @@ import Quickshell.Networking
 import qs.common
 import "ConnectivityLib.js" as Lib
 import "../../common/bus/Busctl.js" as Busctl
-import "../../common/process/CommandSpec.js" as CommandSpec
+import Vibranium.Common.Core 1.0
 
 // Connectivity watcher: captive-portal and metered-network announcements
 // over D-Bus through `notify-send`, like every other in-shell emitter.
@@ -133,7 +133,7 @@ Singleton {
   // on every fresh association (roam) so the grace always measures the
   // network that is up now, never the one just left.
   property double _linkUpAtMs: 0
-  // Previous link reading for fresh-association detection in kick(). Null
+  // Previous link reading for fresh-association detection in kick. Null
   // until the first signal, so boot never restamps the grace on state it
   // never saw go up. The offline card itself is the poll verdict's.
   property var _prevLinkUp: null

@@ -6,7 +6,8 @@ import Quickshell
 import Quickshell.Wayland
 import qs.common
 import qs.features.osd
-import "../../common/math/Range.js" as Range
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // OSD surface. Passive, click-through, Overlay layer. The card hugs the
 // screen edge named by `shell.osd.position` and sits `shell.osd.offset` px

@@ -22,7 +22,7 @@ import "../../common/text/UnitIpc.js" as UnitIpc
 //
 // Nothing here ever reads or keeps anything derived from what the user typed
 // into a PAM prompt. `submitPassword` is the only function in this file that
-// ever holds one; it forwards the string straight to `flow.submit()`.
+// ever holds one; it forwards the string straight to `flow.submit`.
 Singleton {
   id: root
 
@@ -48,7 +48,7 @@ Singleton {
   // `conv` (declared below): the conversation state machine is their only
   // writer, so a submit or a rejection can never leave a second copy out of
   // step with the record. `checking` covers submit -> verdict and `attempts`
-  // drives the failure flash and shake in each view's PasswordBox (fail() on
+  // drives the failure flash and shake in each view's PasswordBox (fail on
   // the attempts change). `resetToken` tells the view when to wipe and
   // refocus the field.
   readonly property bool checking: root.conv.checking
@@ -63,7 +63,7 @@ Singleton {
   // The flow currently wired and the generation it was wired in. A newer
   // request retires every deferred closure of the old flow: each observer
   // captures both values and discards an event unless they still match. The
-  // upstream `deleteLater()` leaves old QML connects alive by design, so
+  // upstream `deleteLater` leaves old QML connects alive by design, so
   // identity + epoch checking (not disconnecting) is the guard.
   property var wiredFlow: null
   property int flowEpoch: 0
@@ -130,7 +130,7 @@ Singleton {
   // The observers. Each is a named function rather than an inline lambda body
   // for a reason that is not style, and it is worth writing down because the
   // next person to tidy this will undo it. A multi-statement lambda passed
-  // straight to connect() - connect with a braced arrow - makes qmllint give
+  // straight to connect - connect with a braced arrow - makes qmllint give
   // up on the type of the agent id for the WHOLE file, so every agent.flow
   // read stops being type-checked and the four pre-existing unresolved-type
   // warnings for AuthFlow silently disappear. Losing a warning is not a
@@ -140,7 +140,7 @@ Singleton {
   // Every flow observer takes the flow it was wired to and the epoch captured
   // at connect time and discards the event unless both still match the live
   // seat. A retired flow's late outcome must never be applied to the request
-  // that replaced it (POL-1 / Q3). The guard lives here, NOT in the connect
+  // that replaced it. The guard lives here, NOT in the connect
   // call: a braced arrow there changes qmllint's whole-file type inference
   // and moves the pinned unresolved-type count.
   function isCurrentFlow(f, epoch) {
@@ -172,7 +172,7 @@ Singleton {
     // Fresh prompt after a failed attempt or in multi-turn PAM: waiting is over
     // even though no explicit success signal arrives.
     root.syncFromFlow(f)
-    // The same signal going the other way is what `submit()` does the instant
+    // The same signal going the other way is what `submit` does the instant
     // it hands the response over, so it is the backend saying "I have it"
     // rather than a turn ending.
     if (!f.isResponseRequired) return
@@ -185,7 +185,7 @@ Singleton {
   // functions, which also carry the epoch guard.
   function wireFlow(f) {
     if (!f) return
-    // Captured at connect time, after beginRequest() has advanced flowEpoch.
+    // Captured at connect time, after beginRequest has advanced flowEpoch.
     // Do NOT skip rewiring when the backend hands back the same object: the
     // old connects stay alive (deleteLater) and only this epoch separates
     // them from the new ones. Identity + epoch, not disconnect, retire a flow.
@@ -230,7 +230,7 @@ Singleton {
     // retire it BEFORE arming this one: run the same "close" transition the
     // normal teardown uses, drop its inFlight seat and its mirrored fields.
     // Without this, a request arriving during the exit fade leaves the old
-    // seat counted and inFlight climbs to 2 and never returns to 0 (POL-2/Q2).
+    // seat counted and inFlight climbs to 2 and never returns to 0.
     // `refused(..., "close") === ""` is true exactly when a conversation is
     // still active or closing — i.e. there is an old one to retire — which
     // also covers the (backend-anomalous) request arriving with no fade.
@@ -260,7 +260,7 @@ Singleton {
     Svc.Keyboard.sync()
     root.resetToken++
     // The typed password never reaches this function - it is passed
-    // straight to submit().
+    // straight to submit.
   }
 
   function _actionId(f) {
@@ -310,7 +310,7 @@ Singleton {
   // Exit path always goes through here so the overlay fades instead of
   // popping. Teardown is NOT on a timer guessing when the fade ended: the
   // view releases it from hideAnim.onFinished (a real edge), where the 200 ms
-  // late-outcome grace is started. finishClose() then drops the state.
+  // late-outcome grace is started. finishClose then drops the state.
   function beginClose() {
     if (root.closing || !root.active) return
     // conv has one writer: this funnel. A refusal leaves the record exactly
@@ -322,7 +322,7 @@ Singleton {
   // Called by the view at hideAnim.onFinished (or immediately when motion is
   // disabled). The 200 ms is a grace for late outcome signals - the backend
   // retires isActive before emitting them - NOT a guess at when the fade
-  // finishes: by the time this runs the fade has already finished (POL-3/Q4).
+  // finishes: by the time this runs the fade has already finished.
   function noticeFadeFinished() {
     if (root.closing) closeTimer.restart()
   }
@@ -335,7 +335,7 @@ Singleton {
     root.closing = false
     clearMirroredState()
     // checking/attempts are derived from conv and are NOT written here:
-    // conv.attempts is retained so `outcome()` can still report locked-out.
+    // conv.attempts is retained so `outcome` can still report locked-out.
     root.inFlight = Math.max(0, root.inFlight - 1)
   }
 
@@ -366,7 +366,7 @@ Singleton {
 
   // 200 ms grace for late outcome signals, started at hideAnim.onFinished.
   // It is NOT a "wait for the fade to finish" timer - the fade is already
-  // over when this is armed. See noticeFadeFinished() and POL-3 / Q4.
+  // over when this is armed. See noticeFadeFinished.
   Timer {
     id: closeTimer
 

@@ -11,11 +11,11 @@ import Quickshell.Io
 import qs.common
 import "Model.js" as Model
 import "../../common/security/SecretOwnership.js" as SecretOwnership
-import "../../common/text/StringUtils.js" as SU
+import Vibranium.Common.Core 1.0
 
 // Demand-loaded child of the Pass facade: every piece of store work lives
 // here and nothing here survives a close. The binary probe, the store
-// resolve, the .gpg-id read, the find scan, the git checks and every
+// resolve, the.gpg-id read, the find scan, the git checks and every
 // pass/gpg/git child are constructed with this object and go with it, so a
 // shell that never opens the password manager never pays for any of it.
 // There is no window, no row renderer and no navigation here: the facade
@@ -193,7 +193,7 @@ Item {
   // The answer is a url, not a string: a hit reads as
   // "file:///usr/bin/pass" and a miss as an EMPTY url, which compares
   // false against "" under === no matter what it stringifies to, so a
-  // missing binary probed as present. String() is what makes the miss
+  // missing binary probed as present. String is what makes the miss
   // detectable - the same normalisation common/Paths.qml applies to
   // writableLocation. Only the verdict is kept; the path never leaves
   // this function.
@@ -202,7 +202,7 @@ Item {
   }
 
   // --- discovery ---
-  // The .gpg-id read is async (loaded/loadFailed continue the refresh
+  // The.gpg-id read is async (loaded/loadFailed continue the refresh
   // below): a main-thread waitForJob here would stall the panel on
   // every refresh for a file the store may not even have. While the
   // check is in flight initialized stays false, which is the skeleton
@@ -265,7 +265,7 @@ Item {
     }
   }
 
-  // Continuation of refresh() once the .gpg-id read lands. Stale
+  // Continuation of refresh once the.gpg-id read lands. Stale
   // signals (the "" clear, an older refresh) find the arm down and are
   // ignored; the armed job is the only one answered.
   function _finishIdCheck(hasId) {
@@ -345,7 +345,7 @@ Item {
 
   // Tokens for everything the scan saw. The names never leave this function:
   // they are read out of the scan result and handed straight to the token
-  // helper, so the set of store names the session has in hand is exactly the
+  // hel, so the set of store names the session has in hand is exactly the
   // set of names it could still leak.
   function _mintNames(files, dirs) {
     const f = Array.isArray(files) ? files : []
@@ -369,7 +369,7 @@ Item {
     }
     root.busy = true
     mkdirProc._path = p
-    mkdirProc.command = ["/bin/mkdir", "-p", SU.joinPath(root.storeDir, p)]
+    mkdirProc.command = ["/bin/mkdir", "-p", StringUtils.joinPath(root.storeDir, p)]
     // Optimistic: the row appears instantly; the dirs probe
     // reconciles (a failed mkdir drops it on the fail refresh).
     const known = root.allDirs.slice()
@@ -531,7 +531,7 @@ Item {
     root._unlockCb = (typeof cb === "function") ? cb : null
     root._withStore(gpgProc)
     gpgProc.command = ["gpg", "-q", "--no-tty", "-d",
-      SU.joinPath(root.storeDir, p + ".gpg")]
+      StringUtils.joinPath(root.storeDir, p + ".gpg")]
     root._start(gpgProc)
   }
 
@@ -633,8 +633,6 @@ Item {
       }
     }
   }
-
-
 
   // Bounded HEAD poll after an edit launch (5s x 120 = 10min max): pushes
   // exactly when the edit committed, stays silent on view-only quits and
@@ -862,7 +860,7 @@ Item {
       }
       root.busy = true
       rmdirProc._path = p
-      rmdirProc.command = ["/bin/rmdir", SU.joinPath(root.storeDir, p)]
+      rmdirProc.command = ["/bin/rmdir", StringUtils.joinPath(root.storeDir, p)]
       root._start(rmdirProc)
       return
     }
@@ -1051,7 +1049,7 @@ Item {
     stdout: StdioCollector {}
     stderr: StdioCollector {}
     onExited: (exitCode, exitStatus) => {
-      // This child reads .git/config and opens no socket: it decides
+      // This child reads.git/config and opens no socket: it decides
       // whether a push is worth attempting, and its URL is never read.
       root.gitReady = exitCode === 0
       const next = root._gitNext
@@ -1072,7 +1070,7 @@ Item {
       const out = String(pushOut.text) + String(pushErr.text)
       // Same rule as the pull, and the reason it is worth saying twice: `out`
       // is read a line below for the toast and it names the branch and the
-      // remote. It stays in the toast, which the user asked for, and never
+      // remote. It stays in the toast and never
       // reaches a log.
       Log.info("git push, code " + exitCode)
       if (exitCode !== 0) {

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Suite: a known target or branch prints its real help page immediately;
-# unknown words and bad typed tokens keep their RC-2 diagnostics. Headless.
+# unknown words and bad typed tokens keep their diagnostics. Headless.
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
@@ -40,16 +40,14 @@ assert_help_page() {
   fi
 }
 
-t_eq "the app describer registered" "true" "$(qp_get register.app)"
 t_eq "the launcher describer registered" "true" "$(qp_get register.launcher)"
 
 t_section "bare targets print their help pages"
-assert_help_page "bare.app" "vb-shell app" none
 assert_help_page "bare.bar" "vb-shell bar" none
 assert_help_page "bare.colorPicker" "vb-shell colorPicker" none
 
 t_section "known branches print their help pages"
-assert_help_page "app.call" "vb-shell app call audioSettings"
+assert_help_page "audio.stream" "vb-shell audio stream <ID> [<ACTION>]"
 assert_help_page "bar.module" "vb-shell bar module volume"
 assert_help_page "launcher.plugin" "vb-shell appLauncher plugin command calc"
 assert_help_page "menu.item" "vb-shell menu item r1.1.1.2"
@@ -62,19 +60,15 @@ t_eq "an unknown verb stays unknown-command" "unknown-command" "$(qp_get genuine
 t_eq "an unknown verb has the fixed message" "no such command" "$(qp_get genuine.unknown.message)"
 
 t_section "enum and ref failures name the argument, never the token"
-t_eq "a bad app id is invalid-argument" "invalid-argument" "$(qp_get bad.id.code)"
-t_eq "a bad app id names the label" "unknown ID" "$(qp_get bad.id.message)"
-t_eq "a bad tab is invalid-argument" "invalid-argument" "$(qp_get bad.tab.code)"
-t_eq "a bad tab names the label" "unknown TAB" "$(qp_get bad.tab.message)"
-t_not_contains "the bad token is never echoed" "audioMicer" "$(qp_out)"
-t_not_contains "the bad tab token is never echoed" "nope" "$(qp_out)"
+t_eq "a bad enum id is invalid-argument" "invalid-argument" "$(qp_get bad.id.code)"
+t_eq "a bad enum id names the label" "unknown POSITION" "$(qp_get bad.id.message)"
+t_not_contains "the bad token is never echoed" "bogusTarget" "$(qp_out)"
 
 t_section "a bad typed token is still invalid-argument"
 t_eq "non-JSON token is invalid-argument" "invalid-argument" "$(qp_get typed.bad.code)"
 t_eq "the diagnostic stays fixed" "argument has the wrong type" "$(qp_get typed.bad.message)"
 
-t_eq "both describers unregistered" "true|true" \
-  "$(printf '%s|%s' "$(qp_get unregister.app)" "$(qp_get unregister.launcher)")"
+t_eq "the describer unregistered" "true" "$(qp_get unregister.launcher)"
 t_eq "every observation was printed" "true" "$(qp_get probe.complete)"
 
 t_summary

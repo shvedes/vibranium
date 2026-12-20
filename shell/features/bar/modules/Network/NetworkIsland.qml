@@ -10,6 +10,7 @@ import Quickshell.Networking
 import qs.common
 import qs.services as Core
 import "Model.js" as Model
+import Vibranium.Common.Ui 1.0
 
 // The network island: live link metrics on top (current down/up rates,
 // total downloaded/uploaded), then the wifi networks - known ones
@@ -530,7 +531,6 @@ Item {
     root.retireStaleFailure()
   }
 
-
   // --- actions ---
 
   function beginAction(kind, ssid) {
@@ -687,7 +687,7 @@ Item {
 
   // --- connection profile (autoconnect / IPv4 / IPv6) ---
   // Served straight off the live backend object: Network.nmSettings ends
-  // at NMSettings.read()/write() on the NetworkManager backend, so there
+  // at NMSettings.read/write on the NetworkManager backend, so there
   // is no script and no polling here. Unknown networks and non-NM
   // backends expose no profiles - the toggles stay hidden then, never
   // faked. Writes persist for the next activation; ip-method flips are
@@ -1056,7 +1056,6 @@ Item {
       function onSecurityChanged() { root.syncSoon() }
     }
   }
-
 
   // One direction of the speed test: vb-network-speedtest streams one
   // Mbps line every 0.5s until killed. The 15s timer bounds each phase (down
@@ -1608,7 +1607,7 @@ Item {
       // Wifi case renders from the ScriptModel: it exposes one role,
       // `modelData`, and it holds the whole record - so `modelData` IS the
       // display row here (not a context object to read the payload out
-      // of), and the row's fields are read straight off it rather than
+      //), and the row's fields are read straight off it rather than
       // scanned out of displayRows per row per poll. `key` is the model's
       // identity field, not a role: nothing fills a delegate property for
       // it, so declaring one required would leave every row unbuildable.

@@ -1,33 +1,33 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import Quickshell
 import qs.common
 import qs.features.bar.control
+import Vibranium.Common.Ui 1.0
 
 // Base for every bar module. Owns the pieces a module would otherwise hand-roll:
 //
-//  - the module contract: barScreen / barWindow (set by the slot wrapper
-//    right after instantiation) and the implicit-size contract
-//    (implicitHeight: bar.height, width follows implicitWidth);
-//  - the settings-command click: clickSetting()/clickCommand() resolve
-//    shell.statusbar.<moduleId><action> and run the command through Exec;
-//  - the hover surface: a built-in fill MouseArea (pointing-hand cursor,
-//    hoverEnabled) that reports `hovered` and forwards clicks to the
-//    module's `onClicked`. The fill sits raised above module content (z=1)
-//    so the click surface covers the whole module. Sibling MouseAreas do not
-//    share hover (the top one exits the one below), so content with its own
-//    hover areas must OR them in itself - the tray does (fill gaps + item
-//    hovers, row above the fill). Modules whose content owns the whole
-//    surface with its own MouseAreas (Volume's per-icon areas) set
-//    builtinFill to false and keep theirs.
+// - the module contract: barScreen / barWindow (set by the slot wrapper
+// right after instantiation) and the implicit-size contract
+// (implicitHeight: bar.height, width follows implicitWidth);
+// - the settings-command click: clickSetting/clickCommand resolve
+// shell.statusbar.<moduleId><action> and run the command through Exec;
+// - the hover surface: a built-in fill MouseArea (pointing-hand cursor,
+// hoverEnabled) that reports `hovered` and forwards clicks to the
+// module's `onClicked`. The fill sits raised above module content (z=1)
+// so the click surface covers the whole module. Sibling MouseAreas do not
+// share hover (the top one exits the one below), so content with its own
+// hover areas must OR them in itself - the tray does (fill gaps + item
+// hovers, row above the fill). Modules whose content owns the whole
+// surface with its own MouseAreas (Volume's per-icon areas) set
+// builtinFill to false and keep theirs.
 //
-//  - the island declaration: a module that can open an island assigns its
-//    content Component to `islandComponent`, and that single assignment is
-//    what `hasIsland` reports.
-//    It is declared rather than derived from a click handler because a
-//    handler can call islandHost.toggle from a path that is not "this module
-//    opens an island" (Volume's mic pill does not).
+// - the island declaration: a module that can open an island assigns its
+// content Component to `islandComponent`, and that single assignment is
+// what `hasIsland` reports.
+// It is declared rather than derived from a click handler because a
+// handler can call islandHost.toggle from a path that is not "this module
+// opens an island" (Volume's mic pill does not).
 //
 // The module id is assigned by the slot wrapper (Zone.onLoaded / the
 // group's member wiring), never derived from filenames.
@@ -55,7 +55,7 @@ Item {
   property string moduleId: ""
 
   // The island content this module opens, or null. Declared here so one
-  // line in a module says "left-click opens this"; `openIsland()` is then
+  // line in a module says "left-click opens this"; `openIsland` is then
   // the single call every such click handler makes, so a handler cannot
   // drift from the declaration.
   property Component islandComponent: null
@@ -71,7 +71,7 @@ Item {
   }
 
   // Close this module's island through the shared host. The mirror of
-  // openIsland(), for a module action that takes the island's place: the
+  // openIsland, for a module action that takes the island's place: the
   // lyrics window is a toplevel, so leaving the card open under it would put
   // two surfaces on the same job.
   function closeIsland() {

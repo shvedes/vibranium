@@ -1,39 +1,35 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQml
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
-import Qt.labs.folderlistmodel
+import Vibranium.Host 1.0
 import qs.common
 import "SettingsLib.js" as SL
 import "ShardStore.js" as ShardStore
-import "HyprlandEditor.js" as HE
 import "../text/IpcCatalog.js" as IpcCatalog
 import "../text/IpcProtocol.js" as Protocol
 import "../text/UnitIpc.js" as UnitIpc
-import "../text/StringUtils.js" as SU
 
-// Native Hyprland settings store - file-backed + live hyprctl.
+// Native Hyprland settings store - a thin client of the daemon.
 //
-// Mirrors Settings.qml but for hyprland lua configs. Values live in hypr
-// files (look-and-feel.lua, input.lua, advanced.lua, smart-gaps.lua,
-// animations.lua) and are optionally shadowed by live hyprctl state.
-// The schema is the hypr subset of catalog.jsonc (keys hypr.* with
-// `hypr` binding). HyprlandSettings owns its pages, Settings owns shell/env.
-// Menu merges both bundles so navigation sees one tree: Settings -> Hyprland.
+// Mirrors Settings.qml but for hyprland lua configs. This store never
+// reads the catalog, never runs hyprctl and never touches a lua file:
+// the schema (hypr subset of catalog.jsonc) and every value arrive
+// in hypr.pub.json, writes go through coalesced `vibranium hypr
+// set|smartgaps|preset` child transactions, live observation is
+// fetched by the daemon itself over the compositor IPC socket
+// (`vibranium hypr observe`, also driven there by configreloaded
+// events), and reloads go through `vibranium hypr reload`. The C++
+// daemon (domains/hypr) is the only Hyprland config implementation;
+// the generic page/validation helpers in SettingsLib.js only render
+// and check what the daemon published. HyprlandSettings owns its
+// pages, Settings owns shell/env. Menu merges both bundles so
+// navigation sees one tree: Settings -> Hyprland.
 //
-// Storage:
-//   hypr.* options  ->  hypr lua files via HyprlandEditor.js
-//   smartGaps       ->  file existence smart-gaps.lua
-//   animPreset      ->  symlink animations.lua
-//
-// Live fetch:
-//   hyprctl -j --batch "getoption ctl;..." -> populates values, fallbacks to
-//   file content when hyprctl unavailable or returns nan/empty.
-//
-// No bash helpers, no lua interpreter - pure JS + FileView + Process.
+// Values bind to hypr.pub.json (observed when observedRevision ==
+// revision, else desired). Every persisted write reloads (option,
+// smart gaps, animation preset), through the coalescer below.
 Singleton {
     id: root
     readonly property string tag: "hyprlandSettings"
@@ -49,7 +45,7 @@ Singleton {
     // UI-thread stall before the menu hears the toggle. That is O(readers) per
     // write, the wrong shape for a keyed lookup.
     //
-    // The map is split eight ways and value() reads only the shard its key
+    // The map is split eight ways and value reads only the shard its key
     // hashes to: a write replaces one shard and re-evaluates roughly an eighth
     // of the readers. The shards must be eight SEPARATE properties - an indexed
     // read into one `var` array captures the whole array and every shard would
@@ -122,6 +118,47 @@ Singleton {
     readonly property var sections: root.pages
     property var _byKey: ({})
 
+    // --- vibranium publication client ---
+    //
+    // Same runtime resolution as Settings.qml: the daemon resolves
+    // VIBRANIUM_RUNTIME first, and the publication dir hangs off it.
+    readonly property string _runtimeBase: {
+      const rt = Paths.vibraniumRuntime
+      if (rt !== "" && rt !== null && rt !== undefined) return rt
+      const xdg = Quickshell.env("XDG_RUNTIME_DIR")
+      return (xdg !== null && xdg !== "" ? xdg : "") + "/vibranium"
+    }
+    readonly property string _pubDir: root._runtimeBase + "/pub"
+    readonly property string _pubManifestPath: root._pubDir + "/manifest.json"
+
+    // True once a manifest-verified hypr publication has been adopted:
+    // from then on this store is the daemon's client in the steady state
+    // (before the first adoption the seeded schema defaults stand as values).
+    property bool _pubMode: false
+    property int _pubRevision: -1
+    property string _pubEpoch: ""
+
+    // The daemon client: properties carry Snapshot/pub bodies (bus when
+    // owned, verified publication files otherwise - the client owns that
+    // fallback), transact() writes. No child processes from this store.
+    VbDaemonClient {
+        id: daemonClient
+        autoConnect: true
+        onHyprChanged: root._onDaemonHypr()
+        onTransactFinished: (ok, revision, resultJson, errorCode, errorMessage) =>
+            root._onTransactFinished(ok, revision, errorMessage)
+    }
+    // Revision of the last commit this shell issued, from its reply. The
+    // manifest adoption can lag a commit by a turn, so the observation
+    // readback names the newest revision this store knows either way.
+    property int _commitRevision: -1
+
+    // Migration quiesce: when true, setOption/toggle and the
+    // IPC set paths refuse like a write fault, while reads (values, the
+    // live fetch, publication adoption) keep working. Set only by
+    // quiesce below, cleared only by unquiesce.
+    property bool _quiesced: false
+
     signal optionChanged(string key, var value)
     signal optionError(string key, string message)
 
@@ -142,14 +179,15 @@ Singleton {
         "hyprlandSettings.dump": function () { return root._ok(root.values, { kind: "value" }) },
         "hyprlandSettings.reload": function () { return root._ipcReload() },
         "hyprlandSettings.status": function () { return root._ipcStatus() },
-        "hyprlandSettings.ping": function () { return root._ok("pong", { kind: "text" }) }
+        "hyprlandSettings.ping": function () { return root._ok("pong", { kind: "text" }) },
+        "hyprlandSettings.quiesce": function () { return root._ok(root.quiesce(), root._record()) },
+        "hyprlandSettings.unquiesce": function () { return root._ok(root.unquiesce(), root._record()) }
       })
-      root._loadSchema()
-      Hyprland.rawEvent.connect(root.onRawEvent)
+      // No schema load here: the schema arrives with the first daemon
+      // publication (see _onDaemonHypr); the client snapshots at start.
     }
     Component.onDestruction: {
         IpcRouter.unregister("hyprlandSettings", root)
-        Hyprland.rawEvent.disconnect(root.onRawEvent)
     }
 
     // --- gateway -----------------------------------------------------------
@@ -180,6 +218,9 @@ Singleton {
         try { value = JSON.parse(String(token)) } catch (e) {
             return root._error("invalid-argument", "invalid JSON")
         }
+        // Quiesced writers refuse before the unchanged-value shortcut: even
+        // a no-op set is a set attempt during a migration.
+        if (root._quiesced) return root._error("invalid-argument", "the writer is quiesced")
         // A set of the same typed value is unchanged success, not a write.
         // The file editor rejects an identical rewrite, so treating that as a
         // refusal made a harmless no-op look like an invalid argument.
@@ -202,7 +243,9 @@ Singleton {
     }
 
     function _ipcReload() {
-        root._fetchLive()
+        // Re-read the daemon state (the reload verb's meaning against
+        // the daemon); live observation refreshes daemon-side.
+        root._reloadPublication()
         return root._ok()
     }
 
@@ -211,15 +254,9 @@ Singleton {
             unit: "hyprlandSettings",
             healthy: true,
             ready: root.ready === true,
+            quiesced: root._quiesced === true,
             managed: Object.keys(root.values).length
         }, _record())
-    }
-
-    // Live config changes (including our own writes echoing back) invalidate
-    // through the same fetch path the file watches drive.
-    function onRawEvent(event) {
-        if (!event || event.name !== "configreloaded") return
-        root._fetchLive()
     }
 
     // --- generic store API ---
@@ -248,6 +285,10 @@ Singleton {
             root.optionError(key, "unknown option")
             return false
         }
+        if (root._quiesced) {
+            root.optionError(key, "the writer is quiesced")
+            return false
+        }
         const check = SL.validateValue(opt, v)
         if (!check.ok) {
             root.optionError(key, check.error)
@@ -265,62 +306,420 @@ Singleton {
     }
 
     function _commitHypr(key, v) {
-        const opt = root.byKey(key)
-        if (!opt || !opt.hypr) return false
-        // Read before the writers run: a rejected write returns below with
-        // the store untouched, so the value here is the one the file holds.
-        const meta = opt.hypr
-        let ok = false
-        if (meta.kind === "smartGaps") {
-            ok = root._writeSmartGaps(v === true)
-        } else if (meta.kind === "animPreset") {
-            ok = root._writeAnimPreset(String(v))
-        } else {
-            ok = root._writeHyprOption(meta, v)
-        }
-        if (!ok) {
-            root.optionError(key, "write failed")
+        if (root._quiesced) {
+            root.optionError(key, "the writer is quiesced")
             return false
         }
-        // One key changes, so one shard is replaced. The derived `values`
-        // follows; nothing here rebuilds the whole map for the readers that
-        // iterate it.
+        const opt = root.byKey(key)
+        if (!opt || !opt.hypr) return false
+        const meta = opt.hypr
+        // Optimistic apply, as in Settings.qml: the shard moves now so the
+        // UI never waits on the daemon, and the coalesced queue below
+        // carries the write to `vibranium hypr...`. The pre-write value
+        // rides with the op as its revert base. There is no direct lua
+        // write path: the daemon is the only writer of the hypr files.
+        const before = root._shardOfMap(key)[key]
         root._putShard(key, v)
         root.rev++
-        const written = Object.assign({}, root._writtenKeys)
-        written[key] = true
-        root._writtenKeys = written
         root.optionChanged(key, v)
-        // anim preset or any hypr change triggers reload already; smart gaps also reloads
+        const kind = meta.kind === "smartGaps" ? "smartGaps"
+            : (meta.kind === "animPreset" ? "animPreset" : "option")
+        root._queueHyprOp({ kind: kind, key: key, value: v, base: before })
         return true
+    }
+
+    // --- hypr commit queue (daemon Transact, in-process) ---
+    //
+    // One in-flight Transact at a time, same shape as Settings.qml's
+    // commit queue: writes issued while a transaction runs merge into
+    // the queued batch behind it, last value per key wins. A drain
+    // takes a prefix of the queue in arrival order with one kind;
+    // every kind becomes `set` ops in one Transact domain call
+    // (smartGaps/animPreset are ordinary keys to the daemon).
+    // expectedRevision follows the revision rule: a single-key set is
+    // unconditional (0); a multi-key batch is conditional on the
+    // newest revision this store knows.
+    //
+    // Replies: success records the committed revision (the daemon
+    // reloads and re-observes server-side); _hyprDaemonWatch is the
+    // deadline settlement, since a lost Transact reply would stall
+    // the queue forever. Failure reverts the optimistic shards to
+    // their bases and reports the error.
+    property var _hyprQueue: []
+    property var _hyprInflight: []
+    property bool _hyprTransactBusy: false
+    property bool _hyprDrainPending: false
+
+    function _knownRevision() {
+        return Math.max(root._pubRevision, root._commitRevision)
+    }
+
+    function _queueHyprOp(op) {
+        // Last value per key wins within the queued batch; the revert base
+        // stays the first op's, so a failure restores the pre-burst value.
+        for (let i = 0; i < root._hyprQueue.length; i++) {
+            const queued = root._hyprQueue[i]
+            if (queued.key === op.key && queued.kind === op.kind) {
+                queued.value = op.value
+                root._scheduleHyprDrain()
+                return
+            }
+        }
+        root._hyprQueue.push(op)
+        root._scheduleHyprDrain()
+    }
+
+    function _scheduleHyprDrain() {
+        if (root._hyprDrainPending) return
+        root._hyprDrainPending = true
+        Qt.callLater(() => {
+            root._hyprDrainPending = false
+            root._drainHyprQueue()
+        })
+    }
+
+    function _drainHyprQueue() {
+        if (root._hyprTransactBusy || root._hyprQueue.length === 0) return
+        const kind = root._hyprQueue[0].kind
+        const batch = []
+        while (root._hyprQueue.length > 0 && root._hyprQueue[0].kind === kind) {
+            batch.push(root._hyprQueue.shift())
+        }
+        root._hyprInflight = batch
+        const ops = []
+        let expected = 0
+        if (kind === "smartGaps") {
+            ops.push({ op: "set", key: "hypr.general.smart_gaps", value: batch[0].value === true })
+        } else if (kind === "animPreset") {
+            ops.push({ op: "set", key: "hypr.animations.preset", value: String(batch[0].value) })
+        } else {
+            for (let i = 0; i < batch.length; i++) ops.push({ op: "set", key: batch[i].key, value: batch[i].value })
+            expected = batch.length > 1 ? Math.max(root._knownRevision(), 0) : 0
+        }
+        root._hyprTransactBusy = true
+        daemonClient.transact(expected, "hypr", JSON.stringify(ops))
+        hyprDaemonWatch.restart()
+    }
+
+    function _onTransactFinished(ok, revision, errorMessage) {
+        hyprDaemonWatch.stop()
+        const batch = root._hyprInflight
+        root._hyprInflight = []
+        root._hyprTransactBusy = false
+        if (batch.length === 0) return // retired by the watchdog; late finish
+        if (ok)
+            root._settleHyprOk(batch, revision)
+        else
+            root._settleHyprFail(batch, String(errorMessage || "").trim() !== ""
+                ? String(errorMessage).trim()
+                : "vibranium hypr transaction failed")
+    }
+
+    function _hyprDaemonExpire() {
+        if (!root._hyprTransactBusy) return
+        root._hyprTransactBusy = false
+        const batch = root._hyprInflight
+        root._hyprInflight = []
+        root._settleHyprFail(batch, "vibranium did not answer")
+    }
+
+    function _settleHyprOk(batch, revision) {
+        root._hyprInflight = []
+        if (typeof revision === "number") {
+            root._commitRevision = revision
+            if (revision > root._pubRevision) root._pubRevision = revision
+        }
+        // The daemon reloads the compositor after accepted hypr commits
+        // (throttled there) and publishes observations itself; this
+        // store only drains the next batch.
+        if (root._hyprQueue.length > 0) root._drainHyprQueue()
+    }
+
+    function _settleHyprFail(batch, msg) {
+        root._hyprInflight = []
+        for (let i = 0; i < batch.length; i++) {
+            const op = batch[i]
+            let superseded = false
+            for (let q = 0; q < root._hyprQueue.length; q++) {
+                if (root._hyprQueue[q].key === op.key) { superseded = true; break }
+            }
+            // A newer queued write of the same key keeps its optimistic
+            // value; its own transaction decides when it settles.
+            if (!superseded) {
+                root._putShard(op.key, op.base)
+                root.optionChanged(op.key, op.base)
+            }
+            root.optionError(op.key, msg)
+        }
+        root.rev++
+        Log.error("hyprlandSettings: hypr transaction failed: " + msg)
+        if (root._hyprQueue.length > 0) root._drainHyprQueue()
     }
 
     // --- settings load phases ---
     //
     // `ready` has FOUR writers in this store and they are four different
-    // arrivals, not four copies of one: an empty catalog, no option with a
-    // hyprctl handle, a hyprctl failure, and a hyprctl success. Routing them
-    // through one function is what keeps the four distinguishable, and
-    // `source` is the fact that distinguishes them.
+    // arrivals, not four copies of one: an empty daemon schema, no option
+    // with a compositor handle, a daemon fetch failure, and a daemon
+    // fetch success. Routing them through one function is what keeps the
+    // four distinguishable, and `source` is the fact that distinguishes them.
     function _markReady() {
         root.ready = true
     }
 
+    // --- pages for the menu tree ---
+
+    // This store's half of the one menu tree: page descriptors from the same
+    // builder Settings uses, cached per generation. No stringify here, no
+    // synthetic index page (Settings owns that) and no second normalization
+    // on the menu's side - see SL.buildPages and MenuLib.mergePages.
+    function menuPages() {
+        if (!root._schema || !root.ready) return null
+        // One build per store generation: the menu asks on every container
+        // load, and this half is the larger part of the catalog.
+        if (root._pageCache !== null && root._pageRev === root.rev) return root._pageCache
+        root._pageCache = SL.buildPages(root._schema, root.values).pages
+        root._pageRev = root.rev
+        return root._pageCache
+    }
+    function menuHasPage(pageId) {
+        if (!root._schema || !root.ready) return false
+        if (root._schema.pages) {
+            for (let i = 0; i < root._schema.pages.length; i++) if (root._schema.pages[i].page === pageId) return true
+        }
+        return false
+    }
+
+    property var _pageCache: null
+    property int _pageRev: -1
+
+    // --- daemon publication adoption ---
+    //
+    // The daemon client is the only publication edge: it verifies the
+    // manifest set itself (bus Snapshot when owned, files fallback
+    // otherwise) and emits hyprChanged with the current body. The bus
+    // path pushes every commit and observation; the files path is read
+    // at start and on refresh() (the manifest watcher below triggers
+    // that while no bus owner exists).
+    //
+    // Values bind to `observed` when observedRevision == revision, else
+    // to `desired`: the menu row shows what the compositor last
+    // confirmed for this revision, and until that observation lands it
+    // shows what was committed.
+
+    function _onDaemonHypr() {
+        let pub = null
+        try { pub = JSON.parse(String(daemonClient.hypr || "")) } catch (e) { return }
+        if (pub === null || typeof pub !== "object") return
+        if (typeof pub.revision !== "number") return
+        if (!root._schema) {
+            if (pub.schema === null || typeof pub.schema !== "object" || !Array.isArray(pub.schema.pages))
+                return
+            root._initSchema(pub.schema)
+            if (!root._schema) return
+        }
+        root._applyHyprPublication(pub, String(daemonClient.epoch || ""))
+    }
+
+    function _applyHyprPublication(pub, epoch) {
+        const useObserved = typeof pub.observedRevision === "number"
+            && pub.observedRevision === pub.revision
+            && pub.observed !== null && typeof pub.observed === "object"
+        const src = useObserved ? pub.observed
+            : (pub.desired !== null && typeof pub.desired === "object" ? pub.desired : {})
+
+        // Re-stamp optimistic writes that have not settled yet: a
+        // publication that predates their commit must not flip the UI back.
+        const next = Object.assign({}, src)
+        for (let i = 0; i < root._hyprInflight.length; i++) {
+            const op = root._hyprInflight[i]
+            next[op.key] = op.value
+        }
+        for (let q = 0; q < root._hyprQueue.length; q++) {
+            const queued = root._hyprQueue[q]
+            next[queued.key] = queued.value
+        }
+
+        root._pubMode = true
+        root._pubRevision = pub.revision
+        root._pubEpoch = epoch !== "" ? epoch
+            : (typeof pub.epoch === "string" ? pub.epoch : root._pubEpoch)
+
+        const flipped = []
+        for (const k in next) {
+            const opt = root._byKey[k]
+            if (!opt) continue
+            const check = SL.validateValue(opt, next[k])
+            if (!check.ok) continue
+            if (!SL.valuesEqual(root._shardOfMap(k)[k], check.value)) {
+                root._putShard(k, check.value)
+                flipped.push(k)
+            }
+        }
+        for (let i = 0; i < flipped.length; i++) {
+            root.optionChanged(flipped[i], root._shardOfMap(flipped[i])[flipped[i]])
+        }
+        if (flipped.length > 0) root.rev++
+        const presets = Array.isArray(pub.presets) ? pub.presets : []
+        const presetsKey = presets.join("\n")
+        if (presetsKey !== root._pubPresetsKey) {
+            root._pubPresetsKey = presetsKey
+            root._pubPresets = presets.slice()
+            root._refreshAnimPresetValues()
+        }
+        root._markReady()
+    }
+
+    // --- migration quiesce ---
+    //
+    // quiesce refuses every new write from this turn on. The reply
+    // names each hypr file's sha256 plus a combined hash
+    // over the sorted "name:sha256" lines, and the daemon publication
+    // revision. The daemon queue is only started, not synchronously
+    // drained (no async IPC reply exists); the flag gates new writes
+    // from this turn on either way.
+    function quiesce() {
+        if (!root._quiesced) {
+            root._quiesced = true
+        }
+        return root._quiesceData()
+    }
+
+    function unquiesce() {
+        root._quiesced = false
+        return root._quiesceData()
+    }
+
+    function _quiesceData() {
+        const files = {}
+        const defs = [
+            ["input.lua", Paths.hyprInputFile],
+            ["look-and-feel.lua", Paths.hyprAppearanceFile],
+            ["advanced.lua", Paths.hyprAdvancedFile],
+            ["smart-gaps.lua", Paths.hyprSmartGapsFile],
+            ["animations.lua", Paths.hyprAnimationsFile]
+        ]
+        let combined = ""
+        for (let i = 0; i < defs.length; i++) {
+            const name = defs[i][0]
+            const path = defs[i][1]
+            let sha = null
+            try {
+                root._quiesceLoadFailed = false
+                quiesceReader.path = ""
+                quiesceReader.path = path
+                // waitForJob pumps the event loop so onLoadFailed fires
+                // for a missing file (verified: the signal alone is not
+                // synchronous on assignment despite blockLoading).
+                quiesceReader.waitForJob()
+                if (!root._quiesceLoadFailed) sha = root._sha256(quiesceReader.text())
+            } catch (e) { sha = null }
+            files[name] = { path: path, sha256: sha }
+            combined += name + ":" + (sha === null ? "" : sha) + "\n"
+        }
+        return {
+            quiesced: root._quiesced,
+            file: "hypr files",
+            files: files,
+            sha256: root._sha256(combined),
+            pubMode: root._pubMode,
+            revision: root._knownRevision()
+        }
+    }
+
+    // Parked blockLoading reader for the quiesce hashes: a missing file
+    // must read as absent (sha256 null), not as empty content, so the
+    // load failure is tracked out of band like the publication loaders.
+    property bool _quiesceLoadFailed: false
+
+    FileView {
+        id: quiesceReader
+
+        blockLoading: true
+        printErrors: false
+        onLoadFailed: (error) => { root._quiesceLoadFailed = true }
+    }
+
+    // SHA-256 over UTF-8 bytes, pure JS (see Settings.qml): identical copy
+    // in each quiescing singleton, verified against sha256sum in rehearsal.
+    function _sha256(text) {
+        const bytes = []
+        const s = String(text || "")
+        for (let i = 0; i < s.length; i++) {
+            let c = s.codePointAt(i)
+            if (c > 0xffff) i++
+            if (c < 0x80) bytes.push(c)
+            else if (c < 0x800) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f))
+            else if (c < 0x10000) bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f))
+            else bytes.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 0x3f), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f))
+        }
+        const bitLenLo = (bytes.length << 3) >>> 0
+        const bitLenHi = Math.floor(bytes.length / 0x20000000) >>> 0
+        bytes.push(0x80)
+        while (bytes.length % 64 !== 56) bytes.push(0)
+        bytes.push((bitLenHi >>> 24) & 0xff, (bitLenHi >>> 16) & 0xff, (bitLenHi >>> 8) & 0xff, bitLenHi & 0xff)
+        bytes.push((bitLenLo >>> 24) & 0xff, (bitLenLo >>> 16) & 0xff, (bitLenLo >>> 8) & 0xff, bitLenLo & 0xff)
+        const K = [
+            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+            0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+            0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+            0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+            0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+            0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+            0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+        ]
+        let H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
+        const rr = (x, n) => ((x >>> n) | (x << (32 - n))) >>> 0
+        const w = new Array(64)
+        for (let off = 0; off < bytes.length; off += 64) {
+            for (let t = 0; t < 16; t++) {
+                const i = off + t * 4
+                w[t] = ((bytes[i] << 24) | (bytes[i + 1] << 16) | (bytes[i + 2] << 8) | bytes[i + 3]) >>> 0
+            }
+            for (let t = 16; t < 64; t++) {
+                const s0 = (rr(w[t - 15], 7) ^ rr(w[t - 15], 18) ^ (w[t - 15] >>> 3)) >>> 0
+                const s1 = (rr(w[t - 2], 17) ^ rr(w[t - 2], 19) ^ (w[t - 2] >>> 10)) >>> 0
+                w[t] = (w[t - 16] + s0 + w[t - 7] + s1) >>> 0
+            }
+            let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7]
+            for (let t = 0; t < 64; t++) {
+                const S1 = (rr(e, 6) ^ rr(e, 11) ^ rr(e, 25)) >>> 0
+                const ch = ((e & f) ^ (~e & g)) >>> 0
+                const t1 = (h + S1 + ch + K[t] + w[t]) >>> 0
+                const S0 = (rr(a, 2) ^ rr(a, 13) ^ rr(a, 22)) >>> 0
+                const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0
+                const t2 = (S0 + maj) >>> 0
+                h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0
+            }
+            H = [(H[0] + a) >>> 0, (H[1] + b) >>> 0, (H[2] + c) >>> 0, (H[3] + d) >>> 0,
+                 (H[4] + e) >>> 0, (H[5] + f) >>> 0, (H[6] + g) >>> 0, (H[7] + h) >>> 0]
+        }
+        return H.map(x => ("0000000" + x.toString(16)).slice(-8)).join("")
+    }
+
+    // hyprlandSettings.reload in daemon mode: re-read the daemon state.
+    function _reloadPublication() {
+        daemonClient.refresh()
+    }
+
     // --- schema loading ---
 
-    function _loadSchema() {
-        // The unified catalog: this store keeps the hypr.* options and
-        // drops everything else. It is the only catalog - there is no
-        // second copy to fall back to, so a catalog that cannot be read
-        // leaves the store with no options and says why.
-        // Shared read + parse with Settings and MiscSettings (see
-        // SettingsCatalog): this store only keeps the hypr.* pages, so a
-        // second pass over the same ~5k lines bought nothing.
-        const catalog = SettingsCatalog.load()
-        if (!catalog) {
-            Log.error("hyprlandSettings: " + SettingsCatalog.error)
+    // The schema arrives inside the daemon publication (pub.schema):
+    // the hypr subset of catalog.jsonc, extracted daemon-side. This
+    // store never reads the catalog file itself; it only normalizes
+    // the published subset through the shared page builder parse.
+    function _initSchema(schema) {
+        let catalog = null
+        try {
+            catalog = SL.parseUnifiedCatalog(JSON.stringify(schema))
+        } catch (e) {
+            catalog = null
+        }
+        if (!catalog || !catalog.sections || catalog.sections.length === 0) {
+            Log.error("hyprlandSettings: daemon schema did not parse")
             root._schemaDoneEmpty()
-            return
+            return false
         }
         const hyprPages = []
         const hyprByKey = {}
@@ -338,6 +737,7 @@ Singleton {
         root._collectedRootWidth = catalog.rootWidth
         root._collectedRootTitle = catalog.rootTitle
         root._schemaDone()
+        return true
     }
 
     function _schemaDoneEmpty() {
@@ -365,17 +765,11 @@ Singleton {
         root._replaceAllShards(init)
         root.rev++
 
-        // Three external sources, probed where each is opened rather than where
-        // it lands: the two file probes resolve synchronously and would
-        // otherwise be indistinguishable from the schema build, and the batch
-        // fetch is the only one that can fail and be retried from disk.
-        // Determine initial smartGaps & animPreset synchronously via file probe, then live fetch.
-        // The preset refresh merges the on-disk shelves into the option
-        // first, so a symlinked custom preset validates on boot, and ends
-        // with its own probe.
-        root._probeSmartGaps()
+        // The preset refresh merges the published shelf inventory into
+        // the option enum first, so a custom preset validates on boot.
+        // The publication that carried the schema is applied by the
+        // caller (_onDaemonHypr) right after this returns.
         root._refreshAnimPresetValues()
-        root._fetchLive()
     }
 
     property var _hyprCollected: []
@@ -383,114 +777,15 @@ Singleton {
     property int _collectedRootWidth: 0
     property string _collectedRootTitle: ""
 
-    // --- path expansion ---
-    // Hypr JSON uses "$XDG_CONFIG_HOME/..." - expand via Paths, not only
-    // HE.expand_path (which relies on Quickshell.env and may be empty before
-    // session env is ready). This avoids creating a literal "$XDG_CONFIG_HOME"
-    // directory in $HOME.
-    function _expandFile(p) {
-        let s = String(p)
-        if (s.startsWith("$XDG_CONFIG_HOME/")) return Paths.configHome + s.slice("$XDG_CONFIG_HOME".length)
-        if (s.startsWith("${XDG_CONFIG_HOME}/")) return Paths.configHome + s.slice("${XDG_CONFIG_HOME}".length)
-        if (s === "$XDG_CONFIG_HOME") return Paths.configHome
-        if (s === "${XDG_CONFIG_HOME}") return Paths.configHome
-        if (s.startsWith("$HOME/")) return Paths.home + s.slice("$HOME".length)
-        if (s.startsWith("${HOME}/")) return Paths.home + s.slice("${HOME}".length)
-        if (s === "~") return Paths.home
-        if (s.startsWith("~/")) return Paths.home + s.slice(1)
-        return HE.expand_path(s)
-    }
-
-    // --- file helpers ---
-
-    // `cache` is an optional per-pass map: the live fetch falls back to disk
-    // per option, and every option in one file would otherwise re-read that
-    // whole file through a blocking read of its own.
-    function _readFileContent(expandedPath, cache) {
-        if (cache !== undefined && cache[expandedPath] !== undefined) return cache[expandedPath]
-        reader.path = ""
-        reader.path = expandedPath
-        const text = reader.waitForJob() ? reader.text() : ""
-        if (cache !== undefined) cache[expandedPath] = text
-        return text
-    }
-
-    function _writeFileContent(expandedPath, content) {
-        writer.path = expandedPath
-        writer.setText(content)
-        return writer.waitForJob()
-    }
-
-    function _writeHyprOption(meta, value) {
-        const file = root._expandFile(meta.file)
-        const content = root._readFileContent(file)
-        const res = HE.hyprEditContent(content, meta.path, value, { occurrence: 1 })
-        if (!res.ok) {
-            return false
-        }
-        const ok = root._writeFileContent(file, res.content)
-        if (!ok) {
-            return false
-        }
-        root._reloadHyprland()
-        return true
-    }
-
-    function _probeSmartGaps() {
-        const p = root._expandFile("$XDG_CONFIG_HOME/hypr/hyprland.conf.d/smart-gaps.lua")
-        probeSmart.path = ""
-        probeSmart.path = p
-        const exists = probeSmart.waitForJob() && probeSmart.text().trim() !== ""
-        // Also check file existence via probe success - waitForJob false means missing
-        const enabled = exists
-        // smartGaps key is hypr.general.smart_gaps if present. This probe is
-        // the one write path for the key: it writes a shard and emits the rev
-        // and change signals itself, so the file view does not bump rev beside
-        // it. A watch echo of an unchanged file is a no-op rather than a
-        // spurious invalidation.
-        const key = "hypr.general.smart_gaps"
-        if (root._byKey[key] !== undefined && root._shardOfMap(key)[key] !== enabled) {
-            root._putShard(key, enabled)
-            root.rev++
-            root.optionChanged(key, enabled)
-        }
-    }
-
-    function _probeAnimPreset() {
-        const key = "hypr.animations.preset"
-        if (root._byKey[key] === undefined) return
-        if (readlinkProc.running) {
-            root._probeQueued = true
-            return
-        }
-        const target = root._expandFile("$XDG_CONFIG_HOME/hypr/hyprland.conf.d/animations.lua")
-        readlinkProc.command = ["readlink", "-f", target]
-        readlinkProc.running = true
-    }
-    property bool _probeQueued: false
-
-    // Live preset inventory: the catalog ships the 7 bundled names, but
-    // ~/.config/hypr/animations/*.lua is the user's own preset shelf and
-    // must appear in the option without a restart. Both folders are listed
-    // with FolderListModel (async, self-updating on directory change), so
-    // a new file lands in the dropdown and re-probes on its own.
+    // Preset shelf inventory (bare names from both shelves, merged
+    // daemon-side and published in hypr.pub.json `presets`; the daemon
+    // watches the shelves, so a preset added mid-session republishes
+    // here without a restart). The shelf listing fills the option
+    // enum only; the selected preset value itself comes from the
+    // daemon publication.
     property var _animCustomNames: []
-    function _animDirUrl(dir) {
-        if (dir === undefined || dir === null || String(dir) === "") return ""
-        return "file://" + String(dir)
-    }
-    function _animBareNames(model) {
-        const out = []
-        if (!model || model.status !== FolderListModel.Ready) return out
-        for (let i = 0; i < model.count; i++) {
-            let f = ""
-            try { f = String(model.get(i, "fileName")) } catch (e) { f = "" }
-            if (f === "" || !f.endsWith(".lua")) continue
-            const base = f.slice(0, -4)
-            if (base !== "" && out.indexOf(base) < 0) out.push(base)
-        }
-        return out
-    }
+    property var _pubPresets: []
+    property string _pubPresetsKey: ""
     // One catalog parse feeds Settings and the menu builder. A dynamic enum
     // must publish a fresh record through this store's index and schema;
     // editing the shared catalog object would change every reader of it.
@@ -522,19 +817,14 @@ Singleton {
         const opt = root._byKey[key]
         if (!opt) return
         const bundled = Array.isArray(opt.values) ? opt.values.slice() : []
-        const customs = root._animBareNames(animCustomModel)
+        const customs = Array.isArray(root._pubPresets) ? root._pubPresets.slice() : []
         root._animCustomNames = customs.slice()
-        const defaults = root._animBareNames(animDefaultModel)
         const names = bundled.slice()
         const extra = []
         const seen = {}
         for (let i = 0; i < names.length; i++) seen[names[i]] = true
-        const shelves = [defaults, customs]
-        for (let s = 0; s < shelves.length; s++) {
-            const list = shelves[s]
-            for (let i = 0; i < list.length; i++) {
-                if (!seen[list[i]]) { seen[list[i]] = true; extra.push(list[i]) }
-            }
+        for (let i = 0; i < customs.length; i++) {
+            if (!seen[customs[i]]) { seen[customs[i]] = true; extra.push(customs[i]) }
         }
         extra.sort()
         const labels = Object.assign({}, opt.valueLabels || {})
@@ -547,562 +837,30 @@ Singleton {
             valueLabels: labels,
         }))
         root.rev++
-        root._probeAnimPreset()
     }
 
-    function _writeSmartGaps(enabled) {
-        const file = root._expandFile("$XDG_CONFIG_HOME/hypr/hyprland.conf.d/smart-gaps.lua")
-        if (enabled) {
-            const content = "hl.workspace_rule({\n  workspace = \"w[tv1] w[g0] s[false]\",\n  gaps_out = 0,\n  gaps_in = 0,\n})\n\nhl.window_rule({\n  match = {\n    float = false,\n    workspace = \"w[tv1] w[g0] s[false]\",\n  },\n  decorate = false,\n  rounding = 0\n})\n"
-            const ok = root._writeFileContent(file, content)
-            if (!ok) return false
-        } else {
-            // Race-free disable: write single space synchronously. Probe
-            // treats whitespace-only (or missing) as disabled, and FileView
-            // ignores empty-string writes (see test), so a space is the
-            // minimal whitespace that actually truncates the file.
-            const ok = root._writeFileContent(file, " ")
-            if (!ok) return false
-        }
-        root._reloadHyprland()
-        return true
+    // Files-fallback edge: while no daemon owns the bus name, the
+    // client reads publications from disk; a manifest change is the
+    // cue to re-read. When the bus owns the name, PropertiesChanged
+    // pushes every change and this watcher stays silent.
+    FileView {
+        id: hyprPubManifest
+
+        path: root._pubManifestPath
+        watchChanges: true
+        printErrors: false
+        onFileChanged: hyprPubManifest.reload()
+        onLoaded: { if (daemonClient.source !== "bus") daemonClient.refresh() }
     }
 
-    // The symlink write is a three-leg chain (test -L -> mv -> ln). Its paths
-    // belong to the pick that started the chain, not to a later pick: two
-    // global pending slots would let the older chain back up the newer target
-    // or point the newer source at it. One chain runs at a time and a newer
-    // pick collapses into a single follow-up started when the chain finishes.
-    property int _presetGen: 0
-    property var _presetQueued: null
-
-    function _drainPresetQueue() {
-        if (root._presetQueued === null) return
-        const next = root._presetQueued
-        root._presetQueued = null
-        root._writeAnimPreset(next)
-    }
-
-    // Backup check for anim preset - pure QML, no bash
-    FileView { id: animProbe; printErrors: false }
-    Process {
-        id: animTestLProc
-        property int presetGen: 0
-        property string presetSrc: ""
-        property string presetTarget: ""
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
-        onExited: (code, status) => {
-            if (animTestLProc.presetGen !== root._presetGen) return
-            const src = animTestLProc.presetSrc
-            const target = animTestLProc.presetTarget
-            if (code === 0) {
-                lnProc.presetGen = animTestLProc.presetGen
-                lnProc.presetSrc = src
-                lnProc.presetTarget = target
-                lnProc.command = ["ln", "-sf", src, target]
-                lnProc.running = true
-                root._reloadHyprland()
-            } else {
-                animProbe.path = ""
-                animProbe.path = target + ".bak"
-                const bakExists = animProbe.waitForJob()
-                let bakPath = target + ".bak"
-                if (bakExists) bakPath = target + ".bak." + Math.floor(Date.now()/1000)
-                animMvProc.presetGen = animTestLProc.presetGen
-                animMvProc.presetSrc = src
-                animMvProc.presetTarget = target
-                animMvProc.command = ["mv", target, bakPath]
-                animMvProc.running = true
-            }
-        }
-    }
-    Process {
-        id: animMvProc
-        property int presetGen: 0
-        property string presetSrc: ""
-        property string presetTarget: ""
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
-        onExited: (code, status) => {
-            if (animMvProc.presetGen !== root._presetGen) return
-            const src = animMvProc.presetSrc
-            const target = animMvProc.presetTarget
-            lnProc.presetGen = animMvProc.presetGen
-            lnProc.presetSrc = src
-            lnProc.presetTarget = target
-            lnProc.command = ["ln", "-sf", src, target]
-            lnProc.running = true
-            root._reloadHyprland()
-        }
-    }
-
-    function _writeAnimPreset(preset) {
-        if (animTestLProc.running || animMvProc.running || lnProc.running) {
-            root._presetQueued = String(preset)
-            return true
-        }
-        const gen = ++root._presetGen
-        const vibraniumHome = Paths.vibraniumHome !== "" ? Paths.vibraniumHome : root._expandFile("$VIBRANIUM")
-        const configHome = Paths.configHome
-        const targetFile = root._expandFile("$XDG_CONFIG_HOME/hypr/hyprland.conf.d/animations.lua")
-        const defaultFolder = vibraniumHome + "/default/hypr/animations"
-        const customFolder = configHome + "/hypr/animations"
-        // A preset present on the user's shelf wins over the bundled copy;
-        // everything else resolves to the bundled file.
-        const sourceFolder = root._animCustomNames.indexOf(preset) >= 0 ? customFolder : defaultFolder
-        const src = SU.joinPath(sourceFolder, preset + ".lua")
-        // Pure check: does target exist and is not a symlink?
-        animProbe.path = ""
-        animProbe.path = targetFile
-        const exists = animProbe.waitForJob()
-        if (exists) {
-            // Check if it's a symlink via test -L. The paths travel with the
-            // process so the exit handlers cannot borrow a newer pick's.
-            animTestLProc.presetGen = gen
-            animTestLProc.presetSrc = src
-            animTestLProc.presetTarget = targetFile
-            animTestLProc.command = ["test", "-L", targetFile]
-            animTestLProc.running = true
-            // Next steps handled in animTestLProc.onExited
-            return true
-        }
-        // No existing file - just symlink directly (no backup needed)
-        lnProc.presetGen = gen
-        lnProc.presetSrc = src
-        lnProc.presetTarget = targetFile
-        lnProc.command = ["ln", "-sf", src, targetFile]
-        lnProc.running = true
-        root._reloadHyprland()
-        return true
-    }
-
-    // One reload per interval, not one per write.
-    //
-    // A range row commits on every pointer move (Entry.seek -> Menu.setValue ->
-    // setOption -> _commitHypr) and a held +/- key commits on every key repeat
-    // (Entry.stepBy), so a commit must not spawn `hyprctl reload config-only`
-    // immediately: measured at 8.6ms of process per call here, plus a full
-    // compositor config reload. The file writes stay immediate - one read plus
-    // one atomic write, 0.02ms - and only the reload coalesces.
-    //
-    // It coalesces as a leading-edge throttle with a trailing flush: the first
-    // change of a burst reloads at once, changes inside the interval collapse
-    // into the next tick, and the last value always lands. A pure trailing
-    // debounce restarted on every write, which is exactly what a held key
-    // produces, so nothing reached the compositor until the key came up and the
-    // gaps only moved after the press ended.
-    property bool _reloadDirty: false
-
-    function _reloadHyprland() {
-        root._reloadDirty = true
-        if (!reloadTimer.running) root._flushReloads()
-    }
-
-    // The reload owed since the last tick, plus the interval that rate-limits
-    // the next one.
-    function _flushReloads() {
-        if (!root._reloadDirty) return
-        root._reloadDirty = false
-        root._reloadNow()
-        reloadTimer.restart()
-    }
-
-    function _reloadNow() {
-        if (reloadProc.running) {
-            root._reloadPending = true
-            return
-        }
-        root._reloadPending = false
-        reloadProc.command = ["hyprctl", "-q", "reload", "config-only"]
-        reloadProc.running = true
-    }
-
-    property bool _reloadPending: false
-
-    // Keys this store has written whose own reload has not landed yet. Until
-    // it does, the compositor still answers with the value the write
-    // replaced, and a fetch in that window republishes it: the row flips back
-    // for a turn, and every row gated on that key re-answers from a value the
-    // user has already replaced. On the page that owns the motion switch that
-    // reversal is also the one that reads the old policy, so a fade runs with
-    // animations just switched off. The write owns these keys until the
-    // reload carrying it finishes.
-    property var _writtenKeys: ({})
-
+    // Shared 5s deadline for the in-flight Transact above: a lost
+    // reply would stall the commit queue forever, so the deadline is
+    // the settlement (the same shape as Settings.qml's transact watchdog).
     Timer {
-        id: reloadTimer
-        interval: 80
+        id: hyprDaemonWatch
+        interval: 5000
         repeat: false
-        onTriggered: root._flushReloads()
-    }
-
-    Process {
-        id: reloadProc
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
-        onExited: {
-            // The reload carrying the pending writes has landed, so the
-            // compositor is the truth for those keys again - and the last
-            // fetch answered before it, so ask again rather than only opening
-            // the gate.
-            if (Object.keys(root._writtenKeys).length > 0) {
-                root._writtenKeys = ({})
-                root._fetchLive()
-            }
-            if (root._reloadPending) root._reloadNow()
-        }
-    }
-
-    // --- live fetch via hyprctl ---
-    //
-    // Config reloads, file watches, reload completion and IPC can all ask for
-    // a fetch at once. One process runs at a time: a request that arrives
-    // while it is in flight arms a single follow-up, started on exit from the
-    // then-current catalog. The batch fields travel with the process, so an
-    // exit merges under the keys and ctls it was launched with.
-    property int _fetchGen: 0
-    property bool _fetchQueued: false
-
-    function _drainFetchQueue() {
-        if (!root._fetchQueued) return
-        root._fetchQueued = false
-        root._fetchLive()
-    }
-
-    function _fetchLive() {
-        if (!root._byKey) return
-        if (fetchProc.running) {
-            root._fetchQueued = true
-            return
-        }
-        const gen = ++root._fetchGen
-        const keys = []
-        const ctls = []
-        const typeByCtl = {}
-        for (const k in root._byKey) {
-            const opt = root._byKey[k]
-            if (!opt.hypr) continue
-            const m = opt.hypr
-            if (m.kind !== "option") continue
-            if (!m.ctl || m.ctl === "") continue
-            // gaps_in/out fallback to file, skip hyprctl or keep but fallback
-            // still fetch but will fallback to file if needed
-            keys.push(k)
-            ctls.push(m.ctl)
-            typeByCtl[m.ctl] = opt.type
-        }
-        if (ctls.length === 0) {
-            // Indexed fine, but nothing in the catalog names a compositor
-            // option, so there is no external source to wait for. The schema
-            // defaults are already the answer and the file probes are done.
-            root._markReady()
-            root.rev++
-            return
-        }
-        // Build batch query: semicolon separated getoption
-        let query = ""
-        for (let i = 0; i < ctls.length; i++) query += (query ? ";" : "") + "getoption " + ctls[i]
-        fetchProc.batchGen = gen
-        fetchProc.batchKeys = keys
-        fetchProc.batchCtls = ctls
-        fetchProc.batchTypeByCtl = typeByCtl
-        fetchProc.command = ["hyprctl", "-j", "--batch", query]
-        fetchProc.running = true
-    }
-
-    // --- pages for the menu tree ---
-
-    // This store's half of the one menu tree: page descriptors from the same
-    // builder Settings uses, cached per generation. No stringify here, no
-    // synthetic index page (Settings owns that) and no second normalization
-    // on the menu's side - see SL.buildPages and MenuLib.mergePages.
-    function menuPages() {
-        if (!root._schema || !root.ready) return null
-        // One build per store generation: the menu asks on every container
-        // load, and this half is the larger part of the catalog.
-        if (root._pageCache !== null && root._pageRev === root.rev) return root._pageCache
-        root._pageCache = SL.buildPages(root._schema, root.values).pages
-        root._pageRev = root.rev
-        return root._pageCache
-    }
-
-    property var _pageCache: null
-    property int _pageRev: -1
-
-    function menuHasPage(pageId) {
-        if (!root._schema || !root.ready) return false
-        if (root._schema.pages) {
-            for (let i = 0; i < root._schema.pages.length; i++) if (root._schema.pages[i].page === pageId) return true
-        }
-        return false
-    }
-
-    function flush() {
-        // Hypr writes are immediate per option; no debounce needed
-    }
-
-    function runHook(cmd) {
-        const c = String(cmd).split("%v").join("")
-        if (c.trim() === "") return
-        const proc = hookComponent.createObject(root, { command: ["/bin/bash", "-c", c] })
-        proc.exited.connect(proc.destroy)
-        proc.running = true
-    }
-
-    // --- processes / file views ---
-
-    FileView {
-        id: reader
-        printErrors: false
-    }
-    FileView {
-        id: writer
-        atomicWrites: true
-        printErrors: false
-    }
-    FileView {
-        id: probeSmart
-        printErrors: false
-    }
-
-    // Merge one batch's answer. The keys, ctls and type map are the ones
-    // captured when this process was launched, so a later request cannot
-    // change the meaning of an answer already in flight.
-    function _mergeFetch(code, status, raw) {
-        if (code !== 0 || status !== 0 || String(raw).trim() === "") {
-            // hyprctl is the LIVE source, so its absence is not an error to
-            // hide: the values below come off disk and are correct until the
-            // compositor says otherwise.
-            root._fallbackToFiles()
-            root._markReady()
-            root.rev++
-            return
-        }
-        raw = String(raw)
-        // Patch nan
-        raw = raw.replace(/nan/g, "0")
-        let arr = null
-        try {
-            const trimmed = raw.trim()
-            if (trimmed.startsWith("[")) {
-                arr = JSON.parse(trimmed)
-            } else {
-                // Concatenated objects: "}{" -> "},{"
-                const wrapped = "[" + trimmed.replace(/\}\s*\{/g, "},{") + "]"
-                arr = JSON.parse(wrapped)
-            }
-        } catch(e) {
-            // Exit 0 with output that is not the array we asked for: a
-            // hyprctl version change and a truncated pipe both look like a
-            // working command until you look, so fall back to disk.
-            root._fallbackToFiles()
-            root._markReady()
-            root.rev++
-            return
-        }
-        if (!Array.isArray(arr)) arr = [arr]
-        const next = Object.assign({}, root.values)
-        const keys = fetchProc.batchKeys
-        const ctls = fetchProc.batchCtls
-        const typeMap = fetchProc.batchTypeByCtl
-        const fileCache = {}
-        for (let i = 0; i < keys.length && i < arr.length; i++) {
-            const key = keys[i]
-            // Still owed its reload: this answer describes the config the
-            // write replaced, not the one it wrote.
-            if (root._writtenKeys[key] === true) continue
-            const ctl = ctls[i]
-            const opt = root._byKey[key]
-            const obj = arr[i]
-            if (!obj || typeof obj !== "object") continue
-            let v = undefined
-            const t = typeMap[ctl]
-            if (t === "bool") v = obj.bool
-            else if (t === "int") {
-                // gaps_in/out have css string not int - fallback to file
-                if (obj.int !== undefined && typeof obj.int === "number") v = obj.int
-                else if (typeof obj.css === "string") {
-                    const first = obj.css.split(" ")[0]
-                    const n = Number(first)
-                    if (!isNaN(n)) v = Math.round(n)
-                }
-            } else if (t === "float") {
-                if (obj.float !== undefined && typeof obj.float === "number") v = obj.float
-                else if (typeof obj.css === "string") {
-                    const first = obj.css.split(" ")[0]
-                    const n = Number(first)
-                    if (!isNaN(n)) v = n
-                }
-            } else if (t === "string") {
-                if (obj.str !== undefined) v = obj.str
-            }
-            if (v === undefined) {
-                // fallback to file - use Paths-aware expansion to avoid literal $XDG_... folder
-                const meta = opt.hypr
-                const file = root._expandFile(meta.file)
-                const content = root._readFileContent(file, fileCache)
-                const res = HE.hyprGetContent(content, meta.path, { occurrence: 1 })
-                if (res.ok) v = res.value
-            }
-            if (v !== undefined) {
-                const check = SL.validateValue(opt, v)
-                if (check.ok) next[key] = check.value
-            }
-        }
-        // Re-probe special kinds (smartGaps already, anim preset via earlier process)
-        // smartGaps value from file probe already in next; keep
-        // For anim preset, if process already set, keep; else default remains
-        // One answer may move any key, so all eight shards are replaced.
-        root._replaceAllShards(next)
-        // A key that fell back to disk is a compositor option hyprctl did not
-        // answer - usually `gaps_in`, which hyprctl reports as a CSS string
-        // - and it stays correct until something moves.
-        root._markReady()
-        root.rev++
-    }
-
-    Process {
-        id: fetchProc
-        property int batchGen: 0
-        property var batchKeys: []
-        property var batchCtls: []
-        property var batchTypeByCtl: ({})
-        stdout: StdioCollector { id: fetchOut }
-        stderr: StdioCollector { id: fetchErr }
-        onExited: function(code, status) {
-            let raw = ""
-            try { raw = fetchOut.text } catch(e) {}
-            // An exit from a retired batch is a true-looking answer about a
-            // request nobody is waiting for. Refuse it, then start the newest
-            // queued batch from a clean set of fields.
-            if (fetchProc.batchGen === root._fetchGen)
-                root._mergeFetch(code, status, raw)
-            root._drainFetchQueue()
-        }
-    }
-
-    function _fallbackToFiles() {
-        const next = Object.assign({}, root.values)
-        // One read per file, not one per option: the catalog's options cluster
-        // into four lua files, and this path is the hyprctl-less boot.
-        const fileCache = {}
-        for (const k in root._byKey) {
-            const opt = root._byKey[k]
-            if (!opt.hypr || opt.hypr.kind !== "option") continue
-            const meta = opt.hypr
-            const file = root._expandFile(meta.file)
-            const content = root._readFileContent(file, fileCache)
-            const res = HE.hyprGetContent(content, meta.path, { occurrence: 1 })
-            if (res.ok) {
-                const check = SL.validateValue(opt, res.value)
-                if (check.ok) next[k] = check.value
-            }
-        }
-        root._replaceAllShards(next)
-    }
-
-    Process {
-        id: readlinkProc
-        stdout: StdioCollector { id: readlinkOut }
-        stderr: StdioCollector {}
-        onExited: function(code, status) {
-            let out = ""
-            try { out = readlinkOut.text.trim() } catch(e) {}
-            let preset = "default"
-            if (out !== "") {
-                const base = SU.basename(out)
-                preset = base.replace(/\.lua$/, "")
-            }
-            const key = "hypr.animations.preset"
-            if (root._byKey[key]) {
-                const check = SL.validateValue(root._byKey[key], preset)
-                if (check.ok) {
-                    root._putShard(key, check.value)
-                    root.rev++
-                    root.optionChanged(key, check.value)
-                }
-            }
-            if (root._probeQueued) {
-                root._probeQueued = false
-                root._probeAnimPreset()
-            }
-        }
-    }
-
-    // Preset shelves: bundled + user. FolderListModel watches each directory
-    // and fires on change, so a preset added mid-session joins the option
-    // without a restart. The refresh also re-probes the symlink, so the
-    // value tracks whatever the shelf now resolves to.
-    FolderListModel {
-        id: animDefaultModel
-        folder: root._animDirUrl(Paths.vibraniumHome !== "" ? Paths.vibraniumHome + "/default/hypr/animations" : "")
-        nameFilters: ["*.lua"]
-        showDirs: false
-        sortField: FolderListModel.Name
-        onCountChanged: root._refreshAnimPresetValues()
-        onStatusChanged: { if (status === FolderListModel.Ready) root._refreshAnimPresetValues() }
-    }
-    FolderListModel {
-        id: animCustomModel
-        folder: root._animDirUrl(Paths.configHome + "/hypr/animations")
-        nameFilters: ["*.lua"]
-        showDirs: false
-        sortField: FolderListModel.Name
-        onCountChanged: root._refreshAnimPresetValues()
-        onStatusChanged: { if (status === FolderListModel.Ready) root._refreshAnimPresetValues() }
-    }
-
-    Process {
-        id: lnProc
-        property int presetGen: 0
-        property string presetSrc: ""
-        property string presetTarget: ""
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
-        onExited: (code, status) => {
-            if (lnProc.presetGen !== root._presetGen) return
-            root._drainPresetQueue()
-        }
-    }
-
-    // Watch hypr lua files directly (was Watch governor): external edits
-    // re-fetch live state, probes re-read their file. Own writes echo
-    // back through the same path the governor delivered.
-    FileView {
-        path: Paths.hyprInputFile
-        watchChanges: true
-        printErrors: false
-        onFileChanged: root._fetchLive()
-        onLoaded: root._fetchLive()
-    }
-    FileView {
-        path: Paths.hyprAppearanceFile
-        watchChanges: true
-        printErrors: false
-        onFileChanged: root._fetchLive()
-        onLoaded: root._fetchLive()
-    }
-    FileView {
-        path: Paths.hyprAdvancedFile
-        watchChanges: true
-        printErrors: false
-        onFileChanged: root._fetchLive()
-        onLoaded: root._fetchLive()
-    }
-    FileView {
-        path: Paths.hyprSmartGapsFile
-        watchChanges: true
-        printErrors: false
-        onFileChanged: root._probeSmartGaps()
-        onLoaded: root._probeSmartGaps()
-    }
-    FileView {
-        path: Paths.hyprAnimationsFile
-        watchChanges: true
-        printErrors: false
-        onFileChanged: root._probeAnimPreset()
-        onLoaded: root._probeAnimPreset()
+        onTriggered: root._hyprDaemonExpire()
     }
 
     Component {
@@ -1122,11 +880,15 @@ Singleton {
             { name: "get", help: "(key) read one value" },
             { name: "reload", help: "re-read the config" },
             { name: "set", help: "(key, value) write one value" },
+            { name: "quiesce", help: "flush, then refuse writes (migration)" },
+            { name: "unquiesce", help: "accept writes again (migration rollback)" },
           ], command)
         }
         function status(): string {
-          return JSON.stringify({ unit: "hyprlandSettings", healthy: true })
+          return JSON.stringify({ unit: "hyprlandSettings", healthy: true, quiesced: root._quiesced === true })
         }
+        function quiesce(): string { return JSON.stringify(root.quiesce()) }
+        function unquiesce(): string { return JSON.stringify(root.unquiesce()) }
         function ping(): string { return "pong" }
         function get(key: string): string {
             if (root.byKey(key) === null) return JSON.stringify({error:"unknown option"})
@@ -1137,6 +899,6 @@ Singleton {
             return root.setOption(key, v) ? "ok" : "error"
         }
         function dump(): string { return JSON.stringify(root.values) }
-        function reload(): string { root._fetchLive(); return "ok" }
+        function reload(): string { root._reloadPublication(); return "ok" }
     }
 }

@@ -7,7 +7,7 @@ import { suite, section, group, eq, contains, notContains, finish, SHELL_DIR } f
 
 const C = loadLib(path.join(SHELL_DIR, 'common/text/IpcCatalog.js'))
 const P = loadLib(path.join(SHELL_DIR, 'common/text/IpcProtocol.js'))
-const SRC = fs.readFileSync(path.join(SHELL_DIR, 'features/clipboard/Clipboard.qml'), 'utf8')
+const SRC = fs.readFileSync(path.join(SHELL_DIR, 'features/clipboard/ClipboardProxy.qml'), 'utf8')
 const DOCS = fs.readFileSync(path.join(path.dirname(SHELL_DIR), 'docs/user/clipboard.md'), 'utf8')
 const BINDS = fs.readFileSync(path.join(path.dirname(SHELL_DIR), 'default/hypr/binds.lua'), 'utf8')
 

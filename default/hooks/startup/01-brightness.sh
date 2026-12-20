@@ -16,8 +16,8 @@ if [[ "$HEADER" != "# output:i2c:level:mult" ]]; then
 fi
 
 # Cached monitor data:
-#   BUS    -> DDC/CI bus number
-#   CACHED -> Cached hardware brightness
+# BUS -> DDC/CI bus number
+# CACHED -> Cached hardware brightness
 declare -A BUS CACHED
 
 while IFS=: read -r output i2c level _; do

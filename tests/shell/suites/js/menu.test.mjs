@@ -1,19 +1,19 @@
 #!/usr/bin/env node
-// Suite: shell/features/menu/MenuLib.js - the menu framework's pure layer.
+// Suite: qml/Vibranium/Common/Menu/MenuLib.js - the menu framework's pure layer.
 //
 // This is the largest single-library surface in the shell: 68 functions over
 // four concerns that only meet at the panel boundary.
 //
-//   text/paths    clamp, quantize, decimalsOf, unitSuffix,
-//                 widestValueString, stripForHay, hayFromItem
-//   page build    defaultsFor, normalizeItem, buildPage, buildOptionsPage,
-//                 normalizePage, parseBundle, orderSettingsIndex, and the
-//                 four extension-merge pieces
-//   guards        buildGuardScript, guardLine, requiresGuard, hideLine -
-//                 these EMIT BASH, and the emitted text is asserted exactly
-//   search        buildIndex, fuzzyScore, search + its module-level cache,
-//                 filterCounter, scopedFilter, substitute, substituteQuoted,
-//                 groupSearchResults
+// text/paths clamp, quantize, decimalsOf, unitSuffix,
+// widestValueString, stripForHay, hayFromItem
+// page build defaultsFor, normalizeItem, buildPage, buildOptionsPage,
+// normalizePage, parseBundle, orderSettingsIndex, and the
+// four extension-merge pieces
+// guards buildGuardScript, guardLine, requiresGuard, hideLine -
+// these EMIT BASH, and the emitted text is asserted exactly
+// search buildIndex, fuzzyScore, search + its module-level cache,
+// filterCounter, scopedFilter, substitute, substituteQuoted,
+// groupSearchResults
 //
 // plus two pure state machines that were extracted so they are testable
 // without a shell at all: the staged-flow wizard (flowStep/nextFlowIndex/
@@ -26,25 +26,25 @@
 // `_searchCacheQ`, `_searchCacheEntries`, `_searchCacheHitSet`). There is no
 // reset entry point: the cache is invalidated *only* by an index-identity or
 // query change. That is correct for the production caller - Menu.qml always
-// assigns a fresh array (buildIndex at Menu.qml:543, and the row-patch .map at
+// assigns a fresh array (buildIndex at Menu.qml:543, and the row-patch.map at
 // Menu.qml:1514-1525) - and hostile to a test that reuses one index array.
 //
 // It is handled here two ways rather than fought:
 //
-//   1. Every `search`/`fuzzyScore` group builds its OWN index array, a fresh
-//      instance per group. The incremental branch and the cache-hit branch
-//      both require `_searchCacheIndex === index`, so a fresh instance is
-//      structurally immune to an earlier group's cache - no label names have
-//      to be unique, and no test depends on the order they run in. On top of
-//      that each corpus uses its own nonsense tokens so a cross-talk bug
-//      would be *visible* rather than silently absorbed.
-//   2. The cache internals themselves are read through `liveMenuLib()`,
-//      which re-evaluates the same source in a private vm context with
-//      getters over the four `var`s. `loadLib` copies values at export time,
-//      so through that namespace the cache vars read `null` forever and can
-//      say nothing about the cache. The live view is what makes the
-//      incremental branch and the 200-cap/hit-set split assertable, and it
-//      gives a clean slate for the cross-corpus leakage guard below.
+// 1. Every `search`/`fuzzyScore` group builds its OWN index array, a fresh
+// instance per group. The incremental branch and the cache-hit branch
+// both require `_searchCacheIndex === index`, so a fresh instance is
+// structurally immune to an earlier group's cache - no label names have
+// to be unique, and no test depends on the order they run in. On top of
+// that each corpus uses its own nonsense tokens so a cross-talk bug
+// would be *visible* rather than silently absorbed.
+// 2. The cache internals themselves are read through `liveMenuLib`,
+// which re-evaluates the same source in a private vm context with
+// getters over the four `var`s. `loadLib` copies values at export time,
+// so through that namespace the cache vars read `null` forever and can
+// say nothing about the cache. The live view is what makes the
+// incremental branch and the 200-cap/hit-set split assertable, and it
+// gives a clean slate for the cross-corpus leakage guard below.
 //
 // The two hazards the cache actually has - an in-place rebuild and a caller
 // mutating the array it was handed - are asserted as real behavior in the
@@ -59,13 +59,13 @@ import {
   throws, noThrow, approx, show, finish, SHELL_DIR,
 } from '../../lib/assert.mjs'
 
-const MENU_FILE = path.join(SHELL_DIR, 'features/menu/MenuLib.js')
+const MENU_FILE = path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuLib.js')
 const M = loadLib(MENU_FILE)
-const SU = loadLib(path.join(SHELL_DIR, 'common/text/StringUtils.js'))
+const SU = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Core/text/StringUtils.js'))
 // The menu's row geometry rule. It reads no Menu and no item: a caller hands
 // over the token set, which is what makes it askable at a scale a display has
 // and this suite does not.
-const R = loadLib(path.join(SHELL_DIR, 'features/menu/RowRule.js'))
+const R = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/RowRule.js'))
 
 // ---------------------------------------------------------------------------
 // fixtures
@@ -95,10 +95,10 @@ function liveMenuLib() {
   const ctx = vm.createContext({
     console,
     Quickshell: { env: (k) => process.env[k] || '' },
-    // libSource drops the .import lines, so the aliases they bound are
+    // libSource drops the.import lines, so the aliases they bound are
     // re-supplied here by hand.
-    SU: loadLib(path.join(SHELL_DIR, 'common/text/StringUtils.js')),
-    SL: loadLib(path.join(SHELL_DIR, 'common/text/SearchLib.js')),
+    SU: loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Core/text/StringUtils.js')),
+    SL: loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Core/text/SearchLib.js')),
     Settings: loadLib(path.join(SHELL_DIR, 'common/settings/SettingsLib.js')),
   })
   vm.runInContext(src, ctx, { filename: MENU_FILE })
@@ -201,8 +201,8 @@ group('the four search-cache vars are exported but frozen at their load value', 
   eq('entries reads null', M._searchCacheEntries, null)
   eq('hit set reads null', M._searchCacheHitSet, null)
   eq('query reads the empty string', M._searchCacheQ, '')
-  // ...and the functions really do share one module state behind that
-  // namespace, which is what makes the identity check in search() work.
+  //...and the functions really do share one module state behind that
+  // namespace, which is what makes the identity check in search work.
   M.search(indexOf([['Cache probe', 'cache probe needle']]), 'cache probe needle')
   eq('so a real search does NOT move the frozen snapshot', M._searchCacheIndex, null)
   const F = liveMenuLib()
@@ -259,16 +259,17 @@ group('SHELL_DIR from the assertion kit resolves this library', () => {
   // The kit resolves the tree from its own location, so a suite can be run
   // from any working directory. Pinned here because a suite that has to
   // rebuild the path itself is one refactor away from opening the wrong tree.
-  eq('the kit path holds the library under test', fs.existsSync(path.join(SHELL_DIR, 'features/menu/MenuLib.js')), true)
-  eq('and it is the tree this suite loaded from', MENU_FILE, path.join(SHELL_DIR, 'features/menu/MenuLib.js'))
+  eq('the kit path holds the library under test', fs.existsSync(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuLib.js')), true)
+  eq('and it is the tree this suite loaded from', MENU_FILE, path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuLib.js'))
   eq('the tree it names is the shell directory', path.basename(SHELL_DIR), 'shell')
   // The menu directory holds the model, the view, the panel and their pure
   // helpers. A bare count is not a cross-check, so the assertion names the
   // four entry points instead.
   const menuDir = path.join(SHELL_DIR, 'features/menu')
-  for (const f of ['Menu.qml', 'MenuPanel.qml', 'MenuView.qml', 'MenuLib.js']) {
+  for (const f of ['Menu.qml', 'MenuPanel.qml', 'MenuView.qml']) {
     eq(`${f} is on disk`, fs.existsSync(path.join(menuDir, f)), true)
   }
+  eq('MenuLib.js is on disk', fs.existsSync(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuLib.js')), true)
 })
 
 // ======================================================================
@@ -408,7 +409,7 @@ group('widestValueString reserves the longest reading a value slot can show', ()
   eq('a straddling range picks the negative side', M.widestValueString({ type: 'range', min: -1, max: 1, step: 0.01 }), '-1.00')
   eq('and when hi is longer even with the sign', M.widestValueString({ type: 'range', min: -5, max: 1000, step: 1 }), '-1000')
   eq('a negative min with a shorter hi is not forced negative', M.widestValueString({ type: 'range', min: -1, max: 5, step: 1 }), '-1')
-  // `loStr.length >= hiStr.length ? loStr : hiStr` - a tie goes to the LOWER
+  // `loStr.length >= hiStr.length ? loStr: hiStr` - a tie goes to the LOWER
   // bound, so a single-digit range reserves the lower bound's character. The
   // width is the same either way, which is all the caller uses it for, but the
   // value is pinned because "which number does the card reserve" is not
@@ -430,7 +431,7 @@ group('widestValueString falls back to the panel defaults', () => {
   eq('no step reads as 1, so no decimals', M.widestValueString({ type: 'range', min: 0, max: 100 }), '100')
   eq('numeric strings are coerced', M.widestValueString({ type: 'range', min: '0', max: '100' }), '100')
   eq('a string step keeps its decimals', M.widestValueString({ type: 'number', min: 0, max: 1, step: '0.25' }), '0.00')
-  // Number('a') is NaN and NaN.toFixed() is "NaN" - three characters of
+  // Number('a') is NaN and NaN.toFixed is "NaN" - three characters of
   // reserved space. Pinned: it is a bounded failure, not a crash, and the
   // bundle validator rejects non-numeric bounds before this is reached.
   eq('non-numeric bounds reserve three characters', M.widestValueString({ type: 'range', min: 'a', max: 'b' }), 'NaN')
@@ -543,7 +544,7 @@ group('hayFromItem indexes the current value, and skips a blank one', () => {
   eq('a whitespace-only value is not indexed', M.hayFromItem({ label: 'X', value: '   ' }), 'x')
   eq('an empty value is not indexed', M.hayFromItem({ label: 'X', value: '' }), 'x')
   eq('null is not indexed', M.hayFromItem({ label: 'X', value: null }), 'x')
-  // `!== undefined && !== null` then `String(...).trim() !== ""`, so 0 and
+  // `!== undefined && !== null` then `String(...).trim !== ""`, so 0 and
   // false DO reach the hay - a zero-valued volume is searchable as "0".
   eq('a numeric zero value is indexed', M.hayFromItem({ label: 'X', value: 0 }), 'x 0')
   eq('a false value is indexed', M.hayFromItem({ label: 'X', value: false }), 'x false')
@@ -639,11 +640,11 @@ group('the uid is pageId#key, and it is the key into the state store', () => {
   eq('a hash in the id is neutralized', M.normalizeItem({ id: 'a#b:c' }, 'pg', 0).uid, 'pg#a-b-c')
   eq('a colon in the id is neutralized', M.normalizeItem({ id: 'x:y' }, 'pg', 0).uid, 'pg#x-y')
   eq('the internal key matches the uid tail', M.normalizeItem({ id: 'a#b' }, 'pg', 0)._uidKey, 'a-b')
-  // `typeof raw.id === "string" ? ... : ""` - a numeric id is anonymous, so
+  // `typeof raw.id === "string" ?...: ""` - a numeric id is anonymous, so
   // the row keeps its position key rather than the number.
   eq('a numeric id is anonymous', M.normalizeItem({ id: 5 }, 'pg', 1).uid, 'pg#1')
   eq('a null id is anonymous', M.normalizeItem({ id: null }, 'pg', 1).uid, 'pg#1')
-  // A space in an id survives - unlike # and :, it is not structural in a
+  // A space in an id survives - unlike # and:, it is not structural in a
   // guard line, which shellQuote handles.
   eq('a space in the id survives', M.normalizeItem({ id: 'a b' }, 'pg', 0).uid, 'pg#a b')
   eq('the hay includes the id so a row is findable by it', M.normalizeItem({ id: 'a b', label: 'Hi' }, 'pg', 0).hay, 'hi a b')
@@ -923,7 +924,7 @@ group('normalizePage accepts title or label, and id or the fallback', () => {
   eq('a numeric width is kept', M.normalizePage({ id: 'x', width: 400 }).width, 400)
   eq('a non-numeric width is 0', M.normalizePage({ id: 'x', width: 'w' }).width, 0)
   // The items expression has a dead branch (`Array.isArray(raw.options) ? []
-  // : []`) - both arms are the same empty array, so a page with no items
+  //: []`) - both arms are the same empty array, so a page with no items
   // array is empty either way.
   eq('a non-array items field is empty', M.normalizePage({ id: 'x', items: 'nope' }).items.length, 0)
   eq('a missing items field is empty', M.normalizePage({ id: 'x' }).items.length, 0)
@@ -1247,7 +1248,7 @@ group('a settings page that already links Hyprland is left alone', () => {
   M.orderSettingsIndex(anon)
   eq('an anonymous link counts as a link', anon.byId.settings.items.length, 1)
   eq('and nothing is appended', anon.byId.settings.items[0].label, 'H')
-  // ...but a row that merely *points* at the page as an action does not.
+  //...but a row that merely *points* at the page as an action does not.
   const asAction = bundle(`{"pages":[{"id":"settings","title":"S","items":[{"type":"action","page":"hyprland","label":"H"}]},{"id":"hyprland","items":[]}]}`)
   M.orderSettingsIndex(asAction)
   eq('a non-submenu row pointing at the page is not a link', asAction.byId.settings.items.length, 2)
@@ -1813,7 +1814,7 @@ section('buildPageIndex - the per-page half, shared with external registration')
 // buildIndex resolves a breadcrumb from the submenu chain and delegates the
 // per-page work here. Menu.indexExternal calls the same function for a page
 // outside the bundle, so an externally indexed row must be byte-identical in
-// shape to a bundle one - search() and jumpTo() read these fields positionally.
+// shape to a bundle one - search and jumpTo read these fields positionally.
 const pageOf = (json) => M.parseBundle(json).pages[0]
 
 group('one page, one breadcrumb, in the same shape buildIndex emits', () => {
@@ -1858,7 +1859,7 @@ group('degenerate input leaves the accumulator untouched', () => {
 
 group('an external page is indexed exactly as a bundle page would be', () => {
   // The contract Menu.indexExternal relies on: same page object, same
-  // function, so the resulting entries are indistinguishable to search().
+  // function, so the resulting entries are indistinguishable to search.
   // A separate entry page keeps 'ext' off the entry rule (entry pages
   // carry no breadcrumb), so both sides index the identical path.
   const b = M.parseBundle('{"pages":[{"id":"main","title":"Main","items":[]},{"id":"ext","title":"Ext","items":' +
@@ -1972,7 +1973,7 @@ group('every grouped row is keyed, because the panel keys the whole set', () => 
 
 group('an externally indexed name is findable, and loses a tie to the bundle', () => {
   // Menu concatenates builtin entries first, then the registrations.
-  // search() sorts on score alone with a stable sort, so equal scores keep
+  // search sorts on score alone with a stable sort, so equal scores keep
   // insertion order - that ordering IS the deprioritization, and it is what
   // makes a hard priority tier unnecessary.
   const ext = M.buildPageIndex(pageOf('{"pages":[{"id":"font","title":"Font selection","items":[' +
@@ -2130,10 +2131,10 @@ section('fuzzyScore - the ranking, pinned to exact numbers')
 // The substring score is BAND + shape + position, and every number below falls
 // out of those three terms rather than out of a magic constant:
 //
-//   band     = 15 * q.length      the word path's own ceiling, so a substring
-//                                  hit can never rank below a fuzzy one
-//   shape    = 1500 word-start, 500 mid-string
-//   position = floor(9999 * (4096 - idx) / 4096)
+// band = 15 * q.length the word path's own ceiling, so a substring
+// hit can never rank below a fuzzy one
+// shape = 1500 word-start, 500 mid-string
+// position = floor(9999 * (4096 - idx) / 4096)
 //
 // The position term is what replaced the old `2000 - idx*10` clamp. That clamp
 // had to floor at 1 to keep a deep hit from reading as a miss, and a floor is
@@ -2246,10 +2247,10 @@ group('an empty needle is a decline, not a match', () => {
   eq('an empty query scores -1 even over a matching hay', M.fuzzyScore('power', ['power'], ''), -1)
   eq('and over an empty hay', M.fuzzyScore('', [''], ''), -1)
   // `if (q === "") return -1` comes first, so the empty needle is rejected
-  // before the substring scan. search() is what turns a blank query into "no
+  // before the substring scan. search is what turns a blank query into "no
   // results"; fuzzyScore is the per-entry decision and declines. A needle that
   // is merely BLANK is not the empty needle, and the hay of a multi-word row
-  // contains a space - so a lone space matches it. Pinned: search() trims and
+  // contains a space - so a lone space matches it. Pinned: search trims and
   // splits the query into tokens before this ever sees it, so a lone space can
   // never reach fuzzyScore from the menu.
   eq('a lone space is NOT the empty needle', M.fuzzyScore('a b', ['a', 'b'], ' '), 10511)
@@ -2342,13 +2343,13 @@ group('a query finds its rows and returns them best-first', () => {
 })
 
 group('a blank query is "no results", not "everything"', () => {
-  // search() is only called when the panel is filtering; a blank query means
+  // search is only called when the panel is filtering; a blank query means
   // the panel is not.
   const idx = indexOf([['Power', 'power'], ['Other', 'other']])
   eq('an empty query', M.search(idx, ''), [])
   eq('a whitespace query', M.search(idx, '   '), [])
   eq('and a query of only tabs', M.search(idx, '\t\t'), [])
-  // `query.toLowerCase()` is not guarded, so a non-string query is a throw.
+  // `query.toLowerCase` is not guarded, so a non-string query is a throw.
   // The panel always hands a string; pinned so the boundary is a decision
   // rather than an accident.
   throws('a number query throws', () => M.search(idx, 5), /toLowerCase/)
@@ -2572,7 +2573,7 @@ group('the identity key means an in-place rebuild IS a cache hazard', () => {
   // Pinned as the real behavior, not as the desired one. The cache compares
   // `index` with `===`, so an array that is *mutated* rather than replaced
   // keeps serving the previous corpus. Menu.qml never does this - both
-  // rebuild sites (MenuLib.buildIndex at Menu.qml:543 and the row-patch .map
+  // rebuild sites (MenuLib.buildIndex at Menu.qml:543 and the row-patch.map
   // at Menu.qml:1514-1525) assign a fresh array - so this is a hazard for a
   // future caller, not a live defect. Asserted so that if a caller ever does
   // mutate in place, this test is what says so.
@@ -2697,7 +2698,7 @@ group('a blank query returns the page as it is, as a copy', () => {
   eq('a whitespace query', M.scopedFilter(pool, '   ').map(i => i.type), ['action', 'separator', 'number'])
   eq('a null query', M.scopedFilter(pool, null).map(i => i.type), ['action', 'separator', 'number'])
   eq('an undefined query', M.scopedFilter(pool, undefined).map(i => i.type), ['action', 'separator', 'number'])
-  // The early return is `list.slice()` - before the separator skip - so a
+  // The early return is `list.slice` - before the separator skip - so a
   // blank filter keeps the separator, while any real filter drops it.
   // Deliberate-but-surprising, cited from scopedFilter's own early return.
   eq('a blank filter KEEPS the separator', M.scopedFilter(pool, '').length, 3)
@@ -3174,10 +3175,10 @@ group('isFlow / flowCount / flowStep describe a staged row', () => {
   eq('NaN becomes stage 0', M.flowStep(flow, NaN).kind, 'select')
   eq('null becomes stage 0', M.flowStep(flow, null).kind, 'select')
   eq('undefined becomes stage 0', M.flowStep(flow, undefined).kind, 'select')
-  // ...but a FRACTIONAL index inside the range is neither: the bounds check
+  //...but a FRACTIONAL index inside the range is neither: the bounds check
   // passes and `flow[1.7]` is undefined, so the function returns undefined
   // rather than the documented null. Every caller in the file guards with
-  // `step && ...` (nextFlowIndex) or compares the value (the panel), so this
+  // `step &&...` (nextFlowIndex) or compares the value (the panel), so this
   // is benign - pinned as a real, small contract gap.
   eq('a fractional in-range index returns undefined, not null', M.flowStep(flow, 1.7), undefined)
   eq('isFlow is false for a plain row', M.isFlow({ type: 'action' }), false)
@@ -3218,7 +3219,7 @@ group('nextFlowIndex walks off the end rather than clamping', () => {
   eq('past the end it answers past the end', M.nextFlowIndex(flow, 2, {}), 2)
   eq('far past the end', M.nextFlowIndex(flow, 99, {}), 99)
   eq('a negative from is returned unchanged', M.nextFlowIndex(flow, -1, {}), -1)
-  // `flowStep(item, -1)` is null, `if (step && ...)` is false, so the walk
+  // `flowStep(item, -1)` is null, `if (step &&...)` is false, so the walk
   // breaks on the first iteration and hands `from` straight back.
   eq('so a negative from never advances', M.nextFlowIndex(flow, -5, {}), -5)
   eq('a row with no flow answers from unchanged', M.nextFlowIndex({ type: 'action' }, 5, {}), 5)
@@ -3328,7 +3329,7 @@ group('stageSeedText: a flow stage seeds from its own store, never the row value
 group('the editor seed of a flow row goes through the shared helper', () => {
   // The row's own value is the row's primary kind - the minutes of a
   // number-first flow - and a command field opening on "15" is a wrong
-  // answer, not a default. The seed therefore comes from the helper, and
+  // answer, not a default. The seed therefore comes from the hel, and
   // the row-value fallback stays behind the helper's decline.
   const entry = fs.readFileSync(path.join(SHELL_DIR, 'features/menu/Entry.qml'), 'utf8')
   contains('the editor seed asks the shared helper', entry, 'MenuLib.stageSeedText(')
@@ -3374,7 +3375,7 @@ group('numberDisplay: an override wins, else the row value at its precision', ()
 })
 
 group('valueSlotW: a shared column wins, otherwise the row reserves its own', () => {
-  // "A shared column wins when the panel published one ... `unified` of 0
+  // "A shared column wins when the panel published one... `unified` of 0
   // means no shared column."
   eq('a shared column wins outright', M.valueSlotW(120, 40, 8, 200), 120)
   eq('0 means no shared column', M.valueSlotW(0, 40, 8, 200), 48)
@@ -3634,7 +3635,7 @@ group('bestOptionIndex answers -1 rather than guessing between equals', () => {
     { label: 'Solarized', value: 'osaka-solarized' },
   ]
   eq('the family name alone ties and names nothing', M.bestOptionIndex(themed, 'osaka', 'Osaka'), 2)
-  // ...while that same query naming a variant is not a tie at all.
+  //...while that same query naming a variant is not a tie at all.
   eq('a half-typed variant is not a tie', M.bestOptionIndex(themed, 'solar', 'Osaka'), 3)
   eq('a shorter prefix is not a tie either', M.bestOptionIndex(themed, 'sol', 'Osaka'), 3)
   // Genuine ties outside the family-name case: two options that score
@@ -3855,7 +3856,7 @@ group('keyRoute: modified letters live outside the switch', () => {
   // opens info.
   eq('Ctrl+I works in filter mode too', routeName({ key: 'keyI', ctrl: true, mode: 'filter' }), 'info')
   eq('and Ctrl+F as well', routeName({ key: 'keyF', ctrl: true, mode: 'filter' }), 'filter')
-  // ...and before the editor swallow, so an open editor cannot eat them.
+  //...and before the editor swallow, so an open editor cannot eat them.
   eq('Ctrl+F works with an editor open', routeName({ key: 'keyF', ctrl: true, editor: true }), 'filter')
   eq('Ctrl+I works with an editor open', routeName({ key: 'keyI', ctrl: true, editor: true }), 'info')
   eq('the modifier test is strict', routeName({ key: 'keyI', ctrl: 1 }), null)
@@ -3865,7 +3866,7 @@ group('keyRoute: modified letters live outside the switch', () => {
 group('keyRoute: grid pages move spatially', () => {
   // "Grid pages: arrows move spatially - Left/Right step cells, Up/Down jump
   // rows. Tab/Backtab keep the linear next/prev walk of lists;
-  // everything else ... falls through to the shared routes."
+  // everything else... falls through to the shared routes."
   const g = (o) => routeOf(Object.assign({ grid: true }, o))
   eq('Left steps one cell back', g({ key: 'left' }), 'cell -1')
   eq('Right steps one cell on', g({ key: 'right' }), 'cell 1')
@@ -3897,7 +3898,7 @@ group('keyRoute: grid pages move spatially', () => {
 
 group('keyRoute: staged deletion, then staged confirmation, then the filter', () => {
   // "List rows declaring a delCommand remove via the staged confirmation
-  // (Delete / Ctrl+D arm and advance it) ... Rows with neither fall through
+  // (Delete / Ctrl+D arm and advance it)... Rows with neither fall through
   // to the filter behavior of Delete below. Editors are skipped so Delete
   // keeps deleting text inside an open input."
   eq('a delCommand row deletes on Delete', routeName({ key: 'deleteKey', del: true }), 'delete')
@@ -4251,7 +4252,7 @@ group('every one of the 71 functions was exercised above', () => {
 // objects only: no search index, no guard emission, no keyboard. The suite
 // loads the module directly so the new boundary is a fact about the file, not
 // just about MenuLib's forwarders.
-const MP = loadLib(path.join(SHELL_DIR, 'features/menu/MenuPage.js'))
+const MP = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuPage.js'))
 
 group('MenuPage publishes the bundle vocabulary on its own', () => {
   is('MenuPage loaded', MP, (v) => v && typeof v === 'object' && Object.keys(v).length > 0, 'a non-empty namespace')
@@ -4274,7 +4275,7 @@ group('MenuPage publishes the bundle vocabulary on its own', () => {
 // These moved out of MenuPanel because they are pure over plain arrays: the
 // panel owns the cursor and the selectability rule, so both arrive as
 // parameters. The cases below are the ones the panel's install paths depend on.
-const MR = loadLib(path.join(SHELL_DIR, 'features/menu/MenuRows.js'))
+const MR = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuRows.js'))
 
 group('MenuRows.sameRecords compares references, not shapes', () => {
   const a = { uid: 'a' }
@@ -4321,7 +4322,7 @@ group('MenuRows.cursorSurvives asks the payload, not the view', () => {
 // The rule is a property of one ListView applying one array, so it can only be
 // observed through the panel by driving a live view across turns. Extracted,
 // the four values are ordinary arguments and every arm of the rule is askable.
-const MQ = loadLib(path.join(SHELL_DIR, 'features/menu/MenuQuiesce.js'))
+const MQ = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuQuiesce.js'))
 
 group('MenuQuiesce gates a motionless install on the previous one landing', () => {
   const idleGate = MQ.idle()
@@ -4364,7 +4365,7 @@ group('MenuQuiesce gates a motionless install on the previous one landing', () =
 // These are the parts of Menu's item store that are pure: what a row starts
 // with, and the copy-on-write rules the slot-close latch follows. The store,
 // the revision counter and the timers stay in the singleton.
-const MS = loadLib(path.join(SHELL_DIR, 'features/menu/MenuState.js'))
+const MS = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuState.js'))
 
 group('MenuState.initialState seeds a row from its payload or its store', () => {
   const store = { 'shell.a': 'stored', 'shell.b': true, 'shell.c': undefined }
@@ -4401,8 +4402,8 @@ group('MenuState close-latch maps are copy-on-write', () => {
   ne('and is a new map', gone, base)
 })
 
-const SP = loadLib(path.join(SHELL_DIR, 'features/menu/MenuSpawnProbe.js'))
-const MI = loadLib(path.join(SHELL_DIR, 'features/menu/MenuIndex.js'))
+const SP = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuSpawnProbe.js'))
+const MI = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuIndex.js'))
 
 group('MenuIndex merges registrations and shadows the pages they republish', () => {
   const builtin = [
@@ -4485,7 +4486,7 @@ group('MenuState.pruneSlotCloses keeps only rows the model still lists', () => {
 })
 
 group('grid composition: a labelled search separator is a header, not a cell', () => {
-  const L = loadLib(path.join(SHELL_DIR, 'features/menu/MenuLayout.js'))
+  const L = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuLayout.js'))
   const rows = [
     { type: 'action', label: 'first', uid: 'a' },
     { type: 'separator', label: 'All emojis', uid: 'sep' },

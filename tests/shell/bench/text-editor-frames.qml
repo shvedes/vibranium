@@ -10,7 +10,7 @@
 // interval above 16 ms. The same typing and scrolling runs are repeated with
 // the tab indicators off and on, which isolates their cost.
 //
-//   bash tests/shell/bench/text-editor-frames.sh
+// bash tests/shell/bench/text-editor-frames.sh
 //
 // Not a suite: it lives outside suites/ so run-all.sh does not discover it.
 
@@ -59,7 +59,7 @@ Item {
   }
 
   // The large-document editor is a FocusScope around a native TextEdit page.
-  // Finding the page instead of calling the wrapper's insert() keeps the
+  // Finding the page instead of calling the wrapper's insert keeps the
   // measurement on the document-update path a typed key takes.
   function findPage(item) {
     if (item === null || item === undefined) return null

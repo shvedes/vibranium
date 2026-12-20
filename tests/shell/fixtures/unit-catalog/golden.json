@@ -21,11 +21,6 @@
     "ipcCatalog": {
       "targets": [
         {
-          "id": "app",
-          "summary": "Manage Vibranium's Quickshell apps",
-          "title": "Apps"
-        },
-        {
           "id": "appLauncher",
           "summary": "Search and launch applications",
           "title": "App launcher"
@@ -74,11 +69,6 @@
           "id": "inhibitor",
           "summary": "Keep the system awake for a set time",
           "title": "Inhibitor"
-        },
-        {
-          "id": "keybindings",
-          "summary": "View Hyprland keybindings",
-          "title": "Keybindings"
         },
         {
           "id": "log",
@@ -207,251 +197,6 @@
         }
       ],
       "verbs": [
-        {
-          "helpOnly": true,
-          "id": "app.call",
-          "route": "gateway",
-          "summary": "Run an app's own IPC commands",
-          "words": [
-            "call"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.call.audioSettings.openTab",
-          "route": "gateway",
-          "summary": "Open Audio Settings on a named tab",
-          "words": [
-            "call",
-            "audioSettings",
-            "openTab"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.call.audioSettings.selectTab",
-          "route": "gateway",
-          "summary": "Select a tab in the already open Audio Settings window",
-          "words": [
-            "call",
-            "audioSettings",
-            "selectTab"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.call.audioSettings.status",
-          "route": "gateway",
-          "summary": "Show Audio Settings status, including its tab",
-          "words": [
-            "call",
-            "audioSettings",
-            "status"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.call.canvas.new",
-          "route": "gateway",
-          "summary": "Open Canvas with a blank drawing",
-          "words": [
-            "call",
-            "canvas",
-            "new"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.call.canvas.openPath",
-          "route": "gateway",
-          "summary": "Open one absolute path or local file: URL as a Canvas document",
-          "words": [
-            "call",
-            "canvas",
-            "openPath"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.call.canvas.status",
-          "route": "gateway",
-          "summary": "Show Canvas's status",
-          "words": [
-            "call",
-            "canvas",
-            "status"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.call.list",
-          "route": "gateway",
-          "summary": "List supported commands for ID",
-          "words": [
-            "call",
-            "list"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.call.mediaPlayer.openPath",
-          "route": "gateway",
-          "summary": "Open one absolute path or local file: URL in the Media Player",
-          "words": [
-            "call",
-            "mediaPlayer",
-            "openPath"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.call.mediaPlayer.status",
-          "route": "gateway",
-          "summary": "Show the Media Player's status",
-          "words": [
-            "call",
-            "mediaPlayer",
-            "status"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.call.mpdPlayer.status",
-          "route": "gateway",
-          "summary": "Show the MPD Player's status",
-          "words": [
-            "call",
-            "mpdPlayer",
-            "status"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.call.paint.new",
-          "route": "gateway",
-          "summary": "Open Paint with a blank canvas",
-          "words": [
-            "call",
-            "paint",
-            "new"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.call.paint.status",
-          "route": "gateway",
-          "summary": "Show Paint's status",
-          "words": [
-            "call",
-            "paint",
-            "status"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.call.textEditor.new",
-          "route": "gateway",
-          "summary": "Open Text Editor with a blank document",
-          "words": [
-            "call",
-            "textEditor",
-            "new"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.call.textEditor.openPath",
-          "route": "gateway",
-          "summary": "Open one absolute path or local file: URL in the Text Editor",
-          "words": [
-            "call",
-            "textEditor",
-            "openPath"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.call.textEditor.status",
-          "route": "gateway",
-          "summary": "Show the Text Editor's status",
-          "words": [
-            "call",
-            "textEditor",
-            "status"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.close",
-          "route": "gateway",
-          "summary": "Close apps by ID",
-          "words": [
-            "close"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.help",
-          "route": "injected",
-          "summary": "Describe this target, a branch, or a command",
-          "words": [
-            "help"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.kill",
-          "route": "gateway",
-          "summary": "Force-close an app by ID",
-          "words": [
-            "kill"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.list",
-          "route": "gateway",
-          "summary": "List all known apps",
-          "words": [
-            "list"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.open",
-          "route": "gateway",
-          "summary": "",
-          "words": [
-            "open"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.ping",
-          "route": "injected",
-          "summary": "Check that the target responds",
-          "words": [
-            "ping"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.status",
-          "route": "injected",
-          "summary": "Show the target's current status",
-          "words": [
-            "status"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "app.toggle",
-          "route": "gateway",
-          "summary": "",
-          "words": [
-            "toggle"
-          ]
-        },
         {
           "helpOnly": false,
           "id": "appLauncher.close",
@@ -1977,69 +1722,6 @@
         },
         {
           "helpOnly": false,
-          "id": "keybindings.close",
-          "route": "compat",
-          "summary": "Hide the cheatsheet",
-          "words": [
-            "close"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "keybindings.help",
-          "route": "injected",
-          "summary": "Describe this target, a branch, or a command",
-          "words": [
-            "help"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "keybindings.open",
-          "route": "compat",
-          "summary": "Show the cheatsheet",
-          "words": [
-            "open"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "keybindings.ping",
-          "route": "injected",
-          "summary": "Check that the target responds",
-          "words": [
-            "ping"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "keybindings.refresh",
-          "route": "compat",
-          "summary": "Rescan Hyprland keybindings",
-          "words": [
-            "refresh"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "keybindings.status",
-          "route": "injected",
-          "summary": "Show the target's current status",
-          "words": [
-            "status"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "keybindings.toggle",
-          "route": "compat",
-          "summary": "Toggle the cheatsheet",
-          "words": [
-            "toggle"
-          ]
-        },
-        {
-          "helpOnly": false,
           "id": "log.help",
           "route": "injected",
           "summary": "Describe this target, a branch, or a command",
@@ -3330,25 +3012,6 @@
           ]
         },
         {
-          "helpOnly": true,
-          "id": "settings.fonts",
-          "route": "gateway",
-          "summary": "Manage installed system fonts",
-          "words": [
-            "fonts"
-          ]
-        },
-        {
-          "helpOnly": false,
-          "id": "settings.fonts.reload",
-          "route": "gateway",
-          "summary": "Rescan installed system fonts",
-          "words": [
-            "fonts",
-            "reload"
-          ]
-        },
-        {
           "helpOnly": false,
           "id": "settings.get",
           "route": "compat",
@@ -4052,22 +3715,6 @@
     },
     "registryOffers": [
       {
-        "description": "Manage Vibranium's Quickshell apps",
-        "id": "app",
-        "title": "Apps",
-        "verbNames": [
-          "call",
-          "close",
-          "help",
-          "kill",
-          "list",
-          "open",
-          "ping",
-          "status",
-          "toggle"
-        ]
-      },
-      {
         "description": "Search and launch applications",
         "id": "appLauncher",
         "title": "App launcher",
@@ -4191,20 +3838,6 @@
           "start",
           "status",
           "stop"
-        ]
-      },
-      {
-        "description": "View Hyprland keybindings",
-        "id": "keybindings",
-        "title": "Keybindings",
-        "verbNames": [
-          "close",
-          "help",
-          "open",
-          "ping",
-          "refresh",
-          "status",
-          "toggle"
         ]
       },
       {
@@ -4938,7 +4571,7 @@
         "state",
         "watch"
       ],
-      "hasReady": false,
+      "hasReady": true,
       "hasTeardown": false,
       "id": "clipboard",
       "owner": "features",
@@ -5109,25 +4742,6 @@
       }
     },
     {
-      "activation": "resident",
-      "criticality": "optional",
-      "dependencies": [
-        "settings",
-        "state",
-        "watch"
-      ],
-      "hasReady": true,
-      "hasTeardown": false,
-      "id": "app",
-      "owner": "features",
-      "phase": "early",
-      "retry": {
-        "backoffMs": 200,
-        "maxAttempts": 3,
-        "maxBackoffMs": 800
-      }
-    },
-    {
       "activation": "facade",
       "criticality": "optional",
       "dependencies": [
@@ -5252,25 +4866,6 @@
       "dependencies": [
         "settings",
         "state",
-        "watch"
-      ],
-      "hasReady": false,
-      "hasTeardown": false,
-      "id": "keybindings",
-      "owner": "features",
-      "phase": "early",
-      "retry": {
-        "backoffMs": 200,
-        "maxAttempts": 3,
-        "maxBackoffMs": 800
-      }
-    },
-    {
-      "activation": "resident",
-      "criticality": "optional",
-      "dependencies": [
-        "settings",
-        "state",
         "watch",
         "theme"
       ],
@@ -5379,46 +4974,6 @@
       "hasReady": true,
       "hasTeardown": true,
       "id": "pass",
-      "owner": "features",
-      "phase": "early",
-      "retry": {
-        "backoffMs": 200,
-        "maxAttempts": 3,
-        "maxBackoffMs": 800
-      }
-    },
-    {
-      "activation": "facade",
-      "criticality": "optional",
-      "dependencies": [
-        "settings",
-        "state",
-        "watch",
-        "paths"
-      ],
-      "hasReady": true,
-      "hasTeardown": true,
-      "id": "audioSettings",
-      "owner": "features",
-      "phase": "early",
-      "retry": {
-        "backoffMs": 200,
-        "maxAttempts": 3,
-        "maxBackoffMs": 800
-      }
-    },
-    {
-      "activation": "facade",
-      "criticality": "optional",
-      "dependencies": [
-        "settings",
-        "state",
-        "watch",
-        "paths"
-      ],
-      "hasReady": true,
-      "hasTeardown": true,
-      "id": "mediaPlayer",
       "owner": "features",
       "phase": "early",
       "retry": {
@@ -5627,6 +5182,6 @@
       }
     }
   ],
-  "unitsDigest": "286ed08d",
+  "unitsDigest": "62aeb02b",
   "version": 1
 }

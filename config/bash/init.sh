@@ -7,7 +7,7 @@ shopt -s nullglob
 script_dir="${BASH_SOURCE[0]%/*}"
 script_dir="${script_dir:-.}"
 
-# Source each found .sh file in the conf.d/
+# Source each found.sh file in the conf.d/
 # subdirectory in alphanumerical order.
 for f in "$script_dir"/{conf.d,functions}/*.sh; do
   if [[ -f "$f" ]]; then

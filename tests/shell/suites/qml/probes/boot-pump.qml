@@ -6,9 +6,9 @@
 // fixture under tests/shell/fixtures/boot-pump/. Timer state is recorded at
 // the points that distinguish a rearm from a timer left armed by an enqueue.
 //
-// A direct `pump._turn()` call is preceded by `tick.stop()` so it models a real
-// one-shot timer firing (otherwise the timer that enqueue() armed would still
-// be running when _turn() returns).
+// A direct `pump._turn` call is preceded by `tick.stop` so it models a real
+// one-shot timer firing (otherwise the timer that enqueue armed would still
+// be running when _turn returns).
 import QtQml
 import Quickshell
 import qs.boot

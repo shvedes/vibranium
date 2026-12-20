@@ -22,13 +22,13 @@
 //
 // Query shapes, all case- and space-insensitive:
 //
-//   "<name>"                    every reading of it, in `spread` order
-//   "the <name>"                the article is optional
-//   "<number> <name>"           that many of it
-//   "<name> in <unit>"          exactly one row, in the unit asked for
-//   "<number> <name> to <unit>" likewise
-//   "<engine> sl|vac"        an engine's sea level or vacuum rating (where both exist)
-//   "<engine> ratio"         sea level / vacuum thrust, also "sl/vac ratio"
+// "<name>" every reading of it, in `spread` order
+// "the <name>" the article is optional
+// "<number> <name>" that many of it
+// "<name> in <unit>" exactly one row, in the unit asked for
+// "<number> <name> to <unit>" likewise
+// "<engine> sl|vac" an engine's sea level or vacuum rating (where both exist)
+// "<engine> ratio" sea level / vacuum thrust, also "sl/vac ratio"
 //
 // A trailing "height", "thrust", "mass", "speed" or "length" is dropped, so
 // "starship height" reads as "starship". A name is matched whole, so "saturn"
@@ -132,7 +132,7 @@ var CON_FACTORS = {
 // Aliases are matched on letters and digits only, so "F-1", "f1" and "F 1" are
 // one key. A name that is a prefix of another row's name is fine (the whole
 // key has to match), but two rows may never claim the same key -
-// duplicateKeys() below is what the suite asks.
+// duplicateKeys below is what the suite asks.
 
 var CON_ROWS = [
   // --- a familiar length, migrated from UnitLib -----------------------------
@@ -262,15 +262,15 @@ var CON_ROWS = [
   // measure as Mechazilla's 146 m - not the crane or lightning mast above it,
   // and each is the operator's or the agency's own number:
   //
-  //   Saturn V  380 ft Launch Umbilical Tower (398 ft to the top of its
-  //             hammerhead crane), NASA's Saturn V flight manual and KSC facts
-  //   Shuttle   347 ft Fixed Service Structure to the tip of its mast, NASA
-  //             Launch Complex 39 facts
-  //   SLS       355 ft Mobile Launcher tower, NASA's Mobile Launcher fact sheet
-  //   Falcon    212 ft transporter-erector at LC-39A, NASA Commercial Crew
-  //   Ariane 6  90 m mobile gantry, CNES and ESA
-  //   SLC-41    286 ft Vertical Integration Facility, ULA's Atlas V user guide
-  //   Delta IV  330 ft Mobile Service Tower, Boeing's topping-out release
+  // Saturn V 380 ft Launch Umbilical Tower (398 ft to the top of its
+  // hammerhead crane), NASA's Saturn V flight manual and KSC facts
+  // Shuttle 347 ft Fixed Service Structure to the tip of its mast, NASA
+  // Launch Complex 39 facts
+  // SLS 355 ft Mobile Launcher tower, NASA's Mobile Launcher fact sheet
+  // Falcon 212 ft transporter-erector at LC-39A, NASA Commercial Crew
+  // Ariane 6 90 m mobile gantry, CNES and ESA
+  // SLC-41 286 ft Vertical Integration Facility, ULA's Atlas V user guide
+  // Delta IV 330 ft Mobile Service Tower, Boeing's topping-out release
   //
   // Read 2026-11-16. A rocket with no published tower height gets no row
   // rather than an estimate: Electron, Neutron, New Glenn, Soyuz and the N1
@@ -330,7 +330,7 @@ var CON_ROWS = [
   { sym: "Petronas Towers", dim: "length", value: 451.9, def: "ft", spread: ["m", "ft"],
     names: ["petronastowers", "petronas"], one: "Petronas Towers", many: "Petronas Towers" },
   { sym: "Twin Towers", dim: "length", value: 417, def: "ft", spread: ["m", "ft"],
-    names: ["twintowers", "worldtradecenter", "wtc", "originalwtc"], one: "Twin Towers", many: "Twin Towers" }, // roof, 1973-2001
+    names: ["twintowers", "worldtradecenter", "wtc", "originalwtc"], one: "Twin Towers", many: "Twin Towers" }, // ro, 1973-2001
   { sym: "Empire State Building", dim: "length", value: 443.2, def: "ft", spread: ["m", "ft"],
     names: ["empirestatebuilding", "empirestate", "esb"], one: "Empire State Building", many: "Empire State Buildings" }, // to the antenna tip
   { sym: "Eiffel Tower", dim: "length", value: 330, def: "ft", spread: ["m", "ft"],
@@ -549,7 +549,7 @@ function conTrim(e) {
 
 // The name table: every alias of every row, longest key first is not needed
 // because a key is matched whole. A duplicate is a bug in the table, and
-// duplicateKeys() is what the suite reads to name it.
+// duplicateKeys is what the suite reads to name it.
 var _conNames = null;
 
 function conNames() {
@@ -594,7 +594,7 @@ function conNamed(text) {
   return loose === "" ? undefined : m[loose];
 }
 
-// The row the last conLookup() answer was a TYPO rescue of, or null. A guess is
+// The row the last conLookup answer was a TYPO rescue, or null. A guess is
 // still an answer, but the row has to say so, or a misspelling reads back as the
 // name the reader wrote.
 var _conTypoRow = null;
@@ -1011,7 +1011,7 @@ function conOutOfRange(row) {
   return row.value === 0 || !isFinite(row.value);
 }
 
-// The entries. rows() is the whole list for a query - one row for an explicit
+// The entries. rows is the whole list for a query - one row for an explicit
 // target, up to CON_MAX for a bare name - and it is never null: a query this
 // plugin does not claim is an empty array, so the launcher falls through to the
 // engines below it.
@@ -1027,7 +1027,7 @@ function tryConstants(query) {
     let out = [conRatioReading(q.pair)];
     let seen2 = {};
     seen2[q.pair.sl.sym] = true;
-    // The two ratings the ratio is made of, in their own default units.
+    // The two ratings the ratio is made, in their own default units.
     let both = [q.pair.sl, q.pair.vac];
     for (let i = 0; i < both.length; i++) {
       let r = conReading(both[i], 1, both[i].def);

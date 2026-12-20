@@ -1,20 +1,19 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.common
 import "../../common/bus/Busctl.js" as Busctl
-import "../../common/process/CommandSpec.js" as CommandSpec
-import "../../common/text/Duration.js" as Duration
+
 import "../../common/text/IpcCatalog.js" as IpcCatalog
 import "../../common/text/IpcProtocol.js" as Protocol
 import "../../common/text/UnitIpc.js" as UnitIpc
-import "../../common/math/Range.js" as Range
-import "../../common/process/JobResult.js" as Job
+
 import "Login1Sleep.js" as Login1Sleep
-// Idle + sleep inhibitor backed by org.freedesktop.login1. The Inhibit()
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
+// Idle + sleep inhibitor backed by org.freedesktop.login1. The Inhibit
 // call returns a Unix file descriptor — closing it releases the lock —
 // so the busctl process must stay alive while the inhibitor is active.
 // State is in-memory only (`active`): the menu pill reads this
@@ -35,10 +34,10 @@ import "Login1Sleep.js" as Login1Sleep
 // Child process lifetime is owned here rather than left to a bare
 // Process or a detached spawn:
 //
-//   inhibit  a long-lived registry-owned ProcessJob that holds the
-//            login1 descriptor, so it takes no deadline and no retry
-//   list     one bounded registry-owned ProcessJob per readback
-//   reap     one bounded registry-owned ProcessJob for orphan cleanup
+// inhibit a long-lived registry-owned ProcessJob that holds the
+// login1 descriptor, so it takes no deadline and no retry
+// list one bounded registry-owned ProcessJob per readback
+// reap one bounded registry-owned ProcessJob for orphan cleanup
 //
 // The two bus monitors are the children that cannot be jobs: they stream
 // signal lines for the life of the session and a job only reports a
@@ -226,7 +225,7 @@ Singleton {
   }
 
   function _ipcStop() {
-    // Silent success when already off; stop() owns the cancellation and never
+    // Silent success when already off; stop owns the cancellation and never
     // touches a foreign inhibitor.
     root.stop()
     return _ok()
@@ -275,14 +274,14 @@ Singleton {
       })
     }
     function ping(): string { return "pong" }
-    // No verb acts on its own here. The intent moves in start()/stop(), the one
+    // No verb acts on its own here. The intent moves in start/stop, the one
     // place `active` actually changes, because the three user surfaces do not
     // all arrive through IpcHandler: the bar module calls these same root
-    // functions through Registry.call and the menu row calls root.stop()
+    // functions through Registry.call and the menu row calls root.stop
     // directly from its confirm closure. `error` is still returned for a verb
     // that changed nothing - a stop with no lock, a start with a target that
     // is not a duration. The native public `toggle` spelling is retired; the
-    // in-process root.toggle() remains for the Caffeine/menu consumers.
+    // in-process root.toggle remains for the Caffeine/menu consumers.
     function start(seconds: string): string {
       if (!root.start(Number(seconds))) return "error"
       return "ok"
@@ -390,7 +389,7 @@ Singleton {
     // A refusal settles the request synchronously, so currency is
     // re-read before the job is recorded as owned by the run.
     if (!RequestGate.current(run.handle)) {
-      Job.stopJob(job, "stale")
+      JobResult.stopJob(job, "stale")
       return false
     }
     run.job = job
@@ -410,10 +409,10 @@ Singleton {
   // Local condition of the lock, kept apart from the desired state in
   // `active`:
   //
-  //   idle       no child, and none wanted
-  //   starting   a child was spawned and is not confirmed yet
-  //   held       a live child owns the login1 file descriptor
-  //   degraded   a child was wanted and the last attempt failed
+  // idle no child, and none wanted
+  // starting a child was spawned and is not confirmed yet
+  // held a live child owns the login1 file descriptor
+  // degraded a child was wanted and the last attempt failed
   //
   // Leaving `starting` is the one inference in this file: a lock child owns a
   // descriptor for the whole request and reports no exit to confirm it, so a
@@ -433,7 +432,7 @@ Singleton {
   // `systemctl suspend` with no bypass flag, and sleep in this list is
   // what would block it. Bypassing would need suspend-ignore-inhibit,
   // which prompts via polkit. The automatic paths stay guarded without
-  // it: sleepBlocked() and idleBlocked() read the active intent first,
+  // it: sleepBlocked and idleBlocked read the active intent first,
   // and the registry treats an idle block as a sleep blocker too, since
   // with the idle timers dead the auto-suspend path cannot run either.
   readonly property string _inhibitWhat: "idle"
@@ -549,7 +548,7 @@ Singleton {
     if (run === null) return false
     root._inhibitRun = null
     root._heldAt = 0
-    Job.stopJob(run.job, reason)
+    JobResult.stopJob(run.job, reason)
     return true
   }
 
@@ -652,7 +651,7 @@ Singleton {
     const run = root._listRun
     if (run === null) return false
     root._listRun = null
-    Job.stopJob(run.job, reason)
+    JobResult.stopJob(run.job, reason)
     return true
   }
 
@@ -732,7 +731,7 @@ Singleton {
     const run = root._reapRun
     if (run === null) return false
     root._reapRun = null
-    Job.stopJob(run.job, reason)
+    JobResult.stopJob(run.job, reason)
     return true
   }
 
@@ -843,7 +842,7 @@ Singleton {
 
   // One message header line, in dbus-monitor's shape (a method call from a
   // player, or a signal where a portal forwards one):
-  //   ... interface=org.freedesktop.ScreenSaver; member=Inhibit
+  //... interface=org.freedesktop.ScreenSaver; member=Inhibit
   // The member token is matched with its separator, not as a substring:
   // "UnInhibit" ends with "Inhibit", so a plain substring test would count
   // every release as a fresh request and the count would only grow.
@@ -885,7 +884,7 @@ Singleton {
     onTriggered: root._saLeaseExpired()
   }
 
-  // Post-toggle follow-up (see start()/stop()).
+  // Post-toggle follow-up (see start/stop).
   Timer {
     id: _toggleTimer
     interval: 300
@@ -1003,7 +1002,6 @@ Singleton {
     root._retireMonitor()
     root._retireSaMonitor()
   }
-
 
   // Menu provider surface: overlays caffeine-row semantics onto the
   // bundle-declared row by id. ProviderHost holds the surface under this

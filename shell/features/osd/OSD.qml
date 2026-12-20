@@ -1,14 +1,13 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQml
 import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.common
 import "../../common/text/UnitIpc.js" as UnitIpc
-import "../../common/theme/DeviceIcons.js" as DeviceIcons
-import "../../common/math/Range.js" as Range
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // OSD service: transient screen overlays (level meters and profile flashes).
 // Holds the visible payload (kind/value/label/icon/muted), the configurable
@@ -20,7 +19,7 @@ Singleton {
 
   readonly property string tag: "osd"
 
-  // How long the surface stays mapped after the last show().
+  // How long the surface stays mapped after the last show.
   readonly property int visibleMs: 1500
   // How long the overlay window outlives the payload after its exit fade.
   // Mapping a layer-shell surface is the one step of a flash outside this
@@ -237,7 +236,7 @@ Singleton {
     id: exitTimer
     // -> Bounded ceiling for a card whose delegate never published its fade
     // -> edge. The normal release is OSDCard's live opacity crossing its
-    // -> visible end, which calls _keepSurface() directly. Ui.fastMs is the
+    // -> visible end, which calls _keepSurface directly. Ui.fastMs is the
     // -> token the card's own fade Behavior uses, so this is a ceiling, not
     // -> the drop trigger.
     interval: Ui.fastMs
@@ -304,7 +303,7 @@ Singleton {
 
     // JSON payload: { kind, value, label, icon, muted }. Named `flash`
     // rather than `show` on purpose: the singleton owns a multi-param
-    // show() for in-process callers, and a second `show` on the IPC
+    // show for in-process callers, and a second `show` on the IPC
     // surface makes CLI dispatch refuse arguments on both. Empty-valued
     // keys are omitted by senders: `qs ipc call` hands the argument
     // through verbatim, and the parse below runs until the value stops

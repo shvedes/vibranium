@@ -66,7 +66,7 @@ t_eq "a falsy property is not a miss" "false" "$(qp_get reg.get.falsyIsNotAMiss)
 t_eq "and it is not undefined either" "true" "$(qp_get reg.get.falsyIsNotUndefined)"
 t_eq "a missing member of a registered object is undefined" "true" "$(qp_get reg.get.missingIsUndefined)"
 t_eq "it reads as undefined" "undefined" "$(qp_get reg.get.missingMemberOnRegistered)"
-# get() is a bare member read, so it filters nothing: a method and an inherited
+# get is a bare member read, so it filters nothing: a method and an inherited
 # Object.prototype member come back just as readily as a property.
 t_eq "a method member reads back as a function" "function" "$(qp_get reg.get.methodMember)"
 t_eq "an inherited member reads back as a function" "function" "$(qp_get reg.get.inheritedMember)"
@@ -99,13 +99,13 @@ t_eq "and it dispatches" "true" "$(qp_get reg.call.bareObject)"
 t_eq "with its args forwarded" \
   '{"method":"noteSaved","args":["uid-77","/tmp/note.png"]}' "$(qp_get reg.call.bareObject.log)"
 
-# --- what register() refuses ------------------------------------------------
+# --- what register refuses ------------------------------------------------
 
 t_section "register() refuses a name it cannot key"
 t_eq "an empty name" "true" "$(qp_get reg.name.emptyRefused)"
 t_eq "a numeric name" "true" "$(qp_get reg.name.numberRefused)"
 t_eq "a null name" "true" "$(qp_get reg.name.nullRefused)"
-# register() tests `name === ""` and never trims, so a whitespace-only name is
+# register tests `name === ""` and never trims, so a whitespace-only name is
 # a legal key stored under those three spaces. A caller that means to reject a
 # blank has to trim before it gets here.
 t_eq "a blank name is NOT refused" "reg.blank" "$(qp_get reg.name.blankAccepted)"
@@ -169,7 +169,7 @@ t_eq "the other names are untouched" "true" "$(qp_get reg.unregister.othersIntac
 t_eq "exactly one key went" "true" "$(qp_get reg.unregister.countDroppedByOne)"
 # A second unregister, one for a name that was never there and one with a null
 # name are all no-ops, and all three are indistinguishable from the hit above:
-# unregister() answers undefined either way.
+# unregister answers undefined either way.
 t_eq "unregistering twice" "undefined" "$(qp_get reg.unregister.twice)"
 t_eq "unregistering a name that was never registered" "undefined" "$(qp_get reg.unregister.neverRegistered)"
 t_eq "unregistering a null name" "undefined" "$(qp_get reg.unregister.badName)"
@@ -223,16 +223,16 @@ t_eq "and the id is not listed twice" "true" "$(qp_get offer.duplicate.countUnch
 t_eq "the new verb list replaces the old" '["stop"]' "$(qp_get offer.duplicate.verbNames)"
 t_eq "a third id appends, and the list stays in insertion order" \
   "probe.timer,probe.verbless,probe.inhibitor" "$(qp_get offer.keys.inInsertionOrder)"
-# offers() returns an array snapshot, not a live view of the backing store.
+# offers returns an array snapshot, not a live view of the backing store.
 t_eq "a list taken earlier stays isolated from later offers" "true" "$(qp_get offer.offers.snapshotIsStable)"
 
 t_section "offer() refuses a name it cannot key, and stores any meta"
 t_eq "an empty, blank, numeric and null id are all refused" "true" "$(qp_get offer.bad.onlyTheThreeGoodOnes)"
-# offer() tests `typeof id !== "string" || id === ""` and never trims, exactly
-# like register(), so a whitespace-only id is a legal key.
+# offer tests `typeof id !== "string" || id === ""` and never trims, exactly
+# like register, so a whitespace-only id is a legal key.
 t_eq "a blank id is NOT refused" "Blank" "$(qp_get offer.bad.blankAccepted)"
 t_eq "a numeric id is refused" "undefined" "$(qp_get offer.bad.numbersRefused)"
-# offer() does not look at meta at all, so Boot._audit() goes on to read
+# offer does not look at meta at all, so Boot._audit goes on to read
 # meta.verbNames off whatever it finds.
 t_eq "a null meta is accepted" "true" "$(qp_get offer.meta.nullAccepted)"
 t_eq "a string meta is accepted verbatim" "not a meta object" "$(qp_get offer.meta.stringAccepted)"
@@ -261,7 +261,7 @@ t_section "the ordering guarantee: the last publish of a topic wins"
 t_eq "after three publishes the last payload is the answer" '{"active":true,"remaining":60}' "$(qp_get bus.repeat.latest)"
 t_eq "the superseded payload is gone" "true" "$(qp_get bus.repeat.firstPayloadGone)"
 t_eq "and nothing is retained as history" "true" "$(qp_get bus.repeat.noHistory)"
-# Each publish in a burst is visible through latest() the moment it lands, and
+# Each publish in a burst is visible through latest the moment it lands, and
 # the value a reader holds after the burst is the last one, not a queue.
 t_eq "every publish in a burst is visible in turn" "0,1,2,3,4" "$(qp_get bus.order.everyPublishVisible)"
 t_eq "and the burst settles on the last" "4" "$(qp_get bus.order.lastWins)"
@@ -296,8 +296,8 @@ t_eq "it reads as published" "1" "$(qp_get bus.live.initial)"
 # The store at Bus.qml:27-29 writes `entry.payload = payload` and keeps the
 # caller's object, so a publisher that keeps and later mutates it changes what
 # every reader sees - with no publish, and so with no re-evaluation of any
-# binding on Bus.latest(). Every publisher in the tree builds a fresh literal
-# inside _publish(), so this never bites today; it is a property of the store.
+# binding on Bus.latest. Every publisher in the tree builds a fresh literal
+# inside _publish, so this never bites today; it is a property of the store.
 t_eq "a later mutation of the published object is visible" "2" "$(qp_get bus.live.mutationIsVisible)"
 t_eq "on every field" "after" "$(qp_get bus.live.mutationSource)"
 t_eq "and it is still the very same object" "true" "$(qp_get bus.live.stillTheSameObject)"
@@ -317,7 +317,7 @@ t_section "Bus does no topic validation, so a key is whatever coerces to one"
 t_eq "an empty topic is accepted" "true" "$(qp_get bus.topic.emptyAccepted)"
 t_eq "and a second publish lands in the same slot" "true" "$(qp_get bus.topic.emptyCollides)"
 t_eq "there is exactly one such entry" "1" "$(qp_get bus.topic.emptyIsOneEntry)"
-# A number coerces to a string key, so publish(7, ...) and publish("7", ...) are
+# A number coerces to a string key, so publish(7,...) and publish("7",...) are
 # the same topic.
 t_eq "a numeric topic is keyed by its string form" "true" "$(qp_get bus.topic.numberKey)"
 t_eq "and a numeric and a string topic collide" "true" "$(qp_get bus.topic.numberAndStringCollide)"
@@ -338,8 +338,8 @@ t_eq "the bus topic is unaffected by the registration" "60" "$(qp_get both.noCol
 t_eq "the registry name is unaffected by the publish" "bus.timer-as-a-service" "$(qp_get both.noCollision.registryUnaffected)"
 t_eq "and call() still reaches the registry" "bus.timer-as-a-service" "$(qp_get both.noCollision.callGoesToRegistry)"
 # offering advertises, it does not register: a peer calling an offered id finds
-# nothing, and a registered name is invisible to Boot._audit(), which walks
-# offers() - so a unit that registers without offering gets neither the
+# nothing, and a registered name is invisible to Boot._audit, which walks
+# offers - so a unit that registers without offering gets neither the
 # 'shell help' listing nor the "offered but never drained" warning.
 t_eq "an offered id is not a registered name" "undefined" "$(qp_get both.noCollision.offerIdIsNotRegistered)"
 t_eq "a registered name is not an offered id" "-1" "$(qp_get both.noCollision.registeredNameIsNotOffered)"

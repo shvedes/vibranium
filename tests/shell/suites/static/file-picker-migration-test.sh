@@ -1,5 +1,5 @@
 #!/bin/bash
-# Suite: file-picker-migration - migration 1797200000 in simulated installs:
+# Suite: file-picker-migration - the portal section of migration 1798900000 in simulated installs:
 # fresh (seeded from the system default), customized user configs,
 # desktop-specific configs, already-configured systems, missing system
 # defaults, missing executables, generation-path overrides and re-runs.
@@ -12,7 +12,7 @@ t_init "file-picker-migration" "portal backend registration migration in simulat
 
 require_tools bash grep sed
 
-MIG="$VIBRANIUM_DIR/migrations/1797200000.sh"
+MIG="$VIBRANIUM_DIR/migrations/1798900000.sh"
 t_file "the migration exists" "$MIG"
 
 ROOT="$(mktemp -d "${TMPDIR:-/tmp}/vb-portal-mig.XXXXXX")"
@@ -30,8 +30,8 @@ setup() {
 echo "(['org.freedesktop.portal.Desktop', 'org.freedesktop.impl.portal.desktop.vibranium'])"
 STUB
   chmod +x "$base/home/bin/gdbus"
-  printf '#!/bin/sh\nexit 0\n' > "$base/home/.local/lib/vibranium/current/bin/vb-file-picker-portal"
-  chmod +x "$base/home/.local/lib/vibranium/current/bin/vb-file-picker-portal"
+  printf '#!/bin/sh\nexit 0\n' > "$base/home/.local/lib/vibranium/current/bin/vb-core-file-picker-portal"
+  chmod +x "$base/home/.local/lib/vibranium/current/bin/vb-core-file-picker-portal"
 }
 
 runmig() {
@@ -39,36 +39,42 @@ runmig() {
   env -i HOME="$base/home" PATH="$base/home/bin:/usr/bin:/bin" \
     VIBRANIUM="$VIBRANIUM_DIR" XDG_CURRENT_DESKTOP="${DESK:-Hyprland}" \
     XDG_DATA_DIRS="${DATADIRS:-/usr/share}" "$@" \
-    bash "$MIG" > "$base/out.txt" 2>&1
+    bash "$MIG" portal > "$base/out.txt" 2>&1
 }
 
 line_in() { grep -qxF "$2" "$1" 2>/dev/null; }
 
-# S1: no user config (seeds from the system hyprland default), rerun-safe.
+#: no user config (seeds from the system hyprland default), rerun-safe.
 B="$ROOT/s1"; setup "$B" 0
 runmig "$B"
 C="$B/home/.config/xdg-desktop-portal/portals.conf"
 if line_in "$C" "default=hyprland;gtk" && line_in "$C" "org.freedesktop.impl.portal.FileChooser=vibranium;gtk"; then
-  t_ok "S1 system default seeded and FileChooser registered"
+  t_ok "system default seeded and FileChooser registered"
 else
-  t_no "S1 system default seeded and FileChooser registered" "$(cat "$C" 2>/dev/null)"
+  t_no "system default seeded and FileChooser registered" "$(cat "$C" 2>/dev/null)"
 fi
-if line_in "$B/home/.local/share/xdg-desktop-portal/portals/vibranium.portal" "DBusName=org.freedesktop.impl.portal.desktop.vibranium" \
-  && line_in "$B/home/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.vibranium.service" "Exec=$B/home/.local/lib/vibranium/current/bin/vb-file-picker-portal"; then
-  t_ok "S1 descriptor and service installed"
+if [[ ! -e "$B/home/.local/share/xdg-desktop-portal/portals/vibranium.portal" \
+  && ! -e "$B/home/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.vibranium.service" ]]; then
+  t_ok "migration leaves descriptor and service to the generation"
 else
-  t_no "S1 descriptor and service installed" "$(find "$B/home/.local/share" -type f 2>/dev/null)"
+  t_no "migration leaves descriptor and service to the generation" "$(find "$B/home/.local/share" -type f 2>/dev/null)"
+fi
+if [[ -f "$VIBRANIUM_DIR/src/tools/file-picker-portal/share/vibranium.portal" \
+  && -f "$VIBRANIUM_DIR/src/tools/file-picker-portal/share/org.freedesktop.impl.portal.desktop.vibranium.service" ]]; then
+  t_ok "the portal backend share carries descriptor and service"
+else
+  t_no "the portal backend share carries descriptor and service" ""
 fi
 n_restart="$(grep -c restart "$B/systemctl.log" || true)"
 runmig "$B"
 if [[ "$(grep -c restart "$B/systemctl.log" || true)" == "$n_restart" \
   && "$(grep -c '^org.freedesktop.impl.portal.FileChooser=' "$C")" == "1" ]]; then
-  t_ok "S1 re-run is a no-op (no extra restart, one FileChooser line)"
+  t_ok "re-run is a no-op (no extra restart, one FileChooser line)"
 else
-  t_no "S1 re-run is a no-op" "restarts=$n_restart -> $(grep -c restart "$B/systemctl.log" || true)"
+  t_no "re-run is a no-op" "restarts=$n_restart -> $(grep -c restart "$B/systemctl.log" || true)"
 fi
 
-# S2: existing custom portals.conf is preserved, vibranium prepended.
+#: existing custom portals.conf is preserved, vibranium prepended.
 B="$ROOT/s2"; setup "$B" 1
 mkdir -p "$B/home/.config/xdg-desktop-portal"
 printf '[preferred]\ndefault=gtk\norg.freedesktop.impl.portal.ScreenCast=gnome\norg.freedesktop.impl.portal.FileChooser=lxqt;gtk\n' \
@@ -77,17 +83,17 @@ runmig "$B"
 C="$B/home/.config/xdg-desktop-portal/portals.conf"
 if line_in "$C" "default=gtk" && line_in "$C" "org.freedesktop.impl.portal.ScreenCast=gnome" \
   && line_in "$C" "org.freedesktop.impl.portal.FileChooser=vibranium;lxqt;gtk"; then
-  t_ok "S2 custom preferences preserved, fallbacks kept"
+  t_ok "custom preferences preserved, fallbacks kept"
 else
-  t_no "S2 custom preferences preserved, fallbacks kept" "$(cat "$C")"
+  t_no "custom preferences preserved, fallbacks kept" "$(cat "$C")"
 fi
 if [[ "$(grep -c restart "$B/systemctl.log" || true)" == "0" ]]; then
-  t_ok "S2 no frontend restart while inactive"
+  t_ok "no frontend restart while inactive"
 else
-  t_no "S2 no frontend restart while inactive" "$(cat "$B/systemctl.log")"
+  t_no "no frontend restart while inactive" "$(cat "$B/systemctl.log")"
 fi
 
-# S3: a desktop-specific user conf is the one edited.
+#: a desktop-specific user conf is the one edited.
 B="$ROOT/s3"; setup "$B" 1
 mkdir -p "$B/home/.config/xdg-desktop-portal"
 printf '[preferred]\ndefault=hyprland;gtk\n' > "$B/home/.config/xdg-desktop-portal/hyprland-portals.conf"
@@ -95,12 +101,12 @@ printf '[preferred]\ndefault=gtk\n' > "$B/home/.config/xdg-desktop-portal/portal
 runmig "$B"
 if line_in "$B/home/.config/xdg-desktop-portal/hyprland-portals.conf" "org.freedesktop.impl.portal.FileChooser=vibranium;gtk" \
   && [[ "$(grep -c FileChooser "$B/home/.config/xdg-desktop-portal/portals.conf" || true)" == "0" ]]; then
-  t_ok "S3 desktop-specific config edited, generic untouched"
+  t_ok "desktop-specific config edited, generic untouched"
 else
-  t_no "S3 desktop-specific config edited, generic untouched" ""
+  t_no "desktop-specific config edited, generic untouched" ""
 fi
 
-# S4: already configured (descriptor/service install still counts as change).
+#: already configured (descriptor/service install still counts as change).
 B="$ROOT/s4"; setup "$B" 0
 mkdir -p "$B/home/.config/xdg-desktop-portal"
 printf '[preferred]\ndefault=hyprland;gtk\norg.freedesktop.impl.portal.FileChooser=vibranium;gtk\n' \
@@ -108,44 +114,44 @@ printf '[preferred]\ndefault=hyprland;gtk\norg.freedesktop.impl.portal.FileChoos
 runmig "$B"
 if [[ "$(grep -c 'not installed yet' "$B/out.txt" || true)" == "0" \
   && "$(grep -c '^org.freedesktop.impl.portal.FileChooser=' "$B/home/.config/xdg-desktop-portal/portals.conf")" == "1" ]]; then
-  t_ok "S4 already-configured system stays configured"
+  t_ok "already-configured system stays configured"
 else
-  t_no "S4 already-configured system stays configured" "$(cat "$B/out.txt")"
+  t_no "already-configured system stays configured" "$(cat "$B/out.txt")"
 fi
 
-# S5: no system conf found -> known Vibranium default fallback.
+#: no system conf found -> known Vibranium default fallback.
 B="$ROOT/s5"; setup "$B" 1
 mkdir -p "$B/emptydata"
 DATADIRS="$B/emptydata" runmig "$B"
 C="$B/home/.config/xdg-desktop-portal/portals.conf"
 if line_in "$C" "default=hyprland;gtk" && line_in "$C" "org.freedesktop.impl.portal.FileChooser=vibranium;gtk"; then
-  t_ok "S5 fallback default written when no system conf exists"
+  t_ok "fallback default written when no system conf exists"
 else
-  t_no "S5 fallback default written when no system conf exists" "$(cat "$C" 2>/dev/null)"
+  t_no "fallback default written when no system conf exists" "$(cat "$C" 2>/dev/null)"
 fi
 
-# S6: missing executable still registers (fallback covers until install).
+#: missing executable still registers (fallback covers until install).
 B="$ROOT/s6"; setup "$B" 1
-rm -f "$B/home/.local/lib/vibranium/current/bin/vb-file-picker-portal"
+rm -f "$B/home/.local/lib/vibranium/current/bin/vb-core-file-picker-portal"
 runmig "$B"
 if line_in "$B/home/.config/xdg-desktop-portal/portals.conf" "org.freedesktop.impl.portal.FileChooser=vibranium;gtk" \
   && grep -q 'not installed yet' "$B/out.txt"; then
-  t_ok "S6 missing executable registers with a note (gtk fallback intact)"
+  t_ok "missing executable registers with a note (gtk fallback intact)"
 else
-  t_no "S6 missing executable registers with a note" "$(cat "$B/out.txt")"
+  t_no "missing executable registers with a note" "$(cat "$B/out.txt")"
 fi
 
-# S7: multi-desktop names and a native-root override.
+#: multi-desktop names and a native-root override.
 B="$ROOT/s7"; setup "$B" 1
 DESK="Hyprland:GNOME" runmig "$B" VIBRANIUM_NATIVE_ROOT="$B/custom-root"
 if line_in "$B/home/.config/xdg-desktop-portal/portals.conf" "default=hyprland;gtk" \
-  && line_in "$B/home/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.vibranium.service" "Exec=$B/custom-root/current/bin/vb-file-picker-portal"; then
-  t_ok "S7 first desktop seeds config, override root reaches the service file"
+  && [[ ! -e "$B/home/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.vibranium.service" ]]; then
+  t_ok "first desktop seeds config, migration leaves service links to vb-native"
 else
-  t_no "S7 first desktop seeds config, override root reaches the service file" ""
+  t_no "first desktop seeds config, migration leaves service links to vb-native" ""
 fi
 
-# S8: broker running but reload does not register the service -> the
+#: broker running but reload does not register the service -> the
 # migration must fail loudly instead of reporting success.
 B="$ROOT/s8"; setup "$B" 0
 cat > "$B/home/bin/gdbus" <<'STUB'
@@ -156,12 +162,12 @@ chmod +x "$B/home/bin/gdbus"
 runmig "$B"; rc=$?
 if [[ $rc -ne 0 ]] && grep -q "still cannot activate" "$B/out.txt" \
   && grep -q "reload dbus-broker" "$B/systemctl.log"; then
-  t_ok "S8 unregistered service fails the migration after a reload attempt"
+  t_ok "unregistered service fails the migration after a reload attempt"
 else
-  t_no "S8 unregistered service fails the migration after a reload attempt" "rc=$rc out=$(cat "$B/out.txt")"
+  t_no "unregistered service fails the migration after a reload attempt" "rc=$rc out=$(cat "$B/out.txt")"
 fi
 
-# S9: descriptors already installed by a previous run, but the broker
+#: descriptors already installed by a previous run, but the broker
 # never registered the name. Re-running reloads the broker (even though
 # no file changes) and then verifies.
 B="$ROOT/s9"; setup "$B" 0
@@ -180,9 +186,9 @@ chmod +x "$B/home/bin/gdbus" "$B/home/bin/systemctl"
 runmig "$B"; rc=$?
 n_reloads="$(grep -c 'reload dbus-broker' "$B/systemctl.log" || true)"
 if [[ $rc -eq 0 && -f "$B/broker-fixed" && "$n_reloads" -ge 1 ]]; then
-  t_ok "S9 pre-installed but unregistered service is fixed by reload on re-run"
+  t_ok "pre-installed but unregistered service is fixed by reload on re-run"
 else
-  t_no "S9 pre-installed but unregistered service is fixed by reload on re-run" "rc=$rc reloads=$n_reloads out=$(cat "$B/out.txt")"
+  t_no "pre-installed but unregistered service is fixed by reload on re-run" "rc=$rc reloads=$n_reloads out=$(cat "$B/out.txt")"
 fi
 
 t_summary

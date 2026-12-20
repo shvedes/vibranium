@@ -1,15 +1,15 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import Quickshell
 import qs.common
 import qs.features.powerMenu
+import Vibranium.Common.Ui 1.0
 
 // Power menu overlay - same scrim + exclusive focus pattern as
 // AppLauncher/MenuView. Every screen gets the dimming scrim; the panel
 // loader's `active` is bound to `win.primary` alone, so the panel tree is
 // built on the primary screen only, where it stays resident across
-// open/close cycles -> that resident panel is what status() reads.
+// open/close cycles -> that resident panel is what status reads.
 Variants {
   model: Ui.validScreens
 

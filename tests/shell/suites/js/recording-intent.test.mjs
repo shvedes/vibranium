@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Suite: recording intent (SVC-3).
+// Suite: recording intent.
 //
-//   shell/services/media/Recording.qml   the marker watch, the click verbs
-//                                        and the menu provider guard
+// shell/services/media/Recording.qml the marker watch, the click verbs
+// and the menu provider guard
 //
 // Limitation: Recording is a Quickshell singleton wired to Watch.subscribe,
 // FileView, ProviderHost, Bus and vb-core-recording. Offscreen has no runtime

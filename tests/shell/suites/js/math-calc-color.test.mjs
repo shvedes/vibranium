@@ -28,27 +28,27 @@ import {
 } from '../../lib/assert.mjs'
 
 const SHELL = path.resolve(import.meta.dirname, '..', '..', '..', '..', 'shell')
-const FL = loadLib(path.join(SHELL, 'common/math/FuncLib.js'))
+const FL = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Core/math/FuncLib.js'))
 const CL = loadLib(path.join(SHELL, 'features/launcher/CalcLib.js'))
-const CM = loadLib(path.join(SHELL, 'common/math/Color.js'))
+const CM = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Core/math/Color.js'))
 const CH = loadLib(path.join(SHELL, 'features/bar/modules/ColorPicker/ColorHistory.js'))
-const COL = loadLib(path.join(SHELL, 'common/math/Color.js'))
+const COL = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Core/math/Color.js'))
 const UL = loadLib(path.join(SHELL, 'features/launcher/UnitLib.js'))
 
 // These five libraries are the only JS in this tree that is specified to
 // interpret user text, so "no eval" is a load-bearing contract rather than a
 // style note. The comment text is stripped first, because all five headers
-// mention eval() while describing its absence.
+// mention eval while describing its absence.
 const CODE_ONLY = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '\n').replace(/^[ \t]*\/\/.*$/gm, '\n')
 const SRC = {
-  FuncLib: CODE_ONLY(libSource(path.join(SHELL, 'common/math/FuncLib.js'))),
+  FuncLib: CODE_ONLY(libSource(path.join(SHELL, '../qml/Vibranium/Common/Core/math/FuncLib.js'))),
   CalcLib: CODE_ONLY(libSource(path.join(SHELL, 'features/launcher/CalcLib.js'))),
-  ColorMath: CODE_ONLY(libSource(path.join(SHELL, 'common/math/Color.js'))),
-  ColorLib: CODE_ONLY(libSource(path.join(SHELL, 'common/math/Color.js'))),
+  ColorMath: CODE_ONLY(libSource(path.join(SHELL, '../qml/Vibranium/Common/Core/math/Color.js'))),
+  ColorLib: CODE_ONLY(libSource(path.join(SHELL, '../qml/Vibranium/Common/Core/math/Color.js'))),
   UnitLib: CODE_ONLY(libSource(path.join(SHELL, 'features/launcher/UnitLib.js'))),
 }
 
-// q renders a fixture for a label. show() prints a string bare, which would
+// q renders a fixture for a label. show prints a string bare, which would
 // embed a raw newline in the label for an input like "x\ny" and split the
 // harness's tab-separated results record.
 const q = (v) => JSON.stringify(typeof v === 'string' ? v : show(v))
@@ -206,7 +206,7 @@ group('rejects a body with no standalone variable at all', () => {
 })
 
 group('rejects a charset outside the documented set', () => {
-  // The allowed set is /^[0-9+\-*/%^().\sA-Za-z]+$/, so letters are fine and
+  // The allowed set is /^[0-9+\-*/%^.\sA-Za-z]+$/, so letters are fine and
   // everything else is not. Each rejected character is a different reason the
   // launcher should not have entered the math path.
   eq('comma', FL.isPotentialFunction('x,y'), false)
@@ -518,7 +518,7 @@ group('parentheses override precedence', () => {
   approx('((x))', ev('((x))', 7), 7, 1e-12)
   approx('(x+1)(x+2)', ev('(x+1)(x+2)', 1), 6, 1e-12)
   approx('(x+1)/(x+1)', ev('(x+1)/(x+1)', 5), 1, 1e-12)
-  // A paren that only *starts* a group is not treated as a wrapper, so the
+  // A paren that only *starts* a group is not treated as a wrap, so the
   // expression is not bare and does parse.
   is('(x+1) parses', FL.tryParseFunction('(x+1)'), (v) => v !== null, 'non-null')
 })
@@ -607,7 +607,7 @@ group('% is a binary operator with JavaScript remainder semantics', () => {
 section('FuncLib - implicit multiplication and scientific notation')
 
 group('juxtaposition is a multiplication', () => {
-  // The header: "implicit multiplication: 2x, 2sin(x), x(x+1), 2(x+1), pix, )(".
+  // The header: "implicit multiplication: 2x, 2sin(x), x(x+1), 2(x+1), pix,)(".
   approx('2x at x=3', ev('2x', 3), 6, 1e-12)
   approx('2(x+1) at x=3', ev('2(x+1)', 3), 8, 1e-12)
   approx('x(x+1) at x=3', ev('x(x+1)', 3), 12, 1e-12)
@@ -636,7 +636,7 @@ group('a number before a function name is a multiplication, but a name before ( 
 })
 
 group('a closing paren before an opening one is a multiplication', () => {
-  // ")" is a left value and "(" is a right start, so the )( case in the
+  // ")" is a left value and "(" is a right start, so the)( case in the
   // header is the same rule as 2x.
   approx('(x+1)(x+2) at x=1', ev('(x+1)(x+2)', 1), 6, 1e-12)
   // A bare ")" before "(" is a syntax error, not a product.
@@ -646,10 +646,10 @@ group('a closing paren before an opening one is a multiplication', () => {
 group('the header lists "pix" as an implicit product, but no layer accepts it', () => {
   // The header's implicit-multiplication list includes "pix". It cannot be
   // evaluated from any entry point, and it is rejected twice over:
-  //   1. isPotentialFunction's standalone-x regex requires an x that is not
-  //      inside a longer word, and in "pix" the x is preceded by the letter i.
-  //   2. Even reached directly, tokenize reads a whole run of letters as one
-  //      name, so "pix" is the word "pix" and not pi followed by x.
+  // 1. isPotentialFunction's standalone-x regex requires an x that is not
+  // inside a longer word, and in "pix" the x is preceded by the letter i.
+  // 2. Even reached directly, tokenize reads a whole run of letters as one
+  // name, so "pix" is the word "pix" and not pi followed by x.
   // Both are the same rule that keeps "xterm" out of the math path, so the
   // gate is behaving as its own comment describes; only the header's example
   // is unreachable.
@@ -886,7 +886,7 @@ group('an unusable range or body returns null, never a throw', () => {
   eq('and x%0 likewise', FL.sampleFunction('x%0', -1, 1, 10), null)
   noThrow('an inverted range does not throw', () => FL.sampleFunction('x', 5, 1, 10))
   noThrow('a malformed body does not throw', () => FL.sampleFunction('x+', 0, 1, 10))
-  // Numeric strings are coerced through Number(), so a caller may pass
+  // Numeric strings are coerced through Number, so a caller may pass
   // spinner values straight in.
   is('string bounds are coerced', FL.sampleFunction('x', '0', '1', 10), (v) => v !== null, 'non-null')
 })
@@ -1025,9 +1025,9 @@ section('FuncLib - purity and the absence of eval')
 
 group('the engine interprets text without eval, Function or any host import', () => {
   // The header: "Pure-JS, deterministic, no Qt imports". CalcLib's header
-  // adds "no eval()". All four of these are the reason a user string can
+  // adds "no eval". All four of these are the reason a user string can
   // reach the tokenizer at all, so they are asserted against the source text
-  // with the comments stripped (the headers mention eval() while denying it).
+  // with the comments stripped (the headers mention eval while denying it).
   notMatch('FuncLib has no eval(', SRC.FuncLib, /\beval\s*\(/)
   notMatch('FuncLib builds no Function', SRC.FuncLib, /\bFunction\s*\(/)
   notMatch('FuncLib has no new Function', SRC.FuncLib, /new\s+Function/)
@@ -1140,7 +1140,7 @@ group('a bare operator or paren with no digit is not calc', () => {
 })
 
 group('a non-digit character rejects the whole query', () => {
-  // The allowed set is /^[0-9+\-*/%^().\s]+$/, so a letter anywhere is out.
+  // The allowed set is /^[0-9+\-*/%^.\s]+$/, so a letter anywhere is out.
   // Scientific notation is therefore not calc input at all.
   eq('an app name', CL.isPotentialCalc('firefox'), false)
   eq('a letter beside a number', CL.isPotentialCalc('123abc'), false)
@@ -1390,7 +1390,7 @@ group('FORMATS is the chip order the header documents', () => {
   eq('seven entries', CM.FORMATS.length, 7)
   is('every name is a non-empty string', CM.FORMATS, (v) => v.every((s) => typeof s === 'string' && s !== ''), 'non-empty strings')
   is('and there are no duplicates', CM.FORMATS, (v) => new Set(v).size === v.length, 'unique')
-  // Every name must be a case format() actually handles, or a chip would
+  // Every name must be a case format actually handles, or a chip would
   // render as null.
   is('format handles every name', { r: 1, g: 0, b: 0 }, (c) => CM.FORMATS.every((f) => typeof CM.format(c, f, 0.5) === 'string'), 'all seven serialize')
 })
@@ -1459,11 +1459,11 @@ group('valid() guards the serializers on the three color channels', () => {
   eq('a null channel', CM.valid({ r: null, g: 0, b: 0 }), true)
   // isFinite(null) is true because Number(null) is 0, so a null channel is
   // read as a zero channel rather than rejected. Harmless - every serializer
-  // clamps through Number() again - but it is not what "non-finite" suggests.
+  // clamps through Number again - but it is not what "non-finite" suggests.
   eq('because isFinite(null) is true', CM.valid({ r: null, g: 0, b: 0 }), true)
   eq('and hex6 then reads it as 00', CM.hex6({ r: null, g: 0, b: 0 }), '#000000')
   eq('the same for a numeric string channel', CM.hex6({ r: '1', g: 0, b: 0 }), '#ff0000')
-  // null passes valid() because isFinite(null) is true, but undefined does
+  // null passes valid because isFinite(null) is true, but undefined does
   // not, so only the null case reaches the serializer.
   eq('an undefined channel is not valid at all', CM.valid({ r: undefined, g: 0, b: 0 }), false)
   eq('and hex6 answers "" for it', CM.hex6({ r: undefined, g: 0, b: 0 }), '')
@@ -1824,7 +1824,7 @@ group('rgb() drops the alpha and the space-after-comma shape is fixed', () => {
   eq('mid', CM.rgb({ r: 0.2, g: 0.4, b: 0.6 }), 'rgb(51, 102, 153)')
   eq('128 rounds to 128', CM.rgb(px('#808080')), 'rgb(128, 128, 128)')
   eq('127 rounds to 127', CM.rgb(px('#7f7f7f')), 'rgb(127, 127, 127)')
-  // The header: "The opaque rgb() form cannot carry alpha; a is accepted and
+  // The header: "The opaque rgb form cannot carry alpha; a is accepted and
   // dropped so every serializer shares one signature."
   eq('an alpha argument is accepted and dropped', CM.rgb({ r: 1, g: 0, b: 0 }, 0.5), 'rgb(255, 0, 0)')
   eq('a null color', CM.rgb(null), null)
@@ -2482,7 +2482,7 @@ group('the blend is over the channels, and the result is opaque', () => {
   eq('an hsl() color blends like any other', COL.mix('hsl(0, 100%, 50%)', '#000000', 0.5), '#800000')
   eq('an rgb() color blends like any other', COL.mix('rgb(255, 0, 0)', '#000000', 0.5), '#800000')
   // The channels are mixed as they are stored - gamma-encoded sRGB, the
-  // arithmetic CSS color-mix() does by default - so the midpoint of black and
+  // arithmetic CSS color-mix does by default - so the midpoint of black and
   // white is the middle grey and not a gamma-space surprise.
   eq('a mid grey is the arithmetic midpoint', COL.mix('#000000', '#ffffff', 0.5), '#808080')
 })
@@ -2845,7 +2845,7 @@ group('a decimal is rounded to six significant digits, not ten decimal places', 
   // The code comment: "At most 6 significant digits: '20cm' reads '7.87402 in'
   // while exact-looking results ('402.336', '2.20462') are untouched". The
   // header comment two dozen lines earlier instead says the routine is the
-  // "Same rounding as CalcLib.formatResult ... trimmed to 10dp", which is
+  // "Same rounding as CalcLib.formatResult... trimmed to 10dp", which is
   // not what toPrecision(6) does. 1/3 is the clearest witness: CalcLib's
   // formatResult prints 0.3333333333, this prints 0.333333.
   eq('1/3', UL.formatNumber(1 / 3), '0.333333')
@@ -3020,7 +3020,7 @@ group('preprocess is text only: an arrow, a filler word, a question, a tail', ()
   eq('a question with a trailing please loses it',
     UL.preprocess('how many km in 5 mi please?'), '5 mi in km')
   approx('and still converts', UL.tryConvert('how many km in 5 mi please?').out, 8.04672, 1e-9)
-  // The nullish and degenerate inputs the String() coercion covers.
+  // The nullish and degenerate inputs the String coercion covers.
   eq('null is the empty string', UL.preprocess(null), '')
   eq('undefined is the empty string', UL.preprocess(undefined), '')
   eq('whitespace is trimmed away', UL.preprocess('   5 km in mi   '), '5 km in mi')
@@ -3704,7 +3704,7 @@ group('SUGGEST_RANGE keeps the astronomical rows from padding a list', () => {
   // The light ladder and the AU are offered so a Moon distance or a star can be
   // read in them - but "0.004 light-seconds" for a kilometre and "8577260
   // light-minutes" for a parsec are rows that only pad the list. A bound is
-  // [smallest, largest] and it applies on top of readable(), so a reading has to
+  // [smallest, largest] and it applies on top of readable, so a reading has to
   // clear BOTH to earn a row.
   const R = UL.SUGGEST_RANGE
   eq('the eight bounded symbols are the astronomical ones',
@@ -3900,7 +3900,7 @@ group('SPEED_LEN is the five length units that have a speed twin', () => {
 })
 
 group('"250mph in km" reads as km/h, one direction only', () => {
-  // The comment: "Length shorthand accepted as a speed target ... One
+  // The comment: "Length shorthand accepted as a speed target... One
   // direction only - a length source with a speed target stays incompatible."
   eq('the target becomes km/h', cvOk('250mph in km').to, 'km/h')
   approx('the value is the km/h reading', cvOut('250mph in km'), 402.336, 1e-6)

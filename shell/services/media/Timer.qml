@@ -1,16 +1,13 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQuick as QQ
 import QtQml
 import Quickshell
 import Quickshell.Io
 import qs.common
-import "../../common/process/CommandSpec.js" as CommandSpec
-import "../../common/process/JobResult.js" as Job
+
 import "../../common/text/UnitIpc.js" as UnitIpc
-import "../../common/text/Duration.js" as DurationFmt
-import "../../common/math/Range.js" as Range
+import Vibranium.Common.Core 1.0
 
 // Fully internal countdown timer. No state file, no external helper -
 // everything lives in this singleton's memory. The menu's
@@ -29,7 +26,7 @@ Singleton {
 
   // Backend ownership, reported next to the desired state it answers to. A
   // countdown runs on its own clock, so `active` and `expired` stay exactly
-  // what the user asked for, while these two say whether the idle block and
+  // the desired state, while these two say whether the idle block and
   // the alarm child are actually held. They are diagnostic only: neither
   // enters the bus payload, so a degrade transition costs no repaint on the
   // surfaces that mirror the countdown.
@@ -48,7 +45,7 @@ Singleton {
   function currentFormatted() {
     if (!root.active && !root.expired) return ""
     if (root.expired) return "Time's up!"
-    return DurationFmt.formatVerboseDuration(root.remaining)
+    return Duration.formatVerboseDuration(root.remaining)
   }
 
   readonly property string formatted: root.currentFormatted()
@@ -335,7 +332,7 @@ Singleton {
   // A child counts as delivered only when it ran and ended cleanly; the
   // terminal verdict is shared with every other registry-job consumer.
   function _succeeded(result) {
-    return Job.succeeded(result)
+    return JobResult.succeeded(result)
   }
 
   function _backoffMs(fails, baseMs, maxMs) {
@@ -347,7 +344,7 @@ Singleton {
   // A settled job owns nothing and the registry destroys it on its own
   // deferred path, so only a live job is cancelled here.
   function _cancelJob(job, reason) {
-    return Job.cancelLive(job, reason)
+    return JobResult.cancelLive(job, reason)
   }
 
   // True while this attempt still owns its request generation.
@@ -561,7 +558,6 @@ Singleton {
       })
     }
   }
-
 
   // Menu provider surface: overlays timer-row semantics onto the
   // bundle-declared row by id (live display, active gating, stop flow,

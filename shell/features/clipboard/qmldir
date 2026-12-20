@@ -1,6 +1,6 @@
 module qs.features.clipboard
 
-singleton Clipboard 1.0 Clipboard.qml
+singleton Clipboard 1.0 ClipboardProxy.qml
 ClipboardView 1.0 ClipboardView.qml
 ClipboardPanel 1.0 ClipboardPanel.qml
 ClipboardEntry 1.0 ClipboardEntry.qml

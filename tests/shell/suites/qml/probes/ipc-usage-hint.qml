@@ -5,7 +5,6 @@
 import QtQuick
 import Quickshell
 import qs.common
-import qs.features.apps
 import "common/text/IpcProtocol.js" as P
 import "features/launcher/LauncherLib.js" as LL
 
@@ -33,7 +32,6 @@ Item {
     // Static describe callbacks: the same presentation seams the real owners
     // register. No owner closure is needed because every case stops early.
     var owner = ({ tag: "probe.usage-hint" })
-    kv("register.app", IpcRouter.register("app", owner, {}, AppHost._describeApp))
     kv("register.launcher", IpcRouter.register("appLauncher", owner, {}, function (rest) {
       if (!rest || rest[0] !== "plugin") return null
       const id = rest[1] === "command" ? rest[2]
@@ -43,17 +41,15 @@ Item {
     }))
 
     var cases = [
-      ["app.call", ["app", "call", "audioSettings"]],
+      ["audio.stream", ["audio", "stream"]],
       ["bar.module", ["bar", "module", "volume"]],
       ["launcher.plugin", ["appLauncher", "plugin", "command", "calc"]],
       ["menu.item", ["menu", "item", "r1.1.1.2"]],
       ["updates.dump", ["systemUpdates", "dump", "bogus"]],
-      ["bare.app", ["app"]],
       ["bare.bar", ["bar"]],
       ["bare.colorPicker", ["colorPicker"]],
-      ["genuine.unknown", ["app", "nonsense"]],
-      ["bad.id", ["app", "toggle", "audioMicer"]],
-      ["bad.tab", ["app", "call", "audioSettings", "openTab", "nope"]],
+      ["genuine.unknown", ["audio", "nonsense"]],
+      ["bad.id", ["bar", "position", "set", "bogusTarget"]],
       ["typed.bad", ["settings", "set", "key", "not-json"]]
     ]
     for (var i = 0; i < cases.length; i++) {
@@ -70,7 +66,6 @@ Item {
         kv(key + ".notes", (r.data.notes || []).length)
       }
     }
-    kv("unregister.app", IpcRouter.unregister("app", owner))
     kv("unregister.launcher", IpcRouter.unregister("appLauncher", owner))
     kv("probe.complete", true)
   }

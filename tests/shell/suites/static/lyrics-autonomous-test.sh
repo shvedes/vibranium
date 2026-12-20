@@ -16,10 +16,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
 
 t_init "lyrics-autonomous" "one gate disables every lyrics input handler"
 
-PANE="$SHELL_DIR/common/LyricsPane.qml"
+PANE="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/LyricsPane.qml"
 OVERLAY="$SHELL_DIR/features/bar/modules/NowPlaying/LyricsFullscreenOverlay.qml"
 ISLAND="$SHELL_DIR/features/bar/modules/NowPlaying/NowPlayingIsland.qml"
-LOCK="$SHELL_DIR/features/lock/NowPlaying.qml"
+LOCK="$SHELL_DIR/features/lock/LockNowPlaying.qml"
 t_file "the shared pane exists" "$PANE"
 t_file "the Player view source exists" "$OVERLAY"
 PANE_SRC="$(<"$PANE")"

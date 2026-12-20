@@ -21,7 +21,7 @@ import tempfile
 import time
 
 # supervisor.py is import-safe in-process: its top level is imports,
-# constants and definitions only (main() is argv-driven and guarded
+# constants and definitions only (main is argv-driven and guarded
 # by __main__), verified by importing it without side effects. The
 # scheduler therefore reuses its single /proc identity implementation
 # instead of carrying a second copy of proc parsing here.

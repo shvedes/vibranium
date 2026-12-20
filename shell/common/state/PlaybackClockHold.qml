@@ -7,7 +7,7 @@ import qs.common
 // a moving position, and this object takes the hold when that becomes true and
 // gives it back when it becomes false. Creation and destruction are the same
 // two edges, so a surface torn down mid-hold cannot leave the clock ticking
-// with nobody listening - the state a bare acquire() in a handler would leak.
+// with nobody listening - the state a bare acquire in a handler would leak.
 //
 // The hold is idempotent on purpose: a property that re-evaluates to its
 // current value changes nothing, so no consumer has to guard its own writes.

@@ -1,11 +1,10 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import Quickshell
 import Quickshell.Services.Mpris
 import qs.common
-import "../../common/NowPlaying.js" as NP
+import Vibranium.Common.Ui 1.0
 
 // MediaState - the normalized MPRIS state owner.
 //
@@ -30,9 +29,9 @@ Singleton {
     root.revDep
     return Settings.value("shell.osd.blockBrowsers") !== false
   }
-  readonly property var players: NP.sortPlayers(
+  readonly property var players: NowPlaying.sortPlayers(
     root.blockBrowsers
-      ? NP.filterBrowsers(Mpris.players ? Mpris.players.values ?? [] : [])
+      ? NowPlaying.filterBrowsers(Mpris.players ? Mpris.players.values ?? [] : [])
       : (Mpris.players ? Mpris.players.values ?? [] : []),
     p => p.playbackState === MprisPlaybackState.Playing)
   readonly property var activePlayer: root.players.length > 0 ? root.players[0] ?? null : null
@@ -41,7 +40,7 @@ Singleton {
   // the shared JS library. Retire them when the media set changes so a recycled
   // bus name cannot pick up a slot the departed player left behind. The set is
   // the live source, so no second subscription or copied list is needed.
-  onPlayersChanged: NP.dropPlayerIntents(root.players)
+  onPlayersChanged: NowPlaying.dropPlayerIntents(root.players)
 
   // The cover the warmer holds for a player nobody is displaying yet: the
   // head of the media set is the player every now-playing surface shows.
@@ -52,7 +51,7 @@ Singleton {
   // --- external volume control -------------------------------------------
   //
   // Whether a player takes a volume write is the player's own declaration:
-  // canControl + volumeSupported (NP.canSetPlayerVolume), cached per
+  // canControl + volumeSupported (NowPlaying.canSetPlayerVolume), cached per
   // dbusName for the shell's life. The flags are the verdict, and no user
   // action anywhere steps a player's level to ask the question. A player
   // that declares Volume and ignores the write keeps a live slider - the
@@ -73,36 +72,36 @@ Singleton {
   // with it.
   //
   // MPRIS reserves a NEGATIVE Volume for "this client does not know its
-  // volume", and NP.normalizeVolume collapses that to 0 - the right number to
+  // volume", and NowPlaying.normalizeVolume collapses that to 0 - the right number to
   // paint a bar with, the wrong one to hand back as the player's own level.
-  // NP.volumeKnown is the gate that refuses it (Q6): every writer asks
+  // NowPlaying.volumeKnown is the gate that refuses it: every writer asks
   // volumeCapable first, so a wheel step or a slider fill taken off an unknown
   // read cannot write 0 back and mute a client nobody asked to touch. Zero
   // passes, because a muted player reporting 0 is reporting a real level.
   function volumeCapable(player) {
-    if (!NP.canSetPlayerVolume(player)) return false
-    if (!NP.volumeKnown(player.volume)) return false
-    return root._volumeCaps[NP.playerVolumeKey(player)] !== false
+    if (!NowPlaying.canSetPlayerVolume(player)) return false
+    if (!NowPlaying.volumeKnown(player.volume)) return false
+    return root._volumeCaps[NowPlaying.playerVolumeKey(player)] !== false
   }
 
   // The single writer of a player's Volume property. The bar wheel and the
   // island's slider, wheel and mute pad all land here, so normalization, the
   // mute-resume token and the transport resume are one implementation rather
-  // than a gesture path plus a second, policy-free writer (XPLAT-1). The
+  // than a gesture path plus a second, policy-free writer. The
   // player is explicit because the island can hold a client other than
   // activePlayer. The gate above refuses a client reporting an unknown level.
   function setPlayerVolume(player, ratio) {
     if (!root.volumeCapable(player)) return false
     if (!isFinite(Number(ratio))) return false
-    const current = NP.normalizeVolume(player.volume)
-    const next = NP.normalizeVolume(ratio)
-    const unmuted = NP.volumeUnmuted(current, next)
-    if (!unmuted && current > 0 && next === 0) NP.setMuteResumePending(player, false)
+    const current = NowPlaying.normalizeVolume(player.volume)
+    const next = NowPlaying.normalizeVolume(ratio)
+    const unmuted = NowPlaying.volumeUnmuted(current, next)
+    if (!unmuted && current > 0 && next === 0) NowPlaying.setMuteResumePending(player, false)
     player.volume = next
     // The mute-restore path is the one place transport starts as a side effect
     // of a volume write: a client the user stopped stays stopped, and a paused
     // one resumes - which is exactly the state the mute paused it from.
-    if (unmuted && NP.consumeMuteResume(player)
+    if (unmuted && NowPlaying.consumeMuteResume(player)
       && player.playbackState !== MprisPlaybackState.Stopped
       && player.canPlay === true) {
       player.play()

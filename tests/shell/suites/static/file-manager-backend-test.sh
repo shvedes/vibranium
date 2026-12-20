@@ -16,14 +16,14 @@ t_init "file-manager-backend" "the native File Manager protocol and its runtime 
 
 require_tools awk c++ cc dbus-daemon grep jq make mkfifo pkg-config python3 readelf sed seq sort timeout truncate
 
-FM_BACKEND="$VIBRANIUM_DIR/native/apps/file-manager"
+FM_BACKEND="$VIBRANIUM_DIR/src/apps/file-manager"
 BUILD="$VIBRANIUM_DIR/bin/vb-native"
 
 t_section "the native backend builds cleanly"
 TMP="$(mktemp -d)"
 trap_add 'rm -rf "$TMP"'
 if native_build "$FM_BACKEND" "$TMP/build" \
-    "$VIBRANIUM_DIR/native/lib/ipc" "$VIBRANIUM_DIR/native/build" \
+    "$VIBRANIUM_DIR/src/lib/ipc" "$VIBRANIUM_DIR/src/build" \
     >"$TMP/build.log" 2>&1; then
   t_ok "the backend compiles" "make BUILD_DIR=$TMP/build"
 else
@@ -31,17 +31,37 @@ else
   t_summary
   exit 1
 fi
-BIN="$TMP/build/bin/vb-file-manager"
-t_file "the binary is produced" "$BIN"
+APP_BIN="$TMP/build/bin/vb-app-file-manager"
+HARNESS_BIN="${VB_FILE_MANAGER_HARNESS_BIN:-$TMP/build/tests/file-manager-backend-harness}"
+if [[ ! -x "$HARNESS_BIN" ]]; then
+  make -s -C "$FM_BACKEND" BUILD_DIR="$TMP/build" backend-harness >/dev/null 2>&1 || true
+fi
+# The protocol fixtures drive the test-only stdio harness; the shipped
+# app binary no longer speaks the pipe protocol.
+BIN="$HARNESS_BIN"
+t_file "the app binary is produced" "$APP_BIN"
+t_file "the test backend harness is produced" "$BIN"
 t_file "the IPC static archive is produced" "$TMP/build/obj/libvb-native-ipc.a"
 t_file "the MediaInfo static archive is produced" "$TMP/build/obj/libvb-mediainfo.a"
-t_file "the worker static archive is produced" "$TMP/build/obj/libvb-worker.a"
+t_empty "worker supervision is no longer linked" "$(find "$TMP/build" -name libvb-worker.a 2>/dev/null)"
 t_empty "the component installs no library payload" "$(find "$TMP/build/lib" -type f 2>/dev/null)"
-t_eq "the backend is the only executable" "$BIN" "$(find "$TMP/build/bin" -type f)"
-if readelf -d "$BIN" | grep -Eq 'NEEDED.*(libvips|libffmpegthumbnailer|libavformat|libavutil)'; then
-  t_no "thumbnail codecs load only in worker mode" "the backend links a thumbnail codec"
+t_eq "the build produces the single app binary" \
+  "$TMP/build/bin/vb-app-file-manager" "$(find "$TMP/build/bin" -type f | LC_ALL=C sort)"
+if readelf -d "$APP_BIN" | grep -Eq 'NEEDED.*libvips'; then
+  t_ok "image thumbnails link libvips directly" "the backend links libvips"
 else
-  t_ok "thumbnail codecs load only in worker mode" "the backend can start without thumbnail libraries"
+  t_no "image thumbnails link libvips directly" "libvips is not linked"
+fi
+if pkg-config --exists libffmpegthumbnailer libavformat libavutil 2>/dev/null; then
+  if readelf -d "$APP_BIN" | grep -Eq 'NEEDED.*libffmpegthumbnailer'; then
+    t_ok "video thumbnails link libffmpegthumbnailer directly" "the backend links libffmpegthumbnailer"
+  else
+    t_no "video thumbnails link libffmpegthumbnailer directly" "libffmpegthumbnailer is not linked"
+  fi
+elif readelf -d "$APP_BIN" | grep -Eq 'NEEDED.*(libffmpegthumbnailer|libavformat|libavutil)'; then
+  t_no "video thumbnails build without media codecs" "a media codec is linked without pkg-config metadata"
+else
+  t_ok "video thumbnails build without media codecs" "optional codec libraries are absent"
 fi
 
 WORK="$TMP/work"
@@ -60,7 +80,7 @@ printf '{"id":"9","cmd":"restoreTrash","paths":["%s/data/Trash/files/a.txt"]}\n'
 printf '{"id":"10","cmd":"delete","paths":["%s/sub/renamed.txt"]}\n' "$WORK" >> "$TMP/requests"
 printf '{"id":"11","cmd":"usage","path":"%s"}\n' "$WORK" >> "$TMP/requests"
 
-HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" < "$TMP/requests" > "$TMP/replies" 2>"$TMP/errors"
+HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" --vb-backend < "$TMP/requests" > "$TMP/replies" 2>"$TMP/errors"
 t_empty "the backend writes no stderr" "$(<"$TMP/errors")"
 t_eq "every request answers successfully" "11" "$(jq -r 'select(.id != null) | select(.ok == true) | .id' "$TMP/replies" | wc -l | tr -d ' ')"
 t_eq "the ready handshake is the first line" "ready" "$(head -1 "$TMP/replies" | jq -r '.event')"
@@ -97,15 +117,58 @@ t_no_file "delete removes the renamed copy" "$WORK/sub/renamed.txt"
 t_eq "usage reports the folder budget" "2" \
   "$(jq -r 'select(.id == "11") | .result.folders' "$TMP/replies")"
 
+t_section "the listing family has a typed in-process parity test"
+mkdir -p "$TMP/parity/stream" "$TMP/parity/sub"
+printf 'alpha\n' > "$TMP/parity/a.txt"
+printf 'beta beta\n' > "$TMP/parity/b.log"
+printf 'hidden\n' > "$TMP/parity/.hidden"
+for index in $(seq -w 1 320); do : > "$TMP/parity/stream/bulk-$index.txt"; done
+if HOME="$TMP/home" "$BIN" --listing-parity "$TMP/parity" \
+    "$TMP/parity/missing" "$TMP/parity/a.txt" \
+    >"$TMP/listing-parity-out" 2>"$TMP/listing-parity-err"; then
+  t_ok "fixture requests replay identically through the JSON and typed listing paths" \
+    "$(<"$TMP/listing-parity-out")"
+else
+  t_no "fixture requests replay identically through the JSON and typed listing paths" \
+    "$(<"$TMP/listing-parity-err")"
+fi
+t_eq "the listing parity run covers every fixture without a mismatch" \
+  "LISTING_PARITY cases=13 mismatches=0 lines=15" "$(<"$TMP/listing-parity-out")"
+t_empty "the listing parity run writes no stderr" "$(<"$TMP/listing-parity-err")"
+
+t_section "the stat and operations family has a typed in-process parity test"
+mkdir -p "$TMP/statops-home" "$TMP/statops-data" "$TMP/statops-parity"
+if HOME="$TMP/statops-home" XDG_DATA_HOME="$TMP/statops-data" \
+    "$BIN" --statops-parity "$TMP/statops-parity" \
+    >"$TMP/statops-parity-out" 2>"$TMP/statops-parity-err"; then
+  t_ok "fixture requests replay identically through the JSON and typed stat/operations paths" \
+    "$(<"$TMP/statops-parity-out")"
+else
+  t_no "fixture requests replay identically through the JSON and typed stat/operations paths" \
+    "$(<"$TMP/statops-parity-err")"
+fi
+t_eq "the stat/operations parity run covers every fixture without a mismatch" \
+  "STATOPS_PARITY cases=36 mismatches=0 lines=59" "$(<"$TMP/statops-parity-out")"
+t_empty "the stat/operations parity run writes no stderr" "$(<"$TMP/statops-parity-err")"
+
 t_section "a refreshed folder can continue in streamed pages"
 mkdir -p "$TMP/pages/z"
 touch "$TMP/pages/a" "$TMP/pages/b" "$TMP/pages/c"
 first="$(printf '{"id":1,"cmd":"list","path":"%s","limit":2}\n' "$TMP/pages" |
-  HOME="$TMP/home" "$BIN" | jq -c 'select(.ok).result')"
+  HOME="$TMP/home" "$BIN" --vb-backend | jq -c 'select(.ok).result')"
 next="$(jq -c '{id:2,cmd:"list",path,stream:true,cursor,snapshot}' <<<"$first" |
-  HOME="$TMP/home" "$BIN" | jq -c 'select(.event == "entries")')"
+  HOME="$TMP/home" "$BIN" --vb-backend | jq -c 'select(.event == "entries")')"
+t_eq "mixed framing preserves folders-first order across pages" "z a b c" \
+  "$(printf '%s\n' "$first" "$next" | jq -r '.entries[].name' | paste -sd' ' -)"
 t_eq "mixed framing covers every child exactly once" "a b c z" \
   "$(printf '%s\n' "$first" "$next" | jq -r '.entries[].name' | sort | paste -sd' ' -)"
+
+folder_first="$(printf '{"id":1,"cmd":"list","path":"%s","limit":1}\n' "$TMP/pages" |
+  HOME="$TMP/home" "$BIN" --vb-backend | jq -c 'select(.ok).result')"
+after_folder="$(jq -c '{id:2,cmd:"list",path,limit:1,cursor,snapshot}' <<<"$folder_first" |
+  HOME="$TMP/home" "$BIN" --vb-backend | jq -c 'select(.ok).result')"
+t_eq "a directory cursor continues with files whose names sort earlier" "z a" \
+  "$(printf '%s\n' "$folder_first" "$after_folder" | jq -r '.entries[].name' | paste -sd' ' -)"
 
 t_section "streamed search publishes path matches while it walks"
 SEARCH_ROOT="$TMP/search-root"
@@ -119,7 +182,7 @@ printf '{"id":"s2","cmd":"search","root":"%s","query":"secret","showHidden":fals
   "$SEARCH_ROOT" >> "$TMP/search-requests"
 printf '{"id":"s3","cmd":"search","root":"%s","query":"secret","showHidden":true,"stream":true}\n' \
   "$SEARCH_ROOT" >> "$TMP/search-requests"
-HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" < "$TMP/search-requests" \
+HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" --vb-backend < "$TMP/search-requests" \
   > "$TMP/search-replies" 2>"$TMP/search-errors"
 t_empty "the streamed searches write no stderr" "$(<"$TMP/search-errors")"
 t_eq "a streamed search answers before its terminal reply" "entries" \
@@ -147,7 +210,7 @@ t_eq "hidden entries arrive when hidden is on" "1" \
 # GVfs VFS itself — the source of the scheme list these commands report
 # — works through session-bus activation of gvfsd. Physical-drive
 # enumeration is not what is under test here (the mounts section below
-# drives lsblk/udisksctl fixtures); the monitor only has to start
+# starts its own bus and drives a UDisks2 fake); the monitor only has to start
 # cleanly and report the drives of a machine with none. So this suite
 # owns both buses: an empty private system bus and a private session
 # bus started with DBUS_SYSTEM_BUS_ADDRESS pointing at it, which the
@@ -207,7 +270,7 @@ diag_cause() {
 printf '{"id":"networks","cmd":"networks"}\n' > "$TMP/network-requests"
 DBUS_SESSION_BUS_ADDRESS="$VB_FM_SESSBUS_ADDR" \
 DBUS_SYSTEM_BUS_ADDRESS="$VB_FM_SYSBUS_ADDR" \
-HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" < "$TMP/network-requests" > "$TMP/network-replies" 2>"$TMP/network-errors"
+HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" --vb-backend < "$TMP/network-requests" > "$TMP/network-replies" 2>"$TMP/network-errors"
 t_empty "the network inventory writes no stderr" "$(<"$TMP/network-errors")"
 t_eq "the network inventory answers with a scheme list and live mounts" "true" \
   "$(jq -r 'select(.id == "networks") | (.ok == true) and (.result.available | type == "boolean") and (.result.schemes | type == "array") and (.result.connected | type == "array")' "$TMP/network-replies")"
@@ -215,13 +278,13 @@ printf '{"id":"diag","cmd":"diagnostics"}\n' > "$TMP/diagnostic-requests"
 DBUS_SESSION_BUS_ADDRESS="$VB_FM_SESSBUS_ADDR" \
 DBUS_SYSTEM_BUS_ADDRESS="$VB_FM_SYSBUS_ADDR" \
 CUPS_SERVER="127.0.0.1:$VB_FM_CLOSED_CUPS_PORT" \
-HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" < "$TMP/diagnostic-requests" > "$TMP/diagnostic-replies" 2>"$TMP/diagnostic-errors"
+HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" --vb-backend < "$TMP/diagnostic-requests" > "$TMP/diagnostic-replies" 2>"$TMP/diagnostic-errors"
 t_empty "the diagnostics read writes no stderr" "$(<"$TMP/diagnostic-errors")"
 t_eq "the handshake exposes the thumbnail worker budget" "true" \
   "$(jq -r 'select(.event == "ready") | ((.thumbnailWorkers | type == "number" and . >= 1) and (has("startupMs") | not))' "$TMP/diagnostic-replies")"
 t_eq "diagnostics include thumbnail, archive, desktop-entry and print libraries" "gvfs,gvfs-mtp,glib,mediainfo,libvips,libffmpegthumbnailer,libarchive,liblzma,libzip,cups,cupsd,cups-default" \
   "$(jq -r 'select(.id == "diag") | .result.daemons | map(.name) | join(",")' "$TMP/diagnostic-replies")"
-# The documented state vocabulary (native/apps/file-manager/src/
+# The documented state vocabulary (src/apps/file-manager/src/
 # diagnostics.h) is healthy|degraded|missing|blocked; "blocked" is a
 # row whose prerequisite was not available to check (the summary count
 # assertion below already accounted for it). Omitting it here made the
@@ -293,7 +356,7 @@ GIO_USE_VFS=local \
 DBUS_SESSION_BUS_ADDRESS="$VB_FM_SESSBUS_ADDR" \
 DBUS_SYSTEM_BUS_ADDRESS="$VB_FM_SYSBUS_ADDR" \
 CUPS_SERVER="127.0.0.1:$VB_FM_CLOSED_CUPS_PORT" \
-HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" \
+HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" --vb-backend \
   < "$TMP/diagnostic-unavailable-requests" \
   > "$TMP/diagnostic-unavailable-replies" 2>"$TMP/diagnostic-unavailable-errors"
 t_empty "the unavailable-VFS diagnostics read writes no stderr" \
@@ -313,7 +376,7 @@ printf '{"id":"12","cmd":"list","path":"sftp://127.0.0.1:1/","stream":false}\n' 
 printf '{"id":"13","cmd":"mkdir","path":"sftp://127.0.0.1:1/new"}\n' \
   >> "$TMP/remote-requests"
 timeout 15 env GIO_USE_VFS=local GIO_USE_VOLUME_MONITOR=unix \
-  HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" \
+  HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" --vb-backend \
   < "$TMP/remote-requests" > "$TMP/remote-replies" 2>"$TMP/remote-errors"
 t_empty "network reads write no stderr" "$(<"$TMP/remote-errors")"
 remote_code="$(jq -r 'select(.id == "12") | .error.code' "$TMP/remote-replies")"
@@ -355,7 +418,7 @@ PY
   printf '{"id":"20","cmd":"mediaInfo","path":"%s/media/tone.wav"}\n' "$TMP" > "$TMP/media-requests"
   printf '{"id":"21","cmd":"mediaInfo","path":"%s/media/pixel.png"}\n' "$TMP" >> "$TMP/media-requests"
   printf '{"id":"22","cmd":"mediaInfo","path":"%s/media/note.txt"}\n' "$TMP" >> "$TMP/media-requests"
-  HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" \
+  HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" --vb-backend \
     < "$TMP/media-requests" > "$TMP/media-replies" 2>"$TMP/media-errors"
   t_empty "media probes write no stderr" "$(<"$TMP/media-errors")"
   t_eq "the backend probes audio through MediaInfo" "audio Wave PCM 500 8000" \
@@ -377,7 +440,7 @@ printf 'self\n' > "$SAME/same.txt"
 printf '{"id":"30","cmd":"conflicts","sources":["%s/same.txt"],"destination":"%s"}\n' "$SAME" "$SAME" > "$TMP/same-requests"
 printf '{"id":"31","cmd":"copy","sources":["%s/same.txt"],"destination":"%s"}\n' "$SAME" "$SAME" >> "$TMP/same-requests"
 printf '{"id":"32","cmd":"copy","sources":["%s/same.txt"],"destination":"%s","overwrite":true}\n' "$SAME" "$SAME" >> "$TMP/same-requests"
-HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" \
+HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" --vb-backend \
   < "$TMP/same-requests" > "$TMP/same-replies" 2>/dev/null
 t_eq "pasting into the source folder reports a conflict" "$SAME/same.txt" \
   "$(jq -r 'select(.id == "30") | .result.conflicts[0].target' "$TMP/same-replies")"
@@ -391,7 +454,7 @@ printf '{"id":"12","cmd":"trash","paths":["%s"]}\n' "$WORK/new folder/blank.txt"
 printf '{"id":"13","cmd":"trashList"}\n' >> "$TMP/empty"
 printf '{"id":"14","cmd":"emptyTrash"}\n' >> "$TMP/empty"
 printf '{"id":"15","cmd":"trashList"}\n' >> "$TMP/empty"
-HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" < "$TMP/empty" > "$TMP/empty-replies" 2>/dev/null
+HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" --vb-backend < "$TMP/empty" > "$TMP/empty-replies" 2>/dev/null
 t_eq "the Trash had one item before emptying" "1" \
   "$(jq -r 'select(.id == "13") | .result.count' "$TMP/empty-replies")"
 t_eq "emptyTrash removes the file and its info record" "2" \
@@ -423,7 +486,7 @@ t_section "a running copy can be cancelled from the request stream"
 if cc -shared -fPIC -o "$TMP/file-manager-copy-stall.so" \
     "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-copy-stall.c" \
     -ldl 2>"$TMP/copy-stall-build.log"; then
-  mkdir -p "$TMP/cancel-src" "$TMP/cancel-dst" "$TMP/runtime"
+  mkdir -p "$TMP/cancel-src" "$TMP/cancel-dst" "$TMP/runtime/vibranium"
   truncate -s 8M "$TMP/cancel-src/big.bin"
   printf 'small\n' > "$TMP/cancel-src/small.txt"
   mkfifo "$TMP/cancel-in" "$TMP/cancel-out"
@@ -431,7 +494,7 @@ if cc -shared -fPIC -o "$TMP/file-manager-copy-stall.so" \
   rm -f "$TMP/copy-entered"
   VB_FM_COPY_GATE="$TMP/copy-gate" VB_FM_COPY_ENTERED="$TMP/copy-entered" \
   LD_PRELOAD="$TMP/file-manager-copy-stall.so" \
-  HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" VIBRANIUM_RUNTIME="$TMP/runtime" "$BIN" --control \
+  HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" VIBRANIUM_RUNTIME="$TMP/runtime/vibranium" "$BIN" \
     < "$TMP/cancel-in" > "$TMP/cancel-out" 2>"$TMP/cancel-err" &
   CANCEL_PID=$!
   exec 7>"$TMP/cancel-in" 8<"$TMP/cancel-out"
@@ -457,9 +520,21 @@ if cc -shared -fPIC -o "$TMP/file-manager-copy-stall.so" \
   else
     t_no "the copy reached the held chunk" "no entered marker within 5s"
   fi
-  BUSY_REPORT=$(VIBRANIUM_RUNTIME="$TMP/runtime" "$BIN" --ping 2>/dev/null) || BUSY_REPORT=""
-  t_contains "the control ping reports a running mutation" "busy" "$BUSY_REPORT"
-  t_contains "the busy report names the operation" "copy" "$BUSY_REPORT"
+  printf '{"id":"ping-busy","cmd":"ping"}\n' >&7
+  BUSY_REPLY=""
+  for _ in $(seq 1 50); do
+    if IFS= read -r -t 1 -u 8 line; then
+      printf '%s\n' "$line" >> "$TMP/cancel-replies"
+      if jq -e 'select(.id == "ping-busy" and has("ok"))' >/dev/null 2>&1 <<<"$line"; then
+        BUSY_REPLY="$line"
+        break
+      fi
+    fi
+  done
+  t_eq "the backend ping reports a running mutation" "true" \
+    "$(jq -r 'select(.id == "ping-busy") | .result.busy' <<<"$BUSY_REPLY" 2>/dev/null)"
+  t_contains "the busy report names the operation" "copy" \
+    "$(jq -r 'select(.id == "ping-busy") | .result.operations[].description' <<<"$BUSY_REPLY" 2>/dev/null)"
   printf '{"id":"cancel-1","cmd":"cancel"}\n' >&7
   # The cancel reply arrives while the worker is still held; collect
   # it (and any progress lines queued ahead of it) before opening the
@@ -486,8 +561,6 @@ if cc -shared -fPIC -o "$TMP/file-manager-copy-stall.so" \
     printf '%s\n' "$line" >> "$TMP/cancel-replies"
     if jq -e 'select(.id == "copy-1" and has("ok"))' >/dev/null 2>&1 <<<"$line"; then break; fi
   done
-  IDLE_REPORT=$(VIBRANIUM_RUNTIME="$TMP/runtime" "$BIN" --ping 2>/dev/null) || IDLE_REPORT=""
-  t_eq "the control ping returns to idle after the mutation" "idle" "$IDLE_REPORT"
   # Snapshot the destination before the control copy below lands a
   # file in it: the cancelled copy must have left nothing behind.
   cancel_partial_count="$(find "$TMP/cancel-dst" -type f 2>/dev/null | wc -l | tr -d ' ')"
@@ -507,6 +580,19 @@ if cc -shared -fPIC -o "$TMP/file-manager-copy-stall.so" \
   t_file "the post-cancel copy landed" "$TMP/cancel-dst/small.txt"
   t_eq "the post-cancel copy is byte-identical" "small" \
     "$(cat "$TMP/cancel-dst/small.txt" 2>/dev/null)"
+  printf '{"id":"ping-idle","cmd":"ping"}\n' >&7
+  IDLE_REPLY=""
+  for _ in $(seq 1 50); do
+    if IFS= read -r -t 1 -u 8 line; then
+      printf '%s\n' "$line" >> "$TMP/cancel-replies"
+      if jq -e 'select(.id == "ping-idle" and has("ok"))' >/dev/null 2>&1 <<<"$line"; then
+        IDLE_REPLY="$line"
+        break
+      fi
+    fi
+  done
+  t_eq "the backend ping returns to idle after the mutation" "false" \
+    "$(jq -r 'select(.id == "ping-idle") | .result.busy' <<<"$IDLE_REPLY" 2>/dev/null)"
   exec 7>&- 8<&-
   wait "$CANCEL_PID" 2>/dev/null || true
   t_empty "the cancellable backend writes no stderr" "$(<"$TMP/cancel-err")"
@@ -515,10 +601,6 @@ if cc -shared -fPIC -o "$TMP/file-manager-copy-stall.so" \
   t_eq "the copy reports that it was cancelled" "true" \
     "$(jq -r 'select(.id == "copy-1" and has("ok")) | .result.cancelled' "$TMP/cancel-replies" | head -1)"
   t_eq "a cancelled copy leaves no partial target" "0" "$cancel_partial_count"
-  t_status "a missing control socket is not busy" 1 \
-    env VIBRANIUM_RUNTIME="$TMP/no-runtime" "$BIN" --ping
-  NONE_REPORT=$(VIBRANIUM_RUNTIME="$TMP/no-runtime" "$BIN" --ping 2>/dev/null || true)
-  t_empty "a missing control socket prints nothing" "$NONE_REPORT"
 else
   t_no "the copy stall fixture builds" "$(cat "$TMP/copy-stall-build.log")"
 fi
@@ -620,7 +702,7 @@ printf '%s\n' "\$@" > "$TMP/terminal-args"
 EOF
 chmod +x "$TMP/terminal-bin/xdg-terminal-exec"
 printf '{"id":"term","cmd":"openTerminal","path":"%s"}\n' "$WORK" > "$TMP/terminal-requests"
-PATH="$TMP/terminal-bin:$PATH" HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" \
+PATH="$TMP/terminal-bin:$PATH" HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" --vb-backend \
   < "$TMP/terminal-requests" > "$TMP/terminal-replies" 2>"$TMP/terminal-errors"
 t_empty "the terminal launch writes no stderr" "$(<"$TMP/terminal-errors")"
 t_eq "the terminal request succeeds" "true" \
@@ -635,49 +717,223 @@ t_eq "the folder is not passed as a command" "1" \
   "$(wc -l < "$TMP/terminal-args" 2>/dev/null | tr -d ' ')"
 
 t_section "mounts use UDisks2 and report their mount point"
-mkdir -p "$TMP/bin"
-cat > "$TMP/bin/lsblk" <<'EOF'
-#!/bin/bash
-cat <<'JSON'
-{"blockdevices":[{"name":"sda","path":"/dev/sda","type":"disk","fstype":"btrfs","label":"Vibranium Root","size":1000,"mountpoints":["/"],"rm":false,"hotplug":false,"tran":"sata","model":null},{"name":"fake0","path":"/dev/fake0","type":"disk","fstype":"ext4","label":"Backup","size":2000,"mountpoints":[],"rm":true,"hotplug":true,"tran":"usb","model":"TravelDrive"},{"name":"fake1","path":"/dev/fake1","type":"part","fstype":"crypto_LUKS","label":"Vault","size":3000,"mountpoints":[],"rm":true,"hotplug":true,"tran":"usb","model":null,"children":[{"name":"dm-9","path":"/dev/dm-9","type":"crypt","fstype":"ext4","label":"Vault","size":3000,"mountpoints":[],"rm":false,"hotplug":false,"tran":null,"model":null}]}]}
-JSON
-EOF
-cat > "$TMP/bin/findmnt" <<'EOF'
-#!/bin/bash
-printf '/run/media/test/Backup\n'
-EOF
-cat > "$TMP/bin/udisksctl" <<'EOF'
-#!/bin/bash
-if [[ "$1" == "mount" ]]; then
-  printf 'Mounted %s at /run/media/test/Backup\n' "$3"
-  exit 0
+# The fake owns org.freedesktop.UDisks2 on the private system bus. Mount
+# points live under /var/tmp so places does not classify them as system
+# mounts (which /tmp would be); every call is logged and the fake never
+# records the passphrase.
+UDISKS_ROOT="$(mktemp -d /var/tmp/vb-fm-udisks.XXXXXX)"
+UDISKS_RUNTIME="$UDISKS_ROOT/runtime"
+UNLOCK_SECRET="vb-luks-test-passphrase-7f3a9c"
+trap_add 'rm -rf "$UDISKS_ROOT"'
+UDISKS_PID=""
+UDISKS_BUS_PID=""
+UDISKS_BUS_ADDR=""
+mkdir -p "$UDISKS_RUNTIME/vibranium"
+chmod 700 "$UDISKS_RUNTIME" "$UDISKS_RUNTIME/vibranium"
+cleanup_udisks_bus() {
+  if [[ -n ${UDISKS_BUS_PID:-} ]]; then
+    kill -TERM "$UDISKS_BUS_PID" 2>/dev/null || true
+    for _ in $(seq 1 50); do
+      kill -0 "$UDISKS_BUS_PID" 2>/dev/null || break
+      sleep 0.02
+    done
+    kill -KILL "$UDISKS_BUS_PID" 2>/dev/null || true
+    wait "$UDISKS_BUS_PID" 2>/dev/null || true
+    UDISKS_BUS_PID=""
+  fi
+}
+trap_add 'cleanup_udisks_bus'
+mapfile -t _udisks_bus_lines < <(dbus-daemon --session \
+  --address="unix:path=$UDISKS_ROOT/bus.sock" --fork \
+  --print-address=1 --print-pid=1)
+UDISKS_BUS_ADDR="${_udisks_bus_lines[0]:-}"
+UDISKS_BUS_PID="${_udisks_bus_lines[1]:-}"
+t_not_empty "the UDisks2 test bus started" "$UDISKS_BUS_ADDR"
+start_udisks_fake() {
+  local tag="$1" delay="${2:-0}"
+  rm -f "$UDISKS_ROOT/log-$tag" "$UDISKS_ROOT/ready-$tag"
+  mkdir -p "$UDISKS_ROOT/root-$tag"
+  DBUS_SYSTEM_BUS_ADDRESS="$UDISKS_BUS_ADDR" \
+  VB_UDISKS2_ROOT="$UDISKS_ROOT/root-$tag" \
+  VB_UDISKS2_LOG="$UDISKS_ROOT/log-$tag" \
+  VB_UDISKS2_READY="$UDISKS_ROOT/ready-$tag" \
+  VB_UDISKS2_UNLOCK_DELAY_MS="$delay" \
+    python3 "$TESTS_SHELL_DIR/suites/cli/fixtures/udisks2-fake.py" \
+      >"$UDISKS_ROOT/out-$tag" 2>"$UDISKS_ROOT/err-$tag" &
+  UDISKS_PID=$!
+  for _ in $(seq 1 100); do
+    [[ -f "$UDISKS_ROOT/ready-$tag" ]] && return 0
+    sleep 0.02
+  done
+  return 1
+}
+stop_udisks_fake() {
+  if [[ -n ${UDISKS_PID:-} ]]; then
+    kill -TERM "$UDISKS_PID" 2>/dev/null || true
+    for _ in $(seq 1 50); do
+      kill -0 "$UDISKS_PID" 2>/dev/null || break
+      sleep 0.02
+    done
+    kill -KILL "$UDISKS_PID" 2>/dev/null || true
+    wait "$UDISKS_PID" 2>/dev/null || true
+    UDISKS_PID=""
+  fi
+}
+trap_add 'stop_udisks_fake'
+
+if start_udisks_fake normal 0; then
+  t_ok "the UDisks2 fake starts on the private system bus" "ready"
+else
+  t_no "the UDisks2 fake starts on the private system bus" "$(cat "$UDISKS_ROOT/err-normal" 2>/dev/null)"
 fi
-if [[ "$1" == "unmount" ]]; then
-  printf 'Unmounted %s\n' "$3"
-  exit 0
-fi
-exit 1
-EOF
-chmod +x "$TMP/bin/lsblk" "$TMP/bin/findmnt" "$TMP/bin/udisksctl"
+UDISKS_LOG="$UDISKS_ROOT/log-normal"
 printf '{"id":"1","cmd":"places"}\n' > "$TMP/device-requests"
 printf '{"id":"2","cmd":"mount","device":"/dev/fake0"}\n' >> "$TMP/device-requests"
-printf '{"id":"3","cmd":"unmount","device":"/dev/fake0"}\n' >> "$TMP/device-requests"
-PATH="$TMP/bin:$PATH" HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" "$BIN" \
-  < "$TMP/device-requests" > "$TMP/device-replies" 2>/dev/null
+printf '{"id":"3","cmd":"places"}\n' >> "$TMP/device-requests"
+printf '{"id":"4","cmd":"unmount","device":"/dev/fake0"}\n' >> "$TMP/device-requests"
+printf '{"id":"5","cmd":"unlock","device":"/dev/fake1","secret":"%s"}\n' "$UNLOCK_SECRET" >> "$TMP/device-requests"
+printf '{"id":"6","cmd":"places"}\n' >> "$TMP/device-requests"
+printf '{"id":"7","cmd":"lock","device":"/dev/fake1"}\n' >> "$TMP/device-requests"
+printf '{"id":"8","cmd":"powerOff","device":"/dev/fake0"}\n' >> "$TMP/device-requests"
+printf '{"id":"9","cmd":"places"}\n' >> "$TMP/device-requests"
+DBUS_SYSTEM_BUS_ADDRESS="$UDISKS_BUS_ADDR" \
+DBUS_SESSION_BUS_ADDRESS="$UDISKS_BUS_ADDR" \
+HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" \
+XDG_RUNTIME_DIR="$UDISKS_RUNTIME" VIBRANIUM_RUNTIME="$UDISKS_RUNTIME/vibranium" \
+  "$BIN" --vb-backend < "$TMP/device-requests" \
+    > "$TMP/device-replies" 2>"$TMP/device-errors"
+t_empty "the UDisks2 backend writes no stderr" "$(<"$TMP/device-errors")"
+
 t_eq "an unmounted filesystem is listed" "Backup" \
   "$(jq -r 'select(.id == "1") | .result.devices[] | select(.device == "/dev/fake0") | .label' "$TMP/device-replies")"
 t_eq "the device row carries its device path" "/dev/fake0" \
   "$(jq -r 'select(.id == "1") | .result.devices[] | select(.device == "/dev/fake0") | .device' "$TMP/device-replies")"
-t_eq "the removable bit reaches the UI" "true" \
+t_eq "the removable bit comes from the UDisks2 drive" "true" \
   "$(jq -r 'select(.id == "1") | .result.devices[] | select(.device == "/dev/fake0") | .removable' "$TMP/device-replies")"
-t_eq "an unlocked encrypted volume stays in the list" "/dev/dm-9 true" \
-  "$(jq -r 'select(.id == "1") | .result.devices[] | select(.device == "/dev/dm-9") | "\(.device) \(.removable)"' "$TMP/device-replies")"
+t_eq "a locked LUKS container is marked locked" "true" \
+  "$(jq -r 'select(.id == "1") | .result.devices[] | select(.device == "/dev/fake1") | .locked' "$TMP/device-replies")"
+t_eq "no cleartext device exists before unlock" "0" \
+  "$(jq -r 'select(.id == "1") | .result.devices[] | select(.device == "/dev/dm-9") | .device' "$TMP/device-replies" | wc -l | tr -d ' ')"
 t_eq "the root device is mounted at /" "/ true" \
   "$(jq -r 'select(.id == "1") | .result.devices[] | select(.system == true) | "\(.path) \(.mounted)"' "$TMP/device-replies")"
 t_eq "the root device carries a visible label" "true" \
   "$(jq -r 'select(.id == "1") | .result.devices[] | select(.system == true) | (.label | length > 0)' "$TMP/device-replies")"
-t_eq "mount returns the UDisks2 mount point" "/run/media/test/Backup" \
-  "$(jq -r 'select(.id == "2") | .result.path' "$TMP/device-replies")"
-t_eq "unmount succeeds through the same tool" "false" \
-  "$(jq -r 'select(.id == "3") | .result.mounted' "$TMP/device-replies")"
 
+t_eq "mount returns the UDisks2 mount point" "$UDISKS_ROOT/root-normal/mounts/Backup" \
+  "$(jq -r 'select(.id == "2") | .result.path' "$TMP/device-replies")"
+t_eq "a mounted device stays removable and reports its mount point" "true $UDISKS_ROOT/root-normal/mounts/Backup" \
+  "$(jq -r 'select(.id == "3") | .result.devices[] | select(.device == "/dev/fake0") | "\(.mounted) \(.mountPath)"' "$TMP/device-replies")"
+t_eq "unmount succeeds through UDisks2" "false" \
+  "$(jq -r 'select(.id == "4") | .result.mounted' "$TMP/device-replies")"
+t_eq "unlock reports the cleartext device and its mount" "/dev/dm-9 true $UDISKS_ROOT/root-normal/mounts/Vault" \
+  "$(jq -r 'select(.id == "5") | "\(.result.cleartextDevice) \(.result.mounted) \(.result.mountPath)"' "$TMP/device-replies")"
+t_eq "an unlocked encrypted volume stays in the list and is removable" "/dev/dm-9 true" \
+  "$(jq -r 'select(.id == "6") | .result.devices[] | select(.device == "/dev/dm-9") | "\(.device) \(.removable)"' "$TMP/device-replies")"
+t_eq "the unlocked parent container is hidden behind its cleartext device" "0" \
+  "$(jq -r 'select(.id == "6") | .result.devices[] | select(.device == "/dev/fake1") | .device' "$TMP/device-replies" | wc -l | tr -d ' ')"
+t_eq "lock succeeds through UDisks2" "true" \
+  "$(jq -r 'select(.id == "7") | .result.locked' "$TMP/device-replies")"
+t_eq "locking hides the cleartext device and restores the LUKS row" "true" \
+  "$(jq -r 'select(.id == "9") | (.result.devices[] | select(.device == "/dev/fake1") | .locked) as $locked | ((.result.devices | map(select(.device == "/dev/dm-9")) | length) == 0) and $locked' "$TMP/device-replies")"
+t_eq "powerOff goes to the drive object" "true /org/freedesktop/UDisks2/drives/UsbDrive0" \
+  "$(jq -r 'select(.id == "8") | "\(.result.poweredOff) \(.result.drive)"' "$TMP/device-replies")"
+
+log_has() {
+  jq -e --arg method "$1" --arg object "$2" \
+    'select(.method == $method and .object == $object)' "$UDISKS_LOG" >/dev/null 2>&1
+}
+if log_has Mount /org/freedesktop/UDisks2/block_devices/fake0; then
+  t_ok "UDisks2 received Filesystem.Mount for the partition" "fake0"
+else
+  t_no "UDisks2 received Filesystem.Mount for the partition" "$(cat "$UDISKS_LOG" 2>/dev/null)"
+fi
+if log_has Unmount /org/freedesktop/UDisks2/block_devices/fake0; then
+  t_ok "UDisks2 received Filesystem.Unmount for the partition" "fake0"
+else
+  t_no "UDisks2 received Filesystem.Unmount for the partition" "$(cat "$UDISKS_LOG" 2>/dev/null)"
+fi
+if log_has Unlock /org/freedesktop/UDisks2/block_devices/fake1; then
+  t_ok "UDisks2 received Encrypted.Unlock for the LUKS container" "fake1"
+else
+  t_no "UDisks2 received Encrypted.Unlock for the LUKS container" "$(cat "$UDISKS_LOG" 2>/dev/null)"
+fi
+if log_has Mount /org/freedesktop/UDisks2/block_devices/dm_2d9; then
+  t_ok "unlock mounts the cleartext device through UDisks2" "dm_2d9"
+else
+  t_no "unlock mounts the cleartext device through UDisks2" "$(cat "$UDISKS_LOG" 2>/dev/null)"
+fi
+if log_has Lock /org/freedesktop/UDisks2/block_devices/fake1; then
+  t_ok "UDisks2 received Encrypted.Lock for the LUKS container" "fake1"
+else
+  t_no "UDisks2 received Encrypted.Lock for the LUKS container" "$(cat "$UDISKS_LOG" 2>/dev/null)"
+fi
+if log_has PowerOff /org/freedesktop/UDisks2/drives/UsbDrive0; then
+  t_ok "UDisks2 received Drive.PowerOff for the removable drive" "UsbDrive0"
+else
+  t_no "UDisks2 received Drive.PowerOff for the removable drive" "$(cat "$UDISKS_LOG" 2>/dev/null)"
+fi
+t_eq "the passphrase never reaches the mock's log" "0" \
+  "$(grep -Fc "$UNLOCK_SECRET" "$UDISKS_LOG" 2>/dev/null || true)"
+t_empty "the unlock passphrase is never stored in the runtime directory" \
+  "$(grep -R -a -l -F -- "$UNLOCK_SECRET" "$UDISKS_RUNTIME" 2>/dev/null || true)"
+t_empty "the unlock passphrase is never stored in /tmp" \
+  "$(find /tmp -xdev -user "$(id -u)" -type f -size -5M \
+      ! -path "$TMP/*" ! -path "$UDISKS_ROOT/*" -print0 2>/dev/null |
+    xargs -0 -r grep -a -l -F -- "$UNLOCK_SECRET" 2>/dev/null || true)"
+t_eq "the fake service writes no errors" "" "$(<"$UDISKS_ROOT/err-normal")"
+stop_udisks_fake
+
+t_section "a pending unlock can be cancelled"
+if start_udisks_fake delayed 1500; then
+  t_ok "a delayed UDisks2 fake starts for cancellation" "ready"
+else
+  t_no "a delayed UDisks2 fake starts for cancellation" "$(cat "$UDISKS_ROOT/err-delayed" 2>/dev/null)"
+fi
+DELAYED_LOG="$UDISKS_ROOT/log-delayed"
+mkfifo "$UDISKS_ROOT/cancel-in" "$UDISKS_ROOT/cancel-out"
+DBUS_SYSTEM_BUS_ADDRESS="$UDISKS_BUS_ADDR" \
+DBUS_SESSION_BUS_ADDRESS="$UDISKS_BUS_ADDR" \
+HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" \
+XDG_RUNTIME_DIR="$UDISKS_RUNTIME" VIBRANIUM_RUNTIME="$UDISKS_RUNTIME/vibranium" \
+  "$BIN" --vb-backend < "$UDISKS_ROOT/cancel-in" \
+    > "$UDISKS_ROOT/cancel-out" 2>"$UDISKS_ROOT/cancel-err" &
+CANCEL_PID=$!
+exec 7>"$UDISKS_ROOT/cancel-in"
+exec 8<"$UDISKS_ROOT/cancel-out"
+IFS= read -r -t 10 _ready <&8 || true
+printf '{"id":"u1","cmd":"unlock","device":"/dev/fake1","secret":"%s"}\n' "$UNLOCK_SECRET" >&7
+for _ in $(seq 1 250); do
+  grep -Fq '"method": "Unlock"' "$DELAYED_LOG" 2>/dev/null && break
+  sleep 0.02
+done
+printf '{"id":"c1","cmd":"cancel","target":"u1"}\n' >&7
+: > "$UDISKS_ROOT/cancel-replies"
+for _ in $(seq 1 200); do
+  if IFS= read -r -t 0.5 _line <&8; then
+    printf '%s\n' "$_line" >> "$UDISKS_ROOT/cancel-replies"
+  fi
+  if grep -Fq '"id":"c1"' "$UDISKS_ROOT/cancel-replies" &&
+     grep -Fq '"id":"u1"' "$UDISKS_ROOT/cancel-replies"; then
+    break
+  fi
+done
+exec 7>&-
+for _ in $(seq 1 100); do
+  kill -0 "$CANCEL_PID" 2>/dev/null || break
+  sleep 0.02
+done
+kill -TERM "$CANCEL_PID" 2>/dev/null || true
+wait "$CANCEL_PID" 2>/dev/null || true
+exec 8<&-
+t_empty "the cancelled unlock writes no stderr" "$(<"$UDISKS_ROOT/cancel-err")"
+t_eq "cancel answers while UDisks2 is still delayed" "true" \
+  "$(jq -r 'select(.id == "c1") | .result.cancelled' "$UDISKS_ROOT/cancel-replies")"
+t_eq "the unlock reports cancellation instead of mounting" "cancelled" \
+  "$(jq -r 'select(.id == "u1") | .error.code' "$UDISKS_ROOT/cancel-replies")"
+t_eq "a cancelled unlock never reaches Filesystem.Mount" "0" \
+  "$(jq -r 'select(.method == "Mount") | .method' "$DELAYED_LOG" 2>/dev/null | wc -l | tr -d ' ')"
+t_eq "the cancelled request still reached UDisks2 Encrypted.Unlock" "true" \
+  "$(jq -r 'select(.method == "Unlock") | .accepted' "$DELAYED_LOG" 2>/dev/null)"
+t_eq "the cancelled request keeps the passphrase out of the log" "0" \
+  "$(grep -Fc "$UNLOCK_SECRET" "$DELAYED_LOG" 2>/dev/null || true)"
+stop_udisks_fake

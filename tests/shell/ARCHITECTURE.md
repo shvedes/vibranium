@@ -276,7 +276,7 @@ privileged facilities are required.
 
 Identity is the production fingerprint (`make fingerprint`:
 component-relative source hashes incl. shared libraries, compiler,
-flags, package versions, all `native/build/*.mk`, make version)
+flags, package versions, all `src/build/*.mk`, make version)
 plus the artifact's declared make variables/targets — different
 configurations never merge. Preparation builds into private staging
 on the cache filesystem, validates declared outputs, and publishes
@@ -423,7 +423,7 @@ are not mistaken for regressions:
   proportionate migration benefit (`static/media-player-motion`
   in-process string work, `static/ipptool`,
   `static/file-manager-backend` wait-bound wall time).
-- Fingerprint residuals (see `native/build/component.mk`): external
+- Fingerprint residuals (see `src/build/component.mk`): external
   `-I` directories contribute only direct `*.h` files (512-entry
   cap, non-recursive); symlink-directory sources contribute entry
   names only; a tool swap preserving its first `--version` line is

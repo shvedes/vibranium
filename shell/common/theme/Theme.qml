@@ -1,6 +1,5 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQml
 import Quickshell
 import Quickshell.Io
@@ -10,15 +9,17 @@ import qs.common
 // ($VIBRANIUM_STATE/theme/qs.json). The palette is authoritative: qs.json
 // ships with every install and loads before first paint matters, so
 // lookups have no fallback path - a missing key is a bug to surface, not
-// paper over. Consumers bind through color() or read colors directly.
+// paper over. Consumers bind through color or read colors directly.
 //
 // Fully event-driven:
-//   boot                    -> reload
-//   qs.json edited in place -> watch fires -> reload
-//   theme switch            -> vb-theme-set pokes the wallpaper IPC
-//                              (Wallpaper.qml), which reads theme.name,
-//                              re-resolves the per-theme pointer from
-//                              wallpaper.json and reloads the palette
+// boot -> reload
+// qs.json edited in place -> watch fires -> reload
+// theme switch -> the daemon publishes a new manifest
+// revision; the manifest
+// watch below reloads the palette through
+// the swapped theme symlink. Watching
+// qs.json alone cannot see the swap: the
+// watch follows the old generation inode.
 Singleton {
   id: root
 
@@ -27,7 +28,7 @@ Singleton {
   readonly property string tag: "theme"
 
   // Minimal defaults matching qs.json; keep in sync with theme generation.
-  // Built once rather than per miss: color() is what every palette binding
+  // Built once rather than per miss: color is what every palette binding
   // goes through (Ui.tint and Ui.solid among them), so a table allocated on
   // the miss path was garbage for every unknown key and for each early-boot
   // lookup before the palette landed.
@@ -106,5 +107,28 @@ Singleton {
       property string pink: "#c46e8f"
       property string white: "#e1cdb7"
     }
+  }
+
+  // Publication edge: every daemon commit lands a new manifest
+  // revision in the pub dir (real files, atomic renames), which the
+  // qs.json watch through the theme symlink cannot observe. A reload
+  // here is a forced read through the current symlink, so it needs
+  // no revision gate: the sealed generation it lands on is complete.
+  readonly property string _pubManifestPath: {
+    const rt = Paths.vibraniumRuntime
+    const base = (rt !== "" && rt !== null && rt !== undefined)
+      ? rt
+      : (Quickshell.env("XDG_RUNTIME_DIR") || "") + "/vibranium"
+    return base + "/pub/manifest.json"
+  }
+
+  FileView {
+    id: pubManifest
+
+    path: root._pubManifestPath
+    watchChanges: true
+    printErrors: false
+    onFileChanged: pubManifest.reload()
+    onLoaded: paletteFile.reload()
   }
 }

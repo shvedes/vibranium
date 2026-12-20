@@ -1,9 +1,9 @@
 // Probe: the real qs.boot.AsyncLoader, constructed offscreen (it is a QtObject),
-// driven through the full Phase 2 request matrix with an injected component
+// driven through the full async-loader request matrix with an injected component
 // factory. One real, small QML URL is loaded at the end to exercise the actual
 // statusChanged hookup and the { boot: owner } creation property.
 //
-// Every public signal, every load() result and every observer call is appended
+// Every public signal, every load result and every observer call is appended
 // to an ordered list. The shell suite compares the signal lists, byte for byte,
 // with the serialized fixtures under tests/shell/fixtures/boot-loader/.
 //
@@ -12,7 +12,6 @@
 // errorString). Everything else - the generation guard, the single-flight and
 // adoption guards, terminal publishing order, cancellation and attempt ids -
 // is the real loader's own code.
-
 import QtQml
 import QtQuick as QQ
 import Quickshell
@@ -148,7 +147,7 @@ QtObject {
   }
 
   // The marker is appended before the call: a synchronous Ready/failed signal
-  // is emitted from inside load(), so recording the result afterwards would
+  // is emitted from inside load, so recording the result afterwards would
   // put the signal ahead of the load that caused it.
   function load(loader, cfg) {
     const event = { op: "load", result: null }

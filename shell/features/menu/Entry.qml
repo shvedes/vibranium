@@ -4,9 +4,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.common
 import qs.features.menu
-import "MenuLib.js" as MenuLib
-import "../../common/text/Format.js" as Format
-import "../../common/math/Range.js" as Range
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Menu 1.0
+import Vibranium.Common.Ui 1.0
 
 // Single ListView delegate covering every row type. One flat declarative
 // tree: types are mutually exclusive, so per-type blocks bind `visible`.
@@ -19,17 +19,17 @@ import "../../common/math/Range.js" as Range
 //
 // DESIGN RULES (user directives):
 // - Plain entries everywhere. Selects expand into an inline dropdown of
-//   OptionRow boxes - arrows drive the cursor, Enter picks. A group row
-//   unfolds the same way over whole entries (GroupRow), so a nested family
-//   of toggles is one row on the page. Numbers and
-//   ranges show just their value - +/- keys adjust, Enter opens the
-//   numeric editor.
+// OptionRow boxes - arrows drive the cursor, Enter picks. A group row
+// unfolds the same way over whole entries (GroupRow), so a nested family
+// of toggles is one row on the page. Numbers and
+// ranges show just their value - +/- keys adjust, Enter opens the
+// numeric editor.
 // - Selection background switches INSTANTLY; rows do not paint hover
-//   fills (a parked pointer would leave ghost tints behind keyboard
-//   navigation).
+// fills (a parked pointer would leave ghost tints behind keyboard
+// navigation).
 // - Sharp corners across the whole module, toggles included.
 // - Shared chrome comes from qs.ui (Toggle, Notice, BodyText, Divider,
-//   IconButton); menu-specific editors live beside this file.
+// IconButton); menu-specific editors live beside this file.
 Item {
   id: row
   // SPLIT MAP (one owner each, no behavior change): row types live
@@ -104,7 +104,7 @@ Item {
 
   // The choices the open dropdown shows: a flow stage's own list while that
   // stage renders, else the row's declared options. Every reader below - the
-  // seed, the stepper, the picker and the dropdown's own layout - goes through
+  // seed, the step, the picker and the dropdown's own layout - goes through
   // this one property, so a stage declaring options cannot be sized from the
   // parent row's list.
   readonly property var optionList: {
@@ -298,7 +298,7 @@ Item {
     return rev >= 0 && !!itm && Menu.stateOf(itm).promptOpen === true
   }
 
-  // Staged-flow cursor (spec 39). Null-flow rows ignore it and keep the
+  // Staged-flow cursor. Null-flow rows ignore it and keep the
   // promptOpen path. Flow rows read the current step kind from
   // MenuLib.flowStep(row.flowSrc, flowIndex) and render exactly one stage.
   // Resolve the pristine page row by uid; search hits stay plain.
@@ -467,8 +467,8 @@ Item {
   Timer {
     id: errorClear
 
-    // Interval is computed per message in showEditorError(); this
-    // declaration only exists so restart() has a target.
+    // Interval is computed per message in showEditorError; this
+    // declaration only exists so restart has a target.
 
     onTriggered: row.editorError = ""
   }
@@ -818,7 +818,7 @@ Item {
   }
 
   // Provider icon accent (caffeine's red slash while active): fully
-  // reactive via Menu helper, like toggleOn above. Rows without a
+  // reactive via Menu hel, like toggleOn above. Rows without a
   // provider resolve to "" and stay monochrome.
   readonly property string iconAccentKey: {
     Menu.rev
@@ -963,7 +963,7 @@ Item {
       // The held verdict belongs to the unfold that is over. Releasing here
       // rather than on the next open is what lets a dropdown that does NOT
       // resize the region animate normally on the next keystroke: the hold is
-      // a property of one unfold, not of the row, and `release()` clears the
+      // a property of one unfold, not of the row, and `release` clears the
       // gate the Behaviors actually read.
       descSlot.release()
       expandSlot.release()
@@ -1003,7 +1003,7 @@ Item {
   function activate() {
     if (!enabled_) return
     // An open editor owns activation: Enter commits its value. Falling
-    // through to the shared action would call openEditor() again and toggle
+    // through to the shared action would call openEditor again and toggle
     // the slot shut, reading as an Escape the user never pressed.
     if (editorOpen && commitOpenEditor()) return
     // The host seats its cursor on the child whose row activated, so Enter
@@ -1095,7 +1095,7 @@ Item {
 
   // Delete / Ctrl+D from the panel: open (or advance) the staged
   // deletion confirmation for rows that declare a delCommand, mirroring
-  // the generic confirm flow in activate(). The final stage runs the
+  // the generic confirm flow in activate. The final stage runs the
   // delCommand template; the menu stays open and the owning service
   // re-composes its page.
   function requestDelete() {
@@ -1187,7 +1187,7 @@ Item {
     const src = row.rowSource
     if (!row.isFlow || !src || !itm) { return false }
     // A stage swap keeps the outgoing editor alive for its fade, and that
-    // ghost can re-fire accepted() with an "undefined" seed after the row
+    // ghost can re-fire accepted with an "undefined" seed after the row
     // has already collapsed. Such a call is not a user answer: swallowing
     // it keeps a cancelled wizard from advancing to a later stage.
     if (!Menu.isExpanded(itm)) return true
@@ -1354,7 +1354,7 @@ Item {
   // Select-last flows use onCall/onSelect with the last value; editor-last
   // flows use onChange/onSubmit/editCall with the last text. The full
   // stage map stays readable via Menu.flowValuesOf(itm) for services
-  // that need every step (Idle add-wizard in spec 40).
+  // that need every step (for example, the Idle add-wizard).
   function commitFlow() {
     if (!itm || !row.isFlow) { collapse(); return }
     Menu.rowFlowCommit({
@@ -1366,7 +1366,7 @@ Item {
   // Provider/type rows that opt into `"close": true` dismiss the whole
   // menu once their commit lands (timer start mirrors the action-select
   // close: no capture UI should appear over the layer). Toggles honor
-  // the same flag in activate(); number commits land here.
+  // the same flag in activate; number commits land here.
   function closeIfArmed() {
     if (itm && itm.close === true) Menu.close()
   }
@@ -2049,7 +2049,7 @@ Item {
     }
 
     // expandable: chevron down/up. Shown only when the row actually has
-    // something to expand (matches activate()'s guard) - a dead chevron
+    // something to expand (matches activate's guard) - a dead chevron
     // on reference rows would imply a dropdown that isn't there.
     // Info-only rows never expand, so they never show one either.
     Item {
@@ -2293,7 +2293,7 @@ Item {
   // Editor focus follows the rendered view, not the expansion event:
   // onExpandedChanged runs before dependent bindings settle (editorOpen
   // still reads false there), while this fires exactly when the editor
-  // becomes live. Plain rows keep their own focus path in openEditor();
+  // becomes live. Plain rows keep their own focus path in openEditor;
   // this only covers flow-driven editor stages.
   onEditorOpenChanged: {
     // Completes every open path (plain openEditor and flow stages
@@ -2720,7 +2720,6 @@ Item {
         }
       }
 
-
       // Validation error: red-tinted box fading in/out.
       Notice {
         message: row.editorError
@@ -2911,8 +2910,6 @@ Item {
         box: Math.round(boxNeed * 10) / 10,
         overflow: Math.round(overflow * 10) / 10
       })
-
-
 
       // A child can carry its own sub line or ctrl+i slot, so rows have no
       // shared fixed height. The cursor follows the live delegate. Holding the
@@ -3487,7 +3484,7 @@ Item {
         row.flowStep ? row.flowStep.unit : undefined, row.unitSuffix)
 
       // A swap keeps the outgoing editor alive as a ghost. Its field can have
-      // a deferred accepted()/escaped() still queued, which lands after the
+      // a deferred accepted/escaped still queued, which lands after the
       // panel has already advanced the flow; acting on it would commit the
       // next stage and close the row. Only the front layer owns the row's
       // commit and escape verbs.
@@ -3533,7 +3530,7 @@ Item {
       // (rowConfirm(item, kind, ctx) - the Delete-armed kind and the
       // activate kind advance differently, and the panel routes Enter
       // and Delete to different entries), so the slot's kind-less
-      // confirmed() cannot name the execute path this row needs.
+      // confirmed cannot name the execute path this row needs.
       // Migrating Menu's machine to ConfirmStage would resolve that,
       // and is out of scope for the ConfirmSlot pointer work; with the
       // target off, clicks fall through to the row exactly as before.

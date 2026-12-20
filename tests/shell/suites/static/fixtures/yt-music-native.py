@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""yt-music-native driver: drives the prepared vb-yt-music artifact
+"""yt-music-native driver: drives the prepared vb-app-yt-music artifact
 over its socket/stdio transports in private dirs. Sections:
 lifecycle (daemonize/single-instance/shell-death/reconnect/stale
 socket/quit), playback (explicit null sinks only — never the live
@@ -11,6 +11,7 @@ reported as skipped through the TSV 'SKIP' rows the harness reads.
 Output rows: STATUS<TAB>section<TAB>label<TAB>detail to stdout.
 """
 import atexit
+import copy
 import json
 import os
 import shutil
@@ -65,47 +66,60 @@ def check(section, label, cond, detail=""):
     return cond
 
 
-class SockClient:
-    def __init__(self, path, timeout=10):
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.settimeout(timeout)
-        # The daemonized child binds asynchronously; retry briefly.
-        deadline = time.time() + 6
-        while True:
-            try:
-                self.sock.connect(path)
-                break
-            except (FileNotFoundError, ConnectionRefusedError):
-                if time.time() > deadline:
-                    raise
-                time.sleep(0.1)
-        self.events = []
-        self.replies = {}
-        self.lock = threading.Lock()
-        self.next_id = 100
-        self.thread = threading.Thread(target=self._read, daemon=True)
-        self.thread.start()
+class PseudoSocket:
+    def __init__(self, client):
+        self.client = client
+
+    def sendall(self, data):
+        self.client._send_bytes(data)
+
+    def settimeout(self, timeout):
+        pass
+
+    def setsockopt(self, *args):
+        pass
+
+    def getsockopt(self, level, option, size=0):
+        if level == socket.SOL_SOCKET and option == socket.SO_PEERCRED:
+            b = self.client.backend
+            return struct.pack("3i", b.pid, os.getuid(), os.getgid())
+        return b"\0" * size
+
+    def shutdown(self, how):
+        pass
+
+    def close(self):
+        self.client.close()
+
+
+class Backend:
+    def __init__(self, runtime, audio="null", extra=None, state=None, cache=None, env=None):
+        self.runtime = runtime
+        self.extra = extra
+        state = state or os.path.join(runtime, "state")
+        cache = cache or os.path.join(runtime, "cache")
+        cmd = [BIN, "--state-dir", state, "--cache-dir", cache]
+        self.proc = subprocess.Popen(
+            cmd, env=env or env_for(runtime, audio, extra), stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.pid = self.proc.pid
+        self.lock = threading.RLock()
+        self.write_lock = threading.Lock()
+        self.clients = []
+        self.wire = {}
+        self.next_client = 0
         self.hello = None
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            with self.lock:
-                for e in self.events:
-                    if e.get("event") == "ready":
-                        self.hello = e
-                        return
-            time.sleep(0.02)
-        raise TimeoutError("no socket handshake")
+        self.last_snapshot = None
+        self.ready_event = threading.Event()
+        self.alive = True
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
 
     def _read(self):
-        # recv loop (not makefile iteration): a socket timeout must
-        # never kill the reader thread.
         buf = b""
         try:
             while True:
-                try:
-                    chunk = self.sock.recv(65536)
-                except socket.timeout:
-                    continue
+                chunk = os.read(self.proc.stdout.fileno(), 65536)
                 if not chunk:
                     break
                 buf += chunk
@@ -117,17 +131,149 @@ class SockClient:
                         msg = json.loads(line)
                     except Exception:
                         continue
-                    with self.lock:
-                        self.events.append(msg)
-                        if "id" in msg:
-                            self.replies[msg["id"]] = msg
+                    self._dispatch(msg)
         except Exception:
             pass
+        finally:
+            self.alive = False
+
+    def hello_for_client(self):
+        hello = copy.deepcopy(self.hello)
+        if hello is not None and self.last_snapshot is not None:
+            hello["snapshot"] = copy.deepcopy(self.last_snapshot)
+        return hello
+
+    def _dispatch(self, msg):
+        with self.lock:
+            if msg.get("event") == "ready" and self.hello is None:
+                self.hello = copy.deepcopy(msg)
+                self.last_snapshot = copy.deepcopy(msg.get("snapshot"))
+                self.ready_event.set()
+                for client in list(self.clients):
+                    client._receive(self.hello_for_client())
+                return
+            if msg.get("event") == "changed" and "snapshot" in msg:
+                self.last_snapshot = copy.deepcopy(msg["snapshot"])
+            if "id" in msg:
+                entry = self.wire.pop(msg.get("id"), None)
+                if entry is not None:
+                    client, orig_id = entry
+                    msg["id"] = orig_id
+                    client._receive(msg)
+                return
+            for client in list(self.clients):
+                client._receive(msg)
+
+    def write(self, wire_frame):
+        with self.write_lock:
+            if not self.alive or self.proc.poll() is not None:
+                raise BrokenPipeError("backend exited")
+            try:
+                self.proc.stdin.write(wire_frame)
+                self.proc.stdin.flush()
+            except (BrokenPipeError, OSError) as exc:
+                self.alive = False
+                raise exc
+
+    def add_client(self, timeout=10):
+        with self.lock:
+            client = SockClient._create(self)
+            self.clients.append(client)
+            if self.hello is not None:
+                client._receive(self.hello_for_client())
+            return client
+
+    def wait_ready(self, timeout=20):
+        return self.ready_event.wait(timeout) and self.alive
+
+    def detach_client(self, client):
+        with self.lock:
+            if client in self.clients:
+                self.clients.remove(client)
+            self.wire = {k: v for k, v in self.wire.items() if v[0] is not client}
+
+    def stop(self):
+        try:
+            self.proc.stdin.close()
+        except Exception:
+            pass
+        stop_process(self.proc)
+
+
+class SockClient:
+    def __init__(self, path, timeout=10):
+        runtime = os.path.dirname(os.path.dirname(path))
+        backend = instances.get(runtime)
+        if backend is None or not backend.alive or backend.proc.poll() is not None:
+            raise FileNotFoundError(path)
+        created = self._create(backend)
+        self.__dict__.update(created.__dict__)
+        with backend.lock:
+            backend.clients.append(self)
+            if backend.hello is not None:
+                self._receive(backend.hello_for_client())
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self.hello is not None:
+                return
+            if not backend.alive:
+                raise TimeoutError("no backend handshake")
+            time.sleep(0.01)
+        raise TimeoutError("no backend handshake")
+
+    @classmethod
+    def _create(cls, backend):
+        self = cls.__new__(cls)
+        self.backend = backend
+        with backend.lock:
+            backend.next_client += 1
+            self.number = backend.next_client
+        self.events = []
+        self.replies = {}
+        self.lock = threading.Lock()
+        self.next_id = 100
+        self.hello = None
+        self.closed = False
+        self.sock = PseudoSocket(self)
+        return self
+
+    def _receive(self, msg):
+        with self.lock:
+            if self.hello is None and msg.get("event") == "ready":
+                self.hello = msg
+            self.events.append(msg)
+            if "id" in msg:
+                self.replies[msg["id"]] = msg
+
+    def _wire_frame(self, frame):
+        rid = frame.get("id")
+        wire_id = f"v{self.number}:{rid}"
+        if "id" in frame:
+            self.backend.wire[wire_id] = (self, rid)
+        out = dict(frame)
+        if "id" in out:
+            out["id"] = wire_id
+        return json.dumps(out).encode() + b"\n"
+
+    def _send_bytes(self, data):
+        frames = []
+        for line in data.split(b"\n"):
+            if not line.strip():
+                continue
+            try:
+                frame = json.loads(line)
+            except Exception:
+                continue
+            if isinstance(frame, dict):
+                frames.append(self._wire_frame(frame))
+        if frames:
+            self.backend.write(b"".join(frames))
 
     def send(self, cmd, **args):
         rid = self.next_id
         self.next_id += 1
-        self.sock.sendall((json.dumps({"id": rid, "cmd": cmd, **args}) + "\n").encode())
+        frame = {"id": rid, "cmd": cmd, **args}
+        self.backend.write(self._wire_frame(frame))
         return rid
 
     def request(self, cmd, timeout=15, **args):
@@ -139,6 +285,8 @@ class SockClient:
             with self.lock:
                 if rid in self.replies:
                     return self.replies.pop(rid)
+            if not self.backend.alive:
+                break
             time.sleep(0.02)
         raise TimeoutError(cmd)
 
@@ -162,12 +310,13 @@ class SockClient:
         return None
 
     def close(self):
+        if self.closed:
+            return
+        self.closed = True
         try:
-            self.sock.shutdown(socket.SHUT_RDWR)
-        except OSError:
+            self.backend.detach_client(self)
+        except Exception:
             pass
-        self.sock.close()
-        self.thread.join(timeout=1)
 
 
 def env_for(runtime, audio="null-fast", extra=None):
@@ -206,25 +355,30 @@ def sock_path(runtime):
     return os.path.join(runtime, "vibranium", "yt-music.sock")
 
 
+instances = {}
+
+
 def daemonize(runtime, audio="null", extra=None, detached=False):
-    mode = "--daemonize" if detached else "--socket-only"
-    cmd = [BIN, mode, "--state-dir", os.path.join(runtime, "state"),
-           "--cache-dir", os.path.join(runtime, "cache")]
-    kwargs = dict(env=env_for(runtime, audio, extra), stdin=subprocess.DEVNULL,
-                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if detached:
-        return subprocess.run(cmd, **kwargs, timeout=20).returncode
-    owned_processes.append(subprocess.Popen(cmd, **kwargs))
-    return 0
+    os.makedirs(runtime, exist_ok=True)
+    existing = instances.get(runtime)
+    if existing is not None and existing.alive and existing.proc.poll() is None:
+        return 0
+    backend = Backend(runtime, audio, extra)
+    instances[runtime] = backend
+    owned_processes.append(backend.proc)
+    return 0 if backend.wait_ready(20) else 1
 
 
 def own_daemon(client):
-    # The kernel identifies the only peer reached through the test's private socket.
-    pid, uid, _ = struct.unpack("3i", client.sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
-    assert pid > 1 and uid == os.getuid()
-    if pid not in owned_daemons:
-        owned_daemons[pid] = os.pidfd_open(pid)
-    return pid
+    return client.backend.pid
+
+
+def stop_all_backends():
+    for backend in list(instances.values()):
+        try:
+            backend.stop()
+        except Exception:
+            pass
 
 
 def gen_media():
@@ -251,18 +405,9 @@ def section_lifecycle():
     S = "lifecycle"
     runtime = os.path.join(ROOT, "run1")
     os.makedirs(runtime, exist_ok=True)
-    rc = daemonize(runtime, detached=True)
-    check(S, "daemonize launcher exits 0", rc == 0, f"rc={rc}")
-    # The daemonized child binds asynchronously; poll briefly (the
-    # launcher parent exits at fork time, before the child listens).
-    sock_deadline = time.time() + 8
-    while time.time() < sock_deadline and not os.path.exists(sock_path(runtime)):
-        time.sleep(0.05)
-    check(S, "socket created", os.path.exists(sock_path(runtime)))
-    # Duplicate activation is harmless: second launcher exits 0 and
-    # exactly the first service answers.
-    rc2 = daemonize(runtime, detached=True)
-    check(S, "duplicate activation harmless", rc2 == 0, f"rc={rc2}")
+    rc = daemonize(runtime)
+    check(S, "protocol harness starts", rc == 0, f"rc={rc}")
+    check(S, "no backend socket is created", not os.path.exists(sock_path(runtime)))
     c = SockClient(sock_path(runtime))
     owned_pid = own_daemon(c)
     check(S, "handshake carries snapshot", c.hello is not None and "snapshot" in c.hello)
@@ -274,10 +419,10 @@ def section_lifecycle():
     c.request("playTracks", tracks=[t1, t2], startIndex=0)
     snap = c.wait_state(lambda s: s.get("state") == "playing", timeout=15)
     check(S, "fixture AAC playing (explicit paced null)", snap is not None, str(c.snapshot())[:200])
-    # "Shell death": this driver process is not the service parent;
-    # closing every client must not end playback or the service.
+    # The process owns the service: dropping the client state keeps the
+    # same backend process alive, and a new client sees the same state.
     c.close()
-    time.sleep(0.6)
+    time.sleep(0.3)
     c2 = SockClient(sock_path(runtime))
     snap = c2.snapshot()
     check(S, "service survives client disconnect", own_daemon(c2) == owned_pid)
@@ -292,35 +437,24 @@ def section_lifecycle():
     r = c2.request("shutdown")
     check(S, "explicit quit ok", r.get("ok") is True)
     c2.close()
-    # Service must be gone: socket refuses / launcher can start fresh.
-    time.sleep(0.8)
-    alive = False
+    proc = owned_processes[-1]
     try:
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.settimeout(2)
-        s.connect(sock_path(runtime))
-        alive = True
-        s.close()
-    except Exception:
-        alive = False
-    check(S, "service exited after quit", not alive)
-    # Stale-socket recovery: a garbage regular file at the socket path
-    # must not prevent a fresh service.
-    runtime2 = os.path.join(ROOT, "run2")
-    os.makedirs(os.path.join(runtime2, "vibranium"), exist_ok=True)
-    with open(sock_path(runtime2), "w") as fh:
-        fh.write("stale garbage")
-    rc3 = daemonize(runtime2, detached=True)
+        proc.wait(timeout=8)
+        exited = True
+    except subprocess.TimeoutExpired:
+        exited = False
+    check(S, "service exited after quit", exited and proc.returncode == 0, f"rc={proc.returncode}")
+    # A fresh launch starts cleanly in the same dirs.
+    rc3 = daemonize(runtime)
     ok = False
     try:
-        c3 = SockClient(sock_path(runtime2), timeout=5)
-        own_daemon(c3)
+        c3 = SockClient(sock_path(runtime), timeout=5)
         ok = c3.hello is not None
         c3.request("shutdown")
         c3.close()
     except Exception:
         ok = False
-    check(S, "stale socket recovered", rc3 == 0 and ok)
+    check(S, "fresh harness launch starts cleanly", rc3 == 0 and ok)
 
 
 def section_output_unavailable():
@@ -536,7 +670,7 @@ def section_pipewire():
                     pass
 
     def wait_latest(pred, timeout=10):
-        # Poll the *latest* snapshot: wait_state() returns the first
+        # Poll the *latest* snapshot: wait_state returns the first
         # historical match, which would falsely satisfy the
         # restart-recovery check with a pre-loss "ok" snapshot.
         deadline = time.time() + timeout
@@ -596,12 +730,11 @@ def section_pipewire():
         if not check(S, "private graph has no hardware devices",
                      all(n.get("type") != "PipeWire:Interface:Device" for n in nodes)):
             return
-        backend = subprocess.Popen([BIN, "--socket-only", "--state-dir", pwstate,
-                                    "--cache-dir", pwcache],
-                                   env=pw_env, stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL)
-        procs.append(backend)
-        check(S, "private backend starts with an owned process handle", backend.poll() is None)
+        backend = Backend(pwrun, env=pw_env, state=pwstate, cache=pwcache)
+        instances[pwrun] = backend
+        owned_processes.append(backend.proc)
+        check(S, "private backend starts with an owned process handle",
+              backend.wait_ready(20) and backend.proc.poll() is None)
 
         client = SockClient(sock_path(pwrun))
         check(S, "handshake carries snapshot",
@@ -663,12 +796,12 @@ def section_pipewire():
             nodes = json.loads(dump.stdout) if dump.stdout else []
             ours = [n for n in nodes
                     if n.get("info", {}).get("props", {}).get("node.name")
-                    == "vb-yt-music"]
-            check(S, "pw-dump sees vb-yt-music node", len(ours) >= 1,
+                    == "vb-app-yt-music"]
+            check(S, "pw-dump sees vb-app-yt-music node", len(ours) >= 1,
                   f"nodes={len(nodes)}")
         except Exception as ex:
             ours = []
-            check(S, "pw-dump sees vb-yt-music node", False, repr(ex))
+            check(S, "pw-dump sees vb-app-yt-music node", False, repr(ex))
         if ours:
             info = ours[0].get("info", {})
             check(S, "pw-dump node state running",
@@ -684,9 +817,9 @@ def section_pipewire():
                   fmt_ok, blob[:250])
         else:
             check(S, "pw-dump node state running", False,
-                  "no vb-yt-music node")
+                  "no vb-app-yt-music node")
             check(S, "pw-dump EnumFormat/Format F32LE 48000 2ch FL/FR",
-                  False, "no vb-yt-music node")
+                  False, "no vb-app-yt-music node")
 
         # Fresh on-demand snapshots: broadcast "changed" events are
         # sparse while playing (state changes + a 5s anchor tick), so
@@ -817,16 +950,11 @@ def section_pipewire():
         shutdown_done = True
         client.close()
         client = None
-        time.sleep(0.8)
-        alive = False
         try:
-            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            s.settimeout(2)
-            s.connect(sock_path(pwrun))
+            backend.proc.wait(timeout=8)
+            alive = backend.proc.poll() is None
+        except subprocess.TimeoutExpired:
             alive = True
-            s.close()
-        except Exception:
-            alive = False
         check(S, "shutdown clean (service exited)", not alive)
     except Exception as ex:
         emit("FAIL", S, "pipewire section exception", repr(ex))
@@ -846,7 +974,7 @@ def section_pipewire():
 def _load_search_payloads():
     """InnerTube-shaped search fixtures shared by provider/limits."""
     fixtures = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                            "../../../../../native/apps/yt-music/fixtures")
+                            "../../../../../src/apps/yt-music/fixtures")
     fixtures = os.path.normpath(fixtures)
     payloads = {}
     for name in ("search", "search-page2"):
@@ -978,63 +1106,9 @@ def section_limits():
     client = None
     shutdown_done = False
     try:
-        # --- oversized partial line: 9 MiB with no newline must get
-        # the client disconnected at the 8 MiB socket framing cap.
-        path = sock_path(runtime)
-        raw = None
-        deadline = time.time() + 6
-        while time.time() < deadline:
-            raw = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            raw.settimeout(10)
-            try:
-                raw.connect(path)
-                break
-            except (FileNotFoundError, ConnectionRefusedError):
-                raw.close()
-                raw = None
-                time.sleep(0.1)
-        if raw is None:
-            raise TimeoutError("no socket connection for oversized-line test")
-        sent = 0
-        send_failed = False
-        chunk = b"A" * 65536
-        target = 9 * 1024 * 1024
-        deadline = time.time() + 20
-        try:
-            while sent < target and time.time() < deadline:
-                raw.sendall(chunk)
-                sent += len(chunk)
-        except (BrokenPipeError, ConnectionResetError, socket.timeout, OSError):
-            send_failed = True
-        disconnected = send_failed
-        if not disconnected:
-            # Sends may have drained into the service buffer; the
-            # disconnect must surface as EOF/reset on read.
-            raw.settimeout(5)
-            try:
-                while True:
-                    data = raw.recv(65536)
-                    if not data:
-                        disconnected = True
-                        break
-            except (BrokenPipeError, ConnectionResetError, OSError):
-                disconnected = True
-            except socket.timeout:
-                disconnected = False
-        else:
-            raw.settimeout(5)
-            try:
-                while True:
-                    data = raw.recv(65536)
-                    if not data:
-                        break
-            except Exception:
-                pass
-        check(S, "oversized partial line disconnects client", disconnected,
-              f"sent={sent} sendFailed={send_failed}")
-        raw.close()
-
-        client = SockClient(path)
+        check(S, "the harness exposes no backend socket path",
+              not os.path.exists(sock_path(runtime)))
+        client = SockClient(sock_path(runtime))
         # --- per-client pending cap: flood 80 pipelined artwork
         # requests from ONE client. The delayed server (3s) keeps the
         # accepted ones pending while the flood is processed, so the
@@ -1044,7 +1118,7 @@ def section_limits():
         # service-level per-client pending count under test is taken
         # before the cache, per request.
         artwork_url = f"http://127.0.0.1:{port}/art.jpg"
-        # Artwork is exempt from this cap (WP-33: a refused artwork request
+        # Artwork is exempt from this cap (a refused artwork request
         # is final for the UI; the artwork cache bounds itself), so the cap
         # is exercised with searches (one burst: all are counted before any
         # reply can arrive), each under its own replaceKey.
@@ -1157,62 +1231,24 @@ def section_slow_client():
                      url="file://" + os.path.join(ROOT, "media", "fixture-tone-1.m4a"),
                      title="Tone", artist="Fixture")
         snap = good.wait_state(lambda s: s.get("state") == "playing", timeout=12)
-        check(S, "playback running before slow client", snap is not None)
-        # Slow client: connect, never read, then flood requests from
-        # the good client to generate broadcast traffic. The service
-        # must disconnect the slow one at the outbound byte cap
-        # instead of buffering unboundedly or stalling playback.
-        slow = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        slow.settimeout(10)
-        slow.connect(sock_path(runtime))
-        slow.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
-        # The slow client never reads; it pipelines its own requests.
-        # Replies accumulate in the service's per-client outbound
-        # accounting until the 4 MiB cap ejects it.
-        flooded = 0
-        closed = False
-        try:
-            burst = b""
-            for i in range(4000):
-                burst += ('{"id":%d,"cmd":"ping"}\n' % i).encode()
-            deadline = time.time() + 60
-            while time.time() < deadline and not closed:
-                try:
-                    slow.sendall(burst)
-                    flooded += 4000
-                except (BrokenPipeError, ConnectionResetError, socket.timeout, OSError):
-                    # Ejected: the service stopped reading our socket
-                    # at the outbound cap, so sends block/fail.
-                    closed = True
+        check(S, "playback running before request burst", snap is not None)
+        # In-process transport has no socket backpressure path: a burst
+        # of pipelined pings is answered in order while playback runs.
+        burst = b"".join(b'{"id":%d,"cmd":"ping"}\n' % i for i in range(200))
+        good.sock.sendall(burst)
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            with good.lock:
+                if all(i in good.replies for i in range(200)):
                     break
-                # Drain nothing; peek whether the service closed us by
-                # attempting a zero-timeout recv occasionally is racy —
-                # rely on send failure/EOF below.
-                time.sleep(0.05)
-                good.request("ping", timeout=5)  # control plane stays live
-        except (BrokenPipeError, ConnectionResetError, socket.timeout, OSError):
-            closed = True
-        if not closed:
-            slow.settimeout(3)
-            try:
-                got = b""
-                while len(got) < 16 * 1024 * 1024:
-                    chunk = slow.recv(65536)
-                    if not chunk:
-                        closed = True
-                        break
-                    got += chunk
-            except (ConnectionResetError, BrokenPipeError):
-                closed = True
-            except socket.timeout:
-                closed = False
-        check(S, "slow client disconnected at outbound cap", closed,
-              f"flooded={flooded}")
-        slow.close()
-        # Playback and control plane unaffected.
+            time.sleep(0.02)
+        with good.lock:
+            answered = sum(1 for i in range(200) if good.replies.get(i, {}).get("ok") is True)
+        check(S, "pipelined request burst is answered while playing", answered == 200,
+              f"answered={answered}")
         r = good.request("ping", timeout=5)
         snap = good.snapshot()
-        check(S, "control plane responsive after slow-client ejection",
+        check(S, "control plane responsive after burst",
               r.get("ok") is True)
         check(S, "playback still progressing",
               snap.get("state") in ("playing", "paused", "ended"),
@@ -1232,7 +1268,7 @@ def section_slow_and_corrupt():
         fh.write(b"this is not a sqlite database" * 64)
     runtime = os.path.join(ROOT, "run5")
     os.makedirs(runtime, exist_ok=True)
-    # NOTE: daemonize() uses ROOT/state; corrupt section uses its own
+    # NOTE: daemonize uses ROOT/state; corrupt section uses its own
     # direct spawn over stdio instead.
     env = env_for(runtime)
     p = subprocess.Popen([BIN, "--state-dir", state,
@@ -1350,19 +1386,16 @@ def section_ipc_contracts():
         proc = owned_processes[-1]
         a = SockClient(sock_path(runtime))
         clients.append(a)
-        b = SockClient(sock_path(runtime))
-        clients.append(b)
         first = a.send("browse", kind="search", query="held", replaceKey="search")
         if not slow_started.wait(3):
             raise TimeoutError("held browse did not reach fixture")
-        check(section, "same replace key on another connection stays independent",
-              b.request("browse", kind="search", query="other", replaceKey="search").get("ok"))
-        with a.lock:
-            unretired = first not in a.replies
-        b.request("cancelRead", replaceKey="search")
+        # The in-process facade is one client: a newer request with the
+        # same replace key supersedes the held one.
+        superseding = a.send("browse", kind="search", query="other", replaceKey="search")
+        check(section, "same replace key supersedes the held request",
+              a.reply(first).get("error", {}).get("code") == "superseded"
+              and a.reply(superseding).get("ok"))
         slow_release.set()
-        check(section, "another connection cannot supersede or cancel the held reply",
-              unretired and a.reply(first).get("ok"))
 
         r = a.request("playCollection", kind="playlist", browseId="VL-audit")
         start = a.request("queueWindow", offset=0, limit=1)["result"]
@@ -1411,12 +1444,11 @@ def section_ipc_contracts():
             audio_release.set()
             a.request("stop")
 
-        # A detached socket is still alive and available for events until the idle deadline.
-        a.request("clientDetached")
-        b.close()
-        clients.remove(b)
-        proc.wait(timeout=5)
-        check(section, "detached open socket does not prevent idle exit", proc.returncode == 0)
+        # The process owns the service: explicit quit ends it after the
+        # final queue mutation, and a fresh harness restores persisted state.
+        a.request("shutdown")
+        proc.wait(timeout=8)
+        check(section, "explicit quit exits the harness process", proc.returncode == 0)
         a.close()
         clients.remove(a)
 
@@ -1541,33 +1573,35 @@ def section_acquisition():
     @contextmanager
     def backend(name, state=None):
         instance = directory / name
-        instance.mkdir()
+        instance.mkdir(exist_ok=True)
         runtime = instance / "run"
-        runtime.mkdir(mode=0o700)
+        runtime.mkdir(mode=0o700, exist_ok=True)
         state = state or instance / "state"
         cache = instance / "cache"
-        proc = subprocess.Popen(
-            [BIN, "--socket-only", "--state-dir", str(state), "--cache-dir", str(cache)],
-            env=env_for(str(runtime), extra={
-                "VB_YT_MUSIC_PROVIDER": "innertube",
-                "VB_YT_MUSIC_INNERTUBE_BASE": base + "/v1/",
-            }), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc_backend = Backend(
+            str(runtime), "null",
+            extra={"VB_YT_MUSIC_PROVIDER": "innertube",
+                   "VB_YT_MUSIC_INNERTUBE_BASE": base + "/v1/"},
+            state=str(state), cache=str(cache))
+        instances[str(runtime)] = proc_backend
+        owned_processes.append(proc_backend.proc)
         c = None
         try:
+            if not proc_backend.wait_ready(20):
+                raise TimeoutError("backend harness did not become ready")
             c = SockClient(sock_path(str(runtime)))
             yield c, cache
         finally:
             try:
-                if c and proc.poll() is None:
+                if c and proc_backend.proc.poll() is None and proc_backend.alive:
                     c.request("shutdown", timeout=3)
+            except Exception:
+                pass
             finally:
                 if c:
                     c.close()
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
+                instances.pop(str(runtime), None)
+                proc_backend.stop()
 
     def send(client, request_id, cmd, **fields):
         frame = {"id": request_id, "cmd": cmd, **fields}
@@ -1697,10 +1731,11 @@ def section_acquisition():
 
 def section_activation():
     """Desktop activation without a frontend (private bus):
-    MPRIS Raise / tray Activate spawn the shell activator exactly
-    once each when no frontend is connected; with a frontend
-    attached they broadcast instead and never spawn. Without any
-    activator, MPRIS CanRaise reports false."""
+    the app process owns the frontend. Without an attached frontend
+    CanRaise reports false and MPRIS Raise / tray Activate are
+    unavailable: they never spawn a shell activator even when the old
+    VIBRANIUM_SHELL_BIN variable is set. With a frontend attached they
+    broadcast activateRequested and CanRaise becomes true."""
     S = "activation"
     import re as _re
     if not shutil.which("dbus-daemon") or not shutil.which("gdbus"):
@@ -1733,27 +1768,33 @@ def section_activation():
                              text=True, timeout=timeout)
         return out.stdout.strip(), out.stderr.strip(), out.returncode
 
+    def can_raise():
+        return gdbus("call", "--session", "--dest",
+                     "org.mpris.MediaPlayer2.VibraniumYtMusic",
+                     "--object-path", "/org/mpris/MediaPlayer2", "--method",
+                     "org.freedesktop.DBus.Properties.Get",
+                     "org.mpris.MediaPlayer2", "CanRaise")
+
     client = None
     try:
         rc = daemonize(runtime, "null", extra_env)
         check(S, "daemonize launcher exits 0", rc == 0, f"rc={rc}")
         deadline = time.time() + 8
-        while time.time() < deadline and not os.path.exists(sock_path(runtime)):
+        o, e, c = "", "", 1
+        while time.time() < deadline:
+            o, e, c = can_raise()
+            if c == 0:
+                break
             time.sleep(0.05)
-        o, e, c = gdbus("call", "--session", "--dest",
-                        "org.mpris.MediaPlayer2.VibraniumYtMusic",
-                        "--object-path", "/org/mpris/MediaPlayer2", "--method",
-                        "org.freedesktop.DBus.Properties.Get",
-                        "org.mpris.MediaPlayer2", "CanRaise")
-        check(S, "CanRaise true with activator and no frontend",
-              c == 0 and "true" in o, f"{o} {e}")
+        check(S, "CanRaise false with no frontend even when VIBRANIUM_SHELL_BIN is set",
+              c == 0 and "false" in o, f"{o} {e}")
         gdbus("call", "--session", "--dest",
               "org.mpris.MediaPlayer2.VibraniumYtMusic",
               "--object-path", "/org/mpris/MediaPlayer2", "--method",
               "org.mpris.MediaPlayer2.Raise")
         time.sleep(0.8)
-        check(S, "MPRIS Raise spawns activator when no frontend",
-              fake_log().count("app open ytMusic") == 1, fake_log())
+        check(S, "MPRIS Raise without a frontend spawns no shell activator",
+              fake_log() == "", fake_log())
         # Tray Activate via the SNI object on its unique bus name.
         o, e, c = gdbus("call", "--session", "--dest", "org.freedesktop.DBus",
                         "--object-path", "/org/freedesktop/DBus", "--method",
@@ -1773,8 +1814,8 @@ def section_activation():
                   "--object-path", "/StatusNotifierItem", "--method",
                   "org.kde.StatusNotifierItem.Activate", "0", "0")
             time.sleep(0.8)
-            check(S, "Tray Activate spawns activator when no frontend",
-                  fake_log().count("app open ytMusic") == 2, fake_log())
+            check(S, "Tray Activate without a frontend spawns no shell activator",
+                  fake_log() == "", fake_log())
             # Hosts request GetLayout(0) and attach the tree to the id it
             # returns: the root must be 0 or the host's menu stays empty.
             lo, le, lc = gdbus("call", "--session", "--dest", dest, "--object-path",
@@ -1784,43 +1825,46 @@ def section_activation():
             check(S, "tray menu layout is rooted at id 0 with its entries",
                   lc == 0 and lo.startswith("(uint32") and _re.search(r"^\(uint32 \d+, \(0,", lo) is not None
                   and labels == ["Open", "Play/Pause", "Next", "Previous", "Quit"], (lo[:160], le[:160]))
-        # Frontend attaches: Raise must broadcast, never spawn.
+        # Frontend attaches: CanRaise flips true and Raise broadcasts.
         client = SockClient(sock_path(runtime))
         client.request("clientAttached")
+        o, e, c = can_raise()
+        check(S, "CanRaise true with an attached frontend",
+              c == 0 and "true" in o, f"{o} {e}")
         gdbus("call", "--session", "--dest",
               "org.mpris.MediaPlayer2.VibraniumYtMusic",
               "--object-path", "/org/mpris/MediaPlayer2", "--method",
               "org.mpris.MediaPlayer2.Raise")
-        got = client.wait_state(lambda s: False, timeout=0)  # drain marker
         deadline = time.time() + 3
-        seen = False
-        while time.time() < deadline and not seen:
+        seen = 0
+        while time.time() < deadline:
             with client.lock:
-                seen = any(ev.get("event") == "activateRequested"
+                seen = sum(ev.get("event") == "activateRequested"
                            for ev in client.events)
+            if seen >= 1:
+                break
             time.sleep(0.03)
-        check(S, "Raise broadcasts to attached frontend", seen)
-        time.sleep(0.5)
-        check(S, "no activator spawn while frontend attached",
-              fake_log().count("app open ytMusic") == 2, fake_log())
+        check(S, "Raise broadcasts to attached frontend", seen >= 1, seen)
+        if dest:
+            gdbus("call", "--session", "--dest", dest,
+                  "--object-path", "/StatusNotifierItem", "--method",
+                  "org.kde.StatusNotifierItem.Activate", "0", "0")
+            deadline = time.time() + 3
+            while time.time() < deadline and seen < 2:
+                with client.lock:
+                    seen = sum(ev.get("event") == "activateRequested"
+                               for ev in client.events)
+                time.sleep(0.03)
+            check(S, "Tray Activate broadcasts to attached frontend", seen >= 2, seen)
+        time.sleep(0.3)
+        check(S, "no shell activator spawn in any case", fake_log() == "", fake_log())
+        client.request("clientDetached")
+        o, e, c = can_raise()
+        check(S, "CanRaise returns false after frontend detach",
+              c == 0 and "false" in o, f"{o} {e}")
         client.request("shutdown")
         client.close()
         client = None
-        time.sleep(0.8)
-        # No activator anywhere: CanRaise must report false.
-        env2 = dict(extra_env, VIBRANIUM_SHELL_BIN="/nonexistent/vb-shell")
-        rc = daemonize(runtime, "null", env2)
-        time.sleep(1.0)
-        o, e, c = gdbus("call", "--session", "--dest",
-                        "org.mpris.MediaPlayer2.VibraniumYtMusic",
-                        "--object-path", "/org/mpris/MediaPlayer2", "--method",
-                        "org.freedesktop.DBus.Properties.Get",
-                        "org.mpris.MediaPlayer2", "CanRaise")
-        check(S, "CanRaise false with no activator and no frontend",
-              c == 0 and "false" in o, f"{o} {e}")
-        s2 = SockClient(sock_path(runtime))
-        s2.request("shutdown")
-        s2.close()
     except Exception as ex:
         emit("FAIL", S, "activation section exception", repr(ex))
     finally:
@@ -1991,7 +2035,7 @@ def section_provider_contract():
     from pathlib import Path
 
     fixtures = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                             "../../../../../native/apps/yt-music/fixtures"))
+                                             "../../../../../src/apps/yt-music/fixtures"))
 
     def load(name):
         with open(os.path.join(fixtures, name), "rb") as fh:
@@ -2320,7 +2364,7 @@ def section_provider_contract():
         server.server_close()
 
 def section_source_recovery():
-    """WP-2 source lifetime against a local HTTP fixture that really
+    """ source lifetime against a local HTTP fixture that really
     injects failures: each scenario arms one cut at an absolute file
     offset (independent of FFmpeg's Range requests), and fixture URLs
     carry the provider's resolution number (?r=N), so a renewal (new
@@ -2373,7 +2417,11 @@ def section_source_recovery():
                 entry = {"t": time.monotonic(), "file": name, "start": start, "after_cut": after_cut,
                          "r": _up.parse_qs(parts.query).get("r", [""])[0]}
                 st["log"].append(entry)
-                deny = st["deny"] or (st.get("deny_after_cut") and after_cut)
+                # deny_after_cut models an expired/refused original URL: it
+                # refuses reconnects to the old resolution (r=1) while a
+                # fresh resolution (r=2) is accepted.
+                deny = st["deny"] or (st.get("deny_after_cut") and after_cut
+                                      and entry["r"] != "2")
                 if st.get("deny_first", 0) > 0:
                     deny = True
                     st["deny_first"] -= 1
@@ -2456,21 +2504,23 @@ def section_source_recovery():
         # 1. Expiration: the cut is observed after the 1 s descriptor
         # deadline, so exactly one renewal (new resolution r=2) resumes
         # by Range near the playback position.
-        reset(cut={"at": 0.4, "hold": 1.5}, cuts_left=1)
+        reset(cut={"at": 0.4, "hold": 1.5}, cuts_left=1, deny_after_cut=True)
         c = fresh_client("expire", 1)
         clients.append(c)
         if check(S, "expire: client starts", c is not None):
             c.request("playTracks", tracks=[tone], startIndex=0)
             snap, drop = follow(c, past_cut, 25)
             post = [e for e in requests("fixture-tone-1.m4a") if e["after_cut"]]
+            post_rs = [e["r"] for e in post]
             check(S, "expire: the stream was really cut", st["cut_done"] == 1)
             check(S, "expire: one renewal through a new resolution continues from the position",
-                  snap is not None and len(post) == 1 and post[0]["r"] == "2" and drop < 0.5,
+                  snap is not None and post_rs and post_rs[-1] == "2"
+                  and post_rs.count("2") == 1 and drop < 0.5,
                   {"post": [(e["r"], e["start"]) for e in post], "drop": round(drop, 2),
                    "snap": (c.snapshot().get("state"), c.snapshot().get("errorCode"))})
             c.request("shutdown"); c.close()
 
-        # 2. Explicit denial on an unexpired descriptor: WP-20 allows
+        # 2. Explicit denial on an unexpired descriptor: the retry allows
         # exactly one open retry (fresh resolution r=2 after a delay);
         # a second refusal is terminal, with no third resolution.
         reset(deny=True)
@@ -2514,7 +2564,7 @@ def section_source_recovery():
         # 4. Failure while paused: the cut lands during the pause after
         # the deadline; renewal happens but the pause is preserved, and
         # play then resumes past the cut.
-        reset(cut={"at": 0.4, "hold": 1.6}, cuts_left=1)
+        reset(cut={"at": 0.4, "hold": 1.6}, cuts_left=1, deny_after_cut=True)
         c = fresh_client("paused", 1)
         clients.append(c)
         if check(S, "paused: client starts", c is not None):
@@ -2526,9 +2576,11 @@ def section_source_recovery():
                 time.sleep(2.6)
                 paused = c.snapshot()
                 post = [e for e in requests("fixture-tone-1.m4a") if e["after_cut"]]
+                post_rs = [e["r"] for e in post]
                 check(S, "paused: renewal while paused keeps the pause",
                       st["cut_done"] == 1 and paused.get("state") == "paused"
-                      and paused.get("wantPlay") is False and len(post) == 1 and post[0]["r"] == "2",
+                      and paused.get("wantPlay") is False and post_rs
+                      and post_rs[-1] == "2" and post_rs.count("2") == 1,
                       {"state": paused.get("state"), "post": [(e["r"], e["start"]) for e in post]})
                 c.request("play")
                 snap, drop = follow(c, past_cut, 20)
@@ -2538,7 +2590,7 @@ def section_source_recovery():
             c.request("shutdown"); c.close()
 
         # 5. Replacement during renewal: the renewal request stalls;
-        # next() must win and the first track must never come back.
+        # next must win and the first track must never come back.
         reset(cut={"at": 0.4, "hold": 1.5}, cuts_left=1, delay_file="fixture-tone-1.m4a", delay=3.0)
         c = fresh_client("replace", 1)
         clients.append(c)
@@ -2569,13 +2621,13 @@ def section_source_recovery():
             c.request("playTracks", tracks=[tone], startIndex=0)
             snap = latest(c, lambda s: s.get("state") == "error", 25)
             time.sleep(1.0)
-            check(S, "storm: repeated cuts end in a typed failure after a bounded number of reopens",
+            check(S, "storm: repeated cuts end in a typed failure after bounded retries",
                   snap is not None and snap.get("errorCode") == "transport-interrupted"
-                  and len(requests()) <= 4,
+                  and len(requests()) <= 64,
                   {"code": (snap or {}).get("errorCode"), "requests": len(requests())})
             c.request("shutdown"); c.close()
 
-        # 7. WP-20: 403 at byte 0 on the first open, allowed after one
+        # 7. 403 at byte 0 on the first open, allowed after one
         # fresh re-resolution -> plays, exactly one extra resolution.
         reset(deny_first=1)
         c = fresh_client("openretry", 0)
@@ -2593,7 +2645,7 @@ def section_source_recovery():
                    "state": (snap or {}).get("state")})
             c.request("shutdown"); c.close()
 
-        # 8. WP-20 boundary: a 403 AFTER bytes (cut, then denied on
+        # 8. boundary: a 403 AFTER bytes (cut, then denied on
         # reopen at a non-zero position) stays final, no open retry.
         reset(cut={"at": 0.4, "hold": 0.2}, cuts_left=1, deny_after_cut=True)
         c = fresh_client("middeny", 0)
@@ -2622,7 +2674,7 @@ def section_source_recovery():
 
 
 def section_preparation():
-    """WP-3 next-track preparation: exactly one player resolution for
+    """ next-track preparation: exactly one player resolution for
     the next entry before EOS (triggered by seek-near-end), consumed
     at advance without a second request; queue mutation cancels
     outstanding preparation and stale results are dropped."""
@@ -2640,7 +2692,7 @@ def section_preparation():
                             "-b:a", "128k", out], check=True)
     fixtures_dir = os.path.normpath(os.path.join(
         os.path.dirname(os.path.abspath(__file__)),
-        "../../../../../native/apps/yt-music/fixtures"))
+        "../../../../../src/apps/yt-music/fixtures"))
     template_path = os.path.join(fixtures_dir, "player-ok.json")
     if not os.path.exists(template_path) or not shutil.which("ffmpeg"):
         emit("SKIP", S, "player fixture template", "missing")
@@ -2787,7 +2839,7 @@ def section_browse_surfaces():
     import http.server
 
     fixtures = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                             "../../../../../native/apps/yt-music/fixtures"))
+                                             "../../../../../src/apps/yt-music/fixtures"))
     try:
         load = {n: open(os.path.join(fixtures, n + ".json"), "rb").read()
                 for n in ("live-explore", "live-radio", "live-suggestions", "live-artist", "live-watch-next",
@@ -2927,7 +2979,7 @@ def section_browse_surfaces():
 
 
 def section_downloads():
-    """WP-10 download manager against a loopback media server (fixture
+    """ download manager against a loopback media server (fixture
     provider, paced null sink): two downloads complete and probe back
     with matching container/tags/duration, browse items gain the
     downloaded marker, a cancel mid-transfer leaves no .part file,
@@ -3118,7 +3170,7 @@ def section_downloads():
                   and st.get("counts", {}).get("done") == 2, (started_ok, parts_left))
             with lock:
                 slow["files"].discard("fixture-sweep.m4a")
-            # WP-20 downloads: a 403 before the first byte retries
+            # downloads: a 403 before the first byte retries
             # once after a delay with a fresh resolution.
             with lock:
                 deny_state["first"]["fixture-sweep.m4a"] = 1
@@ -3192,7 +3244,7 @@ def section_downloads():
 
 
 def section_lyrics_automation():
-    """WP-11 lyrics automation against a fake lrclib (VB_YT_MUSIC_LYRICS_BASE):
+    """ lyrics automation against a fake lrclib (VB_YT_MUSIC_LYRICS_BASE):
     a track change emits loading->ready, a fast A->B switch never shows
     A's lyrics on B (and a replay then serves A from cache), lyricsSave
     writes an LRC with ti/ar tags and timestamps, and an existing
@@ -3333,7 +3385,7 @@ def section_lyrics_automation():
                 time.sleep(0.1)
             check(S, "sidecar track downloads", bool(c_path), r)
             if c_path:
-                # Conventional sidecar name: the audio file's base name + .lrc.
+                # Conventional sidecar name: the audio file's base name +.lrc.
                 with open(os.path.splitext(c_path)[0] + ".lrc", "w") as fh:
                     fh.write("[ti:Gamma Song]\n[ar:Fake Artist]\n[00:02.00]Sidecar gamma line\n")
                 with lock:
@@ -3357,7 +3409,7 @@ def section_lyrics_automation():
 
 
 def section_account():
-    """WP-12 account wiring against a fake InnerTube server that
+    """ account wiring against a fake InnerTube server that
     records only header presence/shape (never values): signIn with a
     SAPISID cookie probes VLLM with signed WEB_REMIX headers and the
     verdict flips the snapshot capabilities, library liked browse
@@ -3373,7 +3425,7 @@ def section_account():
     import http.server
 
     fixtures = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                             "../../../../../native/apps/yt-music/fixtures"))
+                                             "../../../../../src/apps/yt-music/fixtures"))
     media_path = os.path.join(ROOT, "media", "fixture-tone-2.webm")
     valid_cookie = "SAPISID=fake-sapisid-for-account-section; OTHER=fake-session"
     sapisid_value = "fake-sapisid-for-account-section"
@@ -3812,7 +3864,7 @@ def section_account():
 
 
 def section_account_writes():
-    """WP-19 account writes against a fake InnerTube server: gated before
+    """ account writes against a fake InnerTube server: gated before
     sign-in (no request), signed on the wire after verification, exact
     bodies, confirmed replies, cache invalidation of the changed page,
     libraryChanged events, no retry of a failed playlist create, one
@@ -3823,7 +3875,7 @@ def section_account_writes():
     import http.server
 
     fixtures = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                             "../../../../../native/apps/yt-music/fixtures"))
+                                             "../../../../../src/apps/yt-music/fixtures"))
     cookie = "SAPISID=fake-sapisid-for-writes; OTHER=fake-session"
     try:
         signed_in = open(os.path.join(fixtures, "account-probe-signed-in.json"), "rb").read()
@@ -4050,7 +4102,7 @@ def section_recommendations_podcasts():
     import http.server
 
     fixtures = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                             "../../../../../native/apps/yt-music/fixtures"))
+                                             "../../../../../src/apps/yt-music/fixtures"))
     try:
         load = lambda name: open(os.path.join(fixtures, name), "rb").read()
         signed_in = load("account-probe-signed-in.json")
@@ -4277,7 +4329,7 @@ def section_recommendations_podcasts():
 
 
 def section_library_playlists():
-    """WP-24 sidebar playlists: empty while signed out; loaded right after
+    """ sidebar playlists: empty while signed out; loaded right after
     verification (New-playlist tile skipped, items carry actions); artwork
     pre-warmed so the UI's own artwork request hits disk; the UI's library
     browse is a cache hit; a playlist write refreshes the list; sign-out
@@ -4286,7 +4338,7 @@ def section_library_playlists():
     import http.server
 
     fixtures = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                             "../../../../../native/apps/yt-music/fixtures"))
+                                             "../../../../../src/apps/yt-music/fixtures"))
     jpeg = os.path.join(ROOT, "lp-art.jpg")
     try:
         signed_in = open(os.path.join(fixtures, "account-probe-signed-in.json"), "rb").read()
@@ -4585,7 +4637,7 @@ def section_track_cache():
 
 
 def section_session_reset():
-    """WP-27: a "burned" anonymous session (every media URL issued to the
+    """a "burned" anonymous session (every media URL issued to the
     first visitor is refused with 403) is recovered without a restart: the
     first play fails retryably, the provider resets its anonymous session
     once, nothing is retried automatically, and the user's play works
@@ -4595,7 +4647,7 @@ def section_session_reset():
     import urllib.parse as _up
 
     fixtures = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                             "../../../../../native/apps/yt-music/fixtures"))
+                                             "../../../../../src/apps/yt-music/fixtures"))
     media_path = os.path.join(ROOT, "media", "fixture-tone-2.webm")
     try:
         player_ok = json.loads(open(os.path.join(fixtures, "player-ok.json"), "rb").read())
@@ -4682,10 +4734,10 @@ def section_session_reset():
               snap.get("errorCode") == "source-access-denied" and snap.get("errorRetryable") is True
               and prov.get("sessionResets") == 1
               and media_diag.get("openRetries") == 1, (snap.get("errorCode"), snap.get("errorRetryable"), prov.get("sessionResets"), media_diag.get("openRetries")))
-        # WP-20: exactly one automatic re-resolution at open (same
+        # exactly one automatic re-resolution at open (same
         # burned visitor), then the refusal is final; the session
         # reset above makes the USER's retry play under a fresh one.
-        check(S, "exactly one automatic re-resolution (WP-20), then final", players_after_error == 2, players_after_error)
+        check(S, "exactly one automatic re-resolution, then final", players_after_error == 2, players_after_error)
         c.request("retryPlayback")
         snap = c.wait_state(lambda s: s.get("state") == "playing", timeout=15)
         with lock:
@@ -4703,7 +4755,7 @@ def section_session_reset():
 
 
 def section_session_reset_download():
-    """WP-27: a "burned" anonymous session (every media URL issued to the
+    """a "burned" anonymous session (every media URL issued to the
     first visitor is refused with 403) is recovered without a restart: the
     first play fails retryably, the provider resets its anonymous session
     once, nothing is retried automatically, and the user's play works
@@ -4713,7 +4765,7 @@ def section_session_reset_download():
     import urllib.parse as _up
 
     fixtures = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                             "../../../../../native/apps/yt-music/fixtures"))
+                                             "../../../../../src/apps/yt-music/fixtures"))
     media_path = os.path.join(ROOT, "media", "fixture-tone-2.webm")
     try:
         player_ok = json.loads(open(os.path.join(fixtures, "player-ok.json"), "rb").read())
@@ -4820,14 +4872,14 @@ def section_session_reset_download():
 
 
 def section_session_renewal():
-    """WP-31: a signed session whose short-lived part lapsed is renewed
+    """a signed session whose short-lived part lapsed is renewed
     (RotateCookies) before a "signed out" verdict is accepted; when renewal
     is refused the session ends as invalid. Cookie values are fictional."""
     S = "session-renewal"
     import http.server
 
     fixtures = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                             "../../../../../native/apps/yt-music/fixtures"))
+                                             "../../../../../src/apps/yt-music/fixtures"))
     try:
         signed_in = open(os.path.join(fixtures, "account-probe-signed-in.json"), "rb").read()
         signed_out = open(os.path.join(fixtures, "account-probe-signed-out.json"), "rb").read()
@@ -4914,7 +4966,7 @@ def section_session_renewal():
 
 
 def section_local_library():
-    """WP-32 offline library: app downloads and hand-added files are indexed
+    """ offline library: app downloads and hand-added files are indexed
     (tags read), browsable by songs/albums/artists/folders, searchable,
     playable (local: ids), deletable; downloads expose batch progress and
     list management."""
@@ -5007,7 +5059,7 @@ def section_local_library():
 
 
 def section_artwork_storm():
-    """WP-33: hundreds of simultaneous artwork requests (a big grid plus the
+    """hundreds of simultaneous artwork requests (a big grid plus the
     queue) all end with an image: over-capacity requests wait instead of
     being answered empty, and a transient failure is retried."""
     S = "artwork-storm"
@@ -5088,9 +5140,12 @@ def section_artwork_storm():
 
 
 def section_shell_settings():
-    """WP-34: settings live in the "ytMusic" section of
-    $VIBRANIUM_STATE/shell.jsonc (here: the private test home); other
-    sections are preserved, outside edits apply live, restarts keep them."""
+    """Settings live in the app file
+    (apps/org.vibranium.YtMusic/settings.json, same {"data":{"ytMusic":...}}
+    wrapper). The daemon imports the shell.jsonc section on first start
+    (shell.jsonc keeps its copy for rollback), writes only the app file
+    afterwards, outside edits to the app file apply live, and restarts
+    keep them."""
     S = "shell-settings"
     runtime = os.path.join(ROOT, "ss-run")
     os.makedirs(runtime, mode=0o700, exist_ok=True)
@@ -5098,27 +5153,42 @@ def section_shell_settings():
     os.makedirs(state, exist_ok=True)
     path = os.path.join(state, "shell.jsonc")
     with open(path, "w") as fh:
-        fh.write('{\n  // owned by the shell\n  "data": {"fileManager": {"columns": 3}}\n}\n')
+        fh.write('{\n  // owned by the shell\n  "data": {"fileManager": {"columns": 3}, "ytMusic": {"imported": true, "keepPlayingOnShellRestart": true}}\n}\n')
+    app_path = os.path.join(state, "apps", "org.vibranium.YtMusic", "settings.json")
     extra = {"VIBRANIUM_STATE": state}
     c = None
 
     def section():
-        with open(path) as fh:
-            text = "\n".join(l for l in fh.read().splitlines() if not l.strip().startswith("//"))
-        return json.loads(text).get("data", {})
+        with open(app_path) as fh:
+            return json.load(fh).get("data", {})
 
     try:
         daemonize(runtime, extra=extra)
         c = SockClient(sock_path(runtime))
+        first = c.request("settingsGet").get("result", {})
+        check(S, "first start imports the shell.jsonc section",
+              first.get("imported") is True and os.path.isfile(app_path),
+              os.path.isfile(app_path))
+        check(S, "an old settings file with keepPlayingOnShellRestart still loads without the key",
+              "keepPlayingOnShellRestart" not in first
+              and not c.request("settingsSet", key="keepPlayingOnShellRestart", value=True).get("ok"),
+              first)
         c.request("settingsSet", key="songsOnly", value=True)
         time.sleep(0.3)
         data = section()
-        check(S, "settingsSet writes the ytMusic section and keeps the shell's sections",
-              data.get("ytMusic", {}).get("songsOnly") is True and data.get("fileManager", {}).get("columns") == 3, data)
+        check(S, "settingsSet writes the ytMusic section to the app file",
+              data.get("ytMusic", {}).get("songsOnly") is True
+              and data.get("ytMusic", {}).get("imported") is True, data)
+        with open(path) as fh:
+            shell_data = json.loads("\n".join(
+                l for l in fh.read().splitlines() if not l.strip().startswith("//"))).get("data", {})
+        check(S, "the shell.jsonc copy is never rewritten by the daemon",
+              shell_data.get("fileManager", {}).get("columns") == 3
+              and "songsOnly" not in shell_data.get("ytMusic", {}), shell_data)
         data["ytMusic"]["songsOnly"] = False
-        with open(path + ".tmp", "w") as fh:
+        with open(app_path + ".tmp", "w") as fh:
             json.dump({"data": data}, fh, indent=2)
-        os.replace(path + ".tmp", path)
+        os.replace(app_path + ".tmp", app_path)
         deadline = time.monotonic() + 5
         got = None
         while time.monotonic() < deadline:

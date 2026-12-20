@@ -146,6 +146,21 @@ def main():
     literals = {m.group(1)
                 for _f, txt in snap.texts_for_suffixes((".qml", ".js", ".json", ".jsonc"))
                 for m in lit_re.finditer(txt)}
+    # Standalone apps scan this same shipped corpus at runtime (their
+    # Icons shims read shell/assets/icons), so their literals count as
+    # references too, as do the shared qml/ modules'.
+    repo_root = os.path.dirname(os.path.abspath(shell_dir))
+    for extra_root in (os.path.join(repo_root, "qml"), os.path.join(repo_root, "src")):
+        for root, dirs, names in os.walk(extra_root):
+            dirs[:] = [d for d in dirs if d != "build" and not d.startswith(".")]
+            for name in names:
+                if not name.endswith((".qml", ".js", ".json", ".jsonc")):
+                    continue
+                try:
+                    with open(os.path.join(root, name), encoding="utf-8", errors="replace") as fh:
+                        literals.update(m.group(1) for m in lit_re.finditer(fh.read()))
+                except OSError:
+                    continue
     orphans = sorted(set(keys) - literals)
     t.note(f"{len(orphans)} shipped svgs are referenced by no .qml/.js literal. "
            f"Paths: {' '.join(orphans)}")

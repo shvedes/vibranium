@@ -29,7 +29,7 @@ import "generated/services" as Generated
 // essential unit whose module is small and whose absence is what holds the
 // shell's readiness, so it rides this half rather than the feature half. A
 // unit whose type lives in any other feature module belongs in BootLate.qml,
-// the bar is owned by Boot: resolve() answers false for an id
+// the bar is owned by Boot: resolve answers false for an id
 // it does not own, and Boot stashes that demand for the half that does.
 Item {
   id: late

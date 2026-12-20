@@ -1,4 +1,4 @@
-// Probe: picker entrance gate and one inherited fade (WAL-1, WAL-2).
+// Probe: picker entrance gate and one inherited fade.
 //
 // LIMITATION: ThemePickerPanel cannot be constructed headlessly. It reaches
 // LayerSurface through MenuView -> OverlayWindow -> ScrimWindow, and no
@@ -9,15 +9,15 @@
 // reveal gate, sampling consecutive turns instead of only the end state.
 //
 // Contract under test:
-//   * reveal() releases _settled/_fade from a live _sized edge or a callLater
-//     that re-checks _sized && visible - never from an unconditional 16 ms
-//     timer. No geometry Behavior can run while the panel is unsized.
-//   * one root opacity + one Behavior on opacity; the five former per-child
-//     presence fades are gone, so every child inherits the same fade.
-//   * the contentBottom -> contentH -> deckH -> bigH chain is untouched.
-
+// * reveal releases _settled/_fade from a live _sized edge or a callLater
+// that re-checks _sized && visible - never from an unconditional 16 ms
+// timer. No geometry Behavior can run while the panel is unsized.
+// * one root opacity + one Behavior on opacity; the five former per-child
+// presence fades are gone, so every child inherits the same fade.
+// * the contentBottom -> contentH -> deckH -> bigH chain is untouched.
 import QtQuick
 import Quickshell
+import Vibranium.Common.Ui 1.0
 
 Item {
   id: root

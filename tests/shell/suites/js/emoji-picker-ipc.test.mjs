@@ -14,7 +14,7 @@ import {
 } from '../../lib/assert.mjs'
 
 const read = (...parts) => fs.readFileSync(path.join(SHELL_DIR, ...parts), 'utf8')
-const MenuLib = loadLib(path.join(SHELL_DIR, 'features/menu/MenuLib.js'))
+const MenuLib = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuLib.js'))
 const CATALOG = loadLib(path.join(SHELL_DIR, 'common/text/IpcCatalog.js'))
 const SRC = read('features', 'pickers', 'emoji', 'EmojiPicker.qml')
 

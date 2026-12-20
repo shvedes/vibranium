@@ -1,10 +1,10 @@
 #!/bin/bash
-# Suite: file-manager-migration - migration 1797400000 in simulated installs:
-# fresh registration, valid user defaults preserved, dangling defaults
-# repaired, missing utilities tolerated, pre-existing service files
-# replaced, and re-runs. Stubbed systemctl/gdbus/xdg-mime/
-# update-desktop-database keep every case inside its sandbox HOME;
-# nothing touches the host session, bus, or MIME configuration.
+# Suite: file-manager-migration - the File Manager section of migration 1798900000 in simulated installs:
+# default repair only, valid user defaults preserved, dangling defaults
+# repaired, missing utilities tolerated, existing generation links left
+# untouched, and re-runs. Stubbed systemctl/gdbus/xdg-mime keep every case
+# inside its sandbox HOME; nothing touches the host session, bus or MIME
+# configuration.
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
@@ -13,7 +13,7 @@ t_init "file-manager-migration" "File Manager desktop registration migration in 
 
 require_tools bash grep sed
 
-MIG="$VIBRANIUM_DIR/migrations/1797400000.sh"
+MIG="$VIBRANIUM_DIR/migrations/1798900000.sh"
 t_file "the migration exists" "$MIG"
 
 ROOT="$(mktemp -d "${TMPDIR:-/tmp}/vb-fm-mig.XXXXXX")"
@@ -21,8 +21,7 @@ trap_add 'rm -rf "$ROOT"'
 
 # Stubs: systemctl logs calls and reports the bus active; gdbus lists
 # activatable names from a per-case file; xdg-mime reads/writes the
-# sandbox mimeapps.list; update-desktop-database rebuilds the cache
-# from MimeType lines exactly where the real tool would put them.
+# sandbox mimeapps.list.
 setup() {
   local base="$1"
   rm -rf "$base"
@@ -50,31 +49,18 @@ if [[ "$1" == "default" ]]; then
   touch "$apps"
   sed -i '/^inode\/directory=/d' "$apps"
   grep -q '^\[Default Applications\]' "$apps" || printf '[Default Applications]\n' >> "$apps"
-  sed -i "s/^\[Default Applications\]$/[Default Applications]\ninode\\/directory=$2;/" "$apps"
+  sed -i "s/^\[Default Applications\]$/[Default Applications]\ninode\/directory=$2;/" "$apps"
   exit 0
 fi
 exit 0
 STUB
-  cat > "$base/home/bin/update-desktop-database" <<'STUB'
-#!/bin/bash
-dir="$1"
-out="$dir/mimeinfo.cache"
-{
-  echo "[MIME Cache]"
-  for f in "$dir"/*.desktop; do
-    [[ -e "$f" ]] || continue
-    mime="$(sed -n 's/^MimeType=//p' "$f" | head -n1)"
-    IFS=';' read -ra types <<< "$mime"
-    for t in "${types[@]}"; do
-      [[ -n "$t" ]] && echo "$t=$(basename "$f");"
-    done
-  done
-} > "$out"
-STUB
   chmod +x "$base/home/bin/systemctl" "$base/home/bin/gdbus" \
-    "$base/home/bin/xdg-mime" "$base/home/bin/update-desktop-database"
-  printf '#!/bin/sh\nexit 0\n' > "$base/home/.local/lib/vibranium/current/bin/vb-file-manager"
-  chmod +x "$base/home/.local/lib/vibranium/current/bin/vb-file-manager"
+    "$base/home/bin/xdg-mime"
+  # Simulate the generation link vb-native installs for the File Manager entry.
+  printf '[Desktop Entry]\nType=Application\nName=File Manager\nMimeType=inode/directory;\n' \
+    > "$base/home/.local/share/applications/org.vibranium.FileManager.desktop"
+  printf '#!/bin/sh\nexit 0\n' > "$base/home/.local/lib/vibranium/current/bin/vb-app-file-manager"
+  chmod +x "$base/home/.local/lib/vibranium/current/bin/vb-app-file-manager"
 }
 
 runmig() {
@@ -82,7 +68,7 @@ runmig() {
   env -i HOME="$base/home" PATH="$base/home/bin:/usr/bin:/bin" \
     VIBRANIUM="$VIBRANIUM_DIR" XDG_CURRENT_DESKTOP="Hyprland" \
     XDG_DATA_DIRS="/usr/share" "$@" \
-    bash "$MIG" > "$base/out.txt" 2>&1
+    bash "$MIG" file-manager > "$base/out.txt" 2>&1
 }
 
 line_in() { grep -qxF "$2" "$1" 2>/dev/null; }
@@ -91,89 +77,89 @@ APPS() { echo "$1/home/.local/share/applications"; }
 SVC() { echo "$1/home/.local/share/dbus-1/services/org.freedesktop.FileManager1.service"; }
 MIMEAPPS() { echo "$1/home/.config/mimeapps.list"; }
 
-# S1: fresh install registers entry, cache, service and default.
+#: fresh install repairs the missing default and writes no activation files.
 B="$ROOT/s1"; setup "$B"
 runmig "$B"
 rc=$?
 if [[ $rc -eq 0 ]] \
-  && line_in "$(APPS "$B")/mimeinfo.cache" "inode/directory=file-manager.desktop;" \
-  && line_in "$(SVC "$B")" "Exec=$B/home/.local/lib/vibranium/current/bin/vb-file-manager --filemanager1" \
-  && default_is "$(MIMEAPPS "$B")" "file-manager.desktop"; then
-  t_ok "S1 fresh install registers entry, cache, service and default"
+  && default_is "$(MIMEAPPS "$B")" "org.vibranium.FileManager.desktop" \
+  && [[ ! -e "$(APPS "$B")/file-manager.desktop" ]] \
+  && [[ ! -e "$(SVC "$B")" ]] \
+  && [[ ! -e "$(APPS "$B")/mimeinfo.cache" ]]; then
+  t_ok "fresh install repairs the default and leaves activation files to the generation"
 else
-  t_no "S1 fresh install registers entry, cache, service and default" \
+  t_no "fresh install repairs the default and leaves activation files to the generation" \
     "$(cat "$B/out.txt" 2>/dev/null; ls -R "$B/home/.local/share" "$B/home/.config" 2>/dev/null)"
 fi
 
-# S1 rerun: byte-identical outputs, exit 0.
-cp "$(SVC "$B")" "$B/svc.before"; cp "$(APPS "$B")/file-manager.desktop" "$B/entry.before"
+# rerun: byte-identical default, no activation writes, exit 0.
+cp "$(MIMEAPPS "$B")" "$B/mimeapps.before"
 runmig "$B"
-if [[ $? -eq 0 ]] && cmp -s "$B/svc.before" "$(SVC "$B")" \
-  && cmp -s "$B/entry.before" "$(APPS "$B")/file-manager.desktop" \
-  && default_is "$(MIMEAPPS "$B")" "file-manager.desktop"; then
-  t_ok "S1 re-run is idempotent"
+if [[ $? -eq 0 ]] && cmp -s "$B/mimeapps.before" "$(MIMEAPPS "$B")" \
+  && [[ ! -e "$(APPS "$B")/file-manager.desktop" ]] \
+  && [[ ! -e "$(SVC "$B")" ]]; then
+  t_ok "re-run is idempotent"
 else
-  t_no "S1 re-run is idempotent" "$(cat "$B/out.txt")"
+  t_no "re-run is idempotent" "$(cat "$B/out.txt")"
 fi
 
-# S2: a valid user-selected default is preserved.
+#: a valid user-selected default is preserved.
 B="$ROOT/s2"; setup "$B"
 printf '[Desktop Entry]\nType=Application\nName=Yazi\nMimeType=inode/directory;\nExec=yazi %%F\n' \
   > "$(APPS "$B")/yazi.desktop"
 printf '[Default Applications]\ninode/directory=yazi.desktop;\n' > "$(MIMEAPPS "$B")"
 runmig "$B"
 if [[ $? -eq 0 ]] && default_is "$(MIMEAPPS "$B")" "yazi.desktop" \
-  && line_in "$(APPS "$B")/mimeinfo.cache" "inode/directory=file-manager.desktop;"; then
-  t_ok "S2 valid user default preserved while registration proceeds"
+  && [[ ! -e "$(APPS "$B")/file-manager.desktop" ]] \
+  && [[ ! -e "$(APPS "$B")/mimeinfo.cache" ]]; then
+  t_ok "valid user default preserved"
 else
-  t_no "S2 valid user default preserved" "$(cat "$B/out.txt"; cat "$(MIMEAPPS "$B")" 2>/dev/null)"
+  t_no "valid user default preserved" "$(cat "$B/out.txt"; cat "$(MIMEAPPS "$B")" 2>/dev/null)"
 fi
 
-# S3: a dangling recorded default is repaired.
+#: a dangling recorded default is repaired.
 B="$ROOT/s3"; setup "$B"
 printf '[Default Applications]\ninode/directory=thunar.desktop;\n' > "$(MIMEAPPS "$B")"
 runmig "$B"
-if [[ $? -eq 0 ]] && default_is "$(MIMEAPPS "$B")" "file-manager.desktop"; then
-  t_ok "S3 dangling default repaired to the native manager"
+if [[ $? -eq 0 ]] && default_is "$(MIMEAPPS "$B")" "org.vibranium.FileManager.desktop"; then
+  t_ok "dangling default repaired to the native manager"
 else
-  t_no "S3 dangling default repaired" "$(cat "$B/out.txt"; cat "$(MIMEAPPS "$B")" 2>/dev/null)"
+  t_no "dangling default repaired" "$(cat "$B/out.txt"; cat "$(MIMEAPPS "$B")" 2>/dev/null)"
 fi
 
-# S4: a stale pre-existing service file is replaced by the template.
+#: a pre-existing service file is user data now; the migration does not replace it.
 B="$ROOT/s4"; setup "$B"
 mkdir -p "$B/home/.local/share/dbus-1/services"
 printf '[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=/usr/bin/python3 /old/fm1-publisher.py\n' \
   > "$(SVC "$B")"
+cp "$(SVC "$B")" "$B/svc.before"
 runmig "$B"
-if [[ $? -eq 0 ]] \
-  && line_in "$(SVC "$B")" "Exec=$B/home/.local/lib/vibranium/current/bin/vb-file-manager --filemanager1"; then
-  t_ok "S4 stale Python-era service file replaced"
+if [[ $? -eq 0 ]] && cmp -s "$B/svc.before" "$(SVC "$B")"; then
+  t_ok "pre-existing service file is left untouched"
 else
-  t_no "S4 stale service file replaced" "$(cat "$(SVC "$B")" 2>/dev/null)"
+  t_no "pre-existing service file is left untouched" "$(cat "$B/out.txt" 2>/dev/null)"
 fi
 
-# S5: missing update-desktop-database and xdg-mime are tolerated: the
-# entry and service still install and the migration exits 0.
+#: missing xdg-mime is tolerated: no default is written and the migration exits 0.
 B="$ROOT/s5"; setup "$B"
 mkdir -p "$B/minbin"
-for tool in bash sed cmp mktemp mkdir cp grep head cut cat dirname touch basename env mv rm; do
-  ln -sf "$(command -v $tool)" "$B/minbin/$tool" 2>/dev/null || true
+for tool in bash grep sed head cut cat env touch; do
+  ln -sf "$(command -v "$tool")" "$B/minbin/$tool" 2>/dev/null || true
 done
 cp "$B/home/bin/systemctl" "$B/minbin/systemctl"
 cp "$B/home/bin/gdbus" "$B/minbin/gdbus"
 chmod +x "$B/minbin/systemctl" "$B/minbin/gdbus"
 env -i HOME="$B/home" PATH="$B/minbin" VIBRANIUM="$VIBRANIUM_DIR" \
   XDG_CURRENT_DESKTOP="Hyprland" XDG_DATA_DIRS="/usr/share" \
-  bash "$MIG" > "$B/out.txt" 2>&1
+  bash "$MIG" file-manager > "$B/out.txt" 2>&1
 rc=$?
-if [[ $rc -eq 0 && -f "$(APPS "$B")/file-manager.desktop" && -f "$(SVC "$B")" ]] \
-  && grep -q "not indexed yet" "$B/out.txt"; then
-  t_ok "S5 missing utilities degrade to unindexed registration"
+if [[ $rc -eq 0 && ! -e "$(APPS "$B")/file-manager.desktop" && ! -e "$(SVC "$B")" ]]; then
+  t_ok "missing xdg-mime degrades without installing activation files"
 else
-  t_no "S5 missing utilities degrade gracefully" "rc=$rc $(cat "$B/out.txt" 2>/dev/null)"
+  t_no "missing xdg-mime degrades without installing activation files" "rc=$rc $(cat "$B/out.txt" 2>/dev/null)"
 fi
 
-# S6: when the bus already lists the name activatable, no reload fires.
+#: when the bus already lists the name activatable, no reload fires.
 B="$ROOT/s6"; setup "$B"
 cat > "$B/home/bin/gdbus" <<'STUB'
 #!/bin/bash
@@ -182,14 +168,14 @@ STUB
 chmod +x "$B/home/bin/gdbus"
 runmig "$B"
 if [[ $? -eq 0 ]] && ! grep -q reload "$B/systemctl.log" 2>/dev/null; then
-  t_ok "S6 no bus reload when the name is already activatable"
+  t_ok "no bus reload when the name is already activatable"
 else
-  t_no "S6 no reload when already activatable" "$(cat "$B/systemctl.log" 2>/dev/null)"
+  t_no "no reload when already activatable" "$(cat "$B/systemctl.log" 2>/dev/null)"
 fi
 
-# S7: a reload that still cannot activate the name fails loudly (exit 1)
+#: a reload that still cannot activate the name fails loudly (exit 1)
 # so the migration runner retries it instead of marking it done; the
-# registration itself is already installed.
+# migration still writes no activation files.
 B="$ROOT/s7"; setup "$B"
 printf '#!/bin/bash\necho "$@" >> "%s/systemctl.log"\nexit 0\n' "$B" \
   > "$B/home/bin/systemctl"
@@ -197,11 +183,11 @@ chmod +x "$B/home/bin/systemctl"
 runmig "$B"
 rc=$?
 if [[ $rc -eq 1 ]] && grep -q reload "$B/systemctl.log" \
-  && line_in "$(SVC "$B")" "Exec=$B/home/.local/lib/vibranium/current/bin/vb-file-manager --filemanager1" \
+  && [[ ! -e "$(SVC "$B")" ]] \
   && grep -q "still cannot activate org.freedesktop.FileManager1" "$B/out.txt"; then
-  t_ok "S7 ineffective bus reload fails loudly for runner retry"
+  t_ok "ineffective bus reload fails loudly for runner retry"
 else
-  t_no "S7 ineffective bus reload fails loudly" "rc=$rc $(cat "$B/out.txt" 2>/dev/null)"
+  t_no "ineffective bus reload fails loudly" "rc=$rc $(cat "$B/out.txt" 2>/dev/null)"
 fi
 
 t_summary

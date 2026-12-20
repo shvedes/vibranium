@@ -4,7 +4,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell.Wayland
 import qs.common
-import qs.services as Services
 
 LayerSurface {
   id: picker
@@ -20,9 +19,12 @@ LayerSurface {
     picker.cancelled()
   }
 
+  Component.onCompleted: WindowChoices.live = true
+  Component.onDestruction: WindowChoices.live = false
+
   WindowSelection {
     anchors.fill: parent
-    windows: Services.Screenshots.windowChoices(picker.screen).rects
+    windows: WindowChoices.windowChoices(picker.screen).rects
     onChosen: (x, y, w, h, address) => picker.chosen(x, y, w, h, address)
     onCancelled: picker.cancelled()
   }

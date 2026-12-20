@@ -46,7 +46,7 @@ Item {
   }
 
   // Each repetition copies the caller's array, exactly as a real request does.
-  // A Date.now() sample covers `batch` preparations so a sub-millisecond pass
+  // A Date.now sample covers `batch` preparations so a sub-millisecond pass
   // still reports a fractional duration instead of zero.
   function measure(label, values) {
     const coldBegin = Date.now()

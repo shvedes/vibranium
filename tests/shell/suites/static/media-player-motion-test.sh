@@ -18,23 +18,23 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
 
 t_init "media-player-motion" "overlay chrome, hover reveal, solid bars, file-switch fade, guarded close"
 
-WINDOW="$SHELL_DIR/features/apps/mediaPlayer/MediaPlayerWindow.qml"
-FACADE="$SHELL_DIR/features/apps/mediaPlayer/MediaPlayerApp.qml"
-ICON="$SHELL_DIR/common/ui/Icon.qml"
-PANEL="$SHELL_DIR/features/apps/mediaPlayer/MediaPlayerEditPanel.qml"
-INFO_PANEL="$SHELL_DIR/features/apps/mediaPlayer/MediaPlayerInfoPanel.qml"
-INFO="$SHELL_DIR/features/apps/mediaPlayer/MediaPlayerInfo.js"
-ANNOTATIONS="$SHELL_DIR/features/apps/mediaPlayer/MediaPlayerAnnotations.qml"
-META="$SHELL_DIR/features/apps/mediaPlayer/MediaPlayerMeta.js"
+WINDOW="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerWindow.qml"
+FACADE="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerController.qml"
+ICON="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/Icon.qml"
+PANEL="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerEditPanel.qml"
+INFO_PANEL="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerInfoPanel.qml"
+INFO="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerInfo.js"
+ANNOTATIONS="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerAnnotations.qml"
+META="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerMeta.js"
 CATALOG="$SHELL_DIR/common/image/AnnotationCatalog.js"
 PAINT="$SHELL_DIR/common/image/AnnotationPaint.js"
-SLIDER="$SHELL_DIR/common/ui/SliderRow.qml"
-TOOLTIP="$SHELL_DIR/common/ui/ToolTip.qml"
-COMMON_QLDIR="$SHELL_DIR/common/qmldir"
+SLIDER="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/SliderRow.qml"
+TOOLTIP="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ToolTip.qml"
+COMMON_QLDIR="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/qmldir"
 ICONS="$SHELL_DIR/assets/icons"
-DESKTOP="$VIBRANIUM_DIR/applications/media-player.desktop"
+DESKTOP="$VIBRANIUM_DIR/src/apps/media-player/share/org.vibranium.MediaPlayer.desktop"
 LAUNCHER="$VIBRANIUM_DIR/bin/vb-app-imageviewer"
-t_file "the media player facade exists" "$FACADE"
+t_file "the media player controller exists" "$FACADE"
 t_file "the shared icon exists" "$ICON"
 t_file "the media player window source exists" "$WINDOW"
 t_file "the edit panel source exists" "$PANEL"
@@ -51,7 +51,7 @@ t_eq "the old zenity launcher wrapper is gone" "false" \
 for icon in chevron-left chevron-right zoom-in zoom-out update save-all undo-2 redo-2 hand info; do
   t_file "the Lucide $icon icon is shipped" "$ICONS/$icon.svg"
 done
-CROP="$SHELL_DIR/features/apps/mediaPlayer/MediaPlayerCropOverlay.qml"
+CROP="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerCropOverlay.qml"
 SRC="$(<"$WINDOW")"
 ICON_SRC="$(<"$ICON")"
 PANEL_SRC="$(<"$PANEL")"
@@ -61,10 +61,10 @@ INFO_SRC="$(<"$INFO")"
 DESKTOP_SRC="$(<"$DESKTOP")"
 ANN_SRC="$(<"$ANNOTATIONS")"
 META_SRC="$(<"$META")"
-INFO_SERVICE_SRC="$(<"$SHELL_DIR/features/apps/mediaPlayer/MediaPlayerInfoService.qml")"
-EXPORTER_SRC="$(<"$SHELL_DIR/features/apps/mediaPlayer/MediaPlayerExporter.qml")"
-IMAGEWORKER_SRC="$(<"$VIBRANIUM_DIR/native/apps/media-player/src/imageworker.cpp")"
-MEDIALIB_SRC="$(<"$VIBRANIUM_DIR/native/lib/mediainfo/src/mediainfo.cpp")"
+INFO_SERVICE_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerInfoService.qml")"
+EXPORTER_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerExporter.qml")"
+IMAGEWORKER_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/src/imageworker.cpp")"
+MEDIALIB_SRC="$(<"$VIBRANIUM_DIR/src/lib/mediainfo/src/mediainfo.cpp")"
 CATALOG_SRC="$(<"$CATALOG")"
 PAINT_SRC="$(<"$PAINT")"
 SLIDER_SRC="$(<"$SLIDER")"
@@ -261,9 +261,9 @@ t_not_contains "the dock no longer reserves the top bar band" \
 t_not_contains "the dock no longer reserves the status bar band" \
   "anchors.bottomMargin: root.statusBarH" "$DOCK_BLOCK"
 t_contains "the panel follows the revealed top bar" \
-  "topInset: root.toolbarInset" "$SRC"
+  "panel.topInset = Qt.binding(() => root.toolbarInset)" "$SRC"
 t_contains "the panel follows the revealed status bar" \
-  "bottomInset: root.statusInset" "$SRC"
+  "panel.bottomInset = Qt.binding(() => root.statusInset)" "$SRC"
 t_contains "the panel is clipped by the sliding dock" "clip: true" "$SRC"
 t_contains "the dock width animates on the policy clock" \
   "Behavior on editDockWidth" "$SRC"
@@ -508,7 +508,7 @@ t_contains "the custom slot has its own persistence trigger" \
 t_contains "the window applies custom picks to both slots" \
   "root.editCustomInk = color" "$SRC"
 t_contains "presets move only the active ink" \
-  "onInkSelected: function(color) { root.editInk = color }" "$SRC"
+  "panel.inkSelected.connect(function(color) { root.editInk = color })" "$SRC"
 t_contains "a malformed stored ink cannot reach the painter" \
   'return /^#[0-9a-f]{6}$/.test(ink) ? ink : "#ff5555"' "$SRC"
 t_contains "an ink change is persisted" "onEditInkChanged:" "$SRC"
@@ -587,11 +587,11 @@ t_contains "the panel's Copy pulse follows the copy state" \
 t_contains "three file actions share the row" \
   "width: (parent.width - 12) / 3" "$PANEL_SRC"
 t_contains "Copy hands the edited snapshot to the window" \
-  "onCopyRequested: root.copyEdited()" "$SRC"
+  "panel.copyRequested.connect(function() { root.copyEdited() })" "$SRC"
 t_contains "the copy path renders through the save pipeline" \
   "root._copySnapshot(target)" "$EXPORTER_SRC"
-t_contains "the copy uses the shared image clipboard command" \
-  "ShotLib.copyImageCmd(path)" "$SRC"
+t_contains "the copy uses the typed image clipboard API" \
+  "VbHost.copyImageFile(path)" "$SRC"
 t_contains "a copy keeps the edit session alive" \
   "if (isCopy) return" "$SRC"
 
@@ -638,11 +638,11 @@ t_contains "Orientation has a Reset action" \
 t_contains "the panel exposes a reset-view request" \
   "signal resetRequested()" "$PANEL_SRC"
 t_contains "Orientation Reset uses the same fit as R" \
-  "onResetRequested: root.resetViewFit()" "$SRC"
+  "panel.resetRequested.connect(function() { root.resetViewFit() })" "$SRC"
 t_contains "Orientation Reset is disabled at the default view" \
   "enabled: root.viewModified && !root.busy && !root.cropActive" "$PANEL_SRC"
 t_contains "the window tells the panel when the view changed" \
-  "viewModified: root.viewModified" "$SRC"
+  "panel.viewModified = Qt.binding(() => root.viewModified)" "$SRC"
 t_contains "the picture host uses its own cropped extent" \
   "width: img.viewW" "$SRC"
 t_not_contains "the picture host does not read a window-level view size" \
@@ -652,7 +652,7 @@ t_contains "the raster keeps its natural implicit size" \
 t_contains "the view falls back to the painted raster width" \
   "paintedWidth > 0 ? paintedWidth : sourceW" "$SRC"
 t_contains "the dock dims while the picture loads" \
-  "loading: root._switchingFile" "$SRC"
+  "panel.loading = Qt.binding(() => root._switchingFile)" "$SRC"
 t_contains "the dock has a blocking loading veil" \
   "opacity: root.loading ? 1 : 0" "$PANEL_SRC"
 t_contains "crop is one dock action" "signal cropRequested()" "$PANEL_SRC"
@@ -776,7 +776,7 @@ t_contains "that switch selects the hand" \
 t_contains "the watch follows the annotation surface" \
   "target: annotations" "$SRC"
 t_contains "the panel receives the ink signal" \
-  "hasInk: annotations.hasInk" "$SRC"
+  "panel.hasInk = Qt.binding(() => annotations.hasInk)" "$SRC"
 t_contains "the annotation surface counts every committed stroke" \
   "readonly property bool hasInk: root._committed.length > 0" "$ANN_SRC"
 t_contains "a disabled tool fades instead of disappearing" \
@@ -814,7 +814,7 @@ t_section "the adjustment sliders match the bar track and reset on middle/right"
 t_contains "the track is an 8px bed, 4px in the compact variant" \
   "height: root.trackOnly ? root.height : (root.compact ? 4 : 8)" "$SLIDER_SRC"
 t_contains "the track uses the volume bar's background token" \
-  'color: Ui.solid("background_2")' "$SLIDER_SRC"
+  'Ui.solid("background_2")' "$SLIDER_SRC"
 t_contains "the fill uses the volume bar's accent" \
   'color: Ui.solid("accent")' "$SLIDER_SRC"
 t_contains "middle and right clicks are accepted" \
@@ -980,9 +980,9 @@ t_section "existing files need an overwrite confirmation"
 t_contains "a successful save copies its target" \
   "root._copySavedTarget(target)" "$SRC"
 t_contains "the copied form is the path as text" \
-  '["wl-copy", "--type", "text/plain", target]' "$SRC"
+  "VbHost.setClipboardText(target)" "$SRC"
 t_contains "a pasted picture copies its image bytes" \
-  "ShotLib.copyImageCmd(target)" "$SRC"
+  "VbHost.copyImageFile(target)" "$SRC"
 t_contains "a pasted picture is remembered as binary" \
   "property bool _clipboardImageSource: false" "$SRC"
 t_contains "Save asks before replacing the source" \
@@ -1000,10 +1000,10 @@ t_contains "the folder is a labelled field" "id: saveFolderInput" "$SRC"
 t_contains "the file name is a labelled field" "id: saveNameInput" "$SRC"
 t_contains "the form validates an absolute folder" \
   "root._normalizeSaveFolder(root.saveFolder)" "$SRC"
-t_contains "the form checks an existing target with allowlisted stat" \
-  'Exec.setsidTimeoutCmd(["stat", "-Lc", "%d:%i", "--", path], 2)' "$SRC"
-t_contains "a rejected helper cannot leave Checking" \
-  "if (cmd === null)" "$SRC"
+t_contains "the form checks an existing target through VbHost.statPath" \
+  "const info = VbHost.statPath(path)" "$SRC"
+t_contains "a failed stat reports an error instead of sticking" \
+  "if (!info || info.ok !== true)" "$SRC"
 t_contains "the form asks before replacing a found target" \
   "root.requestOverwrite(path)" "$SRC"
 t_eq "both save fields paint the accent selection" "2" \
@@ -1019,9 +1019,9 @@ t_contains "the header follows the top inset" \
 t_contains "the footer follows the bottom inset" \
   "anchors.bottomMargin: root.bottomInset" "$PANEL_SRC"
 t_contains "the window passes the revealed top bar" \
-  "topInset: root.toolbarInset" "$SRC"
+  "panel.topInset = Qt.binding(() => root.toolbarInset)" "$SRC"
 t_contains "the window passes the revealed status bar" \
-  "bottomInset: root.statusInset" "$SRC"
+  "panel.bottomInset = Qt.binding(() => root.statusInset)" "$SRC"
 
 t_section "the dock has no section rules or slider hint"
 t_not_contains "the middle/right hint is gone" "Middle or right click" "$PANEL_SRC"
@@ -1049,8 +1049,8 @@ t_contains "the rail slides on the policy clock" "Behavior on infoDockWidth" "$S
 t_contains "the panel is mounted in a left dock" "id: infoDock" "$SRC"
 t_contains "the panel follows the revealed top bar" \
   "topInset: root.toolbarInset" "$SRC"
-t_contains "the probe runs through the allowlisted shell timeout" \
-  "Exec.setsidTimeoutCmd([\"sh\", \"-c\"," "$SRC"
+t_contains "the probe runs through the native backend" \
+  'root.backend.request("probeFull",' "$INFO_SERVICE_SRC"
 t_contains "the probe asks MediaInfo for JSON" 'mediaString("Inform"), mediaString("JSON")' "$MEDIALIB_SRC"
 t_contains "the path travels as an argument, not interpolated" \
   "info.Open(mediaPath(path))" "$MEDIALIB_SRC"
@@ -1131,10 +1131,10 @@ t_not_contains "the fixed info label column is gone" \
 
 
 t_section "the welcome screen opens the viewer without a wrapper"
-t_contains "the desktop launches through the public IPC verb" \
-  "Exec=vb-shell app call mediaPlayer openPath %f" "$DESKTOP_SRC"
-t_contains "TryExec names the CLI, not a private wrapper" \
-  "TryExec=vb-shell" "$DESKTOP_SRC"
+t_contains "the desktop activates the standalone app" \
+  "DBusActivatable=true" "$DESKTOP_SRC"
+t_contains "the desktop execs the app binary with the opened file" \
+  "Exec=@EXECUTABLE@ %F" "$DESKTOP_SRC"
 t_not_contains "the desktop never names the old wrapper" \
   "vb-app-imageviewer" "$DESKTOP_SRC"
 t_contains "the empty state still invites a drop" \
@@ -1254,24 +1254,24 @@ t_not_contains "the Image does not read its own source" \
   "source: icon._source" "$ICON_SRC"
 t_contains "Paste is gated by the clipboard state" \
   "enabled: root.canPasteClipboard" "$SRC"
-t_contains "Open uses the shared picker" \
-  "FilePicker.ask" "$SRC"
+t_contains "Open uses the shared chooser" \
+  "root.picker.open({" "$SRC"
 t_contains "the picker offers the viewer's media types" \
   "Meta.nameFilters(true)" "$SRC"
 t_contains "the picker opens in the current folder" \
   'path: root._currentDirectory()' "$SRC"
 t_contains "clipboard probing asks for the offered types" \
-  "exec wl-paste --list-types" "$SRC"
+  "VbHost.clipboardMimeTypes()" "$SRC"
 t_contains "clipboard paths must exist" \
-  'test -f \"$1\"' "$SRC"
+  "VbHost.statPath(candidate)" "$SRC"
 t_contains "binary clipboard data is written out" \
-  "wl-paste --type" "$SRC"
+  "VbHost.saveClipboardData(root.clipboardMime, path)" "$SRC"
 t_contains "a pasted path opens directly" \
   'root.clipboardKind === "path"' "$SRC"
-t_contains "the picker reads the exit signal's code" \
-  "proc.exited.connect(function(code)" "$SRC"
-t_contains "the paste reads the exit signal's code" \
-  "if (exitCode === 0 && !root.annotateSession && !root.editMode" "$SRC"
+t_contains "the paste settles its busy state" \
+  "root.pasteBusy = false" "$SRC"
+t_contains "the paste checks the saved clipboard file" \
+  "if (ok && !root.annotateSession && !root.editMode" "$SRC"
 t_contains "a pasted picture is marked as binary data" \
   "root._clipboardImageSource = true" "$SRC"
 t_not_contains "no handler reads the stale exitCode property" \
@@ -1337,15 +1337,15 @@ t_contains "a custom ink keeps the tile marked" \
 t_contains "the custom slot is separate from the active ink" \
   "property string customColor" "$PANEL_SRC"
 t_contains "the panel receives the saved custom slot" \
-  "customColor: root.editCustomInk" "$SRC"
+  "panel.customColor = Qt.binding(() => root.editCustomInk)" "$SRC"
 t_contains "the panel reports custom picks on their own signal" \
   "signal customInkSelected(string color)" "$PANEL_SRC"
-t_contains "the picker works in HSV" "property real _hue: 0" "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
+t_contains "the picker works in HSV" "property real _hue: 0" "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "the saturation/value field is painted from the hue" \
-  "Qt.hsva(root._hue, 1, 1, 1)" "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
-t_contains "the picker carries a hue strip" "id: hueField" "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
+  "Qt.hsva(root._hue, 1, 1, 1)" "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
+t_contains "the picker carries a hue strip" "id: hueField" "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "a drag reports the picked ink" \
-  "root.picked(hex)" "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
+  "root.picked(hex)" "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "the picker sits outside the clipped scroller" \
   "id: colorPicker" "$PANEL_SRC"
 t_contains "the picker anchors to its tile reactively" \
@@ -1353,7 +1353,7 @@ t_contains "the picker anchors to its tile reactively" \
 t_not_contains "the picker no longer maps once" \
   "pickerTile.mapToItem(root, 0, 0)" "$PANEL_SRC"
 t_contains "the marker stays visible on light and dark ends" \
-  'border.color: "#ffffff"' "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
+  'border.color: "#ffffff"' "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "a press elsewhere dismisses the picker" \
   "onClicked: root._closePicker()" "$PANEL_SRC"
 t_contains "the pipette tile wears the stable custom color" \
@@ -1363,9 +1363,9 @@ t_contains "the pipette flips to the readable black or white" \
 t_not_contains "the ink-color title is gone" "INK COLOR" "$PANEL_SRC"
 t_contains "the picker body is the shared color editor" "ColorPicker {" "$PANEL_SRC"
 t_contains "the code accepts every shared color format" \
-  'Color.parse(String(text ?? ""))' "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
+  'Color.parse(String(text ?? ""))' "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "an external ink change keeps the field canonical" \
-  "root._code = hex.toUpperCase()" "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
+  "root._code = hex.toUpperCase()" "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "the picker hangs below its button" \
   "Math.min(tilePoint.y + pickerTile.height + 8," "$PANEL_SRC"
 t_contains "the sidebar dims behind the picker" \
@@ -1377,24 +1377,26 @@ t_contains "leaving Edit closes the picker" \
   "root._closePicker()" "$PANEL_SRC"
 t_contains "the editor hint travels with its button" \
   "anchorItem: tb" "$PANEL_SRC"
-t_contains "the panel follows the edit session" \
-  "active: root.editMode" "$SRC"
+t_contains "the edit panel loads on demand through a URL Loader" \
+  'source: Qt.resolvedUrl("MediaPlayerEditPanel.qml")' "$SRC"
+t_contains "the loaded panel follows the edit session" \
+  "panel.active = Qt.binding(() => root.editMode)" "$SRC"
 t_contains "closing the picker settles the code field" \
   "inkPicker.settle()" "$PANEL_SRC"
 t_contains "the picker returns the keyboard" "signal keyboardReleased()" "$PANEL_SRC"
 t_contains "the picker exposes its code-field focus" \
   "readonly property bool codeFocused: inkPicker.codeFocused" "$PANEL_SRC"
 t_contains "the code field always releases focus" \
-  "code.releaseFocus()" "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
+  "code.releaseFocus()" "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "picking a color leaves a focused code field" \
-  "if (code.focused) root.settle()" "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
+  "if (code.focused) root.settle()" "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "R is a window-wide verb" 'sequence: "R"' "$SRC"
 t_contains "a focused picker keeps the letter" \
   "editPanel.pickerOpen && editPanel.codeFocused" "$SRC"
 t_not_contains "scrolling no longer skips the close handoff" \
   "onMovementStarted: root._pickerOpen = false" "$PANEL_SRC"
 t_contains "the window gives single-letter keys their handler back" \
-  "onKeyboardReleased:" "$SRC"
+  "panel.keyboardReleased.connect(function() {" "$SRC"
 t_contains "focus returns to the viewer key handler" \
   "keyHandler.forceActiveFocus()" "$SRC"
 
@@ -1576,7 +1578,7 @@ t_contains "position is read from the snapshot when the anchor is gone" \
   "readonly property Item _placeItem" "$TOOLTIP_SRC"
 t_file "the shared tooltip exists" "$TOOLTIP"
 t_contains "the common module exposes it" \
-  "ToolTip 1.0 ui/ToolTip.qml" "$COMMON_QLDIR_SRC"
+  "ToolTip 1.0 ToolTip.qml" "$COMMON_QLDIR_SRC"
 t_contains "a closed hint keeps its label through the fade" \
   "property string _label" "$TOOLTIP_SRC"
 t_contains "the bubble fades on the fast token" \

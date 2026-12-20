@@ -6,10 +6,10 @@
 // them. Every one of them is small and every one of them has a documented
 // contract that is easy to get subtly wrong:
 //
-//   BoundedCache    in place, capacity floor 1, recency refreshed by reads
-//   FrozenFootprint copy on write, refuses a collapsed measurement
-//   EntryMap        copy on write, null-prototype maps with no inherited keys
-//   ZoneGeometry    pure numbers, a row identified by (kind, id)
+// BoundedCache in place, capacity floor 1, recency refreshed by reads
+// FrozenFootprint copy on write, refuses a collapsed measurement
+// EntryMap copy on write, null-prototype maps with no inherited keys
+// ZoneGeometry pure numbers, a row identified by (kind, id)
 //
 // OptimisticSet.qml is a QML component and cannot be loaded by this harness;
 // there is no collections QML probe pattern to extend. Its side of the same
@@ -40,7 +40,7 @@ import {
 // used it would not find the libraries at all.
 const SHELL = path.resolve(import.meta.dirname, '..', '..', '..', '..', 'shell')
 
-const SRC = (name) => path.join(SHELL, 'common/collections', name)
+const SRC = (name) => path.join(SHELL, '../qml/Vibranium/Common/Core/collections', name)
 const BC = loadLib(SRC('BoundedCache.js'))
 const FF = loadLib(SRC('FrozenFootprint.js'))
 const EM = loadLib(SRC('EntryMap.js'))
@@ -100,7 +100,7 @@ group('an accepted write returns true and is visible immediately', () => {
   eq('keys, oldest use first', BC.keys(c), ['a', 'b'])
   eq('read back', BC.get(c, 'a'), 1)
   // The read above is itself a recency refresh, so a is no longer the least
-  // recently used key. keys() reporting the live order rather than the
+  // recently used key. keys reporting the live order rather than the
   // insertion order is how a caller can see that refresh happened.
   eq('the read rotated the LRU order', BC.keys(c), ['b', 'a'])
   eq('stores counted', BC.diagnostics(c).stores, 2)
@@ -448,7 +448,7 @@ group('validKey takes any non-empty string, verbatim', () => {
 })
 group('validDimension takes a finite positive number', () => {
   // Header: "A footprint dimension must be a finite positive number. Zero,
-  // negative and non-finite sizes are refused by save() so a collapsed
+  // negative and non-finite sizes are refused by save so a collapsed
   // measurement can never be frozen into the map."
   eq('one', FF.validDimension(1), true)
   eq('a fraction', FF.validDimension(0.5), true)
@@ -704,7 +704,7 @@ group('w and h answer 0 for a key the store does not hold', () => {
   eq('a null key reads as absent', FF.h(s, null), 0)
   eq('a numeric key reads as absent', FF.w(s, 5), 0)
   eq('a float width is kept exactly', FF.w(FF.save(FF.create(1), 'f', 1.5, 2.5).store, 'f'), 1.5)
-  // save() refuses a non-positive dimension, so a stored width can never be 0
+  // save refuses a non-positive dimension, so a stored width can never be 0
   // and a 0 read is unambiguously "not held" for a caller.
   eq('a stored width is never 0', FF.save(s, 'z', 0, 1).code, 'invalid_width')
   eq('and a 0 width means absent', [FF.w(FF.save(s, 'z', 0, 1).store, 'z'), FF.has(s, 'z')], [0, false])
@@ -735,7 +735,7 @@ group('a non-store argument reads as an empty store', () => {
   eq('diagnostics on null', FF.diagnostics(null), { count: 0, capacity: 0, active: '', keys: [] })
 })
 group('save onto a non-object store starts a fresh capacity-one store', () => {
-  // "The store argument must be a create() product (or one it returned)"
+  // "The store argument must be a create product (or one it returned)"
   // (header). A caller that violates it gets a working single-slot store
   // rather than a throw on the layout path.
   const r = FF.save(null, 'a', 1, 1)

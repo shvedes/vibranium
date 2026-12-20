@@ -1,0 +1,7 @@
+[Unit]
+Description=Vibranium YT Music
+[Service]
+Slice=app.slice
+Type=dbus
+BusName=org.vibranium.YtMusic
+ExecStart=%h/.local/bin/vibranium/vb-app-yt-music --dbus-activate

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Media Player benchmark harness (Phase 0 baselines + phase acceptance).
+"""Media Player benchmark harness (baselines and regression checks).
 
 Generates deterministic fixtures (or reuses a cache dir via MP_BENCH_DIR),
 measures the *current* CLI pipelines exactly as VideoPreviewQueue.qml /
-VideoPlayback.qml spell them, and — when a vb-media-player binary is given
+VideoPlayback.qml spell them, and — when a vb-app-media-player binary is given
 (--backend PATH) — the same operations IPC-inclusively over JSON Lines.
 Reports p50/p95/p99/max. Tree RSS is sampled from /proc every 5 ms.
 
 Usage:
-  media-player-bench.py [--backend native/apps/media-player/build/bin/vb-media-player]
+  media-player-bench.py [--backend src/apps/media-player/build/bin/vb-app-media-player]
                         [--quick]   # fewer reps, smaller fixtures
 Env: MP_BENCH_DIR  fixture/cache dir (default /tmp/mp-bench)
 """
@@ -119,7 +119,7 @@ STRIP = ('ffmpeg -nostdin -loglevel error -filter_threads 1 -threads 4 -an -sn -
 class Backend:
     def __init__(self, binary):
         env = dict(os.environ); env.setdefault("QT_QPA_PLATFORM", "offscreen")
-        self.p = subprocess.Popen([binary, "--control"], stdin=subprocess.PIPE,
+        self.p = subprocess.Popen([binary], stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                   text=True, bufsize=1, env=env, start_new_session=True)
         self.next_id = 1

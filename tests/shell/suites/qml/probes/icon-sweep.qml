@@ -2,9 +2,9 @@
 // wave and its idle parking. The sweep is forced even when global motion is
 // off, because it is the bar's only busy indicator. Plain Item, so the
 // offscreen backend can construct it (unlike the bar module itself).
-
 import QtQuick
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 Item {
   id: root

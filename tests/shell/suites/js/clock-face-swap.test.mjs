@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Suite: the clock's rendered face swap (BAR-13).
+// Suite: the clock's rendered face swap.
 //
-//   shell/features/bar/modules/Clock/Clock.qml   one animated swap, three derived faces
+// shell/features/bar/modules/Clock/Clock.qml one animated swap, three derived faces
 //
 // Limitation: a bar module is a BarModule and cannot be constructed under
 // QT_QPA_PLATFORM=offscreen. This suite reads the shipped QML, lifts the
@@ -37,7 +37,7 @@ const beginSwapBody = clockFn('beginSwap')
 const faceOpacity = (root, i) => new Function('root', 'i', faceOpacityBody)(root, i)
 const faceY = (root, i) => new Function('root', 'i', faceYBody)(root, i)
 
-suite('clock-face-swap', 'BAR-13: one animated swap owns the rendered faces')
+suite('clock-face-swap', 'one animated swap owns the rendered faces')
 
 section('the single source')
 group('one animated scalar drives the rendered faces', () => {

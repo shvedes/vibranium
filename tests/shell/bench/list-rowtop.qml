@@ -2,12 +2,12 @@
 //
 // rowTop is walked on every programmatic seat (a restore, a centerTarget, a
 // followCursor off-screen). The old implementation summed rowHeightAt(i) per
-// row, which re-derived _avg() and re-resolved the identity through
+// row, which re-derived _avg and re-resolved the identity through
 // rowIdentity on every step. The new one carries the fallback once and reads
 // the row set's resolved identity array. Both are measured here over the same
 // list and the same row count, so the number is the cost of the walk itself.
 //
-//   bash tests/shell/bench/list-rowtop.sh
+// bash tests/shell/bench/list-rowtop.sh
 //
 // Not a suite: it lives outside suites/ so run-all.sh does not discover it.
 

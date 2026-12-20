@@ -1,11 +1,10 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQml
 import Quickshell
 import Quickshell.Io
 import qs.common
-import "../collections/EntryMap.js" as EntryMap
+import Vibranium.Common.Core 1.0
 
 // FilePresence - ONE watched path, ONE watcher, many observers.
 //
@@ -27,10 +26,10 @@ import "../collections/EntryMap.js" as EntryMap
 // destroys it.
 //
 // Lifecycle per path:
-//   track(owner, path)     -> handle (bindable `present` + `revision`)
-//   refresh(handle)        -> re-read now, answer the new verdict
-//   release(handle)        -> drop one observation; the last one releases
-//                             the watcher and the parked prober
+// track(owner, path) -> handle (bindable `present` + `revision`)
+// refresh(handle) -> re-read now, answer the new verdict
+// release(handle) -> drop one observation; the last one releases
+// the watcher and the parked prober
 // The returned handle is the reference the count is keyed on, so two
 // delegates of the same feature never share a count. The owner string is
 // the consumer's own name and is carried for diagnostics only; it is not
@@ -40,7 +39,7 @@ import "../collections/EntryMap.js" as EntryMap
 // The verdict, in one pure function (verdict): a read that did not complete
 // is INACTIVE, never active, and only completed non-empty content counts
 // as present. Absence is read from the empty text rather than from the
-// load's success flag, because waitForJob() reports "the load cycle
+// load's success flag, because waitForJob reports "the load cycle
 // finished", not "the load succeeded" - an absent file finishes too.
 Singleton {
   id: root
@@ -72,7 +71,7 @@ Singleton {
   // detached and re-pointed at the path so the read cannot answer from
   // whatever the watcher last cached: the watcher fires loaded,
   // loadFailed and fileChanged, and each of those only says "look now".
-  // waitForJob()'s answer is deliberately not the verdict - it means the
+  // waitForJob's answer is deliberately not the verdict - it means the
   // cycle finished - so the text is, and a read that threw reads as empty.
   function _read(entry) {
     let ok = false

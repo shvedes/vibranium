@@ -13,5 +13,5 @@
   },
   "hasReady": true,
   "hasTeardown": false,
-  "hooks": "shell/services/screenshots/ScreenshotsUnitHooks.qml"
+  "hooks": "shell/services/screenshots/ScreenshotsProxy.qml"
 }

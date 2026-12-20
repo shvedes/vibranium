@@ -3,8 +3,8 @@
 #
 # A flick of the fullscreen transcript used to keep scrolling after release and
 # then snap to the current cue in a single frame, because the settle timer and
-# the cue edge could call _centre() while the view was still moving - and
-# _centre()'s row-not-created branch used positionViewAtIndex. This suite pins
+# the cue edge could call _centre while the view was still moving - and
+# _centre's row-not-created branch used positionViewAtIndex. This suite pins
 # the contract: no placement while moving, the timer re-armed on the real
 # movement-end / bounds edges and gated on live moving state, and the return
 # driven through the scrollTo NumberAnimation on contentY.

@@ -1,11 +1,11 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import Quickshell.Services.UPower
 import qs.common
 import qs.features.bar
 import "../../../../common/power/BatteryModel.js" as Model
 import qs.features.bar.control
+import Vibranium.Common.Ui 1.0
 
 // Battery module: shows a battery device with a level glyph. The device is
 // the machine's own battery pack unless the wheel has picked another one;
@@ -280,7 +280,7 @@ CollapsibleSlot {
   // The remembered device: the key the last wheel pick left in
   // shell.battery.device. A raw section outside the schema, like the
   // ColorPicker's format - one opaque selection name, not a catalog option,
-  // so it needs no settings row. rawSection() reads the live store, so a
+  // so it needs no settings row. rawSection reads the live store, so a
   // write here re-evaluates every reader.
   readonly property string storedDeviceKey: {
     const sec = Settings.rawSection("battery")
@@ -596,7 +596,7 @@ CollapsibleSlot {
     BatteryIsland {}
   }
 
-  // The island this module opens, declared on the base so openIsland()
+  // The island this module opens, declared on the base so openIsland
   // below is the single call every click handler makes.
   islandComponent: islandComp
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Suite: BAR-11 - the bar's tooltip host retires stale placements. ToolTipHost
+// Suite: the bar's tooltip host retires stale placements. ToolTipHost
 // is a LayerSurface, which has no offscreen backend, so the placement itself
 // cannot be driven headlessly. This probe reads its source and pins the
 // mechanism instead: one deferred funnel, one coalescer, and a generation
@@ -16,7 +16,7 @@ const BAR = path.join(SHELL, 'features', 'bar')
 const TIP = fs.readFileSync(path.join(BAR, 'ToolTipHost.qml'), 'utf8')
 const TRAY = fs.readFileSync(path.join(BAR, 'modules', 'Tray', 'TrayMenu.qml'), 'utf8')
 
-suite('common/bar/placement-epoch', 'BAR-11: coalesced, epoch-guarded bubble and card parking')
+suite('common/bar/placement-epoch', 'coalesced, epoch-guarded bubble and card parking')
 
 // ---------------------------------------------------------------------------
 section('ToolTipHost: one deferred placement, captured winner')

@@ -1,0 +1,464 @@
+#!/bin/bash
+# Suite: static/shell-generation - the shell and the scripts it runs ship in
+# the generation. vb-native stages shell/ and bin/vb-* into <gen>/shell and
+# <gen>/scripts and writes the resolved generation path into the user unit
+# drop-in. A lazily loaded component in a running shell keeps its generation
+# even after the checkout changes, and a restart from the rewritten drop-in
+# picks up the new generation.
+
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
+
+t_init "shell-generation" "shell and scripts run from the generation; drop-in switches with current"
+
+require_tools bash clang++ git grep make python3 qs sed timeout
+
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/vb-shell-generation.XXXXXX")"
+REPO="$TMP/repo"
+FAKE_HOME="$TMP/home"
+FAKE_RUNTIME="$TMP/runtime/vibranium"
+FAKE_BIN="$TMP/bin"
+OWN_PIDS=()
+cleanup() {
+  local pid
+  for pid in "${OWN_PIDS[@]:-}"; do
+    [[ -n "$pid" ]] || continue
+    kill -TERM -"$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+  done
+  sleep 0.1
+  for pid in "${OWN_PIDS[@]:-}"; do
+    [[ -n "$pid" ]] || continue
+    kill -KILL -"$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
+  rm -rf "$TMP"
+}
+trap_add cleanup
+
+mkdir -p "$REPO/src/apps/fakeapp/src" "$REPO/src/apps/fakeapp/qml" \
+  "$REPO/src/build" "$REPO/qml/Vibranium/Common/Core" \
+  "$REPO/qml/Vibranium/Host" "$REPO/bin" \
+  "$REPO/shell" "$REPO/migrations" "$FAKE_HOME/.config" "$FAKE_HOME/.local/share" \
+  "$FAKE_HOME/.local/state" "$FAKE_HOME/.cache" "$FAKE_RUNTIME" \
+  "$FAKE_BIN" "$TMP/run"
+chmod 700 "$TMP/run"
+
+cp "$VIBRANIUM_DIR/src/build/component.mk" "$REPO/src/build/component.mk"
+cp "$VIBRANIUM_DIR/banner.txt" "$REPO/banner.txt"
+for script in vb-native vb-lib-cli vb-lib-core vb-update vb-update-migrate vb-cmd-reload vb-shell; do
+  cp -a "$VIBRANIUM_DIR/bin/$script" "$REPO/bin/$script"
+done
+cat > "$REPO/bin/vb-stage-probe" <<'EOF'
+#!/bin/bash
+printf 'stage-probe\n'
+EOF
+chmod +x "$REPO/bin/vb-stage-probe"
+
+cat > "$REPO/src/apps/fakeapp/Makefile" <<'EOF'
+COMPONENT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+COMPONENT_ID := apps/fakeapp
+COMPONENT_PROTOCOL := 0
+COMPONENT_PROBE := 0
+COMPONENT_EXECUTABLES := vb-fakeapp-app
+COMPONENT_BUNDLE := fakeapp
+COMPONENT_BUNDLE_QML := qml
+COMPONENT_SOURCE_PATHS := .
+include ../../build/component.mk
+
+all: $(BIN_DIR)/vb-fakeapp-app
+$(BIN_DIR)/vb-fakeapp-app: src/main.cpp Makefile
+	@mkdir -p $(@D)
+	$(CXX) -O2 -o $@ $<
+EOF
+cat > "$REPO/src/apps/fakeapp/src/main.cpp" <<'EOF'
+#include <cstdio>
+int main() { std::puts(R"({"event":"ready","protocol":0})"); return 0; }
+EOF
+printf 'import QtQuick\nItem {}\n' > "$REPO/src/apps/fakeapp/qml/Main.qml"
+printf 'module Vibranium.Common.Core\n# vb-version 1.0\n' > "$REPO/qml/Vibranium/Common/Core/qmldir"
+printf 'module Vibranium.Host\nplugin vb-host-qml\nclassname vb::host::VbHostPlugin\n' \
+  > "$REPO/qml/Vibranium/Host/qmldir"
+printf 'plugin\n' > "$REPO/qml/Vibranium/Host/libvb-host-qml.so"
+
+cat > "$REPO/shell/shell.qml" <<'EOF'
+import QtQuick
+import Quickshell.Io
+Item {
+  id: root
+  Component.onCompleted: console.log("##KV## boot=ready")
+  Process {
+    id: gate
+    command: ["sh", "-c", "while [ ! -e \"$VB_SHELL_TRIGGER\" ]; do sleep 0.02; done"]
+    running: true
+    onExited: lazy.active = true
+  }
+  Loader { id: lazy; active: false; source: "Lazy.qml" }
+}
+EOF
+write_lazy() {
+  cat > "$REPO/shell/Lazy.qml" <<EOF
+import QtQuick
+Item { Component.onCompleted: console.log("##KV## lazy=$1") }
+EOF
+}
+write_lazy one
+
+cat > "$FAKE_BIN/pkg-config" <<'EOF'
+#!/bin/sh
+case "$1" in
+  --exists) exit 0 ;;
+  --modversion) printf '%s\n' "${FAKE_PKG_VERSION:-1.0}" ;;
+  *) exit 0 ;;
+esac
+EOF
+cat > "$FAKE_BIN/systemctl" <<EOF
+#!/bin/sh
+printf 'systemctl %s\n' "\$*" >> "$TMP/systemctl.log"
+exit 0
+EOF
+cat > "$FAKE_BIN/hyprctl" <<EOF
+#!/bin/sh
+printf 'hyprctl %s\n' "\$*" >> "$TMP/hyprctl.log"
+exit 0
+EOF
+cat > "$FAKE_BIN/busctl" <<'EOF'
+#!/bin/sh
+case "$*" in
+  *"NameHasOwner"*) printf '{"type":"b","data":[false]}\n'; exit 0 ;;
+  *org.vibranium.FileManager*) echo 'Name "org.vibranium.FileManager" does not exist' >&2; exit 1 ;;
+  *org.vibranium.TextEditor*) echo 'Name "org.vibranium.TextEditor" does not exist' >&2; exit 1 ;;
+  *org.vibranium.MediaPlayer*) echo 'Name "org.vibranium.MediaPlayer" does not exist' >&2; exit 1 ;;
+  *"ReloadConfig"*) exit 0 ;;
+  *) printf '{"type":"b","data":[false]}\n'; exit 0 ;;
+esac
+EOF
+chmod +x "$FAKE_BIN/pkg-config" "$FAKE_BIN/systemctl" "$FAKE_BIN/hyprctl" "$FAKE_BIN/busctl"
+
+git -C "$REPO" init -q
+git -C "$REPO" config user.email test@example.com
+git -C "$REPO" config user.name Test
+git -C "$REPO" add -A
+git -C "$REPO" commit -qm g1
+G1_COMMIT="$(git -C "$REPO" rev-parse HEAD)"
+
+export FAKE_PKG_VERSION=1.0
+
+run_native() {
+  HOME="$FAKE_HOME" \
+    XDG_CONFIG_HOME="$FAKE_HOME/.config" \
+    XDG_DATA_HOME="$FAKE_HOME/.local/share" \
+    XDG_STATE_HOME="$FAKE_HOME/.local/state" \
+    XDG_CACHE_HOME="$FAKE_HOME/.cache" \
+    XDG_RUNTIME_DIR="$TMP/run" \
+    VIBRANIUM="$REPO" \
+    VIBRANIUM_RUNTIME="$FAKE_RUNTIME" \
+    VIBRANIUM_NATIVE_ROOT="$TMP/native" \
+    VIBRANIUM_NATIVE_CACHE="$TMP/cache" \
+    VIBRANIUM_NATIVE_STATE="$TMP/state/native" \
+    VIBRANIUM_STATE="$TMP/state" \
+    VB_NATIVE_ACTIVATION_RELOAD=1 \
+    VB_LOCK_TIMEOUT=10 \
+    PKG_CONFIG="$FAKE_BIN/pkg-config" \
+    VB_NATIVE_JOBS=1 \
+    PATH="$FAKE_BIN:$VIBRANIUM_DIR/bin:$PATH" \
+    "$VIBRANIUM_DIR/bin/vb-native" "$@"
+}
+
+current_generation() {
+  readlink -f "$TMP/native/current" 2>/dev/null || true
+}
+
+dropin_value() {
+  local key=$1 conf="$FAKE_HOME/.config/systemd/user/vibranium-shell.service.d/generation.conf"
+  sed -n "s/^Environment=$key=//p" "$conf" 2>/dev/null | head -n 1
+}
+
+wait_for_line() {
+  local file=$1 needle=$2 pid=${3:-} attempt
+  for attempt in $(seq 1 300); do
+    grep -aqF -- "$needle" "$file" 2>/dev/null && return 0
+    [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null || break
+    sleep 0.05
+  done
+  return 1
+}
+
+launch_shell() {
+  local log=$1 trigger=$2 config=$3 qml=$4 name=$5 home="$TMP/shell-$5" pid
+  mkdir -p "$home/run" "$home/config" "$home/cache" "$home/state" "$home/data"
+  chmod 700 "$home/run"
+  : > "$log"
+  setsid env -i \
+    PATH="$PATH" \
+    HOME="$home" \
+    XDG_CONFIG_HOME="$home/config" \
+    XDG_CACHE_HOME="$home/cache" \
+    XDG_STATE_HOME="$home/state" \
+    XDG_DATA_HOME="$home/data" \
+    XDG_RUNTIME_DIR="$home/run" \
+    QT_QPA_PLATFORM=offscreen \
+    QS_CONFIG_PATH="$config" \
+    QML_IMPORT_PATH="$qml" \
+    VB_SHELL_TRIGGER="$trigger" \
+    qs --no-color >"$log" 2>&1 &
+  pid=$!
+  OWN_PIDS+=("$pid")
+  if ! wait_for_line "$log" 'boot=ready' "$pid"; then
+    t_note "shell $name did not become ready: $(tail -n 10 "$log" | tr '\n' '|')"
+  fi
+  printf '%s' "$pid"
+}
+
+t_section "commit stages the shell, scripts and unit drop-in"
+t_status "reconcile installs generation one" 0 run_native reconcile HEAD
+G1="$(current_generation)"
+t_file "generation one carries shell/shell.qml" "$G1/shell/shell.qml"
+t_file "generation one carries the lazy unit" "$G1/shell/Lazy.qml"
+t_contains "generation one lazy unit has its committed content" 'lazy=one' \
+  "$(<"$G1/shell/Lazy.qml")"
+t_file "generation one carries the shell entry script" "$G1/scripts/vb-shell"
+t_file "generation one carries the shared library script" "$G1/scripts/vb-lib-core"
+t_file "generation one carries the probe script" "$G1/scripts/vb-stage-probe"
+t_file "generation one carries the Vibranium.Host plugin" "$G1/qml-host/Vibranium/Host/libvb-host-qml.so"
+t_file "generation one carries the Vibranium.Host module" "$G1/qml-host/Vibranium/Host/qmldir"
+t_no_file "generation one keeps the Host plugin out of the app QML tree" "$G1/qml/Vibranium/Host"
+t_true "staged scripts are executable" test -x "$G1/scripts/vb-stage-probe"
+t_eq "a staged script runs" "stage-probe" "$("$G1/scripts/vb-stage-probe")"
+CONF="$FAKE_HOME/.config/systemd/user/vibranium-shell.service.d/generation.conf"
+t_file "commit writes the shell unit drop-in" "$CONF"
+t_contains "drop-in has a Service section" '[Service]' "$(<"$CONF")"
+t_eq "drop-in points QS_CONFIG_PATH at the resolved generation" "$G1/shell" \
+  "$(dropin_value QS_CONFIG_PATH)"
+t_eq "drop-in points QML_IMPORT_PATH at the resolved generation" "$G1/qml:$G1/qml-host" \
+  "$(dropin_value QML_IMPORT_PATH)"
+t_contains "commit runs daemon-reload after the switch" \
+  'systemctl --user daemon-reload' "$(<"$TMP/systemctl.log")"
+t_not_contains "the shell unit does not embed a checkout path" 'Environment=QS_CONFIG_PATH=' \
+  "$(<"$VIBRANIUM_DIR/config/systemd/user/vibranium-shell.service")"
+t_not_contains "the shell unit does not embed a checkout import path" 'Environment=QML_IMPORT_PATH=' \
+  "$(<"$VIBRANIUM_DIR/config/systemd/user/vibranium-shell.service")"
+t_contains "the shell unit starts qs directly" 'ExecStart=qs' \
+  "$(<"$VIBRANIUM_DIR/config/systemd/user/vibranium-shell.service")"
+t_contains "UWSM adds the generation scripts to PATH" \
+  'path_add "$VIBRANIUM_NATIVE_ROOT/current/scripts"' \
+  "$(<"$VIBRANIUM_DIR/default/uwsm/env")"
+t_not_contains "UWSM no longer points QS_CONFIG_PATH at the checkout" \
+  'QS_CONFIG_PATH="$VIBRANIUM/shell"' "$(<"$VIBRANIUM_DIR/default/uwsm/env")"
+
+t_section "a running shell keeps its generation while the checkout and current move"
+TRIGGER_A="$TMP/trigger-a"
+PID_A="$(launch_shell "$TMP/shell-a.log" "$TRIGGER_A" \
+  "$(dropin_value QS_CONFIG_PATH)" "$(dropin_value QML_IMPORT_PATH)" a)"
+t_contains "the first shell started from the generation drop-in" 'boot=ready' \
+  "$(<"$TMP/shell-a.log")"
+t_eq "the running shell environment resolves to generation one" \
+  "$G1/shell" "$(tr '\0' '\n' < "/proc/$PID_A/environ" 2>/dev/null |
+    sed -n 's/^QS_CONFIG_PATH=//p' | head -n 1)"
+t_not_contains "the running shell environment does not name the checkout" "$REPO/shell" \
+  "$(tr '\0' '\n' < "/proc/$PID_A/environ" 2>/dev/null |
+    sed -n 's/^QS_CONFIG_PATH=//p' | head -n 1)"
+
+write_lazy two
+t_contains "the checkout lazy unit changed after commit" 'lazy=two' \
+  "$(<"$REPO/shell/Lazy.qml")"
+git -C "$REPO" add -A
+git -C "$REPO" commit -qm g2
+G2_COMMIT="$(git -C "$REPO" rev-parse HEAD)"
+t_ne "the second commit has a different id" "$G1_COMMIT" "$G2_COMMIT"
+t_status "reconcile switches to generation two" 0 run_native reconcile HEAD
+G2="$(current_generation)"
+t_ne "the generation changed" "$G1" "$G2"
+t_contains "generation two has the new lazy unit" 'lazy=two' "$(<"$G2/shell/Lazy.qml")"
+t_contains "generation one keeps its lazy unit" 'lazy=one' "$(<"$G1/shell/Lazy.qml")"
+t_eq "drop-in switched QS_CONFIG_PATH to generation two" "$G2/shell" \
+  "$(dropin_value QS_CONFIG_PATH)"
+t_eq "drop-in switched QML_IMPORT_PATH to generation two" "$G2/qml:$G2/qml-host" \
+  "$(dropin_value QML_IMPORT_PATH)"
+t_eq "the second switch ran daemon-reload" "2" \
+  "$(grep -c 'systemctl --user daemon-reload' "$TMP/systemctl.log" | tr -d ' ')"
+t_true "the first shell is still running after the switch" kill -0 "$PID_A"
+
+: > "$TRIGGER_A"
+if ! wait_for_line "$TMP/shell-a.log" 'lazy=' "$PID_A"; then
+  t_no "the running shell lazily loaded its unit" "$(tail -n 10 "$TMP/shell-a.log" | tr '\n' '|')"
+else
+  t_ok "the running shell lazily loaded its unit" ""
+fi
+t_contains "the running shell's lazy unit keeps generation one content" 'lazy=one' \
+  "$(<"$TMP/shell-a.log")"
+t_not_contains "the running shell's lazy unit ignores the checkout change" 'lazy=two' \
+  "$(<"$TMP/shell-a.log")"
+
+t_section "a reload starts the shell from the current generation"
+TRIGGER_B="$TMP/trigger-b"
+PID_B="$(launch_shell "$TMP/shell-b.log" "$TRIGGER_B" \
+  "$(dropin_value QS_CONFIG_PATH)" "$(dropin_value QML_IMPORT_PATH)" b)"
+t_contains "the reloaded shell started from the generation drop-in" 'boot=ready' \
+  "$(<"$TMP/shell-b.log")"
+: > "$TRIGGER_B"
+if ! wait_for_line "$TMP/shell-b.log" 'lazy=' "$PID_B"; then
+  t_no "the reloaded shell lazily loaded its unit" "$(tail -n 10 "$TMP/shell-b.log" | tr '\n' '|')"
+else
+  t_ok "the reloaded shell lazily loaded its unit" ""
+fi
+t_contains "the reloaded shell's lazy unit has generation two content" 'lazy=two' \
+  "$(<"$TMP/shell-b.log")"
+
+: > "$TMP/systemctl.log"
+: > "$TMP/hyprctl.log"
+RELOAD_STATUS=0
+env HOME="$FAKE_HOME" XDG_CONFIG_HOME="$FAKE_HOME/.config" \
+  XDG_DATA_HOME="$FAKE_HOME/.local/share" XDG_STATE_HOME="$FAKE_HOME/.local/state" \
+  XDG_CACHE_HOME="$FAKE_HOME/.cache" XDG_RUNTIME_DIR="$TMP/run" \
+  VIBRANIUM="$REPO" VIBRANIUM_RUNTIME="$FAKE_RUNTIME" \
+  VIBRANIUM_NATIVE_ROOT="$TMP/native" VIBRANIUM_STATE="$TMP/state" \
+  PATH="$FAKE_BIN:$REPO/bin:$PATH" \
+  bash "$REPO/bin/vb-cmd-reload" --quiet >"$TMP/reload-cmd.log" 2>&1 || RELOAD_STATUS=$?
+t_eq "vb-cmd-reload succeeds" "0" "$RELOAD_STATUS"
+t_contains "vb-cmd-reload re-reads units before restarting the shell" \
+  'systemctl -q --user daemon-reload' "$(<"$TMP/systemctl.log")"
+t_contains "vb-cmd-reload restarts the shell service" \
+  'systemctl -q --user restart vibranium-shell' "$(<"$TMP/systemctl.log")"
+t_true "the shell restart follows daemon-reload" \
+  test "$(grep -n 'systemctl -q --user daemon-reload' "$TMP/systemctl.log" | cut -d: -f1)" -lt \
+  "$(grep -n 'systemctl -q --user restart vibranium-shell' "$TMP/systemctl.log" | cut -d: -f1)"
+
+t_section "vb-native commit --defer-checkout switches before the checkout advances"
+git -C "$REPO" checkout -q "$G1_COMMIT"
+t_status "prepare targets the second commit while the checkout is old" 0 \
+  run_native prepare "$G2_COMMIT"
+DEFER_STATUS=0
+run_native commit --defer-checkout "$G2_COMMIT" >"$TMP/defer.log" 2>&1 || DEFER_STATUS=$?
+t_eq "commit --defer-checkout succeeds before the checkout moves" "0" "$DEFER_STATUS"
+t_eq "the deferred commit still targets the second commit" "$G2_COMMIT" \
+  "$(<"$TMP/native/current/target")"
+t_eq "the deferred commit refreshed the drop-in to generation two" "$G2/shell" \
+  "$(dropin_value QS_CONFIG_PATH)"
+git -C "$REPO" checkout -q master
+
+t_section "vb-update switches before checkout, then migrates and reloads"
+git init --bare -q "$TMP/remote.git"
+git -C "$TMP/remote.git" symbolic-ref HEAD refs/heads/master
+git -C "$REPO" remote add origin "$TMP/remote.git"
+git -C "$REPO" push -q -u origin master
+
+write_lazy three
+cat > "$REPO/migrations/900-update-order.sh" << EOF
+#!/bin/bash
+printf 'migration\n' >> "$TMP/order.log"
+printf 'generation-target=%s\n' "\$(< "$TMP/native/current/target")" >> "$TMP/order.log"
+printf 'checkout-head=%s\n' "\$(git -C "\$VIBRANIUM" rev-parse HEAD)" >> "$TMP/order.log"
+EOF
+chmod +x "$REPO/migrations/900-update-order.sh"
+git -C "$REPO" add -A
+git -C "$REPO" commit -qm g3
+G3_COMMIT="$(git -C "$REPO" rev-parse HEAD)"
+git -C "$REPO" push -q origin master
+git -C "$REPO" reset --hard "$G2_COMMIT" -q
+rm -f "$TMP/order.log"
+: > "$TMP/update-reloaded"
+cat > "$FAKE_BIN/vb-cmd-reload" << EOF
+#!/bin/bash
+: > "$TMP/update-reloaded"
+EOF
+cat > "$FAKE_BIN/vb-theme-set" << 'EOF'
+#!/bin/bash
+exit 0
+EOF
+chmod +x "$FAKE_BIN/vb-cmd-reload" "$FAKE_BIN/vb-theme-set"
+
+PTY_STATUS=0
+env HOME="$FAKE_HOME" XDG_CONFIG_HOME="$FAKE_HOME/.config" \
+  XDG_DATA_HOME="$FAKE_HOME/.local/share" XDG_STATE_HOME="$FAKE_HOME/.local/state" \
+  XDG_CACHE_HOME="$FAKE_HOME/.cache" XDG_RUNTIME_DIR="$TMP/run" \
+  VIBRANIUM="$REPO" VIBRANIUM_RUNTIME="$FAKE_RUNTIME" \
+  VIBRANIUM_NATIVE_ROOT="$TMP/native" VIBRANIUM_NATIVE_CACHE="$TMP/cache" \
+  VIBRANIUM_NATIVE_STATE="$TMP/state/native" VIBRANIUM_STATE="$TMP/state" \
+  VB_NATIVE_ACTIVATION_RELOAD=1 VB_LOCK_TIMEOUT=10 \
+  PKG_CONFIG="$FAKE_BIN/pkg-config" VB_NATIVE_JOBS=1 TERM=xterm \
+  PATH="$FAKE_BIN:$REPO/bin:$PATH" \
+  python3 - "$REPO/bin/vb-update" "$TMP/update.log" <<'PY' || PTY_STATUS=$?
+import errno, os, pty, select, sys, time
+
+cmd, log_path = sys.argv[1:3]
+log = open(log_path, "wb")
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv(cmd, [os.path.basename(cmd)])
+
+buffer = b""
+def read_until(needle, timeout=90):
+    global buffer
+    deadline = time.time() + timeout
+    while needle not in buffer:
+        left = deadline - time.time()
+        if left <= 0:
+            sys.stderr.write("timeout waiting for %r; recent output: %r\n" % (needle, buffer[-3000:]))
+            os.kill(pid, 9)
+            os.waitpid(pid, 0)
+            sys.exit(2)
+        readable, _, _ = select.select([fd], [], [], left)
+        if not readable:
+            continue
+        try:
+            data = os.read(fd, 4096)
+        except OSError as error:
+            if error.errno == errno.EIO:
+                break
+            raise
+        if not data:
+            break
+        buffer += data
+        log.write(data)
+        log.flush()
+    if needle not in buffer:
+        sys.stderr.write("missing %r; recent output: %r\n" % (needle, buffer[-3000:]))
+        os.kill(pid, 9)
+        os.waitpid(pid, 0)
+        sys.exit(2)
+
+read_until(b"Proceed with update?")
+os.write(fd, b"y\n")
+read_until(b"Press any key")
+os.write(fd, b"x")
+while True:
+    try:
+        data = os.read(fd, 4096)
+    except OSError as error:
+        if error.errno == errno.EIO:
+            break
+        raise
+    if not data:
+        break
+    log.write(data)
+    log.flush()
+_, status = os.waitpid(pid, 0)
+sys.exit(os.waitstatus_to_exitcode(status))
+PY
+if ((PTY_STATUS != 0)); then
+  t_note "update output: $(tail -n 20 "$TMP/update.log" | tr -d '\r' | tr '\n' ' ')"
+fi
+t_eq "vb-update completes the update" "0" "$PTY_STATUS"
+t_eq "the checkout advanced to the remote commit" "$G3_COMMIT" \
+  "$(git -C "$REPO" rev-parse HEAD)"
+t_eq "the generation target is the remote commit" "$G3_COMMIT" \
+  "$(<"$TMP/native/current/target")"
+G3="$(current_generation)"
+t_eq "the drop-in points at the updated generation" "$G3/shell" \
+  "$(dropin_value QS_CONFIG_PATH)"
+t_contains "the updated generation carries the new shell content" 'lazy=three' \
+  "$(<"$G3/shell/Lazy.qml")"
+t_eq "the data migration ran once" "1" \
+  "$(grep -c '^migration$' "$TMP/order.log" 2>/dev/null | tr -d ' ')"
+t_contains "the data migration ran after the generation switch" \
+  "generation-target=$G3_COMMIT" "$(<"$TMP/order.log")"
+t_contains "the data migration ran on the updated checkout" \
+  "checkout-head=$G3_COMMIT" "$(<"$TMP/order.log")"
+for _ in $(seq 1 100); do
+  [[ -f "$TMP/update-reloaded" ]] && break
+  sleep 0.05
+done
+t_file "the update reached the shell reload command" "$TMP/update-reloaded"
+t_no_file "the completed update cleared pending state" "$TMP/state/pending.json"
+
+t_summary

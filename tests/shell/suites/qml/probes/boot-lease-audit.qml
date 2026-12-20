@@ -1,20 +1,19 @@
-// Phase 4 conditional lease audit: headless probe on the NEUTRAL contract.
+// Conditional lease audit: headless probe on the NEUTRAL contract.
 //
 // LIMITATION (explicit): the full boot/Boot.qml component cannot be constructed
 // headlessly - it starts the shell. This probe therefore drives the real
 // UnitGate, UnitLease and IpcRouter singletons with a synthetic catalog and a
 // stand-in facade owner. The places that matter in the SHIPPED code are pinned
 // statically against their source by suites/js/boot-lease-contract.test.mjs:
-//   * AppLauncher registers its IpcRouter target in Component.onCompleted and
-//     unregisters it in Component.onDestruction;
-//   * BootLate's resolver for "appLauncher" is `void AppLauncher.tag`, so a
-//     declined resolver means no facade has been constructed, hence no
-//     registered target;
-//   * IpcRouter refuses an unregistered target before it reaches any owner.
+// * AppLauncher registers its IpcRouter target in Component.onCompleted and
+// unregisters it in Component.onDestruction;
+// * BootLate's resolver for "appLauncher" is `void AppLauncher.tag`, so a
+// declined resolver means no facade has been constructed, hence no
+// registered target;
+// * IpcRouter refuses an unregistered target before it reaches any owner.
 // The four moments below are reproducible from that pinning; the stand-in
 // facade additionally exercises the UnitLease demand paths that would apply
 // IF a handler were registered during a provider-pending window.
-
 import QtQuick
 import Quickshell
 import qs.common
@@ -89,7 +88,7 @@ Item {
   function shortcutWords() { return IpcRouter._shortcutWords["appLauncher.toggle"].slice() }
 
   function shortcutNow() {
-    // invokeShortcut() returns nothing; it decodes _invokeWords on the pinned
+    // invokeShortcut returns nothing; it decodes _invokeWords on the pinned
     // words. Exercise the real entry point, then record that same dispatch.
     IpcRouter.invokeShortcut("vibranium:shortcut:appLauncher.toggle")
     return reply(call(shortcutWords()))

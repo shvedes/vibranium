@@ -1,0 +1,7 @@
+[Unit]
+Description=Vibranium File Manager
+[Service]
+Slice=app.slice
+Type=dbus
+BusName=org.vibranium.FileManager
+ExecStart=%h/.local/bin/vibranium/vb-app-file-manager --dbus-activate

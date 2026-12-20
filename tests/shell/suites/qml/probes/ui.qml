@@ -16,10 +16,10 @@
 // phase reports and the next one runs on a later event-loop turn, so a value
 // that is only correct once bindings have settled is read after it settled,
 // and a tween is read while it is still in flight.
-
 import QtQuick
 import Quickshell
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 Item {
   id: root
@@ -68,7 +68,7 @@ Item {
   // sampled in flight.
   Chip { id: animatedChip; text: "x"; selected: false }
 
-  // UI-4 and UI-5: two primitives whose correctness lives in how a tween
+  // Two primitives whose correctness lives in how a tween
   // retires and how a duration is shared. Both need a real event loop, so
   // they live in the extended pump below rather than in a synchronous report.
   SlideSwap {
@@ -167,7 +167,7 @@ Item {
     kv("token.rowMinH", Ui.rowMinH)
     kv("token.scaling", Ui.fontScale)
 
-    // tint() is the palette accessor every component color goes through.
+    // tint is the palette accessor every component color goes through.
     kv("tint.unknownKey", Ui.tint("definitely_not_a_palette_key", 1))
     kv("tint.unknownKey.0", Ui.tint("definitely_not_a_palette_key", 0))
     kv("tint.knownKey.isColor", typeof Ui.tint("accent", 1))
@@ -186,7 +186,7 @@ Item {
     kv("alpha.voidNull", Ui.alpha(null, 0.5))
     kv("alpha.voidTransparent", Ui.alpha("transparent", 0.5))
 
-    // mix() is the palette-aware blend: a tint of one leaf by another. What is
+    // mix is the palette-aware blend: a tint of one leaf by another. What is
     // asserted are relations rather than colors, because the leaves this
     // reads are whichever theme is loaded - a hardcoded hex here would be a
     // claim about the theme the suite happens to run under.
@@ -287,7 +287,7 @@ Item {
     kv("title.level2Differs", title1.implicitHeight !== title2.implicitHeight)
   }
 
-  // UI-5: the indeterminate block's two legs must read ONE derived duration,
+  // The indeterminate block's two legs must read ONE derived duration,
   // not two copies of 900. The endpoints must also come from the live track
   // width rather than a value frozen at construction.
   function reportSweep() {
@@ -313,7 +313,7 @@ Item {
     }
   }
 
-  // UI-4: hook the outgoing layer's fade so the exit mark can be read on the
+  // Hook the outgoing layer's fade so the exit mark can be read on the
   // `finished` edge itself. A wall-clock retire can only clear the mark later
   // than this edge when a second flip restarts its timer; two flips with a gap
   // shorter than the tween create exactly that window.
@@ -383,7 +383,7 @@ Item {
 
     kv("toggle.default.checked", tog.checked)
 
-    // Toggle emits toggled() with the NEW value. A stale emit here is a real
+    // Toggle emits toggled with the NEW value. A stale emit here is a real
     // UI bug: the panel would show the wrong state after a click.
     kv("toggle.signalCount", 0)
     tog.toggled.connect(function (v) {
@@ -510,7 +510,7 @@ Item {
     kv("layout.width.afterTicks", chipBoxedText.width)
     kv("layout.width.stable", chipBoxedText.width === chipBoxedText.implicitWidth)
     kv("layout.width.tick1", root._chipWidthTick1)
-    // layout.width.converged / .settled are reported by the extended
+    // layout.width.converged /.settled are reported by the extended
     // pump when the width actually stops moving (see extPump): three
     // 5ms pump turns are not a layout completion boundary under load.
   }

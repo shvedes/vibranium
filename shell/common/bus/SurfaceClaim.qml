@@ -4,7 +4,7 @@ import QtQml
 import Quickshell
 import Quickshell.Hyprland
 import "../runtime/ErrorText.js" as ErrorText
-import "../text/StringUtils.js" as SU
+import Vibranium.Common.Core 1.0
 
 // Exclusive surface claim: which of the participating services owns the
 // screen, and how the previous owner is put away when a new one arrives.
@@ -152,7 +152,7 @@ Singleton {
     // fires on the new-entry path only, so one grant is one claim: the
     // same-holder re-entry above returns the same token for a claim already
     // taken, and counting it twice would put this out of step with
-    // diagnostics().claims.
+    // diagnostics.claims.
     // The new claim is installed before the old one is fired, so a closer
     // that claims from inside itself displaces the newer entry rather than
     // the older one: the newest claim survives, never the inverted one.
@@ -295,7 +295,7 @@ Singleton {
   }
 
   function _validId(id) {
-    return SU.isNonEmptyId(id)
+    return StringUtils.isNonEmptyId(id)
   }
 
   // An owner is an opaque object handle, never a string: a string is only as

@@ -10,7 +10,6 @@
 // The contract pinned here is the reactive one: the timer is the sole writer
 // of the tick, the visible stage is a pure function of that tick, and the
 // consecutive frames read ".", "..", "...", "." at the timer's own cadence.
-
 import QtQuick
 
 Item {

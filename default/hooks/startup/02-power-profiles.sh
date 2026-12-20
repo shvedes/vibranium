@@ -4,14 +4,14 @@
 # vb-core-gamemode, saving them the powerprofilesctl (python)
 # startup on every launch. One canonical profile name per line, daemon
 # order, e.g.:
-#   performance
-#   balanced
-#   power-saver
+# performance
+# balanced
+# power-saver
 
 STATE_FILE="$VIBRANIUM_STATE/power-profiles"
 
 # Profile header lines look like "* performance:" (active) or
-# "  balanced:", while driver/detail lines always carry content after
+# " balanced:", while driver/detail lines always carry content after
 # the colon and never match.
 raw="$(powerprofilesctl list 2> /dev/null | sed -nE 's/^[*[:space:]]+([a-zA-Z0-9-]+):$/\1/p')"
 

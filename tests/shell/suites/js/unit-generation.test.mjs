@@ -173,12 +173,12 @@ eq('the fixture golden variants are all present', Object.keys(GOLDENS).sort(),
   ['golden', 'golden-digest', 'golden-missing', 'golden-reordered', 'golden-swapped'])
 eq('the five golden variants include the baseline', 'golden' in GOLDENS, true)
 
-eq('production declarations cover all 52 golden ids',
+eq('production declarations cover all 48 golden ids',
   PRODUCTION_IDS.map((d) => d.id).sort(),
   productionGolden.units.map((u) => u.id).sort())
 eq('production declaration order and digest match the structural golden',
   effectiveDigest(insertDeclarations(PRODUCTION_IDS)), productionGolden.unitsDigest)
-eq('the production digest is the pinned migration value', productionGolden.unitsDigest, '286ed08d')
+eq('the production digest is the pinned migration value', productionGolden.unitsDigest, '62aeb02b')
 eq('production declarations use all five providers',
   [...new Set(PRODUCTION_IDS.map((d) => d.provider))].sort(), [...PROVIDERS].sort())
 const PROD_HOOKS = PRODUCTION_IDS.filter((d) => d.hooks)

@@ -19,6 +19,7 @@ import qs.common
 import qs.features.lock
 import qs.features.polkit
 import "PolkitTrace.js" as PolkitTrace
+import Vibranium.Common.Ui 1.0
 
 // Fullscreen polkit overlay, modeled on the lockscreen: every screen gets a
 // dim layer so nothing stays interactive-looking, and the primary screen
@@ -73,7 +74,7 @@ Variants {
     // it adds the "and has something to put on the card" test (`win.wanted`,
     // below), which that pair got wrong in ways that showed as a bare box on
     // screen. It deliberately does NOT exclude `closing`: the surface stays
-    // mapped through hideAnim so the exit fade can actually render (POL-3/Q4).
+    // mapped through hideAnim so the exit fade can actually render.
     visible: win.showRequested
 
     // ---- the window is the SCREEN. Everything below is why. ---------------
@@ -90,7 +91,7 @@ Variants {
     surface: "vibranium:modal"
     // Exclusive on the primary alone. A second monitor gets OnDemand, so the
     // keyboard cannot be stolen from the card by a surface the user is not
-    // looking at - which is also why `refocus()` below guards on `win.primary`.
+    // looking at - which is also why `refocus` below guards on `win.primary`.
     WlrLayershell.keyboardFocus: win.primary
       ? WlrKeyboardFocus.Exclusive
       : WlrKeyboardFocus.OnDemand
@@ -122,7 +123,7 @@ Variants {
 
     // The decision that DRIVES the window, kept apart from `state` below
     // because `state` reads the window's visibility and this is what sets it.
-    // A single binding cannot do both: `suppression()` ends in
+    // A single binding cannot do both: `suppression` ends in
     // `if (c.visible === true) return "shown"`, so feeding its result back into
     // `visible` is a binding reading its own output. QML resolves that to
     // undefined rather than complaining, and the result is a PanelWindow left
@@ -210,7 +211,7 @@ Variants {
       if (!visible || Polkit.closing) return
       // showK and vigK belong to the animations alone: no snap here. Snapping
       // showK on the hide edge is exactly what killed the exit fade. The next
-      // show resets vigK in appearVignette(), so there is nothing to clear on
+      // show resets vigK in appearVignette, so there is nothing to clear on
       // the way out. The failure flash is cleared on the conversation token:
       // a supersession inside an earlier failure's feedback window leaves
       // this window mapped, so this edge never arrives for it.
@@ -315,7 +316,7 @@ Variants {
     // the vignette out with the dim and veil, so it does not linger under an
     // already-hidden dialog until the late-outcome grace unmaps the surface.
     // On the way in showK reaches 1 long before vigK finishes its 1000 ms
-    // ramp, so the entrance is the vignette's own clock alone (POL-3/Q4).
+    // ramp, so the entrance is the vignette's own clock alone.
     Vignette {
       id: vignette
 

@@ -1,10 +1,9 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQml
 import Quickshell
 import Quickshell.Io
-import "../collections/EntryMap.js" as EntryMap
+import Vibranium.Common.Core 1.0
 
 // DocumentAdoption - ONE read of a document, many observers, once.
 //
@@ -31,9 +30,9 @@ import "../collections/EntryMap.js" as EntryMap
 // settled, so a shell with no consumer holds no reader and no watch.
 //
 // Lifecycle per path:
-//   observe(owner, path) -> handle (read-only `text` + `decided`)
-//   release(handle)      -> drop one observation; the last one destroys
-//                           the reader, pending or already settled
+// observe(owner, path) -> handle (read-only `text` + `decided`)
+// release(handle) -> drop one observation; the last one destroys
+// the reader, pending or already settled
 // The returned handle is the reference the count is keyed on, so two
 // consumers of one document never share a count. The owner string is the
 // consumer's own name and is carried for diagnostics only; it is not an

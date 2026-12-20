@@ -18,6 +18,7 @@ import qs.services as Core
 import "NotificationsLib.js" as NotificationsLib
 import "../../common/text/IpcProtocol.js" as Protocol
 import "../../common/text/UnitIpc.js" as UnitIpc
+import Vibranium.Common.Ui 1.0
 
 // Notification daemon and pile. Owns the tracked notifications, the deadline
 // policy, the DND rules, the history, and the `notifications` IPC target. The
@@ -28,37 +29,37 @@ import "../../common/text/UnitIpc.js" as UnitIpc
 // Two facts shape the whole model, and both are about a lifetime the shell
 // does not own:
 //
-//   1. The D-Bus server destroys a Notification the instant its client closes
-//      it. Notify() emits `notification` and then, for an untracked
-//      notification, closes and deletes it synchronously - so `tracked = true`
-//      is the first statement of the handler below and nothing else may run
-//      before it.
-//   2. A replacement (`-r`) is not a new notification. Notify() resolves
-//      `replacesId` to the existing object, calls updateProperties() on it
-//      and emits nothing at all, so the same entry, the same card and the same
-//      id stay on screen with new content. Only the history record and the
-//      clock need handling, and both are handled by the entry's touch().
+// 1. The D-Bus server destroys a Notification the instant its client closes
+// it. Notify emits `notification` and then, for an untracked
+// notification, closes and deletes it synchronously - so `tracked = true`
+// is the first statement of the handler below and nothing else may run
+// before it.
+// 2. A replacement (`-r`) is not a new notification. Notify resolves
+// `replacesId` to the existing object, calls updateProperties on it
+// and emits nothing at all, so the same entry, the same card and the same
+// id stay on screen with new content. Only the history record and the
+// clock need handling, and both are handled by the entry's touch.
 //
-//      That only covers a replaces_id the server still holds. Quickshell
-//      0.3.x answers an UNKNOWN replaces_id with a fresh server id instead of
-//      echoing it (spec 1.2: a non-zero replaces_id is echoed back), so a
-//      fixed `-r 2` never stabilises - every send is a new card. The second
-//      replacement path is the synchronous tag
-//      (`x-dunst-stack-tag` / `x-canonical-private-synchronous` /
-//      `x-vb-tag`, see NotificationsLib.replaceTagOf): a new arrival
-//      carrying a tag is ADOPTED by the live entry carrying it - the keeper
-//      survives with its card, its place and its clock, and only the pointer
-//      moves to the new object. Same visible answer - one card, new content,
-//      restarted clock - for an identity the server ids cannot carry, and
-//      without a new delegate: the bar glides from the old value instead of
-//      re-animating, and nothing fades.
+// That only covers a replaces_id the server still holds. Quickshell
+// 0.3.x answers an UNKNOWN replaces_id with a fresh server id instead of
+// echoing it (a non-zero replaces_id is echoed back), so a fixed
+// `-r 2` never stabilises - every send is a new card. The second
+// replacement path is the synchronous tag
+// (`x-dunst-stack-tag` / `x-canonical-private-synchronous` /
+// `x-vb-tag`, see NotificationsLib.replaceTagOf): a new arrival
+// carrying a tag is ADOPTED by the live entry carrying it - the keeper
+// survives with its card, its place and its clock, and only the pointer
+// moves to the new object. Same visible answer - one card, new content,
+// restarted clock - for an identity the server ids cannot carry, and
+// without a new delegate: the bar glides from the old value instead of
+// re-animating, and nothing fades.
 //
-//   3. Not every notification this daemon holds came over the bus. `send()`
-//      admits an in-process notice through the same path, so the tracking,
-//      DND buffer, slot bound, deadline clock, history and dismissal verbs
-//      answer for it unchanged; only the object behind the entry differs
-//      (InternalNotification.qml, which publishes the Notification surface
-//      without a D-Bus client to own it).
+// 3. Not every notification this daemon holds came over the bus. `send`
+// admits an in-process notice through the same path, so the tracking,
+// DND buffer, slot bound, deadline clock, history and dismissal verbs
+// answer for it unchanged; only the object behind the entry differs
+// (InternalNotification.qml, which publishes the Notification surface
+// without a D-Bus client to own it).
 //
 // Deadlines live on the entries and are fired by the single timer below: the
 // pile is a Column over a JS array, so any state that lived in a card would
@@ -78,7 +79,7 @@ Singleton {
   // cards than this and the pile runs into the bar it is docked to, and on a
   // short screen into the desktop itself.
   //
-  // The bound is the PILE's, not one caller's: `_reflowSlots()` runs after every
+  // The bound is the PILE's, not one caller's: `_reflowSlots` runs after every
   // arrival, release and do-not-disturb flush. It runs on the arrival path too,
   // so a client firing forty notifications with no interval does not put forty
   // cards on screen where the same forty through the buffer get eight. A bound
@@ -146,9 +147,9 @@ Singleton {
   // The suppression releases on the reflow-settled EDGE, not on a clock:
   // `_checkSnapSettled` asks whether every dock-driven value has reached
   // its target - the view (owner of the live pile box and insets)
-  // answers pile height against pileHeight() and the animated insets
+  // answers pile height against pileHeight and the animated insets
   // against their settled targets, and this singleton answers the card
-  // half (every shown entry's height published; pileHeight() is built
+  // half (every shown entry's height published; pileHeight is built
   // from those heights and each card's y writes yOf(entry) directly
   // while suppressed) - and releases on the first change edge where
   // they agree. While suppressed the Behaviors are off, so every
@@ -314,7 +315,7 @@ Singleton {
   // soon as a slot opens - a release frees it immediately, before the exit
   // fade lands - the longest-waiting overflow card is promoted in arrival order.
   //
-  // `expire()` rather than `dismiss()` for a displaced transient: the client is
+  // `expire` rather than `dismiss` for a displaced transient: the client is
   // told it timed out, which is the honest answer for one the pile has no room
   // for. The history was written at admission, so nothing is lost.
   property bool _reflowing: false
@@ -387,7 +388,7 @@ Singleton {
     target: server
 
     function onNotification(notification) {
-      // FIRST STATEMENT, before anything else. Notify() emits `notification`
+      // FIRST STATEMENT, before anything else. Notify emits `notification`
       // and then, for an untracked notification, emits NotificationClosed and
       // deletes the object - all synchronously, inside this handler. Anything
       // admitted after that line would be holding a pointer to an object that
@@ -451,7 +452,7 @@ Singleton {
         // left: the common case changes no membership at all, so the pile -
         // and the row model diffed off it - never churns.
         if (dropped) root._tracked = keep
-        // Repoint BEFORE retiring the old object: dismiss() emits `closed`
+        // Repoint BEFORE retiring the old object: dismiss emits `closed`
         // synchronously, and while the keeper still listens to it that close
         // would fade the very card being kept. After the repoint nobody
         // listens to the old object, so its close frees the server id in
@@ -492,7 +493,7 @@ Singleton {
       root.defaultTimeoutMs,
       notification.hints) === 0
     // A full pile of pinned cards has no slot to give. The newcomer waits in
-    // overflow instead of displacing a card the user asked to keep; a full
+    // overflow instead of displacing a pinned card; a full
     // pile with any transient still on it can drop that transient instead.
     const live = root._liveShown()
     let transientUp = false
@@ -639,7 +640,7 @@ Singleton {
     if (!entry || entry.historySuppressed) return
     const snapshot = root._snapshotOf(entry)
     // NotificationCloseReason is 1-BASED: Expired 1, Dismissed 2,
-    // CloseRequested 3. Zero is the "not closing" sentinel `close()` uses, and
+    // CloseRequested 3. Zero is the "not closing" sentinel `close` uses, and
     // it is also what the record carries for as long as the notification is
     // open, so one field answers "how did this end" for every record instead of
     // the caller having to tell an absent field from a present zero. The
@@ -813,7 +814,7 @@ Singleton {
     root._armDeadline()
   }
 
-  // expire() and not dismiss(): a notification dropped off a bounded pile was
+  // expire and not dismiss: a notification dropped off a bounded pile was
   // dropped because the daemon would not keep holding it, and telling the
   // client it expired is the honest answer. Either way the history snapshot is
   // taken by the close handler before the object dies, so nothing is lost.
@@ -1018,7 +1019,7 @@ Singleton {
   // child process, no D-Bus round trip through the server this same singleton
   // owns, and the result is a tracked notification like any other - DND holds
   // it, the slot bound applies, the deadline policy arms it, history records
-  // it, and `dismiss()` / `clear()` answer for it.
+  // it, and `dismiss` / `clear` answer for it.
   //
   // `options` mirrors the notify-send argv the callers used to build:
   // summary, body, appName, appIcon, desktopEntry, image, urgency (a wire
@@ -1066,7 +1067,7 @@ Singleton {
     // life of that card and a send after it leaves starts a new one.
     // A slot is a number or a non-empty numeric string, the same reading as a
     // timeout. A boolean would otherwise become slot 1 and "" slot 0 by an
-    // accident of Number(), and neither is a caller asking to replace a card.
+    // accident of Number, and neither is a caller asking to replace a card.
     const rawReplace = o.replaceId
     const hasReplace = typeof rawReplace === "number"
       || (typeof rawReplace === "string" && rawReplace.trim() !== "")
@@ -1317,7 +1318,7 @@ Singleton {
       expireTimeout: Number(n.expireTimeout),
       arrivedAt: entry.arrivedAt,
       revisions: entry.revisions,
-      // Open, not closed: 0 is the "not closing" sentinel Notification::close()
+      // Open, not closed: 0 is the "not closing" sentinel Notification::close
       // itself uses, so the field a caller reads is the same vocabulary whether
       // the notification is still up or already gone. `_remember` overwrites it
       // with the real 1/2/3 at `closed`. One field that is always present, rather
@@ -1369,8 +1370,8 @@ Singleton {
   // LazyLoader moves that construction off the boot frame without gating it:
   // `loading: true` with no `active` builds once and stays resident.
   // Deliberately NOT gated on surfaceVisible - that would unmap and re-map the
-  // window between notifications, which is the regression specs/04 measured
-  // and removed from the OSD.
+  // window between notifications, which was the regression measured and
+  // removed from the OSD.
   LazyLoader {
     loading: true
 

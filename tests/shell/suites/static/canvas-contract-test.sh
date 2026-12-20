@@ -1,7 +1,7 @@
 #!/bin/bash
 # Suite: canvas-contract - the parts of Canvas that are wiring rather than
-# behavior: the module declaration, the AppHost allowlist and IPC closures, the
-# desktop/MIME installation, and the shipped font.
+# behavior: the module declaration, the vb-shell allowlist and D-Bus
+# dispatch, the desktop/MIME installation, and the shipped font.
 #
 # The qml suite drives the real window and the JS suites drive the model. This
 # one catches the defects those cannot see: a qmldir entry that points at the
@@ -12,36 +12,40 @@
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
 
-t_init "canvas-contract" "Canvas registration, allowlist, desktop/MIME integration and shipped assets"
+t_init "canvas-contract" "Canvas registration, client verbs, desktop/MIME integration and shipped assets"
 
 require_tools awk sed grep sort tr wc cut file
 
-CANVAS="$SHELL_DIR/features/apps/canvas"
+CANVAS="$VIBRANIUM_DIR/src/apps/canvas/qml/Canvas"
 QMLDIR="$CANVAS/qmldir"
-APP_HOST="$SHELL_DIR/features/apps/AppHost.qml"
-DESKTOP="$VIBRANIUM_DIR/applications/canvas.desktop"
+VB_SHELL="$VIBRANIUM_DIR/bin/vb-shell"
+DESKTOP="$VIBRANIUM_DIR/src/apps/canvas/share/org.vibranium.Canvas.desktop"
 MIME_XML="$VIBRANIUM_DIR/applications/x-vibranium-canvas.xml"
 MIME_INSTALL="$VIBRANIUM_DIR/install/post-install/14-mime-packages.sh"
-CANVAS_MIGRATION="$VIBRANIUM_DIR/migrations/1796554634.sh"
+CANVAS_MIGRATION="$VIBRANIUM_DIR/migrations/1798900000.sh"
 FONT="$CANVAS/assets/PatrickHand-Regular.ttf"
 OFL="$CANVAS/assets/OFL.txt"
 
-t_section "the module and the eight file-backed types"
+t_section "the module and the eleven declared types"
 t_file "the canvas qmldir exists" "$QMLDIR"
-t_contains "it declares the canvas module" "module qs.features.apps.canvas" "$(<"$QMLDIR")"
+t_contains "it declares the canvas module" "module Canvas" "$(<"$QMLDIR")"
 
 DECLARED="$(awk '$1 == "singleton" { print $2 } $1 != "singleton" && NF && $1 != "module" { print $1 }' "$QMLDIR" | LC_ALL=C sort | paste -sd' ' -)"
-t_eq "the qmldir declares exactly the eight public types" \
-  "CanvasApp CanvasController CanvasCropDialog CanvasMinimap CanvasStylePanel CanvasSurface CanvasToolbar CanvasWindow" \
+t_eq "the qmldir declares exactly the eleven public types" \
+  "CanvasController CanvasCropDialog CanvasMinimap CanvasStylePanel CanvasSurface CanvasToolbar CanvasWindow Exec Icons Paths ShellState" \
   "$DECLARED"
 t_eq "every entry is version 1.0" "0" \
   "$(awk '$1 == "singleton" && $3 != "1.0" { n++ } $1 != "singleton" && NF && $1 != "module" && $2 != "1.0" { n++ } END { print n + 0 }' "$QMLDIR")"
 
-for file in CanvasApp CanvasController CanvasCropDialog CanvasMinimap \
+for file in CanvasController CanvasCropDialog CanvasMinimap \
   CanvasStylePanel CanvasSurface CanvasToolbar CanvasWindow; do
   t_file "$file.qml exists" "$CANVAS/$file.qml"
 done
-t_eq "CanvasApp is the one singleton" "singleton CanvasApp 1.0 CanvasApp.qml" \
+t_eq "the four shim singletons are the only singletons" \
+  "singleton Paths 1.0 Paths.qml
+singleton ShellState 1.0 ShellState.qml
+singleton Exec 1.0 Exec.qml
+singleton Icons 1.0 Icons.qml" \
   "$(grep -E '^singleton ' "$QMLDIR")"
 t_eq "the window is a QtObject holder, not a second Window root" "QtObject {" \
   "$(grep -m1 '^[A-Z]' "$CANVAS/CanvasWindow.qml")"
@@ -72,57 +76,42 @@ t_contains "the style panel gates actions through actionEnabled" "function actio
 t_contains "the style panel routes color entry through the shared picker" \
   "ColorPicker {" "$(<"$CANVAS/CanvasStylePanel.qml")"
 t_contains "the shared picker owns the one code entry point" "function _applyCode(text)" \
-  "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
+  "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "the crop dialog clamps crop fractions" "function _clampCrop()" \
   "$(<"$CANVAS/CanvasCropDialog.qml")"
 
-t_section "the AppHost publishes Canvas and dispatches only its fixed verbs"
-t_contains "AppHost imports the canvas module to force registration" "import qs.features.apps.canvas" \
-  "$(<"$APP_HOST")"
-t_contains "the facade's readiness is read before any call" "CanvasApp.facadeReady" "$(<"$APP_HOST")"
-t_contains "the canvas app row exists" 'id: "canvas"' "$(<"$APP_HOST")"
-t_contains "its public verb list is openPath, new and status" \
-  'verbs: ["openPath", "new", "status"]' "$(<"$APP_HOST")"
-t_contains "its close is the document-app close verb" 'closeVerb: "close"' "$(<"$APP_HOST")"
-
-for command in "app.call.canvas.openPath" "app.call.canvas.new" "app.call.canvas.status"; do
-  t_contains "the IPC table registers $command" "\"$command\":" "$(<"$APP_HOST")"
-done
-t_contains "openPath without a path routes to opening the app" \
-  'return root._open("canvas")' "$(<"$APP_HOST")"
+t_section "the vb-shell client publishes Canvas and dispatches only its fixed verbs"
+t_contains "the client knows the canvas bus name" '"org.vibranium.Canvas"' "$(<"$VB_SHELL")"
+CANVAS_SPEC="$(sed -n '/_APP_CALL_SPEC = {/,/^}/p' "$VB_SHELL" | sed -n '/    "canvas": {/,/    "paint": {/p')"
+t_contains "its public verb list is openPath, new and status" '"openPath": {' "$CANVAS_SPEC"
+t_contains "the new verb is in the list" '"new": {"usage": "new"' "$CANVAS_SPEC"
+t_contains "the status verb is in the list" '"status": {"usage": "status", "description": "Canvas status"' "$CANVAS_SPEC"
+t_contains "openPath without a path routes to opening the app" 'if verb == "openPath":' "$(<"$VB_SHELL")"
 t_contains "openPath validates an absolute path or file: URL" \
-  'absolute path or file: URL required' "$(<"$APP_HOST")"
-t_contains "new uses the facade's own newDocument verb" \
-  'root._call("canvas", "newDocument")' "$(<"$APP_HOST")"
-t_contains "a refused canvas call becomes unavailable, not a raw member call" \
-  'canvas did not accept the path' "$(<"$APP_HOST")"
-t_eq "no arbitrary app.call escape hatch remains" "0" \
-  "$(grep -c 'app\.call\.\${\|app\.call\.\u0024{' "$APP_HOST" || true)"
+  '"error": "absolute path or file: URL required"' "$(<"$VB_SHELL")"
 t_eq "no Canvas file installs its own IpcHandler" "" \
   "$(grep -RInE '^[[:space:]]*IpcHandler[[:space:]]*\{' "$CANVAS" || true)"
 
-t_section "the facade registers, unregisters and stays lazy"
-t_contains "CanvasApp registers under the canvas id" 'Registry.register("canvas", root)' \
-  "$(<"$CANVAS/CanvasApp.qml")"
-t_contains "and unregisters on destruction" 'Registry.unregister("canvas")' \
-  "$(<"$CANVAS/CanvasApp.qml")"
-t_contains "the controller Loader starts inactive" 'active: false' \
-  "$(<"$CANVAS/CanvasApp.qml")"
+t_section "the standalone controller stays lazy"
+t_contains "the controller Loader starts gated on boot readiness" \
+  'active: root._bootReady && root._loadWindow' "$(<"$CANVAS/CanvasController.qml")"
 t_contains "and loads asynchronously" 'asynchronous: true' \
-  "$(<"$CANVAS/CanvasApp.qml")"
+  "$(<"$CANVAS/CanvasController.qml")"
 t_contains "the controller holds the window in a Loader, not at startup" \
   'id: windowLoader' "$(<"$CANVAS/CanvasController.qml")"
 t_contains "it accepts a pending request when the window maps" \
   'acceptPendingRequest' "$(<"$CANVAS/CanvasController.qml")"
+t_not_contains "no Canvas file registers a shell Registry facade" 'Registry.register("canvas"' \
+  "$(cat "$CANVAS"/*.qml)"
 
 t_section "the desktop entry and the MIME database agree on *.canvas"
 t_file "the desktop entry exists" "$DESKTOP"
 t_file "the shared-mime-info file exists" "$MIME_XML"
 desktop_field() { sed -n "s/^$1=//p" "$DESKTOP" | head -1; }
 t_eq "the entry is an Application" "Application" "$(desktop_field Type)"
-t_eq "it opens through the public app gateway" \
-  "vb-shell app call canvas openPath %f" "$(desktop_field Exec)"
-t_eq "it requires the private shell launcher" "vb-shell" "$(desktop_field TryExec)"
+t_eq "it activates the standalone app with the opened file" \
+  "@EXECUTABLE@ %F" "$(desktop_field Exec)"
+t_eq "it is D-Bus activatable" "true" "$(desktop_field DBusActivatable)"
 t_eq "it registers the Canvas MIME type" "application/x-vibranium-canvas;" "$(desktop_field MimeType)"
 t_eq "it is a graphics application" "Graphics;2DGraphics;VectorGraphics;" "$(desktop_field Categories)"
 t_eq "and only appears on Hyprland" "Hyprland;" "$(desktop_field OnlyShowIn)"
@@ -138,12 +127,13 @@ t_contains "refreshes the desktop database" 'update-desktop-database' "$(<"$MIME
 t_contains "and makes Canvas the default handler" \
   'xdg-mime default canvas.desktop application/x-vibranium-canvas' "$(<"$MIME_INSTALL")"
 
-t_section "the upgrade migration installs the entry and MIME type"
+t_section "the upgrade migration registers the MIME type; the entry ships with the generation"
 t_file "the Canvas migration exists" "$CANVAS_MIGRATION"
-t_contains "it copies the desktop entry" 'apps_dir/canvas.desktop' "$(<"$CANVAS_MIGRATION")"
+t_file "the Canvas desktop entry ships in the component share" "$DESKTOP"
+t_file_not_contains "it leaves the desktop entry to the generation" 'apps_dir/canvas.desktop' "$CANVAS_MIGRATION"
 t_contains "and the MIME package" 'mime_packages/x-vibranium-canvas.xml' "$(<"$CANVAS_MIGRATION")"
 t_contains "it refreshes the MIME database" 'update-mime-database "$mime_dir"' "$(<"$CANVAS_MIGRATION")"
-t_contains "refreshes the desktop database" 'update-desktop-database "$apps_dir"' "$(<"$CANVAS_MIGRATION")"
+t_file_not_contains "it no longer refreshes the desktop database" 'update-desktop-database' "$CANVAS_MIGRATION"
 t_contains "and sets Canvas as the .canvas handler" \
   'xdg-mime default canvas.desktop application/x-vibranium-canvas' "$(<"$CANVAS_MIGRATION")"
 t_contains "it respects the XDG data home" 'XDG_DATA_HOME:-$HOME/.local/share' "$(<"$CANVAS_MIGRATION")"
@@ -175,10 +165,10 @@ t_contains "through one reveal wrapper" "component RevealSection: Item" "$(<"$ST
 t_contains "the canvas picker uses the shared color editor" 'objectNamePrefix: "canvas"' "$(<"$STYLE")"
 t_contains "the hue anchor follows global rounding" \
   'objectName: root.objectNamePrefix + "HueAnchor"' \
-  "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
+  "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "the color preview follows global rounding" \
   'objectName: root.objectNamePrefix + "ColorPreview"' \
-  "$(<"$SHELL_DIR/common/ui/ColorPicker.qml")"
+  "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "the opacity strip uses the foreground ink" 'objectName: "canvasOpacityBarFill"' "$(<"$STYLE")"
 t_contains "the crop handles follow global rounding" "radius: RoundingPolicy.radius" "$(<"$CROP")"
 t_eq "the crop card has no close affordance" "0" \
@@ -198,7 +188,7 @@ t_contains "the new-tab glyph uses the larger icon size" "iconSize: 18" "$(<"$CA
 t_contains "focus mode has an auto-hidden top bar" "readonly property bool topBarShown" "$(<"$CANVAS/CanvasWindow.qml")"
 t_contains "and an auto-hidden tool rail" "readonly property bool toolbarShown" "$(<"$CANVAS/CanvasWindow.qml")"
 t_contains "and an auto-hidden style pane" "readonly property bool styleDockShown" "$(<"$CANVAS/CanvasWindow.qml")"
-t_contains "closing the only tab hides the Canvas window" "CanvasApp.hide()" "$(<"$CANVAS/CanvasWindow.qml")"
+t_contains "closing the last tab quits through the controller" "controller.requestQuit()" "$(<"$CANVAS/CanvasWindow.qml")"
 t_contains "the context menu can unlock the whole page" 'id: "unlockAll"' "$(<"$CANVAS/CanvasWindow.qml")"
 t_contains "the toolbar can draw the selected geometry" "property string activeGeo" "$(<"$TOOLBAR")"
 t_contains "the palette consumes the grouped catalog" "model: Theme.geoSections" "$(<"$TOOLBAR")"
@@ -228,7 +218,8 @@ t_eq "creation no longer yields to an existing selection" "0" "$(grep -c '_isCre
 t_contains "a finished box is selected and the one-shot tool ends" 'root.host.finishTool()' "$(<"$SURFACE")"
 t_contains "imported images use the shared Canvas asset path" '_imageAssetDir: Paths.canvasImagesDir' "$(<"$CANVAS/CanvasWindow.qml")"
 t_contains "the asset path is under Vibranium state" 'readonly property string canvasImagesDir: root.vibraniumState + "/canvas"' "$(<"$SHELL_DIR/common/Paths.qml")"
-t_contains "image import carries a request identity" 'seq === root._imageSeq' "$(<"$CANVAS/CanvasWindow.qml")"
+t_contains "image import carries a request identity" 'const seq = ++root._imageSeq' "$(<"$CANVAS/CanvasWindow.qml")"
+t_contains "the import identity reaches the scale stage" 'root._scaleImage(source, out, seq)' "$(<"$CANVAS/CanvasWindow.qml")"
 t_contains "a stale export grab checks its generation" 'seq !== root._exportSeq' "$(<"$CANVAS/CanvasWindow.qml")"
 t_contains "autosave never writes an open text transaction" 'root._editBase !== null && root.currentPath !== ""' "$(<"$CANVAS/CanvasWindow.qml")"
 t_contains "a picker result never lands in another tab" 'targetTab !== root.activeTabId' "$(<"$CANVAS/CanvasWindow.qml")"

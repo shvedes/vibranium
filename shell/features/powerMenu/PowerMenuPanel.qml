@@ -5,9 +5,7 @@ import Quickshell
 import qs.common
 import qs.features.clipboard
 import qs.features.powerMenu
-import "../../common/ui/PanelKeys.js" as PanelKeys
-import "../../common/ui/SlotGrowth.js" as SlotGrowth
-import "../../common/ui/KeyHint.js" as KeyHint
+import Vibranium.Common.Ui 1.0
 
 // Power menu card - declarative via PanelCard + PanelFocus.
 // Filtering is simple substring AND over label/sub/desc.
@@ -91,7 +89,7 @@ PanelCard {
   readonly property bool primarySurface: visible
   property int _swapGen: 0
   // Coalescing latch for the re-entrant onResultsChanged loop: the handler
-  // calls syncRows(), which reads PowerMenu.results in a callLater; a
+  // calls syncRows, which reads PowerMenu.results in a callLater; a
   // follow-up publish can land before that turn drains and fire the handler
   // again. One pending swap absorbs both publishes instead of queuing two
   // swaps for the same result set.
@@ -296,9 +294,9 @@ PanelCard {
     //
     // Measured on this panel with the claim released at the collapse (row 4 of
     // 6, a 62px slot):
-    //   open     contentHeight 354  restingBufH 0     region 292  card 364
-    //   +1 turn  row still 87px     restingBufH 354   region 354  card 426
-    //   settled  contentHeight 292  restingBufH 354   region 354  card 426
+    // open contentHeight 354 restingBufH 0 region 292 card 364
+    // +1 turn row still 87px restingBufH 354 region 354 card 426
+    // settled contentHeight 292 restingBufH 354 region 354 card 426
     //
     // So the claim is released by the row that owns it, on the slot's own
     // terminal edge (releaseReveal), which is also after any destruction that
@@ -356,7 +354,7 @@ PanelCard {
   // it (see landPendingActivate, which the install calls).
   property var _pendingActivate: null
   property string _pendingActivateKey: ""
-  // Q12: the card exposes no "resize finished" signal, but the two numbers
+  // The card exposes no "resize finished" signal, but the two numbers
   // that define that edge are public: PanelCard.height is eased by its own
   // `Behavior on height` Glide toward PanelCard.cardHeight (PanelCard.qml:
   // 459-460, 580-596). Agreement between them IS the settle edge. Arming
@@ -491,7 +489,7 @@ PanelCard {
       id: searchField
       anchors.fill: parent
       // The service owns the query; this is the one guarded bridge into the
-      // control, and edited() is the only way back to the source.
+      // control, and edited is the only way back to the source.
       value: PowerMenu.query
       implicitHeight: panel.filterH
       placeholder: "Filter power actions..."
@@ -567,13 +565,13 @@ PanelCard {
       // falls back to MODEL math - modelContentH / snappedListH through
       // RowMetrics, which sums rows and inter-row gaps and knows nothing
       // about a list's footer. So the two disagree by exactly the trail, and
-      // the fallback wins on every open: PanelCard.show() drops _restingFitH
+      // the fallback wins on every open: PanelCard.show drops _restingFitH
       // and restingBufH, and nothing re-latches the fit until `exactListH`
       // CHANGES - which on a reopen with the same six actions it does not.
       //
       // Measured live on this panel (six actions, 47px rows, trail 2):
-      //   open        contentHeight 294, viewH 292, over 2, region 292
-      //   after a keystroke and back: contentHeight 294, viewH 294, over 0
+      // open contentHeight 294, viewH 292, over 2, region 292
+      // after a keystroke and back: contentHeight 294, viewH 294, over 0
       // The 2px that reappears on every open is the footer's, and the last
       // row is cut by it. outerPad below the region is already the single
       // bottom-gap authority (the same reason MenuPanel.qml:3823-3826 holds
@@ -701,7 +699,7 @@ PanelCard {
         // Staged confirm under the row that asked for it, the same slot the
         // clipboard, launcher, pass and wallpaper-picker rows carry. Stage 1
         // is the hint the activation bought; stage 2 is the second one, and
-        // only confirmPending() runs anything.
+        // only confirmPending runs anything.
         ConfirmSlot {
           id: confirmSlot
 

@@ -4,7 +4,7 @@ import path from 'node:path'
 import { loadLib } from '../../lib/qmlloader.mjs'
 import { suite, section, eq, finish, SHELL_DIR } from '../../lib/assert.mjs'
 
-const Listing = loadLib(path.join(SHELL_DIR, 'features/apps/fileManager/FileManagerListing.js'))
+const Listing = loadLib(path.join(SHELL_DIR, '../src/apps/file-manager/qml/FileManager/FileManagerListing.js'))
 const rows = (...paths) => paths.map(path => ({ path }))
 const insert = (index, count) => ({ kind: 'insert', index, count })
 const remove = (index, count) => ({ kind: 'remove', index, count })

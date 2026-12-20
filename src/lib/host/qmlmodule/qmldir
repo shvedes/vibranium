@@ -1,0 +1,3 @@
+module Vibranium.Host
+plugin vb-host-qml
+classname VbHostPlugin

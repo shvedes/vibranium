@@ -17,13 +17,13 @@
 #
 # Two halves, and the first is the one that matters:
 #
-#   * BEHAVIOR, in the live registry: a claim either takes the id or leaves the
-#     record exactly as it was, only the owner releases it, the recovery is the
-#     host's own and it is synchronous, and a bad argument is refused rather
-#     than stored. The probe calls ProviderHost itself; nothing below reads the
-#     source to find out what the claim does.
-#   * SHAPE, only for the half no runtime can show: the six units call the host
-#     directly instead of wrapping it, so there is no seventh copy to drift.
+# * BEHAVIOR, in the live registry: a claim either takes the id or leaves the
+# record exactly as it was, only the owner releases it, the recovery is the
+# host's own and it is synchronous, and a bad argument is refused rather
+# than stored. The probe calls ProviderHost itself; nothing below reads the
+# source to find out what the claim does.
+# * SHAPE, only for the half no runtime can show: the six units call the host
+# directly instead of wrapping it, so there is no seventh copy to drift.
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"

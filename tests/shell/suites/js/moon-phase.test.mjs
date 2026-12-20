@@ -15,7 +15,7 @@ import {
   suite, section, group, eq, ne, is, match, approx, noThrow, SHELL_DIR, finish,
 } from '../../lib/assert.mjs'
 
-const MOON = loadLib(path.join(SHELL_DIR, 'common/ui/MoonPhaseLib.js'))
+const MOON = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Graph/MoonPhaseLib.js'))
 
 suite('common/ui/MoonPhaseLib', 'the moon phase and four-day forecast for the clock island')
 

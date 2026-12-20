@@ -1,0 +1,9 @@
+module Vibranium.Common.Graph
+# vb-version 1.0
+
+Calendar 1.0 Calendar.qml
+CalendarLib 1.0 CalendarLib.js
+FunctionGraph 1.0 FunctionGraph.qml
+MoonPhaseLib 1.0 MoonPhaseLib.js
+SunLib 1.0 SunLib.js
+singleton Compat 1.0 Compat.qml

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Gate 2: raw offer and real-gateway registration parity, baseline vs candidate.
 #
-#   bash tests/shell/bench/unit-pilot/registration-parity-test.sh
+# bash tests/shell/bench/unit-pilot/registration-parity-test.sh
 #
 # The baseline is exported from the pinned commit into an isolated immutable
 # tree with `git archive`. The candidate is a snapshot of the current shell/

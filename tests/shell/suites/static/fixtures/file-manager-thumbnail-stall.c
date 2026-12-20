@@ -9,16 +9,42 @@
 #include <time.h>
 #include <unistd.h>
 
-static int is_thumbnail_worker(void)
+static int has_backend_arg(void)
 {
     const int fd = open("/proc/self/cmdline", O_RDONLY | O_CLOEXEC);
     if (fd < 0)
         return 0;
-    char args[256] = {0};
+    char args[512] = {0};
     const ssize_t size = read(fd, args, sizeof(args) - 1);
     close(fd);
-    const size_t first = strlen(args) + 1;
-    return size > 0 && first < (size_t)size && strcmp(args + first, "--thumbnail-worker") == 0;
+    if (size <= 0)
+        return 0;
+    for (ssize_t offset = 0; offset < size;) {
+        const char *arg = args + offset;
+        const size_t length = strlen(arg);
+        if (length == 0)
+            break;
+        if (strcmp(arg, "--vb-backend") == 0 || strcmp(arg, "--thumbnail-worker") == 0)
+            return 1;
+        offset += (ssize_t)length + 1;
+    }
+    return 0;
+}
+
+// The fingerprint stat runs on a dispatcher lane thread (fm-thumbnail-N);
+// only the bounded decoder pool's stat of the request path is gated so the
+// deadline and concurrency tests observe the decode itself.
+static int on_thumbnail_lane(void)
+{
+    char path[96] = {0};
+    char comm[64] = {0};
+    snprintf(path, sizeof(path), "/proc/self/task/%ld/comm", (long)gettid());
+    const int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return 0;
+    const ssize_t size = read(fd, comm, sizeof(comm) - 1);
+    close(fd);
+    return size > 0 && strncmp(comm, "fm-thumbnail", 12) == 0;
 }
 
 static void gate(const char *path)
@@ -28,10 +54,9 @@ static void gate(const char *path)
         return;
 
     const char *name = separator + 1;
-    const int exits = strncmp(name, "retry.", 6) == 0;
-    if (!exits && strncmp(name, "slow.", 5) != 0 && strncmp(name, "held-", 5) != 0)
+    if (strncmp(name, "slow.", 5) != 0 && strncmp(name, "held-", 5) != 0)
         return;
-    if (!is_thumbnail_worker())
+    if (!has_backend_arg() || on_thumbnail_lane())
         return;
 
     char marker[PATH_MAX];
@@ -41,16 +66,12 @@ static void gate(const char *path)
     if (fd >= 0) {
         dprintf(fd, "%ld\n", (long)getpid());
         close(fd);
-        if (exits)
-            _exit(1);
     }
-    if (!exits) {
-        char release[PATH_MAX];
-        snprintf(release, sizeof(release), "%.*s/release", (int)(separator - path), path);
-        const struct timespec interval = {0, 5 * 1000 * 1000};
-        for (int i = 0; i < 2000 && access(release, F_OK) != 0; ++i)
-            nanosleep(&interval, NULL);
-    }
+    char release[PATH_MAX];
+    snprintf(release, sizeof(release), "%.*s/release", (int)(separator - path), path);
+    const struct timespec interval = {0, 5 * 1000 * 1000};
+    for (int i = 0; i < 2000 && access(release, F_OK) != 0; ++i)
+        nanosleep(&interval, NULL);
 }
 
 int stat(const char *path, struct stat *info)

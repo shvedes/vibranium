@@ -15,9 +15,9 @@ import "../../common/text/UnitIpc.js" as UnitIpc
 // 2-step stop button as the timer.
 //
 // States:
-//   VM       -> notify + abort
-//   ongoing  -> stop
-//   idle     -> start (screen)
+// VM -> notify + abort
+// ongoing -> stop
+// idle -> start (screen)
 //
 // `Utilities` entry `id:"recording"` (type `action`) drives `toggle`
 // via `call`; when `ongoing` the same row expands to a red stop
@@ -27,7 +27,7 @@ Singleton {
 
   readonly property string tag: "recording"
 
-  // Live state - written only by _refresh() from the watched state file, so
+  // Live state - written only by _refresh from the watched state file, so
   // both the shell and external `vb-core-recording` invocations stay in sync.
   // No click verb writes these three: a coalesced watch tick landing while the
   // marker still exists must not re-publish a state a click just retired.
@@ -51,7 +51,7 @@ Singleton {
   // The stop helper waits up to 5 s for the recorder to exit, then finalizes
   // the container before it removes the marker. The grace must outlive all of
   // that or a late expiry would re-open a menu the click already collapsed.
-  // One deadline only: the real retirement edge is _refresh() seeing the file
+  // One deadline only: the real retirement edge is _refresh seeing the file
   // reach the intended state.
   readonly property int _intentGraceMs: 8000
 

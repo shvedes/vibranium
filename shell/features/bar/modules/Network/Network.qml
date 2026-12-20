@@ -1,5 +1,4 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import Quickshell
 import Quickshell.Networking
@@ -10,6 +9,7 @@ import "../../BackendGrace.js" as BackendGrace
 import "Model.js" as Model
 import "../../../../common/capture/ShotLib.js" as ShotLib
 import qs.features.bar.control
+import Vibranium.Common.Ui 1.0
 
 // Network module: shows the link state with a single wifi glyph.
 // Connected via wifi -> wifi-3 in the default foreground color; wired ->
@@ -428,7 +428,7 @@ BarModule {
     }
   }
 
-  // The island this module opens, declared on the base so openIsland()
+  // The island this module opens, declared on the base so openIsland
   // below is the single call every click handler makes.
   islandComponent: islandComp
 
@@ -442,7 +442,7 @@ BarModule {
   // One screen-set change, one re-resolution. No match is a genuine
   // disconnect, and a card mapped to a dead output keeps the SSID on a
   // surface nobody can reach with both helper children still running, so
-  // the overlay closes: close() retires both generations and drops the
+  // the overlay closes: close retires both generations and drops the
   // secret, the same terminal the user's own dismissal takes.
   function _reconcileQrScreen() {
     if (!qrOverlay.opened) return

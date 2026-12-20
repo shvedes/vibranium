@@ -19,10 +19,9 @@
 //
 // The probe runs one step per tick rather than straight out of
 // Component.onCompleted: deleting a file is a Process, and a Process needs an
-// event loop turn to report its exit. ##DONE## is printed from finish(), never
+// event loop turn to report its exit. ##DONE## is printed from finish, never
 // from a step, so a step that throws cannot fake a finished run - it prints
 // probe.error first and the driver asserts that key is absent.
-
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -136,7 +135,7 @@ Item {
     return writer.waitForJob()
   }
 
-  // under() is the containment check the whole Paths contract rests on: a
+  // under is the containment check the whole Paths contract rests on: a
   // derived path is under its root when it is the root, a separator and at
   // least one more segment. String containment, not a fixed literal, because
   // every root is host-dependent.
@@ -290,7 +289,7 @@ Item {
       Paths.configHome === Quickshell.env("XDG_CONFIG_HOME") || Paths.configHome === Paths.home + "/.config")
     // CacheLocation IS application-scoped, so the fallback is
     // $HOME/.cache/<appname>, not $XDG_CACHE_HOME. Recorded, never asserted
-    // true; the driver notes the contradiction with Paths.qml:23 and :110.
+    // true; the driver notes the contradiction with Paths.qml:23 and:110.
     kv("paths.cacheHome.fallbackIsXdgRoot",
       Paths.cacheHome === Quickshell.env("XDG_CACHE_HOME") || Paths.cacheHome === Paths.home + "/.cache")
     kv("paths.cacheHome.fallbackValue", Paths.cacheHome)
@@ -623,7 +622,7 @@ Item {
   // A file that is present and is then emptied in place is the same shape of
   // transition, but it is already covered as a first-class case by track.empty
   // (an existing, successfully loaded, zero-byte file reads absent) and by the
-  // pure verdict() cases, so only one flip is driven through reprobe here.
+  // pure verdict cases, so only one flip is driven through reprobe here.
   function reprobeContract() {
     probe.hLate = keep(FilePresence.track("probe-late", probe.latePath))
     kv("reprobe.trackedAbsent", probe.hLate.present === false)
@@ -657,7 +656,7 @@ Item {
     FilePresence.release(probe.hLate)
   }
 
-  // refresh() answers the verdict that a read produced; reprobe() answers
+  // refresh answers the verdict that a read produced; reprobe answers
   // whether the verdict moved. Each has to do what its name says.
   function refreshContract() {
     const present = keep(FilePresence.track("probe-refresh", probe.presentPath))
@@ -694,7 +693,7 @@ Item {
     kv("refresh.stale.entryGone", FilePresence.diagnostics()[probe.stalePath] === undefined)
   }
 
-  // diagnostics() is a stable key set, because a consumer reads these fields by
+  // diagnostics is a stable key set, because a consumer reads these fields by
   // name and a renamed key reads as undefined rather than as an error.
   function diagnosticsContract() {
     const all = FilePresence.diagnostics()

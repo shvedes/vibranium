@@ -1,0 +1,13 @@
+module Canvas
+
+singleton Paths 1.0 Paths.qml
+singleton ShellState 1.0 ShellState.qml
+singleton Exec 1.0 Exec.qml
+singleton Icons 1.0 Icons.qml
+CanvasController 1.0 CanvasController.qml
+CanvasWindow 1.0 CanvasWindow.qml
+CanvasSurface 1.0 CanvasSurface.qml
+CanvasToolbar 1.0 CanvasToolbar.qml
+CanvasStylePanel 1.0 CanvasStylePanel.qml
+CanvasCropDialog 1.0 CanvasCropDialog.qml
+CanvasMinimap 1.0 CanvasMinimap.qml

@@ -6160,16 +6160,6 @@
                             "icon": "archlinux",
                             "command": "vb-launch-webapp -- https://wiki.archlinux.org"
                         },
-                        {
-                            "type": "separator"
-                        },
-                        {
-                            "type": "action",
-                            "label": "Keybindings",
-                            "sub": "Get help with the current keybindings",
-                            "icon": "keyboard",
-                            "call": "keybindings open"
-                        }
                     ]
                 }
             ]
@@ -6386,16 +6376,6 @@
                     "icon": "archlinux",
                     "command": "vb-launch-webapp -- https://wiki.archlinux.org"
                 },
-                {
-                    "type": "separator"
-                },
-                {
-                    "type": "action",
-                    "label": "Keybindings",
-                    "sub": "Get help with the current keybindings",
-                    "icon": "keyboard",
-                    "call": "keybindings open"
-                }
             ]
         },
         {

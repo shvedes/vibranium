@@ -94,7 +94,7 @@ function query(id, words, summary, out, adapter, extra) {
 }
 function action(id, words, summary, extra) {
   // An order has no result to print: success is the exit status. Rows that
-  // really return a projection use query(), not action().
+  // really return a projection use query, not action.
   var e = { output: { kind: "none", summary: "" }, route: "compat", reply: { kind: "action" } }
   if (extra) {
     var keys = Object.keys(extra)
@@ -168,13 +168,6 @@ var targets = [
 
   target("log", "Log", "Read the shell diagnostic log", [], {}),
 
-  target("keybindings", "Keybindings", "View Hyprland keybindings", [
-    action("keybindings.open", ["open"], "Show the cheatsheet"),
-    action("keybindings.close", ["close"], "Hide the cheatsheet"),
-    action("keybindings.toggle", ["toggle"], "Toggle the cheatsheet"),
-    action("keybindings.refresh", ["refresh"], "Rescan Hyprland keybindings")
-  ], {}),
-
   target("settings", "Settings", "Read and write shell settings", [
     query("settings.get", ["get", arg("key", "string")], "Read one stored value as JSON",
       { kind: "value", summary: "Stored value" }, "settings-get"),
@@ -188,6 +181,16 @@ var targets = [
       }),
     action("settings.toggle", ["toggle", arg("key", "string")], "Flip a boolean key"),
     action("settings.reload", ["reload"], "Reload settings from disk"),
+    query("settings.quiesce", ["quiesce"], "Flush, then refuse writes for a migration",
+      { kind: "record", summary: "Committed file sha256" }, "json", {
+        parentHidden: true,
+        examples: ["vb-shell settings quiesce"]
+      }),
+    query("settings.unquiesce", ["unquiesce"], "Accept writes again after a migration quiesce",
+      { kind: "record", summary: "Committed file sha256" }, "json", {
+        parentHidden: true,
+        examples: ["vb-shell settings unquiesce"]
+      }),
     action("settings.fonts.reload", ["fonts", "reload"], "Rescan installed system fonts", {
       parentHidden: true,
       route: "gateway",
@@ -356,7 +359,17 @@ var targets = [
     action("wallpaper.set", ["set", arg("path", "string")], "Set the wallpaper from a path"),
     query("wallpaper.get", ["get"], "Show the current wallpaper path",
       { kind: "text", summary: "Absolute path" }, "text"),
-    action("wallpaper.drop", ["drop", arg("uri", "string")], "Set a wallpaper from a drag URI")
+    action("wallpaper.drop", ["drop", arg("uri", "string")], "Set a wallpaper from a drag URI"),
+    query("wallpaper.quiesce", ["quiesce"], "Flush, then refuse writes for a migration",
+      { kind: "record", summary: "Committed file sha256" }, "json", {
+        parentHidden: true,
+        examples: ["vb-shell wallpaper quiesce"]
+      }),
+    query("wallpaper.unquiesce", ["unquiesce"], "Accept writes again after a migration quiesce",
+      { kind: "record", summary: "Committed file sha256" }, "json", {
+        parentHidden: true,
+        examples: ["vb-shell wallpaper unquiesce"]
+      })
   ], {}, {
     status: {
       summary: "Show the current wallpaper state",
@@ -443,20 +456,42 @@ var targets = [
     action("screenshots.picker", ["picker"], "Choose region, screen or window"),
     action("screenshots.annotate", ["annotate", arg("path", "string")], "Open the Media Player for annotation"),
     query("screenshots.last", ["last"], "Show the path of the last capture",
-      { kind: "text", summary: "Pathname" }, "text")
+      { kind: "text", summary: "Pathname" }, "text"),
+    // The proxy unit registers these verbs and
+    // forwards them to the legacy quiesce implementation; the reply data
+    // is {quiesced, sha256} naming the committed file at reply time.
+    gateway("screenshots.quiesce", ["quiesce"], "Flush, then refuse screenshot writes for a migration", {
+      output: { kind: "record", summary: "Committed file sha256" },
+      notes: ["Replies with data {quiesced, sha256} naming the committed file at reply time"],
+      examples: ["vb-shell screenshots quiesce"]
+    }),
+    gateway("screenshots.unquiesce", ["unquiesce"], "Accept screenshot writes again after a migration quiesce", {
+      output: { kind: "record", summary: "Committed file sha256" },
+      notes: ["Replies with data {quiesced, sha256} naming the committed file at reply time"],
+      examples: ["vb-shell screenshots unquiesce"]
+    })
   ], {}),
 
   target("tools", "Tools", "Standalone shell utilities", [
-    gateway("tools.picker.pick", ["picker", "pick", opt(["silent"]), opt(["logical"])],
+    gateway("tools.picker.pick", ["picker", "pick", opt(["silent"]), opt(["logical"]),
+        rep("OPTION", "string")],
       "Pick a screen region", {
+        usage: "picker pick [silent] [logical] [--freeze=<PNG>] [--outputs=<JSON>] [--mode=region|window|output]",
         parentHidden: true,
-        output: { kind: "record", summary: "{pending} while selecting, then {x,y,w,h} in real pixels" },
+        arguments: [],
+        output: { kind: "record", summary: "{pending} while selecting, then {x,y,w,h} in real pixels; window adds {address}, output returns {name}; cancelled exits 1, shell absent exits 4" },
         options: [
           { name: "silent", summary: "Hide the live dimensions beside the cursor" },
-          { name: "logical", summary: "Return desktop coordinates in logical pixels" }
+          { name: "logical", summary: "Return desktop coordinates in logical pixels" },
+          { name: "--freeze=<PNG>", summary: "Seed the region picker with this absolute PNG path; the reply stays in PNG pixels unless logical is given" },
+          { name: "--outputs=<JSON>", summary: "JSON array of {name,x,y,modeWidth,modeHeight,scale,transform} outputs; selects the shell screen by name, falling back to the primary screen" },
+          { name: "--mode=<MODE>", summary: "Selection mode: region (default), window, or output" }
         ],
         examples: ["vb-shell tools picker pick", "vb-shell tools picker pick silent",
-          "vb-shell tools picker pick logical"]
+          "vb-shell tools picker pick logical",
+          "vb-shell tools picker pick --mode=window",
+          "vb-shell tools picker pick --mode=output --outputs='[{\"name\":\"eDP-1\"}]'",
+          "vb-shell tools picker pick --freeze=/tmp/full-eDP-1.png --outputs='[{\"name\":\"eDP-1\",\"modeWidth\":1920,\"modeHeight\":1080,\"scale\":1,\"transform\":0,\"x\":0,\"y\":0}]' --mode=region"]
       }),
     action("tools.picker.stop", ["picker", "stop"], "Stop the active region picker", {
       parentHidden: true,
@@ -609,257 +644,6 @@ var targets = [
   // These are owner commands, not native IpcHandlers. They are registered by
   // the resident facades through IpcRouter and never reach arbitrary members
   // of a registered object.
-  target("app", "Apps", "Manage Vibranium's Quickshell apps", [
-    gateway("app.list", ["list"], "List all known apps", {
-      output: { kind: "table", summary: "", columns: [
-        { key: "id", heading: "ID" }, { key: "name", heading: "Name" },
-        { key: "description", heading: "Description" }, { key: "open", heading: "Open" }
-      ] },
-      notes: [],
-      examples: ["vb-shell app list"]
-    }),
-    gateway("app.open", ["open", arg("ID", "enum", { values: appIds })],
-      "", {
-        labelSummary: "Open an app by ID",
-        arguments: [],
-        output: { kind: "none", summary: "" },
-        notes: [],
-        examples: ["vb-shell app open audioSettings"]
-      }),
-    gateway("app.close", ["close", rep("ID", "enum", { values: appIds })],
-      "Close apps by ID", {
-        arguments: [],
-        output: { kind: "none", summary: "" },
-        notes: [],
-        examples: ["vb-shell app close audioSettings", "vb-shell app close audioSettings mediaPlayer"]
-      }),
-    gateway("app.kill", ["kill", arg("ID", "enum", { values: appIds })],
-      "Force-close an app by ID", {
-        arguments: [],
-        output: { kind: "none", summary: "" },
-        notes: ["Discards unsaved changes without prompting; use 'close' to ask first"],
-        examples: ["vb-shell app kill mediaPlayer"]
-      }),
-    gateway("app.toggle", ["toggle", arg("ID", "enum", { values: appIds })],
-      "", {
-        labelSummary: "Toggle an app window",
-        arguments: [],
-        output: { kind: "none", summary: "" },
-        notes: [],
-        examples: ["vb-shell app toggle audioSettings"]
-      }),
-    gateway("app.call.list", ["call", "list", arg("ID", "enum", { values: appIds })],
-      "List supported commands for ID", {
-        parentHidden: true,
-        output: { kind: "help", summary: "" },
-        notes: [],
-        examples: ["vb-shell app call list audioSettings", "vb-shell app call list mediaPlayer"]
-      }),
-    // One placeholder at the parent level; the concrete verbs stay below it.
-    gateway("app.call", ["call", opt([arg("ID", "ref")])],
-      "Run an app's own IPC commands", {
-        helpOnly: true,
-        notes: [],
-        examples: ["vb-shell app call list audioSettings", "vb-shell app call audioSettings help"]
-      }),
-    gateway("app.call.mediaPlayer.openPath",
-      ["call", "mediaPlayer", "openPath", opt([arg("PATH", "ref")])],
-      "Open one absolute path or local file: URL in the Media Player", {
-        parentHidden: true,
-        output: { kind: "none", summary: "" },
-        notes: [],
-        examples: ["vb-shell app call mediaPlayer openPath /home/user/Pictures/one.png"]
-      }),
-    gateway("app.call.audioSettings.openTab",
-      ["call", "audioSettings", "openTab", arg("TAB", "enum", {
-        values: ["apps", "devices", "recording", "equalizer", "configuration", "graph"]
-      })],
-      "Open Audio Settings on a named tab", {
-        parentHidden: true,
-        output: { kind: "none", summary: "" },
-        notes: [],
-        examples: ["vb-shell app call audioSettings openTab configuration"]
-      }),
-    gateway("app.call.audioSettings.selectTab",
-      ["call", "audioSettings", "selectTab", arg("TAB", "enum", {
-        values: ["apps", "devices", "recording", "equalizer", "configuration", "graph"]
-      })],
-      "Select a tab in the already open Audio Settings window", {
-        parentHidden: true,
-        output: { kind: "none", summary: "" },
-        notes: [],
-        examples: ["vb-shell app call audioSettings selectTab devices"]
-      }),
-    gateway("app.call.audioSettings.status", ["call", "audioSettings", "status"],
-      "Show Audio Settings status, including its tab", {
-        parentHidden: true,
-        output: { kind: "record", summary: "" },
-        notes: [],
-        examples: ["vb-shell app call audioSettings status"]
-      }),
-    gateway("app.call.mediaPlayer.status", ["call", "mediaPlayer", "status"],
-      "Show the Media Player's status", {
-        parentHidden: true,
-        output: { kind: "record", summary: "" },
-        notes: [],
-        examples: ["vb-shell app call mediaPlayer status"]
-      }),
-    gateway("app.call.canvas.openPath",
-      ["call", "canvas", "openPath", opt([arg("PATH", "ref")])],
-      "Open one absolute path or local file: URL as a Canvas document", {
-        parentHidden: true,
-        output: { kind: "none", summary: "" },
-        notes: ["Omit the path to present a blank drawing"],
-        examples: ["vb-shell app call canvas openPath /home/user/Drawings/plan.canvas",
-          "vb-shell app call canvas openPath"]
-      }),
-    gateway("app.call.canvas.new", ["call", "canvas", "new"],
-      "Open Canvas with a blank drawing", {
-        parentHidden: true,
-        output: { kind: "none", summary: "" },
-        notes: [],
-        examples: ["vb-shell app call canvas new"]
-      }),
-    gateway("app.call.canvas.status", ["call", "canvas", "status"],
-      "Show Canvas's status", {
-        parentHidden: true,
-        output: { kind: "record", summary: "" },
-        notes: [],
-        examples: ["vb-shell app call canvas status"]
-      }),
-    gateway("app.call.paint.new", ["call", "paint", "new"],
-      "Open Paint with a blank canvas", {
-        parentHidden: true,
-        output: { kind: "none", summary: "" },
-        notes: ["The new canvas is sized to the largest connected monitor"],
-        examples: ["vb-shell app call paint new"]
-      }),
-    gateway("app.call.paint.status", ["call", "paint", "status"],
-      "Show Paint's status", {
-        parentHidden: true,
-        output: { kind: "record", summary: "" },
-        notes: [],
-        examples: ["vb-shell app call paint status"]
-      }),
-    gateway("app.call.textEditor.openPath",
-      ["call", "textEditor", "openPath", opt([arg("PATH", "ref")])],
-      "Open one absolute path or local file: URL in the Text Editor", {
-        parentHidden: true,
-        output: { kind: "none", summary: "" },
-        notes: ["Omit the path to present a blank document"],
-        examples: ["vb-shell app call textEditor openPath /home/user/notes.txt",
-          "vb-shell app call textEditor openPath"]
-      }),
-    gateway("app.call.textEditor.new", ["call", "textEditor", "new"],
-      "Open Text Editor with a blank document", {
-        parentHidden: true,
-        output: { kind: "none", summary: "" },
-        notes: [],
-        examples: ["vb-shell app call textEditor new"]
-      }),
-    gateway("app.call.textEditor.status", ["call", "textEditor", "status"],
-      "Show the Text Editor's status", {
-        parentHidden: true,
-        output: { kind: "record", summary: "" },
-        notes: [],
-        examples: ["vb-shell app call textEditor status"]
-      }),
-    gateway("app.call.fileManager.openPath",
-      ["call", "fileManager", "openPath", opt([rep("PATH", "ref")])],
-      "Open a folder or reveal a file in the File Manager", {
-        parentHidden: true,
-        output: { kind: "none", summary: "" },
-        notes: ["Omit the path to reopen the last folder; 'trash:' opens the Trash view",
-          "With several paths the first reuses the active window and each further path opens a new window"],
-        examples: ["vb-shell app call fileManager openPath /home/user/Documents",
-          "vb-shell app call fileManager openPath trash:",
-          "vb-shell app call fileManager openPath"]
-      }),
-    gateway("app.call.fileManager.newWindow",
-      ["call", "fileManager", "newWindow", opt([rep("PATH", "ref")])],
-      "Open a new File Manager window", {
-        parentHidden: true,
-        output: { kind: "none", summary: "" },
-        notes: ["Each path opens in its own window; omit paths for the startup folder"],
-        examples: ["vb-shell app call fileManager newWindow",
-          "vb-shell app call fileManager newWindow /home/user/Documents"]
-      }),
-    gateway("app.call.fileManager.showItems",
-      ["call", "fileManager", "showItems", rep("PATH", "ref")],
-      "Reveal items in their parent folders, selected", {
-        parentHidden: true,
-        output: { kind: "none", summary: "" },
-        notes: ["Implements org.freedesktop.FileManager1 ShowItems for 'Show in Folder' callers"],
-        examples: ["vb-shell app call fileManager showItems /home/user/Pictures/photo.png"]
-      }),
-    gateway("app.call.fileManager.status", ["call", "fileManager", "status"],
-      "Show the File Manager's status", {
-        parentHidden: true,
-        output: { kind: "record", summary: "" },
-        notes: [],
-        examples: ["vb-shell app call fileManager status"]
-      }),
-    gateway("app.call.mpdPlayer.status", ["call", "mpdPlayer", "status"],
-      "Show the MPD Player's status", {
-        parentHidden: true,
-        output: { kind: "record", summary: "" },
-        notes: [],
-        examples: ["vb-shell app call mpdPlayer status"]
-      }),
-    gateway("app.call.ytMusic.openUri",
-      ["call", "ytMusic", "openUri", opt([arg("URI", "ref")])],
-      "Open a YouTube Music link", {
-        parentHidden: true,
-        output: { kind: "none", summary: "" },
-        notes: [],
-        examples: ["vb-shell app call ytMusic openUri 'https://music.youtube.com/watch?v=dQw4w9WgXcQ'"]
-      }),
-    gateway("app.call.ytMusic.status", ["call", "ytMusic", "status"],
-      "Show the YouTube Music status", {
-        parentHidden: true,
-        output: { kind: "record", summary: "" },
-        notes: [],
-        examples: ["vb-shell app call ytMusic status"]
-      })
-  ], {
-    call: {
-      usage: "vb-shell app call <ID>",
-      summary: "Explicit per-app commands",
-      notes: ["Use 'vb-shell app list' to see available apps"],
-      examples: ["vb-shell app call list audioSettings", "vb-shell app call audioSettings help"],
-      commands: ["app.call.list"]
-    },
-    "call.audioSettings": {
-      summary: "Audio Settings commands",
-      examples: ["vb-shell app call audioSettings openTab apps", "vb-shell app call audioSettings status"]
-    },
-    "call.mediaPlayer": {
-      summary: "Media Player commands",
-      examples: ["vb-shell app call mediaPlayer openPath /tmp/one.png"]
-    },
-    "call.canvas": {
-      summary: "Canvas commands",
-      examples: ["vb-shell app call canvas openPath /tmp/plan.canvas",
-        "vb-shell app call canvas new"]
-    },
-    "call.paint": {
-      summary: "Paint commands",
-      examples: ["vb-shell app call paint new", "vb-shell app call paint status"]
-    },
-    "call.textEditor": {
-      summary: "Text Editor commands",
-      examples: ["vb-shell app call textEditor openPath /tmp/notes.txt",
-        "vb-shell app call textEditor new", "vb-shell app call textEditor status"]
-    },
-    "call.fileManager": {
-      summary: "File Manager commands",
-      examples: ["vb-shell app call fileManager openPath /tmp",
-        "vb-shell app call fileManager status"]
-    }
-  }, {
-    notes: ["Use 'vb-shell app call help' to see available per-app calls"]
-  }),
-
   target("audio", "Audio", "Control volume and microphone levels", [
     gateway("audio.volume.up", ["volume", "up", opt(["step", arg("N", "int", { min: 1, max: 200 })])],
       "Raise the default output volume", {
@@ -1113,6 +897,16 @@ var targets = [
       examples: ["vb-shell hyprlandSettings dump"]
     }),
     gateway("hyprlandSettings.reload", ["reload"], "Reload the live Hyprland config"),
+    gateway("hyprlandSettings.quiesce", ["quiesce"], "Flush, then refuse writes for a migration", {
+      parentHidden: true,
+      output: { kind: "record", summary: "Committed file sha256s" },
+      examples: ["vb-shell hyprlandSettings quiesce"]
+    }),
+    gateway("hyprlandSettings.unquiesce", ["unquiesce"], "Accept writes again after a migration quiesce", {
+      parentHidden: true,
+      output: { kind: "record", summary: "Committed file sha256s" },
+      examples: ["vb-shell hyprlandSettings unquiesce"]
+    }),
     gateway("hyprlandSettings.set", ["set", arg("KEY", "ref"), opt([arg("VALUE", "ref")])],
       "Edit options live", {
         helpOnly: true,
@@ -2196,6 +1990,18 @@ var targets = [
         notes: ["A missing file or a refused start never promotes the row"],
         examples: ["vb-shell clipboard copy entry regular 0", "vb-shell clipboard copy entry pinned 1"]
       }),
+    gateway("clipboard.quiesce", ["quiesce"], "Flush, then refuse clipboard writes for a migration", {
+      parentHidden: true,
+      output: { kind: "record", summary: "" },
+      notes: ["Replies with data {quiesced, sha256} naming clipboard.json as committed at reply time"],
+      examples: ["vb-shell clipboard quiesce"]
+    }),
+    gateway("clipboard.unquiesce", ["unquiesce"], "Accept clipboard writes again after a migration quiesce", {
+      parentHidden: true,
+      output: { kind: "record", summary: "" },
+      notes: ["Replies with data {quiesced, sha256} naming clipboard.json as committed at reply time"],
+      examples: ["vb-shell clipboard unquiesce"]
+    }),
     // Client-owned: the Python client writes the selection with wl-copy after
     // confirming `clipboard ping`. The router never executes these rows.
     row("clipboard.copy.text", ["copy", "text", arg("TEXT", "string")],
@@ -2283,41 +2089,6 @@ var targets = [
     }
   }),
 
-  target("filePicker", "File picker", "Choose files, folders and save locations", [
-    gateway("filePicker.open", ["open", opt([arg("OPTIONS", "string")])],
-      "Open the picker window", {
-        output: { kind: "record", summary: "{id, pending}" },
-        notes: ["OPTIONS is a JSON object: {mode, title, multiple, filters, path, name, minSize, maxSize}",
-          "mode is open, save or folder; filters is [{name, globs}] or a list of globs",
-          "path names the start directory; name supplies the save-mode file name"],
-        examples: ["vb-shell filePicker open",
-          "vb-shell filePicker open '{\"mode\":\"folder\",\"title\":\"Choose a folder\"}'"]
-      }),
-    gateway("filePicker.close", ["close"], "Close the picker window", {
-      output: { kind: "none", summary: "" },
-      examples: ["vb-shell filePicker close"]
-    }),
-    gateway("filePicker.toggle", ["toggle"], "Toggle the picker window", {
-      output: { kind: "record", summary: "{open}" },
-      examples: ["vb-shell filePicker toggle"]
-    }),
-    gateway("filePicker.cancel", ["cancel"], "Cancel the current pick", {
-      output: { kind: "record", summary: "{cancelled}" },
-      examples: ["vb-shell filePicker cancel"]
-    }),
-    gateway("filePicker.pick", ["pick", opt([arg("OPTIONS", "string")])],
-      "Pick files and print the selected paths", {
-        output: { kind: "lines", summary: "One shell-quoted absolute path per line" },
-        notes: ["Blocks until the visit settles; Escape is a silent exit 1",
-          "OPTIONS is a JSON object: {mode, title, multiple, filters, path, name, minSize, maxSize}",
-          "mode is open, save or folder; save prints the chosen target",
-          "filters is [{name, globs}] or a list of globs; minimum and maximum sizes are bytes"],
-        examples: ["vb-shell filePicker pick",
-          "vb-shell filePicker pick '{\"mode\":\"save\",\"filters\":[{\"name\":\"PNG\",\"globs\":[\"*.png\"]}]}'",
-          "vb-shell filePicker pick '{\"multiple\":true,\"path\":\"/home/user/Pictures\",\"maxSize\":10485760}'"]
-      })
-  ], {}),
-
   target("emojiPicker", "Emoji picker", "Search for and copy emoji", [
     gateway("emojiPicker.open", ["open"], "Open the emoji picker window", {
       output: { kind: "none", summary: "" },
@@ -2386,7 +2157,7 @@ for (var t = 0; t < targets.length; t++) {
 // Confirmation-only orders. Each mutates state and every resulting value is
 // available from a separate read verb (`status`, `get`, `list`, `is-open`).
 // Publishing a fresh copy of that value would make the order look like a
-// query, so their public output is none. `action()` rows already default to
+// query, so their public output is none. `action` rows already default to
 // none; this list covers the gateway rows that still declared a projection.
 var SILENT_ACTIONS = [
   "audio.volume.up", "audio.volume.down", "audio.volume.toggle", "audio.volume.set",

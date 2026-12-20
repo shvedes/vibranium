@@ -5,8 +5,7 @@ import QtQuick
 import qs.common
 import qs.features.clipboard
 import qs.features.pickers.theme
-import "../../../common/ui/KeyHint.js" as KeyHint
-import "../../../common/ui/PanelKeys.js" as PanelKeys
+import Vibranium.Common.Ui 1.0
 
 // Theme picker overlay. A horizontal deck of theme cards, each card an
 // imaginary desktop screenshot drawn as a skeleton in that theme's own

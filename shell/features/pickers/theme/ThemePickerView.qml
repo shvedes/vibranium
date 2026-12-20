@@ -1,9 +1,9 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import Quickshell
 import qs.common
 import qs.features.pickers.theme
+import Vibranium.Common.Ui 1.0
 
 // Theme picker overlay. Every screen gets the dimming scrim; the panel
 // loader's `active` is bound to `win.primary` alone, so the picker tree is

@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.common
 import qs.features.bar
+import Vibranium.Common.Ui 1.0
 
 // Update indicator. Owned slot that appears only while an update is
 // pending: it paints the update icon with a tooltip and opens the update

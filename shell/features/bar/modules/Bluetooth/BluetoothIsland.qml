@@ -7,6 +7,7 @@ import Quickshell
 import Quickshell.Bluetooth
 import qs.common
 import "Model.js" as Model
+import Vibranium.Common.Ui 1.0
 
 // The bluetooth island: a header with the adapter status + on/off toggle,
 // then the device list - remembered (paired) devices first, then whatever

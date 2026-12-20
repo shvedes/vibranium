@@ -17,7 +17,7 @@
 # activated, not active, and not clickable back into life either.
 #
 # The probe drives the shell's own editors through the call the shell makes
-# (`grabFocus()`, which is what InlineEditor.takeFocus() calls) and reads the
+# (`grabFocus`, which is what InlineEditor.takeFocus calls) and reads the
 # focus owner on later event-loop turns, because the theft happens a turn
 # after the grab - the turn the window reports the new focus item.
 #
@@ -30,7 +30,7 @@
 # Not reachable here, and not claimed: anything a key press would do (no
 # compositor, no QTest), the pre-grant case itself (a request made while the
 # surface is still inactive needs a compositor to stage), and the
-# InlineEditor's own takeFocus() (its module declares `singleton Menu`, which
+# InlineEditor's own takeFocus (its module declares `singleton Menu`, which
 # reaches MenuView -> OverlayWindow -> ScrimWindow -> a PanelWindow backend
 # that offscreen does not have). Each is a t_skip, never a silent pass.
 
@@ -56,11 +56,11 @@ t_section "the number picker is the shell's own bytes, with its imports rewritte
 t_eq "the source was read" "200" "$(qp_get focus.picker.status)"
 t_eq "and it is not empty" "true" "$([ "$(qp_get focus.picker.len)" -gt 4000 ] && echo true || echo false)"
 t_eq "no module import had to be dropped" "0" "$(qp_get focus.picker.moduleImportsDropped)"
-t_eq "and both relative script imports were re-rooted" "2" "$(qp_get focus.picker.relativeImportsRerooted)"
-t_contains "MenuLib at the config root" 'import "features/menu/MenuLib.js" as MenuLib' \
-  "$(qp_get focus.picker.relativeImportLines)"
-t_contains "and Format at the config root" 'import "common/text/Format.js" as Format' \
-  "$(qp_get focus.picker.relativeImportLines)"
+t_eq "and no relative script imports remain to re-root (module imports resolve in place)" "0" "$(qp_get focus.picker.relativeImportsRerooted)"
+t_contains "MenuLib comes from the Menu module" 'import Vibranium.Common.Menu 1.0' \
+  "$(<$SHELL_DIR/features/menu/NumberPicker.qml)"
+t_contains "and Format comes from the Core module" 'import Vibranium.Common.Core 1.0' \
+  "$(<$SHELL_DIR/features/menu/NumberPicker.qml)"
 t_eq "it measures as the input height, so it is the real component" "32" "$(qp_get focus.picker.height)"
 t_note "NumberPicker.qml cannot be written out as a type here: qs.features.menu declares 'singleton Menu', and loading the module reaches MenuView -> OverlayWindow -> ScrimWindow -> ScrimWindow's PanelWindow backend, which offscreen does not have ('No PanelWindow backend loaded'). NumberPicker imports no type from that module, so there is nothing to drop; the probe still counts and removes any module import it finds, so a picker that starts using one makes this section red instead of testing something else. Every relative script import (MenuLib.js, Format.js) is re-rooted at the config root, because that is where the rewritten text is evaluated from, and that count is asserted too."
 

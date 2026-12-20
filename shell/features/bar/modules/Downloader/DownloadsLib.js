@@ -6,7 +6,7 @@
 
 // yt-dlp's --list-formats table is four '|'-separated sections:
 //
-//   ID EXT RESOLUTION FPS CH | FILESIZE TBR PROTO | VCODEC VBR ACODEC ABR ASR | MORE INFO
+// ID EXT RESOLUTION FPS CH | FILESIZE TBR PROTO | VCODEC VBR ACODEC ABR ASR | MORE INFO
 //
 // Header rows, separators and [youtube]/[info] progress lines are not formats.
 // A byte unit is what names the size: an HLS row leaves FILESIZE blank, so the
@@ -526,7 +526,7 @@ var MEDIA_HOSTS = [
 var STREAM_EXTENSIONS = { m3u8: 1, mpd: 1 }
 
 // Extensions that name a file rather than a page. HTML is deliberately absent:
-// a .html path is a page to read, not a file to fetch, and guessing otherwise
+// a.html path is a page to read, not a file to fetch, and guessing otherwise
 // is how a downloader saves an error page.
 var FILE_EXTENSIONS = {
   "7z": 1, apk: 1, appimage: 1, avi: 1, bz2: 1, cab: 1, csv: 1, deb: 1,
@@ -554,7 +554,7 @@ function isMediaHost(host) {
 }
 
 // The path's extension, or "" when there is none. A trailing slash is a
-// directory, a leading dot is a hidden name, and a ;parameter is not part of
+// directory, a leading dot is a hidden name, and a;parameter is not part of
 // the name - none of those is a file extension.
 function pathExtension(path) {
   let name = String(path || "")
@@ -706,7 +706,7 @@ function primaryRoute(url) {
 
 // One line per entry from --playlist-info:
 //
-//   playlist \t index \t title \t duration \t url
+// playlist \t index \t title \t duration \t url
 //
 // The playlist's own name leads each line, because a watch link that carries
 // `list=` still extracts a single video: the first entry's title is not the

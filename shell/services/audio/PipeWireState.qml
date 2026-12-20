@@ -1,11 +1,10 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQml
 import Quickshell
 import Quickshell.Services.Pipewire
 import qs.common
-import "../../common/collections/EntryMap.js" as EntryMap
+import Vibranium.Common.Core 1.0
 
 // PipeWireState - the ONE owner of the shell's PipeWire tracker state.
 //
@@ -20,79 +19,79 @@ import "../../common/collections/EntryMap.js" as EntryMap
 //
 // What it owns, and what it builds on:
 //
-//   PwObjectTracker        ONE, over the default devices and - while a shell
-//                          filter tap is the default - the hardware behind it.
-//                          PwNodeAudio.volume
-//                          and .muted and PwNode.properties are documented as
-//                          invalid unless the object is bound through a
-//                          PwObjectTracker, so the default devices must be
-//                          bound by somebody; this is that somebody. The
-//                          backend's node set is NOT tracked here: the neutral
-//                          mechanism (qs.common AudioNodes) already owns the
-//                          one tracker over it, and a second one would be the
-//                          duplication this file exists to remove.
-//   PwNodeLinkTracker      none of its own. The link groups of a node are
-//                          asked of the neutral mechanism, which keeps ONE
-//                          tracker per observed node and shares it with every
-//                          observer - including the bar's volume module, which
-//                          observes the same default source. A tracker of
-//                          Privacy's own would be a second subscription on that
-//                          one node.
-//   PwNodePeakMonitor      one PER NODE, for the whole shell, held only while
-//                          a consumer asks for it. Not one: a view shows a
-//                          level for several nodes at once - the volume island
-//                          for the default sink and the default source, the
-//                          mixer for a device and for every stream under it -
-//                          so a single monitor cannot serve them. The monitors
-//                          are refcounted per node, so the last hold on a node
-//                          takes its monitor down with it and a node nobody
-//                          reads leaves nothing behind. How many nodes may be
-//                          metered at once is capped by maxPeakNodes, which is
-//                          what keeps this from becoming "one per view" with
-//                          no limit.
+// PwObjectTracker ONE, over the default devices and - while a shell
+// filter tap is the default - the hardware behind it.
+// PwNodeAudio.volume
+// and.muted and PwNode.properties are documented as
+// invalid unless the object is bound through a
+// PwObjectTracker, so the default devices must be
+// bound by somebody; this is that somebody. The
+// backend's node set is NOT tracked here: the neutral
+// mechanism (qs.common AudioNodes) already owns the
+// one tracker over it, and a second one would be the
+// duplication this file exists to remove.
+// PwNodeLinkTracker none of its own. The link groups of a node are
+// asked of the neutral mechanism, which keeps ONE
+// tracker per observed node and shares it with every
+// observer - including the bar's volume module, which
+// observes the same default source. A tracker of
+// Privacy's own would be a second subscription on that
+// one node.
+// PwNodePeakMonitor one PER NODE, for the whole shell, held only while
+// a consumer asks for it. Not one: a view shows a
+// level for several nodes at once - the volume island
+// for the default sink and the default source, the
+// mixer for a device and for every stream under it -
+// so a single monitor cannot serve them. The monitors
+// are refcounted per node, so the last hold on a node
+// takes its monitor down with it and a node nobody
+// reads leaves nothing behind. How many nodes may be
+// metered at once is capped by maxPeakNodes, which is
+// what keeps this from becoming "one per view" with
+// no limit.
 //
 // The v0.3.1 distinctions, each as the API actually documents them (nothing
 // here is a guarantee the docs do not make):
 //
-//   readiness     Pipewire.ready is true once quickshell finished its initial
-//                 sync; the page documents that a pre-sync read "may be
-//                 missing", and PwNode.ready's page says a node "may be used
-//                 before it is fully bound, but some data may be missing or
-//                 incorrect". So a pre-ready object is published as null
-//                 rather than as a value: the readers below are gated, the
-//                 tracker below is NOT. Binding a node is what makes its
-//                 ready state meaningful, so gating the tracker's own object
-//                 list on node.ready would be circular - the node would wait
-//                 to be bound for a bound-only property to say it is ready.
-//   nulls         PwObjectTracker.objects is documented as "the list of
-//                 objects to bind. May contain nulls", so a null is not an
-//                 API error. It is filtered anyway: Pipewire.defaultAudioSink
-//                 and .defaultAudioSource are documented to "briefly become
-//                 null" on a device change, and a null that reaches a binding
-//                 list is a hole the tracker has to survive. The filter is the
-//                 tracker's own requirement, and no suite under
-//                 tests/shell/suites/ exercises it.
-//   no `enabled`  PwObjectTracker has exactly one property, `objects`. There
-//                 is no enabled/disabled switch to set, so the object list
-//                 is the only release lever this type offers.
-//   link topology PwNodeLinkTracker tracks "non-monitor link connections"
-//                 and its linkGroups are documented as "excluding monitors",
-//                 deduplicated to one entry per source->target pair. It is
-//                 therefore a topology question, not a consumer count: a
-//                 monitor link is not a capture, and a pair with two links is
-//                 one group. PwLinkGroup.state is invalid unless the group is
-//                 itself bound through a PwObjectTracker, so nothing here
-//                 reads it.
-//   peaks         PwNodePeakMonitor.peaks are documented as "per-channel peak
-//                 noise levels (0.0-1.0)" and peak as the maximum of them -
-//                 NOT RMS, NOT a VU integration, and the page documents no
-//                 refresh rate, no hold or decay model, no reset and no
-//                 retained values after a disable. Consumers must treat the
-//                 value as a momentary reading, never as an average.
+// readiness Pipewire.ready is true once quickshell finished its initial
+// sync; the page documents that a pre-sync read "may be
+// missing", and PwNode.ready's page says a node "may be used
+// before it is fully bound, but some data may be missing or
+// incorrect". So a pre-ready object is published as null
+// rather than as a value: the readers below are gated, the
+// tracker below is NOT. Binding a node is what makes its
+// ready state meaningful, so gating the tracker's own object
+// list on node.ready would be circular - the node would wait
+// to be bound for a bound-only property to say it is ready.
+// nulls PwObjectTracker.objects is documented as "the list of
+// objects to bind. May contain nulls", so a null is not an
+// API error. It is filtered anyway: Pipewire.defaultAudioSink
+// and.defaultAudioSource are documented to "briefly become
+// null" on a device change, and a null that reaches a binding
+// list is a hole the tracker has to survive. The filter is the
+// tracker's own requirement, and no suite under
+// tests/shell/suites/ exercises it.
+// no `enabled` PwObjectTracker has exactly one property, `objects`. There
+// is no enabled/disabled switch to set, so the object list
+// is the only release lever this type offers.
+// link topology PwNodeLinkTracker tracks "non-monitor link connections"
+// and its linkGroups are documented as "excluding monitors",
+// deduplicated to one entry per source->target pair. It is
+// therefore a topology question, not a consumer count: a
+// monitor link is not a capture, and a pair with two links is
+// one group. PwLinkGroup.state is invalid unless the group is
+// itself bound through a PwObjectTracker, so nothing here
+// reads it.
+// peaks PwNodePeakMonitor.peaks are documented as "per-channel peak
+// noise levels (0.0-1.0)" and peak as the maximum of them -
+// NOT RMS, NOT a VU integration, and the page documents no
+// refresh rate, no hold or decay model, no reset and no
+// retained values after a disable. Consumers must treat the
+// value as a momentary reading, never as an average.
 //
 // Release, honestly recorded: the v0.3.1 PwObjectTracker page documents no
 // automatic backend unbinding, so "clear the object list, destroy the child,
-// watch the daemon unbind" stays undemonstrated, diagnostics().releaseDemonstrated
+// watch the daemon unbind" stays undemonstrated, diagnostics.releaseDemonstrated
 // stays false, and the single owner stays resident by decision rather than by
 // oversight. No view ever grows a tracker of its own to make a release cheap.
 // This file does demonstrate the QML half against a live graph on this machine -
@@ -135,12 +134,12 @@ Singleton {
   // The default devices, at the transition rather than at the consumer. Two
   // distinct facts arrive here and they are not the same event:
   //
-  //   defaultAudioSinkChanged          the EFFECTIVE default moved. A device
-  //                                    disappeared and the compositor picked
-  //                                    another one, or the user chose.
-  //   defaultConfiguredAudioSinkChanged the CONFIGURED (policy) default moved
-  //                                    - the thing the shell itself writes
-  //                                    through setDefaultSink below.
+  // defaultAudioSinkChanged the EFFECTIVE default moved. A device
+  // disappeared and the compositor picked
+  // another one, or the user chose.
+  // defaultConfiguredAudioSinkChanged the CONFIGURED (policy) default moved
+  // - the thing the shell itself writes
+  // through setDefaultSink below.
   //
   // They diverge exactly when a device is unplugged: policy still names the
   // absent device while the effective default is something else.
@@ -171,7 +170,7 @@ Singleton {
   //
   // Raw sets, published whole; the filters that turn them into a device, a
   // stream or a capture row belong to the service that draws them. `links`
-  // is read straight off the service: PwLink.source, .target and .id are
+  // is read straight off the service: PwLink.source,.target and.id are
   // documented as available without binding (only PwLink.state is not), so
   // binding every link for three members it already had would buy nothing.
   readonly property var nodes: AudioNodes.nodes
@@ -289,7 +288,7 @@ Singleton {
   // The mixer takes one peak monitor per visible row, for every device and
   // every stream, so the ceiling has to clear the rows the window shows or
   // the extra ones get no meter. A refusal is counted, not silent - see
-  // acquirePeaks and diagnostics().peakRefusals.
+  // acquirePeaks and diagnostics.peakRefusals.
   readonly property int maxPeakNodes: 64
   property var _peakEntries: ({})
   property int _peakNodeCount: 0
@@ -388,7 +387,7 @@ Singleton {
     if (entry === undefined) {
       if (root.peakActiveNodes >= root.maxPeakNodes) {
         // The bound is the one refusal that is a DESIGN decision rather than a
-        // fault, so `diagnostics().peakRefusals` is the only place it is
+        // fault, so `diagnostics.peakRefusals` is the only place it is
         // countable. A level meter that silently does not appear is otherwise
         // indistinguishable from a broken one.
         root._peakRefusals++
@@ -545,8 +544,8 @@ Singleton {
   // tracker; until then the owner is resident by decision, not by oversight.
   // `memoEntries` is 0 because this owner memoizes nothing at all: there is
   // no per-key map here to grow, so its only bound is the tracker counts
-  // above. The bounded icon/artwork cache contract of spec 09 section 6
-  // belongs to shell/common (another owner's files) and is not claimed here.
+  // above. The bounded icon/artwork cache in shell/common (another owner's
+  // files) is outside this owner and is not claimed here.
   function diagnostics() {
     const neutral = AudioNodes.diagnostics()
     return {

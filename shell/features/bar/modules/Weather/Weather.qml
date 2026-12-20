@@ -1,10 +1,10 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import qs.common
 import qs.services as Core
 import qs.features.bar
 import qs.features.bar.control
+import Vibranium.Common.Ui 1.0
 
 // Weather module. Static right-zone module showing a condition SVG +
 // temperature; left click opens the forecast island, middle refreshes.
@@ -184,7 +184,7 @@ BarModule {
     }
   }
 
-  // The island this module opens, declared on the base so openIsland()
+  // The island this module opens, declared on the base so openIsland
   // below is the single call every click handler makes.
   islandComponent: islandComp
 }

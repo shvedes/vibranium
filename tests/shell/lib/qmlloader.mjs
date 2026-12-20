@@ -5,11 +5,11 @@
 // `.import "x.js" as Y` lines are QML syntax. This loader reproduces the two
 // rules that matter:
 //
-//   1. A `.pragma library` exposes its *top-level declarations* as members of
-//      the namespace. That is why `SU.shellQuote(...)` works in QML without
-//      anything being exported.
-//   2. `.import "path" as Alias` binds the resolved library's namespace
-//      object to `Alias` in the importing file's scope.
+// 1. A `.pragma library` exposes its *top-level declarations* as members of
+// the namespace. That is why `SU.shellQuote(...)` works in QML without
+// anything being exported.
+// 2. `.import "path" as Alias` binds the resolved library's namespace
+// object to `Alias` in the importing file's scope.
 //
 // Each library gets its own vm context. That matches the QJSEngine behavior
 // the libs are written for, and it means a `var` of the same name in two
@@ -24,6 +24,7 @@ import vm from 'node:vm'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
 
@@ -46,30 +47,77 @@ const envShim = {
 
 const cache = new Map()
 
-// Top-level declarations are the module's public surface under .pragma
-// library. `const`/`let` at the top level of a .pragma library file is
+// Top-level declarations are the module's public surface under.pragma
+// library. `const`/`let` at the top level of a.pragma library file is
 // meaningless in QML, so these files use var/function; both are matched.
 const DECL = /^(?:function\s+([A-Za-z_$][\w$]*)|(?:var|let|const)\s+([A-Za-z_$][\w$]*))/gm
 
 const IMPORT_RE = /^[ \t]*\.import\s+["']([^"']+)["']\s+as\s+([A-Za-z_$][\w$]*)\s*;?\s*$/gm
+const MODULE_IMPORT_RE = /^[ \t]*\.import\s+([A-Za-z_$][\w$.]*)(?:\s+[\d.]+)?\s+as\s+([A-Za-z_$][\w$]*)\s*;?\s*$/gm
 
-// loadLib evaluates a .pragma library and returns its namespace object.
+// Resolve a Vibranium.Common.* module import to the namespace object QML
+// would bind: one member per qmldir-declared JS library, loaded from the
+// checkout copy under qml/. QML-type members (singletons/components) are
+// not JS namespaces and stay absent, matching what a.pragma library can
+// observe through the alias.
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
+export function loadModuleNamespace(spec) {
+  const parts = spec.split('.')
+  if (parts[0] !== 'Vibranium' || parts[1] !== 'Common' || parts.length !== 3) {
+    throw new Error(`unsupported module import: ${spec}`)
+  }
+  const dir = path.join(REPO_ROOT, 'qml', ...parts)
+  const qmldir = fs.readFileSync(path.join(dir, 'qmldir'), 'utf8')
+  const out = {}
+  for (const line of qmldir.split(/\r?\n/)) {
+    const m = /^(?:singleton\s+)?([A-Za-z_$][\w$]*)\s+[\d.]+\s+(\S+\.js)\s*$/.exec(line.trim())
+    if (m) out[m[1]] = loadLib(path.join(dir, m[2]))
+  }
+  return out
+}
+
+// loadLib evaluates a.pragma library and returns its namespace object.
 //
 // Throws with the file and message on any evaluation error, so a test that
 // merely requires a library still fails loudly rather than silently seeing an
 // empty namespace.
+const loading = new Set()
+
 export function loadLib(file) {
   const abs = path.resolve(file)
   if (cache.has(abs)) return cache.get(abs)
+  // A module self-import (a Ui library importing Vibranium.Common.Ui)
+  // reaches this library again through the namespace load below;
+  // hand back an empty placeholder instead of recursing forever.
+  // The placeholder is replaced in the cache once the real load lands.
+  if (loading.has(abs)) return {}
+  loading.add(abs)
   if (path.extname(abs) === '.mjs') return require(abs)
 
   let src = fs.readFileSync(abs, 'utf8')
   src = src.replace(/^[ \t]*\.pragma\s+library\s*;?\s*$/gm, '')
 
-  // Bind each .import to the resolved namespace, then drop the line.
+  // Bind each.import to the resolved namespace, then drop the line.
   const holder = { console, Quickshell: envShim }
+  src = src.replace(MODULE_IMPORT_RE, (_m, spec, alias) => {
+    holder[alias] = loadModuleNamespace(spec)
+    return ''
+  })
   src = src.replace(IMPORT_RE, (_m, spec, alias) => {
-    holder[alias] = loadLib(path.resolve(path.dirname(abs), spec))
+    let resolved = path.resolve(path.dirname(abs), spec)
+    if (!fs.existsSync(resolved)) {
+      // Standalone app copies import the pinned bundle layout
+      // (../Vibranium/Common/... beside the app qml dir); in the
+      // checkout that tree lives only at the repo qml/ root.
+      const marker = `${path.sep}qml${path.sep}Vibranium${path.sep}Common${path.sep}`
+      const at = resolved.indexOf(marker)
+      if (at >= 0) {
+        const alt = path.join(REPO_ROOT, 'qml', 'Vibranium', 'Common',
+          resolved.slice(at + marker.length))
+        if (fs.existsSync(alt)) resolved = alt
+      }
+    }
+    holder[alias] = loadLib(resolved)
     return ''
   })
 
@@ -94,6 +142,7 @@ export function loadLib(file) {
   // `.import` aliases are part of the file's own scope, not its exports, so
   // they are deliberately not re-exported.
   cache.set(abs, out)
+  loading.delete(abs)
   return out
 }
 
@@ -123,7 +172,7 @@ export const hostGlobals = { Quickshell: envShim }
 
 // loadPlugin evaluates a plugin's main.js the way PluginInstance.qml does.
 //
-// A plugin is not a .pragma library: PluginInstance.qml wraps the source in
+// A plugin is not a.pragma library: PluginInstance.qml wraps the source in
 // its own function scope, so the plugin gets a private engine, and the
 // contract is that evaluating the source assigns a global `VibraniumPlugin`
 // carrying at least `items` and `activate` functions. That wrapper also

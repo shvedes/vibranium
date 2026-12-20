@@ -1,5 +1,4 @@
 pragma Singleton
-
 import Quickshell
 import "HandlerSlot.js" as HandlerSlot
 
@@ -8,10 +7,10 @@ import "HandlerSlot.js" as HandlerSlot
 // surface builds and registers them, so neither side names the other and the
 // page table stays on the surface.
 //
-//   PageHost.adopt(handler)                 // page surface
-//   const answer = PageHost.publish(page)   // state owner  { ok, code }
-//   PageHost.reportDropped()                 // page surface
-//   PageHost.replayPages()                   // page surface
+// PageHost.adopt(handler) // page surface
+// const answer = PageHost.publish(page) // state owner { ok, code }
+// PageHost.reportDropped // page surface
+// PageHost.replayPages // page surface
 //
 // One surface answers at a time: a second handler is refused, because two
 // surfaces would each hold a page table and a publish could land in either.

@@ -38,8 +38,8 @@ function valid(c) {
 // --- parsing ---
 
 // Parse any supported string into {r, g, b, a} (normalized) or null.
-// Accepts #RGB/#RRGGBB/#RRGGBBAA with or without the hash, rgb()/rgba(),
-// hsl()/hsla() and hsv()/hsva().
+// Accepts #RGB/#RRGGBB/#RRGGBBAA with or without the hash, rgb/rgba,
+// hsl/hsla and hsv/hsva.
 function parse(str) {
   const s = String(str === undefined || str === null ? "" : str).trim()
   if (s === "") return null
@@ -263,7 +263,7 @@ function rgbToHsl(r, g, b) {
 // t = 0 is the first color and t = 1 the second.
 //
 // The channels are mixed as they are stored - gamma-encoded sRGB, the
-// arithmetic CSS color-mix() does by default - because a palette tint of a
+// arithmetic CSS color-mix does by default - because a palette tint of a
 // near-black surface is a surface, not a light, and mixing in linear light
 // would make the same share read as a different color in every theme.
 //
@@ -304,7 +304,7 @@ function hex8(c, a) {
   return al >= 1 ? base : base + _byte(al)
 }
 
-// The opaque rgb() form cannot carry alpha; a is accepted and dropped so
+// The opaque rgb form cannot carry alpha; a is accepted and dropped so
 // every serializer shares one signature.
 function rgb(c, a) {
   if (!valid(c)) return null
@@ -376,7 +376,7 @@ function allFormats(c, a) {
 }
 
 // The format a color code is written in, or null when the string is not a
-// color code at all. The inverse of format(): format() renders a color in
+// color code at all. The inverse of format: format renders a color in
 // one of the FORMATS, this names the one a code was typed in, so a picker
 // can follow the spelling its user chose.
 //

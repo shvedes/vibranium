@@ -5,9 +5,10 @@ import QtQuick
 import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.common
-import "../collections/FrozenFootprint.js" as FP
-import "../math/Range.js" as Range
+
 import "AnchorMap.js" as AnchorMap
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // IslandHost: the single shared island window per BarView (per screen).
 // Modules stop owning windows; they lend an anchor item plus a content
@@ -40,17 +41,17 @@ import "AnchorMap.js" as AnchorMap
 //
 // Sizing contract: the content root Item exposes its own size, no
 // cross-boundary alias reads:
-//   property int islandContentWidth: 380
-//   property int islandContentHeight: Math.ceil(body.implicitHeight) + 2 * Ui.outerPad
-//   property bool islandSelfAnimating: false
+// property int islandContentWidth: 380
+// property int islandContentHeight: Math.ceil(body.implicitHeight) + 2 * Ui.outerPad
+// property bool islandSelfAnimating: false
 // The card binds to the live content while loaded, else to the frozen
 // footprint keyed by the opener's slot id (`anchor.moduleId`, set by the
 // Zone wrapper; fallback key "default").
 //
 // Keyboard contract: the content root Item may also expose, optionally,
-//   property var islandNavTarget: someList
+// property var islandNavTarget: someList
 // which is the object the arrows and Enter are routed to. It is duck-typed
-// (moveBy(dx, dy) for a direction, activate() for Enter, each probed
+// (moveBy(dx, dy) for a direction, activate for Enter, each probed
 // separately), so a `List` or `GridList` satisfies it with one line and an
 // island with bespoke rows can hand over anything that does. An island that
 // omits it keeps the arrow keys for whatever it handles itself.
@@ -64,18 +65,18 @@ import "AnchorMap.js" as AnchorMap
 // (TrayMenu, ColorPickerOverlay, NetworkQrOverlay) are separate
 // layer-shell surfaces on WlrLayer.Overlay and stay independent of this
 // host; each is incompatible for a specific, verifiable reason.
-//   - TrayMenu: a ContextMenuSurface consumer, not an island. It needs a
-//     full-screen popup anchored to a bar item, so it remains a separate
-//     Overlay surface; the shared host owns its claim, focus and dismissal.
-//   - ColorPickerOverlay: a full-screen opaque ScreencopyView still
-//     frame whose magnifier lens reads real pixels, and whose
-//     captureItem the module grabs. This host's card is themed, clipped
-//     and faded, and its content is destroyed once the fade lands, so a
-//     captured frame cannot live in a content Loader.
-//   - NetworkQrOverlay: holds WlrKeyboardFocus.Exclusive
-//     unconditionally, while this host gates focus on root.open and
-//     unmaps with the fade; the QR surface must stay mapped and focused
-//     while the code, the password reveal and the error states run.
+// - TrayMenu: a ContextMenuSurface consumer, not an island. It needs a
+// full-screen popup anchored to a bar item, so it remains a separate
+// Overlay surface; the shared host owns its claim, focus and dismissal.
+// - ColorPickerOverlay: a full-screen opaque ScreencopyView still
+// frame whose magnifier lens reads real pixels, and whose
+// captureItem the module grabs. This host's card is themed, clipped
+// and faded, and its content is destroyed once the fade lands, so a
+// captured frame cannot live in a content Loader.
+// - NetworkQrOverlay: holds WlrKeyboardFocus.Exclusive
+// unconditionally, while this host gates focus on root.open and
+// unmaps with the fade; the QR surface must stay mapped and focused
+// while the code, the password reveal and the error states run.
 // None of the three keeps a frozen footprint, so the footprint contract here
 // does not reach them. The color picker takes a surface claim while its pick
 // runs, but that claim belongs to the pick, not to this host: it is taken
@@ -104,7 +105,7 @@ LayerSurface {
 
   // Whether the card has been parked for the open in flight. A mapping surface
   // spends its first frames at the default size (100x100), where the anchor
-  // cannot be mapped across windows yet, so positionCard() has nothing real to
+  // cannot be mapped across windows yet, so positionCard has nothing real to
   // park against. The card used to paint at 0,0 for those frames - hidden by
   // the fade-in and visible as a flick in the corner with animations off.
   property bool _parked: false
@@ -131,11 +132,11 @@ LayerSurface {
   // the footprint it had, and a reopen never starts from the fallback.
   //
   // The map, its bound, its LRU eviction and its diagnostics live in
-  // FrozenFootprint (a pure .pragma library): this host is a PanelWindow,
+  // FrozenFootprint (a pure.pragma library): this host is a PanelWindow,
   // which qmltestrunner cannot load, so the parts worth testing cannot
   // live here. A rejected size leaves the entry it would have replaced
   // untouched, so a collapsed measurement can never freeze in.
-  property var _footprint: FP.create(root.frozenCapacity)
+  property var _footprint: FrozenFootprint.create(root.frozenCapacity)
   property string _key: "default"
 
   // One entry per opener slot id. The bar module catalog is 25 slots
@@ -146,10 +147,10 @@ LayerSurface {
   readonly property int frozenCapacity: 32
 
   function _frozenW(key): int {
-    return FP.w(root._footprint, key)
+    return FrozenFootprint.w(root._footprint, key)
   }
   function _frozenH(key): int {
-    return FP.h(root._footprint, key)
+    return FrozenFootprint.h(root._footprint, key)
   }
   function _keyFor(anchor): string {
     try {
@@ -165,7 +166,7 @@ LayerSurface {
     // passes a typeof check. Freezing one would collapse every later open
     // of that slot, so the size is refused here and the footprint keeps
     // the last good entry.
-    const saved = FP.save(root._footprint, root._key, w, h)
+    const saved = FrozenFootprint.save(root._footprint, root._key, w, h)
     if (!saved.ok) {
       return
     }
@@ -179,7 +180,7 @@ LayerSurface {
   // opener slot the map is keyed on, whether content is live, and the
   // card size those two produce.
   function diagnostics(): var {
-    const fp = FP.diagnostics(root._footprint)
+    const fp = FrozenFootprint.diagnostics(root._footprint)
     return {
       count: fp.count,
       capacity: fp.capacity,
@@ -273,7 +274,7 @@ LayerSurface {
   // is derived from the card's LIVE animated height, and positionCard re-runs
   // on every height-tween frame, so the pile tracks the card instead of
   // freezing a half footprint. For a top bar y is height-independent. `open`
-  // rides along as the showing flag, so close() clears the pile through the
+  // rides along as the showing flag, so close clears the pile through the
   // requestPark above it, and resizes repark through the existing triggers.
   // `_islandKey` is the last published screen: a rewired anchor evicts the
   // old key, so a host never clears two screens at once. Teardown releases
@@ -413,7 +414,7 @@ LayerSurface {
 
     // The card, parked next to the served module. Both windows are
     // full-screen on the same screen, so coordinates inside the bar window
-    // equal coordinates inside this one; positionCard() maps the module
+    // equal coordinates inside this one; positionCard maps the module
     // position over and re-runs whenever the host opens or the module is
     // wired. The chrome (theme fill, border, clip, padded body) comes from
     // the shared Card primitive; the content itself lives behind cardLoader
@@ -446,7 +447,7 @@ LayerSurface {
       // `_sizedForOpen` latch keeps the first size of each open (during the
       // fade-in, right after the content incubated) a snap instead of a
       // grow: the window then maps at its final size, and every later change
-      // tweens. positionCard() owns card.x/y. For a top bar y is independent of
+      // tweens. positionCard owns card.x/y. For a top bar y is independent of
       // the height, so the card stays put. For a bottom bar the park measures up
       // from the bar by this LIVE height, and onHeightChanged below re-parks on
       // every frame of the tween so the bottom edge stays pinned - one clock,
@@ -471,7 +472,6 @@ LayerSurface {
         // the bar. A top bar's y is height-independent, so it needs no follow.
         if (root.barPosition === "bottom") root.positionCard()
       }
-
 
       Loader {
         id: cardLoader

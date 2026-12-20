@@ -1,11 +1,9 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import qs.common
-import "../../../../common/text/Clock.js" as ClockFmt
-import "../../../../common/ui/CalendarLib.js" as CalendarLib
-import "../../../../common/ui/MoonPhaseLib.js" as MoonLib
-import "../../../../common/ui/SunLib.js" as SunLib
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Graph 1.0
+import Vibranium.Common.Ui 1.0
 
 // The clock's island content, laid out as Month | Sun | Moon: a month grid
 // on the left, a hairline divider, then the selected day's sun and moon on
@@ -22,7 +20,7 @@ Item {
   // The module's live date, handed down rather than read out of Clock.qml:
   // an island has no business resolving an id from its module's file scope.
   property date today: new Date()
-  // The day whose sun and moon the right pane describes. goToToday() emits
+  // The day whose sun and moon the right pane describes. goToToday emits
   // daySelected on open, so both sections agree with the grid from frame one.
   property date selectedDate: new Date()
 
@@ -107,16 +105,16 @@ Item {
   readonly property int rowTextX: root.rowDisc + root.rowGap
   readonly property int rowPhaseX: root.rowTextX + 32
 
-  readonly property var forecast: MoonLib.forecast(root.selectedDate, 6)
+  readonly property var forecast: MoonPhaseLib.forecast(root.selectedDate, 6)
   readonly property var hero: root.forecast.length > 0 ? root.forecast[0] : null
-  readonly property var nextEvent: MoonLib.nextPrincipal(root.selectedDate, 14)
+  readonly property var nextEvent: MoonPhaseLib.nextPrincipal(root.selectedDate, 14)
   // The event instant uses the shared clock label so the 12/24-hour setting
   // applies here exactly as it does to the bar and lock.
   readonly property string eventTime: root.nextEvent
-    ? ClockFmt.clockLabel(root.nextEvent.at.getTime(), TimeFormat.use12h) : ""
+    ? Clock.clockLabel(root.nextEvent.at.getTime(), TimeFormat.use12h) : ""
 
   function clock(at) {
-    return at ? ClockFmt.clockLabel(at.getTime(), TimeFormat.use12h) : ""
+    return at ? Clock.clockLabel(at.getTime(), TimeFormat.use12h) : ""
   }
 
   // A miniature month has no room for a hover card, so hovering lifts the

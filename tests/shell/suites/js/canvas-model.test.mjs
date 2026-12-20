@@ -11,7 +11,7 @@ import { loadLib } from '../../lib/qmlloader.mjs'
 import { suite, section, group, eq, is, contains, notContains, throws, finish } from '../../lib/assert.mjs'
 
 const SHELL = path.resolve(import.meta.dirname, '..', '..', '..', '..', 'shell')
-const M = loadLib(path.join(SHELL, 'features', 'apps', 'canvas', 'CanvasModel.js'))
+const M = loadLib(path.join(SHELL, '../src/apps/canvas/qml/Canvas/CanvasModel.js'))
 const T = loadLib(path.join(SHELL, 'common', 'image', 'CanvasTheme.js'))
 
 suite('canvas-model', 'native Canvas JSON documents, geometry and export')

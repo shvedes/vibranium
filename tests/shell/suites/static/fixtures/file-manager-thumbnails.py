@@ -30,7 +30,7 @@ def png(path, width=512, height=256, color=b"\x00\x80\xff"):
 def backend(binary, cache, **settings):
     env = dict(os.environ, VIBRANIUM_CACHE=str(cache),
                GIO_USE_VFS="local", GIO_USE_VOLUME_MONITOR="unix", **settings)
-    with subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    with subprocess.Popen([binary, "--vb-backend"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, text=True, env=env) as process:
         lines = queue.Queue()
 
@@ -60,7 +60,7 @@ def backend(binary, cache, **settings):
             memory_slots = pages * page_size // (4 * 768 * 1024 * 1024)
             slots = max(1, min(cpu_slots, memory_slots))
             assert ready["thumbnailWorkers"] == slots, ready
-            yield send, receive, slots
+            yield send, receive, slots, process
             process.stdin.close()
             assert process.wait(timeout=3) == 0
             assert not process.stderr.read()
@@ -95,7 +95,7 @@ def exercise_codecs(binary, folder):
     else:
         video.touch()
 
-    with backend(binary, cache) as (send, receive, _):
+    with backend(binary, cache) as (send, receive, _, _):
         def request(identifier, cmd, **fields):
             send(identifier, cmd, **fields)
             reply = receive()
@@ -211,7 +211,7 @@ def exercise_delete_cleanup(binary, folder, states):
     (tree / "nested").mkdir(parents=True)
     nested = tree / "nested.png"
     png(nested)
-    with backend(binary, cache, XDG_DATA_HOME=str(folder / "delete-data")) as (send, receive, _):
+    with backend(binary, cache, XDG_DATA_HOME=str(folder / "delete-data")) as (send, receive, _, _):
         def request(identifier, cmd, **fields):
             send(identifier, cmd, **fields)
             while True:
@@ -274,13 +274,12 @@ def exercise_shared_cache(binary, folder):
     thumb = planted(image, b"thumb:e96", "image-thumbs-v1", ".jpg")
     poster = planted(video, b"still:-1", "previews-v1", ".jpg") \
         if video.stat().st_size else None
-    with backend(binary, cache) as (send, receive, _):
+    with backend(binary, cache) as (send, receive, _, _):
         def request(identifier, cmd, **fields):
             send(identifier, cmd, **fields)
             reply = receive()
             assert reply["id"] == identifier and reply.get("ok"), reply
             return reply["result"]
-
         result = request("shared-image", "thumbnail", path=str(image),
                          kind="image", edge=96)
         assert result["path"] == str(thumb), result
@@ -313,7 +312,7 @@ def exercise_remote_cache(binary, folder, states):
     image = folder / "network.png"
     png(image)
     with backend(binary, cache, LD_PRELOAD=str(shim),
-                 VB_FM_REMOTE_FIXTURE=str(folder)) as (send, receive, _):
+                 VB_FM_REMOTE_FIXTURE=str(folder)) as (send, receive, _, _):
         args = dict(path="sftp://vb-fixture.invalid/network.png", kind="image", edge=96)
         send("remote", "thumbnail", remoteMaxBytes=-1, **args)
         rendered = Path(receive()["result"]["path"])
@@ -341,7 +340,7 @@ def exercise_parallel_clear(binary, folder, states):
     shim = folder / "stall.so"
     source = Path(__file__).with_name("file-manager-thumbnail-stall.c")
     subprocess.run(["cc", "-shared", "-fPIC", "-o", str(shim), str(source), "-ldl"], check=True)
-    binary_copy = folder / "vb-file-manager"
+    binary_copy = folder / "vb-app-file-manager"
     shutil.copy2(binary, binary_copy)
 
     def media_file(directory, name, kind):
@@ -356,8 +355,7 @@ def exercise_parallel_clear(binary, folder, states):
     kind = kinds[0]
     slow = media_file(folder, "slow", kind)
     fast = media_file(folder, "fast", kind)
-    retry = media_file(folder, "retry", kind)
-    with backend(binary_copy, folder / "race-cache", LD_PRELOAD=str(shim)) as (send, receive, slots):
+    with backend(binary_copy, folder / "race-cache", LD_PRELOAD=str(shim)) as (send, receive, slots, process):
         # A rebuild can replace the path of a still-running backend.
         binary_copy.unlink()
         send("slow", "thumbnail", path=str(slow), kind=kind, edge=96)
@@ -379,10 +377,12 @@ def exercise_parallel_clear(binary, folder, states):
         assert receive(1)["result"]["path"] == ""
         send("size", "thumbnailCacheInfo")
         assert receive(1)["result"]["bytes"] == 0
-        send("exited", "thumbnail", path=str(retry), kind=kind, edge=96)
-        assert receive(1)["result"] == {"path": "", "retry": True}
-        send("retry", "thumbnail", path=str(retry), kind=kind, edge=96)
-        assert Path(receive(1)["result"]["path"]).is_file()
+        # Codec failure is in-process now: a bad raster is a cached empty
+        # answer (retry false), not a crashed worker that must be restarted.
+        broken = folder / "broken.png"
+        broken.write_bytes(b"not a png image\n")
+        send("broken", "thumbnail", path=str(broken), kind="image", edge=96)
+        assert receive(1)["result"] == {"path": "", "retry": False}
 
         stalled = folder / "stalled"
         stalled.mkdir()
@@ -392,10 +392,8 @@ def exercise_parallel_clear(binary, folder, states):
         assert Path(str(timeout) + ".started").is_file()
         assert reply["id"] == "timeout" and reply["result"] == {"path": "", "retry": True}, reply
         (stalled / "release").touch()
-        # A timed-out worker arms a short launch-retry backoff in the shared
-        # supervision, so the first re-ask can still answer retry:true; the
-        # frontend requeues on exactly that signal. Poll within a bounded
-        # window instead of expecting the first re-ask to land.
+        # Expiry abandons the result; the pool thread may linger until the
+        # codec returns. The next request lands once the gate releases it.
         landed = None
         retry_deadline = time.monotonic() + 15
         while landed is None and time.monotonic() < retry_deadline:
@@ -405,7 +403,7 @@ def exercise_parallel_clear(binary, folder, states):
                 landed = candidate
             else:
                 time.sleep(.35)
-        assert landed is not None, "thumbnail never landed after the worker timeout"
+        assert landed is not None, "thumbnail never landed after the decode deadline"
 
         for case in kinds + (["mixed"] if len(kinds) > 1 else []):
             batch = folder / case
@@ -431,15 +429,15 @@ def exercise_parallel_clear(binary, folder, states):
         send("closing-thumbnail", "thumbnail", path=str(source), kind=kind, edge=96)
         deadline = time.monotonic() + 3
         while not marker.exists() or not marker.read_text().strip():
-            assert time.monotonic() < deadline, "thumbnail child did not reach the gate"
+            assert time.monotonic() < deadline, "thumbnail decoder did not reach the gate"
             time.sleep(.005)
-        child = Path("/proc") / marker.read_text().strip()
-        assert child.exists()
+        decoder_pid = int(marker.read_text().strip())
+        assert decoder_pid == process.pid, (decoder_pid, process.pid)
         send("shutdown", "shutdown")
         replies = {reply["id"]: reply for reply in (receive(2), receive(2))}
         assert replies["shutdown"]["ok"], replies
         assert replies["closing-thumbnail"]["error"]["code"] == "superseded", replies
-    assert not child.exists(), "thumbnail child survived backend shutdown"
+        (shutdown_folder / "release").touch()
 
 
 if __name__ == "__main__":

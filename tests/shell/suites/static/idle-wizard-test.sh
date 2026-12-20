@@ -11,14 +11,14 @@
 #
 # Two things follow from that, and both are pinned here:
 #
-#   1. The flow is two stages, a number and a text. A select stage in the
-#      middle is the defect this suite exists to catch: it would put the
-#      action dropdown between the seconds and the command field, which is
-#      exactly the "one more click before the field" shape the wizard was
-#      changed to remove.
-#   2. The commit writes a command row and only a command row. A wizard
-#      that can still write a bare lock or suspend row keeps the second
-#      model alive in the one place a user can reach it.
+# 1. The flow is two stages, a number and a text. A select stage in the
+# middle is the defect this suite exists to catch: it would put the
+# action dropdown between the seconds and the command field, which is
+# exactly the "one more click before the field" shape the wizard was
+# changed to remove.
+# 2. The commit writes a command row and only a command row. A wizard
+# that can still write a bare lock or suspend row keeps the second
+# model alive in the one place a user can reach it.
 #
 # This is a SOURCE suite: the Idle page is a menu surface, and a menu
 # surface cannot be constructed headlessly (no PanelWindow backend under

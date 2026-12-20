@@ -1,4 +1,4 @@
-// Probe: launcher reactive guards (LNC-6, LNC-8, LNC-9, LNC-10).
+// Probe: launcher reactive guards.
 //
 // AppLauncher is a singleton and its controller a Loader child that needs a
 // compositor, so neither can be constructed offscreen. This probe reads the
@@ -9,14 +9,13 @@
 // function is reported as missing rather than silently passing.
 //
 // The contract pinned here:
-//   LNC-6  plugin discovery is generation-guarded; a newer demand retires a
-//          running scan's late exit and dirs are cleared when the scan starts.
-//   LNC-8  the boot prewarm waits on the real bootEntrance edge, and a UnitGate
-//          refusal gets exactly one capped retry that the edge can cancel.
-//   LNC-9  a reload replay forces visible false so open() re-takes the claim.
-//   LNC-10 every deferred continuation carries an alive guard captured when
-//          it was scheduled, so a torn-down controller cannot be touched.
-
+// Plugin discovery is generation-guarded; a newer demand retires a
+// running scan's late exit and dirs are cleared when the scan starts.
+// The boot prewarm waits on the real bootEntrance edge, and a UnitGate
+// refusal gets exactly one capped retry that the edge can cancel.
+// A reload replay forces visible false so open re-takes the claim.
+// Every deferred continuation carries an alive guard captured when
+// it was scheduled, so a torn-down controller cannot be touched.
 import QtQuick
 import Quickshell.Io
 
@@ -80,7 +79,7 @@ Item {
     return xhr.status === 200 ? (xhr.responseText || "") : ""
   }
 
-  // One whole `function name(...) { ... }`, brace-balanced with quotes and
+  // One whole `function name(...) {... }`, brace-balanced with quotes and
   // line comments skipped so a comment cannot close the block early.
   function extract(src, name) {
     const re = new RegExp("^[ \\t]*function " + name + "\\s*\\(", "m")
@@ -94,7 +93,7 @@ Item {
     return block === "" ? "" : src.slice(start, open + block.length)
   }
 
-  // The `{ ... }` block that follows `anchor`, searching from `from`.
+  // The `{... }` block that follows `anchor`, searching from `from`.
   function blockAfter(src, from, anchor) {
     const idx = src.indexOf(anchor, from)
     if (idx < 0) return ""
@@ -159,7 +158,7 @@ Item {
     }
   }
 
-  // ---- LNC-6: plugin discovery slice ------------------------------------
+  // ---- plugin discovery slice ------------------------------------
   function buildScan(b) {
     const d = b.discover.replace(/\broot\./g, "m.")
       .replace(/\bscanProc\./g, "m.proc.")
@@ -203,7 +202,7 @@ Item {
     ].join("\n"), root, "launcher_scan_slice.qml")
   }
 
-  // ---- LNC-8: prewarm slice ---------------------------------------------
+  // ---- prewarm slice ---------------------------------------------
   function buildPrewarm(b) {
     const p = b.prewarm.replace(/\broot\./g, "m.")
       .replace(/\bDesktopLayoutState\.bootEntrancePlayed/g, "m.bootEntrancePlayed")
@@ -232,7 +231,7 @@ Item {
     ].join("\n"), root, "launcher_prewarm_slice.qml")
   }
 
-  // ---- LNC-9: reload replay slice ---------------------------------------
+  // ---- reload replay slice ---------------------------------------
   function buildReplay(b) {
     const o = b.open.replace(/\broot\./g, "m.")
       .replace(/\blease\.demand\(\)/g, "m.demand()")
@@ -264,7 +263,7 @@ Item {
     ].join("\n"), root, "launcher_replay_slice.qml")
   }
 
-  // ---- LNC-10: deferred callback guard slice ----------------------------
+  // ---- deferred callback guard slice ----------------------------
   function buildLater(b) {
     const l = b.later.replace(/\broot\./g, "m.")
       .replace(/\bQt\.callLater\(/g, "m.enqueue(")
@@ -282,7 +281,7 @@ Item {
     ].join("\n"), root, "launcher_later_slice.qml")
   }
 
-  // ---- LNC-12: zone intent queue slice ----------------------------------
+  // ---- zone intent queue slice ----------------------------------
   function buildTime(b) {
     const ask = b.timeAsk
       .replace(/\btimeProc\.running = true\b/g,
@@ -330,7 +329,7 @@ Item {
     return Qt.createQmlObject(lines.join("\n"), root, "launcher_time_slice.qml")
   }
 
-  // ---- LNC-12: send-failure slice ----------------------------------------
+  // ---- send-failure slice ----------------------------------------
   function buildNet(b) {
     const n = b.net.replace(/\broot\./g, "m.")
       .replace(/new XMLHttpRequest\(\)/g, "m.newXhr()")
@@ -363,7 +362,7 @@ Item {
     kv("source.read", root.ctl.length > 0 && root.facade.length > 0)
     kv("source.allFound", found(b))
 
-    // LNC-6.
+    // Scan discovery generations.
     kv("scan.source.seq", b.discover !== ""
       && /property int scanSeq\s*:/.test(c)
       && /const g = \+\+root\.scanSeq/.test(b.discover))
@@ -371,7 +370,7 @@ Item {
     kv("scan.source.staleExit", /scanProc\.seq !== root\.scanSeq/.test(b.exited))
     kv("scan.source.requeued", /\b(?:Qt\.callLater|root\._later)\(/.test(b.exited))
 
-    // LNC-8.
+    // Prewarm retries.
     kv("prewarm.source.capped", /property int _prewarmMaxRetries\s*:\s*\d+/.test(f)
       && b.prewarm !== ""
       && /_prewarmRetries\s*<\s*root\._prewarmMaxRetries/.test(b.prewarm))
@@ -382,34 +381,34 @@ Item {
     const edge = blockAfter(f, f.indexOf("Connections {"), "function onBootEntrancePlayedChanged()")
     kv("prewarm.source.edgeCancels", /prewarmRetry\.stop\(\)/.test(edge))
 
-    // LNC-9.
+    // Reload replay.
     kv("replay.source.forcesFalse", b.replay.indexOf("root.visible = false") >= 0
       && b.replay.indexOf("root.visible = false") < b.replay.indexOf("root.open()"))
     kv("replay.source.underFlag", b.replay.indexOf("root._replaying = true") >= 0
       && b.replay.indexOf("root._replaying = false") >= 0)
     kv("replay.source.guardKept", /if \(root\._replaying\) return/.test(f))
 
-    // LNC-10.
+    // Deferred callback lifetime.
     kv("later.source.holder", /property var _life:\s*\(\{\s*alive:\s*true\s*\}\)/.test(c))
     kv("later.source.flip", /root\._life\.alive = false/.test(c))
     kv("later.source.wrapper", /function _later\(/.test(c) && /life\.alive/.test(b.later))
     kv("later.source.noRawAuto", c.indexOf("Qt.callLater(root._maybeAutoSelect)") < 0)
     kv("later.source.noRawTryExec", c.indexOf("Qt.callLater(() => root._scanTryExec())") < 0)
 
-    // LNC-12: queued zone intents.
+    // queued zone intents.
     kv("time.source.queue", /property var _timePendingZones/.test(c)
       && b.timeAsk.indexOf("_timePendingZones") >= 0)
     kv("time.source.drain", b.timeDrain !== ""
       && b.timeExit.indexOf("_drainTimeQueue") >= 0)
     kv("time.source.found", b.timeAsk !== "" && b.timeExit !== "")
 
-    // LNC-12: a throwing send must go through the handle's finish().
+    // a throwing send must go through the handle's finish.
     const sendAt = b.net.indexOf("xhr.send()")
     const tail = sendAt >= 0 ? b.net.slice(sendAt) : ""
     kv("net.source.sendCatch", /catch \(e\) \{ finish\(""\) \}/.test(tail))
     kv("net.source.noDirectSettle", tail.indexOf("catch (e) { root._settleNet") < 0)
 
-    // LNC-12: the collector verdicts are read only from the run that exited.
+    // the collector verdicts are read only from the run that exited.
     kv("collector.source.tryExec", b.tryExec.indexOf("tryExecOut.text") >= 0
       && /onExited: root\._onTryExecScanned\(\)/.test(c))
     kv("collector.source.bin", b.binScan.indexOf("binOut.text") >= 0
@@ -422,7 +421,7 @@ Item {
     const b = bodies()
     sourceFacts(b)
 
-    // LNC-6: one scan, both dirs registered once, collectors cleared.
+    // one scan, both dirs registered once, collectors cleared.
     if (b.discover !== "" && b.exited !== "") {
       let s = buildScan(b)
       s.discoverPlugins()
@@ -448,7 +447,7 @@ Item {
       kv("scan.overlap.calls", s.registerCalls)
     }
 
-    // LNC-8: boot gate is edge-driven; a refusal gets one capped retry.
+    // boot gate is edge-driven; a refusal gets one capped retry.
     if (b.prewarm !== "") {
       let p = buildPrewarm(b)
       p._prewarm()
@@ -466,7 +465,7 @@ Item {
       kv("prewarm.success.stops", p.retry.stops > 0)
     }
 
-    // LNC-9: a replay while visible must re-run open() and re-take the claim.
+    // a replay while visible must re-run open and re-take the claim.
     if (b.open !== "" && b.replay !== "") {
       const r = buildReplay(b)
       r._claimToken = null
@@ -476,7 +475,7 @@ Item {
       kv("replay.tokenNonnull", r._claimToken !== null)
     }
 
-    // LNC-10: a callback scheduled before teardown is retired by the guard.
+    // a callback scheduled before teardown is retired by the guard.
     if (b.later !== "") {
       const l = buildLater(b)
       l._later(function () { l.calls++ })
@@ -485,7 +484,7 @@ Item {
       kv("later.afterTeardown", l.calls)
     }
 
-    // LNC-12: three zones while one probe is in flight: none may be lost.
+    // three zones while one probe is in flight: none may be lost.
     if (b.timeAsk !== "" && b.timeExit !== "" && b.timeDrain !== "") {
       const t = buildTime(b)
       const pending = () => t._timePendingZones.length > 0
@@ -511,7 +510,7 @@ Item {
       kv("time.sequence", "missing")
     }
 
-    // LNC-12: a throwing send settles through handle.done, not around it.
+    // a throwing send settles through handle.done, not around it.
     if (b.net !== "") {
       const n = buildNet(b)
       n.requestNet("http://x", 0)

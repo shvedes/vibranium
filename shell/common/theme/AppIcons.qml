@@ -3,7 +3,7 @@ pragma Singleton
 // qmllint disable signal-handler-parameters
 import Quickshell
 import qs.common
-import "../collections/BoundedCache.js" as BoundedCache
+import Vibranium.Common.Core 1.0
 
 // App and window identity -> a loadable icon URL. This is the one place the
 // two-step lookup lives: the shell's own themed asset set first
@@ -44,7 +44,7 @@ Singleton {
   // a shipped glyph, `{ url: "<url>" }` for a platform icon, a file path or a
   // miss. The themed data URL is deliberately NOT stored here - it is rebuilt
   // through Icons.url on every call so it tracks the live palette. Mutated in
-  // place for the reason BoundedCache documents: a caller binding calls url()
+  // place for the reason BoundedCache documents: a caller binding calls url
   // while it evaluates, so replacing this map would notify the very bindings
   // that are mid-evaluation and loop. Size and diagnostics are functions for
   // that same reason, not properties.
@@ -137,7 +137,7 @@ Singleton {
     // Theme.color("") is #000000, so an empty tone would paint the glyph
     // black instead of leaving it on the default foreground_0.
     const key = colorKey === "" ? undefined : colorKey
-    // Probe the recolor once to pick the shipped asset; url() re-runs it on
+    // Probe the recolor once to pick the shipped asset; url re-runs it on
     // the live palette for every served call, so the cached value holds only
     // the name that resolved and never a palette-specific data URL.
     for (const candidate of cands) {

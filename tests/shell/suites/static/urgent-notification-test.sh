@@ -12,15 +12,15 @@
 # Two properties of that shift are load-bearing, and both are invisible in a
 # screenshot:
 #
-#   1. The shift is made of PALETTE leaves, not of a color chosen here. A
-#      hardcoded tint would be the wrong red in every theme but one, and the
-#      card would stop following the theme the shell already follows for
-#      everything else on it.
-#   2. The urgency is read off the entry's SNAPSHOT rather than off the live
-#      Notification. The Notification is destroyed the moment `closed` returns
-#      and the card is still on screen for its exit fade, so a live read
-#      answers "not urgent" for the length of that fade - the card would lose
-#      its urgent face exactly as it left.
+# 1. The shift is made of PALETTE leaves, not of a color chosen here. A
+# hardcoded tint would be the wrong red in every theme but one, and the
+# card would stop following the theme the shell already follows for
+# everything else on it.
+# 2. The urgency is read off the entry's SNAPSHOT rather than off the live
+# Notification. The Notification is destroyed the moment `closed` returns
+# and the card is still on screen for its exit fade, so a live read
+# answers "not urgent" for the length of that fade - the card would lose
+# its urgent face exactly as it left.
 #
 # This is pinned as a SOURCE rule rather than as a runtime assertion, because
 # the card cannot be constructed headlessly: it reaches the notifications

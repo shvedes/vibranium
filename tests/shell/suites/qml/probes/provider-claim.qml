@@ -10,7 +10,6 @@
 // once, then succeeds on the retry the host does itself, in the same call. A
 // deferred retry would answer false here and take the id two turns later, which
 // is exactly the shape this suite exists to rule out.
-
 import QtQuick
 import qs.common
 

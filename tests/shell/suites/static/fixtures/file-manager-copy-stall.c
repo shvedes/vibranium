@@ -1,7 +1,7 @@
 /* Deterministic stall for the File Manager's local copy lane.
  *
  * Interposes copy_file_range(2) — the call the backend's copy worker
- * makes per 1 MiB chunk (native/apps/file-manager/src/filetree.cpp) —
+ * makes per 1 MiB chunk (src/apps/file-manager/src/filetree.cpp) —
  * and, on the first qualifying chunk only, holds the worker after the
  * kernel copy that issued it, until the test removes the gate file.
  *

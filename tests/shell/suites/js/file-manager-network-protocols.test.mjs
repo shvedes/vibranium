@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Suite: shell/features/apps/fileManager/FileManagerNetworkProtocols.js -
+// Suite: src/apps/file-manager/qml/FileManager/FileManagerNetworkProtocols.js -
 // the single protocol table the network dialog and placeholder rotation read.
 // GVfs performs the mount, so these cases can verify URI construction and
 // metadata but cannot claim a live server was reached.
@@ -8,7 +8,7 @@ import path from 'node:path'
 import { loadLib } from '../../lib/qmlloader.mjs'
 import { suite, section, group, eq, is, finish, SHELL_DIR } from '../../lib/assert.mjs'
 
-const NP = loadLib(path.join(SHELL_DIR, 'features/apps/fileManager/FileManagerNetworkProtocols.js'))
+const NP = loadLib(path.join(SHELL_DIR, '../src/apps/file-manager/qml/FileManager/FileManagerNetworkProtocols.js'))
 
 suite('file-manager-network-protocols', 'Network protocol definitions and address examples')
 

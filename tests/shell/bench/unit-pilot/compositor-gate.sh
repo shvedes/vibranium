@@ -1,7 +1,7 @@
 #!/bin/bash
 # Gate 5: compositor presentation check.
 #
-#   bash tests/shell/bench/unit-pilot/compositor-gate.sh
+# bash tests/shell/bench/unit-pilot/compositor-gate.sh
 #
 # Intended check: an ISOLATED compositor, identical output/wallpaper/motion
 # settings, controlled test content only, verifying first visible content and

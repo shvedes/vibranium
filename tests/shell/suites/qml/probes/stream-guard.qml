@@ -5,7 +5,6 @@
 // asked to supervise: one build that prints a line and stays alive, and one
 // that exits immediately so the failure path is a real exit rather than a
 // fabricated call.
-
 import QtQuick
 import Quickshell
 import qs.common

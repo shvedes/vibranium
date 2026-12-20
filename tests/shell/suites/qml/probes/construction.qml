@@ -45,7 +45,6 @@
 // whose own root object is a Quickshell C++ type, `needs-environment` for a
 // type that builds once a real windowing backend exists, and `broken` - which
 // must be empty - for a genuine construction error.
-
 import QtQuick
 import Quickshell
 
@@ -179,6 +178,7 @@ Item {
             serviceName: '""',
             positionMs: "0",
             rowIndex: "0",
+            index: "0",
             iconSize: "0",
             edge: "0",
             windowId: '""',
@@ -209,6 +209,7 @@ Item {
             sourceX: "0",
             sourceY: "0",
             titleSize: "16",
+            mode: '"shuffle"',
             title: '""'
           }
           const value = values[wanted[1]] !== undefined ? values[wanted[1]] : "null"

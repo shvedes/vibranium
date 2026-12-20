@@ -1,0 +1,428 @@
+* {
+
+  --red:      #f38ba8;
+
+  --red-rgb:  243,139,168;
+  --red-r:    243;
+  --red-g:    139;
+  --red-b:    168;
+
+  --red-hsl:  343,81,75;
+  --red-h:    343;
+  --red-s:    81;
+  --red-l:    75;
+
+  --red-hwb:  343,55%,5%;
+  --red-w:    55;
+
+/* =========================================================== */
+
+  --pink:      #f5c2e7;
+
+  --pink-rgb:  245,194,231;
+  --pink-r:    245;
+  --pink-g:    194;
+  --pink-b:    231;
+
+  --pink-hsl:  316,72,86;
+  --pink-h:    316;
+  --pink-s:    72;
+  --pink-l:    86;
+
+  --pink-hwb:  316,76%,4%;
+  --pink-w:    76;
+
+/* =========================================================== */
+
+  --green:      #a6e3a1;
+
+  --green-rgb:  166,227,161;
+  --green-r:    166;
+  --green-g:    227;
+  --green-b:    161;
+
+  --green-hsl:  115,54,76;
+  --green-h:    115;
+  --green-s:    54;
+  --green-l:    76;
+
+  --green-hwb:  115,63%,11%;
+  --green-w:    63;
+
+/* =========================================================== */
+
+  --yellow:      #f9e2af;
+
+  --yellow-rgb:  249,226,175;
+  --yellow-r:    249;
+  --yellow-g:    226;
+  --yellow-b:    175;
+
+  --yellow-hsl:  41,86,83;
+  --yellow-h:    41;
+  --yellow-s:    86;
+  --yellow-l:    83;
+
+  --yellow-hwb:  41,69%,2%;
+  --yellow-w:    69;
+
+/* =========================================================== */
+
+  --orange:      #eba0ac;
+
+  --orange-rgb:  235,160,172;
+  --orange-r:    235;
+  --orange-g:    160;
+  --orange-b:    172;
+
+  --orange-hsl:  350,65,77;
+  --orange-h:    350;
+  --orange-s:    65;
+  --orange-l:    77;
+
+  --orange-hwb:  350,63%,8%;
+  --orange-w:    63;
+
+/* =========================================================== */
+
+  --blue:      #89b4fa;
+
+  --blue-rgb:  137,180,250;
+  --blue-r:    137;
+  --blue-g:    180;
+  --blue-b:    250;
+
+  --blue-hsl:  217,92,76;
+  --blue-h:    217;
+  --blue-s:    92;
+  --blue-l:    76;
+
+  --blue-hwb:  217,54%,2%;
+  --blue-w:    54;
+
+/* =========================================================== */
+
+  --purple:      #cba6f7;
+
+  --purple-rgb:  203,166,247;
+  --purple-r:    203;
+  --purple-g:    166;
+  --purple-b:    247;
+
+  --purple-hsl:  267,84,81;
+  --purple-h:    267;
+  --purple-s:    84;
+  --purple-l:    81;
+
+  --purple-hwb:  267,65%,3%;
+  --purple-w:    65;
+
+/* =========================================================== */
+
+  --cyan:      #94e2d5;
+
+  --cyan-rgb:  148,226,213;
+  --cyan-r:    148;
+  --cyan-g:    226;
+  --cyan-b:    213;
+
+  --cyan-hsl:  170,57,73;
+  --cyan-h:    170;
+  --cyan-s:    57;
+  --cyan-l:    73;
+
+  --cyan-hwb:  170,58%,11%;
+  --cyan-w:    58;
+
+/* =========================================================== */
+
+  --white:      #cdd6f4;
+
+  --white-rgb:  205,214,244;
+  --white-r:    205;
+  --white-g:    214;
+  --white-b:    244;
+
+  --white-hsl:  226,64,88;
+  --white-h:    226;
+  --white-s:    64;
+  --white-l:    88;
+
+  --white-hwb:  226,80%,4%;
+  --white-w:    80;
+
+/* =========================================================== */
+
+  --gray:      #585b70;
+
+  --gray-rgb:  88,91,112;
+  --gray-r:    88;
+  --gray-g:    91;
+  --gray-b:    112;
+
+  --gray-hsl:  233,12,39;
+  --gray-h:    233;
+  --gray-s:    12;
+  --gray-l:    39;
+
+  --gray-hwb:  233,35%,56%;
+  --gray-w:    35;
+
+/* =========================================================== */
+
+  --black:      #252535;
+
+  --black-rgb:  37,37,53;
+  --black-r:    37;
+  --black-g:    37;
+  --black-b:    53;
+
+  --black-hsl:  240,18,18;
+  --black-h:    240;
+  --black-s:    18;
+  --black-l:    18;
+
+  --black-hwb:  240,15%,79%;
+  --black-w:    15;
+
+/* =========================================================== */
+
+  --accent:      #cba6f7;
+
+  --accent-rgb:  203,166,247;
+  --accent-r:    203;
+  --accent-g:    166;
+  --accent-b:    247;
+
+  --accent-hsl:  267,84,81;
+  --accent-h:    267;
+  --accent-s:    84;
+  --accent-l:    81;
+
+  --accent-hwb:  267,65%,3%;
+  --accent-w:    65;
+
+/* =========================================================== */
+
+  --foreground-h:      #e6ebfa;
+
+  --foreground-h-rgb:  230,235,250;
+  --foreground-h-r:    230;
+  --foreground-h-g:    235;
+  --foreground-h-b:    250;
+
+  --foreground-h-hsl:  226,64,94;
+  --foreground-h-h:    226;
+  --foreground-h-s:    64;
+  --foreground-h-l:    94;
+
+  --foreground-h-hwb:  226,90%,2%;
+  --foreground-h-w:    90;
+
+/* =========================================================== */
+
+  --foreground-0:      #cdd6f4;
+
+  --foreground-0-rgb:  205,214,244;
+  --foreground-0-r:    205;
+  --foreground-0-g:    214;
+  --foreground-0-b:    244;
+
+  --foreground-0-hsl:  226,64,88;
+  --foreground-0-h:    226;
+  --foreground-0-s:    64;
+  --foreground-0-l:    88;
+
+  --foreground-0-hwb:  226,80%,4%;
+  --foreground-0-w:    80;
+
+/* =========================================================== */
+
+  --foreground-1:      #b4c1ee;
+
+  --foreground-1-rgb:  180,193,238;
+  --foreground-1-r:    180;
+  --foreground-1-g:    193;
+  --foreground-1-b:    238;
+
+  --foreground-1-hsl:  226,64,82;
+  --foreground-1-h:    226;
+  --foreground-1-s:    64;
+  --foreground-1-l:    82;
+
+  --foreground-1-hwb:  226,71%,7%;
+  --foreground-1-w:    71;
+
+/* =========================================================== */
+
+  --foreground-2:      #9bade9;
+
+  --foreground-2-rgb:  155,173,233;
+  --foreground-2-r:    155;
+  --foreground-2-g:    173;
+  --foreground-2-b:    233;
+
+  --foreground-2-hsl:  226,64,76;
+  --foreground-2-h:    226;
+  --foreground-2-s:    64;
+  --foreground-2-l:    76;
+
+  --foreground-2-hwb:  226,61%,9%;
+  --foreground-2-w:    61;
+
+/* =========================================================== */
+
+  --foreground-3:      #8298e3;
+
+  --foreground-3-rgb:  130,152,227;
+  --foreground-3-r:    130;
+  --foreground-3-g:    152;
+  --foreground-3-b:    227;
+
+  --foreground-3-hsl:  226,64,70;
+  --foreground-3-h:    226;
+  --foreground-3-s:    64;
+  --foreground-3-l:    70;
+
+  --foreground-3-hwb:  226,51%,11%;
+  --foreground-3-w:    51;
+
+/* =========================================================== */
+
+  --foreground-4:      #6984de;
+
+  --foreground-4-rgb:  105,132,222;
+  --foreground-4-r:    105;
+  --foreground-4-g:    132;
+  --foreground-4-b:    222;
+
+  --foreground-4-hsl:  226,64,64;
+  --foreground-4-h:    226;
+  --foreground-4-s:    64;
+  --foreground-4-l:    64;
+
+  --foreground-4-hwb:  226,41%,13%;
+  --foreground-4-w:    41;
+
+/* =========================================================== */
+
+  --background-h:      #181825;
+
+  --background-h-rgb:  24,24,37;
+  --background-h-r:    24;
+  --background-h-g:    24;
+  --background-h-b:    37;
+
+  --background-h-hsl:  240,21,12;
+  --background-h-h:    240;
+  --background-h-s:    21;
+  --background-h-l:    12;
+
+  --background-h-hwb:  240,9%,85%;
+  --background-h-w:    9;
+
+/* =========================================================== */
+
+  --background-0:      #1e1e2e;
+
+  --background-0-rgb:  30,30,46;
+  --background-0-r:    30;
+  --background-0-g:    30;
+  --background-0-b:    46;
+
+  --background-0-hsl:  240,21,15;
+  --background-0-h:    240;
+  --background-0-s:    21;
+  --background-0-l:    15;
+
+  --background-0-hwb:  240,12%,82%;
+  --background-0-w:    12;
+
+/* =========================================================== */
+
+  --background-1:      #2a2a41;
+
+  --background-1-rgb:  42,42,65;
+  --background-1-r:    42;
+  --background-1-g:    42;
+  --background-1-b:    65;
+
+  --background-1-hsl:  240,21,21;
+  --background-1-h:    240;
+  --background-1-s:    21;
+  --background-1-l:    21;
+
+  --background-1-hwb:  240,16%,75%;
+  --background-1-w:    16;
+
+/* =========================================================== */
+
+  --background-2:      #363653;
+
+  --background-2-rgb:  54,54,83;
+  --background-2-r:    54;
+  --background-2-g:    54;
+  --background-2-b:    83;
+
+  --background-2-hsl:  240,21,27;
+  --background-2-h:    240;
+  --background-2-s:    21;
+  --background-2-l:    27;
+
+  --background-2-hwb:  240,21%,67%;
+  --background-2-w:    21;
+
+/* =========================================================== */
+
+  --background-3:      #424266;
+
+  --background-3-rgb:  66,66,102;
+  --background-3-r:    66;
+  --background-3-g:    66;
+  --background-3-b:    102;
+
+  --background-3-hsl:  240,21,33;
+  --background-3-h:    240;
+  --background-3-s:    21;
+  --background-3-l:    33;
+
+  --background-3-hwb:  240,26%,60%;
+  --background-3-w:    26;
+
+/* =========================================================== */
+
+  --background-4:      #4e4e78;
+
+  --background-4-rgb:  78,78,120;
+  --background-4-r:    78;
+  --background-4-g:    78;
+  --background-4-b:    120;
+
+  --background-4-hsl:  240,21,39;
+  --background-4-h:    240;
+  --background-4-s:    21;
+  --background-4-l:    39;
+
+  --background-4-hwb:  240,31%,53%;
+  --background-4-w:    31;
+
+/* =========================================================== */
+
+  --background-5:      #5a5a8b;
+
+  --background-5-rgb:  90,90,139;
+  --background-5-r:    90;
+  --background-5-g:    90;
+  --background-5-b:    139;
+
+  --background-5-hsl:  240,21,45;
+  --background-5-h:    240;
+  --background-5-s:    21;
+  --background-5-l:    45;
+
+  --background-5-hwb:  240,35%,45%;
+  --background-5-w:    35;
+
+}
+
+/* vim: set ft=css: */

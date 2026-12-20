@@ -9,12 +9,12 @@
 # against minimal stubs - the same lift-and-evaluate approach
 # lockscreen-grace-test.sh uses for its grace functions.
 #
-# The defect: dismissJob() assigns root.dismissed and saves, then calls
+# The defect: dismissJob assigns root.dismissed and saves, then calls
 # root._maybeAllDone(next) with a `next` it never declared. In non-strict QML JS
 # that resolves as an undeclared global and throws a ReferenceError, so the
 # verdict never lights for a single finished job and the rest of the click
 # handler can abort - while the IPC dismiss verb still returns "ok".
-# dismissFinished() declares `next` correctly. Both verbs must share one
+# dismissFinished declares `next` correctly. Both verbs must share one
 # mutation boundary that assigns, saves, and calls _maybeAllDone with the
 # freshly built map (whose bindings have not settled yet).
 

@@ -5,7 +5,7 @@
 # so no compositor, screen or annotation controller is needed. It pins the
 # terminal-vs-not-ready distinction: a throw or a missing answer must stay
 # retryable, a terminal answer must carry a reason, and a readiness edge must
-# retire the denial without weakening bind()'s same-hook idempotence.
+# retire the denial without weakening bind's same-hook idempotence.
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"

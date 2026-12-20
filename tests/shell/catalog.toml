@@ -31,43 +31,68 @@ description = "Manual benchmarks and demonstrations"
 description = "Native compilation verification: run with --cache-mode cold so every declared artifact is rebuilt from source"
 
 [artifacts.file-manager]
-component = "native/apps/file-manager"
+component = "src/apps/file-manager"
 env_var = "VIBRANIUM_FILE_MANAGER_BACKEND"
-description = "File Manager native backend (vb-file-manager)"
+produces = ["bin/vb-app-file-manager", "qml/FileManager/FileManagerApp.qml", "tests/file-manager-backend-harness"]
+make_targets = ["all", "@BUILD@/tests/file-manager-backend-harness"]
+output_env = { VB_FILE_MANAGER_HARNESS_BIN = "tests/file-manager-backend-harness" }
+description = "File Manager in-process backend and standalone app (vb-app-file-manager), plus test-only stdio backend harness"
 
 [artifacts.text-editor]
-component = "native/apps/text-editor"
+component = "src/apps/text-editor"
 env_var = "VIBRANIUM_TEXT_EDITOR_BACKEND"
-produces = ["bin/vb-text-editor", "tests/te-unit"]
-make_targets = ["all", "@BUILD@/tests/te-unit"]
-output_env = { VB_TEXT_EDITOR_UNIT_BIN = "tests/te-unit" }
-description = "Text Editor native service and unit-test binary (one build, shared objects)"
+produces = ["bin/vb-app-text-editor", "qml/TextEditor/TextEditorController.qml", "tests/te-unit", "tests/te-backend-harness"]
+make_targets = ["all", "@BUILD@/tests/te-unit", "@BUILD@/tests/te-backend-harness"]
+output_env = { VB_TEXT_EDITOR_UNIT_BIN = "tests/te-unit", VB_TEXT_EDITOR_HARNESS_BIN = "tests/te-backend-harness" }
+description = "Text Editor in-process backend, standalone app, unit-test binary, and test-only stdio backend harness"
 
 [artifacts.media-player]
-component = "native/apps/media-player"
+component = "src/apps/media-player"
 env_var = "VIBRANIUM_MEDIA_PLAYER_BACKEND"
-description = "Media Player native backend (vb-media-player)"
+produces = ["bin/vb-app-media-player", "qml/MediaPlayer/MediaPlayerController.qml", "tests/media-player-backend-harness"]
+make_targets = ["all", "@BUILD@/tests/media-player-backend-harness"]
+output_env = { VB_MEDIA_PLAYER_HARNESS_BIN = "tests/media-player-backend-harness" }
+description = "Media Player in-process backend and standalone app (vb-app-media-player), plus test-only stdio backend harness"
+
+[artifacts.mpd-player]
+component = "src/apps/mpd-player"
+env_var = "VIBRANIUM_MPD_PLAYER_BACKEND"
+produces = ["bin/vb-app-mpd-player", "qml/MpdPlayer/MpdPlayerApp.qml", "tests/mpd-backend-harness"]
+make_targets = ["all", "@BUILD@/tests/mpd-backend-harness"]
+output_env = { VB_MPD_PLAYER_HARNESS_BIN = "tests/mpd-backend-harness" }
+description = "Music Player Daemon client in-process backend and standalone app (vb-app-mpd-player), plus test-only stdio backend harness"
 
 [artifacts.audio-settings]
-component = "native/apps/audio-settings"
+component = "src/apps/audio-settings"
 env_var = "VIBRANIUM_AUDIO_SETTINGS_BACKEND"
-produces = ["bin/vb-audio-settings", "tests/as-unit"]
+produces = ["bin/vb-app-audio-settings", "qml/AudioSettings/AudioSettings.qml", "tests/as-unit"]
 make_targets = ["all", "@BUILD@/tests/as-unit"]
 output_env = { VB_AUDIO_SETTINGS_UNIT_BIN = "tests/as-unit" }
-description = "Audio Settings native backend and unit-test binary (one build, shared objects)"
+description = "Audio Settings in-process native backend, standalone app, headless --vb-backend tool mode, and unit-test binary"
 
 [artifacts.yt-music]
-component = "native/apps/yt-music"
+component = "src/apps/yt-music"
 env_var = "VIBRANIUM_YT_MUSIC_BACKEND"
-produces = ["bin/vb-yt-music", "tests/yt-unit"]
-make_targets = ["all", "@BUILD@/tests/yt-unit"]
-output_env = { VB_YT_MUSIC_UNIT_BIN = "tests/yt-unit" }
-description = "YouTube Music native service and unit-test binary (one build, shared objects)"
+produces = ["bin/vb-app-yt-music", "qml/YtMusic/YtMusicApp.qml", "tests/yt-unit", "tests/yt-music-backend-harness"]
+make_targets = ["all", "@BUILD@/tests/yt-unit", "@BUILD@/tests/yt-music-backend-harness"]
+output_env = { VB_YT_MUSIC_UNIT_BIN = "tests/yt-unit", VB_YT_MUSIC_BACKEND = "tests/yt-music-backend-harness" }
+description = "YouTube Music in-process backend and standalone GUI, unit-test binary, and test-only stdio backend harness"
 
 [artifacts.file-picker-portal]
-component = "native/apps/file-picker"
+component = "src/tools/file-picker-portal"
 env_var = "VB_FILE_PICKER_PORTAL_BIN"
-description = "File Picker portal backend (vb-file-picker-portal)"
+produces = ["bin/vb-core-file-picker-portal", "bin/vb-portal-choose", "tests/vb-file-picker-portal-hooks"]
+make_targets = ["all", "@BUILD@/tests/vb-file-picker-portal-hooks"]
+output_env = { VB_FILE_PICKER_PORTAL_HOOKS_BIN = "tests/vb-file-picker-portal-hooks" }
+description = "File Picker portal backend (vb-core-file-picker-portal)"
+
+[artifacts.vibranium]
+component = "src/services/vibranium"
+env_var = "VIBRANIUM_DAEMON_BACKEND"
+produces = ["bin/vibranium", "tests/vibranium-unit", "tests/vibranium-hooks"]
+make_targets = ["all", "@BUILD@/tests/vibranium-unit", "@BUILD@/tests/vibranium-hooks"]
+output_env = { VB_VIBRANIUM_UNIT_BIN = "tests/vibranium-unit", VB_VIBRANIUM_HOOKS_BIN = "tests/vibranium-hooks" }
+description = "vibranium daemon (release binary, unit binary, VB_TEST_HOOKS race binary)"
 
 [[target]]
 id = "architecture/harness"
@@ -126,6 +151,20 @@ estimate_s = 2
 profiles = ["headless", "all"]
 
 [[target]]
+id = "bench/runtime-launch"
+file = "tests/shell/suites/bench/runtime-launch-test.sh"
+description = "runtime launch benchmark harness: B-load JSON samples/metadata, private HOME/output, Media Player content/hover trace edges, YT Music hidden playback, paired report"
+category = "benchmark"
+mechanisms = ["bash", "python"]
+capabilities = ["filesystem", "offscreen", "python3", "ffmpeg", "private-dbus"]
+services = ["private-home", "private-dbus"]
+artifacts = ["media-player", "yt-music"]
+isolation = "target"
+deadline_s = 300
+estimate_s = 90
+profiles = ["all"]
+
+[[target]]
 id = "bench/boot-bench"
 file = "tests/shell/bench/boot-bench.sh"
 description = "Boot benchmark (manual)"
@@ -169,6 +208,20 @@ estimate_s = 10
 profiles = ["headless", "all"]
 
 [[target]]
+id = "cli/clipboard-service"
+file = "tests/shell/suites/cli/clipboard-service-test.sh"
+description = "vb-core-clipboard + command socket: CLI flags, idle RSS, real Wayland capture/replay in nested Hyprland, shell stream + Preview, socket pin/activate/delete/clear/copy, OfferAndSelect (success/oversize/single-flight), vb-core-screenshot clipboard handoff, legacy clipboard.json ignored"
+category = "cli"
+mechanisms = ["bash", "python-fixture", "native-proc", "node"]
+capabilities = ["filesystem", "private-dbus", "python3", "compositor", "cpp-toolchain", "node"]
+services = ["private-home", "private-dbus"]
+artifacts = ["clipboard", "screenshot"]
+isolation = "target"
+deadline_s = 300
+estimate_s = 90
+profiles = ["headless", "all"]
+
+[[target]]
 id = "cli/downloader-cli"
 file = "tests/shell/suites/cli/downloader-cli-test.sh"
 description = "routing, the wget file contract and history delegation"
@@ -183,14 +236,14 @@ estimate_s = 10
 profiles = ["headless", "all"]
 
 [[target]]
-id = "cli/hyprland-editor-cli"
-file = "tests/shell/suites/cli/hyprland-editor-cli-test.sh"
-description = "the one-line result contract of HyprlandEditorCli.js"
+id = "cli/vibranium-hypr-edit"
+file = "tests/shell/suites/cli/vibranium-hypr-edit-test.sh"
+description = "the one-line result contract of vibranium hypr edit (daemon file editor)"
 category = "cli"
-mechanisms = ["bash", "node-cli"]
+mechanisms = ["bash"]
 capabilities = ["filesystem"]
 services = ["private-home"]
-artifacts = []
+artifacts = ["vibranium"]
 isolation = "target"
 deadline_s = 180
 estimate_s = 10
@@ -211,6 +264,48 @@ estimate_s = 10
 profiles = ["headless", "all"]
 
 [[target]]
+id = "cli/audio-coordinator"
+file = "tests/shell/suites/cli/audio-coordinator-test.sh"
+description = "Headless audio coordinator: read-only adopt/observe, D-Bus Audio1, exit timer, private PipeWire playback check"
+category = "cli"
+mechanisms = ["bash", "python-fixture", "native-proc"]
+capabilities = ["filesystem", "private-dbus", "python3"]
+services = ["private-home", "private-dbus"]
+artifacts = ["audio-settings"]
+isolation = "target"
+deadline_s = 300
+estimate_s = 30
+profiles = ["headless", "all"]
+
+[[target]]
+id = "cli/portal-impl"
+file = "tests/shell/suites/cli/portal-impl-test.sh"
+description = "FileChooser impl in window mode on a private bus: open/save, filters, URI encoding, queueing and teardown"
+category = "cli"
+mechanisms = ["bash", "python-fixture", "native-proc"]
+capabilities = ["filesystem", "private-dbus", "python3", "offscreen"]
+services = ["private-home", "private-dbus"]
+artifacts = ["file-picker-portal", "file-manager"]
+isolation = "target"
+deadline_s = 300
+estimate_s = 60
+profiles = ["headless", "all"]
+
+[[target]]
+id = "cli/portal-selection"
+file = "tests/shell/suites/cli/portal-selection-test.sh"
+description = "portals.conf backend selection: enable reaches vibranium, disable restores previous backend and conf byte-identical"
+category = "cli"
+mechanisms = ["bash", "python-fixture", "native-proc"]
+capabilities = ["filesystem", "private-dbus", "python3", "offscreen"]
+services = ["private-home", "private-dbus"]
+artifacts = ["file-picker-portal"]
+isolation = "target"
+deadline_s = 300
+estimate_s = 60
+profiles = ["headless", "all"]
+
+[[target]]
 id = "cli/recording-backend"
 file = "tests/shell/suites/cli/recording-backend-test.sh"
 description = "recording lifecycle with a fake encoder and real gsr-cli"
@@ -222,6 +317,20 @@ artifacts = []
 isolation = "target"
 deadline_s = 180
 estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "cli/screenshot-flow"
+file = "tests/shell/suites/cli/screenshot-flow-test.sh"
+description = "vb-core-screenshot flag CLI offscreen contracts and ScreenshotsProxy translation (fake binary, stub legacy)"
+category = "cli"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = ["screenshot"]
+isolation = "probe"
+deadline_s = 300
+estimate_s = 30
 profiles = ["headless", "all"]
 
 [[target]]
@@ -295,6 +404,20 @@ estimate_s = 10
 profiles = ["headless", "all"]
 
 [[target]]
+id = "cli/vibranium-race"
+file = "tests/shell/suites/cli/vibranium-race-test.sh"
+description = "vibranium cold-start and settings races on a private bus"
+category = "cli"
+mechanisms = ["bash", "python-fixture"]
+capabilities = ["filesystem", "private-dbus", "python3"]
+services = ["private-home", "private-dbus"]
+artifacts = ["vibranium"]
+isolation = "target"
+deadline_s = 1800
+estimate_s = 240
+profiles = ["headless", "all"]
+
+[[target]]
 id = "demo/battery-alert"
 file = "tests/shell/demos/battery-alert-synthetic.mjs"
 description = "Battery alert demo (manual)"
@@ -312,7 +435,7 @@ profiles = ["benchmark"]
 [[target]]
 id = "js/annotation-overlay-capture"
 file = "tests/shell/suites/js/annotation-overlay-capture.test.mjs"
-description = "OVL-4 frame identity, OVL-5 retry edge"
+description = "frame identity, retry edge"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -382,7 +505,7 @@ profiles = ["headless", "all"]
 [[target]]
 id = "js/bar-blink-clock"
 file = "tests/shell/suites/js/bar-blink-clock.test.mjs"
-description = "BAR-7 and BAR-14: one clock behind two glyphs"
+description = "one clock behind two glyphs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -424,7 +547,7 @@ profiles = ["headless", "all"]
 [[target]]
 id = "js/bar-placement-epoch"
 file = "tests/shell/suites/js/bar-placement-epoch.test.mjs"
-description = "BAR-11: coalesced, epoch-guarded bubble and card parking"
+description = "coalesced, epoch-guarded bubble and card parking"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -480,7 +603,7 @@ profiles = ["headless", "all"]
 [[target]]
 id = "js/bar-tray-trigger"
 file = "tests/shell/suites/js/bar-tray-trigger.test.mjs"
-description = "BAR-4: the tray owns its chevron trigger and drag freeze"
+description = "the tray owns its chevron trigger and drag freeze"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -508,7 +631,7 @@ profiles = ["headless", "all"]
 [[target]]
 id = "js/boot-loader-contract"
 file = "tests/shell/suites/js/boot-loader-contract.test.mjs"
-description = "two Boot-owned loaders, inline creation removed, §1.1 order preserved, trace hygiene"
+description = "two Boot-owned loaders, inline creation removed, startup order preserved, trace hygiene"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -620,7 +743,7 @@ profiles = ["headless", "all"]
 [[target]]
 id = "js/clipboard"
 file = "tests/shell/suites/js/clipboard.test.mjs"
-description = "ClipboardLib.js (107 fns)"
+description = "ClipboardLib.js (100 fns)"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -676,7 +799,7 @@ profiles = ["headless", "all"]
 [[target]]
 id = "js/clock-face-swap"
 file = "tests/shell/suites/js/clock-face-swap.test.mjs"
-description = "BAR-13: one animated swap owns the rendered faces"
+description = "one animated swap owns the rendered faces"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -704,7 +827,7 @@ profiles = ["headless", "all"]
 [[target]]
 id = "js/color-picker"
 file = "tests/shell/suites/js/color-picker.test.mjs"
-description = "WAL-5 capture grace, WAL-6 scalar placement, WAL-13 one report"
+description = "capture grace, scalar placement, one report"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -900,7 +1023,7 @@ profiles = ["headless", "all"]
 [[target]]
 id = "js/hyprland-settings-batches"
 file = "tests/shell/suites/js/hyprland-settings-batches.test.mjs"
-description = "generation-scoped fetches and preset chains"
+description = "daemon-client transact batches, publication adoption and observed binding"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -1360,20 +1483,6 @@ estimate_s = 2
 profiles = ["headless", "all"]
 
 [[target]]
-id = "js/pickers-reactive"
-file = "tests/shell/suites/js/pickers-reactive.test.mjs"
-description = "keybindings window lifecycle and cursor size answers"
-category = "js-unit"
-mechanisms = ["node"]
-capabilities = ["filesystem", "node"]
-services = ["private-home"]
-artifacts = []
-isolation = "run"
-deadline_s = 90
-estimate_s = 2
-profiles = ["headless", "all"]
-
-[[target]]
 id = "js/privacy-overlay-surface"
 file = "tests/shell/suites/js/privacy-overlay-surface.test.mjs"
 description = "the capture dots animate inside a fixed surface"
@@ -1432,7 +1541,7 @@ profiles = ["headless", "all"]
 [[target]]
 id = "js/services-action-epochs"
 file = "tests/shell/suites/js/services-action-epochs.test.mjs"
-description = "SVC-7 and SVC-8: snapshot and action ordering"
+description = "snapshot and action ordering"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -1474,7 +1583,7 @@ profiles = ["headless", "all"]
 [[target]]
 id = "js/settings"
 file = "tests/shell/suites/js/settings.test.mjs"
-description = "SettingsLib, HyprlandEditor"
+description = "SettingsLib (the Hyprland lua editor lives in the daemon; see cli/vibranium-hypr-edit)"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -1484,6 +1593,20 @@ isolation = "run"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+
+[[target]]
+id = "js/daemon-parity"
+file = "tests/shell/suites/js/daemon-parity-test.sh"
+description = "seeded shadow-mode settings transactions byte-match SettingsLib.js"
+category = "js-unit"
+mechanisms = ["bash", "node", "native-proc"]
+capabilities = ["filesystem", "node"]
+services = ["private-home"]
+artifacts = ["vibranium"]
+isolation = "target"
+deadline_s = 300
+estimate_s = 10
+profiles = ["headless", "all", "clean-build"]
 
 [[target]]
 id = "js/slide-swap-direction"
@@ -1572,7 +1695,7 @@ profiles = ["headless", "all"]
 [[target]]
 id = "js/theme-picker-reactive"
 file = "tests/shell/suites/js/theme-picker-reactive.test.mjs"
-description = "WAL-3 focus writer + WAL-4 queued scan retirement"
+description = "focus writer + queued scan retirement"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -1724,6 +1847,35 @@ deadline_s = 180
 estimate_s = 5
 args = ["--bin-env", "VB_TEXT_EDITOR_UNIT_BIN", "--label", "text-editor unit tests"]
 profiles = ["headless", "all", "clean-build"]
+
+[[target]]
+id = "native/vibranium-unit"
+file = "tests/shell/wrappers/native-unit.py"
+description = "vibranium domain transactions, preservation, last-good, env golden and the parity corpus"
+category = "native-unit"
+mechanisms = ["python", "native-unit"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = ["vibranium"]
+isolation = "target"
+deadline_s = 300
+estimate_s = 10
+args = ["--bin-env", "VB_VIBRANIUM_UNIT_BIN", "--label", "vibranium unit tests"]
+profiles = ["headless", "all", "clean-build"]
+
+[[target]]
+id = "qml/daemon-adoption"
+file = "tests/shell/suites/qml/daemon-adoption-test.sh"
+description = "QS singletons adopt daemon publications; torn reads rejected (registered by daemon-side catalog owner)"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
 
 [[target]]
 id = "qml/annotation-actions"
@@ -1950,23 +2102,9 @@ estimate_s = 6
 profiles = ["headless", "all"]
 
 [[target]]
-id = "qml/canvas"
-file = "tests/shell/suites/qml/canvas-test.sh"
-description = "the Canvas app: model actions, tabs, surface gestures, panel, file I/O and layout"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = []
-isolation = "probe"
-deadline_s = 300
-estimate_s = 40
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/yt-music-residency"
-file = "tests/shell/suites/qml/yt-music-residency-test.sh"
-description = "YT Music controller residency bounds: search/detail pagination trims oldest beyond caps"
+id = "qml/clipboard-service-notice"
+file = "tests/shell/suites/qml/clipboard-service-notice-test.sh"
+description = "QS clipboard panel offscreen against a broken service: no socket / stale socket (down), mode-000 socket (unreachable), silent peer (unresponsive), pre-stream peer (incompatible), working stream (no notice)"
 category = "qml-headless"
 mechanisms = ["bash", "qml-probe"]
 capabilities = ["filesystem", "offscreen", "quickshell", "python3"]
@@ -1974,189 +2112,21 @@ services = ["private-home"]
 artifacts = []
 isolation = "target"
 deadline_s = 180
-estimate_s = 15
+estimate_s = 20
 profiles = ["headless", "all"]
 
 [[target]]
-id = "qml/yt-music-sticky-title"
-file = "tests/shell/suites/qml/yt-music-sticky-title-test.sh"
-description = "YT Music title geometry across scroll, reversals, resize and artist variants"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home"]
-artifacts = []
-isolation = "target"
-deadline_s = 30
-estimate_s = 2
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/yt-music-browse-shelves"
-file = "tests/shell/suites/qml/yt-music-browse-shelves-test.sh"
-description = "YT Music Explore and Search All headings and sortable track shelves"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home"]
-artifacts = []
-isolation = "target"
-deadline_s = 30
-estimate_s = 2
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/yt-music-artwork-retry"
-file = "tests/shell/suites/qml/yt-music-artwork-retry-test.sh"
-description = "YT Music artwork cache retries failures, empty replies, disconnects and vanished files until visible cards decode"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home"]
-artifacts = []
-isolation = "target"
-deadline_s = 90
-estimate_s = 5
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/yt-music-panel-slide"
-file = "tests/shell/suites/qml/yt-music-panel-slide-test.sh"
-description = "YT Music queue panel slides by transform, drag-resizes by surface preview, and reflows exactly once per toggle/commit"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home"]
-artifacts = []
-isolation = "target"
-deadline_s = 90
-estimate_s = 5
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/yt-music-home-pagination"
-file = "tests/shell/suites/qml/yt-music-home-pagination-test.sh"
-description = "YT Music home paginates by continuation with append-preserved delegates, chip-switch fencing, and footer retry"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home"]
-artifacts = []
-isolation = "target"
-deadline_s = 90
-estimate_s = 5
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/yt-music-crossfade"
-file = "tests/shell/suites/qml/yt-music-crossfade-test.sh"
-description = "YT Music PLAYBACK crossfade slider commits once on release, formats Off/seconds, and refuses inline"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home"]
-artifacts = []
-isolation = "target"
-deadline_s = 90
-estimate_s = 5
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/yt-music-offline-library"
-file = "tests/shell/suites/qml/yt-music-offline-library-test.sh"
-description = "YT Music downloads progress and offline library navigation"
+id = "qml/clipboard-overlay"
+file = "tests/shell/suites/qml/clipboard-overlay-test.sh"
+description = "QS clipboard overlay offscreen: Clipboard singleton constructs, stream mirror (full sync, entry-reusing deltas, copy bridge, tagged previews), panel state transitions, ClipboardPanel attaches"
 category = "qml-headless"
 mechanisms = ["bash", "qml-probe"]
 capabilities = ["filesystem", "offscreen", "quickshell", "python3"]
 services = ["private-home"]
 artifacts = []
 isolation = "target"
-deadline_s = 40
-estimate_s = 3
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/yt-music-lyrics-glide"
-file = "tests/shell/suites/qml/yt-music-lyrics-glide-test.sh"
-description = "YT Music lyrics current-line switch glides through intermediate scale and scroll values"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe"]
-capabilities = ["filesystem", "offscreen", "quickshell", "python3"]
-services = ["private-home"]
-artifacts = []
-isolation = "target"
-deadline_s = 40
-estimate_s = 3
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/yt-music-auth-gates"
-file = "tests/shell/suites/qml/yt-music-auth-gates-test.sh"
-description = "YT Music login-gated controls stay visible but inert signed out, with the sign-in reason as their tip; lyrics button glyph is accent while its panel is open"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe"]
-capabilities = ["filesystem", "offscreen", "quickshell", "python3"]
-services = ["private-home"]
-artifacts = []
-isolation = "target"
-deadline_s = 40
-estimate_s = 3
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/yt-music-settings"
-file = "tests/shell/suites/qml/yt-music-settings-test.sh"
-description = "YT Music settings as the shared SettingsCard: every backend key round-trips through its control, invalid values revert inline, sidecar gating, diagnostics sub-view developer controls, card reveal/close"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe"]
-capabilities = ["filesystem", "offscreen", "quickshell", "python3"]
-services = ["private-home"]
-artifacts = []
-isolation = "target"
-deadline_s = 90
-estimate_s = 3
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/yt-music-album-discs"
-file = "tests/shell/suites/qml/yt-music-album-discs-test.sh"
-description = "YT Music multi-disc albums: Disc headings and per-disc numbering from albumDiscs, none when sorted or unknown, against the fake backend"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe"]
-capabilities = ["filesystem", "offscreen", "quickshell", "python3"]
-services = ["private-home"]
-artifacts = []
-isolation = "target"
-deadline_s = 60
-estimate_s = 4
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/yt-music-account-actions"
-file = "tests/shell/suites/qml/yt-music-account-actions-test.sh"
-description = "YT Music owned-playlist remove/reorder/delete, history removal, and the search top-result hero against the fake backend"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe"]
-capabilities = ["filesystem", "offscreen", "quickshell", "python3"]
-services = ["private-home"]
-artifacts = []
-isolation = "target"
-deadline_s = 60
-estimate_s = 5
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/yt-music-inplace-episodes"
-file = "tests/shell/suites/qml/yt-music-inplace-episodes-test.sh"
-description = "YT Music account writes update in place (no reload, scroll and delegate identity kept) and episode rows get a consistent three-line layout"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe"]
-capabilities = ["filesystem", "offscreen", "quickshell", "python3"]
-services = ["private-home"]
-artifacts = []
-isolation = "target"
-deadline_s = 60
-estimate_s = 5
+deadline_s = 120
+estimate_s = 10
 profiles = ["headless", "all"]
 
 [[target]]
@@ -2272,227 +2242,17 @@ estimate_s = 6
 profiles = ["headless", "all"]
 
 [[target]]
-id = "qml/file-manager-bulkrefine"
-file = "tests/shell/suites/qml/file-manager-bulkrefine-test.sh"
-description = "Bulk Rename refinement and path query buttons"
+id = "qml/file-picker-window"
+file = "tests/shell/suites/qml/file-picker-window-test.sh"
+description = "standalone portal picker window (staged bundle) against the native backend: listing, portal queue, save/folder modes, view parity and PickerService prefs"
 category = "qml-headless"
 mechanisms = ["bash", "qml-probe", "native-proc"]
 capabilities = ["filesystem", "offscreen", "quickshell"]
 services = ["private-home", "private-dbus"]
-artifacts = ["file-manager"]
-isolation = "probe"
-deadline_s = 240
-estimate_s = 6
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/file-manager-bulkrename"
-file = "tests/shell/suites/qml/file-manager-bulkrename-test.sh"
-description = "Bulk Rename and zoom behavior"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe", "native-proc"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = ["file-manager"]
-isolation = "probe"
-deadline_s = 240
-estimate_s = 6
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/file-manager-interaction"
-file = "tests/shell/suites/qml/file-manager-interaction-test.sh"
-description = "File Manager list, details, rename, undo and cut"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe", "native-proc"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = ["file-manager"]
-isolation = "probe"
-deadline_s = 600
-estimate_s = 40
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/file-manager-invoke"
-file = "tests/shell/suites/qml/file-manager-invoke-test.sh"
-description = "File Manager invocation accumulation regression"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe", "native-proc"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = ["file-manager"]
-isolation = "probe"
-deadline_s = 240
-estimate_s = 6
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/file-manager-layout"
-file = "tests/shell/suites/qml/file-manager-layout-test.sh"
-description = "File Manager compact layout, search and thumbnails"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe", "native-proc"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = ["file-manager"]
-isolation = "probe"
-deadline_s = 600
-estimate_s = 45
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/file-manager-lifecycle"
-file = "tests/shell/suites/qml/file-manager-lifecycle-test.sh"
-description = "File Manager networks, archive progress and backend lifecycle"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe", "native-proc"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = ["file-manager"]
-isolation = "probe"
-deadline_s = 600
-estimate_s = 40
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/file-manager-open-with"
-file = "tests/shell/suites/qml/file-manager-open-with-test.sh"
-description = "File Manager Open with cascade, picker and launching"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe", "native-proc"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = ["file-manager"]
-isolation = "probe"
-deadline_s = 240
-estimate_s = 6
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/file-manager-openwith-regression"
-file = "tests/shell/suites/qml/file-manager-openwith-regression-test.sh"
-description = "Open With discovery and actual launching"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe", "native-proc"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = ["file-manager"]
-isolation = "probe"
-deadline_s = 240
-estimate_s = 6
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/file-manager-print"
-file = "tests/shell/suites/qml/file-manager-print-test.sh"
-description = "Print menu gating and Print as preference normalization"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe", "native-proc"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = ["file-manager"]
-isolation = "probe"
-deadline_s = 240
-estimate_s = 6
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/file-manager-regression"
-file = "tests/shell/suites/qml/file-manager-regression-test.sh"
-description = "File Manager rubber-band identity regression"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe", "native-proc"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = ["file-manager"]
-isolation = "probe"
-deadline_s = 240
-estimate_s = 6
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/file-manager-settings"
-file = "tests/shell/suites/qml/file-manager-settings-test.sh"
-description = "File Manager Settings toggles, startup policy and Diagnostics"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe", "native-proc"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = ["file-manager"]
-isolation = "probe"
-deadline_s = 240
-estimate_s = 6
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/file-manager-surfaces"
-file = "tests/shell/suites/qml/file-manager-surfaces-test.sh"
-description = "File Manager startup and media preview"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe", "native-proc"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = ["file-manager"]
-isolation = "probe"
-deadline_s = 600
-estimate_s = 45
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/file-manager-ui"
-file = "tests/shell/suites/qml/file-manager-ui-test.sh"
-description = "File Manager tabs, persistence, split pane and close guard"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe", "native-proc"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = ["file-manager"]
-isolation = "probe"
-deadline_s = 600
-estimate_s = 45
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/file-manager-windows"
-file = "tests/shell/suites/qml/file-manager-windows-test.sh"
-description = "File Manager multi-window, mounted menus and capabilities"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe", "native-proc"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = ["file-manager"]
-isolation = "probe"
-deadline_s = 300
-estimate_s = 15
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/file-picker"
-file = "tests/shell/suites/qml/file-picker-test.sh"
-description = "picker window against the native backend, portal queue and Tree removal"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe", "native-proc"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = ["file-manager"]
+artifacts = ["file-picker-portal", "file-manager"]
 isolation = "probe"
 deadline_s = 300
 estimate_s = 20
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/file-picker-perf"
-file = "tests/shell/suites/qml/file-picker-perf-test.sh"
-description = "picker latency by directory size and held-open PSS"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe", "native-proc"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = ["file-manager"]
-isolation = "probe"
-deadline_s = 240
-estimate_s = 6
 profiles = ["headless", "all"]
 
 [[target]]
@@ -2583,20 +2343,6 @@ profiles = ["headless", "all"]
 id = "qml/internal-notification"
 file = "tests/shell/suites/qml/internal-notification-test.sh"
 description = "the in-process post: object, send, slot/tag replace, DND, deadlines, bound, history, Exec route and fallback"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = []
-isolation = "probe"
-deadline_s = 240
-estimate_s = 6
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/ipc-app-help"
-file = "tests/shell/suites/qml/ipc-app-help-test.sh"
-description = "per-app help pages, concrete tab ids and dispatch parity"
 category = "qml-headless"
 mechanisms = ["bash", "qml-probe"]
 capabilities = ["filesystem", "offscreen", "quickshell"]
@@ -2888,48 +2634,6 @@ estimate_s = 6
 profiles = ["headless", "all"]
 
 [[target]]
-id = "qml/mpd-queue-panel"
-file = "tests/shell/suites/qml/mpd-queue-panel-test.sh"
-description = "Shared kit QueuePanel under the MPD controller adapter surface (hide strip, reorder, clear-keeps-current, load more, empty state)"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = []
-isolation = "probe"
-deadline_s = 240
-estimate_s = 6
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/mpd-lyrics-panel"
-file = "tests/shell/suites/qml/mpd-lyrics-panel-test.sh"
-description = "Embedded kit LyricsPanel slides out over the host view on close, unpresenting on slide completion (MPD Player)"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = []
-isolation = "probe"
-deadline_s = 240
-estimate_s = 6
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/mpd-lyrics-external"
-file = "tests/shell/suites/qml/mpd-lyrics-external-test.sh"
-description = "LyricsPane under externally managed acquisition (MPD Player)"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = []
-isolation = "probe"
-deadline_s = 240
-estimate_s = 6
-profiles = ["headless", "all"]
-
-[[target]]
 id = "qml/lyrics-seek-swap"
 file = "tests/shell/suites/qml/lyrics-seek-swap-test.sh"
 description = "one seek commit path and swap opacity restoration"
@@ -2941,20 +2645,6 @@ artifacts = []
 isolation = "probe"
 deadline_s = 240
 estimate_s = 6
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/media-player"
-file = "tests/shell/suites/qml/media-player-test.sh"
-description = "backend client and preview queue against vb-media-player"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe", "native-proc"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = ["media-player"]
-isolation = "probe"
-deadline_s = 300
-estimate_s = 20
 profiles = ["headless", "all"]
 
 [[target]]
@@ -3098,20 +2788,6 @@ estimate_s = 6
 profiles = ["headless", "all"]
 
 [[target]]
-id = "qml/paint"
-file = "tests/shell/suites/qml/paint-test.sh"
-description = "Paint: surface painting, four save formats, appearance, undo and the window tree"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = []
-isolation = "probe"
-deadline_s = 240
-estimate_s = 6
-profiles = ["headless", "all"]
-
-[[target]]
 id = "qml/panel-card-release-grow"
 file = "tests/shell/suites/qml/panel-card-release-grow-test.sh"
 description = "a slot release into a larger row set glides"
@@ -3238,6 +2914,20 @@ estimate_s = 6
 profiles = ["headless", "all"]
 
 [[target]]
+id = "qml/shell-socket"
+file = "tests/shell/suites/qml/shell-socket-test.sh"
+description = "Vibranium-owned shell socket: hello, v1 requests, paging, progress, cancel, limits, stale socket and modes"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe", "python"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 12
+profiles = ["headless", "all"]
+
+[[target]]
 id = "qml/stream-guard"
 file = "tests/shell/suites/qml/stream-guard-test.sh"
 description = "common/process/StreamGuard.qml: spawn window, line currency, stop, failure"
@@ -3249,20 +2939,6 @@ artifacts = []
 isolation = "probe"
 deadline_s = 240
 estimate_s = 6
-profiles = ["headless", "all"]
-
-[[target]]
-id = "qml/text-editor"
-file = "tests/shell/suites/qml/text-editor-test.sh"
-description = "Text Editor: file I/O, gutter, status bar, find/replace, zoom and close guard"
-category = "qml-headless"
-mechanisms = ["bash", "qml-probe", "native-proc"]
-capabilities = ["filesystem", "offscreen", "quickshell"]
-services = ["private-home", "private-dbus"]
-artifacts = ["text-editor"]
-isolation = "probe"
-deadline_s = 300
-estimate_s = 20
 profiles = ["headless", "all"]
 
 [[target]]
@@ -3339,6 +3015,20 @@ profiles = ["headless", "all"]
 id = "qml/wallpaper-picker-wrap"
 file = "tests/shell/suites/qml/wallpaper-picker-wrap-test.sh"
 description = "wrap is a journey, not a one-frame switch"
+category = "qml-headless"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "probe"
+deadline_s = 240
+estimate_s = 6
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/wheel-boost"
+file = "tests/shell/suites/qml/wheel-boost-test.sh"
+description = "common/ui/WheelBoost.qml: detent tween, touchpad angle travel"
 category = "qml-headless"
 mechanisms = ["bash", "qml-probe"]
 capabilities = ["filesystem", "offscreen", "quickshell"]
@@ -3588,9 +3278,9 @@ estimate_s = 10
 profiles = ["headless", "all"]
 
 [[target]]
-id = "static/file-manager-migration"
-file = "tests/shell/suites/static/file-manager-migration-test.sh"
-description = "File Manager desktop registration migration in simulated installs"
+id = "static/app-units"
+file = "tests/shell/suites/static/app-units-test.sh"
+description = "app D-Bus activation units ship with their service files; SUPER+E binds the app gateway"
 category = "static-data"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -3602,9 +3292,9 @@ estimate_s = 10
 profiles = ["headless", "all"]
 
 [[target]]
-id = "static/file-picker-contract"
-file = "tests/shell/suites/static/file-picker-contract-test.sh"
-description = "shared picker module, native backend, portal bridge and app wiring"
+id = "static/file-manager-migration"
+file = "tests/shell/suites/static/file-manager-migration-test.sh"
+description = "File Manager desktop registration migration in simulated installs"
 category = "static-data"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -3627,6 +3317,20 @@ artifacts = []
 isolation = "target"
 deadline_s = 180
 estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/migration-kinds"
+file = "tests/shell/suites/static/migration-kinds-test.sh"
+description = "migrations change user data only; activation files ship with the generation"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem", "python3"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 5
 profiles = ["headless", "all"]
 
 [[target]]
@@ -3786,7 +3490,7 @@ profiles = ["headless", "all"]
 [[target]]
 id = "static/media-player-native"
 file = "tests/shell/suites/static/media-player-native-test.sh"
-description = "vb-media-player protocol, previews, export pixels, MPRIS, encode"
+description = "vb-app-media-player protocol, previews, export pixels, MPRIS, encode"
 category = "native-integration"
 mechanisms = ["bash", "native-proc", "python-fixture"]
 capabilities = ["cpp-toolchain", "filesystem", "private-dbus", "python3"]
@@ -3830,7 +3534,7 @@ profiles = ["headless", "all", "clean-build"]
 [[target]]
 id = "static/yt-music-native"
 file = "tests/shell/suites/static/yt-music-native-test.sh"
-description = "YouTube Music backend: independent socket service lifecycle, fixture playback, provider fixtures, robustness"
+description = "YouTube Music backend harness: lifecycle, fixture playback, provider fixtures, robustness"
 category = "native-integration"
 mechanisms = ["bash", "native-proc", "python-fixture"]
 capabilities = ["filesystem", "python3"]
@@ -3887,6 +3591,34 @@ profiles = ["headless", "all"]
 id = "static/native-packages-migration"
 file = "tests/shell/suites/static/native-packages-migration-test.sh"
 description = "native media package provisioning migration in a simulated install"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/no-checkout-at-runtime"
+file = "tests/shell/suites/static/no-checkout-at-runtime-test.sh"
+description = "each app opens from a copied generation with an empty HOME, no VIBRANIUM and its icons"
+category = "static-data"
+mechanisms = ["bash", "python-fixture"]
+capabilities = ["filesystem", "offscreen", "python3"]
+services = ["private-home"]
+artifacts = ["canvas", "paint", "text-editor", "file-manager", "media-player", "mpd-player", "audio-settings", "yt-music"]
+isolation = "target"
+deadline_s = 300
+estimate_s = 30
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/no-workarounds"
+file = "tests/shell/suites/static/no-workarounds-test.sh"
+description = "native workaround policy: exact allowlist, no new matches, no stale entries"
 category = "static-data"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -3968,6 +3700,20 @@ estimate_s = 10
 profiles = ["headless", "all"]
 
 [[target]]
+id = "static/qml-cache-cleanup"
+file = "tests/shell/suites/static/qml-cache-cleanup-test.sh"
+description = "retired per-path QML cache cleanup migration and Qt declarative fingerprint"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
 id = "static/qmllint"
 file = "tests/shell/suites/static/qmllint-test.sh"
 description = "lint baseline: 0 errors, classified warnings, deterministic"
@@ -3996,6 +3742,34 @@ estimate_s = 10
 profiles = ["headless", "all"]
 
 [[target]]
+id = "static/shell-generation"
+file = "tests/shell/suites/static/shell-generation-test.sh"
+description = "shell and scripts ship in the generation; drop-in switches with current; a running shell keeps its generation"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 300
+estimate_s = 15
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/health-gate"
+file = "tests/shell/suites/static/health-gate-test.sh"
+description = "trial generations confirm on entrancePlayed; three failed stops within two minutes roll back and restart the shell once"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 5
+profiles = ["headless", "all"]
+
+[[target]]
 id = "static/settings-catalog"
 file = "tests/shell/suites/static/settings-catalog-test.sh"
 description = "the unified catalog.jsonc on disk, through the real SettingsLib validators"
@@ -4012,12 +3786,12 @@ profiles = ["headless", "all"]
 [[target]]
 id = "static/template-engine"
 file = "tests/shell/wrappers/template-engine.sh"
-description = "Template engine: substitution, format suffixes and pipe operations"
+description = "Template engine: substitution, format suffixes, pipe operations and golden parity"
 category = "static-data"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
 services = ["private-home"]
-artifacts = []
+artifacts = ["vibranium"]
 isolation = "target"
 deadline_s = 300
 estimate_s = 15
@@ -4091,4 +3865,333 @@ artifacts = []
 isolation = "target"
 deadline_s = 180
 estimate_s = 10
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/vibranium-contract"
+file = "tests/shell/suites/static/vibranium-contract-test.sh"
+description = "vibranium CLI exit codes, reply shapes, publication commit order and hook absence"
+category = "native-integration"
+mechanisms = ["bash", "native-proc"]
+capabilities = ["filesystem", "private-dbus"]
+services = ["private-home", "private-dbus"]
+artifacts = ["vibranium"]
+isolation = "target"
+deadline_s = 600
+estimate_s = 30
+profiles = ["headless", "all", "clean-build"]
+
+[artifacts.screenshot]
+component = "src/tools/screenshot"
+env_var = "VB_SCREENSHOT_BIN"
+produces = ["bin/vb-core-screenshot"]
+make_targets = ["all"]
+description = "Screenshot one-shot binary (vb-core-screenshot)"
+
+[artifacts.clipboard]
+component = "src/services/clipboard"
+env_var = "VB_CLIPBOARD_BIN"
+produces = ["bin/vb-core-clipboard", "tests/clipboard-unit"]
+make_targets = ["all", "@BUILD@/tests/clipboard-unit"]
+output_env = { VB_CLIPBOARD_UNIT_BIN = "tests/clipboard-unit" }
+description = "Clipboard core service (vb-core-clipboard, no window, no QML bundle) and unit-test binary (one build, shared objects)"
+
+[[target]]
+id = "native/clipboard-unit"
+file = "tests/shell/wrappers/native-unit.py"
+description = "vb-core-clipboard SQLite history store, classification/dedupe/caps, memory-only secrets, cut markers, probe engine (sniffers, text classifier, media parser, resumable walk), probe worker (libgit2 and vb::mediainfo), anatomy projection, shell stream socket + Preview, private-bus service drive"
+category = "native-unit"
+mechanisms = ["python", "native-unit"]
+capabilities = ["filesystem", "private-dbus"]
+services = ["private-home", "private-dbus"]
+artifacts = ["clipboard"]
+isolation = "target"
+deadline_s = 300
+estimate_s = 15
+args = ["--bin-env", "VB_CLIPBOARD_UNIT_BIN", "--label", "clipboard unit tests"]
+profiles = ["headless", "all", "clean-build"]
+
+[artifacts.layershell]
+component = "src/lib/layershell"
+produces = ["tests/layershell-unit"]
+make_targets = ["@BUILD@/tests/layershell-unit"]
+output_env = { VB_LAYER_SHELL_UNIT_BIN = "tests/layershell-unit" }
+description = "vb-layer-shell contract library unit-test binary (layershell-unit)"
+
+[[target]]
+id = "native/layershell-unit"
+file = "tests/shell/wrappers/native-unit.py"
+description = "vb-layer-shell window contract: clipboard overlay config, configFromWindow clamping, C++ apply round-trip, QML singleton apply (offscreen)"
+category = "native-unit"
+mechanisms = ["python", "native-unit"]
+capabilities = ["filesystem", "offscreen"]
+services = ["private-home"]
+artifacts = ["layershell"]
+isolation = "target"
+deadline_s = 180
+estimate_s = 5
+args = ["--bin-env", "VB_LAYER_SHELL_UNIT_BIN", "--label", "layershell unit tests"]
+profiles = ["headless", "all", "clean-build"]
+
+[[target]]
+id = "architecture/common-tiers"
+file = "tests/shell/suites/architecture/common-tiers-test.py"
+description = "each Vibranium.Common module compiles alone in a plain Qt host, tier rules hold, symlink forwarders resolve"
+category = "static-architecture"
+mechanisms = ["python"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 300
+estimate_s = 10
+profiles = ["headless", "all"]
+
+[artifacts.hostlib]
+component = "src/lib/host/tests"
+entry_env_var = "VB_HOST_TEST_ENTRY"
+env_var = "VB_HOST_DRIVER_BIN"
+produces = ["bin/host-driver", "obj/Vibranium/Host/libvb-host-qml.so", "obj/Vibranium/Host/qmldir"]
+make_targets = ["all"]
+output_env = { VB_HOST_PLUGIN_FILE = "obj/Vibranium/Host/libvb-host-qml.so" }
+description = "Vibranium.Host test driver (host-driver) and the Vibranium.Host QML plugin module"
+
+[[target]]
+id = "native/host-unit"
+file = "tests/shell/suites/native/host-unit-test.sh"
+description = "Vibranium.Host types (process/socket/fileview incl. jsonadapter-var-object QS twin), session forwarding, portalclient vs fake portal, daemonclient vs vibranium"
+category = "native-unit"
+mechanisms = ["bash", "native-proc", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell", "private-dbus", "python3"]
+services = ["private-home", "private-dbus"]
+artifacts = ["hostlib", "vibranium"]
+isolation = "target"
+deadline_s = 900
+estimate_s = 90
+profiles = ["headless", "all", "clean-build"]
+
+[[target]]
+id = "static/bundle-rollback"
+file = "tests/shell/suites/static/bundle-rollback-test.sh"
+description = "flat generation staging (single bin/ and qml/, install-time qmlcache, read-only seal, activation files linked through current and switched on rollback), hardlink sharing with the previous generation, previous-generation switch with running-process path retention, prune safety"
+category = "static-data"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home"]
+artifacts = []
+isolation = "target"
+deadline_s = 300
+estimate_s = 20
+profiles = ["headless", "all"]
+
+[[target]]
+id = "static/data-rollback"
+file = "tests/shell/suites/static/data-rollback-test.sh"
+description = "HEAD Settings.qml reads daemon-written files fault-free with the same values"
+category = "static-data"
+mechanisms = ["bash", "qml-probe"]
+capabilities = ["filesystem", "offscreen", "quickshell"]
+services = ["private-home"]
+artifacts = ["vibranium"]
+isolation = "target"
+deadline_s = 600
+estimate_s = 30
+profiles = ["headless", "all", "clean-build"]
+
+[[target]]
+id = "qml/media-player-standalone"
+file = "tests/shell/suites/qml/media-player-standalone-test.sh"
+description = "standalone Media Player: state import, probe-open KV, AppControl1 lifecycle, warm forward, kill-9 restore, bundle pinning"
+category = "qml-headless"
+mechanisms = ["bash", "python-fixture"]
+capabilities = ["filesystem", "offscreen", "private-dbus", "python3"]
+services = ["private-home", "private-dbus"]
+artifacts = ["media-player"]
+isolation = "target"
+deadline_s = 900
+estimate_s = 90
+profiles = ["headless", "all"]
+
+[[target]]
+id = "cli/annotation-contract"
+file = "tests/shell/suites/cli/annotation-contract-test.sh"
+description = "Annotation1 contract: Begin once, Finished once (cancelled/saved), temp ownership, stale rejected, teardown cleanup"
+category = "cli"
+mechanisms = ["bash", "python-fixture"]
+capabilities = ["filesystem", "offscreen", "private-dbus", "python3"]
+services = ["private-home", "private-dbus"]
+artifacts = ["media-player"]
+isolation = "target"
+deadline_s = 900
+estimate_s = 60
+profiles = ["headless", "all"]
+
+[[target]]
+id = "cli/app-control"
+file = "tests/shell/suites/cli/app-control-test.sh"
+description = "vb-shell app verbs for the standalone Media Player, Text Editor, Canvas and Paint, and File Manager: D-Bus client status/open/toggle/close exit codes, legacy call mapping, flag routing"
+category = "cli"
+mechanisms = ["bash", "python-fixture"]
+capabilities = ["filesystem", "offscreen", "private-dbus", "python3"]
+services = ["private-home", "private-dbus"]
+artifacts = ["media-player", "text-editor", "canvas", "paint", "file-manager", "mpd-player", "yt-music"]
+isolation = "target"
+deadline_s = 900
+estimate_s = 60
+profiles = ["headless", "all"]
+
+[[target]]
+id = "cli/activation-contract"
+file = "tests/shell/suites/cli/activation-contract-test.sh"
+description = "single-dispatch activation for every standalone app: warm --toggle/--graceful-close forward exactly one verb before any GUI, server-mode cold Toggle/Activate/Open, idle exit, activation token passthrough, concurrent cold launches settle on one owner, File Manager Open/new-window/show-items, Audio Settings --tab/--new (own dbus-daemon)"
+category = "cli"
+mechanisms = ["bash", "python-fixture"]
+capabilities = ["filesystem", "offscreen", "private-dbus", "python3"]
+services = ["private-home", "private-dbus"]
+artifacts = ["media-player", "text-editor", "canvas", "paint", "file-manager", "mpd-player", "yt-music", "audio-settings"]
+isolation = "target"
+deadline_s = 1800
+estimate_s = 360
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/text-editor-standalone"
+file = "tests/shell/suites/qml/text-editor-standalone-test.sh"
+description = "standalone Text Editor: state import, probe-open KV, AppControl1 lifecycle, dirty prompt, kill-9 restore of unsaved text, bundle pinning"
+category = "qml-headless"
+mechanisms = ["bash", "python-fixture"]
+capabilities = ["filesystem", "offscreen", "private-dbus", "python3"]
+services = ["private-home", "private-dbus"]
+artifacts = ["text-editor"]
+isolation = "target"
+deadline_s = 900
+estimate_s = 90
+profiles = ["headless", "all"]
+
+[artifacts.canvas]
+component = "src/apps/canvas"
+env_var = "VB_CANVAS_APP_BIN"
+entry_env_var = "VB_CANVAS_APP_ROOT"
+produces = ["bin/vb-app-canvas", "qml/Canvas/CanvasWindow.qml"]
+make_targets = ["all"]
+description = "Canvas application (vb-app-canvas) and its staged bundle QML"
+
+[artifacts.paint]
+component = "src/apps/paint"
+env_var = "VB_PAINT_APP_BIN"
+entry_env_var = "VB_PAINT_APP_ROOT"
+produces = ["bin/vb-app-paint", "qml/Paint/PaintWindow.qml"]
+make_targets = ["all"]
+description = "Paint application (vb-app-paint) and its staged bundle QML"
+
+[[target]]
+id = "qml/canvas-standalone"
+file = "tests/shell/suites/qml/canvas-standalone-test.sh"
+description = "standalone Canvas: state import, probe-open KV, AppControl1 lifecycle, dirty prompt, kill-9 restore, bundle pinning"
+category = "qml-headless"
+mechanisms = ["bash", "python-fixture"]
+capabilities = ["filesystem", "offscreen", "private-dbus", "python3"]
+services = ["private-home", "private-dbus"]
+artifacts = ["canvas"]
+isolation = "target"
+deadline_s = 900
+estimate_s = 90
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/paint-standalone"
+file = "tests/shell/suites/qml/paint-standalone-test.sh"
+description = "standalone Paint: state import, probe-open KV, AppControl1 lifecycle, dirty prompt, kill-9 restore of unsaved artwork, bundle pinning"
+category = "qml-headless"
+mechanisms = ["bash", "python-fixture"]
+capabilities = ["filesystem", "offscreen", "private-dbus", "python3"]
+services = ["private-home", "private-dbus"]
+artifacts = ["paint"]
+isolation = "target"
+deadline_s = 900
+estimate_s = 90
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/file-manager-standalone"
+file = "tests/shell/suites/qml/file-manager-standalone-test.sh"
+description = "standalone File Manager: state import, probe-open KV, AppControl1 lifecycle, FileManager1 hosted by the GUI, Toggle creates, clean checkpoint, kill-9 checkpoint"
+category = "qml-headless"
+mechanisms = ["bash", "python-fixture"]
+capabilities = ["filesystem", "offscreen", "private-dbus", "python3"]
+services = ["private-home", "private-dbus"]
+artifacts = ["file-manager"]
+isolation = "target"
+deadline_s = 1200
+estimate_s = 120
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/mpd-player-standalone"
+file = "tests/shell/suites/qml/mpd-player-standalone-test.sh"
+description = "standalone MPD Player: state import, probe-open connected via worker to a fixture MPD, AppControl1 lifecycle, clean + kill-9 checkpoints, bundle pinning"
+category = "qml-headless"
+mechanisms = ["bash", "python-fixture"]
+capabilities = ["filesystem", "offscreen", "private-dbus", "python3"]
+services = ["private-home", "private-dbus"]
+artifacts = ["mpd-player"]
+isolation = "target"
+deadline_s = 1200
+estimate_s = 120
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/yt-music-standalone"
+file = "tests/shell/suites/qml/yt-music-standalone-test.sh"
+description = "standalone YT Music GUI: state import, probe-open connected through the fixture socket backend, AppControl1 lifecycle, clean + kill-9 checkpoints, bundle pinning"
+category = "qml-headless"
+mechanisms = ["bash", "python-fixture"]
+capabilities = ["filesystem", "offscreen", "private-dbus", "python3"]
+services = ["private-home", "private-dbus"]
+artifacts = ["yt-music"]
+isolation = "target"
+deadline_s = 1200
+estimate_s = 120
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/yt-music-transport"
+file = "tests/shell/suites/qml/yt-music-transport-test.sh"
+description = "owner/presentation YT Music socket transport: stale-socket cleanup, modes, second-owner no-touch, second-client fencing, line errors, pressure hysteresis and disconnect cancellation"
+category = "qml-headless"
+mechanisms = ["bash", "python-fixture"]
+capabilities = ["filesystem", "offscreen", "private-dbus", "python3"]
+services = ["private-home", "private-dbus"]
+artifacts = ["yt-music"]
+isolation = "target"
+deadline_s = 300
+estimate_s = 15
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/yt-music-residency"
+file = "tests/shell/suites/qml/yt-music-residency-test.sh"
+description = "standalone YT Music residency: lazy controller destroyed on hide, idle exit with session and queue checkpoints, hidden playback survival, single MPRIS name and reopen continuity"
+category = "qml-headless"
+mechanisms = ["bash", "python-fixture"]
+capabilities = ["filesystem", "offscreen", "private-dbus", "python3"]
+services = ["private-home", "private-dbus"]
+artifacts = ["yt-music"]
+isolation = "target"
+deadline_s = 600
+estimate_s = 30
+profiles = ["headless", "all"]
+
+[[target]]
+id = "qml/audio-settings-standalone"
+file = "tests/shell/suites/qml/audio-settings-standalone-test.sh"
+description = "standalone Audio Settings GUI: state import, probe-open through its stdio backend, plain app lifecycle (close exits, no bus name), clean + kill-9 checkpoints, bundle pinning"
+category = "qml-headless"
+mechanisms = ["bash", "python-fixture"]
+capabilities = ["filesystem", "offscreen", "private-dbus", "python3"]
+services = ["private-home", "private-dbus"]
+artifacts = ["audio-settings"]
+isolation = "target"
+deadline_s = 1200
+estimate_s = 120
 profiles = ["headless", "all"]

@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQml
 
-// Phase 2 loader: one URL, one active generation, extraction only. Boot owns
+// Async loader: one URL, one active generation, extraction only. Boot owns
 // one loader per URL and keeps the caller/failure order around it. No demand
 // policy, no retry policy, no global refcount, no URL-keyed singleton, no
 // timers and no provider import live here.

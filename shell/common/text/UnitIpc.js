@@ -8,7 +8,7 @@
 // present, wins over the paren group ("(id)" renders "<id>") and is printed
 // as-is otherwise. Nothing else is interpreted.
 //
-// All helpers live inside help(): a .pragma library exposes every top-level
+// All helpers live inside help: a.pragma library exposes every top-level
 // declaration, and this file publishes exactly one name.
 .pragma library
 

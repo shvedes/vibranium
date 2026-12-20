@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.common
 import qs.features.bar
+import Vibranium.Common.Ui 1.0
 
 // Reading mode indicator. Hyprland shader state is decided by the presence
 // of $XDG_CONFIG_HOME/hypr/hyprland.conf.d/reading-mode.lua: the CLI toggle

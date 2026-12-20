@@ -1,4 +1,4 @@
-// Probe: lyrics flick return edge and gliding return (APP-4/APP-5 revision).
+// Probe: lyrics flick return edge and gliding return.
 //
 // LyricsPane is shared by the bar island (reader-driven) and the lock card
 // (scrollable: false); the Player view now turns the gate off entirely. A
@@ -11,18 +11,18 @@
 // return used the NumberAnimation or an instant placement.
 //
 // Contract pinned here:
-//   * no placement (instant OR animated) while the flick is still moving;
-//   * the settle timer is gated on live moving/flicking and re-armed on the
-//     real movement-end and bounds edges, never fired mid-scroll;
-//   * the return is the scrollTo NumberAnimation on view.contentY, with a
-//     target different from the current offset, not a one-frame
-//     positionViewAtIndex teleport - including when the cue row is not yet
-//     created.
+// * no placement (instant OR animated) while the flick is still moving;
+// * the settle timer is gated on live moving/flicking and re-armed on the
+// real movement-end and bounds edges, never fired mid-scroll;
+// * the return is the scrollTo NumberAnimation on view.contentY, with a
+// target different from the current offset, not a one-frame
+// positionViewAtIndex teleport - including when the cue row is not yet
+// created.
 //
 // The QML namespace names are rewritten to lowercase local stubs where needed
 // (QML identifiers cannot start upper case); every rewrite is named inline.
-
 import QtQuick
+import Vibranium.Common.Ui 1.0
 
 Item {
   id: root
@@ -147,6 +147,7 @@ Item {
     const lines = [
       'import QtQml',
       'import qs.common',
+      'import Vibranium.Common.Ui 1.0',
       'QtObject {',
       '  id: root',
       '  property bool active: true',
@@ -229,7 +230,7 @@ Item {
   function drive() {
     root.error = ""
     try {
-      root.source = read("common/LyricsPane.qml")
+      root.source = read("qml/Vibranium/Common/Ui/LyricsPane.qml")
       kv("slice.source", root.source.length > 0)
       const src = root.source
 

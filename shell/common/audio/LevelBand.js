@@ -1,7 +1,6 @@
 .pragma library
 
-.import "../text/Format.js" as Format
-
+.import Vibranium.Common.Core 1.0 as Core
 // Severity band for a normalized audio level.
 //
 // A level is printed as a rounded percent, and the color a row paints must be
@@ -13,7 +12,7 @@
 // "" is the ordinary band, "yellow" is above nominal, "red" is past the point
 // even a boosted track calls loud.
 function band(volume, yellowFrom, redFrom) {
-  const pct = Format.percentInt(volume)
+  const pct = Core.Format.percentInt(volume)
   if (pct >= redFrom) return "red"
   if (pct >= yellowFrom) return "yellow"
   return ""

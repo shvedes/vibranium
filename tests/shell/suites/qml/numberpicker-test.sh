@@ -6,9 +6,9 @@
 # one the validator accepts. Measured on this Qt (6.12.1) with real synthesised
 # key events, on a bare TextInput carrying the same DoubleValidator:
 #
-#   seeded "5"     + key "a"     ->  "5"        the letter is refused
-#   seeded "5min"  + key "a"     ->  "5mina"    the letter lands
-#   seeded "5min"  + keys "b.c"  ->  "5minab.c" everything lands
+# seeded "5" + key "a" -> "5" the letter is refused
+# seeded "5min" + key "a" -> "5mina" the letter lands
+# seeded "5min" + keys "b.c" -> "5minab.c" everything lands
 #
 # The picker used to seed its field with the value PLUS its read-only unit, so
 # on every number row that declares a unit - the shipped Timer row is
@@ -53,11 +53,11 @@ t_section "the picker under test is NumberPicker.qml itself"
 t_eq "the source was read" "200" "$(qp_get np.status)"
 t_eq "and it is not empty" "true" "$([ "$(qp_get np.len)" -gt 4000 ] && echo true || echo false)"
 t_eq "no module import had to be dropped" "0" "$(qp_get np.moduleDropped)"
-t_eq "and both relative script imports were re-rooted" "2" "$(qp_get np.relativeImportsRerooted)"
-t_contains "MenuLib at the config root" 'import "features/menu/MenuLib.js" as MenuLib' \
-  "$(qp_get np.relativeImportLines)"
-t_contains "and Format at the config root" 'import "common/text/Format.js" as Format' \
-  "$(qp_get np.relativeImportLines)"
+t_eq "and no relative script imports remain to re-root (module imports resolve in place)" "0" "$(qp_get np.relativeImportsRerooted)"
+t_contains "MenuLib comes from the Menu module" 'import Vibranium.Common.Menu 1.0' \
+  "$(<$SHELL_DIR/features/menu/NumberPicker.qml)"
+t_contains "and Format comes from the Core module" 'import Vibranium.Common.Core 1.0' \
+  "$(<$SHELL_DIR/features/menu/NumberPicker.qml)"
 t_eq "it constructed" "1" "$(qp_get np.made)"
 t_eq "and measures as the input height" "32" "$(qp_get np.height)"
 t_note "NumberPicker.qml cannot be written out as a type here: qs.features.menu declares 'singleton Menu', and loading the module reaches MenuView -> OverlayWindow -> ScrimWindow -> a PanelWindow backend that offscreen does not have. The picker imports no type from that module, so there is nothing to drop; the probe still counts any module import it finds and removes, so a picker that starts using one makes this section red rather than testing something else. Every relative script import (MenuLib.js, Format.js) is re-rooted at the config root, which is where the rewritten text is evaluated from, and that count is asserted too."  t_note "The probe seeds the row the way the shipped Timer row declares it (shell/common/settings/catalog.jsonc utilities page: type number, min 1, max 180, step 1, value 5, unit \"min\") and then writes the value with the picker's own formatted(), which is what InlineEditor does on completion."

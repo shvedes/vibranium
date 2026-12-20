@@ -9,15 +9,15 @@
 // the end state.
 //
 // Contract under test:
-//   * one real source, `deckPos`, owns tile geometry; tile geometry is a pure
-//     function of it and the cell has no second geometry Behaviour chasing it.
-//   * a step off either end keeps `selIndex` committed but animates `deckPos`
-//     across the intervening entries, so the deck travels through the list.
-//   * the window diff is still keyed by FILE and the labelled latches of the
-//     panel (one root fade, _sized, _leaveProgress) are untouched.
-
+// * one real source, `deckPos`, owns tile geometry; tile geometry is a pure
+// function of it and the cell has no second geometry Behaviour chasing it.
+// * a step off either end keeps `selIndex` committed but animates `deckPos`
+// across the intervening entries, so the deck travels through the list.
+// * the window diff is still keyed by FILE and the labelled latches of the
+// panel (one root fade, _sized, _leaveProgress) are untouched.
 import QtQuick
 import Quickshell
+import Vibranium.Common.Ui 1.0
 
 Item {
   id: root

@@ -1,8 +1,8 @@
 pragma Singleton
-
 import QtQuick
 import Quickshell
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 Singleton {
   id: root

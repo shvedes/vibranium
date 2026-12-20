@@ -80,8 +80,9 @@ qt6ct
 mpv
 
 ##### Native components
-# Compiler and pkg-config are build-time requirements for native/apps/*.
-gcc
+# Compiler (clang; its gcc dependency provides the libstdc++ headers)
+# and pkg-config are build-time requirements for src/apps/*.
+clang
 make
 pkgconf
 qt6-base

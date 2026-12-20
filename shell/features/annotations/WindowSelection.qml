@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 // qmllint disable signal-handler-parameters
 import QtQuick
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 // A live window selector that shares the host's layer surface.
 Item {

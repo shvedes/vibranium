@@ -1,5 +1,4 @@
 pragma ComponentBehavior: Bound
-
 import QtQml
 import QtQuick
 import Quickshell.Hyprland
@@ -7,6 +6,7 @@ import qs.common
 import qs.features.bar
 import "Model.js" as WSM
 import qs.features.bar.control
+import Vibranium.Common.Ui 1.0
 
 // Barebones workspaces: plain numbers, flashing red for urgents.
 // No occupied/empty states, no opacity dimming, no timers - the strip

@@ -1,9 +1,8 @@
 #!/usr/bin/env node
-// Suite: theme picker scan retirement, focus ownership and variant arrival
-// (WAL-3, WAL-4, WAL-8).
+// Suite: theme picker scan retirement, focus ownership and variant arrival.
 //
-//   shell/features/pickers/theme/ThemePicker.qml        _doScan / _finishScan
-//   shell/features/pickers/theme/ThemePickerPanel.qml   focus + variant deck
+// shell/features/pickers/theme/ThemePicker.qml _doScan / _finishScan
+// shell/features/pickers/theme/ThemePickerPanel.qml focus + variant deck
 //
 // Limitation: both files are QML components driven by FileView,
 // FolderListModel and the compositor's keyboard grant, none of which exist in
@@ -27,7 +26,7 @@ const PICKER = fs.readFileSync(
 const PANEL = fs.readFileSync(
   path.join(SHELL_DIR, 'features', 'pickers', 'theme', 'ThemePickerPanel.qml'), 'utf8')
 const FOCUS = fs.readFileSync(
-  path.join(SHELL_DIR, 'common', 'ui', 'PanelFocus.qml'), 'utf8')
+  path.join(SHELL_DIR, '../qml/Vibranium/Common/Ui/PanelFocus.qml'), 'utf8')
 
 // Lift a function body by brace matching so nested ifs and closures survive.
 // The shipped QML is the only source of truth: nothing is copied in here.
@@ -73,7 +72,7 @@ function runFinish(queued) {
   return { root, calls, cacheSentinel, rowsSentinel, out }
 }
 
-suite('theme-picker-reactive', 'WAL-3 focus writer + WAL-4 queued scan retirement')
+suite('theme-picker-reactive', 'focus writer + queued scan retirement')
 
 section('one theme application per picker visit')
 group('a queued second acceptance cannot launch another theme setter', () => {
@@ -108,7 +107,7 @@ group('a queued second acceptance cannot launch another theme setter', () => {
 })
 
 // ======================================================================
-section('WAL-4 - a queued scan must not publish the interrupted scan rows')
+section('a queued scan must not publish the interrupted scan rows')
 group('the real _finishScan body is present and runnable', () => {
   contains('ThemePicker.qml declares _finishScan', PICKER, 'function _finishScan(st)')
   contains('and the queued request is recorded by _doScan', PICKER, 'root._scanQueued = true')
@@ -132,7 +131,7 @@ skip('a live directory change mid-scan over a real themes tree',
   'needs FolderListModel and FileView; only the retire decision is pinned here')
 
 // ======================================================================
-section('WAL-3 - PanelFocus.mode has one writer')
+section('PanelFocus.mode has one writer')
 group('the panel does not declare the mode the primitive owns', () => {
   notMatch('no focusCtrl.mode assignment in ThemePickerPanel', PANEL,
     /\bfocusCtrl\.mode\s*=/)
@@ -146,7 +145,7 @@ skip('a field focus request that never grants cannot declare filter mode',
   'needs a compositor keyboard grant; the source-level single-writer check stands in')
 
 // ======================================================================
-section('WAL-8 - the variant row arrives on the parent geometry')
+section('the variant row arrives on the parent geometry')
 // The binding is read from the shipped panel, not restated here. It spans two
 // lines, so take everything up to the next blank line and fold the whitespace.
 const VARIANT_EXPR = (() => {

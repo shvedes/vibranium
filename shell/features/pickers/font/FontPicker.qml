@@ -8,10 +8,11 @@ import Quickshell.Io
 import qs.common
 import qs.features.menu
 
-// Font picker service. Ports font discovery into the shell: fc-list
-// enumeration (monospace only, the same filter vb-font-set applies),
-// one row per family, pick -> vb-font-set <family> <style> through the
-// Registry hub (no shell spawn).
+// Font picker service. Font discovery rides the daemon publication:
+// MiscSettings.fonts carries the daemon's fontconfig enumeration
+// (monospace only, the same filter vb-font-set applies), one row per
+// family, pick -> vb-font-set <family> <style> through the Registry
+// hub (no shell spawn).
 //
 // The page is injected as a DYNAMIC page (Menu.injectPage), so it never
 // joins the bundle - but its rows are still registered for global search
@@ -19,11 +20,11 @@ import qs.features.menu
 // Settings jump straight to that row. Within the page the menu's own '/'
 // scoped filter trims the visible rows instead.
 //
-// Memory: the scan runs once per session on first open (fc-list child,
-// output collected, process destroyed); the cache is a flat JS array of
-// {family, style, label} rows handed to the page composer by reference.
-// No FolderListModel, no warm timers - fonts rarely change mid-session
-// and IPC refresh re-runs the scan on demand.
+// Memory: the list arrives with the session publication and is adopted
+// once; the cache is a flat JS array of {family, style, label} rows
+// handed to the page composer by reference. No FolderListModel, no
+// warm timers - fonts rarely change mid-session and IPC refresh
+// re-adopts the published list on demand.
 Singleton {
   id: root
 
@@ -38,27 +39,26 @@ Singleton {
   on_CachedChanged: Menu.rev++
   property bool _scanRunning: false
   property var _pendingShow: null   // false = refresh silently, "open" = show when done
-  // A scan that exited non-zero. Terminal: the arm stops retrying so a
-  // missing fc-list does not leave a 400ms timer running for the session,
-  // and a later refresh() clears it to try again on purpose.
+  // The publication carried no font list. Terminal: the arm stops
+  // retrying, and a later refresh clears it to try again on purpose.
   property bool _scanFailed: false
   // Lowercased US-separated "family style base" per row, built once per scan. claimsQuery
   // runs on EVERY keystroke through Menu.setQuery, and deriving it there cost
-  // three toLowerCase() allocations per font per keypress; the needle is the
+  // three toLowerCase allocations per font per keypress; the needle is the
   // only thing that needs lowercasing now. null = never scanned.
   property var _hay: null
 
   // Current default from vb-font-get ("Family Style"), "" when unknown.
   property string _current: ""
 
-  // Landing generation: bumped by open()/close() so a deferred Qt.callLater
+  // Landing generation: bumped by open/close so a deferred Qt.callLater
   // landing from a superseded open (closed menu, another picker summoned)
   // can never push the font page over newer UI.
   property int _landingGen: 0
 
   Component.onCompleted: {
     // Registry.call routes runCall specs ("fontPicker pick %v") here;
-    // offer() alone only feeds the IPC manifest.
+    // offer alone only feeds the IPC manifest.
     Registry.register("fontPicker", root)
     // A query naming a font family has to be able to reach these rows even
     // though the user never opened the page.
@@ -66,77 +66,56 @@ Singleton {
     // arbitrary text, so no fixed set of words can predict it (see
     // Menu._indexProviderFor). claimsQuery decides, from the real values.
     Menu.provideIndexFor(root)
-    // Also a row provider: its `children()` hook feeds General > Font.
+    // Also a row provider: its `children` hook feeds General > Font.
     Menu.registerProvider("fontPicker", root)
     // Arm the scan now. The rows are indexed for global search, so they have
     // to exist before anyone can type a family name: gating the scan on
-    // open() meant a fresh shell had no font rows in the index at all, and
+    // open meant a fresh shell had no font rows in the index at all, and
     // searching one reported "No matches" until the picker happened to be
     // opened once. _armScan defers past construction and waits for Menu.
     root._armScan()
   }
 
-  // --- one-shot scan process (created per run, destroyed after) ---
-
-  Component {
-    id: scanProcComp
-
-    Process {
-      // var, not bool: callers pass "open" (show when done), true (live
-      // refresh) or false (silent). A bool would coerce "open" to true and
-      // demote the first summon to a refresh that no-ops on a closed menu.
-      property var wantShow: false
-
-      stdout: StdioCollector {
-        waitForEnd: true
-      }
-      stderr: StdioCollector {}
-
-      onExited: (code, status) => {
-        root._scanRunning = false
-        const show = wantShow
-        if (code !== 0) {
-          // A failed scan must not leave a stale index registration behind,
-          // or the font names stay searchable and land on an empty page.
-          // Withdrawing is the honest state: the rows are not known. The
-          // flag is terminal so the arm stops retrying a missing fc-list;
-          // refresh() clears it.
-          if (root._cached === null) root._withdraw()
-          root._scanFailed = true
-          root._pendingShow = null
-          // Clear the waiters without answering them: a query held for these
-          // rows must not stay pinned, and the field's own state is the
-          // empty answer, which is what it already shows.
-          root._scanWaiters = []
-          destroy()
-          return
-        }
-        root._scanFailed = false
-        root._applyScan(stdout.text, show)
-        // After _applyScan, so the page is composed and the index rows are
-        // registered before any waiter recomputes a query against them.
-        root._notifyScanned()
-        destroy()
-      }
-    }
+  // The daemon font list, adopted from the MiscSettings publication.
+  // Until a publication lands the request stays pending (the strongest
+  // show wins, as the old scan's concurrent requests did) and the
+  // fontsChanged edge below completes it.
+  Connections {
+    target: MiscSettings
+    function onFontsChanged() { root._adoptFonts(root._pendingShow) }
   }
 
-  function _applyScan(text, show) {
+  function _adoptFonts(show) {
+    const list = Array.isArray(MiscSettings.fonts) ? MiscSettings.fonts : []
+    if (list.length === 0) {
+      if (show === "open") root._pendingShow = "open"
+      else if (root._pendingShow !== "open" && show === true) root._pendingShow = true
+      if (MiscSettings._pubMode === true) {
+        // The publication itself says there is no list: withdraw rather
+        // than leave a stale index registration behind.
+        if (root._cached === null) root._withdraw()
+        root._scanFailed = true
+        root._pendingShow = null
+        root._scanRunning = false
+        root._scanWaiters = []
+      }
+      return
+    }
+    root._scanRunning = false
+    root._scanFailed = false
     // Monospace faces only (spacing 100 mono / 90 dual - the system font
-    // doubles as the terminal + bar font), US-separated fields (a family
-    // name may itself contain a pipe), first element of the comma-separated
-    // family/style lists (one file can carry several names), emoji and
-    // symbol fonts dropped.
+    // doubles as the terminal + bar font), first element of the
+    // comma-separated family/style lists (one file can carry several
+    // names), emoji and symbol fonts dropped.
     const seen = {}
     const rows = []
-    const lines = String(text || "").split("\n")
-    for (let i = 0; i < lines.length; i++) {
-      const parts = lines[i].split("\x1f")
-      if (parts.length < 3 || parts[0].trim() === "") continue
-      const spacing = parseInt(parts[2].trim(), 10)
+    for (let i = 0; i < list.length; i++) {
+      const entry = list[i]
+      if (entry === null || typeof entry !== "object") continue
+      const spacing = parseInt(entry.spacing, 10)
       if (spacing !== 100 && spacing !== 90) continue
-      let fam = parts[0].split(",")[0].trim()
-      let sty = parts[1].split(",")[0].trim()
+      const fam = String(entry.family || "").split(",")[0].trim()
+      let sty = String(entry.style || "").split(",")[0].trim()
       if (fam === "") continue
       if (/emoji|signwriting|symbols/i.test(fam)) continue
       if (sty === "") sty = "Regular"
@@ -146,6 +125,9 @@ Singleton {
       rows.push({ family: fam, style: sty })
     }
     root._collapseRows(rows, show)
+    // After _collapseRows, so the page is composed and the index rows are
+    // registered before any waiter recomputes a query against them.
+    root._notifyScanned()
   }
 
   // Patched-variant grouping: "Foo NF" / "Foo PL" / "Foo NL" / "Foo PS"
@@ -230,19 +212,7 @@ Singleton {
   }
 
   function _scan(show) {
-    if (root._scanRunning) {
-      // Concurrent requests: the strongest wins and is never clobbered by
-      // a weaker one ("open" > live refresh > silent).
-      if (show === "open") root._pendingShow = "open"
-      else if (root._pendingShow !== "open" && show === true) root._pendingShow = true
-      return
-    }
-    root._scanRunning = true
-    const proc = scanProcComp.createObject(root, {
-      wantShow: show === undefined ? false : show,
-      command: ["fc-list", "-f", "%{family}\x1f%{style}\x1f%{spacing}\\n"]
-    })
-    proc.running = true
+    root._adoptFonts(show === undefined ? false : show)
   }
 
   // Invalidates the cache and rescans (IPC `refresh`); silent unless the
@@ -258,8 +228,8 @@ Singleton {
     return "ok"
   }
 
-  // Arm the one session scan. Deferred to the first event-loop turn so it
-  // never runs inside the singleton's construction: _applyScan composes a
+  // Arm the one session adoption. Deferred to the first event-loop turn so it
+  // never runs inside the singleton's construction: _adoptFonts composes a
   // page and injectPage rebuilds the search index, and doing that while the
   // type is still being created re-enters the menu framework underneath its
   // own instantiation. Boot orders the menu before this picker, so one
@@ -281,14 +251,14 @@ Singleton {
   // Two states, because the answer is only ever a guess before the scan:
   //
   // - Scanned: the real rows are here, so this is a plain case-insensitive
-  //   test for the query as a substring of a family or style. "jetbrains"
-  //   matches "JetBrains Mono NL" and "JetBrains Mono" and nothing else, so
-  //   a query that names no installed font is NOT deferred - it answers
-  //   immediately instead of waiting on a scan that cannot help.
+  // test for the query as a substring of a family or style. "jetbrains"
+  // matches "JetBrains Mono NL" and "JetBrains Mono" and nothing else, so
+  // a query that names no installed font is NOT deferred - it answers
+  // immediately instead of waiting on a scan that cannot help.
   // - Not scanned: nothing to match against, so the guess is "maybe" for
-  //   anything that could be a family name and a firm "no" for a single
-  //   character, which cannot be one. Deferring the first keystroke of any
-  //   search would fork fc-list for a query nobody means that way.
+  // anything that could be a family name and a firm "no" for a single
+  // character, which cannot be one. Deferring the first keystroke of any
+  // search would fork fc-list for a query nobody means that way.
   //
   // Length is the only discriminator, never a word list: a family name is
   // arbitrary user text, so "jetbrains" matches no token table and such a
@@ -358,18 +328,18 @@ Singleton {
   // registration table, and only a settings-family bundle merges them into
   // the index. A cache-filled picker whose page a container reload dropped
   // therefore reports not ready, so a query naming a family is held and
-  // ensureScanned() repairs the registration instead of answering "No
+  // ensureScanned repairs the registration instead of answering "No
   // matches" from an index the rows are missing from.
   //
   // A FUNCTION, not a property: Menu holds a plain object as the provider, so
   // a QML property would arrive as an opaque QObject that answers nothing -
-  // `owner.indexReady()` on a bool is not a call, and it threw instead of
+  // `owner.indexReady` on a bool is not a call, and it threw instead of
   // deferring. The call shape is the contract; see Menu._indexProviderFor.
   function indexReady() {
     return root._hay !== null && Menu.hasExternalIndex(root.pageId)
   }
 
-  // Menu calls this when a query names fonts and indexReady() says the rows
+  // Menu calls this when a query names fonts and indexReady says the rows
   // are not reachable. Returns true when a re-run of the held query can reach
   // them, so Menu defers; false when waiting cannot change the answer and the
   // caller should search the index it already has.

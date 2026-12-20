@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive vb-audio-settings over its JSON-lines protocol with isolated state.
+"""Drive vb-app-audio-settings over its JSON-lines protocol with isolated state.
 
 No PipeWire daemon is required (or contacted): the runtime dir is empty, so
 the graph reports unavailable while every equalizer/persistence command is
@@ -10,6 +10,7 @@ a clean shutdown. Graph behaviour against a real daemon is covered by the
 isolated manual verification recorded in the app HANDOFF, not here.
 """
 
+import fcntl
 import json
 import os
 import subprocess
@@ -22,7 +23,7 @@ BIN = sys.argv[1]
 
 
 def main():
-    tmp = tempfile.mkdtemp(prefix="vb-audio-settings-test-")
+    tmp = tempfile.mkdtemp(prefix="vb-app-audio-settings-test-")
     runtime = os.path.join(tmp, "runtime")
     state = os.path.join(tmp, "config", "vibranium", "equalizer")
     os.makedirs(runtime)
@@ -33,7 +34,7 @@ def main():
     env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + os.path.join(runtime, "bus")
 
     proc = subprocess.Popen(
-        [BIN, "--state-dir", state, "--runtime-dir", os.path.join(runtime, "vibranium")],
+        [BIN, "--vb-backend", "--state-dir", state, "--runtime-dir", os.path.join(runtime, "vibranium")],
         env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, text=True, bufsize=1,
     )
@@ -171,6 +172,68 @@ def main():
         proc.kill()
         failures.append("backend did not exit")
     check("backend exits cleanly", proc.returncode == 0)
+
+    # Lock contention: with another process holding .writer.lock the stdio
+    # backend is EQ client-only. It refuses EQ mutations as read-only, still
+    # answers graph/ping commands and leaves the state document unchanged.
+    state_path = os.path.join(state, ".state.json")
+    before_lock = open(state_path, "rb").read() if os.path.exists(state_path) else b""
+    lock_handle = open(os.path.join(state, ".writer.lock"), "a+", encoding="utf-8")
+    fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    proc2 = subprocess.Popen(
+        [BIN, "--vb-backend", "--state-dir", state, "--runtime-dir", os.path.join(runtime, "vibranium")],
+        env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True, bufsize=1,
+    )
+    lines2 = []
+
+    def reader2():
+        for line in proc2.stdout:
+            lines2.append(line.strip())
+
+    threading.Thread(target=reader2, daemon=True).start()
+
+    def wait2(pred, timeout=10):
+        end = time.time() + timeout
+        while time.time() < end:
+            for line in list(lines2):
+                try:
+                    msg = json.loads(line)
+                except Exception:
+                    continue
+                result = pred(msg)
+                if result:
+                    return result
+            time.sleep(0.05)
+        return None
+
+    def send2(obj):
+        proc2.stdin.write(json.dumps(obj) + "\n")
+        proc2.stdin.flush()
+
+    ready2 = wait2(lambda m: m if m.get("event") == "ready" else None)
+    check("lockless stdio backend starts", ready2 is not None and ready2.get("protocol") == 1)
+    send2({"id": 1, "cmd": "eqUpdate", "bands": [0.0] * 32, "preamp": -2.0})
+    r = wait2(lambda m: m if m.get("id") == 1 else None)
+    check("lockless stdio backend refuses EQ mutations as read-only",
+          r is not None and r.get("ok") is False and r["error"]["code"] == "read-only")
+    send2({"id": 2, "cmd": "ping"})
+    r = wait2(lambda m: m if m.get("id") == 2 else None)
+    check("lockless stdio backend still answers ping",
+          r is not None and r.get("ok") is True and r["result"].get("pong") is True)
+    send2({"id": 3, "cmd": "shutdown"})
+    r = wait2(lambda m: m if m.get("id") == 3 else None)
+    check("lockless stdio backend shuts down", r is not None and r.get("ok") is True)
+    proc2.stdin.close()
+    try:
+        proc2.wait(timeout=10)
+    except Exception:
+        proc2.kill()
+        failures.append("lockless backend did not exit")
+    check("lockless stdio backend exits cleanly", proc2.returncode == 0)
+    after_lock = open(state_path, "rb").read() if os.path.exists(state_path) else b""
+    check("lockless stdio backend leaves state unchanged", after_lock == before_lock)
+    lock_handle.close()
 
     if failures:
         print("FAILURES:", failures)

@@ -2,7 +2,7 @@
 # Gate 3: targeted replay/facade-lifecycle probe on both isolated trees, beside
 # the read-only evidence from the existing boot-lease-probe suite.
 #
-#   bash tests/shell/bench/unit-pilot/replay-lifecycle-test.sh
+# bash tests/shell/bench/unit-pilot/replay-lifecycle-test.sh
 set -uo pipefail
 
 PILOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

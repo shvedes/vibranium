@@ -1,7 +1,6 @@
 .pragma library
 
-.import "../collections/StoreGuards.js" as StoreGuards
-
+.import Vibranium.Common.Core 1.0 as Core
 // The busctl invocation shapes the shell reads.
 //
 // A D-Bus read is one property (`get-property`) or one method (`call`), on
@@ -43,7 +42,7 @@ function parseReply(stdout) {
   } catch (e) {
     return null
   }
-  return StoreGuards.isPlainObject(reply) ? reply : null
+  return Core.StoreGuards.isPlainObject(reply) ? reply : null
 }
 
 // Method arguments are data: each is appended as its own argv element, in

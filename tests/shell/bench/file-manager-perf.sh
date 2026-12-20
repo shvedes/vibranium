@@ -46,7 +46,7 @@ for entry in sorted(fixture.iterdir()):
     os.utime(entry, (timestamp, timestamp))
 PY
 
-export VIBRANIUM_FILE_MANAGER_BACKEND="${VIBRANIUM_FILE_MANAGER_BACKEND:-$VIBRANIUM_DIR/native/apps/file-manager/build/bin/vb-file-manager}"
+export VIBRANIUM_FILE_MANAGER_BACKEND="${VIBRANIUM_FILE_MANAGER_BACKEND:-$VIBRANIUM_DIR/src/apps/file-manager/build/bin/vb-app-file-manager}"
 export VIBRANIUM_STATE="$scratch/state" XDG_RUNTIME_DIR="$scratch/runtime"
 export VB_FM_BIG_DIR="$scratch/fixture"
 export VB_FM_BIG_COUNT="$(( files + 500 > 20000 ? 20000 : files + 500 ))"

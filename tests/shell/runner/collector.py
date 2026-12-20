@@ -55,7 +55,7 @@ def parse_tsv(path):
     blocked_reason = ""
     if not os.path.isfile(path):
         return counts, failures, passes, malformed + 1, blocked_reason
-    # TSV rows are newline-delimited. str.splitlines() also splits on
+    # TSV rows are newline-delimited. str.splitlines also splits on
     # carriage returns and other vertical whitespace, which turns a
     # legitimate CR inside a detail into a phantom malformed row.
     with open(path, errors="replace", newline="") as fh:

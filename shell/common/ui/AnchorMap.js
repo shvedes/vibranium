@@ -17,12 +17,12 @@
 // moves the anchor, as it should.
 //
 // Live tracking follows ToolTip.qml's _watchPosition: `mapToItem` reads
-// ancestor geometry internally, which a binding cannot see, so watch() and
-// watchKey() read exactly that dependency set on the anchor and each
+// ancestor geometry internally, which a binding cannot see, so watch and
+// watchKey read exactly that dependency set on the anchor and each
 // ancestor up to (excluding) `stop`: x, y, width, height, scale, rotation
 // and transformOrigin. Called from a binding, those reads subscribe the
 // binding to a scroll, a layout move or a moving dock even when the
-// anchor's own x/y are unchanged. watchKey() encodes the same reads as a
+// anchor's own x/y are unchanged. watchKey encodes the same reads as a
 // string for imperative hosts (positionCard/place), whose trigger is a
 // property change rather than a binding re-evaluation: encoding each value
 // (instead of summing) keeps distinct geometries from colliding.
@@ -34,7 +34,7 @@
 function watch(item, stop) {
   for (let ancestor = item; ancestor !== null && ancestor !== undefined
     && ancestor !== stop; ancestor = ancestor.parent) {
-    // transformOrigin is an enumeration (Item.TopLeft, Item.Center, ...),
+    // transformOrigin is an enumeration (Item.TopLeft, Item.Center,...),
     // read as the scalar itself, exactly as ToolTip._watchPosition does:
     // expanding it as a point would read undefined members and poison
     // the sum to NaN on every real Item.

@@ -1,11 +1,10 @@
 #!/bin/bash
-# Suite: yt-music-native - the YouTube Music C++ backend as an
-# independent service: prepared artifact driven over its private
-# socket in isolated state/runtime dirs (daemonize/single-instance/
-# shell-death/reconnect/stale-socket/quit, fixture playback through
-# explicit diagnostic sinks only, output-unavailable honesty, local
-# provider HTTP fixtures with continuation, corrupt-DB degradation).
-# The static half pins the lifecycle and audio-path invariants.
+# Suite: yt-music-native - the YouTube Music in-process backend and
+# its test-only stdio protocol harness in isolated state/runtime dirs
+# (embedded lifecycle/startup/quit, fixture playback through explicit
+# diagnostic sinks only, output-unavailable honesty, local provider
+# HTTP fixtures with continuation, corrupt-DB degradation).
+# The static half pins the no-spawn and audio-path invariants.
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
@@ -15,17 +14,25 @@ t_init "yt-music-native" "YouTube Music backend: independent service lifecycle, 
 
 require_tools python3 grep
 
-NATIVE="$VIBRANIUM_DIR/native/apps/yt-music"
-APP="$SHELL_DIR/features/apps/ytMusic"
+NATIVE="$VIBRANIUM_DIR/src/apps/yt-music"
+APP="$VIBRANIUM_DIR/src/apps/yt-music/qml/YtMusic"
 FIXTURE="$TESTS_SHELL_DIR/suites/static/fixtures/yt-music-native.py"
 
 TMP="$(mktemp -d)"
 trap_add 'rm -rf "$TMP"'
 
-t_section "the independent-service invariants (static)"
-t_contains "the backend can daemonize into its own session" "--daemonize" "$(<"$NATIVE/src/main.cpp")"
-t_contains "daemon ignores SIGHUP (shell death cannot kill playback)" "SIGHUP, SIG_IGN" "$(<"$NATIVE/src/main.cpp")"
-t_contains "the service owns a private socket path" "yt-music.sock" "$(<"$NATIVE/src/service.cpp")"
+t_section "the single-process invariants (static)"
+t_not_contains "the shipped app has no backend daemon entry point" "vbBackendMain" "$(<"$NATIVE/app/main.cpp")"
+t_not_contains "the app resolves no external backend executable" "resolveBackendPath" "$(<"$NATIVE/app/main.cpp")"
+t_not_contains "the backend has no socket server" "QLocalServer" "$(<"$NATIVE/src/service.cpp")"
+t_not_contains "the backend has no daemon or socket-only flags" "--daemonize" "$(<"$NATIVE/src/service.cpp")"
+t_not_contains "the QML facade never starts a process" "VbProcess" "$(<"$APP/YtMusicBackend.qml")"
+t_not_contains "the QML facade uses no socket parser" "SplitParser" "$(<"$APP/YtMusicBackend.qml")"
+t_contains "the QML facade talks to the in-process bridge" "vbYtMusicBackend" "$(<"$APP/YtMusicBackend.qml")"
+t_contains "the owner embeds the service in owner mode" "setOwnerMode(true)" "$(<"$NATIVE/app/ytmusicowner.cpp")"
+t_file "the stdio protocol harness source exists" "$NATIVE/tests/backend_harness.cpp"
+t_not_contains "the shipped app main makes no daemonize request" "--daemon-context" "$(<"$NATIVE/app/main.cpp")"
+t_not_contains "the shipped app main uses no systemd-run launcher" "systemd-run" "$(<"$NATIVE/app/main.cpp")"
 t_not_contains "pipewire mode never silently falls back to a null sink" "null(fallback)" "$(<"$NATIVE/src/pipewireout.cpp")"
 t_contains "the browse cache has a byte budget, not only a row cap" "kMaxCacheBytes" "$(<"$NATIVE/src/store.cpp")"
 t_contains "MPRIS uses the stable single-instance bus name" "org.mpris.MediaPlayer2.VibraniumYtMusic\"" "$(<"$NATIVE/src/mpris.cpp")"
@@ -37,36 +44,46 @@ for forbidden in poToken serviceIntegrityDimensions botguard BotGuard signatureT
   t_not_contains "the playback path never uses $forbidden (access-control boundary)" "$forbidden" \
     "$(grep -v '^\s*//' <<<"$PLAYBACK_SRC")"
 done
-# WP-5: the content-confirmation flags are legitimate only in the pure
+# the content-confirmation flags are legitimate only in the pure
 # player body builder's confirmed branch (explicit user confirmation
 # for one track, never by default -- the default body is asserted by
 # the unit tests and the provider-contract driver). They must never
 # appear in provider orchestration or the client profile.
 CONFIRM_SRC="$(cat "$NATIVE/src/provider.cpp" "$NATIVE/src/innertube_client.h")"
 for flag in contentCheckOk racyCheckOk; do
-  t_contains "the WP-5 flag $flag exists in innertube_player.cpp (confirmed branch only)" "$flag" \
+  t_contains "the flag $flag exists in innertube_player.cpp (confirmed branch only)" "$flag" \
     "$(<"$NATIVE/src/innertube_player.cpp")"
-  t_not_contains "the WP-5 flag $flag never appears in provider.cpp or innertube_client.h" "$flag" \
+  t_not_contains "the flag $flag never appears in provider.cpp or innertube_client.h" "$flag" \
     "$CONFIRM_SRC"
 done
 t_contains "exactly one client profile is defined for playback" "inline ClientProfile playbackProfile()" "$(<"$NATIVE/src/innertube_client.h")"
-t_contains "the frontend launches the daemon, not a shell-owned child" "--daemonize" "$(<"$APP/YtMusicBackend.qml")"
-t_contains "the frontend speaks socket JSON lines" "SplitParser" "$(<"$APP/YtMusicBackend.qml")"
-t_not_contains "facade destruction never quits the service" "backendObj.shutdownBackend" "$(grep -A8 "Component.onDestruction" "$APP/YtMusicApp.qml")"
+t_not_contains "facade destruction never quits the backend" "backendObj.shutdownBackend" "$(grep -A8 "Component.onDestruction" "$APP/YtMusicApp.qml")"
 
 t_section "the prepared artifact against isolated state"
 BIN=""
-if [[ -x "${VIBRANIUM_YT_MUSIC_BACKEND:-}" ]]; then
-  BIN="$VIBRANIUM_YT_MUSIC_BACKEND"
-  t_ok "the runner supplied the prepared binary" "$BIN"
-elif native_build "$NATIVE" "$TMP/build" >"$TMP/build.log" 2>&1; then
-  BIN="$TMP/build/bin/vb-yt-music"
-  t_ok "the service artifact is prepared" "native_build into $TMP/build"
+if [[ -x "${VB_YT_MUSIC_BACKEND:-}" ]]; then
+  BIN="$VB_YT_MUSIC_BACKEND"
+  t_ok "the runner supplied the prepared backend harness" "$BIN"
+elif [[ -n ${VB_YT_MUSIC_BACKEND:-} ]]; then
+  t_no "the prepared backend harness is executable" "VB_YT_MUSIC_BACKEND=$VB_YT_MUSIC_BACKEND"
 else
-  t_no "the service artifact is prepared" "$(tail -20 "$TMP/build.log")"
+  make -s -C "$NATIVE" BUILD_DIR="$TMP/build" backend-harness >"$TMP/build.log" 2>&1
+  if [[ -x "$TMP/build/tests/yt-music-backend-harness" ]]; then
+    BIN="$TMP/build/tests/yt-music-backend-harness"
+    t_ok "the backend harness artifact is prepared" "make backend-harness into $TMP/build"
+  else
+    t_no "the backend harness artifact is prepared" "$(tail -20 "$TMP/build.log")"
+  fi
 fi
 
 if [[ -n "$BIN" && -x "$BIN" ]]; then
+  parity_out="$("$BIN" --browse-parity 2>&1)"
+  parity_rc=$?
+  if [[ $parity_rc -eq 0 && "$parity_out" == *"BROWSE_PARITY cases=7 mismatches=0"* ]]; then
+    t_ok "browse parity replays fixture replies through both adapters" "$parity_out"
+  else
+    t_no "browse parity replays fixture replies through both adapters" "$parity_out"
+  fi
   export VB_YT_MUSIC_BACKEND="$BIN"
   export YT_MUSIC_TEST_ROOT="$TMP/root"
   mkdir -p "$YT_MUSIC_TEST_ROOT"

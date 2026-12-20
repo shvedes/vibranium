@@ -1,4 +1,4 @@
-// Native IpcHandler stand-in for Boot.qml's `time()` verb. It is installed in
+// Native IpcHandler stand-in for Boot.qml's `time` verb. It is installed in
 // a throwaway offscreen config and called through `qs ipc call boot time`.
 // The body is the same constant projection Boot's handler uses; a static
 // assertion in the suite ties this stand-in to the real handler source.

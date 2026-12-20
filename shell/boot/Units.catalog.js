@@ -1,13 +1,13 @@
 .pragma library
 
-// Phase 3 ordered catalog: data-only port of Boot.qml's pre-extraction
+// Ordered unit catalog: data-only port of Boot.qml's pre-extraction
 // `readonly property var _catalog` literal (52 rows, declaration order).
 // `provider` is derived from the pre-extraction resolver site of each id:
-//   floor    -> Boot.qml _resolveDescriptor cases (including wallpaper)
-//   demand   -> Boot.qml demand-driven annotation loader (annotations)
-//   bar      -> Boot.qml _mountBarRuntime (bar)
-//   services -> BootServices.qml resolve(id) cases
-//   features -> BootLate.qml resolve(id) cases
+// floor -> Boot.qml _resolveDescriptor cases (including wallpa)
+// demand -> Boot.qml demand-driven annotation loader (annotations)
+// bar -> Boot.qml _mountBarRuntime (bar)
+// services -> BootServices.qml resolve(id) cases
+// features -> BootLate.qml resolve(id) cases
 // hasReady/hasTeardown record whether the old literal declared a function
 // for that member; absence changes UnitGate semantics and must survive.
 // No closures, no provider imports, no log prose, no durations, no clock.
@@ -208,7 +208,7 @@ var catalog = [
     criticality: "optional",
     dependencies: ["settings", "state", "watch"],
     retry: { maxAttempts: 3, backoffMs: 200, maxBackoffMs: 800 },
-    hasReady: false,
+    hasReady: true,
     hasTeardown: false
   },
   {
@@ -300,17 +300,6 @@ var catalog = [
     hasTeardown: false
   },
   {
-    id: "app",
-    provider: "features",
-    phase: "early",
-    activation: "resident",
-    criticality: "optional",
-    dependencies: ["settings", "state", "watch"],
-    retry: { maxAttempts: 3, backoffMs: 200, maxBackoffMs: 800 },
-    hasReady: true,
-    hasTeardown: false
-  },
-  {
     id: "appLauncher",
     provider: "features",
     phase: "early",
@@ -377,17 +366,6 @@ var catalog = [
     hasTeardown: false
   },
   {
-    id: "keybindings",
-    provider: "features",
-    phase: "early",
-    activation: "resident",
-    criticality: "optional",
-    dependencies: ["settings", "state", "watch"],
-    retry: { maxAttempts: 3, backoffMs: 200, maxBackoffMs: 800 },
-    hasReady: false,
-    hasTeardown: false
-  },
-  {
     id: "themePicker",
     provider: "features",
     phase: "deferred",
@@ -444,28 +422,6 @@ var catalog = [
   },
   {
     id: "pass",
-    provider: "features",
-    phase: "early",
-    activation: "facade",
-    criticality: "optional",
-    dependencies: ["settings", "state", "watch", "paths"],
-    retry: { maxAttempts: 3, backoffMs: 200, maxBackoffMs: 800 },
-    hasReady: true,
-    hasTeardown: true
-  },
-  {
-    id: "audioSettings",
-    provider: "features",
-    phase: "early",
-    activation: "facade",
-    criticality: "optional",
-    dependencies: ["settings", "state", "watch", "paths"],
-    retry: { maxAttempts: 3, backoffMs: 200, maxBackoffMs: 800 },
-    hasReady: true,
-    hasTeardown: true
-  },
-  {
-    id: "mediaPlayer",
     provider: "features",
     phase: "early",
     activation: "facade",

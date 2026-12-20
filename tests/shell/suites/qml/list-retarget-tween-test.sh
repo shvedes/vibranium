@@ -1,7 +1,7 @@
 #!/bin/bash
 # Suite: list-retarget-tween - mutating a running tween's `to` vs reseating.
 #
-# List.qml carried two contradictory claims: pursue() bent its running
+# List.qml carried two contradictory claims: pursue bent its running
 # tween by writing scrollAnim.to mid-flight, while the follow retarget in
 # onContentHeightChanged stated this engine captures endpoints at start,
 # so mutating `to` is ignored and only a reseat bends the flight. The

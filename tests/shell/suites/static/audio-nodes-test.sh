@@ -8,13 +8,13 @@
 # Quickshell's internal PipeWire callbacks exposed as invokable and are not
 # emittable.
 #
-# A `Connections { target: Pipewire; function onNodeAdded() }` therefore declares
+# A `Connections { target: Pipewire; function onNodeAdded }` therefore declares
 # a handler for a signal that does not exist. Qt says so once per handler, every
 # start:
 #
-#   WARN scene: QML Connections at @common/audio/AudioNodes.qml[517:3]: Detected
-#   function "onNodeAdded" in Connections element. This is probably intended to
-#   be a signal handler but no signal of the target matches the name.
+# WARN scene: QML Connections at @common/audio/AudioNodes.qml[517:3]: Detected
+# function "onNodeAdded" in Connections element. This is probably intended to
+# be a signal handler but no signal of the target matches the name.
 #
 # Four warnings, and - the part that matters - four handlers that never ran. The
 # audio graph was not being observed at all.
@@ -155,7 +155,7 @@ t_section "the redaction contract is unchanged by the fix"
 # `_muteTransition` and PipeWireState.qml's default-node block both say that the
 # numeric node id is graph state the shell's redaction contract forbids naming
 # on any surface.
-# NOT "the file never reads .id" - it must. `identity()` reads `node.id` to key
+# NOT "the file never reads.id" - it must. `identity` reads `node.id` to key
 # the tracker that joins two outputs naming the same device, and that use is
 # correct: the contract forbids LOGGING the id, not reading it. An earlier
 # version of this assertion forbade the read and would have failed on the one

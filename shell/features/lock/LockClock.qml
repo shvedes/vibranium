@@ -1,9 +1,9 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import Quickshell
 import qs.common
-import "../../common/text/Clock.js" as ClockFmt
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // The lock screen's time and date.
 //
@@ -49,7 +49,7 @@ Item {
   // 0 as 12, so midnight and noon read "12:00" rather than "00:00".
   readonly property string hourText: {
     const d = new Date(root.sourceDate)
-    if (root.use12h) d.setHours(ClockFmt.foldHour12(d.getHours()))
+    if (root.use12h) d.setHours(Clock.foldHour12(d.getHours()))
     return Qt.formatDateTime(d, "hh")
   }
   readonly property string minuteText: Qt.formatDateTime(root.sourceDate, "mm")

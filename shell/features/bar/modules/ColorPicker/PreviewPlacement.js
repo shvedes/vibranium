@@ -3,7 +3,7 @@
 // The readout sits beside the magnifier box, which flattens against a screen
 // edge as the aim approaches it. Every aim change re-runs this, so the choice
 // has to be pure and cheap: no Qt imports, no allocation at all. Two scalar
-// calls return one number each, x and y; side() is the shared decision,
+// calls return one number each, x and y; side is the shared decision,
 // spelled as 0=top, 1=bottom, 2=right, 3=left. Top, bottom, right and left are
 // tried in that order; a side is only taken with room for the whole card plus
 // the gap, and the last resort is the side with the most room, clamped into
@@ -40,8 +40,8 @@ function side(bx, by, bw, bh, cw, ch, sw, sh, gap) {
   return chosen
 }
 
-// Horizontal answer for the side side() would choose. Both halves call
-// side() on the same scalars so the two numbers always name one choice;
+// Horizontal answer for the side side would choose. Both halves call
+// side on the same scalars so the two numbers always name one choice;
 // only the extent they centre and clamp differs.
 function placeX(bx, by, bw, bh, cw, ch, sw, sh, gap) {
   const g = Number(gap) > 0 ? Number(gap) : 0

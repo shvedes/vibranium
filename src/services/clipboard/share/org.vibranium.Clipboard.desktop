@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Clipboard
+Comment=Vibranium clipboard history service
+Exec=@EXECUTABLE@
+Icon=org.vibranium.Clipboard
+DBusActivatable=true
+NoDisplay=true
+X-Vibranium-Component=services/clipboard

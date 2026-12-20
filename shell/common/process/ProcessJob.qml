@@ -146,7 +146,7 @@ QtObject {
     // Registry-path enforcement: the registry always issues an owner
     // (and a jobId) with the job, so a job with no owner was built
     // outside it and refuses to start. Stateful jobs have exactly one
-    // owner and one path into existence - ProcessRegistry.start() -
+    // owner and one path into existence - ProcessRegistry.start -
     // and fire-and-forget children go through Exec.detached instead.
     if (typeof root.owner !== "string" || root.owner.trim() === "") return "missing_owner"
     if (root.outputBackend !== "collector") return "unsupported_output_backend"

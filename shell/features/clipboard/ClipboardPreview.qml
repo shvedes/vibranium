@@ -3,7 +3,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.common
 import "ClipboardLib.js" as CL
-import "../../common/ui/ScrollMath.js" as ScrollMath
+import Vibranium.Common.Ui 1.0
+import Vibranium.Common.Graph 1.0
 
 // Preview pane to the right of the list. Mode precedence:
 //   secret ▸ image ▸ text (file dump | inline) ▸ function graph ▸

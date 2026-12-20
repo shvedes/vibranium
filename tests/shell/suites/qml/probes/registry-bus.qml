@@ -6,7 +6,7 @@
 // Notification self-toasts); Bus is the one-way discrete-state topic bus the
 // bar modules re-source from. Both are `pragma Singleton` with no lifecycle
 // and no removal, so every name this probe creates is uniquely prefixed and
-// the groups that read shared state (offers(), the bus store) filter to the
+// the groups that read shared state (offers, the bus store) filter to the
 // probe's own prefix before asserting.
 //
 // The service object below is deliberately not a toy: it is the union of the
@@ -15,7 +15,6 @@
 // Audio's `show(kind, level, text, icon, muted)` with a value, a gap and a
 // bool, AppLauncher's `hasUsageHistory` property read, and a `label` member
 // that is a string where a method is expected.
-
 import QtQuick
 import qs.common
 // A second alias of the same module, so "the singleton is the same instance
@@ -30,11 +29,11 @@ Item {
 
   // Every function a probe of this shape has to observe through the hub.
   property var _calls: []
-  // The first reads of the two singletons, kept so together() can prove the
+  // The first reads of the two singletons, kept so together can prove the
   // instance that took the writes is still the one being read at the end.
   property var _firstRegistry: null
   property var _firstBus: null
-  // offers() taken before the remaining offers are published, to show that a
+  // offers taken before the remaining offers are published, to show that a
   // caller holding the array is holding a copy and not a view of the store.
   property var _offerSnapshot: null
 
@@ -57,9 +56,9 @@ Item {
     }
   }
 
-  // --- offer() helpers -----------------------------------------------------
+  // --- offer helpers -----------------------------------------------------
   //
-  // offers() is every id ever offered, in insertion order, and the shell
+  // offers is every id ever offered, in insertion order, and the shell
   // sorts it itself at the display site (Boot.qml:926). Nothing in common/
   // offers anything, but the filtered helpers keep these assertions about the
   // ids this probe created, so a future common/ offer cannot decide them.
@@ -79,7 +78,7 @@ Item {
       open: false,
       hasUsageHistory: false,
       historySize: 3,
-      // A member that is NOT a function, where call() looks for one.
+      // A member that is NOT a function, where call looks for one.
       label: "not a function",
       // Notifications.selfNotify: returns true, and callers compare with
       // `=== true` so an unhandled call is distinguishable from a refusal.
@@ -221,13 +220,13 @@ Item {
     Bus.publish("both.early", { phase: "reachable" })
     Registry.register("both.svc", service("both.svc"))
     kv("both.identity.viaCall", Registry.call("both.svc", "whoAmI") === "both.svc")
-    // Kept for the together() group, which reads them after all the traffic.
+    // Kept for the together group, which reads them after all the traffic.
     probe._firstRegistry = firstRegistry
     probe._firstBus = firstBus
   }
 
   // ---------------------------------------------------------------------
-  // register() / call() / get(): the happy path, the shapes callers use, and
+  // register / call / get: the happy path, the shapes callers use, and
   // what the hub refuses to register.
   // ---------------------------------------------------------------------
   function registryContract() {
@@ -235,7 +234,7 @@ Item {
     kv("reg.register.ok", Registry.get("reg.svc", "tag") === "reg.svc")
     kv("reg.register.objectAccepted", typeof Registry._registry["reg.svc"])
 
-    // get() reads a property.
+    // get reads a property.
     kv("reg.get.boolProperty", Registry.get("reg.svc", "hasUsageHistory"))
     kv("reg.get.numberProperty", Registry.get("reg.svc", "historySize"))
     kv("reg.get.stringMember", Registry.get("reg.svc", "name"))
@@ -244,7 +243,7 @@ Item {
     // `undefined` is the shape it has to guard against.
     kv("reg.get.falsyIsNotUndefined", Registry.get("reg.svc", "open") !== undefined)
     kv("reg.get.missingIsUndefined", Registry.get("reg.svc", "nope") === undefined)
-    // get() is a plain member read, so it will hand back a function and an
+    // get is a plain member read, so it will hand back a function and an
     // inherited Object.prototype member just as readily as a property. That
     // is why every caller that tests an answer tests it, e.g.
     // Entry.qml:365 `if (Registry.get("appLauncher", "hasUsageHistory"))`.
@@ -253,17 +252,17 @@ Item {
     kv("reg.get.inheritedToString", Registry.get("reg.svc", "toString") !== undefined)
     // A missing member of a REGISTERED object is undefined - and that is
     // indistinguishable, from the caller's side, from the `=== undefined`
-    // that the `!target` guard in get() returns for an unknown name.
+    // that the `!target` guard in get returns for an unknown name.
     kv("reg.get.missingMemberOnRegistered", String(Registry.get("reg.svc", "nope")))
 
-    // call() reads a method's return value.
+    // call reads a method's return value.
     kv("reg.call.boolReturn", Registry.call("reg.svc", "stop"))
     kv("reg.call.voidReturn", Registry.call("reg.svc", "show", "volume", 0.5, "", "audio-volume-high", false))
     show("reg.call.voidCall.log", _calls[_calls.length - 1])
     kv("reg.call.logged", _calls.length)
 
     // Extra arguments are forwarded positionally, exactly the
-    // Registry.call(name, method, ...args) shape Menu.runCall uses.
+    // Registry.call(name, method,...args) shape Menu.runCall uses.
     Registry.call("reg.svc", "selfNotify", "Disk full", "root partition at 92%", "Vibranium")
     show("reg.call.args.selfNotify", _calls[_calls.length - 1])
     Registry.call("reg.svc", "show", "microphone", 0.25, "", "audio-input-microphone", true)
@@ -290,9 +289,9 @@ Item {
     kv("reg.call.bareObject", Registry.call("reg.bare", "noteSaved", "uid-77", "/tmp/note.png"))
     show("reg.call.bareObject.log", _calls[_calls.length - 1])
 
-    // register() refuses what it cannot key, and a refusal is only observable
+    // register refuses what it cannot key, and a refusal is only observable
     // as the name being absent: it returns undefined, and undefined is what a
-    // refused call() also answers. So `undefined` is not a success signal for
+    // refused call also answers. So `undefined` is not a success signal for
     // a caller that means to check one.
     Registry.register("", service("reg.empty"))
     Registry.register("   ", service("reg.blank"))
@@ -306,8 +305,8 @@ Item {
     Registry.register("reg.emptyStringObject", "")
     Registry.register("reg.arrayObject", [])
     kv("reg.name.emptyRefused", Registry.call("reg.empty", "stop") === null)
-    // A blank name is NOT trimmed: register() only tests `name === ""`, so
-    // "   " is a legal key and it is stored under those three spaces. Callers
+    // A blank name is NOT trimmed: register only tests `name === ""`, so
+    // " " is a legal key and it is stored under those three spaces. Callers
     // that mean to reject a blank must trim before they get here.
     kv("reg.name.blankAccepted", Registry.get("   ", "tag"))
     kv("reg.name.numberRefused", Registry.call("reg.number", "stop") === null)
@@ -315,7 +314,7 @@ Item {
     kv("reg.obj.missingRefused", Registry.call("reg.noObject", "stop") === null)
     kv("reg.obj.nullRefused", Registry.call("reg.nullObject", "stop") === null)
     kv("reg.obj.undefinedRefused", Registry.call("reg.undefObject", "stop") === null)
-    // A falsy object is refused because register() tests `!obj`, so an empty
+    // A falsy object is refused because register tests `!obj`, so an empty
     // string and 0 are refused the same way a null is. Every one of these is
     // a value that would have been a working key with a truthy object.
     kv("reg.obj.falseRefused", Registry.call("reg.falseObject", "stop") === null)
@@ -349,7 +348,7 @@ Item {
     kv("reg.reregister.oldMethodGone", String(Registry.call("reg.svc", "selfNotify")))
     kv("reg.reregister.oldPropertyGone", String(Registry.get("reg.svc", "hasUsageHistory")))
 
-    // unregister() is idempotent, takes the name alone, and leaves the rest of
+    // unregister is idempotent, takes the name alone, and leaves the rest of
     // the store alone.
     const before = Object.keys(Registry._registry).length
     Registry.unregister("reg.svc")
@@ -368,7 +367,7 @@ Item {
   }
 
   // ---------------------------------------------------------------------
-  // The miss contract, read straight off Registry.qml:50, :53 and :62. Every
+  // The miss contract, read straight off Registry.qml:50,:53 and:62. Every
   // one of these is a sentinel, not an exception - which is what lets
   // Notifications.qml:1608 write `if (Registry.call(...) === true) return` and
   // treat null as "nobody handled it".
@@ -414,8 +413,8 @@ Item {
   }
 
   // ---------------------------------------------------------------------
-  // offer()/offers(): the metadata the IPC surface describes itself with, and
-  // the store Boot._audit() reads through Registry._offers.
+  // offer/offers: the metadata the IPC surface describes itself with, and
+  // the store Boot._audit reads through Registry._offers.
   // ---------------------------------------------------------------------
   function registryOffers() {
     kv("offer.offers.isArray", Array.isArray(Registry.offers()))
@@ -437,7 +436,7 @@ Item {
     kv("offer.meta.description", offerMeta("probe.timer").description)
     show("offer.meta.verbNames", offerMeta("probe.timer").verbNames)
     kv("offer.meta.verbCount", offerMeta("probe.timer").verbNames.length)
-    // Boot._audit() warns for a meta with no verbs, so an empty verbNames
+    // Boot._audit warns for a meta with no verbs, so an empty verbNames
     // array is the one shape the shell itself complains about.
     Registry.offer("probe.verbless", { title: "Verbless", description: "", verbNames: [] })
     kv("offer.meta.emptyVerbs", offerMeta("probe.verbless").verbNames.length)
@@ -459,10 +458,10 @@ Item {
       && _offerSnapshot.indexOf("__proto__") >= 0
       && Registry.offers().length === _offerSnapshot.length + 3)
 
-    // offer() refuses a non-string or empty id. Its return is undefined either
-    // way, so - as with register() - the only evidence of a refusal is the
+    // offer refuses a non-string or empty id. Its return is undefined either
+    // way, so - as with register - the only evidence of a refusal is the
     // id's absence. A blank id is NOT refused, for the same reason it is not
-    // refused by register(): neither trims.
+    // refused by register: neither trims.
     Registry.offer("", { title: "Empty", description: "", verbNames: [] })
     Registry.offer("   ", { title: "Blank", description: "", verbNames: [] })
     Registry.offer(7, { title: "Number", description: "", verbNames: [] })
@@ -471,8 +470,8 @@ Item {
     kv("offer.bad.blankAccepted", String(Registry._offers["   "].title))
     kv("offer.bad.numbersRefused", String(Registry._offers["7"]))
 
-    // Unlike register(), offer() does not test the meta at all: null, a
-    // string and a number are all stored, and Boot._audit() then reads
+    // Unlike register, offer does not test the meta at all: null, a
+    // string and a number are all stored, and Boot._audit then reads
     // `meta.verbNames` off whatever it finds.
     Registry.offer("probe.nullMeta", null)
     kv("offer.meta.nullAccepted", Registry._offers["probe.nullMeta"] === null)
@@ -487,7 +486,7 @@ Item {
   // ---------------------------------------------------------------------
   // Bus: one-way discrete state. The ordering guarantee is the whole contract
   // - the last publish of a topic wins, and a reader that binds to
-  // Bus.latest() sees exactly that value, whenever it is created.
+  // Bus.latest sees exactly that value, whenever it is created.
   // ---------------------------------------------------------------------
   function busContract() {
     kv("bus.latest.unpublished", String(Bus.latest("bus.never")))
@@ -503,7 +502,7 @@ Item {
     kv("bus.latest.field.roundTrips", Bus.latest("bus.timer").remaining)
 
     // A binding created after a publish still sees current state: that is what
-    // latest() replaying the last payload is for, and it is the reason a
+    // latest replaying the last payload is for, and it is the reason a
     // late-loading bar module is correct on frame one.
     const late = Bus.latest("bus.timer")
     kv("bus.replay.lateReaderGetsTheObject", late === Bus.latest("bus.timer"))
@@ -518,7 +517,7 @@ Item {
     kv("bus.repeat.noHistory", Array.isArray(Bus.latest("bus.timer")) === false)
 
     // Ordering across a burst: the last publish in the loop is the value
-    // latest() answers with, and nothing between is retained.
+    // latest answers with, and nothing between is retained.
     const order = []
     for (let i = 0; i < 5; i++) {
       Bus.publish("bus.order", { seq: i })
@@ -546,13 +545,13 @@ Item {
     kv("bus.shape.boolTrue", Bus.latest("bus.shape.boolTrue"))
     Bus.publish("bus.shape.boolFalse", false)
     kv("bus.shape.boolFalse", Bus.latest("bus.shape.boolFalse"))
-    // undefined is stored as undefined, and latest() cannot tell it from a
+    // undefined is stored as undefined, and latest cannot tell it from a
     // topic that was never published: both answer undefined / null. A reader
     // that has not seen the topic yet cannot tell "not yet" from "null".
     Bus.publish("bus.shape.undefined", undefined)
     kv("bus.shape.undefined", String(Bus.latest("bus.shape.undefined")))
 
-    // A payload with a newline survives the round trip; the probe's kv()
+    // A payload with a newline survives the round trip; the probe's kv
     // escapes it so the record stays one line.
     Bus.publish("bus.newline", { note: "first line\nsecond line" })
     kv("bus.newline.count", Bus.latest("bus.newline").note.split("\n").length)
@@ -571,8 +570,8 @@ Item {
     // The payload is a LIVE REFERENCE, not a copy. A publisher that keeps and
     // later mutates the object it published changes what every reader sees,
     // with no publish and so no re-evaluation of any binding on
-    // Bus.latest(). Every publisher in the tree builds a fresh literal inside
-    // _publish(), so this never bites today - but it is a property of the
+    // Bus.latest. Every publisher in the tree builds a fresh literal inside
+    // _publish, so this never bites today - but it is a property of the
     // store, not of the callers, and a future publisher that reuses a buffer
     // would corrupt readers silently.
     const live = { level: 1, source: "before" }
@@ -583,7 +582,7 @@ Item {
     kv("bus.live.mutationIsVisible", Bus.latest("bus.live").level)
     kv("bus.live.mutationSource", Bus.latest("bus.live").source)
     kv("bus.live.stillTheSameObject", Bus.latest("bus.live") === live)
-    // A reader that stored latest()'s answer holds that same live object, so
+    // A reader that stored latest's answer holds that same live object, so
     // it drifts too.
     const held = Bus.latest("bus.live")
     live.level = 3
@@ -616,7 +615,7 @@ Item {
     kv("bus.topic.emptyIsOneEntry", Object.keys(Bus._topics).filter((t) => t === "").length)
 
     // A non-string topic coerces to a key, so 7 and "7" are the SAME topic.
-    // publish(7, ...) is a write to topic "7", and it lands in the same slot
+    // publish(7,...) is a write to topic "7", and it lands in the same slot
     // as the string.
     Bus.publish(7, { numeric: true })
     kv("bus.topic.numberKey", Bus.latest(7).numeric)
@@ -631,7 +630,7 @@ Item {
 
     // The store is prototype-less, so a topic named after an Object.prototype
     // member is a miss until it is published. With a plain object literal the
-    // read found the inherited member and latest() answered a Function for a
+    // read found the inherited member and latest answered a Function for a
     // topic nothing had published.
     kv("bus.topic.prototypeUnpublishedIsNull", Bus.latest("constructor") === null)
     kv("bus.topic.toStringUnpublishedIsNull", Bus.latest("toString") === null)
@@ -641,7 +640,7 @@ Item {
 
   // ---------------------------------------------------------------------
   // Together: the two hubs are separate stores, and the identity taken in
-  // reachable() still holds after every write above.
+  // reachable still holds after every write above.
   // ---------------------------------------------------------------------
   function together() {
     // The same name used as a registry name and a bus topic at once: each
@@ -653,12 +652,12 @@ Item {
     // An offer id is not a registry name: offering advertises, it does not
     // register, so a peer calling the offered id finds nothing.
     kv("both.noCollision.offerIdIsNotRegistered", String(Registry.get("probe.timer", "tag")))
-    // And a registered name is not an offer: Boot._audit() walks offers(), so
+    // And a registered name is not an offer: Boot._audit walks offers, so
     // a unit that registers without offering is invisible to `shell help` and
     // to the "offered but never drained" warning.
     kv("both.noCollision.registeredNameIsNotOffered", offerKeys().indexOf("reg.bare"))
 
-    // unregister() withdraws the name only. The offer is a separate store with
+    // unregister withdraws the name only. The offer is a separate store with
     // no removal path at all, so an offered id stays in `shell help` for the
     // life of the process even after its unit is gone.
     Registry.register("both.retired", service("both.retired"))

@@ -7,8 +7,8 @@ import Quickshell
 import Quickshell.Io
 import qs.common
 import "../../common/text/UnitIpc.js" as UnitIpc
-import "../../common/text/StringUtils.js" as SU
 import "SystemUpdatesLib.js" as SystemUpdatesLib
+import Vibranium.Common.Core 1.0
 
 // System updates service. Singleton that fetches official repository
 // updates via checkupdates (fakeroot pacman -Sy into a temp db, safe) and
@@ -163,7 +163,7 @@ Singleton {
     const names = root._asNames(pkgNames)
     const out = []
     for (let i = 0; i < names.length; i++) {
-      out.push(SU.shellQuote(names[i]))
+      out.push(StringUtils.shellQuote(names[i]))
     }
     return out.join(" ")
   }
@@ -414,9 +414,8 @@ Singleton {
     stderr: StdioCollector {}
     onExited: (code, status) => {
       if (code !== 0) root.errorText = "Update launch failed (exit " + code + ")"
-      // Follow-up read of the new list, not a check the user asked for:
-      // the user asked for the update, and this refresh is the tail of
-      // that action.
+      // Follow-up read of the new list after the update command exits; this
+      // refresh is the tail of that action.
       root.refresh("update exit")
     }
   }

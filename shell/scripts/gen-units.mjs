@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Development generator for full self-registration.
 //
-//   node shell/scripts/gen-units.mjs               publish the six generated outputs
-//   node shell/scripts/gen-units.mjs --check       regenerate into a temp tree and
-//                                           compare bytes; never mutate outputs
-//   node shell/scripts/gen-units.mjs --root <dir>  operate on an isolated fixture tree
+// node shell/scripts/gen-units.mjs publish the six generated outputs
+// node shell/scripts/gen-units.mjs --check regenerate into a temp tree and
+// compare bytes; never mutate outputs
+// node shell/scripts/gen-units.mjs --root <dir> operate on an isolated fixture tree
 //
 // Ownership comes only from validated *.unit.json declarations discovered
 // under shell/common, shell/features, shell/services and shell/boot. The
@@ -35,7 +35,6 @@ const GENERATED_DIRS = Object.freeze([
   'shell/boot/generated/bar',
   'shell/boot/generated/demand'
 ])
-const EXPECTED_ROWS = 52
 
 function fail(message) {
   throw new Error(message)
@@ -45,7 +44,7 @@ function usage(rc = 0) {
   const text = `Usage: node shell/scripts/gen-units.mjs [options]
 
   Discovers *.unit.json under shell/common, shell/features, shell/services and
-  shell/boot, builds the __head__-anchored chain of 52 declarations, verifies
+  shell/boot, builds the __head__-anchored chain of declarations, verifies
   the golden and digest, and writes six outputs: Units.catalog.js plus one
   handlers type for each of floor, services, features, bar and demand.
 
@@ -143,6 +142,10 @@ function buildModuleIndex(root, declarations) {
     const dir = path.join(root, base)
     if (fs.existsSync(dir)) walk(dir, (name) => name === 'qmldir', qmldirs)
   }
+  // Shared-module types (Vibranium.Common.*) are ref roots too: the
+  // ui unit's ref names the Ui singleton that now lives there.
+  const sharedDir = path.join(root, 'qml', 'Vibranium')
+  if (fs.existsSync(sharedDir)) walk(sharedDir, (name) => name === 'qmldir', qmldirs)
   qmldirs.sort(byPath)
 
   const types = {}
@@ -211,9 +214,6 @@ function scanHookMembers(root, declarations) {
 function buildCandidates(root) {
   const declarations = discoverDeclarations(root)
   const rows = insertDeclarations(declarations)
-  if (rows.length !== EXPECTED_ROWS) {
-    fail(`expected exactly ${EXPECTED_ROWS} declarations, found ${rows.length}`)
-  }
   const digest = effectiveDigest(rows)
   const golden = readJson(path.join(root, GOLDEN))
   compareGolden(rows, golden, digest)

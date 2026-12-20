@@ -9,6 +9,8 @@ import qs.features.wallpaper
 import "../../common/capture/ShotLib.js" as ShotLib
 import "WallpaperTrans.js" as Trans
 
+import Vibranium.Common.Ui 1.0
+
 // Per-screen wallpaper surface living on the background layer. Swaps run
 // through one master progress value (0 -> 1) driving the configured
 // transition - crossfade, edge slides, or a mask reveal (slanted swipe,
@@ -31,7 +33,7 @@ LayerSurface {
   // Cold start: the animation switch resolves when
   // HyprlandSettings.ready flips (schema parse + hyprctl batch).
   // The first resolved wallpaper often lands before that, so
-  // show() parks its URL here instead of snapping; a later show()
+  // show parks its URL here instead of snapping; a later show
   // overwrites it, latest wins. Replayed from onAnimKnownChanged.
   // The decode starts as soon as the animation switch resolves; only the tween
   // waits for the boot's construction to finish (bootBuilt below), so the fade
@@ -61,7 +63,7 @@ LayerSurface {
     if (win.pendingFade && frontImg.status === Image.Ready) win._startPendingFade()
   }
 
-  // Latest wins: a show() that arrives before the animation switch resolves
+  // Latest wins: a show that arrives before the animation switch resolves
   // parks its url, and the switch opening plays it.
   function _replayPending() {
     if (!win.animKnown || win.pendingUrl === "") return
@@ -72,7 +74,7 @@ LayerSurface {
 
   // Start the tween for a decode that already landed. Mask kinds wait a few
   // frames before the tween samples them: a cached decode lands Ready with
-  // zero intervening frames, so the mask FBOs (warmed from show()) and the
+  // zero intervening frames, so the mask FBOs (warmed from show) and the
   // receiver layer have never rendered and the effect samples emptiness - the
   // intermittent "swipe/circle sometimes cut or jump". Fade and slide sample
   // no mask and start at once.
@@ -130,7 +132,7 @@ LayerSurface {
 
   // This screen's in-flight swap, reported to the service so next/prev IPC
   // spam is refused while any screen is still decoding or animating.
-  // Idempotent: a superseding show() keeps the one active swap active, and
+  // Idempotent: a superseding show keeps the one active swap active, and
   // every end path (promote, error, teardown) is guarded, so a begin always
   // pairs with exactly one end.
   property bool swapActive: false
@@ -180,10 +182,10 @@ LayerSurface {
 
   // The one writer of the outgoing frame when a swap supersedes an in-flight
   // fade. The front image is the frame the user is actually looking at: by
-  // the time a new show() arrives it may be partially revealed over baseImg,
+  // the time a new show arrives it may be partially revealed over baseImg,
   // so it has to become the new base before frontImg is re-staged for the
-  // next decode. finishTrans() owns the *completion* promote, but it early-
-  // returns once fading was cleared for an interruption, so every show()
+  // next decode. finishTrans owns the *completion* promote, but it early-
+  // returns once fading was cleared for an interruption, so every show
   // branch that clears fading must promote here first. Keeping this in one
   // helper is what makes the interrupted frame have exactly one owner.
   function _promoteFront() {
@@ -289,7 +291,7 @@ LayerSurface {
     }
     win.pendingFade = false
     win.fading = true
-    // Reset the tween origin imperatively: the progress relies on restart()
+    // Reset the tween origin imperatively: the progress relies on restart
     // applying from:0 before the first frame, and a stale 1 would flash a
     // full mask for one frame on masked kinds.
     win.transProgress = 0
@@ -435,9 +437,9 @@ LayerSurface {
       }
     }
 
-    // Mask shapes for the reveal kinds. Warmed from show() (transKind set)
-    // through finishTrans() (transKind cleared), not only while fading: the
-    // mask FBO must already have rendered when startTrans() flips fading on,
+    // Mask shapes for the reveal kinds. Warmed from show (transKind set)
+    // through finishTrans (transKind cleared), not only while fading: the
+    // mask FBO must already have rendered when startTrans flips fading on,
     // otherwise the effect samples an empty mask for the first frames and
     // the swipe/circle reads as a cut or a late jump. Idle (transKind "")
     // keeps all three off so no resident FBO is held per screen.

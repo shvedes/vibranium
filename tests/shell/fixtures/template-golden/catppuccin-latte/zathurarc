@@ -1,0 +1,43 @@
+set default-fg "#4c4f69"
+set default-bg "#d7dae2"
+
+set completion-bg "#c5cad5"
+set completion-fg "#3f4257"
+
+set completion-highlight-bg "rgba(30,102,245,0.3)"
+set completion-highlight-fg "#3f4257"
+
+set completion-group-bg "#c5cad5"
+set completion-group-fg "#3f4257"
+
+set statusbar-fg "#4c4f69"
+set statusbar-bg "#c8ccd7"
+
+set notification-bg "#b4b9c8"
+set notification-fg "#3f4257"
+
+set notification-error-bg "#ef2550"
+set notification-error-fg "#3f4257"
+
+set notification-warning-bg "#fe843e"
+set notification-warning-fg "#3f4257"
+
+set inputbar-fg "#4c4f69"
+set inputbar-bg "#c5cad5"
+
+set recolor "true"
+set recolor-lightcolor "#d7dae2"
+set recolor-darkcolor "#4c4f69"
+
+set index-fg "#4f87f7"
+set index-bg "#3f4257"
+
+set index-active-fg "#3f4257"
+set index-active-bg "#b4b9c8"
+
+set render-loading-bg "#b4b9c8"
+set render-loading-fg "#0a4ed6"
+
+set highlight-color "rgba(30,102,245,0.5)"
+set highlight-fg "#3f4257"
+set highlight-active-color "#0a4ed6"

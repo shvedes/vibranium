@@ -11,6 +11,7 @@ import qs.features.menu
 import "Model.js" as Model
 import "../../common/text/UnitIpc.js" as UnitIpc
 import "../../common/security/SecretOwnership.js" as SecretOwnership
+import Vibranium.Common.Core 1.0
 
 // Pass is an ordinary menu service. Its whole user-facing surface is two
 // dynamic pages built from the controller's five store facts; it has no
@@ -353,7 +354,7 @@ Singleton {
           if (!ready()) return
           const at2 = Menu.visibleIndexOfUid(landing.page, chain[0])
           if (at2 < 0) return
-          // "click" is the persistent seat cause: track() records it as user
+          // "click" is the persistent seat cause: track records it as user
           // motion, so a later model swap cannot restore the pre-create row.
           panel.listView.landIndex(at2)
           // Start the reveal only here, on the settled edge: an earlier
@@ -602,7 +603,7 @@ Singleton {
   }
 
   // --- flow / confirm verbs ------------------------------------------------
-  // A committed flow must reopen at its first stage. Entry.collapse() resets
+  // A committed flow must reopen at its first stage. Entry.collapse resets
   // the flow of the delegate it holds, but a publish can swap that delegate
   // before the reset lands, leaving the next summon on "generate"/"enter".
   // Clearing by the stable uid here keeps the wizard's cursor correct.
@@ -618,7 +619,7 @@ Singleton {
     const v1 = String(values && values["1"] !== undefined ? values["1"] : "")
     const v2 = String(values && values["2"] !== undefined ? values["2"] : "")
     // A stage swap keeps the outgoing editor alive as a ghost for its fade.
-    // When a create republishes the page, that ghost can re-fire accepted()
+    // When a create republishes the page, that ghost can re-fire accepted
     // with a seeded text of "undefined" and commit a second, bogus flow.
     // Such a value is never a name the user typed: drop the late commit so
     // it cannot create a stray entry or overwrite the real focus landing.

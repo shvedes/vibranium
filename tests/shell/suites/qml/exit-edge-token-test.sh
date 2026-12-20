@@ -1,5 +1,5 @@
 #!/bin/bash
-# Suite: APP-3 / APP-6 - exit fallback token and OSD live fade edge.
+# Suite: exit fallback token and OSD live fade edge.
 #
 # The real Notifications and OSD singletons cannot be constructed offscreen,
 # so the probe (suites/qml/probes/exit-edge-token.qml) evaluates their OWN
@@ -44,7 +44,7 @@ t_file_contains "the drop matches the entry by identity" "candidate === entry" "
 t_file_contains "noteExitDone is the live fade edge" "function noteExitDone(entry" "$NOTIF"
 t_file_contains "the ceiling is a labelled fallback, not the drop trigger" "exitFallbackMs" "$NOTIF"
 
-t_section "APP-6: retention follows the card's live opacity edge"
+t_section "retention follows the card's live opacity edge"
 qp_assert "hide arms the exit ceiling" "osd.hide.armedCeiling" "true"
 qp_assert "and starts the fade" "osd.hide.dismissing" "true"
 qp_assert "but does not linger yet" "osd.hide.notLingeringYet" "true"
@@ -55,7 +55,7 @@ qp_assert "exactly once" "osd.edge.lingerRestarted" "true"
 qp_assert "the ceiling is disarmed by the edge" "osd.edge.ceilingDisarmed" "true"
 qp_assert "retention never relied on firing the timer" "osd.edge.noTimerFired" "true"
 
-t_section "APP-6: the ceiling and the lock guard still hold"
+t_section "the ceiling and the lock guard still hold"
 qp_assert "a never-published card is retained by the timer" "osd.ceiling.keepCalled" "true"
 qp_assert "the ceiling clears dismissing" "osd.ceiling.dismissingCleared" "true"
 qp_assert "and starts the linger window" "osd.ceiling.lingering" "true"

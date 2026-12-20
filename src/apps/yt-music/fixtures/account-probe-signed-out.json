@@ -1,0 +1,31 @@
+{
+"_fixture": {"synthetic": true, "note": "Hand-authored minimal browse VLLM response for the session probe: logged_in 0 plus a sign-in prompt means signed out. Not captured from any live response or account; all ids are fictional."},
+  "responseContext": {
+    "visitorData": "fixture-visitor-0001",
+    "serviceTrackingParams": [{"service": "GFEEDBACK", "params": [{"key": "logged_in", "value": "0"}]}]
+  },
+  "contents": {
+    "singleColumnBrowseResultsRenderer": {
+      "tabs": [{
+        "tabRenderer": {
+          "title": "Liked songs",
+          "content": {"sectionListRenderer": {
+            "contents": [
+              {"messageRenderer": {
+                "icon": {"iconType": "PERSON_ICON"},
+                "text": {"runs": [
+                  {"text": "Sign in to view your liked songs. "},
+                  {"text": "Sign in", "navigationEndpoint": {"signInEndpoint": {"nextEndpoint": {"browseEndpoint": {"browseId": "FElibrary"}}}}}
+                ]},
+                "buttons": [{"buttonRenderer": {
+                  "text": {"simpleText": "Sign in"},
+                  "navigationEndpoint": {"signInEndpoint": {"nextEndpoint": {"browseEndpoint": {"browseId": "FElibrary"}}}}
+                }}]
+              }}
+            ]
+          }}
+        }
+      }]
+    }
+  }
+}

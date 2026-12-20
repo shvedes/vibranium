@@ -13,6 +13,7 @@ import qs.common
 import qs.services
 import qs.features.osd
 import qs.features.wallpaper
+import Vibranium.Common.Ui 1.0
 
 // Session lock. A lock request engages synchronously - no stabilization
 // timers - while auth state lives here so every screen's surface stays in
@@ -39,8 +40,8 @@ Singleton {
   // The session lock stays engaged while these surfaces fade their content
   // out. One driver in the owner (not one per surface) means every screen
   // reaches zero together and teardown waits on a single animation edge.
-  // releaseAnim owns releaseFade while a fade runs; lock() only arms it for
-  // the next session. The two writes cannot overlap because lock() refuses
+  // releaseAnim owns releaseFade while a fade runs; lock only arms it for
+  // the next session. The two writes cannot overlap because lock refuses
   // to engage while `locked` still holds.
   property bool releasing: false
   property real releaseFade: 1
@@ -59,7 +60,7 @@ Singleton {
   property string password: ""
   property string submitted: ""
 
-  // Wallpaper path snapshot for the running lock session. Taken when lock()
+  // Wallpaper path snapshot for the running lock session. Taken when lock
   // begins so a wallpaper swap mid-authentication cannot replace the
   // security backdrop; cleared again on release.
   property string backdropPath: ""
@@ -115,7 +116,7 @@ Singleton {
     root.resetAuth("new-lock")
     // A finished release left the fade driver at zero; arm it for this session
     // before any surface can bind to it. `releasing` is already false here:
-    // finishRelease() clears it, and a new lock cannot engage while held.
+    // finishRelease clears it, and a new lock cannot engage while held.
     root.releaseFade = 1
     // Freeze the backdrop source for this session up front: background mode
     // pins the wallpaper path here so a swap while locked cannot replace the
@@ -180,7 +181,7 @@ Singleton {
     return true
   }
 
-  // Stable identity for the neutral request contract: adopt() and release()
+  // Stable identity for the neutral request contract: adopt and release
   // compare the handler, so a closure built at each call site could never be
   // released.
   readonly property var lockRequestHandler: request => root.answerLockRequest(request)
@@ -196,9 +197,9 @@ Singleton {
   }
 
   onRequestedChanged: {
-    // Every release routes through finishRelease(), after the exit fade has
+    // Every release routes through finishRelease, after the exit fade has
     // drawn its last frame, so this is the single resume point. Pause is
-    // handled in lock() to keep the lock request synchronous; resume runs
+    // handled in lock to keep the lock request synchronous; resume runs
     // when requested flips false.
     if (!root.requested) {
       root._resumeMusic()
@@ -213,7 +214,7 @@ Singleton {
   }
 
   onLockedChanged: {
-    // The far end of the transition lock() opened. `requested` is the only
+    // The far end of the transition lock opened. `requested` is the only
     // input that can move `locked` back down; finishRelease is its only
     // writer, reached from the release fade's finished edge after both PAM
     // success and grace input enter beginRelease, so never from here.
@@ -238,7 +239,7 @@ Singleton {
 
   // `reason` names why the auth state is being thrown away, which is the only
   // thing that tells a discarded exchange from a settled one: both call
-  // pam.abort() and both clear the field.
+  // pam.abort and both clear the field.
   function resetAuth(reason) {
     const wasActive = pam.active
     root.authenticating = false
@@ -263,7 +264,7 @@ Singleton {
   // refused until that attempt settles. PamContext's signals carry no
   // per-exchange identity that a generation could be checked against, so a
   // write-only counter would be a guard that only looks like one; the former
-  // `_exchange` counter was removed rather than left dead. (LOCK-2)
+  // `_exchange` counter was removed rather than left dead.
   function tryUnlock() {
     if (!root.requested) return
     if (root.releasing) return
@@ -297,7 +298,7 @@ Singleton {
       root.beginRelease()
     } else {
       root.failedAttempts += 1
-      // Surfaces flash their own field on this via fail(); the wipe here
+      // Surfaces flash their own field on this via fail; the wipe here
       // only clears the dots.
       root.password = ""
     }

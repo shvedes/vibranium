@@ -5,7 +5,8 @@ import QtQuick
 import Quickshell
 import qs.common
 import "DownloadsLib.js" as DL
-import "../../../../common/collections/TableSort.js" as TableSort
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // Downloader island: preview, URL field and the format table. The table is
 // the SystemUpdates package table with one change - single selection, so there
@@ -35,7 +36,7 @@ Item {
   property bool islandSelfAnimating: false
   property var islandHost: null
   readonly property bool blockedNavKeys: urlField.focused
-  // Arrows and Enter walk the format table. The list answers moveBy() and
+  // Arrows and Enter walk the format table. The list answers moveBy and
   // the host router gates them on `blockedNavKeys` while the URL field has
   // the keyboard.
   property var islandNavTarget: formatList
@@ -82,7 +83,7 @@ Item {
     String(Quickshell.clipboardText || ""))
   property var noteAutoLoaded: null
   // Set when a download starts from this island: the load it used is spent, so
-  // it must not be remembered again (see persist()). A failure clears it, so a
+  // it must not be remembered again (see persist). A failure clears it, so a
   // retry still reopens with the link in place.
   property bool _loadSpent: false
   property string lastError: ""
@@ -107,7 +108,7 @@ Item {
   // last error text. The classifier's raw reason stays out of the copy.
   readonly property string _classifyWarning: "Could not tell what this link is."
     + " Choose Video or File."
-  // What a running job took from the card: begin() empties the pick and the
+  // What a running job took from the card: begin empties the pick and the
   // ticks so no second job can be staged. A cancel hands them back, so the
   // table is ready to run again instead of sitting inert.
   property string _pendingFormat: ""
@@ -492,7 +493,7 @@ Item {
   // The size column is shared with the history table, so a change there can
   // move it too. The view seats row 0 during the model assignment itself;
   // histList.onModelChanged parks it again in that same synchronous edge, so
-  // no frame paints a band on a row nobody pointed at (Q14). The one guarded
+  // no frame paints a band on a row nobody pointed at. The one guarded
   // deferral covers only the view's own placement retry after the swap; a
   // newer history write retires it before it can unseat anything.
   onHistoryChanged: {
@@ -748,7 +749,7 @@ Item {
     noticeFade.restart()
   }
 
-  // A cancel gives back what begin() took: the pick, or the ticks the batch
+  // A cancel gives back what begin took: the pick, or the ticks the batch
   // was about to run, so the card reads as ready for the same job again
   // instead of as an inert table. Entries the batch already landed are held,
   // so they stay out of the selection.
@@ -801,7 +802,7 @@ Item {
   // This is the ONE paste path. The pane click, the open-time auto-load and
   // Ctrl+V all call it, so clipboardLink validation, the last-load / last-auto
   // dedupe, the _pasteTrying stand-down, the auto-load note and the fetch all
-  // agree no matter which gesture asked (ISL-3).
+  // agree no matter which gesture asked.
   function pasteFromClipboard() {
     // Opening the card while a job runs is not a request to replace that job.
     if (root.downloading) return true
@@ -831,7 +832,7 @@ Item {
 
   // One-shot arm for the open-time clipboard race. `Quickshell.clipboardText`
   // is a real notifying property, so the retry is released by its signal, not
-  // by a 160 ms wall-clock guess (Q15). The timer below is a bounded window
+  // by a 160 ms wall-clock guess. The timer below is a bounded window
   // for that race and only DISARMS - it never performs a speculative read.
   property bool _pasteTrying: false
 
@@ -845,7 +846,7 @@ Item {
         root._pasteTrying = false
         return
       }
-      // pasteFromClipboard() clears the arm on a handled link or a dedupe;
+      // pasteFromClipboard clears the arm on a handled link or a dedupe;
       // a non-link change leaves it armed for the next real clipboard edge.
       root.pasteFromClipboard()
     }
@@ -1133,7 +1134,7 @@ Item {
     root._pendingTicks = []
     // The pick and the load are spent the moment the job owns them: the band
     // clears, and nothing this load's late replies say can put it back in the
-    // session a reopen reads (see persist()).
+    // session a reopen reads (see persist).
     root._loadSpent = true
     root.format = ""
     formatList.currentIndex = -1
@@ -1160,7 +1161,7 @@ Item {
       && root.playlist.length === 0) root.fetchAll()
     if (root.initialUrl === "") {
       // One initial read covers a clipboard already published. A miss arms
-      // the one-shot waiter on clipboardTextChanged (Q15), not a poll.
+      // the one-shot waiter on clipboardTextChanged, not a poll.
       root._pasteTrying = !root.pasteFromClipboard()
     }
     root.measureTable()
@@ -1330,7 +1331,7 @@ Item {
             height: implicitHeight
             scrolling: previewPaneInput.overTitle
             // The old Title never ellipsised: an overlong, unhovered title was
-            // clipped by the wrapper, not shortened.
+            // clipped by the wrap, not shortened.
             idleElide: Text.ElideNone
             level: 3
             text: root.previewText
@@ -2161,7 +2162,7 @@ Item {
                   && root.plCount === root.plTickable
                 // Same flip-then-rebind as the embed tick above: the
                 // internal flip ends the derived binding, syncing
-                // through togglePlaylistAll() and re-establishing it
+                // through togglePlaylistAll and re-establishing it
                 // keeps later per-row ticks moving this header tick.
                 onToggled: {
                   root.togglePlaylistAll()

@@ -1,0 +1,3 @@
+catppuccin-mocha
+catppuccin-latte
+dracula

@@ -2,9 +2,9 @@
 // delegate's first paint hit Qt's shared image cache instead of showing an
 // empty slot for the async SVG decode. Plain Item so the offscreen harness can
 // construct it (the real warmer lives in the persistent menu panel).
-
 import QtQuick
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 Item {
   id: root
@@ -19,7 +19,7 @@ Item {
   Component.onCompleted: {
     kv("probe.error", "")
     root.warmer = Qt.createQmlObject(
-      'import QtQuick; import qs.common; IconWarmer { side: 20 }', root)
+      'import QtQuick; import qs.common; import Vibranium.Common.Ui 1.0; IconWarmer { side: 20 }', root)
   }
 
   Timer {
@@ -29,11 +29,11 @@ Item {
     onTriggered: {
       root.step++
       if (root.step === 1) {
-        // The scan must have published _raw before url() can serve anything.
+        // The scan must have published _raw before url can serve anything.
         // Wait for that observable readiness (bounded), instead of
         // sampling it on the first tick only: under load the scan
         // routinely takes longer than one 50ms turn, and the old
-        // step==1 gate then skipped warm() entirely.
+        // step==1 gate then skipped warm entirely.
         if (!Icons.ready) {
           root.step = 0
           if (++root.readyWaits > 600) {

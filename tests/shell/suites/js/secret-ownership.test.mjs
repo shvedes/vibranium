@@ -111,7 +111,7 @@ group('an empty or missing list drops nothing', () => {
 })
 
 // ---------------------------------------------------------------------------
-section('LCK-8 - SecretStore has one mutation boundary')
+section('SecretStore has one mutation boundary')
 // ---------------------------------------------------------------------------
 
 // The store is a QML singleton with no offscreen backend, so its counters are

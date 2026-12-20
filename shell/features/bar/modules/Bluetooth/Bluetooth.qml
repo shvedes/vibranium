@@ -1,5 +1,4 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import Quickshell.Bluetooth
 import qs.common
@@ -7,6 +6,7 @@ import qs.features.bar
 import "../../BackendGrace.js" as BackendGrace
 import "Model.js" as Model
 import qs.features.bar.control
+import Vibranium.Common.Ui 1.0
 
 // Bluetooth module: shows the adapter state with the shipped bluetooth
 // icons. Connected device - the connected glyph in the default foreground
@@ -209,7 +209,7 @@ BarModule {
   // re-connect is routine. "The user clicked connect" and "a device is
   // connected" are different facts and only the second is worth a line.
   //
-  // Keyed on `address` - the MAC - deliberately. Not the wrapper, which BlueZ
+  // Keyed on `address` - the MAC - deliberately. Not the wrap, which BlueZ
   // replaces while a connection settles, and not `dbusPath`, which is an opaque
   // object path meaning nothing outside this process. The address is the one
   // identifier that is stable across a reconnect and unique per device.
@@ -226,7 +226,7 @@ BarModule {
   property var _watched: ({})
 
   // Imperative connect rather than an Instantiator per device: this tree uses
-  // `.connect()` from JS elsewhere (Polkit, Menu, CursorPicker), and BlueZ
+  // `.connect` from JS elsewhere (Polkit, Menu, CursorPicker), and BlueZ
   // device wrappers live for the session, so the set of live handlers is
   // bounded by the number of devices the adapter has ever reported - per
   // module instance, which is what the teardown below restores.
@@ -253,7 +253,7 @@ BarModule {
       try {
         d.connectedChanged.connect(onConnectedChanged)
         root._handles.push([d, onConnectedChanged])
-      } catch (e) { /* unwatchable here; the next pass reports it if it connects */ }
+      } catch (e) { /* unwatchable here; the next pass reports it if it connects*/ }
     }
     root._syncConnections()
   }
@@ -261,7 +261,7 @@ BarModule {
   Component.onDestruction: {
     for (let i = 0; i < root._handles.length; i++) {
       const handle = root._handles[i]
-      try { handle[0].connectedChanged.disconnect(handle[1]) } catch (e) { /* the wrapper went first */ }
+      try { handle[0].connectedChanged.disconnect(handle[1]) } catch (e) { /* the wrapper went first*/ }
     }
     root._handles = []
   }
@@ -285,7 +285,7 @@ BarModule {
       Log.info("connected " + key + ", of " + live)
       Log.debug("device " + key + " joined the connected set")
       // Fullscreen-deferred (see _flashPending): parks while fullscreen
-      // is up, pulses at once otherwise. The settle gate inside pulse()
+      // is up, pulses at once otherwise. The settle gate inside pulse
       // still decides boot quietness.
       root._fireConnectFlash()
     }
@@ -395,7 +395,7 @@ BarModule {
     BluetoothIsland {}
   }
 
-  // The island this module opens, declared on the base so openIsland()
+  // The island this module opens, declared on the base so openIsland
   // below is the single call every click handler makes.
   islandComponent: islandComp
 }

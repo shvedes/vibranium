@@ -9,9 +9,9 @@ import qs.common
 import qs.services
 // Documented exception (spec phase G): filterCounter is shared UI-pool
 // logic, not menu-row building; kill by moving it to a shared lib later.
-import "../menu/MenuLib.js" as MenuLib
 import "../../common/text/UnitIpc.js" as UnitIpc
 import "../../common/process/PanelList.js" as PanelList
+import Vibranium.Common.Menu 1.0
 
 // Power menu UI - lists actions from config.json (name, description, icon)
 // and delegates every activation to the session service. No
@@ -20,7 +20,7 @@ import "../../common/process/PanelList.js" as PanelList
 // Two fail-safe states. A config that cannot be read, is blank, or does not
 // parse replaces the action list with an explicit fault instead of keeping
 // the previous one. A session-ending action does not dispatch from
-// activate(): it arms a single confirmation stage, and only confirmPending()
+// activate: it arms a single confirmation stage, and only confirmPending
 // asks Session to run it, by naming the action to Session.requestDestructive -
 // a method of no IPC verb, which accepts only a name in a frozen
 // null-prototype allowlist, so this unit passes an action name and never a
@@ -37,11 +37,11 @@ Singleton {
 
   property var _panels: []
   // Token for the exclusive-surface claim this open holds, released by
-  // close() and by Component.onDestruction.
+  // close and by Component.onDestruction.
   property var _claimToken: null
   // Generation of the newest dispatch intent. A deferred dispatch captures it
   // before the dismiss and compares it at the top of the executor, so a newer
-  // open/activate retires the older one. The close() that belongs to the same
+  // open/activate retires the older one. The close that belongs to the same
   // activation must NOT bump it, or it would cancel its own dispatch.
   property int _dispatchGen: 0
 
@@ -69,8 +69,8 @@ Singleton {
   // list is empty and the reason is readable by the view and over IPC,
   // rather than the previous list silently surviving a broken file.
   // "unreadable" - the file could not be read
-  // "empty"      - blank file, or no entry survived validation
-  // "malformed"  - not JSON, or not an array of actions
+  // "empty" - blank file, or no entry survived validation
+  // "malformed" - not JSON, or not an array of actions
   property string _configFault: ""
   readonly property string configFault: root._configFault
   readonly property var _faultText: ({
@@ -81,7 +81,7 @@ Singleton {
   readonly property string configFaultMessage: root._configFault === ""
     ? "" : String(root._faultText[root._configFault] ?? root._configFault)
 
-  // Actions that end the session. They never dispatch from activate(): the
+  // Actions that end the session. They never dispatch from activate: the
   // row arms the confirmation stage and the menu stays open.
   readonly property var destructiveActions: ["poweroff", "reboot", "uefi-reboot", "logout"]
   readonly property string confirmationAction: root._confirmationAction
@@ -239,7 +239,7 @@ Singleton {
     // Exclusive surfaces: dismiss whichever menu holds the screen first.
     root.visible = true
     // Claimed once the surface is up, not before: the stored closer is
-    // close(), which refuses to run while `visible` is false, so a claim
+    // close, which refuses to run while `visible` is false, so a claim
     // taken earlier would install a closer that provably does nothing and
     // leave a claim nobody can retire.
     root._claimToken = SurfaceClaim.claim("power", root.close, root)
@@ -283,7 +283,7 @@ Singleton {
     if (!row) return
     const action = String(row.action ?? "")
     if (action === "") return
-    // Capture the intent's generation before the dismiss. close() below is
+    // Capture the intent's generation before the dismiss. close below is
     // part of this same activation and never bumps it.
     const g = ++root._dispatchGen
     // A destructive row arms the stage instead of running: the menu stays
@@ -330,27 +330,27 @@ Singleton {
   // it holds. A missing or failing authority fails closed instead of falling
   // back to Session.dispatch.
   //
-  // XPLAT-4: the view is dismissed - visible false, stage retired and the
+  // The view is dismissed - visible false, stage retired and the
   // surface claim released - before the teardown is dispatched, and the
-  // dispatch itself is deferred one tick, exactly as activate() does for a
+  // dispatch itself is deferred one tick, exactly as activate does for a
   // non-destructive row. A session that ends inside requestDestructive must
   // not have to clean this view up by destroying it. The verdict is published
   // to Bus in _dispatchConfirmed, so a refusal stays readable after the panel
-  // is gone (Bus.latest replays it to a later binder) and in status().
+  // is gone (Bus.latest replays it to a later binder) and in status.
   function confirmPending() {
     const action = root._confirmationAction
     if (action === "") {
       root._recordDispatchFault("nothing_to_confirm")
       return
     }
-    // Capture before the dismiss, as activate() does; a newer intent retires
-    // this dispatch, the close() below does not.
+    // Capture before the dismiss, as activate does; a newer intent retires
+    // this dispatch, the close below does not.
     const g = root._dispatchGen
     root._clearConfirmation()
-    // Dismiss first: close() drops visible, the armed stage and the claim in
+    // Dismiss first: close drops visible, the armed stage and the claim in
     // that order, all before any command that can end the session runs.
     root.close()
-    // Same shape as activate(): close now, dispatch on a later tick.
+    // Same shape as activate: close now, dispatch on a later tick.
     Qt.callLater(() => root._dispatchConfirmed(action, g))
   }
 

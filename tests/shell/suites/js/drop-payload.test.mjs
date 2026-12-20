@@ -3,7 +3,7 @@
 // uri a wallpaper drop can act on.
 //
 // The contract that matters is that hover and drop agree. A drop target binds
-// its drag feedback to `supported()` and its handling to `resolve()`, so any
+// its drag feedback to `supported` and its handling to `resolve`, so any
 // payload where those two disagree is a drag that lights up and is then
 // refused. The wallhaven case that motivated this module is the regression
 // test: a linked image is one image plus one page, not two images.
@@ -13,7 +13,7 @@ import { loadLib } from '../../lib/qmlloader.mjs'
 import { suite, section, group, eq, is, noThrow, finish } from '../../lib/assert.mjs'
 
 const SHELL = path.resolve(import.meta.dirname, '..', '..', '..', '..', 'shell')
-const DP = loadLib(path.join(SHELL, 'common/text/DropPayload.js'))
+const DP = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Core/text/DropPayload.js'))
 
 suite('common/text', 'DropPayload - one drag payload to one wallpaper uri')
 

@@ -6,8 +6,8 @@
 // Brightness, contrast and saturation are all affine per-channel operations,
 // so their composition is one 3x3 matrix plus one offset:
 //
-//   out = kC * (kS * v + (1 - kS) * luma(v)) + (b - 0.5 * c)
-//       = (kC * M_sat) * v + (b - 0.5 * c)
+// out = kC * (kS * v + (1 - kS) * luma(v)) + (b - 0.5 * c)
+// = (kC * M_sat) * v + (b - 0.5 * c)
 //
 // where kC = 1 + contrast, kS = 1 + saturation and luma matches MultiEffect. The
 // matrix is applied first and the offset second, which is the order

@@ -614,7 +614,7 @@ group('every export is covered above', () => {
 })
 
 // ---------------------------------------------------------------------------
-section('SVC-4 - the optimistic link-loss machine is gone')
+section('the optimistic link-loss machine is gone')
 
 // The watcher is a Boot-resident Singleton: offscreen Qt has no NetworkManager
 // signals to burst and no notification daemon to observe, so only the

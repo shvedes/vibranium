@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Suite: the privacy dot surface never resizes on a dot animation frame.
 //
-//   shell/features/bar/PrivacyOverlay.qml    the layer surface and its dot row
+// shell/features/bar/PrivacyOverlay.qml the layer surface and its dot row
 //
 // A LayerSurface cannot be constructed under QT_QPA_PLATFORM=offscreen, so
 // this suite reads the shipped QML and evaluates the surface expressions with

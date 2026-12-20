@@ -8,7 +8,6 @@
 // next demand asks again; only a terminal answer latches a denial, and that
 // denial carries a reason and retires when a controller actually arrives.
 // Rebinding the same hook must NOT retire it.
-
 import QtQuick
 import qs.common
 
@@ -79,7 +78,7 @@ Item {
     kv("terminal.latched.reason", f2.reason)
     kv("terminal.calls", failed)
 
-    // bind() compares with ===, so re-running the same binding is a no-op and
+    // bind compares with ===, so re-running the same binding is a no-op and
     // the terminal denial survives it.
     AnnotationActions.bind(terminal)
     AnnotationActions.request("picker", spec())

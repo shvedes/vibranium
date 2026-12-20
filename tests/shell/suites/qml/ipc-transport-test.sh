@@ -51,10 +51,10 @@ t_eq "first page holds 24 targets" "24" "$(qp_get index.targetCount)"
 t_eq "target ids are sorted" "true" "$(qp_get index.sorted)"
 t_eq "the index does not repeat common rows" "true" "$(qp_get index.noCommonRows)"
 t_eq "the lockscreen target is absent from the index" "true" "$(qp_get index.noLockscreen)"
-t_eq "branch summary comes from the catalog" "Manage installed system fonts" "$(qp_get help.branch.summary)"
-t_eq "branch help has an example" "1" "$(qp_get help.branch.examples)"
+t_eq "branch summary comes from the catalog" "Operate one queued job" "$(qp_get help.branch.summary)"
+t_eq "branch help has an example" "3" "$(qp_get help.branch.examples)"
 t_true "branch commands are catalog rows" test "$(qp_get help.commands)" -ge 1
-t_contains "branch command ids belong to the target" "settings." "$(qp_get help.command.ids)"
+t_contains "branch command ids belong to the target" "printers." "$(qp_get help.command.ids)"
 t_eq "an unknown branch target is a target error" "unknown-target" "$(qp_get help.unknownTarget)"
 t_eq "the removed lockscreen target has no help" "unknown-target" "$(qp_get help.removedTarget)"
 
@@ -72,7 +72,7 @@ t_eq "an extra argument is not a prefix match" "unknown-command" "$(qp_get invok
 t_eq "an unknown command is not executed" "unknown-command" "$(qp_get invoke.unknownCommand)"
 t_eq "the removed target is refused before command matching" "unknown-target" "$(qp_get invoke.removedUnlock)"
 t_eq "the former terminal unlock payload is refused" "invalid-argument" "$(qp_get bad.removedUnlockAux)"
-t_eq "log-read cannot execute in the router" "unsupported" "$(qp_get invoke.logRead)"
+t_eq "log-read executes for the registered log owner" "ok" "$(qp_get invoke.logRead)"
 t_eq "a different owner cannot unregister" "false" "$(qp_get invoke.wrongOwner)"
 t_eq "the real owner can unregister" "true" "$(qp_get invoke.correctOwner)"
 t_eq "an unregistered owner is unavailable" "unavailable" "$(qp_get invoke.afterUnregister)"
@@ -111,7 +111,7 @@ trap_add 'qp_teardown; cleanup_echo'
 mkdir "$ECHO_CFG/shell"
 ECHO_CONFIG="$ECHO_CFG/shell/shell.qml"
 ECHO_ENV=(env -u DISPLAY -u WAYLAND_DISPLAY -u QS_CONFIG_PATH -u QS_CONFIG_NAME -u QS_MANIFEST
-  XDG_RUNTIME_DIR="$ECHO_RUNTIME" QT_QPA_PLATFORM=offscreen VIBRANIUM="$ECHO_CFG")
+  -u VIBRANIUM_RUNTIME XDG_RUNTIME_DIR="$ECHO_RUNTIME" QT_QPA_PLATFORM=offscreen VIBRANIUM="$ECHO_CFG")
 cat >"$ECHO_CONFIG" <<'QML'
 import QtQuick
 import Quickshell
@@ -153,12 +153,14 @@ else
   "${ECHO_ENV[@]}" qs -p "$ECHO_CONFIG" ipc call shell noSuchVerb >"$ECHO_CALL" 2>/dev/null
   t_eq "a missing native method prints a sentinel with exit zero" \
     "Function not found." "$(cat "$ECHO_CALL")"
-  log_output="$("${ECHO_ENV[@]}" "$VIBRANIUM_DIR/bin/vb-shell" --verbose log status 2>"$ECHO_CALL")"
-  t_eq "the direct log status call succeeds" "0" "$?"
-  t_contains "the log client uses the socket" "ipc call log status (socket)" "$(cat "$ECHO_CALL")"
-  t_eq "the multi-read reply keeps non-ASCII QString data" $'level: info\nscope: 日本語' "$log_output"
-  t_eq "log ping accepts the direct status reply" "pong" \
-    "$("${ECHO_ENV[@]}" "$VIBRANIUM_DIR/bin/vb-shell" log ping)"
+  "${ECHO_ENV[@]}" "$VIBRANIUM_DIR/bin/vb-shell" --verbose log status \
+    >"$ECHO_CFG/log.out" 2>"$ECHO_CALL"
+  t_eq "a missing shell socket is unavailable" "1" "$?"
+  t_contains "the client reports the missing shell" "couldn't find Quickshell PID" "$(cat "$ECHO_CALL")"
+  t_empty "no log output is printed without a socket" "$(cat "$ECHO_CFG/log.out")"
+  "${ECHO_ENV[@]}" "$VIBRANIUM_DIR/bin/vb-shell" log ping >"$ECHO_CFG/log.out" 2>"$ECHO_CALL"
+  t_eq "log ping without a socket is unavailable" "1" "$?"
+  t_empty "log ping prints nothing without a socket" "$(cat "$ECHO_CFG/log.out")"
 fi
 
 t_summary

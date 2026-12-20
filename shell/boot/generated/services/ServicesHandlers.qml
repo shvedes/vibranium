@@ -70,7 +70,7 @@ QtObject {
 
   function _ensureScreenshotsHooks() {
     if (root.screenshotsHooks === null) {
-      root.screenshotsHooks = Qt.createComponent("../../../services/screenshots/ScreenshotsUnitHooks.qml").createObject(root, { boot: root.boot })
+      root.screenshotsHooks = Qt.createComponent("../../../services/screenshots/ScreenshotsProxy.qml").createObject(root, { boot: root.boot })
     }
     return root.screenshotsHooks
   }

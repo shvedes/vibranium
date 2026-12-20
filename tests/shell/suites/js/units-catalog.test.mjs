@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Suite: Phase 3 catalog and identity, against the versioned structural golden.
+// Suite: unit catalog and identity, against the versioned structural golden.
 //
 // The golden is the pre-extraction shape: `git HEAD:shell/boot/Boot.qml`'s
 // _catalog plus the published identity fixtures. Nothing here checks source
@@ -84,8 +84,8 @@ const goldenIds = goldenRows.map(u => u.id)
 section('golden shape and ordered catalog')
 eq('golden is versioned', golden.version, 1)
 eq('golden kind', golden.kind, 'unit-catalog-structural-golden')
-eq('the installed catalog has 52 rows', rows.length, 52)
-eq('the golden has 52 rows', goldenRows.length, 52)
+eq('the installed catalog has 48 rows', rows.length, 48)
+eq('the golden has 48 rows', goldenRows.length, 48)
 eq('every id is unique', new Set(idOrder).size, idOrder.length)
 eq('declaration order is unchanged', idOrder, goldenIds)
 eq('no golden row is missing from the catalog', goldenIds.filter(id => !idOrder.includes(id)), [])
@@ -107,7 +107,7 @@ for (let i = 0; i < goldenIds.length; i++) {
   })
 }
 eq('14 essential units', rows.filter(r => r.criticality === 'essential').length, 14)
-eq('38 optional units', rows.filter(r => r.criticality === 'optional').length, 38)
+eq('34 optional units', rows.filter(r => r.criticality === 'optional').length, 34)
 
 section('dependency edges and declaration order')
 for (let i = 0; i < rows.length; i++) {
@@ -150,8 +150,8 @@ eq('one descriptor per row', descriptors.length, rows.length)
 eq('descriptor ids keep declaration order', descriptors.map(d => d.id), goldenIds)
 const readyIds = goldenRows.filter(g => g.hasReady).map(g => g.id)
 const teardownIds = goldenRows.filter(g => g.hasTeardown).map(g => g.id)
-eq('exactly 16 descriptors expose ready', descriptors.filter(d => Object.prototype.hasOwnProperty.call(d, 'ready')).length, 16)
-eq('exactly 6 descriptors expose teardown', descriptors.filter(d => Object.prototype.hasOwnProperty.call(d, 'teardown')).length, 6)
+eq('exactly 14 descriptors expose ready', descriptors.filter(d => Object.prototype.hasOwnProperty.call(d, 'ready')).length, 14)
+eq('exactly 4 descriptors expose teardown', descriptors.filter(d => Object.prototype.hasOwnProperty.call(d, 'teardown')).length, 4)
 eq('the ready set is the old predicate set',
   descriptors.filter(d => Object.prototype.hasOwnProperty.call(d, 'ready')).map(d => d.id), readyIds)
 eq('the teardown set is the old controller set',
@@ -188,7 +188,7 @@ for (let i = 0; i < descriptors.length; i++) {
     }
   })
 }
-eq('all 52 resolvers were invoked', calls.filter(c => c[0] === 'resolve').length, 52)
+eq('all 48 resolvers were invoked', calls.filter(c => c[0] === 'resolve').length, 48)
 eq('no ready wrapper leaked to a non-ready unit',
   calls.filter(c => c[0] === 'ready').map(c => c[1]), readyIds)
 eq('no teardown wrapper leaked to a non-teardown unit',
@@ -212,8 +212,8 @@ const ownedRows = OWNED_PROVIDERS.flatMap(ownedRowsOf).sort()
 const ownedGolden = goldenRows.filter(g => OWNED_PROVIDERS.includes(g.owner))
 eq('the three generated types own exactly the floor/bar/demand ids', ownedRows,
   ownedGolden.map(g => g.id).sort())
-eq('the three generated types hold all 52 catalog ids with the two late providers',
-  ownedRows.length + goldenRows.filter(g => ['services', 'features'].includes(g.owner)).length, 52)
+eq('the three generated types hold all 48 catalog ids with the two late providers',
+  ownedRows.length + goldenRows.filter(g => ['services', 'features'].includes(g.owner)).length, 48)
 
 const ownedReady = OWNED_PROVIDERS.flatMap(provider => ownedRowsOf(provider).filter(id =>
   /^\s+ready: function/m.test(braceBody(OWNED_SRC[provider], `    "${id}": `)))).sort()
@@ -322,6 +322,13 @@ eq('golden shortcut actions are 24', Object.keys(actions).length, 24)
 for (const action of Object.keys(actions).sort()) {
   group(action, () => {
     const words = actions[action]
+    // fileManager.open is the one shortcut with no catalog target: the
+    // router opens the standalone app through the vb-shell D-Bus
+    // client (IpcRouter.invokeShortcut special-cases it).
+    if (action === 'fileManager.open') {
+      eq('fileManager.open argv names the standalone app', words, ['app', 'open', 'fileManager'])
+      return
+    }
     is('argv starts with a published target', words[0], word => !!C.findTarget(word))
     const hits = resolveAction(words)
     eq(`${action} resolves through fixed words`, hits.length, 1)

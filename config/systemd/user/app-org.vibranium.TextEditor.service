@@ -1,0 +1,7 @@
+[Unit]
+Description=Vibranium Text Editor
+[Service]
+Slice=app.slice
+Type=dbus
+BusName=org.vibranium.TextEditor
+ExecStart=%h/.local/bin/vibranium/vb-app-text-editor --dbus-activate

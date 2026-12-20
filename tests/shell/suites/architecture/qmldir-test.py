@@ -73,8 +73,8 @@ from harness_py import Harness  # noqa: E402
 from source_analysis import Snapshot  # noqa: E402
 
 # The two numbers shell/README.md:139 publishes.
-DOC_QMLDIRS = 60
-DOC_FEATURES_QMLDIRS = 56
+DOC_QMLDIRS = 48
+DOC_FEATURES_QMLDIRS = 45
 
 # shell/README.md:147 - the wrapper names an unaliased QtQuick.Controls
 # import would shadow.
@@ -212,7 +212,7 @@ def main():
     def members_of(module):
         return " " + " ".join(members.get(module, [])) + " "
 
-    # --- the resolver (one pass per .qml file, stripped lines) ---
+    # --- the resolver (one pass per.qml file, stripped lines) ---
     # Records: (kind, file, line, name/alias, member/module, module, status, reads)
     resolved = []
     for path in qml_files:
@@ -404,9 +404,12 @@ def main():
         if stem != e[1]:
             renames.append(f"{e[0]} {e[1]} <- {e[4]}")
     renames_sorted = sorted(renames)
-    t.count("the entries whose name differs from the file stem", "1", str(len(renames_sorted)))
-    t.eq("and it is the one deliberate rename",
-         "qs.common AppState <- state/State.qml", "\n".join(renames_sorted))
+    # adds the clipboard proxy rename beside the AppState one: the
+    # qs.features.clipboard module's Clipboard singleton lives in
+    # ClipboardProxy.qml (the service-mode IPC proxy).
+    t.count("the entries whose name differs from the file stem", "2", str(len(renames_sorted)))
+    t.eq("and they are the two deliberate renames",
+         "qs.common AppState <- state/State.qml\nqs.features.clipboard Clipboard <- ClipboardProxy.qml", "\n".join(renames_sorted))
 
     # ----------------------------------------------------------------------
     # 4. singleton and the keyword
@@ -443,9 +446,28 @@ def main():
                 f"{at(e[5], e[6])}: {e[1]} is declared without `singleton` but {e[4]} has `pragma Singleton`")
     t.eq("no `pragma Singleton` file is declared without the `singleton` keyword", "", "\n".join(extra_pragma))
 
+    # forwarders: a moved singleton (RequestGate) is a symlink at its
+    # old shell path, which the snapshot skips; read through the link so
+    # the singleton symmetry below still sees it.
     pragma_files = sorted(
         rel_to_shell(p) for p in qml_files
         if any(ln.startswith("pragma Singleton") for ln in snap.texts[p].splitlines()))
+    for root, _dirs, names in os.walk(shell_dir):
+        for nm in sorted(names):
+            if not nm.endswith(".qml"):
+                continue
+            full_link = os.path.join(root, nm)
+            if not os.path.islink(full_link):
+                continue
+            try:
+                with open(full_link, encoding="utf-8", errors="replace") as fh:
+                    link_text = fh.read()
+            except OSError:
+                continue
+            if any(ln.startswith("pragma Singleton")
+                   for ln in link_text.splitlines()):
+                pragma_files.append(rel_to_shell(full_link))
+    pragma_files.sort()
     singleton_files = sorted({rel_to_shell(entry_path(e)) for e in entries if e[2] == "singleton"})
     t.eq("every file with `pragma Singleton` is a `singleton` entry, and the reverse", "",
          "\n".join(sorted(set(pragma_files) ^ set(singleton_files))))
@@ -467,6 +489,10 @@ def main():
                 value = m.group(1)
                 if value.startswith("shell/"):
                     hook_files.add(shell_dir + "/" + value[len("shell/"):])
+    # pinned exception, beside the hook modules: ContextBinding.qml
+    # is instantiated by Boot.qml as a same-directory sibling and is not
+    # a qs.boot member, so the construction entry counts do not move.
+    hook_files.add(os.path.join(shell_dir, "boot", "ContextBinding.qml"))
     t.note(f"authored hook modules exempted by declaration: {len(hook_files)}")
     undeclared_siblings = []
     for directory in sorted({d for d, _m, _p in qmldir_module}):
@@ -514,9 +540,13 @@ def main():
     # declarations, so their number moves with the declaration set. The authored
     # tree is pinned; every generated alias still goes through the same
     # declaration check below, so a new alias cannot hide in the moving figure.
-    # The bar's ColorPicker is aliased so it cannot collide with qs.common's type
-    # of the same name; the two imports moved the authored count from 37 to 39.
-    t.count("the authored tree has 39 aliased `import qs.* as Alias` lines", "39",
+    # The bar's ColorPicker is aliased so it cannot collide with the
+    # shared Ui type of the same name. deleted the hosted-app
+    # modules whose aliased imports made up the rest of the old count.
+    # Four picker/wallpaper files alias qs.common as QSCommon so their
+    # PathPolicy calls reach the shell facade instead of the same-named
+    # helper in the shared core module.
+    t.count("the authored tree has 36 aliased `import qs.* as Alias` lines", "36",
             str(authored_alias_imports))
     t.note(f"{generated_alias_imports} aliased imports come from the five generated provider types; "
            "all resolve through the module table below")
@@ -545,7 +575,7 @@ def main():
         t.eq(f"no {kind} `import qs.<module>` names a module that no qmldir declares", "",
              "\n".join(n for n in names if n not in declared_modules))
 
-    # A relative import is the other way in, and every one must be a .js library
+    # A relative import is the other way in, and every one must be a.js library
     # rather than a directory: a directory import would sidestep the qmldir. Two
     # pinned forms are exempt. The five provider-private generated directories are
     # keyed by owning source and exact import string; a single-file hook import is
@@ -606,8 +636,13 @@ def main():
     # registry, so this set cannot simply be asserted empty. It can be pinned: the
     # only name in it is the QtQuick Timer, so a new one is a bare read that no
     # module provides - a missing import - and fails here rather than in a note.
-    t.eq("the only bare use no qs module and no sibling declares is the QtQuick Timer",
-         "Timer ", unprovided_names)
+    #: Clock, NowPlaying and Privacy are bare reads of
+    # Vibranium.Common types (Core/Ui, imported unqualified) that this
+    # qs-only resolver does not table; the construction suite is the
+    # runtime backstop for them. Timer is the QtQuick type.
+    t.eq("the only bare uses no qs module and no sibling declares are the "
+         "Vibranium-provided names and the QtQuick Timer",
+         "Clock NowPlaying Privacy Timer ", unprovided_names)
     t.note(f"{len(unprovided)} bare `Timer` uses, in files that import neither qs.services "
            "nor qs.features.bar.modules.Timer unaliased, so the bare name is the QtQuick one")
 
@@ -664,17 +699,37 @@ def main():
         module_dir.setdefault(mod, d)
     t.eq("qs.common's qmldir is common/qmldir", os.path.join(shell_dir, "common"),
          module_dir.get("qs.common", ""))
+    #: the wrappers moved to Vibranium.Common.Ui; the trap now
+    # lives there (an unaliased QtQuick.Controls import in a wrapper
+    # would resolve the bare name back to the wrapper itself).
+    ui_qmldir = os.path.join(os.path.dirname(os.path.abspath(shell_dir.rstrip("/"))),
+                             "qml", "Vibranium", "Common", "Ui", "qmldir")
+    ui_entries = {}
+    with open(ui_qmldir) as fh:
+        for ln in fh:
+            fields = ln.split()
+            if len(fields) >= 3 and fields[0] != "module":
+                name = fields[-3] if fields[0] == "singleton" else fields[0]
+                ui_entries[name] = ui_entries.get(name, 0) + 1
     for wrapper in WRAPPERS:
-        t.count(f"common/qmldir declares {wrapper} exactly once", "1",
-                str(sum(1 for e in entries if e[0] == "qs.common" and e[1] == wrapper)))
+        t.count(f"Vibranium.Common.Ui/qmldir declares {wrapper} exactly once", "1",
+                str(ui_entries.get(wrapper, 0)))
         t.file(f"the {wrapper} wrapper file exists",
-               os.path.join(shell_dir, "common", "ui", wrapper + ".qml"))
+               os.path.join(os.path.dirname(ui_qmldir), wrapper + ".qml"))
 
     # The trap itself: an unaliased QtQuick.Controls import makes the bare name
-    # resolve back to the shell's own wrapper, silently.
+    # resolve back to the shell's own wrap, silently.
     controls_imports = []
     unaliased_controls = []
-    for path in qml_files:
+    ui_qml_files = []
+    ui_dir = os.path.dirname(ui_qmldir)
+    for _root, _dirs, _names in os.walk(ui_dir):
+        for _name in sorted(_names):
+            if _name.endswith(".qml"):
+                _full = os.path.join(_root, _name)
+                ui_qml_files.append(_full)
+                snap.read_text(_full)
+    for path in qml_files + ui_qml_files:
         for lineno, ln in enumerate(snap.texts[path].splitlines(), 1):
             if CONTROLS_ANY_RE.match(ln):
                 controls_imports.append(f"{rel_to_shell(path)}:{lineno}")

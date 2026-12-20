@@ -7,9 +7,9 @@
 // synthesised key events, through qmltestrunner on a bare TextInput carrying
 // the same DoubleValidator:
 //
-//   seeded "5"     + key "a"     ->  "5"        the letter is refused
-//   seeded "5min"  + key "a"     ->  "5mina"    the letter lands
-//   seeded "5min"  + keys "b.c"  ->  "5minab.c" everything lands
+// seeded "5" + key "a" -> "5" the letter is refused
+// seeded "5min" + key "a" -> "5mina" the letter lands
+// seeded "5min" + keys "b.c" -> "5minab.c" everything lands
 //
 // The picker used to seed its field with the value PLUS the read-only unit
 // ("5 min") - a string its own validator can never accept - so on every
@@ -36,9 +36,9 @@
 // into qmltestrunner (its module reaches the PanelWindow backend). The Qt rule
 // is quoted above with the harness that measured it; the shell-side condition
 // it makes load-bearing is what this suite asserts.
-
 import QtQuick
 import Quickshell
+import Vibranium.Common.Menu 1.0
 import qs.common
 
 Window {

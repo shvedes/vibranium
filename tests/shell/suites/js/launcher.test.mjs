@@ -9,7 +9,7 @@
 // The plugins carry their own copy of the engine they wrap, and each README
 // says so in as many words - "the two copies can drift", "if you change one,
 // change both". The last third of this suite is therefore a parity harness
-// driven off listPlugins(): a new drop-in plugin is covered the moment it
+// driven off listPlugins: a new drop-in plugin is covered the moment it
 // lands a main.js, with nothing edited here.
 
 import fs from 'node:fs'
@@ -32,7 +32,7 @@ const PP = loadLib(path.join(LAUNCHER, 'PluginPolicy.js'))
 const LL = loadLib(path.join(LAUNCHER, 'LauncherLib.js'))
 const TL = loadLib(path.join(LAUNCHER, 'TimeLib.js'))
 const FXL = loadLib(path.join(LAUNCHER, 'FxLib.js'))
-const SU = loadLib(path.join(SHELL_DIR, 'common/text/StringUtils.js'))
+const SU = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Core/text/StringUtils.js'))
 
 // The exported surface of the three libraries under test, captured before
 // anything else touches them, and a call recorder installed in its place. The
@@ -79,9 +79,9 @@ function functionNames(src) {
   return [...src.matchAll(/^function\s+([A-Za-z_$][\w$]*)\s*\(/gm)].map((m) => m[1])
 }
 
-// Raw text of one top-level `function name(...) { ... }` declaration, cut at
+// Raw text of one top-level `function name(...) {... }` declaration, cut at
 // the brace that closes it. Byte comparison of this is the textual half of
-// the parity check; the authoritative half is Function.prototype.toString(),
+// the parity check; the authoritative half is Function.prototype.toString,
 // because that is what a re-indent or a reformat cannot hide from.
 function declText(src, name) {
   const m = new RegExp(`^function\\s+${name}\\s*\\(`, 'm').exec(src)
@@ -110,7 +110,7 @@ function pristineLib(file) {
   return out
 }
 
-// attempt() turns a call into a value that can be compared, whether it
+// attempt turns a call into a value that can be compared, whether it
 // returned or threw. The parity corpora feed it functions that are *meant*
 // to throw on bad input (tokenize, splitExplicit), and a thrown message is
 // part of the contract there just as much as a return value.
@@ -124,7 +124,7 @@ function attempt(fn, args) {
 
 const CALC_TWINS = {
   calc: path.join(LAUNCHER, 'CalcLib.js'),
-  color: path.join(SHELL_DIR, 'common/math/Color.js'),
+  color: path.join(SHELL_DIR, '../qml/Vibranium/Common/Core/math/Color.js'),
   fx: path.join(LAUNCHER, 'FxLib.js'),
   unit: path.join(LAUNCHER, 'UnitLib.js'),
   constants: path.join(LAUNCHER, 'ConstantsLib.js'),
@@ -300,7 +300,7 @@ group('outsideOperations is the set that leaves this process', () => {
 group('the returned list is a fresh array each call', () => {
   const a = PP.outsideOperations()
   const b = PP.outsideOperations()
-  // ne() is deep, and two equal lists are deep-equal - so the property under
+  // ne is deep, and two equal lists are deep-equal - so the property under
   // test is object identity, asserted as one.
   eq('two calls are not the same array object', a === b, false)
   a.push('readFiles')
@@ -373,7 +373,7 @@ group('the shipped grant tables from AppLauncher.qml behave as documented', () =
 // The root a plugin was discovered under picks the table, and that choice is
 // what the whole shipped engine set depends on: get it backwards and every
 // builtin plugin reads as a user one, so execDetached is absent from its api,
-// activate() throws a TypeError, and _safeActivate marks the engine broken for
+// activate throws a TypeError, and _safeActivate marks the engine broken for
 // the rest of the controller's life - Enter does nothing, and the websearch
 // fallback stops appearing in the result list entirely.
 group('the discovery root is recognised by the root prefixing the plugin dir', () => {
@@ -589,7 +589,7 @@ section('PluginPolicy - the policy instance')
 // =========================================================================
 
 group('denyAllHost is the deliberate nothing', () => {
-  // createPolicy() with no host substitutes this, so every member exists and
+  // createPolicy with no host substitutes this, so every member exists and
   // refuses with capability_unbound rather than silently doing nothing.
   eq('it is null', PP.denyAllHost(), null)
   eq('it takes no argument and reads none', PP.denyAllHost('anything'), null)
@@ -1140,7 +1140,7 @@ group('a game is the freedesktop Game category', () => {
   const rec = categories => LL.appRecord({ name: 'x', id: 'i', categories })
   eq('the Game category alone badges game', rec(['Game']).badge, 'gamepad')
   eq('the Game category among others', rec(['Game', 'Strategy', 'Simulation']).badge, 'gamepad')
-  eq('the category is case-sensitive, as the spec is', rec(['game']).badge, '')
+  eq('the category is case-sensitive', rec(['game']).badge, '')
   eq('a non-game category stays unbadged', rec(['Utility']).badge, '')
   eq('the PWA badge still wins over the Game category', rec(['PWA', 'Game']).badge, 'webapp')
   eq('and TUI still wins over it', rec(['TUI', 'Game']).badge, 'tui')
@@ -1629,7 +1629,7 @@ group('a keywordless engine is admitted, and the shipped engines depend on it', 
   // DOC/CODE DRIFT, pinned deliberately. The comment above the guard reads
   // "only an engine or a websearch plugin is admitted, and only a websearch
   // plugin may be keywordless", but the keyword clause is
-  //   (type !== "engine" && type !== "websearch" && keyword === "")
+  // (type !== "engine" && type !== "websearch" && keyword === "")
   // so a keywordless manifest is rejected only when its type is *outside* the
   // vocabulary - which the very next clause already rejects. The observable
   // rule is "type in the vocabulary", and that is the one the shipped
@@ -2016,7 +2016,7 @@ group('firstEngineClaiming skips everything that cannot answer', () => {
 })
 
 group('firstFallbackClaiming asks the types in FALLBACK_ORDER, not discovery order', () => {
-  // The slot is a CHAIN: the first live plugin whose items() answers takes
+  // The slot is a CHAIN: the first live plugin whose items answers takes
   // it, and one that declines hands it on. The difference from the engine path
   // is that the order is by TYPE, which is what lets a user plugin join the
   // chain - an id-keyed order would be a closed list of folder names.
@@ -2101,7 +2101,7 @@ group('the order argument narrows which types may fill the slot', () => {
     LL.firstFallbackClaiming(both, 'hello', binaryDeclines, ['nope']), null)
   eq('an empty order claims nothing',
     LL.firstFallbackClaiming(both, 'hello', binaryDeclines, []), null)
-  // A non-array is no narrowing at all, the same reading intersect() gives a
+  // A non-array is no narrowing at all, the same reading intersect gives a
   // manifest's request: the default chain stands, so the web search answers.
   for (const v of [null, undefined, 'binary', 42, {}]) {
     eq(`order=${JSON.stringify(v) ?? String(v)} is no narrowing`,
@@ -2668,145 +2668,145 @@ group('pluginScanArgv emits exactly the documented scan script', () => {
   eq('the interpreter is /bin/bash, not sh', argv[0], '/bin/bash')
   eq('the flag is -c', argv[1], '-c')
   eq('the script, byte for byte', argv[2], 'for r in \'/shell/plugins\' \'/home/u/.config/vibranium/plugins\'; do\n  [[ -d "$r" ]] || continue\n  for d in "$r"/*; do [[ -d "$d" ]] && echo "${d%/}"; done\ndone')
-  // `${d%/}` is the documented trailing-slash strip, so a root written with
-  // one yields the same ids a root written without it does.
-  contains('the loop strips a trailing slash from each directory', argv[2], 'echo "${d%/}"')
-  contains('a missing root is skipped rather than scanned', argv[2], '[[ -d "$r" ]] || continue')
-  contains('a non-directory entry is skipped', argv[2], '[[ -d "$d" ]] &&')
+ // `${d%/}` is the documented trailing-slash strip, so a root written with
+ // one yields the same ids a root written without it does.
+ contains('the loop strips a trailing slash from each directory', argv[2], 'echo "${d%/}"')
+ contains('a missing root is skipped rather than scanned', argv[2], '[[ -d "$r" ]] || continue')
+ contains('a non-directory entry is skipped', argv[2], '[[ -d "$d" ]] &&')
 })
 
 group('pluginScanArgv shell-quotes both roots', () => {
-  // The script is run by /bin/bash -c, so an unquoted root is a shell
-  // injection the moment a path carries a metacharacter.
-  const argv = LL.pluginScanArgv('/a', "/b;rm -rf ~/$(id)`x`")
-  contains('a metacharacter root is single-quoted', argv[2], "'/b;rm -rf ~/$(id)`x`'")
-  notContains('no raw $( survives outside quotes', argv[2], " '$(id)")
-  const quoted = LL.pluginScanArgv("/b'c", '/d')
-  contains("a single quote in a root is escaped as '\\''", quoted[2], "'/b'\\''c'")
-  notContains('and the raw quote does not close the word', quoted[2], "'/b'c'")
-  // A glob in a root must not expand either.
-  contains('a glob root is quoted', LL.pluginScanArgv('/a/*', '/b')[2], "'/a/*'")
-  // The inner "$r" is the script's own parameter, deliberately unquoted at the
-  // expansion site, so a root with a space is handled by the outer quoting.
-  const spaced = LL.pluginScanArgv('/a b', '/c d')
-  contains('a root with a space is one quoted word', spaced[2], "'/a b'")
+ // The script is run by /bin/bash -c, so an unquoted root is a shell
+ // injection the moment a path carries a metacharacter.
+ const argv = LL.pluginScanArgv('/a', "/b;rm -rf ~/$(id)`x`")
+ contains('a metacharacter root is single-quoted', argv[2], "'/b;rm -rf ~/$(id)`x`'")
+ notContains('no raw $( survives outside quotes', argv[2], " '$(id)")
+ const quoted = LL.pluginScanArgv("/b'c", '/d')
+ contains("a single quote in a root is escaped as '\\''", quoted[2], "'/b'\\''c'")
+ notContains('and the raw quote does not close the word', quoted[2], "'/b'c'")
+ // A glob in a root must not expand either.
+ contains('a glob root is quoted', LL.pluginScanArgv('/a/*', '/b')[2], "'/a/*'")
+ // The inner "$r" is the script's own parameter, deliberately unquoted at the
+ // expansion site, so a root with a space is handled by the outer quoting.
+ const spaced = LL.pluginScanArgv('/a b', '/c d')
+ contains('a root with a space is one quoted word', spaced[2], "'/a b'")
 })
 
 group('statProbeArgv emits exactly the documented existence probe', () => {
-  const argv = LL.statProbeArgv('/tmp/x y', 7)
-  eq('three argv words', argv.length, 3)
-  eq('the interpreter', argv[0], '/bin/bash')
-  eq('the script, byte for byte', argv[2], 'if [ -d \'/tmp/x y\' ]; then k=dir; elif [ -f \'/tmp/x y\' ]; then k=file; else k=missing; fi; echo 7 $k')
-  // The generation is echoed back with the verdict, so a run the caller
-  // aborted cannot come back and overwrite a verdict about another path.
-  contains('the generation is echoed', argv[2], 'echo 7 $k')
-  eq('a string generation is interpolated verbatim', LL.statProbeArgv('/x', '0')[2].endsWith('echo 0 $k'), true)
-  eq('a large generation is interpolated verbatim', LL.statProbeArgv('/x', 12345)[2].endsWith('echo 12345 $k'), true)
+ const argv = LL.statProbeArgv('/tmp/x y', 7)
+ eq('three argv words', argv.length, 3)
+ eq('the interpreter', argv[0], '/bin/bash')
+ eq('the script, byte for byte', argv[2], 'if [ -d \'/tmp/x y\' ]; then k=dir; elif [ -f \'/tmp/x y\' ]; then k=file; else k=missing; fi; echo 7 $k')
+ // The generation is echoed back with the verdict, so a run the caller
+ // aborted cannot come back and overwrite a verdict about another path.
+ contains('the generation is echoed', argv[2], 'echo 7 $k')
+ eq('a string generation is interpolated verbatim', LL.statProbeArgv('/x', '0')[2].endsWith('echo 0 $k'), true)
+ eq('a large generation is interpolated verbatim', LL.statProbeArgv('/x', 12345)[2].endsWith('echo 12345 $k'), true)
 })
 
 group('statProbeArgv shell-quotes the path, and never the sequence', () => {
-  // The path comes from a query the user typed, so it is quoted. The
-  // sequence is interpolated raw because it is the Process object's own
-  // numeric generation counter, not user input - pinned so that stays true.
-  const argv = LL.statProbeArgv("/tmp/a'b;rm -rf ~", 3)
-  contains("a quote in the path is escaped as '\\''", argv[2], SU.shellQuote("/tmp/a'b;rm -rf ~"))
-  eq('the sequence is still interpolated raw', argv[2].endsWith('echo 3 $k'), true)
+ // The path comes from a query the user typed, so it is quoted. The
+ // sequence is interpolated raw because it is the Process object's own
+ // numeric generation counter, not user input - pinned so that stays true.
+ const argv = LL.statProbeArgv("/tmp/a'b;rm -rf ~", 3)
+ contains("a quote in the path is escaped as '\\''", argv[2], SU.shellQuote("/tmp/a'b;rm -rf ~"))
+ eq('the sequence is still interpolated raw', argv[2].endsWith('echo 3 $k'), true)
 })
 
 group('the probe script really does see one word, run through bash', () => {
-  // Stated once, and settled by running it: the script is /bin/bash -c, so
-  // the whole claim can be checked by executing it. A metacharacter that
-  // escaped its word would either make bash fail or print a different line.
-  const run = (p, seq) => {
-    const argv = LL.statProbeArgv(p, seq)
-    // argv[0] is the interpreter itself: a Process is handed the whole array,
-    // but spawnSync is handed the arguments after it.
-    const r = spawnSync('/bin/bash', argv.slice(1), { encoding: 'utf8' })
-    return {
-      status: r.status,
-      out: r.stdout,
-      err: r.stderr,
-      raw: LL.statVerdict(r.stdout, seq),
-      verdict: LL.statVerdict(String(r.stdout).trim(), seq),
-    }
-  }
-  // A real directory and a real file, so all three verdicts are reachable
-  // without creating anything.
-  const here = import.meta.dirname
-  const file = path.join(here, 'launcher.test.mjs')
-  eq('a real directory probes as dir', run(here, 1).verdict, { current: true, verdict: 'dir' })
-  eq('a real file probes as file', run(file, 2).verdict, { current: true, verdict: 'file' })
-  eq('a path that does not exist probes as missing', run('/definitely/not/here', 3).verdict, { current: true, verdict: 'missing' })
-  eq('and bash exits clean for all three', [1, 2, 3].map((s) => run(s === 1 ? here : s === 2 ? file : '/definitely/not/here', s).status), [0, 0, 0])
-  // The echo puts a newline on the line, and statVerdict does NOT trim - so
-  // the shell hands it a line that has already lost it, and a raw stdout
-  // buffer would read as "missing" whatever the path was. timeVerdict trims
-  // and this one does not; pinned because the asymmetry is invisible and the
-  // failure mode is a silently wrong verdict rather than a null.
-  eq('the raw buffer reads as missing, because the newline rides along',
-    run(here, 1).raw, { current: true, verdict: 'missing' })
-  eq('and the trimmed line is the real verdict', run(here, 1).out.trim(), '1 dir')
-  eq('which is why a missing path is indistinguishable raw or trimmed',
-    run('/definitely/not/here', 3).raw, run('/definitely/not/here', 3).verdict)
-  // Now the metacharacters. None of these paths exists, so all of them must
-  // come back as one clean "missing" line - never as a bash error, never as
-  // a line the verdict parser rejects.
-  for (const p of ['/a b', "/a'b", '/a;b', '/a$b', '/a`b`', '/a|b', '/a>b', '/a&b',
-    '/a\\b', '/a\nb', '/a*b', '/a(b)', '/a#c', '/a>b<c', '/a{b}', '/a~b', '/a!b']) {
-    const r = run(p, 9)
-    eq(`${JSON.stringify(p)} leaves bash with a clean exit`, r.status, 0)
-    eq(`${JSON.stringify(p)} leaves bash with no diagnostics`, r.err, '')
-    eq(`${JSON.stringify(p)} still yields one parseable verdict`, r.verdict, { current: true, verdict: 'missing' })
-    eq(`${JSON.stringify(p)} produces exactly one verdict line`, r.out, '9 missing\n')
-    contains(`${JSON.stringify(p)} reaches the script as the shared quote`, LL.statProbeArgv(p, 9)[2], SU.shellQuote(p))
-  }
-  // The generation is echoed back verbatim, which is what statVerdict keys on.
-  eq('the generation is echoed exactly', run(here, 12345).out, '12345 dir\n')
-  eq('and a string generation is echoed too', LL.statProbeArgv(here, '07')[2].endsWith('echo 07 $k'), true)
+ // Stated once, and settled by running it: the script is /bin/bash -c, so
+ // the whole claim can be checked by executing it. A metacharacter that
+ // escaped its word would either make bash fail or print a different line.
+ const run = (p, seq) => {
+ const argv = LL.statProbeArgv(p, seq)
+ // argv[0] is the interpreter itself: a Process is handed the whole array,
+ // but spawnSync is handed the arguments after it.
+ const r = spawnSync('/bin/bash', argv.slice(1), { encoding: 'utf8' })
+ return {
+ status: r.status,
+ out: r.stdout,
+ err: r.stderr,
+ raw: LL.statVerdict(r.stdout, seq),
+ verdict: LL.statVerdict(String(r.stdout).trim(), seq),
+ }
+ }
+ // A real directory and a real file, so all three verdicts are reachable
+ // without creating anything.
+ const here = import.meta.dirname
+ const file = path.join(here, 'launcher.test.mjs')
+ eq('a real directory probes as dir', run(here, 1).verdict, { current: true, verdict: 'dir' })
+ eq('a real file probes as file', run(file, 2).verdict, { current: true, verdict: 'file' })
+ eq('a path that does not exist probes as missing', run('/definitely/not/here', 3).verdict, { current: true, verdict: 'missing' })
+ eq('and bash exits clean for all three', [1, 2, 3].map((s) => run(s === 1 ? here: s === 2 ? file: '/definitely/not/here', s).status), [0, 0, 0])
+ // The echo puts a newline on the line, and statVerdict does NOT trim - so
+ // the shell hands it a line that has already lost it, and a raw stdout
+ // buffer would read as "missing" whatever the path was. timeVerdict trims
+ // and this one does not; pinned because the asymmetry is invisible and the
+ // failure mode is a silently wrong verdict rather than a null.
+ eq('the raw buffer reads as missing, because the newline rides along',
+ run(here, 1).raw, { current: true, verdict: 'missing' })
+ eq('and the trimmed line is the real verdict', run(here, 1).out.trim(), '1 dir')
+ eq('which is why a missing path is indistinguishable raw or trimmed',
+ run('/definitely/not/here', 3).raw, run('/definitely/not/here', 3).verdict)
+ // Now the metacharacters. None of these paths exists, so all of them must
+ // come back as one clean "missing" line - never as a bash error, never as
+ // a line the verdict parser rejects.
+ for (const p of ['/a b', "/a'b", '/a;b', '/a$b', '/a`b`', '/a|b', '/a>b', '/a&b',
+ '/a\\b', '/a\nb', '/a*b', '/a(b)', '/a#c', '/a>b<c', '/a{b}', '/a~b', '/a!b']) {
+ const r = run(p, 9)
+ eq(`${JSON.stringify(p)} leaves bash with a clean exit`, r.status, 0)
+ eq(`${JSON.stringify(p)} leaves bash with no diagnostics`, r.err, '')
+ eq(`${JSON.stringify(p)} still yields one parseable verdict`, r.verdict, { current: true, verdict: 'missing' })
+ eq(`${JSON.stringify(p)} produces exactly one verdict line`, r.out, '9 missing\n')
+ contains(`${JSON.stringify(p)} reaches the script as the shared quote`, LL.statProbeArgv(p, 9)[2], SU.shellQuote(p))
+ }
+ // The generation is echoed back verbatim, which is what statVerdict keys on.
+ eq('the generation is echoed exactly', run(here, 12345).out, '12345 dir\n')
+ eq('and a string generation is echoed too', LL.statProbeArgv(here, '07')[2].endsWith('echo 07 $k'), true)
 })
 
 group('statVerdict accepts only this run s generation', () => {
-  eq('a matching dir verdict', LL.statVerdict('7 dir', 7), { current: true, verdict: 'dir' })
-  eq('a matching file verdict', LL.statVerdict('7 file', 7), { current: true, verdict: 'file' })
-  eq('a matching missing verdict', LL.statVerdict('7 missing', 7), { current: true, verdict: 'missing' })
-  eq('a stale generation is dropped, not stored', LL.statVerdict('6 dir', 7), null)
-  eq('a newer generation is dropped too', LL.statVerdict('8 dir', 7), null)
-  eq('a generation of zero works', LL.statVerdict('0 dir', 0), { current: true, verdict: 'dir' })
+ eq('a matching dir verdict', LL.statVerdict('7 dir', 7), { current: true, verdict: 'dir' })
+ eq('a matching file verdict', LL.statVerdict('7 file', 7), { current: true, verdict: 'file' })
+ eq('a matching missing verdict', LL.statVerdict('7 missing', 7), { current: true, verdict: 'missing' })
+ eq('a stale generation is dropped, not stored', LL.statVerdict('6 dir', 7), null)
+ eq('a newer generation is dropped too', LL.statVerdict('8 dir', 7), null)
+ eq('a generation of zero works', LL.statVerdict('0 dir', 0), { current: true, verdict: 'dir' })
 })
 
 group('a line that is not this probe s answer is never current', () => {
-  // "A line with no separator, or a generation that is not a number, is never
-  // current." A partially-written Process line is the case this exists for.
-  eq('no separator at all', LL.statVerdict('dir', 7), null)
-  eq('a non-numeric generation', LL.statVerdict('x dir', 7), null)
-  eq('a nullish line', LL.statVerdict(null, 7), null)
-  eq('undefined', LL.statVerdict(undefined, 7), null)
-  eq('an empty line', LL.statVerdict('', 7), null)
-  // "A line with no separator ... is never current": without a space there is
-  // no generation to read, so the line is dropped rather than parsed.
-  eq('the number alone is not a verdict', LL.statVerdict('7', 7), null)
-  eq('a non-string line is stringified first and then dropped', LL.statVerdict(7, 7), null)
+ // "A line with no separator, or a generation that is not a number, is never
+ // current." A partially-written Process line is the case this exists for.
+ eq('no separator at all', LL.statVerdict('dir', 7), null)
+ eq('a non-numeric generation', LL.statVerdict('x dir', 7), null)
+ eq('a nullish line', LL.statVerdict(null, 7), null)
+ eq('undefined', LL.statVerdict(undefined, 7), null)
+ eq('an empty line', LL.statVerdict('', 7), null)
+ // "A line with no separator... is never current": without a space there is
+ // no generation to read, so the line is dropped rather than parsed.
+ eq('the number alone is not a verdict', LL.statVerdict('7', 7), null)
+ eq('a non-string line is stringified first and then dropped', LL.statVerdict(7, 7), null)
 })
 
 group('an unrecognised kind reads as missing, and a padded one does not parse as dir', () => {
-  // The three-way verdict is closed, so anything else collapses to missing -
-  // but the substring is taken verbatim after the first space, so a doubled
-  // space yields " dir", which is not a verdict. Pinned because the Process
-  // output is exactly `echo $seq $k` and can never be doubled.
-  eq('an unknown kind', LL.statVerdict('7 weird', 7), { current: true, verdict: 'missing' })
-  eq('an empty kind', LL.statVerdict('7 ', 7), { current: true, verdict: 'missing' })
-  eq('a doubled space', LL.statVerdict('7  dir', 7), { current: true, verdict: 'missing' })
-  eq('a trailing newline is trimmed by the shell before it reaches here', LL.statVerdict('7 dir', 7).verdict, 'dir')
-  eq('a parseInt prefix is accepted as the generation', LL.statVerdict('7abc dir', 7), { current: true, verdict: 'dir' })
-  eq('and that is a documented tolerance of parseInt, not a match', LL.statVerdict('7.9 dir', 7), { current: true, verdict: 'dir' })
+ // The three-way verdict is closed, so anything else collapses to missing -
+ // but the substring is taken verbatim after the first space, so a doubled
+ // space yields " dir", which is not a verdict. Pinned because the Process
+ // output is exactly `echo $seq $k` and can never be doubled.
+ eq('an unknown kind', LL.statVerdict('7 weird', 7), { current: true, verdict: 'missing' })
+ eq('an empty kind', LL.statVerdict('7 ', 7), { current: true, verdict: 'missing' })
+ eq('a doubled space', LL.statVerdict('7  dir', 7), { current: true, verdict: 'missing' })
+ eq('a trailing newline is trimmed by the shell before it reaches here', LL.statVerdict('7 dir', 7).verdict, 'dir')
+ eq('a parseInt prefix is accepted as the generation', LL.statVerdict('7abc dir', 7), { current: true, verdict: 'dir' })
+ eq('and that is a documented tolerance of parseInt, not a match', LL.statVerdict('7.9 dir', 7), { current: true, verdict: 'dir' })
 })
 
 group('binariesArgv emits exactly the documented PATH scan', () => {
-  const argv = LL.binariesArgv()
-  eq('three argv words: bash, -c, the script', argv.length, 3)
-  eq('the interpreter is /bin/bash, not sh', argv[0], '/bin/bash')
-  eq('the flag is -c', argv[1], '-c')
-  eq('the script, byte for byte', argv[2], 'IFS=: read -ra dirs <<< "$PATH"\nfor d in "${dirs[@]}"; do\n  [[ -d "$d" ]] || continue\n  for f in "$d"/*; do\n    [[ -f "$f" && -x "$f" ]] || continue\n    printf \'%s\\n\' "${f##*/}"\n  done\ndone\nexit 0')
+ const argv = LL.binariesArgv()
+ eq('three argv words: bash, -c, the script', argv.length, 3)
+ eq('the interpreter is /bin/bash, not sh', argv[0], '/bin/bash')
+ eq('the flag is -c', argv[1], '-c')
+ eq('the script, byte for byte', argv[2], 'IFS=: read -ra dirs <<< "$PATH"\nfor d in "${dirs[@]}"; do\n [[ -d "$d" ]] || continue\n for f in "$d"/*; do\n [[ -f "$f" && -x "$f" ]] || continue\n printf \'%s\\n\' "${f##*/}"\n  done\ndone\nexit 0')
   // PATH is split on the separator and read, never globbed: the directories
   // come from the user's environment and one carrying a space or a glob must
   // be one entry, not a word split or an expansion.
@@ -3223,7 +3223,7 @@ group('execArgs answers an empty argv for nothing to run', () => {
 })
 
 group('launchArgv routes a terminal entry through vb-launch-tui', () => {
-  // Quickshell's DesktopEntry.execute() ignores runInTerminal, which is why
+  // Quickshell's DesktopEntry.execute ignores runInTerminal, which is why
   // the launcher wraps a terminal-bounded entry itself.
   eq('a terminal entry', LL.launchArgv(['yazi'], true), ['vb-launch-tui', '--', 'yazi'])
   eq('a terminal entry with no args', LL.launchArgv([], true), ['vb-launch-tui', '--'])
@@ -3252,7 +3252,7 @@ group('launchArgv wraps everything else in vb-launch-cmd --', () => {
   // The argv comes from execArgs, which always answers an array; a missing one
   // is a caller error.
   throws('a nullish argv is a caller error', () => LL.launchArgv(null, false), /length/)
-  // The first word is String()-ed for the *check* but the array is not
+  // The first word is String-ed for the *check* but the array is not
   // rebuilt, so a non-string element is forwarded untouched. Pinned because a
   // stringifying rebuild would be a silent behavior change.
   eq('a non-string first word is checked as text', LL.launchArgv([5], false), ['vb-launch-cmd', '--', 5])
@@ -3717,7 +3717,7 @@ group('the open spawns at its fitted size instead of growing into it', () => {
 })
 
 group('the open computes before it shows, so the first paint is final', () => {
-  // open() used to flip visible first and recompute after, so the panel
+  // open used to flip visible first and recompute after, so the panel
   // installed the stale row set synchronously and the fresh one (a new
   // clipboard suggestion) landed a turn later behind it - the window
   // growing after it appeared. A cold demand masked it (construction
@@ -4091,7 +4091,7 @@ group('toDisplayName collapses whitespace and reads empty as empty', () => {
 
 group('toDisplayName never returns a leading space for an empty word', () => {
   // The loop skips an empty word rather than casing it, and the join is on
-  // single spaces - a collapsed run cannot produce "  ".
+  // single spaces - a collapsed run cannot produce " ".
   eq('a doubled space yields one space', TL.toDisplayName('a  b'), 'A B')
   eq('a leading space is trimmed before splitting', TL.toDisplayName('  a'), 'A')
   eq('no output has a doubled space', ['a  b', ' a ', 'a\t\tb'].map(TL.toDisplayName),
@@ -4254,7 +4254,7 @@ section('TimeLib - the documented no-Intl fallback path')
 // =========================================================================
 
 // Quickshell's QJSEngine has no Intl global, so the file says explicitly that
-// getAllTimeZones() falls back to a static snapshot and that formatTimeIn /
+// getAllTimeZones falls back to a static snapshot and that formatTimeIn /
 // tryTime are Node-only. Both halves are reproduced here by evaluating the
 // same source in a context whose Intl is shadowed - the file itself is the
 // only thing under test, so the assertion cannot drift from it.
@@ -4306,7 +4306,7 @@ group('the two tiers can disagree on a tail two zones share', () => {
 })
 
 group('without Intl the clock helpers fail, and fail in the documented way', () => {
-  // "formatTimeIn()/tryTime() below are Node/test-only helpers that need Intl
+  // "formatTimeIn/tryTime below are Node/test-only helpers that need Intl
   // and are never called from QML." The controller formats via `TZ=<zone> date`
   // instead, so the failure is a null and then a typed hint - not a crash.
   eq('formatTimeIn is null', NO_INTL.formatTimeIn('Europe/Madrid', WHEN), null)
@@ -4342,7 +4342,7 @@ group('every TimeLib function has the same answer with and without Intl where it
 // reader should meet the replica of the host before the assertions that depend
 // on it.
 
-// A replica of PluginInstance.evaluate()'s three checks, used for the
+// A replica of PluginInstance.evaluate's three checks, used for the
 // accept/reject discrimination the shipped plugins cannot produce (none of
 // them is malformed). The loader is the authority on acceptance; the strings
 // this replica emits are read out of PluginInstance.qml and out of the loader,
@@ -4386,7 +4386,7 @@ const HOST_SRC = fs.readFileSync(path.join(LAUNCHER, 'PluginInstance.qml'), 'utf
 const LOADER_SRC = fs.readFileSync(path.resolve(SHELL_DIR, '..', 'tests/shell/lib/qmlloader.mjs'), 'utf8')
 
 group('the host gives each plugin its own scope, on purpose', () => {
-  // "No .pragma library here on purpose - sharing is the bug." A plugin whose
+  // "No.pragma library here on purpose - sharing is the bug." A plugin whose
   // declarations were shared would collide with the next plugin's. The phrase
   // is in a comment, so the assertion is on the directive as a statement.
   eq('no .pragma statement in the file', HOST_SRC.split('\n').filter((l) => /^\s*\.pragma\s/.test(l)), [])
@@ -4409,7 +4409,7 @@ group('the host rejects three ways, and this suite reads those strings out of th
   contains('and that activate is', HOST_SRC, 'typeof VibraniumPlugin.activate !== "function"')
   // A strict `=== null` test is what the host does, and it is narrower than
   // the loader's: a plugin that assigns `undefined` passes the null test and
-  // then dereferences undefined, so the host would throw out of evaluate()
+  // then dereferences undefined, so the host would throw out of evaluate
   // rather than record an error. Pinned as a divergence, not a bug report -
   // no shipped plugin does it, and PluginInstance's own try/catch does not
   // cover the two typeof checks.
@@ -4418,7 +4418,7 @@ group('the host rejects three ways, and this suite reads those strings out of th
 })
 
 group('the host and the node loader state the same two refusals', () => {
-  // The loader exists so a suite can drive PluginInstance.evaluate() off a
+  // The loader exists so a suite can drive PluginInstance.evaluate off a
   // QML engine; if its messages drifted, a suite would be asserting a
   // different contract than the shell enforces.
   contains('the loader refuses an unassigned plugin', LOADER_SRC, 'did not assign VibraniumPlugin')
@@ -4982,12 +4982,12 @@ group('constants: a name answers with the readings it is said in', () => {
   eq('a rescue is never a tie between two rows', impl.items('starshipv9'), [])
   eq('an exact name is not a guess', impl.items('starship')[0].typo, false)
   eq('a two-letter remainder is never guessed', impl.items('5 km'), [])
-  // ...and the budget stays off a word that merely shares letters with a short
+  //...and the budget stays off a word that merely shares letters with a short
   // key: "chrome" sits two edits from "cdrom", and answering CD-ROM there would
   // be worse than missing.
   eq('a browser name is not a disc', impl.items('chrome'), [])
   eq('an engine takes thrust behind it', impl.items('raptor 3 thrust')[0].uid, 'constants:raptor3:tf')
-  // ...while a row that IS a thrust keeps its name: the whole key is tried
+  //...while a row that IS a thrust keeps its name: the whole key is tried
   // before the trailing kind word is dropped.
   eq('the liftoff-thrust row keeps its own name',
     impl.items('super heavy thrust')[0].uid, 'constants:superheavy:MN')
@@ -5335,7 +5335,7 @@ group('fx: a settled rate table is one copy row carrying the rate and its date',
   // and the engine divides two of its entries.
   eq('a cross pair needs no second fetch', impl.items('1 chf in eur')[0].label, '1 CHF = 1.06 EUR')
   // Fifteen queries so far, fifteen asks. That is the contract: the plugin asks
-  // on every items() and the CONTROLLER's TTL is what collapses that into one
+  // on every items and the CONTROLLER's TTL is what collapses that into one
   // request per ten minutes. A plugin carrying its own TTL would need a clock
   // for no gain, and a plugin that never asked would never learn a rate
   // changed.
@@ -5344,7 +5344,7 @@ group('fx: a settled rate table is one copy row carrying the rate and its date',
 })
 
 group('fx: an unfetched rate table is a pending row, not a number and not a failure', () => {
-  // The tri-state the whole async path rests on: cachedNet() answering null
+  // The tri-state the whole async path rests on: cachedNet answering null
   // means "no body yet", and the row says so instead of rendering a rate it
   // does not have.
   const { impl } = fxImpl()
@@ -5517,7 +5517,7 @@ group('fx: currency spelling, symbols and the codes the table supplies', () => {
   // The same code read the other way round, so the cross rate is visibly a
   // division of two table entries and not a lookup of the pair.
   eq('the same code as the target', impl.items('100 usd in rwf')[0].label, '100 USD = 75.07 RWF')
-  // ...but only behind a named source, so a bare three-letter run still falls
+  //...but only behind a named source, so a bare three-letter run still falls
   // through to the app list.
   eq('a bare unknown code claims nothing', impl.items('100 rwf'), [])
   // Diacritics and separators fold, so a typed name reaches its code.
@@ -5762,8 +5762,8 @@ group('fx: a picked currency climbs, and only a picked one', () => {
 group('fx: the row carries the same icon calc and unit carry', () => {
   // One family at a glance: fx names the same icon as calc and unit, and is
   // gated by the same setting. It resolves through the ROW path
-  // (Menu.resolveAppIcon), which falls back to Quickshell.iconPath() when
-  // Icons.url() has no shipped asset - which is why a freedesktop name like
+  // (Menu.resolveAppIcon), which falls back to Quickshell.iconPath when
+  // Icons.url has no shipped asset - which is why a freedesktop name like
   // this works on a row and would not work in the search field's chip.
   const FX_ICON = 'accessories-calculator'
   const calcRow = loadPlugin(path.join(PLUGIN_ROOT, 'calc', 'main.js'), shippedApi().api).items('2+2')[0]
@@ -5801,7 +5801,7 @@ group('fx: the row carries the same icon calc and unit carry', () => {
   // icon name is not a search-field icon name.
   const panel = fs.readFileSync(path.join(LAUNCHER, 'LauncherPanel.qml'), 'utf8')
   notContains('the panel does not override the field icon', panel, 'roleIconOverride')
-  const field = fs.readFileSync(path.join(SHELL_DIR, 'common/ui/InputField.qml'), 'utf8')
+  const field = fs.readFileSync(path.join(SHELL_DIR, '../qml/Vibranium/Common/Ui/InputField.qml'), 'utf8')
   notContains('and the shared field grew no override property', field, 'roleIconOverride')
   contains('the field still resolves the search role to the magnifier', field,
     'root.inputRole === "search" ? "search"')
@@ -6178,7 +6178,7 @@ group('binary: it asks for a scan on every recompute, and reads what landed', ()
 })
 
 group('binary: the index is rebuilt when the cache record changes, and not when it does not', () => {
-  // items() runs on every keystroke, so folding a few thousand names per
+  // items runs on every keystroke, so folding a few thousand names per
   // keypress would be the whole cost of the feature. The record is compared by
   // identity because the controller replaces it wholesale when a scan settles.
   const names = []
@@ -6247,7 +6247,7 @@ group('activate is a no-op for an empty or missing copy value', () => {
 })
 
 group('activate takes the item payload, not the row', () => {
-  // The row shape is { ..., item: { copyValue } } and activate is handed the
+  // The row shape is {..., item: { copyValue } } and activate is handed the
   // payload, so passing the row itself is a silent no-op. Pinned because the
   // controller owns the call site and nothing else in the tree would notice.
   const { api, rec } = shippedApi()
@@ -6529,7 +6529,7 @@ group('convertParsed is the one target conversion, and tryAll is the list over i
   eq('a count the source already is does not resurrect it',
     FXL.rankTargets('USD', 'EUR', { USD: 99 }).indexOf('USD'), -1)
   // A count is a NUMBER, strictly: a numeric string and a boolean are both
-  // things Number() would happily turn into a ranking nobody asked for.
+  // things Number would happily turn into a ranking nobody asked for.
   for (const junk of ['4', true, {}, [], -1, NaN, Infinity, null, undefined]) {
     eq(`${JSON.stringify(junk) || String(junk)} counts as nothing`,
       FXL.rankTargets('USD', 'EUR', { JPY: junk })[0], 'EUR')
@@ -6590,7 +6590,7 @@ group('convertParsed is the one target conversion, and tryAll is the list over i
   eq('and an unquoted one does not', FXL.unnamedClaimable(FXL.resolveCode('RWF'), null, LIB_RATES), false)
   eq('which is the whole rule - "100 abc" falls through to the app list',
     FXL.parseQuery('100 abc', LIB_RATES), null)
-  // currencyWord and phrase are what the row's sub line is made of, so the
+  // currencyWord and phrase are what the row's sub line is made, so the
   // noun table and the sentence around it are driven here rather than left to
   // be seen only through a rendered row.
   eq('one dollar is the singular', FXL.currencyWord('USD', 1), 'US Dollar')
@@ -6935,14 +6935,14 @@ section('Plugin/library parity - structure')
 // The high-value part of this suite. Three plugin READMEs say the same thing
 // in their own words:
 //
-//   calc: "main.js is the same code as features/launcher/CalcLib.js, carried
-//          inside the plugin ... the two copies can drift - if you change one,
-//          change both"
-//   unit: "it is not read by any suite, so the two copies can drift"
-//   time: "Tests: none read main.js or features/launcher/TimeLib.js"
+// calc: "main.js is the same code as features/launcher/CalcLib.js, carried
+// inside the plugin... the two copies can drift - if you change one,
+// change both"
+// unit: "it is not read by any suite, so the two copies can drift"
+// time: "Tests: none read main.js or features/launcher/TimeLib.js"
 //
 // Nothing else in the tree can catch a divergence, so this section is driven
-// off listPlugins(): a further drop-in plugin with a library twin is covered the
+// off listPlugins: a further drop-in plugin with a library twin is covered the
 // moment it lands, and websearch - which has no twin - is covered by the shape
 // and runtime sections above without any edit here.
 
@@ -6974,7 +6974,7 @@ const PARITY = PLUGIN_NAMES.map((name) => {
   if (!out.hasTwin) return out
   out.pluginSource = libSource(pluginFile)
   out.twinSource = libSource(libFile)
-  // A pristine evaluation of the twin, in its own context. loadLib() caches,
+  // A pristine evaluation of the twin, in its own context. loadLib caches,
   // and the three libraries above are instrumented for coverage, so the twin
   // has to be evaluated here rather than taken from the loader - the
   // comparison has to be between two real parses, not between a parse and a
@@ -7278,7 +7278,7 @@ group('every shared data table is byte-identical', () => {
   // A scale that measures a degree carries the degree sign as a prefix on its
   // FULL name - "100 \u00b0Celsius" - rather than dropping the name for the
   // symbol ("100 \u00b0C") or spelling the word out ("100 degrees Celsius"). The
-  // sign binds to the name, so the ordinary space phrase() already puts between
+  // sign binds to the name, so the ordinary space phrase already puts between
   // a number and its noun is all the joining this needs: a sign-led noun is
   // just a noun that happens to begin with a sign. Kelvin is the exception the
   // notation itself makes - an absolute scale rather than a degree of anything,
@@ -7726,7 +7726,7 @@ group('generated plugin mains match canonical + adapter (vb-build-plugins)', () 
   // (from the marker line to EOF). A hand edit to a mapped main.js drifts
   // from the concatenation and fails here instead of silently forking.
   const GENERATED = [
-    { plugin: 'color', canonical: 'common/math/Color.js', marker: '// --- launcher shape ---' },
+    { plugin: 'color', canonical: '../qml/Vibranium/Common/Core/math/Color.js', marker: '// --- launcher shape ---' },
   ]
   const stripQml = (src) => String(src)
     .replace(/^[ \t]*\.pragma\s+library\s*;?\s*$/gm, '')

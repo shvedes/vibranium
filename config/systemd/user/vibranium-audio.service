@@ -1,0 +1,14 @@
+[Unit]
+Description=Vibranium Audio Coordinator
+PartOf=graphical-session.target
+After=pipewire.service wireplumber.service
+
+[Service]
+Type=dbus
+BusName=org.vibranium.Audio
+ExecStart=%h/.local/bin/vibranium/vb-app-audio-settings --coordinator
+
+[Install]
+WantedBy=graphical-session.target
+
+# vim:ft=systemd

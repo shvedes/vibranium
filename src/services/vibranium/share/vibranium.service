@@ -1,0 +1,12 @@
+[Unit]
+Description=Vibranium single-writer settings daemon
+After=dbus.socket
+
+[Service]
+Type=dbus
+BusName=org.vibranium.Daemon
+ExecStart=%h/.local/lib/vibranium/current/bin/vibranium --daemon
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

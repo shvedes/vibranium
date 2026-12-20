@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.vibranium.Canvas
+Exec=@EXECUTABLE@ --dbus-activate
+SystemdService=app-org.vibranium.Canvas.service

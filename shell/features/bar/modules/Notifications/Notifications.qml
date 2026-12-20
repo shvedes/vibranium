@@ -5,13 +5,14 @@ import QtQuick
 import qs.common
 import qs.features.bar
 import qs.features.notifications as Notif
+import Vibranium.Common.Ui 1.0
 
 // Notification bell. The daemon owns the history and DND; this module only
 // reads them and forwards the three pointer actions:
 //
-//   left   open the history island
-//   right  clear the session history
-//   middle toggle do-not-disturb
+// left open the history island
+// right clear the session history
+// middle toggle do-not-disturb
 //
 // The dot is the only state the glyph carries, and it is about what has LEFT
 // the screen: history rows are written at admission, so `historyCount` is also

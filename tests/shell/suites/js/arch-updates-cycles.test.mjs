@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Suite: SystemUpdates queued-cycle isolation (SVC-1).
+// Suite: SystemUpdates queued-cycle isolation.
 //
-//   shell/services/system/SystemUpdates.qml   refresh, _startFetches,
-//                                           _finishRefresh, and both fetch
-//                                           Process.onExited handlers
+// shell/services/system/SystemUpdates.qml refresh, _startFetches,
+// _finishRefresh, and both fetch
+// Process.onExited handlers
 //
 // Limitation: SystemUpdates is a Singleton that forks checkupdates and yay, waits
 // on the boot gate, and can send a desktop notification. Offscreen Qt has no

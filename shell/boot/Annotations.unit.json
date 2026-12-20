@@ -1,11 +1,16 @@
 {
   "id": "annotations",
-  "after": "mediaPlayer",
+  "after": "pass",
   "provider": "demand",
   "phase": "first_use",
   "activation": "first_use",
   "criticality": "optional",
-  "dependencies": ["settings", "state", "watch", "paths"],
+  "dependencies": [
+    "settings",
+    "state",
+    "watch",
+    "paths"
+  ],
   "retry": {
     "maxAttempts": 3,
     "backoffMs": 200,

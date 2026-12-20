@@ -1,0 +1,1 @@
+FZF_COLORS='bg:-1,bg+:#c5cad5,gutter:#7c7f93,preview-bg:-1,fg:#4c4f69,fg+:#595c7b,hl:#1e66f5,hl+:#0a4ed6,pointer:#1e66f5,marker:#40a02b,border:#a2a9bb,label:#75799b,info:#75799b,prompt:#1e66f5,spinner:#1e66f5,header:#666a8d,query:#4c4f69,separator:#b4b9c8,scrollbar:#a2a9bb,preview-fg:#595c7b,input:#4c4f69,disabled:#7c7f93'

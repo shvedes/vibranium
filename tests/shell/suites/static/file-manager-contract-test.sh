@@ -1,6 +1,6 @@
 #!/bin/bash
 # Suite: file-manager-contract - the contracts a runtime probe cannot see:
-# module and app-host boundaries, IPC/desktop integration, native protocol
+# module and client boundaries, IPC/desktop integration, native protocol
 # security and data integrity, device/remote/root handling, persistence and
 # notification policy.
 #
@@ -17,23 +17,23 @@ t_init "file-manager-contract" "File Manager module, IPC, security and backend c
 
 require_tools awk c++ pkg-config sed
 
-FM="$SHELL_DIR/features/apps/fileManager"
-FM_BACKEND="$VIBRANIUM_DIR/native/apps/file-manager"
+FM="$VIBRANIUM_DIR/src/apps/file-manager/qml/FileManager"
+FM_BACKEND="$VIBRANIUM_DIR/src/apps/file-manager"
 QMLDIR="$FM/qmldir"
 APP="$FM/FileManagerApp.qml"
 WINDOW="$FM/FileManagerWindow.qml"
 LISTING="$FM/FileManagerListing.js"
-MENU="$SHELL_DIR/common/ui/ContextMenu.qml"
+MENU="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ContextMenu.qml"
 BACKEND_QML="$FM/FileManagerBackend.qml"
-SHARED_THUMB="$SHELL_DIR/common/file/FileThumbnail.qml"
-NATIVE_BACKEND_QML="$SHELL_DIR/common/process/NativeBackend.qml"
-APP_WINDOW="$SHELL_DIR/common/window/AppWindow.qml"
-APP_WINDOW_LOADER="$SHELL_DIR/common/window/AppWindowLoader.qml"
+SHARED_THUMB="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/FileThumbnail.qml"
+NATIVE_BACKEND_QML="$VIBRANIUM_DIR/qml/Vibranium/Common/Io/NativeBackend.qml"
+APP_WINDOW="$FM/AppWindow.qml"
+APP_WINDOW_LOADER="$FM/AppWindowLoader.qml"
 CONTROLLER="$FM/FileManagerController.qml"
 WINDOW_FOCUS="$SHELL_DIR/common/window/WindowFocus.qml"
-APP_HOST="$SHELL_DIR/features/apps/AppHost.qml"
-CATALOG="$SHELL_DIR/common/text/IpcCatalog.js"
-DESKTOP="$VIBRANIUM_DIR/applications/file-manager.desktop"
+VB_SHELL="$VIBRANIUM_DIR/bin/vb-shell"
+CATALOG="$VIBRANIUM_DIR/bin/vb-shell"
+DESKTOP="$VIBRANIUM_DIR/src/apps/file-manager/share/org.vibranium.FileManager.desktop"
 FIRST_RUN="$VIBRANIUM_DIR/install/first-run/11-mimetype.sh"
 BINDS="$VIBRANIUM_DIR/default/hypr/binds.lua"
 BUILD="$VIBRANIUM_DIR/bin/vb-native"
@@ -44,28 +44,30 @@ TREE_SRC="$(<"$FM_BACKEND/src/filetree.cpp")"
 DISPATCH_SRC="$(<"$FM_BACKEND/src/dispatcher.cpp")"
 DISPATCH_HDR="$(<"$FM_BACKEND/src/dispatcher.h")"
 FS_SRC="$(<"$FM_BACKEND/src/fsbackend.cpp")"
+LISTING_SRC="$(<"$FM_BACKEND/src/listing.cpp")"
+STATOPS_SRC="$(<"$FM_BACKEND/src/statops.cpp")"
 ACCESS_SRC="$(<"$FM_BACKEND/src/fileaccess.cpp")"
 CUPS_SRC="$(<"$FM_BACKEND/src/cupservice.cpp")"
 FM_MAKEFILE="$(<"$FM_BACKEND/Makefile")"
 PRINT_DIALOG="$(<"$FM/FileManagerPrintDialog.qml")"
-PRINT_ROW="$(<"$SHELL_DIR/common/ui/DropdownField.qml")"
-DROPDOWN="$VIBRANIUM_DIR/shell/common/ui/Dropdown.qml"
-DROPDOWN_FIELD="$SHELL_DIR/common/ui/DropdownField.qml"
-FIELD_LABEL="$SHELL_DIR/common/ui/FieldLabel.qml"
-DROPDOWN_PLACE="$SHELL_DIR/common/ui/DropdownPlace.js"
-COMMON_QMLDIR="$SHELL_DIR/common/qmldir"
+PRINT_ROW="$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/DropdownField.qml")"
+DROPDOWN="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/Dropdown.qml"
+DROPDOWN_FIELD="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/DropdownField.qml"
+FIELD_LABEL="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/FieldLabel.qml"
+DROPDOWN_PLACE="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/DropdownPlace.js"
+COMMON_QMLDIR="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/qmldir"
 PRINT_PREVIEW="$FM/FileManagerPrintPreview.qml"
 SURFACE="$FM/FileManagerSurface.qml"
 
 t_section "the module declares its public types"
-t_file_contains "it declares the file manager module" "module qs.features.apps.fileManager" "$QMLDIR"
+t_file_contains "it declares the file manager module" "module FileManager" "$QMLDIR"
 DECLARED="$(awk '$1 == "singleton" { print $2 } $1 != "singleton" && $1 != "internal" && NF && $1 != "module" { print $1 }' "$QMLDIR" | LC_ALL=C sort | paste -sd' ' -)"
 t_eq "the module declares the facade, backend, controller, surface, content and shared sidebar movement" \
-  "FileManagerApp FileManagerBackend FileManagerController FileManagerSurface FileManagerWindow SidebarReorderColumn" "$DECLARED"
-t_eq "the module exports exactly two singletons" "2" "$(grep -c '^singleton ' "$QMLDIR")"
+  "AppWindow AppWindowLoader Exec FileDragPreview FileManagerApp FileManagerBackend FileManagerController FileManagerSurface FileManagerWindow Icons Log Paths ShellState SidebarReorderColumn TimeFormat" "$DECLARED"
+t_eq "the module exports exactly eight singletons" "8" "$(grep -c '^singleton ' "$QMLDIR")"
 
 t_section "the facade owns the app id and its requests"
-t_file_contains "it registers the fileManager id" 'Registry.register(root.tag, root)' "$APP"
+t_file_contains "it carries the fileManager session section" 'readonly property string sessionSection: "fileManagerSession"' "$APP"
 t_file_contains "the tag is the app id" 'readonly property string tag: "fileManager"' "$APP"
 t_file_contains "openPath is a facade verb" "function openPath(" "$APP"
 t_file_contains "openPath accepts network URIs" "function _isRemoteLocation" "$APP"
@@ -81,42 +83,51 @@ t_file_contains "visibility derives from the window list" \
   'readonly property bool visible: root.windowIds.length > 0' "$APP"
 t_file_contains "newWindow is a facade verb" "function newWindow(" "$APP"
 t_file_contains "showItems is a facade verb" "function showItems(" "$APP"
-t_file_contains "the content compiles after the shell entrance" 'DesktopLayoutState.bootEntrancePlayed' "$APP_WINDOW_LOADER"
+t_file_not_contains "no shell entrance gates precompilation in the standalone host" 'DesktopLayoutState.bootEntrancePlayed' "$APP_WINDOW_LOADER"
 t_file_contains "preparation compiles the content off-thread" 'Component.Asynchronous, root)' "$APP_WINDOW_LOADER"
 
-t_section "the AppHost row and IPC closures"
-t_file_contains "the host imports the module" "import qs.features.apps.fileManager" "$APP_HOST"
-t_file_contains "the host materializes the facade lazily on dispatch" 'case "fileManager": void FileManagerApp.facadeReady; break' "$APP_HOST"
-t_file_contains "the app table has a fileManager row" 'id: "fileManager"' "$APP_HOST"
-t_file_contains "the row offers open, newWindow, showItems and status" 'verbs: ["openPath", "newWindow", "showItems", "status"]' "$APP_HOST"
-t_file_contains "newWindow has a dispatch closure" '"app.call.fileManager.newWindow"' "$APP_HOST"
-t_file_contains "showItems has a dispatch closure" '"app.call.fileManager.showItems"' "$APP_HOST"
-t_file_contains "openPath has a dispatch closure" 'function _openFileManagerPath(' "$APP_HOST"
-t_file_contains "the route is registered" '"app.call.fileManager.openPath"' "$APP_HOST"
-t_file_contains "status has a dispatch closure" '"app.call.fileManager.status"' "$APP_HOST"
-t_file_contains "the help table documents openPath" 'usage: "openPath [<PATH>...]"' "$APP_HOST"
-t_file_contains "the help table documents trash:" 'openPath trash:' "$APP_HOST"
+t_section "the vb-shell client row and dispatch"
+t_file_contains "the client knows the fileManager bus name" '"org.vibranium.FileManager"' "$VB_SHELL"
+FM_SPEC="$(sed -n '/_APP_CALL_SPEC = {/,/^}/p' "$VB_SHELL" | sed -n '/    "fileManager": {/,/    "mpdPlayer": {/p')"
+t_contains "the row offers open, newWindow, showItems and status" '"openPath": {' "$FM_SPEC"
+t_contains "newWindow has a dispatch spec" '"newWindow": {' "$FM_SPEC"
+t_contains "showItems has a dispatch spec" '"showItems": {' "$FM_SPEC"
+t_file_contains "openPath has a dispatch closure" 'if verb == "openPath":' "$VB_SHELL"
+t_file_contains "the route is registered" 'elif verb == "newWindow" and app_id == "fileManager":' "$VB_SHELL"
+t_contains "status has a dispatch spec" '"status": {"usage": "status", "description": "File Manager status"' "$FM_SPEC"
+t_contains "the help table documents openPath" '"usage": "openPath [<PATH>...]"' "$FM_SPEC"
+t_contains "the help table documents trash:" 'vb-shell app call fileManager openPath trash:' "$FM_SPEC"
 
 t_section "the command catalog and desktop integration"
-t_file_contains "fileManager is an allowed app id" '"fileManager"' "$CATALOG"
-t_file_contains "the catalog documents openPath" '"app.call.fileManager.openPath"' "$CATALOG"
-t_file_contains "the catalog documents status" '"app.call.fileManager.status"' "$CATALOG"
-t_file_contains "the per-app help page exists" '"call.fileManager"' "$CATALOG"
+t_file_contains "fileManager is an allowed app id" '"org.vibranium.FileManager"' "$CATALOG"
+t_file_contains "the client documents openPath" '"description": "Open a folder or reveal a file in <PATH>"' "$CATALOG"
+t_file_contains "the client documents status" '"description": "File Manager status"' "$CATALOG"
+t_file_contains "the per-app help examples exist" 'vb-shell app call fileManager openPath /home/user/Documents' "$CATALOG"
 desktop_field() { sed -n "s/^$1=//p" "$DESKTOP" | head -1; }
-t_eq "the entry opens folders through the app gateway" "vb-shell app call fileManager openPath %U" "$(desktop_field Exec)"
-t_eq "it requires the private shell launcher" "vb-shell" "$(desktop_field TryExec)"
+t_eq "the entry activates the standalone app with the opened folders" "@EXECUTABLE@ %U" "$(desktop_field Exec)"
+t_eq "it is D-Bus activatable" "true" "$(desktop_field DBusActivatable)"
 t_eq "it is a file manager" "System;FileManager;" "$(desktop_field Categories)"
 t_eq "it claims directories" "inode/directory;" "$(desktop_field MimeType)"
-t_file_contains "a fresh install defaults directories to it" '[inode/directory]=file-manager.desktop' "$FIRST_RUN"
-FM1_MIGRATION="$VIBRANIUM_DIR/migrations/1797400000.sh"
-t_file_contains "the desktop migration installs the FileManager1 service" 'org.freedesktop.FileManager1.service' "$FM1_MIGRATION"
-t_file_contains "the desktop migration refreshes the MIME cache" 'update-desktop-database "$apps_dir"' "$FM1_MIGRATION"
+t_file_contains "a fresh install defaults directories to it" '[inode/directory]=org.vibranium.FileManager.desktop' "$FIRST_RUN"
+FM1_MIGRATION="$VIBRANIUM_DIR/migrations/1798900000.sh"
+t_file_contains "the FileManager1 service ships in the component share" 'Exec=@EXECUTABLE@ --dbus-activate' "$VIBRANIUM_DIR/src/apps/file-manager/share/org.freedesktop.FileManager1.service"
+t_file_not_contains "the desktop migration leaves FileManager1 to the generation" 'org.freedesktop.FileManager1.service' "$FM1_MIGRATION"
+t_file_not_contains "the desktop migration leaves the MIME cache to the generation" 'update-desktop-database' "$FM1_MIGRATION"
 t_file_contains "the migration only repairs a dangling directory default" 'desktop_exists "$current"' "$FM1_MIGRATION"
-t_file_contains "the backend serves FileManager1 natively" 'runFileManager1Service' "$FM_BACKEND/src/filemanager1service.cpp"
-t_file_contains "the main binary dispatches the service mode" '"--filemanager1"' "$FM_BACKEND/src/main.cpp"
-t_not_contains "no Python FileManager1 publisher remains" 'fm1-publisher' "$(grep -rl fm1-publisher shell/features/apps/fileManager 2>/dev/null | paste -sd' ' -)"
-t_file_contains "Super+E opens the file manager through the shell shortcut table" \
-  'Hypr.Helpers.BindShell(mainMod .. " + E", "fileManager.open"' "$BINDS"
+t_file_contains "the migration repairs to the current File Manager id" 'default_desktop="org.vibranium.FileManager.desktop"' "$FM1_MIGRATION"
+t_file_contains "the GUI hosts FileManager1 natively" 'org.freedesktop.FileManager1' "$FM_BACKEND/app/filemanagerservice.cpp"
+t_file_contains "the GUI enables FileManager1 at startup" 'startFileManager1()' "$FM_BACKEND/app/main.cpp"
+t_file_not_contains "the main binary no longer dispatches a backend service mode" '--filemanager1' "$FM_BACKEND/app/main.cpp"
+t_true "the shipping source has no separate backend entry" \
+  "$([ ! -f \"$FM_BACKEND/src/main.cpp\" ] && echo true || echo false)"
+t_file_contains "the GUI entry dispatches the headless picker backend" '--vb-backend' "$FM_BACKEND/app/main.cpp"
+t_file_not_contains "the GUI entry resolves no backend executable" 'resolveBackendPath' "$FM_BACKEND/app/main.cpp"
+t_file_not_contains "the thumbnail decoder no longer uses worker supervision" 'supervisedchild' "$FM_BACKEND/src/thumbnaildecoder.cpp"
+t_file_not_contains "the Makefile no longer links worker supervision" 'lib/worker' "$FM_BACKEND/Makefile"
+t_file_contains "the in-process thumbnail pool is bounded" 'setMaxThreadCount' "$FM_BACKEND/src/thumbnailrunner.cpp"
+t_not_contains "no Python FileManager1 publisher remains" 'fm1-publisher' "$(grep -rl fm1-publisher src/apps/file-manager/qml/FileManager 2>/dev/null | paste -sd' ' -)"
+t_file_contains "Super+E opens the file manager through the app gateway (works without the shell process)" \
+  'hl.dsp.exec_raw("vb-shell app open fileManager")' "$BINDS"
 t_true "the build helper is executable" "$([ -x "$BUILD" ] && echo true || echo false)"
 
 t_section "the native protocol and listing contract"
@@ -128,15 +139,22 @@ t_contains "watcher patches complete listings with removed identities" \
   'new Set(payload.removed ?? [])' "$WATCH_CHANGE"
 t_file_contains "model edits preserve an ordered subsequence" 'function subsequenceEdits' "$LISTING"
 t_file_contains "streamed rows merge into the current sort" 'Model.mergeRows' "$WINDOW"
-t_file_contains "the shared sorter exposes a linear merge" 'function mergeRows' "$SHELL_DIR/features/pickers/filePicker/FilePickerModel.js"
+t_file_contains "the shared sorter exposes a linear merge" 'function mergeRows' "$VIBRANIUM_DIR/qml/Vibranium/Common/Io/FilePickerModel.js"
 t_file_contains "the backend routes id-tagged events" 'entry.onEvent(message)' "$NATIVE_BACKEND_QML"
-t_file_contains "the backend uses the installed native root" 'VIBRANIUM_NATIVE_ROOT' "$BACKEND_QML"
+t_file_contains "the backend uses the in-process bridge" 'vbFileManagerBackend' "$BACKEND_QML"
+t_file_not_contains "the shell no longer spawns a backend process" 'VbProcess' "$BACKEND_QML"
+t_file_not_contains "the shell no longer shells out to a backend command" 'command: [root.backendPath' "$BACKEND_QML"
+t_file_contains "the shell delegates requests to the in-process bridge" 'root._backendBridge.request(' "$BACKEND_QML"
 t_file_contains "the backend requires protocol 1" 'requiredProtocol: 1' "$BACKEND_QML"
-t_contains "the ready event identifies the protocol" '{"protocol", 1}' "$(<"$FM_BACKEND/src/main.cpp")"
+t_contains "the ready event identifies the protocol" '{"protocol", 1}' "$(<"$FM_BACKEND/src/backend_main.cpp")"
+t_file_contains "the in-process bridge emits the ready handshake" "QStringLiteral(\"event\"), QStringLiteral(\"ready\")" "$FM_BACKEND/app/filemanagerbackendbridge.cpp"
+t_file_contains "the in-process bridge routes id-tagged events" 'payload.contains(QStringLiteral("id"))' "$FM_BACKEND/app/filemanagerbackendbridge.cpp"
 t_contains "the IPC archive is linked statically" 'VB_NATIVE_IPC_LIBRARY' "$(<"$FM_BACKEND/Makefile")"
 t_not_contains "no private shared IPC library is produced" 'libvb-native-ipc.so' "$(<"$FM_BACKEND/Makefile")"
 t_contains "the scheduler frames entry events" 'frameEntries' "$DISPATCH_SRC"
-t_contains "a streamed list still reports its stats" 'streamed ? "true" : "false"' "$FS_SRC"
+t_contains "a streamed list still reports its stats" 'streamed ? "true" : "false"' "$LISTING_SRC"
+t_contains "the listing family parses requests at the JSON boundary" 'listingCommandFromJson' "$LISTING_SRC"
+t_contains "the listing family fills typed results" 'handleListing' "$FS_SRC"
 t_contains "the backend exposes mount" 'command == QLatin1String("mount")' "$FS_SRC"
 t_contains "the backend exposes unmount" 'command == QLatin1String("unmount")' "$FS_SRC"
 t_contains "the backend exposes encrypted unlock" 'command == QLatin1String("unlock")' "$FS_SRC"
@@ -161,13 +179,14 @@ t_not_contains "a zero copy_file_range is not treated as EOF" \
 t_contains "a completed copy keeps its prepared data on a metadata failure" \
   'fchmod(output, stat.mode & 0777u)' "$TREE_SRC"
 t_not_contains "there is no process-wide cancel flag" "_cancelRequested" "$FS_SRC"
-t_contains "copy reports a completion summary" 'QStringLiteral("summary")' "$FS_SRC"
+t_contains "copy reports a completion summary" 'QStringLiteral("summary")' "$STATOPS_SRC"
 t_contains "progress reports live bandwidth" 'QStringLiteral("bytesPerSecond")' "$(<"$FM_BACKEND/src/operationprogress.h")"
-t_contains "empty trash reports files left behind" 'QStringLiteral("failedFiles")' "$FS_SRC"
+t_contains "empty trash reports files left behind" 'QStringLiteral("failedFiles")' "$STATOPS_SRC"
 t_contains "backend reports octal permissions" '\"octal\":' "$ENTRY_SRC"
 t_contains "entries are encoded without a tree of JSON values" "appendEntryBody" "$ENTRY_SRC"
 t_contains "listings stat children relative to the open folder" "describeAt(directory.fd()" "$FS_SRC"
-t_contains "list replies carry the folder owner" 'appendJsonString(result, userName(folderStat.uid))' "$FS_SRC"
+t_contains "list replies carry the folder owner" 'result.owner = userName(folderStat.uid);' "$FS_SRC"
+t_contains "list replies encode the folder owner" 'appendJsonString(out, result.owner);' "$LISTING_SRC"
 t_contains "local entries report chmod capability" 'facts->executableEditable = stat.isRegular() && (who.uid == 0 || who.uid == stat.uid);' "$ENTRY_SRC"
 t_contains "entries serialize the chmod capability" 'out += facts.executableEditable ? "true" : "false";' "$ENTRY_SRC"
 t_contains "remote entries report mode capability" 'facts.executableEditable = !isSymlink && g_file_info_get_file_type(info) == G_FILE_TYPE_REGULAR;' "$REMOTE_SRC"
@@ -222,7 +241,7 @@ t_contains "the scheduler supersedes reads by replacement key" \
 t_contains "the scheduler cancels an active superseded job" \
   'worker.active->cancel.cancel()' "$DISPATCH_SRC"
 t_contains "the scheduler answers a queued superseded job" \
-  'supersededReply().frame' "$DISPATCH_SRC"
+  'sendRawReply(job->request.value(QStringLiteral("id")), supersededReply())' "$DISPATCH_SRC"
 
 # Bulk rename is deliberately stricter than the generic writability badge: an
 # entry the kernel refuses to rename is excluded with its own status and the
@@ -261,7 +280,7 @@ t_file_contains "the local thumbnail budget has a 250 MiB ceiling" \
 t_file_contains "local thumbnails send their own budget" "localMaxBytes: root.localMaxBytes" \
   "$SHARED_THUMB"
 t_file_contains "a runtime local limit change rebinds the request" \
-  "FileManagerApp.localThumbnailBudget()" "$FM/FileManagerThumbnail.qml"
+  "vbFileManager.app.localThumbnailBudget()" "$FM/FileManagerThumbnail.qml"
 t_file_contains "the local budget is part of the thumbnail identity" \
   "root.localMaxBytes]" "$SHARED_THUMB"
 t_contains "the backend enforces a local thumbnail budget" \
@@ -316,8 +335,8 @@ t_file_contains "the status bar reads the selection" \
   'objectName: "fileManagerOpenWithStatusInfo"' "$FM/FileManagerOpenWithPicker.qml"
 t_file_not_contains "the status bar carries no hint" 'Click again or Enter to open' \
   "$FM/FileManagerOpenWithPicker.qml"
-t_file_contains "the settings heading has one shared definition in common ui" \
-  'SettingsSection 1.0 ui/SettingsSection.qml' "$COMMON_QMLDIR"
+t_file_contains "the settings heading has one shared definition in Vibranium.Common.Ui" \
+  'SettingsSection 1.0 SettingsSection.qml' "$COMMON_QMLDIR"
 t_file_contains "the file manager keeps its heading probe identity" \
   'labelObjectName: "fileManagerSettingsSectionTitle"' "$WINDOW"
 t_file_not_contains "the window no longer defines its own heading" \
@@ -351,9 +370,11 @@ t_file_contains "the picker never edits MIME associations" "function setApps" "$
 t_file_not_contains "the picker has no association writer" "mimeapps" "$FM/FileManagerOpenWithPicker.qml"
 
 t_section "security and privacy"
-t_contains "unlock passes the key through an owner-only temp file" "QTemporaryFile keyFile" "$DEVICE_SRC"
-t_contains "unlock asks udisksctl for a key file" 'QStringLiteral("--key-file")' "$DEVICE_SRC"
-t_contains "mounts ask UDisks2, and UDisks2 asks polkit" 'QStringLiteral("udisksctl")' "$DEVICE_SRC"
+t_contains "unlock sends the passphrase through UDisks2 Encrypted.Unlock" 'QStringLiteral("Unlock")' "$DEVICE_SRC"
+t_contains "unlock targets the UDisks2 encrypted interface" 'kUDisksEncryptedInterface' "$DEVICE_SRC"
+t_contains "mounts ask UDisks2, and UDisks2 asks polkit" 'QStringLiteral("Mount")' "$DEVICE_SRC"
+t_not_contains "the backend has no udisksctl subprocess" 'udisksctl' "$DEVICE_SRC"
+t_not_contains "the backend writes no key file" 'QTemporaryFile keyFile' "$DEVICE_SRC"
 t_file_contains "the network dialog carries a password field" 'objectName: "fileManagerNetworkPassword"' "$WINDOW"
 t_file_contains "the network dialog says passwords are not saved" 'text: "Passwords are not saved."' "$WINDOW"
 t_file_not_contains "the network dialog no longer promises to remember credentials" 'SSH keys and your session ssh-agent are used automatically' "$WINDOW"
@@ -394,7 +415,7 @@ t_file_contains "the native surface forwards close requests" 'root.closeRequeste
 t_file_contains "the window uses the app close guard" 'onCloseRequested: root.app.requestCloseWindow(root.windowId, "wm-close")' "$CONTROLLER"
 t_file_contains "the row menu parent block is one shared helper" 'function _paneEntryWriteBlock(' "$WINDOW"
 t_file_contains "rename refuses on the parent capability" 'const block = root._paneEntryWriteBlock(false)' "$WINDOW"
-t_contains "the backend exposes operation capabilities" 'command == QLatin1String("capabilities")' "$FS_SRC"
+t_contains "the backend exposes operation capabilities" 'command == QLatin1String("capabilities")' "$STATOPS_SRC"
 t_contains "remote listings derive writability instead of assuming it" \
   'writeAccessFor(uri, rootInfo.get(), space.get())' "$REMOTE_SRC"
 t_not_contains "remote listings no longer hardcode writable" \
@@ -405,7 +426,7 @@ t_contains "the watcher keeps named per-window slots" 'QHash<QString, Slot> _slo
 t_file_contains "the tabs-instead preference exists" 'openNewTabInstead: false' "$APP"
 t_file_contains "the facade routes external opens to tabs on request" 'function _openTabInstead(' "$APP"
 t_file_contains "present is the authoritative launch action" 'function launch()' "$APP"
-t_file_contains "the host toggle launches for the file manager row" 'toggleLaunches: true' "$APP_HOST"
+t_file_contains "toggle launches for the file manager, never closes" 'ToggleLaunches (AppHost)' "$APP"
 t_file_contains "explicit New Window passes force" 'function newWindow(raw, forceWindow)' "$APP"
 t_file_contains "the mounted Open in group is shared" 'function _mountedOpenInEntry(' "$WINDOW"
 t_file_contains "the external drag preview ends with the native drag" \
@@ -418,7 +439,8 @@ t_file_contains "the cancel request carries the task id" 'root.request("cancel",
 
 t_section "devices, networks and remote locations"
 t_contains "the backend discovers GVfs devices" "g_volume_monitor_get_volumes(monitor)" "$DEVICE_SRC"
-t_contains "GVfs mounts go through gio" 'runTool(gio, {QStringLiteral("mount"), device}' "$DEVICE_SRC"
+t_contains "GVfs mounts go through GIO without a gio subprocess" 'g_file_mount_enclosing_volume' "$DEVICE_SRC"
+t_not_contains "GVfs mount no longer shells out to gio" 'runTool(gio' "$DEVICE_SRC"
 t_contains "network URIs stay on the remote service" "RemoteService::list" "$FS_SRC"
 t_contains "network opens stay on the remote service" "RemoteService::open" "$FS_SRC"
 t_contains "remote folder reads use GIO's file API" "g_file_enumerate_children" "$REMOTE_SRC"
@@ -453,7 +475,7 @@ t_contains "admin search is available" "walkAdminSearch" "$DEVICE_SRC"
 t_contains "admin properties walk the tree" "walkAdminUsage" "$DEVICE_SRC"
 t_contains "the scheduler confines elevated work to Devices" 'FsBackend::usesAdminSession(command, request)' "$DISPATCH_SRC"
 t_contains "root writes route through the admin session" "adminMkdir" "$(<"$FM_BACKEND/src/deviceservice.h")"
-t_contains "root deletes route through the admin session" "return _devices.adminRemove(request, cancel);" "$FS_SRC"
+t_contains "root deletes route through the admin session" "return statOperationOutcome(_devices.adminRemove(remove, id, cancel));" "$FS_SRC"
 t_contains "root copy and move route through the admin session" "adminCopy" "$FS_SRC"
 t_contains "leaving root unmounts the backend mount" "unmountAdmin(" "$DEVICE_SRC"
 t_contains "re-entering root accepts an already-mounted admin volume" "G_IO_ERROR_ALREADY_MOUNTED" "$DEVICE_SRC"
@@ -469,26 +491,28 @@ t_file_contains "the root banner warns and offers an exit" 'Root mode is active.
 
 t_section "media probes and preview"
 t_contains "media probes use their own lane" "Metadata" "$DISPATCH_HDR"
-t_contains "media facts include the serialized duration" 'result += ",\"durationMs\":' "$FS_SRC"
-t_contains "media facts carry the audio tag fields" "facts->artist = field" "$(<"$VIBRANIUM_DIR/native/lib/mediainfo/src/mediainfo.cpp")"
-t_contains "media facts extract a year from date tags" "yearField(" "$(<"$VIBRANIUM_DIR/native/lib/mediainfo/src/mediainfo.cpp")"
-t_contains "media facts classify audio separately from cover art" 'facts->kind = QStringLiteral("audio")' "$(<"$VIBRANIUM_DIR/native/lib/mediainfo/src/mediainfo.cpp")"
+t_contains "media facts include the serialized duration" '{QStringLiteral("durationMs"), double(facts.durationMs)}' "$FS_SRC"
+t_contains "media facts carry the audio tag fields" "facts->artist = field" "$(<"$VIBRANIUM_DIR/src/lib/mediainfo/src/mediainfo.cpp")"
+t_contains "media facts extract a year from date tags" "yearField(" "$(<"$VIBRANIUM_DIR/src/lib/mediainfo/src/mediainfo.cpp")"
+t_contains "media facts classify audio separately from cover art" 'facts->kind = QStringLiteral("audio")' "$(<"$VIBRANIUM_DIR/src/lib/mediainfo/src/mediainfo.cpp")"
 t_contains "video stream bandwidth is carried separately" "streamBitRate" "$FS_SRC"
-t_contains "video container format stays separate from codec fallback" "facts->container = field" "$(<"$VIBRANIUM_DIR/native/lib/mediainfo/src/mediainfo.cpp")"
-t_contains "MediaInfo never opens non-regular files" "QFileInfo(path).isFile()" "$(<"$VIBRANIUM_DIR/native/lib/mediainfo/src/mediainfo.cpp")"
+t_contains "video container format stays separate from codec fallback" "facts->container = field" "$(<"$VIBRANIUM_DIR/src/lib/mediainfo/src/mediainfo.cpp")"
+t_contains "MediaInfo never opens non-regular files" "QFileInfo(path).isFile()" "$(<"$VIBRANIUM_DIR/src/lib/mediainfo/src/mediainfo.cpp")"
 t_file_contains "the preview asks the backend for media facts" 'root._request("mediaInfo"' "$WINDOW"
-t_file_contains "preview audio is always muted" "muted: true" "$SHELL_DIR/common/file/FilePreviewVideo.qml"
-t_file_contains "preview audio is held at zero volume" "volume: 0" "$SHELL_DIR/common/file/FilePreviewVideo.qml"
+t_file_contains "preview audio is always muted" "muted: true" "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/FilePreviewVideo.qml"
+t_file_contains "preview audio is held at zero volume" "volume: 0" "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/FilePreviewVideo.qml"
 t_file_not_contains "the preview has no text-file loader" "FileView" "$WINDOW"
 
 t_section "printing stays optional and outside the UI"
-t_file_contains "CUPS is an optional pkg-config dependency" \
-  "PKG_DEPS_OPTIONAL := Qt6DBus gio-2.0" "$FM_BACKEND/Makefile"
+t_file_contains "QtDBus, GIO and libvips are required build dependencies" \
+  "REQUIRED_PKGS := Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6Network Qt6Concurrent Qt6DBus gio-2.0 gio-unix-2.0 libmediainfo vips" "$FM_BACKEND/Makefile"
 t_file_contains "the base package set can build the print lane" \
   "cups" "$VIBRANIUM_DIR/install/vb-base.pkgs"
-t_file_contains "the binary links only the dynamic loader" "LDLIBS += -ldl" "$FM_BACKEND/Makefile"
-t_not_contains "there is no build-time libcups link" "-lcups" "$FM_MAKEFILE"
-t_contains "libcups is resolved at runtime" 'dlopen("libcups.so.2"' "$CUPS_SRC"
+t_file_not_contains "the backend no longer links the dynamic loader" "LDLIBS += -ldl" "$FM_BACKEND/Makefile"
+t_file_contains "CUPS links libcups when present at build time" 'LDLIBS += $(shell $(PKG_CONFIG) --libs cups)' "$FM_BACKEND/Makefile"
+t_contains "libcups is called directly when compiled in" "HAVE_CUPS" "$CUPS_SRC"
+t_not_contains "libcups is not loaded at runtime" "dlopen(" "$CUPS_SRC"
+t_not_contains "libcups does not use dlsym" "dlsym(" "$CUPS_SRC"
 t_contains "CUPS uses an explicit HTTP connection" "httpConnect2" "$CUPS_SRC"
 t_contains "CUPS read and write timeouts use libcups" "httpSetTimeout" "$CUPS_SRC"
 t_contains "CUPS cancellation uses the native cancel flag" "cupsCancel" "$CUPS_SRC"
@@ -529,9 +553,9 @@ t_contains "status reports the captured MIME types" 'QStringLiteral("mimeTypes")
 t_file_contains "the print dialog is internal to the module" \
   "internal FileManagerPrintDialog FileManagerPrintDialog.qml" "$QMLDIR"
 t_file_contains "the shared dropdown exports a trigger field" \
-  "DropdownField 1.0 ui/DropdownField.qml" "$COMMON_QMLDIR"
+  "DropdownField 1.0 DropdownField.qml" "$COMMON_QMLDIR"
 t_file_contains "the shared dropdown exports a field heading" \
-  "FieldLabel 1.0 ui/FieldLabel.qml" "$COMMON_QMLDIR"
+  "FieldLabel 1.0 FieldLabel.qml" "$COMMON_QMLDIR"
 t_file_contains "the schematic print preview is internal to the module" \
   "internal FileManagerPrintPreview FileManagerPrintPreview.qml" "$QMLDIR"
 t_contains "the backend reports paper dimensions for the preview" \
@@ -680,7 +704,7 @@ t_file_contains "a window starts from the session print snapshot" \
 t_file_contains "a surface that fades content raises its loading chrome" \
   "if (root.fadeColdContent) root._showWhileLoading = true" "$APP_WINDOW"
 t_file_contains "a warm presentation maps its loading surface first" \
-  $'else if (root.fadeColdContent && root.contentView === null)\n      root._showWhileLoading = true' "$APP_WINDOW"
+  $'if (root.fadeColdContent && root.presented && root.contentView === null)\n      root._showWhileLoading = true' "$APP_WINDOW"
 t_contains "the pages field documents its range syntax" \
   "Page numbers or ranges" "$PRINT_DIALOG"
 t_contains "the pages help is a hover tooltip" \
@@ -705,7 +729,7 @@ t_not_contains "building a menu never queries CUPS" "_request(" "$MENU_BUILD"
 # CUPS headers, but it must still compile: that is what makes CUPS optional.
 CUPS_FALLBACK_ERR="$(mktemp)"
 if c++ -std=c++20 -fsyntax-only -I"$FM_BACKEND/src" \
-    -I"$VIBRANIUM_DIR/native/lib/ipc/include" $(pkg-config --cflags Qt6Core) \
+    -I"$VIBRANIUM_DIR/src/lib/ipc/include" $(pkg-config --cflags Qt6Core) \
     "$FM_BACKEND/src/cupservice.cpp" 2>"$CUPS_FALLBACK_ERR"; then
   t_ok "the print service compiles without CUPS headers" "no errors"
 else
@@ -734,6 +758,24 @@ t_file_contains "a bad startup folder falls back to Home" "function _startupFall
 t_contains "last folder memory is session-only" 'property string lastDir: ""' "$(<"$APP")"
 t_not_contains "the last folder is no longer persisted" 'lastDir: ""' "$(sed -n '/property var prefs:/,/^  })/p' "$APP")"
 
+t_section "the mountinfo parser decodes kernel escapes"
+MOUNTINFO_OUT="$(mktemp)"
+MOUNTINFO_ERR="$(mktemp)"
+MOUNTINFO_RUN="$(mktemp)"
+if c++ -std=c++17 -O2 -I"$FM_BACKEND/src" $(pkg-config --cflags Qt6Core) \
+    "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-mountinfo.cpp" \
+    $(pkg-config --libs Qt6Core) -o "$MOUNTINFO_OUT" 2>"$MOUNTINFO_ERR"; then
+  if "$MOUNTINFO_OUT" >"$MOUNTINFO_RUN"; then
+    t_ok "escapes, spaces and optional fields decode" "$(tail -1 "$MOUNTINFO_RUN")"
+  else
+    t_no "escapes, spaces and optional fields decode" "exit $?"
+  fi
+else
+  t_no "the mountinfo parser harness builds" "$(<"$MOUNTINFO_ERR")"
+fi
+rm -f "$MOUNTINFO_OUT" "$MOUNTINFO_ERR" "$MOUNTINFO_RUN"
+t_contains "mount events are watched without polling" 'QSocketNotifier::Exception' "$DEVICE_SRC"
+
 t_section "notification eligibility follows execution, not a size threshold"
 POLICY_OUT="$(mktemp)"
 POLICY_ERR="$(mktemp)"
@@ -756,13 +798,16 @@ t_file_contains "the window imports the reading-time policy" 'import "Notificati
 t_file_contains "settled cards use the content-aware dwell" 'entry.dwellMs = root._noticeDwellForTask(notice)' "$WINDOW"
 t_contains "the quiet windows are centralized" "RunningQuietMs = 450" "$(<"$FM_BACKEND/src/notificationpolicy.h")"
 
-t_section "the native backend answers CLI busy queries"
-t_contains "the backend parses the CLI ping flag" '"--ping"' "$(<"$FM_BACKEND/src/main.cpp")"
-t_contains "the backend starts the control socket only when asked" '"--control"' "$(<"$FM_BACKEND/src/main.cpp")"
-t_file_contains "the shell starts the control socket" '"--control"' "$BACKEND_QML"
+t_section "the native backend reports busy through AppControl1"
+t_file_not_contains "the app has no CLI ping mode" "--ping" "$FM_BACKEND/app/main.cpp"
+t_file_not_contains "the bridge hosts no control socket" "ControlServer" "$FM_BACKEND/app/filemanagerbackendbridge.cpp"
+t_file_not_contains "the backend Makefile lists no control service" "controlservice" "$FM_BACKEND/Makefile"
+t_file_contains "the shell uses the in-process bridge" 'vbFileManagerBackend' "$BACKEND_QML"
 t_contains "the scheduler exposes active mutations" "activity()" "$DISPATCH_HDR"
-t_contains "the control service reports operations" '"operations"' "$(<"$FM_BACKEND/src/controlservice.cpp")"
+t_contains "the bridge reports dispatcher busy detail" "busyDetail()" "$(<"$FM_BACKEND/app/filemanagerbackendbridge.cpp")"
+t_contains "the status provider merges backend busy" "backendBridge.busyDetail()" "$(<"$FM_BACKEND/app/main.cpp")"
 t_file_contains "the native helper refuses a busy backend" "vb::file_manager_busy" "$BUILD"
 t_contains "the update helper refuses a busy backend" "vb::file_manager_busy" "$(<"$VIBRANIUM_DIR/bin/vb-update")"
+t_contains "the busy helper queries AppControl1 Status" "org.vibranium.AppControl1 Status" "$(<"$VIBRANIUM_DIR/bin/vb-lib-core")"
 
 t_summary

@@ -1,0 +1,7 @@
+[Unit]
+Description=Vibranium MPD Player
+[Service]
+Slice=app.slice
+Type=dbus
+BusName=org.vibranium.MpdPlayer
+ExecStart=%h/.local/bin/vibranium/vb-app-mpd-player --dbus-activate

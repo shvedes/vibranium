@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Suite: shell/common/ui/SlotGrowth.js - the one rule that decides how tall a
+// Suite: qml/Vibranium/Common/Ui/SlotGrowth.js - the one rule that decides how tall a
 // slot-bearing card gets.
 //
 // ## Why this file is tested at all
@@ -24,11 +24,11 @@ import {
   suite, section, group, eq, finish, SHELL_DIR,
 } from '../../lib/assert.mjs'
 
-const FILE = path.join(SHELL_DIR, 'common/ui/SlotGrowth.js')
+const FILE = path.join(SHELL_DIR, '../qml/Vibranium/Common/Ui/SlotGrowth.js')
 const S = loadLib(FILE)
 
 // The reveal margin the shell's List seats to (Ui.s on this tree, 8). It is a
-// parameter rather than an import because a .js cannot import the Ui singleton
+// parameter rather than an import because a.js cannot import the Ui singleton
 // here - CalendarLib.js documents the same limitation - so a rule that
 // hardcoded its own copy would drift from the list's definition of "revealed".
 const MARGIN = 8
@@ -122,7 +122,7 @@ section('a row taller than the region: the region IS the row')
 
 // The rule in one line, because the suite below is a lot of cases of it:
 //
-//   region = clamp(claim - rowTop, base, ceiling)
+// region = clamp(claim - rowTop, base, ceiling)
 //
 // with two early returns in front of it: no claim holds the region, and a row
 // that already fits is the list's job (above). `claim - rowTop` is the row's
@@ -132,21 +132,21 @@ section('a row taller than the region: the region IS the row')
 // This is a change of contract, and the reason it is worth stating rather than
 // only asserting. The rule used to SPLIT the deficit with the list:
 //
-//   region = claim - max(contentY, rowTop) + margin
+// region = claim - max(contentY, rowTop) + margin
 //
 // which made the card's height depend on where the list happened to be
 // scrolled. Two things were wrong with that, and both are in SlotGrowth.js at
 // the `need` line:
 //
-//   1. It read `contentY`, so the region changed as the user scrolled towards
-//      a reveal - the card chasing the list, which is the alternation the two
-//      writers could have. The row's settled height is the same number the whole
-//      way, so there is nothing to chase.
+// 1. It read `contentY`, so the region changed as the user scrolled towards
+// a reveal - the card chasing the list, which is the alternation the two
+// writers could have. The row's settled height is the same number the whole
+// way, so there is nothing to chase.
 //
-//   2. It added the reveal margin. The content ENDS at the row's bottom, so
-//      `rowBottom + Ui.s` is not a row the viewport can scroll to. Charging it
-//      to the region makes the card taller than the content meant to fill it and
-//      leaves the list permanently a margin short with nothing to spend it on.
+// 2. It added the reveal margin. The content ENDS at the row's bottom, so
+// `rowBottom + Ui.s` is not a row the viewport can scroll to. Charging it
+// to the region makes the card taller than the content meant to fill it and
+// leaves the list permanently a margin short with nothing to spend it on.
 //
 // The second is the one that is easy to get wrong in the other direction: the
 // margin is real, and the list's seat genuinely rests on it, so "the region must

@@ -1,7 +1,16 @@
 #!/bin/bash
 
-source vb-lib-cli
-source vb-lib-core
+# Resolve helpers beside the script first: the shell unit executes the staged
+# copy by absolute path, where its directory is not on PATH. Test fixtures
+# that copy only part of bin/ still find the helpers through PATH.
+_NATIVE_SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+if [[ -f "$_NATIVE_SCRIPT_DIR/vb-lib-cli" && -f "$_NATIVE_SCRIPT_DIR/vb-lib-core" ]]; then
+	source "$_NATIVE_SCRIPT_DIR/vb-lib-cli"
+	source "$_NATIVE_SCRIPT_DIR/vb-lib-core"
+else
+	source vb-lib-cli
+	source vb-lib-core
+fi
 
 set -euo pipefail
 
@@ -16,6 +25,11 @@ CACHE="$VIBRANIUM_NATIVE_CACHE"
 # root working.
 NATIVE_STATE="${VIBRANIUM_NATIVE_STATE:-${VIBRANIUM_STATE:-$ROOT}}"
 PENDING="$NATIVE_STATE/native-pending.json"
+TRIAL="$NATIVE_STATE/trial"
+SHELL_FAILURES="$NATIVE_STATE/shell-failures"
+TRIAL_WINDOW=120
+TRIAL_FAILURE_LIMIT=3
+TRIAL_LOCK_FD=""
 JOBS="${VB_NATIVE_JOBS:-$(getconf _NPROCESSORS_ONLN 2> /dev/null || printf '1')}"
 FORCE=0
 BUILD_REUSED=0
@@ -25,6 +39,18 @@ declare -a COMPONENT_ORDER=()
 declare -A COMPONENT_BUILD=()
 declare -A COMPONENT_FP=()
 declare -A COMPONENT_REQUIRED=()
+declare -A COMPONENT_BUNDLE=()
+declare -A COMPONENT_BUNDLE_QML=()
+declare -A COMPONENT_SRC_DIR=()
+declare -A COMPONENT_ROOT=()
+declare -A COMPONENT_EXECUTABLES_OF=()
+
+readonly -a DAEMON_ASSETS=(
+	shell/common/settings/catalog.jsonc
+	themes
+	default/themed
+	default/hypr/animations
+)
 
 _say() {
 	printf '%s\n' "$*"
@@ -40,7 +66,7 @@ _die() {
 }
 
 # A restart or runtime replacement interrupts every active mutation. The
-# backend answers over its control socket, so refuse before writing anything
+# app answers through AppControl1.Status, so refuse before writing anything
 # that the next reload would discard.
 _refuse_busy() {
 	local detail
@@ -74,7 +100,9 @@ Commands:
   install   [--force]              Build and install a generation from the live checkout
   build     [--force]              Build every component from the live checkout
   prepare   [TARGET]               Build and validate a generation for TARGET
-  commit     TARGET                Install the prepared generation (HEAD must be TARGET)
+    commit    [--defer-checkout] TARGET  Install the prepared generation (HEAD must be TARGET unless deferred)
+  confirm                          Clear the trial marker after a healthy boot
+  shell-exit                       Count a shell exit while the generation is on trial
   reconcile [TARGET]               Make the installed runtime match TARGET
   verify    [--required] [TARGET]  Validate the current generation against TARGET
   status                           Show the installation and pending state
@@ -114,13 +142,29 @@ _unlock() {
 	fi
 }
 
+# The unit stop hook must not hang shutdown while a long build holds the native
+# lock. It waits briefly, and the next failed start retries the rollback.
+_lock_short() {
+	local timeout=$1
+
+	if [[ -n "${VB_NATIVE_LOCK_FD:-}" && -e "/proc/$$/fd/${VB_NATIVE_LOCK_FD}" ]]; then
+		return 0
+	fi
+	if ! VB_LOCK_TIMEOUT=$timeout vb::lock_native; then
+		return 1
+	fi
+	_LOCK_OWNED=1
+	trap '_unlock' EXIT
+}
+
 _resolve() {
 	local ref=${1:-HEAD}
 	git -C "$VIBRANIUM" rev-parse --verify "${ref}^{commit}" 2> /dev/null
 }
 
-# Component directories are one level below native/apps. The glob is expanded
-# by the shell, so discovery needs no external find or sort.
+# Component directories are one level below src/apps, src/services or
+# src/tools and declare a COMPONENT_ID in their Makefile. The globs are
+# expanded by the shell, so discovery needs no external find or sort.
 _discover() {
 	local root=$1
 	local -n _found=$2
@@ -128,8 +172,10 @@ _discover() {
 
 	_found=()
 
-	for file in "$root"/native/apps/*/Makefile; do
+	for file in "$root"/src/apps/*/Makefile "$root"/src/services/*/Makefile \
+		"$root"/src/tools/*/Makefile; do
 		[[ -f "$file" ]] || continue
+		grep -Eq '^[[:space:]]*COMPONENT_ID[[:space:]]*[:?+]?=' "$file" || continue
 		_found+=("${file%/Makefile}")
 	done
 }
@@ -225,9 +271,14 @@ _prepare_components() {
 	COMPONENT_BUILD=()
 	COMPONENT_FP=()
 	COMPONENT_REQUIRED=()
+	COMPONENT_BUNDLE=()
+	COMPONENT_BUNDLE_QML=()
+	COMPONENT_SRC_DIR=()
+	COMPONENT_ROOT=()
+	COMPONENT_EXECUTABLES_OF=()
 
 	_discover "$source_root" dirs
-	((${#dirs[@]} > 0)) || _die "no native components found under $source_root/native/apps"
+	((${#dirs[@]} > 0)) || _die "no native components found under $source_root/src/{apps,services,tools}"
 
 	for dir in "${dirs[@]}"; do
 		local -A meta=()
@@ -252,10 +303,20 @@ _prepare_components() {
 			vb::print "$Y" "Up to date: ${B}$id${RS}"
 		fi
 
+		if [[ -n "${meta[bundle]:-}" ]]; then
+			[[ "${meta[bundle]}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "${meta[bundle]}" != *..* ]] ||
+				_die "invalid bundle program name for $id: ${meta[bundle]}"
+		fi
+
 		COMPONENT_ORDER+=("$id")
 		COMPONENT_BUILD["$id"]=$build
 		COMPONENT_FP["$id"]=$fp
 		COMPONENT_REQUIRED["$id"]=${meta[required]:-1}
+		COMPONENT_BUNDLE["$id"]=${meta[bundle]:-}
+		COMPONENT_BUNDLE_QML["$id"]=${meta[bundle_qml]:-}
+		COMPONENT_SRC_DIR["$id"]=$dir
+		COMPONENT_ROOT["$id"]=$source_root
+		COMPONENT_EXECUTABLES_OF["$id"]=${meta[executables]}
 	done
 }
 
@@ -281,8 +342,8 @@ _copy_payload() {
 			mkdir -p "${target%/*}"
 		fi
 
-		cp -a "$file" "$target"
-	done < <(find "$source" -type f -print0 | LC_ALL=C sort -z)
+				cp -a --reflink=auto -- "$file" "$target"
+		done < <(find "$source" -type f -print0 | LC_ALL=C sort -z)
 }
 
 _tree_hash() {
@@ -301,7 +362,7 @@ _tree_hash() {
 }
 
 _generation_id() {
-	local target=$1 id digest
+	local target=$1 source_root=$2 id digest
 
 	digest=$(
 		{
@@ -317,21 +378,264 @@ _generation_id() {
 					((${#files[@]} == 0)) || sha256sum -- "${files[@]}"
 				)
 			done
+			if [[ -n "${COMPONENT_BUILD[services/vibranium]:-}" ]]; then
+				(
+					cd "$source_root" || exit 1
+					find "${DAEMON_ASSETS[@]}" -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum --
+				) || exit 1
+			fi
+			if [[ -d "$source_root/shell" ]]; then
+				(
+					cd "$source_root" || exit 1
+					find shell -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum --
+				) || exit 1
+			fi
+			if [[ -d "$source_root/qml/Vibranium/Host" ]]; then
+				(
+					cd "$source_root" || exit 1
+					find qml/Vibranium/Host -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum --
+				) || exit 1
+			fi
+			if [[ -d "$source_root/bin" ]]; then
+				(
+					cd "$source_root" || exit 1
+					find bin -maxdepth 1 -type f -name 'vb-*' -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum --
+				) || exit 1
+			fi
 		} | sha256sum
-	)
+	) || return 1
 
 	printf '%s-%s\n' "${target:0:12}" "${digest:0:16}"
 }
 
-_stage_generation() {
-	local target=$1 gid=$2 stage id
+_is_elf() {
+	local binary=$1 magic
 
-	stage="$CACHE/stage/$gid"
+	magic=$(head -c 4 -- "$binary" 2> /dev/null) || return 1
+	[[ "$magic" == $'\177ELF' ]]
+}
+
+# Installed generations carry no debug info: the build trees stay debuggable,
+# so stripping happens here, on the staged copies, after the payload copy and
+# before the tree hash is taken. Only declared executables are stripped, and
+# only when they are ELF; scripts and other payload files are left alone. A
+# strip failure fails the staging instead of installing an unstripped copy.
+_strip_generation() {
+	local stage=$1 file item binary key value
+	local -A meta=()
+
+	for file in "$stage"/metadata/*.env; do
+		[[ -f "$file" ]] || continue
+
+		meta=()
+		while IFS='=' read -r key value; do
+			[[ -n "$key" ]] && meta["$key"]=$value
+		done < "$file"
+
+		for item in ${meta[executables]:-}; do
+			binary="$stage/bin/$item"
+			_is_elf "$binary" || continue
+
+			if ! strip -- "$binary"; then
+				_warn "cannot strip $binary"
+				return 1
+			fi
+		done
+
+		# Program helpers staged under libexec/<program>/ strip too.
+		if [[ -n "${meta[bundle]:-}" && -d "$stage/libexec/${meta[bundle]}" ]]; then
+			while IFS= read -r -d '' binary; do
+				_is_elf "$binary" || continue
+				if ! strip -- "$binary"; then
+					_warn "cannot strip $binary"
+					return 1
+				fi
+			done < <(find "$stage/libexec/${meta[bundle]}" -type f -print0 2> /dev/null)
+		fi
+	done
+}
+
+# Stage one COMPONENT_BUNDLE program's QML and helpers into the generation's
+# single shared tree. A generation is one immutable, self-contained unit built
+# from one checkout, so every program in it would carry byte-identical copies
+# of Vibranium.Common: it is staged once. Program independence comes from the
+# generation path itself (each process resolves its QML, helpers and compiled
+# cache from /proc/self/exe and keeps them while `current` moves), not from
+# per-program copies.
+#
+#   bin/<exe>                    every executable, once
+#   qml/<AppModule>/...          COMPONENT_BUNDLE_QML entries, merged; each
+#                                program owns distinct top-level names and a
+#                                collision fails the stage
+#   qml/Vibranium/Common/...     once per generation
+#   qml-host/Vibranium/Host/...  the QML host plugin, once per generation,
+#                                outside qml/ because apps register the Host
+#                                types statically and must not load the plugin
+#   libexec/<program>/...        program-private helpers
+#   plugins/<type>/...           Qt plugins (merged; collisions fail)
+#   qmlcache/                    compiled QML, written at install (below)
+#
+# The program's top-level QML entries are recorded as qml_roots= in its
+# metadata for the install-time precompile.
+_stage_qml() {
+	local stage=$1 id=$2
+	local program=${COMPONENT_BUNDLE[$id]} source entry common_src host_src roots=""
+
+	if [[ -d "${COMPONENT_BUILD[$id]}/libexec" ]]; then
+		_copy_payload "${COMPONENT_BUILD[$id]}/libexec" "$stage/libexec/$program" || return 1
+	fi
+	if [[ -d "${COMPONENT_BUILD[$id]}/plugins" ]]; then
+		_copy_payload "${COMPONENT_BUILD[$id]}/plugins" "$stage/plugins" || return 1
+	fi
+
+	if [[ -n "${COMPONENT_BUNDLE_QML[$id]:-}" ]]; then
+		source="${COMPONENT_SRC_DIR[$id]}/${COMPONENT_BUNDLE_QML[$id]}"
+		[[ -d "$source" ]] || return 1
+		_copy_payload "$source" "$stage/qml" || return 1
+		for entry in "$source"/*; do
+			[[ -e "$entry" ]] && roots+=" ${entry##*/}"
+		done
+	fi
+
+	common_src="${COMPONENT_ROOT[$id]}/qml/Vibranium/Common"
+	if [[ ! -d "$stage/qml/Vibranium/Common" ]]; then
+		if [[ -d "$common_src" ]]; then
+			_copy_payload "$common_src" "$stage/qml/Vibranium/Common" || return 1
+		else
+			_warn "no Vibranium.Common copy to stage for $program"
+		fi
+	fi
+
+	host_src="${COMPONENT_ROOT[$id]}/qml/Vibranium/Host"
+	if [[ ! -d "$stage/qml-host/Vibranium/Host" ]]; then
+		if [[ -d "$host_src" ]]; then
+			_copy_payload "$host_src" "$stage/qml-host/Vibranium/Host" || return 1
+		else
+			_warn "no Vibranium.Host plugin to stage for $program (run: make -C src/lib/host stage-qml-plugin)"
+			return 1
+		fi
+	fi
+
+	printf 'qml_roots=%s\n' "${roots# }" >> "$stage/metadata/${id//\//__}.env" || return 1
+}
+
+# Stage a component's activation files into share/<kind>/ of the generation,
+# so D-Bus activation, desktop entries, the portal descriptor and the app's
+# systemd unit switch (and roll back) with `current` instead of being written
+# once by a migration and drifting from the binaries they launch:
+#
+#   share/dbus-1/services/*.service    [D-BUS Service] files, plus
+#                                      *.service.in templates with the
+#                                      .in suffix dropped (clipboard/daemon)
+#   share/systemd/user/<unit>          the unit a D-Bus file names in
+#                                      SystemdService=, and a sibling .path
+#                                      unit, from config/systemd/user or
+#                                      shipped in share/ itself
+#   share/applications/*.desktop
+#   share/xdg-desktop-portal/portals/*.portal
+#
+# @EXECUTABLE@ becomes the stable public link of the component's first
+# executable. Units shipped in share/ themselves are staged only when a
+# D-Bus file in that share names them in SystemdService=.
+_stage_share() {
+	local stage=$1 id=$2 source file name kind exe bindir unit path_unit candidate
+	source="${COMPONENT_SRC_DIR[$id]}/share"
+	[[ -d "$source" ]] || return 0
+	_link_dir bindir
+	exe=${COMPONENT_EXECUTABLES_OF[$id]%% *}
+
+	for file in "$source"/*; do
+		[[ -f "$file" ]] || continue
+		name=${file##*/}
+		kind=
+		case "$name" in
+			*.desktop) kind=applications ;;
+			*.portal) kind=xdg-desktop-portal/portals ;;
+			*.service.in)
+				[[ "$(head -n 1 "$file")" == "[D-BUS Service]" ]] || continue
+				kind=dbus-1/services
+				name=${name%.in}
+				;;
+			*.service)
+				[[ "$(head -n 1 "$file")" == "[D-BUS Service]" ]] || continue
+				kind=dbus-1/services
+				;;
+			*) continue ;;
+		esac
+		if [[ "$kind" == dbus-1/services ]]; then
+			unit=$(sed -n 's/^SystemdService=//p' "$file" | head -n 1)
+			if [[ -n "$unit" ]]; then
+				for candidate in "${COMPONENT_ROOT[$id]}/config/systemd/user/$unit" "$source/$unit"; do
+					[[ -f "$candidate" ]] || continue
+					if [[ ! -e "$stage/share/systemd/user/$unit" ]]; then
+						mkdir -p "$stage/share/systemd/user"
+						cp --reflink=auto -- "$candidate" "$stage/share/systemd/user/$unit" || return 1
+					fi
+					path_unit="${unit%.service}.path"
+					if [[ "$path_unit" != "$unit" ]]; then
+						for candidate in "${COMPONENT_ROOT[$id]}/config/systemd/user/$path_unit" "$source/$path_unit"; do
+							[[ -f "$candidate" ]] || continue
+							if [[ ! -e "$stage/share/systemd/user/$path_unit" ]]; then
+								cp --reflink=auto -- "$candidate" "$stage/share/systemd/user/$path_unit" || return 1
+							fi
+							break
+						done
+					fi
+					break
+				done
+			fi
+		fi
+		mkdir -p "$stage/share/$kind"
+		if [[ -e "$stage/share/$kind/$name" ]]; then
+			_warn "activation file collision: $kind/$name"
+			return 1
+		fi
+		sed "s|@EXECUTABLE@|$bindir/$exe|g" "$file" > "$stage/share/$kind/$name" || return 1
+	done
+}
+
+# Stage the shell configuration and the bin/vb-* scripts the shell and units
+# execute into <gen>/shell and <gen>/scripts. A running shell resolves its
+# QS_CONFIG_PATH to one generation, and PATH reaches scripts through the
+# generation, so a checkout change can never mix versions under it.
+_stage_shell() {
+	local stage=$1 source_root=$2 file name
+
+	if [[ -d "$source_root/shell" ]]; then
+		cp -a --reflink=auto -- "$source_root/shell" "$stage/shell" || return 1
+	fi
+
+	mkdir -p "$stage/scripts"
+	if [[ -d "$source_root/bin" ]]; then
+		while IFS= read -r -d '' file; do
+			name=${file##*/}
+			cp -a --reflink=auto -- "$file" "$stage/scripts/$name" || return 1
+		done < <(find "$source_root/bin" -maxdepth 1 -type f -name 'vb-*' -print0 | LC_ALL=C sort -z)
+	fi
+}
+
+_stage_generation() {
+	local target=$1 gid=$2 source_root=$3 stage id
+
+	stage="$ROOT/.staging/$gid"
 	if [[ -d "$stage" ]]; then
 		rm -rf -- "$stage"
 	fi
 	mkdir -p "$stage/bin" "$stage/lib" "$stage/metadata"
 	: > "$stage/components"
+
+	if [[ -d "$source_root/shell/assets/icons" ]]; then
+		mkdir -p "$stage/share/vibranium"
+		cp -a --reflink=auto -- "$source_root/shell/assets/icons" "$stage/share/vibranium/icons" ||
+			_die "cannot stage assets for $gid"
+	fi
+	if [[ -n "${COMPONENT_BUILD[services/vibranium]:-}" ]]; then
+		mkdir -p "$stage/share/vibranium"
+		(
+			cd "$source_root" &&
+				cp -a --parents --reflink=auto -- "${DAEMON_ASSETS[@]}" "$stage/share/vibranium"
+		) || _die "cannot stage daemon assets for $gid"
+	fi
 
 	for id in "${COMPONENT_ORDER[@]}"; do
 		_copy_payload "${COMPONENT_BUILD[$id]}/bin" "$stage/bin" || _die "cannot stage $id"
@@ -340,6 +644,20 @@ _stage_generation() {
 		printf '%s\n' "${COMPONENT_FP[$id]}" > "$stage/metadata/${id//\//__}.env"
 		printf '%s %s\n' "$id" "${COMPONENT_REQUIRED[$id]}" >> "$stage/components"
 	done
+
+	for id in "${COMPONENT_ORDER[@]}"; do
+		[[ -n "${COMPONENT_BUNDLE[$id]:-}" ]] || continue
+		_stage_qml "$stage" "$id" || _die "cannot stage QML for $id"
+	done
+	for id in "${COMPONENT_ORDER[@]}"; do
+		_stage_share "$stage" "$id" || _die "cannot stage activation files for $id"
+	done
+	_stage_shell "$stage" "$source_root" || _die "cannot stage shell and scripts for $gid"
+
+	if ! _strip_generation "$stage"; then
+		rm -rf -- "$stage"
+		_die "cannot strip executables in prepared generation $gid"
+	fi
 
 	printf '%s\n' "$target" > "$stage/target"
 	printf '%s\n' "$gid" > "$stage/id"
@@ -352,12 +670,19 @@ _stage_generation() {
 }
 
 _probe() {
-	local binary=$1 expected=$2 output actual rc=0
+	local binary=$1 expected=$2 probe_argv=${3:-} output actual rc=0
+	local -a probe_words=()
+
+	# probe_argv is component metadata split into words (a single token is
+	# expected, e.g. --probe). Empty keeps the bare run server components use.
+	if [[ -n "$probe_argv" ]]; then
+		read -r -a probe_words <<< "$probe_argv"
+	fi
 
 	if command -v timeout > /dev/null; then
-		output=$(timeout 5 "$binary" < /dev/null 2> /dev/null) || rc=$?
+		output=$(timeout 5 "$binary" "${probe_words[@]}" < /dev/null 2> /dev/null) || rc=$?
 	else
-		output=$("$binary" < /dev/null 2> /dev/null) || rc=$?
+		output=$("$binary" "${probe_words[@]}" < /dev/null 2> /dev/null) || rc=$?
 	fi
 
 	if ((rc == 124)); then
@@ -432,6 +757,14 @@ _validate_generation() {
 		_warn "generation has no component manifest: $gen"
 		return 1
 	}
+	[[ -f "$gen/shell/shell.qml" ]] || {
+		_warn "generation has no staged shell: $gen"
+		return 1
+	}
+	[[ -d "$gen/scripts" ]] || {
+		_warn "generation has no staged scripts: $gen"
+		return 1
+	}
 
 	metadata=("$gen"/metadata/*.env)
 	if [[ ! -e "${metadata[0]}" ]]; then
@@ -479,6 +812,27 @@ _validate_generation() {
 			}
 		done
 
+		if [[ -n "${meta[bundle_qml]:-}" ]]; then
+			[[ -n "${meta[qml_roots]:-}" ]] || {
+				_warn "no staged QML recorded for $id"
+				return 1
+			}
+			for item in ${meta[qml_roots]}; do
+				[[ -e "$gen/qml/$item" ]] || {
+					_warn "missing QML $item for $id"
+					return 1
+				}
+			done
+			[[ -d "$gen/qml/Vibranium/Common" ]] || {
+				_warn "missing Vibranium.Common for $id"
+				return 1
+			}
+			[[ -f "$gen/qml-host/Vibranium/Host/qmldir" && -s "$gen/qml-host/Vibranium/Host/libvb-host-qml.so" ]] || {
+				_warn "missing Vibranium.Host for $id"
+				return 1
+			}
+		fi
+
 		for item in ${meta[optional_executables]:-}; do
 			[[ -x "$gen/bin/$item" ]] || continue
 
@@ -487,7 +841,7 @@ _validate_generation() {
 
 		if [[ "${meta[probe]:-0}" == 1 ]]; then
 			first=${meta[executables]%% *}
-			_probe "$gen/bin/$first" "${meta[protocol]:-0}" || return 1
+			_probe "$gen/bin/$first" "${meta[protocol]:-0}" "${meta[probe_argv]:-}" || return 1
 		fi
 	done
 }
@@ -523,27 +877,105 @@ _discard_pending() {
 
 	gid=$(_read_pending generation)
 	if [[ -n "$gid" ]]; then
-		stage="$CACHE/stage/$gid"
+		stage="$ROOT/.staging/$gid"
 
 		if [[ -d "$stage" ]]; then
 			rm -rf -- "$stage"
 		fi
+		rmdir "$ROOT/.staging" 2> /dev/null || true
 	fi
 
 	rm -f "$PENDING"
+}
+
+# The trial marker names the generation whose first boots are being watched.
+# Failure timestamps and the marker change under one short lock; commit, shell
+# confirmation and the unit stop hook all follow that lock order.
+_trial_read() {
+	local line
+
+	[[ -f "$TRIAL" ]] || return 0
+	IFS= read -r line < "$TRIAL" || true
+	printf '%s\n' "$line"
+}
+
+_trial_lock() {
+	local fd
+
+	mkdir -p "$NATIVE_STATE" || return 1
+	exec {fd}>> "$NATIVE_STATE/.trial.lock" || return 1
+	if ! flock -w 5 "$fd"; then
+		eval "exec $fd>&-"
+		return 1
+	fi
+	TRIAL_LOCK_FD=$fd
+}
+
+_trial_unlock() {
+	local fd=${TRIAL_LOCK_FD:-}
+
+	if [[ -n "$fd" ]]; then
+		flock -u "$fd" 2> /dev/null || true
+		eval "exec $fd>&-"
+		TRIAL_LOCK_FD=""
+	fi
+}
+
+_trial_set() {
+	local gid=$1 temporary="$NATIVE_STATE/.trial.$$"
+
+	printf '%s\n' "$gid" > "$temporary" || return 1
+	if ! mv -f -- "$temporary" "$TRIAL"; then
+		rm -f -- "$temporary"
+		return 1
+	fi
+	rm -f -- "$SHELL_FAILURES"
+}
+
+_trial_clear() {
+	rm -f -- "$TRIAL" "$SHELL_FAILURES"
+}
+
+_shell_failures_record() {
+	local now=$1 cutoff=$((now - TRIAL_WINDOW))
+	local temporary="$NATIVE_STATE/.shell-failures.$$" stamp
+
+	: > "$temporary" || return 1
+	if [[ -f "$SHELL_FAILURES" ]]; then
+		while IFS= read -r stamp; do
+			[[ "$stamp" =~ ^[0-9]+$ ]] || continue
+			if ((stamp >= cutoff)); then
+				printf '%s\n' "$stamp" >> "$temporary"
+			fi
+		done < "$SHELL_FAILURES"
+	fi
+	printf '%s\n' "$now" >> "$temporary"
+	if ! mv -f -- "$temporary" "$SHELL_FAILURES"; then
+		rm -f -- "$temporary"
+		return 1
+	fi
+}
+
+_shell_failure_count() {
+	if [[ -f "$SHELL_FAILURES" ]]; then
+		wc -l < "$SHELL_FAILURES" | tr -d ' '
+	else
+		printf '0\n'
+	fi
 }
 
 # Stage the components currently in memory and record them as pending. The
 # generation name is content-derived, so an unchanged rebuild reuses it and
 # commit treats it as already installed.
 _stage_and_record() {
-	local target=$1 gid dir
+	local target=$1 gid dir source_root
 
-	gid=$(_generation_id "$target")
-	_stage_generation "$target" "$gid"
+	source_root=${COMPONENT_ROOT[${COMPONENT_ORDER[0]}]:-$VIBRANIUM}
+	gid=$(_generation_id "$target" "$source_root") || _die "cannot fingerprint native generation"
+	_stage_generation "$target" "$gid" "$source_root"
 	_write_pending "$target" "$gid"
 
-	for dir in "$CACHE"/stage/*; do
+	for dir in "$ROOT"/.staging/*; do
 		[[ -d "$dir" && "${dir##*/}" != "$gid" ]] || continue
 		rm -rf -- "$dir"
 	done
@@ -566,9 +998,9 @@ _prepare_locked() {
 		_die "cannot extract target $target"
 	fi
 
-	if [[ ! -f "$source/native/build/component.mk" ]]; then
+	if [[ ! -f "$source/src/build/component.mk" ]]; then
 		rm -rf -- "$source"
-		_die "target $target does not contain native/build/component.mk"
+		_die "target $target does not contain src/build/component.mk"
 	fi
 
 	_prepare_components "$source" "$CACHE/build"
@@ -595,6 +1027,17 @@ _current_generation() {
 	[[ -d "$resolved" ]] || return 1
 
 	printf '%s\n' "$resolved"
+}
+
+_previous_generation() {
+	local resolved
+
+	[[ -L "$ROOT/previous" ]] || return 1
+
+	resolved=$(readlink -f "$ROOT/previous" 2> /dev/null) || return 1
+	[[ -d "$resolved" ]] || return 1
+
+	printf '%s\n' "${resolved##*/}"
 }
 
 # A generation is in use when a process runs a binary from it, works inside it,
@@ -626,7 +1069,7 @@ _in_use() {
 # before it can go, so scan and removal share one background pass and report
 # under a single spinner instead of silence.
 _prune() {
-	local current previous generation name kept report
+	local current previous generation name kept report path
 	local -a names=()
 
 	current=$(readlink -f "$ROOT/current" 2> /dev/null || true)
@@ -641,6 +1084,12 @@ _prune() {
 		names+=("$name")
 	done
 
+	# Quickshell frontend snapshots left by the pre-refactor app runtime
+	# (bin/vb-app-runtime, retired): nothing reads them any more.
+	for generation in "$ROOT"/frontends/*; do
+		[[ -d "$generation" ]] && names+=("../frontends/${generation##*/}")
+	done
+
 	((${#names[@]})) || return 0
 
 	report="$ROOT/.prune.$$"
@@ -648,13 +1097,16 @@ _prune() {
 
 	(
 		for name in "${names[@]}"; do
-			if _in_use "$ROOT/generations/$name"; then
+			path="$ROOT/generations/$name"
+			[[ "$name" == ../frontends/* ]] && path="$ROOT/${name#../}"
+			if _in_use "$path"; then
 				printf '%s\n' "$name"
 				continue
 			fi
 
-			rm -rf -- "$ROOT/generations/$name" || exit 1
+			rm -rf -- "$path" || exit 1
 		done
+		rmdir "$ROOT/frontends" 2> /dev/null || true
 	) > "$report" &
 
 	if ! term::spinner $! "${Y}[*]${RS} Removing old generations" \
@@ -665,7 +1117,7 @@ _prune() {
 	fi
 
 	while IFS= read -r kept; do
-		_warn "keeping generation in use: $kept"
+		_warn "Keeping generation in use: ${kept##*/}"
 	done < "$report"
 	rm -f "$report"
 }
@@ -701,7 +1153,10 @@ _executable_links_check() {
 			if [[ -L "$link" ]]; then
 				target=$(readlink "$link")
 				case "$target" in
-					"$ROOT/current/bin/$executable" | "$ROOT"/generations/*/bin/"$executable") ;;
+					"$ROOT/current/bin/$executable" | \
+						"$ROOT/current/bundles/"*/bin/"$executable" | \
+						"$ROOT"/generations/*/bin/"$executable" | \
+						"$ROOT"/generations/*/bundles/*/bin/"$executable") ;;
 					*) _die "executable name collision: $link" ;;
 				esac
 			elif [[ -e "$link" ]]; then
@@ -747,9 +1202,109 @@ _executable_links_install() {
 
 		target=$(readlink "$link")
 		case "$target" in
-			"$ROOT"/current/bin/* | "$ROOT"/generations/*/bin/*) rm -f "$link" ;;
+			"$ROOT"/current/bin/* | "$ROOT"/current/bundles/*/bin/* | \
+				"$ROOT"/generations/*/bin/* | "$ROOT"/generations/*/bundles/*/bin/*) rm -f "$link" ;;
 		esac
 	done
+}
+
+# Link every activation file of a generation into the user's XDG directories
+# through `current` (target -> $ROOT/current/share/<kind>/<name>), so a later
+# switch or rollback changes them with the binaries. A regular file is adopted
+# only when it is ours: identical to the staged file, or naming the stable
+# executable link dir (what the per-app migrations wrote). Anything else is a
+# user override and is left alone. Links into $ROOT for names the generation
+# no longer ships are removed. The bus and the user manager cache these files,
+# so both reload after every switch that carries activation files.
+_activation_links_install() {
+	local generation=$1 kind file name target link current temporary bindir unit_bindir
+	local data=${XDG_DATA_HOME:-$HOME/.local/share} config=${XDG_CONFIG_HOME:-$HOME/.config}
+	local -A dest=(
+		[dbus-1/services]="$data/dbus-1/services"
+		[applications]="$data/applications"
+		[xdg-desktop-portal/portals]="$data/xdg-desktop-portal/portals"
+		[systemd/user]="$config/systemd/user"
+	)
+	local any=0 units=0
+
+	_link_dir bindir
+	# systemd units spell the home directory as %h; treat that spelling of the
+	# stable executable link dir as ours too (migrations wrote unit files that way).
+	unit_bindir="%h/${bindir#"$HOME"/}"
+	for kind in "${!dest[@]}"; do
+		if [[ -d "$generation/share/$kind" ]]; then
+			for file in "$generation/share/$kind"/*; do
+				[[ -f "$file" ]] || continue
+				any=1
+				name=${file##*/}
+				target="${dest[$kind]}/$name"
+				link="$ROOT/current/share/$kind/$name"
+				if [[ -L "$target" ]]; then
+					current=$(readlink "$target")
+					[[ "$current" == "$link" ]] && continue
+					if [[ "$current" != "$ROOT"/* ]]; then
+						_warn "Keeping user link ${target##*/}"
+						continue
+					fi
+				elif [[ -e "$target" ]]; then
+					if ! cmp -s -- "$file" "$target" &&
+					! grep -qF -- "$bindir/" "$target" &&
+					! grep -qF -- "$unit_bindir/" "$target"; then
+						_warn "Keeping user link ${target##*/}"
+						continue
+					fi
+				fi
+				mkdir -p "${dest[$kind]}"
+				temporary="${dest[$kind]}/.$name.$$"
+				ln -sfn "$link" "$temporary" && mv -Tf "$temporary" "$target"
+				[[ "$kind" == systemd/user ]] && units=1
+			done
+		fi
+
+		[[ -d "${dest[$kind]}" ]] || continue
+		for target in "${dest[$kind]}"/*; do
+			[[ -L "$target" ]] || continue
+			current=$(readlink "$target")
+			[[ "$current" == "$ROOT/current/share/$kind/"* ]] || continue
+			[[ -e "$generation/share/$kind/${target##*/}" ]] || rm -f -- "$target"
+		done
+	done
+
+	((any)) || return 0
+	[[ "${VB_NATIVE_ACTIVATION_RELOAD:-1}" == 1 ]] || return 0
+	busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus \
+		ReloadConfig > /dev/null 2>&1 || true
+	systemctl --user daemon-reload > /dev/null 2>&1 || true
+	: "$units"
+}
+
+# Point the user shell unit at the resolved generation. The drop-in is rewritten
+# on every switch and rollback; systemd re-reads it before the next shell start,
+# while the running shell keeps its environment until reload.
+_shell_unit_install() {
+	local generation=$1 config=${XDG_CONFIG_HOME:-$HOME/.config}
+	local dir="$config/systemd/user/vibranium-shell.service.d"
+	local file="$dir/generation.conf" temporary
+
+	generation=$(readlink -f "$generation" 2> /dev/null) || return 1
+	[[ -n "$generation" ]] || return 1
+	mkdir -p "$dir" || return 1
+	temporary="$dir/.generation.$$"
+	if ! {
+		printf '[Service]\n'
+		printf 'Environment=QS_CONFIG_PATH=%s/shell\n' "$generation"
+		printf 'Environment=QML_IMPORT_PATH=%s/qml:%s/qml-host\n' "$generation" "$generation"
+	} > "$temporary"; then
+		rm -f -- "$temporary"
+		return 1
+	fi
+	mv -f -- "$temporary" "$file" || {
+		rm -f -- "$temporary"
+		return 1
+	}
+
+	[[ "${VB_NATIVE_ACTIVATION_RELOAD:-1}" == 1 ]] || return 0
+	systemctl --user daemon-reload > /dev/null 2>&1 || true
 }
 
 # Restore the previous generation when a step after the switch fails. Links
@@ -762,7 +1317,84 @@ _rollback() {
 	temporary="$ROOT/.current.$$"
 	ln -sfn "generations/$generation" "$temporary"
 	mv -Tf "$temporary" "$ROOT/current"
+	_activation_links_install "$ROOT/generations/$generation" || true
+	_shell_unit_install "$ROOT/generations/$generation" || true
 	vb::print "$R" "Rolled back to $generation" >&2
+}
+
+# Hardlink every file that is byte-identical to the same path in the current
+# or previous generation (rsync --link-dest style). An update then stores only
+# what changed, while each generation stays a complete tree: prune removes a
+# generation with rm, and shared inodes survive in the generations that still
+# name them. A link that cannot be made (another filesystem) keeps the copy.
+_dedup_generation() {
+	local gen=$1 base file relative candidate self
+	local -a bases=()
+
+	self=$(readlink -f "$gen")
+	for base in "$ROOT/current" "$ROOT/previous"; do
+		base=$(readlink -f "$base" 2> /dev/null) || continue
+		[[ -d "$base" && "$base" != "$self" ]] && bases+=("$base")
+	done
+	((${#bases[@]})) || return 0
+
+	while IFS= read -r -d '' file; do
+		relative=${file#"$gen"/}
+		for base in "${bases[@]}"; do
+			candidate="$base/$relative"
+			[[ -f "$candidate" && ! -L "$candidate" ]] || continue
+			cmp -s -- "$file" "$candidate" || continue
+			ln -f -- "$candidate" "$file" 2> /dev/null || true
+			break
+		done
+	done < <(find "$gen" -type f -print0)
+}
+
+# Compile every program's QML into <gen>/qmlcache with that program's own
+# binary (its C++ types and import paths), in a private throwaway
+# environment. Apps pick the cache up from <exe-dir>/../qmlcache
+# (vb::host::run), so the first launch after an update loads compiled units
+# instead of compiling (File Manager: about 1.6 s). A failure is only a
+# performance loss: Qt compiles at run time as before.
+_precompile_generation() {
+	local gen=$1 file exe root private rc
+	local -a roots=()
+
+	[[ -d "$gen/qml" && ! -d "$gen/qmlcache" ]] || return 0
+	private=$(mktemp -d) || return 0
+	mkdir -p "$gen/qmlcache.partial" "$private/home" "$private/run" "$private/state"
+	chmod 700 "$private/run"
+
+	for file in "$gen"/metadata/*.env; do
+		[[ -f "$file" ]] || continue
+		local -A meta=()
+		while IFS='=' read -r key value; do
+			[[ -n "$key" ]] && meta["$key"]=$value
+		done < "$file"
+		[[ -n "${meta[qml_roots]:-}" ]] || continue
+
+		exe=${meta[executables]%% *}
+		roots=()
+		for root in ${meta[qml_roots]}; do roots+=("$gen/qml/$root"); done
+		roots+=("$gen/qml/Vibranium")
+
+		rc=0
+		env -i PATH="$PATH" HOME="$private/home" XDG_RUNTIME_DIR="$private/run" \
+			XDG_CONFIG_HOME="$private/home/.config" XDG_CACHE_HOME="$private/home/.cache" \
+			XDG_DATA_HOME="$private/home/.local/share" VIBRANIUM_STATE="$private/state" \
+			VIBRANIUM_RUNTIME="$private/run/vibranium" VIBRANIUM="${VIBRANIUM:-}" \
+			QT_QPA_PLATFORM=offscreen VB_HOST_NO_JOURNAL=1 \
+			QML_DISK_CACHE_PATH="$gen/qmlcache.partial" \
+			timeout 120 "$gen/bin/$exe" --vb-precompile "${roots[@]}" > /dev/null 2>&1 || rc=$?
+		((rc == 0)) || _warn "QML precompile failed for ${meta[id]:-$exe} ($rc); it compiles at run time"
+	done
+
+	rm -rf -- "$private"
+	mv -T "$gen/qmlcache.partial" "$gen/qmlcache"
+}
+
+_seal_generation() {
+	find "$1" -type f -perm /222 -exec chmod a-w {} + 2> /dev/null || true
 }
 
 _commit_locked() {
@@ -781,34 +1413,18 @@ _commit_locked() {
 		[[ "$(_resolve HEAD)" == "$target" ]] || _die "checkout HEAD moved; refusing to install $target"
 	fi
 
-	stage="$CACHE/stage/$gid"
+	stage="$ROOT/.staging/$gid"
 	[[ -d "$stage" ]] || _die "prepared generation is missing: $stage"
 	_validate_generation "$stage" "$target" || _die "prepared generation did not validate"
 
 	if [[ ! -d "$ROOT/generations" ]]; then
 		mkdir -p "$ROOT/generations"
 	fi
-	if [[ ! -d "$ROOT/.staging" ]]; then
-		mkdir -p "$ROOT/.staging"
-	fi
 
 	destination="$ROOT/generations/$gid"
-	temporary="$ROOT/.staging/$gid"
-	if [[ -d "$temporary" ]]; then
-		rm -rf -- "$temporary"
-	fi
+	temporary="$stage"
 
-	cp -a "$stage/." "$temporary/" &
-	if ! term::spinner $! "${Y}[*]${RS} Installing ${B}$gid${RS}" "" \
-		"${R}[*]${RS} Install failed: ${B}$gid${RS}" 1; then
-		rm -rf -- "$temporary"
-		_die "cannot copy the prepared generation"
-	fi
-
-	_validate_generation "$temporary" "$target" || {
-		rm -rf -- "$temporary"
-		_die "staged generation did not validate"
-	}
+	_dedup_generation "$temporary"
 
 	if [[ -e "$destination" ]]; then
 		if cmp -s "$destination/fingerprint" "$temporary/fingerprint" &&
@@ -826,6 +1442,12 @@ _commit_locked() {
 	else
 		mv "$temporary" "$destination"
 	fi
+
+	# Compile QML at the final path (Qt keys its cache by source path), then
+	# make the tree read-only: its files may be shared with other
+	# generations, so nothing may ever edit one in place.
+	_precompile_generation "$destination"
+	_seal_generation "$destination"
 
 	# Validate link names before switching current. A user file with a native
 	# executable name must not be shadowed by a successful update.
@@ -857,6 +1479,20 @@ _commit_locked() {
 		_rollback "$old"
 		_die "cannot install executable links"
 	}
+	_activation_links_install "$destination" || {
+		_rollback "$old"
+		_die "cannot install activation files"
+	}
+	_shell_unit_install "$destination" || {
+		_rollback "$old"
+		_die "cannot point the shell unit at the new generation"
+	}
+	if ! _trial_lock || ! _trial_set "$gid"; then
+		_trial_unlock
+		_rollback "$old"
+		_die "cannot record the trial generation"
+	fi
+	_trial_unlock
 
 	if [[ -f "$PENDING" ]]; then
 		rm -f "$PENDING"
@@ -890,7 +1526,7 @@ _cmd_build() {
 	_refuse_busy
 
 	_discover "$VIBRANIUM" dirs
-	((${#dirs[@]} > 0)) || _die "no native components found under $VIBRANIUM/native/apps"
+	((${#dirs[@]} > 0)) || _die "no native components found under $VIBRANIUM/src/{apps,services,tools}"
 
 	for dir in "${dirs[@]}"; do
 		local -A meta=()
@@ -943,13 +1579,25 @@ _cmd_prepare() {
 }
 
 _cmd_commit() {
-	local target
+	local target="" requested defer_head=0
 
-	(($# == 1)) || _usage_error "commit requires a target"
-	target=$(_resolve "$1") || _die "unknown target: $1"
+	while (($#)); do
+		case "$1" in
+			--defer-checkout) defer_head=1 ;;
+			-*) _usage_error "Unknown option: $1" ;;
+			*)
+				[[ -z "$target" ]] || _usage_error "commit takes one target"
+				target=$1
+				;;
+		esac
+		shift
+	done
+	[[ -n "$target" ]] || _usage_error "commit requires a target"
+	requested=$target
+	target=$(_resolve "$target") || _die "unknown target: $requested"
 
 	_lock
-	_commit_locked "$target"
+	_commit_locked "$target" $((defer_head ? 0 : 1))
 }
 
 _cmd_reconcile() {
@@ -987,7 +1635,7 @@ _cmd_reconcile() {
 # `verify --required` also checks the stable PATH links. A generation can be
 # valid while a missing or stale link stops the shell from starting it.
 _verify_links() {
-	local generation=$1 file executable link bindir
+	local generation=$1 file executable link bindir expected
 
 	_link_dir bindir
 
@@ -1001,14 +1649,101 @@ _verify_links() {
 
 		for executable in ${meta[executables]:-}; do
 			link="$bindir/$executable"
+			expected="$generation/bin/$executable"
 
 			if [[ ! -L "$link" ]] ||
-				[[ "$(readlink -f "$link" 2> /dev/null)" != "$(readlink -f "$generation/bin/$executable")" ]]; then
+				[[ "$(readlink -f "$link" 2> /dev/null)" != "$(readlink -f "$expected")" ]]; then
 				_warn "executable link is missing or stale: $link"
 				return 1
 			fi
 		done
 	done
+}
+
+_restart_shell_once() {
+	[[ "${VB_NATIVE_ACTIVATION_RELOAD:-1}" == 1 ]] || return 0
+	systemctl --user --no-block restart vibranium-shell > /dev/null 2>&1 ||
+		_warn "could not schedule the shell restart"
+}
+
+_cmd_confirm() {
+	local gid current confirmed=0
+
+	(($# == 0)) || _usage_error "confirm takes no arguments"
+
+	_trial_lock || return 0
+	gid=$(_trial_read)
+	current=$(_current_generation 2> /dev/null || true)
+	current=${current##*/}
+	if [[ -n "$gid" && "$gid" == "$current" ]]; then
+		_trial_clear
+		confirmed=1
+	fi
+	_trial_unlock
+
+	if ((confirmed)); then
+		vb::print "$G" "Confirmed $gid"
+	fi
+}
+
+_cmd_shell_exit() {
+	local gid current count now previous
+
+	(($# == 0)) || _usage_error "shell-exit takes no arguments"
+
+	_trial_lock || return 0
+	gid=$(_trial_read)
+	current=$(_current_generation 2> /dev/null || true)
+	current=${current##*/}
+	if [[ -z "$gid" || "$gid" != "$current" ]]; then
+		_trial_unlock
+		return 0
+	fi
+
+	now=$(date +%s)
+	if ! _shell_failures_record "$now"; then
+		_trial_unlock
+		return 0
+	fi
+	count=$(_shell_failure_count)
+	if ((count < TRIAL_FAILURE_LIMIT)); then
+		_trial_unlock
+		return 0
+	fi
+	_trial_unlock
+
+	# Serialize the rollback with generation commits. The retry on the next
+	# failed start covers a build that holds the lock longer than this wait.
+	if ! _lock_short 5; then
+		return 0
+	fi
+
+	_trial_lock || {
+		_unlock
+		return 0
+	}
+	gid=$(_trial_read)
+	current=$(_current_generation 2> /dev/null || true)
+	current=${current##*/}
+	if [[ -z "$gid" || "$gid" != "$current" ]]; then
+		_trial_unlock
+		_unlock
+		return 0
+	fi
+
+	previous=$(_previous_generation || true)
+	if [[ -z "$previous" || ! -d "$ROOT/generations/$previous" ]]; then
+		_trial_clear
+		_trial_unlock
+		_unlock
+		return 0
+	fi
+	_trial_clear
+	_trial_unlock
+
+	_rollback "$previous"
+	_restart_shell_once
+	_unlock
 }
 
 _cmd_verify() {
@@ -1130,21 +1865,26 @@ if (($# == 0)); then
 	exit 1
 fi
 
-# Every command reads the checkout, and git receives this path explicitly
-# rather than relying on the caller's working directory.
-[[ -n "${VIBRANIUM:-}" ]] || _die "VIBRANIUM is not set"
-
 command=$1
 shift
 case "$command" in
-	install) _cmd_install "$@" ;;
-	build) _cmd_build "$@" ;;
-	prepare) _cmd_prepare "$@" ;;
-	commit) _cmd_commit "$@" ;;
-	reconcile) _cmd_reconcile "$@" ;;
-	verify) _cmd_verify "$@" ;;
-	status) _cmd_status "$@" ;;
-	clean) _cmd_clean "$@" ;;
-	help) usage ;;
-	*) _usage_error "Unknown command: $command" ;;
+	confirm) _cmd_confirm "$@" ;;
+	shell-exit) _cmd_shell_exit "$@" ;;
+	*)
+		# Every remaining command reads the checkout, and git receives this path
+		# explicitly rather than relying on the caller's working directory.
+		[[ -n "${VIBRANIUM:-}" ]] || _die "VIBRANIUM is not set"
+		case "$command" in
+			install) _cmd_install "$@" ;;
+			build) _cmd_build "$@" ;;
+			prepare) _cmd_prepare "$@" ;;
+			commit) _cmd_commit "$@" ;;
+			reconcile) _cmd_reconcile "$@" ;;
+			verify) _cmd_verify "$@" ;;
+			status) _cmd_status "$@" ;;
+			clean) _cmd_clean "$@" ;;
+			help) usage ;;
+			*) _usage_error "Unknown command: $command" ;;
+		esac
+		;;
 esac

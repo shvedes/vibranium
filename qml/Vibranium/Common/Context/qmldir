@@ -1,0 +1,5 @@
+module Vibranium.Common.Context
+# vb-version 1.0
+
+singleton Compat 1.0 Compat.qml
+singleton VbContext 1.0 VbContext.qml

@@ -15,21 +15,21 @@
 # No Quickshell is started. The three stores compose the file the way the
 # QML stores compose it - one parse, filtered by ownership:
 #
-#   Settings.qml         keeps sections with a non-hypr option (shell/env,
-#                        plus the misc riders on General)
-#   HyprlandSettings.qml keeps the hypr options of hypr-only sections
-#   MiscSettings.qml     adopts the misc.* options wherever they ride
+# Settings.qml keeps sections with a non-hypr option (shell/env,
+# plus the misc riders on General)
+# HyprlandSettings.qml keeps the hypr options of hypr-only sections
+# MiscSettings.qml adopts the misc.* options wherever they ride
 #
 # The rules under test, quoted:
 #
-#   SettingsLib.js  "Keys carry their own namespace" (shell.*, bare
-#                   UPPER_SNAKE env, hypr.*, misc.*)
-#   SettingsLib.js  duplicate keys are a hard error (parseUnifiedCatalog
-#                   throws, like parseCatalogDir did across files)
-#   SettingsLib.js  showIf refs resolve: the unified file holds every key,
-#                   so nothing prunes and nothing dangles
-#   MenuLib.js      a submenu item's `page` is a target, so an unknown one
-#                   is a menu row that opens nothing
+# SettingsLib.js "Keys carry their own namespace" (shell.*, bare
+# UPPER_SNAKE env, hypr.*, misc.*)
+# SettingsLib.js duplicate keys are a hard error (parseUnifiedCatalog
+# throws, like parseCatalogDir did across files)
+# SettingsLib.js showIf refs resolve: the unified file holds every key,
+# so nothing prunes and nothing dangles
+# MenuLib.js a submenu item's `page` is a target, so an unknown one
+# is a menu row that opens nothing
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
@@ -44,7 +44,7 @@ SETTINGS_QML="$SHELL_DIR/common/settings/Settings.qml"
 MISC_QML="$SHELL_DIR/common/settings/MiscSettings.qml"
 HYPR_QML="$SHELL_DIR/common/settings/HyprlandSettings.qml"
 PATHS_QML="$SHELL_DIR/common/Paths.qml"
-MENUS_LIB="$SHELL_DIR/features/menu/MenuLib.js"
+MENUS_LIB="$VIBRANIUM_DIR/qml/Vibranium/Common/Menu/MenuLib.js"
 ICONS_DIR="$SHELL_DIR/assets/icons"
 LOADER_DIR="$TESTS_SHELL_DIR/lib"
 
@@ -73,8 +73,8 @@ const { loadLib } = await import(pathToFileURL(path.join(LOADER, 'qmlloader.mjs'
 const SHELL = path.join(V, 'shell')
 const CATALOG = path.join(SHELL, 'common/settings/catalog.jsonc')
 const SL = loadLib(path.join(SHELL, 'common/settings/SettingsLib.js'))
-const SU = loadLib(path.join(SHELL, 'common/text/StringUtils.js'))
-const ML = loadLib(path.join(SHELL, 'features/menu/MenuLib.js'))
+const SU = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Core/text/StringUtils.js'))
+const ML = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Menu/MenuLib.js'))
 
 const out = {}
 const rec = (file, fields) => {

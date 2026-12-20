@@ -8,26 +8,25 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.common
-import "MenuLib.js" as MenuLib
-import "MenuIndex.js" as MenuIndex
-import "MenuState.js" as MenuState
-import "../../common/math/Range.js" as Range
+
 import "../../common/settings/SettingsLib.js" as SettingsLib
 import "../../common/text/UnitIpc.js" as UnitIpc
 import "../../common/text/IpcCatalog.js" as Catalog
-import "MenuIpc.js" as MenuIpc
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Menu 1.0
+import Vibranium.Common.Ui 1.0
 
 // Menu service: owns loaded bundles, the page stack, search state and the
 // per-item runtime store. Rendering lives in MenuView/MenuPanel; rows call
 // back into here for navigation and command execution.
 //
 // IPC surface (vb-shell menu <function> / qs ipc call menu <function>):
-//   openFile <path>   load a bundle file and show its entry page
-//   open '<json>'     same, inline
-//   close             dismiss instantly
-//   status            JSON snapshot for scripting
-//   dump              normalized structure with guard results applied
-//   probe             live view introspection (row type, expansion, ...)
+// openFile <path> load a bundle file and show its entry page
+// open '<json>' same, inline
+// close dismiss instantly
+// status JSON snapshot for scripting
+// dump normalized structure with guard results applied
+// probe live view introspection (row type, expansion,...)
 //
 // SPLIT MAP (one owner each, no behavior change): Stack (page stack:
 // staged-flow cursor, navigation, expansion slots), SearchIndex
@@ -52,8 +51,8 @@ Singleton {
   property var bundle: null
   // Flat fuzzy-search index over every selectable item of the bundle,
   // followed by the external registrations below. Derived state: never
-  // assign it directly, go through _rebuildSearchIndex(). Merge order is
-  // the deprioritization - search() sorts on score alone with a stable sort,
+  // assign it directly, go through _rebuildSearchIndex. Merge order is
+  // the deprioritization - search sorts on score alone with a stable sort,
   // so an equal-scoring tie resolves to the bundle half.
   property var searchIndex: []
   // Bundle-derived index on its own.
@@ -143,6 +142,7 @@ Singleton {
   property int _pendingQueryGen: 0
   property var _claimToken: null
   property bool _settingsFamily: false
+
   property var viewState: ({})
   property int pendingSel: -1
   property var _restorePending: ({})
@@ -168,7 +168,6 @@ Singleton {
     path: ""
     printErrors: false
   }
-
   // One explicit closure per catalog row id. The map is declared inside the
   // registration so the manifest's static check sees exactly the same set the
   // router receives at runtime.
@@ -626,11 +625,11 @@ Singleton {
 
   // Boot-time prewarm for the two most-opened bundles (see onCompleted).
   // Builds each container into the repeat-summon cache and runs its guard
-  // batch, so the first real keypress cache-hits a settings-complete bundle
-  // and reads cached verdicts. The two builds share the single-flight guard
-  // runner: the first batch runs for the first bundle, the second call parks
-  // `_guardsPending` and re-runs for the second once the first lands - with
-  // the merge below both verdict sets survive. Never disturbs a live menu:
+  // batch, so the first real keypress cache-hits a warm bundle and reads
+  // cached verdicts. The two builds share the single-flight guard runner:
+  // the first batch runs for the first bundle, the second call parks
+  // `_guardsPending` and re-runs for the second once the first lands.
+  // Never disturbs a live menu:
   // the readiness gate below waits for the boot milestone, a closed menu and
   // ready settings, and re-fires on those live edges instead of polling.
   readonly property bool _prewarmCanRun: !root._prewarmed
@@ -803,8 +802,7 @@ Singleton {
   function _assembleContainers(text, extText, path, entryFrag) {
     const t0 = Date.now()
     // The unified catalog carries menu `menus`: parseBundle reads those,
-    // while a generated settings bundle carries `pages`. Either way the
-    // dynamic settings/hypr leaves merge below when linked.
+    // while a generated settings bundle carries `pages`.
     // The unified catalog is already parsed for the settings stores
     // (SettingsCatalog memoizes one read + parse at boot), so the menu does not
     // parse the same ~5k lines again on every rebuild - it builds its
@@ -855,8 +853,8 @@ Singleton {
     }
 
     // No sibling registry: the unified catalog already carries every menu
-    // page (`menus`), and the dynamic settings/hypr leaves merged above.
-    // Unrelated picker bundles opened via openJson stay untouched.
+    // page (`menus`). Unrelated picker bundles opened via openJson stay
+    // untouched.
 
     if (extText === undefined) {
       const extPath = Paths.configHome
@@ -1819,7 +1817,8 @@ Singleton {
         const tpg = typeof it.page === "string" && it.page !== ""
           ? root.bundle.byId[it.page] : null
         if (!tpg) {
-          if (storesReady) dead[it.uid] = true
+          if (storesReady)
+            dead[it.uid] = true
           continue
         }
         // A page whose every selectable row is blocked has nothing to offer
@@ -1922,7 +1921,7 @@ Singleton {
   }
 
   // Index one injected page: entries are indistinguishable from bundle
-  // rows to search() and jumpTo() (see MenuLib.buildPageIndex - injected
+  // rows to search and jumpTo (see MenuLib.buildPageIndex - injected
   // pages have no bundle parent and pass a bare [page.label] breadcrumb).
   function indexExternal(page) {
     if (!page || typeof page.id !== "string" || page.id === ""
@@ -1958,7 +1957,7 @@ Singleton {
 
   // A container reload drops every injected page (see _loadContainers), so
   // their index registrations go with them; owners republish live ones
-  // right after through republishIndex().
+  // right after through republishIndex.
   function _dropPageIndexRegistrations(dropped) {
     if (!dropped) return
     const ids = Object.keys(dropped)
@@ -2024,7 +2023,7 @@ Singleton {
   // Normalize raw rows into a proper page object without touching menu
   // state. Exists so widgets can build pages through the same MenuLib
   // pipeline as bundles instead of importing the JS library across
-  // module directories (cross-dir .pragma imports are fragile).
+  // module directories (cross-dir.pragma imports are fragile).
   function buildDynamicPage(id, title, width, rawItems, opts) {
     return MenuLib.buildPage(id, title, width, rawItems, opts)
   }
@@ -2132,7 +2131,7 @@ Singleton {
 
   // Remember the position of every page - the entry page included, so
   // coming back from a submenu re-seats the cursor on the link that was
-  // entered. close() clears the whole map: memory is per open session.
+  // entered. close clears the whole map: memory is per open session.
   // The uid pins the seat to the row rather than the number (see
   // MenuPanel.applyFrameState): guard batches and reveals move rows, the
   // uid survives all of those.
@@ -2305,7 +2304,7 @@ Singleton {
   //
   // `visible` names every row kept at any depth. `trimmed` names the groups
   // whose children must be narrowed to that set - a group whose OWN label
-  // matched keeps its whole subtree, because the user asked for that group
+  // matched keeps its whole subtree, because that group matched directly
   // and everything under it is in scope.
   function _scopedTree(pg, text) {
     const state = {
@@ -2523,7 +2522,7 @@ Singleton {
   // Folding a group folds every slot it contains, including descendants whose
   // delegates are not loaded at this instant. Their state lives on the model;
   // a grandchild left expanded would reappear under a collapsed chevron on the
-  // next open. Loaded delegates are handled by Entry.collapse(); this reaches
+  // next open. Loaded delegates are handled by Entry.collapse; this reaches
   // the rest.
   function clearDescendantState(item) {
     if (!item || !Array.isArray(item.children)) return false
@@ -3203,6 +3202,14 @@ Singleton {
   // Run an internal API call spec: "<target> <method> [args...]" with %v
   // substitution in the args. Resolved through the Registry hub - no
   // shell spawn, no external `qs ipc call` round-trip.
+  // Standalone apps have no shell Registry facade: their call specs
+  // ("audioSettings toggle") route through the vb-shell D-Bus client,
+  // the same map the Settings app applies to the shared catalog.
+  readonly property var _standaloneAppIds: ({
+    audioSettings: true, mediaPlayer: true, canvas: true, paint: true,
+    textEditor: true, fileManager: true, mpdPlayer: true, ytMusic: true
+  })
+
   function runCall(spec, value) {
     const parts = String(spec ?? "").trim().split(/\s+/).filter(p => p !== "")
     if (parts.length < 2) return
@@ -3211,6 +3218,10 @@ Singleton {
       args.push(MenuLib.substitute(parts[i], value))
     Log.trace("menu", root.tag, "call " + parts[0] + "." + parts[1])
     Log.info(root.tag, "call: " + parts[0] + "." + parts[1])
+    if (root._standaloneAppIds[parts[0]] === true) {
+      Exec.detached(["vb-shell", "app", parts[1], parts[0]].concat(args))
+      return
+    }
     Registry.call(parts[0], parts[1], ...args)
   }
 
@@ -4121,7 +4132,7 @@ Singleton {
     }
 
     // debugText's key route is swallowed while a row editor owns focus. The
-    // focused InputField's own type() is the pipeline a typist reaches, so
+    // focused InputField's own type is the pipeline a typist reaches, so
     // the suite writes through it and never through a detached text property.
     function debugEditorText(text: string): string {
       const panel = root.panel || root.probeSource
@@ -4271,8 +4282,8 @@ Singleton {
       const panel = root.panel
       if (!panel) return "no panel"
       // The field's own pipeline is the one writers use: it performs the
-      // idempotent assignment and emits edited(), which reaches the panel's
-      // deferred publish. Writing .text behind it left the field and the
+      // idempotent assignment and emits edited, which reaches the panel's
+      // deferred publish. Writing.text behind it left the field and the
       // applied query describing two different searches.
       panel.searchField.type(String(text ?? ""))
       return "typed " + JSON.stringify(text)

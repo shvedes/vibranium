@@ -1,5 +1,6 @@
 import QtQuick
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 // Dropdown close that shrinks the card. MenuPanel cannot be constructed
 // offscreen (it needs a LayerSurface), so this evaluates the REAL
@@ -81,6 +82,7 @@ Item {
     const anim = Qt.createQmlObject([
       'import QtQuick',
       'import qs.common',
+      'import Vibranium.Common.Ui 1.0',
       'NumberAnimation {',
       '  property real fromH: 0',
       '  property real toH: 0',
@@ -99,6 +101,7 @@ Item {
     const lines = [
       'import QtQml',
       'import qs.common',
+      'import Vibranium.Common.Ui 1.0',
       'QtObject {',
       '  id: m',
       '  property real _slotRegionH: -1',

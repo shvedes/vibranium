@@ -13,7 +13,7 @@ import QtQml
 // The difference is ownership. A server Notification is destroyed by the
 // server the moment its client closes it; this object is owned by the QML
 // engine and freed when the entry drops its last reference. Nothing here
-// talks to D-Bus and nothing spawns a client, so `send()` is synchronous.
+// talks to D-Bus and nothing spawns a client, so `send` is synchronous.
 QtObject {
   id: root
 
@@ -49,13 +49,13 @@ QtObject {
   readonly property bool internal: true
 
   // The same two close reasons the daemon uses for history: 1 expired,
-  // 2 dismissed by the user. Emitted once, the way Notification.close() is.
+  // 2 dismissed by the user. Emitted once, the way Notification.close is.
   signal closed(int reason)
 
   property bool _closed: false
 
   // Replace this notification's content in place. Every property write emits
-  // its own change signal, which is what NotificationEntry.touch() listens
+  // its own change signal, which is what NotificationEntry.touch listens
   // for; a sender replacing a slot calls this instead of sending a new
   // notification.
   function adopt(content) {
@@ -74,7 +74,7 @@ QtObject {
       ? content.urgency
       : 1
     // Milliseconds, and only a finite number is one. null and "" are not 0:
-    // Number() would turn both into "never expire", the opposite of what a
+    // Number would turn both into "never expire", the opposite of what a
     // malformed value has to default to. Fractions truncate so the int property
     // does not depend on the engine's own rounding.
     const timeout = content.expireTimeout

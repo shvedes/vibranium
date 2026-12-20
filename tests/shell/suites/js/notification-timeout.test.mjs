@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Suite: shell/features/apps/fileManager/NotificationTimeout.js - how long a
+// Suite: src/apps/file-manager/qml/FileManager/NotificationTimeout.js - how long a
 // File Manager notification earns from the text it asks the user to read.
 //
 // The policy is pure so it is drivable here without a window: every case is
@@ -14,7 +14,7 @@ import {
   suite, section, group, eq, is, finish, SHELL_DIR,
 } from '../../lib/assert.mjs'
 
-const NT = loadLib(path.join(SHELL_DIR, 'features/apps/fileManager/NotificationTimeout.js'))
+const NT = loadLib(path.join(SHELL_DIR, '../src/apps/file-manager/qml/FileManager/NotificationTimeout.js'))
 
 suite('file-manager-notifications', 'NotificationTimeout - content earns reading time within bounds')
 

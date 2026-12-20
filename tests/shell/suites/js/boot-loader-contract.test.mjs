@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Suite: Phase 2 loader wiring, pinned against the shipped QML sources.
+// Suite: async-loader wiring, pinned against the shipped QML sources.
 //
 // The behavioural half lives in suites/qml/boot-loader-probe-test.sh, which drives
 // the real AsyncLoader in an engine. This suite pins what an offscreen loader
 // cannot see: Boot owns exactly one loader per late half and no longer creates
-// either component inline, the four adopted/failed handlers keep §1.1's exact
+// either component inline, the four adopted/failed handlers keep's exact
 // log/settle/drain order, trace never receives a raw URL or exception detail,
 // and no new log kind was introduced by the extraction. No line numbers are
 // asserted.
@@ -93,7 +93,7 @@ const bootSrc = stripComments(read('boot/Boot.qml'))
 const loaderSrc = stripComments(read('boot/AsyncLoader.qml'))
 const qmldir = stripComments(read('boot/qmldir'))
 
-suite('boot-loader', 'two Boot-owned loaders, inline creation removed, §1.1 order preserved, trace hygiene')
+suite('boot-loader', 'two Boot-owned loaders, inline creation removed, startup order preserved, trace hygiene')
 
 // --- module and ownership ----------------------------------------------------
 section('qs.boot exports the loader and Boot owns one per late half')
@@ -153,8 +153,8 @@ group('the four loader signals are wired directly to Boot handlers', () => {
   contains('destruction cancels the features load', destruction, 'featuresLoader.teardown()')
 })
 
-// --- §1.1 caller/failure order ---------------------------------------------
-section('§1.1 caller and failure order is unchanged')
+// --- caller/failure order ---------------------------------------------
+section('startup caller and failure order is unchanged')
 
 const adoptServices = bodyOf(bootSrc, 'function _adoptServicesHalf(')
 const onServicesFailed = bodyOf(bootSrc, 'function _onServicesFailed(')
@@ -168,7 +168,7 @@ group('services adoption: create, log, start, replay, settle', () => {
   const steps = ['boot._lateServices = object', 'boot._observeServicesResult("adopted")',
     'Log.debug(', 'boot._startEarly()', 'boot._replayNext()', 'boot._halfSettled(true)']
   for (const step of steps) contains('services adoption calls ' + step, adoptServices, step)
-  eq('the six services adoption calls keep §1.1 order', ordered(adoptServices, steps), true)
+  eq('the six services adoption calls keep startup order', ordered(adoptServices, steps), true)
 })
 
 const servicesNonLoad = bodyAt(onServicesFailed, at(onServicesFailed, 'if (errorClass !== "loadError")'))
@@ -176,7 +176,7 @@ const servicesLoadBranch = onServicesFailed.replace(servicesNonLoad, '')
 group('services failure: log, observe, settle; no object or replay', () => {
   const steps = ['Log.error(', 'boot._observeServicesResult("failed")', 'boot._halfSettled(true)']
   for (const step of steps) contains('services failure calls ' + step, servicesLoadBranch, step)
-  eq('the three services failure calls keep §1.1 order',
+  eq('the three services failure calls keep startup order',
     ordered(servicesLoadBranch, steps), true)
   notContains('no early tier on a failed services half', servicesLoadBranch, '_startEarly')
   notContains('no replay on a failed services half', servicesLoadBranch, '_replayNext')
@@ -193,7 +193,7 @@ group('features adoption: create, log, start, annotate, replay, settle', () => {
     'annotationLoader.sourceComponent = boot._lateFeatures.annotationComponent()',
     'boot._replayNext()', 'boot._halfSettled()']
   for (const step of steps) contains('features adoption calls ' + step, adoptLate, step)
-  eq('the seven features adoption calls keep §1.1 order', ordered(adoptLate, steps), true)
+  eq('the seven features adoption calls keep startup order', ordered(adoptLate, steps), true)
 })
 
 const featuresNonLoad = bodyAt(onFeaturesFailed, at(onFeaturesFailed, 'if (errorClass !== "loadError")'))
@@ -223,8 +223,8 @@ group('features failure: settle then drain, with the original sync/deferred log 
 // --- trace hygiene and log kinds -------------------------------------------
 section('the extraction adds no trace detail and no default log kind')
 
-// Only the Phase 2 loader-related observation functions are in scope here.
-// The Phase 0 integrity observer has its own fixed, bounded detail field.
+// Only the loader-related observation functions are in scope here. The
+// boot integrity observer has its own fixed, bounded detail field.
 const loaderTraceFns = [bootSrc.indexOf('function _observeServicesDemand('),
   bootSrc.indexOf('function _observeServicesResult('),
   bootSrc.indexOf('function _observeFeaturesDemand('),

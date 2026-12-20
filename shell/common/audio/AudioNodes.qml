@@ -1,10 +1,9 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQml
 import Quickshell
 import Quickshell.Services.Pipewire
-import "../collections/EntryMap.js" as EntryMap
+import Vibranium.Common.Core 1.0
 
 // AudioNodes - ONE object tracker over the backend's node set, ONE link
 // tracker per observed node, many observers.
@@ -33,14 +32,14 @@ import "../collections/EntryMap.js" as EntryMap
 // observer leaving destroys both.
 //
 // Lifecycle:
-//   observe(owner, node) -> handle (read-only `linkCount`, `links`,
-//                           `revision`), answering the node's current
-//                           topology on the turn it is issued
-//   observeSet(owner)    -> handle for a caller that filters the set but
-//                           names no node; no link tracker is created
-//   release(handle)      -> drop one observation, of either kind; the last
-//                           one releases the object tracker and every link
-//                           tracker
+// observe(owner, node) -> handle (read-only `linkCount`, `links`,
+// `revision`), answering the node's current
+// topology on the turn it is issued
+// observeSet(owner) -> handle for a caller that filters the set but
+// names no node; no link tracker is created
+// release(handle) -> drop one observation, of either kind; the last
+// one releases the object tracker and every link
+// tracker
 // The handle is the reference the count is keyed on, so two consumers of one
 // feature never share a count. The owner string is the consumer's own name
 // and is carried for diagnostics only; it is not an identity, so a reload
@@ -49,7 +48,7 @@ import "../collections/EntryMap.js" as EntryMap
 // device switch moves the handle onto the new node's entry - one tracker
 // still, and the caller does not have to re-issue its handle.
 //
-// observeSet() is a peer of observe(), not a weaker form of it. observe()
+// observeSet is a peer of observe, not a weaker form of it. observe
 // refuses a caller that names no node, because a node is what keys an entry
 // and an unkeyable observation cannot be counted without guessing - and a
 // guess would merge two devices into one tracker. A caller that only reads
@@ -129,7 +128,7 @@ Singleton {
   // a caller counting groups and a caller walking pairs never see different
   // totals for the same tracker - the two answers are the same event.
   //
-  // PwLinkGroup.source and .target are node objects, so the pair carries the
+  // PwLinkGroup.source and.target are node objects, so the pair carries the
   // objects themselves: a consumer that wants a level reads it off the
   // endpoint rather than looking the node up again. PwLinkGroup.state is NOT
   // read - state is invalid unless the group is itself bound through a
@@ -182,7 +181,7 @@ Singleton {
 
   // The backend's own identity for a node, so two outputs naming the same
   // device join ONE entry. "" for anything without a usable id, and
-  // observe() refuses that: an unkeyed observation cannot be counted, and a
+  // observe refuses that: an unkeyed observation cannot be counted, and a
   // guessed key would merge two devices into one tracker.
   function identity(node): string {
     if (node === null || node === undefined) return ""
@@ -232,7 +231,7 @@ Singleton {
       handles: []
     }
     root._store(key, entry)
-    // No observer is counted on a fresh entry yet - observe() and _move() both
+    // No observer is counted on a fresh entry yet - observe and _move both
     // publish their handle into it afterwards - so the seed is stored rather
     // than published: there is nobody to hand it to, and the entry is the only
     // thing that has to carry it.
@@ -292,7 +291,7 @@ Singleton {
   }
 
   // Register an observation of the node set alone. Same contract as
-  // observe() for the owner, and the same handle; what it does not do is
+  // observe for the owner, and the same handle; what it does not do is
   // name a node, so it creates no entry and no link tracker. This is for
   // the caller that reads the set and applies its own filter to it - the
   // device lists and stream rows it shows are its policy, not the
@@ -321,7 +320,7 @@ Singleton {
   // new one gains it, and the node set observation is untouched because it
   // was never tied to a device.
   //
-  // A handle that is not counted anywhere is left alone: observe() counts
+  // A handle that is not counted anywhere is left alone: observe counts
   // the handle it just built, and a change landing on a handle before that
   // would register an entry nothing can release.
   function _move(handle) {
@@ -362,7 +361,7 @@ Singleton {
       }
       return
     }
-    // Re-read for the same reason observe() does: the entry creation above
+    // Re-read for the same reason observe does: the entry creation above
     // can already have answered.
     const entry = root._entries[key]
     if (entry === undefined) return
@@ -401,7 +400,7 @@ Singleton {
   // Forget one handle, wherever it is counted. A set-only handle is counted
   // in the set and nowhere else, so it is looked for there first; a node
   // handle is counted in its entry, and the last one out gives that entry's
-  // link tracker back. Returns whether anything was dropped, so release()
+  // link tracker back. Returns whether anything was dropped, so release
   // cannot release the object tracker for a handle it did not count.
   function _drop(handle) {
     const remainingSets = EntryMap.detachHandle(root._setHandles, handle)
@@ -512,13 +511,13 @@ Singleton {
   // the `Pipewire` type exports NO signals at all: `nodeAdded`, `nodeRemoved`,
   // `linkAdded` and `linkRemoved` exist there as C++ METHODS, which are
   // Quickshell's own PipeWire callbacks exposed as invokable and are not
-  // emittable. A `Connections { target: Pipewire; function "onNodeAdded"() }`
+  // emittable. A `Connections { target: Pipewire; function "onNodeAdded" }`
   // declares a handler for a signal called `nodeAdded`, that signal does not
   // exist, and Qt says so at runtime:
   //
-  //   WARN scene: QML Connections at @common/audio/AudioNodes.qml: Detected
-  //   function "onNodeAdded" in Connections element. This is probably intended
-  //   to be a signal handler but no signal of the target matches the name.
+  // WARN scene: QML Connections at @common/audio/AudioNodes.qml: Detected
+  // function "onNodeAdded" in Connections element. This is probably intended
+  // to be a signal handler but no signal of the target matches the name.
   //
   // What IS observable is the model. `Pipewire.nodes` and `Pipewire.links` are
   // `UntypedObjectModel`s, and those emit `objectInsertedPost(object, index)`
@@ -536,7 +535,7 @@ Singleton {
   // Link count, read straight off the service. `Pipewire.links` is an object
   // model, so `.values` is the list - the same read PipeWireState publishes as
   // `links`, duplicated rather than imported because `common/` files do not
-  // reach into `services/`. PwLink.source, .target and .id are documented as
+  // reach into `services/`. PwLink.source,.target and.id are documented as
   // available without binding, so this needs no tracker of its own; PwLink.state
   // is the member that would, and nothing here reads it.
   readonly property var linkValues: Pipewire.links ? Pipewire.links.values : []
@@ -580,7 +579,7 @@ Singleton {
   // re-evaluates on every change and no consumer can write either. `linkNode`
   // is writable on purpose: it is how a caller follows a device switch. A
   // handle that named no node keeps it null, and a change landing on a
-  // handle nobody is counting is ignored by _move(), so a caller that
+  // handle nobody is counting is ignored by _move, so a caller that
   // writes here after its own release cannot register an entry or build a
   // tracker nothing will release.
   //

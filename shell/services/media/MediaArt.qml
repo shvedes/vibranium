@@ -1,28 +1,27 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import Quickshell
 // The media set is owned by MediaState, so the warmer rides that state
 // instead of taking a second subscription to the MPRIS backend.
 import qs.services as Core
-import "../../common/collections/EntryMap.js" as EntryMap
+import Vibranium.Common.Core 1.0
 
 // Media art warmer: decodes covers up front and holds them, so island /
 // OSD / bar Images hit the shared pixmap cache instead of fetching on
 // open. Resident warmers are demand driven and bounded:
 //
-//   - demand is explicit. The active player's cover is demanded for it -
-//     that is the cover every now-playing surface shows - and a surface
-//     demands the one it is about to display. Nothing is warmed for a
-//     player nobody is showing.
-//   - a url is admitted only while it is a live player's cover, so the
-//     warmer stays deduplicated to the current players: no player, no
-//     entry, and nothing outlives the player it came from. There is no
-//     historical cache here, on purpose.
-//   - `cap` is the last word. A request past it is refused rather than
-//     grown, and the coldest entry is evicted to make room. size,
-//     atCap, evictedUrls and refusedRequests are the diagnostics.
+// - demand is explicit. The active player's cover is demanded for it -
+// that is the cover every now-playing surface shows - and a surface
+// demands the one it is about to display. Nothing is warmed for a
+// player nobody is showing.
+// - a url is admitted only while it is a live player's cover, so the
+// warmer stays deduplicated to the current players: no player, no
+// entry, and nothing outlives the player it came from. There is no
+// historical cache here, on purpose.
+// - `cap` is the last word. A request past it is refused rather than
+// grown, and the coldest entry is evicted to make room. size,
+// atCap, evictedUrls and refusedRequests are the diagnostics.
 //
 // Eviction drops the coldest (least recently demanded) entry and the
 // model is ordered oldest first, so a new cover appends instead of

@@ -1,6 +1,5 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQml
 import Quickshell
 import Quickshell.Io
@@ -10,15 +9,15 @@ import qs.services as Core
 import "../../common/text/IpcCatalog.js" as Catalog
 import "../../common/text/IpcProtocol.js" as Protocol
 import "../../common/audio/AudioNodeKind.js" as Kind
-import "../../common/theme/DeviceIcons.js" as DeviceIcons
-import "../../common/math/Range.js" as Range
+
 import "AudioIpc.js" as Ipc
+import Vibranium.Common.Core 1.0
 
 // Audio service: volume and microphone policy for the whole shell.
 // Binds Pipewire's default sink/source through the one PipeWire state owner
 // (audio/PipeWireState) - no backend, no bash shims, no child processes, and no
 // tracker of its own. Owns step/max/mute policy, the OSD triggers, and the
-// `vb-shell audio ...` gateway surface. The bar widgets and the island delegate
+// `vb-shell audio...` gateway surface. The bar widgets and the island delegate
 // here; external callers go through IPC.
 //
 // Where the device state comes from: PipeWireState holds the two
@@ -47,17 +46,9 @@ Singleton {
   }
   readonly property bool visualFeedback: Settings.value("shell.volume.visualFeedback") !== false
   readonly property bool loopbackEnabled: Settings.value("shell.audio.loopback") === true
-  readonly property string loopbackError: root._loopbackError
-  property string _loopbackError: ""
-  // The failure already shown to the user, so a reconcile that keeps failing
-  // does not keep reporting the same failure. Cleared when the loopback
-  // succeeds, so a later failure is reported again.
-  property string _loopbackReported: ""
-  property bool _loopbackBusy: false
-  property bool _loopbackQueued: false
-  property int _loopbackGeneration: 0
-  readonly property var _loopbackSource: Core.PipeWireState.source
-  readonly property var _loopbackSink: Core.PipeWireState.sink
+  // Desired intent only: the audio coordinator owns and reconciles the
+  // loopback route. Kept in the status shape for callers that expect it.
+  readonly property string loopbackError: ""
   // Boost toggled off while the sink sits above 100%: glide down to the
   // cap instead of snapping (or lingering boosted until the next volume
   // keypress). Boost toggled back on: glide up to the previously saved
@@ -109,6 +100,29 @@ Singleton {
   // leaves its unit resident, so a default change then is an ordinary device
   // change.
   property bool equalizerActive: false
+
+  // The backend persists its EQ desired state (enabled + target
+  // output) in the equalizer state file it loads at startup. This
+  // service is a reader of that file: the tap unwrap above follows
+  // the adopted values, so no live connection to the backend is
+  // held for EQ state.
+  FileView {
+    id: eqStateView
+
+    path: Paths.equalizerStateFile
+    watchChanges: true
+    printErrors: false
+    onFileChanged: eqStateView.reload()
+    onLoaded: root._adoptEqState(eqStateView.text())
+  }
+
+  function _adoptEqState(text) {
+    let doc = null
+    try { doc = JSON.parse(String(text || "")) } catch (e) { return }
+    if (doc === null || typeof doc !== "object") return
+    root.equalizerActive = doc.enabled === true
+    root.equalizerTargetName = typeof doc.output === "string" ? doc.output : ""
+  }
   readonly property string equalizerTapName: "vibranium_eq"
   readonly property var equalizerPhysicalSink: root._physicalSink(Core.PipeWireState.sink)
   readonly property var sink: root.equalizerPhysicalSink !== null
@@ -343,94 +357,6 @@ Singleton {
     }
   }
 
-  onLoopbackEnabledChanged: {
-    root._loopbackGeneration++
-    root._scheduleLoopback()
-  }
-  on_LoopbackSourceChanged: {
-    root._loopbackGeneration++
-    root._scheduleLoopback()
-  }
-  on_LoopbackSinkChanged: {
-    root._loopbackGeneration++
-    root._scheduleLoopback()
-  }
-
-  // The loopback's failure is the one outcome of the "Hear my voice" switch
-  // the user cannot see: the value is accepted, the route is not created, and
-  // the switch stays on, so nothing says the effect never happened. The
-  // reason is reported where the user can see it - the log scope and a card -
-  // and once per distinct failure, because the reconcile re-runs on every
-  // device change and a a backend link request that keeps failing must not keep pinging.
-  on_LoopbackErrorChanged: {
-    // The raw property, not the `loopbackError` alias: the alias is a
-    // binding, and inside a change handler it still holds the value from
-    // before the write. Two failures in the same turn would then report the
-    // first one's reason instead of the one that is current.
-    const reason = root._loopbackError
-    if (reason === "") {
-      root._loopbackReported = ""
-      return
-    }
-    Log.error("loopback: " + reason)
-    if (reason === root._loopbackReported) return
-    root._loopbackReported = reason
-    root._notifyLoopbackFailure(reason)
-  }
-
-  function _scheduleLoopback() {
-    if (root._loopbackQueued) return
-    root._loopbackQueued = true
-    Qt.callLater(() => {
-      root._loopbackQueued = false
-      root._reconcileLoopback()
-    })
-  }
-
-  // The loopback route itself is owned by the native audio backend: it
-  // resolves the current default source and sink from session metadata,
-  // pairs their capture/playback ports, owns the links it creates, and
-  // removes exactly those on disable, device removal or shutdown. This
-  // service keeps only the persisted intention (the setting), the
-  // generation guard that retires superseded reconciles, and the failure
-  // reporting above, so a shell that never enables the loopback never
-  // starts the backend for it.
-  function _reconcileLoopback() {
-    if (root._loopbackBusy) return
-    const enabled = root.loopbackEnabled === true
-    const generation = ++root._loopbackGeneration
-    root._loopbackBusy = true
-    let accepted = false
-    try {
-      accepted = Registry.call("audioSettings", "loopbackSet", enabled, function(ok, message) {
-        if (generation !== root._loopbackGeneration) {
-          root._loopbackBusy = false
-          root._scheduleLoopback()
-          return
-        }
-        root._loopbackBusy = false
-        root._loopbackError = ok === true ? ""
-          : String(message || "could not set up the loopback route")
-      }) === true
-    } catch (ignored) {
-      accepted = false
-    }
-    if (!accepted) {
-      root._loopbackBusy = false
-      root._loopbackError = enabled ? "audio settings backend unavailable" : ""
-    }
-  }
-
-  // The card for a loopback that did not land. The reason is the whole body:
-  // the user turned a switch on and nothing happened, and the reason is what
-  // they need to act on. The card carries a replace id so a failure that
-  // repeats replaces the one before it instead of stacking a second copy.
-  function _notifyLoopbackFailure(reason) {
-    const what = root.loopbackEnabled ? "Hear my voice" : "Audio loopback"
-    Exec.notify("Audio", what + ": " + reason,
-      { urgency: "normal", replaceId: 2, timeoutMs: 8000 })
-  }
-
   // --- actions ------------------------------------------------------------
   //
   // One owner per default-device fact. Every user-facing write of a sink or
@@ -441,7 +367,7 @@ Singleton {
   //
   // Cancelling a boost fade is part of setSinkVolume, not a caller's job: a
   // fade tick arriving after a drag would otherwise glide away from the level
-  // the user just chose (XPLAT-2). The mute-lift rule lives here too, so a
+  // the user just chose. The mute-lift rule lives here too, so a
   // step or a drag whose result is above zero is always a request to hear the
   // device. A result of exactly zero keeps the current mute, which is what
   // slider-to-zero has always done.
@@ -503,7 +429,7 @@ Singleton {
   // Absolute set in percent. 0 also mutes (bash set_volume parity);
   // any other value unmutes. The mute-at-zero is deliberate and stays here:
   // setSinkVolume(0) from the slider keeps the existing mute, while this verb
-  // explicitly mutes - both render the same off glyph (Q11).
+  // explicitly mutes - both render the same off glyph.
   function setSinkPercent(pct) {
     const p = Math.round(Number(pct))
     if (!(p >= 0) || !(p <= 200)) return
@@ -788,6 +714,10 @@ Singleton {
     const slot = root._routeSlot
     if (slot === null) return
     root._routeSlot = null
+    if (root._coordPending !== null && root._coordPending.slotId === slot.id) {
+      root._coordPending = null
+      root._stopCoordProc()
+    }
     routeDeadline.stop()
     const now = Date.now()
     const rows = root._routeHistory.filter(function (r) {
@@ -796,6 +726,113 @@ Singleton {
     rows.unshift({ id: slot.id, state: ok === true ? "done" : "failed",
       code: ok === true ? null : (code || "backend"), at: now })
     root._routeHistory = rows.slice(0, root.routeTerminalLimit)
+  }
+
+  // Backend route client: one spawned backend visit per accepted
+  // route. The visit adopts the graph snapshot refs (joined by
+  // PipeWire id, the one identity both observations share), sends
+  // one routeStream request, and the child exits on settle - no
+  // resident coordinator. The route deadline above remains the
+  // backstop for a visit that never answers; _finishRoute retires
+  // the pending visit with its slot.
+  readonly property string _backendPath: {
+    const configured = String(Quickshell.env("VIBRANIUM_AUDIO_SETTINGS_BACKEND") ?? "")
+    if (configured !== "") return configured
+    const nativeRoot = String(Quickshell.env("VIBRANIUM_NATIVE_ROOT") ?? "").replace(/\/+$/, "")
+    if (nativeRoot !== "") return nativeRoot + "/current/bin/vb-app-audio-settings"
+    const home = String(Quickshell.env("HOME") ?? "").replace(/\/+$/, "")
+    return home !== "" ? home + "/.local/lib/vibranium/current/bin/vb-app-audio-settings" : ""
+  }
+  property var _coordPending: null
+  property var _coordRefById: ({})
+  property int _coordNextId: 1
+
+  Process {
+    id: coordProc
+
+    stdinEnabled: true
+    stdout: SplitParser {
+      onRead: (line) => root._onCoordLine(line)
+    }
+    stderr: StdioCollector {}
+    onExited: (code, status) => {
+      if (root._coordPending !== null) {
+        const pending = root._coordPending
+        root._coordPending = null
+        if (root._routeSlot !== null && root._routeSlot.id === pending.slotId)
+          root._finishRoute(false, "backend")
+      }
+    }
+  }
+
+  function _stopCoordProc() {
+    if (!coordProc.running) return
+    try { coordProc.write(JSON.stringify({ id: 0, cmd: "shutdown", interactive: true }) + "\n") } catch (e) { }
+    coordProc.running = false
+  }
+
+  function _coordNodeKey(node) {
+    if (node === null || node === undefined) return ""
+    let id = null
+    try { id = node.id } catch (ignored) { return "" }
+    if (typeof id === "string") return /^\d+$/.test(id.trim()) ? id.trim() : ""
+    if (typeof id !== "number" || !isFinite(id) || id < 0) return ""
+    return String(Math.round(id))
+  }
+
+  function _sendCoord(marker) {
+    coordProc.write(marker + "\n")
+  }
+
+  function _onCoordLine(line) {
+    const pending = root._coordPending
+    if (pending === null) return
+    let msg = null
+    try { msg = JSON.parse(String(line || "")) } catch (e) { return }
+    if (msg === null || typeof msg !== "object") return
+    if (msg.event === "observe" || msg.event === "graphSnapshot") {
+      const snap = msg.event === "observe"
+        ? (msg.snapshot !== null && typeof msg.snapshot === "object" ? msg.snapshot : null)
+        : msg
+      const refs = {}
+      const nodes = snap !== null && Array.isArray(snap.nodes) ? snap.nodes : []
+      for (let i = 0; i < nodes.length; i++) {
+        const node = nodes[i]
+        if (node !== null && typeof node === "object"
+            && node.id !== null && node.id !== undefined
+            && typeof node.ref === "string" && node.ref !== "")
+          refs[String(node.id)] = node.ref
+      }
+      root._coordRefById = refs
+      root._sendCoordRoute()
+      return
+    }
+    if (msg.event === "ready") return
+    if (pending.requestId === 0 || String(msg.id ?? "") !== String(pending.requestId)) return
+    root._coordPending = null
+    root._stopCoordProc()
+    if (root._routeSlot === null || root._routeSlot.id !== pending.slotId) return
+    root._finishRoute(msg.ok === true, msg.ok === true ? null : "backend")
+  }
+
+  function _sendCoordRoute() {
+    const pending = root._coordPending
+    if (pending === null || pending.requestId !== 0) return
+    const streamRef = String(root._coordRefById[pending.streamKey] ?? "")
+    const deviceRef = String(root._coordRefById[pending.deviceKey] ?? "")
+    if (streamRef === "" || deviceRef === "") {
+      root._coordPending = null
+      root._stopCoordProc()
+      if (root._routeSlot !== null && root._routeSlot.id === pending.slotId)
+        root._finishRoute(false, "backend")
+      return
+    }
+    pending.requestId = root._coordNextId++
+    root._coordPending = pending
+    root._sendCoord(JSON.stringify({
+      id: pending.requestId, cmd: "routeStream", interactive: true,
+      streamRef: streamRef, deviceRef: deviceRef, capture: pending.capture === true
+    }))
   }
 
   function _streamRoute(ref, deviceRef, verbose) {
@@ -808,31 +845,26 @@ Singleton {
     const needed = capture ? "inputDevice" : "outputDevice"
     if (target.kind !== needed) return _error("invalid-argument", "wrong device direction")
     if (Kind.monitor(target.node)) return _error("invalid-argument", "monitor is not a route target")
-    // The UI's own move and a routing read in flight both mean the slot may
-    // not start yet. Ask the facade before accepting anything.
-    const busy = Registry.call("audioSettings", "routeBusy")
-    if (busy === true) return _error("busy", "mixer routing is busy")
+    // A coordinator visit already in flight means its route slot is
+    // taken; the slot check above covers the ordinary case.
+    if (root._coordPending !== null) return _error("busy", "mixer routing is busy")
 
     root._routeSeq++
     const id = "r" + IpcRouter.incarnation + "." + root._routeSeq
     root._routeSlot = { id: id, node: found.node, device: target.node, at: Date.now() }
     routeDeadline.restart()
-    let accepted = false
-    try {
-      // One fixed in-process call: the method name and the callback below are
-      // constants in this file; neither comes from client argv.
-      accepted = Registry.call("audioSettings", "routeFromIpc",
-        found.node, target.node, capture, function (ok) {
-          if (root._routeSlot === null || root._routeSlot.id !== id) return
-          root._finishRoute(ok === true, ok === true ? null : "backend")
-        }) === true
-    } catch (e) {
-      accepted = false
-    }
-    if (!accepted) {
+    const streamKey = root._coordNodeKey(found.node)
+    const deviceKey = root._coordNodeKey(target.node)
+    if (streamKey === "" || deviceKey === "" || root._backendPath === "") {
       root._finishRoute(false, "unavailable")
       return _error("unavailable", "mixer refused the route")
     }
+    root._coordPending = {
+      slotId: id, streamKey: streamKey, deviceKey: deviceKey,
+      capture: capture === true, requestId: 0
+    }
+    coordProc.command = [root._backendPath, "--vb-backend", "--route-only"]
+    coordProc.running = true
     // The request id used to be minted and dropped, leaving no way to poll the
     // one outstanding slot. It is published only on request so the ordinary
     // order stays silent.
@@ -864,7 +896,6 @@ Singleton {
   }
 
   Component.onCompleted: {
-    Qt.callLater(() => root._scheduleLoopback())
     // A shell reload has no live route requests; terminal history is memory.
     root._routeHistory = []
     root._routeSlot = null

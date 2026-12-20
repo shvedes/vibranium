@@ -1,14 +1,14 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import Quickshell
 import qs.common
 import qs.features.launcher
+import Vibranium.Common.Ui 1.0
 
 // Launcher overlay: same architecture as MenuView - a dimming scrim on
 // every screen, the card and exclusive keyboard focus on the primary one
 // only. The panel tree is loader-gated: idle secondary screens hold no
-// launcher tree; the primary keeps its panel attached for status().
+// launcher tree; the primary keeps its panel attached for status.
 Variants {
   model: Ui.validScreens
 

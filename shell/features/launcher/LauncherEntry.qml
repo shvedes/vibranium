@@ -1,9 +1,10 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import qs.common
 import qs.features.menu
 import "LauncherLib.js" as LauncherLib
+
+import Vibranium.Common.Ui 1.0
 
 // One launcher result row. Visual twin of menu/Entry's plain-action look -
 // instant selection fill, 16px icon, label + optional sub - because the
@@ -257,7 +258,6 @@ Item {
     : Math.max(Ui.rowMinH,
         mainLine.height + 2 * Ui.rowPadV)      + descSlotH + deleteSlotH
 
-
   Rectangle {
 
     anchors.fill: parent
@@ -330,7 +330,7 @@ Item {
         // panel patches rows in place, so a synchronous decode of a platform
         // PNG per row would stall the open frame.
         asynchronous: true
-        // ...but the last raster stays painted through a reload. A display
+        //...but the last raster stays painted through a reload. A display
         // scale change flips sourceSize on every row at once, and without
         // this the whole wall blanks while it re-rasterizes and refills frame
         // by frame - the one thing the bar never does, because Icon.qml

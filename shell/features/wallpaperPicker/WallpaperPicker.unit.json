@@ -5,7 +5,13 @@
   "phase": "deferred",
   "activation": "resident",
   "criticality": "optional",
-  "dependencies": ["settings", "state", "watch", "paths", "theme"],
+  "dependencies": [
+    "settings",
+    "state",
+    "watch",
+    "paths",
+    "theme"
+  ],
   "retry": {
     "maxAttempts": 3,
     "backoffMs": 200,

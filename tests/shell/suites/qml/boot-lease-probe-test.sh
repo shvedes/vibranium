@@ -1,5 +1,5 @@
 #!/bin/bash
-# Suite: boot-lease-probe - Phase 4 conditional investigation, headless.
+# Suite: boot-lease-probe - conditional lease investigation, headless.
 #
 # The probe drives the real UnitGate, UnitLease and IpcRouter singletons with a
 # synthetic catalog and a stand-in facade. It cannot construct boot/Boot.qml

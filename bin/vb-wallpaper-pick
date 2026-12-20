@@ -31,8 +31,9 @@ Options:
 EOF
 }
 
-# Zenity reads a filter as "<label> | <glob> [<glob>...]", so one glob per
-# supported extension follows the separator as a single space-separated list.
+# vb-portal-choose reads a filter as "<label>|<glob> [<glob>...]", so
+# one glob per supported extension follows the separator as a single
+# space-separated list.
 _image_filter() {
   local -n _image_filter_out=$1
   local globs=""
@@ -114,19 +115,39 @@ done
 chosen="${1:-}"
 
 if [[ -z "$chosen" ]]; then
-  if ! command -v zenity > /dev/null; then
-    log Error "zenity is not installed"
+  if ! command -v vb-portal-choose > /dev/null; then
+    log Error "vb-portal-choose is not installed"
     notify-send -r 4 -a "Vibranium" -u critical -t 5000 "Wallpaper" \
-      "zenity is not installed - it provides the file chooser"
+      "vb-portal-choose is not installed - it provides the file chooser"
     exit 1
   fi
 
   filter=
   _image_filter filter
-  chosen="$(zenity --file-selection --title="Choose a Wallpaper" --file-filter="$filter" 2> /dev/null)" || {
-    log Info "No wallpaper chosen"
-    exit 0
-  }
+  chosen="$(vb-portal-choose --title="Choose a Wallpaper" --filter "$filter" 2> /dev/null)"
+  rc=$?
+  case "$rc" in
+    0)
+      ;;
+    1)
+      # Cancelled: same user-visible outcome as the old chooser -
+      # an info line and a silent success exit.
+      log Info "No wallpaper chosen"
+      exit 0
+      ;;
+    4)
+      log Error "no FileChooser portal frontend available"
+      notify-send -r 4 -a "Vibranium" -u critical -t 5000 "Wallpaper" \
+        "no FileChooser portal frontend available - it provides the file chooser"
+      exit 1
+      ;;
+    *)
+      log Error "vb-portal-choose failed (exit $rc)"
+      notify-send -r 4 -a "Vibranium" -u critical -t 5000 "Wallpaper" \
+        "vb-portal-choose failed (exit $rc)"
+      exit 1
+      ;;
+  esac
 
   # A chooser that answered more than one path still names one wallpaper.
   chosen="${chosen%%$'\n'*}"
@@ -152,9 +173,23 @@ fi
 # The service copies a file outside the theme's own backgrounds directory into
 # it and applies the copy, so any path the chooser can reach is a supported
 # input.
-if ! answer="$(vb-shell wallpaper set "$absolute" 2>&1)"; then
-  log Error "Wallpaper set failed: $answer"
-  notify-send -r 4 -a "Vibranium" -u critical -t 5000 "Wallpaper" "$answer"
+if ! answer="$(vibranium --json wallpaper set "$absolute" 2>&1)"; then
+  # The daemon answers one JSON reply line; surface its error text
+  # when it parses, raw output otherwise.
+  detail="$(printf '%s' "$answer" | python3 -c '
+import json, sys
+raw = sys.stdin.read()
+try:
+    doc = json.loads(raw)
+except Exception:
+    print(raw, end="")
+    sys.exit(0)
+err = doc.get("error") if isinstance(doc, dict) else None
+print(err if isinstance(err, str) and err != "" else raw, end="")
+' 2> /dev/null)"
+  [[ -n "$detail" ]] || detail="$answer"
+  log Error "Wallpaper set failed: $detail"
+  notify-send -r 4 -a "Vibranium" -u critical -t 5000 "Wallpaper" "$detail"
   exit 1
 fi
 

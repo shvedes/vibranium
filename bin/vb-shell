@@ -21,7 +21,6 @@ TOTAL_TIMEOUT = 10.0
 TIME_LOOKUP_WAIT = 0.75
 TIME_LOOKUP_POLL = 0.05
 PICKER_WAIT = 300.0
-PICKER_POLL = 0.05
 RC = {
     "usage": 2,
     "unknown-target": 2,
@@ -30,23 +29,7 @@ RC = {
 }
 DEFAULT_RC = 1
 NO_QUICKSHELL = "couldn't find Quickshell PID. Is Quickshell running?"
-SENTINELS = (
-    "Function not found.",
-    "Target not found.",
-    "Not ready to accept queries yet.",
-)
-QS_CALL_ERRORS = {
-    b"\x01": SENTINELS[2],  # NoCurrentGeneration
-    b"\x02": SENTINELS[1],  # TargetNotFound
-    b"\x03": SENTINELS[0],  # EntryNotFound
-}
 STRIP_ENV = ("QS_CONFIG_PATH", "QS_CONFIG_NAME", "QS_MANIFEST")
-
-# Quickshell v0.3.2 wire layout: src/ipc/ipccommand.hpp, src/io/ipccomm.cpp.
-QS_VERSION = b"0.3.2"
-QS_CALL = b"\x03"
-QS_COMPLETED = b"\x05"
-QS_MAX_REPLY = 1024 * 1024
 
 # Client-owned clipboard writer. Payload bytes are written directly to
 # wl-copy's stdin; they never enter a v1 envelope, a temp file, a log or a
@@ -151,8 +134,6 @@ def decode_json(text: str) -> object:
 
 
 def decode_reply(text: str) -> dict:
-    if text in SENTINELS:
-        fail("internal", "transport sentinel")
     if not text.startswith(PREFIX):
         fail("internal", "invalid reply framing")
     body = text[len(PREFIX) :]
@@ -195,434 +176,16 @@ def qs_environment() -> dict[str, str] | None:
     return env
 
 
-def qs_instance(record: bytes) -> tuple[str, str, int, str]:
-    import _struct as struct
-    from _codecs import utf_16_be_decode
-
-    # InstanceInfo contains four QStrings, a QDateTime, a PID and a QString.
-    def read_string(offset: int) -> tuple[str, int]:
-        (size,) = struct.unpack_from(">I", record, offset)
-        start = offset + 4
-        if size == 0xFFFFFFFF:  # null QString
-            return "", start
-        end = start + size
-        if size % 2 or end > len(record):
-            raise ValueError("invalid QString")
-        return utf_16_be_decode(record[start:end], "strict", True)[0], end
-
-    instance, offset = read_string(0)
-    config, offset = read_string(offset)
-    _, offset = read_string(offset)  # shell ID
-    _, offset = read_string(offset)  # application ID
-    _, _, time_spec, pid = struct.unpack_from(">qIBi", record, offset)
-    if time_spec not in (0, 1):  # local time or UTC, without an extra timezone field
-        raise ValueError("unsupported QDateTime")
-    display, end = read_string(offset + struct.calcsize(">qIBi"))
-    if end != len(record):
-        raise ValueError("unexpected instance metadata")
-    return instance, config, pid, display
-
-
-def qs_path_id(config: str) -> str:
-    # Quickshell's path ID is a lookup hash. The built-in implementation
-    # avoids loading OpenSSL just to reproduce it.
-    config_bytes = config.encode("utf-8")
-    try:
-        from _md5 import md5  # pyright: ignore[reportMissingImports]
-    except ImportError:
-        from hashlib import md5
-
-        return md5(config_bytes, usedforsecurity=False).hexdigest()
-    return md5(config_bytes).hexdigest()
-
-
-def qs_display() -> str:
-    wayland = os.environ.get("WAYLAND_DISPLAY")
-    x11 = os.environ.get("DISPLAY")
-    return "wayland/" + wayland if wayland else "x11/" + x11 if x11 else "unk"
-
-
-def qs_cache_read(path: str | None) -> dict:
-    if path is None:
-        return {}
-    try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        try:
-            info = os.fstat(fd)
-            if (
-                not stat.S_ISREG(info.st_mode)
-                or info.st_uid != os.geteuid()
-                or info.st_mode & 0o077
-                or info.st_size > 4096
-            ):
-                return {}
-            raw = os.read(fd, 4096)
-        finally:
-            os.close(fd)
-        record = decode_json(raw.decode("utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return record if isinstance(record, dict) and record.get("v") == 1 else {}
-
-
-def qs_cached_endpoint(runtime: str, config: str, record: dict) -> tuple[str, int] | None:
-    """Reuse an endpoint only while its PID, socket and instance still agree."""
-    pid = record.get("pid")
-    sock = record.get("socket")
-    instance = record.get("instance")
-    if (
-        not isinstance(pid, int)
-        or isinstance(pid, bool)
-        or pid <= 0
-        or pid > 0x7fffffff
-        or not isinstance(sock, str)
-        or not os.path.isabs(sock)
-        or not isinstance(instance, str)
-        or record.get("config") != config
-        or record.get("display") != qs_display()
-    ):
-        return None
-    base = os.path.join(runtime, "quickshell")
-    try:
-        os.kill(pid, 0)
-        if not stat.S_ISSOCK(os.stat(sock).st_mode):
-            return None
-        if os.readlink(os.path.join(base, "by-pid", str(pid))) != os.path.join(base, "by-id", instance):
-            return None
-    except (OSError, ValueError):
-        return None
-    return sock, pid
-
-
-def qs_cache_write(path: str | None, previous: dict, record: dict) -> None:
-    if path is None or record == previous:
-        return
-    import fcntl
-
-    directory = os.path.dirname(path)
-    temporary = os.path.join(directory, ".tmp-" + os.urandom(8).hex())
-    try:
-        lock = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            # Lock only writers. Readers see a full snapshot via atomic replace.
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            if qs_cache_read(path) != previous:
-                return
-            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            try:
-                with os.fdopen(fd, "wb") as output:
-                    output.write(compact_ascii(record).encode("ascii"))
-                os.replace(temporary, path)
-            finally:
-                try:
-                    os.unlink(temporary)
-                except FileNotFoundError:
-                    pass
-        finally:
-            os.close(lock)
-    except OSError:
-        pass
-
-
-def qs_cache_invalidate(path: str | None, record: dict) -> None:
-    # A stale endpoint says nothing about the verified Quickshell binary.
-    qs_cache_write(path, record, {"v": 1, "qs": record.get("qs")})
-
-
-def qs_endpoint(runtime: str, config: str, record: dict) -> tuple[str, int, bool] | None:
-    cached = qs_cached_endpoint(runtime, config, record)
-    if cached is not None:
-        return cached[0], cached[1], True
-
-    import _struct as struct
-    import fcntl
-
-    # Linux struct flock on x86-64 and AArch64. The query takes no lock.
-    flock = struct.Struct("@hhqqi4x")
-    query = flock.pack(fcntl.F_WRLCK, os.SEEK_SET, 0, 0, 0)
-    base = os.path.join(runtime, "quickshell")
-    display = qs_display()
-    path_id = qs_path_id(config)
-    endpoint = None
-    with os.scandir(os.path.join(base, "by-path", path_id)) as instances:
-        for entry in instances:
-            try:
-                fd = os.open(
-                    os.path.join(entry.path, "instance.lock"),
-                    os.O_RDONLY | os.O_NONBLOCK,
-                )
-            except (FileNotFoundError, NotADirectoryError):
-                continue
-            try:
-                lock = fcntl.fcntl(fd, fcntl.F_GETLK, query)
-                lock_type, _, _, _, owner = flock.unpack(lock)
-                if lock_type == fcntl.F_UNLCK:
-                    continue
-                instance, path, pid, connection = qs_instance(os.read(fd, 16384))
-            finally:
-                os.close(fd)
-            if connection != display:
-                continue
-            # Let qs select the oldest instance when more than one matches.
-            if (
-                endpoint is not None
-                or path != config
-                or pid != owner
-                or instance != entry.name
-            ):
-                return None
-            if (
-                not instance.isascii()
-                or not instance.isalnum()
-                or instance != instance.lower()
-            ):
-                return None
-            if pid <= 0:
-                return None
-            directory = os.path.join(base, "by-id", instance)
-            if not os.path.samefile(directory, entry.path):
-                return None
-            endpoint = (os.path.join(directory, "ipc.sock"), pid, False)
-    return endpoint
-
-
-def qs_binary_key(executable: os.stat_result) -> str:
-    identity = (
-        QS_VERSION.decode(),
-        executable.st_dev,
-        executable.st_ino,
-        executable.st_size,
-        executable.st_mtime_ns,
-        executable.st_ctime_ns,
-    )
-    return "-".join(map(str, identity))
-
-
-def qs_supports_direct(qs: str, executable: os.stat_result, deadline: float) -> bool | None:
-    import subprocess
-
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        return None
-    try:
-        proc = subprocess.run(
-            [qs, "--version"],
-            env=qs_environment(),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            timeout=remaining,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        return None
-    if proc.returncode != 0 or qs_binary_key(executable) != qs_binary_key(os.stat(qs)):
-        return None
-    return proc.stdout.split(maxsplit=2)[:2] == [b"Quickshell", QS_VERSION]
-
-
-def qs_cache_context(
-    qs: str, root: str
-) -> tuple[os.stat_result, str, str, str | None] | None:
-    if sys.platform != "linux" or sys.maxsize <= 0x7fffffff:
-        return None
-    if os.uname().machine not in ("x86_64", "aarch64"):
-        return None
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+def shell_socket_path() -> str:
+    runtime = os.environ.get("VIBRANIUM_RUNTIME", "").strip()
+    if not runtime:
+        xdg = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+        if not xdg:
+            return ""
+        runtime = os.path.join(xdg, "vibranium")
     if not os.path.isabs(runtime):
-        return None
-    config = os.path.abspath(os.path.join(root, "shell.qml"))
-    executable = os.stat(qs)
-    runtime = os.path.realpath(runtime)
-    for project in (
-        os.path.dirname(os.path.dirname(os.path.realpath(__file__))),
-        os.path.dirname(os.path.realpath(root)),
-    ):
-        if os.path.commonpath((runtime, project)) == project:
-            return None
-    info = os.stat(runtime)
-    if (
-        info.st_uid != os.geteuid()
-        or info.st_mode & 0o077
-        or not stat.S_ISDIR(info.st_mode)
-    ):
-        return None
-    if not os.path.isfile(config):
-        return None
-    directory = _cache_dir(runtime)
-    cache_path = os.path.join(directory, qs_path_id(config) + ".json") if directory else None
-    return executable, runtime, config, cache_path
-
-
-def qs_cached_verdict(key: str, record: dict) -> dict | None:
-    verdict = record.get("qs")
-    if (
-        isinstance(verdict, dict)
-        and verdict.get("key") == key
-        and isinstance(verdict.get("supported"), bool)
-    ):
-        return verdict
-    return None
-
-
-def qs_is_elf(qs: str, key: str) -> bool:
-    # Keep PATH wrappers on their normal entry point. Check the opened file
-    # against the stat identity used for the verdict.
-    fd = os.open(qs, os.O_RDONLY | os.O_NONBLOCK)
-    try:
-        info = os.fstat(fd)
-        return (
-            stat.S_ISREG(info.st_mode)
-            and qs_binary_key(info) == key
-            and os.read(fd, 4) == b"\x7fELF"
-        )
-    finally:
-        os.close(fd)
-
-
-def qs_probe_verdict(qs: str, executable: os.stat_result, deadline: float, key: str) -> dict | None:
-    supported = qs_supports_direct(qs, executable, deadline)
-    return None if supported is None else {"key": key, "supported": supported}
-
-
-def qs_direct(
-    qs: str, root: str, target: str, verb: str, args: tuple[str, ...], deadline: float
-) -> str | None:
-    """Return None only if it is safe to fall back to the qs CLI."""
-    # Preserve the native client's single-argument limit.
-    if args and len(args[0]) >= os.sysconf("SC_PAGE_SIZE") * 32:
-        return None
-    import struct
-
-    try:
-        context = qs_cache_context(qs, root)
-        if context is None:
-            return None
-        executable, runtime, config, cache_path = context
-        previous = qs_cache_read(cache_path)
-        key = qs_binary_key(executable)
-        verdict = qs_cached_verdict(key, previous)
-        if verdict is not None:
-            if not verdict["supported"]:
-                return None
-        elif not qs_is_elf(qs, key):
-            return None
-        endpoint = qs_endpoint(runtime, config, previous)
-        if endpoint is None:
-            return None
-        path, pid, cached = endpoint
-        if not os.path.samestat(executable, os.stat(f"/proc/{pid}/exe")):
-            if cached:
-                qs_cache_invalidate(cache_path, previous)
-            return None
-        if verdict is None:
-            verdict = qs_probe_verdict(qs, executable, deadline, key)
-            if verdict is None:
-                return None
-        # A cache hit has already passed the binary, config and display checks.
-        record = previous if cached and verdict is previous.get("qs") else {
-            "v": 1,
-            "pid": pid,
-            "socket": path,
-            "instance": os.path.basename(os.path.dirname(path)),
-            "config": config,
-            "display": qs_display(),
-            "qs": verdict,
-        }
-        if not verdict["supported"]:
-            qs_cache_write(cache_path, previous, record)
-            return None
-    except (OSError, ValueError, struct.error):
-        return None
-
-    def remaining() -> float:
-        timeout = deadline - time.monotonic()
-        if timeout <= 0:
-            raise TimeoutError
-        return timeout
-
-    import _socket as socket
-    from _codecs import utf_16_be_decode, utf_16_be_encode
-
-    def read_exact(conn: socket.socket, size: int, first: bytes = b"") -> bytes:
-        data = first
-        if not data and size:
-            conn.settimeout(remaining())
-            data = conn.recv(min(size, QS_MAX_REPLY))
-            if not data:
-                fail("internal", "incomplete transport reply")
-        if len(data) == size:
-            return data
-        data = bytearray(data)
-        while len(data) < size:
-            conn.settimeout(remaining())
-            chunk = conn.recv(min(size - len(data), QS_MAX_REPLY))
-            if not chunk:
-                fail("internal", "incomplete transport reply")
-            data.extend(chunk)
-        return bytes(data)
-
-    def qstring(text: str) -> bytes:
-        data, _ = utf_16_be_encode(text)
-        return struct.pack(">I", len(data)) + data
-
-    # StringCallCommand = target, function, QVector<QString>.
-    frame = b"".join((
-        QS_CALL, qstring(target), qstring(verb), struct.pack(">I", len(args)),
-        *(qstring(arg) for arg in args),
-    ))
-    try:
-        conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    except OSError:
-        return None
-    try:
-        try:
-            conn.settimeout(remaining())
-            conn.connect(path)
-            creds = conn.getsockopt(
-                socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")
-            )
-            peer, uid, _ = struct.unpack("3i", creds)
-            if peer != pid or uid != os.geteuid():
-                if cached:
-                    qs_cache_invalidate(cache_path, previous)
-                return None
-        except OSError:
-            if cached:
-                qs_cache_invalidate(cache_path, previous)
-            return None
-        qs_cache_write(cache_path, previous, record)
-        # A partial write or a lost reply can follow a successful side effect.
-        try:
-            conn.settimeout(remaining())
-            conn.sendall(frame)
-            # Small replies often arrive with their header in the same chunk.
-            conn.settimeout(remaining())
-            first = conn.recv(8192)
-            if not first:
-                fail("internal", "incomplete transport reply")
-            status = first[:1]
-            if status in QS_CALL_ERRORS:
-                return QS_CALL_ERRORS[status]
-            if status != QS_COMPLETED:
-                fail("internal", "invalid reply framing")
-            is_void, size = struct.unpack(">BI", read_exact(conn, 5, first[1:6]))
-            if is_void:
-                fail("internal", "invalid reply framing")
-            if size == 0xFFFFFFFF:  # null QString
-                return ""
-            if size % 2 or (target == "shell" and size > QS_MAX_REPLY):
-                fail("internal", "invalid reply framing")
-            data = read_exact(conn, size, first[6 : 6 + size])
-            return utf_16_be_decode(data, "strict", True)[0]
-        except TimeoutError:
-            qs_cache_invalidate(cache_path, record)
-            fail("timeout", "trip timed out")
-        except OSError:
-            qs_cache_invalidate(cache_path, record)
-            fail("internal", "transport failure")
-    finally:
-        conn.close()
+        return ""
+    return os.path.join(runtime, "shell.sock")
 
 
 def find_program(name: str) -> str | None:
@@ -648,8 +211,12 @@ class Client:
         self.root = root
         self.verbose = verbose
         self.json_mode = json_mode
-        self.qs = find_program("qs")
+        self.socket_path = shell_socket_path()
         self.deadline = time.monotonic() + TOTAL_TIMEOUT
+        self.request_timeout = TRIP_TIMEOUT
+        self._sock = None
+        self._buffer = b""
+        self._next_id = 0
 
     def _trace(self, path: str, started: float) -> None:
         # Text mode reports only the path and duration: never inputs, wire
@@ -658,60 +225,120 @@ class Client:
             ms = int((time.monotonic() - started) * 1000)
             print(f"vb-shell: {path} {ms}ms", file=sys.stderr)
 
-    def _exchange(
-        self, target: str, verb: str, args: tuple[str, ...], *, native: bool = False
-    ) -> str:
-        if self.qs is None:
-            fail("unavailable", "qs is not on PATH")
+    def _remaining(self, deadline: float) -> float:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            fail("timeout", "trip timed out")
+        return left
+
+    def _connect(self) -> None:
+        if self._sock is not None:
+            return
+        if not self.socket_path:
+            fail("unavailable", NO_QUICKSHELL)
+        import _socket as socket
+
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            sock.settimeout(self._remaining(self.deadline))
+            sock.connect(self.socket_path)
+        except TimeoutError:
+            sock.close()
+            fail("timeout", "trip timed out")
+        except OSError:
+            sock.close()
+            fail("unavailable", NO_QUICKSHELL)
+        self._sock = sock
+        self._buffer = b""
+        self._send_line('{"hello":1,"client":"vb-shell"}')
+        line = self._read_line(self.deadline)
+        try:
+            hello = decode_json(line)
+        except ValueError:
+            fail("internal", "invalid hello reply")
+        if not isinstance(hello, dict) or hello.get("hello") != 1 or "shell" not in hello:
+            fail("internal", "invalid hello reply")
+
+    def _send_line(self, line: str) -> None:
+        if self._sock is None:
+            fail("unavailable", NO_QUICKSHELL)
+        data = (line + "\n").encode("utf-8")
+        try:
+            self._sock.settimeout(self._remaining(self.deadline))
+            self._sock.sendall(data)
+        except TimeoutError:
+            fail("timeout", "trip timed out")
+        except OSError:
+            fail("internal", "transport failure")
+
+    def _read_line(self, deadline: float) -> str:
+        if self._sock is None:
+            fail("unavailable", NO_QUICKSHELL)
+        while True:
+            at = self._buffer.find(b"\n")
+            if at >= 0:
+                raw = self._buffer[:at]
+                self._buffer = self._buffer[at + 1 :]
+                try:
+                    return raw.decode("utf-8", "strict").rstrip("\r")
+                except UnicodeError:
+                    fail("internal", "invalid UTF-8 on reply")
+            try:
+                self._sock.settimeout(self._remaining(deadline))
+                chunk = self._sock.recv(65536)
+            except TimeoutError:
+                fail("timeout", "trip timed out")
+            except OSError:
+                fail("internal", "transport failure")
+            if not chunk:
+                fail("internal", "incomplete transport reply")
+            self._buffer += chunk
+            if len(self._buffer) > 16 * 1024 * 1024:
+                fail("internal", "reply line too large")
+
+    def _request(
+        self, kind: str, request: dict, on_progress=None
+    ) -> dict:
+        validate_words(request.get("argv") or request.get("path") or [])
+        self._connect()
         started = time.monotonic()
         if started >= self.deadline:
             fail("timeout", "overall deadline exceeded")
-        trip_deadline = min(self.deadline, started + TRIP_TIMEOUT)
-        text = qs_direct(self.qs, self.root, target, verb, args, trip_deadline)
-        if text is None:
-            import subprocess
-
-            remaining = trip_deadline - time.monotonic()
-            if remaining <= 0:
-                fail("timeout", "trip timed out")
+        deadline = min(self.deadline, started + self.request_timeout)
+        self._next_id += 1
+        rid = self._next_id
+        body = envelope(request)
+        self._send_line('v1:{"id":' + str(rid) + "," + body[4:])
+        while True:
+            line = self._read_line(deadline)
+            if line.startswith(PREFIX):
+                try:
+                    frame = decode_json(line[len(PREFIX) :])
+                except ValueError:
+                    fail("internal", "malformed reply")
+                if not isinstance(frame, dict) or frame.get("id") != rid:
+                    fail("internal", "reply id mismatch")
+                self._trace(f"ipc call {kind} (socket)", started)
+                return decode_reply(line)
             try:
-                proc = subprocess.run(
-                    [self.qs, "-p", self.root, "ipc", "call", target, verb, *args],
-                    env=qs_environment(),
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL,
-                    timeout=remaining,
-                    check=False,
-                )
-            except subprocess.TimeoutExpired:
-                fail("timeout", "trip timed out")
-            self._trace(f"ipc call {target} {verb}", started)
-            text = proc.stdout.decode("utf-8", "strict").removesuffix("\n")
-            if proc.returncode != 0 and text.startswith('No running instances for "'):
-                fail("unavailable", NO_QUICKSHELL)
-            if native and proc.returncode != 0:
-                fail("internal", "native transport failure")
-        else:
-            self._trace(f"ipc call {target} {verb} (socket)", started)
-        return text
+                progress = decode_json(line)
+            except ValueError:
+                fail("internal", "malformed progress")
+            if (
+                not isinstance(progress, dict)
+                or progress.get("id") != rid
+                or "progress" not in progress
+            ):
+                fail("internal", "unexpected reply line")
+            if on_progress is not None:
+                on_progress(progress.get("progress"))
 
-    def native(self, verb: str) -> str:
-        """Read a fixed log method, which returns plain text outside the v1 envelope."""
-        text = self._exchange("log", verb, (), native=True)
-        if text in SENTINELS:
-            fail("internal", "native transport failure")
-        return text
+    def call(self, kind: str, request: dict, on_progress=None) -> dict:
+        return self._request(kind, request, on_progress)
 
-    def call(self, kind: str, request: dict) -> dict:
-        if self.qs is None:
-            fail("unavailable", "qs is not on PATH")
-        validate_words(request.get("argv") or request.get("path") or [])
-        return decode_reply(self._exchange("shell", kind, (envelope(request),)))
-
-    def collect(self, kind: str, request: dict) -> list[dict]:
+    def collect(self, kind: str, request: dict, on_progress=None) -> list[dict]:
         """Collect every page before printing. No partial output on failure."""
-        reply = self.call(kind, request)
+        reply = self.call(kind, request, on_progress)
         pages: list[dict] = []
         seen: set[str] = set()
         while True:
@@ -881,7 +508,7 @@ LOCAL_GUIDE = {
         {"label": "-j, --json", "text": "Emit typed JSON instead of text."},
         {"label": "-v, --verbose", "text": "Report the transport path and duration."},
         {"label": "-h, --help", "text": "Show this local guide."},
-        {"label": "--warm-cache", "text": "Prepare the bytecode and IPC caches. Use on its own."},
+        {"label": "--warm-cache", "text": "Prepare the bytecode cache. Use on its own."},
     ],
     "commands": [],
     "notes": [
@@ -1527,29 +1154,23 @@ def log_route(client: Client, words: list[str], json_mode: bool) -> str:
             "describe", {"v": VERSION, "kind": "help", "path": ["log"]}
         )
         meta, commands = descriptor_from_pages(pages)
-        canonical = descriptor_with_options(json_descriptor(meta, commands))
-        prose = client.native("help")
-        prose_lines = [line for line in prose.splitlines() if line.strip()]
-        desc = dict(canonical)
-        desc["notes"] = list(canonical["notes"]) + prose_lines
+        desc = descriptor_with_options(json_descriptor(meta, commands))
         if json_mode:
             return compact_ascii(desc) + "\n"
-        return render_descriptor(canonical, literal_notes=prose_lines)
-    try:
-        data = decode_json(client.native("status"))
-    except ValueError:
-        fail("internal", "invalid status reply")
-    if verb == "ping":
-        if not isinstance(data, dict):
-            fail("internal", "invalid status reply")
-        payload = {"data": "pong", "format": {"kind": "text"}}
-    elif verb == "status":
-        if not isinstance(data, dict):
-            fail("internal", "invalid status reply")
-        payload = {"data": data, "format": {"kind": "value"}}
-    else:
+        return render_descriptor(desc)
+    if verb not in ("ping", "status"):
         fail("unknown-command", "no such log command")
-    return render_data(payload, payload["format"], json_mode)
+    pages = client.collect(
+        "invoke",
+        {
+            "v": VERSION,
+            "kind": "call",
+            "argv": ["log", verb],
+            "literalFrom": None,
+        },
+    )
+    payload = pages[0]
+    return render_data(payload, payload.get("format"), json_mode)
 
 
 def _clipboard_ping(client: Client) -> None:
@@ -1577,7 +1198,112 @@ def _copy_stdin(limit: int = COPY_STDIN_MAX) -> bytes:
     return data
 
 
+def _clipboard_offer(mime: str, payload: bytes) -> bool:
+    """Offer the payload to Clipboard1 when the service owns its name.
+
+    The ownership check mirrors the screenshot tool's NameHasOwner
+    probe (src/tools/screenshot/src/clipboard_offer.cpp): an unowned
+    or unreachable bus name falls back to wl-copy without an activation
+    wait. The payload rides a memfd passed to the busctl child with
+    pass_fds - busctl takes the descriptor number as the `h` argument
+    (`Offer sh <mime> <fd>`) - so the bytes never enter argv, a temp
+    file, a log or a reply, exactly as with the wl-copy stdin path.
+    Any failure or a declined offer answers False and the caller keeps
+    the wl-copy writer, which the service then captures as before.
+    """
+    import json
+    import subprocess
+
+    busctl = find_program("busctl")
+    if busctl is None:
+        return False
+    env = qs_environment()
+    try:
+        probe = subprocess.run(
+            [
+                busctl,
+                "--user",
+                "call",
+                "--json=short",
+                "org.freedesktop.DBus",
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus",
+                "NameHasOwner",
+                "s",
+                "org.vibranium.Clipboard",
+            ],
+            capture_output=True,
+            timeout=COPY_DEADLINE,
+            env=env,
+        )
+        if probe.returncode != 0:
+            return False
+        reply = json.loads(probe.stdout.decode("utf-8", "strict"))
+        if not (
+            isinstance(reply, dict)
+            and reply.get("type") == "b"
+            and isinstance(reply.get("data"), list)
+            and reply["data"][:1] == [True]
+        ):
+            return False
+    except (OSError, subprocess.TimeoutExpired, UnicodeError, ValueError):
+        return False
+    if not hasattr(os, "memfd_create"):
+        return False
+    fd = -1
+    try:
+        fd = os.memfd_create("vb-shell-clipboard")
+        view = memoryview(payload)
+        while view:
+            written = os.write(fd, view)
+            if written <= 0:
+                return False
+            view = view[written:]
+        os.lseek(fd, 0, os.SEEK_SET)
+        proc = subprocess.run(
+            [
+                busctl,
+                "--user",
+                "call",
+                "--json=short",
+                "org.vibranium.Clipboard",
+                "/org/vibranium/Clipboard1",
+                "org.vibranium.Clipboard1",
+                "Offer",
+                "sh",
+                mime,
+                str(fd),
+            ],
+            pass_fds=(fd,),
+            capture_output=True,
+            timeout=COPY_DEADLINE,
+            env=env,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    finally:
+        if fd >= 0:
+            os.close(fd)
+    if proc.returncode != 0:
+        return False
+    try:
+        reply = json.loads(proc.stdout.decode("utf-8", "strict"))
+    except (UnicodeError, ValueError):
+        return False
+    return (
+        isinstance(reply, dict)
+        and reply.get("type") == "b"
+        and isinstance(reply.get("data"), list)
+        and reply["data"][:1] == [True]
+    )
+
+
 def _wl_write(mime: str, payload: bytes) -> None:
+    # Clipboard1 first when the service owns the bus name; the
+    # client-owned wl-copy writer below is the fallback and stays
+    # the path in a shell-authority session.
+    if _clipboard_offer(mime, payload):
+        return
     import subprocess
 
     writer = find_program("wl-copy")
@@ -1673,6 +1399,868 @@ def clipboard_copy(client: Client, words: list[str], literal_from: int | None) -
     fail("usage", "no such clipboard copy form")
 
 
+# --- app gateway -----------------------------------------------------------
+#
+# The `app` verbs are direct D-Bus clients of the standalone apps
+# (org.vibranium.<App>, org.vibranium.AppControl1 and
+# org.freedesktop.Application) through busctl subprocesses. Exit codes
+# follow the app gateway contract: 0 ok, 2 usage/unknown, 3 well-defined refusal or absence
+# (status of a stopped app, a refused close), 4 the app/bus is
+# unavailable. The legacy `app call <id> ...` spellings map 1:1 and
+# print a deprecation line. App help pages are served locally from the
+# tables below; the shell registers no `app` target.
+
+_MP_APPS = {
+    "mediaPlayer": (
+        "org.vibranium.MediaPlayer",
+        "/org/vibranium/MediaPlayer",
+    ),
+    "textEditor": (
+        "org.vibranium.TextEditor",
+        "/org/vibranium/TextEditor",
+    ),
+    "canvas": (
+        "org.vibranium.Canvas",
+        "/org/vibranium/Canvas",
+    ),
+    "paint": (
+        "org.vibranium.Paint",
+        "/org/vibranium/Paint",
+    ),
+    "fileManager": (
+        "org.vibranium.FileManager",
+        "/org/vibranium/FileManager",
+    ),
+    "mpdPlayer": (
+        "org.vibranium.MpdPlayer",
+        "/org/vibranium/MpdPlayer",
+    ),
+    "ytMusic": (
+        "org.vibranium.YtMusic",
+        "/org/vibranium/YtMusic",
+    ),
+    "audioSettings": (
+        "org.vibranium.AudioSettings",
+        "/org/vibranium/AudioSettings",
+    ),
+}
+_MP_DEADLINE = 15.0
+
+# Known-app table for `app list` and the local help pages. Ids are
+# case-sensitive. `verbs` is the per-app `app call` allowlist the help
+# pages publish; each spec row carries usage, description, arguments
+# and examples.
+_APP_INFO = {
+    "audioSettings": {
+        "title": "Audio Settings",
+        "description": "per-device and per-application volume with stream routing",
+        "helpSummary": "Audio Settings: native Pavucontrol replacement, with Pipewire node graph included",
+    },
+    "mediaPlayer": {
+        "title": "Media Player",
+        "description": "media player and editor with playback, crop, markup and a folder picker",
+        "helpSummary": "A simple, Vibranium-native media player and editor",
+    },
+    "canvas": {
+        "title": "Canvas",
+        "description": "native drawing and diagramming with shapes, arrows, frames and export",
+        "helpSummary": "Canvas: native tldraw-style canvas with plain-JSON documents",
+    },
+    "paint": {
+        "title": "Paint",
+        "description": "simple raster painting with brush, shapes, fill and four image formats",
+        "helpSummary": "Paint: native raster painting on a monitor-sized canvas",
+    },
+    "textEditor": {
+        "title": "Text Editor",
+        "description": "plain-text editing with line numbers, find and replace, and a status bar",
+        "helpSummary": "Text Editor: simple plain-text editing with line numbers, find/replace and zoom",
+    },
+    "fileManager": {
+        "title": "File Manager",
+        "description": "native file browsing, copying, moving, searching and trash",
+        "helpSummary": "File Manager: native browsing, transfers, search and freedesktop trash",
+    },
+    "mpdPlayer": {
+        "title": "MPD Player",
+        "description": "Music Player Daemon client with library, queue, playlists and lyrics",
+        "helpSummary": "MPD Player: Spotify-shaped native client for Music Player Daemon",
+    },
+    "ytMusic": {
+        "title": "YT Music",
+        "description": "YouTube Music client with home, search, queue and playback",
+        "helpSummary": "YT Music: Vibranium-native YouTube Music client",
+    },
+}
+
+_AUDIO_TABS = ["apps", "devices", "recording", "equalizer", "configuration", "graph"]
+
+_APP_CALL_SPEC = {
+    "audioSettings": {
+        "openTab": {
+            "usage": "openTab <TAB>", "description": "Open Audio Settings with <TAB> focused",
+            "arguments": [{"name": "TAB", "type": "enum", "values": _AUDIO_TABS,
+                           "summary": "One tab id: apps, devices, recording, equalizer, configuration or graph"}],
+            "examples": ["vb-shell app call audioSettings openTab configuration"],
+        },
+        "selectTab": {
+            "usage": "selectTab <TAB>", "description": "Select a <TAB> in existing window",
+            "arguments": [{"name": "TAB", "type": "enum", "values": _AUDIO_TABS,
+                           "summary": "One tab id: apps, devices, recording, equalizer, configuration or graph"}],
+            "examples": ["vb-shell app call audioSettings selectTab devices"],
+        },
+        "status": {"usage": "status", "description": "Audio Settings status", "literalSummary": True,
+                   "arguments": [], "examples": ["vb-shell app call audioSettings status"]},
+    },
+    "mediaPlayer": {
+        "openPath": {
+            "usage": "openPath [<PATH>]", "description": "Open a media file in <PATH>",
+            "arguments": [{"name": "PATH", "type": "ref", "optional": True, "summary":
+                           "One absolute path or `file:` URL; omit it to open the welcome screen"}],
+            "examples": ["vb-shell app call mediaPlayer openPath /home/user/Pictures/my-image.png",
+                         "vb-shell app call mediaPlayer openPath"],
+        },
+        "status": {"usage": "status", "description": "Media Player status",
+                   "arguments": [], "examples": ["vb-shell app call mediaPlayer status"]},
+    },
+    "canvas": {
+        "openPath": {
+            "usage": "openPath [<PATH>]", "description": "Open a Canvas document in <PATH>",
+            "arguments": [{"name": "PATH", "type": "ref", "optional": True, "summary":
+                           "One absolute path or `file:` URL; omit it to open a blank drawing"}],
+            "examples": ["vb-shell app call canvas openPath /home/user/Drawings/plan.canvas",
+                         "vb-shell app call canvas openPath"],
+        },
+        "new": {"usage": "new", "description": "Open Canvas with a blank drawing",
+                "arguments": [], "examples": ["vb-shell app call canvas new"]},
+        "status": {"usage": "status", "description": "Canvas status",
+                   "arguments": [], "examples": ["vb-shell app call canvas status"]},
+    },
+    "paint": {
+        "new": {"usage": "new", "description": "Open Paint with a blank canvas",
+                "arguments": [], "examples": ["vb-shell app call paint new"]},
+        "status": {"usage": "status", "description": "Paint status",
+                   "arguments": [], "examples": ["vb-shell app call paint status"]},
+    },
+    "textEditor": {
+        "openPath": {
+            "usage": "openPath [<PATH>]", "description": "Open a text file in <PATH>",
+            "arguments": [{"name": "PATH", "type": "ref", "optional": True, "summary":
+                           "One absolute path or `file:` URL; omit it to open a blank document"}],
+            "examples": ["vb-shell app call textEditor openPath /home/user/notes.txt",
+                         "vb-shell app call textEditor openPath"],
+        },
+        "new": {"usage": "new", "description": "Open Text Editor with a blank document",
+                "arguments": [], "examples": ["vb-shell app call textEditor new"]},
+        "status": {"usage": "status", "description": "Text Editor status",
+                   "arguments": [], "examples": ["vb-shell app call textEditor status"]},
+    },
+    "fileManager": {
+        "openPath": {
+            "usage": "openPath [<PATH>...]", "description": "Open a folder or reveal a file in <PATH>",
+            "arguments": [{"name": "PATH", "type": "ref", "optional": True, "summary":
+                           "One or more absolute paths, `file:` URLs or `trash:`; the first reuses the active window and each further path opens a new one; omit it to reopen the last folder"}],
+            "examples": ["vb-shell app call fileManager openPath /home/user/Documents",
+                         "vb-shell app call fileManager openPath /home/user/Pictures/photo.png",
+                         "vb-shell app call fileManager openPath trash:",
+                         "vb-shell app call fileManager openPath"],
+        },
+        "newWindow": {
+            "usage": "newWindow [<PATH>...]", "description": "Open a new File Manager window",
+            "arguments": [{"name": "PATH", "type": "ref", "optional": True, "summary":
+                           "Each absolute path or `file:` URL opens in its own new window; omit it for a window at the startup folder"}],
+            "examples": ["vb-shell app call fileManager newWindow",
+                         "vb-shell app call fileManager newWindow /home/user/Documents"],
+        },
+        "showItems": {
+            "usage": "showItems <PATH>...", "description": "Reveal items in their parent folders",
+            "arguments": [{"name": "PATH", "type": "ref", "summary":
+                           "One or more absolute paths or `file:` URLs; each parent folder opens in a new window with its items selected"}],
+            "examples": ["vb-shell app call fileManager showItems /home/user/Pictures/photo.png"],
+        },
+        "status": {"usage": "status", "description": "File Manager status",
+                   "arguments": [], "examples": ["vb-shell app call fileManager status"]},
+    },
+    "mpdPlayer": {
+        "status": {"usage": "status", "description": "MPD Player status",
+                   "arguments": [], "examples": ["vb-shell app call mpdPlayer status"]},
+    },
+    "ytMusic": {
+        "openUri": {
+            "usage": "openUri [<URI>]", "description": "Open a YouTube Music link",
+            "arguments": [{"name": "URI", "type": "ref", "optional": True, "summary":
+                           "A YouTube Music web link or ytmusic: URI. Omit it to open the app."}],
+            "examples": ["vb-shell app call ytMusic openUri 'https://music.youtube.com/watch?v=dQw4w9WgXcQ'"],
+        },
+        "status": {"usage": "status", "description": "YT Music status",
+                   "arguments": [], "examples": ["vb-shell app call ytMusic status"]},
+    },
+}
+
+_APP_CALL_PROSE = {
+    "audioSettings": {
+        "notes": ["Valid tab ids are: apps, devices, recording, equalizer, configuration, graph"],
+        "examples": ["vb-shell app call audioSettings openTab configuration",
+                     "vb-shell app call audioSettings selectTab devices",
+                     "vb-shell app call audioSettings status"],
+    },
+    "mediaPlayer": {
+        "notes": [],
+        "examples": ["vb-shell app call mediaPlayer openPath /home/user/Pictures/my-image.png",
+                     "vb-shell app call mediaPlayer status"],
+    },
+    "canvas": {
+        "notes": ["Canvas documents are plain JSON with format 'vibranium.canvas' and version 1; every position, size and binding is written out"],
+        "examples": ["vb-shell app call canvas openPath /home/user/Drawings/plan.canvas",
+                     "vb-shell app call canvas new", "vb-shell app call canvas status"],
+    },
+    "paint": {
+        "notes": ["A new drawing is sized to the largest connected monitor; Paint saves PNG, JPEG, WebP or PPM"],
+        "examples": ["vb-shell app call paint new", "vb-shell app call paint status"],
+    },
+    "textEditor": {
+        "notes": ["Text Editor stores UTF-8 text with LF line endings and remembers its line-number, status-bar, wrap, zoom and appearance choices"],
+        "examples": ["vb-shell app call textEditor openPath /home/user/notes.txt",
+                     "vb-shell app call textEditor new", "vb-shell app call textEditor status"],
+    },
+    "fileManager": {
+        "notes": ["The file manager keeps its last folder and view in shell state; the native backend is installed by vb-update"],
+        "examples": ["vb-shell app call fileManager openPath /home/user/Documents",
+                     "vb-shell app call fileManager openPath", "vb-shell app call fileManager status"],
+    },
+    "mpdPlayer": {
+        "notes": ["Connection settings live on the in-app Settings page; playback itself stays in the MPD daemon"],
+        "examples": ["vb-shell app call mpdPlayer status", "vb-shell app open mpdPlayer"],
+    },
+    "ytMusic": {
+        "notes": [],
+        "examples": ["vb-shell app call ytMusic status", "vb-shell app open ytMusic"],
+    },
+}
+
+
+def _mp_busctl(bus: str, path: str, interface: str, method: str, args: list, auto_start: bool = True):
+    """One busctl call; (True, data-list) or (False, error-text)."""
+    import json as _json
+    import subprocess
+
+    busctl = find_program("busctl")
+    if busctl is None:
+        return False, "busctl not found"
+    argv = [busctl, "--user"]
+    if not auto_start:
+        argv.append("--auto-start=no")
+    argv += [
+        "call",
+        "--json=short",
+        bus,
+        path,
+        interface,
+        method,
+    ] + [str(a) for a in args]
+    try:
+        proc = subprocess.run(
+            argv,
+            capture_output=True,
+            timeout=_MP_DEADLINE,
+            env=qs_environment(),
+        )
+    except (OSError, subprocess.TimeoutExpired) as err:
+        return False, str(err)
+    if proc.returncode != 0:
+        return False, proc.stderr.decode("utf-8", "replace").strip()
+    if not proc.stdout.strip():
+        return True, []  # void reply (Activate/Open)
+    try:
+        reply = _json.loads(proc.stdout.decode("utf-8", "strict"))
+    except (UnicodeError, ValueError):
+        return False, "unreadable bus reply"
+    if not isinstance(reply, dict) or not isinstance(reply.get("data"), list):
+        return False, "unreadable bus reply"
+    return True, reply["data"]
+
+
+def _mp_name_owned(bus: str) -> bool:
+    import json as _json
+    import subprocess
+
+    busctl = find_program("busctl")
+    if busctl is None:
+        return False
+    try:
+        proc = subprocess.run(
+            [
+                busctl,
+                "--user",
+                "call",
+                "--json=short",
+                "org.freedesktop.DBus",
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus",
+                "NameHasOwner",
+                "s",
+                bus,
+            ],
+            capture_output=True,
+            timeout=_MP_DEADLINE,
+            env=qs_environment(),
+        )
+        if proc.returncode != 0:
+            return False
+        reply = _json.loads(proc.stdout.decode("utf-8", "strict"))
+    except (OSError, subprocess.TimeoutExpired, UnicodeError, ValueError):
+        return False
+    return (
+        isinstance(reply, dict)
+        and reply.get("data") == [True]
+    )
+
+
+def _mp_emit(payload: dict, json_mode: bool) -> None:
+    if json_mode:
+        sys.stdout.write(compact_ascii(payload) + "\n")
+    else:
+        sys.stdout.write(
+            render_data({"data": payload.get("result") or payload, "format": {"kind": "record"}},
+                        {"kind": "record"}, False)
+        )
+
+
+
+
+def _app_list_route(json_mode: bool) -> int:
+    """`app list`: the known table filtered by bus activatable/owned names."""
+    import json as _json
+    import subprocess
+
+    busctl = find_program("busctl")
+    if busctl is None:
+        _mp_emit({"ok": False, "id": "app", "result": None,
+                  "error": "busctl not found"}, json_mode)
+        return 4
+
+    def dbus_names(method):
+        proc = subprocess.run(
+            [busctl, "--user", "call", "--json=short",
+             "org.freedesktop.DBus", "/org/freedesktop/DBus",
+             "org.freedesktop.DBus", method],
+            capture_output=True, timeout=_MP_DEADLINE, env=qs_environment(),
+        )
+        if proc.returncode != 0:
+            return None
+        try:
+            reply = _json.loads(proc.stdout.decode("utf-8", "strict"))
+        except (OSError, subprocess.TimeoutExpired, UnicodeError, ValueError):
+            return None
+        data = reply.get("data") if isinstance(reply, dict) else None
+        names = data[0] if isinstance(data, list) and data else None
+        return names if isinstance(names, list) else None
+
+    activatable = dbus_names("ListActivatableNames")
+    owned = dbus_names("ListNames")
+    if activatable is None or owned is None:
+        _mp_emit({"ok": False, "id": "app", "result": None,
+                  "error": "session bus unavailable"}, json_mode)
+        return 4
+    rows = []
+    for app_id, (bus_name, _path) in _MP_APPS.items():
+        if bus_name not in activatable and bus_name not in owned:
+            continue
+        info = _APP_INFO[app_id]
+        rows.append({
+            "id": app_id,
+            "name": info["title"],
+            "description": info["description"],
+            "open": bus_name in owned,
+        })
+    if json_mode:
+        sys.stdout.write(compact_ascii(
+            {"v": VERSION, "ok": True, "id": "app", "result": rows,
+             "error": ""}) + "\n")
+        return 0
+    load_help_rendering()
+    fmt = {"kind": "table", "columns": [
+        {"key": "id", "heading": "ID"}, {"key": "name", "heading": "Name"},
+        {"key": "description", "heading": "Description"},
+        {"key": "open", "heading": "Open"},
+    ]}
+    sys.stdout.write(render_data(
+        {"data": rows, "format": fmt}, fmt, False))
+    return 0
+
+
+def _app_call_help(app_id: str):
+    """The per-app help descriptor (meta, commands), or None."""
+    info = _APP_INFO.get(app_id)
+    spec = _APP_CALL_SPEC.get(app_id)
+    prose = _APP_CALL_PROSE.get(app_id)
+    if info is None or spec is None or prose is None:
+        return None
+    commands = []
+    for verb, v in spec.items():
+        cmd = {
+            "id": "app.call." + app_id + "." + verb,
+            "usage": v["usage"],
+            "summary": v["description"],
+            "arguments": v.get("arguments") or [],
+            "examples": list(v.get("examples") or []),
+        }
+        if v.get("literalSummary"):
+            cmd["literalSummary"] = True
+        commands.append(cmd)
+    meta = {
+        "path": ["app", "call", app_id],
+        "usage": "vb-shell app call " + app_id,
+        "summary": info["helpSummary"],
+        "arguments": [], "options": [],
+        "notes": list(prose["notes"]),
+        "examples": list(prose["examples"]),
+    }
+    return meta, commands
+
+
+def _app_help_descriptor(path: list[str]):
+    """Local descriptor for an app help path, or None (QS route)."""
+    if path == ["app"]:
+        meta = {
+            "path": ["app"], "usage": "vb-shell app",
+            "summary": "Manage Vibranium's Quickshell apps",
+            "arguments": [], "options": [],
+            "notes": ["Use 'vb-shell app call help' to see available per-app calls"],
+            "examples": ["vb-shell app"],
+        }
+        commands = [
+            {"usage": "list", "summary": "List all known apps"},
+            {"usage": "open <ID>", "summary": "Open ID"},
+            {"usage": "close [<ID>...]", "summary": "Close ID"},
+            {"usage": "toggle <ID>", "summary": "Toggle ID window"},
+            {"usage": "call [<ID>]", "summary": "Manipulate ID with its IPC"},
+        ]
+        return meta, commands
+    if path == ["app", "call"]:
+        meta = {
+            "path": ["app", "call"], "usage": "vb-shell app call <ID>",
+            "summary": "Explicit per-app commands",
+            "arguments": [], "options": [],
+            "notes": ["Use 'vb-shell app list' to see available apps"],
+            "examples": ["vb-shell app call list audioSettings",
+                         "vb-shell app call audioSettings help"],
+        }
+        commands = [{"usage": "list <ID>", "summary": "List supported commands for ID"}]
+        return meta, commands
+    if len(path) == 3 and path[:2] == ["app", "call"]:
+        return _app_call_help(path[2])
+    if len(path) == 2 and path[0] == "app" and path[1] in _APP_INFO:
+        return _app_call_help(path[1])
+    if len(path) == 2 and path[0] == "app":
+        verb = path[1]
+        leaf = {
+            "open": ("vb-shell app open <ID>", "Open an app by ID"),
+            "close": ("vb-shell app close [<ID>...]", "Close apps by ID"),
+            "toggle": ("vb-shell app toggle <ID>", "Toggle an app window"),
+            "kill": ("vb-shell app kill <ID>", "Force-close an app by ID"),
+            "status": ("vb-shell app status <ID>", "Show an app's status"),
+            "list": ("vb-shell app list", "List all known apps"),
+            "action": ("vb-shell app action <ID> <NAME> [<ARG>]",
+                       "Run an app action"),
+        }
+        if verb in leaf:
+            usage, summary = leaf[verb]
+            meta = {
+                "path": ["app", verb], "usage": usage, "summary": summary,
+                "arguments": [], "options": [], "notes": [],
+                "examples": [],
+            }
+            return meta, []
+    return None
+
+
+def _render_app_help(path: list[str], json_mode: bool) -> int | None:
+    got = _app_help_descriptor(path)
+    if got is None:
+        return None
+    load_help_rendering()
+    meta, commands = got
+    desc = descriptor_with_options(json_descriptor(meta, commands))
+    if json_mode:
+        sys.stdout.write(compact_ascii(desc) + "\n")
+    else:
+        sys.stdout.write(render_descriptor(desc))
+    return 0
+
+
+def _app_leaf_help(verb: str, json_mode: bool) -> None:
+    """The missing-id teaching page for `app open|toggle` (local)."""
+    load_help_rendering()
+    meta = {
+        "path": ["app", verb],
+        "usage": "vb-shell app " + verb + " <ID>",
+        "summary": "",
+        "arguments": [],
+        "options": [], "notes": [],
+        "examples": ["vb-shell app " + verb + " audioSettings"],
+    }
+    desc = descriptor_with_options(json_descriptor(meta, []))
+    if json_mode:
+        sys.stdout.write(compact_ascii(desc) + "\n")
+    else:
+        sys.stdout.write("Use 'app list' to see available apps\n\n")
+        sys.stdout.write(render_descriptor(desc))
+
+
+def media_player_route(words: list[str], json_mode: bool) -> int | None:
+    """The app verbs, or None to keep the QS route."""
+    if not words or words[0] != "app":
+        return None
+    if len(words) == 1:
+        return _render_app_help(["app"], json_mode)
+    if words in (["app", "open"], ["app", "toggle"]):
+        _app_leaf_help(words[1], json_mode)
+        return 0
+    if words == ["app", "call"]:
+        return _render_app_help(["app", "call"], json_mode)
+    if (len(words) == 3 and words[2] == "help"
+            and words[1] in ("open", "close", "toggle", "kill", "status", "list", "action")):
+        return _render_app_help(["app", words[1]], json_mode)
+    if words[1] == "list":
+        return _app_list_route(json_mode)
+    if words[1] == "call" and len(words) >= 3 and words[2] == "list":
+        if len(words) < 4 or words[3] not in _APP_INFO:
+            _mp_emit({"ok": False, "id": words[3] if len(words) > 3 else "",
+                      "result": None, "error": "unknown app"}, json_mode)
+            return 2
+        return _render_app_help(["app", "call", words[3]], json_mode)
+    if words[1] == "call" and len(words) == 3:
+        if words[2] == "list":
+            return _render_app_help(["app", "call"], json_mode)
+        if words[2] not in _APP_INFO:
+            _mp_emit({"ok": False, "id": words[2], "result": None,
+                      "error": "unknown app"}, json_mode)
+            return 2
+        return _render_app_help(["app", "call", words[2]], json_mode)
+    if len(words) < 3:
+        return None
+    if words[1] not in ("open", "close", "toggle", "kill", "call", "status", "action"):
+        return None
+    app_id = words[2]
+    if app_id not in _MP_APPS:
+        if words[1] == "call" and len(words) >= 4 and words[3] == "help":
+            return _render_app_help(["app", "call"], json_mode)
+        _mp_emit({"ok": False, "id": app_id, "result": None,
+                  "error": "unknown app"}, json_mode)
+        return 2
+    bus, path = _MP_APPS[app_id]
+    if words[1] == "call" and len(words) < 4:
+        return _render_app_help(["app", "call", app_id], json_mode)
+    if words[1] == "call" and len(words) >= 4 and words[3] == "help":
+        return _render_app_help(["app", "call", app_id], json_mode)
+
+    import json as _json
+
+    verb = words[1]
+    legacy = verb == "call"
+    if legacy:
+        sys.stderr.write(
+            "vb-shell: 'app call' is deprecated; "
+            "use 'vb-shell app open|status|close|toggle %s'\n" % app_id
+        )
+        verb = words[3] if len(words) > 3 else ""
+        if verb == "openPath":
+            verb = "open"
+            tail = words[4:]
+            if tail and tail[0].strip() == "":
+                tail = []
+            words = ["app", "open", app_id] + tail
+        elif verb == "status":
+            verb = "status"
+        elif verb in ("openTab", "selectTab") and app_id == "audioSettings":
+            verb = verb
+        elif verb == "new" and app_id in ("textEditor", "canvas", "paint"):
+            verb = "new"
+        elif verb == "newWindow" and app_id == "fileManager":
+            verb = "newWindow"
+            tail = words[4:]
+            if tail and tail[0].strip() == "":
+                tail = []
+            words = ["app", "newWindow", app_id] + tail
+        elif verb == "showItems" and app_id == "fileManager":
+            verb = "showItems"
+            tail = words[4:]
+            if tail and tail[0].strip() == "":
+                tail = []
+            words = ["app", "showItems", app_id] + tail
+
+    if verb == "open" and app_id == "ytMusic":
+        tail = words[3:]
+        if tail:
+            target = tail[0]
+            uri = target if ("://" in target or target.startswith("ytmusic:")) else None
+            if uri is None:
+                sys.stdout.write(
+                    compact_ascii({"ok": False, "id": app_id, "result": None,
+                                   "error": "a music.youtube.com link or ytmusic: URI is required"}) + "\n"
+                    if json_mode else "error: a music.youtube.com link or ytmusic: URI is required\n"
+                )
+                return 2
+            ok, data = _mp_busctl(
+                bus, path, "org.freedesktop.Application", "Open", ["asa{sv}", "1", uri, "0"]
+            )
+        else:
+            ok, data = _mp_busctl(
+                bus, path, "org.freedesktop.Application", "Activate", ["a{sv}", "0"]
+            )
+        if not ok:
+            _mp_emit({"ok": False, "id": app_id, "result": None,
+                      "error": str(data)}, json_mode)
+            return 4
+        _mp_emit({"ok": True, "id": app_id, "result": {"opened": True},
+                  "error": ""}, json_mode)
+        return 0
+
+    if verb == "open":
+        tail = words[3:]
+        if tail:
+            target = tail[0]
+            if target.startswith("file:"):
+                uri = target
+            elif target.startswith("/"):
+                from pathlib import Path as _P
+
+                uri = _P(target).as_uri()
+            else:
+                sys.stdout.write(
+                    compact_ascii({"ok": False, "id": app_id, "result": None,
+                                   "error": "absolute path or file: URL required"}) + "\n"
+                    if json_mode else "error: absolute path or file: URL required\n"
+                )
+                return 2
+            if app_id == "fileManager":
+                uris = []
+                for target0 in tail:
+                    if target0.startswith("file:"):
+                        uris.append(target0)
+                    elif target0.startswith("/"):
+                        from pathlib import Path as _P2
+
+                        uris.append(_P2(target0).as_uri())
+                    elif target0 == "trash:":
+                        uris.append("trash:")
+                    elif "://" in target0:
+                        uris.append(target0)
+                    else:
+                        sys.stdout.write(
+                            compact_ascii({"ok": False, "id": app_id, "result": None,
+                                           "error": "absolute path or file: URL required"}) + "\n"
+                            if json_mode else "error: absolute path or file: URL required\n"
+                        )
+                        return 2
+                ok, data = _mp_busctl(
+                    bus, path, "org.freedesktop.Application", "Open",
+                    ["asa{sv}", str(len(uris))] + uris + ["0"],
+                )
+            else:
+                ok, data = _mp_busctl(
+                    bus, path, "org.freedesktop.Application", "Open", ["asa{sv}", "1", uri, "0"]
+                )
+        else:
+            ok, data = _mp_busctl(
+                bus, path, "org.freedesktop.Application", "Activate", ["a{sv}", "0"]
+            )
+        if not ok:
+            _mp_emit({"ok": False, "id": app_id, "result": None,
+                      "error": str(data)}, json_mode)
+            return 4
+        _mp_emit({"ok": True, "id": app_id, "result": {"opened": True},
+                  "error": ""}, json_mode)
+        return 0
+
+    if verb == "status":
+        if not _mp_name_owned(bus):
+            record = {"id": app_id, "running": False}
+            _mp_emit({"ok": True, "id": app_id, "result": record,
+                      "error": ""}, json_mode)
+            return 3
+        ok, data = _mp_busctl(
+            bus, path, "org.vibranium.AppControl1", "Status", [], auto_start=False
+        )
+        if not ok:
+            _mp_emit({"ok": False, "id": app_id, "result": None,
+                      "error": str(data)}, json_mode)
+            return 4
+        try:
+            record = _json.loads(str(data[0]))
+        except (IndexError, ValueError):
+            _mp_emit({"ok": False, "id": app_id, "result": None,
+                      "error": "unreadable status"}, json_mode)
+            return 4
+        record["running"] = True
+        _mp_emit({"ok": True, "id": app_id, "result": record,
+                  "error": ""}, json_mode)
+        return 0
+
+    if verb in ("openTab", "selectTab"):
+        tab = words[4] if len(words) > 4 else ""
+        if tab == "":
+            _mp_emit({"ok": False, "id": app_id, "result": None,
+                      "error": "a tab id is required"}, json_mode)
+            return 2
+        if verb == "selectTab" and not _mp_name_owned(bus):
+            _mp_emit({"ok": False, "id": app_id, "result": None,
+                      "error": "Audio Settings is not open"}, json_mode)
+            return 3
+        ok, data = _mp_busctl(
+            bus, path, "org.freedesktop.Application", "ActivateAction",
+            ["sava{sv}", "tab", "1", "s", tab, "0"],
+        )
+        if not ok:
+            _mp_emit({"ok": False, "id": app_id, "result": None,
+                      "error": str(data)}, json_mode)
+            return 4
+        _mp_emit({"ok": True, "id": app_id, "result": {"outcome": verb},
+                  "error": ""}, json_mode)
+        return 0
+
+    if verb in ("newWindow", "showItems"):
+        tail = words[3:]
+        if verb == "showItems" and not tail:
+            sys.stdout.write(
+                compact_ascii({"ok": False, "id": app_id, "result": None,
+                               "error": "at least one path is required"}) + "\n"
+                if json_mode else "error: at least one path is required\n"
+            )
+            return 2
+        uris = []
+        for target0 in tail:
+            if target0.startswith("file:"):
+                uris.append(target0)
+            elif target0.startswith("/"):
+                from pathlib import Path as _P3
+
+                uris.append(_P3(target0).as_uri())
+            elif target0 == "trash:" or "://" in target0:
+                uris.append(target0)
+            else:
+                sys.stdout.write(
+                    compact_ascii({"ok": False, "id": app_id, "result": None,
+                                   "error": "absolute path or file: URL required"}) + "\n"
+                    if json_mode else "error: absolute path or file: URL required\n"
+                )
+                return 2
+        action_name = "newWindow" if verb == "newWindow" else "showItems"
+        joined = "\n".join(uris)
+        # busctl variant entries take their own signature token:
+        # sava{sv} <action> <variant-count> <type> <value>... <dict-count>
+        ok, data = _mp_busctl(
+            bus, path, "org.freedesktop.Application", "ActivateAction",
+            ["sava{sv}", action_name, "1", "s", joined, "0"],
+        )
+        if not ok:
+            _mp_emit({"ok": False, "id": app_id, "result": None,
+                      "error": str(data)}, json_mode)
+            return 4
+        _mp_emit({"ok": True, "id": app_id, "result": {"outcome": action_name},
+                  "error": ""}, json_mode)
+        return 0
+
+    if verb == "new":
+        ok, data = _mp_busctl(
+            bus, path, "org.freedesktop.Application", "ActivateAction",
+            ["sava{sv}", "new", "0", "0"],
+        )
+        if not ok:
+            _mp_emit({"ok": False, "id": app_id, "result": None,
+                      "error": str(data)}, json_mode)
+            return 4
+        _mp_emit({"ok": True, "id": app_id, "result": {"outcome": "new"},
+                  "error": ""}, json_mode)
+        return 0
+
+
+    if verb == "action":
+        if len(words) < 5:
+            _mp_emit({"ok": False, "id": app_id, "result": None,
+                      "error": "an action name is required"}, json_mode)
+            return 2
+        name = words[3]
+        if len(words) > 4:
+            ok, data = _mp_busctl(
+                bus, path, "org.freedesktop.Application", "ActivateAction",
+                ["sava{sv}", name, "1", "s", words[4], "0"],
+            )
+        else:
+            ok, data = _mp_busctl(
+                bus, path, "org.freedesktop.Application", "ActivateAction",
+                ["sava{sv}", name, "0", "0"],
+            )
+        if not ok:
+            _mp_emit({"ok": False, "id": app_id, "result": None,
+                      "error": str(data)}, json_mode)
+            return 4
+        _mp_emit({"ok": True, "id": app_id, "result": {"outcome": name},
+                  "error": ""}, json_mode)
+        return 0
+
+    if verb == "toggle":
+        ok, data = _mp_busctl(bus, path, "org.vibranium.AppControl1", "Toggle", [])
+        if not ok:
+            _mp_emit({"ok": False, "id": app_id, "result": None,
+                      "error": str(data)}, json_mode)
+            return 4
+        _mp_emit({"ok": True, "id": app_id, "result": {"outcome": str(data[0]) if data else ""},
+                  "error": ""}, json_mode)
+        return 0
+
+    if verb == "close":
+        if not _mp_name_owned(bus):
+            _mp_emit({"ok": False, "id": app_id, "result": None,
+                      "error": "not running"}, json_mode)
+            return 4
+        ok, data = _mp_busctl(
+            bus, path, "org.vibranium.AppControl1", "GracefulClose", [], auto_start=False
+        )
+        if not ok:
+            _mp_emit({"ok": False, "id": app_id, "result": None,
+                      "error": str(data)}, json_mode)
+            return 4
+        outcome = str(data[0]) if data else ""
+        if outcome != "closed":
+            _mp_emit({"ok": False, "id": app_id, "result": {"outcome": outcome},
+                      "error": outcome}, json_mode)
+            return 3
+        _mp_emit({"ok": True, "id": app_id, "result": {"outcome": outcome},
+                  "error": ""}, json_mode)
+        return 0
+
+    if verb == "kill":
+        import subprocess
+
+        systemctl = find_program("systemctl")
+        if systemctl is None:
+            _mp_emit({"ok": False, "id": app_id, "result": None,
+                      "error": "systemctl not found"}, json_mode)
+            return 4
+        try:
+            proc = subprocess.run(
+                [systemctl, "--user", "kill", f"app-{bus}.service"],
+                capture_output=True,
+                timeout=_MP_DEADLINE,
+                env=qs_environment(),
+            )
+        except (OSError, subprocess.TimeoutExpired) as err:
+            _mp_emit({"ok": False, "id": app_id, "result": None,
+                      "error": str(err)}, json_mode)
+            return 4
+        if proc.returncode != 0:
+            _mp_emit({"ok": False, "id": app_id, "result": None,
+                      "error": proc.stderr.decode("utf-8", "replace").strip()}, json_mode)
+            return 4
+        _mp_emit({"ok": True, "id": app_id, "result": {"killed": True},
+                  "error": ""}, json_mode)
+        return 0
+
+    return None
+
+
 # --- argument parsing -------------------------------------------------------
 
 
@@ -1743,84 +2331,15 @@ def shell_root() -> str:
     return os.path.join(root, "shell")
 
 
-def warm_qs_cache() -> None:
-    """Check the local binary without selecting or contacting a running shell."""
-    qs = find_program("qs")
-    if qs is None:
-        return
-    try:
-        context = qs_cache_context(qs, shell_root())
-        if context is None:
-            return
-        executable, _, _, path = context
-        if path is None:
-            return
-        previous = qs_cache_read(path)
-        key = qs_binary_key(executable)
-        if qs_cached_verdict(key, previous) is not None or not qs_is_elf(qs, key):
-            return
-        verdict = qs_probe_verdict(qs, executable, time.monotonic() + TRIP_TIMEOUT, key)
-        if verdict is not None:
-            qs_cache_write(path, previous, {**previous, "v": 1, "qs": verdict})
-    except (OSError, ValueError):
-        pass
+def _pick_unavailable(err: IpcError, json_mode: bool) -> int:
+    """Render a pick-path unavailable error exactly as before, with RC 4.
 
-
-def await_picker(
-    client: Client, request: dict, payload: dict, words: list[str]
-) -> dict:
-    """Wait for a standalone region pick; Escape is a silent RC 1."""
-    if words[:3] != ["tools", "picker", "pick"]:
-        return payload
-    deadline = time.monotonic() + PICKER_WAIT
-    # The transport budget is deliberately short for ordinary commands. A
-    # picker visit is interactive and may legitimately outlive it; the picker
-    # loop owns its own deadline.
-    client.deadline = max(client.deadline, deadline + TRIP_TIMEOUT)
-    while True:
-        data = payload.get("data")
-        if not (isinstance(data, dict) and data.get("pending") is True):
-            return payload
-        if time.monotonic() >= deadline:
-            fail("timeout", "region picker timed out")
-        time.sleep(PICKER_POLL)
-        try:
-            payload = client.call("invoke", request)
-        except IpcError as err:
-            if err.code == "cancelled":
-                raise SystemExit(1)
-            raise
-
-
-def await_file_picker(
-    client: Client, request: dict, payload: dict, words: list[str]
-) -> dict:
-    """Wait for a file picker visit; Escape is a silent RC 1."""
-    if words[:2] != ["filePicker", "pick"]:
-        return payload
-    deadline = time.monotonic() + PICKER_WAIT
-    client.deadline = max(client.deadline, deadline + TRIP_TIMEOUT)
-    while True:
-        data = payload.get("data")
-        if not (isinstance(data, dict) and data.get("pending") is True):
-            return payload
-        if time.monotonic() >= deadline:
-            # The command has given up. Retire the visit as well, so a later
-            # pick cannot consume an answer whose caller already timed out.
-            try:
-                client.deadline = time.monotonic() + TRIP_TIMEOUT
-                client.call("invoke", {"v": VERSION, "kind": "call",
-                  "argv": ["filePicker", "cancel"], "literalFrom": None})
-            except IpcError:
-                pass
-            fail("timeout", "file picker timed out")
-        time.sleep(PICKER_POLL)
-        try:
-            payload = client.call("invoke", request)
-        except IpcError as err:
-            if err.code == "cancelled":
-                raise SystemExit(1)
-            raise
+    RC 4 is the shell-absent signal the screenshot flow falls back on;
+    it is scoped to `tools picker pick` only, so
+    every other verb keeps the default RC for `unavailable`.
+    """
+    write_error(err, json_mode)
+    return 4
 
 
 def await_time_lookup(
@@ -1883,22 +2402,6 @@ def run(argv: list[str]) -> int:
         sys.stdout.write(render_index(pages, json_mode, root=False))
         return 0
 
-    # A missing id on these two app verbs is a teaching moment: one fixed
-    # line, a blank line, then that verb's help page (Usage + Examples only).
-    if words in (["app", "open"], ["app", "toggle"]):
-        load_help_rendering()
-        pages = client.collect(
-            "describe", {"v": VERSION, "kind": "help", "path": ["app", words[1]]}
-        )
-        meta, commands = descriptor_from_pages(pages)
-        desc = descriptor_with_options(json_descriptor(meta, commands))
-        if json_mode:
-            sys.stdout.write(compact_ascii(desc) + "\n")
-        else:
-            sys.stdout.write("Use 'app list' to see available apps\n\n")
-            sys.stdout.write(render_descriptor(desc))
-        return 0
-
     # Exact data exceptions, matched by word positions (never by substring).
     if (
         words[:1] == ["log"]
@@ -1918,6 +2421,11 @@ def run(argv: list[str]) -> int:
         clipboard_copy(client, words, literal_from)
         return 0
 
+    # App verbs: direct D-Bus clients of the standalone apps.
+    mp_rc = media_player_route(words, json_mode)
+    if mp_rc is not None:
+        return mp_rc
+
     path = help_path(words, literal_from)
     if path is not None:
         load_help_rendering()
@@ -1925,6 +2433,10 @@ def run(argv: list[str]) -> int:
             pages = client.collect("describe", {"v": VERSION, "kind": "index"})
             sys.stdout.write(render_index(pages, json_mode, root=True))
             return 0
+        if path and path[0] == "app":
+            rc = _render_app_help(path, json_mode)
+            if rc is not None:
+                return rc
         pages = client.collect("describe", {"v": VERSION, "kind": "help", "path": path})
         meta, commands = descriptor_from_pages(pages)
         desc = descriptor_with_options(json_descriptor(meta, commands))
@@ -1940,10 +2452,20 @@ def run(argv: list[str]) -> int:
         "argv": words,
         "literalFrom": literal_from,
     }
-    pages = client.collect("invoke", request)
-    payload = await_time_lookup(client, request, pages[0], words)
-    payload = await_file_picker(client, request, payload, words)
-    payload = await_picker(client, request, payload, words)
+    try:
+        if words[:3] == ["tools", "picker", "pick"]:
+            client.request_timeout = PICKER_WAIT + TRIP_TIMEOUT
+            client.deadline = max(client.deadline, time.monotonic() + client.request_timeout)
+        pages = client.collect("invoke", request)
+        payload = await_time_lookup(client, request, pages[0], words)
+    except IpcError as err:
+        # Shell-absent on the pick path only: RC 4.
+        # Other verbs keep the default RC for `unavailable`.
+        if words[:3] == ["tools", "picker", "pick"] and err.code == "unavailable":
+            return _pick_unavailable(err, json_mode)
+        if words[:3] == ["tools", "picker", "pick"] and err.code == "cancelled":
+            return 1
+        raise
     fmt = payload.get("format")
     sys.stdout.write(render_data(payload, fmt, json_mode))
     return 0
@@ -2137,7 +2659,6 @@ def _start_cached(path: str, source: bytes, warming: bool) -> int:
         exec(code, module)  # noqa: S102
         if warming:
             module["load_help_rendering"]()
-            module["warm_qs_cache"]()
             return 0
         return module["main"]()
     finally:

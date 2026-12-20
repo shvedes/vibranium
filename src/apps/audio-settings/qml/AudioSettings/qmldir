@@ -1,0 +1,27 @@
+module AudioSettings
+
+singleton Paths 1.0 Paths.qml
+singleton ShellState 1.0 ShellState.qml
+singleton Exec 1.0 Exec.qml
+singleton Icons 1.0 Icons.qml
+singleton Log 1.0 Log.qml
+singleton TimeFormat 1.0 TimeFormat.qml
+singleton AudioNodes 1.0 AudioNodes.qml
+singleton CoreAudio 1.0 CoreAudio.qml
+singleton PipeWireState 1.0 PipeWireState.qml
+singleton AudioSettingsBackend 1.0 AudioSettingsBackend.qml
+AudioSettings 1.0 AudioSettings.qml
+AudioSettingsController 1.0 AudioSettingsController.qml
+AudioSettingsWindow 1.0 AudioSettingsWindow.qml
+AppWindow 1.0 AppWindow.qml
+AppWindowLoader 1.0 AppWindowLoader.qml
+internal DeviceRow DeviceRow.qml
+internal StreamRow StreamRow.qml
+internal GraphNode GraphNode.qml
+internal GraphTab GraphTab.qml
+internal GraphCanvas GraphCanvas.qml
+internal GraphChrome GraphChrome.qml
+internal GraphLegend GraphLegend.qml
+internal EqualizerTab EqualizerTab.qml
+internal EqualizerBand EqualizerBand.qml
+internal VolumeSlider VolumeSlider.qml

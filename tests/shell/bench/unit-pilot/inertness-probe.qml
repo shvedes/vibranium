@@ -3,18 +3,18 @@
 // The five objects under test are byte-for-byte copies of the shipped
 // generated types. Every singleton they name (directly, through a ready
 // predicate, or through an authored hook that attaches a Connections target)
-// is an instrumented stand-in in the throwaway mirror; a shared .pragma
+// is an instrumented stand-in in the throwaway mirror; a shared.pragma
 // library counter records each Component.onCompleted so the probe can read a
 // count without touching - and thereby constructing - the singleton itself.
 //
 // Representative ids from every provider are covered, including the four
 // custom-hook forms (paths/pass/screenshots hooks plus the bar and annotations
 // boot-bridge hooks):
-//   floor   : log (direct tag), paths (hook)
-//   services: powerProfile (direct tag), screenshots (hook)
-//   features: appLauncher (facade), pass (hook)
-//   bar     : bar (hook -> boot bridge)
-//   demand  : annotations (hook -> boot bridge)
+// floor: log (direct tag), paths (hook)
+// services: powerProfile (direct tag), screenshots (hook)
+// features: appLauncher (facade), pass (hook)
+// bar: bar (hook -> boot bridge)
+// demand: annotations (hook -> boot bridge)
 import QtQml
 import QtQuick
 import qs.features.launcher
@@ -100,10 +100,10 @@ Item {
 
   function run() {
     // -- construction: no singleton has been completed, no hook object has
-    //    been created, no target attached, and no boot bridge called. The
-    //    generated rows create their authored hooks lazily on first use, so
-    //    the hook properties are null here; "no hook object yet" is itself
-    //    the absence of an attached Connections target. --
+    // been created, no target attached, and no boot bridge called. The
+    // generated rows create their authored hooks lazily on first use, so
+    // the hook properties are null here; "no hook object yet" is itself
+    // the absence of an attached Connections target. --
     dumpCounters("initial.")
     kv("hook.pass.target.at.construct",
        featuresHandlers.passHooks === null ||
@@ -178,7 +178,7 @@ Item {
     kv("teardown.annotations.calls", bootStub.teardownAnnotationsCalls)
 
     // -- final: only the resolved stand-ins moved 0 -> 1; the untouched ones
-    //    stayed at zero, so no cross-provider construction leaked. --
+    // stayed at zero, so no cross-provider construction leaked. --
     dumpCounters("final.")
     kv("boot.refresh.calls", bootStub.refreshCalls)
   }

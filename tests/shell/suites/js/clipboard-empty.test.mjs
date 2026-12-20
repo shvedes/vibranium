@@ -6,7 +6,7 @@ import { loadLib } from '../../lib/qmlloader.mjs'
 import { suite, section, group, eq, contains, finish, SHELL_DIR } from '../../lib/assert.mjs'
 
 const P = loadLib(path.join(SHELL_DIR, 'common/text/IpcProtocol.js'))
-const SRC = fs.readFileSync(path.join(SHELL_DIR, 'features/clipboard/Clipboard.qml'), 'utf8')
+const SRC = fs.readFileSync(path.join(SHELL_DIR, 'features/clipboard/ClipboardProxy.qml'), 'utf8')
 
 function body(name) {
   const at = SRC.indexOf(`function ${name}(`)

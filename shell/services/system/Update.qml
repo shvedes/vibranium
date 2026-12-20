@@ -73,7 +73,7 @@ Singleton {
     Registry.unregister(root.tag)
   }
 
-  // Parked prober: waitForJob() fails when the file is absent (the
+  // Parked prober: waitForJob fails when the file is absent (the
   // Recording / CursorPicker pattern), so a missing file reads as idle.
   FileView {
     id: probeFile

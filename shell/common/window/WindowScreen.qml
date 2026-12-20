@@ -1,12 +1,11 @@
 pragma Singleton
-
 import QtQuick
 import Quickshell
 
 // A Quickshell screen and the Qt screen a `Window` wants are different types,
 // and assigning one to the other is refused at runtime rather than converted:
 //
-//   Unable to assign QuickshellScreenInfo to QQuickScreenInfo
+// Unable to assign QuickshellScreenInfo to QQuickScreenInfo
 //
 // which means `Window.screen` is left unset and the compositor picks the
 // output. The two are the same output seen through two type systems -

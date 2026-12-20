@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Suite: the bar privacy glyph's capture flash and its source-owned dwell.
 //
-//   shell/features/bar/modules/Privacy/Privacy.qml   the flash state + triggers
+// shell/features/bar/modules/Privacy/Privacy.qml the flash state + triggers
 //
 // A bar module is a BarModule and cannot be constructed under
 // QT_QPA_PLATFORM=offscreen (Privacy transitively constructs PanelWindow), so
@@ -54,7 +54,7 @@ function handlerBody(src, name) {
   return src.slice(at, end < 0 ? src.length : end).trim()
 }
 
-// The dwell Timer is a plain `Timer { id: actionTimer ... }`, not a property
+// The dwell Timer is a plain `Timer { id: actionTimer... }`, not a property
 // binding, so find the block by its id and lift that block's onTriggered.
 function timerBody(src, id) {
   const re = /\bTimer\s*\{/g

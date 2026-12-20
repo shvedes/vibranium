@@ -6,9 +6,10 @@ import Quickshell.Wayland
 import qs.common
 import qs.features.bar
 import qs.features.bar.modules.ColorPicker as BarColorPicker
-import "../../common/text/DropPayload.js" as DropPayload
 import qs.features.bar.control
 import qs.features.colorPicker
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // Per-screen bar surface on the bottom layer. One window per real screen,
 // spanning the full width at bar.height, reserving an exclusive zone so
@@ -241,7 +242,7 @@ LayerSurface {
   // same one the hover filters on every surface use, so this half cannot
   // accept a drag on hover and then refuse the same drag as a multi-file one.
   // The wallpaper service remains the authority on what it can turn into a
-  // wallpaper, and reports a rejection through the error argument. The uri
+  // wallpa, and reports a rejection through the error argument. The uri
   // travels as one string rather than a one-element list, so no array
   // crossing the signal can arrive in a shape the service does not recognise.
   function forwardWallpaperDrop(drop) {
@@ -371,7 +372,7 @@ LayerSurface {
   // the `colorPicker` IPC verb when no module is loaded. It lives in this
   // real bar window because the sampler's Canvas needs a scene graph to
   // paint, but it is not a layout slot and barScreen stays null, so it never
-  // claims the verb from a visible module and beginPick() falls back to the
+  // claims the verb from a visible module and beginPick falls back to the
   // primary screen. Only the primary-screen window hosts it.
   Loader {
     active: win.screen === Ui.primaryScreen

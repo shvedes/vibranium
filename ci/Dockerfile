@@ -28,6 +28,7 @@ RUN printf 'Server = https://archive.archlinux.org/repos/2026/12/10/$repo/os/$ar
  && pacman -Sy --noconfirm archlinux-keyring \
  && pacman -S --noconfirm --needed \
       binutils \
+      clang \
       cups \
       dbus \
       diffutils \
@@ -44,6 +45,7 @@ RUN printf 'Server = https://archive.archlinux.org/repos/2026/12/10/$repo/os/$ar
       gzip \
       jq \
       libarchive \
+      libgit2 \
       libmediainfo \
       libpipewire \
       libpulse \

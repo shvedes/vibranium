@@ -5,10 +5,9 @@
 // functions are asked about and nothing in this file owns one.
 .pragma library
 
-.import "../../common/math/Range.js" as Range
-.import "../../common/text/Clock.js" as ClockFmt
-.import "../../common/theme/DeviceIcons.js" as DeviceIcons
-.import "../../common/collections/StoreGuards.js" as StoreGuards
+.import Vibranium.Common.Core 1.0 as Core
+
+
 
 // A notification with no deadline at all. The D-Bus `expire_timeout` of 0
 // means "never expire", and a critical notification is persistent whatever it
@@ -27,7 +26,7 @@ const NO_PROGRESS = -1
 // true only for an open island on the same screen; `islandEdge` is the
 // island's far edge in pile coordinates (bottom edge for a top dock, top
 // edge mirrored through the window height for a bottom dock); `margin` is
-// the rhythm between island and pile. The max() is the whole policy: a
+// the rhythm between island and pile. The max is the whole policy: a
 // smaller island never pulls the pile up into the bar, and garbage numbers
 // fall back to the bar dock rather than parking the pile off screen.
 function pileDock(barDock, sharing, islandEdge, margin) {
@@ -141,7 +140,7 @@ function progressOf(hints) {
   // Clamped rather than trusted: a sender that streams past 1 must not fill
   // more than the bar, and one that streams below 0 must not run it
   // backwards. The value is still a fraction either way.
-  return Range.clamp01(n)
+  return Core.Range.clamp01(n)
 }
 
 // No volume lane: the `vol` snapshot field's answer when the sender sent no
@@ -158,7 +157,7 @@ const VOL_NONE = -1
 // half a percent, not half the lane. Rounded to an int: the card reserves
 // a three-digit percent column and the island tiers read thirds, neither
 // of which has anything to say about fractions of a percent. A boolean or
-// blank hint is no lane rather than a level, whatever Number() would make
+// blank hint is no lane rather than a level, whatever Number would make
 // of it.
 function volOf(hints) {
   if (!hints || typeof hints !== "object") return VOL_NONE
@@ -168,7 +167,7 @@ function volOf(hints) {
   if (raw === undefined || raw === null) return VOL_NONE
   const n = Number(raw)
   if (!isFinite(n)) return VOL_NONE
-  return Math.round(Range.clamp(n, 0, 100))
+  return Math.round(Core.Range.clamp(n, 0, 100))
 }
 
 // Lenient truth test for a hand-set boolean-ish hint: a boolean, a
@@ -204,16 +203,16 @@ function hideMetaOf(hints) {
 }
 
 // Level icon for a 0..1 volume fraction, canonicalized in
-// common/theme/DeviceIcons.js so the card, the Audio service and the OSD
+// common/theme/Core.DeviceIcons.js so the card, the Audio service and the OSD
 // resolve through one table instead of three mirrors.
 function volIconFor(frac, muted) {
-  return DeviceIcons.volumeIconFor(frac, muted)
+  return Core.DeviceIcons.volumeIconFor(frac, muted)
 }
 
 // Wave groups kept opaque on the tiered volume-max glyph, canonicalized
-// in common/theme/DeviceIcons.js for the same reason as volIconFor.
+// in common/theme/Core.DeviceIcons.js for the same reason as volIconFor.
 function volDimTiersFor(frac, muted) {
-  return DeviceIcons.volumeDimTiersFor(frac, muted)
+  return Core.DeviceIcons.volumeDimTiersFor(frac, muted)
 }
 
 // The palette key the card paints a name-resolved icon in, or "" for the
@@ -263,8 +262,7 @@ function previewOf(hints) {
 //
 // The daemon-side replacement a numeric `notify-send -r ID` cannot give:
 // Quickshell allocates a fresh server id for every Notify whose replaces_id
-// matches nothing live (spec section 1.2 says the reply should echo a
-// non-zero replaces_id, Quickshell 0.3.x returns nextId++ instead), so a
+// matches nothing live (the reply should echo a non-zero replaces_id, Quickshell 0.3.x returns nextId++ instead), so a
 // fixed `-r 2` never stabilises - each send creates a new card. A tag does
 // not depend on server ids at all: a new notification carrying the same tag
 // retires the live card(s) carrying it, atomically, and the timer restarts.
@@ -335,10 +333,10 @@ function hintsFor(options) {
   return hints
 }
 
-// The card's clock, canonicalized in common/text/Clock.js so the card
+// The card's clock, canonicalized in common/text/Core.Clock.js so the card
 // and the bar clock share one format instead of two that look alike.
 function clockLabel(atMs, use12h) {
-  return ClockFmt.clockLabel(atMs, use12h)
+  return Core.Clock.clockLabel(atMs, use12h)
 }
 
 // The array unchanged. Index 0 is the oldest, which is the order the
@@ -349,7 +347,7 @@ function clockLabel(atMs, use12h) {
 // a copy per pile read would be an array the shell then has to garbage
 // collect on every notification.
 function arrivalOrder(entries) {
-  return StoreGuards.asList(entries)
+  return Core.StoreGuards.asList(entries)
 }
 
 // Visual top-to-bottom order of the pile.
@@ -361,7 +359,7 @@ function arrivalOrder(entries) {
 // the same array, unreversed, and reversing it there would stack new
 // notifications at the wrong end of the pile.
 function pileOrder(entries, atTop) {
-  const list = StoreGuards.asList(entries)
+  const list = Core.StoreGuards.asList(entries)
   if (atTop !== true) return list
   return list.slice().reverse()
 }
@@ -374,7 +372,7 @@ function pileOrder(entries, atTop) {
 // pile: `persistent` is frozen at admission so a replacement that changes the
 // expiry hints keeps the card where it is.
 function pinnedPileOrder(entries, atTop) {
-  const list = StoreGuards.asList(entries)
+  const list = Core.StoreGuards.asList(entries)
   const pinned = []
   const moving = []
   for (let i = 0; i < list.length; i++) {

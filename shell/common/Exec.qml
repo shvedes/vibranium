@@ -7,21 +7,21 @@ import Quickshell
 import Quickshell.Io
 import qs.common
 import "process/ProcProbe.js" as ProcProbe
-import "process/CommandSpec.js" as CommandSpec
+import Vibranium.Common.Core 1.0
 
 // Unified process execution: one place for the createObject/destroy pattern
 // triplicated in Session, HyprlandSettings, Menu, AppLauncher.
 // Usage:
-//   Exec.run(["hyprctl", "-q", "reload", "config-only"])
-//   Exec.shell("printf idle > \"" + p + "\"") // bash -c wrapper
-//   Exec.runJob(["pw-dump"], "privacy:cut", { timeoutMs: 5000 })
+// Exec.run(["hyprctl", "-q", "reload", "config-only"])
+// Exec.shell("printf idle > \"" + p + "\"") // bash -c wrapper
+// Exec.runJob(["pw-dump"], "privacy:cut", { timeoutMs: 5000 })
 //
-// run() and shell() are compatibility one-shots that hand back the raw Process,
+// run and shell are compatibility one-shots that hand back the raw Process,
 // so an existing caller keeps its exited handler and its collector text. They
 // carry no timeout, retry, or result contract: new stateful consumers use
-// runJob(), where ProcessRegistry owns the job lifetime. shell() runs shell
+// runJob, where ProcessRegistry owns the job lifetime. shell runs shell
 // source, so only fixed trusted command text may pass through it; user data
-// belongs in a run() argument.
+// belongs in a run argument.
 Singleton {
   id: root
 
@@ -46,7 +46,7 @@ Singleton {
       return null
     }
     const watch = root._watch(proc)
-    // Deferred so handlers connected after run() still read the collectors.
+    // Deferred so handlers connected after run still read the collectors.
     proc.exited.connect(() => {
       root._unwatch(watch)
       Qt.callLater(() => root._dispose(proc))
@@ -141,8 +141,8 @@ Singleton {
   }
 
   // setsid + timeout prefix around a tail argv: ["setsid", "timeout",
-  // "<secs>s", ...tail]. The tail head must name an allowlisted
-  // binary (magick, sh, cp, ...); secs is whole seconds, 1..86400.
+  // "<secs>s",...tail]. The tail head must name an allowlisted
+  // binary (magick, sh, cp,...); secs is whole seconds, 1..86400.
   function setsidTimeoutCmd(argv, secs) {
     const rest = Array.isArray(argv) ? argv.slice() : []
     const s = Math.floor(Number(secs))
@@ -152,7 +152,7 @@ Singleton {
     return spec.argv
   }
 
-  // `started` confirms a spawn, and run() above unwatches on it, so a child
+  // `started` confirms a spawn, and run above unwatches on it, so a child
   // still unconfirmed when the window elapses is one Quickshell produced no
   // signal about: a missing executable, a non-executable file, a directory, or
   // an empty argv. There is no error signal to observe that, so the window is
@@ -230,7 +230,7 @@ Singleton {
     return true
   }
 
-  // One deadline, set by _armSpawnWatch() from the earliest live window. Not a
+  // One deadline, set by _armSpawnWatch from the earliest live window. Not a
   // binding: the deadline moves with the list, and a binding on `_pending`
   // could only restart a cadence, which is the polling this replaces.
   Timer {

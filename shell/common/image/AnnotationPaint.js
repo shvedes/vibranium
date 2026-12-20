@@ -8,8 +8,7 @@
 .pragma library
 
 .import "../capture/RectMath.js" as RectMath
-.import "../math/Range.js" as Range
-
+.import Vibranium.Common.Core 1.0 as Core
 function _finite(value) {
   return RectMath.finite(value)
 }
@@ -30,7 +29,7 @@ function _segDist2(px, py, ax, ay, bx, by) {
   const dy = by - ay
   const len2 = dx * dx + dy * dy
   let t = len2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0
-  t = Range.clamp01(t)
+  t = Core.Range.clamp01(t)
   const cx = ax + t * dx - px
   const cy = ay + t * dy - py
   return cx * cx + cy * cy
@@ -137,10 +136,10 @@ function hitStroke(stroke, px, py, tolerance) {
 }
 
 // Paint one committed or preview stroke. opts:
-//   viewRect   - document view; when set, the default offset is its origin
-//   offsetX/Y  - additional translation in document pixels
-//   scale      - stroke width and font size multiplier
-//   fontFamily - family list head for text strokes
+// viewRect - document view; when set, the default offset is its origin
+// offsetX/Y - additional translation in document pixels
+// scale - stroke width and font size multiplier
+// fontFamily - family list head for text strokes
 //
 // Blur is a region drawn by its owner from a blurred plate, not ink, so it is
 // skipped here.
@@ -283,7 +282,7 @@ function blurPlateScale(imageWidth, imageHeight, maxSide) {
   const h = Number(imageHeight)
   const m = Number(maxSide)
   if (!(w > 0) || !(h > 0) || !(m > 0)) return 1
-  return Range.clamp01(m / Math.max(w, h))
+  return Core.Range.clamp01(m / Math.max(w, h))
 }
 
 // One plate side at scale k, never below one pixel: a zero-sized texture is not

@@ -16,11 +16,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
 
 t_init "mpris-display-text" "metadata is one line on every surface"
 
-LIB="$SHELL_DIR/common/NowPlaying.js"
+LIB="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/NowPlaying.js"
 BAR="$SHELL_DIR/features/bar/modules/NowPlaying/NowPlaying.qml"
 ISLAND="$SHELL_DIR/features/bar/modules/NowPlaying/NowPlayingIsland.qml"
-LOCK="$SHELL_DIR/features/lock/NowPlaying.qml"
-PANE="$SHELL_DIR/common/LyricsPane.qml"
+LOCK="$SHELL_DIR/features/lock/LockNowPlaying.qml"
+PANE="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/LyricsPane.qml"
 WINDOW="$SHELL_DIR/features/bar/modules/NowPlaying/LyricsFullscreenOverlay.qml"
 t_file "the shared library exists" "$LIB"
 LIB_SRC="$(<"$LIB")"
@@ -36,7 +36,7 @@ for pair in "bar module:$BAR" "bar island:$ISLAND" "lock pill:$LOCK" "lyrics pan
   label="${pair%%:*}"
   file="${pair#*:}"
   t_eq "$label folds all three fields" "3" \
-    "$(grep -c 'NP.displayText(root.player.track' "$file")"
+    "$(grep -Ec '(NP|NowPlaying)\.displayText\(root\.player\.track' "$file")"
   t_not_match "$label never renders a raw tag" 'property string.*root.player.track' "$file"
 done
 

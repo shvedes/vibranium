@@ -10,19 +10,19 @@
 // and misc.cursorTheme and misc.cursorSize ride
 // the General page as documented cross-namespace exceptions.
 //
-//   {
-//     "title": "Settings",        // root page title (optional)
-//     "pages": [                  // "sections" alias kept
-//       {
-//         "label": "Recording",   // page title / submenu label
-//         "desc": "...",          // ctrl-i only, never rendered inline
-//         "icon": "recording",   // submenu icon (optional)
-//         "showItemCount": true,  // inline "N options" under the label
-//         "options": [ { "key": "RECORDING_FPS", ... } ],
-//         "items": [ ...raw menu items appended after generated rows... ]
-//       }
-//     ]
-//   }
+// {
+// "title": "Settings", // root page title (optional)
+// "pages": [ // "sections" alias kept
+// {
+// "label": "Recording", // page title / submenu label
+// "desc": "...", // ctrl-i only, never rendered inline
+// "icon": "recording", // submenu icon (optional)
+// "showItemCount": true, // inline "N options" under the label
+// "options": [ { "key": "RECORDING_FPS",... } ],
+// "items": [...raw menu items appended after generated rows... ]
+// }
+// ]
+// }
 //
 // Pages are uniform menu pages. The file uses one type only - no parent/
 // child split. `pages` and `sections` are aliases. The generated
@@ -40,27 +40,25 @@
 // into settings.env. `var`/`id` remain as compat shims.
 //
 // Conditional visibility: an option may declare
-//   "showIf": { "key": "OTHER_KEY", "eq": value }
-//   "showIf": [ { "key": "X", "eq": v }, { "key": "Y", "in": [v1, v2] } ]
-// Keys AND together, arrays mean any-of, chains resolve transitively with
+// "showIf": { "key": "OTHER_KEY", "eq": value }
+// "showIf": [ { "key": "X", "eq": v }, { "key": "Y", "in": [v1, v2] } ]
+// Keys AND together, arrays mean any-, chains resolve transitively with
 // cycle safety. UI-only - hidden options keep their value and stay
 // projected into the env file. `var` inside showIf kept as shim.
 // `disabledIf` takes the same shapes but inverts the outcome: the row stays
 // listed and dims when its conditions fail.
 .pragma library
 
-.import "../collections/StoreGuards.js" as StoreGuards
+.import Vibranium.Common.Core 1.0 as Core
 
-.import "../text/StringUtils.js" as SU
-
-// Canonical helpers live in StringUtils.js; call SU.* directly.
+// Canonical helpers live in Core.StringUtils.js; call Core.StringUtils.* directly.
 
 // Re-exported for the three stores, which reach this library as `SL` and
 // read the catalog index through it. The canonical home is still
-// StringUtils.js; this is the same one-line re-export MenuLib.js and
+// Core.StringUtils.js; this is the same one-line re-export MenuLib.js and
 // LauncherLib.js carry, and without it every store's index read is a
 // TypeError that the catch below turns into a store with no options.
-function stripJsonc(raw) { return SU.stripJsonc(raw) }
+function stripJsonc(raw) { return Core.StringUtils.stripJsonc(raw) }
 
 const TYPES = {
   bool: true,
@@ -312,7 +310,7 @@ function parseOption(raw, fileNamespace) {
   })()
   if (!TYPES[type]) return { error: key + ": unknown type '" + type + "'" }
   // Env vars are scope-prefixed WITHOUT the VIBRANIUM_ prefix (the runtime
-  // namespace is implied): RECORDING_FPS, GLOBAL_SEARCH_ENGINE, ...
+  // namespace is implied): RECORDING_FPS, GLOBAL_SEARCH_ENGINE,...
   if (isEnv) {
     if (key.indexOf("VIBRANIUM_") === 0)
       return { error: key + ": drop the VIBRANIUM_ prefix - it is implied" }
@@ -346,9 +344,9 @@ function parseOption(raw, fileNamespace) {
 
   // Conditional visibility against other options' values. Accepted shapes:
   //
-  //   "showIf": { "key": "X", "eq": true }                    one condition (var alias kept)
-  //   "showIf": [ { "key": "X", "eq": true },
-  //               { "key": "Y", "in": ["a", "b"] } ]          ANDed list
+  // "showIf": { "key": "X", "eq": true } one condition (var alias kept)
+  // "showIf": [ { "key": "X", "eq": true },
+  // { "key": "Y", "in": ["a", "b"] } ] ANDed list
   //
   // Operators: eq | neq | in. Conditions over shell-only options use their
   // full canonical path ("shell.lockscreen.blurPower") as key. UI-only:
@@ -410,7 +408,7 @@ function parseOption(raw, fileNamespace) {
   if (req.error) return { error: req.error }
   const requires = req.requires
 
-  // Staged input flow (spec 41): ordered steps rendered one at a time in
+  // Staged input flow: ordered steps rendered one at a time in
   // a single expansion (see MenuLib flow contract). Passthrough - parsed
   // and validated here, copied onto the menu item in buildItem. Null when
   // absent. Malformed flows are schema errors (fail-soft: option dropped).
@@ -510,7 +508,7 @@ function parseSection(raw, fallback, allowId, fileNamespace) {
     items: [],
     errors: []
   }
-  if (StoreGuards.isPlainObject(raw)
+  if (Core.StoreGuards.isPlainObject(raw)
     && typeof raw.group === "string" && raw.group !== "")
     section.group = raw.group
 
@@ -542,7 +540,7 @@ function parseSection(raw, fallback, allowId, fileNamespace) {
       section.errors.push("showItemCount must be a boolean")
     else section.showItemCount = raw.showItemCount
   }
-  // Custom items (actions, submenus, ...) may carry showIf conditions with
+  // Custom items (actions, submenus,...) may carry showIf conditions with
   // the same semantics as options. Normalizing them here lets the menu's
   // visibility check resolve against current values.
   function normalizeItems(items) {
@@ -560,7 +558,7 @@ function parseSection(raw, fallback, allowId, fileNamespace) {
   if (Array.isArray(raw.items)) section.items = normalizeItems(raw.items)
 
   const seen = {}
-  const list = StoreGuards.asList(raw.options)
+  const list = Core.StoreGuards.asList(raw.options)
   for (let i = 0; i < list.length; i++) {
     const res = parseOption(list[i], fileNamespace)
     if (res.error) {
@@ -577,14 +575,14 @@ function parseSection(raw, fallback, allowId, fileNamespace) {
   return section
 }
 
-// Parse the single catalog file: { "pages": [page, ...] } with `sections`
+// Parse the single catalog file: { "pages": [page,...] } with `sections`
 // alias for compat. A bare page object is tolerated for resilience. After
 // parsing, showIf references are validated against the full key set -
 // unknown or self-referencing vars are pruned with a warning (a condition
 // on nothing would silently hide rows forever). Top-level `title` names the
 // synthetic "settings" index page.
 function parseCatalog(text) {
-  const raw = JSON.parse(SU.stripJsonc(text))
+  const raw = JSON.parse(Core.StringUtils.stripJsonc(text))
   const hasPages = Array.isArray(raw.pages)
   const hasSections = Array.isArray(raw.sections)
   const rawSections = hasPages ? raw.pages : (hasSections ? raw.sections : (Array.isArray(raw) ? raw : [raw]))
@@ -679,7 +677,7 @@ function parseCatalogDir(fileTexts, fileNamespaces, rootWidth, rootTitle) {
   const sections = []
   const byKey = {}
   for (let f = 0; f < fileTexts.length; f++) {
-    const raw = JSON.parse(SU.stripJsonc(fileTexts[f]))
+    const raw = JSON.parse(Core.StringUtils.stripJsonc(fileTexts[f]))
     const rawSections = Array.isArray(raw.pages) ? raw.pages
       : (Array.isArray(raw.sections) ? raw.sections : (Array.isArray(raw) ? raw : [raw]))
     for (let i = 0; i < rawSections.length; i++) {
@@ -713,7 +711,7 @@ function parseCatalogDir(fileTexts, fileNamespaces, rootWidth, rootTitle) {
 // (shell rows gated on hypr.*) survive until the menu resolves them.
 // `menus` passes through raw for MenuLib - this file never normalizes it.
 function parseUnifiedCatalog(text) {
-  const raw = JSON.parse(SU.stripJsonc(text))
+  const raw = JSON.parse(Core.StringUtils.stripJsonc(text))
   if (raw === null || typeof raw !== "object" || Array.isArray(raw))
     throw new Error("unified catalog must be an object with pages")
   const rawSections = Array.isArray(raw.pages) ? raw.pages
@@ -724,7 +722,7 @@ function parseUnifiedCatalog(text) {
   const GROUPS = { shell: true, env: true, hypr: true }
   for (let i = 0; i < rawSections.length; i++) {
     const rawPage = rawSections[i]
-    const g = StoreGuards.isPlainObject(rawPage) ? rawPage.group : undefined
+    const g = Core.StoreGuards.isPlainObject(rawPage) ? rawPage.group : undefined
     // Every settings page declares which store owns it. The group doubles
     // as the namespace assertion the old per-file layout gave for free:
     // a hypr key on a shell page (or vice versa) is an authoring error.
@@ -821,7 +819,7 @@ function _toNumber(v) {
 // layout value: object with array zones of deduped non-empty id strings.
 // Unknown keys are ignored. Returns {value} (normalized) or {error}.
 function validateLayout(v) {
-  if (!StoreGuards.isPlainObject(v))
+  if (!Core.StoreGuards.isPlainObject(v))
     return { error: "expected an object" }
   const zones = { left: [], center: [], right: [], disabled: [] }
   const names = ["left", "center", "right", "disabled"]
@@ -922,7 +920,7 @@ function declaredIdleClass(r) {
 
 // Whole-argv-word spellings of the session verbs Vibranium itself runs: the
 // project's own verbs, plus the plain `systemctl suspend` that
-// Session.suspend() hands to logind. A stored timer written before the class
+// Session.suspend hands to logind. A stored timer written before the class
 // field existed is reconciled with this closed list; the match is on complete
 // words, so `loginctl lock-session` and any wrapped or piped variant stay
 // undeclared.
@@ -960,7 +958,7 @@ function normalizeIdleTimers(list) {
   const out = []
   for (let i = 0; i < list.length; i++) {
     const r = list[i]
-    if (!StoreGuards.isPlainObject(r)) return list
+    if (!Core.StoreGuards.isPlainObject(r)) return list
     const seconds = idleRowSeconds(r)
     if (seconds === null) return list
     const row = { seconds: seconds, action: r.action }
@@ -1099,7 +1097,7 @@ function prunePath(obj, segs) {
 // Walk parsed user data and produce the RAW overrides map keyed
 // canonically, unvalidated: env options under userData.options.VAR,
 // shell-only options at their full id path inside userData.shell.
-// Hypr/misc options are skipped. resolve() is the only place a raw
+// Hypr/misc options are skipped. resolve is the only place a raw
 // override becomes authoritative.
 function extractOverrides(schema, userData) {
   const out = {}
@@ -1169,7 +1167,7 @@ function resolve(schema, userData) {
 // is not an object, is reported and never repaired - the caller keeps the
 // file and holds its own writes until a later read parses.
 function parseUserSource(text) {
-  const stripped = SU.stripJsonc(String(text === undefined || text === null ? "" : text))
+  const stripped = Core.StringUtils.stripJsonc(String(text === undefined || text === null ? "" : text))
   if (stripped.trim() === "") return { raw: {}, fault: "" }
   let data
   try {
@@ -1177,7 +1175,7 @@ function parseUserSource(text) {
   } catch (e) {
     return { raw: {}, fault: "malformed" }
   }
-  if (!StoreGuards.isPlainObject(data))
+  if (!Core.StoreGuards.isPlainObject(data))
     return { raw: {}, fault: "malformed" }
   return { raw: data, fault: "" }
 }
@@ -1198,7 +1196,7 @@ function parseUserSource(text) {
 // Pure: neither argument is mutated, and no object in the result is shared
 // with the inputs.
 function composeManaged(schema, raw, validOverrides) {
-  const out = _deepClone(StoreGuards.isPlainObject(raw) ? raw : {})
+  const out = _deepClone(Core.StoreGuards.isPlainObject(raw) ? raw : {})
   if (!schema || !schema.byKey) return out
   const ov = validOverrides !== null && typeof validOverrides === "object" ? validOverrides : {}
   for (const key in schema.byKey) {
@@ -1225,13 +1223,13 @@ function composeManaged(schema, raw, validOverrides) {
 // become a second store: a function that needs the schema default, a level
 // list, an error string or a fault kind gets it from its caller.
 //
-//   buildSchema                   schema index + the store's own pages
-//   reapplyPending                uncommitted keys survive an external edit
-//   valuesEqual                   the "user file holds deviants only" rule
-//   changedKeys                   externally flipped keys, for one signal each
-//   coerceBool/buildIdleTimerRows write-path validation helpers
-//   loadFault                     FileView error code -> source fault
-//   rawFlag/rawSectionOf/writeRawSection   raw (non-schema) section access
+// buildSchema schema index + the store's own pages
+// reapplyPending uncommitted keys survive an external edit
+// valuesEqual the "user file holds deviants only" rule
+// changedKeys externally flipped keys, for one signal each
+// coerceBool/buildIdleTimerRows write-path validation helpers
+// loadFault FileView error code -> source fault
+// rawFlag/rawSectionOf/writeRawSection raw (non-schema) section access
 
 // Index a parsed catalog into the store's schema shape - the same shape the
 // Hyprland and misc stores build inline. `sections` are the already-parsed
@@ -1239,7 +1237,7 @@ function composeManaged(schema, raw, validOverrides) {
 // parse stays one source. rootWidth/rootTitle pass through as the catalog
 // produced them. Returns a NEW schema.
 function buildSchema(sections, rootWidth, rootTitle) {
-  const secs = StoreGuards.asList(sections)
+  const secs = Core.StoreGuards.asList(sections)
   const byKey = {}
   for (let i = 0; i < secs.length; i++) {
     const section = secs[i]
@@ -1281,7 +1279,7 @@ function reapplyPending(values, validOverrides, byKey, dirty, prev) {
 // array of records: its `command` field is a shell line the user typed, and a
 // naive walk of it is how
 //
-//   +[0].command: "systemctl suspend"
+// +[0].command: "systemctl suspend"
 //
 // reaches a reader that has no business seeing it. The session daemon - which
 // owns those commands - documents the opposite contract for the same data.
@@ -1339,7 +1337,7 @@ function changedKeys(prev, next) {
 }
 
 // The bool coercion the write path accepts: real booleans plus the two string
-// spellings validateValue() takes. Returns {ok, value}; the caller owns the
+// spellings validateValue takes. Returns {ok, value}; the caller owns the
 // rejection message, because it names a key.
 function coerceBool(v) {
   if (v === true) return { ok: true, value: true }
@@ -1354,7 +1352,7 @@ function coerceBool(v) {
 // dropped class is a silently ungated timer, so the class is carried through
 // the write rather than rebuilt away. A legacy minutes row is committed as
 // seconds, so every write has one canonical shape. Only meaningful for a
-// list that validateIdleTimers() already accepted.
+// list that validateIdleTimers already accepted.
 function buildIdleTimerRows(list) {
   const clean = []
   for (let i = 0; i < list.length; i++) {
@@ -1427,7 +1425,7 @@ function formatBashValue(opt, v) {
       return s
     }
     case "string":
-      return SU.shellQuote(String(v))  }
+      return Core.StringUtils.shellQuote(String(v))  }
   return "''"
 }
 
@@ -1491,7 +1489,7 @@ function buildPages(schema, values) {
   // Pages referenced as a submenu target by any other page are CHILDREN:
   // they stay reachable through their parent and are kept out of the
   // top-level Settings index, so a nested catalog (Bar -> Enabled modules
-  // -> ...) reads as a clean tree instead of every leaf at the surface.
+  // ->...) reads as a clean tree instead of every leaf at the surface.
   const childPages = {}
   function collectChildPages() {
     for (let c = 0; c < src.length; c++) {
@@ -1674,12 +1672,12 @@ function itemCountLabel(section, byKey, values) {
 }
 
 // One menu row from one option. Type mapping:
-//   bool          -> toggle (boolean seed, store persists - no guard expr)
-//   string+enum   -> select
-//   int/float+enum -> select (numeric labels via valueLabels)
-//   int/float+min/max -> range (slider + stepper chips)
-//   int/float     -> number
-//   free string   -> text
+// bool -> toggle (boolean seed, store persists - no guard expr)
+// string+enum -> select
+// int/float+enum -> select (numeric labels via valueLabels)
+// int/float+min/max -> range (slider + stepper chips)
+// int/float -> number
+// free string -> text
 // Hypr options render identically - their var still drives Menu.stateOf
 // but persistence routes through HyprlandSettings instead of Settings.
 function buildItem(opt, current) {

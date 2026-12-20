@@ -11,28 +11,28 @@
 // through a copy. What is asserted is the contract each service is built
 // on, not the QML around it:
 //
-//   deviceKey       one stable string per UPower device. Everything keyed on
-//                   a device - the set of levels already announced, the
-//                   watcher built for it - hangs off this, and a key that
-//                   collapses two devices into one silently merges their
-//                   state. UPowerDevice has no `id` and no `busName`, so a
-//                   key built from either is always the bare type.
-//   resolveLevels   two raw settings values into `{ warn, critical }`, both
-//                   integers in 1..100 and always ordered critical < warn.
-//                   The catalog checks each level's own range and cannot
-//                   relate the two, so the ordering is this function's job.
-//   alertFor        the most urgent level a sample has crossed, or "". One
-//                   string out, so a sample below both thresholds cannot
-//                   produce two cards for one event.
-//   isRunningDown   which UPower states mean the charge is going down. Counts
-//                   Unknown, which is what a Bluetooth HID peripheral reports
-//                   for its whole connection: gating on the literal
-//                   Discharging silences every gamepad and headset forever.
-//   notifyArgv      the argv one alert is sent with, and alertToneFor the
-//                   palette key it carries. The flag the glyph rides on is
-//                   load-bearing: the card resolves shot.image first and
-//                   never recolors it, so `-i` posts an untintable XDG theme
-//                   glyph while `-n` reaches the shipped, recolorable asset.
+// deviceKey one stable string per UPower device. Everything keyed on
+// a device - the set of levels already announced, the
+// watcher built for it - hangs off this, and a key that
+// collapses two devices into one silently merges their
+// state. UPowerDevice has no `id` and no `busName`, so a
+// key built from either is always the bare type.
+// resolveLevels two raw settings values into `{ warn, critical }`, both
+// integers in 1..100 and always ordered critical < warn.
+// The catalog checks each level's own range and cannot
+// relate the two, so the ordering is this function's job.
+// alertFor the most urgent level a sample has crossed, or "". One
+// string out, so a sample below both thresholds cannot
+// produce two cards for one event.
+// isRunningDown which UPower states mean the charge is going down. Counts
+// Unknown, which is what a Bluetooth HID peripheral reports
+// for its whole connection: gating on the literal
+// Discharging silences every gamepad and headset forever.
+// notifyArgv the argv one alert is sent with, and alertToneFor the
+// palette key it carries. The flag the glyph rides on is
+// load-bearing: the card resolves shot.image first and
+// never recolors it, so `-i` posts an untintable XDG theme
+// glyph while `-n` reaches the shipped, recolorable asset.
 //
 // No assertion here pins a notification, a card or a theme value: this is
 // the pure policy layer, and what the shell does with the verdict it
@@ -85,7 +85,7 @@ group('whitespace is trimmed off both halves', () => {
   eq('a padded type', BM.deviceKey('', '  Battery  '), 'battery')
   eq('a padded type with mixed case', BM.deviceKey('', '\tHeadSET\n'), 'headset')
   // A path that is nothing but whitespace is no path at all, so the type
-  // takes over rather than keying the device on "   ".
+  // takes over rather than keying the device on " ".
   eq('a whitespace-only path falls through to the type', BM.deviceKey('   ', 'Mouse'), 'mouse')
   eq('a whitespace-only path and a whitespace-only type', BM.deviceKey('  ', '\t '), '')
 })
@@ -165,8 +165,8 @@ group('a value that is not a number falls back to its own default', () => {
   eq('Infinity', BM.resolveLevels(Infinity, 5), { warn: 20, critical: 5 })
   eq('-Infinity', BM.resolveLevels(20, -Infinity), { warn: 20, critical: 5 })
   eq('a numeric string with trailing words', BM.resolveLevels('20 %', 5), { warn: 20, critical: 5 })
-  // Number("") is 0 and Number("  ") is 0, both finite - a bare
-  // Number() coercion would clamp them up to a 1% threshold and read as a
+  // Number("") is 0 and Number(" ") is 0, both finite - a bare
+  // Number coercion would clamp them up to a 1% threshold and read as a
   // deliberate setting. Blank is checked before the coercion.
   eq('an empty string is blank, not zero', BM.resolveLevels('', 5), { warn: 20, critical: 5 })
   eq('a zero is a number, so it clamps to the floor', BM.resolveLevels(0, 0), { warn: 2, critical: 1 })
@@ -322,8 +322,8 @@ group('Unknown is the one that decides this, and it counts as running down', () 
   // nothing to derive from and reports Unknown for the whole connection, at
   // every level. Measured on one machine, same daemon and session:
   //
-  //   Logitech G305       (hidpp)          State 2  Discharging
-  //   Xbox Wireless Ctrl  (bluetooth hid)  State 0  Unknown
+  // Logitech G305 (hidpp) State 2 Discharging
+  // Xbox Wireless Ctrl (bluetooth hid) State 0 Unknown
   //
   // Skipping Unknown reads "not discharging" as "not running down" and silences
   // every gamepad, keyboard and headset for as long as they stay connected.
@@ -360,10 +360,10 @@ section('notifyArgv - the wire format the notification card receives')
 // The card resolves its icon in a fixed order, and the two notify-send icon
 // fields land in different legs of it:
 //
-//   -i icon  -> `image`    -> shot.image, returned FIRST and never recolored
-//   -n icon  -> app_icon   -> shot.appIcon, the leg AppIcons.url threads the
-//                             color key into, and the only leg Icons.url can
-//                             repaint from shell/assets/icons
+// -i icon -> `image` -> shot.image, returned FIRST and never recolored
+// -n icon -> app_icon -> shot.appIcon, the leg AppIcons.url threads the
+// color key into, and the only leg Icons.url can
+// repaint from shell/assets/icons
 //
 // Quickshell resolves an image-leg name to `image://icon/<name>`, an XDG
 // icon-theme lookup. A card carrying that field cannot be tinted at all, and

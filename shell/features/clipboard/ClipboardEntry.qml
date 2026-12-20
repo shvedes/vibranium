@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.common
 import qs.features.clipboard
+import Vibranium.Common.Ui 1.0
 
 // Clipboard row - mirrors LauncherEntry with descriptions enabled:
 // icon 20px, title, subLeft - time, pin indicator. Looks like AppLauncher

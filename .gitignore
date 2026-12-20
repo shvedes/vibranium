@@ -1,14 +1,24 @@
 # Folders
 site/
 .freebuff/
+.opencode/
+.claude/
 specs/
 docs/.obsidian/
 bin/__pycache__/
 __pycache__/
 
 # Build output
-native/apps/*/build/
-native/lib/ipc/build/
+src/apps/*/build/
+src/services/*/build/
+src/tools/*/build/
+src/lib/*/build/
+src/lib/*/tests/build/
+
+# Vibranium.Host QML plugin staged into the shell tree by
+# `make -C src/lib/host stage-qml-plugin` (generated, not source)
+qml/Vibranium/Host/libvb-host-qml.so
+qml/Vibranium/Host/qmldir
 
 # A checkout-local native runtime (normally in the XDG data directory)
 native/.lock

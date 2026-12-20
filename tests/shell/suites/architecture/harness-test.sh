@@ -12,9 +12,9 @@
 # the runner never sees a deliberately failing suite.
 #
 # The exit-code contract under test, from harness.sh:
-#   0   every assertion passed
-#   1   at least one assertion failed
-#   77  BLOCKED - the suite could not run here
+# 0 every assertion passed
+# 1 at least one assertion failed
+# 77 BLOCKED - the suite could not run here
 # A suite that exits 0 while having recorded a failure is the failure mode this
 # file exists to make impossible.
 
@@ -549,7 +549,7 @@ if command -v node >/dev/null 2>&1; then
     const ok = (label, cond) => out.push((cond ? 'PASS' : 'FAIL') + '\t' + label)
 
     // A .pragma library exposes its top-level declarations, with no exports.
-    const su = loadLib('$SHELL_DIR/common/text/StringUtils.js')
+    const su = loadLib('$VIBRANIUM_DIR/qml/Vibranium/Common/Core/text/StringUtils.js')
     ok('a top-level function becomes a namespace member', typeof su.shellQuote === 'function')
     ok('a .pragma library has no CommonJS exports', su.exports === undefined)
 
@@ -563,7 +563,7 @@ if command -v node >/dev/null 2>&1; then
     ok('its .import alias is not re-exported', shot.SU === undefined)
 
     // CalendarLib publishes a CommonJS export list; that is honoured.
-    const cal = loadLib('$SHELL_DIR/common/ui/CalendarLib.js')
+    const cal = loadLib('$VIBRANIUM_DIR/qml/Vibranium/Common/Graph/CalendarLib.js')
     ok('a CommonJS export list is honoured', typeof cal.dateKey === 'function')
 
     // A plugin is evaluated the way PluginInstance.qml evaluates it.

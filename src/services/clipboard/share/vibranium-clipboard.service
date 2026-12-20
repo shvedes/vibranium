@@ -1,0 +1,16 @@
+[Unit]
+Description=Vibranium clipboard history service
+PartOf=graphical-session.target
+After=graphical-session.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=dbus
+BusName=org.vibranium.Clipboard
+ExecStart=%h/.local/bin/vibranium/vb-core-clipboard
+Restart=on-failure
+RestartSec=1s
+
+[Install]
+WantedBy=graphical-session.target

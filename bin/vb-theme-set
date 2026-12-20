@@ -23,12 +23,11 @@ declare -A FOLDER_MAP=()
 # theme reads as dark.
 declare -A THEME_LIGHT=()
 #
-# Maps folder name -> "official" | "user". Drives which source path is used
-# as the base copy in apply_theme; user-only themes skip the official copy step.
+# Maps folder name -> "official" | "user". Sent to the daemon as the
+# commit source; an "official" folder with a user overlay commits as an
+# overlay, a user-only folder as a user theme.
 declare -A THEME_SOURCE=()
 
-CURRENT_THEME_PATH="$VIBRANIUM_STATE/theme"
-NEXT_THEME_PATH=""
 THEME_NAME_FILE="$VIBRANIUM_STATE/theme.name"
 USER_THEMES_PATH="$XDG_CONFIG_HOME/vibranium/themes"
 HOOK_DIR="$XDG_CONFIG_HOME/vibranium/hooks/theme"
@@ -182,8 +181,8 @@ _discover_in_dir() {
     fi
 
     # A user folder whose name matches an existing official theme is a plain
-    # override: leave THEME_SOURCE as "official" so apply_theme performs the
-    # base+overlay copy, and skip re-registering to prevent a duplicate menu entry.
+    # override: leave THEME_SOURCE as "official" so the daemon commit stages
+    # base+overlay, and skip re-registering to prevent a duplicate menu entry.
     # A user folder with no official counterpart - regardless of whether it has
     # a .git directory - is a new user-authored theme and must be registered.
     if [[ "$source_label" == "user" && -d "$VIBRANIUM/themes/$folder" ]]; then
@@ -191,7 +190,7 @@ _discover_in_dir() {
       continue
     fi
 
-    # Record the source used by apply_theme; matching user folders remain overlays.
+    # Record the commit source; matching user folders remain overlays.
     THEME_SOURCE["$folder"]="$source_label"
 
     if [[ -z "$family" ]]; then
@@ -276,117 +275,24 @@ _resolve_active_theme() {
   done
 }
 
-apply_theme() {
-  local chosen="$1"
-  local folder_name="$2"
-
-  # Resolve the base source path: user-only themes copy from USER_THEMES_PATH;
-  # official themes (with or without a user overlay) copy from VIBRANIUM/themes.
-  local source_label="${THEME_SOURCE[$folder_name]:-official}"
-  local src_path
-
-  if [[ "$source_label" == "user" ]]; then
-    src_path="$USER_THEMES_PATH/$folder_name"
-  else
-    src_path="$VIBRANIUM/themes/$folder_name"
-  fi
-
-  log Info "applying $chosen | folder=$folder_name source=$source_label src=$src_path"
-
-  if [[ ! -d "$src_path" ]]; then
-    log Error "theme folder $src_path does not exist."
-    exit 1
-  fi
-
-  if is_current_theme "$folder_name" && ! $FORCE; then
-    log Error "already on $chosen"
-    notify-send -r 4 -a "Vibranium" "Theme Selector" "Already on $chosen"
-    exit 1
-  fi
-
-  # Stage beside the live directory so the kernel can exchange them in one
-  # rename, even when XDG_CACHE_HOME is on a different filesystem.
-  NEXT_THEME_PATH=$(mktemp -d -- "$VIBRANIUM_STATE/.next-theme.XXXXXXXX") || return 1
-  trap 'rm -rf -- "$NEXT_THEME_PATH"' EXIT
-  mkdir -- "$NEXT_THEME_PATH/backgrounds" || return 1
-
-  # Base layer: official theme (or the user-only theme when there is no official counterpart).
-  # Exclude backgrounds/ from the synchronous pass - it's the only thing that's ever slow.
-  local files=("$src_path"/!(backgrounds))
-
-  if ((${#files[@]} > 0)); then
-    cp -a -- "${files[@]}" "$NEXT_THEME_PATH/" || return 1
-  fi
-
-  # Wallpapers are hard-linked to avoid copying large files. The staged and
-  # source paths share an inode until one path is replaced; in-place edits are
-  # visible through both paths.
-  if [[ -d "$src_path/backgrounds" ]]; then
-    cp -alf -- "$src_path/backgrounds/." "$NEXT_THEME_PATH/backgrounds/" 2>/dev/null ||
-      cp -a --remove-destination -- "$src_path/backgrounds/." "$NEXT_THEME_PATH/backgrounds/" || return 1
-  fi
-
-  # Overlay layer: user customisations on top of an official base.
-  # Files present in USER_THEMES_PATH/$folder_name overwrite their official
-  # counterparts; files absent from the overlay are inherited from the base.
-  if [[ "$source_label" == "official" && -d "$USER_THEMES_PATH/$folder_name" ]]; then
-    log Info "user overlay found in $USER_THEMES_PATH/$folder_name, merging"
-    files=("$USER_THEMES_PATH/$folder_name"/!(backgrounds))
-
-    if ((${#files[@]} > 0)); then
-      cp -a -- "${files[@]}" "$NEXT_THEME_PATH/" || return 1
-    fi
-
-    if [[ -d "$USER_THEMES_PATH/$folder_name/backgrounds" ]]; then
-      cp -alf -- "$USER_THEMES_PATH/$folder_name/backgrounds/." "$NEXT_THEME_PATH/backgrounds/" 2>/dev/null ||
-        cp -a --remove-destination -- "$USER_THEMES_PATH/$folder_name/backgrounds/." "$NEXT_THEME_PATH/backgrounds/" || return 1
-    fi
-  fi
-
-  # Resolve LIGHT from theme.info; absent metadata reads as dark. Export the
-  # result for template rendering so mode-relative placeholders receive it.
-  local is_light=false
-
-  if [[ -n "${THEME_LIGHT[$folder_name]+_}" ]]; then
-    [[ "${THEME_LIGHT[$folder_name]}" == "true" ]] && is_light=true
-  fi
-
-  log Info "light/dark detection: is_light=$is_light"
-
-  export VB_THEME_IS_LIGHT="$is_light"
-  export NEXT_THEME_NAME="$folder_name"
-
-  # Create missing config files from templates
-  VB_THEME_STAGE="$NEXT_THEME_PATH" vb-theme-set-templates || return 1
-
-  if [[ ! -s "$NEXT_THEME_PATH/colors.lua" || ! -s "$NEXT_THEME_PATH/hyprland.lua" ]]; then
-    log Error "staged theme is missing its Hyprland configuration"
-    return 1
-  fi
-
-  if [[ -e "$CURRENT_THEME_PATH" || -L "$CURRENT_THEME_PATH" ]]; then
-    mv -T --exchange --no-copy -- "$NEXT_THEME_PATH" "$CURRENT_THEME_PATH" || return 1
-  else
-    mv -T --no-copy -- "$NEXT_THEME_PATH" "$CURRENT_THEME_PATH" || return 1
-  fi
-
-  # The wallpaper watcher receives theme.name through Watch.subscribe. Writing
-  # the name once the new backgrounds tree is in place orders the event after
-  # the tree commit.
-  printf "%s" "$folder_name" > "$THEME_NAME_FILE" || return 1
+# The qtct and gsettings writes that follow a committed theme tree. They
+# are exec-path work: the daemon never calls gsettings, so this script
+# runs them after the daemon commit, in exec order.
+_theme_side_effects() {
+  local is_light="$1"
+  local icon_theme color_scheme custom_palette=true
 
   if $is_light; then
-    local icon_theme="Papirus-Light"
-    local color_scheme="prefer-light"
+    icon_theme="Papirus-Light"
+    color_scheme="prefer-light"
   else
-    local icon_theme="Papirus-Dark"
-    local color_scheme="prefer-dark"
+    icon_theme="Papirus-Dark"
+    color_scheme="prefer-dark"
   fi
-
-  custom_palette=true
 
   log Info "scheme=$color_scheme icon=$icon_theme custom_palette=$custom_palette"
 
+  local v _qt_conf _qt_out _qt_line
   for v in 5 6; do
     _qt_conf="$XDG_CONFIG_HOME/qt${v}ct/qt${v}ct.conf"
     [[ -f $_qt_conf ]] || continue
@@ -569,19 +475,76 @@ exec 9> "$VIBRANIUM_STATE/.theme-set.lock" || exit 1
 # Keep the theme name, compositor reload and setter dispatch ordered with
 # the exchange. Detached children must not inherit the lock descriptor.
 flock -x 9 || exit 1
-if ! apply_theme "$CHOSEN" "$FOLDER_NAME"; then
-  log Error "could not apply $CHOSEN"
+
+# Data publish split: settings.advanced was sourced above in this script
+# and feeds discovery only; the daemon stages, renders, seals and
+# publishes the generation. Resolution (CHOSEN -> FOLDER_NAME) is this
+# script's, the lock above stays the exec-path lock, and on a successful
+# commit the exec path below runs in order minus the wallpaper refresh
+# the daemon commit already handled.
+#
+# The daemon commit is the only apply path: vibranium is the theme
+# writer, so a missing binary or a refused commit is a hard error, never
+# a legacy local apply.
+if ! command -v vibranium > /dev/null 2>&1; then
+  log Error "vibranium not found on PATH; the daemon is the theme writer and no local fallback remains"
   exit 1
 fi
-log Info "theme files staged, applying wallpaper and reloading config"
-vb-shell wallpaper refresh
+
+if is_current_theme "$FOLDER_NAME" && ! $FORCE; then
+  log Error "already on $CHOSEN"
+  notify-send -r 4 -a "Vibranium" "Theme Selector" "Already on $CHOSEN"
+  exit 1
+fi
+
+_ts_source="${THEME_SOURCE[$FOLDER_NAME]:-}"
+if [[ -z "$_ts_source" ]]; then
+  if [[ -d "$USER_THEMES_PATH/$FOLDER_NAME" && ! -d "$VIBRANIUM/themes/$FOLDER_NAME" ]]; then
+    _ts_source="user"
+  else
+    _ts_source="official"
+  fi
+fi
+
+_ts_is_light=false
+if [[ -n "${THEME_LIGHT[$FOLDER_NAME]+_}" && "${THEME_LIGHT[$FOLDER_NAME]}" == "true" ]]; then
+  _ts_is_light=true
+fi
+
+_ts_force='[]'
+if declare -p vb_force_template_files > /dev/null 2>&1 && ((${#vb_force_template_files[@]} > 0)); then
+  _ts_force="$(printf '%s\n' "${vb_force_template_files[@]}" | jq -R . | jq -cs .)"
+fi
+
+_ts_payload="$(jq -cn --arg folder "$FOLDER_NAME" --arg source "$_ts_source" \
+  --argjson isLight "$_ts_is_light" --argjson forceTemplates "$_ts_force" \
+  '{folder: $folder, source: $source, isLight: $isLight,
+    forceTemplates: $forceTemplates, expectedRevision: 0}' 2> /dev/null || true)"
+
+_ts_reply=""
+if [[ -n "$_ts_payload" ]]; then
+  _ts_reply="$(printf '%s' "$_ts_payload" | vibranium --json theme commit 2> /dev/null)" || _ts_reply=""
+fi
+if [[ -z "$_ts_reply" ]] || [[ "$(jq -r '.ok // false' <<< "$_ts_reply" 2> /dev/null || true)" != "true" ]]; then
+  log Error "vibranium theme commit failed for $CHOSEN; theme not applied"
+  if [[ -n "$_ts_reply" ]]; then
+    log Error "daemon reply: $_ts_reply"
+  fi
+  exit 1
+fi
+log Info "vibranium theme commit: $_ts_reply"
+unset _ts_source _ts_force _ts_payload _ts_reply
+
+log Info "theme committed via vibranium, running exec path"
 touch "$XDG_CONFIG_HOME/alacritty/alacritty.toml"
 hyprctl -q reload config-only
 killall --quiet -s USR2 btop
+_theme_side_effects "$_ts_is_light"
+unset _ts_is_light
 
 log Info "running theme-set-* scripts"
 # Theme setters are detached; the template renderer is skipped because
-# apply_theme already rendered the staged tree.
+# the daemon commit already rendered the staged tree.
 for f in "$VIBRANIUM"/bin/vb-theme-set-*; do
   if [[ "${f##*/}" =~ templates$ ]]; then
     continue

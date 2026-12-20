@@ -8,9 +8,9 @@
 //
 // A singleton with a subscriber count is the ownership that matches the fact:
 //
-//   acquire()  a surface starts reading (tooltip hover, island open)
-//   release()  it stops; the last one to leave stops the tick and drops the
-//              route child, so nothing polls while no surface is watching
+// acquire a surface starts reading (tooltip hover, island open)
+// release it stops; the last one to leave stops the tick and drops the
+// route child, so nothing polls while no surface is watching
 //
 // The first subscriber resets the reading (a fresh hover must not open on the
 // previous session's rates) and asks for a route immediately; later
@@ -25,7 +25,6 @@
 // surface is open, which still catches an interface change well inside the
 // window a user would notice.
 pragma Singleton
-
 import QtQml
 import QtQuick
 import Quickshell

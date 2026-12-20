@@ -1,13 +1,13 @@
 #!/bin/bash
 # Suite: bar-charge-entrance - one charge session seed, one module-release edge.
 #
-# BAR-8: the charging announcement has one seed and one session counter. The
+# The charging announcement has one seed and one session counter. The
 # boot snapshot is never announced, one plug-in speaks for its whole session,
 # and "announced" is a comparison against that session rather than a boolean
 # copied by two observers. The model drives the seed on either signal; the
 # source half checks the two real files.
 #
-# BAR-12: the modules' entrance release has one writer. It follows the strip's
+# The modules' entrance release has one writer. It follows the strip's
 # slide completion (or lands with the strip when motion is off) instead of a
 # second writer on a PauseAnimation.
 

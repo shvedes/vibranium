@@ -1,9 +1,9 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import qs.common
 import qs.features.bar
 import qs.features.powerMenu
+import Vibranium.Common.Ui 1.0
 
 // Session module. A single button that opens the logout / power menu (the
 // same overlay the keybind "power toggle" and the settings power page use)

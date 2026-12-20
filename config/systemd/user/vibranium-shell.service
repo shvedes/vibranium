@@ -6,8 +6,13 @@ After=graphical-session.target
 
 [Service]
 Type=simple
-Environment=QS_CONFIG_PATH=%h/.local/share/vibranium/shell
+# QS_CONFIG_PATH and QML_IMPORT_PATH come from the generation drop-in
+# (vibranium-shell.service.d/generation.conf), rewritten by vb-native on
+# every generation switch.
+Environment="MALLOC_CONF=thp:never,narenas:4,dirty_decay_ms:3000"
+UMask=0077
 ExecStart=qs
+ExecStopPost=%h/.local/lib/vibranium/current/scripts/vb-native shell-exit
 Restart=always
 RestartSec=1s
 StartLimitIntervalSec=120

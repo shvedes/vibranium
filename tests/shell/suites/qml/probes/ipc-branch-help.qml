@@ -42,7 +42,6 @@ Item {
     show("flat.violations", violations)
 
     var paths = [
-      ["settings", "fonts"],
       ["systemUpdates", "dump"],
       ["printers", "job"],
       ["hyprlandSettings", "set"],

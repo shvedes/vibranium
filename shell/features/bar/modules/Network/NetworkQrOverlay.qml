@@ -7,6 +7,8 @@ import Quickshell
 import Quickshell.Wayland
 import qs.common
 import "Model.js" as Model
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // Fullscreen Wi-Fi share overlay: a saved network as a scannable QR code
 // on a heavy scrim. Esc or the scrim dismisses it.
@@ -19,7 +21,7 @@ import "Model.js" as Model
 // Owned by the network bar module (sibling to the island, like the color
 // picker's overlay): a row's QR button calls open(ssid), which regenerates
 // the code via vb-network-qr --ssid. The generator emits the security type
-// and SSID it shared ahead of the module matrix; a bare open() shares the
+// and SSID it shared ahead of the module matrix; a bare open shares the
 // active connection instead.
 //
 // Both helpers run as registry-owned ProcessJobs rather than as raw Process
@@ -46,7 +48,7 @@ Item {
   property bool passwordVisible: false
   property string passwordError: ""
 
-  // Null while closed. A second open() on an already-open card keeps the token:
+  // Null while closed. A second open on an already-open card keeps the token:
   // claiming again would fire this object's own closer and close the card the
   // caller just asked for.
   property var _claimToken: null
@@ -60,7 +62,7 @@ Item {
   // The password child is the one run whose liveness the UI asks about: the
   // reveal button is one-time, so a second press must see the lookup in
   // flight. The QR run answers that question with its generation instead,
-  // because generate() also has to queue behind one and hand over on its
+  // because generate also has to queue behind one and hand over on its
   // terminal transition.
   property var _pwJob: null
 
@@ -162,7 +164,7 @@ Item {
     if (!RequestGate.current(run)) return
     root._qrRequest = run
     root._qrRun = run
-    // A re-open without a close() in between may share a different
+    // A re-open without a close in between may share a different
     // connection now: neither the previous reveal's password nor a reveal
     // still in flight may survive onto the new card.
     root._retire(root._pwRequest)
@@ -269,7 +271,7 @@ Item {
   // The single terminal path of one QR generation. The run is dropped first
   // and the generation is retired before any state is published, so nothing
   // here can leave loading set on a card whose request is gone: a queued
-  // replacement hands over to generate(), and a retired run publishes
+  // replacement hands over to generate, and a retired run publishes
   // nothing at all.
   function _settleQr(run, result) {
     const request = root._qrRequest
@@ -337,8 +339,8 @@ Item {
   }
 
   // A registry job outlives the object that started it, so a teardown that
-  // never reached close() still has to drop both children. The generations go
-  // first, for the same reason close() orders it that way: the cancel that
+  // never reached close still has to drop both children. The generations go
+  // first, for the same reason close orders it that way: the cancel that
   // follows reports its terminal transition synchronously, and that callback
   // must find a handle this teardown already retired.
   Component.onDestruction: {

@@ -28,7 +28,7 @@ let name = 'unnamed'
 let resultsFile = process.env.SHELL_TEST_RESULTS || ''
 
 // The current section, recorded into the results file so a failure is
-// attributable to its group. Declared before section() assigns to it.
+// attributable to its group. Declared before section assigns to it.
 let section_ = ''
 
 // suite(label, description) starts a suite. Mirrors t_init.
@@ -47,7 +47,7 @@ function record(status, label, detail = '') {
   if (!resultsFile) return
   try {
     // One assertion must be exactly one TSV row. A detail routinely spans two
-    // lines ("expect: ...\ngot: ..."), and written raw that second line
+    // lines ("expect:...\ngot:..."), and written raw that second line
     // becomes a second row - which could even forge a status for the runner
     // that classifies on this file.
     const flat = String(detail).replace(/\n/g, '\\n').replace(/\t/g, '\\t')
@@ -268,7 +268,7 @@ export const group = case_
 
 // finish prints the summary and exits with the harness's contract:
 // 0 all passed, 1 at least one failed. Suites that cannot run here should
-// call blocked() instead, which exits 77.
+// call blocked instead, which exits 77.
 export function finish() {
   const width = 62
   const bar = '='.repeat(width)
@@ -292,7 +292,7 @@ export function blocked(reason) {
     try {
       fs.appendFileSync(resultsFile, `BLOCKED\t\t${name}\t${reason}\n`)
     } catch {
-      /* runner falls back to the exit status */
+      /* runner falls back to the exit status*/
     }
   }
   process.exit(77)

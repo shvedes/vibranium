@@ -1,8 +1,7 @@
 .pragma library
 
-.import "../../common/settings/HyprlandEditor.js" as HyprlandEditor
-.import "../../common/text/StringUtils.js" as SU
-.import "../../common/collections/StoreGuards.js" as StoreGuards
+.import Vibranium.Common.Core 1.0 as Core
+
 .import "../../common/bus/Busctl.js" as Busctl
 
 // Pure policy for the connectivity watcher: the NetworkManager D-Bus value
@@ -264,7 +263,7 @@ function parseObjectPath(stdout) {
 // is arbitrary bytes and must survive as text. The daemon renders markup,
 // so an unescaped `<b>` in a network name would restyle the card.
 function escapeMarkup(s) {
-  return SU.escapeHtml(s)
+  return Core.StringUtils.escapeHtml(s)
 }
 
 // One NM root property read, in the Inhibitor/MediaState shape: `busctl`
@@ -301,7 +300,7 @@ function isTunnelDev(name) {
 // `default` via a tunnel is the NM-VPN shape; 0.0.0.0/1 + 128.0.0.0/1 via
 // anything is the WireGuard/OpenVPN hijack shape (a physical network never
 // installs /1s, so those count regardless of device name - covering tunnel
-// names this file has never heard of). Split-tunnel specifics (10/8 via
+// names this file has never heard). Split-tunnel specifics (10/8 via
 // tun0 with the default still physical) intentionally do NOT count: the
 // tunnel is up but the internet still rides the physical link. "" (no
 // routes, or an unreadable reply) is false: no tunnel carrying traffic,
@@ -332,15 +331,81 @@ function resolveUriArgv() {
   return ["NetworkManager", "--print-config"]
 }
 
+// Key of an INI-ish line (`key=value` or `["key"]=value`), null when
+// the line names no scalar key (a `{` block opener is not a value).
+function _lineKey(stripped) {
+  const s = String(stripped)
+  if (s.charAt(0) === "[") {
+    const end = s.indexOf("]")
+    if (end === -1) return null
+    let inner = s.slice(1, end).trim()
+    if (inner.length >= 2
+        && ((inner.charAt(0) === '"' && inner.charAt(inner.length - 1) === '"')
+            || (inner.charAt(0) === "'" && inner.charAt(inner.length - 1) === "'")))
+      inner = inner.slice(1, -1)
+    else
+      return null
+    const rest = s.slice(end + 1).trim()
+    if (rest.charAt(0) !== "=" || rest.slice(1).trim().charAt(0) === "{") return null
+    return inner
+  }
+  const eq = s.indexOf("=")
+  if (eq === -1) return null
+  const key = s.slice(0, eq).trim()
+  if (key === "" || !/^[\w_-]+$/.test(key)) return null
+  if (s.slice(eq + 1).trim().charAt(0) === "{") return null
+  return key
+}
+
+// Typed value of an INI-ish line: bool/number scalars convert, quoted
+// strings unquote (only \" and \\ escapes resolve), anything else is
+// the trimmed raw text.
+function _lineValueTyped(stripped) {
+  const s = String(stripped)
+  let raw
+  if (s.charAt(0) === "[") {
+    const end = s.indexOf("]")
+    if (end === -1) return null
+    const rest = s.slice(end + 1).trimStart()
+    if (rest.charAt(0) !== "=") return null
+    raw = rest.slice(1)
+  } else {
+    const eq = s.indexOf("=")
+    if (eq === -1) return null
+    raw = s.slice(eq + 1)
+  }
+  let v = raw.trim()
+  if (v.endsWith(",")) v = v.slice(0, -1).trim()
+  if (v === "true") return true
+  if (v === "false") return false
+  if (v.length >= 2
+      && ((v.charAt(0) === '"' && v.charAt(v.length - 1) === '"')
+          || (v.charAt(0) === "'" && v.charAt(v.length - 1) === "'"))) {
+    const inner = v.slice(1, -1)
+    let out = ""
+    for (let i = 0; i < inner.length; i++) {
+      if (inner.charAt(i) === "\\" && i + 1 < inner.length
+          && (inner.charAt(i + 1) === "\\" || inner.charAt(i + 1) === '"')) {
+        out += inner.charAt(i + 1)
+        i++
+      } else {
+        out += inner.charAt(i)
+      }
+    }
+    return out
+  }
+  if (/^-?\d+(\.\d+)?$/.test(v)) return Number(v)
+  return v
+}
+
 // First `uri=` under the `[connectivity]` section, "" when absent. Section
 // match is case-insensitive and the value sheds one layer of quotes, because
 // neither is load-bearing and both occur in the wild.
 function parseConnectivityUri(text) {
-  // INI line grammar via the shared HyprlandEditor helpers: option_key
-  // names the key, option_value_typed unquotes the value. Section walk
-  // stays local (connectivity sections, case-insensitive). Non-string
-  // scalars stringify, so any scalar is accepted as a value;
-  // a `{` block opener is not a value and is skipped.
+  // INI line grammar stays local (_lineKey/_lineValueTyped below):
+  // section walk is case-insensitive, non-string scalars stringify,
+  // so any scalar is accepted as a value; a `{` block opener is not
+  // a value and is skipped.
   const lines = String(text === undefined || text === null ? "" : text).split(/\r?\n/)
   let inSection = false
   for (let i = 0; i < lines.length; i++) {
@@ -351,9 +416,9 @@ function parseConnectivityUri(text) {
       continue
     }
     if (!inSection) continue
-    const key = HyprlandEditor.option_key(line)
+    const key = _lineKey(line)
     if (key === null || String(key).toLowerCase() !== "uri") continue
-    const raw = HyprlandEditor.option_value_typed(line)
+    const raw = _lineValueTyped(line)
     const value = (typeof raw === "string" ? raw : String(raw === null || raw === undefined ? "" : raw)).trim()
     if (value !== "") return value
   }
@@ -447,18 +512,18 @@ function mutedKey(ssid) {
 
 // Whether the cache section mutes metered cards for this network.
 function isMuted(section, ssid) {
-  const s = StoreGuards.isPlainObject(section) ? section : null
+  const s = Core.StoreGuards.isPlainObject(section) ? section : null
   if (s === null) return false
   const muted = s.mutedMetered
-  if (!StoreGuards.isPlainObject(muted)) return false
+  if (!Core.StoreGuards.isPlainObject(muted)) return false
   return muted[mutedKey(ssid)] === true
 }
 
 // Section copy with this network muted. Pure: the service writes the
 // result back through ShellCache.
 function withMuted(section, ssid) {
-  const s = StoreGuards.isPlainObject(section) ? section : {}
-  const muted = StoreGuards.isPlainObject(s.mutedMetered) ? s.mutedMetered : {}
+  const s = Core.StoreGuards.isPlainObject(section) ? section : {}
+  const muted = Core.StoreGuards.isPlainObject(s.mutedMetered) ? s.mutedMetered : {}
   const nextMuted = Object.assign({}, muted)
   nextMuted[mutedKey(ssid)] = true
   const next = Object.assign({}, s)
@@ -597,10 +662,10 @@ function meteredMilestone(total, notified, threshold) {
 // Pure, like withMuted: the caller writes the result back through the cache,
 // and the mute map rides along untouched.
 function withMeteredUsage(section, key, total, notified) {
-  const s = StoreGuards.isPlainObject(section) ? section : {}
+  const s = Core.StoreGuards.isPlainObject(section) ? section : {}
   const next = Object.assign({}, s)
-  const usage = StoreGuards.isPlainObject(s.meteredUsage) ? s.meteredUsage : {}
-  const notifiedMap = StoreGuards.isPlainObject(s.meteredUsageNotified) ? s.meteredUsageNotified : {}
+  const usage = Core.StoreGuards.isPlainObject(s.meteredUsage) ? s.meteredUsage : {}
+  const notifiedMap = Core.StoreGuards.isPlainObject(s.meteredUsageNotified) ? s.meteredUsageNotified : {}
   const filed = String(key === undefined || key === null ? "" : key)
   next.meteredUsage = Object.assign({}, usage)
   next.meteredUsage[filed] = total

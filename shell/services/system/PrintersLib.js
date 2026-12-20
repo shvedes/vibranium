@@ -1,10 +1,10 @@
 .pragma library
 
-.import "../../common/theme/FileIcons.js" as FileIcons
-.import "../../common/text/Format.js" as Format
-.import "../../common/collections/StoreGuards.js" as StoreGuards
-.import "../../common/text/StringUtils.js" as SU
-.import "../../common/text/SearchLib.js" as SL
+.import Vibranium.Common.Core 1.0 as Core
+
+
+
+
 // Pure helpers for the Printers service and bar module: ipptool -tv report
 // parsing, state-label formatting, filtering. No Qt imports - node's vm
 // hosts it exactly like QJSEngine does (the
@@ -95,7 +95,7 @@ function _normalizeRows(arr, anchorAttr) {
 }
 
 // Extract the status-code token from a report ("successful-ok",
-// "client-error-not-authenticated", ...). Empty string when absent.
+// "client-error-not-authenticated",...). Empty string when absent.
 function statusCode(text) {
   if (!text) return ""
   const m = /\bstatus-code = ([a-z-]+)/.exec(String(text))
@@ -115,9 +115,9 @@ const JOB_STATES = {
 const PRINTER_STATES = { idle: 3, processing: 4, stopped: 5 }
 
 function numState(value, table) {
-  const n = parseInt(SU.textOf(value), 10)
+  const n = parseInt(Core.StringUtils.textOf(value), 10)
   if (isFinite(n)) return n
-  const t = SU.lowerTrim(value)
+  const t = Core.StringUtils.lowerTrim(value)
   return table[t] !== undefined ? table[t] : NaN
 }
 
@@ -221,7 +221,7 @@ function aliasesFrom(sectionObj) {
   const out = {}
   for (const k in s) {
     if (typeof k !== "string" || k === "") continue
-    const v = SU.textOf(s[k])
+    const v = Core.StringUtils.textOf(s[k])
     if (v !== "") out[k] = v
   }
   return out
@@ -304,7 +304,7 @@ function jobIsFailed(state) {
 // Basename of a path ("~/docs/a.pdf" -> "a.pdf"); pass-through when
 // there is no directory part.
 function baseName(p) {
-  const s = SU.textOf(p)
+  const s = Core.StringUtils.textOf(p)
   const i = Math.max(s.lastIndexOf("/"), s.lastIndexOf("\\"))
   return i >= 0 ? s.substring(i + 1) : s
 }
@@ -312,7 +312,7 @@ function baseName(p) {
 // One IPP attribute as display text: an attribute CUPS omits reads as "",
 // never the string "undefined". Every row projection below starts here.
 function textOf(row, key) {
-  return SU.textOf(row === null || row === undefined ? undefined : row[key])
+  return Core.StringUtils.textOf(row === null || row === undefined ? undefined : row[key])
 }
 
 // Display title for a job row: the file name. CUPS usually carries the
@@ -351,7 +351,7 @@ function jobSub(row, aliases) {
   const kb = Number(row ? row["job-k-octets"] ?? NaN : NaN)
   if (isFinite(kb) && kb > 0) {
     parts.push(kb >= 1024
-      ? Format.trim1(kb / 1024) + " MB"
+      ? Core.Format.trim1(kb / 1024) + " MB"
       : String(Math.round(kb)) + " KB")
   }
   if (parts.length > 0) return parts.join(" - ")
@@ -359,14 +359,14 @@ function jobSub(row, aliases) {
 }
 
 // Extension sets steering the job row's file icon. The shared vocabulary
-// in common/theme/FileIcons.js is the single table: only the image set
+// in common/theme/Core.FileIcons.js is the single table: only the image set
 // differs (a printed document is not a still to decode, so gif stays out),
 // and that difference is named here rather than restated.
 
 // Leading icon for a job row, picked from the document extension.
-// Never "" : unknown/extensionless names fall back to "file".
+// Never "": unknown/extensionless names fall back to "file".
 function jobFileIcon(row) {
-  return FileIcons.extIconName(jobTitle(row)) || FileIcons.ICONS.file
+  return Core.FileIcons.extIconName(jobTitle(row)) || Core.FileIcons.ICONS.file
 }
 
 // The sorted rows behind `job-id` report rows: parse the report, keep the
@@ -375,7 +375,7 @@ function jobFileIcon(row) {
 // assigning the result and the completion diff.
 function jobRows(reportText) {
   const rows = parseReport(reportText, "job-id")
-    .filter(j => SU.textOf(j["job-id"]) !== "")
+    .filter(j => Core.StringUtils.textOf(j["job-id"]) !== "")
   for (let i = 0; i < rows.length; i++) {
     const uri = String(rows[i]["job-printer-uri"] || "")
     rows[i].printer = baseName(uri)
@@ -437,7 +437,7 @@ function filterDismissed(rows, dismissed) {
   if (!dismissed || typeof dismissed !== "object") return rows
   const out = []
   for (let i = 0; i < rows.length; i++) {
-    if (dismissed[SU.textOf(rows[i]["job-id"])] === true) continue
+    if (dismissed[Core.StringUtils.textOf(rows[i]["job-id"])] === true) continue
     out.push(rows[i])
   }
   return out
@@ -446,7 +446,7 @@ function filterDismissed(rows, dismissed) {
 // Case-insensitive filter over printer rows: queue name, local alias,
 // model, location. Empty q -> all rows. Never mutates the input.
 function filterPrinters(rows, q, aliases) {
-  return SL.filterRows(rows, q, function(row) {
+  return Core.SearchLib.filterRows(rows, q, function(row) {
     const name = textOf(row, "printer-name")
     const alias = aliases && typeof aliases === "object" ? textOf(aliases, name) : ""
     return name + " " + alias + " " + textOf(row, "printer-make-and-model")
@@ -461,7 +461,7 @@ function filterJobs(rows, q) {
 
 // Case-insensitive filter over job rows by the given attribute keys.
 function filterRows(rows, q, keys) {
-  return SL.filterRows(rows, q, function(row) {
+  return Core.SearchLib.filterRows(rows, q, function(row) {
     const parts = []
     for (let k = 0; k < keys.length; k++) parts.push(textOf(row, keys[k]))
     return parts.join(" ")
@@ -474,10 +474,10 @@ function filterRows(rows, q, keys) {
 function jobTime(unix) {
   if (!unix || !isFinite(Number(unix))) return ""
   const d = new Date(Number(unix) * 1000)
-  const dd = Format.pad2(d.getDate())
-  const mo = Format.pad2(d.getMonth() + 1)
-  const hh = Format.pad2(d.getHours())
-  const mm = Format.pad2(d.getMinutes())
+  const dd = Core.Format.pad2(d.getDate())
+  const mo = Core.Format.pad2(d.getMonth() + 1)
+  const hh = Core.Format.pad2(d.getHours())
+  const mm = Core.Format.pad2(d.getMinutes())
   return dd + "." + mo + " " + hh + ":" + mm}
 
 // --- what changed, as a diff against the previous read ---------------------
@@ -549,8 +549,8 @@ function printerStateTransitions(prev, next) {
 // CUPS's history would otherwise be announced as newly queued.
 function queuedJobs(prevJobs, jobs) {
   const out = []
-  const prev = StoreGuards.asList(prevJobs)
-  const now = StoreGuards.asList(jobs)
+  const prev = Core.StoreGuards.asList(prevJobs)
+  const now = Core.StoreGuards.asList(jobs)
   if (prev.length === 0) return out
   const known = {}
   for (let i = 0; i < prev.length; i++) {
@@ -569,7 +569,7 @@ function queuedJobs(prevJobs, jobs) {
   }
   const active = activeJobs(clean).length
   for (let i = 0; i < clean.length; i++) {
-    const id = SU.textOf(clean[i]["job-id"])
+    const id = Core.StringUtils.textOf(clean[i]["job-id"])
     if (id === "" || known[id] === true) continue
     out.push({ id: id, printer: String(clean[i].printer || ""), active: active })
   }

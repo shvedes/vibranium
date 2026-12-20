@@ -1,10 +1,9 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
 // qmllint disable unqualified
-
 import QtQml
 import Quickshell
-import "PathPolicy.js" as PP
+import Vibranium.Common.Core 1.0
 
 // QML facade over the lexical helper.
 //
@@ -37,7 +36,7 @@ Singleton {
   function check(rootPath, candidate, options) {
     const refused = root._refuse(options)
     if (refused !== null) return refused
-    return root._project(PP.lexical(rootPath, candidate, options), false)
+    return root._project(PathPolicy.lexical(rootPath, candidate, options), false)
   }
 
   // Judgment of a batch against one root, lexical only. The batch is
@@ -49,7 +48,7 @@ Singleton {
   function authorize(rootPath, options) {
     const refused = root._refuse(options)
     if (refused !== null) return refused
-    return root._project(PP.authorize(rootPath, options), true)
+    return root._project(PathPolicy.authorize(rootPath, options), true)
   }
 
   // A name that becomes one path segment - a theme, a wallpaper - judged by
@@ -58,7 +57,7 @@ Singleton {
   // other code names the first rule it broke. The QML side cannot import the
   // helper directly, so this is the projection it needs.
   function segmentError(name, limit) {
-    return PP.segmentError(name, limit)
+    return PathPolicy.segmentError(name, limit)
   }
 
   // A request without a usable options object cannot be judged, so a
@@ -68,7 +67,7 @@ Singleton {
   // would arrive as a request that reaches nothing more than one path.
   function _refuse(options) {
     if (options === null || typeof options !== "object" || Array.isArray(options)) return root._invalidOptions()
-    if (options.operation !== undefined && !PP.isOperation(options.operation)) return root._invalidOperation(options)
+    if (options.operation !== undefined && !PathPolicy.isOperation(options.operation)) return root._invalidOperation(options)
     if (options.candidates !== undefined && !Array.isArray(options.candidates)) return root._invalidOptions()
     const blocked = root._blockedBy(options)
     if (blocked !== "") return root._unavailable(blocked, options)
@@ -81,7 +80,7 @@ Singleton {
   // not recognise, and the pass would then allow it.
   function _blockedBy(options) {
     if (options.requireCanonical === true) return root.containmentUnavailable
-    if (PP.helperOwned(options.operation)) return root.containmentUnavailable
+    if (PathPolicy.helperOwned(options.operation)) return root.containmentUnavailable
     if (options.atomic === true) return root.containmentUnavailable
     return ""
   }
@@ -95,7 +94,7 @@ Singleton {
       canonicalRoot: options.canonicalRoot === true,
       containment: "unverified",
       unavailable: [code],
-      unverified: PP.unverifiedList(options)
+      unverified: PathPolicy.unverifiedList(options)
     }
   }
 

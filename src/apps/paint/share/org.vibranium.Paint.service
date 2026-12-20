@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.vibranium.Paint
+Exec=@EXECUTABLE@ --dbus-activate
+SystemdService=app-org.vibranium.Paint.service

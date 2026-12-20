@@ -9,42 +9,41 @@
 //
 // The library owns four vocabularies, in this order:
 //
-//   1. The process boundary. A PipeWire cut is three commands: snapshot the
-//      live link endpoints with one pw-dump, cut with pw-link -d, restore
-//      with pw-cli create-link. Only the argv construction and the dump
-//      parsing are here; CommandSpec validates the argv and ProcessRegistry
-//      owns the child, both in the controller. The endpoint quads are
-//      resolved from pw-dump by node and port id because names cannot be the
-//      restore handle: pw-link resolves "node:port" by first match and
-//      streams routinely share one node.name (OBS names every stream "obs"),
-//      so a name spec can re-link the wrong twin node entirely.
+// 1. The process boundary. A PipeWire cut is three commands: snapshot the
+// live link endpoints with one pw-dump, cut with pw-link -d, restore
+// with pw-cli create-link. Only the argv construction and the dump
+// parsing are here; CommandSpec validates the argv and ProcessRegistry
+// owns the child, both in the controller. The endpoint quads are
+// resolved from pw-dump by node and port id because names cannot be the
+// restore handle: pw-link resolves "node:port" by first match and
+// streams routinely share one node.name (OBS names every stream "obs"),
+// so a name spec can re-link the wrong twin node entirely.
 //
-//   4. The shell loopback ("Hear my voice"). A source -> sink device route
-//      leaves no stream node behind, so the dot would light with an empty
-//      ledger. The topology predicates and the synthetic ledger row live
-//      here so the rule is unit-tested; the controller only adapts its
-//      PwLink objects into id pairs and resolves the row icon.
+// 4. The shell loopback ("Hear my voice"). A source -> sink device route
+// leaves no stream node behind, so the dot would light with an empty
+// ledger. The topology predicates and the synthetic ledger row live
+// here so the rule is unit-tested; the controller only adapts its
+// PwLink objects into id pairs and resolves the row icon.
 //
-//   2. The redaction policy. gateDigest() is fixed-width on purpose:
-//      RequestGate refuses a label longer than its 128-character limit and
-//      answers a refused begin() with 0, so a key built from the slot would
-//      let any client that sets an over-long PipeWire application name refuse
-//      the user's own cut, every time, silently. The gate also stores the
-//      digest, never the app name. refusalText() is a closed table: a toast
-//      carries a reason, never a node id, a link quad or pw-dump text.
-//      shortApp() is the same boundary on the one client-controlled string
-//      that does reach a notification.
+// 2. The redaction policy. gateDigest is fixed-width on purpose:
+// RequestGate refuses a label longer than its 128-character limit and
+// answers a refused begin with 0, so a key built from the slot would
+// let any client that sets an over-long PipeWire application name refuse
+// the user's own cut, every time, silently. The gate also stores the
+// digest, never the app name. refusalText is a closed table: a toast
+// carries a reason, never a node id, a link quad or pw-dump text.
+// shortApp is the same boundary on the one client-controlled string
+// that does reach a notification.
 //
-//   3. The projections. The per-app ledger, the island model and the tooltip
-//      markup are derivations of already-classified rows, so they live here
-//      rather than in the controller's property bodies. The only injected
-//      dependency is colorOf(), the theme lookup the controller owns: a
-//      library that resolved a color itself would be a QML type in a .js
-//      file.
+// 3. The projections. The per-app ledger, the island model and the tooltip
+// markup are derivations of already-classified rows, so they live here
+// rather than in the controller's property bodies. The only injected
+// dependency is colorOf, the theme lookup the controller owns: a
+// library that resolved a color itself would be a QML type in a.js
+// file.
 .pragma library
 
-.import "../../common/text/StringUtils.js" as SU
-.import "../../common/collections/StoreGuards.js" as StoreGuards
+.import Vibranium.Common.Core 1.0 as Core
 
 // --- process boundary -------------------------------------------------------
 
@@ -186,7 +185,7 @@ function targetMeta(kind) {
 // a node name is the untrusted input here. (The tooltip needs no escaping:
 // it renders PlainText rows.)
 function _escape(s) {
-  return SU.escapeHtml(s)
+  return Core.StringUtils.escapeHtml(s)
 }
 
 // Title line: just the app name. Target identity lives in the bar dots and
@@ -240,7 +239,7 @@ function ledger(rows, severed) {
       if (e.targets[t].key === meta.key) { claimed = true; break }
     }
     if (claimed) continue
-    const live = StoreGuards.asList(row.linkIds)
+    const live = Core.StoreGuards.asList(row.linkIds)
     const sev = isSevered(severed, slotKey(app, meta.key), live)
     const act = meta.key === "mic" ? true : (live.length > 0 || sev)
     e.targets.push({
@@ -301,7 +300,7 @@ function tooltipRows(entries, lit, severed, colorOf) {
     share: "is sharing screen",
   }
   const rows = { mic: [], cam: [], share: [] }
-  const list = StoreGuards.asList(entries)
+  const list = Core.StoreGuards.asList(entries)
   for (let i = 0; i < list.length; i++) {
     const e = list[i]
     if (!e || !Array.isArray(e.targets)) continue
@@ -328,12 +327,13 @@ function tooltipRows(entries, lit, severed, colorOf) {
 
 // --- shell loopback ("Hear my voice") ----------------------------------------
 //
-// The Audio service routes the default source straight into the default
-// sink while shell.audio.loopback is on. The mic is live, but the route is
+// The audio coordinator routes the default source straight into the default
+// sink when shell.audio.loopback is on. The mic is live, but the route is
 // device-to-device: no stream node exists for the ledger to attribute, so
 // the indicator would light with empty island/tooltip projections. These
-// helpers name that shape and carry the synthetic row, and the controller
-// only adapts PwLink objects into {s, t} id pairs and resolves the icon.
+// helpers name that observed shape and carry the synthetic row, and the
+// controller only adapts PwLink objects into {s, t} id pairs and resolves the
+// icon. Setting intent alone never needs a row.
 // The row is deliberately NOT actionable: there is no stream to cut, and
 // cutting device links would fight the Audio service that owns them, so
 // the island renders a plain glyph for it.
@@ -360,7 +360,7 @@ function loopbackRow(icon) {
 }
 
 function hasMicTarget(entries) {
-  const list = StoreGuards.asList(entries)
+  const list = Core.StoreGuards.asList(entries)
   for (let i = 0; i < list.length; i++) {
     const e = list[i]
     if (!e || !Array.isArray(e.targets)) continue
@@ -430,12 +430,12 @@ function allSourcePeersSink(pairs, sourceId, sinkId) {
   return true
 }
 
-// Whether the ledger needs the synthetic loopback row: the setting is on,
-// the mic reads busy, no stream row claims it, and the topology matches
-// the loopback shape. The tracker/stream counts ride along for the sync
-// race where the count moved before the raw list did.
+// Whether the ledger needs the synthetic loopback row: the mic reads busy,
+// no stream row claims it, and the observed topology matches the loopback
+// shape. The tracker/stream counts ride along for the sync race where the
+// count moved before the raw list did.
 function needsLoopbackRow(args) {
-  if (!args || args.loopbackOn !== true || args.micOn !== true) return false
+  if (!args || args.micOn !== true) return false
   if (hasMicTarget(args.entries)) return false
   if (isLoopbackOnly(args.pairs, args.sourceId, args.sinkId)) return true
   if (Number(args.captureCount) > 0) return false

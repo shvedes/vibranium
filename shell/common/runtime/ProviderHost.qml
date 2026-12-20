@@ -1,9 +1,7 @@
 pragma Singleton
-
 import Quickshell
 import qs.common
-import "../text/StringUtils.js" as SU
-import "../collections/StoreGuards.js" as StoreGuards
+import Vibranium.Common.Core 1.0
 
 Singleton {
   id: root
@@ -136,7 +134,7 @@ Singleton {
   }
 
   function _validId(id) {
-    return SU.isNonEmptyId(id)
+    return StringUtils.isNonEmptyId(id)
   }
 
   function _validProvider(provider) {

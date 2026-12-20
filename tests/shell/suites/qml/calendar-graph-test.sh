@@ -7,23 +7,23 @@
 # suites/js/services-calendar-weather.test.mjs, so the arithmetic in them is
 # not what this file is for. What IS what this file is for is the WRAPPER:
 #
-#   * does the QML compute the right thing FROM ITS OWN PROPERTIES, and hand
-#     FuncLib/CalendarLib the same arguments a reader of the source would say
-#     it hands them? A wrapper that drops or re-derives a library result is
-#     invisible to the node suites
-#   * does it stay consistent with the library across the boundaries that
-#     matter - a month that needs five or six weeks, February in a leap year
-#     and in a common year, December rolling into January, a graph domain that
-#     is empty, reversed, equal-ended, or full of poles
-#   * does a NaN or an Infinity ever reach a geometry property, which is what
-#     makes an item collapse to nothing on screen
+# * does the QML compute the right thing FROM ITS OWN PROPERTIES, and hand
+# FuncLib/CalendarLib the same arguments a reader of the source would say
+# it hands them? A wrapper that drops or re-derives a library result is
+# invisible to the node suites
+# * does it stay consistent with the library across the boundaries that
+# matter - a month that needs five or six weeks, February in a leap year
+# and in a common year, December rolling into January, a graph domain that
+# is empty, reversed, equal-ended, or full of poles
+# * does a NaN or an Infinity ever reach a geometry property, which is what
+# makes an item collapse to nothing on screen
 #
 # The probe (probes/calendar-graph.qml) therefore imports both libraries
 # itself and asserts wrapper-output == library-output for identical inputs,
 # rather than only asserting the resulting numbers.
 #
 # Everything is date-pinned. Calendar defaults selectedDate AND today to
-# `new Date()`, and QJSEngine's Date is the real clock, so every instance in
+# `new Date`, and QJSEngine's Date is the real clock, so every instance in
 # the probe is constructed with an explicit fixed date. 2024 (leap) and 2023
 # (common) are both used deliberately. No assertion here reads the clock.
 #
@@ -64,7 +64,7 @@ t_eq "and printed its completion key last" "true" "$(qp_get probe.finished)"
 # ---------------------------------------------------------------------------
 
 t_section "the values the pump settled on"
-# Phase 1 reports the Component.onCompleted reading next to the settled one.
+# The probe reports the Component.onCompleted reading next to the settled one.
 # On this host they agree for both components, which is asserted rather than
 # assumed - if a future Qt made the layout pass matter here, this is the
 # assertion that notices.
@@ -333,7 +333,7 @@ t_eq "and the key and day number agree" "2023-03-03" "$(qp_get v.mover.keyAfter)
 t_eq "3 March 2023 is day 62" "62" "$(qp_get v.mover.doyAfter)"
 # Calendar.qml:28-30 documents the takeover: stepMonth and selectDay assign the
 # view explicitly, which breaks the seeding binding, so a later selectedDate
-# no longer moves the view. That is why goToToday() assigns the view too.
+# no longer moves the view. That is why goToToday assigns the view too.
 t_note "Calendar.qml:28-30 documents that viewYear/viewMonth are seeded from selectedDate by binding and that stepMonth/selectDay 'assign explicitly, which takes over from the binding'. The consequence - which the comment does not state - is that after ANY month step a host's selectedDate writes stop moving the view, so the only way back is goToToday() or another explicit assignment. Pinned below so a change to the ownership model is visible."
 t_eq "after a step, the view is the stepped month" "2024/9" "$(qp_get v.broken.afterStep)"
 t_eq "a later selectedDate is still taken" "2020-06-06" "$(qp_get v.broken.selectionTook)"
@@ -392,7 +392,7 @@ t_skip "the weekday label Text objects themselves" \
 # ---------------------------------------------------------------------------
 
 t_section "daySelected carries the newly chosen date, once per choice"
-# Driven through selectDay(), which is what the cell MouseArea calls
+# Driven through selectDay, which is what the cell MouseArea calls
 # (Calendar.qml:325). There is no compositor offscreen, so onClicked itself
 # cannot be synthesised - see the skips at the end of this section.
 t_eq "nothing has been selected yet" "0" "$(qp_get sel.count0)"
@@ -419,7 +419,7 @@ t_eq "carrying all three dates in order" "2024-09-15,2024-09-20,2024-10-01" "$(q
 t_eq "the selection is 1 October 2024" "2024-10-01" "$(qp_get sel.neighbourDate)"
 t_eq "and the view followed it into October" "2024/9" "$(qp_get sel.neighbourView)"
 t_eq "which is now a complete month" "31" "$(qp_get sel.neighbourInMonth)"
-# An impossible day. new Date() rolls forward silently, so the host's argument
+# An impossible day. new Date rolls forward silently, so the host's argument
 # and the emitted date disagree and nothing is reported.
 t_note "selectDay(2023, 1, 29) does not exist, and new Date(2023, 1, 29) rolls silently to 1 March 2023 (Calendar.qml:97). The signal carries 2023-03-01, selectedDate is 2023-03-01, and the view is left on February 2023 - so a caller that passes a day number it computed wrongly gets a different day and no error. Only reachable from a host computing day numbers itself; the grid never offers a cell whose key is not that day."
 t_eq "the impossible day still emits" "4" "$(qp_get sel.overflowCount)"
@@ -459,7 +459,7 @@ t_eq "a separate calendar steps back to August" "2024/7" "$(qp_get st.b.afterMin
 t_eq "so a later step really does land" "true" "$(qp_get st.b.worked)"
 
 t_section "stepping across a year boundary rolls the year"
-# This is the path the library is actually asked for: stepMonth() calls
+# This is the path the library is actually asked for: stepMonth calls
 # CalendarLib.stepMonth, which builds new Date(year, month + delta, 1) and so
 # handles the rollover the way the direct viewMonth assignment does not.
 t_eq "the calendar starts on December 2024" "2024/11" "$(qp_get st.c.before)"
@@ -575,7 +575,7 @@ t_eq "and it matches fixed mode exactly" "true" "$(qp_get g.fillEqualsFixed)"
 
 t_section "degenerate bodies: nothing to plot, and nothing thrown"
 # Every one of these comes back null - a null sample, which the painter handles
-# by drawing the grid and no curve (FunctionGraph.qml:201-203, :263). The
+# by drawing the grid and no curve (FunctionGraph.qml:201-203,:263). The
 # assertion is "the sample is null", not a particular count.
 t_eq "an empty body yields no sample" "null" "$(qp_get d.empty.ok)"
 t_eq "and _sample really is null" "true" "$(qp_get d.empty.isNull)"
@@ -612,11 +612,11 @@ t_eq "and the NaN really is on xMin" "true" "$(qp_get d.nanMin.xMinIsNaN)"
 
 t_section "degenerate functions: poles, and NaN kept as NaN"
 # FuncLib keeps a non-finite sample as NaN so the painter can break the path
-# at an asymptote (FuncLib.js:429-433, :451-459; FunctionGraph.qml:278-282
+# at an asymptote (FuncLib.js:429-433,:451-459; FunctionGraph.qml:278-282
 # turns a NaN into a pen-up). So the property that matters is NOT "every
 # sample is finite" - it is that no Infinity survives into ys, that the
 # non-finite entries are exactly NaN, and that the auto-fitted range is still
-# finite and ordered so py() never divides by zero.
+# finite and ordered so py never divides by zero.
 t_note "The task brief for this suite suggested asserting 'the sample is empty or every entry is finite' for the degenerate bodies. That is not the component's contract and asserting it would be asserting a bug: FuncLib.js:429-433 and :451-459 deliberately keep non-finite samples as NaN so FunctionGraph.qml:278-282 can break the path at an asymptote instead of drawing a vertical streak. What is asserted instead, and what actually matters, is: no entry is ever +/-Infinity, every non-finite entry is exactly NaN, ys.length equals the requested count, yMin/yMax are finite with yMax > yMin, and valid > 0."
 t_eq "sqrt(x) over [-10, 10] samples 280 columns" "280" "$(qp_get d.sqrt.len)"
 t_eq "half of them are NaN - the negative half" "140/140/0" "$(qp_get d.sqrt.counts)"
@@ -718,7 +718,7 @@ t_contains "a span of 1000 gives 200" "1000=200," "$(qp_get nsn.series)"
 t_contains "a span of 1e6 gives 200000" "1000000=200000," "$(qp_get nsn.series)"
 t_eq "the step never exceeds the span it divides" "true" "$(qp_get nsn.stepUnderSpan)"
 t_eq "and leaves at least one division across the span" "true" "$(qp_get nsn.atLeastTwoSteps)"
-# The painter asks for Math.ceil(y0/step) .. Math.floor(y1/step), so a
+# The painter asks for Math.ceil(y0/step).. Math.floor(y1/step), so a
 # non-nice step shows up as a lopsided grid rather than a crash. Over the
 # default sine the auto-fitted range is about [-1.34, 1.34], i.e. 2.68 wide.
 t_eq "so the default sine's range gets a step of 0.5" "0.5" "$(qp_get nsn.forSineRange)"
@@ -746,7 +746,7 @@ t_eq "and the sampler's own guard stops it there" "true" "$(qp_get fin.nanMinSam
 # ---------------------------------------------------------------------------
 
 t_section "the palette is read through two different doors, and says so"
-# Theme.color() and Ui.solid() hand back a bare #rrggbb; Ui.tint() wraps the
+# Theme.color and Ui.solid hand back a bare #rrggbb; Ui.tint wraps the
 # same value with an alpha and comes back #aarrggbb. The alpha channel is a
 # Ui.tint ARGUMENT, not a theme value, so it is exact - only the RGB channels
 # are theme-dependent and those are deliberately not asserted.

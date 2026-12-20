@@ -3,6 +3,8 @@ import QtQuick
 import Quickshell.Wayland
 import qs.common
 
+import Vibranium.Common.Ui 1.0
+
 // Standardized scrim window with Overlay layer and exclusive keyboard on
 // primary. Keeps WlrLayershell boilerplate out of every *View.qml.
 //

@@ -1,3 +1,6 @@
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Graph 1.0
+import Vibranium.Common.Ui 1.0
 // Probe: the two wrappers that turn a tested library into pixels - the month
 // grid (Calendar.qml) and the y=f(x) plot (FunctionGraph.qml).
 //
@@ -12,20 +15,20 @@
 // same inputs, rather than only asserting the numbers.
 //
 // WHY A PUMP AND NOT A SNAPSHOT. Two reasons, and they are different.
-//   * Calendar's month slide is a real 120ms (Ui.fastMs) animation behind a
-//     one-in-flight flag, so "is the component still sliding, and does a
-//     SECOND stepMonth land?" is not observable synchronously at all.
-//   * FunctionGraph derives its sample count from `graphBox.width`, and
-//     graphBox is anchored to the item, so _sampleN is only final after a
-//     layout pass.
+// * Calendar's month slide is a real 120ms (Ui.fastMs) animation behind a
+// one-in-flight flag, so "is the component still sliding, and does a
+// SECOND stepMonth land?" is not observable synchronously at all.
+// * FunctionGraph derives its sample count from `graphBox.width`, and
+// graphBox is anchored to the item, so _sampleN is only final after a
+// layout pass.
 // So each phase reports and the next runs on a later event-loop turn, 40ms
 // apart, and the stepMonth phases are spaced 160ms+ apart so they always
-// clear the slide. Phase 1 additionally reports the Component.onCompleted
+// clear the slide. The probe additionally reports the Component.onCompleted
 // value NEXT TO the settled one for every quantity that could plausibly have
 // moved; on this host they agree, and that is asserted as a fact rather than
 // assumed.
 //
-// DETERMINISM. Calendar defaults selectedDate AND today to `new Date()` and
+// DETERMINISM. Calendar defaults selectedDate AND today to `new Date` and
 // would make every date assertion a coin flip, so every instance below is
 // constructed with an explicit fixed date. 2024 (a leap year) and 2023 (a
 // common year) are both used on purpose: the leap-year day number is the
@@ -34,8 +37,8 @@
 //
 // NO REAL CLICKS. There is no compositor under QT_QPA_PLATFORM=offscreen, so
 // MouseArea.onClicked cannot be synthesised. daySelected is driven through the
-// component's own public functions - selectDay() and goToToday() - which are
-// exactly what the MouseArea handlers call (Calendar.qml:325, :271, :324).
+// component's own public functions - selectDay and goToToday - which are
+// exactly what the MouseArea handlers call (Calendar.qml:325,:271,:324).
 // What that does NOT cover is noted in the suite: the MouseArea itself, the
 // hover colors, the wheel handler and the Keys handlers.
 //
@@ -43,15 +46,11 @@
 // renderer chooses a nice grid interval from the plot width, so grid work is
 // bounded by visible resolution; invalid domains paint the background and
 // return without entering either axis loop.
-
 pragma ComponentBehavior: Bound
-
 import QtQml
 import QtQuick
 import Quickshell
 import qs.common
-import "common/ui/CalendarLib.js" as CalLib
-import "common/math/FuncLib.js" as FuncLib
 
 Item {
   id: root
@@ -154,13 +153,13 @@ Item {
     return s
   }
 
-  // What the WEEKDAY LABELS are driven from: CalendarLib.weekdayOrder(), read
+  // What the WEEKDAY LABELS are driven from: CalendarLib.weekdayOrder, read
   // through the Repeater delegate (Calendar.qml:241). The wrapper passes
   // root.weekStart straight through, so the labels and the grid's first row
   // must agree - if the wrapper ever normalised weekStart for one and not the
   // other, this is where it shows.
   function labelOrder(c) {
-    const order = CalLib.weekdayOrder(c.weekStart)
+    const order = CalendarLib.weekdayOrder(c.weekStart)
     let s = ""
     for (let j = 0; j < 7; j++) s += order[j]
     return s
@@ -186,13 +185,13 @@ Item {
   // so the painter can break the path at an asymptote (FuncLib.js:429-433,
   // 451-459, and FunctionGraph.qml:278-282 turns a NaN into a pen-up). The
   // property that matters is:
-  //   1. no entry is ever +/-Infinity   (an Infinity y would make py() NaN
-  //      and would poison the percentile range)
-  //   2. every non-finite entry is exactly NaN
-  //   3. ys.length equals the requested sample count
-  //   4. yMin/yMax are finite and yMax > yMin, so py() never divides by 0
-  //   5. valid > 0, i.e. there is something to draw at all
-  // so that is what sampleOk() reports, as a single yes/no per case.
+  // 1. no entry is ever +/-Infinity (an Infinity y would make py NaN
+  // and would poison the percentile range)
+  // 2. every non-finite entry is exactly NaN
+  // 3. ys.length equals the requested sample count
+  // 4. yMin/yMax are finite and yMax > yMin, so py never divides by 0
+  // 5. valid > 0, i.e. there is something to draw at all
+  // so that is what sampleOk reports, as a single yes/no per case.
 
   function sampleOk(s) {
     if (s === null) return "null"          // nothing to plot: handled, painted as an empty grid
@@ -347,14 +346,14 @@ Item {
     target: sel
     function onDaySelected(d) {
       root.selCount = root.selCount + 1
-      root.selLog = root.selLog + (root.selLog === "" ? "" : ",") + CalLib.keyForDate(d)
+      root.selLog = root.selLog + (root.selLog === "" ? "" : ",") + CalendarLib.keyForDate(d)
     }
   }
   Connections {
     target: gotoCal
     function onDaySelected(d) {
       root.selCount = root.selCount + 1
-      root.selLog = root.selLog + (root.selLog === "" ? "" : ",") + CalLib.keyForDate(d)
+      root.selLog = root.selLog + (root.selLog === "" ? "" : ",") + CalendarLib.keyForDate(d)
     }
   }
 
@@ -577,7 +576,7 @@ Item {
     kv("id.yearBlockY", c.yearBlockY === c.gridY + c.gridH + Ui.s)
     kv("id.weekdayRowY", c.weekdayRowY === c.titleH + Ui.s)
     // gridY comes from the JS library, which duplicates Ui.s as a literal (SP
-    // = 8, CalendarLib.js:136) because a .js file cannot import a singleton.
+    // = 8, CalendarLib.js:136) because a.js file cannot import a singleton.
     // The QML block chain above uses Ui.s instead, so the two only agree while
     // Ui.s is still 8 - this is the assertion that keeps the duplication honest.
     kv("id.gridYFromQmlChain", c.gridY === c.weekdayRowY + c.weekdayRowH + Ui.s)
@@ -590,21 +589,21 @@ Item {
     kv("id.implicitIsDesired",
       c.implicitWidth === c.desiredWidth && c.implicitHeight === c.desiredHeight)
     // Wrapper == library, same inputs, no re-derivation in between.
-    kv("lib.cellW", c.cellW === CalLib.cellW)
-    kv("lib.cellH", c.cellH === CalLib.cellH)
-    kv("lib.cellGap", c.cellGap === CalLib.cellGap)
-    kv("lib.titleH", c.titleH === CalLib.titleH)
-    kv("lib.yearBlockH", c.yearBlockH === CalLib.yearBlockH)
-    kv("lib.weekdayRowH", c.weekdayRowH === CalLib.weekdayRowH)
-    kv("lib.gridW", c.gridW === CalLib.gridW)
-    kv("lib.gridH", c.gridH === CalLib.gridH)
-    kv("lib.gridY", c.gridY === CalLib.gridY)
+    kv("lib.cellW", c.cellW === CalendarLib.cellW)
+    kv("lib.cellH", c.cellH === CalendarLib.cellH)
+    kv("lib.cellGap", c.cellGap === CalendarLib.cellGap)
+    kv("lib.titleH", c.titleH === CalendarLib.titleH)
+    kv("lib.yearBlockH", c.yearBlockH === CalendarLib.yearBlockH)
+    kv("lib.weekdayRowH", c.weekdayRowH === CalendarLib.weekdayRowH)
+    kv("lib.gridW", c.gridW === CalendarLib.gridW)
+    kv("lib.gridH", c.gridH === CalendarLib.gridH)
+    kv("lib.gridY", c.gridY === CalendarLib.gridY)
     // contentHeight is what ClockIsland sizes its card from, and it must be
     // the same number the calendar's own desiredHeight is.
-    kv("lib.contentHeight", c.desiredHeight === CalLib.contentHeight)
-    kv("lib.gridWFeedsHost", CalLib.gridW === c.desiredWidth)
+    kv("lib.contentHeight", c.desiredHeight === CalendarLib.contentHeight)
+    kv("lib.gridWFeedsHost", CalendarLib.gridW === c.desiredWidth)
     // A host's key property: selectedKey is the documented "yyyy-MM-dd" form.
-    kv("lib.selectedKey", c.selectedKey === CalLib.keyForDate(c.selectedDate))
+    kv("lib.selectedKey", c.selectedKey === CalendarLib.keyForDate(c.selectedDate))
     kv("id.selectedKeyFormat", /^(\d{4})-(\d{2})-(\d{2})$/.test(c.selectedKey))
   }
 
@@ -630,7 +629,7 @@ Item {
     kv("g6.labelOrder", labelOrder(c))
     // Wrapper == library for the whole grid, not just its length.
     kv("g6.sameAsLib", JSON.stringify(c.cells) === JSON.stringify(
-      CalLib.monthGrid(2024, 8, 1, "2024-09-11")))
+      CalendarLib.monthGrid(2024, 8, 1, "2024-09-11")))
     kv("g6.span", keysFromTo(c, 0, 41))
     kv("g6.firstIsMonday", c.cells[0].key === "2024-08-26")
     kv("g6.sep11At", indexOfKey(c, "2024-09-11"))
@@ -659,7 +658,7 @@ Item {
     kv("g5.jul1At", indexOfKey(c, "2024-07-01"))
     kv("g5.selectedCount", selectedCount(c))
     kv("g5.sameAsLib", JSON.stringify(c.cells) === JSON.stringify(
-      CalLib.monthGrid(2024, 5, 1, "2024-06-15")))
+      CalendarLib.monthGrid(2024, 5, 1, "2024-06-15")))
   }
 
   // ---- phase 6: February, leap year and common year --------------------
@@ -677,7 +676,7 @@ Item {
     kv("feb.leap.uniqueKeys", keySetCount(a))
     kv("feb.leap.consecutive", consecutive(a))
     kv("feb.leap.sameAsLib", JSON.stringify(a.cells) === JSON.stringify(
-      CalLib.monthGrid(2024, 1, 1, "2024-02-15")))
+      CalendarLib.monthGrid(2024, 1, 1, "2024-02-15")))
     kv("feb.common.inMonth", inMonthCount(b))
     kv("feb.common.daysInMonth", new Date(2023, 2, 0).getDate())
     kv("feb.common.lastInMonthRow", lastInMonthRow(b))
@@ -686,7 +685,7 @@ Item {
     kv("feb.common.uniqueKeys", keySetCount(b))
     kv("feb.common.consecutive", consecutive(b))
     kv("feb.common.sameAsLib", JSON.stringify(b.cells) === JSON.stringify(
-      CalLib.monthGrid(2023, 1, 1, "2023-02-15")))
+      CalendarLib.monthGrid(2023, 1, 1, "2023-02-15")))
     // The two Februaries differ by exactly the leap day, and the common year
     // has no 29 February cell at all.
     kv("feb.delta", inMonthCount(a) - inMonthCount(b))
@@ -712,7 +711,7 @@ Item {
     kv("dec.janCellsShown", indexOfKey(dec, "2025-01-05") >= 0)
     kv("dec.row5Mask", rowInMonthMask(dec, 5))
     kv("dec.sameAsLib", JSON.stringify(dec.cells) === JSON.stringify(
-      CalLib.monthGrid(2024, 11, 1, "2024-12-15")))
+      CalendarLib.monthGrid(2024, 11, 1, "2024-12-15")))
     // January 2024 with weekStart 1 starts exactly on the 1st, so there is no
     // leading December day; with weekStart 0 there must be exactly one.
     const a = jan24
@@ -753,7 +752,7 @@ Item {
     kv("trailtoday.oct1InMonth", inMonthAt(t, indexOfKey(t, "2024-10-01")))
     kv("trailtoday.sep30InMonth", inMonthAt(t, indexOfKey(t, "2024-09-30")))
     kv("trailtoday.sameAsLib", JSON.stringify(t.cells) === JSON.stringify(
-      CalLib.monthGrid(2024, 8, 1, "2024-10-02")))
+      CalendarLib.monthGrid(2024, 8, 1, "2024-10-02")))
     // today outside the grid: nothing is marked, and the grid is still whole.
     const a = awayToday
     kv("awaytoday.count", todayCount(a))
@@ -823,13 +822,13 @@ Item {
     kv("d.leapDeltaYear", dDec31Leap.daysInYear - dDec31Common.daysInYear)
     kv("d.doyDeltaAtFeb29", dMar1Common.dayOfYear - dFeb29Leap.dayOfYear)
     // The library computes the same numbers from the same inputs.
-    kv("d.lib.jan1Leap", dJan1Leap.dayOfYear === CalLib.dayOfYear(2024, 0, 1))
-    kv("d.lib.dec31Leap", dDec31Leap.dayOfYear === CalLib.dayOfYear(2024, 11, 31))
-    kv("d.lib.dec31Common", dDec31Common.dayOfYear === CalLib.dayOfYear(2023, 11, 31))
-    kv("d.lib.feb29Leap", dFeb29Leap.dayOfYear === CalLib.dayOfYear(2024, 1, 29))
-    kv("d.lib.daysInYear", dDec31Leap.daysInYear === CalLib.daysInYear(2024)
-      && dDec31Common.daysInYear === CalLib.daysInYear(2023))
-    kv("d.lib.progress", dDec31Leap.yearProgress === CalLib.yearProgressPercent(2024, 11, 31))
+    kv("d.lib.jan1Leap", dJan1Leap.dayOfYear === CalendarLib.dayOfYear(2024, 0, 1))
+    kv("d.lib.dec31Leap", dDec31Leap.dayOfYear === CalendarLib.dayOfYear(2024, 11, 31))
+    kv("d.lib.dec31Common", dDec31Common.dayOfYear === CalendarLib.dayOfYear(2023, 11, 31))
+    kv("d.lib.feb29Leap", dFeb29Leap.dayOfYear === CalendarLib.dayOfYear(2024, 1, 29))
+    kv("d.lib.daysInYear", dDec31Leap.daysInYear === CalendarLib.daysInYear(2024)
+      && dDec31Common.daysInYear === CalendarLib.daysInYear(2023))
+    kv("d.lib.progress", dDec31Leap.yearProgress === CalendarLib.yearProgressPercent(2024, 11, 31))
     // "yyyy-MM-dd" is the documented key form: zero-padded, no Date object.
     kv("d.key.jan5", dJan5.selectedKey)
     kv("d.key.dec5", dDec5.selectedKey)
@@ -838,7 +837,7 @@ Item {
     // The property is named yearProgress but holds a PERCENT (0..100), not a
     // 0..1 fraction - ProgressBar takes it as a 0..100 value.
     kv("d.progressIsPercent", dDec31Leap.yearProgress === 100 && dJan1Leap.yearProgress === 0)
-    kv("d.progressFractionWouldBe", CalLib.yearProgress(2024, 11, 31))
+    kv("d.progressFractionWouldBe", CalendarLib.yearProgress(2024, 11, 31))
   }
 
   // ---- phase 11: view state and the binding takeover --------------------
@@ -852,7 +851,7 @@ Item {
     kv("v.mover.doyAfter", mover.dayOfYear)
     // Once stepMonth/selectDay has assigned viewYear/viewMonth the binding is
     // gone, and later selectedDate writes stop moving the view. Documented at
-    // Calendar.qml:28-30, and it is why goToToday() assigns the view itself.
+    // Calendar.qml:28-30, and it is why goToToday assigns the view itself.
     brokenBinding.stepMonth(1)
     kv("v.broken.afterStep", brokenBinding.viewYear + "/" + brokenBinding.viewMonth)
     brokenBinding.selectedDate = new Date(2020, 5, 6)
@@ -877,13 +876,13 @@ Item {
     kv("ws.labelsMatchGrid.one", row0Weekdays(sep24) === labelOrder(sep24))
     // Out of range in both directions, and a large value.
     kv("ws.seven.row0", row0Weekdays(ws7))
-    kv("ws.seven.normalisedTo", CalLib.normalizeWeekStart(7, 1))
+    kv("ws.seven.normalisedTo", CalendarLib.normalizeWeekStart(7, 1))
     kv("ws.seven.len", cellCount(ws7))
     kv("ws.negOne.row0", row0Weekdays(wsNeg1))
-    kv("ws.negOne.normalisedTo", CalLib.normalizeWeekStart(-1, 1))
+    kv("ws.negOne.normalisedTo", CalendarLib.normalizeWeekStart(-1, 1))
     kv("ws.negOne.len", cellCount(wsNeg1))
     kv("ws.neg99.row0", row0Weekdays(ws99))
-    kv("ws.neg99.normalisedTo", CalLib.normalizeWeekStart(99, 1))
+    kv("ws.neg99.normalisedTo", CalendarLib.normalizeWeekStart(99, 1))
     kv("ws.neg99.len", cellCount(ws99))
     kv("ws.six.row0", row0Weekdays(ws6))
     // Normalisation must not produce an empty or 8-wide grid: still 42 cells,
@@ -912,7 +911,7 @@ Item {
   }
 
   // ---- phase 13/14: daySelected ----------------------------------------
-  // Driven through selectDay(), which is exactly what the cell MouseArea
+  // Driven through selectDay, which is exactly what the cell MouseArea
   // calls (Calendar.qml:325). There is no compositor to click with.
 
   function p13SelectOne() {
@@ -1239,7 +1238,7 @@ Item {
     // the grid loop would run away.
     kv("nsn.stepUnderSpan", gDef._niceStep(1) <= 1 && gDef._niceStep(1000) <= 1000)
     kv("nsn.atLeastTwoSteps", gDef._niceStep(1000) * 2 <= 1000 || gDef._niceStep(1000) < 1000)
-    // The painter asks for Math.ceil(y0/step) .. Math.floor(y1/step), so a
+    // The painter asks for Math.ceil(y0/step).. Math.floor(y1/step), so a
     // step that is not nice shows up as a lopsided grid. With the default
     // sine the range is about [-1.34, 1.34], so the step must be 0.5.
     kv("nsn.forSineRange", gDef._niceStep(1.34 - -1.34))
@@ -1280,12 +1279,12 @@ Item {
     kv("sel.neighbourDate", sel.selectedKey)
     kv("sel.neighbourView", sel.viewYear + "/" + sel.viewMonth)
     kv("sel.neighbourInMonth", inMonthCount(sel))
-    // An impossible day rolls forward the way new Date() does, silently.
+    // An impossible day rolls forward the way new Date does, silently.
     sel.selectDay(2023, 1, 29)
     kv("sel.overflowCount", root.selCount)
     kv("sel.overflowKey", sel.selectedKey)
     kv("sel.overflowView", sel.viewYear + "/" + sel.viewMonth)
-    // goToToday(): emits as well, and takes the view with it.
+    // goToToday: emits as well, and takes the view with it.
     gotoCal.goToToday()
     kv("sel.todayCount", root.selCount)
     kv("sel.todayLog", root.selLog)
@@ -1294,7 +1293,7 @@ Item {
     kv("sel.todayDoy", gotoCal.dayOfYear)
     kv("sel.todayInGrid", selectedCount(gotoCal))
     kv("sel.noClockRead", sel.selectedKey !== "" && gotoCal.selectedKey === "2024-09-11")
-    // stepDay(): the arrow-key path, with the view following the selection
+    // stepDay: the arrow-key path, with the view following the selection
     // across a month boundary. sel is on 2023-03-01 after the overflow case.
     sel.stepDay(1)
     kv("sel.dayNext", sel.selectedKey)
@@ -1378,7 +1377,7 @@ Item {
     kv("col.count", names.length)
     kv("col.nonEmpty", emptyBad === 0)
     kv("col.allWellFormed", bad === 0)
-    // Theme.color() and Ui.solid() return a bare #rrggbb; Ui.tint() wraps the
+    // Theme.color and Ui.solid return a bare #rrggbb; Ui.tint wraps the
     // same value with an alpha, so it comes back #aarrggbb.
     kv("col.solidsAreSixDigit", solidBad === 0)
     kv("col.minor", colorShape(gDef._minor) + "/" + argb8Alpha(gDef._minor))

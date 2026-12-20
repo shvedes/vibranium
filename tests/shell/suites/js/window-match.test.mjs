@@ -8,7 +8,7 @@
 // sender can be unrecognisable is pinned here.
 //
 // WindowFocus.qml, the QML face, is a protocol client: it holds the
-// toplevel list, orders it and calls activate(). None of that is pure, so
+// toplevel list, orders it and calls activate. None of that is pure, so
 // this suite drives the decision only; whether the compositor honours the
 // request is a live check, not a source one.
 
@@ -23,7 +23,7 @@ import {
 // parent of the repo, so a suite that used it would not find the library.
 const SHELL = path.resolve(import.meta.dirname, '..', '..', '..', '..', 'shell')
 
-const WM = loadLib(path.join(SHELL, 'common/window/WindowMatch.js'))
+const WM = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Core/window/WindowMatch.js'))
 
 // A key is a {raw, flat} pair and the shape is load-bearing: the raw form
 // keeps the separators a word boundary is visible in, the flat form is

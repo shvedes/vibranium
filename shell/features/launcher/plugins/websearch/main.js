@@ -5,7 +5,7 @@
 // settings catalog: google, duckduckgo, bing, brave). Launch parity with
 // the wrapper: xdg-open inside app2unit's transient systemd
 // scope so browser processes stay tracked by the session. Detachment is
-// guaranteed by the service's execDetached().
+// guaranteed by the service's execDetached.
 (function() {
   let api = null
 

@@ -6,7 +6,7 @@
 // NaN, which a QML int timeout coerces to 0. An IdleMonitor with timeout 0
 // reports idle on its first event, so the shipped suspend command ran within
 // a second of boot or an unlock. This suite drives the daemon's own arm
-// helper and its fire() guard with mixed and malformed rows, and checks the
+// helper and its fire guard with mixed and malformed rows, and checks the
 // source never derives a threshold from a missing minutes field.
 import fs from 'node:fs'
 import path from 'node:path'

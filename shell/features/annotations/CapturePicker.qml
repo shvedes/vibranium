@@ -4,7 +4,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell.Wayland
 import qs.common
-import qs.services as Services
+
+import Vibranium.Common.Ui 1.0
 
 // The region and window targets share the snipping bar surface.
 LayerSurface {
@@ -49,7 +50,7 @@ LayerSurface {
   // the native selector draws its rects from. An empty workspace and a
   // fullscreen window both leave nothing sensible to shoot; one window stays
   // selectable because a click still asks the user to pick it.
-  readonly property var windowChoices: Services.Screenshots.windowChoices(picker.screen)
+  readonly property var windowChoices: WindowChoices.windowChoices(picker.screen)
   readonly property string windowState: picker.windowChoices.state
   readonly property bool windowEnabled: picker.windowState === "select"
 
@@ -332,7 +333,9 @@ LayerSurface {
   Component.onCompleted: {
     picker._frozenBarTop = picker.liveBarRevealTop
     picker._placed = true
+    WindowChoices.live = true
   }
+  Component.onDestruction: WindowChoices.live = false
 
   FocusScope {
     anchors.fill: parent

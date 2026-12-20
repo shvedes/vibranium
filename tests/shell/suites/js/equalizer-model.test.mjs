@@ -1,19 +1,19 @@
 #!/usr/bin/env node
-// Suite: shell/features/apps/audioSettings/EqualizerModel.js - the configurable
+// Suite: src/apps/audio-settings/qml/AudioSettings/EqualizerModel.js - the configurable
 // ladder.
 //
 // The table is normative, so this suite checks the shapes a consumer relies
 // on: 32 ISO centres from 16 Hz to 20 kHz as the default, any 4..32 band
 // ladder covering the full range, gains that snap to half decibels inside
-// -24..+24, a normalize() that turns whatever the state document hands back into a ladder
-// the plot can draw, a resample() that keeps the curve's shape when the count
+// -24..+24, a normalize that turns whatever the state document hands back into a ladder
+// the plot can draw, a resample that keeps the curve's shape when the count
 // changes, a Q derived from the spacing, and generated filter-chain text the
 // daemon either accepts or rejects. A model that silently answered 31 bands
 // would still draw, so the counts are pinned.
 //
 // The library is loaded through `node:vm` rather than `import`: it carries a
 // `.pragma library` line, which is a QML directive and not valid JavaScript.
-// Values that cross back out go through `host()`: an array made in the vm realm
+// Values that cross back out go through `host`: an array made in the vm realm
 // has that realm's prototype, and a deep comparison treats the two Array types
 // as different.
 
@@ -22,7 +22,7 @@ import { createContext, runInContext } from 'node:vm'
 import { suite, group, eq, finish } from '../../lib/assert.mjs'
 
 const SOURCE_URL = new URL(
-  '../../../../shell/features/apps/audioSettings/EqualizerModel.js',
+  '../../../../src/apps/audio-settings/qml/AudioSettings/EqualizerModel.js',
   import.meta.url
 )
 const source = readFileSync(SOURCE_URL, 'utf8')

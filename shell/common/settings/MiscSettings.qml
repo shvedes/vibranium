@@ -1,20 +1,26 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQml
 import Quickshell
 import Quickshell.Io
 import qs.common
 import "SettingsLib.js" as SL
-import "GtkSettings.js" as GtkSettings
 
 // Cursor theme and cursor size - the two options the settings schema
 // declares under the General page, in catalog.jsonc.
 //
-// Not persisted in settings.json; the values live in cursor-theme.json,
-// written by vb-cursor-set. Settings projects this singleton's live values
-// onto those two keys, which is the whole of what this unit is for: the
-// schema entry is the shape, this is the current value.
+// Historically not persisted in settings.json; the values lived in
+// cursor-theme.json (legacy state file). Settings projects this
+// singleton's live values onto those two keys, which is the whole of what
+// this unit is for: the schema entry is the shape, this is the current
+// value.
+//
+// Daemon client: the cursor
+// pair and the discovered pairs come from misc.pub.json (the GTK fallback
+// is daemon-side, folded into the published effective pair), and a set
+// commits through `vibranium --json cursor set`, which also applies
+// the committed pair system-wide before it replies. The daemon font list
+// rides the same publication.
 //
 // The `misc.` key prefix and the unit id name a Misc settings page that
 // this tree does not have - `menuHasPage` below returns false for
@@ -58,12 +64,48 @@ Singleton {
     property var _schema: null
     readonly property var pages: root._schema ? root._schema.pages : []
 
+    // --- vibranium publication client ---
+    //
+    // Same runtime resolution as Settings.qml: the daemon resolves
+    // VIBRANIUM_RUNTIME first, and the publication dir hangs off it.
+    readonly property string _runtimeBase: {
+        const rt = Paths.vibraniumRuntime
+        if (rt !== "" && rt !== null && rt !== undefined) return rt
+        const xdg = Quickshell.env("XDG_RUNTIME_DIR")
+        return (xdg !== null && xdg !== "" ? xdg : "") + "/vibranium"
+    }
+    readonly property string _pubDir: root._runtimeBase + "/pub"
+    readonly property string _pubManifestPath: root._pubDir + "/manifest.json"
+    readonly property string _pubMiscPath: root._pubDir + "/misc.pub.json"
+
+    // True once a manifest-verified misc publication has been adopted.
+    property bool _pubMode: false
+    property int _pubRevision: -1
+    property string _pubEpoch: ""
+    property bool _pubPending: false
+    property bool _pubForceAdopt: false
+    property bool _pubLoadFailed: false
+
+    // Migration quiesce: when true, setOption refuses
+    // (its existing false surface) and no apply runs, while reads and
+    // publication adoption keep working. Reached through Settings'
+    // quiesce verb - this singleton has no IPC target of its own - and
+    // directly by in-process callers. Cleared only by unquiesce.
+    property bool _quiesced: false
+
+    // Last adopted daemon state. cursorPairs entries are
+    // {folder, pretty, sizes:[ints]} normalized from whatever shape the
+    // publication carried; _pubCursor is the effective pair.
+    property var cursorPairs: []
+    property var _pubCursor: ({})
+    property var fonts: []
+
     // This store is the smallest of the three and the only one whose external
     // sources are enumerated rather than merged, so `ready` here means "the
-    // schema is usable" and deliberately does NOT wait for the cursor scans -
-    // the scans fill an enum, not an option value, and blocking first paint on
-    // a `vb-cursor-list` subprocess would make a missing script a slow shell
-    // instead of an Adwaita-only picker.
+    // schema is usable" and deliberately does NOT wait for the publication -
+    // the pairs fill an enum, not an option value, and blocking first paint on
+    // an adoption would make a missing daemon a slow shell instead of an
+    // Adwaita-only picker.
     function _load() {
         // The unified catalog: this store adopts the misc.* options and
         // drops everything else. It is the only catalog - there is no
@@ -109,18 +151,18 @@ Singleton {
         // Seed values from defaults then system state
         for (let k in root._byKey) root.values[k] = root._byKey[k].default
         root._schema = { sections: [miscPage], pages: [miscPage], byKey: root._byKey, rootWidth: 0, rootTitle: "" }
-        root._readCurrentState()
-        // The cursor enum behind these values is filled by a subprocess that
-        // has not been spawned yet, which is why `ready` fires before
-        // _scanCursorOptions.
+        // `ready` fires on the seeded defaults; the cursor enum and the
+        // effective pair arrive with the publication adoption below (or
+        // the manifest watcher's next pass), which is why they are not
+        // waited for here.
         root.ready = true
         root.rev++
-        root._scanCursorOptions()
-        // Trigger initial scans for dynamic values
-        Qt.callLater(() => {
-            // CursorPicker populates values when it scans
-            // If they already scanned, they will update via update*Options
-        })
+        // A manifest that landed before the schema existed is adopted
+        // now: _adoptFromManifest parks on !_schema, this is its retry.
+        if (root._pubPending) {
+            root._pubPending = false
+            root._adoptFromManifest(miscPubManifest.text())
+        }
         return true
     }
     function _loadFallback() {
@@ -138,45 +180,23 @@ Singleton {
             root.values[o.key] = o.default
         }
         root._schema = { sections: [{ page: "misc", label: "Misc", options: opts, items: [], errors: [] }], pages: [{ page: "misc", label: "Misc", options: opts, items: [], errors: [] }], byKey: root._byKey, rootWidth: 0, rootTitle: "" }
-        root._readCurrentState()
         // The fallback is two hard-coded options and is unreachable on a
         // checkout that has a catalog.
         root.ready = true
         root.rev++
-        root._scanCursorOptions()
+        if (root._pubPending) {
+            root._pubPending = false
+            root._adoptFromManifest(miscPubManifest.text())
+        }
     }
 
-    function _readCurrentState() {
-        // Read cursor theme/size from state file and gtk
-        stateReader.path = ""
-        stateReader.path = Paths.vibraniumState + "/cursor-theme.json"
-        let theme = "Adwaita", size = 24
-        if (stateReader.waitForJob()) {
-            let o = null
-            try { o = JSON.parse(stateReader.text()) } catch (e) { o = null }
-            if (o && typeof o === "object") {
-                if (typeof o.theme === "string" && o.theme.trim() !== "") theme = o.theme.trim()
-                const n = parseInt(o.size, 10)
-                if (!isNaN(n)) size = n
-            }
-        } else {
-            // Fallback to gtk, parsed through the shared GtkSettings
-            // reader so every settings.ini fallback resolves identically.
-            gtkReader.path = ""
-            gtkReader.path = Paths.configHome + "/gtk-3.0/settings.ini"
-            if (gtkReader.waitForJob()) {
-                const txt = gtkReader.text()
-                const t = GtkSettings.cursorThemeOf(txt, "")
-                if (t !== "") theme = t
-                const n = GtkSettings.cursorSizeOf(txt, -1)
-                if (n >= 0) size = n
-            }
-        }
-        // The state file is external input: a hand-edited size must not
-        // reach the option, the menu stepper or Settings' projection without
-        // passing the schema range the store validates writable values
-        // against. The catalog's `values` list stays out of this check - it
-        // is the dropdown's suggestion set, and the scan replaces it.
+    // The one publisher of the live pair. Every source lands here - a
+    // daemon publication and a daemon set reply - so the schema range
+    // clamp and the change signals exist in exactly one place. The size
+    // is clamped without asking the
+    // catalog's `values` list: that list is the dropdown's suggestion set,
+    // and the scan (or the publication pairs) replaces it.
+    function _publishCursor(theme, size) {
         const sizeOpt = root._byKey["misc.cursorSize"]
         if (sizeOpt && typeof sizeOpt.min === "number" && typeof sizeOpt.max === "number") {
             const inRange = typeof size === "number" && isFinite(size)
@@ -196,50 +216,375 @@ Singleton {
         }
     }
 
+    // --- daemon publication adoption ---
+    //
+    // One manifest FileView (watchChanges) is the only publication edge:
+    // on a revision change it reads misc.pub.json through the blockLoading
+    // loader and accepts it only when its revision equals the manifest
+    // revision. A mismatch is a torn read in flight and is dropped; the
+    // next manifest change retries. An absent manifest stays silent (no
+    // publication to adopt yet).
+
+    function _onManifestLoaded() {
+        root._adoptFromManifest(miscPubManifest.text())
+    }
+
+    function _onManifestFailed(error) {
+        root._pubPending = false
+        root._pubForceAdopt = false
+    }
+
+    function _adoptFromManifest(manifestText) {
+        if (!root._schema) {
+            root._pubPending = true
+            return
+        }
+        let manifest = null
+        try {
+            manifest = JSON.parse(manifestText)
+        } catch (e) {
+            return
+        }
+        if (manifest === null || typeof manifest !== "object") return
+        if (typeof manifest.revision !== "number") return
+        const mrev = manifest.revision
+        const mepoch = typeof manifest.epoch === "string" ? manifest.epoch : ""
+        const epochChanged = mepoch !== "" && root._pubEpoch !== "" && mepoch !== root._pubEpoch
+        const force = root._pubForceAdopt || epochChanged
+        root._pubForceAdopt = false
+        if (!force && root._pubMode && mrev === root._pubRevision && mepoch === root._pubEpoch) return
+
+        root._pubLoadFailed = false
+        miscPubLoader.path = ""
+        miscPubLoader.path = root._pubMiscPath
+        if (root._pubLoadFailed) return
+        let pub = null
+        try {
+            pub = JSON.parse(miscPubLoader.text())
+        } catch (e) {
+            return
+        }
+        if (pub === null || typeof pub !== "object") return
+        // The torn-read gate: same revision = same values.
+        if (pub.revision !== mrev) return
+        root._applyMiscPublication(pub, mepoch)
+    }
+
+    function _applyMiscPublication(pub, epoch) {
+        root._pubMode = true
+        root._pubRevision = pub.revision
+        root._pubEpoch = epoch !== "" ? epoch
+            : (typeof pub.epoch === "string" ? pub.epoch : root._pubEpoch)
+
+        const pairs = root._normalizeCursorPairs(pub.cursorPairs)
+        if (pairs.length > 0) {
+            root.cursorPairs = pairs
+            root.updateThemeOptions(pairs)
+            const at = root.values["misc.cursorTheme"]
+            const cur = root._pairForTheme(at)
+            if (cur !== null && cur.sizes.length > 0) root.updateSizeOptions(cur.sizes, at)
+        }
+
+        const cursor = pub.cursor !== null && typeof pub.cursor === "object" ? pub.cursor : null
+        if (cursor !== null) {
+            const theme = typeof cursor.theme === "string" && cursor.theme.trim() !== ""
+                ? cursor.theme.trim() : null
+            const parsed = parseInt(cursor.size, 10)
+            const size = isNaN(parsed) ? null : parsed
+            if (theme !== null || size !== null) {
+                root._pubCursor = {
+                    theme: theme !== null ? theme : root.values["misc.cursorTheme"],
+                    size: size !== null ? size : root.values["misc.cursorSize"]
+                }
+                root._publishCursor(root._pubCursor.theme, root._pubCursor.size)
+                const applied = root._pairForTheme(root._pubCursor.theme)
+                if (applied !== null && applied.sizes.length > 0
+                    && root.values["misc.cursorTheme"] === root._pubCursor.theme) {
+                    root.updateSizeOptions(applied.sizes, root._pubCursor.theme)
+                }
+            }
+        }
+
+        if (Array.isArray(pub.fonts)) root.fonts = pub.fonts.slice()
+    }
+
+    // Publication pair shapes are the daemon's discovery records; the
+    // picker-side pickers speak {folder, pretty, sizes}. A bare string is
+    // a folder with no discovered sizes. Anything without a folder name
+    // cannot be an option value and is dropped.
+    function _normalizeCursorPairs(raw) {
+        const out = []
+        if (!Array.isArray(raw)) return out
+        for (let i = 0; i < raw.length; i++) {
+            const entry = raw[i]
+            if (typeof entry === "string") {
+                if (entry.trim() !== "") out.push({ folder: entry.trim(), pretty: entry.trim(), sizes: [] })
+                continue
+            }
+            if (entry === null || typeof entry !== "object") continue
+            const folder = entry.folder || entry.theme || entry.name || ""
+            if (typeof folder !== "string" || folder.trim() === "") continue
+            const pretty = entry.pretty || entry.label || entry.display || folder
+            const sizes = []
+            const rawSizes = Array.isArray(entry.sizes) ? entry.sizes
+                : (entry.size !== undefined ? [entry.size] : [])
+            for (let s = 0; s < rawSizes.length; s++) {
+                const n = parseInt(rawSizes[s], 10)
+                if (!isNaN(n) && sizes.indexOf(n) < 0) sizes.push(n)
+            }
+            sizes.sort((a, b) => a - b)
+            out.push({ folder: folder.trim(), pretty: String(pretty), sizes: sizes })
+        }
+        return out
+    }
+
+    function _pairForTheme(theme) {
+        const want = String(theme ?? "")
+        for (let i = 0; i < root.cursorPairs.length; i++) {
+            if (root.cursorPairs[i].folder === want) return root.cursorPairs[i]
+        }
+        return null
+    }
+
+    // --- migration quiesce ---
+    //
+    // The legacy durable file is cursor-theme.json (the daemon's
+    // misc.cursor lives in settings.json, hashed by Settings). A cursor
+    // apply already spawned is not synchronously drainable; the flag
+    // gates every new set from this turn on.
+    function quiesce() {
+        root._quiesced = true
+        return root._quiesceData()
+    }
+
+    function unquiesce() {
+        root._quiesced = false
+        return root._quiesceData()
+    }
+
+    function _quiesceData() {
+        const path = Paths.vibraniumState + "/cursor-theme.json"
+        let sha = null
+        try {
+            stateReader.path = ""
+            stateReader.path = path
+            if (stateReader.waitForJob()) sha = root._sha256(stateReader.text())
+        } catch (e) { sha = null }
+        return {
+            quiesced: root._quiesced,
+            file: "cursor-theme.json",
+            path: path,
+            sha256: sha,
+            pubMode: root._pubMode,
+            revision: root._pubRevision
+        }
+    }
+
+    // SHA-256 over UTF-8 bytes, pure JS (see Settings.qml): identical copy
+    // in each quiescing singleton, verified against sha256sum in rehearsal.
+    function _sha256(text) {
+        const bytes = []
+        const s = String(text || "")
+        for (let i = 0; i < s.length; i++) {
+            let c = s.codePointAt(i)
+            if (c > 0xffff) i++
+            if (c < 0x80) bytes.push(c)
+            else if (c < 0x800) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f))
+            else if (c < 0x10000) bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f))
+            else bytes.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 0x3f), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f))
+        }
+        const bitLenLo = (bytes.length << 3) >>> 0
+        const bitLenHi = Math.floor(bytes.length / 0x20000000) >>> 0
+        bytes.push(0x80)
+        while (bytes.length % 64 !== 56) bytes.push(0)
+        bytes.push((bitLenHi >>> 24) & 0xff, (bitLenHi >>> 16) & 0xff, (bitLenHi >>> 8) & 0xff, bitLenHi & 0xff)
+        bytes.push((bitLenLo >>> 24) & 0xff, (bitLenLo >>> 16) & 0xff, (bitLenLo >>> 8) & 0xff, bitLenLo & 0xff)
+        const K = [
+            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+            0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+            0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+            0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+            0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+            0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+            0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+        ]
+        let H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
+        const rr = (x, n) => ((x >>> n) | (x << (32 - n))) >>> 0
+        const w = new Array(64)
+        for (let off = 0; off < bytes.length; off += 64) {
+            for (let t = 0; t < 16; t++) {
+                const i = off + t * 4
+                w[t] = ((bytes[i] << 24) | (bytes[i + 1] << 16) | (bytes[i + 2] << 8) | bytes[i + 3]) >>> 0
+            }
+            for (let t = 16; t < 64; t++) {
+                const s0 = (rr(w[t - 15], 7) ^ rr(w[t - 15], 18) ^ (w[t - 15] >>> 3)) >>> 0
+                const s1 = (rr(w[t - 2], 17) ^ rr(w[t - 2], 19) ^ (w[t - 2] >>> 10)) >>> 0
+                w[t] = (w[t - 16] + s0 + w[t - 7] + s1) >>> 0
+            }
+            let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7]
+            for (let t = 0; t < 64; t++) {
+                const S1 = (rr(e, 6) ^ rr(e, 11) ^ rr(e, 25)) >>> 0
+                const ch = ((e & f) ^ (~e & g)) >>> 0
+                const t1 = (h + S1 + ch + K[t] + w[t]) >>> 0
+                const S0 = (rr(a, 2) ^ rr(a, 13) ^ rr(a, 22)) >>> 0
+                const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0
+                const t2 = (S0 + maj) >>> 0
+                h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0
+            }
+            H = [(H[0] + a) >>> 0, (H[1] + b) >>> 0, (H[2] + c) >>> 0, (H[3] + d) >>> 0,
+                 (H[4] + e) >>> 0, (H[5] + f) >>> 0, (H[6] + g) >>> 0, (H[7] + h) >>> 0]
+        }
+        return H.map(x => ("0000000" + x.toString(16)).slice(-8)).join("")
+    }
+
+    // misc reload in daemon mode: re-read the publication.
+    function _reloadPublication() {
+        root._pubForceAdopt = true
+        miscPubManifest.reload()
+        try {
+            root._adoptFromManifest(miscPubManifest.text())
+        } catch (e) { }
+    }
+
     function setOption(key, v) {
+        if (root._quiesced) return false
         const opt = root.byKey(key)
         if (!opt) return false
         const check = SL.validateValue(opt, v)
         if (!check.ok) {
             return false
         }
+        const beforeTheme = root.values["misc.cursorTheme"]
+        const beforeSize = root.values["misc.cursorSize"]
         const next = Object.assign({}, root.values)
         next[key] = check.value
         root.values = next
         root.rev++
         root.optionChanged(key, check.value)
-        // Trigger actual system change via pickers. Absolute script paths -
-        // the shell service runs without $VIBRANIUM/bin on PATH.
-        if (key === "misc.cursorTheme") {
-            const proc = themeProc.createObject(root, { command: [Paths.vibraniumHome + "/bin/vb-cursor-set", check.value] })
-            proc.exited.connect((code, status) => {
-                // A refused write leaves the store holding a value the disk
-                // never took, so both outcomes re-read: success republishes
-                // what landed, failure puts the real value back.
-                if (code !== 0) {
-                    Log.error("miscSettings: vb-cursor-set failed (exit " + code + ")")
-                }
-                root._readCurrentState()
-                proc.destroy()
-            })
-            proc.running = true
-            root._scanCursorSizes(check.value)
-        } else if (key === "misc.cursorSize") {
-            const curTheme = root.values["misc.cursorTheme"] || "Adwaita"
-            const proc = themeProc.createObject(root, { command: [Paths.vibraniumHome + "/bin/vb-cursor-set", "--size", String(check.value), curTheme] })
-            // vb-cursor-set expects theme as positional arg, size via --size
-            // Actually vb-cursor-set [THEME] --size SIZE, so we need to handle correctly
-            // For size change, keep current theme
-            proc.exited.connect((code, status) => {
-                if (code !== 0) {
-                    Log.error("miscSettings: vb-cursor-set --size failed (exit " + code + ")")
-                }
-                root._readCurrentState()
-                proc.destroy()
-            })
-            proc.running = true
-        }
+        // Commit the pair through the daemon first, apply on exit 0. A
+        // theme change carries the current size; the daemon re-validates
+        // the pair and may adjust the size, and its reply pair wins.
+        const pair = key === "misc.cursorTheme"
+            ? { theme: check.value, size: root.values["misc.cursorSize"] }
+            : { theme: root.values["misc.cursorTheme"] || "Adwaita", size: check.value }
+        root._cursorSetDaemon(pair, key, check.value, beforeTheme, beforeSize)
+        if (key === "misc.cursorTheme") root._scanCursorSizes(check.value)
         return true
+    }
+
+    // `vibranium --json cursor set` with a 5s watchdog (a missing binary
+    // never reports an exit). One child at a time: a set issued while one
+    // runs keeps only the newest pair. On exit 0 the reply pair (the
+    // daemon may have adjusted the size for a theme-only change) is
+    // published (the daemon applies the pair before replying); on any failure the optimistic
+    // pair reverts to the pre-write values.
+    property var _cursorDaemonProc: null
+    property var _cursorDaemonNext: null
+    property var _cursorInflight: null
+
+    function _cursorSetDaemon(pair, key, value, beforeTheme, beforeSize) {
+        const request = {
+            pair: pair, key: key, value: value,
+            beforeTheme: beforeTheme, beforeSize: beforeSize
+        }
+        if (root._cursorDaemonProc !== null) {
+            root._cursorDaemonNext = request
+            return
+        }
+        root._sendCursorSet(request)
+    }
+
+    function _sendCursorSet(request) {
+        let proc = null
+        try {
+            proc = cursorDaemonComponent.createObject(root, {
+                command: ["vibranium", "--json", "cursor", "set"],
+                stdinEnabled: true
+            })
+        } catch (e) {
+            proc = null
+        }
+        if (proc === null) {
+            root._cursorSettle(127, "", request)
+            return
+        }
+        root._cursorDaemonProc = proc
+        root._cursorInflight = request
+        const payload = JSON.stringify({ theme: request.pair.theme, size: request.pair.size })
+        proc.started.connect(() => {
+            if (root._cursorDaemonProc !== proc) return
+            try { proc.write(payload) } catch (e) { }
+            proc.stdinEnabled = false
+        })
+        proc.exited.connect((code) => {
+            if (root._cursorDaemonProc !== proc) return
+            const out = String(proc.stdout.text || "")
+            root._cursorDaemonProc = null
+            cursorDaemonWatch.stop()
+            try { proc.destroy() } catch (e) { }
+            root._cursorSettle(code, out, request)
+        })
+        proc.running = true
+        cursorDaemonWatch.restart()
+    }
+
+    function _cursorSettle(code, out, request) {
+        root._cursorInflight = null
+        if (code === 0) {
+            let reply = null
+            const body = String(out || "").trim()
+            if (body !== "") {
+                try { reply = JSON.parse(body) } catch (e) { reply = null }
+            }
+            const result = reply !== null && typeof reply === "object" ? reply.result : null
+            const adjusted = result !== null && typeof result === "object"
+                ? (result.cursor !== null && typeof result.cursor === "object" ? result.cursor : result)
+                : null
+            if (adjusted !== null) {
+                const theme = typeof adjusted.theme === "string" && adjusted.theme.trim() !== ""
+                    ? adjusted.theme.trim() : null
+                const parsed = parseInt(adjusted.size, 10)
+                if (theme !== null || !isNaN(parsed)) {
+                    root._pubCursor = {
+                        theme: theme !== null ? theme : request.pair.theme,
+                        size: !isNaN(parsed) ? parsed : request.pair.size
+                    }
+                    root._publishCursor(root._pubCursor.theme, root._pubCursor.size)
+                }
+            }
+        } else {
+            Log.error("miscSettings: vibranium cursor set failed (exit " + code + ")")
+            root._publishCursor(request.beforeTheme, request.beforeSize)
+        }
+        if (root._cursorDaemonNext !== null) {
+            const nextReq = root._cursorDaemonNext
+            root._cursorDaemonNext = null
+            root._sendCursorSet(nextReq)
+        }
+    }
+
+    function _cursorDaemonExpire() {
+        const proc = root._cursorDaemonProc
+        if (proc === null) return
+        root._cursorDaemonProc = null
+        try {
+            proc.running = false
+            proc.destroy()
+        } catch (e) { }
+        // The request that expired is the one in flight; it settles like a
+        // nonzero exit, reverting its optimistic pair.
+        const expired = root._cursorInflight
+        root._cursorInflight = null
+        if (expired !== null) {
+            Log.error("miscSettings: vibranium cursor set did not answer")
+            root._publishCursor(expired.beforeTheme, expired.beforeSize)
+        }
+        if (root._cursorDaemonNext !== null) {
+            const nextReq = root._cursorDaemonNext
+            root._cursorDaemonNext = null
+            root._sendCursorSet(nextReq)
+        }
     }
 
     // The option records are parsed once by SettingsCatalog and shared with
@@ -327,165 +672,59 @@ Singleton {
         return true
     }
 
-    // --- installed cursor theme/size scan ---
-    // MiscSettings owns its option enums: CursorPicker may be idle, and the
-    // shell service runs without $VIBRANIUM/bin on PATH, so the scan goes
-    // through absolute script paths right after the catalog loads.
-
-    Process {
-        id: themeScan
-
-        stdout: StdioCollector { id: themeScanOut }
-        stderr: StdioCollector {}
-        onExited: (code, status) => {
-            if (code !== 0) {
-                // A non-zero exit here is the whole failure mode this scan has,
-                // and it is silent by design: the option keeps the schema's
-                // single-value enum until the next scan succeeds.
-                return
-            }
-            // vb-cursor-list --pairs prints one "folder<TAB>display" row
-            // per theme in a single process (sorted): stable pairing,
-            // unlike the old paste-of-two-runs which could misalign when
-            // the two processes iterated in different orders.
-            const themes = []
-            const lines = themeScanOut.text.split("\n")
-            for (let i = 0; i < lines.length; i++) {
-                const line = lines[i]
-                if (line.trim() === "") continue
-                const tab = line.indexOf("\t")
-                const folder = tab >= 0 ? line.substring(0, tab).trim() : line.trim()
-                const pretty = tab >= 0 ? line.substring(tab + 1).trim() : folder
-                if (folder === "") continue
-                themes.push({ folder: folder, pretty: pretty !== "" ? pretty : folder })
-            }
-            // Empty is a successful run that found nothing, and it is NOT the
-            // same as a failure: it leaves the schema enum alone rather than
-            // pinning it, so the next scan (open or state change) recovers.
-            if (themes.length === 0) return
-            root.updateThemeOptions(themes)
-            root._scanCursorSizes(root.values["misc.cursorTheme"])
-        }
-    }
-    Process {
-        id: sizeScan
-
-        property string _theme: ""
-        property bool _replacePending: false
-        stdout: StdioCollector { id: sizeScanOut }
-        stderr: StdioCollector {}
-        onExited: (code, status) => {
-            if (sizeScan._replacePending) {
-                sizeScan._replacePending = false
-                // The superseded run's exit. Its result is for a theme the
-                // newer run already covers, so it is dropped.
-                return
-            }
-            const theme = sizeScan._theme
-            if (theme === "" || String(theme) !== String(root.values["misc.cursorTheme"])) {
-                // The user switched theme while the scan ran. The result is
-                // correct for a theme that is no longer selected, and dropping
-                // it is the right behavior: applying it would repin the enum
-                // to the newly chosen theme's scan, which is the one after it.
-                return
-            }
-            if (code !== 0) return
-            // vb-cursor-list --size THEME prints "THEME s1 s2 ...".
-            const parts = sizeScanOut.text.trim().split(/\s+/)
-            if (parts[0] !== theme) {
-                // The script echoed a different theme than it was asked for.
-                // That is a bug in the script or a stale symlink target, and it
-                // is the one case where a wrong size would land silently.
-                return
-            }
-            const sizes = []
-            for (let i = 1; i < parts.length; i++) {
-                const n = parseInt(parts[i], 10)
-                if (!isNaN(n) && sizes.indexOf(n) < 0) sizes.push(n)
-            }
-            if (sizes.length === 0) return
-            root.updateSizeOptions(sizes, theme)
-        }
-    }
-
-    function _scanCursorOptions() {
-        // Guard the Boot-order race: MiscSettings resolves before Paths in
-        // the SYNC floor, so vibraniumHome may still be empty on the very
-        // first load. No retry timer: the Connections below re-runs the
-        // scan once the home path lands, so an empty home waits instead
-        // of polling.
-        if (!Paths.vibraniumHome) {
-            return
-        }
-        // The watcher and the catalog load both ask for the list at boot, and
-        // a running scan already answers for the directory state they are
-        // both asking about.
-        if (themeScan.running) return
-        const bin = Paths.vibraniumHome + "/bin/vb-cursor-list"
-        // Single-process --pairs run: one "folder<TAB>pretty" row per
-        // theme, sorted. No paste-of-two-runs (fragile pairing) and no
-        // PATH dependency (the script sources its lib via its own dir).
-        themeScan.command = [bin, "--pairs"]
-        themeScan.running = true
-    }
-
-    // Boot-order race, same rule as _scanCursorOptions: the pending
-    // theme replays through the Connections below once the home path
-    // lands, instead of a timer loop.
-    property string _pendingSizeTheme: ""
-    Connections {
-        target: Paths
-        function onVibraniumHomeChanged() {
-            if (!Paths.vibraniumHome) return
-            root._scanCursorOptions()
-            if (root._pendingSizeTheme !== "") {
-                const theme = root._pendingSizeTheme
-                root._pendingSizeTheme = ""
-                root._scanCursorSizes(theme)
-            }
-        }
-    }
-
+    // Sizes for a theme come from the adopted publication pairs: the
+    // pair for the selected theme, when it carries sizes, repins the
+    // size enum. No subprocess scan remains.
     function _scanCursorSizes(theme) {
         if (theme === undefined || theme === null || String(theme) === "") return
-        if (!Paths.vibraniumHome) {
-            root._pendingSizeTheme = String(theme)
-            return
-        }
-        root._pendingSizeTheme = ""
-        const scanTheme = String(theme)
-        const wasRunning = sizeScan.running
-        sizeScan._theme = scanTheme
-        sizeScan._replacePending = wasRunning
-        if (wasRunning) sizeScan.running = false
-        sizeScan.command = [Paths.vibraniumHome + "/bin/vb-cursor-list", "--size", scanTheme]
-        sizeScan.running = true
+        const pair = root._pairForTheme(String(theme))
+        if (pair !== null && pair.sizes.length > 0) root.updateSizeOptions(pair.sizes, String(theme))
     }
 
+    // Parked reader for the quiesce hash of the legacy cursor state file
+    // (see _quiesceData); never a values read path.
     FileView { id: stateReader; printErrors: false }
-    FileView { id: gtkReader; printErrors: false }
 
-    // Live value sync: cursor-theme.json is written by vb-cursor-set, which
-    // any picker path (and a hand edit) can trigger. Watching it here keeps
-    // the projected misc.* values - and the menu rows bound to them - on
-    // the file without a restart. Our own setOption writes echo back
-    // through the same path, but _readCurrentState only bumps rev on real
-    // change, so the echo is a no-op rather than a loop. The theme-list
-    // rescan alongside covers a theme installed mid-session.
+    // The publication edge: one watched manifest gates
+    // every adoption. A missing manifest stays silent (no publication to
+    // adopt yet), and the watcher fires again when the file appears.
     FileView {
-        path: Paths.vibraniumState + "/cursor-theme.json"
+        id: miscPubManifest
+
+        path: root._pubManifestPath
         watchChanges: true
         printErrors: false
-        onFileChanged: { root._readCurrentState(); root._scanCursorOptions() }
-        onLoaded: root._readCurrentState()
+        onFileChanged: miscPubManifest.reload()
+        onLoaded: root._onManifestLoaded()
+        onLoadFailed: (error) => root._onManifestFailed(error)
+    }
+
+    // Parked blockLoading reader for misc.pub.json, loaded fresh on each
+    // adoption pass - see _adoptFromManifest for the revision gate.
+    FileView {
+        id: miscPubLoader
+
+        blockLoading: true
+        printErrors: false
+        onLoadFailed: (error) => { root._pubLoadFailed = true }
     }
 
     Component {
-        id: themeProc
+        id: cursorDaemonComponent
         Process {
             stdout: StdioCollector {}
             stderr: StdioCollector {}
         }
+    }
+
+    // The cursor-set watchdog mirrors Settings.qml's transact watchdog: a
+    // missing vibranium binary never reports an exit, so a deadline is
+    // the only settlement.
+    Timer {
+        id: cursorDaemonWatch
+        interval: 5000
+        repeat: false
+        onTriggered: root._cursorDaemonExpire()
     }
 
 }

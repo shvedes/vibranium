@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Audio Settings
+Icon=multimedia-volume-control
+Exec=@EXECUTABLE@
+DBusActivatable=true
+Comment=Manage audio devices, streams and the equalizer
+Categories=Settings;System;
+Keywords=Pipewire;Pulse;Equalizer;Microphone;Graph;
+OnlyShowIn=Hyprland;
+X-Vibranium-Component=apps/audio-settings

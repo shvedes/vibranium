@@ -1,5 +1,4 @@
 pragma Singleton
-
 import QtQml
 import Quickshell
 import Quickshell.Io
@@ -21,6 +20,21 @@ Singleton {
 
   // One writer: _offer. Lower rank wins; 99 is the "no answer yet" floor.
   property var _fontSource: ({ rank: 99, raw: "Sans 11" })
+
+  // Daemon publication presence: the rank-0
+  // gsettings answer is reported to vibranium so its published effective
+  // font can rank it with the ini files the daemon reads itself. The
+  // report only runs once a manifest has been seen; with no publication
+  // (the daemon has never run) the probes above are the whole path,
+  // exactly as before.
+  readonly property string _runtimeBase: {
+    const rt = Paths.vibraniumRuntime
+    if (rt !== "" && rt !== null && rt !== undefined) return rt
+    const xdg = Quickshell.env("XDG_RUNTIME_DIR")
+    return (xdg !== null && xdg !== "" ? xdg : "") + "/vibranium"
+  }
+  readonly property string _pubManifestPath: root._runtimeBase + "/pub/manifest.json"
+  property bool _pubSeen: false
 
   // The three public values are derivations of that one record.
   readonly property string raw: root._fontSource.raw
@@ -61,6 +75,10 @@ Singleton {
         const out = String(text || "").replace(/\n/g, "").trim()
         if (out !== "" && out.indexOf("No such") < 0) {
           root._offer(0, out)
+          // Rank 0 is this shell's alone to know (the daemon spawns no
+          // gsettings): report the cleaned value it just won with.
+          const cleaned = out.replace(/^'|'$/g, "").replace(/^"|"$/g, "").trim()
+          if (cleaned !== "") root._reportFontObserve(cleaned)
         } else {
           // gsettings has no answer: publish the ini fallback now.
           gtk3File.reload()
@@ -70,7 +88,7 @@ Singleton {
     }
   }
 
-  // FileView hands out its body through the text() accessor. The bare `text`
+  // FileView hands out its body through the text accessor. The bare `text`
   // identifier resolves to that function object, so String(text) yields the
   // wrapper source and never matches the ini key.
   function applyIni(rank, text) {
@@ -85,7 +103,7 @@ Singleton {
     printErrors: false
     // loaded fires per load and not per change, so watching it alone leaves
     // the shell on the boot-time family. fileChanged carries every later
-    // write, the temp-file rename from `sed -i` included, and text() still
+    // write, the temp-file rename from `sed -i` included, and text still
     // holds the pre-change body when it arrives, so the reload is what
     // republishes the content for the loaded handler.
     onFileChanged: gtk3File.reload()
@@ -99,6 +117,75 @@ Singleton {
     printErrors: false
     onFileChanged: gtk4File.reload()
     onLoaded: root.applyIni(1, gtk4File.text())
+  }
+
+  // `vibranium font observe` with a 5s watchdog, fire-and-forget:
+  // the reply carries no state this shell needs, and a refusal changes
+  // nothing locally. Rank 0 is probed once at boot, so at most one
+  // report is ever in flight and a second offer never queues behind it.
+  property var _fontObserveProc: null
+
+  function _reportFontObserve(value) {
+    if (!root._pubSeen || root._fontObserveProc !== null) return
+    let proc = null
+    try {
+      proc = fontObserveComponent.createObject(root, {
+        command: ["vibranium", "font", "observe"],
+        stdinEnabled: true
+      })
+    } catch (e) {
+      proc = null
+    }
+    if (proc === null) return
+    root._fontObserveProc = proc
+    const payload = JSON.stringify({ rank: 0, value: value })
+    proc.started.connect(() => {
+      if (root._fontObserveProc !== proc) return
+      try { proc.write(payload) } catch (e) { }
+      proc.stdinEnabled = false
+    })
+    proc.exited.connect(() => {
+      if (root._fontObserveProc !== proc) return
+      root._fontObserveProc = null
+      fontObserveWatch.stop()
+      try { proc.destroy() } catch (e) { }
+    })
+    proc.running = true
+    fontObserveWatch.restart()
+  }
+
+  function _fontObserveExpire() {
+    const proc = root._fontObserveProc
+    root._fontObserveProc = null
+    if (proc !== null) {
+      try {
+        proc.running = false
+        proc.destroy()
+      } catch (e) { }
+    }
+  }
+
+  FileView {
+    id: fontPubManifest
+    path: root._pubManifestPath
+    watchChanges: true
+    printErrors: false
+    onLoaded: root._pubSeen = true
+  }
+
+  Component {
+    id: fontObserveComponent
+    Process {
+      stdout: StdioCollector {}
+      stderr: StdioCollector {}
+    }
+  }
+
+  Timer {
+    id: fontObserveWatch
+    interval: 5000
+    repeat: false
+    onTriggered: root._fontObserveExpire()
   }
 
   Component.onCompleted: {

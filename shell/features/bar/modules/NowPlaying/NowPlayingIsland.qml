@@ -5,8 +5,8 @@ import QtQuick
 import Quickshell.Services.Mpris
 import qs.common
 import qs.services as Core
-import "../../../../common/NowPlaying.js" as NP
-import "../../../../common/math/Range.js" as Range
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // Now Playing island. Lockscreen flat-box language (square corners,
 // translucent theme fill, 1px keyline): large art left, track lines +
@@ -32,8 +32,8 @@ Item {
   // spans the full column, the volume row carrying one readout fewer and a
   // mute pad in its place:
   //
-  //   progress:  [ elapsed ][gap][ seek lane ][gap][ total ]
-  //   volume:    [icon    ][gap][ volume lane ][gap][ percent ]
+  // progress: [ elapsed ][gap][ seek lane ][gap][ total ]
+  // volume: [icon ][gap][ volume lane ][gap][ percent ]
   //
   // Elapsed and total are back on their own sides of the lane. As one
   // `1:59/3:49` they were the same measurement twice and read as a fraction;
@@ -55,7 +55,7 @@ Item {
   // column reserved for the cap is nearly two and a half times too wide for a
   // four-minute track, and the leftover is the gap between a readout and the
   // lane. `playerLength` caps the length, so this can never exceed
-  // `NP.widestTime()` and a column can never elide.
+  // `NowPlaying.widestTime` and a column can never elide.
   readonly property int timeColumnWidth: Math.ceil(timeColumn.advanceWidth)
   readonly property int percentColumnWidth: Math.ceil(percentColumn.advanceWidth)
   readonly property int seekLaneWidth: Math.max(0, root.metaColumnWidth
@@ -70,8 +70,8 @@ Item {
   readonly property bool marqueeEnabled: root.islandHost !== null && root.islandHost.open
 
   readonly property bool blockBrowsers: Settings.value("shell.osd.blockBrowsers") !== false
-  readonly property var players: NP.sortPlayers(
-    root.blockBrowsers ? NP.filterBrowsers(Mpris.players ? Mpris.players.values ?? [] : [])
+  readonly property var players: NowPlaying.sortPlayers(
+    root.blockBrowsers ? NowPlaying.filterBrowsers(Mpris.players ? Mpris.players.values ?? [] : [])
       : (Mpris.players ? Mpris.players.values ?? [] : []),
     p => p.playbackState === MprisPlaybackState.Playing)
   property int playerIndex: 0
@@ -88,8 +88,8 @@ Item {
     // The first title notification after a command is the edge that consumes
     // its intent, once, with the id just observed. A newer intent minted in
     // between stays pending for its own edge.
-    const manual = NP.peekManual()
-    if (manual !== null) NP.consumeManual(manual.seq)
+    const manual = NowPlaying.peekManual()
+    if (manual !== null) NowPlaying.consumeManual(manual.seq)
     const key = root.title + "|" + root.artist + "|" + root.album
     if (root._lastMetaKey === "") {
       root._lastMetaKey = key
@@ -102,9 +102,9 @@ Item {
     metaText.kickMeta()
   }
   onLinkCopiedChanged: titleMarquee.reset()
-  readonly property string title: root.player !== null ? NP.displayText(root.player.trackTitle) : ""
-  readonly property string artist: root.player !== null ? NP.displayText(root.player.trackArtist) : ""
-  readonly property string album: root.player !== null ? NP.displayText(root.player.trackAlbum) : ""
+  readonly property string title: root.player !== null ? NowPlaying.displayText(root.player.trackTitle) : ""
+  readonly property string artist: root.player !== null ? NowPlaying.displayText(root.player.trackArtist) : ""
+  readonly property string album: root.player !== null ? NowPlaying.displayText(root.player.trackAlbum) : ""
   readonly property string artUrl: root.player !== null ? root.player.trackArtUrl ?? "" : ""
   // Set while a cover that has already loaded is waiting for the flash
   // boundary that is allowed to fade it in. See the art frame.
@@ -251,17 +251,17 @@ Item {
   // stream look like a finished track: Quickshell reports `length` as the
   // current position when the player publishes no `mpris:length`, so the
   // ratio came out as 1 and the bar sat permanently full.
-  readonly property real lengthSec: NP.playerLength(root.player)
+  readonly property real lengthSec: NowPlaying.playerLength(root.player)
   // Seeking is gated on the flags *and* a real length. No round trip here,
   // unlike volume: a missing length is an absence rather than a declaration a
   // player can fake, and probing by writing a position would audibly jump
   // playback - not a trade a seek bar is worth.
-  readonly property bool canSeekPosition: NP.canSetPlayerPosition(root.player)
+  readonly property bool canSeekPosition: NowPlaying.canSetPlayerPosition(root.player)
   // One displayed position, derived from the live player. The drag preview is
   // the only imperative writer, and only while the finger owns the lane; the
   // strip, the readout and the clock never hold a copy that can fall stale.
   property real previewPosition: 0
-  readonly property real shownPosition: root._seeking ? root.previewPosition : NP.reanchorPosition(root.player, root.lengthSec)
+  readonly property real shownPosition: root._seeking ? root.previewPosition : NowPlaying.reanchorPosition(root.player, root.lengthSec)
   readonly property real progressRatio: root.lengthSec > 0 ? Math.min(1, root.shownPosition / root.lengthSec) : 0
 
   // Width probe for the two time columns, which hold the same value and so are
@@ -280,7 +280,7 @@ Item {
 
     font.family: Ui.fontFamily
     font.pixelSize: Ui.fontXs
-    text: root.lengthSec > 0 ? NP.fmtTime(root.lengthSec, root.lengthSec) : "--:--"
+    text: root.lengthSec > 0 ? NowPlaying.fmtTime(root.lengthSec, root.lengthSec) : "--:--"
   }
 
   // The volume row's percentage, reserved at a full three digits so the lane
@@ -363,14 +363,14 @@ Item {
   function previousTrack() {
     if (!root.hasTrack) return
     if (root.player?.canGoPrevious === false) return
-    NP.noteManual("previous")
+    NowPlaying.noteManual("previous")
     root.player?.previous()
   }
 
   function nextTrack() {
     if (!root.hasTrack) return
     if (root.player?.canGoNext === false) return
-    NP.noteManual("next")
+    NowPlaying.noteManual("next")
     root.player?.next()
   }
 
@@ -385,7 +385,7 @@ Item {
   // daemon's notify corrects it when the client reports back.
   function seekAt(x, w) {
     if (!root.canSeekPosition || w <= 0) return
-    const t = NP.scrubPosition(x, w, root.lengthSec)
+    const t = NowPlaying.scrubPosition(x, w, root.lengthSec)
     root.player.position = t
     if (root.player) root.player.positionChanged()
   }
@@ -395,12 +395,12 @@ Item {
   // forth after release, so a drag commits once, on release.
   function scrubTo(x, w) {
     if (!root.canSeekPosition || w <= 0) return
-    root.previewPosition = NP.scrubPosition(x, w, root.lengthSec)
+    root.previewPosition = NowPlaying.scrubPosition(x, w, root.lengthSec)
   }
 
   // Active player's own volume (0..1, never the system sink), kept here for
   // the mute-resume path; the shared volume row reads the same level itself.
-  readonly property real playerVolume: root.player !== null ? NP.normalizeVolume(root.player.volume) : 0
+  readonly property real playerVolume: root.player !== null ? NowPlaying.normalizeVolume(root.player.volume) : 0
 
   function setPlayerVolume(ratio) {
     return Core.MediaState.setPlayerVolume(root.player, ratio)
@@ -408,8 +408,8 @@ Item {
   function resumePlayer() {
     if (!root.hasClient) return
     if (root.player.canTogglePlaying === false) return
-    if (NP.consumeMuteResume(root.player) && root.playerVolume <= 0)
-      root.setPlayerVolume(NP.restorePlayerVolume(root.player, 0.5))
+    if (NowPlaying.consumeMuteResume(root.player) && root.playerVolume <= 0)
+      root.setPlayerVolume(NowPlaying.restorePlayerVolume(root.player, 0.5))
     root.player.togglePlaying()
   }
 
@@ -435,7 +435,7 @@ Item {
     // a fresh reading; shownPosition stays a binding on the player.
     function onPlaybackStateChanged() {
       if (root.player) root.player.positionChanged()
-      if (root.playing && root.playerVolume <= 0) NP.setMuteResumePending(root.player, false)
+      if (root.playing && root.playerVolume <= 0) NowPlaying.setMuteResumePending(root.player, false)
     }
     function onTrackChanged() { if (root.player) root.player.positionChanged() }
   }
@@ -990,7 +990,7 @@ Item {
               Text {
                 anchors.verticalCenter: parent.verticalCenter
                 width: root.timeColumnWidth
-                text: root.lengthSec > 0 ? NP.fmtTime(root.shownPosition, root.lengthSec) : "--:--"
+                text: root.lengthSec > 0 ? NowPlaying.fmtTime(root.shownPosition, root.lengthSec) : "--:--"
                 color: Ui.tint("foreground_1", 0.55)
                 font.pixelSize: Ui.fontXs
                 font.family: Ui.fontFamily
@@ -1087,7 +1087,7 @@ Item {
               Text {
                 anchors.verticalCenter: parent.verticalCenter
                 width: root.timeColumnWidth
-                text: root.lengthSec > 0 ? NP.fmtTime(root.lengthSec, root.lengthSec) : "--:--"
+                text: root.lengthSec > 0 ? NowPlaying.fmtTime(root.lengthSec, root.lengthSec) : "--:--"
                 color: Ui.tint("foreground_1", 0.55)
                 font.pixelSize: Ui.fontXs
                 font.family: Ui.fontFamily

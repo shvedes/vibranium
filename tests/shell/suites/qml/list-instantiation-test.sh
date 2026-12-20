@@ -18,20 +18,20 @@
 #
 # So there are three things to pin, and they are different in kind:
 #
-#   1. THE BRANCH. Which buffer each side of the threshold resolves to, and
-#      that the comparison is strict - 149 rows is a small list, 150 is
-#      already a wall. Deterministic arithmetic.
-#   2. THE CONSEQUENCE. A sub-threshold list has a delegate for every row,
-#      far end included; a wall has a bounded, FLAT count - 200 rows and 2000
-#      rows cost the same, which is the property "the unit cost scales with"
-#      is asserting. Deterministic for a fixed geometry, and the relations
-#      are asserted alongside the raw counts so a Qt prefetch change fails on
-#      the informative one first.
-#   3. THE COST. Measured and REPORTED, never asserted. Build time is a
-#      property of this machine's CPU and of the offscreen platform plugin;
-#      pinning a millisecond figure would be a flaky test wearing a number as
-#      a costume. The delegate COUNT is the real cost driver and it is
-#      deterministic, so that is what is asserted.
+# 1. THE BRANCH. Which buffer each side of the threshold resolves to, and
+# that the comparison is strict - 149 rows is a small list, 150 is
+# already a wall. Deterministic arithmetic.
+# 2. THE CONSEQUENCE. A sub-threshold list has a delegate for every row,
+# far end included; a wall has a bounded, FLAT count - 200 rows and 2000
+# rows cost the same, which is the property "the unit cost scales with"
+# is asserting. Deterministic for a fixed geometry, and the relations
+# are asserted alongside the raw counts so a Qt prefetch change fails on
+# the informative one first.
+# 3. THE COST. Measured and REPORTED, never asserted. Build time is a
+# property of this machine's CPU and of the offscreen platform plugin;
+# pinning a millisecond figure would be a flaky test wearing a number as
+# a costume. The delegate COUNT is the real cost driver and it is
+# deterministic, so that is what is asserted.
 #
 # Fixture geometry is held constant so model size is the only variable: a
 # 300x300 viewport, Ui.rowMinH (34) delegates, List.qml's default 2px spacing -

@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 // Follow seats use the bar's fast-start curve because a held key restarts the
 // tween on every repeat. The larger reveal seats keep the gentle curve.

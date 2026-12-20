@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Canvas
+GenericName=Canvas
+Icon=applications-graphics
+Comment=Sketch diagrams and illustrations on a native infinite canvas
+Exec=@EXECUTABLE@ %F
+DBusActivatable=true
+MimeType=application/x-vibranium-canvas;
+Categories=Graphics;2DGraphics;VectorGraphics;
+Keywords=draw;drawing;sketch;diagram;whiteboard;illustration;flowchart;vector;wireframe;mindmap;paint;
+OnlyShowIn=Hyprland;
+X-Vibranium-Component=apps/canvas

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Suite: shell/common/ui/NavKeys.js - the keyboard-navigation arithmetic the
+// Suite: qml/Vibranium/Common/Ui/NavKeys.js - the keyboard-navigation arithmetic the
 // island router and the two list primitives share.
 //
 // ## Why this file is tested at all
@@ -27,7 +27,7 @@ import {
   suite, section, group, eq, ne, deepEqual, finish, SHELL_DIR,
 } from '../../lib/assert.mjs'
 
-const FILE = path.join(SHELL_DIR, 'common/ui/NavKeys.js')
+const FILE = path.join(SHELL_DIR, '../qml/Vibranium/Common/Ui/NavKeys.js')
 const NK = loadLib(FILE)
 
 // Stand-in Qt key codes. The library never names a Qt enum by design - the
@@ -126,7 +126,7 @@ group('a full grid steps by its own shape', () => {
 })
 
 group('a row edge is where a horizontal step stops, not the next row', () => {
-  // This is the reason cell() exists rather than arithmetic in the caller: a
+  // This is the reason cell exists rather than arithmetic in the caller: a
   // flat step off the right edge of one row lands on the first cell of the
   // next, a whole row from where the key said, and it makes Up/Down
   // redundant on a grid.
@@ -180,7 +180,7 @@ section('project - a 2-D direction onto a row axis')
 group('a vertical step wins, because a diagonal is not a key', () => {
   eq('down', NK.project(0, 1), 1)
   eq('up', NK.project(0, -1), -1)
-  // Both axes set cannot come from direction(), but a caller composing two
+  // Both axes set cannot come from direction, but a caller composing two
   // answers can produce it, and the vertical half is the defined answer.
   eq('a diagonal takes the vertical half', NK.project(1, 1), 1)
   eq('and in the other quadrant too', NK.project(-1, -1), -1)
@@ -205,7 +205,7 @@ group('no direction projects to no step', () => {
 // same reason the section above hands in a code table: the library never names
 // a Qt enum, so the indirection is half of what is being tested.
 
-const PK = loadLib(path.join(SHELL_DIR, 'common/ui/PanelKeys.js'))
+const PK = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Ui/PanelKeys.js'))
 const QT = {
   Key_Down: 101, Key_Tab: 102, Key_Up: 103, Key_Backtab: 104,
   Key_PageUp: 105, Key_PageDown: 106, Key_Home: 107, Key_End: 108,

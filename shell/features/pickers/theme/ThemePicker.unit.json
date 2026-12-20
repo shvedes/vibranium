@@ -1,11 +1,16 @@
 {
   "id": "themePicker",
-  "after": "keybindings",
+  "after": "emojiPicker",
   "provider": "features",
   "phase": "deferred",
   "activation": "resident",
   "criticality": "optional",
-  "dependencies": ["settings", "state", "watch", "theme"],
+  "dependencies": [
+    "settings",
+    "state",
+    "watch",
+    "theme"
+  ],
   "retry": {
     "maxAttempts": 3,
     "backoffMs": 200,

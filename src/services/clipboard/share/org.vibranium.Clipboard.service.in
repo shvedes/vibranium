@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.vibranium.Clipboard
+Exec=@EXECUTABLE@
+SystemdService=vibranium-clipboard.service

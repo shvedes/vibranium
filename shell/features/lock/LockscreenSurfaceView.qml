@@ -9,6 +9,8 @@ import qs.common
 import qs.services
 import qs.features.lock
 
+import Vibranium.Common.Ui 1.0
+
 // One surface per screen, created by the WlSessionLock in Lockscreen.qml.
 // Backdrop is a single captured frame of the screen (screen mode) or the
 // wallpaper snapshot taken at lock time (background mode), dimmed at a
@@ -190,7 +192,7 @@ WlSessionLockSurface {
   // neither lock nor unlock ever exposes the plain surface color underneath.
   // Only the normalized fade is written here. The vignette level is read live
   // from vignetteK, so a level change while locked is picked up by Vignette's
-  // own derivation instead of needing another animation or a re-run of appear().
+  // own derivation instead of needing another animation or a re-run of appear.
   function appear() {
     if (!surface.anims) {
       panel.appearK = 1
@@ -202,7 +204,7 @@ WlSessionLockSurface {
     appearAnim.restart()
   }
 
-  // appear() samples the gate once when it starts the tween. If the global
+  // appear samples the gate once when it starts the tween. If the global
   // switch flips off mid-reveal the tween would keep writing these drivers, so
   // stop it and snap both to their settled value at the gate edge. The
   // backdrop's fit tween listens for the same edge inside its own component.
@@ -270,7 +272,7 @@ WlSessionLockSurface {
   }
 
   // Backdrop: one source - a grabbed screen frame (screen mode) or the
-  // wallpaper snapshot pinned at lock() time (background mode) - blurred by
+  // wallpaper snapshot pinned at lock time (background mode) - blurred by
   // the same layer effect, then a flat black overlay at configurable dim.
   // Blur/dim work identically over either source; blurBackground only
   // toggles the MultiEffect.
@@ -541,7 +543,7 @@ WlSessionLockSurface {
       // The one guarded bridge: every surface binds the shared password,
       // so a keystroke on the focused screen reaches its siblings as a
       // binding write, never an imperative mirror. The guarded push
-      // inside PasswordBox writes the control without firing edited(), so
+      // inside PasswordBox writes the control without firing edited, so
       // sibling syncs stay silent by construction; this surface's own
       // typing comes back through onEdited below.
       value: Lockscreen.password
@@ -591,8 +593,8 @@ WlSessionLockSurface {
   // and the shared release driver, so it cannot outlive the card.
   //
   // The track gate lives HERE: the pill derives its visibility from the
-  // setting and the live track in one place, and NowPlaying.qml owns none.
-  NowPlaying {
+  // setting and the live track in one place, and LockNowPlaying.qml owns none.
+  LockNowPlaying {
     id: nowPlaying
 
     visible: Settings.lockscreenNowPlaying && nowPlaying.hasTrack

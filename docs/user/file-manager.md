@@ -873,7 +873,7 @@ While developing a component, build the live checkout with:
 vb-native build
 ```
 
-That writes to `native/apps/file-manager/build/bin/vb-file-manager`. Set
+That writes to `src/apps/file-manager/build/bin/vb-file-manager`. Set
 `VIBRANIUM_FILE_MANAGER_BACKEND` to that path (or any other copy) to use it.
 
 To install the working tree, including uncommitted changes, into the normal

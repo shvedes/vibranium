@@ -58,7 +58,7 @@ runmig() {
     bash "$MIG" > "$base/out.txt" 2>&1
 }
 
-# S1: nothing installed -> all three installed, exit 0.
+#: nothing installed -> all three installed, exit 0.
 B="$ROOT/s1"; setup "$B"
 runmig "$B"
 rc=$?
@@ -66,29 +66,29 @@ if [[ $rc -eq 0 ]] \
   && grep -qx ffmpeg "$B/installed.txt" \
   && grep -qx libmediainfo "$B/installed.txt" \
   && grep -qx libpipewire "$B/installed.txt"; then
-  t_ok "S1 missing packages installed in one transaction"
+  t_ok "missing packages installed in one transaction"
 else
-  t_no "S1 missing packages installed" "rc=$rc $(cat "$B/out.txt" 2>/dev/null)"
+  t_no "missing packages installed" "rc=$rc $(cat "$B/out.txt" 2>/dev/null)"
 fi
 
-# S2: re-run is a no-op (pacman -S not called again).
+#: re-run is a no-op (pacman -S not called again).
 runmig "$B"
 if [[ $? -eq 0 ]] && [[ "$(wc -l < "$B/pacman.log" 2>/dev/null || echo 0)" == 1 ]]; then
-  t_ok "S2 re-run installs nothing again"
+  t_ok "re-run installs nothing again"
 else
-  t_no "S2 re-run is idempotent" "$(cat "$B/out.txt" 2>/dev/null)"
+  t_no "re-run is idempotent" "$(cat "$B/out.txt" 2>/dev/null)"
 fi
 
-# S3: a failing installer exits 1 and names the manual command.
+#: a failing installer exits 1 and names the manual command.
 B="$ROOT/s3"; setup "$B"
 printf '#!/bin/bash\nexit 1\n' > "$B/home/bin/sudo"
 chmod +x "$B/home/bin/sudo"
 runmig "$B"
 rc=$?
 if [[ $rc -eq 1 ]] && grep -q "sudo pacman -S --needed ffmpeg libmediainfo libpipewire" "$B/out.txt"; then
-  t_ok "S3 failed install exits 1 with the manual command"
+  t_ok "failed install exits 1 with the manual command"
 else
-  t_no "S3 failed install fails loudly" "rc=$rc $(cat "$B/out.txt" 2>/dev/null)"
+  t_no "failed install fails loudly" "rc=$rc $(cat "$B/out.txt" 2>/dev/null)"
 fi
 
 t_summary

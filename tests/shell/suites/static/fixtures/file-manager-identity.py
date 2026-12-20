@@ -23,7 +23,7 @@ def decode_key(key):
 
 class Backend:
     def __init__(self, binary, env):
-        self.proc = subprocess.Popen([binary], stdin=subprocess.PIPE,
+        self.proc = subprocess.Popen([binary, "--vb-backend"], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, env=env)
         self.queue = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()

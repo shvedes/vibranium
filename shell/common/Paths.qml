@@ -1,9 +1,7 @@
 pragma Singleton
-
 import QtCore
 import Quickshell
-import "text/StringUtils.js" as SU
-import "text/FileUri.js" as FileUri
+import Vibranium.Common.Core 1.0
 
 // Resolved XDG/Vibranium paths. Mirrors default/uwsm/env fallbacks so the
 // shell works identically under uwsm and bare sessions.
@@ -41,7 +39,7 @@ Singleton {
   // The path that means "the settings bundle" to the menu. The menu renders
   // the live bundle the store builds, not this file's text, so the file is a
   // handle rather than a source: the pickers open it to route into the
-  // settings pages, and the menu swaps in the pages Settings.menuPages()
+  // settings pages, and the menu swaps in the pages Settings.menuPages
   // derives from it.
   // Doubles as the menu bundle file: MenuLib.parseBundle reads `menus`
   // from this same document, with an optional #page fragment selecting
@@ -57,7 +55,7 @@ Singleton {
   // Active theme name lives here, written by vb-theme-set.
   readonly property string themeNameFile: root.vibraniumState + "/theme.name"
 
-  // Generated theme payload (colors.json, backgrounds/, ...).
+  // Generated theme payload (colors.json, backgrounds/,...).
   readonly property string themeStateDir: root.vibraniumState + "/theme"
   // Screenshots output dir. Bash used ${XDG_PICTURES_DIR:-$HOME}/Screenshots;
   // Quickshell.env reads the same session env, null falls back to $HOME
@@ -70,7 +68,7 @@ Singleton {
   readonly property string themeColorsFile: root.themeStateDir + "/qs.json"
 
   // Per-theme wallpaper pointer, owned by the shell's Wallpaper singleton.
-  //   wallpaper.json: { "<theme>": "<rel-path|abs-path>" }
+  // wallpaper.json: { "<theme>": "<rel-path|abs-path>" }
   // A plain JSON document, with no symlink and no side file anywhere in
   // the theme payload. Watch-driven on disk; atomic-writes echo deduped.
   // Stored at $VIBRANIUM_STATE/wallpaper.json (outside theme payload so
@@ -83,7 +81,7 @@ Singleton {
   readonly property string hiddenWallpapersJson: root.vibraniumState + "/hidden-wallpapers.json"
 
   function userThemesDir(theme) {
-    return SU.joinPath(root.themesUserRoot, theme)
+    return StringUtils.joinPath(root.themesUserRoot, theme)
   }
 
   // User-level AppLauncher plugins; scanned after the built-in root.
@@ -96,7 +94,7 @@ Singleton {
   // Saved drawings retain references to these imported image assets.
   readonly property string canvasImagesDir: root.vibraniumState + "/canvas"
 
-  // Hyprland native configs (managed by HyprlandSettings via HyprlandEditor.js)
+  // Hyprland native configs (managed by the daemon's hypr domain)
   readonly property string hyprInputFile: root.configHome + "/hypr/hyprland.conf.d/input.lua"
   readonly property string hyprAppearanceFile: root.configHome + "/hypr/hyprland.conf.d/look-and-feel.lua"
   readonly property string hyprAdvancedFile: root.configHome + "/hypr/hyprland.conf.d/advanced.lua"

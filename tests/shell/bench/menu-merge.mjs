@@ -3,14 +3,14 @@
 // Two pipelines over identical real inputs (the shipped catalog, its schema
 // defaults, the real MenuLib):
 //
-//   legacy   what the tree did before unification - each store stringified
-//            its half, the menu parsed both halves back, re-normalized every
-//            page per merge, and merged the hypr half TWICE (once into the
-//            displayed bundle, once into the search bundle).
+// legacy what the tree did before unification - each store stringified
+// its half, the menu parsed both halves back, re-normalized every
+// page per merge, and merged the hypr half TWICE (once into the
+// displayed bundle, once into the search bundle).
 //
-//   unified  one descriptor build per store, one normalization per store
-//            generation (cached by payload identity in Menu), appended by
-//            reference.
+// unified one descriptor build per store, one normalization per store
+// generation (cached by payload identity in Menu), appended by
+// reference.
 //
 // The legacy half reimplements the retired mergeSibling inline on purpose:
 // the point is to measure the old shape, so it must not depend on the library
@@ -21,7 +21,7 @@
 // reports a single timing. A benchmark of a path that quietly changed the
 // output would be worse than no benchmark.
 //
-//   node tests/shell/bench/menu-merge.mjs [iterations]
+// node tests/shell/bench/menu-merge.mjs [iterations]
 //
 // Not a test suite: it lives outside suites/ so run-all.sh does not discover
 // it. Exit status is 1 on a tree mismatch, so it can be used as a check too.
@@ -36,7 +36,7 @@ const ITER = Number(ARGS.find((a) => /^\d+$/.test(a)) || 40)
 const PROFILE = ARGS.includes('--profile')
 
 const SL = loadLib(path.join(ROOT, 'shell/common/settings/SettingsLib.js'))
-const MenuLib = loadLib(path.join(ROOT, 'shell/features/menu/MenuLib.js'))
+const MenuLib = loadLib(path.join(ROOT, 'qml/Vibranium/Common/Menu/MenuLib.js'))
 
 const catalogText = fs.readFileSync(path.join(ROOT, 'shell/common/settings/catalog.jsonc'), 'utf8')
 const cat = SL.parseUnifiedCatalog(catalogText)

@@ -7,24 +7,24 @@
 // function here is drivable offline against a fixture.
 //
 // Usage: FxLib.isPotentialFx(query) -> bool (cheap gate)
-//        FxLib.tryConvert(query, snapshot, cpi) -> null | result
-//        FxLib.tryAll(query, snapshot, history, cpi) -> null | result[]
-//   snapshot: { base, rates, updated } from parseRates(), or null/undefined
-//             while the fetch has not landed. Absent is a pending row, not
-//             a failure - the two states are not the same and must not read
-//             the same.
-//   history:  { CODE: count } of currencies the user has picked before, or
-//             null/undefined when there is none. It reorders the bare list
-//             and never filters it; absent is the documented default order.
-//   cpi:      { years, latestYear, latestValue, updated } from parseCpi(), or
-//             null/undefined while that fetch has not landed. Only a query
-//             naming a year reads it.
-//   ok:   { ok: true, pending: false, value, from, to, out, rate,
-//           formatted, copy, phrase, desc, label, inputText, updated }
-//   wait: { ok: true, pending: true, value, from, to, label, inputText,
-//           sub }
-//   hint: { ok: false, error: "incomplete"|"unknown-target"|"same-target"|
-//           "unsupported"|"unavailable"|"out-of-range", expr, label, sub }
+// FxLib.tryConvert(query, snapshot, cpi) -> null | result
+// FxLib.tryAll(query, snapshot, history, cpi) -> null | result[]
+// snapshot: { base, rates, updated } from parseRates, or null/undefined
+// while the fetch has not landed. Absent is a pending row, not
+// a failure - the two states are not the same and must not read
+// the same.
+// history: { CODE: count } of currencies the user has picked before, or
+// null/undefined when there is none. It reorders the bare list
+// and never filters it; absent is the documented default order.
+// cpi: { years, latestYear, latestValue, updated } from parseCpi, or
+// null/undefined while that fetch has not landed. Only a query
+// naming a year reads it.
+// ok: { ok: true, pending: false, value, from, to, out, rate,
+// formatted, copy, phrase, desc, label, inputText, updated }
+// wait: { ok: true, pending: true, value, from, to, label, inputText,
+// sub }
+// hint: { ok: false, error: "incomplete"|"unknown-target"|"same-target"|
+// "unsupported"|"unavailable"|"out-of-range", expr, label, sub }
 // null means "not a currency query" - caller falls through to apps.
 //
 // A bare amount has no target of its own, so it answers with a LIST: the
@@ -682,7 +682,7 @@ function groupThousands(s) {
 function formatAmount(v) {
   if (typeof v !== "number") return "NaN";
   if (isNaN(v)) return "NaN";
-  // Checked before num() on purpose: num() admits a finite number only, so
+  // Checked before num on purpose: num admits a finite number only, so
   // testing it first would report an infinity as NaN and lose the sign.
   if (!isFinite(v)) return v > 0 ? "Infinity" : "-Infinity";
   let abs = Math.abs(v);
@@ -1012,7 +1012,7 @@ function convertParsed(q, snapshot, to, state) {
   // sends the user looking for a currency problem they do not have.
   //
   // "Type to retry" is the mechanism, not a guess: a failed body ages out of
-  // the controller's cache in seconds, and items() re-asks on the next
+  // the controller's cache in seconds, and items re-asks on the next
   // recompute. Nothing re-asks on its own, so the nudge has to be named.
   if (state === "empty") {
     return { ok: false, error: "unavailable", expr: q.inputText,
@@ -1179,7 +1179,7 @@ function tryAll(query, snapshot, history, cpi) {
 
   // One pick, one increment.
   //
-  // Recorded on ACTIVATION and not on render: items() runs on every keystroke,
+  // Recorded on ACTIVATION and not on render: items runs on every keystroke,
   // so counting there would rank a list the user merely scrolled past, and a
   // currency would climb for having been looked at. The copy goes first,
   // because it is what the key press asked for and the count is bookkeeping -
@@ -1243,7 +1243,7 @@ function tryAll(query, snapshot, history, cpi) {
       // so the three "compute something" rows are one family at a glance.
       //
       // It resolves through the ROW's path (Menu.resolveAppIcon), which falls
-      // back to Quickshell.iconPath() when Icons.url() has no shipped asset -
+      // back to Quickshell.iconPath when Icons.url has no shipped asset -
       // so "accessories-calculator" comes from the system theme. That is the
       // status quo for calc and unit, and it is why the same name works here.
       // It would NOT work in the search field's chip, which calls Icons.url
@@ -1299,7 +1299,7 @@ function tryAll(query, snapshot, history, cpi) {
             fxExpr: r.inputText,
             incomplete: false,
             // The target rides the payload as well as the uid: the uid is what
-            // the card keys a row on, and activate() is what learns what the
+            // the card keys a row on, and activate is what learns what the
             // user picked. One field, one fact, and neither reader has to
             // parse the other one's string.
             // An inflation row has no picked target: recording its own source
@@ -1351,7 +1351,7 @@ function tryAll(query, snapshot, history, cpi) {
         const url = results[0].year !== undefined ? CPI_URL : RATE_URL
         const pending = results.some(function (r) { return r.ok === true && r.pending === true })
         if (pending) {
-          // The same request and 8s boundary items() uses. Repeat the read to
+          // The same request and 8s boundary items uses. Repeat the read to
           // observe the landed body; no pick is recorded by a query.
           api.requestNet(url, 8000)
           return { state: "accepted" }

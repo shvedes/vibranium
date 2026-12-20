@@ -18,7 +18,7 @@
 # component contract, the QML client, and the absence of the external
 # audio commands the backend replaced. Graph behaviour against a
 # daemon was verified in isolated PipeWire/WirePlumber instances with
-# virtual devices (see native/apps/audio-settings/ARCHITECTURE.md).
+# virtual devices (see src/apps/audio-settings/ARCHITECTURE.md).
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
@@ -28,10 +28,10 @@ t_init "audio-settings-native" "Audio Settings backend: prepared artifact, proto
 
 require_tools python3 grep find readelf
 
-APP_DIR="$SHELL_DIR/features/apps/audioSettings"
+APP_DIR="$VIBRANIUM_DIR/src/apps/audio-settings/qml/AudioSettings"
 AUDIO_SVC="$SHELL_DIR/services/audio"
 AUDIO_COMMON="$SHELL_DIR/common/audio"
-NATIVE="$VIBRANIUM_DIR/native/apps/audio-settings"
+NATIVE="$VIBRANIUM_DIR/src/apps/audio-settings"
 FIXTURE="$TESTS_SHELL_DIR/suites/static/fixtures/audio-settings-native.py"
 
 TMP="$(mktemp -d)"
@@ -39,14 +39,19 @@ trap_add 'rm -rf "$TMP"'
 
 t_section "the component contract"
 t_file "the component Makefile exists" "$NATIVE/Makefile"
-t_file "the service has a main" "$NATIVE/src/main.cpp"
+t_file "the headless backend tool source exists" "$NATIVE/src/main.cpp"
+t_file "the shipped app entry exists" "$NATIVE/app/main.cpp"
+t_contains "the shipped app keeps the headless --vb-backend tool mode" "--vb-backend" "$(<"$NATIVE/app/main.cpp")"
+t_contains "the GUI hosts the backend in-process" "AudioBackendBridge backend" "$(<"$NATIVE/app/main.cpp")"
+t_file_not_contains "the GUI entry resolves no backend executable" "resolveBackendPath" "$NATIVE/app/main.cpp"
+t_file_not_contains "the GUI entry has no generic vbBackendMain mode dispatch" "--daemonize" "$NATIVE/app/main.cpp"
 t_file "the graph client exists" "$NATIVE/src/graph.cpp"
 t_file "the equalizer core exists" "$NATIVE/src/equalizer.cpp"
 t_contains "it declares the audio-settings component" "COMPONENT_ID := apps/audio-settings" "$(<"$NATIVE/Makefile")"
-t_contains "it builds one executable" "COMPONENT_EXECUTABLES := vb-audio-settings" "$(<"$NATIVE/Makefile")"
+t_contains "it builds the single-binary app" "COMPONENT_EXECUTABLES := vb-app-audio-settings" "$(<"$NATIVE/Makefile")"
 t_contains "the component speaks protocol 1" "COMPONENT_PROTOCOL := 1" "$(<"$NATIVE/Makefile")"
 t_contains "the probe validates a ready handshake" "COMPONENT_PROBE := 1" "$(<"$NATIVE/Makefile")"
-t_contains "libpipewire is a package dependency" "PKG_DEPS := Qt6Core Qt6DBus libpipewire-0.3 libspa-0.2" "$(grep -E '^PKG_DEPS :=' "$NATIVE/Makefile")"
+t_contains "libpipewire is a package dependency" "libpipewire-0.3 libspa-0.2" "$(grep -E '^PKG_DEPS :=' "$NATIVE/Makefile")"
 t_not_contains "libpulse is not linked" "-lpulse" "$(<"$NATIVE/Makefile")"
 t_not_contains "libwireplumber is not linked directly" "-lwireplumber" "$(<"$NATIVE/Makefile")"
 t_contains "the IPC archive is linked statically" "VB_NATIVE_IPC_LIBRARY" "$(<"$NATIVE/Makefile")"
@@ -59,11 +64,11 @@ t_section "the prepared service artifact"
 if [[ -n ${VB_TEST_RUN_ID:-} ]]; then
   BUILD_ROOT="${VB_TEST_ARTIFACT_AUDIO_SETTINGS:-}"
   if [[ -z $BUILD_ROOT || ! -d $BUILD_ROOT/bin ]]; then
-    t_block "vb-audio-settings: declared audio-settings artifact unset under runner"
+    t_block "vb-app-audio-settings: declared audio-settings artifact unset under runner"
   fi
   t_ok "the service artifact is prepared" "$BUILD_ROOT"
   t_eq "the artifact env resolves to the prepared executable" \
-    "$BUILD_ROOT/bin/vb-audio-settings" "${VIBRANIUM_AUDIO_SETTINGS_BACKEND:-}"
+    "$BUILD_ROOT/bin/vb-app-audio-settings" "${VIBRANIUM_AUDIO_SETTINGS_BACKEND:-}"
 else
   if native_build "$NATIVE" "$TMP/build" >"$TMP/build.log" 2>&1; then
     BUILD_ROOT="$TMP/build"
@@ -74,9 +79,9 @@ else
     exit 1
   fi
 fi
-BIN="$BUILD_ROOT/bin/vb-audio-settings"
+BIN="$BUILD_ROOT/bin/vb-app-audio-settings"
 t_file "the executable is produced" "$BIN"
-t_eq "the build produces one executable" "$BIN" "$(find "$BUILD_ROOT/bin" -type f)"
+t_eq "the build produces the single app binary" "$BUILD_ROOT/bin/vb-app-audio-settings" "$(find "$BUILD_ROOT/bin" -type f | LC_ALL=C sort)"
 t_empty "the component installs no library payload" "$(find "$BUILD_ROOT/lib" -type f 2>/dev/null)"
 if readelf -d "$BIN" | grep -Eq 'NEEDED.*libpipewire'; then
   t_ok "the service links libpipewire dynamically" "$(readelf -d "$BIN" | grep NEEDED | paste -sd' ' -)"
@@ -99,9 +104,11 @@ fi
 t_section "the QML client wiring"
 BACKEND_QML="$APP_DIR/AudioSettingsBackend.qml"
 t_file "the backend client exists" "$BACKEND_QML"
-t_contains "the client resolves the installed binary" "current/bin/vb-audio-settings" "$(<"$BACKEND_QML")"
-t_contains "the client honours the dev override" "VIBRANIUM_AUDIO_SETTINGS_BACKEND" "$(<"$BACKEND_QML")"
-t_contains "the client requires protocol 1" "requiredProtocol: 1" "$(<"$BACKEND_QML")"
+t_contains "the client talks to the in-process bridge" "vbAudioBackend" "$(<"$BACKEND_QML")"
+t_not_contains "the client spawns no backend process" "VbProcess" "$(<"$BACKEND_QML")"
+t_not_contains "the client resolves no backend executable" "VIBRANIUM_AUDIO_SETTINGS_BACKEND" "$(<"$BACKEND_QML")"
+t_not_contains "the client starts no backend command" "backendPath" "$(<"$BACKEND_QML")"
+t_contains "the bridge runs the service on a worker thread" "moveToThread" "$(<"$NATIVE/app/audiobackendbridge.cpp")"
 t_contains "the backend type is registered" "AudioSettingsBackend 1.0 AudioSettingsBackend.qml" "$(<"$APP_DIR/qmldir")"
 t_contains "the facade owns the backend" "property AudioSettingsBackend backend" "$(<"$APP_DIR/AudioSettings.qml")"
 t_contains "the controller mirrors backend events" "function _onBackendEvent" "$(<"$APP_DIR/AudioSettingsController.qml")"
@@ -109,7 +116,29 @@ t_contains "the controller routes through the backend" '"routeStream"' "$(<"$APP
 t_contains "profiles go through the backend" '"setProfile"' "$(<"$APP_DIR/AudioSettingsController.qml")"
 t_contains "graph connects go through the backend" '"connectPorts"' "$(<"$APP_DIR/AudioSettingsController.qml")"
 t_contains "the monitor goes through the backend" '"monitorStart"' "$(<"$APP_DIR/AudioSettingsController.qml")"
-t_contains "the shared loopback delegates to the backend" "loopbackSet" "$(<"$AUDIO_SVC/Audio.qml")"
+t_not_contains "the mixer facade no longer sends loopbackSet" "loopbackSet" "$(<"$APP_DIR/AudioSettings.qml")"
+t_not_contains "the mixer facade no longer reads the loopback publication" "loopbackPubView" "$(cat "$APP_DIR"/*.qml)"
+t_not_contains "the mixer command list omits loopbackSet" '"loopbackSet"' "$(<"$NATIVE/app/audiobackendbridge.cpp") $(<"$NATIVE/src/main.cpp")"
+t_not_contains "the shell Audio.qml does not reconcile loopback itself" "_scheduleLoopback" "$(<"$AUDIO_SVC/Audio.qml")"
+t_not_contains "the shell Audio.qml does not run busctl for loopback" '"busctl"' "$(<"$AUDIO_SVC/Audio.qml")"
+t_contains "the coordinator service owns loopback reconciliation" "reconcileLoopback" "$(<"$NATIVE/src/service.h")"
+t_contains "the coordinator adaptor forwards Reconcile" "_reconcile" "$(<"$NATIVE/src/coordinatoradaptor.cpp")"
+t_contains "the bridge routes EQ commands to Audio1" "org.vibranium.Audio1" "$(<"$NATIVE/app/audiobackendbridge.cpp")"
+t_contains "the bridge calls SetEq" '"SetEq"' "$(<"$NATIVE/app/audiobackendbridge.cpp")"
+t_contains "the bridge calls SetEqEnabled" '"SetEqEnabled"' "$(<"$NATIVE/app/audiobackendbridge.cpp")"
+t_contains "the bridge calls SetEqOutput" '"SetEqOutput"' "$(<"$NATIVE/app/audiobackendbridge.cpp")"
+t_contains "the bridge calls RestartEq" '"RestartEq"' "$(<"$NATIVE/app/audiobackendbridge.cpp")"
+t_contains "the bridge calls PresetList" '"PresetList"' "$(<"$NATIVE/app/audiobackendbridge.cpp")"
+t_contains "the bridge calls PresetImport" '"PresetImport"' "$(<"$NATIVE/app/audiobackendbridge.cpp")"
+t_contains "the bridge subscribes to StateChanged" "StateChanged" "$(<"$NATIVE/app/audiobackendbridge.cpp")"
+t_contains "the bridge attaches to the coordinator" '"Attach"' "$(<"$NATIVE/app/audiobackendbridge.cpp")"
+t_contains "the bridge detaches from the coordinator" '"Detach"' "$(<"$NATIVE/app/audiobackendbridge.cpp")"
+t_contains "the worker Service is EQ client-only" "setEqClientOnly(true)" "$(<"$NATIVE/app/audiobackendbridge.cpp")"
+t_contains "the coordinator takes the writer lock" "acquireWriterLock" "$(<"$NATIVE/src/main.cpp")"
+t_contains "the service uses the writer lock file" ".writer.lock" "$(<"$NATIVE/src/service.cpp")"
+t_contains "the adaptor exports SetEq" "SetEq" "$(<"$NATIVE/src/coordinatoradaptor.h")"
+t_contains "the adaptor exports Attach and Detach" "Attach" "$(<"$NATIVE/src/coordinatoradaptor.h")"
+t_not_contains "the coordinator unit has no ExecCondition" "ExecCondition" "$(<"$VIBRANIUM_DIR/config/systemd/user/vibranium-audio.service")"
 
 t_section "no external audio commands remain in the audio QML"
 for f in "$APP_DIR"/*.qml "$APP_DIR"/*.js "$AUDIO_SVC"/*.qml "$AUDIO_SVC"/*.js "$AUDIO_COMMON"/*.qml "$AUDIO_COMMON"/*.js; do
@@ -123,6 +152,9 @@ for f in "$APP_DIR"/*.qml "$APP_DIR"/*.js "$AUDIO_SVC"/*.qml "$AUDIO_SVC"/*.js "
     t_ok "no subprocess jobs in $(basename "$f")" ""
   fi
 done
+t_eq "Audio.qml has no coordinator start-policy jobs" \
+  "$(grep -c '"audio:coordinator"' "$AUDIO_SVC/Audio.qml")" "0"
+t_not_contains "no audio unit start remains in Audio.qml" "vibranium-audio.service" "$(<"$AUDIO_SVC/Audio.qml")"
 for cmd in pactl pw-link pw-cli pw-dump pw-metadata wpctl systemctl; do
   hits="$(grep -rln "\"$cmd\"" "$APP_DIR" "$AUDIO_SVC" "$AUDIO_COMMON" 2>/dev/null | grep -v AudioSettingsBackend || true)"
   if [ -n "$hits" ]; then

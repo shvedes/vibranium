@@ -1,8 +1,8 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import qs.common
 import qs.features.osd
+import Vibranium.Common.Ui 1.0
 
 // Shared OSD card body. Same visuals on the desktop Overlay layer
 // (OSDView.qml) and inside each lock surface (LockscreenSurfaceView.qml):
@@ -11,8 +11,8 @@ import qs.features.osd
 // The card reads the OSD singleton directly; parents only position it
 // (horizontal center + bottom offset on Y) and gate `visible`.
 // Core layout:
-//  - hasText (label !== ""): icon on the left (32px) + text above bar (Titles), bar thin below
-//  - noText (label === ""): icon centered + bar bold next to it, both centered in card
+// - hasText (label !== ""): icon on the left (32px) + text above bar (Titles), bar thin below
+// - noText (label === ""): icon centered + bar bold next to it, both centered in card
 Card {
   id: root
 

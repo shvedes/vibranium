@@ -1,7 +1,7 @@
 #!/bin/bash
 # Suite: wallpaper-picker-wrap - next/prev at the ends travel through the list.
 #
-# WAL-WRAP. A step off either end of the wallpaper deck must be a visible
+# A step off either end of the wallpaper deck must be a visible
 # journey across the intervening entries, not a one-frame switch. The panel
 # cannot be built headlessly (LayerSurface), so the QML probe checks the real
 # source handed in through the environment and drives a turn-based model of the

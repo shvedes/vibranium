@@ -3,7 +3,7 @@ import QtQml
 // Per-plugin JS host: one instance per plugin directory. Evaluating
 // the plugin source inside this instance's own function scope gives
 // each folder its own engine state; destroying the instance unloads
-// it. No .pragma library here on purpose - sharing is the bug.
+// it. No.pragma library here on purpose - sharing is the bug.
 QtObject {
   id: host
   property var impl: null

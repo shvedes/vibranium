@@ -18,13 +18,15 @@ import qs.features.colorPicker
 import "generated/floor" as GeneratedFloor
 import "generated/bar" as GeneratedBar
 import "generated/demand" as GeneratedDemand
+
+import Vibranium.Common.Ui 1.0
 // NOTE: qs.services and the other qs.features.* modules are imported by the
 // late halves, not here. Importing a module loads its whole file set before
 // anything paints, so every module named here is on the time-to-paint path.
 // The bar is the largest of those sets by far - its singleton imports the
 // whole module registry - so it is a late unit: the wallpaper is the surface
 // that compiles and maps first, and the bar arrives when the async half lands
-// (see _bootVisuals). Floor and Phase 1 need only the three above.
+// (see _bootVisuals). The floor and first frame need only the three above.
 //
 // The late work is split into two components so features do not wait for
 // services they never use: BootServices.qml carries the service singletons,
@@ -36,14 +38,32 @@ import "generated/demand" as GeneratedDemand
 Item {
   id: boot
 
-  // Phase 0 observation. One monotonic clock, one origin: ElapsedTimer is the
+  // Boot observation. One monotonic clock, one origin: ElapsedTimer is the
   // only clock used by the recorder. A sample taken before onCompleted is
   // negative and the recorder clamps it to zero rather than reporting noise.
   ElapsedTimer { id: bootMono }
 
+  // Shared UI reads shell-owned theme and session facts through this context.
+  ContextBinding {}
+
+  // Vibranium-owned command socket for vb-shell and native callers.
+  Common.ShellSocket { id: shellSocket }
+
   property real bootOriginMs: 0
 
   function nowMs(): real { return bootMono.elapsedMs() - boot.bootOriginMs }
+
+  // A generation that reaches the played entrance is healthy. Confirming it
+  // clears the trial marker, so a later stop no longer counts as a failed boot.
+  function _confirmGeneration() {
+    const root = String(Quickshell.env("VIBRANIUM_NATIVE_ROOT") ?? "").replace(/\/+$/, "")
+    if (root === "") {
+      Log.debug("boot: VIBRANIUM_NATIVE_ROOT is not set; generation confirm skipped")
+      return
+    }
+    const argv = [root + "/current/scripts/vb-native", "confirm"]
+    if (!Exec.detached(argv)) Log.debug("boot: could not start the generation confirm")
+  }
 
   Connections {
     target: Hyprland
@@ -57,7 +77,7 @@ Item {
 
   // Generated dispatch maps for the ids this component owns. Each row is
   // inert until its id is demanded; hook instances receive this Boot so the
-  // bar runtime and the annotation loader are reached only from resolve().
+  // bar runtime and the annotation loader are reached only from resolve.
   property var floorHandlers: GeneratedFloor.FloorHandlers { boot: boot }
   property var barHandlers: GeneratedBar.BarHandlers { boot: boot }
   property var demandHandlers: GeneratedDemand.DemandHandlers { boot: boot }
@@ -87,7 +107,7 @@ Item {
   // polled - and a unit that goes ready, loses it, and comes back reports
   // both transitions instead of only the first.
   property var _milestones: ({})
-  // `real`, not `int`: a QML `property int` is 32-bit, and Date.now() is
+  // `real`, not `int`: a QML `property int` is 32-bit, and Date.now is
   // ~1.79e12, so an int property truncates it to a negative number and every
   // elapsed figure computed against it comes out as noise - a boot reported
   // as 1791001363123ms. Epoch millis do not fit an int.
@@ -99,11 +119,11 @@ Item {
     return Math.max(0, Date.now() - boot._bootStartedAtMs)
   }
 
-  // --- Phase 0 capture -----------------------------------------------------
+  // --- Boot capture --------------------------------------------------------
   // Observation only. No latch, provider, lease, timer or log line depends on
   // anything below: every hook notes a fact that has already happened, and a
   // refused emit costs at most an event id. The recorder is one closure per
-  // Boot; `nowMs()` above is its only clock.
+  // Boot; `nowMs` above is its only clock.
   property var trace: BootTrace.create({ now: function () { return boot.nowMs() } })
   property bool _traceSealed: false
   property bool _verdictPublished: false
@@ -421,7 +441,7 @@ Item {
     return boot._fitBootReport(boot.trace.snapshot())
   }
 
-  // Called after each register() closes, never inside its inline route map:
+  // Called after each register closes, never inside its inline route map:
   // the map stays a plain route table, and a failed transport observation
   // cannot abort capture, change the registration result or print a line.
   function _noteGatewayRegistration(target, valid) {
@@ -492,7 +512,7 @@ Item {
     featuresLoader.failed.connect(boot._onFeaturesFailed)
     featuresLoader.adopted.connect(boot._adoptLate)
     // Fired first so the late half compiles on a worker thread while the
-    // floor and Phase 1 drain on this one. Nothing below waits for it:
+    // floor and first frame drain on this one. Nothing below waits for it:
     // _beginDrain runs when it lands.
     boot._loadLate()
     const catalogOk = boot._registerCatalog()
@@ -507,15 +527,15 @@ Item {
     // The bar lease can only be acquired once its descriptor is registered.
     boot._reconcileBar()
     boot._bootP0()
-    // Phase 1: visual surfaces on the first frames after the floor.
+    // First frame: visual surfaces on the first frames after the floor.
     boot._bootVisuals()
     settingsReadyConnection.target = Settings
     hyprlandSettingsReadyConnection.target = HyprlandSettings
     miscSettingsReadyConnection.target = MiscSettings
     iconsReadyConnection.target = Icons
-    // Phase 2+ (the drain) needs both late halves: their imports are what
+    // The drain needs both late halves: their imports are what
     // resolving any late unit compiles, so the drain waits for them while
-    // the floor and Phase 1 are already on screen.
+    // the floor and first frame are already on screen.
   }
 
   Component.onDestruction: {
@@ -599,7 +619,7 @@ Item {
   property int _constructHalvesPending: 2
   property bool _drainStarted: false
   // Late-unit demands that arrived before the late half loaded (a bar
-  // module hook ensuring its service during Phase 1). The resolver ran
+  // module hook ensuring its service during the first frame). The resolver ran
   // with nothing to dispatch to, so the demand is replayed in _adoptLate
   // instead of leaving the unit starting forever.
   property var _pendingLateResolves: []
@@ -729,7 +749,7 @@ Item {
       boot.trace.closeAdmission("surface:bar", decision)
     }
     // The services half owns the first early-tier turn. Starting it here can
-    // land before _bootP0(), leaving facade dependencies blocked with no
+    // land before _bootP0, leaving facade dependencies blocked with no
     // later edge to re-ensure them (AppLauncher's IPC target among them).
     boot._halfSettled(true)
     boot._maybeSealTrace()
@@ -771,7 +791,7 @@ Item {
 
   // One accepted demand per half. A loader that is loading or already adopted
   // owns an outstanding request; a terminal failure is not refusal, so a later
-  // demand is allowed to request again. The loader's own load() guard is a
+  // demand is allowed to request again. The loader's own load guard is a
   // second line of defence, not a reason to emit a duplicate provider.request.
   function _loadServicesHalf() {
     if (boot._lateServices || servicesLoader.state === "loading"
@@ -798,7 +818,7 @@ Item {
     boot._halfSettled(true)
   }
 
-  // A component that resolves Error inside load() emits before load() returns;
+  // A component that resolves Error inside load emits before load returns;
   // a deferred one emits on statusChanged. The original late half logged before
   // observing on the first path and observed before _failHalf logged on the
   // second, so the flag preserves that caller order without a loader observer.
@@ -888,7 +908,7 @@ Item {
   // still compiling keeps its place for that half's adoption. The replay goes
   // through the same frame budget as the drain: resolving a unit constructs a
   // real singleton (a window, a device handle, a history read), and the
-  // stashed list is every service the bar demanded during Phase 1 - one
+  // stashed list is every service the bar demanded during the first frame - one
   // unbounded turn of exactly that work is the stall this budget removes.
   function _replayNext() {
     // Demands that arrived while a half was compiling are held off the queue;
@@ -1068,7 +1088,7 @@ Item {
       boot._catalogValidationError = graphError
       return false
     }
-    // One pass for both indexes. register() has already filled _byId; this
+    // One pass for both indexes. register has already filled _byId; this
     // rebuilds it beside the reverse edges so the two are the catalog's own
     // view rather than whatever a partial registration left behind.
     const byId = ({})
@@ -1266,7 +1286,6 @@ Item {
     return essential
   }
 
-
   function _refreshUnit(id) {
     if (boot._refreshingReadiness) return
     boot._refreshingReadiness = true
@@ -1306,7 +1325,7 @@ Item {
 
   // One line per unit settle, never per poll. `unitChanged` is raised by
   // every refresh as well as by every transition - the eager drain calls
-  // ensure()+refresh() per unit, and the dependency cascade refreshes each
+  // ensure+refresh per unit, and the dependency cascade refreshes each
   // step of the way up - so the signal is a read, and the milestone map is
   // what turns it back into the event it stands for.
   //
@@ -1325,7 +1344,7 @@ Item {
   //
   // The two elapsed figures go side by side rather than as a verdict on them:
   // a unit whose ready predicate answers on its first poll has readyMs equal to
-  // constructionMs, and Date.now() taken twice inside one tick differs by a
+  // constructionMs, and Date.now taken twice inside one tick differs by a
   // millisecond either way, so "settled on the first poll" is a claim the
   // measurement cannot make. Only the pair is honest.
   function _unitMilestone(id) {
@@ -1613,6 +1632,7 @@ Item {
           causes: boot._traceRefs(boot._entrancePlayedDecisionId,
             boot._entranceSettledDecisionId, boot._bootBeginId)
         })
+        boot._confirmGeneration()
         boot._beginDrain()
         Log.debug("boot: entrance played in " + boot._sinceProcessStart() + "ms")
       }
@@ -1637,7 +1657,7 @@ Item {
   }
 
   function _bootVisuals() {
-    // Phase 1: construct the visual surfaces right after the floor, before the
+    // First frame: construct the visual surfaces right after the floor, before the
     // rest of the resident units drain. The drain queue excludes them (see
     // onCompleted).
     //
@@ -1693,8 +1713,8 @@ Item {
   // Returns nothing; callers own the queue and the rescheduling.
   function _budgetedTurn(queue) {
     const deadline = Date.now() + boot.frameBudgetMs
-    // A cursor, not shift(): a drain is one element per unit of a queue that
-    // may hold the whole catalog, and shift() moves the rest of it per unit.
+    // A cursor, not shift: a drain is one element per unit of a queue that
+    // may hold the whole catalog, and shift moves the rest of it per unit.
     // _drainOne can push onto the same queue (the dependency cascade), and
     // reading the length each step picks those up exactly as shifting did.
     let head = 0

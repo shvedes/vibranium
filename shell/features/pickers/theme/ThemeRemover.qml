@@ -7,11 +7,12 @@ import Quickshell
 import Quickshell.Io
 import Qt.labs.folderlistmodel
 import qs.common
+import qs.common as QSCommon
 import qs.features.menu
 import "../../../common/text/UnitIpc.js" as UnitIpc
 import "../../../common/text/IpcCatalog.js" as Catalog
 import "./ThemeScan.js" as ThemeScan
-import "../../../common/text/StringUtils.js" as SU
+import Vibranium.Common.Core 1.0
 
 // Theme remover service. Unlike the picker's overlay deck, this remains a
 // Menu page whose rows carry a `palette` array (hex swatches) rendered as
@@ -39,6 +40,12 @@ import "../../../common/text/StringUtils.js" as SU
 // are armed at the first real need, so a session that never removes a
 // theme scans no directory. Removal rows carry no active marker: they
 // offer no state.
+//
+// Daemon client: the community
+// set comes from `vibranium theme list` (user entries with no official
+// counterpart); removal itself stays vb-theme-remove (which purges the
+// wallpaper pointer through the daemon). There is no local
+// FolderListModel scan path.
 Singleton {
   id: root
 
@@ -48,11 +55,62 @@ Singleton {
   property var _cached: null
   property bool _pendingShow: false
 
+  // The daemon listing run, same shape as
+  // ThemePicker's: asked of `vibranium theme list` on every scan. The
+  // themes-roots listing pair (ThemeRoots below) still gates when a
+  // scan may run, as an arming/settle edge; it supplies no rows.
+  property bool _daemonListRunning: false
+  property bool _daemonListQueued: false
+
+  property int _daemonListGen: 0
+
+  Process {
+    id: daemonListProc
+    property int listGen: 0
+    stdout: StdioCollector { id: daemonListOut }
+    stderr: StdioCollector {}
+    onExited: (code, status) => {
+      if (daemonListProc.listGen !== root._daemonListGen) return
+      root._daemonListRunning = false
+      daemonListWatch.stop()
+      const queued = root._daemonListQueued
+      root._daemonListQueued = false
+      const show = root._pendingShow
+      const landed = code === 0 ? root._applyDaemonList(daemonListOut.text) : false
+      if (!landed) {
+        // No local scan fallback: keep the previous cache, drop the
+        // pending show (an empty answer here would wrongly raise the
+        // "no community themes" notice in _show).
+        root._pendingShow = false
+        Log.warn("themeRemover: vibranium theme list failed (exit " + code + "); keeping previous rows")
+      }
+      else if (queued) root._doScan(show)
+    }
+  }
+
+  // A daemon binary that cannot start never reports an exit, so the
+  // watchdog retires the run (generation bump) and warns - the same
+  // deadline shape as Settings.qml's transact. Previous rows stand.
+  Timer {
+    id: daemonListWatch
+    interval: 5000
+    repeat: false
+    onTriggered: {
+      if (!root._daemonListRunning) return
+      root._daemonListGen++
+      root._daemonListRunning = false
+      root._daemonListQueued = false
+      daemonListProc.running = false
+      root._pendingShow = false
+      Log.warn("themeRemover: vibranium theme list did not answer; keeping previous rows")
+    }
+  }
+
   // --- directory listings (pure QML, no bash) ---
   // FolderListModel auto-updates count when the directory changes - use
   // onCountChanged to invalidate cache live.
   //
-  // The folder is left unset and assigned by _armFolders() at the first real
+  // The folder is left unset and assigned by _armFolders at the first real
   // need: a bound folder opens the directory at construction, so a boot that
   // never opens this picker would pay for two listings of the theme roots
   // and then read colors.list for every row in them.
@@ -105,7 +163,7 @@ Singleton {
       verbNames: Catalog.topLevelVerbs("themeRemover")
     })
     // Registry.call routes the menu row's runCall spec ("themeRemover
-    // summon %v") here; offer() alone only feeds the IPC manifest.
+    // summon %v") here; offer alone only feeds the IPC manifest.
     Registry.register("themeRemover", root)
   }
 
@@ -131,41 +189,78 @@ Singleton {
     return reader.text()
   }
 
-  // Main scan: user dirs minus official counterparts (exact dir match, the
-  // same rule the removal backend applies: overrides stay, they shadow stock
-  // instead of adding).
-  // Synchronous FileView reads, but only for community themes.
+  // Scan entry: the community set is asked of `vibranium theme list`.
+  // A scan asked while the listing runs queues behind it. A failed or
+  // unrecognized reply keeps the previous cache (the caller in
+  // daemonListProc logs it); there is no local scan fallback.
   function _doScan(show) {
     root._pendingShow = show
-    // The single choke point every scan path passes through. A listing that
-    // is not armed is not an empty user themes root, so it produces no
-    // uninstall rows and no "no community themes" notice.
-    // The latch above verified the rows, but the flash can land between the
-    // latch and a scan. Never scan it: re-arm and hold the pending show
-    // for the settle that follows.
-    if (!roots.beginScan()) return
-    const t0 = Date.now()
+    if (!roots.listed) return
+    if (root._daemonListRunning) {
+      root._daemonListQueued = true
+      return
+    }
+    root._daemonListRunning = true
+    root._daemonListGen++
+    daemonListProc.listGen = root._daemonListGen
+    daemonListProc.command = ["vibranium", "--json", "theme", "list"]
+    daemonListProc.running = true
+    daemonListWatch.restart()
+  }
+
+  // One daemon listing answer: catalog entries {folder, source,
+  // display?, isLight?, colors?}; user entries minus official
+  // counterparts (the same exact-match rule the removal backend
+  // applies). A colors map in the entry supplies the palette directly;
+  // without one, colors.list is read for that folder only. Returns
+  // false when the reply carries no catalog entries at all; the caller
+  // then keeps the previous cache and logs the failure.
+  function _applyDaemonList(text) {
+    let reply = null
+    try { reply = JSON.parse(String(text || "")) } catch (e) { return false }
+    if (reply === null || typeof reply !== "object") return false
+    const result = reply.result !== null && typeof reply.result === "object" ? reply.result : reply
+    let entries = null
+    if (Array.isArray(result)) entries = result
+    else if (Array.isArray(result.themes)) entries = result.themes
+    else if (Array.isArray(result.list)) entries = result.list
+    if (entries === null || entries.length === 0) return false
+
     const official = {}
-    for (let i = 0; i < roots.officialModel.count; i++) {
-      const name = roots.officialModel.get(i, "fileName")
-      if (name) official[String(name)] = true
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i]
+      if (e === null || typeof e !== "object") continue
+      if (e.source !== "user" && typeof e.folder === "string" && e.folder !== "") official[e.folder] = true
     }
     const userRoot = Paths.themesUserRoot
     const out = []
-    for (let i = 0; i < roots.userModel.count; i++) {
-      const name = roots.userModel.get(i, "fileName")
-      if (!name) continue
-      const folder = String(name)
-      if (official[folder]) continue
-      const label = ThemeScan.displayName(folder)
-      const palette = ThemeScan.extractPalette(root._readFile(SU.joinPath(userRoot, folder + "/colors.list")))
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i]
+      if (e === null || typeof e !== "object" || e.source !== "user") continue
+      const folder = typeof e.folder === "string" ? e.folder : ""
+      if (folder === "" || official[folder] === true) continue
+      const label = typeof e.display === "string" && e.display !== "" ? e.display
+        : (typeof e.label === "string" && e.label !== ""
+          ? e.label : ThemeScan.displayName(folder))
+      let palette = []
+      if (e.colors !== null && typeof e.colors === "object") {
+        const keys = ["red", "green", "blue", "yellow", "orange", "cyan", "purple"]
+        for (let k = 0; k < keys.length; k++) {
+          const v = e.colors[keys[k]]
+          if (typeof v === "string" && v !== "") palette.push(v.toLowerCase())
+        }
+      } else {
+        palette = ThemeScan.extractPalette(root._readFile(StringUtils.joinPath(userRoot, folder + "/colors.list")))
+      }
       out.push({ folder: folder, label: label === "" ? folder : label, palette: palette })
     }
+    root._finishScanRows(out)
+    return true
+  }
 
+  function _finishScanRows(out) {
     out.sort((a, b) => a.label.localeCompare(b.label))
-
     root._cached = out
-
     if (root._pendingShow) {
       root._pendingShow = false
       root._show(out)
@@ -190,7 +285,7 @@ Singleton {
         hideValue: true,
         // Staged uninstall confirmation, same three-way flow as the
         // launcher's app deletion and the clipboard's pinned removal:
-        // hint -> armed -> confirm. The confirm stage reaches _remove()
+        // hint -> armed -> confirm. The confirm stage reaches _remove
         // through the row's Menu provider (see _registerProviders) and
         // recomposes the list; the menu stays up.
         confirm: {
@@ -217,7 +312,6 @@ Singleton {
   // it when Menu registers as its host, so a row composed before the menu
   // singleton exists still reaches it.
   property var _providerIds: []
-
 
   function _releaseProviders() {
     // Snapshot first: the loop must not walk a collection it rewrites.
@@ -246,7 +340,7 @@ Singleton {
   // user themes root. leafRelative drops anything carrying a separator or
   // a `..`, so a row value can neither walk up nor name an absolute path.
   function _contained(folder) {
-    return PathPolicy.check(Paths.themesUserRoot, folder, {
+    return QSCommon.PathPolicy.check(Paths.themesUserRoot, folder, {
       operation: "theme_dir",
       mode: "write",
       leafRelative: true,
@@ -300,7 +394,7 @@ Singleton {
         // rev/condRev bump re-renders its rows in place. loadText here
         // (a fresh single-frame stack) would drop the chain below and
         // reset the scroll. (The cache is already current - _doScan and
-        // the open() cache path both set it before calling _show.)
+        // the open cache path both set it before calling _show.)
         // The trailing false is the search opt-out: a theme is reachable
         // from this picker and nowhere else, so its rows must not answer a
         // query typed in Settings or any other menu.
@@ -357,7 +451,7 @@ Singleton {
   // Registry method behind the Remove -> Theme menu row (call spec
   // "themeRemover summon"): refresh the cache silently and open the
   // picker without touching the menu chain below - the push path in
-  // _show() lands the page on top of the stack so Esc walks back.
+  // _show lands the page on top of the stack so Esc walks back.
   function summon() {
     root._cached = null
     return root.open()

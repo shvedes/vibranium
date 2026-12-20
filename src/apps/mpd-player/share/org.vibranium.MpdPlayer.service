@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.vibranium.MpdPlayer
+Exec=@EXECUTABLE@ --dbus-activate
+SystemdService=app-org.vibranium.MpdPlayer.service

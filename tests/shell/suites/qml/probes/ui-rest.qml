@@ -1,52 +1,51 @@
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 // Probe: the rest of common/ui - name resolution, geometry, state machines
 // and the motion primitives, headless, in a real event loop.
 //
 // ui.qml already owns the design tokens, Ui.tint/Ui.alpha, Chip's layout set,
 // CheckBox.boxSize, ProgressBar's clamp, Divider's hairline, Title's level
-// heights, Notice.danger, Toggle.toggle() and MotionPolicy.duration. This
+// heights, Notice.danger, Toggle.toggle and MotionPolicy.duration. This
 // probe is the other half: everything with logic in it.
 //
 // Three things make it work that a snapshot cannot do:
 //
-//   1. Everything is read from a later event-loop turn. Icon's own header
-//      says the palette lands milliseconds after boot, and the boot scan
-//      that fills Icons._raw lands even later: at Component.onCompleted the
-//      icon set is 0 entries and every icon's source is still the empty
-//      string, so a snapshot taken there would "prove" that no icon name
-//      resolves. On the first turn the scan is in and the URLs are real. Text
-//      metrics move too - the same label measures 187 wide at
-//      onCompleted and 249 on a later turn, which is why PanelCard's
-//      recalcWidth() is called at turn 20 and its numbers are compared
-//      against TextMetrics read on that same turn.
-//   2. The tweens are sampled in flight. Glide is the number counterpart of
-//      the ColorAnim ui.qml samples, ProgressBar glides its fill,
-//      DropdownSlot glides its height
-//      and GridList sweeps its contentY. Each is sampled on five successive
-//      turns, and the sample list is reduced to the claim - it starts below
-//      the target, rises every turn, never passes the target, and lands on it
-//      - because the exact value on any one turn is a function of how long
-//      that turn happened to be. Pinning those floats would be pinning the
-//      frame clock; it also went flaky for real, which is how the reduction
-//      earned its place.
-//   3. Nothing here is read through a snapshot of a state nobody drove. The
-//      click paths are driven at the signal level (ConfirmSlot.confirmed(),
-//      DropdownButton.clicked(), ZebraRow.clicked(null)) because a real press
-//      needs a compositor; the hover and press tints those components key off
-//      containsMouse/containsPress are therefore out of reach and are
-//      recorded as skips in the driver rather than asserted. ConfirmSlot's
-//      armed MouseArea is asserted by existence/enabled state here; the
-//      press itself is a compositor path, like the others above.
+// 1. Everything is read from a later event-loop turn. Icon's own header
+// says the palette lands milliseconds after boot, and the boot scan
+// that fills Icons._raw lands even later: at Component.onCompleted the
+// icon set is 0 entries and every icon's source is still the empty
+// string, so a snapshot taken there would "prove" that no icon name
+// resolves. On the first turn the scan is in and the URLs are real. Text
+// metrics move too - the same label measures 187 wide at
+// onCompleted and 249 on a later turn, which is why PanelCard's
+// recalcWidth is called at turn 20 and its numbers are compared
+// against TextMetrics read on that same turn.
+// 2. The tweens are sampled in flight. Glide is the number counterpart of
+// the ColorAnim ui.qml samples, ProgressBar glides its fill,
+// DropdownSlot glides its height
+// and GridList sweeps its contentY. Each is sampled on five successive
+// turns, and the sample list is reduced to the claim - it starts below
+// the target, rises every turn, never passes the target, and lands on it
+// - because the exact value on any one turn is a function of how long
+// that turn happened to be. Pinning those floats would be pinning the
+// frame clock; it also went flaky for real, which is how the reduction
+// earned its place.
+// 3. Nothing here is read through a snapshot of a state nobody drove. The
+// click paths are driven at the signal level (ConfirmSlot.confirmed,
+// DropdownButton.clicked, ZebraRow.clicked(null)) because a real press
+// needs a compositor; the hover and press tints those components key off
+// containsMouse/containsPress are therefore out of reach and are
+// recorded as skips in the driver rather than asserted. ConfirmSlot's
+// armed MouseArea is asserted by existence/enabled state here; the
+// press itself is a compositor path, like the others above.
 //
 // What this environment cannot do, and says so rather than faking: there is
 // no compositor, so PanelWindow cannot be constructed at all; and
 // Quickshell.screens is empty, so there is no virtual screen to lay out on.
 // Both are reported as findings, not papered over.
-
 import QtQuick
 import Quickshell
 import qs.common
-import "common/collections/ZoneGeometry.js" as Zone
-import "common/text/StringUtils.js" as SU
 
 Item {
   id: root
@@ -249,7 +248,7 @@ Item {
   ScrollBar { id: barPinned; x: 280; y: 600; flickable: longFlick; height: 200; autoHide: false }
 
   // The number tween, driven by hand the way Glide's own comment says its one
-  // non-template role is: target + restart().
+  // non-template role is: target + restart.
   Item {
     id: glideTarget
     x: 0
@@ -334,13 +333,13 @@ Item {
   // styledMarkup contract, and the same tag NOT through it.
   BodyText { id: btPlainA; x: 540; y: 40; width: 90; text: "one two three four five six seven eight" }
   BodyText { id: btPlainB; x: 540; y: 80; width: 90; text: "one two three four five six seven eight"; markup: true }
-  BodyText { id: btBoldMarkup; x: 540; y: 120; width: 90; text: SU.styledMarkup("<b>bold</b> tail"); markup: true }
-  BodyText { id: btBoldPlain; x: 540; y: 160; width: 90; text: SU.styledMarkup("<b>bold</b> tail") }
+  BodyText { id: btBoldMarkup; x: 540; y: 120; width: 90; text: StringUtils.styledMarkup("<b>bold</b> tail"); markup: true }
+  BodyText { id: btBoldPlain; x: 540; y: 160; width: 90; text: StringUtils.styledMarkup("<b>bold</b> tail") }
   BodyText { id: btRawTag; x: 540; y: 200; width: 90; text: "<blink>z</blink>"; markup: true }
-  BodyText { id: btEscapedTag; x: 540; y: 240; width: 90; text: SU.styledMarkup("<blink>z</blink>"); markup: true }
+  BodyText { id: btEscapedTag; x: 540; y: 240; width: 90; text: StringUtils.styledMarkup("<blink>z</blink>"); markup: true }
   BodyText { id: btNlPlain; x: 540; y: 280; width: 90; text: "a\nb" }
   BodyText { id: btNlRaw; x: 540; y: 320; width: 90; text: "a\nb"; markup: true }
-  BodyText { id: btNlStyled; x: 540; y: 360; width: 90; text: SU.styledMarkup("a\nb"); markup: true }
+  BodyText { id: btNlStyled; x: 540; y: 360; width: 90; text: StringUtils.styledMarkup("a\nb"); markup: true }
   BodyText { id: btEmpty; x: 540; y: 400; width: 90; text: "" }
   BodyText { id: btStack; x: 540; y: 440; width: 90; text: "alpha beta gamma delta epsilon zeta eta theta" }
 
@@ -477,7 +476,7 @@ Item {
     rows: [{ label: "x" }, { label: "y" }]
   }
   // The resting-FIT latch, driven through a whole open/unfold/close cycle
-  // with the fit moving the way a consumer's `list.fitHeight()` reports it: UP
+  // with the fit moving the way a consumer's `list.fitHeight` reports it: UP
   // as the slot opens (each row's live height grows, and so does every row's y
   // beneath it) and then DOWN in steps as the slot collapses.
   //
@@ -639,7 +638,7 @@ Item {
   }
 
   // PanelFocus: a bare one for the list sink, a second for isolation, and one
-  // wired to a real InputField so probe() has a genuine focused/text pair.
+  // wired to a real InputField so probe has a genuine focused/text pair.
   PanelFocus { id: focusPlain; x: 0; y: 300; width: 20; height: 20 }
   PanelFocus { id: focusOther; x: 40; y: 300; width: 20; height: 20 }
   InputField { id: searchField; x: 80; y: 300; width: 120; height: Ui.inputHeight }
@@ -653,23 +652,23 @@ Item {
   // meaningful as "later than", never as an exact elapsed time - which is the
   // same reason the tween samples are reduced to verdicts.
   //
-  //   turn 0  Component.onCompleted: everything that needs no layout pass and
-  //           no icon scan, plus the ScrimWindow attempt.
-  //   turn 1  the icon scan has landed, so every name resolves here; the
-  //           cursor machine and the signal drives run; every tween starts.
-  //   2..6    five in-flight samples per tween.
-  //   turn 8  the tween verdicts, off the sample lists.
-  //   turn 12 Glide has landed (120ms); the short slot's height has landed
-  //           (slotMs 120ms); the cycle slots are closed here.
-  //   turn 14 the reopen slot is reopened, inside the grace window.
-  //   turn 16 ScrollBar's position work: mid-list, the single-writer round
-  //           trip, and the bottom seat.
-  //   turn 20 PanelCard.recalcWidth(), once the font metrics have settled.
-  //   turn 24 the settled content widths and the tall slot's height (260ms).
-  //   turn 30 PanelCard's show gate has expired (280ms); Glide's target
-  //           release is re-checked well after the tween ended.
-  //   turn 48 the wrap sweep (540ms) has landed on its target.
-  //   turn 50 the sentinel.
+  // turn 0 Component.onCompleted: everything that needs no layout pass and
+  // no icon scan, plus the ScrimWindow attempt.
+  // turn 1 the icon scan has landed, so every name resolves here; the
+  // cursor machine and the signal drives run; every tween starts.
+  // 2..6 five in-flight samples per tween.
+  // turn 8 the tween verdicts, off the sample lists.
+  // turn 12 Glide has landed (120ms); the short slot's height has landed
+  // (slotMs 120ms); the cycle slots are closed here.
+  // turn 14 the reopen slot is reopened, inside the grace window.
+  // turn 16 ScrollBar's position work: mid-list, the single-writer round
+  // trip, and the bottom seat.
+  // turn 20 PanelCard.recalcWidth, once the font metrics have settled.
+  // turn 24 the settled content widths and the tall slot's height (260ms).
+  // turn 30 PanelCard's show gate has expired (280ms); Glide's target
+  // release is re-checked well after the tween ended.
+  // turn 48 the wrap sweep (540ms) has landed on its target.
+  // turn 50 the sentinel.
   Timer {
     id: pump
     interval: 12
@@ -691,7 +690,7 @@ Item {
       else if (root.phase === 24) turn24()
       else if (root.phase === 30) turn30()
       else if (root.phase === 48) turn48()
-      // 31..37, not 30..36: turn30() already owns phase 30, and the chain is
+      // 31..37, not 30..36: turn30 already owns phase 30, and the chain is
       // first-match, so a range starting at 30 silently loses its first tick -
       // which is the one that opens the slot, and the assertions then hang off
       // a cycle that never started.
@@ -816,7 +815,7 @@ Item {
     }
     return out
   }
-  // The Qt control inside the ScrollBar wrapper, and the shadow viewport it
+  // The Qt control inside the ScrollBar wrap, and the shadow viewport it
   // measures the target through.
   function controlOf(sb) { return childWith(sb, "size") }
   function thumbOf(sb) { return controlOf(sb).contentItem }
@@ -1142,7 +1141,7 @@ Item {
     kv("toggle.dimmed.opacity", togDim.opacity)
     kv("toggle.dimmed.thumbX", toggleThumb(togDim).x)
     // The area stays enabled on an inert toggle so hover still reaches it and
-    // the pointer can read as a refusal; the press gate is toggle() itself.
+    // the pointer can read as a refusal; the press gate is toggle itself.
     kv("toggle.dimmed.areaEnabled", areaOf(togDim).enabled)
     kv("toggle.on.areaEnabled", areaOf(togOn).enabled)
     kv("toggle.dimmed.cursorForbidden", areaOf(togDim).cursorShape === Qt.ForbiddenCursor)
@@ -1157,7 +1156,7 @@ Item {
 
     // ProgressBar: the fill as layout, the empty-dim rule and the sweep
     // block's geometry. `fill` and `block` are both Rectangles, so they are
-    // read by declaration order (ProgressBar.qml:49 then :72).
+    // read by declaration order (ProgressBar.qml:49 then:72).
     kv("bar.iw", barEmpty.implicitWidth)
     kv("bar.h", barEmpty.height)
     kv("bar.clip", barEmpty.clip)
@@ -1178,7 +1177,6 @@ Item {
     kv("bar.fillColor", barHalf.children[0].color)
     kv("bar.trackColor", barHalf.color)
     kv("bar.glideMs", barHalf.glideMs)
-
 
     // Vignette: the opacity is the level times the progress, the shape
     // scales with the progress, and a level of nothing draws nothing. The
@@ -1269,18 +1267,18 @@ Item {
     kv("body.lineHeight", btPlainA.lineHeight)
     kv("body.lineHeightMode.fixed", btPlainA.lineHeightMode === Text.FixedHeight)
     kv("body.wrap.word", btPlainA.wrapMode === Text.WordWrap)
-    kv("body.su.b", SU.styledMarkup("<b>hi</b>"))
-    kv("body.su.i", SU.styledMarkup("<i>hi</i>"))
-    kv("body.su.u", SU.styledMarkup("<u>hi</u>"))
-    kv("body.su.closer", SU.styledMarkup("</b>"))
-    kv("body.su.upperKept", SU.styledMarkup("<B>x</B>"))
-    kv("body.su.otherEscaped", SU.styledMarkup("<blink>z</blink>"))
-    kv("body.su.imgEscaped", SU.styledMarkup("<img src=x>"))
-    kv("body.su.ampEscaped", SU.styledMarkup("a & b"))
-    kv("body.su.ltEscaped", SU.styledMarkup("a < b"))
-    kv("body.su.nlBecomesBr", SU.styledMarkup("a\nb"))
-    kv("body.su.empty", "'" + SU.styledMarkup("") + "'")
-    kv("body.su.null", "'" + SU.styledMarkup(null) + "'")
+    kv("body.su.b", StringUtils.styledMarkup("<b>hi</b>"))
+    kv("body.su.i", StringUtils.styledMarkup("<i>hi</i>"))
+    kv("body.su.u", StringUtils.styledMarkup("<u>hi</u>"))
+    kv("body.su.closer", StringUtils.styledMarkup("</b>"))
+    kv("body.su.upperKept", StringUtils.styledMarkup("<B>x</B>"))
+    kv("body.su.otherEscaped", StringUtils.styledMarkup("<blink>z</blink>"))
+    kv("body.su.imgEscaped", StringUtils.styledMarkup("<img src=x>"))
+    kv("body.su.ampEscaped", StringUtils.styledMarkup("a & b"))
+    kv("body.su.ltEscaped", StringUtils.styledMarkup("a < b"))
+    kv("body.su.nlBecomesBr", StringUtils.styledMarkup("a\nb"))
+    kv("body.su.empty", "'" + StringUtils.styledMarkup("") + "'")
+    kv("body.su.null", "'" + StringUtils.styledMarkup(null) + "'")
     // Tag-free copy: markup must not change a single pixel of it.
     kv("body.tagFree.plainLineCount", btPlainA.lineCount)
     kv("body.tagFree.markupLineCount", btPlainB.lineCount)
@@ -1309,7 +1307,7 @@ Item {
     kv("body.nl.rawInMarkupLineCount", btNlRaw.lineCount)
     kv("body.nl.styledLineCount", btNlStyled.lineCount)
     kv("body.nl.styledMatches",
-      btNlStyled.lineCount === btNlPlain.lineCount && SU.styledMarkup("a\nb") === "a<br>b")
+      btNlStyled.lineCount === btNlPlain.lineCount && StringUtils.styledMarkup("a\nb") === "a<br>b")
 
     // PanelCard: the chrome ladder, the row-height table and the row-set key.
     kv("pc.chrome.withFilter", cardRows.regionChromeH)
@@ -1457,12 +1455,12 @@ Item {
     kv("grid.lastColWithinViewport", cellX(grid, 2) + grid.cellWidth <= grid.width)
     kv("grid.oddRowStartsAtCol0", cellX(grid, 6) === 0)
     kv("grid.cellRowStride", cellY(grid, 3) - cellY(grid, 0))
-    kv("grid.prefixX0", Zone.prefixX([100, 100, 100])[0])
-    kv("grid.prefixX1", Zone.prefixX([100, 100, 100])[1])
-    kv("grid.prefixX2", Zone.prefixX([100, 100, 100])[2])
-    kv("grid.prefixXTotal", Zone.prefixX([100, 100, 100])[3])
-    kv("grid.totalWidth", Zone.totalWidth([100, 100, 100]))
-    kv("grid.totalWidthIsViewport", Zone.totalWidth([100, 100, 100]) === grid.width)
+    kv("grid.prefixX0", ZoneGeometry.prefixX([100, 100, 100])[0])
+    kv("grid.prefixX1", ZoneGeometry.prefixX([100, 100, 100])[1])
+    kv("grid.prefixX2", ZoneGeometry.prefixX([100, 100, 100])[2])
+    kv("grid.prefixXTotal", ZoneGeometry.prefixX([100, 100, 100])[3])
+    kv("grid.totalWidth", ZoneGeometry.totalWidth([100, 100, 100]))
+    kv("grid.totalWidthIsViewport", ZoneGeometry.totalWidth([100, 100, 100]) === grid.width)
     kv("grid.ten.contentHeight", gridTen.contentHeight)
     kv("grid.ten.contentHeightExpected", Math.ceil(10 / 3) * gridTen.cellHeight)
     kv("grid.ten.x9", cellX(gridTen, 9))
@@ -1633,7 +1631,7 @@ Item {
     // PanelCard.listRegionH read one event-loop turn later. At
     // Component.onCompleted it reads 272 (the whole window) for a
     // row-limited card whose rows are declared in the same object literal,
-    // because `rowLimit` is assigned before `rows` and snappedListH() falls
+    // because `rowLimit` is assigned before `rows` and snappedListH falls
     // back to min(avail, screenMaxListH) when it sums nothing
     // (PanelCard.qml:226). The first turn re-evaluates it correctly.
     kv("pc.narrow.settled.listRegionH", cardNarrow.listRegionH)
@@ -1699,7 +1697,7 @@ Item {
     kv("icon.size.raster.dpr", icBig._dpr)
 
     // Focus is only real after the first turn - at Component.onCompleted
-    // forceActiveFocus() is still declined by the engine.
+    // forceActiveFocus is still declined by the engine.
     focusPlain.grabList()
     kv("focus.grabList.mode", focusPlain.mode)
     kv("focus.grabList.focus", focusPlain.keySink.focus)
@@ -1744,7 +1742,7 @@ Item {
     kv("cursor.gotoCell.aboveRange", grid.gotoCell(999))
     kv("cursor.gotoCell.aboveRangeIdx", grid.currentIndex)
     kv("cursor.gotoCell.again", grid.gotoCell(6))
-    // The default firstSelectable/lastSelectable are () => -1, so a step off
+    // The default firstSelectable/lastSelectable are => -1, so a step off
     // either end clamps to the first cell rather than throwing.
     grid.firstSelectable = () => -1
     grid.lastSelectable = () => -1
@@ -1844,7 +1842,7 @@ Item {
     kv("pc.gate.targetHeight", cardGate.cardHeight)
     kv("pc.gate.shrinking", cardGate.cardHeight < root.gateStartH)
 
-    // CrossfadeIcon: flipped by crossfadeFlip() once the front raster is
+    // CrossfadeIcon: flipped by crossfadeFlip once the front raster is
     // ready. Doing it on a fixed turn raced the decode under parallel load.
     crossfadeFlip()
   }

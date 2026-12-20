@@ -1,7 +1,7 @@
 #!/bin/bash
 # Gate 1: inertness of all five generated handler types.
 #
-#   bash tests/shell/bench/unit-pilot/inertness-test.sh
+# bash tests/shell/bench/unit-pilot/inertness-test.sh
 #
 # Builds a throwaway mirror whose every singleton referenced by the five
 # generated types is an instrumented stand-in, copies the SHIPPED generated
@@ -32,7 +32,7 @@ for f in "$mirror"/boot/generated/*/*.qml; do
   printf '  %s = %s\n' "$(basename "$f")" "$(sha256sum "$f" | cut -d' ' -f1)"
 done
 # No adaptation is applied: the repaired generator emits a lazy
-# _ensure<Hook>() that calls Qt.createComponent(...).createObject(root,
+# _ensure<Hook> that calls Qt.createComponent(...).createObject(root,
 # { boot: root.boot }) on first use, with no static hook imports, so the
 # shipped files load verbatim in this mirror. The hook properties are null
 # until that first use; the probe reads them null-safely.

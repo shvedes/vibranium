@@ -1,12 +1,12 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.common
 import qs.features.bar
-import "../../common/text/DropPayload.js" as DropPayload
 import qs.features.bar.control
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // Persistent input proxy and full-screen feedback for the bar-position
 // gesture.
@@ -15,7 +15,7 @@ import qs.features.bar.control
 // the compositor keeps a held pointer on the surface that took the press
 // only while some window holds keyboard focus (InputManager.cpp keeps
 // `pointerFocus` "if we are holding a pointer button" and only when
-// `Desktop::focusState()->surface()` is mapped). On an empty workspace
+// `Desktop::focusState->surface` is mapped). On an empty workspace
 // there is no such window, so a press on the bar itself would lose the
 // pointer the moment the cursor left the strip. A full-screen surface is
 // the only thing that tracks a drag anywhere on the monitor, which is
@@ -58,7 +58,7 @@ LayerSurface {
   // frame. An unregistered bar window reads as a zero rect, which subtracts
   // nothing and is also what keeps these bindings from failing their
   // conversion to real on the first evaluation, which happens before
-  // `refreshSourceView()` has set `sourceView`.
+  // `refreshSourceView` has set `sourceView`.
   readonly property real excl0X: root.sourceView ? root.sourceView.moveExcl0X : 0
   readonly property real excl0Y: root.sourceView ? root.sourceView.moveExcl0Y : 0
   readonly property real excl0W: root.sourceView ? root.sourceView.moveExcl0W : 0
@@ -165,7 +165,7 @@ LayerSurface {
 
   // --- committing the idle region ---
   //
-  // A Region is only surface *state*. `updateMask()` schedules the new input
+  // A Region is only surface *state*. `updateMask` schedules the new input
   // region for the window's next polish and `onPolished` is what hands it to
   // the compositor, and polish runs as part of a rendered frame. This window
   // has nothing to render - it is transparent, holds no content and animates

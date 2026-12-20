@@ -1,0 +1,232 @@
+#include "audiobridge.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QClipboard>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#include <QTimer>
+#include <QVariantList>
+#include <QVariantMap>
+
+#include <unistd.h>
+
+namespace vb::audioapp {
+
+namespace {
+
+// Strip // and /**/ comments from JSONC text, honouring string
+// literals, so QJsonDocument can parse shell.jsonc.
+QByteArray stripJsonComments(const QByteArray &input)
+{
+    QByteArray out;
+    out.reserve(input.size());
+    bool inString = false;
+    bool escaped = false;
+    for (qsizetype i = 0; i < input.size(); i++) {
+        const char c = input.at(i);
+        if (inString) {
+            out.append(c);
+            if (escaped)
+                escaped = false;
+            else if (c == '\\')
+                escaped = true;
+            else if (c == '"')
+                inString = false;
+            continue;
+        }
+        if (c == '"') {
+            inString = true;
+            out.append(c);
+            continue;
+        }
+        if (c == '/' && i + 1 < input.size() && input.at(i + 1) == '/') {
+            while (i < input.size() && input.at(i) != '\n')
+                i++;
+            if (i < input.size())
+                out.append('\n');
+            continue;
+        }
+        if (c == '/' && i + 1 < input.size() && input.at(i + 1) == '*') {
+            i += 2;
+            while (i + 1 < input.size()
+                   && !(input.at(i) == '*' && input.at(i + 1) == '/'))
+                i++;
+            i++;
+            continue;
+        }
+        out.append(c);
+    }
+    return out;
+}
+
+QJsonObject readJsonObject(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    const QJsonDocument doc =
+        QJsonDocument::fromJson(stripJsonComments(file.readAll()));
+    return doc.isObject() ? doc.object() : QJsonObject{};
+}
+
+bool writeJsonObject(const QString &path, const QJsonObject &doc)
+{
+    const QFileInfo info(path);
+    QDir dir;
+    dir.mkpath(info.absolutePath());
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    file.write(QJsonDocument(doc).toJson(QJsonDocument::Indented));
+    file.write("\n");
+    return file.commit();
+}
+
+bool writeTextFile(const QString &path, const QByteArray &text)
+{
+    const QFileInfo info(path);
+    QDir dir;
+    dir.mkpath(info.absolutePath());
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    file.write(text);
+    return file.commit();
+}
+
+} // namespace
+
+AudioBridge::AudioBridge(QObject *parent)
+    : QObject(parent)
+    , _sessionTimer(new QTimer(this))
+{
+    _sessionTimer->setSingleShot(true);
+    _sessionTimer->setInterval(750);
+    _periodicTimer = new QTimer(this);
+    _periodicTimer->setInterval(5000);
+    connect(_periodicTimer, &QTimer::timeout, this, [this] {
+        if (_root != nullptr)
+            flushSession();
+    });
+    connect(_sessionTimer, &QTimer::timeout, this,
+            &AudioBridge::flushSession);
+}
+
+AudioBridge::~AudioBridge() = default;
+
+void AudioBridge::setRootObject(QObject *root)
+{
+    _root = root;
+    if (_periodicTimer != nullptr && !_periodicTimer->isActive())
+        _periodicTimer->start();
+}
+
+void AudioBridge::quitNow()
+{
+    _quitRequested = true;
+    // Clean checkpoint first, synchronously: a quit posted from inside
+    // a nested event spin can be consumed by that loop alone, and a
+    // session flush landing afterwards must not overwrite the clean
+    // marker (flushSession stays silent once _quitRequested is set).
+    // The deferred second quit lands in the outer loop once the
+    // handler has unwound; the hard-exit backstop bounds the wait if
+    // a spin keeps consuming quits (the checkpoint is already safe).
+    writeCleanSession();
+    QCoreApplication::quit();
+    QTimer::singleShot(200, qApp, [] { QCoreApplication::quit(); });
+    QTimer::singleShot(1500, qApp, [] { ::_exit(0); });
+}
+
+void AudioBridge::setPaths(const QString &stateDir, const QString &stateFile,
+                                const QString &markerFile, const QString &sessionFile,
+                                const QString &shellJsoncFile)
+{
+    _stateDir = stateDir;
+    _stateFile = stateFile;
+    _markerFile = markerFile;
+    _sessionFile = sessionFile;
+    _shellJsoncFile = shellJsoncFile;
+}
+
+bool AudioBridge::importShellState() const
+{
+    if (QFileInfo::exists(_markerFile))
+        return true;
+    const QJsonObject doc = readJsonObject(_shellJsoncFile);
+    QJsonObject state;
+    for (const QString &key : {QStringLiteral("audioSettings")}) {
+        const QJsonValue value = doc.value(key);
+        if (!value.isUndefined())
+            state.insert(key, value);
+    }
+    if (!QFileInfo::exists(_stateFile) && !writeJsonObject(_stateFile, state))
+        return false;
+    return writeTextFile(_markerFile, QByteArrayLiteral("1\n"));
+}
+
+void AudioBridge::noteSessionDirty()
+{
+    if (_sessionTimer != nullptr)
+        _sessionTimer->start();
+}
+
+void AudioBridge::writeSessionDocument(const QVariantMap &doc) const
+{
+    QJsonObject object;
+    for (auto it = doc.constBegin(); it != doc.constEnd(); ++it)
+        object.insert(it.key(), QJsonValue::fromVariant(it.value()));
+    writeJsonObject(_sessionFile, object);
+}
+
+void AudioBridge::flushSession()
+{
+    if (_quitRequested)
+        return;
+    if (_root == nullptr)
+        return;
+    QVariant result;
+    QMetaObject::invokeMethod(_root, "sessionSnapshot",
+                              Q_RETURN_ARG(QVariant, result));
+    const QVariantMap map = result.toMap();
+    if (map.isEmpty())
+        return;
+    QVariantMap doc = map;
+    doc.insert(QStringLiteral("clean"), false);
+    const QStringList losses;
+    doc.insert(QStringLiteral("losses"), losses);
+    writeSessionDocument(doc);
+}
+
+void AudioBridge::writeCleanSession()
+{
+    if (_sessionFile.isEmpty())
+        return;
+    writeSessionDocument({{QStringLiteral("version"), 1},
+                          {QStringLiteral("clean"), true}});
+}
+
+void AudioBridge::restoreSessionIfNeeded()
+{
+    if (_root == nullptr || _sessionFile.isEmpty())
+        return;
+    const QJsonObject doc = readJsonObject(_sessionFile);
+    if (doc.isEmpty() || doc.value(QStringLiteral("clean")).toBool(false))
+        return; // clean sessions are not replayed
+    // The snapshot crosses as a JSON string: a QVariantList of
+    // tab maps arrives in QML as a non-array object, which the
+    // window's Array.isArray restore queue would read as empty.
+    const QString snapshotJson =
+        QString::fromUtf8(QJsonDocument(doc).toJson(QJsonDocument::Compact));
+    QVariant result;
+    QMetaObject::invokeMethod(_root, "restoreSession",
+                              Q_RETURN_ARG(QVariant, result),
+                              Q_ARG(QVariant, snapshotJson));
+}
+
+} // namespace vb::audioapp

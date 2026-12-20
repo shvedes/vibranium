@@ -5,6 +5,7 @@ import QtQuick
 import qs.common
 import qs.features.bar
 import qs.features.bar.control
+import Vibranium.Common.Ui 1.0
 
 // Timer indicator. Owned slot that appears while the native timer service
 // counts down or has expired. Static timer glyph on the left plus a

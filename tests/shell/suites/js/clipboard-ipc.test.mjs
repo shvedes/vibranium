@@ -17,8 +17,7 @@ import {
 const CL = loadLib(path.join(SHELL_DIR, 'features/clipboard/ClipboardLib.js'))
 const CATALOG = loadLib(path.join(SHELL_DIR, 'common/text/IpcCatalog.js'))
 const read = (...parts) => fs.readFileSync(path.join(SHELL_DIR, ...parts), 'utf8')
-const SRC = read('features', 'clipboard', 'Clipboard.qml')
-const PANEL = read('features', 'clipboard', 'ClipboardPanel.qml')
+const SRC = read('features', 'clipboard', 'ClipboardProxy.qml')
 
 suite('clipboard-ipc', 'safe projections, protected rows and gateway owners')
 
@@ -126,7 +125,9 @@ group('buckets and indices are resolved inside the owner', () => {
   contains('pin uses the shared toggle', SRC, 'root.togglePin(row.entry.id, true)')
   contains('clear is one implementation for both buckets', SRC, 'function clearBucket(pinned, quiet)')
   contains('normal clear delegates', SRC, 'function clearAll() { root.clearBucket(false) }')
-  contains('status adds copyBusy', SRC, 'copyBusy: copyProc.running')
+  contains('status reports the stream link', SRC, 'streaming: root.streaming')
+  contains('status reports the service verdict', SRC, 'service: root.serviceState')
+  notContains('status no longer reports a copy child', SRC, 'copyBusy')
   notContains('status publishes no query', SRC, 'query: root.query')
   notContains('no MIME in a projected row', SRC, 'mime: e.mime')
 })
@@ -166,71 +167,13 @@ group('staged copy and public-text bridge', () => {
     'Registry.register(root.tag, root)')
   contains('the clipboard retires its registration', SRC,
     'Registry.unregister(root.tag)')
-  contains('staged echo state', SRC, 'const staged =')
-  contains('restore on refused start', SRC, 'root._suppressHash = staged.hash')
-  contains('promote only after admission', SRC, 'root._promote(entry.id)\n    return true')
   contains('copyEntry answers admission', SRC, 'function ipcCopyEntry(pinned, token)')
   contains('the emoji bridge is fixed', SRC, 'function writePublicText(text)')
-  contains('it uses the public text command', SRC, 'CL.buildCopyTextCmd()')
-  contains('it clears echo suppression', SRC, 'root._suppressHash = ""')
-  notContains('the bridge never sets a suppression hash', SRC,
-    'root._suppressHash = "text:" + glyph')
-})
-
-group('selection verifies the displayed row', () => {
-  contains('the panel seat is verified by id', PANEL, 'row.id !== entry.id')
-  contains('a pending renderer is busy', PANEL, 'list.inSwap === true')
-  contains('another row’s confirm is closed', PANEL, 'confirmStage.key !== String(row.id)')
-  contains('the seat uses the click cause', PANEL, 'list.seat(index, "click")')
-  notContains('seatTo is not used for row indexes', PANEL, 'list.seatTo(index')
-})
-
-section('pinned window additions')
-const qmlBody = name => {
-  const at = SRC.indexOf(`function ${name}(`)
-  const open = SRC.indexOf('{', at)
-  let depth = 0
-  let close = open
-  for (; close < SRC.length; close++) {
-    if (SRC[close] === '{') depth++
-    if (SRC[close] === '}' && --depth === 0) break
-  }
-  return SRC.slice(open + 1, close)
-}
-group('the initial list decides the escape', () => {
-  contains('the owner records the initial list', SRC, 'property string initialList: persist.initialList')
-  contains('a normal open records normal', SRC, 'root.initialList = "normal"')
-  contains('a pinned open records pinned', SRC, 'root.initialList = "pinned"')
-  contains('the panel routes pinned escape to the owner', PANEL, 'Clipboard.escapePinned()')
-  const escape = initialList => {
-    const calls = []
-    new Function('root', qmlBody('escapePinned'))({
-      initialList,
-      close: () => calls.push('close'),
-      exitPinned: () => calls.push('exit')
-    })
-    return calls
-  }
-  eq('a window opened pinned closes', escape('pinned'), ['close'])
-  eq('a window opened normal steps back', escape('normal'), ['exit'])
-})
-group('toggle [pinned] opens pinned and still hides an open window', () => {
-  contains('the toggle closure reads the pinned literal', SRC,
-    'ctx.words.indexOf("pinned") >= 0 ? "togglePinned" : "toggle"')
-  contains('toggle pinned hides an open window', SRC,
-    'verb === "togglePinned") root.visible ? root.hidePanel() : root.showPinnedPanel()')
-  const toggle = visible => {
-    const calls = []
-    new Function('root', 'verb', qmlBody('ipcWindow'))({
-      visible,
-      showPanel: () => calls.push('show'),
-      hidePanel: () => calls.push('hide'),
-      showPinnedPanel: () => calls.push('showPinned')
-    }, 'togglePinned')
-    return calls
-  }
-  eq('a closed window toggles open in the pinned view', toggle(false), ['showPinned'])
-  eq('an open window toggles closed', toggle(true), ['hide'])
+  contains('it hands the text to the service', SRC, 'root._svcSendLine("copy " + encoded)')
+  contains('the text is percent-encoded onto one line', SRC, 'encodeURIComponent(glyph)')
+  notContains('the proxy spawns no process at all', SRC, 'Process {')
+  notContains('the proxy runs no wl-copy', SRC, '"wl-copy"')
+  notContains('the bridge carries no echo suppression state', SRC, '_suppressHash')
 })
 
 finish()

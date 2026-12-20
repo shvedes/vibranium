@@ -1,7 +1,6 @@
 // Probe: modules/Downloader/DownloaderIsland.qml - the idle Recent pane.
 // The island has no window dependency, so it can be built under offscreen and
 // its state read directly. The history rows are synthetic; no CLI runs.
-
 import QtQuick
 import qs.features.bar.modules.Downloader
 

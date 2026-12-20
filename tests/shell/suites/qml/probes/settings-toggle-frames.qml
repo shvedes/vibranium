@@ -1,9 +1,9 @@
-// Probe: a settings toggle observed on consecutive frames (SET-1, SET-2).
+// Probe: a settings toggle observed on consecutive frames.
 //
 // The real Settings singleton is driven directly. In ONE synchronous turn the
 // probe captures the baseline, toggles shell.statusbar.position, and samples
 // the store again before the deferred rev bump and the flush run. A commit
-// replaces one shard synchronously, so `values` and `value()` are already new;
+// replaces one shard synchronously, so `values` and `value` are already new;
 // a cache signed on the deferred `rev`, or a statusbarPosition that reads the
 // flush-owned raw map, still shows the OLD value in that turn.
 //
@@ -14,7 +14,6 @@
 // Structural checks (against the real file handed in by the suite) pin the
 // mechanism, so a different fix - making rev synchronous, or writing _lastRaw
 // inline - cannot make the frame assertions green by accident.
-
 import QtQuick
 import Quickshell
 import qs.common

@@ -217,7 +217,7 @@ class MiniRunCase(unittest.TestCase):
         target = self._target("x/one", "ok.sh", artifacts=["a"])
         cat = self._catalog(root, [target])
         cat.artifacts = {"a": catalog_mod.Artifact(
-            name="a", component="native/apps/text-editor",
+            name="a", component="src/apps/text-editor",
             produces=["tests/te-unit"],
             make_targets=["@BUILD@/tests/te-unit"])}
         results = os.path.join(root, "results")
@@ -242,7 +242,7 @@ class MiniRunCase(unittest.TestCase):
         target = self._target("x/one", "ok.sh", artifacts=["a"])
         cat = self._catalog(root, [target])
         cat.artifacts = {"a": catalog_mod.Artifact(
-            name="a", component="native/apps/text-editor",
+            name="a", component="src/apps/text-editor",
             produces=["tests/te-unit"],
             make_targets=["@BUILD@/tests/te-unit"])}
         sched = Scheduler(cat, ["x/one"], profile="headless",
@@ -292,7 +292,7 @@ class MiniRunCase(unittest.TestCase):
                      "fingerprint:\n\t@printf 'src=1\\n'\n")
         marker = os.path.join(root, "unmanaged-ran.marker")
         unmanaged = os.path.join(
-            root, "native", "apps", "fake", "build", "bin", "vb-fake")
+            root, "src", "apps", "fake", "build", "bin", "vb-fake")
         os.makedirs(os.path.dirname(unmanaged))
         with open(unmanaged, "w") as fh:
             fh.write("#!/bin/bash\nprintf 'ran\\n' > '%s'\n" % marker)

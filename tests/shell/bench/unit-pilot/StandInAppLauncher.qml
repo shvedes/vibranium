@@ -1,6 +1,6 @@
 // Test-only instrumented stand-in for qs.features.launcher.AppLauncher.
 // Mirrors the three surfaces the generated FeaturesHandlers row touches:
-// `tag`, `facadeReady` and `teardownController()`. `teardownCalls` is a probe
+// `tag`, `facadeReady` and `teardownController`. `teardownCalls` is a probe
 // read that proves the generated teardown closure actually reached the type.
 pragma Singleton
 

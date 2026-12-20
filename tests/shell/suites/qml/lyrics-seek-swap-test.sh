@@ -1,12 +1,12 @@
 #!/bin/bash
 # Suite: lyrics-seek-swap - one seek commit path and swap opacity restoration.
 #
-# APP-4: seekAt, seekTo, drag release and wheel must all funnel through one
+# seekAt, seekTo, drag release and wheel must all funnel through one
 # commitSeek (clamp, one player position write, one notify, one drag release).
 # The shown lane is derived from the live position; scrubTo is the only writer
 # of the preview, and only while a drag owns the lane.
 #
-# APP-5: the track-swap animation owns one scalar, lyricsSide.opacity is derived
+# the track-swap animation owns one scalar, lyricsSide.opacity is derived
 # from it, and closing mid-swap resets it so reopening the SAME track cannot
 # bring the transcript back dim.
 #
@@ -35,7 +35,7 @@ t_section "the slice is the real source"
 qp_assert "the probe ran without throwing" "probe.error" ""
 qp_assert "the overlay source was read" "slice.source" "true"
 
-t_section "APP-4: one commit path"
+t_section "one commit path"
 qp_assert "commitSeek exists" "p4.commitFound" "true"
 qp_assert "seekAt was lifted" "p4.seekAtFound" "true"
 qp_assert "seekTo was lifted" "p4.seekToFound" "true"
@@ -51,7 +51,7 @@ qp_assert "commitSeek writes no shown lane" "p4.commitNoShownWrite" "true"
 qp_assert "scrubTo only previews the lane" "p4.scrubOnlyPreview" "true"
 qp_assert "every commit fragment was found" "p4.missing" ""
 
-t_section "APP-4: each route commits exactly once"
+t_section "each route commits exactly once"
 qp_assert "seekAt commits once" "p4.seekAt.calls" "1"
 qp_assert "seekAt notifies once" "p4.seekAt.notify" "1"
 qp_assert "seekAt clamps to its lane fraction" "p4.seekAt.position" "25"
@@ -78,7 +78,7 @@ qp_assert "scrub leaves the player alone" "p4.scrub.position" "0"
 qp_assert "scrub moves only the lane" "p4.scrub.shown" "50"
 qp_assert "outside a scrub the lane derives from the player" "p4.derived.idle" "70"
 
-t_section "APP-5: derived opacity, one swap scalar"
+t_section "derived opacity, one swap scalar"
 qp_assert "the swap script was lifted" "swap.scriptFound" "true"
 qp_assert "the opened handler was lifted" "swap.openedFound" "true"
 qp_assert "the trackKey handler was lifted" "swap.trackKeyFound" "true"
@@ -88,7 +88,7 @@ qp_assert "the script drives the scalar, not the item" "swap.scriptDerived" "tru
 qp_assert "closing stops the swap" "swap.stopOnClose" "true"
 qp_assert "every swap fragment was found" "swap.missing" ""
 
-t_section "APP-5: same-track reopen restores the transcript"
+t_section "same-track reopen restores the transcript"
 qp_assert "an open surface shows the transcript" "swap.open.opacity" "1"
 qp_assert "a track swap clears it" "swap.mid.opacity" "0"
 qp_assert "the track change armed one swap" "swap.mid.restarts" "1"

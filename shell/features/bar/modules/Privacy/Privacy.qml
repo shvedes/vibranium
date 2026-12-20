@@ -1,9 +1,9 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import qs.common
 import qs.services as Core
 import qs.features.bar
+import Vibranium.Common.Ui 1.0
 
 // Bar face of the privacy service (qs.services.privacy): a static right-zone
 // launcher for the privacy island. On a mic or camera start its glyph
@@ -119,7 +119,7 @@ BarModule {
     }
   }
 
-  // The island this module opens, declared on the base so openIsland()
+  // The island this module opens, declared on the base so openIsland
   // below is the single call every click handler makes.
   islandComponent: islandComp
 

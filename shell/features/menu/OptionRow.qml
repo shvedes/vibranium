@@ -3,14 +3,15 @@ pragma ComponentBehavior: Bound
 // qmllint disable signal-handler-parameters
 import QtQuick
 import qs.common
-import "../../common/math/Range.js" as Range
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // One dropdown option line inside the select expansion. The stored choice
 // is marked by painting its name in the accent, the same way a regular
 // entry marks the active row, rather than by a bullet in a gutter of its
 // own: the gutter was a second way of saying "this one", and it charged
 // every option - chosen or not - the width to hold it. Cursor and chosen
-// flags are owned by the entry row; the keyboard cursor and the row's pick()
+// flags are owned by the entry row; the keyboard cursor and the row's pick
 // are the only ways to choose an option.
 Rectangle {
   id: opt

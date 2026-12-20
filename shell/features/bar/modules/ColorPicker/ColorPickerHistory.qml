@@ -4,8 +4,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import qs.common
-import "../../../../common/math/Color.js" as Color
 import "ColorHistory.js" as ColorHistory
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // The history list half of the color picker island: a five-row viewport
 // over the full stored history with a scrollbar in a dedicated right
@@ -259,7 +260,7 @@ Item {
       // with a foreground_1 0.25 / base checker, then the Qt.rgba fill
       // on top. Laid out for a 28px row: 16 cols x 2 rows over
       // ~256px x 26px => ~16px x 13px cells, close to the preview's
-      // 12px squares (48px / 4). QML color properties reject CSS rgba()
+      // 12px squares (48px / 4). QML color properties reject CSS rgba
       // strings (they render black), so the overlay stays Qt.rgba.
       Rectangle {
         id: swatch
@@ -278,7 +279,7 @@ Item {
         // of cells per row. The tile is a 2x2 checkerboard in cell units
         // and Image.Tile repeats it from the item's top-left corner, so
         // sourceSize below is what puts the 16 columns x 2 rows and their
-        // w/16 x h/2 cells back. See _checkerUrl().
+        // w/16 x h/2 cells back. See _checkerUrl.
         Image {
           anchors.fill: parent
           fillMode: Image.Tile

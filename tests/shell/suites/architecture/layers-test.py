@@ -20,6 +20,25 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 from harness_py import Harness  # noqa: E402
 from source_analysis import Snapshot  # noqa: E402
 
+
+def _augment_common_symlinks(snap):
+    """Symlink forwarders: moved Common files leave a symlink at their old
+    shell path (the snapshot skips symlinks). Imports naming an old
+    path resolve through the symlink to qml/Vibranium/Common, so the
+    symlink paths join the exists set under their old shell names.
+    """
+    for root, dirs, names in os.walk(snap.shell_dir):
+        dirs.sort()
+        for name in names:
+            full = os.path.join(root, name)
+            if os.path.islink(full) and name.endswith((".qml", ".js")):
+                snap.exists.add(snap.rel(full))
+    ctx_dir = os.path.join(snap.shell_dir, "boot", "VibraniumContext")
+    if os.path.isdir(ctx_dir):
+        for name in sorted(os.listdir(ctx_dir)):
+            if name.endswith((".qml", ".js")) or name == "qmldir":
+                snap.exists.add(f"shell/boot/VibraniumContext/{name}")
+
 CLOSURE_SOURCES = (
     "shell/boot/Boot.qml shell/boot/AsyncLoader.qml shell/boot/BootPump.qml "
     "shell/boot/BootTrace.js shell/boot/Units.adapter.js shell/boot/BootServices.qml "
@@ -54,16 +73,30 @@ def main():
 
     t = Harness("layers", "the four-layer import-direction contract from shell/README.md")
     snap = Snapshot.build(shell_dir)
+    _augment_common_symlinks(snap)
     edges = snap.resolve()
     closure = snap.closure(edges, CLOSURE_SOURCES)
 
     def layer_files(layer):
+        # The snapshot inventories regular files only. Since the
+        # shared-library moves, a moved file's old shell path is a
+        # symlink forwarder and still part of the layer's published
+        # surface (imports naming it keep resolving), so count
+        # forwarder files at their shell paths as well. Directory
+        # symlinks (shell/common/Core and kin) are not descended, so
+        # no file is counted twice.
         if layer == "composition":
             return len([f for f in snap.files
                         if re.match(r"^shell/[^/]+\.(qml|js)$", f)])
-        return len([f for f in snap.files
-                    if f.startswith(f"shell/{layer}/")
-                    and (f.endswith(".qml") or f.endswith(".js"))])
+        count = len([f for f in snap.files
+                     if f.startswith(f"shell/{layer}/")
+                     and (f.endswith(".qml") or f.endswith(".js"))])
+        layer_root = os.path.join(snap.shell_dir, layer)
+        for root, _dirs, names in os.walk(layer_root):
+            for name in names:
+                if name.endswith((".qml", ".js")) and os.path.islink(os.path.join(root, name)):
+                    count += 1
+        return count
 
     def offenders(pred):
         return [f"{e.src}:{e.line} -> {e.target} [{e.kind} {e.detail}]"
@@ -107,30 +140,38 @@ def main():
                os.path.isdir(os.path.join(shell_dir, layer)))
     t.true("the composition root shell.qml exists",
            os.path.isfile(os.path.join(shell_dir, "shell.qml")))
+    #: hosted apps, keybindings and cursor/font/file pickers left
+    # features/; the recorded surface is the remainder.
     t.true("features/ still carries at least its recorded file surface",
-           layer_files("features") >= 233)
-    t.count("services/ holds 30 baseline files plus one authored hook module",
-            "31", str(layer_files("services")))
+           layer_files("features") >= 154)
+    #: the legacy screenshot module and its hooks left; the proxy
+    # unit's own file is the remaining authored module.
+    t.count("services/ holds its baseline files plus the screenshot proxy module",
+            "30", str(layer_files("services")))
+    #: shared types moved to Vibranium.Common.*; their shell
+    # symlink forwarders and qs.common entries were deleted.
     t.true("common/ still carries at least its recorded file surface",
-           layer_files("common") >= 197)
+           layer_files("common") >= 87)
     boot_hooks = len([f for f in snap.files if f.startswith("shell/boot/")
                       and os.path.basename(f).endswith("UnitHooks.qml")])
-    t.count("boot/ holds the 4 published files, Phase 0-3 records, and all five "
-            "generated handler types", "13", str(layer_files("boot") - boot_hooks))
+    # adds boot/ContextBinding.qml beside the published boot files.
+    t.count("boot/ holds the 4 published files, boot records, all five "
+            "generated handler types, and ContextBinding", "14",
+            str(layer_files("boot") - boot_hooks))
     t.count("boot/ holds two authored hook modules beside the bar and annotation "
             "declarations", "2", str(boot_hooks))
-    t.true("the Phase 0 boot recorder exists",
+    t.true("the boot recorder exists",
            os.path.isfile(os.path.join(shell_dir, "boot/BootTrace.js")))
     trace_path = os.path.join(shell_dir, "boot/BootTrace.js")
     trace_first = ""
     if os.path.isfile(trace_path) and os.path.getsize(trace_path) > 0:
         trace_lines = snap.read_text(trace_path).splitlines()
         trace_first = trace_lines[0] if trace_lines else ""
-    t.eq("the Phase 0 boot recorder is a .pragma library", ".pragma library", trace_first)
-    t.true("the Phase 1 pump exists and is registered in qs.boot",
+    t.eq("the boot recorder is a .pragma library", ".pragma library", trace_first)
+    t.true("the FIFO pump exists and is registered in qs.boot",
            os.path.isfile(os.path.join(shell_dir, "boot/BootPump.qml"))
            and registered("boot/qmldir", "BootPump", "BootPump.qml"))
-    t.true("the Phase 2 loader exists and is registered in qs.boot",
+    t.true("the async loader exists and is registered in qs.boot",
            os.path.isfile(os.path.join(shell_dir, "boot/AsyncLoader.qml"))
            and registered("boot/qmldir", "AsyncLoader", "AsyncLoader.qml"))
     t.count("the composition root is the single file the README publishes",

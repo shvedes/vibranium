@@ -28,7 +28,7 @@ HOSTILE = {
     "PULSE_SERVER": "unix:/run/user/1000/pulse/native",
     "PIPEWIRE_RUNTIME_DIR": "/run/user/1000",
     "CUPS_SERVER": "victim-cups",
-    "VIBRANIUM_FILE_MANAGER_BACKEND": "/home/victim/.local/lib/vibranium/current/bin/vb-file-manager",
+    "VIBRANIUM_FILE_MANAGER_BACKEND": "/home/victim/.local/lib/vibranium/current/bin/vb-app-file-manager",
     "VIBRANIUM_NATIVE_ROOT": "/home/victim/.local/lib/vibranium",
     "LD_PRELOAD": "/home/victim/evil.so",
     "LD_LIBRARY_PATH": "/home/victim/lib",

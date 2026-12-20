@@ -4,7 +4,7 @@
 # Every overlay view that hosts a scrolling card used to hand its panel a
 # ceiling derived from the window the card lives in:
 #
-#   maxHeight: win.height > 0 ? Math.round(win.height * 0.6) : 600
+# maxHeight: win.height > 0 ? Math.round(win.height * 0.6): 600
 #
 # and the window is sized FROM that card, so the number resolved in stages.
 # win.height reads 0 before the first polish, so a hardcoded placeholder stood
@@ -34,14 +34,13 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
 
 t_init "card-ceiling" "a card's ceiling comes from the screen, not from the window it sizes"
 
-CEILING="$SHELL_DIR/common/ui/ScreenCeiling.qml"
+CEILING="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ScreenCeiling.qml"
 # t_contains takes a haystack STRING, so every assertion below is handed file
 # contents rather than a path. $(<f) is the project's own idiom for that.
 CEILING_SRC="$(<"$CEILING")"
 VIEWS=(
   "launcher/AppLauncherView"
   "menu/MenuView"
-  "clipboard/ClipboardView"
   "powerMenu/PowerMenuView"
   "wallpaperPicker/WallpaperPickerView"
   "pickers/theme/ThemePickerView"
@@ -50,7 +49,11 @@ VIEWS=(
 t_section "the shared primitive exists and owns the rule"
 
 t_file "the ceiling primitive is in common/ui" "$CEILING"
-t_contains "it takes a screen" "property ShellScreen screen" "$CEILING_SRC"
+# ShellScreen is a Quickshell type, unavailable in the Ui tier the primitive
+# moved to, so the screen slot is an untyped var holding a screen object; the
+# pin's intent (ceiling from the screen) is kept by the height read below.
+t_contains "it takes a screen" "property var screen" "$CEILING_SRC"
+t_contains "and reads the ceiling from that screen's height" "root.screen.height" "$CEILING_SRC"
 t_contains "and a resting fraction" "property real fraction" "$CEILING_SRC"
 t_contains "and a growth fraction" "property real growthFraction" "$CEILING_SRC"
 t_contains "and answers the resting ceiling" "readonly property int maxHeight" "$CEILING_SRC"
@@ -95,7 +98,7 @@ for v in "${VIEWS[@]}"; do
   t_contains "$name binds the growth ceiling" "hardMaxHeight: ceiling.hardMaxHeight" "$src"
   CONSUMERS=$((CONSUMERS + 1))
 done
-t_eq "and the scan cannot shrink: six views are pinned" "6" "$CONSUMERS"
+t_eq "and the scan cannot shrink: five views are pinned" "5" "$CONSUMERS"
 t_note "a card's ceiling is a share of a SCREEN (ScreenCeiling); the window a card lives in is sized from that card, so reading it is a loop that resolves after the first paint"
 
 t_summary

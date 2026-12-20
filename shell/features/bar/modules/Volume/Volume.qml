@@ -1,12 +1,12 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import qs.common
 import qs.services as Core
 import qs.features.bar
 import "Model.js" as Model
-import "../../../../common/text/Format.js" as Format
 import qs.features.bar.control
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // Volume module: single volume icon with the microphone pill folded into
 // the same slot. Right-click toggles the shell's audio settings over IPC
@@ -39,18 +39,18 @@ BarModule {
   // N copies of one subscription is N times the work for one device. The
   // module therefore reads state, it does not subscribe to it:
   //
-  //   sink/source  the Audio service owns the single PwObjectTracker pair
-  //                for the default sink and source (and with them the
-  //                volume/mute policy this module already reads step and
-  //                maxVolume through), so the live nodes and their
-  //                subscriptions are read from there - one policy, one
-  //                place, unchanged values.
-  //   nodes        the neutral AudioNodes tracker owns the one
-  //                PwObjectTracker over the backend's node set, and the
-  //                per-output filter below runs on the node list it
-  //                publishes.
-  //   link groups  the same tracker owns the one PwNodeLinkTracker for the
-  //                observed device, reached through this output's handle.
+  // sink/source the Audio service owns the single PwObjectTracker pair
+  // for the default sink and source (and with them the
+  // volume/mute policy this module already reads step and
+  // maxVolume through), so the live nodes and their
+  // subscriptions are read from there - one policy, one
+  // place, unchanged values.
+  // nodes the neutral AudioNodes tracker owns the one
+  // PwObjectTracker over the backend's node set, and the
+  // per-output filter below runs on the node list it
+  // publishes.
+  // link groups the same tracker owns the one PwNodeLinkTracker for the
+  // observed device, reached through this output's handle.
   //
   // Which nodes count as a capture stream, and what a link group means for
   // a microphone, stay here: the trackers know neither.
@@ -487,7 +487,7 @@ BarModule {
     VolumeIsland {}
   }
 
-  // The island this module opens, declared on the base so openIsland()
+  // The island this module opens, declared on the base so openIsland
   // below is the single call every click handler makes.
   islandComponent: islandComp
 

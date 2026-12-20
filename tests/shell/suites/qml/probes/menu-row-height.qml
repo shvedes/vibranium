@@ -8,15 +8,15 @@
 //
 // This probe answers the two questions that decides, with numbers:
 //
-//   1. Every row of every shipped bundle classifies into one kind, and the two
-//      projections the menu uses - the panel's (a provider override resolved
-//      at install) and the delegate's (the copy it renders) - agree on every
-//      one of them.
-//   2. At 1.0, 1.25, 1.5 and 2.0 font scales, the pin never gives a string more
-//      than a pixel of real line less than the engine lays out, for the title,
-//      the StyledText sub line and the bold separator breadcrumb; the pinned
-//      line is ONE number per register; and the rest heights the shipped
-//      arithmetic produces are the token arithmetic.
+// 1. Every row of every shipped bundle classifies into one kind, and the two
+// projections the menu uses - the panel's (a provider override resolved
+// at install) and the delegate's (the copy it renders) - agree on every
+// one of them.
+// 2. At 1.0, 1.25, 1.5 and 2.0 font scales, the pin never gives a string more
+// than a pixel of real line less than the engine lays out, for the title,
+// the StyledText sub line and the bold separator breadcrumb; the pinned
+// line is ONE number per register; and the rest heights the shipped
+// arithmetic produces are the token arithmetic.
 //
 // Why a scale axis: the rule is `ceil(metrics)`, and a rule that only holds at
 // the size it was written at is a constant, not a rule. A larger UI font is the
@@ -34,12 +34,11 @@
 // The fixture assigns text and reads implicitHeight on the same turn, the way
 // RowHeightProbe does: a probe that reads before its layout has run measures a
 // placeholder, which is why the whole measurement happens on a timer.
-
 import QtQuick
 import Quickshell.Io
 import qs.common
-import "features/menu/MenuLib.js" as MenuLib
-import "features/menu/RowRule.js" as RowRule
+import Vibranium.Common.Menu 1.0
+import Vibranium.Common.Ui 1.0
 
 Item {
   id: root

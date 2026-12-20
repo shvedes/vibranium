@@ -12,20 +12,20 @@
 # five named deadlines, and reports one key per observation. The pump is not
 # ceremony:
 #
-#   * the mode chip fades over Ui.fastMs, so its opacity
-#     is mid-flight on the first turn and 1 on a later one
-#   * the ghost placeholder cross-slidefades (one layer rises out as the
-#     other rises in, the enter holding a short pause so total light dips
-#     mid-swap), so the pair is mid-flight on the second turn and landed
-#     by 600ms
-#   * the failure border cross-fades over Ui.fastMs, so a color read too early
-#     is a blend of the two ends rather than either of them
-#   * PasswordBox.failure is `failureTimer.running` and the window is 1400ms,
-#     so "still failing" and "expired" are 1400ms apart and the driver samples
-#     both ends of that range
+# * the mode chip fades over Ui.fastMs, so its opacity
+# is mid-flight on the first turn and 1 on a later one
+# * the ghost placeholder cross-slidefades (one layer rises out as the
+# other rises in, the enter holding a short pause so total light dips
+# mid-swap), so the pair is mid-flight on the second turn and landed
+# by 600ms
+# * the failure border cross-fades over Ui.fastMs, so a color read too early
+# is a blend of the two ends rather than either of them
+# * PasswordBox.failure is `failureTimer.running` and the window is 1400ms,
+# so "still failing" and "expired" are 1400ms apart and the driver samples
+# both ends of that range
 #
 # Colors are never asserted as literals. The theme palette lands milliseconds
-# after boot, so every border assertion compares against `Theme.color()` read in
+# after boot, so every border assertion compares against `Theme.color` read in
 # the same turn as the color it judges.
 #
 # Not reachable here, and not claimed: posting an actual key press. There is
@@ -34,7 +34,7 @@
 # triggered - Left/Right caret keys included: PasswordBox swallows them
 # unconditionally and has no navigate routing left. InputField's accepted
 # payload is driven by emitting the native
-# control's accepted() signal directly, which exercises the wrapper's deferral
+# control's accepted signal directly, which exercises the wrapper's deferral
 # and payload without a key event. The other routing properties are asserted
 # instead, and every remaining gap is a t_skip rather than a silent pass.
 
@@ -524,8 +524,8 @@ t_eq "and back on" "true" "$(qp_get pw.reveal.afterSecondToggle)"
 t_eq "a third toggle is a plain flip" "false" "$(qp_get pw.reveal.afterThirdToggle)"
 
 t_section "FINDING-adjacent, by design: toggleReveal() reveals a hidden box"
-# PasswordBox.qml:168 is `(root.hidden && !root.revealed) ? Password : Normal`
-# and toggleReveal() (54-56) flips `revealed` with no `hidden` term, so a box
+# PasswordBox.qml:168 is `(root.hidden && !root.revealed) ? Password: Normal`
+# and toggleReveal (54-56) flips `revealed` with no `hidden` term, so a box
 # that is hidden - the default - unmasks on the first toggle. That is the
 # documented Ctrl+H feature, not a defect, so it is asserted as the contract.
 t_eq "the box under test is hidden: false" "false" "$(qp_get pw.plainEcho.hidden)"
@@ -570,7 +570,7 @@ else
     "MotionPolicy is disabled on this host; with animations off the field stays still"
 fi
 
-t_section "UI-1: one tick, one shared CapsJitter smoothing leg"
+t_section "one tick, one shared CapsJitter smoothing leg"
 if [[ "$(qp_get probe.motion.enabled)" == "true" ]]; then
   qp_assert "the password's jx leg is the one CapsJitter.poseMs value" \
     capsPose.pw.behaviorMs "$(qp_get capsPose.pw.expectedMs)"
@@ -630,16 +630,16 @@ fi
 t_eq "an animated:false box never starts its jitter Timer" "0" "$(qp_get capsPose.still.tick1)"
 t_eq "and still has not ticked on the next turn" "0" "$(qp_get capsPose.still.tick2)"
 t_note "With animations off the caps Timer does not run, so the CapsEcho tick stays at 0 and the echo does not move. PasswordBox forwards animated to CapsEcho, whose timer runs on MotionPolicy.enabled && animated && capsActive && text.length > 0 && visible; InputField gates it through capsEcho.visible, which is root._capsPaint = capsActive && MotionPolicy.enabled && text.length > 0 && _capsField."
-if grep -q '220' "$SHELL_DIR/common/ui/PasswordBox.qml" \
-    "$SHELL_DIR/common/ui/InputField.qml" "$SHELL_DIR/common/ui/CapsEcho.qml"; then
+if grep -q '220' "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/PasswordBox.qml" \
+    "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/InputField.qml" "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/CapsEcho.qml"; then
   t_no "no literal 220 remains in either widget or CapsEcho" \
-    "$(grep -n '220' "$SHELL_DIR/common/ui/PasswordBox.qml" \
-      "$SHELL_DIR/common/ui/InputField.qml" "$SHELL_DIR/common/ui/CapsEcho.qml")"
+    "$(grep -n '220' "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/PasswordBox.qml" \
+      "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/InputField.qml" "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/CapsEcho.qml")"
 else
   t_ok "no literal 220 remains in either widget or CapsEcho"
 fi
 
-t_section "UI-2: one feedback clock for the border, shake and recenter"
+t_section "one feedback clock for the border, shake and recenter"
 qp_assert "the feedback clock is the shared fast token" \
   feedback.tokenIsUiFast true
 t_eq "literally Ui.fastMs" "120" "$(qp_get feedback.token)"
@@ -681,25 +681,25 @@ qp_assert "restoring animated opens the gate again" \
 # Values alone cannot prove which template or which switches a Behavior was
 # written with, so the structural half of the finding is read from the source.
 token_lines="$(grep -c 'property int feedbackMs: Ui.fastMs' \
-  "$SHELL_DIR/common/ui/PasswordBox.qml")"
+  "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/PasswordBox.qml")"
 t_eq "the clock is declared once from Ui.fastMs" "1" "$token_lines"
-if grep -q 'ColorAnim {' "$SHELL_DIR/common/ui/PasswordBox.qml" \
-  && ! grep -q 'ColorAnimation {' "$SHELL_DIR/common/ui/PasswordBox.qml"; then
+if grep -q 'ColorAnim {' "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/PasswordBox.qml" \
+  && ! grep -q 'ColorAnimation {' "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/PasswordBox.qml"; then
   t_ok "the border tween is written with the ColorAnim template"
 else
   t_no "the border tween is written with the ColorAnim template" \
     "expected one ColorAnim and no raw ColorAnimation"
 fi
 if grep -q 'enabled: root.animated && MotionPolicy.enabled' \
-  "$SHELL_DIR/common/ui/PasswordBox.qml"; then
+  "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/PasswordBox.qml"; then
   t_ok "the border Behavior carries both gates"
 else
   t_no "the border Behavior carries both gates" \
     "expected enabled: root.animated && MotionPolicy.enabled"
 fi
-if grep -q 'duration: 150' "$SHELL_DIR/common/ui/PasswordBox.qml"; then
+if grep -q 'duration: 150' "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/PasswordBox.qml"; then
   t_no "no copied 150 duration remains in the feedback family" \
-    "$(grep -n 'duration: 150' "$SHELL_DIR/common/ui/PasswordBox.qml")"
+    "$(grep -n 'duration: 150' "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/PasswordBox.qml")"
 else
   t_ok "no copied 150 duration remains in the feedback family"
 fi
@@ -713,8 +713,8 @@ t_eq "with echoMode Password" "2" "$(qp_get fail.revealed.echoMode)"
 t_note "PasswordBox.fail() drops revealed but preserves the text for a retry; an authentication failure cannot leave a Ctrl+H-revealed secret painted on the lock screen."
 
 t_section "FINDING-adjacent: clear() does not clear the failure"
-# clear() (81-84) empties the text and drops `revealed`; the failure timer is
-# separate and only stopped by clearFailure(), onTextEdited, or expiry.
+# clear (81-84) empties the text and drops `revealed`; the failure timer is
+# separate and only stopped by clearFailure, onTextEdited, or expiry.
 t_eq "the text empties" "" "$(qp_get tick2.fail.withText.textCleared)"
 t_eq "and the reveal state goes with it" "false" "$(qp_get tick2.fail.withText.revealedAfterClear)"
 t_eq "but the failure flash survives" "true" "$(qp_get tick2.fail.withText.failureSurvivedClear)"
@@ -769,7 +769,7 @@ t_eq "and so is the 300ms one" "true" "$(qp_get tick1.fail.short)"
 t_eq "while an unfailed box is not flashing" "false" "$(qp_get tick1.fail.quiet)"
 t_eq "so the two borders differ" "true" "$(qp_get tick1.fail.borderDiffersFromIdle)"
 # The 600ms read is the first one the theme palette is guaranteed to have
-# landed for, so the pre-failure color is compared with Theme.color() in the
+# landed for, so the pre-failure color is compared with Theme.color in the
 # same turn.
 t_eq "both boxes start on the idle border" "true" "$(qp_get settle.border.preFail.equal)"
 t_eq "which is the unfocused palette entry" "true" "$(qp_get settle.border.preFail.isBackground3)"
@@ -799,8 +799,8 @@ t_eq "a box that never failed is still not failing" "false" "$(qp_get rest.quiet
 t_section "a second fail() restarts the window rather than extending it"
 t_eq "the box was failing before the second fail" "true" "$(qp_get settle.double.failureAfterSecondFail)"
 t_eq "at 1500ms the restarted window is still open" "true" "$(qp_get half.double.stillOn)"
-# Without the second fail() this box would have expired at 1400ms like
-# pwWindow did. It expires at 2100ms, i.e. 600 + 1400, so Timer.restart()
+# Without the second fail this box would have expired at 1400ms like
+# pwWindow did. It expires at 2100ms, i.e. 600 + 1400, so Timer.restart
 # replaced the deadline rather than adding another interval to it.
 t_eq "and it closes at 600 + 1400, not 1400 + 1400" "false" "$(qp_get rest.double.expired)"
 t_eq "the single-fail box is closed by then too" "false" "$(qp_get rest.window.expired)"

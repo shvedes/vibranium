@@ -107,7 +107,7 @@ focus_or_launch() {
 
       . as $clients |
 
-      # Phase 1: exact case-folded match against .class and .initialClass.
+      # Step 1: exact case-folded match against .class and .initialClass.
       (
         [
           $clients[]
@@ -122,7 +122,7 @@ focus_or_launch() {
 
       //
 
-      # Phase 2: separator-aware prefix match.
+      # Step 2: separator-aware prefix match.
       # One name must be a hyphen/dot/underscore-delimited prefix of the
       # other.  Example: key="google-chrome-stable", class="google-chrome"
       # -> "google-chrome-stable" starts with "google-chrome" + "-" -> match.
@@ -143,7 +143,7 @@ focus_or_launch() {
 
       //
 
-      # Phase 3: reverse-domain-name class matching.
+      # Step 3: reverse-domain-name class matching.
       # Handles apps whose window class uses dot-separated notation such as
       # com.obsproject.Studio or org.prismlauncher.PrismLauncher, where
       # neither exact nor sep_prefix matching against the full class string

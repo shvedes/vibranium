@@ -1,6 +1,5 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQml
 // qs.services exports a Timer singleton, and the later unaliased import
 // shadows QtQml's, so the settle probe names its timer through the alias.
@@ -271,7 +270,7 @@ Singleton {
   // or suspending the session. The screensaver counter is the other D-Bus
   // source. A command is guarded by the class its row declares and by nothing
   // else - and a Wayland idle inhibitor, which neither registry can see, is
-  // asked of the compositor in fire() before the action runs.
+  // asked of the compositor in fire before the action runs.
   function _blocked(meta) {
     if (meta.kind === "suspend" || meta.commandClass === "suspend") return Inhibitor.sleepBlocked()
     if (meta.kind === "lock" || meta.commandClass === "lock") return Inhibitor.idleBlocked()
@@ -341,7 +340,7 @@ Singleton {
   }
 
   // Lock owns music pause/auth through Lockscreen; suspend goes through
-  // Session.suspend() (locks first, then systemctl suspend). Both are the
+  // Session.suspend (locks first, then systemctl suspend). Both are the
   // project's own actions and both accept, so the caller spends the row. A
   // command accepts when the job layer owns it and refuses when there is
   // no text to run or no job to run it in, which leaves the row eligible.
@@ -464,7 +463,7 @@ Singleton {
 
   // A real activity transition: a new epoch, a cleared fired map, and a
   // fresh monitor set. Re-arming is what invalidates the retired
-  // monitors' pending callbacks - fire() drops any callback whose epoch
+  // monitors' pending callbacks - fire drops any callback whose epoch
   // is spent, and the retired activity monitor is not the armed one.
   //
   // Both the activity edge and a session release come through here, and a
@@ -539,7 +538,7 @@ Singleton {
   function _injectPage() {
     // Pure function of the capability and the timer list, declared class
     // included: skip when identical content is already published (boot
-    // calls rebuild() then _injectPage() back to back). A discarded page
+    // calls rebuild then _injectPage back to back). A discarded page
     // table drops the signature, so the next attempt always rebuilds.
     const sig = root.capability + "|" + root.timers.map(t =>
       t.seconds + ":" + t.action + ":" + (t.command || "") + ":" + (t.commandClass || "")
@@ -803,7 +802,7 @@ Singleton {
 
   // Registry-routed entry point for the Add wizard's onCall template:
   // Menu.runCall resolves methods on the registered singleton root, not
-  // on the gateway below. Without this, "idle addFull ..." logs "not
+  // on the gateway below. Without this, "idle addFull..." logs "not
   // callable" and the pick silently does nothing.
   function addFull(seconds, action, command, cls) {
     const m = Number(String(seconds).trim().split(/\s+/)[0])
@@ -939,8 +938,8 @@ Singleton {
   }
 
   function _reload() {
-    // rebuild() retires the old epoch, monitors and pending probe before it
-    // rearms from the current canonical config. It never calls fire() and
+    // rebuild retires the old epoch, monitors and pending probe before it
+    // rearms from the current canonical config. It never calls fire and
     // never changes enablement.
     root.rebuild()
     return _ok()

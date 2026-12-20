@@ -1,7 +1,7 @@
 #!/bin/bash
 # Suite: the generated bar and demand handler types construct inertly.
 #
-# A-5: both types sit on Boot's eager import path. Each owns an authored hook
+# Both types sit on Boot's eager import path. Each owns an authored hook
 # that calls Boot only from function bodies, but the generated type must not
 # load that hook component while Boot constructs the handler object. The
 # regression is a URL component creation in a QML property initializer: it is

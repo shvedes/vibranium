@@ -60,7 +60,7 @@ Item {
     kv("lookupForwards", BarControl.moveViewFor({ name: "HDMI-1" }) === probe.first)
 
     // A registration after attach goes straight through, no buffering.
-    BarControl.registerMoveView({ moveRegistrationKey: "LATE-3" })
+    BarControl.registerMoveView({ moveRegistrationKey: "late-view" })
     show("lateDirect", probe.runtime.seen)
 
     // A proxy cancels only its own gesture: the owner argument must reach

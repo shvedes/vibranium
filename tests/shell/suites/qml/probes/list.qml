@@ -23,16 +23,16 @@
 // flight.
 //
 // Three defects this probe pins as they are today, each with the reason it is
-// wrong in the driver's notes: `wrap: false` does not clamp (move() mods
-// unconditionally), `restoreAt()` seats the cursor on a non-selectable row
+// wrong in the driver's notes: `wrap: false` does not clamp (move mods
+// unconditionally), `restoreAt` seats the cursor on a non-selectable row
 // when nothing in the list is selectable, and a `seatTo` that does not move
 // the view returns before the ownership reset, leaving a stale cursor claim
 // armed. All are asserted as observed, so a fix turns the suite red instead of
 // passing silently.
-
 import QtQuick
 import Quickshell
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 Item {
   id: root
@@ -52,7 +52,7 @@ Item {
     console.log("##KV## " + key + "=" + String(value).replace(/\n/g, "\\n"))
   }
 
-  // safe() keeps one failed read from taking the whole run down: the key that
+  // safe keeps one failed read from taking the whole run down: the key that
   // failed is simply never printed, which the driver reports as "the probe
   // never printed key X" rather than as a wrong number.
   function safe(key, fn) {
@@ -253,14 +253,14 @@ Item {
   // publishes as settledHeight, which is the property rowSettledHeight
   // reads - so a probe drives the real contract rather than a stand-in.
   //
-  //   slotroom - ten rows in a viewport that shows all of them, so there is
-  //              no scroll room at all and a slot on the last row can only be
-  //              revealed by a taller region. This is the shape a capped
-  //              card has: the resting region IS the content, so a dropdown
-  //              on the bottom row has nowhere to scroll to.
-  //   slotwall - twenty rows in a viewport that shows six, so the same slot
-  //              on a row with more content below it is a scroll, not a
-  //              resize. This is the shape a page longer than its cap has.
+  // slotroom - ten rows in a viewport that shows all of them, so there is
+  // no scroll room at all and a slot on the last row can only be
+  // revealed by a taller region. This is the shape a capped
+  // card has: the resting region IS the content, so a dropdown
+  // on the bottom row has nowhere to scroll to.
+  // slotwall - twenty rows in a viewport that shows six, so the same slot
+  // on a row with more content below it is a scroll, not a
+  // resize. This is the shape a page longer than its cap has.
   List {
     id: slotroom
     width: 300
@@ -378,7 +378,7 @@ Item {
   // pre-armed sweep is not released in the same turn. Two conditions, both
   // needed: on the default (instant) seat path seatTo clears _sweepMs itself,
   // and on a 200-row wall the cursor's delegate is usually not instantiated
-  // yet, so no seat starts inside move() at all.
+  // yet, so no seat starts inside move at all.
   List {
     id: sweeper
     width: 300
@@ -662,7 +662,7 @@ Item {
     kv("d.s", Ui.s)
   }
 
-  // The duration-from-distance function on a short table, where scrollVel()
+  // The duration-from-distance function on a short table, where scrollVel
   // is still the scrollVpx floor.
   function arithShort() {
     kv("s.tableTotal", base.tableTotal())
@@ -774,7 +774,7 @@ Item {
     kv("sd.atZero", base.currentIndex)
     kv("sd.changed", base.move(1))
     kv("sd.at3", base.currentIndex)
-    // move() is documented to return true when the index changed.
+    // move is documented to return true when the index changed.
     kv("sd.returnsBool", typeof base.move(1) === "boolean")
   }
 
@@ -838,7 +838,7 @@ Item {
     for (let i = 0; i < 5; i++) skipper.move(1)
     kv("p.lapLanded", skipper.currentIndex)
     kv("p.neverOnHole", skipper.currentIndex !== 2)
-    // settle() lands on the nearest selectable at or after the request.
+    // settle lands on the nearest selectable at or after the request.
     skipper.settle(2, false)
     kv("p.settleOnHole", skipper.currentIndex)
     skipper.settle(-3, false)
@@ -1563,7 +1563,7 @@ Item {
 
   // A land seat holds the bar until a live edge ends the landing: read it
   // still held several pump turns later in seatHoldEarly, then release it
-  // with that edge in final().
+  // with that edge in final.
   function seatHold() {
     holdback.seat(2, "land", true)
     kv("lh.leaseArmed", holdback._stillLease !== 0)
@@ -1579,7 +1579,7 @@ Item {
     smooth.settle(0, false)
     // Same-index step seat: retires the settle landing lease without
     // moving the cursor, so the reveal below is read on its own terms.
-    // reveal() is scroll-only and takes no lease of its own.
+    // reveal is scroll-only and takes no lease of its own.
     smooth.seat(0, "step")
     kv("pu.revealOutOfRange", (smooth.reveal(9999, true), smooth.contentY))
     kv("pu.revealNegative", (smooth.reveal(-3, true), smooth.autoRevealIndex))
@@ -1689,11 +1689,11 @@ Item {
   // Two lists with the same slot-shaped delegate, differing only in whether
   // the claim is reachable by scrolling:
   //
-  //   slotroom - three rows in a 200px viewport, so the content already fits
-  //              and there is nothing to scroll. A slot that does not fit
-  //              here can only be revealed by a taller region.
-  //   slotwall - twelve rows in a 120px viewport, so scrolling covers a slot
-  //              of the same size and no region is claimed at all.
+  // slotroom - three rows in a 200px viewport, so the content already fits
+  // and there is nothing to scroll. A slot that does not fit
+  // here can only be revealed by a taller region.
+  // slotwall - twelve rows in a 120px viewport, so scrolling covers a slot
+  // of the same size and no region is claimed at all.
   //
   // The window shape the region growth describes is the same one the
   // consumer applies (growForSlot: max(base, need)), so the probe applies it
@@ -1853,9 +1853,9 @@ Item {
   }
 
   // The sweep state: the documented defaults, the ceiling, and the handoff
-  // window a consumer opens by asking move() for a duration.
+  // window a consumer opens by asking move for a duration.
   function sweepState() {
-    // reveal() seats no cursor and takes no landing lease, so this reads
+    // reveal seats no cursor and takes no landing lease, so this reads
     // the lease state the pursuit phase left behind: false with no land
     // seat holding the gate.
     kv("sw.revealUnarmedNextTurn", smooth._seatsInstant === false)
@@ -1866,7 +1866,7 @@ Item {
     kv("sw.seatsDefault", wall._seatsInstant)
     kv("sw.seatsLeaseHeld", wall._stillLease !== 0)
     kv("sw.max", wall._sweepMaxMs)
-    // move() with an explicit duration opens the handoff window and clamps it
+    // move with an explicit duration opens the handoff window and clamps it
     // into [Ui.fastMs, Ui.slowMs].
     wall.move(1, 5)
     kv("sw.handoffArmed", wall._highlightHandoff)
@@ -1931,7 +1931,7 @@ Item {
   // the durations the delegate behaviors read.
   function motionGate() {
     // The sweep armed by the previous step is still in flight one turn later,
-    // because that seat was animated. It is read again in final(), long after
+    // because that seat was animated. It is read again in final, long after
     // the tween has landed.
     kv("sw.sweepStillArmed", sweeper._sweepMs >= 0)
     kv("mg.motionEnabled", MotionPolicy.enabled)
@@ -2037,7 +2037,7 @@ Item {
   }
 
   // A seat interrupted mid-flight by a restore must not claim a landing it
-  // never made: stop() does not emit motionFinished.
+  // never made: stop does not emit motionFinished.
   function animRest() {
     kv("ar.mfBefore", root.mf)
     smooth.move(1)

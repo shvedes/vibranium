@@ -1,0 +1,12 @@
+module TextEditor
+
+singleton Paths 1.0 Paths.qml
+singleton ShellState 1.0 ShellState.qml
+singleton Icons 1.0 Icons.qml
+singleton TextEditorBackend 1.0 TextEditorBackend.qml
+TextEditorController 1.0 TextEditorController.qml
+TextEditorSurface 1.0 TextEditorSurface.qml
+AppWindow 1.0 AppWindow.qml
+TextEditorWindow 1.0 TextEditorWindow.qml
+TextEditorPipeline 1.0 TextEditorPipeline.qml
+VirtualTextEdit 1.0 VirtualTextEdit.qml

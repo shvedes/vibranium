@@ -1,7 +1,6 @@
 .pragma library
 
-.import "../../common/math/Range.js" as Range
-.import "../../common/collections/StoreGuards.js" as StoreGuards
+.import Vibranium.Common.Core 1.0 as Core
 
 // Local Bar library: pure helpers behind the bar's "owned module" API.
 // No Qt state here - the owned-module list stays reactive in Bar.qml and
@@ -36,7 +35,7 @@ function removeOwned(owned, id) {
 
 // Group key id -> ordered member module ids.
 function groupMembers(groups, id) {
-  return StoreGuards.asList(groups ? groups[id] : undefined)
+  return Core.StoreGuards.asList(groups ? groups[id] : undefined)
 }
 
 function isGroup(groups, id) {
@@ -191,7 +190,7 @@ function renameSlots(raw, renames) {
       out[zone].push(next)
     }
   }
-  const dis = StoreGuards.asList(raw.disabled)
+  const dis = Core.StoreGuards.asList(raw.disabled)
   for (const id of dis) {
     if (typeof id !== "string" || id === "") continue
     const next = map[id] || id
@@ -218,7 +217,7 @@ function normalizeLayout(raw, zones, isStandalone, isOwned, permanent, alwaysOn,
       out[zone].push(id)
     }
   }
-  const dis = StoreGuards.asList(raw.disabled)
+  const dis = Core.StoreGuards.asList(raw.disabled)
   for (const id of dis) {
     if (typeof id !== "string" || id === "") continue
     if (out.disabled.indexOf(id) >= 0) continue
@@ -282,9 +281,9 @@ function reorder(list, from, to) {
 
 // Choose the insertion target for a horizontally-dragged slot.
 //
-// `slots`  - same-zone static slots as [{ x, width, index }], in row coords.
+// `slots` - same-zone static slots as [{ x, width, index }], in row coords.
 // `fromIndex` - index of the dragged slot within that array.
-// `x`          - pointer x in the same row coordinates.
+// `x` - pointer x in the same row coordinates.
 //
 // Returns { to, x } where `to` is the final array index (pass to reorder)
 // and `x` the gap line the drop marker should sit on. Same-zone drags pass
@@ -409,12 +408,12 @@ function crossDropPositions(cur, displayIds, isFixed, id, fromRegion, toRegion, 
   if (!cur || !Array.isArray(cur[fromRegion]) || !Array.isArray(cur[toRegion])) return null
   if (fromRegion === toRegion) return null
   if (cur[fromRegion].indexOf(id) < 0) return null
-  const display = StoreGuards.asList(displayIds)
+  const display = Core.StoreGuards.asList(displayIds)
   if (display.indexOf(id) >= 0) return null
   let movables = 0
   for (let i = 0; i < display.length; i++)
     if (!isFixed(display[i])) movables++
-  const at = Range.clamp(toIndex, 0, movables)
+  const at = Core.Range.clamp(toIndex, 0, movables)
   const next = {
     left: cur.left.slice(),
     center: cur.center.slice(),

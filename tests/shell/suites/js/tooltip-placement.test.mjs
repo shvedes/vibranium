@@ -11,7 +11,7 @@ import path from 'node:path'
 import { loadLib } from '../../lib/qmlloader.mjs'
 import { suite, section, group, eq, finish, SHELL_DIR } from '../../lib/assert.mjs'
 
-const P = loadLib(path.join(SHELL_DIR, 'common/ui/ToolTip.js'))
+const P = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Ui/ToolTip.js'))
 
 const BOUNDS = { width: 800, height: 600 }
 const SIZE = { width: 100, height: 30 }

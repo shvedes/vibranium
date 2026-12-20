@@ -5,7 +5,8 @@ import QtQuick
 import Quickshell
 import qs.common
 import "Model.js" as Model
-import "../../../../common/collections/TableSort.js" as TableSort
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // System updates island: searchable package table for official and AUR
 // updates with macOS-Finder-style checkboxes. Rows are selected with a
@@ -240,7 +241,7 @@ Item {
 
   // Row geometry shared by the header and the delegates so the columns
   // always line up:
-  //   [inset] checkbox(14) gap icon(14 in an 18 slot) gap NAME gap VERSION [inset]
+  // [inset] checkbox(14) gap icon(14 in an 18 slot) gap NAME gap VERSION [inset]
   readonly property real _rowInset: Ui.s
   readonly property real _checkW: 14
   readonly property real _iconW: 14

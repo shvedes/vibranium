@@ -16,9 +16,10 @@
 # resolves to nothing would otherwise pass the count check alone.
 #
 # The control at the end is the teeth: a library with an object spread literal
-# is dropped into the mirror and the suite asserts that the probe fails and the
-# engine's parse error is in the output. Without it, a probe that never
-# actually imported anything would look exactly like a passing run.
+# is dropped into the mirror and the suite asserts that its component fails to
+# compile with the engine's parse error in the error string. Without it, a
+# probe that never actually imported anything would look exactly like a
+# passing run.
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
@@ -84,8 +85,18 @@ fi
 t_section "the control: an engine-unparseable library must fail this check"
 
 # Object spread in a literal is the exact defect this suite was written for: the
-# node suites accept it, the QML engine does not. Asserting the probe fails here
-# proves the check above is reading the engine's verdict and not just a count.
+# node suites accept it, the QML engine does not. Asserting the broken component
+# fails with the engine's parse error here proves the check above is reading the
+# engine's verdict and not just a count.
+#
+# The control loads the broken component dynamically rather than importing
+# bad.js statically: qp_run's wrapper creates probes via Qt.createComponent
+# and a component that fails to compile is swallowed there (status is never
+# Ready, no transcript line is printed), so a static import would fail this
+# control silently instead of showing the parse error. Publishing the failed
+# component's errorString keeps the same teeth - if the engine accepted the
+# spread, the component would load, controlError would read "none", and the
+# parse-error pin below would fail.
 _QP_CFG="$(qp_setup)"
 cat >"$_QP_CFG/bad.js" <<'EOF'
 .pragma library
@@ -95,27 +106,45 @@ function broken() {
 }
 EOF
 
+cat >"$_QP_CFG/broken.qml" <<'EOF'
+import QtQuick
+import "bad.js" as Bad
+
+Item {
+  property var bad: Bad
+}
+EOF
+
 cat >"$WORK/control.qml" <<'EOF'
 import QtQuick
 import Quickshell
-import "bad.js" as Bad
 
-ShellRoot {
+Item {
   Component.onCompleted: {
-    console.log("##KV## imported=" + (typeof Bad))
-    console.log("##DONE##")
-    Qt.exit(0)
+    const comp = Qt.createComponent(Qt.resolvedUrl("broken.qml"))
+    const check = () => {
+      if (comp.status === Component.Error) {
+        console.log("##KV## controlError=" + String(comp.errorString()).replace(/[\r\n]+/g, " "))
+        console.log("##DONE##")
+      } else if (comp.status === Component.Ready) {
+        console.log("##KV## controlError=none")
+        console.log("##DONE##")
+      }
+    }
+    if (comp.status === Component.Ready || comp.status === Component.Error)
+      check()
+    else
+      comp.statusChanged.connect(check)
   }
 }
 EOF
 
-if qp_run "$WORK/control.qml" 20; then
-  t_no "a library the engine cannot parse fails the probe" \
-    "the probe finished anyway: $(qp_out)"
+if ! qp_run "$WORK/control.qml" 20; then
+  t_no "the control probe surfaces the broken component's error" "$(qp_out)"
 else
-  t_ok "a library the engine cannot parse fails the probe"
-  t_contains "the engine's parse error is in the transcript" \
-    "Expected token" "$(qp_out)"
+  t_ok "the control probe surfaces the broken component's error"
+  t_contains "the engine's parse error is in the control's errorString" \
+    "Expected token" "$(qp_get controlError)"
 fi
 
 qp_teardown

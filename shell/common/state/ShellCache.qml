@@ -1,14 +1,13 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQml
 import Quickshell
 import qs.common
-import "../collections/StoreGuards.js" as StoreGuards
+import Vibranium.Common.Core 1.0
 
 // ShellCache - one general JSON cache file owned by the whole shell:
 // $VIBRANIUM_CACHE/shell.json, namespaced by section
-// ({"audio": {"boostedVolume": 1.5}, ...}).
+// ({"audio": {"boostedVolume": 1.5},...}).
 //
 // Thin synchronous facade over AppState's "cache"-scoped slot, which
 // owns the debounced atomic writes, echo suppression and watching -

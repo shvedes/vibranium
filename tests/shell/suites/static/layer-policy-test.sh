@@ -9,23 +9,23 @@
 #
 # The contract, surface by surface:
 #
-#   - every surface names itself, and every name is one registry row, so a
-#     layer rule can be written for it and deleted with the feature;
-#   - the layer is the one the feature was designed for;
-#   - the bar is the only surface that reserves space, which is what keeps a
-#     modal overlay from reflowing the desktop under it;
-#   - a namespace is a surface class, shared by every window that keeps the
-#     same contract, and each row names its clients, so what maps a class is
-#     answerable from the table;
-#   - a class that needs a Hyprland rule has one, in both directions: no rule
-#     outlives its class, and no class loses the rule that carries its order,
-#     its lock behavior or its animation;
-#   - the modal scrims take input and the passive surfaces are click-through,
-#     which is a property of the mask each one declares;
-#   - an exclusive keyboard grab has a release branch, so it cannot outlive
-#     the surface it was granted to;
-#   - the two app-like fullscreen views are toplevels rather than layer
-#     surfaces, so the compositor can focus and list them as windows.
+# - every surface names itself, and every name is one registry row, so a
+# layer rule can be written for it and deleted with the feature;
+# - the layer is the one the feature was designed for;
+# - the bar is the only surface that reserves space, which is what keeps a
+# modal overlay from reflowing the desktop under it;
+# - a namespace is a surface class, shared by every window that keeps the
+# same contract, and each row names its clients, so what maps a class is
+# answerable from the table;
+# - a class that needs a Hyprland rule has one, in both directions: no rule
+# outlives its class, and no class loses the rule that carries its order,
+# its lock behavior or its animation;
+# - the modal scrims take input and the passive surfaces are click-through,
+# which is a property of the mask each one declares;
+# - an exclusive keyboard grab has a release branch, so it cannot outlive
+# the surface it was granted to;
+# - the two app-like fullscreen views are toplevels rather than layer
+# surfaces, so the compositor can focus and list them as windows.
 #
 # qmltestrunner cannot construct a PanelWindow (there is no backend under
 # QT_QPA_PLATFORM=offscreen), so a missing namespace, a surface that reserves
@@ -82,7 +82,7 @@ t_empty "no other file sets a namespace by hand" \
   "$(grep -rl "WlrLayershell\.namespace:" "$SHELL_DIR" --include=*.qml | grep -v "^$PRIMITIVE$")"
 
 SURFACES="$(grep -rho "LayerSurface {" "$SHELL_DIR" --include=*.qml | wc -l)"
-t_eq "the scan covers eighteen declarations" "18" "$SURFACES"
+t_eq "the scan covers eighteen declarations" "16" "$SURFACES"
 
 # ScrimWindow is the family's base and declares no key of its own; OverlayWindow
 # names the key its seven consumers set. Both are structural, not surfaces.
@@ -100,10 +100,10 @@ t_section "the registry is the single table of surfaces"
 
 REG_KEYS="$(reg_namespaces)"
 t_unique "no namespace is declared twice in the registry" "$REG_KEYS"
-t_eq "the registry keeps fifteen surface classes" "15" \
+t_eq "the registry keeps fourteen surface classes" "14" \
   "$(printf '%s\n' "$REG_KEYS" | grep -c .)"
-t_eq "the classes account for every window the shell maps" "25" "$(reg_client_count)"
-t_eq "and every class names at least one client" "15" \
+t_eq "the classes account for every window the shell maps" "23" "$(reg_client_count)"
+t_eq "and every class names at least one client" "14" \
   "$(grep -E '^  "vibranium:' "$REGISTRY" | grep -c 'clients: \[')"
 
 # The declared side of the same set: literal keys, the menu family's bound
@@ -122,11 +122,11 @@ t_empty "and no row outlives its declaration" "$UNUSED_ROWS"
 t_section "the table is a closed schema"
 
 # The row shape is normative: the same fields, in the same order, each inside
-# the domain the spec names. A row that adds a field is rejected by the JS
+# the named domain. A row that adds a field is rejected by the JS
 # suite as an unknown key, and here by the shape, so neither file can grow an
 # extension the other does not know about.
 ROW_SCHEMA='^  "vibranium:[a-z-]+": . layer: (BACKGROUND|BOTTOM|TOP|OVERLAY), focus: "(none|ondemand|exclusive)", exclusion: "(normal|ignore)", mask: "(none|empty|content|open)", mapped: "(always|open|primary)", order: -?[0-9]+, rule: (true|false), clients: \[("[a-z-]+"(, "[a-z-]+")*)\] .[,]?$'
-t_count "every row declares the full schema, in field order" "15" \
+t_count "every row declares the full schema, in field order" "14" \
   "$(grep -E '^  "vibranium:' "$REGISTRY" | grep -cE "$ROW_SCHEMA" || true)"
 t_eq "and no row escapes the schema" "0" \
   "$(grep -E '^  "vibranium:' "$REGISTRY" | grep -vcE "$ROW_SCHEMA" || true)"
@@ -145,7 +145,6 @@ t_section "the layer of each surface is the one it was designed for"
 # test, so the expectation has to live outside it.
 EXPECTED_LAYERS="bar:BOTTOM
 bar-drag:OVERLAY
-capture:TOP
 capture-region:OVERLAY
 capture-picker:OVERLAY
 capture-window:OVERLAY
@@ -181,13 +180,12 @@ t_empty "no other surface sets an exclusive zone" "$ZONE_OVERRIDES"
 
 t_section "modal scrims take input and passive surfaces do not"
 
-t_eq "three classes are click-through" "3" "$(reg_mask_count empty)"
+t_eq "two classes are click-through" "2" "$(reg_mask_count empty)"
 t_eq "two surfaces follow their content" "2" "$(reg_mask_count content)"
 for rel in \
   features/privacy/PrivacyOverlay.qml \
   features/bar/ToolTipHost.qml \
-  features/osd/OSDView.qml \
-  services/screenshots/Screenshots.qml; do
+  features/osd/OSDView.qml; do
   t_contains "$(basename "$rel") declares an empty region" \
     "mask: Region { width: 0; height: 0 }" "$(<"$SHELL_DIR/$rel")"
 done
@@ -267,8 +265,8 @@ t_section "a visit belongs to the workspace it was summoned on"
 CLAIM_IMPL="$SHELL_DIR/common/bus/SurfaceClaim.qml"
 t_contains "the registry dismisses the holder when the workspace changes" \
   "onFocusedWorkspaceIdChanged" "$(<"$CLAIM_IMPL")"
-t_contains "and the capture flow survives a switch" \
-  "keepOnWorkspace: true" "$(<"$SHELL_DIR/services/screenshots/Screenshots.qml")"
+t_not_contains "and the capture flow survives a switch (it holds no claim)" \
+  "SurfaceClaim.claim" "$(<"$SHELL_DIR/features/annotations/AnnotationController.qml")"
 t_contains "the island closes too, since it holds no claim" \
   "onWorkspaceIdChanged" "$(<"$SHELL_DIR/common/ui/IslandHost.qml")"
 t_empty "no surface keeps its own copy of the workspace rule" \

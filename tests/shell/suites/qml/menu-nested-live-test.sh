@@ -166,7 +166,7 @@ t_eq "the ghost holds the outgoing stage's options" "One|Two" \
   "$(probe_field 'd["childGhostLabels"]')"
 
 # Enter on an open editor commits it, including when the key reaches the row
-# through the group's pickCurrent() path, and advances to the next stage.
+# through the group's pickCurrent path, and advances to the next stage.
 p debugKey returnKey >/dev/null 2>&1
 sleep 0.8
 flow2="$(probe_field 'd["childFlowIdx"]')"

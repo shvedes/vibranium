@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Suite: the two service action races (SVC-7, SVC-8).
+// Suite: the two service action races.
 //
-//   shell/services/system/Keyboard.qml    caps/layout writers and their views
-//   shell/services/system/Printers.qml    concurrent job-action callbacks
+// shell/services/system/Keyboard.qml caps/layout writers and their views
+// shell/services/system/Printers.qml concurrent job-action callbacks
 //
 // Both services are `pragma Singleton` and need a compositor/CUPS environment,
 // so construction is out of reach under QT_QPA_PLATFORM=offscreen. This suite
@@ -23,7 +23,7 @@ const read = (...parts) => fs.readFileSync(path.join(SHELL_DIR, ...parts), 'utf8
 const KEYBOARD = read('services', 'system', 'Keyboard.qml')
 const PRINTERS = read('services', 'system', 'Printers.qml')
 
-// A `{ ... }` body by brace matching, so nested ifs, closures, comments and
+// A `{... }` body by brace matching, so nested ifs, closures, comments and
 // brace-bearing string literals ("}") all survive the lift.
 function bracedBody(src, firstBrace) {
   let depth = 0
@@ -196,10 +196,10 @@ function makePrinters() {
   }
 }
 
-suite('services/action-epochs', 'SVC-7 and SVC-8: snapshot and action ordering')
+suite('services/action-epochs', 'snapshot and action ordering')
 
 // ---------------------------------------------------------------------------
-section('SVC-7: caps and layout have one writer each')
+section('caps and layout have one writer each')
 
 group('one writer per published fact', () => {
   is('capsOn is a derived view', Boolean(K_CAPS && K_CAPS.readonly),
@@ -328,7 +328,7 @@ group('the fold keeps a later snapshot from undoing a local press', () => {
 })
 
 // ---------------------------------------------------------------------------
-section('SVC-8: a newer job action retires the older callback')
+section('a newer job action retires the older callback')
 
 group('a slow failure cannot overwrite a newer success', () => {
   const p = makePrinters()

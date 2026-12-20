@@ -1,10 +1,10 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import QtQuick.Effects
 import qs.common
 import qs.features.wallpaperPicker
-import "../../common/text/StringUtils.js" as SU
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // One wallpaper in the picker's cascade.
 //
@@ -63,7 +63,7 @@ Rectangle {
   }
 
   readonly property string path: tile.file !== ""
-    ? SU.joinPath(tile.dir !== "" ? tile.dir : WallpaperPicker.backgroundsDir, tile.file)
+    ? StringUtils.joinPath(tile.dir !== "" ? tile.dir : WallpaperPicker.backgroundsDir, tile.file)
     : ""
 
   // The content window. A Rectangle's clip is its bounding box and not its

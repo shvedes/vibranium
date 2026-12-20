@@ -10,31 +10,31 @@
 #
 # What each case exercises, and where the shell reads it:
 #
-#   app name, summary, body   the Notify call itself
-#   actions                    a flat id/label array. Two or more draw buttons;
-#                              one draws no button and is reached by the body
-#                              click instead (NotificationCard.qml)
-#   app icon                   the app_icon field, resolved by AppIcons: the
-#                              shell's own glyph set first, then the platform
-#                              icon theme
-#   icon tone                  x-vb-icon-color, a palette KEY and not a hex, so
-#                              the glyph is recolored against the live palette
-#   image                      the image field, drawn as artwork beside the body
-#   image-data                 a raw pixmap tuple, and the only way to ship a
-#                              real bitmap: an image path is looked up as an
-#                              icon NAME and never read as a file
-#   progress                   the value/progress hint, a fraction or a percent
-#   volume lane                x-vb-vol and x-vb-vol-muted
-#   urgency                    0 low, 1 normal, 2 critical. Critical is red and
-#                              never expires
-#   lifetime                   expire_timeout in MILLISECONDS, 0 never expires
-#   transient, resident        the standard lifetime hints
-#   desktop-entry              the .desktop basename, used to focus the sender
-#   hide-meta                  x-vb-hide-meta, an OSD-style card
-#   replace tag                x-vb-tag, x-dunst-stack-tag and
-#                              x-canonical-private-synchronous, three names
-#                              for one slot
-#   replace id                 the replaces_id field
+# app name, summary, body the Notify call itself
+# actions a flat id/label array. Two or more draw buttons;
+# one draws no button and is reached by the body
+# click instead (NotificationCard.qml)
+# app icon the app_icon field, resolved by AppIcons: the
+# shell's own glyph set first, then the platform
+# icon theme
+# icon tone x-vb-icon-color, a palette KEY and not a hex, so
+# the glyph is recolored against the live palette
+# image the image field, drawn as artwork beside the body
+# image-data a raw pixmap tuple, and the only way to ship a
+# real bitmap: an image path is looked up as an
+# icon NAME and never read as a file
+# progress the value/progress hint, a fraction or a percent
+# volume lane x-vb-vol and x-vb-vol-muted
+# urgency 0 low, 1 normal, 2 critical. Critical is red and
+# never expires
+# lifetime expire_timeout in MILLISECONDS, 0 never expires
+# transient, resident the standard lifetime hints
+# desktop-entry the.desktop basename, used to focus the sender
+# hide-meta x-vb-hide-meta, an OSD-style card
+# replace tag x-vb-tag, x-dunst-stack-tag and
+# x-canonical-private-synchronous, three names
+# for one slot
+# replace id the replaces_id field
 #
 # Two transports, because notify-send cannot express everything: the action
 # cards go over busctl because notify-send's --action implies --wait and would
@@ -42,10 +42,10 @@
 # is a struct on the wire.
 #
 # Usage:
-#   tests/shell/demos/notification-showcase.sh            # dry run
-#   tests/shell/demos/notification-showcase.sh --send     # post the cards
-#   tests/shell/demos/notification-showcase.sh --send --only progress
-#   tests/shell/demos/notification-showcase.sh --send --lifetimes
+# tests/shell/demos/notification-showcase.sh # dry run
+# tests/shell/demos/notification-showcase.sh --send # post the cards
+# tests/shell/demos/notification-showcase.sh --send --only progress
+# tests/shell/demos/notification-showcase.sh --send --lifetimes
 #
 # --lifetimes posts one burst instead of the catalogue: eight cards with
 # staggered deadlines and two that never expire. It holds the desktop long
@@ -192,7 +192,7 @@ done
 
 # --- transports ------------------------------------------------------------
 
-# The argv a busctl Notify call is built into, so a case can hand it to post()
+# The argv a busctl Notify call is built into, so a case can hand it to post
 # the same way a notify-send case hands over its own argv.
 BUSCTL_ARGV=()
 

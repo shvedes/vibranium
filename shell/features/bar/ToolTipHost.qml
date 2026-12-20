@@ -4,8 +4,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.common
-import "../../common/ui/ToolTip.js" as Place
 import "../../common/ui/AnchorMap.js" as AnchorMap
+import Vibranium.Common.Ui 1.0
 
 // The bar's tooltip host: one shared surface per BarView (per screen).
 //
@@ -39,7 +39,7 @@ LayerSurface {
   property int delay: Ui.toolTipDelay
 
   // Whether the bubble has been placed since the surface appeared. The surface
-  // maps at its default size, so `place()` can only run after the compositor
+  // maps at its default size, so `place` can only run after the compositor
   // configures it and the anchor maps across windows - one or two frames after
   // the window is on screen. The bubble is opaque only once it has been placed.
   property bool _placed: false
@@ -65,7 +65,7 @@ LayerSurface {
   // One deferred placement per turn. The winner captured when a pass is
   // scheduled retires it if a new winner is elected before it runs, so a late
   // callback cannot park the new snapshot with the old anchor's settle
-  // assumptions. Same coalescer shape as IslandHost.requestPark().
+  // assumptions. Same coalescer shape as IslandHost.requestPark.
   property bool _placeQueued: false
 
   // Whether the served request has anything to paint. Read against the raw
@@ -201,7 +201,7 @@ LayerSurface {
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
   // The shared bubble. It is not placed by ToolTip's own window-relative
-  // engine: the bar's anchor lives in another surface, so `place()` below
+  // engine: the bar's anchor lives in another surface, so `place` below
   // maps it across and writes x/y in screen coordinates.
   ToolTip {
     id: bubble
@@ -249,7 +249,7 @@ LayerSurface {
   }
 
   // Live anchor tracking, ToolTip._watchPosition's technique adapted to this
-  // host's imperative place(): the key encodes the served anchor's and every
+  // host's imperative place: the key encodes the served anchor's and every
   // ancestor's x/y/width/height/scale/rotation/transformOrigin up to the bar
   // content item, so a module move under a shown bubble re-places it with no
   // open, winner or content change. The re-place goes through requestPlace,
@@ -293,7 +293,7 @@ LayerSurface {
     if (mapped === null) return
     // The anchor in screen coordinates: the bar's strip is one rectangle at
     // the screen's top or bottom edge, and the module's x is within it.
-    const result = Place.place({
+    const result = ToolTip.place({
       anchor: {
         x: mapped.x,
         y: root.barPosition === "bottom" ? screenH - barH : 0,

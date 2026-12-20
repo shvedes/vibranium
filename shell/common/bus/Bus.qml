@@ -1,16 +1,15 @@
 pragma Singleton
-
 import QtQml
 import Quickshell
 
 // Discrete event bus across layers. Two canonical patterns: services
 // publish discrete state on change; bar modules read it back with
-// latest() in a readonly property binding. latest() replays the last
+// latest in a readonly property binding. latest replays the last
 // payload so a binding created after a publish still sees current
 // state.
 //
-//   Bus.publish("inhibitor.bus", { active: true })
-//   readonly property var state: Bus.latest("inhibitor.bus")
+// Bus.publish("inhibitor.bus", { active: true })
+// readonly property var state: Bus.latest("inhibitor.bus")
 //
 // Topics are discrete service state only (inhibitor/timer/recording/
 // update); volume/workspaces stay direct service bindings and never
@@ -18,7 +17,7 @@ import Quickshell
 Singleton {
   id: root
 
-  // topic -> { payload: any }  (fresh object per write)
+  // topic -> { payload: any } (fresh object per write)
   //
   // Prototype-less, the same store shape Registry uses. A plain object reads
   // an inherited member for a topic named "constructor" or "toString", so

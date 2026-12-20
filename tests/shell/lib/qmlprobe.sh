@@ -9,23 +9,23 @@
 #
 # The protocol a probe follows:
 #
-#   console.log("##KV## " + key + "=" + value)   // one per assertion
-#   console.log("##DONE##")                       // exactly one, last
+# console.log("##KV## " + key + "=" + value) // one per assertion
+# console.log("##DONE##") // exactly one, last
 #
 # Records are structural, not substrings. Raw qs output prefixes a
 # console.log line with " DEBUG qml: "; the record is the line with that
 # prefix stripped when present, else the whole line, with a trailing CR
 # stripped. Then:
 #
-#   DONE   the record is exactly "##DONE##" - "##DONE##x" is not DONE,
-#          and a value that merely contains "##DONE##" is not DONE.
-#   KV     the record matches "##KV## <key>=<value>" where the key is
-#          nonempty and contains no whitespace or "=". Any record
-#          starting "##KV##" that does not match (empty key, no "=",
-#          whitespace in the key, no space after the token) is malformed.
-#   ERROR  the record is exactly "##ERROR##" or starts "##ERROR## "
-#          ("##ERROR##" followed by a space or end of record).
-#          "##ERROR##x" is not an ERROR record.
+# DONE the record is exactly "##DONE##" - "##DONE##x" is not DONE,
+# and a value that merely contains "##DONE##" is not DONE.
+# KV the record matches "##KV## <key>=<value>" where the key is
+# nonempty and contains no whitespace or "=". Any record
+# starting "##KV##" that does not match (empty key, no "=",
+# whitespace in the key, no space after the token) is malformed.
+# ERROR the record is exactly "##ERROR##" or starts "##ERROR## "
+# ("##ERROR##" followed by a space or end of record).
+# "##ERROR##x" is not an ERROR record.
 #
 # `qp_run` returns 0 only when the completion record validates: exactly
 # one structural DONE, no malformed KV records, no KV record after the
@@ -37,7 +37,7 @@
 # satisfies no assertion, never as an empty string.
 # Distinguish present-but-empty from absent with qp_probe_ran.
 # Probes that fail midway should additionally emit
-# `console.log("##ERROR## ...")` before DONE.
+# `console.log("##ERROR##...")` before DONE.
 #
 # One-pass observations: when qp_run completes, the output stream is
 # parsed exactly once (pure bash, no subprocess) into associative
@@ -49,8 +49,8 @@
 # A completion record (started/keys/outcome) is written by the harness
 # to "<output>.meta" next to the raw probe output.
 #
-# Why a sentinel instead of Qt.quit(): `Qt.quit()` emits a signal with no
-# receiver in this configuration, and `Qt.exit()` is not hooked up either, so
+# Why a sentinel instead of Qt.quit: `Qt.quit` emits a signal with no
+# receiver in this configuration, and `Qt.exit` is not hooked up either, so
 # the process runs until it is killed. Waiting for the sentinel and then
 # killing the process group takes ~110ms instead of a timeout.
 #
@@ -118,6 +118,9 @@ _qp_ensure_cfg() {
     [[ -e $entry ]] || continue
     ln -s "$entry" "$cfg/$(basename "$entry")"
   done
+  # Shared modules live outside shell/ now; mirror them too so probes
+  # can read their sources cfg-relatively (read("qml/Vibranium/...")).
+  [[ -e "$cfg/qml" ]] || ln -s "$VIBRANIUM_DIR/qml" "$cfg/qml"
   _QP_CFG="$cfg"
   (( ${BASH_SUBSHELL:-0} == 0 )) && _qp_register_cleanup
   return 0
@@ -209,6 +212,62 @@ _qp_ensure_parsed() {
   _qp_parse_out
 }
 
+# _qp_probe_root_type <probe-file> - print the probe's root element
+# type (the first object type in the file, after pragma/import lines
+# and comments), or nothing when no root object can be read.
+#
+# A QML document is pragmas, imports, then exactly one root object,
+# so the first "Type {" outside comments is the root type; string
+# literals cannot precede it (they occur only on import lines, which
+# are dropped before comment stripping). Pure awk over the file
+# bytes: deterministic, no engine round-trip. A root type split
+# across lines ("Window\n{") is recognised via a pending identifier.
+_qp_probe_root_type() {
+  awk '
+    BEGIN { inblock = 0; pending = "" }
+    {
+      raw = $0
+      if (!inblock && raw ~ /^[[:space:]]*(pragma|import)([[:space:]]|$)/) next
+      # Strip /* */ block comments, honouring state across lines.
+      line = ""
+      rest = raw
+      while (length(rest) > 0) {
+        if (inblock) {
+          e = index(rest, "*/")
+          if (e == 0) { rest = ""; break }
+          rest = substr(rest, e + 2); inblock = 0; continue
+        }
+        s = index(rest, "/*")
+        if (s == 0) { line = line rest; rest = ""; break }
+        line = line substr(rest, 1, s - 1)
+        rest = substr(rest, s + 2)
+        e = index(rest, "*/")
+        if (e == 0) { inblock = 1; rest = ""; break }
+        rest = substr(rest, e + 2)
+      }
+      c = index(line, "//")
+      if (c > 0) line = substr(line, 1, c - 1)
+      if (line ~ /^[[:space:]]*(pragma|import)([[:space:]]|$)/) next
+      if (line ~ /^[[:space:]]*$/) next
+      if (pending != "" && line ~ /^[[:space:]]*[{]/) { print pending; exit }
+      pending = ""
+      if (match(line, /[A-Za-z_][A-Za-z0-9_.]*[[:space:]]*[{]/)) {
+        t = substr(line, RSTART, RLENGTH)
+        sub(/[[:space:]]*[{].*/, "", t)
+        print t
+        exit
+      }
+      if (match(line, /[A-Za-z_][A-Za-z0-9_.]*/)) {
+        cand = substr(line, RSTART, RLENGTH)
+        trimmed = line
+        sub(/^[[:space:]]*/, "", trimmed)
+        sub(/[[:space:]]*$/, "", trimmed)
+        if (trimmed == cand) pending = cand
+      }
+    }
+  ' "$1" 2>/dev/null
+}
+
 qp_run() {
   local probe="$1" timeout="${2:-20}" platform=offscreen
   if [[ -n ${3:-} ]]; then platform+=":configfile=$3"; fi
@@ -217,18 +276,124 @@ qp_run() {
   _qp_register_cleanup
   local cfg="$_QP_CFG"
 
-  cp "$probe" "$cfg/__probe.qml"
+  cp "$probe" "$cfg/__realprobe.qml"
+  # Wrapper root choice. Quickshell puts an Item config root in a
+  # proxy window scene, which Item-rooted probes need (a ListView's
+  # delegates are only polished in a live scene), and puts a
+  # ShellRoot config root in no window at all. A ShellRoot-rooted
+  # probe declares its own Windows; with the proxy window present
+  # those Windows never activate offscreen and forceActiveFocus
+  # inside them is dropped (yt-music-browse-shelves' credits/search
+  # focus). A global ShellRoot wrapper would starve Item probes of
+  # a scene instead, so the wrapper follows the probe's declared
+  # root type: ShellRoot probes get a ShellRoot wrap, every
+  # other root (Item, Window, QtObject, Rectangle, undetected)
+  # keeps the Item wrapper unchanged - Window-rooted probes create
+  # and activate their own window under it. Detection is the static
+  # _qp_probe_root_type scan; QP_WRAPPER_ROOT=item|shellroot|auto
+  # overrides it (default auto) for a probe whose root cannot be
+  # read statically.
+  local probe_root_type wrapper_root
+  probe_root_type="$(_qp_probe_root_type "$probe")"
+  wrapper_root="${QP_WRAPPER_ROOT:-auto}"
+  case "$wrapper_root" in
+    shellroot|ShellRoot|SHELLROOT) wrapper_root=shellroot ;;
+    item|Item|ITEM) wrapper_root=item ;;
+    auto|"")
+      case "$probe_root_type" in
+        ShellRoot|*.ShellRoot) wrapper_root=shellroot ;;
+        *) wrapper_root=item ;;
+      esac
+      ;;
+    *) wrapper_root=item ;;
+  esac
+  # Bind the shared-library context before the probe loads, exactly as
+  # the boot root does: probes import qs.common directly and never
+  # construct Boot, so without this the Vibranium.Common consumers a
+  # probe builds would read the unbound VbContext defaults (the stub
+  # theme palette happens to match the fallbacks, but the stub icons
+  # answer every lookup with an empty URL). ContextBinding lives in
+  # qs.boot; the probe object is only created once the binding has
+  # run, so no probe object is ever built against the stubs. (A
+  # Loader would do, but it resizes its item to the loader's own
+  # 1x1 area and probes that declare their surface size on their
+  # root item would measure against that instead.) A probe that
+  # loads Boot itself binds a second time, which assigns the same
+  # shell singletons again.
+  if [[ $wrapper_root == shellroot ]]; then
+    cat >"$cfg/__probe.qml" <<'QML_EOF'
+import QtQuick
+import Quickshell
+import qs.boot
+
+ShellRoot {
+  id: root
+
+  property var probeItem: null
+
+  function finishProbe(comp) {
+    root.probeItem = comp.createObject(root)
+  }
+
+  function loadProbe() {
+    const comp = Qt.createComponent(Qt.resolvedUrl("__realprobe.qml"))
+    if (comp.status === Component.Ready) {
+      root.finishProbe(comp)
+    } else {
+      comp.statusChanged.connect(() => {
+        if (comp.status === Component.Ready) root.finishProbe(comp)
+      })
+    }
+  }
+
+  ContextBinding {
+    Component.onCompleted: root.loadProbe()
+  }
+}
+QML_EOF
+  else
+    cat >"$cfg/__probe.qml" <<'QML_EOF'
+import QtQuick
+import qs.boot
+
+Item {
+  id: root
+
+  property Item probeItem: null
+
+  width: root.probeItem ? root.probeItem.width : 1
+  height: root.probeItem ? root.probeItem.height : 1
+
+  function finishProbe(comp) {
+    root.probeItem = comp.createObject(root)
+  }
+
+  function loadProbe() {
+    const comp = Qt.createComponent(Qt.resolvedUrl("__realprobe.qml"))
+    if (comp.status === Component.Ready) {
+      root.finishProbe(comp)
+    } else {
+      comp.statusChanged.connect(() => {
+        if (comp.status === Component.Ready) root.finishProbe(comp)
+      })
+    }
+  }
+
+  ContextBinding {
+    Component.onCompleted: root.loadProbe()
+  }
+}
+QML_EOF
+  fi
   _QP_OUT="$(mktemp "${TMPDIR:-/tmp}/vb-shell-probe.XXXXXX")"
   _QP_META="${_QP_OUT}.meta"
   _QP_MALFORMED=0
-  printf 'state=started\nprobe=%s\n' "$probe" >"$_QP_META"
+  printf 'state=started\nprobe=%s\nprobe_root_type=%s\nwrapper_root=%s\n' \
+    "$probe" "$probe_root_type" "$wrapper_root" >"$_QP_META"
 
   # setsid so the whole process group can be killed: qs spawns a render
   # thread and children that outlive a plain kill of the parent.
-  # Probes must never reach the production portal socket: every qs probe
-  # loads the FilePicker singleton, whose socket client would otherwise
-  # compete with the real shell for bridge ownership.
-  setsid env QT_QPA_PLATFORM="$platform" VB_FILE_PICKER_PORTAL_SOCKET="$cfg/portal-test.sock" \
+  setsid env QT_QPA_PLATFORM="$platform" QML_IMPORT_PATH="$VIBRANIUM_DIR/qml" \
     qs --no-color -p "$cfg/__probe.qml" >"$_QP_OUT" 2>&1 &
   local pid=$!
   _QP_PID="$pid"

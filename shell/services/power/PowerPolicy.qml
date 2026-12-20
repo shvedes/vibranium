@@ -72,7 +72,7 @@ Singleton {
     // AudioSettings is the same shape, and `Update` is the same shape in this
     // module.
     //
-    // An empty `verbNames` is not the way to say "no verbs". `Boot._audit()`
+    // An empty `verbNames` is not the way to say "no verbs". `Boot._audit`
     // reads an offer with no verbs as a fault, so offering one here would put
     // `powerPolicy: no verbs offered` into every `qs ipc call shell doctor`
     // answer for the life of the session, describing a surface that does not

@@ -1,0 +1,38 @@
+module Vibranium.Common.Core
+# vb-version 1.0
+
+Appearance 1.0 theme/Appearance.js
+BoundedCache 1.0 collections/BoundedCache.js
+Clock 1.0 text/Clock.js
+Color 1.0 math/Color.js
+CommandSpec 1.0 process/CommandSpec.js
+DeviceIcons 1.0 theme/DeviceIcons.js
+DeviceList 1.0 collections/DeviceList.js
+DropPayload 1.0 text/DropPayload.js
+Duration 1.0 text/Duration.js
+EditUtils 1.0 text/EditUtils.js
+EntryMap 1.0 collections/EntryMap.js
+FileIcons 1.0 theme/FileIcons.js
+FileUri 1.0 text/FileUri.js
+Format 1.0 text/Format.js
+FrozenFootprint 1.0 collections/FrozenFootprint.js
+FuncLib 1.0 math/FuncLib.js
+ImageExts 1.0 text/ImageExts.js
+JobResult 1.0 process/JobResult.js
+ListFrameState 1.0 collections/ListFrameState.qml
+LogCore 1.0 log/LogCore.js
+LogScope 1.0 log/LogScope.js
+LogSpec 1.0 log/LogSpec.js
+OptimisticSet 1.0 collections/OptimisticSet.qml
+PathPolicy 1.0 path/PathPolicy.js
+Range 1.0 math/Range.js
+Recency 1.0 collections/Recency.js
+SearchLib 1.0 text/SearchLib.js
+StoreGuards 1.0 collections/StoreGuards.js
+StringUtils 1.0 text/StringUtils.js
+TableSort 1.0 collections/TableSort.js
+WindowMatch 1.0 window/WindowMatch.js
+ZoneGeometry 1.0 collections/ZoneGeometry.js
+singleton Compat 1.0 Compat.qml
+singleton RequestGate 1.0 request/RequestGate.qml
+singleton VbCompat 1.0 VbCompat.qml

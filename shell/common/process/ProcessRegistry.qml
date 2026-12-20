@@ -28,7 +28,7 @@ Singleton {
   // entries, and an argv that is not a list of strings all refuse here rather
   // than start a job the caller cannot account for. A pre-spawn rejection inside
   // the job still reports through the job's failed signal, so pass
-  // options.onFailed when start() can settle synchronously.
+  // options.onFailed when start can settle synchronously.
   //
   // Single owner: the registry is the only path that creates stateful jobs
   // (jobComp below is the sole factory, and the job refuses to start
@@ -174,7 +174,7 @@ Singleton {
 
   // One destroy per dropped job, whichever path drops it: the terminal handlers
   // and the cancel path both reach disposal, and the per-entry flag keeps the
-  // synchronous terminal transition inside cancel() from being counted twice.
+  // synchronous terminal transition inside cancel from being counted twice.
   function _disposeEntry(entry) {
     if (entry.disposed === true) return
     entry.disposed = true
@@ -193,7 +193,7 @@ Singleton {
     })
   }
 
-  // The entry is dropped before cancel() is asked for its terminal transition,
+  // The entry is dropped before cancel is asked for its terminal transition,
   // and that transition is reported synchronously, so the job's own finished
   // handler finds nothing left to remove. Disposal belongs to this path; a
   // cancel that throws must not skip it either, because no terminal signal
@@ -223,7 +223,7 @@ Singleton {
     return null
   }
 
-  // The consumer-side guard for start()'s onFinished/onFailed. A live job's
+  // The consumer-side guard for start's onFinished/onFailed. A live job's
   // entry is still indexed when the callback runs; a cancelled one never is,
   // because every cancel path forgets the entry before asking for its
   // terminal transition. Both the owner and the generation identify that

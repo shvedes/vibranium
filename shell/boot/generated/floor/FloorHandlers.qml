@@ -1,4 +1,5 @@
 import QtQml
+import Vibranium.Common.Ui
 import qs.common
 import qs.common as Common
 import qs.features.wallpaper

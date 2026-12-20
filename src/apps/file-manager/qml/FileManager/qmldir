@@ -1,0 +1,25 @@
+module FileManager
+
+singleton Paths 1.0 Paths.qml
+singleton ShellState 1.0 ShellState.qml
+singleton Exec 1.0 Exec.qml
+singleton Icons 1.0 Icons.qml
+singleton Log 1.0 Log.qml
+singleton TimeFormat 1.0 TimeFormat.qml
+singleton FileDragPreview 1.0 FileDragPreview.qml
+singleton FileManagerBackend 1.0 FileManagerBackend.qml
+FileManagerApp 1.0 FileManagerApp.qml
+FileManagerController 1.0 FileManagerController.qml
+FileManagerSurface 1.0 FileManagerSurface.qml
+AppWindow 1.0 AppWindow.qml
+AppWindowLoader 1.0 AppWindowLoader.qml
+FileManagerWindow 1.0 FileManagerWindow.qml
+internal FileManagerThumbnail FileManagerThumbnail.qml
+internal FileManagerPreviewVideo FileManagerPreviewVideo.qml
+internal FileManagerArchiveDialog FileManagerArchiveDialog.qml
+internal FileManagerOpenWithPicker FileManagerOpenWithPicker.qml
+internal FileManagerPrintDialog FileManagerPrintDialog.qml
+internal FileManagerPrintPreview FileManagerPrintPreview.qml
+internal FileManagerOperationToast FileManagerOperationToast.qml
+internal FileManagerBulkRename FileManagerBulkRename.qml
+SidebarReorderColumn 1.0 SidebarReorderColumn.qml

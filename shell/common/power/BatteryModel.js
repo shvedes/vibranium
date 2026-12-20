@@ -1,10 +1,9 @@
 .pragma library
 
-.import "../text/Format.js" as Format
-.import "../text/Duration.js" as DurationFmt
-.import "../math/Range.js" as Range
-.import "../collections/StoreGuards.js" as StoreGuards
-.import "../text/StringUtils.js" as SU
+.import Vibranium.Common.Core 1.0 as Core
+
+
+
 
 // Pure helpers for the Battery bar module: level thresholds, icon and
 // tone selection, device labels/type glyphs and row projections.
@@ -17,11 +16,11 @@
 // one level table beat two copies that can drift apart.
 //
 // Level contract (percentages inclusive):
-//   charging            -> battery-charging (bolt in accent green)
-//   pct <= 5            -> battery-0 (whole outline in red)
-//   pct <= 15           -> battery-1 (pill in orange)
-//   pct <= 30           -> battery-2 (pills in yellow)
-//   otherwise           -> battery-3 (pills in green)
+// charging -> battery-charging (bolt in accent green)
+// pct <= 5 -> battery-0 (whole outline in red)
+// pct <= 15 -> battery-1 (pill in orange)
+// pct <= 30 -> battery-2 (pills in yellow)
+// otherwise -> battery-3 (pills in green)
 
 // UPower reports charge through D-Bus as 0..100, but the Quickshell
 // UPowerDevice.percentage property arrives normalized to a 0..1
@@ -94,8 +93,8 @@ function isTrackedType(type, linePower, unknown) {
 // whether the battery is full or flat. Measured on two devices on one machine,
 // same daemon, same session:
 //
-//   Logitech G305      (hidpp)          State 2  Discharging
-//   Xbox Wireless Ctrl (bluetooth hid)  State 0  Unknown
+// Logitech G305 (hidpp) State 2 Discharging
+// Xbox Wireless Ctrl (bluetooth hid) State 0 Unknown
 //
 // Treating Unknown as "not discharging" therefore reads "not discharging" as
 // "not running down", which permanently silences every Bluetooth peripheral
@@ -172,17 +171,17 @@ function prettyState(stateString) {
 }
 
 // Seconds (UPower timeToEmpty/timeToFull) -> "2h 15m" / "40m" / "<1m".
-// Canonicalized in common/text/Duration.js. Zero/negative/non-finite
+// Canonicalized in common/text/Core.Duration.js. Zero/negative/non-finite
 // means "no estimate" and renders as "" so callers can skip the fragment.
 function formatDuration(seconds) {
-  return DurationFmt.formatDuration(seconds)
+  return Core.Duration.formatDuration(seconds)
 }
 
 // Watts (UPower changeRate) -> "8.4 W" / "-2.1 W", canonicalized in
-// common/text/Format.js. Zero/non-finite means "no reading" and renders
+// common/text/Core.Format.js. Zero/non-finite means "no reading" and renders
 // as "" so callers can skip the fragment.
 function formatRate(watts) {
-  return Format.formatWatts(watts)
+  return Core.Format.formatWatts(watts)
 }
 
 // Secondary row line: "85% - 2h 15m left" while running down,
@@ -215,10 +214,10 @@ function rowSubtext(row) {
 }
 
 // Lowest charge first so the critical device tops the island, ties by
-// label. Operates on plain row objects ({ percentage, label, ... }),
+// label. Operates on plain row objects ({ percentage, label,... }),
 // never on live QObjects.
 function sortRows(rows) {
-  let list = StoreGuards.copyList(rows)
+  let list = Core.StoreGuards.copyList(rows)
   list.sort(function(a, b) {
     let pa = Number(a ? a.percentage : NaN)
     let pb = Number(b ? b.percentage : NaN)
@@ -242,7 +241,7 @@ function detailRows(info) {
   let r = info || {}
   let out = []
   function add(label, value) {
-    let v = SU.textOf(value).trim()
+    let v = Core.StringUtils.textOf(value).trim()
     if (v === "") return
     out.push({ label: label, value: v })
   }
@@ -256,9 +255,9 @@ function detailRows(info) {
   let rate = formatRate(r.changeRate)
   if (rate !== "") out.push({ label: "Charge rate", value: rate })
   let energy = Number(r.energy)
-  if (isFinite(energy) && energy > 0) out.push({ label: "Energy", value: Format.fixed(energy, 1) + " Wh" })
+  if (isFinite(energy) && energy > 0) out.push({ label: "Energy", value: Core.Format.fixed(energy, 1) + " Wh" })
   let capacity = Number(r.energyCapacity)
-  if (isFinite(capacity) && capacity > 0) out.push({ label: "Energy capacity", value: Format.fixed(capacity, 1) + " Wh" })
+  if (isFinite(capacity) && capacity > 0) out.push({ label: "Energy capacity", value: Core.Format.fixed(capacity, 1) + " Wh" })
   let health = Number(r.healthPercentage)
   if (r.healthSupported && isFinite(health) && health > 0)
     out.push({ label: "Health", value: Math.round(health) + "%" })
@@ -288,7 +287,7 @@ function detailRows(info) {
 // the time to full - the same shape the island entry's sub-line uses. The
 // rest of the telemetry stays in the island's per-device dropdown.
 function tooltipRows(entries) {
-  let list = StoreGuards.asList(entries)
+  let list = Core.StoreGuards.asList(entries)
   let rows = []
   for (let i = 0; i < list.length; i++) {
     let e = list[i] || {}
@@ -313,7 +312,7 @@ function tooltipRows(entries) {
 function rowForKey(rows, key) {
   let k = String(key === undefined || key === null ? "" : key)
   if (k === "") return null
-  let list = StoreGuards.asList(rows)
+  let list = Core.StoreGuards.asList(rows)
   for (let i = 0; i < list.length; i++) {
     let r = list[i]
     if (r && String(r.key === undefined || r.key === null ? "" : r.key) === k) return r
@@ -329,7 +328,7 @@ function rowForKey(rows, key) {
 // Returns "" when there is nothing to move to: an empty list, a zero or
 // non-finite step, or a landing row that carries no key.
 function cycleKey(rows, currentKey, step) {
-  let list = StoreGuards.asList(rows)
+  let list = Core.StoreGuards.asList(rows)
   let n = list.length
   let s = Number(step)
   if (n === 0 || !isFinite(s) || s === 0) return ""
@@ -369,7 +368,7 @@ function cycleKey(rows, currentKey, step) {
 function deviceKey(nativePath, typeString) {
   let n = typeof nativePath === "string" ? nativePath.trim() : ""
   if (n !== "") return n
-  return typeof typeString === "string" ? SU.lowerTrim(typeString) : ""
+  return typeof typeString === "string" ? Core.StringUtils.lowerTrim(typeString) : ""
 }
 
 // The two integer levels an alert service announces at, resolved from
@@ -393,7 +392,7 @@ function resolveLevels(warnPct, criticalPct) {
     if (raw === "") return fallback
     let n = Number(raw)
     if (!isFinite(n)) return fallback
-    return Range.clamp(Math.round(n), 1, 100)
+    return Core.Range.clamp(Math.round(n), 1, 100)
   }
   let asked = level(criticalPct, 5)
   let warn = level(warnPct, 20)
@@ -443,12 +442,12 @@ function alertFor(pct, levels) {
 // difference is the whole point of the tone hint. The two land in different
 // D-Bus fields, and the card resolves them in a fixed order:
 //
-//   -i icon     -> `image` field -> shot.image, which the card returns first
-//                  and never recolors, because that is the sender's own
-//                  artwork
-//   -n icon     -> app_icon     -> shot.appIcon, the one leg AppIcons.url
-//                  threads the color key into, and the only leg Icons.url
-//                  can repaint from the shell's own asset set
+// -i icon -> `image` field -> shot.image, which the card returns first
+// and never recolors, because that is the sender's own
+// artwork
+// -n icon -> app_icon -> shot.appIcon, the one leg AppIcons.url
+// threads the color key into, and the only leg Icons.url
+// can repaint from the shell's own asset set
 //
 // Quickshell resolves an `image`-leg name to `image://icon/<name>`, which is an
 // XDG icon-theme lookup: the glyph a system theme happens to ship for that

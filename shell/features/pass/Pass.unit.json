@@ -5,7 +5,12 @@
   "phase": "early",
   "activation": "facade",
   "criticality": "optional",
-  "dependencies": ["settings", "state", "watch", "paths"],
+  "dependencies": [
+    "settings",
+    "state",
+    "watch",
+    "paths"
+  ],
   "retry": {
     "maxAttempts": 3,
     "backoffMs": 200,

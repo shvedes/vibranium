@@ -7,19 +7,20 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
 
 t_init "native-lifecycle" "native component lifecycle and recovery"
 
-require_tools bash flock gcc git make python3 sort tar timeout wc
+require_tools bash flock clang++ git make python3 readelf sort tar timeout wc
 
 VIBRANIUM_BIN="$VIBRANIUM_DIR/bin"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/vb-native-lifecycle.XXXXXX")"
 trap_add 'rm -rf "$TMP"'
 REPO="$TMP/repo"
 FAKE_HOME="$TMP/home"
-FAKE_RUNTIME="$TMP/runtime"
+FAKE_RUNTIME="$TMP/runtime/vibranium"
 FAKE_BIN="$TMP/bin"
 COUNTER="$TMP/migration-count"
-mkdir -p "$REPO/native/apps/fake/src" "$REPO/native/build" "$REPO/bin" "$REPO/migrations" \
-  "$FAKE_HOME" "$FAKE_RUNTIME" "$FAKE_BIN"
-cp "$VIBRANIUM_DIR/native/build/component.mk" "$REPO/native/build/component.mk"
+mkdir -p "$REPO/src/apps/fake/src" "$REPO/src/build" "$REPO/bin" "$REPO/migrations" \
+  "$REPO/shell" "$FAKE_HOME" "$FAKE_RUNTIME" "$FAKE_BIN"
+printf 'import QtQuick\nItem {}\n' > "$REPO/shell/shell.qml"
+cp "$VIBRANIUM_DIR/src/build/component.mk" "$REPO/src/build/component.mk"
 cp "$VIBRANIUM_DIR/banner.txt" "$REPO/banner.txt"
 cp "$VIBRANIUM_BIN/vb-native" "$VIBRANIUM_BIN/vb-lib-core" \
   "$VIBRANIUM_BIN/vb-update-migrate" "$REPO/bin/"
@@ -29,7 +30,7 @@ printf 'ran\n' >> "$TMP/update-migration"
 EOF
 chmod +x "$REPO/migrations/100-update-recovery.sh"
 
-cat > "$REPO/native/apps/fake/Makefile" << 'EOF'
+cat > "$REPO/src/apps/fake/Makefile" << 'EOF'
 COMPONENT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 COMPONENT_ID := apps/fake
 COMPONENT_PROTOCOL := 1
@@ -45,7 +46,7 @@ $(BIN_DIR)/fake-daemon: src/main.cpp Makefile
 	$(CXX) -O2 -o $@ $<
 EOF
 
-cat > "$REPO/native/apps/fake/src/main.cpp" << 'EOF'
+cat > "$REPO/src/apps/fake/src/main.cpp" << 'EOF'
 #include <cstdio>
 int main() { std::puts(R"({"event":"ready","protocol":1})"); return 0; }
 EOF
@@ -149,6 +150,7 @@ run_native() {
     VIBRANIUM_NATIVE_STATE="$TMP/state/native" \
     VIBRANIUM_STATE="${VB_STATE:-$TMP/state}" \
     VB_LOCK_TIMEOUT="$TEST_LOCK_TIMEOUT" \
+    VB_NATIVE_ACTIVATION_RELOAD=0 \
     PKG_CONFIG="$FAKE_BIN/pkg-config" \
     VB_NATIVE_JOBS=1 \
     "$VIBRANIUM_BIN/vb-native" "$@"
@@ -209,13 +211,23 @@ fi
 t_section "prepare, commit and verify"
 t_status "prepare builds and validates a generation" 0 run_native prepare HEAD
 t_file "the pending file records the target" "$TMP/state/native/native-pending.json"
+t_no_file "prepare stages no tree under the build cache" "$TMP/cache/stage"
+t_eq "prepare stages directly under the install root" "1" \
+  "$(find "$TMP/native/.staging" -mindepth 1 -maxdepth 1 -type d 2> /dev/null | wc -l | tr -d ' ')"
 COMMIT_OUTPUT="$(run_native commit HEAD 2>&1)"
 COMMIT_STATUS=$?
 t_eq "commit installs the prepared generation" 0 "$COMMIT_STATUS"
+t_no_file "commit removes the install staging directory" "$TMP/native/.staging"
 t_contains "commit announces the installed generation with the shared prefix" "Installed" "$COMMIT_OUTPUT"
 t_not_contains "commit replaces the installing line" "Installing" "$COMMIT_OUTPUT"
 t_status "verify accepts the installed runtime" 0 run_native verify --required HEAD
 t_file "the executable is in the current generation" "$TMP/native/current/bin/fake-daemon"
+t_contains "the build tree executable keeps its symbol table" ".symtab" \
+  "$(readelf -W -S "$TMP/cache/build/apps__fake/bin/fake-daemon")"
+t_not_contains "the installed executable has no debug sections" ".debug" \
+  "$(readelf -W -S "$TMP/native/current/bin/fake-daemon")"
+t_not_contains "the installed executable has no symbol table" ".symtab" \
+  "$(readelf -W -S "$TMP/native/current/bin/fake-daemon")"
 t_file "the stable PATH symlink points at current" "$FAKE_HOME/.local/bin/vibranium/fake-daemon"
 t_eq "the generation records its target" "$(git -C "$REPO" rev-parse HEAD)" "$(current_target)"
 
@@ -241,12 +253,12 @@ t_status "the restored link verifies" 0 run_native verify --required HEAD
 
 t_section "protocol mismatches never become current"
 BEFORE="$(current_generation)"
-sed -i 's/"protocol":1/"protocol":2/' "$REPO/native/apps/fake/src/main.cpp"
+sed -i 's/"protocol":1/"protocol":2/' "$REPO/src/apps/fake/src/main.cpp"
 git -C "$REPO" add -A
 git -C "$REPO" commit -qm protocol-mismatch
 t_status "prepare rejects an incompatible protocol" 1 run_native prepare HEAD
 t_eq "the old generation remains current" "$BEFORE" "$(current_generation)"
-sed -i 's/"protocol":2/"protocol":1/' "$REPO/native/apps/fake/src/main.cpp"
+sed -i 's/"protocol":2/"protocol":1/' "$REPO/src/apps/fake/src/main.cpp"
 git -C "$REPO" add -A
 git -C "$REPO" commit -qm protocol-fixed
 t_status "the fixed target installs" 0 run_native reconcile HEAD
@@ -270,7 +282,7 @@ t_status "reconcile installs the new HEAD" 0 run_native reconcile HEAD
 
 t_section "a failed build leaves the current runtime intact"
 BEFORE="$(current_generation)"
-printf '\n#error deliberate\n' >> "$REPO/native/apps/fake/src/main.cpp"
+printf '\n#error deliberate\n' >> "$REPO/src/apps/fake/src/main.cpp"
 git -C "$REPO" add -A
 git -C "$REPO" commit -qm broken
 t_status "reconcile fails on a broken component" 1 run_native reconcile HEAD
@@ -596,7 +608,7 @@ t_status "a missing Qt toolchain fails the migration for the old runner" 1 \
   bash "$VIBRANIUM_DIR/migrations/1796849601.sh"
 
 t_section "a developer installs from a dirty worktree"
-sed -i 's/"protocol":1/"protocol":1,"dirty":true/' "$REPO/native/apps/fake/src/main.cpp"
+sed -i 's/"protocol":1/"protocol":1,"dirty":true/' "$REPO/src/apps/fake/src/main.cpp"
 t_status "install accepts uncommitted source" 0 run_native install
 t_eq "the installed generation records the working tree" "worktree" "$(current_target)"
 t_eq "the uncommitted edit is still in the worktree" "1" \
@@ -611,7 +623,7 @@ t_status "a forced install rebuilds the same worktree" 0 run_native install --fo
 t_status "verify rejects a mismatched explicit target" 1 \
   run_native verify "$(git -C "$REPO" rev-parse HEAD)"
 
-git -C "$REPO" checkout -- native/apps/fake/src/main.cpp
+git -C "$REPO" checkout -- src/apps/fake/src/main.cpp
 t_status "reconcile returns to a commit-targeted generation" 0 run_native reconcile HEAD
 t_status "the committed runtime verifies" 0 run_native verify --required HEAD
 

@@ -10,7 +10,8 @@ import qs.common
 import "../../common/text/IpcProtocol.js" as Protocol
 import "../../common/text/UnitIpc.js" as UnitIpc
 import "PrintersLib.js" as Model
-import "../../common/collections/EntryMap.js" as EntryMap
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // CUPS queue service. Reads printers + not-completed jobs over IPP with
 // ipptool templates colocated in ipptool/, and watches org.cups.cupsd.Notifier
@@ -21,17 +22,17 @@ import "../../common/collections/EntryMap.js" as EntryMap
 //
 // Two transports, and they are not the same kind of thing:
 //
-//   IPP is the only request/reply channel. Every read and every action is a
-//   `timeout 10 ipptool -tv` child, so a call here is a fork and the reply is
-//   the child's exit code plus a report on stdout. There is no Quickshell
-//   CUPS service and no busctl/gdbus call anywhere in this file.
+// IPP is the only request/reply channel. Every read and every action is a
+// `timeout 10 ipptool -tv` child, so a call here is a fork and the reply is
+// the child's exit code plus a report on stdout. There is no Quickshell
+// CUPS service and no busctl/gdbus call anywhere in this file.
 //
-//   D-Bus is events only, one direction. `dbus-monitor` subscribes to
-//   org.cups.cupsd.Notifier and nothing else; the shell never makes a D-Bus
-//   call, so a signal is never answered here.
+// D-Bus is events only, one direction. `dbus-monitor` subscribes to
+// org.cups.cupsd.Notifier and nothing else; the shell never makes a D-Bus
+// call, so a signal is never answered here.
 //
 // Measured on this box (cups 2:2.4.19-1): cupsd claims no well-known bus name
-// (it is :1.12 and `gdbus introspect --dest org.cups.cupsd` answers
+// (it is:1.12 and `gdbus introspect --dest org.cups.cupsd` answers
 // ServiceUnknown), and the Notifier signal arrives from a throwaway
 // connection - a unique name already gone from `busctl --system list` by the
 // time anyone looks - so the sender is not even a stable identity for cupsd.
@@ -81,7 +82,7 @@ Singleton {
     ? Model.failedJobs(root.shownJobs)
     : root.printers.some(p => Model.printerIsDown(p))
   // At least one finished job still listed since the queue last cleared
-  // (drives the green check per the user's spec). An empty list always
+  // (drives the green check). An empty list always
   // reads as plain idle, never done.
   property bool _recentlyDone: false
   readonly property bool allDone: root.shownJobs.length > 0 && root.printers.length > 0
@@ -140,7 +141,7 @@ Singleton {
   }
 
   // `systemctl is-active` prints one state per unit ("active",
-  // "inactive", "unknown", ...) and exits nonzero unless all are
+  // "inactive", "unknown",...) and exits nonzero unless all are
   // active - so the lines parse regardless of the exit code. No lines
   // at all means the check itself could not run (no systemd); health
   // stays "unknown" and nothing changes.
@@ -360,7 +361,7 @@ Singleton {
     const prev = root._prevJobs
     if (prev.length === 0) return
     // At least one job crossed to completed: light the green check
-    // (per the user's spec it holds until new work arrives again).
+    // (it holds until new work arrives again).
     let finished = false
     for (let i = 0; i < prev.length; i++) {
       const old = prev[i]

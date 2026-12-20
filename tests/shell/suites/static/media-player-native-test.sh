@@ -1,7 +1,7 @@
 #!/bin/bash
-# Suite: media-player-native - the vb-media-player backend contract over
+# Suite: media-player-native - the vb-app-media-player backend contract over
 # its real IPC: one-open metadata probe, full MediaInfo JSON, preview
-# sheets/artwork from the supervised worker, graded/rotated/stroked
+# sheets/artwork from the in-process workers, graded/rotated/stroked
 # export composition with pixel assertions, chunked large-document
 # transport, trim encode + no-clobber publish, MPRIS on a private bus,
 # and a 200-cycle soak. Bounded: fixtures are tiny and generated here.
@@ -9,7 +9,7 @@
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
 
-t_init "media-player-native" "vb-media-player protocol, previews, export pixels, MPRIS, encode"
+t_init "media-player-native" "vb-app-media-player protocol, previews, export pixels, MPRIS, encode"
 
 require_tools python3 ffmpeg ffprobe gdbus dbus-daemon
 
@@ -17,15 +17,24 @@ require_tools python3 ffmpeg ffprobe gdbus dbus-daemon
 # artifact (fail-closed below if unset); VB_TEST_RUN_ID is set only by
 # the runner. Direct runs keep the legacy dev-build fallback.
 if [[ -z ${VB_TEST_RUN_ID:-} ]]; then
-  BIN="${VIBRANIUM_MEDIA_PLAYER_BACKEND:-$VIBRANIUM_DIR/native/apps/media-player/build/bin/vb-media-player}"
-elif [[ -z ${VIBRANIUM_MEDIA_PLAYER_BACKEND:-} ]]; then
-  t_block "vb-media-player: declared artifact env VIBRANIUM_MEDIA_PLAYER_BACKEND unset under runner"
+  BIN="${VB_MEDIA_PLAYER_HARNESS_BIN:-$VIBRANIUM_DIR/src/apps/media-player/build/tests/media-player-backend-harness}"
+elif [[ -z ${VB_MEDIA_PLAYER_HARNESS_BIN:-} ]]; then
+  t_block "media-player backend harness: declared env VB_MEDIA_PLAYER_HARNESS_BIN unset under runner"
 else
-  BIN="$VIBRANIUM_MEDIA_PLAYER_BACKEND"
+  BIN="$VB_MEDIA_PLAYER_HARNESS_BIN"
 fi
-[[ -f "$BIN" ]] || t_block "vb-media-player is not built; run make -C native/apps/media-player first"
+[[ -x "$BIN" ]] || t_block "media-player backend harness is not built; run make -C src/apps/media-player backend-harness"
+t_file_not_contains "the shipped app has no preview-worker mode" "--preview-worker" "$VIBRANIUM_DIR/src/apps/media-player/app/main.cpp"
+t_file_not_contains "the shipped app has no image-worker mode" "--image-worker" "$VIBRANIUM_DIR/src/apps/media-player/app/main.cpp"
+t_file_not_contains "the GUI entry resolves no backend executable" "resolveBackendPath" "$VIBRANIUM_DIR/src/apps/media-player/app/main.cpp"
+t_file_contains "the QML client uses the in-process bridge" "vbMediaPlayerBackend" "$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerBackend.qml"
+t_file_not_contains "the QML client spawns no process" "VbProcess" "$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerBackend.qml"
+t_file_not_contains "trim encode no longer spawns QProcess" "QProcess" "$VIBRANIUM_DIR/src/apps/media-player/src/dispatcher.cpp"
+t_file_not_contains "trim encode no longer names the ffmpeg program" '"ffmpeg"' "$VIBRANIUM_DIR/src/apps/media-player/src/dispatcher.cpp"
+t_file_not_contains "the encode worker spawns no process" "QProcess" "$VIBRANIUM_DIR/src/apps/media-player/src/encode.cpp"
+t_file_not_contains "the encode worker names no ffmpeg program" '"ffmpeg"' "$VIBRANIUM_DIR/src/apps/media-player/src/encode.cpp"
 
-MP="$SHELL_DIR/features/apps/mediaPlayer"
+MP="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer"
 t_no_file "$MP/mpris-publisher.py"
 t_file_not_contains "preview queue no longer shells out to ffmpeg" "ffmpegthumbnailer" "$MP/VideoPreviewQueue.qml"
 t_file_not_contains "preview queue no longer base64-decodes in QML" "base64," "$MP/VideoPreviewQueue.qml"
@@ -37,11 +46,12 @@ FIX="$(mktemp -d "${TMPDIR:-/tmp}/vb-mp-native.XXXXXX")"
 CACHE="$(mktemp -d "${TMPDIR:-/tmp}/vb-mp-cache.XXXXXX")"
 trap_add 'rm -rf "$FIX" "$CACHE"'
 
-export MP_BIN="$BIN" MP_FIX="$FIX" MP_CACHE="$CACHE"
+export MP_BIN="$BIN" MP_FIX="$FIX" MP_CACHE="$CACHE" MP_SRC="$VIBRANIUM_DIR/src/apps/media-player/src"
 python3 - <<'EOF'
-import json, os, subprocess, sys, time
+import glob, json, os, re, subprocess, sys, time
 
 BIN = os.environ["MP_BIN"]; FIX = os.environ["MP_FIX"]; CACHE = os.environ["MP_CACHE"]
+SRC = os.environ["MP_SRC"]
 fails = []
 def check(name, cond, detail=""):
     print(("ok - " if cond else "FAIL - ") + name + (f" :: {detail}" if detail and not cond else ""))
@@ -52,6 +62,14 @@ def ff(args):
 
 ff(["-f","lavfi","-i","testsrc2=size=320x240:rate=30:duration=6",
     "-c:v","libx264","-preset","ultrafast","-crf","23","-g","60","-pix_fmt","yuv420p","-an", f"{FIX}/v.mp4"])
+ff(["-f","lavfi","-i","testsrc2=size=320x240:rate=30:duration=6",
+    "-f","lavfi","-i","sine=frequency=440:duration=6",
+    "-c:v","libx264","-preset","ultrafast","-crf","23","-pix_fmt","yuv420p",
+    "-c:a","aac","-b:a","96k","-shortest", f"{FIX}/av.mp4"])
+ff(["-f","lavfi","-i","testsrc=size=321x241:rate=30:duration=2",
+    "-f","lavfi","-i","sine=frequency=440:duration=2",
+    "-c:v","libx264","-preset","ultrafast","-crf","23","-pix_fmt","yuv444p",
+    "-c:a","aac","-b:a","64k","-shortest", f"{FIX}/odd.mp4"])
 ff(["-f","lavfi","-i","sine=frequency=440:duration=4",
     "-f","lavfi","-i","color=c=0x3366cc:size=120x120:rate=1:duration=4",
     "-map","0:a","-map","1:v","-c:a","libmp3lame","-b:a","128k","-c:v","mjpeg","-q:v","6",
@@ -62,7 +80,7 @@ ff(["-f","lavfi","-i","color=c=0x646464:size=64x48:rate=1:duration=1","-frames:v
 
 env = dict(os.environ); env["VIBRANIUM_CACHE"] = CACHE; env["QT_QPA_PLATFORM"] = "offscreen"
 env["VIBRANIUM_RUNTIME"] = FIX
-p = subprocess.Popen([BIN,"--control"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+p = subprocess.Popen([BIN], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                      text=True, bufsize=1, env=env)
 ready = json.loads(p.stdout.readline())
 check("ready handshake protocol 1", ready.get("protocol") == 1 and ready.get("event") == "ready", str(ready))
@@ -80,6 +98,15 @@ def req(cmd, **kw):
         ev.append(r)
 
 r,_ = req("ping"); check("ping", r and r.get("ok") and r["result"]["busy"] is False, str(r))
+# Lanes start on admitted demand: control commands and a cache clear
+# on an idle backend create no lane thread; the first probe creates one.
+def threads(): return len(os.listdir(f"/proc/{p.pid}/task"))
+idle = threads()
+r,_ = req("cacheInfo"); check("cacheInfo answers on an idle backend", r and r.get("ok"), str(r))
+r,_ = req("cacheClear"); check("cacheClear answers on an idle backend", r and r.get("ok"), str(r))
+check("an idle backend starts no lane (ping, cacheInfo, cacheClear)", threads() == idle, f"{idle} -> {threads()}")
+r,_ = req("statPath", path=f"{FIX}/v.mp4")
+check("the first metadata request starts exactly one lane", threads() == idle + 1, f"{idle} -> {threads()}")
 r,_ = req("probe", path=f"{FIX}/a.mp3")
 res = r.get("result", {}) if r else {}
 check("probe audio: duration+lyrics+artwork in one open",
@@ -156,11 +183,74 @@ check("exportChunk x%d" % idx, ok, str(r))
 r,_ = req("exportCommit", jobKey="big1", destPath=f"{FIX}/big.png", overwrite=True)
 check("chunked compose ok", bool(r and r.get("ok")), str(r))
 
-# encode trim + exists
-r,ev = req("encodeTrim", jobKey="e1", srcPath=f"{FIX}/v.mp4", destPath=f"{FIX}/clip.mp4", startMs=1000, endMs=2000)
+# encode trim: in-process libav transcode of a 1–4 s range of a 6 s A/V clip
+r,ev = req("encodeTrim", jobKey="e1", srcPath=f"{FIX}/av.mp4", destPath=f"{FIX}/clip.mp4", startMs=1000, endMs=4000)
 check("encode ok + published", bool(r and r.get("ok") and os.path.isfile(f"{FIX}/clip.mp4")), str(r))
-r,_ = req("encodeTrim", jobKey="e2", srcPath=f"{FIX}/v.mp4", destPath=f"{FIX}/clip.mp4", startMs=1000, endMs=2000)
-check("encode no-clobber", bool(r and not r.get("ok")), str(r))
+
+def probe_doc(path, entries):
+    out = subprocess.run(["ffprobe","-v","error","-show_entries",entries,
+                          "-of","json",path],capture_output=True,text=True)
+    try: return json.loads(out.stdout or "{}")
+    except Exception: return {}
+
+doc = probe_doc(f"{FIX}/clip.mp4", "stream=codec_type,codec_name,width,height,pix_fmt:format=duration")
+streams = doc.get("streams", [])
+vstreams = [s for s in streams if s.get("codec_type") == "video"]
+astreams = [s for s in streams if s.get("codec_type") == "audio"]
+dur = float(doc.get("format", {}).get("duration", 0) or 0)
+check("encoded range duration matches 1–4 s within 0.1 s", abs(dur - 3.0) <= 0.1, f"duration={dur}")
+check("encoded video is h264 yuv420p with even dimensions",
+      bool(vstreams) and vstreams[0].get("codec_name") == "h264"
+      and vstreams[0].get("pix_fmt") == "yuv420p"
+      and int(vstreams[0].get("width", 1)) % 2 == 0
+      and int(vstreams[0].get("height", 1)) % 2 == 0, str(vstreams))
+check("encoded audio is AAC",
+      bool(astreams) and astreams[0].get("codec_name") == "aac", str(astreams))
+progress = [e for e in ev if e.get("event") == "jobProgress" and e.get("jobKey") == "e1"]
+check("encode reports progress events from output timestamps",
+      bool(progress) and all(0 <= float(e.get("percent", -1)) <= 100 for e in progress),
+      f"events={len(progress)}")
+r,_ = req("encodeTrim", jobKey="e2", srcPath=f"{FIX}/av.mp4", destPath=f"{FIX}/clip.mp4", startMs=1000, endMs=2000)
+check("encode no-clobber returns exists",
+      bool(r and not r.get("ok") and r.get("error", {}).get("code") == "exists"), str(r))
+
+# odd input dimensions are padded to even output dimensions
+r,_ = req("encodeTrim", jobKey="e3", srcPath=f"{FIX}/odd.mp4", destPath=f"{FIX}/odd-out.mp4", startMs=0, endMs=2000)
+check("encode odd source ok", bool(r and r.get("ok") and os.path.isfile(f"{FIX}/odd-out.mp4")), str(r))
+odoc = probe_doc(f"{FIX}/odd-out.mp4", "stream=codec_type,width,height:format=duration")
+ov = [s for s in odoc.get("streams", []) if s.get("codec_type") == "video"]
+check("encode pads 321x241 input to 322x242 even output",
+      bool(ov) and ov[0].get("width") == 322 and ov[0].get("height") == 242, str(ov))
+
+# cancel in flight: the encode reply is cancelled and its temp file is gone
+nid += 1; enc_id = nid
+nid += 1; can_id = nid
+p.stdin.write(json.dumps({"id":enc_id,"cmd":"encodeTrim","jobKey":"ec",
+                          "srcPath":f"{FIX}/av.mp4","destPath":f"{FIX}/cancel.mp4",
+                          "startMs":0,"endMs":6000})+"\n")
+p.stdin.write(json.dumps({"id":can_id,"cmd":"cancel","jobKey":"ec"})+"\n")
+p.stdin.flush()
+seen = {}
+t0 = time.time()
+while time.time()-t0 < 20 and len(seen) < 2:
+    line = p.stdout.readline()
+    if not line: break
+    m = json.loads(line)
+    if m.get("id") in (enc_id, can_id): seen[m["id"]] = m
+check("cancel command acknowledges the active encode",
+      bool(seen.get(can_id, {}).get("ok")) and seen.get(can_id, {}).get("result", {}).get("cancelled") is True,
+      str(seen.get(can_id)))
+check("in-flight encode returns cancelled and publishes nothing",
+      not seen.get(enc_id, {}).get("ok")
+      and seen.get(enc_id, {}).get("error", {}).get("code") == "cancelled"
+      and not os.path.exists(f"{FIX}/cancel.mp4"), str(seen.get(enc_id)))
+check("cancelled encode removes its temp file",
+      glob.glob(f"{FIX}/.vb-media-trim-*") == [], str(glob.glob(f"{FIX}/.vb-media-trim-*")))
+for path in glob.glob(f"{SRC}/*.cpp") + glob.glob(f"{SRC}/*.h"):
+    text = open(path).read()
+    check(f"{os.path.basename(path)} spawns no helper process for encode",
+          re.search(r"\bQProcess\b", text) is None
+          and '"ffmpeg"' not in text and '"ffprobe"' not in text)
 
 # --- libvips imagery: info/thumbnail/tile, FITS stretch, corrupt input ---
 import struct as _st
@@ -207,7 +297,7 @@ if r and r.get("ok"):
 
 # Pipelined tiles of one file must not supersede each other: distinct
 # tiles carry distinct replace keys. (Regression: the dispatcher built
-# the tile key from QJsonValue::toString() on numbers — always empty —
+# the tile key from QJsonValue::toString on numbers — always empty —
 # collapsing every tile onto one key, so each tile cancelled its
 # in-flight siblings and only the last of a batch could land.)
 p.stdin.write(json.dumps({"id":9101,"cmd":"imageTile","path":f"{FIX}/big9000.jpg","scale":0.5,"x":0,"y":0,"w":256,"h":256})+"\n")
@@ -287,6 +377,46 @@ after = rss()
 check("200-cycle soak HWM growth < 100MiB", after - before < 100*1024, f"{before} -> {after} KiB")
 
 r,_ = req("cacheInfo"); check("cacheInfo bytes>0", r and r["result"]["bytes"] > 0, str(r))
+# G-typed metadata parity: the external JSON boundary and the in-process
+# typed path answer the same canonical JSON over the fixture corpus,
+# including missing/invalid paths and dirs.
+parity_paths = [f"{FIX}/a.mp3", f"{FIX}/v.mp4", f"{FIX}/av.mp4", f"{FIX}/odd.mp4",
+                f"{FIX}/img.png", f"{FIX}/astro.fits", f"{FIX}/corrupt.jpg",
+                f"{FIX}/missing.mp4", FIX, "relative.mp4", ""]
+pr = subprocess.run([BIN, "--meta-parity"] + parity_paths, env=env,
+                    capture_output=True, text=True, timeout=120)
+m = re.search(r"META_PARITY cases=(\d+) mismatches=(\d+) errors=(\d+) supersede=(\w+)", pr.stdout)
+parity_ok = (pr.returncode == 0 and m is not None
+             and int(m.group(1)) == 33 and int(m.group(2)) == 0
+             and int(m.group(3)) >= 6 and m.group(4) == "ok")
+check("metadata typed/JSON parity over fixture corpus (33 cases, errors + supersession)",
+      parity_ok, (pr.stdout + pr.stderr)[-600:])
+# Imagery family parity: imageInfo/imageThumb/imagePreview/imageTile
+# through the external JSON adapter and the typed in-process path. Each
+# case runs a cold miss (after clearing the imagery cache namespaces) and
+# a warm cache-hit round; canonical JSON must match in both.
+image_parity_paths = [f"{FIX}/img.png", f"{FIX}/astro.fits", f"{FIX}/corrupt.jpg",
+                      f"{FIX}/big9000.jpg", f"{FIX}/v.mp4", f"{FIX}/missing.mp4",
+                      FIX, "relative.png", ""]
+ipr = subprocess.run([BIN, "--image-parity"] + image_parity_paths, env=env,
+                     capture_output=True, text=True, timeout=240)
+im = re.search(r"IMAGE_PARITY cases=(\d+) mismatches=(\d+) errors=(\d+) hits=(\d+) supersede=(\w+)", ipr.stdout)
+image_parity_ok = (ipr.returncode == 0 and im is not None
+                   and int(im.group(1)) == 36 and int(im.group(2)) == 0
+                   and int(im.group(3)) >= 20 and int(im.group(4)) >= 8
+                   and im.group(5) == "ok")
+check("imagery typed/JSON parity over fixture corpus (36 cases, errors, cache hits + supersession)",
+      image_parity_ok, (ipr.stdout + ipr.stderr)[-800:])
+# Playback-state family parity: mprisPublish snapshot conversion through
+# the external JSON and QML-derived typed paths, reply canonical JSON, and
+# the mprisCommand event serializer.
+mpr = subprocess.run([BIN, "--mpris-parity"], env=env, capture_output=True, text=True, timeout=60)
+mm = re.search(r"MPRIS_PARITY cases=(\d+) mismatches=(\d+) events=(\d+)", mpr.stdout)
+mpris_parity_ok = (mpr.returncode == 0 and mm is not None
+                   and int(mm.group(1)) == 8 and int(mm.group(2)) == 0
+                   and int(mm.group(3)) == 4)
+check("playback-state typed/JSON parity (8 snapshot cases + 4 command events)",
+      mpris_parity_ok, (mpr.stdout + mpr.stderr)[-600:])
 r,_ = req("shutdown"); check("shutdown reply", bool(r and r.get("ok")), str(r))
 p.stdin.close(); rc = p.wait(timeout=15)
 check("clean exit", rc == 0, str(rc))
@@ -308,7 +438,7 @@ def check(n,c,d=""):
     print(("ok - " if c else "FAIL - ")+n+(f" :: {d}" if d and not c else ""))
     if not c: fails.append(n)
 env=dict(os.environ); env["DBUS_SESSION_BUS_ADDRESS"]=addr; env["QT_QPA_PLATFORM"]="offscreen"
-p=subprocess.Popen([BIN,"--control"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,bufsize=1,env=env)
+p=subprocess.Popen([BIN],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,bufsize=1,env=env)
 p.stdout.readline()
 def req(i,cmd,**kw):
     m={"id":i,"cmd":cmd}; m.update(kw)
@@ -365,8 +495,8 @@ sys.exit(1 if fails else 0)
 EOF
 t_status "MPRIS private-bus contract" $?
 
-# worker probe modes exit cleanly
-"$BIN" --preview-worker --probe < /dev/null; t_status "preview worker probe" $?
-QT_QPA_PLATFORM=offscreen "$BIN" --image-worker --probe < /dev/null; t_status "image worker probe" $?
+t_file_not_contains "the shipped app has no CLI ping mode" "--ping" "$VIBRANIUM_DIR/src/apps/media-player/app/main.cpp"
+t_file_not_contains "the backend Makefile lists no control service" "controlservice" "$VIBRANIUM_DIR/src/apps/media-player/Makefile"
+t_file_not_contains "the shipped app has no worker probe dispatch" "--preview-worker" "$VIBRANIUM_DIR/src/apps/media-player/app/main.cpp"
 
 t_summary

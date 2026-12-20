@@ -9,8 +9,8 @@ import { loadLib } from '../../lib/qmlloader.mjs'
 import { suite, section, group, eq, is, ne, finish } from '../../lib/assert.mjs'
 
 const SHELL = path.resolve(import.meta.dirname, '..', '..', '..', '..', 'shell')
-const M = loadLib(path.join(SHELL, 'features', 'apps', 'paint', 'PaintModel.js'))
-const T = loadLib(path.join(SHELL, 'features', 'apps', 'paint', 'PaintTools.js'))
+const M = loadLib(path.join(SHELL, '../src/apps/paint/qml/Paint/PaintModel.js'))
+const T = loadLib(path.join(SHELL, '../src/apps/paint/qml/Paint/PaintTools.js'))
 
 suite('paint-model', 'Paint formats, geometry, pixels and history')
 

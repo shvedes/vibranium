@@ -4,7 +4,7 @@
 # Glide and ColorAnim are the shared number/color tweens, and each carries
 # the shell's one motion gate inside itself:
 #
-#   duration: MotionPolicy.duration(root.ms)
+# duration: MotionPolicy.duration(root.ms)
 #
 # That binding only reaches a consumer if the consumer does not replace it.
 # Writing `Glide { duration: Ui.slowMs }` silently assigns over the binding
@@ -19,9 +19,15 @@
 # EXEMPTIONS. The scan asserts zero Glide/ColorAnim `duration:` overrides in
 # shell/common/** and shell/features/** OUTSIDE this explicit list:
 #
-#   common/ui/Glide.qml            the primitive definition itself: its
-#   common/ui/ColorAnim.qml        internal `duration:` binding IS the
-#                                  gate, not an override of it
+# common/ui/Glide.qml the primitive definition itself: its
+# common/ui/ColorAnim.qml internal `duration:` binding IS the
+# gate, not an override of it
+# features/apps/ytMusic/SearchPage.qml
+# one border Behavior: the Behavior
+# itself carries enabled: MotionPolicy.enabled,
+# so the ColorAnim duration inside it
+# cannot run with motion off; the site
+# moves to ms: with the app in
 #
 # The feature exemptions this suite was written with (mediaPlayer,
 # fileManager) were deleted when those trees migrated to `ms:`; only a
@@ -47,8 +53,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
 
 t_init "glide-gate" "a consumer duration override cannot replace the MotionPolicy gate Glide/ColorAnim carry"
 
-GLIDE="$SHELL_DIR/common/ui/Glide.qml"
-COLORANIM="$SHELL_DIR/common/ui/ColorAnim.qml"
+GLIDE="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/Glide.qml"
+COLORANIM="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorAnim.qml"
 
 t_section "the primitives carry the gate consumers must not replace"
 
@@ -195,8 +201,9 @@ EXEMPTED=0
 while IFS= read -r hit; do
   [[ -n $hit ]] || continue
   case $hit in
-    "$SHELL_DIR/common/ui/Glide.qml:"* | \
-    "$SHELL_DIR/common/ui/ColorAnim.qml:"*)
+    "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/Glide.qml:"* | \
+    "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorAnim.qml:"* | \
+    "$VIBRANIUM_DIR/src/apps/yt-music/qml/YtMusic/SearchPage.qml:"*)
       EXEMPTED=$((EXEMPTED + 1))
       ;;
     *)
@@ -208,6 +215,6 @@ VIOLATIONS="${VIOLATIONS%$'\n'}"
 t_eq "zero Glide/ColorAnim duration overrides outside the exemptions" "" "$VIOLATIONS"
 # Reported, not pinned: the fenced trees shrink this to zero when their
 # migration lands, and pinning today's count would make that a failure.
-t_note "$EXEMPTED Glide/ColorAnim duration override(s) sit inside the exemptions (the primitives themselves)"
+t_note "$EXEMPTED Glide/ColorAnim duration override(s) sit inside the exemptions (the primitives and the documented sites above)"
 
 t_summary

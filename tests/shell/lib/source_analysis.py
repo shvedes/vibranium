@@ -32,7 +32,7 @@ PIN = {
     ("shell/boot/BootLate.qml", "generated/features"): "FeaturesHandlers.qml",
 }
 
-EXT_RE = re.compile(r"^(Qt[.A-Z]|Quickshell([.]|$))")
+EXT_RE = re.compile(r"^(Qt[.A-Z]|Quickshell([.]|$)|Vibranium\.Common([.]|$))")
 RELJS_RE = re.compile(r'^[ \t]*\.import[ \t]+"([^"]*)"')
 RELQML_RE = re.compile(r'^[ \t]*import[ \t]+"([^"]*)"')
 MOD_RE = re.compile(r"^[ \t]*import[ \t]+([A-Za-z_][A-Za-z0-9_.]*)")

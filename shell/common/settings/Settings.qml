@@ -1,31 +1,30 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQml
 import Quickshell
 import Quickshell.Io
 import qs.common
 import "SettingsLib.js" as SL
 import "ShardStore.js" as ShardStore
-import "../log/LogSpec.js" as Spec
 import "../text/UnitIpc.js" as UnitIpc
+import Vibranium.Common.Core 1.0
 
 // Schema-driven settings store. Single source of truth for every managed
 // option:
 //
-//   schema    $VIBRANIUM/shell/common/settings/catalog.jsonc (one file:
-//             settings `pages` plus menu `menus`)
-//   user      ~/.config/vibranium/settings.json          (sparse overrides)
+// schema $VIBRANIUM/shell/common/settings/catalog.jsonc (one file:
+// settings `pages` plus menu `menus`)
+// user ~/.config/vibranium/settings.json (sparse overrides)
 //
-//   File layout: EVERYTHING except "options" lives under the "shell"
-//   namespace - shell.wallpaper.*, shell.lockscreen.*,
-//   shell.statusbar.* - because those belong to the Quickshell shell.
-//   "options" holds the VIBRANIUM_* env-projected overrides. The old
-//   flat layout (top-level wallpaper/lockscreen/statusbar) folds into
-//   shell.* on load and is rewritten in normalized shape on next flush.
-//   bash env  $VIBRANIUM_RUNTIME/settings.env            (atomic swap,
-//             single bash contract; a watcher re-renders it if the file
-//             is deleted or tampered with while the shell runs)
+// File layout: EVERYTHING except "options" lives under the "shell"
+// namespace - shell.wallpaper.*, shell.lockscreen.*,
+// shell.statusbar.* - because those belong to the Quickshell shell.
+// "options" holds the VIBRANIUM_* env-projected overrides. The old
+// flat layout (top-level wallpaper/lockscreen/statusbar) folds into
+// shell.* on load and is rewritten in normalized shape on next flush.
+// bash env $VIBRANIUM_RUNTIME/settings.env (atomic swap,
+// single bash contract; a watcher re-renders it if the file
+// is deleted or tampered with while the shell runs)
 //
 // Validation happens here, once, on the write path. Bash scripts never
 // validate - they source an already-valid env projection. The menu binds
@@ -44,15 +43,23 @@ import "../text/UnitIpc.js" as UnitIpc
 // functions below that remain here are committing wrappers - they read this
 // store's state, hand it to a pure helper and publish the result back into
 // the same fields, so the lib is never a second copy of anything. Watchers,
-// the rev counter and the invalidation path are deliberately untouched
-// (spec 09's measurement of rev breadth is still open).
+// the rev counter and the invalidation path are deliberately untouched.
 //
-//   Extra sections of settings.json outside the schema (wallpaper)
-//   stay file-native: preserved verbatim on every flush, mutated through
-//   their typed setters below. A key under shell the schema does not manage
-//   is carried the same way, as a foreign field, whoever once read it. The
-//   statusbar subtree is schema-managed (enabled/position/showBorder/
-//   layout + module toggles).
+// Extra sections of settings.json outside the schema (wallpa)
+// stay file-native: preserved verbatim on every flush, mutated through
+// their typed setters below. A key under shell the schema does not manage
+// is carried the same way, as a foreign field, whoever once read it. The
+// statusbar subtree is schema-managed (enabled/position/showBorder/
+// layout + module toggles).
+//
+// Daemon client: this
+// store is a client of vibranium - it reads settings.pub.json gated by
+// the manifest revision and writes through `vibranium settings
+// transact` behind an optimistic local apply, so the daemon stays the
+// single writer of settings.json and settings.env. There is no direct
+// settings.json read or write path in this file. The public API below
+// (value, setOption, toggleOption, the shards, values, rev, ready, the
+// typed projections) is unchanged.
 Singleton {
   id: root
 
@@ -67,15 +74,15 @@ Singleton {
   // event-loop turn `rev` still names the PREVIOUS generation while `values`
   // already holds the new one. Consequences, both intentional:
   //
-  //   - a reader that captures rev in a binding is simply re-evaluated a
-  //     turn later. Every such reader also captures `values` (through
-  //     value()), which IS replaced synchronously, so nothing settles late.
-  //   - a reader that READS rev as a value and compares it against something
-  //     recorded earlier (a cache signature, a "did it change" probe) can
-  //     observe the gap and is wrong. Do not do that. Sign such a structure
-  //     on `values`, whose replacement is synchronous in both writers
-  //     (_commit, _publish). Menu._buildFromFile's bundle cache is the one
-  //     such reader in the tree.
+  // - a reader that captures rev in a binding is simply re-evaluated a
+  // turn later. Every such reader also captures `values` (through
+  // value), which IS replaced synchronously, so nothing settles late.
+  // - a reader that READS rev as a value and compares it against something
+  // recorded earlier (a cache signature, a "did it change" probe) can
+  // observe the gap and is wrong. Do not do that. Sign such a structure
+  // on `values`, whose replacement is synchronous in both writers
+  // (_commit, _publish). Menu._buildFromFile's bundle cache is the one
+  // such reader in the tree.
   //
   // The two signal mutations outside _commit (a source/write fault, a raw
   // section edit) bump rev synchronously: nothing defers them, so they are
@@ -95,7 +102,7 @@ Singleton {
   // UI-thread stall before the menu even heard a toggle had happened. That is
   // O(readers) per write, the wrong shape for a keyed lookup.
   //
-  // So the map is split eight ways and `value()` reads only the shard its key
+  // So the map is split eight ways and `value` reads only the shard its key
   // hashes to: a write replaces one shard and re-evaluates roughly an eighth
   // of the readers. The shards must be eight SEPARATE properties - an indexed
   // read into one `var` array captures the whole array and every shard would
@@ -139,7 +146,7 @@ Singleton {
 
   // key -> shard index. The hash walks every character of the key and the
   // keys are catalog literals, so the mapping is a pure function of a string
-  // that never changes; value() asked for it again on every binding
+  // that never changes; value asked for it again on every binding
   // re-evaluation (62 call sites, re-run per rev) for an answer already
   // known. Mutated in place, not published, for the reason the other maps
   // here are: this is a lookup table, not state a binding observes.
@@ -189,17 +196,49 @@ Singleton {
   property string writeFault: ""
   readonly property bool faulted: root.fault !== "" || root.writeFault !== ""
 
-  // True while a failed load has not yet reported why. A missing and an
-  // unreadable file fail the blocking load identically, so the write path
-  // stays closed until the queued loadFailed code tells them apart.
-  property bool _readPending: false
-
-  // Keys committed since the last flush; survives external-edit re-apply.
+  // Keys committed since the last flush; survives a publication re-apply
+  // while a daemon transaction is in flight.
   property var _dirty: ({})
 
   // Last parsed user file this store is still willing to persist from,
   // kept verbatim for foreign-section preservation.
   property var _lastRaw: {}
+
+  // --- vibranium publication client ---
+  //
+  // The daemon resolves VIBRANIUM_RUNTIME first, and the
+  // publication dir hangs off it; $XDG_RUNTIME_DIR/vibranium is the same
+  // place when VIBRANIUM_RUNTIME is unset.
+  readonly property string _runtimeBase: {
+    const rt = Paths.vibraniumRuntime
+    if (rt !== "" && rt !== null && rt !== undefined) return rt
+    const xdg = Quickshell.env("XDG_RUNTIME_DIR")
+    return (xdg !== null && xdg !== "" ? xdg : "") + "/vibranium"
+  }
+  readonly property string _pubDir: root._runtimeBase + "/pub"
+  readonly property string _pubManifestPath: root._pubDir + "/manifest.json"
+  readonly property string _pubSettingsPath: root._pubDir + "/settings.pub.json"
+  readonly property string _hooksDonePath: root._runtimeBase + "/hooks.done"
+
+  // True once a manifest-verified publication has been adopted: from then
+  // on this store is the daemon's client in the steady state (before the
+  // first adoption it still writes only through the daemon CLI).
+  property bool _pubMode: false
+
+  // Revision/epoch of the last adopted publication. An epoch change is a
+  // gap: the next adoption replaces every shard.
+  property int _pubRevision: -1
+  property string _pubEpoch: ""
+  property bool _pubPending: false
+  property bool _pubForceAdopt: false
+  property bool _pubLoadFailed: false
+
+  // Migration quiesce: when true, every write path of this
+  // store (schema commits, raw sections, the misc projection's own store is
+  // quiesced alongside) refuses exactly like a write fault, while reads -
+  // shards, publications, the direct file load - keep working. Set only by
+  // quiesce below, cleared only by unquiesce.
+  property bool _quiesced: false
 
   signal optionChanged(string key, var value)
   signal optionError(string key, string message)
@@ -498,6 +537,7 @@ Singleton {
   // Commit a validated timer list. Returns an error string when
   // rejected; on success the prior configuration is replaced atomically.
   function setIdleTimers(list) {
+    if (root._quiesced) return "the settings writer is quiesced"
     const err = root.validateIdleTimers(list)
     if (err !== "") {
       return err
@@ -509,6 +549,7 @@ Singleton {
   // Commit the enabled flag. Returns an error string when rejected. The
   // accepted spellings are SettingsLib's; the message names this key.
   function setIdleEnabled(v) {
+    if (root._quiesced) return "the settings writer is quiesced"
     const check = SL.coerceBool(v)
     if (!check.ok) return "enabled must be true or false"
     root._commit("shell.idle.enabled", check.value, "")
@@ -522,11 +563,13 @@ Singleton {
       "settings.toggle": function (a) { return ipc.toggle(a.key) },
       "settings.dump": function () { return ipc.dump() },
       "settings.reload": function () { return ipc.reload() },
-      // Constant in-process bridge to the existing fontPicker registration.
+      // Constant in-process bridge to the resident fontPicker registration.
       // No arbitrary member is selected from an argv name.
       "settings.fonts.reload": function () { return Registry.call("fontPicker", "refresh") },
       "settings.status": function () { return ipc.status() },
-      "settings.ping": function () { return ipc.ping() }
+      "settings.ping": function () { return ipc.ping() },
+      "settings.quiesce": function () { return ipc.quiesce() },
+      "settings.unquiesce": function () { return ipc.unquiesce() }
     })
     Registry.offer("settings", {
       title: "Settings",
@@ -540,24 +583,17 @@ Singleton {
         "status",
         "help",
         "ping",
+        "quiesce",
+        "unquiesce",
       ]
     })
-    // Watch governor for external edits (K2) - replaces FileView watchers
-    root._settingsWatchUnsub = Watch.subscribe(Paths.settingsFile, (text) => {
-      root._loadUser()
-    })
-
-    root._envWatchUnsub = Watch.subscribe(Paths.runtimeEnvFile, (text) => {
-      root._restoreRuntimeEnv(text)
-    })
-    // Single deterministic boot chain: schema scan -> user load. Runtime
-    // and state dirs exist by then - created at session startup.
+    // Single deterministic boot chain: schema scan, then the manifest
+    // watcher's publication adoption (parked in _adoptFromManifest until
+    // the schema exists, then retried from _schemaDone).
     root._loadSchema()
   }
   Component.onDestruction: {
     IpcRouter.unregister("settings", root)
-    if (root._settingsWatchUnsub) root._settingsWatchUnsub()
-    if (root._envWatchUnsub) root._envWatchUnsub()
   }
 
   // --- generic store API ---
@@ -582,10 +618,16 @@ Singleton {
       root.optionError(key, "unknown option")
       return false
     }
-    // misc.* values are file-backed by MiscSettings (cursor-theme.json) and
-    // are never persistable here: composeManaged skips them, so committing
-    // one would report success, change nothing on disk, and be reverted by
-    // the next publish. Route the write to the store that owns the file.
+    // misc.* values are owned by MiscSettings (the daemon misc pair) and
+    // are never persistable here: a settings transact would not carry
+    // them, so committing one would report success, change nothing on
+    // disk, and be reverted by the next publish. Route the write to the
+    // store that owns the pair.
+    if (root._quiesced) {
+      root._setWriteFault("quiesced")
+      root.optionError(key, "the settings writer is quiesced")
+      return false
+    }
     if (opt.misc) return root._setMisc(key, v)
     const check = SL.validateValue(opt, v)
     if (!check.ok) {
@@ -667,9 +709,15 @@ Singleton {
   }
 
   function _commit(key, v, hook) {
+    // Quiesce defense in depth: setOption/setIdle* gate first, so this only
+    // catches a future caller that reaches the funnel directly.
+    if (root._quiesced) {
+      root.optionError(key, "the settings writer is quiesced")
+      return
+    }
     // Read BEFORE the shard is replaced: the line reports a transition, so
     // both sides of it have to be real values rather than the new one twice.
-    // The shard map is read directly rather than through `value()` so this
+    // The shard map is read directly rather than through `value` so this
     // does not touch `rev` - a commit that registered a dependency on the
     // store's own invalidation would be a cycle. A `setOption` refused
     // upstream never reaches here, so this fires on a change, not an attempt.
@@ -682,7 +730,7 @@ Singleton {
 
     // Every option change is one INFO line, under a CLAIMED `settings` scope
     // rather than the derived `settings.settings`: the file and the domain are
-    // not the same name, and `at()` is what that is for.
+    // not the same name, and `at` is what that is for.
     //
     // The values go through `summarize` and never through `stringify` - a bar
     // layout is a thirty-field object and an array is never joined, so neither
@@ -698,14 +746,11 @@ Singleton {
       // DEBUG, not INFO: a line carrying a key name and two `<hidden>`s answers
       // almost nothing at the level a reader is reading for "what did the shell
       // do", and these writes are the store maintaining a projection rather
-      // than a person changing a setting. An earlier version of this comment
-      // claimed the rendered env file is watched and re-imported as options,
-      // making these lines an echo on every shell start. That was wrong -
-      // `_restoreRuntimeEnv` only renders and then normalises, and no path
-      // reads values back out of that file.
+      // than a person changing a setting. The rendered env file is
+      // daemon-owned output and no path reads values back out of it.
       line.debug(key + ": <hidden>, env projection")
     } else {
-      line.info(key + ": " + Spec.summarize(before) + " > " + Spec.summarize(v))
+      line.info(key + ": " + LogSpec.summarize(before) + " > " + LogSpec.summarize(v))
       // Whether the new value deviates from the schema default is what decides
       // if it is written to the user file at all, so a setting that "did not
       // save" is almost always this rather than a failed write. The default is
@@ -737,7 +782,14 @@ Singleton {
     root.optionChanged(key, v)
     root._scheduleRevBump()
 
-    if (hook !== "") root._pendingHooks.push(hook)
+    // The optimistic value is already in the shard above, so the UI
+    // never waits on the daemon. The CommitQueue carries it to
+    // `vibranium settings transact`; the reply decides the revert on
+    // failure and carries the hook to run on success.
+    // The pre-write value is kept once per key as the revert base.
+    const qkey = "set:" + key
+    if (!(qkey in root._baseValues)) root._baseValues[qkey] = before
+    root._queueOp({ kind: "set", qkey: qkey, key: key, value: v, hook: hook || "", section: "" })
     // Night light lives in wshift, outside the shell. Every key of that
     // namespace must converge the daemon from EVERY write path: the bar
     // indicator is optional and absent when hidden or disabled, which left the
@@ -793,42 +845,25 @@ Singleton {
   function _schemaDone() {
     root._schema = SL.buildSchema(root._collected, root._collectedRootWidth, root._collectedRootTitle)
     root._collected = []
-    root._loadUser()
+    // Seed the shards from the schema defaults so readers see the
+    // catalog values before the first publication lands (the adoption
+    // below, in this same turn when a manifest is already parked,
+    // replaces them with the daemon's resolved values).
+    const init = {}
+    for (const k in root._schema.byKey) init[k] = root._schema.byKey[k].default
+    root._replaceAllShards(root._overlayMisc(init))
+    root.ready = true
+    // A manifest that landed before the schema existed is adopted now:
+    // _adoptFromManifest parks on !_schema, and this is its retry edge.
+    // The !pubMode arm covers a parked adoption whose flag a failed
+    // load cleared before this edge ran.
+    if (root._pubPending || !root._pubMode) {
+      root._pubPending = false
+      root._adoptFromManifest(pubManifest.text())
+    }
   }
 
   property var _collected: []
-
-  // --- user data ---
-
-  // A missing file and an unreadable one fail the blocking load the same
-  // way, so the verdict arrives out of band (see _onLoadFailed) and the
-  // write path stays closed until it does.
-  function _loadUser() {
-    // The first call arrives from the file watcher's subscribe, which delivers
-    // the current contents immediately, so it runs before the schema chain has
-    // built one - and _applyUserData would drop the result on its
-    // `!root._schema` guard. That made it a blocking read of settings.json
-    // whose only effect was to be discarded. The schema path calls this again
-    // once it is ready, so there is nothing to read before then.
-    if (!root._schema) return
-    //
-    // Reads go through a parked loader: the watched settingsView may be in
-    // a failed state (file not created yet) and must never be read from.
-    userLoader.path = ""
-    userLoader.path = Paths.settingsFile
-    const ok = userLoader.waitForJob()
-    root._readPending = !ok
-    root._applyUserData(ok ? userLoader.text() : "")
-  }
-
-  // FileViewError: 2 is FileNotFound, every other code means the file is
-  // there but cannot be read. The classification is SettingsLib's; an
-  // unreadable file is the user's content nobody has read yet, so it is
-  // reported and left alone.
-  function _onLoadFailed(error) {
-    root._readPending = false
-    root._setFault(SL.loadFault(error))
-  }
 
   // The one writer of `fault`, so a transition is one event and cannot be
   // missed by a reader watching the property. A clear is a transition like
@@ -850,100 +885,303 @@ Singleton {
     root.rev++
   }
 
-  function _applyUserData(rawText) {
-    // Boot race: the user file can land before the schema scan finishes.
-    // _loadUser() runs again after the schema is up, so just wait here.
-    if (!root._schema) return
+  // --- daemon publication adoption ---
+  //
+  // One manifest FileView (watchChanges) is the only publication edge: on
+  // a revision change it reads settings.pub.json through the blockLoading
+  // pubLoader and accepts it only when its revision equals the manifest
+  // revision. A mismatch is a torn read in flight - the adoption is
+  // dropped and the next manifest change retries, so a half-written
+  // publication can never be adopted. An absent manifest
+  // stays silent (no publication to adopt yet).
 
-    // Own flushes re-trigger the watch and resolve to identical values,
-    // so re-applying is a cheap no-op, not a loop: no key flips, no flush.
+  function _shardMapAt(i) {
+    if (i === 0) return root._shard0
+    if (i === 1) return root._shard1
+    if (i === 2) return root._shard2
+    if (i === 3) return root._shard3
+    if (i === 4) return root._shard4
+    if (i === 5) return root._shard5
+    if (i === 6) return root._shard6
+    return root._shard7
+  }
 
-    const source = SL.parseUserSource(rawText)
-    // A malformed file is never rewritten. The session falls back to the
-    // schema defaults, persistence is blocked, and the fault clears only
-    // when a later read parses again - a hand fix or an explicit
-    // backed-up migration. The parsed source is dropped, so _lastRaw
-    // keeps naming the last file this store is willing to write from.
-    let parsed = source.fault === "" ? source.raw : {}
+  function _setShardMapAt(i, m) {
+    if (i === 0) root._shard0 = m
+    else if (i === 1) root._shard1 = m
+    else if (i === 2) root._shard2 = m
+    else if (i === 3) root._shard3 = m
+    else if (i === 4) root._shard4 = m
+    else if (i === 5) root._shard5 = m
+    else if (i === 6) root._shard6 = m
+    else root._shard7 = m
+  }
 
-    if (source.fault === "") {
-      root._lastRaw = parsed
-    }
-
-    const resolved = SL.resolve(root._schema, parsed)
-
-    // Keys committed since the last flush exist only in memory - an
-    // external edit must not evict them. Re-stamp the dirty set onto the
-    // freshly resolved maps before publishing.
-    const stamped = SL.reapplyPending(resolved.values, resolved.validOverrides,
-      root._schema.byKey, root._dirty, root.values)
-    resolved.values = stamped.values
-    resolved.validOverrides = stamped.validOverrides
-    root._publish(resolved)
-
-    // A read that parsed outranks an earlier verdict: the file is a source
-    // again, so an unreadable fault is over. A write fault is not - it
-    // clears on the next successful save.
-    root._setFault(source.fault)
-
-    if (!root.ready) {
-      root.ready = true
-    // First pass also seeds the env projection so early scripts see real
-    // values even if nothing was ever changed. One tick of delay gives a
-    // failed load's reason time to land, so nothing is written on a guess.
-      root._scheduleFlush()
+  // Replace only the shards whose keys actually changed (structural
+  // comparison, SettingsLib.valuesEqual), so a one-key publication does
+  // not re-evaluate every shard's readers. An epoch change forces every
+  // shard: the new epoch is a full resync, not a delta.
+  function _replaceChangedShards(nextMap, forceAll) {
+    const grouped = [{}, {}, {}, {}, {}, {}, {}, {}]
+    for (const k in nextMap) grouped[root._shardOf(k)][k] = nextMap[k]
+    for (let i = 0; i < 8; i++) {
+      if (forceAll) {
+        root._setShardMapAt(i, grouped[i])
+        continue
+      }
+      const cur = root._shardMapAt(i)
+      const nxt = grouped[i]
+      let same = Object.keys(cur).length === Object.keys(nxt).length
+      if (same) {
+        for (const k in nxt) {
+          if (!SL.valuesEqual(cur[k], nxt[k])) {
+            same = false
+            break
+          }
+        }
+      }
+      if (!same) root._setShardMapAt(i, nxt)
     }
   }
 
-  // An option value as a reader wants it: a scalar as itself, a structured
-  // value by what it actually is.
-  //
-  // The part count is `Object.keys(v).length`, NOT `v.length`. A `layout`
-  // value is `{left, center, right, disabled}` - four named parts and no
-  // length - so reading `.length` off it yields `undefined` and the count
-  // prints as "undefined-part", which is worse
-  // than no line at all. Naming the parts is the useful half anyway: the
-  // zones it holds are the thing a reader would ask.
-  //
-  // The parts read `left 3, center 2` and not `left=3 center=2` because the
-  // sentence is already "{key} updated to {value}". An `=` inside the value
-  // would be indistinguishable from the `key=value` form this deliberately
-  // does not use, and the line would look like it was setting a second
-  // option.
+  function _onManifestLoaded() {
+    root._adoptFromManifest(pubManifest.text())
+  }
 
-  function _publish(resolved) {
-    const prev = root.values
-    const prevIssues = root._issues
-    // A resolve can move any key, so every shard is replaced. This is the
-    // rare bulk path (schema load, file reload).
-    //
-    // misc.* values are owned by MiscSettings, so they are overlaid here
-    // rather than reset to the catalog default: the two keys riding the
-    // General page must not flip for a turn every time the user file is
-    // re-read, and `values` must never disagree with the cursor picker.
-    root._replaceAllShards(root._overlayMisc(resolved.values))
-    root._overrides = resolved.validOverrides
-    root._raw = resolved.raw
-    root._issues = resolved.issues
+  function _onManifestFailed(error) {
+    // No publication (yet): the seeded defaults stand until the
+    // watchChanges watcher re-fires when the manifest appears. A
+    // failed load must not forget a parked adoption either: the
+    // schema retry edge still owes this store its first publication.
+    root._pubPending = true
+    root._pubForceAdopt = false
+  }
 
-    // One rejected override is a setting the user believes they saved. The
-    // count rides IPC status; the reason is the only thing that says which
-    // key and why, so each new issue is logged once instead of sitting
-    // invisible behind `settings status`.
-    if (root._issues.length > 0 && root._issues.join("|") !== prevIssues.join("|")) {
-      const line = Log.at("settings")
-      for (let i = 0; i < root._issues.length; i++) line.warn(root._issues[i])
+  function _adoptFromManifest(manifestText) {
+    if (!root._schema) {
+      root._pubPending = true
+      return
+    }
+    let manifest = null
+    try {
+      manifest = JSON.parse(manifestText)
+    } catch (e) {
+      return
+    }
+    if (manifest === null || typeof manifest !== "object") return
+    if (typeof manifest.revision !== "number") return
+    const mrev = manifest.revision
+    const mepoch = typeof manifest.epoch === "string" ? manifest.epoch : ""
+    const epochChanged = mepoch !== "" && root._pubEpoch !== "" && mepoch !== root._pubEpoch
+    const force = root._pubForceAdopt || epochChanged
+    root._pubForceAdopt = false
+    if (!force && root._pubMode && mrev === root._pubRevision && mepoch === root._pubEpoch) return
+
+    // The blockLoading read is synchronous on assignment; a failed load
+    // (signalled out of band, as userLoader does) abandons this pass -
+    // the next manifest change retries.
+    root._pubLoadFailed = false
+    pubLoader.path = ""
+    pubLoader.path = root._pubSettingsPath
+    if (root._pubLoadFailed) return
+    let pub = null
+    try {
+      pub = JSON.parse(pubLoader.text())
+    } catch (e) {
+      return
+    }
+    if (pub === null || typeof pub !== "object") return
+    // The torn-read gate: same revision = same values.
+    if (pub.revision !== mrev) return
+    root._applyPublication(pub, mepoch, force)
+  }
+
+  function _applyPublication(pub, epoch, forceAll) {
+    const src = pub.values !== null && typeof pub.values === "object" ? pub.values : {}
+    const next = root._overlayMisc(src)
+
+    // Re-stamp optimistic writes that have not settled yet (in flight
+    // first, queued second so the newest value per key wins): a
+    // publication that predates their commit must not flip the UI back.
+    for (const qk in root._inflightOps) {
+      const op = root._inflightOps[qk]
+      if (op.kind === "set") next[op.key] = op.value
+    }
+    for (const qk2 in root._queuedOps) {
+      const op2 = root._queuedOps[qk2]
+      if (op2.kind === "set") next[op2.key] = op2.value
     }
 
-    // Emit one change per externally-flipped key so bound views resettle.
-    // The key set is SettingsLib's; the signals stay here.
+    const prev = root.values
+    root._replaceChangedShards(next, forceAll)
+
+    root._pubMode = true
+    root._pubRevision = pub.revision
+    root._pubEpoch = epoch !== "" ? epoch
+      : (typeof pub.epoch === "string" ? pub.epoch : root._pubEpoch)
+    root._dirty = {}
+
+    // Deviant overrides, by the same overlay rule _commit applies.
+    const ov = {}
+    for (const k in next) {
+      const opt = root.byKey(k)
+      if (opt !== null && !SL.valuesEqual(next[k], opt.default)) ov[k] = next[k]
+    }
+    root._overrides = ov
+    if (pub.raw !== null && typeof pub.raw === "object") {
+      root._lastRaw = pub.raw
+      root._raw = pub.raw
+    } else {
+      root._raw = {}
+    }
+    root._issues = []
+
     const flipped = SL.changedKeys(prev, root.values)
     for (let i = 0; i < flipped.length; i++) {
       const key = flipped[i]
-      const next = root.values[key]
-      root.optionChanged(key, next)
+      root.optionChanged(key, root.values[key])
+      if (key.indexOf("shell.nightLight.") === 0) root._pendingNightLight = true
     }
-    root.rev++
+    root._scheduleRevBump()
+
+    // The publication's fault is the daemon's last-good verdict (an
+    // unreadable settings.json keeps publishing with fault set).
+    root._setFault(typeof pub.fault === "string" ? pub.fault : "")
+
+    if (!root.ready) root.ready = true
+    root._scheduleFlush()
+  }
+
+  // settings.reload in daemon mode: re-read the publication. The reload
+  // edge re-runs _onManifestLoaded; the forced pass below adopts from
+  // the already-loaded manifest text in the same turn.
+  function _reloadPublication() {
+    root._pubForceAdopt = true
+    pubManifest.reload()
+    try {
+      root._adoptFromManifest(pubManifest.text())
+    } catch (e) { }
+  }
+
+  // settings.reload: re-read the publication. The daemon is the only
+  // writer and the only read path, so this never touches settings.json.
+  function _reload() {
+    root._reloadPublication()
+  }
+
+  // --- migration quiesce ---
+  //
+  // quiesce flushes the pending commit queue once, then refuses every
+  // new write on this store (and on MiscSettings, whose two keys ride
+  // this store's schema) until unquiesce. Reads are untouched.
+  // The reply names the settings.json bytes on disk at reply time by
+  // sha256, so the migration tool can hand them to the new writer's
+  // import check. Idempotent: a second quiesce changes nothing and
+  // re-reads the file. In pubMode the flush only STARTS the commit-queue
+  // drain - a daemon transaction already in flight is not synchronously
+  // drainable from an IPC reply (no async reply exists); the flag still
+  // gates every new write from this turn on.
+  function quiesce() {
+    if (!root._quiesced) {
+      root.flush()
+      root._quiesced = true
+      root._setWriteFault("quiesced")
+    }
+    let misc = null
+    try {
+      if (typeof MiscSettings !== "undefined") misc = MiscSettings.quiesce()
+    } catch (e) { misc = null }
+    const d = root._quiesceData()
+    d.misc = misc
+    return d
+  }
+
+  function unquiesce() {
+    root._quiesced = false
+    if (root.writeFault === "quiesced") root._setWriteFault("")
+    try {
+      if (typeof MiscSettings !== "undefined") MiscSettings.unquiesce()
+    } catch (e) { }
+    root.flush()
+    return root._quiesceData()
+  }
+
+  function _quiesceData() {
+    let sha = null
+    try {
+      userLoader.path = ""
+      userLoader.path = Paths.settingsFile
+      if (userLoader.waitForJob()) sha = root._sha256(userLoader.text())
+    } catch (e) { sha = null }
+    return {
+      quiesced: root._quiesced,
+      file: "settings.json",
+      path: Paths.settingsFile,
+      sha256: sha,
+      pubMode: root._pubMode,
+      revision: root._pubRevision
+    }
+  }
+
+  // SHA-256 over the UTF-8 bytes of `text`, pure JS: QML has no synchronous
+  // crypto and an IPC reply cannot wait for a child. Identical copies live
+  // in the other quiescing singletons (each owns its own durable file);
+  // keep them byte-identical - verified against sha256sum in the
+  // migration rehearsal.
+  function _sha256(text) {
+    const bytes = []
+    const s = String(text || "")
+    for (let i = 0; i < s.length; i++) {
+      let c = s.codePointAt(i)
+      if (c > 0xffff) i++
+      if (c < 0x80) bytes.push(c)
+      else if (c < 0x800) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f))
+      else if (c < 0x10000) bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f))
+      else bytes.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 0x3f), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f))
+    }
+    const bitLenLo = (bytes.length << 3) >>> 0
+    const bitLenHi = Math.floor(bytes.length / 0x20000000) >>> 0
+    bytes.push(0x80)
+    while (bytes.length % 64 !== 56) bytes.push(0)
+    bytes.push((bitLenHi >>> 24) & 0xff, (bitLenHi >>> 16) & 0xff, (bitLenHi >>> 8) & 0xff, bitLenHi & 0xff)
+    bytes.push((bitLenLo >>> 24) & 0xff, (bitLenLo >>> 16) & 0xff, (bitLenLo >>> 8) & 0xff, bitLenLo & 0xff)
+    const K = [
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+    ]
+    let H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
+    const rr = (x, n) => ((x >>> n) | (x << (32 - n))) >>> 0
+    const w = new Array(64)
+    for (let off = 0; off < bytes.length; off += 64) {
+      for (let t = 0; t < 16; t++) {
+        const i = off + t * 4
+        w[t] = ((bytes[i] << 24) | (bytes[i + 1] << 16) | (bytes[i + 2] << 8) | bytes[i + 3]) >>> 0
+      }
+      for (let t = 16; t < 64; t++) {
+        const s0 = (rr(w[t - 15], 7) ^ rr(w[t - 15], 18) ^ (w[t - 15] >>> 3)) >>> 0
+        const s1 = (rr(w[t - 2], 17) ^ rr(w[t - 2], 19) ^ (w[t - 2] >>> 10)) >>> 0
+        w[t] = (w[t - 16] + s0 + w[t - 7] + s1) >>> 0
+      }
+      let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7]
+      for (let t = 0; t < 64; t++) {
+        const S1 = (rr(e, 6) ^ rr(e, 11) ^ rr(e, 25)) >>> 0
+        const ch = ((e & f) ^ (~e & g)) >>> 0
+        const t1 = (h + S1 + ch + K[t] + w[t]) >>> 0
+        const S0 = (rr(a, 2) ^ rr(a, 13) ^ rr(a, 22)) >>> 0
+        const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0
+        const t2 = (S0 + maj) >>> 0
+        h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0
+      }
+      H = [(H[0] + a) >>> 0, (H[1] + b) >>> 0, (H[2] + c) >>> 0, (H[3] + d) >>> 0,
+           (H[4] + e) >>> 0, (H[5] + f) >>> 0, (H[6] + g) >>> 0, (H[7] + h) >>> 0]
+    }
+    return H.map(x => ("0000000" + x.toString(16)).slice(-8)).join("")
   }
 
   // Split SettingsLib's "key: reason - using default" into its two halves.
@@ -999,21 +1237,224 @@ Singleton {
   // This path emits no optionChanged, so `rev` and the republish are the only
   // reports a raw write makes.
   function _mutateRaw(section, key, v) {
+    if (root._quiesced) {
+      root._setWriteFault("quiesced")
+      root.optionError("shell." + section + "." + key, "the settings writer is quiesced")
+      return
+    }
+    // Optimistic raw write: the live raw view moves now, the daemon
+    // commits it through the same CommitQueue, and a failed reply
+    // restores the leaf kept as the revert base.
+    const sec = SL.rawSectionOf(root._lastRaw, section)
+    const beforeLeaf = sec !== null ? sec[key] : undefined
     root._lastRaw = SL.writeRawSection(root._lastRaw, section, key, v)
     root.rev++
+    const qkey = "setRaw:" + section + "/" + key
+    if (!(qkey in root._baseValues)) root._baseValues[qkey] = beforeLeaf
+    root._queueOp({ kind: "setRaw", qkey: qkey, key: key, value: v, hook: "", section: section })
+  }
+
+  // --- commit queue (vibranium settings transact, 7.2) ---
+  //
+  // One in-flight Process at a time. Writes issued while a transaction
+  // is in flight merge into the queued batch behind it, last value per
+  // key, so a slider drag is at most one running transaction plus one
+  // queued - the same shape as _nightLightNext.
+  // expectedRevision 0 is the unconditional single-key-set form; the
+  // daemon still applies the batch atomically.
+  //
+  // Replies: exit 0 clears the batch and runs hooks from
+  // result.changed;
+  // exit 2 reverts the optimistic values and warns; exit 3/4 (and a
+  // spawn/watchdog failure, mapped to unavailable) reverts and raises
+  // the write fault through _setWriteFault.
+  property var _queuedOps: ({})
+  property var _inflightOps: ({})
+  // qkey -> value before the first unsettled optimistic write of that
+  // key: the revert target. Retired per key when its batch settles.
+  property var _baseValues: ({})
+  property var _transactProc: null
+  property int _opSeq: 0
+  property int _hooksDoneRevision: -1
+  property bool _hooksDoneLoaded: false
+
+  function _queueOp(op) {
+    op.seq = ++root._opSeq
+    root._queuedOps[op.qkey] = op
     root._scheduleFlush()
   }
 
-  // --- flush pipeline (coalesced atomic writes + hooks) ---
+  function _wireOp(op) {
+    if (op.kind === "setRaw")
+      return { op: "setRaw", section: op.section, key: op.key, value: op.value }
+    return { op: "set", key: op.key, value: op.value }
+  }
 
-  property var _pendingHooks: []
+  function _drainCommitQueue() {
+    if (root._transactProc !== null) return
+    const qkeys = Object.keys(root._queuedOps)
+    if (qkeys.length === 0) return
+    const batch = root._queuedOps
+    root._queuedOps = {}
+    root._inflightOps = batch
+    const ops = []
+    for (let i = 0; i < qkeys.length; i++) ops.push(root._wireOp(batch[qkeys[i]]))
+    const payload = JSON.stringify({ expectedRevision: 0, ops: ops })
+
+    let proc = null
+    try {
+      proc = transactComponent.createObject(root, {
+        command: ["vibranium", "--json", "settings", "transact"],
+        stdinEnabled: true
+      })
+    } catch (e) {
+      proc = null
+    }
+    if (proc === null) {
+      root._settleTransact(127, "", "could not start vibranium")
+      return
+    }
+    root._transactProc = proc
+    // started is the only feed edge: the write channel accepts data
+    // only from a running child, and closing stdin right after the
+    // write is the EOF the daemon reads the frame on.
+    proc.started.connect(() => {
+      if (root._transactProc !== proc) return
+      try { proc.write(payload) } catch (e) { }
+      proc.stdinEnabled = false
+    })
+    proc.exited.connect((code) => {
+      if (root._transactProc !== proc) return
+      const out = String(proc.stdout.text || "")
+      const err = String(proc.stderr.text || "").trim()
+      root._transactProc = null
+      try { proc.destroy() } catch (e) { }
+      root._settleTransact(code, out, err)
+    })
+    proc.running = true
+    // A missing executable never reports an exit, so the watchdog is
+    // the only thing that settles the batch in that case.
+    transactWatch.restart()
+  }
+
+  function _transactExpire() {
+    const proc = root._transactProc
+    if (proc === null) return
+    root._transactProc = null
+    try {
+      proc.running = false
+      proc.destroy()
+    } catch (e) { }
+    root._settleTransact(124, "", "vibranium did not answer")
+  }
+
+  function _settleTransact(code, out, errText) {
+    transactWatch.stop()
+    const batch = root._inflightOps
+    root._inflightOps = {}
+    let reply = null
+    const body = String(out || "").trim()
+    if (body !== "") {
+      try { reply = JSON.parse(body) } catch (e) { reply = null }
+    }
+
+    if (code === 0 && reply !== null) {
+      root._setWriteFault("")
+      root._runReplyHooks(reply)
+      for (const qk in batch) {
+        // A newer write of the same key is queued behind this batch:
+        // its revert base becomes the value just committed.
+        if (qk in root._queuedOps) root._baseValues[qk] = batch[qk].value
+        else delete root._baseValues[qk]
+      }
+    } else {
+      const msg = reply !== null && typeof reply.error === "string" && reply.error !== ""
+        ? reply.error
+        : (String(errText || "").trim() !== "" ? String(errText).trim()
+          : "vibranium settings transact failed")
+      root._revertBatch(batch, msg)
+      if (code === 2) {
+        Log.at("settings").warn("settings transact rejected: " + msg)
+      } else {
+        const kind = code === 3 ? "conflict"
+          : (reply !== null && typeof reply.code === "string" && reply.code !== ""
+            ? reply.code : "unavailable")
+        root._setWriteFault(kind)
+        Log.at("settings").warn("settings transact failed (" + kind + "): " + msg)
+      }
+    }
+
+    if (Object.keys(root._queuedOps).length > 0) root._drainCommitQueue()
+  }
+
+  // Restore each settled key to its pre-write value. A key with a newer
+  // queued write keeps its optimistic value and its revert base - the
+  // queued transaction decides for itself when it settles.
+  function _revertBatch(batch, msg) {
+    for (const qk in batch) {
+      if (qk in root._queuedOps) continue
+      const op = batch[qk]
+      const base = root._baseValues[qk]
+      delete root._baseValues[qk]
+      if (op.kind === "setRaw") {
+        root._lastRaw = SL.writeRawSection(root._lastRaw, op.section, op.key, base)
+        root.rev++
+        root.optionError("shell." + op.section + "." + op.key, msg)
+      } else {
+        root._putShard(op.key, base)
+        const opt = root.byKey(op.key)
+        if (opt !== null) {
+          const ov = Object.assign({}, root._overrides)
+          if (SL.valuesEqual(base, opt.default)) delete ov[op.key]
+          else ov[op.key] = base
+          root._overrides = ov
+        }
+        delete root._dirty[op.key]
+        root.optionChanged(op.key, base)
+        root.optionError(op.key, msg)
+      }
+    }
+    root._scheduleRevBump()
+  }
+
+  // Hooks: executed by the shell that issued the write,
+  // right after exit 0, once per (revision, key). hooks.done records
+  // the last revision whose hooks ran, so a shell restart never
+  // replays them; a write whose shell died first is only logged by
+  // the publication it left behind.
+  function _runReplyHooks(reply) {
+    const rev = typeof reply.revision === "number" ? reply.revision : -1
+    if (!root._hooksDoneLoaded) {
+      root._hooksDoneLoaded = true
+      try {
+        if (hooksDoneView.waitForJob()) {
+          const n = parseInt(hooksDoneView.text(), 10)
+          if (!isNaN(n)) root._hooksDoneRevision = n
+        }
+      } catch (e) { }
+    }
+    if (rev >= 0 && rev <= root._hooksDoneRevision) return
+    const changed = reply.result !== null && typeof reply.result === "object"
+      && Array.isArray(reply.result.changed) ? reply.result.changed : []
+    const seen = {}
+    for (let i = 0; i < changed.length; i++) {
+      const c = changed[i]
+      if (c === null || typeof c !== "object") continue
+      const id = rev + "|" + (typeof c.key === "string" ? c.key : "")
+      if (seen[id] === true) continue
+      seen[id] = true
+      if (typeof c.hook === "string" && c.hook.trim() !== "") root.runHook(c.hook)
+    }
+    if (rev >= 0) {
+      root._hooksDoneRevision = rev
+      try { hooksDoneView.setText(String(rev) + "\n") } catch (e) { }
+    }
+  }
+
+  // --- flush pipeline (coalesced daemon commits) ---
 
   // Coalesced flush: one event-loop tick batches rapid commits.
   property bool _flushPending: false
-
-  // Last text written to the bash projection. A render that matches it is
-  // not a write, and not writing also means no watcher event comes back.
-  property string _lastEnvText: ""
 
   function _scheduleFlush() {
     if (root._flushPending) return
@@ -1029,51 +1470,14 @@ Singleton {
   function flush() {
     if (!root._schema || !root.ready) return
 
-    // The user file is rewritten only from a source this store has read
-    // and only while no fault stands. The managed view is composed from
-    // the last parsed source plus the valid override map: managed leaves
-    // are written (or pruned when back at default) one by one, never by
-    // deleting whole section objects, an invalid managed leaf keeps the
-    // user's own value, and foreign fields pass through verbatim. Hypr and
-    // misc keys are owned by their own stores.
-    const out = root.faulted || root._readPending
-      ? null
-      : SL.composeManaged(root._schema, root._lastRaw, root._overrides)
-
-    if (out !== null) {
-      // Adopt the flushed shape as the live raw view BEFORE writing: raw
-      // readers (wallpaperEnabled, statusbarPosition, rawSection) must see
-      // schema commits immediately, not on the next external reload - the
-      // write echo comes back through the watcher and resolves to the same
-      // values, so this assignment is their only update path.
-      root._lastRaw = out
-      settingsView.setText(JSON.stringify(out, null, 2) + "\n")
-      // Only a write that landed retires the dirty set: an accepted commit
-      // the store could not persist stays memory-only and keeps surviving
-      // external reloads, exactly like a commit from the last tick.
-      root._dirty = {}
-    }
-    // The else branch is the one flush that writes nothing, and the only place
-    // in the store where a commit is silently not persisted. It is correct - an
-    // unreadable file must not be overwritten, and a read still in flight would
-    // be written from stale raw - so the dirty set simply survives to the next
-    // flush that lands.
-
-    // Derived from the validated in-memory values, so the bash projection
-    // stays correct even while the user file is held back. A render that
-    // matches the last one written is not a write: every write echoes back
-    // through the watcher, so skipping it also skips the echo.
-    const expected = SL.renderEnv(root._schema, root.values)
-    if (expected !== root._lastEnvText) {
-      root._lastEnvText = expected
-      runtimeEnv.setText(expected)
-    }
-
-    if (root._pendingHooks.length > 0) {
-      const hooks = root._pendingHooks.splice(0, root._pendingHooks.length)
-      for (let h = 0; h < hooks.length; h++) root.runHook(hooks[h])
-    }
-
+    // vibranium owns settings.json and settings.env, so
+    // this flush writes neither file. It drains the commit queue and
+    // converges night light; publication adoption is the read-back.
+    // Hooks run from transact replies, not from here. A quiesced flush
+    // still drains work committed before the flag (quiesce flushes once
+    // before setting it); new writes refuse at _commit.
+    root._dirty = {}
+    root._drainCommitQueue()
     if (root._pendingNightLight) {
       root._pendingNightLight = false
       root._applyNightLight()
@@ -1109,25 +1513,10 @@ Singleton {
     proc.running = true
   }
 
-  // Self-heal for the bash projection. Any watcher event (deletion,
-  // hand edit, our own write echo) re-renders from live values and
-  // rewrites unless the file already holds exactly that content.
-  //
-  // `text` is the body the watcher just handed over, so the tamper check
-  // costs no read of its own; null means the file is absent or unreadable,
-  // which is exactly the case the restore exists for.
-  function _restoreRuntimeEnv(text) {
-    if (!root._schema || !root.ready) return
-    const expected = SL.renderEnv(root._schema, root.values)
-    root._lastEnvText = expected
-    if (typeof text === "string" && text === expected) return
-    runtimeEnv.setText(expected)
-  }
-
   // --- misc.* projection ---
   //
   // The two cursor options are declared by the catalog (General page) but
-  // WRITTEN by MiscSettings, from cursor-theme.json. This store owns their
+  // WRITTEN by MiscSettings through the daemon misc pair. This store owns their
   // schema entries, so the two have to agree or one row renders one value
   // and persists another: the live values are projected into the shards and
   // kept current by MiscSettings' own change signal.
@@ -1185,19 +1574,57 @@ Singleton {
   property var _pageValues: null
   property var _pageSchema: null
   property var _pageMisc: null
+  property var _pageMiscOpts: null
   function menuPages() {
     if (!root._schema || !root.ready) return null
     const sval = root.values
     const schema = root._schema
     const mval = root._miscValues()
+    // Live misc.* option definitions (enum choices owned by
+    // MiscSettings): their identity is part of the cache signature,
+    // so a republished enum rebuilds the pages instead of serving
+    // the catalog seed values forever.
+    const mopts = (typeof MiscSettings !== "undefined" && MiscSettings.ready)
+      ? MiscSettings._byKey : null
     if (root._pageCache !== null && root._pageValues === sval
-      && root._pageSchema === schema && root._pageMisc === mval) return root._pageCache
+      && root._pageSchema === schema && root._pageMisc === mval
+      && root._pageMiscOpts === mopts) return root._pageCache
+    // Overlay the live definitions onto a schema clone (the shared
+    // schema is never written): buildPages snapshots option fields
+    // into rows, groups included via byKey.
+    let effSchema = schema
+    if (mopts !== null) {
+      const srcSecs = schema.sections || schema.pages || []
+      let changed = false
+      const secs = []
+      for (let i = 0; i < srcSecs.length; i++) {
+        const sec = srcSecs[i]
+        if (!sec || !Array.isArray(sec.options)) { secs.push(sec); continue }
+        let opts = null
+        for (let j = 0; j < sec.options.length; j++) {
+          const o = sec.options[j]
+          if (o && typeof o.key === "string" && o.key.startsWith("misc.") && mopts[o.key]) {
+            if (opts === null) opts = sec.options.slice()
+            if (opts[j] !== mopts[o.key]) { opts[j] = mopts[o.key]; changed = true }
+          }
+        }
+        secs.push(opts === null ? sec : Object.assign({}, sec, { options: opts }))
+      }
+      if (changed) {
+        const byKey = Object.assign({}, schema.byKey || {})
+        for (const k in mopts) {
+          if (k.startsWith("misc.")) byKey[k] = mopts[k]
+        }
+        effSchema = Object.assign({}, schema, { sections: secs, pages: secs, byKey: byKey })
+      }
+    }
     // Shared with the menu's page cache, so nothing may write to the pages
     // returned here: the one reorder copies the page it touches.
-    root._pageCache = SL.buildPages(schema, sval)
+    root._pageCache = SL.buildPages(effSchema, sval)
     root._pageValues = sval
     root._pageSchema = schema
     root._pageMisc = mval
+    root._pageMiscOpts = mopts
     return root._pageCache
   }
 
@@ -1214,44 +1641,71 @@ Singleton {
     return false
   }
 
-
   // --- processes / file views ---
 
-
-  // Writer for the user file; watcher via Watch governor (K2)
-  FileView {
-    id: settingsView
-
-    path: Paths.settingsFile
-    atomicWrites: true
-    printErrors: false
-    // A failed write means the file is not writable: hold persistence
-    // until a write lands again instead of failing silently on every
-    // commit. The env projection keeps flowing either way.
-    onSaved: root._setWriteFault("")
-    onSaveFailed: root._setWriteFault("readonly")
-  }
-  property var _settingsWatchUnsub: null
-
+  // Parked reader for the quiesce hash only (see _quiesceData): it reads
+  // settings.json bytes for the migration reply, never values. No
+  // blockLoading: combined with a missing file it deadlocks waitForJob.
+  // Without it a failed load simply returns false.
   FileView {
     id: userLoader
 
-    // No blockLoading: combined with a missing file it deadlocks
-    // waitForJob. Without it a failed load simply returns false.
     printErrors: false
-    onLoadFailed: (error) => root._onLoadFailed(error)
   }
 
+  // The publication edge: one watched manifest gates
+  // every adoption. A missing manifest stays silent (no publication to
+  // adopt yet), and the watcher fires again when the file appears.
   FileView {
-    id: runtimeEnv
+    id: pubManifest
 
-    path: Paths.runtimeEnvFile
+    path: root._pubManifestPath
+    watchChanges: true
+    printErrors: false
+    onFileChanged: pubManifest.reload()
+    onLoaded: root._onManifestLoaded()
+    onLoadFailed: (error) => root._onManifestFailed(error)
+  }
+
+  // Parked blockLoading reader for settings.pub.json, loaded fresh on
+  // each adoption pass - see _adoptFromManifest for the revision gate.
+  FileView {
+    id: pubLoader
+
+    blockLoading: true
+    printErrors: false
+    onLoadFailed: (error) => { root._pubLoadFailed = true }
+  }
+
+  // Last revision whose reply hooks ran.
+  FileView {
+    id: hooksDoneView
+
+    path: root._hooksDonePath
     atomicWrites: true
     printErrors: false
   }
 
-  // Paranoia net via Watch governor (K2)
-  property var _envWatchUnsub: null
+  Component {
+    id: transactComponent
+
+    Process {
+      stdout: StdioCollector {}
+      stderr: StdioCollector {}
+    }
+  }
+
+  // The transact watchdog mirrors nightLightWatch: a missing
+  // vibranium binary never reports an exit, so a deadline is the only
+  // settlement. Five seconds matches the daemon's own client deadline
+  //.
+  Timer {
+    id: transactWatch
+    interval: 5000
+    repeat: false
+    onTriggered: root._transactExpire()
+  }
+
   Component {
     id: hookComponent
 
@@ -1273,6 +1727,8 @@ Singleton {
         { name: "reload", help: "re-read the store" },
         { name: "set", help: "(key, value) write one value" },
         { name: "toggle", help: "flip a boolean key" },
+        { name: "quiesce", help: "flush, then refuse writes (migration)" },
+        { name: "unquiesce", help: "accept writes again (migration rollback)" },
       ], command)
     }
     function status(): string {
@@ -1281,6 +1737,7 @@ Singleton {
         healthy: !root.faulted,
         fault: root.fault,
         writeFault: root.writeFault,
+        quiesced: root._quiesced,
         issues: root._issues.length
       })
     }
@@ -1314,10 +1771,19 @@ Singleton {
       return JSON.stringify(root.values)
     }
 
-    // Re-reads the user file; a source that parses again clears the fault.
+    // Re-reads the publication; a fault carried by a publication clears
+    // when a later adoption parses clean again.
     function reload(): string {
-      root._loadUser()
+      root._reload()
       return "ok"
+    }
+
+    function quiesce(): string {
+      return JSON.stringify(root.quiesce())
+    }
+
+    function unquiesce(): string {
+      return JSON.stringify(root.unquiesce())
     }
   }
 }

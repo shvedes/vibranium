@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Suite: AnnotationOverlay's grab frame identity and capture fallback (OVL-4/5).
+// Suite: AnnotationOverlay's grab frame identity and capture fallback.
 //
-//   shell/features/annotations/RegionSelection.qml   onVisibleChanged,
-//                                                      onFrameActiveChanged,
-//                                                      onHasContentChanged,
-//                                                      view.onStopped, capTimer,
-//                                                      _releaseFrame, _startCapture,
-//                                                      _screenSelection, _reframe
+// shell/features/annotations/RegionSelection.qml onVisibleChanged,
+// onFrameActiveChanged,
+// onHasContentChanged,
+// view.onStopped, capTimer,
+// _releaseFrame, _startCapture,
+// _screenSelection, _reframe
 //
 // Limitation: AnnotationOverlay is a LayerSurface backed by a real screencopy;
 // there is no compositor and no screens under offscreen. This suite reads the
@@ -86,7 +86,7 @@ const GRAB_CB = grabCallback(ON_CONTENT)
 const INTERVAL_EXPR = (/interval\s*:\s*([^\n]+)/.exec(CAP_TIMER) || [])[1]
 const ON_TRIGGERED = extractHandler(CAP_TIMER, 'onTriggered')
 
-suite('annotation overlay capture', 'OVL-4 frame identity, OVL-5 retry edge')
+suite('annotation overlay capture', 'frame identity, retry edge')
 
 // A stub whose first landed frame is 1920x1080 (a 1600x900 surface at DPR
 // 1.2) and whose next show is on a 2560x1440 output.
@@ -185,7 +185,7 @@ function intervalFor(hasContent, immediate) {
 }
 
 // ---------------------------------------------------------------------------
-section('OVL-4 - the frame size belongs to one grab epoch')
+section('the frame size belongs to one grab epoch')
 
 group('the show edge clears the size with the grab result', () => {
   contains('the root show handler is the one lifted', ON_VISIBLE, '_releaseFrame()')
@@ -331,7 +331,7 @@ group('screen fallback only applies before a frame is published', () => {
 })
 
 // ---------------------------------------------------------------------------
-section('OVL-5 - one fallback, one interval expression, one show token')
+section('one fallback, one interval expression, one show token')
 
 group('the interval is a pure function of live state', () => {
   notMatch('no imperative interval writes remain', OVERLAY_QML,

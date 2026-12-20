@@ -1,0 +1,72 @@
+# shellcheck disable=all
+
+# P_ stands for Pango.
+#
+# These variables are used by other
+# bash scripts that invoke notifications
+# with formatted output.
+
+P_BACKGROUND_H="#e0e2e8"
+P_BACKGROUND_0="#d7dae2"
+P_BACKGROUND_1="#c5cad5"
+P_BACKGROUND_2="#b4b9c8"
+P_BACKGROUND_3="#a2a9bb"
+P_BACKGROUND_4="#9098af"
+P_BACKGROUND_5="#7e88a2"
+
+P_FOREGROUND_H="#3f4257"
+P_FOREGROUND_0="#4c4f69"
+P_FOREGROUND_1="#595c7b"
+P_FOREGROUND_2="#666a8d"
+P_FOREGROUND_3="#75799b"
+P_FOREGROUND_4="#878ba8"
+
+P_ACCENT_DIM="#4f87f7"
+P_ACCENT="#1e66f5"
+P_ACCENT_BRIGHT="#0a4ed6"
+
+P_BLACK_DIM="#ffffff"
+P_BLACK="#e6e9ef"
+P_BLACK_BRIGHT="#c7cedb"
+
+P_GRAY_DIM="#989aaa"
+P_GRAY="#7c7f93"
+P_GRAY_BRIGHT="#636679"
+
+P_RED_DIM="#ef2550"
+P_RED="#d20f39"
+P_RED_BRIGHT="#a20c2c"
+
+P_PINK_DIM="#f1a2dc"
+P_PINK="#ea76cb"
+P_PINK_BRIGHT="#e34aba"
+
+P_GREEN_DIM="#50c836"
+P_GREEN="#40a02b"
+P_GREEN_BRIGHT="#307820"
+
+P_YELLOW_DIM="#e7a548"
+P_YELLOW="#df8e1d"
+P_YELLOW_BRIGHT="#b27117"
+
+P_ORANGE_DIM="#fe843e"
+P_ORANGE="#fe640b"
+P_ORANGE_BRIGHT="#d54f01"
+
+P_BLUE_DIM="#4f87f7"
+P_BLUE="#1e66f5"
+P_BLUE_BRIGHT="#0a4ed6"
+
+P_PURPLE_DIM="#a468f3"
+P_PURPLE="#8839ef"
+P_PURPLE_BRIGHT="#6d12e3"
+
+P_CYAN_DIM="#1ebcc5"
+P_CYAN="#179299"
+P_CYAN_BRIGHT="#10686d"
+
+P_WHITE_DIM="#616587"
+P_WHITE="#4c4f69"
+P_WHITE_BRIGHT="#37394b"
+
+# vim:ft=bash

@@ -71,7 +71,7 @@ def main():
     server = SilentCups()
     server.start()
     env["CUPS_SERVER"] = f"127.0.0.1:{server.port}"
-    proc = subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+    proc = subprocess.Popen([binary, "--vb-backend"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
 
     def read_until(ident, limit):
         deadline = time.monotonic() + limit

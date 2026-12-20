@@ -1,9 +1,9 @@
 #!/bin/bash
 # Suite: settings-toggle-frames - one toggle seen on consecutive frames.
 #
-# Two findings share this probe. SET-1: menuPages() signs its cache on the
+# Two findings share this probe. menuPages signs its cache on the
 # deferred rev, so a menu built in the toggle's own turn shows stale rows.
-# SET-2: statusbarPosition reads the flush-owned raw map, so it disagrees with
+# statusbarPosition reads the flush-owned raw map, so it disagrees with
 # the shard-backed option until the flush echo lands.
 #
 # The probe drives the real Settings singleton and samples the same synchronous
@@ -20,10 +20,10 @@ t_init "settings-toggle-frames" "a toggle rebuilds its menu and reads live befor
 require_qs
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-shell-settings-frames.XXXXXX")"
-mkdir -p "$WORK/config" "$WORK/state" "$WORK/cache" "$WORK/data" "$WORK/run"
+mkdir -p "$WORK/config" "$WORK/state" "$WORK/cache" "$WORK/data" "$WORK/run" "$WORK/run/vibranium"
 export XDG_CONFIG_HOME="$WORK/config" XDG_STATE_HOME="$WORK/state"
 export XDG_CACHE_HOME="$WORK/cache" XDG_DATA_HOME="$WORK/data"
-export VIBRANIUM_RUNTIME="$WORK/run"
+export VIBRANIUM_RUNTIME="$WORK/run/vibranium"
 export VIBRANIUM="$VIBRANIUM_DIR"
 
 cleanup() {

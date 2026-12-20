@@ -1,14 +1,14 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import Quickshell
 import qs.common
 import qs.features.wallpaperPicker
+import Vibranium.Common.Ui 1.0
 
 // Wallpaper picker overlay. Every screen gets the dimming scrim; the panel
 // loader's `active` is bound to `win.primary` alone, so the picker tree is
 // built on the primary screen only, where it stays attached across
-// open/close cycles -> that attached panel is what status() reads.
+// open/close cycles -> that attached panel is what status reads.
 //
 // The panel fills the surface: the deck is a horizontal cascade that needs the
 // screen's width, not a card-shaped box, and the dim behind it is the whole

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { loadLib } from '../../lib/qmlloader.mjs'
 import { suite, section, eq, finish } from '../../lib/assert.mjs'
 
-const info = loadLib(fileURLToPath(new URL('../../../../shell/features/apps/mediaPlayer/MediaPlayerInfo.js',
+const info = loadLib(fileURLToPath(new URL('../../../../src/apps/media-player/qml/MediaPlayer/MediaPlayerInfo.js',
   import.meta.url)))
 
 function parse(...track) {

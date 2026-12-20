@@ -61,7 +61,7 @@ group('size or fallback', () => {
 })
 
 // ---------------------------------------------------------------------------
-// SET-3: three uncoordinated SystemFont writers let completion order decide
+// Three uncoordinated SystemFont writers let completion order decide
 // the font; one source record with a rank gate now governs it. All three
 // readers still start at boot: the gate, not the load order, sets precedence.
 // Headless has no gsettings and no GTK ini files, so these are source-level

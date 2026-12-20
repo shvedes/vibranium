@@ -4,48 +4,48 @@
 # They are data, not code, so nothing here starts a printer, a cupsd or an
 # ipptool round-trip: every assertion is made by reading the templates, the
 # service that executes them and the library that parses what comes back.
-# ipptool/README.md:51 says the templates have no coverage at all and :59 says
+# ipptool/README.md:51 says the templates have no coverage at all and:59 says
 # why that matters - "a malformed template is a runtime failure in
 # Printers.qml with nothing to catch it at test time."
 #
 # The rules under test, quoted:
 #
-#   ipptool/README.md:21  "requesting-user-name must be identical across every
-#                         request. Each template carries
-#                         `ATTR name requesting-user-name $user`"
-#   ipptool/README.md:24  "A different value in any one template would make CUPS
-#                         treat the subscription as belonging to somebody else,
-#                         and the queue would stop being owned by this shell."
-#   ipptool/README.md:25  "`$user`, `$puri` and `$jobid` are `ipptool` variable
-#                         references the caller substitutes; they are not
-#                         literals."
-#   ipptool/README.md:28  "Each template names the attributes it will read.
-#                         `requested-attributes` is an explicit list per
-#                         operation"
-#   ipptool/README.md:29  "`parseReport()` in `../PrintersLib.js` is anchored on
-#                         one of them (`printer-name` for `printers.test`,
-#                         `job-id` for `jobs.test`). A template that stops
-#                         sending its anchor, or an anchor that moves out of the
-#                         list, silently produces zero rows"
-#   ipptool/README.md:35  "`sub-create.test` also carries the notifier identity:
-#                         `notify-recipient-uri dbus://`, the `notify-events` set
-#                         (`printer-state-changed`, `job-state-changed`,
-#                         `job-created`, `job-progress`), a
-#                         `notify-lease-duration` of 86400, and
-#                         `notify-user-data VB01-printers`."
-#   ipptool/README.md:44  "No printer-level admin operations."
+# ipptool/README.md:21 "requesting-user-name must be identical across every
+# request. Each template carries
+# `ATTR name requesting-user-name $user`"
+# ipptool/README.md:24 "A different value in any one template would make CUPS
+# treat the subscription as belonging to somebody else,
+# and the queue would stop being owned by this shell."
+# ipptool/README.md:25 "`$user`, `$puri` and `$jobid` are `ipptool` variable
+# references the caller substitutes; they are not
+# literals."
+# ipptool/README.md:28 "Each template names the attributes it will read.
+# `requested-attributes` is an explicit list per
+# operation"
+# ipptool/README.md:29 "`parseReport` in `../PrintersLib.js` is anchored on
+# one of them (`printer-name` for `printers.test`,
+# `job-id` for `jobs.test`). A template that stops
+# sending its anchor, or an anchor that moves out of the
+# list, silently produces zero rows"
+# ipptool/README.md:35 "`sub-create.test` also carries the notifier identity:
+# `notify-recipient-uri dbus://`, the `notify-events` set
+# (`printer-state-changed`, `job-state-changed`,
+# `job-created`, `job-progress`), a
+# `notify-lease-duration` of 86400, and
+# `notify-user-data VB01-printers`."
+# ipptool/README.md:44 "No printer-level admin operations."
 #
 # Two things this suite found that the READMEs do not say, recorded as notes
 # rather than failures because the tree is self-consistent and nothing is
 # broken - see the notes in place for the detail:
 #
-#   - `$subid` is a fourth ipptool variable in real use (sub-cancel.test,
-#     sub-renew.test). ipptool/README.md names it in its table of the
-#     variables the caller substitutes, alongside `$user`, `$puri` and
-#     `$jobid`.
-#   - Only the three list-returning templates carry `requested-attributes`.
-#     The six mutating ones cannot: Hold-Job, Release-Job, Cancel-Job and the
-#     subscription operations return no attribute groups to name.
+# - `$subid` is a fourth ipptool variable in real use (sub-cancel.test,
+# sub-renew.test). ipptool/README.md names it in its table of the
+# variables the caller substitutes, alongside `$user`, `$puri` and
+# `$jobid`.
+# - Only the three list-returning templates carry `requested-attributes`.
+# The six mutating ones cannot: Hold-Job, Release-Job, Cancel-Job and the
+# subscription operations return no attribute groups to name.
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
@@ -454,7 +454,7 @@ while read -r attr; do
   [[ -n $(requested_by_any "$attr") ]] || UNREQUESTED="$UNREQUESTED $attr"
 done < <(lib_reads)
 t_note "PrintersLib.js reads $READ_COUNT response attributes out of a parsed row; the listing templates request $(requested_attrs printers.test jobs.test sub-list.test | wc -l | tr -d ' ') in total"
-# markers() (PrintersLib.js:159) reads marker-names and marker-levels, which no
+# markers (PrintersLib.js:159) reads marker-names and marker-levels, which no
 # template requests. The lib is defensive about it (returns [] when absent) so
 # nothing crashes and no rows are lost, but the ink bar the island renders from
 # it can only ever be empty. Reported, not asserted: the tree is consistent,

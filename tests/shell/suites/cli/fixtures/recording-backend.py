@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory(prefix="vbr-") as tmp:
     base = Path(tmp)
     fake = base / "bin"
     fake.mkdir()
-    (base / "run").mkdir()
+    (base / "run/vibranium").mkdir(parents=True)
     def tool(name, body):
         path = fake / name
         path.write_text(body)
@@ -78,9 +78,9 @@ while True:
     env = dict(os.environ, PATH=f"{fake}:{root}/bin:{os.environ['PATH']}",
                CHASSIS_TYPE="desktop", TEST_BASE=str(base), HOME=str(base),
                XDG_VIDEOS_DIR=str(base / "space % # ? é"),
-               VIBRANIUM_RUNTIME=str(base / "run"), VIBRANIUM_CACHE=str(base / "cache"),
+               VIBRANIUM_RUNTIME=str(base / "run/vibranium"), VIBRANIUM_CACHE=str(base / "cache"),
                TEST_MODE="normal", TEST_MONITORS='[{"name":"DP-1","focused":true}]')
-    marker = base / "run/recording-ongoing"
+    marker = base / "run/vibranium/recording-ongoing"
     results = base / "notify"
     clipboard = base / "copied"
     opened = base / "opened"

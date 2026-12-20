@@ -16,7 +16,7 @@ def check(binary, directory):
     base = os.fsencode(directory)
     source = os.path.join(base, b"source-\xff")
     target = os.path.join(base, b"target-\xfe")
-    with subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    with subprocess.Popen([binary, "--vb-backend"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True) as backend:
         def receive():
             return json.loads(backend.stdout.readline())

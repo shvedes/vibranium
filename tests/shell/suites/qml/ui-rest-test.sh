@@ -4,49 +4,49 @@
 #
 # ui-test.sh owns the design tokens, Ui.tint/Ui.alpha, Chip's layout set,
 # CheckBox.boxSize, ProgressBar's clamping, Divider's hairline, Title's level
-# heights, Notice.danger, Toggle.toggle() and MotionPolicy.duration. This suite
+# heights, Notice.danger, Toggle.toggle and MotionPolicy.duration. This suite
 # is the other half - the twenty-one components that have logic in them and no
 # behavioral coverage:
 #
-#   BodyText  ConfirmSlot  DropdownButton  DropdownSlot  Glide  GridList  Icon
-#   PanelCard  PanelFocus  ProgressBar  ScrimWindow  ScrollBar  ZebraRow
-#   CheckBox  Card  Notice  Title  Divider  Toggle  Vignette
+# BodyText ConfirmSlot DropdownButton DropdownSlot Glide GridList Icon
+# PanelCard PanelFocus ProgressBar ScrimWindow ScrollBar ZebraRow
+# CheckBox Card Notice Title Divider Toggle Vignette
 #
 # The technique is the same as ui-test.sh - QT_QPA_PLATFORM=offscreen
 # suppresses the render loop, not the binding, layout or animation passes - but
 # this probe leans harder on the event loop, because almost everything worth
 # asserting here is only true on a later turn:
 #
-#   * Icon's boot scan (a Quickshell Process filling Icons._raw) is empty at
-#     Component.onCompleted and publishes its indexed assets on completion. A
-#     snapshot taken at boot would "prove" that no icon name resolves.
-#   * Font metrics move too: the same label measures 187px wide at
-#     Component.onCompleted and 249px a few hundred milliseconds later, which
-#     is why PanelCard.recalcWidth() is driven at turn 20 and compared against
-#     a TextMetrics read on that same turn.
-#   * Three separate tweens are sampled in flight - Glide's number tween,
-#     ProgressBar's fill glide and DropdownSlot's height unfold - and each
-#     is asserted both for moving
-#     toward the target and for landing exactly on it without overshooting.
-#   * GridList's wrap sweep runs for 540ms, so the pump runs 50 turns (about
-#     800ms) rather than ui-test.sh's four.
+# * Icon's boot scan (a Quickshell Process filling Icons._raw) is empty at
+# Component.onCompleted and publishes its indexed assets on completion. A
+# snapshot taken at boot would "prove" that no icon name resolves.
+# * Font metrics move too: the same label measures 187px wide at
+# Component.onCompleted and 249px a few hundred milliseconds later, which
+# is why PanelCard.recalcWidth is driven at turn 20 and compared against
+# a TextMetrics read on that same turn.
+# * Three separate tweens are sampled in flight - Glide's number tween,
+# ProgressBar's fill glide and DropdownSlot's height unfold - and each
+# is asserted both for moving
+# toward the target and for landing exactly on it without overshooting.
+# * GridList's wrap sweep runs for 540ms, so the pump runs 50 turns (about
+# 800ms) rather than ui-test.sh's four.
 #
 # What cannot be reached here, and is recorded rather than faked:
 #
-#   * ScrimWindow (and any PanelWindow) cannot be constructed at all - the
-#     engine has no PanelWindow backend without a compositor. The probe
-#     attempts it at runtime through Qt.createQmlObject so the failure is data
-#     and the exact message is the evidence, then the window-only behavior is
-#     t_skipped.
-#   * Quickshell.screens is EMPTY under offscreen, not one virtual screen, so
-#     Ui.validScreens.length is 0 and Ui.primaryScreen is null. Any per-screen
-#     surface has nothing to lay out on here.
-#   * There is no compositor, so no MouseArea can be pressed or hovered.
-#     containsMouse / containsPress stay false, which means the hover and
-#     press tints of DropdownButton, ZebraRow and Card are unreachable, and
-#     ZebraRow's clicked() is driven at the signal level instead. Those are
-#     t_skipped with the reason; everything reachable around them is
-#     asserted.
+# * ScrimWindow (and any PanelWindow) cannot be constructed at all - the
+# engine has no PanelWindow backend without a compositor. The probe
+# attempts it at runtime through Qt.createQmlObject so the failure is data
+# and the exact message is the evidence, then the window-only behavior is
+# t_skipped.
+# * Quickshell.screens is EMPTY under offscreen, not one virtual screen, so
+# Ui.validScreens.length is 0 and Ui.primaryScreen is null. Any per-screen
+# surface has nothing to lay out on here.
+# * There is no compositor, so no MouseArea can be pressed or hovered.
+# containsMouse / containsPress stay false, which means the hover and
+# press tints of DropdownButton, ZebraRow and Card are unreachable, and
+# ZebraRow's clicked is driven at the signal level instead. Those are
+# t_skipped with the reason; everything reachable around them is
+# asserted.
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
@@ -658,7 +658,7 @@ t_eq "and the slot is fully open again" "52" "$(qp_get reopen.height)"
 
 # ---------------------------------------------------------------------
 # ConfirmSlot: the staged copy, the confirmed signal, and the armed
-# pointer surface. (The former cancelled() signal is gone - see the
+# pointer surface. (The former cancelled signal is gone - see the
 # note closing this section.)
 # ---------------------------------------------------------------------
 t_section "ConfirmSlot: the staged hint -> armed -> confirmed copy"
@@ -703,7 +703,7 @@ t_eq "an armed slot shows the armed text on its own" "<b><u>Press again to confi
 t_eq "the button rectangle carries a pointer target" "true" "$(qp_get confirm.pointer.armedExists)"
 t_eq "and it is enabled while armed (stage 2)" "true" "$(qp_get confirm.pointer.armedEnabled)"
 t_eq "and disabled at the hint stage" "false" "$(qp_get confirm.pointer.disarmedEnabled)"
-# RESOLVED (dead signal): `signal cancelled()` was removed from
+# RESOLVED (dead signal): `signal cancelled` was removed from
 # ConfirmSlot. It was declared and never emitted by the component, and
 # no consumer in the tree connected to onCancelled (the ConfirmSlot
 # users - menu Entry, PowerMenuPanel, ClipboardEntry and
@@ -755,7 +755,7 @@ t_eq "a single empty row keys on the unknown shape" "1|?" "$(qp_get pc.key.hole)
 
 t_section "PanelCard: the resting region ignores a fit measured through an open slot"
 # The card's resting region is documented as the height of the row set "with
-# nothing open", but a consumer computes `exactListH` with `list.fitHeight()`,
+# nothing open", but a consumer computes `exactListH` with `list.fitHeight`,
 # and that walk reads each row's CURRENT height - so an open dropdown inflates
 # the fit, and the y of every row beneath it besides. Handing that to the
 # resting region made a dropdown on the FIRST row of the password manager grow

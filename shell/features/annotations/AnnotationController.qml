@@ -31,7 +31,7 @@ Item {
 
   readonly property string tag: "annotations"
 
-  // Stable identity for the contract: adopt() and release() compare the
+  // Stable identity for the contract: adopt and release compare the
   // handler, so a closure built at each call site could never be released.
   readonly property var viewCommand: command => root.runCommand(command)
 
@@ -186,7 +186,7 @@ Item {
     else if (kind === "region") root._destroyOverlay(id)
   }
 
-  // The picker is a modal cut, not a fade: dismiss() drops the veil and the
+  // The picker is a modal cut, not a fade: dismiss drops the veil and the
   // surface in one turn, so a dismiss and the destruction below share the
   // same tick by design. The id defaults to 0 so destruction, which has no
   // request left to name, still tears the view down.

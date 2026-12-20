@@ -9,7 +9,7 @@ whatever the host happens to have installed. It covers:
   * association lookup through mimeapps.list, including inode/directory
   * multi-selection intersection and an unknown path
   * Exec field codes (%f, %F, %u), paths with spaces and '&', argv boundaries
-    (%u accepts a local path; the spec permits either form for local files)
+    (%u accepts a local path; either form is permitted for local files)
   * a stale application id, install and removal while the process runs
 """
 
@@ -78,7 +78,7 @@ def start():
         "LANG": "C.UTF-8",
     })
     (ROOT / "home").mkdir(exist_ok=True)
-    return subprocess.Popen([BINARY], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    return subprocess.Popen([BINARY, "--vb-backend"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, env=env)
 
 
@@ -147,9 +147,10 @@ def main():
     FILES.mkdir(parents=True)
     SYSTEM.mkdir(parents=True)
     BIN.mkdir(parents=True)
-    write(BIN / "xdg-open", '#!/bin/sh\nprintf \'%s\\n\' "$@" > "$VB_PROBE_OUT/xdg-argv.txt"\n'
-          'printf \'%s\\n\' "$$" > "$VB_PROBE_OUT/xdg-pid.txt"\nsleep 5\n', 0o755)
     write(OUT / "probe.sh", '#!/bin/sh\nprintf \'%s\\n\' "$@" > "$VB_PROBE_OUT/argv.txt"\n', 0o755)
+    write(OUT / "default-probe.sh",
+          '#!/bin/sh\nprintf \'%s\\n\' "$@" > "$VB_PROBE_OUT/xdg-argv.txt"\n'
+          'printf \'%s\\n\' "$$" > "$VB_PROBE_OUT/xdg-pid.txt"\nsleep 5\n', 0o755)
 
     note = FILES / "note with space & specials.txt"
     note.write_text("hello\n", encoding="utf-8")
@@ -345,17 +346,28 @@ def main():
                "a missing target was not refused: %r" % bad)
         print("missing target: ok")
 
-        # The direct-open launcher must return as soon as the program has
-        # exec'd, even when that program runs for seconds. The launcher child
-        # is reaped; the program itself is reparented instead of being waited
-        # on, and it must not be left as a zombie.
+        # The direct-open launcher resolves the default handler through GIO
+        # (mimeapps plus a .desktop in the private XDG_DATA_HOME) and returns
+        # as soon as the program has started, even when it runs for seconds.
+        desktop("detached-default", "Detached Default",
+                str(OUT / "default-probe.sh") + " %u", "text/plain")
+        associations("text/plain=detached-default.desktop;\n")
+
+        def detached_default_ready():
+            reply = call(proc, 28, "openWithCandidates", paths=[str(note)])
+            return ids(reply) and ids(reply)[0] == "detached-default.desktop"
+
+        wait_for(detached_default_ready, "the default association was not updated")
         started = time.monotonic()
         opened = call(proc, 27, "open", path=str(note))
         elapsed = time.monotonic() - started
         expect(opened.get("ok") is True, "detached open failed: %r" % opened)
         expect(elapsed < 1.5, "detached open blocked for %.2fs" % elapsed)
         pid_file = OUT / "xdg-pid.txt"
-        wait_for(pid_file.exists, "the detached program never started")
+        wait_for(pid_file.exists, "the default application never started")
+        target = (OUT / "xdg-argv.txt").read_text(encoding="utf-8").strip()
+        expect(target == str(note) or target.startswith("file://"),
+               "GIO default handler got the wrong argument: %r" % target)
         pid = int(pid_file.read_text().strip())
         os.kill(pid, 0)
         state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], text=True,

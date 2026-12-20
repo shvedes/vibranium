@@ -6,25 +6,25 @@
 //
 // Four stages, always in this order:
 //
-//   preprocess  Text only. An unpadded arrow becomes " -> ", a leading
-//               filler word is dropped ("convert", "calc", "what is",
-//               "how many"), the two inverted question forms are rewritten
-//               into the canonical shape, and a trailing "please", "?" or
-//               "!" is dropped. A trailing quote is never dropped: the
-//               double and single quotes are the inch and the foot.
-//   source      parseSource scans number/unit pairs left to right, so
-//               "6 ft 2 in" is one quantity and "5m" is the same shape as
-//               "5 m". Each further term is converted into the first term's
-//               unit and added. A row marked bare ("speed of sound") may stand
-//               alone: the phrase is the quantity, and it carries an implicit
-//               1 - the shape is the parser's, but no shipped row here is bare
-//               any more: the named constants and their snapshots are the
-//               constants plugin's rows now.
-//   target      The text after the keyword. A bare query has none, so it
-//               answers with a LIST of targets: pickDefault(value, from)
-//               first, then the dimension's shortlist as far as each reading
-//               is still readable (see pickTargets and readable).
-//   check       Dimensions, the absolute-zero floor, the result range.
+// preprocess Text only. An unpadded arrow becomes " -> ", a leading
+// filler word is dropped ("convert", "calc", "what is",
+// "how many"), the two inverted question forms are rewritten
+// into the canonical shape, and a trailing "please", "?" or
+// "!" is dropped. A trailing quote is never dropped: the
+// double and single quotes are the inch and the foot.
+// source parseSource scans number/unit pairs left to right, so
+// "6 ft 2 in" is one quantity and "5m" is the same shape as
+// "5 m". Each further term is converted into the first term's
+// unit and added. A row marked bare ("speed of sound") may stand
+// alone: the phrase is the quantity, and it carries an implicit
+// 1 - the shape is the parser's, but no shipped row here is bare
+// any more: the named constants and their snapshots are the
+// constants plugin's rows now.
+// target The text after the keyword. A bare query has none, so it
+// answers with a LIST of targets: pickDefault(value, from)
+// first, then the dimension's shortlist as far as each reading
+// is still readable (see pickTargets and readable).
+// check Dimensions, the absolute-zero floor, the result range.
 //
 // A "by" query is split before those stages. A size of one dimension mirrors
 // itself: one row per shared target carries both readings, "38.1 cm by 76.2
@@ -40,12 +40,12 @@
 // a guess, and a silent guess is the one thing this engine must not do.
 //
 // Usage: UnitLib.isPotentialUnit(query) -> bool (cheap gate)
-//        UnitLib.tryConvert(query) -> null | result
-//        UnitLib.tryAll(query) -> null | result[]
-//   ok:   { ok: true, value, from, to, out, formatted, copy, phrase,
-//           label, inputText[, dim][, calc] }
-//   hint: { ok: false, error: "incomplete"|"unknown-target"|
-//           "incompatible"|"unphysical"|"out-of-range", expr, label, sub[, dim] }
+// UnitLib.tryConvert(query) -> null | result
+// UnitLib.tryAll(query) -> null | result[]
+// ok: { ok: true, value, from, to, out, formatted, copy, phrase,
+// label, inputText[, dim][, calc] }
+// hint: { ok: false, error: "incomplete"|"unknown-target"|
+// "incompatible"|"unphysical"|"out-of-range", expr, label, sub[, dim] }
 // null means "not a unit query" - caller falls through to apps.
 // `dim` marks a conversion's side in a "by" query; `calc` marks its area row.
 //
@@ -528,18 +528,18 @@ var MAX_TARGETS = 6;
 // order the rows are shown. This is a shortlist of what a person asks for,
 // not every unit of the dimension, and the two lists disagree on purpose:
 //
-//   - The SI prefix ladder is mostly noise once the source is a prefix unit.
-//     A gram is not "100 decigrams", and a metre is not "5 dekametres";
-//     those rows exist to pad a list, so they are absent. What IS offered is
-//     the other system's unit and the neighbouring rungs that a reader would
-//     say out loud - which is why `5 MB` answers in bytes, kilobytes and
-//     gibibytes rather than in petabytes.
-//   - `hand`, `thou`, `fathom`, `carat`, `slug`, `grain`, `mil` and the
-//     imperial volume and molarity rows are real and convertible, and none of
-//     them is what somebody types after a bare "5". Each one is reachable by
-//     naming it, which is the query shape that asks for it.
-//   - A dimension with three members (torque, molarity, fuel) lists all
-//     three, because the shortlist IS the dimension there.
+// - The SI prefix ladder is mostly noise once the source is a prefix unit.
+// A gram is not "100 decigrams", and a metre is not "5 dekametres";
+// those rows exist to pad a list, so they are absent. What IS offered is
+// the other system's unit and the neighbouring rungs that a reader would
+// say out loud - which is why `5 MB` answers in bytes, kilobytes and
+// gibibytes rather than in petabytes.
+// - `hand`, `thou`, `fathom`, `carat`, `slug`, `grain`, `mil` and the
+// imperial volume and molarity rows are real and convertible, and none of
+// them is what somebody types after a bare "5". Each one is reachable by
+// naming it, which is the query shape that asks for it.
+// - A dimension with three members (torque, molarity, fuel) lists all
+// three, because the shortlist IS the dimension there.
 //
 // The head of the row list is not here: it is pickDefault's answer, so the
 // first row of a bare query is the same row a single-answer engine showed.
@@ -574,7 +574,7 @@ var SUGGEST = {
 // light ladder and the AU are offered so that a Moon distance or a star can be
 // read in them, but a kilometre answered as "0.004 light-seconds" and a
 // parsec answered as "8577260 light-minutes" are rows that only pad the list.
-// A bound is [smallest, largest] reading, and it applies on top of readable().
+// A bound is [smallest, largest] reading, and it applies on top of readable.
 var SUGGEST_RANGE = {
   ls: [0.01, 1e5], lmin: [0.01, 1e5], lh: [0.01, 1e5], ld: [0.01, 1e5], lw: [0.01, 1e5], au: [0.01, 1e5], ly: [0.01, 1e5], pc: [0.01, 1e5]
 };
@@ -715,7 +715,7 @@ var UNIT_NOUN = {
     // A scale that measures a degree carries the degree sign as a prefix on its
     // FULL name - "100 \u00b0Celsius" - rather than dropping the name for the
     // symbol ("100 \u00b0C") or spelling the word out ("100 degrees Celsius").
-    // The sign binds to the name and the ordinary space in phrase() separates the
+    // The sign binds to the name and the ordinary space in phrase separates the
     // value from the noun, so a sign-led noun needs no rule of its own: it is
     // just a noun that happens to begin with a sign.
     //
@@ -1167,8 +1167,8 @@ function unitWord(sym, value) {
 // binds to the name and the ordinary space separates the value from the noun,
 // which is what "100 \u00b0Celsius" is.
 // `implicit` is the bare named-constant source: its number is the name, so
-// the sentence says "the speed of sound is ..." rather than "1 speed of
-// sound is ...". An ordinary source keeps the number and the noun.
+// the sentence says "the speed of sound is..." rather than "1 speed of
+// sound is...". An ordinary source keeps the number and the noun.
 function phrase(value, fromSym, out, toSym, implicit) {
   let source = implicit === true
     ? "the " + unitWord(fromSym, value)
@@ -1641,7 +1641,7 @@ function pickDefault(value, from) {
 // overflows, where the checks then report the failure against it.
 function pickTargets(value, from) {
   // A named constant may carry a row list of its own. The dimension shortlist
-  // answers "what is this quantity in", and readable() is the bound that keeps
+  // answers "what is this quantity in", and readable is the bound that keeps
   // that list to numbers a person has a feel for; a pinned snapshot is the
   // other case, so a `spread` row answers exactly the units it is quoted in.
   if (from.spread !== undefined) {

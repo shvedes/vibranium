@@ -1,20 +1,20 @@
-// Probe: BAR-8 and BAR-12.
+// Probe: bar charge entrance.
 //
 // Two checks share this probe, in the shape of bar-pill-frames.qml:
 //
-//   1. Model check. A small charge-session machine is driven through a
-//      plug/charge/unplug cycle with the boot seed arriving on either of its
-//      two signals. The announcement sequence must be identical and must fire
-//      once per plug-in. The entrance gate is driven with and without motion;
-//      the modules must release on the slide edge or immediately.
+// 1. Model check. A small charge-session machine is driven through a
+// plug/charge/unplug cycle with the boot seed arriving on either of its
+// two signals. The announcement sequence must be identical and must fire
+// once per plug-in. The entrance gate is driven with and without motion;
+// the modules must release on the slide edge or immediately.
 //
-//   2. Source check. The suites pass the two real files in through the
-//      environment, so the structural half of the contract is checked against
-//      the files under test. A model probe alone would stay green however the
-//      real files were edited.
-
+// 2. Source check. The suites pass the two real files in through the
+// environment, so the structural half of the contract is checked against
+// the files under test. A model probe alone would stay green however the
+// real files were edited.
 import QtQuick
 import Quickshell
+import Vibranium.Common.Ui 1.0
 
 Item {
   id: root
@@ -37,7 +37,7 @@ Item {
 
   function kv(key, value) { console.log("##KV## " + key + "=" + String(value)) }
 
-  // --- charge session model (BAR-8) ---------------------------------------
+  // --- charge session model  ---------------------------------------
 
   function newChargeModel() {
     return {
@@ -130,7 +130,7 @@ Item {
     observeCharge(m)
   }
 
-  // --- entrance gate model (BAR-12) ---------------------------------------
+  // --- entrance gate model  ---------------------------------------
 
   function gateModulesReady(g) {
     return g.entranceReady && (g.entranceSlideDone || !g.motionEnabled)

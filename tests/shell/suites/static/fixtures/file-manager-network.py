@@ -34,7 +34,7 @@ def exercise(binary, shim, root):
 
     env = dict(os.environ, LD_PRELOAD=shim, GIO_USE_VFS="local",
                GIO_USE_VOLUME_MONITOR="unix", VB_FM_REMOTE_FIXTURE=str(share))
-    with subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    with subprocess.Popen([binary, "--vb-backend"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, text=True, env=env) as process:
         lines = queue.Queue()
 

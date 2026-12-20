@@ -5,6 +5,7 @@ import qs.common
 import qs.services as Svc
 import qs.features.bar
 import "../../../../services/system/PrintersLib.js" as Model
+import Vibranium.Common.Ui 1.0
 
 // Printers bar module. One slot in the right zone, always shown while the
 // slot is enabled: a box with no printing set up (or a VM, which has none at
@@ -12,10 +13,10 @@ import "../../../../services/system/PrintersLib.js" as Model
 // way out. Nothing here is hidden - the module is the entry point to that
 // explanation.
 // Icon states (printer.* assets only, all static - no blinking):
-//   printer-error (red xmark) - at least one job failed / queue stopped
-//   printer (yellow page) - a job is printing right now
-//   printer - jobs queued but nothing printing, or idle
-//   printer-check (green check) - all done, queue cleared since
+// printer-error (red xmark) - at least one job failed / queue stopped
+// printer (yellow page) - a job is printing right now
+// printer - jobs queued but nothing printing, or idle
+// printer-check (green check) - all done, queue cleared since
 CollapsibleSlot {
   id: root
 
@@ -126,7 +127,7 @@ CollapsibleSlot {
     PrintersIsland {}
   }
 
-  // The island this module opens, declared on the base so openIsland()
+  // The island this module opens, declared on the base so openIsland
   // below is the single call every click handler makes.
   islandComponent: islandComp
 }

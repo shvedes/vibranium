@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 // A held arrow/tab re-arms the content ease on every repeat. The bar and the
 // content take one short linear leg together, so the bar holds the viewport

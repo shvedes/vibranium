@@ -1,5 +1,5 @@
 #!/bin/bash
-# Suite: Phase 2 AsyncLoader request matrix - the real qs.boot.AsyncLoader
+# Suite: AsyncLoader request matrix - the real qs.boot.AsyncLoader
 # driven offscreen with an injectable component factory.
 #
 # The probe (suites/qml/probes/boot-loader.qml) builds one QtObject loader per

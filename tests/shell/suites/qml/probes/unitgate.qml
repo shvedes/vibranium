@@ -11,9 +11,8 @@
 //
 // UnitGate is a singleton with no unregister, so every id in this probe is
 // uniquely prefixed. Groups that assert the shell-level verdict register
-// `essential` units and run last, because `_shellState()` reads every
+// `essential` units and run last, because `_shellState` reads every
 // essential record ever registered.
-
 import QtQuick
 import Quickshell
 import qs.common
@@ -70,7 +69,7 @@ Item {
   }
 
   // ---------------------------------------------------------------------
-  // register() rejects anything that would make the graph undecidable.
+  // register rejects anything that would make the graph undecidable.
   // ---------------------------------------------------------------------
   function registrationContract() {
     const base = function (id, deps, opts) { return UnitGate.register(id, unit(id, deps, opts)) }
@@ -99,7 +98,7 @@ Item {
     kv("reg.deps.blankId", base("r9", ["  "]))
     kv("reg.deps.danglingAllowed", base("r10", ["does-not-exist"]))
 
-    // A resolver is mandatory. Written raw, because `unit()` substitutes a
+    // A resolver is mandatory. Written raw, because `unit` substitutes a
     // default and would hide the case under test.
     kv("reg.resolver.missing", UnitGate.register("r11", {
       criticality: "optional",
@@ -121,7 +120,7 @@ Item {
     kv("reg.ready.nullAccepted", base("r16", [], { ready: null }))
 
     // retry policy is mandatory, so this one descriptor is written raw: the
-    // `unit()` helper substitutes a default for an absent retry and would
+    // `unit` helper substitutes a default for an absent retry and would
     // hide exactly the case under test.
     kv("reg.retry.absent", UnitGate.register("r17", {
       criticality: "optional",
@@ -180,7 +179,7 @@ Item {
   }
 
   // ---------------------------------------------------------------------
-  // ensure() codes its refusals rather than throwing.
+  // ensure codes its refusals rather than throwing.
   // ---------------------------------------------------------------------
   function ensureContract() {
     show("ensure.unknownUnit", UnitGate.ensure("never-registered", "owner"))
@@ -196,8 +195,8 @@ Item {
   }
 
   // ---------------------------------------------------------------------
-  // A ready() predicate gates the starting -> ready promotion, and
-  // refresh() is what performs it.
+  // A ready predicate gates the starting -> ready promotion, and
+  // refresh is what performs it.
   // ---------------------------------------------------------------------
   function readinessContract() {
     let ready = false
@@ -227,7 +226,7 @@ Item {
     kv("ready.resolverThrows.lastError", UnitGate.state("s3").lastError)
     kv("ready.resolverThrows.constructionMsIsNumber", typeof UnitGate.state("s3").constructionMs === "number")
 
-    // A ready() that throws fails the unit too.
+    // A ready that throws fails the unit too.
     UnitGate.register("s4", unit("s4", [], {
       ready: function() { throw new Error("predicate exploded") }
     }))
@@ -235,7 +234,7 @@ Item {
     kv("ready.predicateThrows.state", UnitGate.state("s4").state)
     kv("ready.predicateThrows.lastError", UnitGate.state("s4").lastError)
 
-    // A string throw is captured verbatim, an Error via .message.
+    // A string throw is captured verbatim, an Error via.message.
     UnitGate.register("s5", unit("s5", [], { resolver: function() { throw "bare string failure" } }))
     UnitGate.ensure("s5", "o")
     kv("ready.stringThrow.lastError", UnitGate.state("s5").lastError)
@@ -396,7 +395,7 @@ Item {
     kv("retry.maxAttemptsZero.retryRefused", UnitGate.retry("t1b"))
     kv("retry.maxAttemptsZero.nextRetryMs", UnitGate.state("t1b").nextRetryMs)
 
-    // A failing unit with a real budget. retry() returns false here because
+    // A failing unit with a real budget. retry returns false here because
     // the unit failed again, but it did consume one attempt - so the budget
     // is what bounds the loop, not the return value.
     UnitGate.register("t2", unit("t2", [], {
@@ -432,7 +431,7 @@ Item {
     kv("retry.recovers.health", UnitGate.state("t2b").health)
     kv("retry.recovers.retryCountReset", UnitGate.state("t2b").retryCount)
 
-    // A backoff in the future is not due yet, and retry() refuses it.
+    // A backoff in the future is not due yet, and retry refuses it.
     UnitGate.register("t3", unit("t3", [], {
       retry: { maxAttempts: 5, backoffMs: 60000, maxBackoffMs: 120000 },
       ready: function() { throw new Error("still failing") }
@@ -442,7 +441,7 @@ Item {
     kv("retry.backoff.retryRefused", UnitGate.retry("t3"))
     kv("retry.backoff.nextRetryInFuture", UnitGate.state("t3").nextRetryMs > Date.now())
 
-    // retry() only applies to a failed unit, and only while a holder exists:
+    // retry only applies to a failed unit, and only while a holder exists:
     // a failure nobody is waiting on must not keep a construction budget
     // alive in the background.
     UnitGate.register("t4", unit("t4", [], { retry: { maxAttempts: 3, backoffMs: 0, maxBackoffMs: 1000 } }))
@@ -473,7 +472,7 @@ Item {
     kv("retry.holderReacquired.state", UnitGate.state("t6").state)
     kv("retry.holderReacquired.freshBudget", UnitGate.state("t6").retryCount)
     kv("retry.holderReacquired.isDue", UnitGate.retryDue("t6"))
-    // retry() reports whether the unit came up, not whether the attempt was
+    // retry reports whether the unit came up, not whether the attempt was
     // allowed; a unit that fails again returns false and still burns one.
     kv("retry.holderReacquired.retryAttemptReturn", UnitGate.retry("t6"))
     kv("retry.holderReacquired.stillFailed", UnitGate.state("t6").state)
@@ -496,10 +495,10 @@ Item {
   }
 
   // ---------------------------------------------------------------------
-  // validateGraph() is what makes the catalog's undecidable order a
+  // validateGraph is what makes the catalog's undecidable order a
   // reported error rather than a startup that never finishes.
   //
-  // The gate is a singleton, so validateGraph() always reports every record
+  // The gate is a singleton, so validateGraph always reports every record
   // ever registered - including the deliberately dangling ones other groups
   // left behind. Each case below therefore asserts about its OWN id prefix
   // rather than about the whole result, which is what stops one group's
@@ -564,7 +563,7 @@ Item {
   }
 
   // ---------------------------------------------------------------------
-  // _shellState() is the verdict: an essential unit that failed or stopped
+  // _shellState is the verdict: an essential unit that failed or stopped
   // takes the whole shell with it. Run last - every essential record ever
   // registered counts.
   // ---------------------------------------------------------------------

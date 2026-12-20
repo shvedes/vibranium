@@ -1,8 +1,8 @@
 #!/bin/bash
 # Suite: text-editor-contract - the parts of the Text Editor that are wiring
-# rather than behavior: the module declaration, the AppHost allowlist and IPC
-# closures, the desktop entry and upgrade migration, and the view controls the
-# window promises (line numbers, status bar, wrap, find and zoom).
+# rather than behavior: the module declaration, the vb-shell allowlist and
+# D-Bus dispatch, the desktop entry and upgrade migration, and the view
+# controls the window promises (line numbers, status bar, wrap, find and zoom).
 #
 # The JS suite drives TextEditorModel; this one catches what that cannot see:
 # a qmldir entry that points at the wrong type, an app row with no dispatch
@@ -11,41 +11,43 @@
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
 
-t_init "text-editor-contract" "Text Editor registration, allowlist, desktop integration and view controls"
+t_init "text-editor-contract" "Text Editor registration, client verbs, desktop integration and view controls"
 
 require_tools awk sed grep sort wc cut
 
-EDITOR="$SHELL_DIR/features/apps/textEditor"
+EDITOR="$VIBRANIUM_DIR/src/apps/text-editor/qml/TextEditor"
 QMLDIR="$EDITOR/qmldir"
-APP="$EDITOR/TextEditorApp.qml"
+APP="$EDITOR/TextEditorController.qml"
+VB_SHELL="$VIBRANIUM_DIR/bin/vb-shell"
 WINDOW="$EDITOR/TextEditorWindow.qml"
 BACKEND_QML="$EDITOR/TextEditorBackend.qml"
-NATIVE="$VIBRANIUM_DIR/native/apps/text-editor"
+NATIVE="$VIBRANIUM_DIR/src/apps/text-editor"
 MODEL="$EDITOR/TextEditorModel.mjs"
 VIM="$NATIVE/src/vim.cpp"
 SERVICE="$NATIVE/src/service.cpp"
-APP_HOST="$SHELL_DIR/features/apps/AppHost.qml"
 FIRST_RUN="$VIBRANIUM_DIR/install/first-run/11-mimetype.sh"
 ICONS="$SHELL_DIR/assets/icons"
-CATALOG="$SHELL_DIR/common/text/IpcCatalog.js"
-DESKTOP="$VIBRANIUM_DIR/applications/text-editor.desktop"
-MIGRATION="$VIBRANIUM_DIR/migrations/1796576600.sh"
+CATALOG="$VIBRANIUM_DIR/bin/vb-shell"
+DESKTOP="$VIBRANIUM_DIR/src/apps/text-editor/share/org.vibranium.TextEditor.desktop"
+MIGRATION="$VIBRANIUM_DIR/migrations/1798900000.sh"
 
 t_section "the module and its public types"
 t_file "the editor qmldir exists" "$QMLDIR"
-t_contains "it declares the text editor module" "module qs.features.apps.textEditor" "$(<"$QMLDIR")"
+t_contains "it declares the text editor module" "module TextEditor" "$(<"$QMLDIR")"
 
 DECLARED="$(awk '$1 == "singleton" { print $2 } $1 != "singleton" && $1 != "internal" && NF && $1 != "module" { print $1 }' "$QMLDIR" | LC_ALL=C sort | paste -sd' ' -)"
-t_eq "the qmldir declares the facade, service client and window" \
-  "TextEditorApp TextEditorBackend TextEditorController TextEditorSurface TextEditorWindow" "$DECLARED"
+t_eq "the qmldir declares the controller, surface, window and shims" \
+  "AppWindow Icons Paths ShellState TextEditorBackend TextEditorController TextEditorPipeline TextEditorSurface TextEditorWindow VirtualTextEdit" "$DECLARED"
 t_eq "every entry is version 1.0" "0" \
   "$(awk '$1 == "singleton" && $3 != "1.0" { n++ } $1 != "singleton" && $1 != "internal" && NF && $1 != "module" && $2 != "1.0" { n++ } END { print n + 0 }' "$QMLDIR")"
 
-for file in TextEditorApp TextEditorBackend TextEditorController TextEditorSurface TextEditorWindow; do
+for file in AppWindow TextEditorBackend TextEditorController TextEditorPipeline TextEditorSurface TextEditorWindow VirtualTextEdit; do
   t_file "$file.qml exists" "$EDITOR/$file.qml"
 done
-t_eq "the facade and the service client are the two singletons" \
-  "singleton TextEditorApp 1.0 TextEditorApp.qml
+t_eq "the shims and the service client are the four singletons" \
+  "singleton Paths 1.0 Paths.qml
+singleton ShellState 1.0 ShellState.qml
+singleton Icons 1.0 Icons.qml
 singleton TextEditorBackend 1.0 TextEditorBackend.qml" \
   "$(grep -E '^singleton ' "$QMLDIR")"
 t_eq "the window is a QtObject holder, not a second Window root" "QtObject {" \
@@ -53,39 +55,34 @@ t_eq "the window is a QtObject holder, not a second Window root" "QtObject {" \
 t_contains "the window exposes the real Window through a property" "property Window window:" \
   "$(<"$WINDOW")"
 
-t_section "the facade registers its id and owns file requests"
-t_contains "it registers the textEditor id" 'Registry.register(root.tag, root)' "$(<"$APP")"
-t_contains "the tag is the app id" 'readonly property string tag: "textEditor"' "$(<"$APP")"
-t_contains "readiness is projected without a controller" "readonly property bool facadeReady: true" "$(<"$APP")"
-t_contains "newDocument is a facade verb" "function newDocument()" "$(<"$APP")"
-t_contains "openPath is a facade verb" "function openPath(path)" "$(<"$APP")"
-t_contains "the facade projects a status record" "function status()" "$(<"$APP")"
+t_section "the standalone controller owns file requests"
+t_contains "new is a controller verb" "function mpNew()" "$(<"$APP")"
+t_contains "openPath is a controller verb" "function mpOpenUri(uri)" "$(<"$APP")"
+t_contains "the controller projects a status record" "function mpStatus()" "$(<"$APP")"
 t_contains "paths go through the shared file URI rule" "FileUri.localAbsolutePath" "$(<"$APP")"
-t_contains "the window content is retained and precompiled" "contentSource: Qt.resolvedUrl(\"TextEditorWindow.qml\")" "$(<"$APP")"
-t_contains "the surface maps before the content attaches" "surfaceComponent: TextEditorController" "$(<"$APP")"
+t_contains "the window content is retained and precompiled" 'contentComponent = Qt.createComponent(Qt.resolvedUrl("TextEditorWindow.qml"))' "$(<"$APP")"
+t_contains "the surface hosts the window content" "TextEditorSurface {" "$(<"$WINDOW")"
 
-t_section "the AppHost allowlist and the IPC closures"
-t_contains "the host imports the module" "import qs.features.apps.textEditor" "$(<"$APP_HOST")"
-t_contains "the host materializes the facade lazily on dispatch" 'case "textEditor": void TextEditorApp.facadeReady; break' "$(<"$APP_HOST")"
-t_contains "the app table has a textEditor row" 'id: "textEditor"' "$(<"$APP_HOST")"
-t_contains "the row offers open, new and status" 'verbs: ["openPath", "new", "status"]' "$(<"$APP_HOST")"
-t_contains "closing goes through the facade's close verb" 'closeVerb: "close"' "$(<"$APP_HOST")"
-t_contains "the help table documents openPath" 'usage: "openPath [<PATH>]"' "$(<"$APP_HOST")"
-t_contains "the help table documents new" 'description: "Open Text Editor with a blank document"' "$(<"$APP_HOST")"
-t_contains "the facade exposes the live window" "readonly property var documentWindow" "$(<"$APP")"
-t_eq "the facade does not string-index the window" "0" "$(grep -c '_windowValue' "$APP")"
-t_contains "openPath has a dispatch closure" '"app.call.textEditor.openPath"' "$(<"$APP_HOST")"
-t_contains "new has a dispatch closure" '"app.call.textEditor.new"' "$(<"$APP_HOST")"
-t_contains "status has a dispatch closure" '"app.call.textEditor.status"' "$(<"$APP_HOST")"
-t_contains "openPath validates the facade's answer" "function _openTextEditorPath(path)" "$(<"$APP_HOST")"
-t_contains "new refuses when the facade is absent" "function _newTextEditor()" "$(<"$APP_HOST")"
+t_section "the vb-shell allowlist and the D-Bus dispatch"
+t_contains "the client knows the textEditor bus name" '"org.vibranium.TextEditor"' "$(<"$VB_SHELL")"
+TE_SPEC="$(sed -n '/_APP_CALL_SPEC = {/,/^}/p' "$VB_SHELL" | sed -n '/    "textEditor": {/,/    "fileManager": {/p')"
+t_contains "the row offers open, new and status" '"openPath": {' "$TE_SPEC"
+t_contains "the new verb is in the list" '"new": {"usage": "new"' "$TE_SPEC"
+t_contains "the status verb is in the list" '"status": {"usage": "status", "description": "Text Editor status"' "$TE_SPEC"
+t_contains "the help table documents openPath" '"Open a text file in <PATH>"' "$TE_SPEC"
+t_contains "the help table documents new" '"Open Text Editor with a blank document"' "$TE_SPEC"
+t_contains "the controller exposes the live window" "readonly property Window surface: root" "$(<"$APP")"
+t_eq "the controller does not string-index the window" "0" "$(grep -c '_windowValue' "$APP")"
+t_contains "openPath has a dispatch closure" 'if verb == "openPath":' "$(<"$VB_SHELL")"
+t_contains "new has a dispatch closure" 'elif verb == "new" and app_id in ("textEditor", "canvas", "paint"):' "$(<"$VB_SHELL")"
+t_contains "openPath validates an absolute path or file: URL" "absolute path or file: URL required" "$(<"$VB_SHELL")"
 
-t_section "the command catalog lists the same three verbs"
-t_contains "textEditor is an allowed app id" '"canvas", "paint", "textEditor"' "$(<"$CATALOG")"
-t_contains "the catalog documents openPath" '"app.call.textEditor.openPath"' "$(<"$CATALOG")"
-t_contains "the catalog documents new" '"app.call.textEditor.new"' "$(<"$CATALOG")"
-t_contains "the catalog documents status" '"app.call.textEditor.status"' "$(<"$CATALOG")"
-t_contains "and the per-app help page" '"call.textEditor"' "$(<"$CATALOG")"
+t_section "the client documents the same three verbs"
+t_contains "textEditor is an allowed app id" '"org.vibranium.TextEditor"' "$(<"$CATALOG")"
+t_contains "the client documents openPath" '"Open a text file in <PATH>"' "$(<"$CATALOG")"
+t_contains "the client documents new" '"Open Text Editor with a blank document"' "$(<"$CATALOG")"
+t_contains "the client documents status" '"Text Editor status"' "$(<"$CATALOG")"
+t_contains "and the per-app help examples" 'vb-shell app call textEditor openPath /home/user/notes.txt' "$(<"$CATALOG")"
 
 t_section "the editor surface and its toggleable view"
 t_contains "the editor is a TextEdit" "TextEdit {" "$(<"$WINDOW")"
@@ -307,7 +304,7 @@ t_contains "the command line edits words" 'key == QLatin1String("C-w") || key ==
 t_contains "Backspace edits the command line" "command.remove(at - 1, 1)" "$(<"$VIM")"
 t_contains "Ctrl+Shift+V pastes the system clipboard" "if (shift) root._pasteClipboard()" "$(<"$WINDOW")"
 t_contains "plain Ctrl+V is swallowed" "if (ctrl && event.key === Qt.Key_V)" "$(<"$WINDOW")"
-t_contains "the clipboard read is native" "Quickshell.clipboardText" "$(<"$WINDOW")"
+t_contains "the clipboard read is native" "vbTextEditor.clipboardText" "$(<"$WINDOW")"
 t_contains "command-mode paste stays on the command line" "root.vimState.mode === \"command\"" "$(<"$WINDOW")"
 t_eq "the old floating command bar is gone" "0" "$(grep -c 'objectName: "textEditorVimCommand"' "$WINDOW")"
 t_contains "command mode forces the status bar open" "root.showStatusBar || root.vimCommandMode" "$(<"$WINDOW")"
@@ -384,9 +381,9 @@ t_contains "a dirty tab guards its close" 'root.pendingAction = "closeTab"' "$(<
 t_contains "startup chrome settles before animating" "chromeSettle" "$(<"$WINDOW")"
 t_contains "Ctrl+W closes the current tab outside Vim" 'sequence: "Ctrl+W"' "$(<"$WINDOW")"
 t_contains "Ctrl+W yields to the Vim window prefix" "root.shortcutsEnabled && !root.vimEnabled" "$(<"$WINDOW")"
-t_contains "the last tab closes the app" "TextEditorApp.hide()" "$(<"$WINDOW")"
+t_contains "the last tab quits through the controller" "root.controller.requestQuit()" "$(<"$WINDOW")"
 t_eq "New document raises no notification" "0" "$(grep -c 'notify("New document")' "$WINDOW")"
-t_contains "the picker result lands only while the editor is visible" "if (typeof accept === \"function\" && TextEditorApp.visible) accept(paths[0] ?? \"\")" "$(<"$WINDOW")"
+t_contains "the picker result lands only while the editor is visible" 'typeof accept === "function" && root.window?.visible === true' "$(<"$WINDOW")"
 t_contains "the gutter width follows motion policy" "Behavior on gutterWidthAnimated" "$(<"$WINDOW")"
 t_contains "gutter width changes start a slide" "onGutterWidthChanged: root._beginGutterSlide()" "$(<"$WINDOW")"
 t_eq "large documents animate the gutter too" "0" "$(grep -c 'chromeReady && !root._largeDocument' "$WINDOW")"
@@ -426,7 +423,7 @@ t_contains "drops resolve a file URI to a path" "FileUri.localAbsolutePath(Strin
 t_section "files, preferences and close protection"
 t_contains "reads go through the service" "TextEditorBackend.openDoc(" "$(<"$WINDOW")"
 t_contains "writes atomically" "atomicWrites: true" "$(<"$WINDOW")"
-t_contains "the save dialog is the shared picker" 'FilePicker.ask({' "$(<"$WINDOW")"
+t_contains "the save dialog is the shared chooser" 'root.picker.open({' "$(<"$WINDOW")"
 t_contains "the picker owns the external-modal flag" 'externalPickerOpen: root._pickerId !== 0' "$(<"$WINDOW")"
 t_contains "preferences live in the textEditor section" 'ShellState.section("textEditor")' "$(<"$WINDOW")"
 t_contains "toggles are persisted" "ShellState.updateSection(\"textEditor\"" "$(<"$WINDOW")"
@@ -478,7 +475,7 @@ t_contains "wheel travel has one rule" "function scrollOffset(contentY, contentH
 t_contains "undo validates a transaction before changing the editor" "history::replay(" "$(<"$SERVICE")"
 t_contains "the editor and the map share one wheel conversion" "function wheelDelta(event)" "$(<"$WINDOW")"
 t_contains "the map uses the shared wheel conversion" "root.wheelDelta(wheel).dy" "$(<"$WINDOW")"
-t_eq "a picker result is gated on the open window once" "1" "$(grep -c 'TextEditorApp.visible) accept(paths\[0\]' "$WINDOW")"
+t_eq "a picker result is gated on the open window once" "1" "$(grep -c 'typeof accept' "$WINDOW")"
 t_contains "a distant reveal rides the scroll tween" "function _revealY(y, cursorY)" "$(<"$WINDOW")"
 t_contains "the zoom range reaches display sizes" "MAX_FONT_SIZE = 96" "$(<"$MODEL")"
 
@@ -486,8 +483,8 @@ t_section "the desktop entry opens the editor and claims text files"
 t_file "the desktop entry exists" "$DESKTOP"
 desktop_field() { sed -n "s/^$1=//p" "$DESKTOP" | head -1; }
 t_eq "the entry is an Application" "Application" "$(desktop_field Type)"
-t_eq "it opens one file through the app gateway" "vb-shell app call textEditor openPath %f" "$(desktop_field Exec)"
-t_eq "it requires the private shell launcher" "vb-shell" "$(desktop_field TryExec)"
+t_eq "it activates the standalone app with the opened file" "@EXECUTABLE@ %F" "$(desktop_field Exec)"
+t_eq "it is D-Bus activatable" "true" "$(desktop_field DBusActivatable)"
 t_eq "it is a text editor" "Utility;TextEditor;" "$(desktop_field Categories)"
 t_eq "it uses the standard editor icon" "accessories-text-editor" "$(desktop_field Icon)"
 t_contains "and is searchable by keyword" "text;editor;notepad;" "$(desktop_field Keywords)"
@@ -499,12 +496,13 @@ t_contains "it claims JSON" "application/json;" "$(desktop_field MimeType)"
 t_contains "it claims empty files" "inode/x-empty;" "$(desktop_field MimeType)"
 
  t_section "the first-run association and upgrade migration"
-t_contains "a fresh install defaults .txt to the editor" '[text/plain]=text-editor.desktop' "$(<"$FIRST_RUN")"
-t_contains "a fresh install defaults empty files to the editor" '[inode/x-empty]=text-editor.desktop' "$(<"$FIRST_RUN")"
-t_file "the Text Editor migration exists" "$MIGRATION"
-t_contains "it copies the desktop entry" 'apps_dir/text-editor.desktop' "$(<"$MIGRATION")"
-t_contains "it refreshes the desktop database" 'update-desktop-database' "$(<"$MIGRATION")"
-t_contains "it respects the XDG data home" 'XDG_DATA_HOME:-$HOME/.local/share' "$(<"$MIGRATION")"
+t_contains "a fresh install defaults .txt to the editor" '[text/plain]=org.vibranium.TextEditor.desktop' "$(<"$FIRST_RUN")"
+t_contains "a fresh install defaults empty files to the editor" '[inode/x-empty]=org.vibranium.TextEditor.desktop' "$(<"$FIRST_RUN")"
+t_file "the consolidated migration exists" "$MIGRATION"
+t_file "the Text Editor desktop entry ships in the component share" \
+  "$VIBRANIUM_DIR/src/apps/text-editor/share/org.vibranium.TextEditor.desktop"
+t_file_not_contains "it leaves the desktop entry to the generation" 'applications/text-editor' "$MIGRATION"
+t_file_not_contains "it no longer refreshes the desktop database" 'update-desktop-database' "$MIGRATION"
 t_contains "it sets the plain-text default" 'xdg-mime default text-editor.desktop "$mime"' "$(<"$MIGRATION")"
 t_contains "it defaults empty files too" 'text/plain inode/x-empty' "$(<"$MIGRATION")"
 

@@ -1,9 +1,8 @@
 .pragma library
 
-.import "../../../../common/math/Range.js" as Range
-.import "../../../../common/collections/StoreGuards.js" as StoreGuards
-.import "../../../../common/text/StringUtils.js" as SU
-.import "../../../../common/collections/TableSort.js" as TableSort
+.import Vibranium.Common.Core 1.0 as Core
+
+
 
 // Pure model behind the system updates island: the package search, the
 // official/AUR split, the selection algebra, the per-row projection the
@@ -45,7 +44,7 @@ function selKey(pkg) {
 // One walk for both per-source totals: every package is either official
 // or AUR, so the two always sum to the array length.
 function sourceCounts(packages) {
-  const pkgs = StoreGuards.asList(packages)
+  const pkgs = Core.StoreGuards.asList(packages)
   let official = 0
   let aur = 0
   for (let i = 0; i < pkgs.length; i++) {
@@ -65,7 +64,7 @@ var HEAVY_QUEUE_MIN = 200
 
 function heavyQueue(packages, enabled) {
   if (!enabled) return false
-  return StoreGuards.asList(packages).length > HEAVY_QUEUE_MIN
+  return Core.StoreGuards.asList(packages).length > HEAVY_QUEUE_MIN
 }
 
 // Case-insensitive search over the package name and its repository. An
@@ -75,8 +74,8 @@ function heavyQueue(packages, enabled) {
 // theirs: a delegate mid-teardown or a model swap must not take the search
 // down.
 function filterPackages(packages, query) {
-  const pkgs = StoreGuards.asList(packages)
-  const q = SU.lowerTrim(query)
+  const pkgs = Core.StoreGuards.asList(packages)
+  const q = Core.StringUtils.lowerTrim(query)
   if (q === "") return pkgs
   const out = []
   for (let i = 0; i < pkgs.length; i++) {
@@ -104,7 +103,7 @@ function selectedCount(selected) {
 // Membership, not count: a key left over from outside the filter must not
 // read as "everything is selected", and an empty filter never does.
 function allSelected(filtered, selected) {
-  const f = StoreGuards.asList(filtered)
+  const f = Core.StoreGuards.asList(filtered)
   if (f.length === 0) return false
   for (let i = 0; i < f.length; i++) if (!selected[selKey(f[i])]) return false
   return true
@@ -141,7 +140,7 @@ function toggleKey(selected, key) {
 // filter survive, so searching away from a row never drops it.
 function selectAll(selected, filtered) {
   const next = Object.assign({}, selected)
-  const f = StoreGuards.asList(filtered)
+  const f = Core.StoreGuards.asList(filtered)
   for (let i = 0; i < f.length; i++) {
     const k = selKey(f[i])
     if (k !== "") next[k] = true
@@ -159,7 +158,7 @@ function toggleAll(selected, allSelectedNow, filtered) {
 // leaves the property alone instead of reassigning an equal map and
 // re-running every delegate binding for nothing.
 function pruneKeys(selected, packages) {
-  const pkgs = StoreGuards.asList(packages)
+  const pkgs = Core.StoreGuards.asList(packages)
   const live = {}
   for (let i = 0; i < pkgs.length; i++) {
     const p = pkgs[i]
@@ -179,7 +178,7 @@ function pruneKeys(selected, packages) {
 // window the input array is returned as-is: the padding would be dead
 // and a copy would churn the list's stableModel for nothing.
 function rowWindow(rows, windowSize) {
-  const r = StoreGuards.asList(rows)
+  const r = Core.StoreGuards.asList(rows)
   if (r.length >= windowSize) return r
   const out = r.slice()
   for (let i = r.length; i < windowSize; i++) out.push({ _filler: true })
@@ -221,7 +220,7 @@ function rowView(pkg, selected) {
 // that have one - absent is not "smallest" - and equal rows keep the order
 // they arrived in, so a column flip never shuffles a tie.
 function sortPackages(packages, key, direction) {
-  const list = StoreGuards.asList(packages).slice()
+  const list = Core.StoreGuards.asList(packages).slice()
   const k = String(key || "")
   if (k !== "name" && k !== "version") return list
   const field = k === "name" ? "name" : "candidate"
@@ -233,18 +232,18 @@ function sortPackages(packages, key, direction) {
     const bv = read(b)
     if (av === "" && bv !== "") return 1
     if (bv === "" && av !== "") return -1
-    const d = TableSort.applyDirection(
-      TableSort.naturalCompare(norm(av), norm(bv)), direction)
+    const d = Core.TableSort.applyDirection(
+      Core.TableSort.naturalCompare(norm(av), norm(bv)), direction)
     if (d !== 0) return d
-    return TableSort.naturalCompare(String(a && a.name || "").toLowerCase(),
+    return Core.TableSort.naturalCompare(String(a && a.name || "").toLowerCase(),
       String(b && b.name || "").toLowerCase())
   })
   return list
 }
 
 function columnWidths(nameWidth, verWidth, viewport, rowChrome, caps) {
-  const ver = Range.clamp(Math.ceil(verWidth) + caps.verPad, caps.minVer, caps.verCap)
-  const name = Range.clamp(Math.ceil(nameWidth), caps.minName,
+  const ver = Core.Range.clamp(Math.ceil(verWidth) + caps.verPad, caps.minVer, caps.verCap)
+  const name = Core.Range.clamp(Math.ceil(nameWidth), caps.minName,
     Math.max(caps.minName, viewport - rowChrome - ver))
   return { name: name, ver: ver }
 }

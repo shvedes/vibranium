@@ -10,7 +10,7 @@ declare -A mime_apps=(
   [application/epub+zip]=org.pwmt.zathura.desktop
   [application/postscript]=org.pwmt.zathura.desktop
 
-  [inode/directory]=file-manager.desktop
+  [inode/directory]=org.vibranium.FileManager.desktop
 
   [audio/mpeg]=mpv.desktop
   [audio/flac]=mpv.desktop
@@ -18,9 +18,9 @@ declare -A mime_apps=(
   [audio/ogg]=mpv.desktop
   [audio/opus]=mpv.desktop
 
-  [text/plain]=text-editor.desktop
+  [text/plain]=org.vibranium.TextEditor.desktop
   [text/markdown]=nvim.desktop
-  [inode/x-empty]=text-editor.desktop
+  [inode/x-empty]=org.vibranium.TextEditor.desktop
   [text/x-shellscript]=nvim.desktop
   [application/json]=nvim.desktop
   [application/x-yaml]=nvim.desktop
@@ -33,14 +33,14 @@ declare -A mime_apps=(
 # that already names an explicit default above keeps that default: audio is
 # listed by the player so it can be chosen in a file manager, but installing
 # the shell must not silently replace the configured music player.
-IFS=';' read -r -a media_types < <(sed -n 's/^MimeType=//p' "$VIBRANIUM/applications/media-player.desktop")
+IFS=';' read -r -a media_types < <(sed -n 's/^MimeType=//p' "$VIBRANIUM/src/apps/media-player/share/org.vibranium.MediaPlayer.desktop")
 for mime in "${media_types[@]}"; do
   # Audio is offered by the player's desktop entry but never made the default
   # here: a user who already chose a music player keeps it, and an explicit
   # mpv row above still wins on a fresh install.
   [[ "$mime" == audio/* ]] && continue
   [[ -n "${mime_apps[$mime]}" ]] && continue
-  mime_apps["$mime"]=media-player.desktop
+  mime_apps["$mime"]=org.vibranium.MediaPlayer.desktop
 done
 
 for mime in "${!mime_apps[@]}"; do

@@ -212,10 +212,10 @@ group('opaque cursors', () => {
 })
 
 group('failed argument names travel with the verdict', () => {
-  const row = C.findRow('app.call.audioSettings.openTab')
-  const bad = P.match(row.words, ['call', 'audioSettings', 'openTab', 'bogus'])
+  const row = C.findRow('screenshots.capture')
+  const bad = P.match(row.words, ['capture', 'bogus'])
   eq('an enum miss is invalid-argument', bad.error, 'invalid-argument')
-  eq('the failed label is TAB', bad.badName, 'TAB')
+  eq('the failed label is TARGET', bad.badName, 'TARGET')
   eq('the failed type is enum', bad.badType, 'enum')
   const json = P.match(C.findRow('settings.set').words, ['set', 'key', 'not-json'])
   eq('a JSON miss keeps its own type', json.badType, 'json')

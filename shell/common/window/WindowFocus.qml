@@ -5,7 +5,7 @@ import QtQml
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
-import "WindowMatch.js" as WindowMatch
+import Vibranium.Common.Core 1.0
 
 // Neutral contract: "the user just acted on this app's notification, so
 // put the app in front". One call, no process, no dispatcher string.
@@ -28,7 +28,7 @@ import "WindowMatch.js" as WindowMatch
 // no configuration to do so.
 //
 // No process is spawned and no Hyprland dispatcher is written: toplevels
-// come from the protocol binding and activate() is a request on an object
+// come from the protocol binding and activate is a request on an object
 // this shell already holds.
 //
 // What the protocol cannot supply is which window the notification
@@ -67,7 +67,7 @@ Singleton {
 
   // Snapshot of every window, ordered so that index 0 is the one a
   // sender naming this app most likely means. Rows carry the toplevel
-  // itself, so a match is a direct activate() rather than a second
+  // itself, so a match is a direct activate rather than a second
   // lookup that could resolve to a different window than the one matched.
   function _ranked() {
     const live = ToplevelManager.toplevels ? ToplevelManager.toplevels.values : []
@@ -93,7 +93,7 @@ Singleton {
 
   // Focus one of the shell's own windows by title. Same native activation
   // path as activateSender: ToplevelManager carries the toplevel and
-  // activate() is the compositor's forced-activation request. Returns false
+  // activate is the compositor's forced-activation request. Returns false
   // when no open toplevel carries that title.
   function activateTitle(title): bool {
     const wanted = String(title ?? "")

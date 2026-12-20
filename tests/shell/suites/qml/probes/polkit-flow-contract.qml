@@ -10,16 +10,15 @@
 // source change it no longer understands fails loudly.
 //
 // The contract under test:
-//   * an action uses the flow the observers are wired to, not agent.flow, and
-//     a verdict from _apply() that refuses the event forbids the backend call;
-//   * beginClose is not a second writer of conv;
-//   * the failure flash is owned by a token that only beginRequest bumps,
-//     while resetToken keeps owning the text wipe and the refocus.
+// * an action uses the flow the observers are wired to, not agent.flow, and
+// a verdict from _apply that refuses the event forbids the backend call;
+// * beginClose is not a second writer of conv;
+// * the failure flash is owned by a token that only beginRequest bumps,
+// while resetToken keeps owning the text wipe and the refocus.
 //
 // Driving the pure machine alone would not fail on any of these: PolkitTrace
 // refuses a stale submit today. The bug is what the caller does with that
 // refusal, which is why the caller's own functions are evaluated.
-
 import QtQuick
 import "features/polkit/PolkitTrace.js" as PolkitTrace
 
@@ -55,7 +54,7 @@ Item {
     return xhr.status === 200 ? (xhr.responseText || "") : ""
   }
 
-  // extract() returns one whole `function name(...) { ... }` from the source.
+  // extract returns one whole `function name(...) {... }` from the source.
   // Braces in strings and // comments are skipped so a comment cannot close
   // the block early. An empty result means the file no longer has that
   // function, which the driver reads as a contract that moved.
@@ -112,7 +111,7 @@ Item {
     }
   }
 
-  // buildMachine() puts the real functions on a QtObject with stubbed edges.
+  // buildMachine puts the real functions on a QtObject with stubbed edges.
   // The one rewrite is Svc -> root.svc: QML property names must start lower
   // case, and the stub is otherwise written as the alias was.
   function buildMachine() {
@@ -167,7 +166,7 @@ Item {
     return m
   }
 
-  // buildView() evaluates the two Connections handlers from PolkitView with
+  // buildView evaluates the two Connections handlers from PolkitView with
   // a counting authBox, so "which token clears the flash" is a call count and
   // not a grep. The missing handler prints as absent on the tree that still
   // clears the flash from onVisibleChanged.
@@ -286,9 +285,9 @@ Item {
     const matches = root.viewSource.match(/authBox\.clearFailure\(\)/g) || []
     kv("view.clearFailureCalls", matches.length)
 
-    // LCK-7: shouldShow is the cause, not the owner of the exit fade. The view
+    // shouldShow is the cause, not the owner of the exit fade. The view
     // deliberately omits `closing`, and passing it hid the window on the first
-    // closing frame. suppression() still reports it for diagnostics.
+    // closing frame. suppression still reports it for diagnostics.
     kv("show.closingIgnored", PolkitTrace.shouldShow({
       requested: true, locked: false, screens: 1, primary: true, closing: true
     }))

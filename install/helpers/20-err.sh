@@ -56,7 +56,7 @@ helpers::prompt_err_action() {
     term::disable_input
 }
 
-# Run a single .sh file as a named step within a phase.
+# Run a single.sh file as a named step within a phase.
 # On non-zero exit the user is offered retry / skip / abort.
 helpers::run_step() {
     local phase="$1"
@@ -100,7 +100,7 @@ helpers::run_step() {
     done
 }
 
-# Run all .sh files in $2 in glob order as steps belonging to phase $1.
+# Run all.sh files in $2 in glob order as steps belonging to phase $1.
 helpers::run_phase() {
     local phase_name="$1"
     local phase_dir="$2"

@@ -18,7 +18,7 @@
 //
 // The clock is never read by any of these modules - callers pass todayString
 // and formatters in - so every assertion here is deterministic and
-// timezone-free, except jobTime(), which is asserted against a locally
+// timezone-free, except jobTime, which is asserted against a locally
 // computed expectation rather than a literal.
 //
 // Two behaviors are pinned as they are rather than as the comments around
@@ -35,7 +35,7 @@ import {
   throws, noThrow, approx, skip, SHELL_DIR, finish,
 } from '../../lib/assert.mjs'
 
-const CAL = loadLib(path.join(SHELL_DIR, 'common/ui/CalendarLib.js'))
+const CAL = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Graph/CalendarLib.js'))
 const PL = loadLib(path.join(SHELL_DIR, 'services/privacy/PrivacyLib.js'))
 const PR = loadLib(path.join(SHELL_DIR, 'services/system/PrintersLib.js'))
 const WM = loadLib(path.join(SHELL_DIR, 'services/weather/Model.js'))
@@ -55,7 +55,7 @@ group('dateKey is the stable "yyyy-MM-dd" identity of one day', () => {
   eq('december, the two-digit month at the top of the range', CAL.dateKey(2024, 11, 31), '2024-12-31')
   eq('two-digit day', CAL.dateKey(2024, 8, 9), '2024-09-09')
   eq('single digit day', CAL.dateKey(2024, 8, 1), '2024-09-01')
-  // month/day are stringified through Number() by pad2, so the caller's
+  // month/day are stringified through Number by pad2, so the caller's
   // QML binding can hand over a QString-ish value without a conversion.
   eq('string arguments', CAL.dateKey('2024', '0', '5'), '2024-01-05')
   eq('month is zero-based, so 0 is January and not the year', CAL.dateKey(2024, 0, 1), '2024-01-01')
@@ -416,7 +416,7 @@ group('the vertical stack is title, weekdays, grid, then year progress', () => {
     CAL.contentHeight - CAL.yearBlockY, CAL.yearBlockH)
   is('the header is shorter than the grid', CAL.gridY < CAL.gridH, (v) => v === true, 'gridY < gridH')
   is('the year block sits below the grid', CAL.yearBlockY > CAL.gridY, (v) => v === true, 'year block after grid')
-  // The spacing token is duplicated from Ui.s because a .js file cannot
+  // The spacing token is duplicated from Ui.s because a.js file cannot
   // import the QML singleton, so its value is pinned here instead.
   eq('the spacing token is Ui.s', CAL.SP, 8)
   eq('the blocks are title, weekday and year', [CAL.titleH, CAL.weekdayRowH, CAL.yearBlockH], [24, 16, 32])
@@ -468,7 +468,7 @@ group('cleanLinkIds keeps numbers only, deduplicated, in first-seen order', () =
   // realistic input: the hole reads as undefined, which is not a number.
   eq('holes are dropped, the rest survive', PL.cleanLinkIds([1, undefined, 3]), [1, 3])
   eq('an empty list is empty', PL.cleanLinkIds([]), [])
-  // Number() coercion, not a numeric check: the source comment says "a
+  // Number coercion, not a numeric check: the source comment says "a
   // non-numeric or repeated id would spawn a child that cannot succeed", and
   // the falsy-but-coercible values below are the ones that get through.
   eq('null coerces to 0', PL.cleanLinkIds([null]), [0])
@@ -742,7 +742,7 @@ group('actionable gates the island button and must stay true while severed', () 
   eq('a cam target with no live links and no mark is not actionable', PL.ledger([{ app: 'obs', kind: 'cam', linkIds: [] }], {})[0].targets[0].actionable, false)
   eq('a mic target with no live links is still actionable', PL.ledger([{ app: 'obs', kind: 'mic', linkIds: [] }], {})[0].targets[0].actionable, true)
   // A missing linkIds is not a live link, so a stream target reads
-  // un-actionable rather than throwing on .length.
+  // un-actionable rather than throwing on.length.
   eq('a row with no linkIds at all', PL.ledger([{ app: 'obs', kind: 'cam' }], {})[0].targets[0].actionable, false)
   eq('and its linkIds is an empty array, not undefined', PL.ledger([{ app: 'obs', kind: 'cam' }], {})[0].targets[0].linkIds, [])
 })
@@ -938,13 +938,16 @@ group('allSourcePeersSink is the vacuous guard for the sync race', () => {
   eq('invalid devices', PL.allSourcePeersSink([], null, 20), false)
 })
 
-group('needsLoopbackRow gates on setting, busyness and attribution', () => {
+group('needsLoopbackRow gates on observed links, busyness and attribution', () => {
   const base = (pairs, src = 10, snk = 20, extra = {}) => ({
     loopbackOn: true, micOn: true, entries: [], pairs, sourceId: src, sinkId: snk,
     sourceLinkCount: 1, captureCount: 0, ...extra,
   })
   eq('pure loopback route', PL.needsLoopbackRow(base([{ s: 10, t: 20 }])), true)
-  eq('setting off never needs a row', PL.needsLoopbackRow(base([{ s: 10, t: 20 }], 10, 20, { loopbackOn: false })), false)
+  eq('observed loopback links with the setting off still need a row',
+    PL.needsLoopbackRow(base([{ s: 10, t: 20 }], 10, 20, { loopbackOn: false })), true)
+  eq('setting on with no links needs no row',
+    PL.needsLoopbackRow(base([], 10, 20, { loopbackOn: true, sourceLinkCount: 0 })), false)
   eq('idle mic never needs a row', PL.needsLoopbackRow(base([{ s: 10, t: 20 }], 10, 20, { micOn: false })), false)
   eq('a real mic row wins over the synthetic one',
     PL.needsLoopbackRow(base([{ s: 10, t: 20 }], 10, 20, { entries: [{ app: 'firefox', targets: [{ key: 'mic' }] }] })), false)
@@ -996,12 +999,12 @@ group('the loopback row flows through island and tooltip', () => {
 // services/system/ipptool/printers.test (CUPS-Get-Printers), shaped exactly
 // as the tool on this host prints it:
 //
-//   "ipptool/printers.test":
-//       CUPS-Get-Printers:
-//           attributes-charset (charset) = utf-8
-//       List printers                                  [PASS]
-//           printer-state (enum) = processing
-//           -- separator --
+// "ipptool/printers.test":
+// CUPS-Get-Printers:
+// attributes-charset (charset) = utf-8
+// List printers [PASS]
+// printer-state (enum) = processing
+// -- separator --
 //
 // The request echo above the verdict line is real output too, which is why
 // the parser only reads after the [PASS]/[FAIL] line.
@@ -1241,7 +1244,7 @@ group('a repeated attribute folds into an array in insertion order', () => {
 })
 
 group('a 1setOf attribute line is parsed now', () => {
-  // ipptool prints a 1setOf attribute as "  <name> (1setOf keyword) = a,b"
+  // ipptool prints a 1setOf attribute as " <name> (1setOf keyword) = a,b"
   // - the type token carries a digit and a space. The attribute regex now
   // accepts letters, digits, spaces and hyphens in the type token, so the
   // line parses like any other and consumers read the real reason.
@@ -1267,7 +1270,7 @@ group('the line forms the attribute regex accepts and rejects', () => {
   eq('a plain typed attribute', parse('        printer-name (nameWithoutLanguage) = HP').length, 1)
   // The regex allows either " (type) " or nothing between the name and "=",
   // and ipptool's FAIL summary line has a space there - so that line is not
-  // an attribute line and never opens a row. That is why statusCode() needs
+  // an attribute line and never opens a row. That is why statusCode needs
   // its own reader for it rather than reading a parsed row.
   eq('the untyped FAIL summary line is not an attribute line', parse('        status-code = client-error-not-found (No destinations added)', 'status-code'), [])
   eq('a typed status-code attribute does parse', parse('        status-code (enum) = client-error-not-found', 'status-code')[0]['status-code'], 'client-error-not-found')
@@ -1295,7 +1298,7 @@ group('the line forms the attribute regex accepts and rejects', () => {
 
 group('statusCode reads the failure line the tool prints for a FAIL', () => {
   // ipptool prints the untyped summary "status-code = <code> (<message>)"
-  // when a test fails, and a typed "status-code (enum) = ..." attribute on a
+  // when a test fails, and a typed "status-code (enum) =..." attribute on a
   // PASS. The lib is a failure-path reader, which is exactly how the service
   // uses it: a healthy box needs no status read, a deleted last queue does.
   eq('the FAIL summary line', PR.statusCode('        status-code = client-error-not-found (No destinations added)'), 'client-error-not-found')
@@ -1391,7 +1394,7 @@ group('printerIsDown is stopped or refusing jobs, and never an unplugged printer
   eq('a missing row is not down', PR.printerIsDown(null), false)
   eq('an empty row is not down', PR.printerIsDown({}), false)
   eq('idle is not down', PR.printerIsDown({ 'printer-state': 'idle' }), false)
-  // The comparison goes through String(), so a hand-built row carrying a
+  // The comparison goes through String, so a hand-built row carrying a
   // real boolean answers identically to the report's text.
   eq('the string "false" is what the report carries', PR.printerIsDown({ 'printer-is-accepting-jobs': 'false' }), true)
   eq('a real boolean reads the same way', PR.printerIsDown({ 'printer-is-accepting-jobs': false }), true)

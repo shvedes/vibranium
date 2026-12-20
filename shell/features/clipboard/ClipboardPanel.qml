@@ -5,7 +5,7 @@ import QtQuick
 import Quickshell
 import qs.common
 import qs.features.clipboard
-import "../../common/ui/PanelKeys.js" as PanelKeys
+import Vibranium.Common.Ui 1.0
 
 // Clipboard card - two-pane layout: list on left, preview on right.
 // Declarative via PanelCard + PanelFocus; a six-row window at rest.
@@ -65,6 +65,9 @@ PanelCard {
   height: Math.min(panel.regionChromeH + metrics.contentH, panel.hardMaxHeight)
 
   readonly property bool searching: Clipboard.query !== ""
+  // The service cannot serve this panel (not running, unreachable, mute
+  // or outdated): the list area shows why instead of rows.
+  readonly property bool serviceDown: !Clipboard.serviceAvailable && Clipboard.serviceNotice !== null
   // Dead filter: the viewed source holds nothing to query - normal view
   // reads normalCount, pinned view reads pinnedCount. Both empty means
   // dead in both views; a pinned view with nothing pinned is dead too.
@@ -1104,8 +1107,24 @@ PanelCard {
         // EmptyState icon + copy above it (SystemUpdates up-to-date pattern).
         Rectangle {
           anchors.fill: parent
-          visible: list.count === 0 && Clipboard.visible
-          color: Ui.tint("background_0", 0.45)
+          visible: (list.count === 0 || panel.serviceDown) && Clipboard.visible
+          // A dead service veils stale rows harder: nothing on them can land.
+          color: Ui.tint("background_0", panel.serviceDown && list.count > 0 ? 0.8 : 0.45)
+        }
+
+        // Service unavailable: why, and what to do, in place of the
+        // ordinary empty state. The proxy owns the verdict and the copy.
+        EmptyState {
+          anchors.centerIn: parent
+          width: Math.max(0, parent.width - 32)
+          visible: panel.serviceDown && Clipboard.visible
+          text: panel.serviceDown
+            ? Clipboard.serviceNotice.title + "\n" + Clipboard.serviceNotice.detail : ""
+          iconName: panel.serviceDown ? Clipboard.serviceNotice.icon : ""
+          iconColorKey: "foreground_1"
+          iconAccentKey: "red"
+          italic: false
+          maxTextWidth: 360
         }
 
         // Empty list: clipboard-check with a green check over the copy
@@ -1114,7 +1133,7 @@ PanelCard {
         EmptyState {
           anchors.centerIn: parent
           width: Math.max(0, parent.width - 32)
-          visible: list.count === 0 && Clipboard.visible
+          visible: list.count === 0 && Clipboard.visible && !panel.serviceDown
           // Icon-only when not searching: no copy under the glyph.
           text: panel.searching ? "No matches" : ""
           iconName: panel.searching ? "filter-x" : "clipboard-check"

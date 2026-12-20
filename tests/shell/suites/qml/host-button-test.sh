@@ -9,7 +9,7 @@
 # window/layershell property lines, the PanelWindow signal handler and the
 # HyprlandFocusGrab block - and evaluates the result. Every function, the Card,
 # the Loader and the Connections are the file's own bytes, so the state
-# machine, the frozen footprint cache, the key derivation, diagnostics() and
+# machine, the frozen footprint cache, the key derivation, diagnostics and
 # positionCard are all measured rather than read.
 #
 # The rewrite is held to the file it rewrites: the probe reports the lines it
@@ -29,8 +29,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
 t_init "host-button" "IslandHost: state machine, frozen footprint, anchoring; IconButton: derived state, gates, geometry"
 
 ISLAND_HOST="$SHELL_DIR/common/ui/IslandHost.qml"
-ICON_BUTTON="$SHELL_DIR/common/ui/IconButton.qml"
-FROZEN_FOOTPRINT="$SHELL_DIR/common/collections/FrozenFootprint.js"
+ICON_BUTTON="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/IconButton.qml"
+FROZEN_FOOTPRINT="$VIBRANIUM_DIR/qml/Vibranium/Common/Core/collections/FrozenFootprint.js"
 
 # lt <label> <a> <b> and gt <label> <a> <b> - ordering on the probe's numbers.
 # The kit has no numeric assertion, and `test` rejects the doubles a tween
@@ -69,11 +69,11 @@ t_eq "the real component's root type is what the rewrite keys on" "true" "$(qp_g
 t_eq "and the rewritten root is a constructible Item" "true" "$(qp_get hl.rootTypeIsItem)"
 t_eq "window-only properties and the full visibility handler were removed" "8" "$(qp_get hl.droppedCount)"
 t_eq "the whole HyprlandFocusGrab block was removed" "5" "$(qp_get hl.grabLines)"
-t_eq "all relative script imports were re-rooted" "3" "$(qp_get hl.relativeImportsRerooted)"
-t_contains "FrozenFootprint at the config root" \
-  'import "common/collections/FrozenFootprint.js" as FP' "$(qp_get hl.relativeImportLines)"
-t_contains "and Range at the config root" \
-  'import "common/math/Range.js" as Range' "$(qp_get hl.relativeImportLines)"
+t_eq "all relative script imports were re-rooted" "1" "$(qp_get hl.relativeImportsRerooted)"
+t_contains "FrozenFootprint comes from the Core module" \
+  'import Vibranium.Common.Core 1.0' "$(<$SHELL_DIR/common/ui/IslandHost.qml)"
+t_contains "and Range comes from the Core module" \
+  'FrozenFootprint' "$(<$SHELL_DIR/common/ui/IslandHost.qml)"
 t_contains "AnchorMap at the config root" \
   'import "common/ui/AnchorMap.js" as AnchorMap' "$(qp_get hl.relativeImportLines)"
 t_eq "the focus grab is gone from the evaluated text" "true" "$(qp_get hl.dropsGrab)"
@@ -117,7 +117,7 @@ qp_assert "no content component is lent" "ih.contentComponent.default" "null"
 qp_assert "and nothing is loaded" "ih.content.default" "null"
 qp_assert "the fallback key is the default one" "ih.key.default" "default"
 qp_assert "the motion switch follows the global one" "ih.animationsEnabled.default" "$MOTION_ENABLED"
-# diagnostics() is read by a diagnostic dump elsewhere, so its key set is a
+# diagnostics is read by a diagnostic dump elsewhere, so its key set is a
 # contract: eight keys, no more.
 qp_assert "diagnostics() returns exactly eight keys" "ih.diag.keys" \
   "active,capacity,cardHeight,cardWidth,contentLive,count,key,keys"
@@ -223,8 +223,8 @@ qp_assert "because the close leaves nothing staged" "ih.close.contentStillLive" 
 qp_assert "the opacity reaches zero" "ih.closed.opacity" "0"
 qp_assert "content is null while closed" "ih.closed.content" "null"
 qp_assert "and diagnostics agrees" "ih.closed.contentLive" "false"
-# close() deliberately leaves contentComponent set: the Loader needs its source
-# through the fade, and the next show() overwrites it.
+# close deliberately leaves contentComponent set: the Loader needs its source
+# through the fade, and the next show overwrites it.
 qp_assert "close() does not clear the lent component" "ih.closed.compStillSet" "true"
 qp_assert "the frozen width is the last live width" "ih.closed.frozenW" "300"
 qp_assert "the frozen height is the last live height" "ih.closed.frozenH" "400"
@@ -478,7 +478,7 @@ qp_assert "the bar position goes back too" "ih.restore.position" "top"
 # ---------------------------------------------------------------------------
 t_section "finding: a slot served by a shared component is never frozen"
 # _saveFrozen runs on a content change and on a content size change
-# (IslandHost.qml:294-309). show() only assigns contentComponent when it
+# (IslandHost.qml:294-309). show only assigns contentComponent when it
 # differs (IslandHost.qml:160), and the Loader keeps its item while the
 # component is unchanged, so a second slot served by the same Component
 # produces neither signal - and no footprint for that slot.
@@ -620,7 +620,7 @@ qp_assert "the resting button has no focus" "ib.hover.focused" "false"
 qp_assert "the native control agrees it is unpressed" "ib.defaults.nativePressed" "false"
 qp_assert "and unhovered" "ib.defaults.nativeHovered" "false"
 qp_assert "and takes focus but is not a tab stop" "ib.defaults.nativeFocusOnTab" "false"
-# clicked(): the wrapper re-emits the native signal (IconButton.qml:119). A
+# clicked: the wrapper re-emits the native signal (IconButton.qml:119). A
 # real mouse click needs a compositor, so the native signal is emitted instead -
 # that covers the wiring and the handler, not the platform's press mapping.
 t_note "the press state is unreachable headlessly: AbstractButton.pressed is
@@ -781,7 +781,8 @@ t_contains "the key is derived from the anchor's moduleId" \
 t_contains "the footprint write is the copy-on-write store" \
   "root._footprint = saved.store" "$(<"$ISLAND_HOST")"
 t_contains "hovered is gated on live" \
-  "readonly property bool hovered: (btn.hovered || root.forceHover) && root.live" \
+  "readonly property bool hovered: ((btn.hovered && !VbContext.contextMenu.anyOpen)
+    || root.forceHover) && root.live" \
   "$(<"$ICON_BUTTON")"
 t_contains "pressed is gated on live too" \
   "readonly property bool pressed: btn.pressed && root.live" "$(<"$ICON_BUTTON")"

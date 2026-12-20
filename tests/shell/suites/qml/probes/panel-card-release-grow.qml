@@ -1,5 +1,6 @@
 import QtQuick
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 // A slot release that shares its turn with a row-set change. The launcher
 // reaches this when a filter is cleared while a delete confirmation is open:

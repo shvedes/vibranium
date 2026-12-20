@@ -29,7 +29,7 @@ def expect(condition, message):
 
 class Backend:
     def __init__(self, binary, env):
-        self.proc = subprocess.Popen([binary], stdin=subprocess.PIPE,
+        self.proc = subprocess.Popen([binary, "--vb-backend"], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, env=env)
         self.queue = queue.Queue()

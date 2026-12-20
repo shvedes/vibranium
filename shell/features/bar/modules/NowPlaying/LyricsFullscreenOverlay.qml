@@ -7,9 +7,8 @@ import Quickshell.Wayland
 import Quickshell.Services.Mpris
 import qs.common
 import qs.services as Core
-import "../../../../common/NowPlaying.js" as NP
-import "../../../../common/process/CommandSpec.js" as CommandSpec
-import "../../../../common/math/Range.js" as Range
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // Lyrics window for the Now Playing island: a left click on the island's
 // cover while its transcript is up asks the module to open this window, which
@@ -67,13 +66,13 @@ QtObject {
   // One normalized reading per field: a client that puts newlines or repeated
   // spaces in its metadata must not push the centred lines into the transport
   // row or wrap the tooltip. All three consumers read these, not the raw tags.
-  readonly property string title: root.player !== null ? NP.displayText(root.player.trackTitle) : ""
-  readonly property string artist: root.player !== null ? NP.displayText(root.player.trackArtist) : ""
-  readonly property string album: root.player !== null ? NP.displayText(root.player.trackAlbum) : ""
+  readonly property string title: root.player !== null ? NowPlaying.displayText(root.player.trackTitle) : ""
+  readonly property string artist: root.player !== null ? NowPlaying.displayText(root.player.trackArtist) : ""
+  readonly property string album: root.player !== null ? NowPlaying.displayText(root.player.trackAlbum) : ""
   readonly property bool playing: root.player !== null
     && root.player.playbackState === MprisPlaybackState.Playing
-  readonly property real lengthSec: NP.playerLength(root.player)
-  readonly property bool canSeekPosition: NP.canSetPlayerPosition(root.player)
+  readonly property real lengthSec: NowPlaying.playerLength(root.player)
+  readonly property bool canSeekPosition: NowPlaying.canSetPlayerPosition(root.player)
   // Transport, gated per client exactly as the island's pads are: a
   // capability the client publishes false refuses the write and dims its pad.
   readonly property bool hasTrack: root.title !== ""
@@ -85,7 +84,7 @@ QtObject {
   // re-evaluates this binding, so the strip, the clock readout and the lyric
   // cue all read the same value.
   property real previewPosition: 0
-  readonly property real shownPosition: root._seeking ? root.previewPosition : NP.reanchorPosition(root.player, root.lengthSec)
+  readonly property real shownPosition: root._seeking ? root.previewPosition : NowPlaying.reanchorPosition(root.player, root.lengthSec)
   readonly property real progressRatio: root.lengthSec > 0
     ? Math.min(1, root.shownPosition / root.lengthSec) : 0
   // Click seeks ease, sustained drags snap: the pointer must travel past 6px
@@ -170,7 +169,7 @@ QtObject {
   function open(p) {
     root.player = p !== undefined ? p : null
     root.opened = true
-    // LYR-2: focus is claimed on the window's real activation edge below, not
+    // Focus is claimed on the window's real activation edge below, not
     // here. A speculative claim at open time fires before the toplevel is
     // active and was a second writer of the same focus fact.
   }
@@ -199,7 +198,7 @@ QtObject {
 
   function seekAt(x, w) {
     if (w <= 0) return
-    root.commitSeek(NP.scrubPosition(x, w, root.lengthSec))
+    root.commitSeek(NowPlaying.scrubPosition(x, w, root.lengthSec))
   }
 
   // Scrub preview: moves the preview the lane derives from, writes no player
@@ -207,7 +206,7 @@ QtObject {
   // release, so a drag commits once, on release.
   function scrubTo(x, w) {
     if (!root.canSeekPosition || w <= 0) return
-    root.previewPosition = NP.scrubPosition(x, w, root.lengthSec)
+    root.previewPosition = NowPlaying.scrubPosition(x, w, root.lengthSec)
   }
 
   function seekTo(seconds) {
@@ -221,13 +220,13 @@ QtObject {
 
   function previousTrack() {
     if (!root.hasTrack || root.player?.canGoPrevious === false) return
-    NP.noteManual("previous")
+    NowPlaying.noteManual("previous")
     root.player?.previous()
   }
 
   function nextTrack() {
     if (!root.hasTrack || root.player?.canGoNext === false) return
-    NP.noteManual("next")
+    NowPlaying.noteManual("next")
     root.player?.next()
   }
 
@@ -384,9 +383,9 @@ QtObject {
     // give: `requestActivate` asks on the map and this moves the keys into the
     // transcript once they land. A layer surface got this from its
     // `keyboardFocus`; a window gets it from being the active one.
-    // LYR-2: this is the ONE writer of active focus. `requestActivate` is the
+    // This is the ONE writer of active focus. `requestActivate` is the
     // activation request; the claim waits for the real active edge and is
-    // re-checked inside the deferred lambda. `open()` makes no focus claim.
+    // re-checked inside the deferred lambda. `open` makes no focus claim.
     onVisibleChanged: if (visible) Qt.callLater(function() { requestActivate() })
     onActiveChanged: {
       if (!active) return
@@ -394,7 +393,7 @@ QtObject {
     }
 
     // A platform close (titlebar X / Alt+F4) hides the Window without touching
-    // `opened`. The next open() would then assign true to an already-true
+    // `opened`. The next open would then assign true to an already-true
     // property, so the `visible` binding never re-evaluates and the overlay
     // could only ever be shown once per shell process. Translate the close
     // into our own state change so the binding stays in charge of visibility.
@@ -435,8 +434,6 @@ QtObject {
       }
     }
   }
-
-
 
   Item {
     id: content
@@ -901,7 +898,7 @@ QtObject {
 
           font.family: Ui.fontFamily
           font.pixelSize: content.timePx
-          text: root.lengthSec > 0 ? NP.fmtTime(root.lengthSec, root.lengthSec) : "--:--"
+          text: root.lengthSec > 0 ? NowPlaying.fmtTime(root.lengthSec, root.lengthSec) : "--:--"
         }
 
         readonly property real timeW: Math.ceil(timeMetrics.advanceWidth)
@@ -917,7 +914,7 @@ QtObject {
           Text {
             width: progressBlock.timeW
             anchors.verticalCenter: parent.verticalCenter
-            text: root.lengthSec > 0 ? NP.fmtTime(root.shownPosition, root.lengthSec) : "--:--"
+            text: root.lengthSec > 0 ? NowPlaying.fmtTime(root.shownPosition, root.lengthSec) : "--:--"
             color: Ui.tint("foreground_1", 0.7)
             font.pixelSize: content.timePx
             font.family: Ui.fontFamily
@@ -1006,7 +1003,7 @@ QtObject {
             width: progressBlock.timeW
             anchors.verticalCenter: parent.verticalCenter
             horizontalAlignment: Text.AlignRight
-            text: root.lengthSec > 0 ? NP.fmtTime(root.lengthSec, root.lengthSec) : "--:--"
+            text: root.lengthSec > 0 ? NowPlaying.fmtTime(root.lengthSec, root.lengthSec) : "--:--"
             color: Ui.tint("foreground_1", 0.7)
             font.pixelSize: content.timePx
             font.family: Ui.fontFamily

@@ -1,8 +1,8 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import Quickshell.Widgets
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 // Privacy island: ledger of which apps are using the microphone,
 // camera and screen right now. One row per app no matter how many

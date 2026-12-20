@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Suite: the tray's own chevron trigger and its drag freeze (BAR-4).
+// Suite: the tray's own chevron trigger and its drag freeze.
 //
-//   shell/features/bar/modules/Tray/Tray.qml   the trigger, latch and affordance
-//   shell/features/bar/BarView.qml             the per-window drag grace
-//   shell/features/bar/modules/Session/Session.qml  the independent power button
-//   shell/features/bar/BarRuntime.qml                 standalone slots, no pin
-//   shell/common/settings/catalog.jsonc        default order and toggles
+// shell/features/bar/modules/Tray/Tray.qml the trigger, latch and affordance
+// shell/features/bar/BarView.qml the per-window drag grace
+// shell/features/bar/modules/Session/Session.qml the independent power button
+// shell/features/bar/BarRuntime.qml standalone slots, no pin
+// shell/common/settings/catalog.jsonc default order and toggles
 //
 // Limitation: BarView is a LayerSurface and Quickshell.screens is empty under
 // QT_QPA_PLATFORM=offscreen, so no window can be constructed headlessly and no
@@ -88,7 +88,7 @@ function step(s) {
   return s
 }
 
-suite('bar/tray-trigger', 'BAR-4: the tray owns its chevron trigger and drag freeze')
+suite('bar/tray-trigger', 'the tray owns its chevron trigger and drag freeze')
 
 section('the trigger lives in the tray')
 group('the chevron, not an adjacent module, publishes the hover', () => {

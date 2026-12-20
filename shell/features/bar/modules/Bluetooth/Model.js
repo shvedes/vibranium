@@ -1,8 +1,7 @@
 .pragma library
 
-.import "../../../../common/collections/DeviceList.js" as DeviceList
-.import "../../../../common/theme/DeviceIcons.js" as DeviceIcons
-.import "../../../../common/text/Format.js" as Format
+.import Vibranium.Common.Core 1.0 as Core
+
 
 // Pure helpers for the Bluetooth bar module: device projections, sorting,
 // section titles and row subtext. No Qt imports - deterministic and
@@ -25,7 +24,7 @@ function isKnown(device) {
 
 // Primitive snapshot of a BluetoothDevice - list models must not hold live
 // QObject wrappers (BlueZ churn can destroy them mid-incubation). Actions
-// resolve the backend object via the island's deviceForAddress().
+// resolve the backend object via the island's deviceForAddress.
 function deviceRow(device) {
   if (!device) return null
   return {
@@ -46,10 +45,10 @@ function deviceRow(device) {
 // rebuilds a fresh array every poll tick; assigning it unconditionally
 // resets the ListView model and recreates every delegate (scroll
 // pursuit + settle restore fight over contentY mid-dropdown).
-// Keyed through common/collections/DeviceList.js so every module's poll
+// Keyed through common/collections/Core.DeviceList.js so every module's poll
 // shares one equality shape.
 function deviceRowsEqual(a, b) {
-  return DeviceList.rowsEqual(a, b, function(r) {
+  return Core.DeviceList.rowsEqual(a, b, function(r) {
     let o = r || {}
     return [(o.address || ""), (o.name || ""), (o.icon || ""),
       (!!o.connected), (!!o.known), (!!o.pairing), (!!o.trusted),
@@ -57,29 +56,29 @@ function deviceRowsEqual(a, b) {
   })
 }
 
-// Icon stem for a row, canonicalized in common/theme/DeviceIcons.js so
+// Icon stem for a row, canonicalized in common/theme/Core.DeviceIcons.js so
 // every module shares one class matcher. Empty when the class is
 // unknown - callers fall back to the bluetooth icon.
 function deviceIconName(row) {
   let r = row || {}
-  return DeviceIcons.iconForDeviceClass(r.icon)
+  return Core.DeviceIcons.iconForDeviceClass(r.icon)
 }
 
 // Connected first, then remembered, then the rest, each by name.
-// Tiered through common/collections/DeviceList.js; the name tiebreak
+// Tiered through common/collections/Core.DeviceList.js; the name tiebreak
 // stays here.
 function sortDeviceRows(rows) {
   // The rank reads are unguarded on purpose: a null ENTRY throws (pinned),
   // while a null LIST is handled by the shared Array.isArray guard - the
-  // island builds rows from deviceRow(), which refuses falsy devices, so
+  // island builds rows from deviceRow, which refuses falsy devices, so
   // an entry is never null in production.
-  return DeviceList.sortRows(rows,
+  return Core.DeviceList.sortRows(rows,
     function(r) { return r.connected },
     function(r) { return r.known },
     function(a, b) { return deviceLabel(a).localeCompare(deviceLabel(b)) })
 }
 
-// Section title for a sorted row, tiered through DeviceList. A row opens a
+// Section title for a sorted row, tiered through Core.DeviceList. A row opens a
 // header when its tier differs from the row above it, and is a continuation
 // otherwise, so every section is one contiguous run of the sorted order.
 //
@@ -90,7 +89,7 @@ function sortDeviceRows(rows) {
 // the next row's PAIRED header then closed, giving one header per row on a
 // mixed list.
 //
-// The helpers are nested because a .pragma library publishes every top-level
+// The helpers are nested because a.pragma library publishes every top-level
 // declaration, and this module's surface is pinned by its suite.
 function sectionTitleFor(index, rows) {
   function tierOf(row) {
@@ -102,7 +101,7 @@ function sectionTitleFor(index, rows) {
     if (tier === "connected") return "CONNECTED DEVICES"
     return tier === "paired" ? "PAIRED DEVICES" : "AVAILABLE DEVICES"
   }
-  return DeviceList.sectionTitleFor(index, rows, function(row, prev, i) {
+  return Core.DeviceList.sectionTitleFor(index, rows, function(row, prev, i) {
     let tier = tierOf(row)
     if (i === 0 || tierOf(prev) !== tier) return titleOf(tier)
     return ""
@@ -115,7 +114,7 @@ function subtextFor(row) {
   let r = row || {}
   if (r.batteryAvailable) {
     let battery = Number(r.battery)
-    if (isFinite(battery)) return "Battery " + Format.percentInt(battery) + "%"
+    if (isFinite(battery)) return "Battery " + Core.Format.percentInt(battery) + "%"
   }
   return r.known ? "Paired" : "Available"
 }
@@ -131,7 +130,7 @@ function listEntries(sorted, includeAvailableHeader) {
   // array (null throws, pinned); a string walks its characters, a number
   // walks nothing. The projection is the shared sectioned list with this
   // module's row type and trailing scan header.
-  return DeviceList.sectionedEntries(
+  return Core.DeviceList.sectionedEntries(
     sorted,
     function(row, prev, i) { return sectionTitleFor(i, sorted) },
     function(row) { return { type: "device", row: row } },

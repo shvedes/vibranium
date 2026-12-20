@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import qs.common
 import qs.features.bar
+import Vibranium.Common.Ui 1.0
 
 // Night light indicator. shell.nightLight.enabled is the source of truth:
 // the settings store converges wshift over its control socket on every write,

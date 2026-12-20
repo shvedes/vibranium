@@ -96,7 +96,7 @@ Item {
     // the index half of the target removal.
     kv("index.noLockscreen", index.items.every(function (t) { return t.id !== "lockscreen" }))
 
-    var help = data(IpcRouter.describe(env({ v: 1, kind: "help", path: ["settings", "fonts"] })))
+    var help = data(IpcRouter.describe(env({ v: 1, kind: "help", path: ["printers", "job"] })))
     kv("help.branch.summary", help.meta.summary)
     kv("help.branch.examples", help.meta.examples.length)
     kv("help.commands", help.items.length)

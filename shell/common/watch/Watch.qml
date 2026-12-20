@@ -4,8 +4,8 @@ import QtQml
 import Quickshell
 import Quickshell.Io
 import qs.common
-import "../text/StringUtils.js" as SU
 import "../text/UnitIpc.js" as UnitIpc
+import Vibranium.Common.Core 1.0
 
 // Watch governor - one FileView per unique path, reference counted and
 // coalesced per tick. Subscribers are notified on file change, creation,
@@ -30,7 +30,7 @@ Singleton {
   // Coalesced dispatch: one event-loop tick batches rapid changes.
   property bool _dispatchScheduled: false
 
-  // reload() completes asynchronously and announces completion by emitting
+  // reload completes asynchronously and announces completion by emitting
   // `loaded` (or `loadFailed` on a missing file). Both of those signals are
   // routed back into _markPending, so a reload issued from inside a dispatch
   // would re-arm the dispatch that issued it - unbounded. This flag holds
@@ -56,16 +56,16 @@ Singleton {
   // Read the current body of a path through the view Watch already holds.
   //
   // A watched FileView does not republish on its own when the file changes:
-  // measured on this build, text() still returned the pre-change body 1.5s
-  // after fileChanged with no reload. reload() is what republishes it, and
-  // reload() is asynchronous - text() read immediately after reload() still
-  // returned the old body. waitForJob() is the barrier that makes the reload
-  // observable: reload() followed by waitForJob() yields the new body
+  // measured on this build, text still returned the pre-change body 1.5s
+  // after fileChanged with no reload. reload is what republishes it, and
+  // reload is asynchronous - text read immediately after reload still
+  // returned the old body. waitForJob is the barrier that makes the reload
+  // observable: reload followed by waitForJob yields the new body
   // synchronously, 400/400 rounds on real external writes.
   //
   // Re-pointing the view at the path it already holds, without clearing
-  // `path` first, is not an alternative: waitForJob() then reports false
-  // while text() keeps returning the cached body.
+  // `path` first, is not an alternative: waitForJob then reports false
+  // while text keeps returning the cached body.
   //
   // Returns { ok, text }. ok=false means the path is unreadable or absent.
   function _readView(path, view) {
@@ -148,7 +148,7 @@ Singleton {
     const probe = _readView(path, view)
     const exists = probe.ok
     if (!exists) {
-      const dir = SU.dirname(path)
+      const dir = StringUtils.dirname(path)
       if (dir !== "") {
         dirView = dirWatcherComp.createObject(root, { slotKey: path })
         dirView.path = dir

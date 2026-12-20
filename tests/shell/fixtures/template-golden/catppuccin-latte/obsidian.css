@@ -1,0 +1,61 @@
+.theme-dark, .theme-light {
+
+  --color-red-rgb: 210,15,57;
+  --color-red: #d20f39;
+
+  --color-orange-rgb: 254,100,11;
+  --color-orange: #fe640b;
+
+  --color-yellow-rgb: 223,142,29;
+  --color-yellow: #df8e1d;
+
+  --color-green-rgb: 64,160,43;
+  --color-green: #40a02b;
+
+  --color-cyan-rgb: 23,146,153;
+  --color-cyan: #179299;
+
+  --color-blue-rgb: 30,102,245;
+  --color-blue: #1e66f5;
+
+  --color-purple-rgb: 136,57,239;
+  --color-purple: #8839ef;
+
+  --color-pink-rgb: 234,118,203;
+  --color-pink: #ea76cb;
+
+  --accent-h: 220;
+  --accent-s: 91%;
+  --accent-l: 54%;
+
+  --text-normal: #4c4f69;
+  --link-external-color: #1e66f5;
+  --link-external-color-hover: #8839ef;
+
+  --color-base-00:  #d7dae2;
+  --color-base-05:  #d7dae2;
+  --color-base-10:  #e0e2e8;
+  --color-base-20:  #c5cad5;
+  --color-base-25:  #a5acbe;
+  --color-base-30:  #a5acbe;
+  --color-base-35:  #a2a9bb;
+  --color-base-40:  #a2a9bb;
+  --color-base-50:  #7e88a2;
+  --color-base-60:  #666a8d;
+  --color-base-70:  #595c7b;
+  --color-base-100: #4c4f69;
+}
+
+/* Add barely visible border for settings sections */
+/* It's a small change, but it makes a big difference visually */
+.search-input-container input,
+.setting-group .setting-items,
+.setting-group .setting-group-search {
+  border: 1px solid #b4b9c8;
+}
+
+.setting-group .setting-group-search {
+  border-bottom: none;
+}
+
+/* vim: set ft=css: */

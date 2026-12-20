@@ -10,7 +10,7 @@ import qs.common
 import qs.features.menu
 import "../../../common/text/IpcCatalog.js" as Catalog
 import "../../../common/text/IpcProtocol.js" as Protocol
-import "../../menu/MenuLib.js" as MenuLib
+import Vibranium.Common.Menu 1.0
 
 // Emoji picker service. The entry page lists the face emojis only; the rest
 // of the set sits on the companion bundle and is reachable through search.
@@ -27,7 +27,7 @@ Singleton {
   property bool _ipcRegistered: false
 
   // Parked readers: a path set once at construction finishes loading before
-  // the first copy, and waitForJob() then reports no live job. Re-setting the
+  // the first copy, and waitForJob then reports no live job. Re-setting the
   // path on each read is what makes the synchronous barrier meaningful.
   FileView { id: entryFile; printErrors: false }
   FileView { id: companionFile; printErrors: false }

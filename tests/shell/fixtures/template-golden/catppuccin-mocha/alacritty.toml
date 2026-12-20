@@ -1,0 +1,86 @@
+colors = {
+  primary = {
+    background = "#1e1e2e",
+    foreground = "#cdd6f4",
+    dim_foreground = "#6984de",
+    bright_foreground = "#e6ebfa"
+  },
+
+  cursor = {
+    text = "#1e1e2e",
+    cursor = "#9bade9"
+  },
+
+  vi_mode_cursor = {
+    text = "#e6ebfa",
+    cursor = "#89b4fa"
+  },
+
+  search = {
+    matches = {
+      background = "#363653",
+      foreground = "#cdd6f4"
+    }
+  },
+
+  hints = {
+    start = {
+      background = "#363653",
+      foreground = "#cdd6f4"
+    },
+    end = {
+      background = "#363653",
+      foreground = "#cdd6f4"
+    }
+  },
+
+  line_indicator = {
+    background = "#363653",
+    foreground = "#cdd6f4"
+  },
+
+  footer_bar = {
+    background = "#363653",
+    foreground = "#cdd6f4"
+  },
+
+  selection = {
+    background = "#424266",
+    foreground = "#e6ebfa"
+  },
+
+  normal = {
+    black   = "#4e4e78",
+    red     = "#f38ba8",
+    green   = "#a6e3a1",
+    yellow  = "#f9e2af",
+    blue    = "#89b4fa",
+    magenta = "#cba6f7",
+    cyan    = "#94e2d5",
+    white   = "#cdd6f4"
+  },
+
+  bright = {
+    black   = "#5a5a8b",
+    red     = "#f8b9cb",
+    green   = "#cbefc8",
+    yellow  = "#fdf3de",
+    blue    = "#bad3fc",
+    magenta = "#e6d5fb",
+    cyan    = "#bcede5",
+    white   = "#f7f8fd"
+  },
+
+  dim = {
+    black   = "#424266",
+    red     = "#ee5d85",
+    green   = "#81d77a",
+    yellow  = "#f5d180",
+    blue    = "#5895f8",
+    magenta = "#b077f3",
+    cyan    = "#6cd7c5",
+    white   = "#a3b4eb"
+  }
+}
+
+# vim:ft=toml

@@ -3,7 +3,7 @@ import QtQml
 import Quickshell
 import qs.common
 import "ErrorText.js" as ErrorText
-import "../text/StringUtils.js" as SU
+import Vibranium.Common.Core 1.0
 
 Singleton {
   id: root
@@ -18,7 +18,7 @@ Singleton {
   // across a boot that registers ~50 units.
   property var _recordIndex: ({})
   property var _leases: []
-  // Stamped by the first register(), not by a call site, so "total" in a boot
+  // Stamped by the first register, not by a call site, so "total" in a boot
   // figure means the same thing no matter which unit is asked. Epoch millis:
   // the same 32-bit trap as record.startedAtMs applies.
   property var _bootStartedAtMs: 0
@@ -128,7 +128,7 @@ Singleton {
   }
 
   // When a failed unit is next due, or 0 when it never will be. Boot arms its
-  // retry pump from this on every unit event; state() would answer the same
+  // retry pump from this on every unit event; state would answer the same
   // question by building a public record and counting leases for every unit in
   // the catalog, which is a per-event walk of the whole boot for one number per
   // unit that usually is not failed at all.
@@ -164,10 +164,10 @@ Singleton {
     }
   }
 
-  // shellState() -> "ready", "starting" or "degraded": the verdict on the
+  // shellState -> "ready", "starting" or "degraded": the verdict on the
   // whole shell, read without building the snapshot.
   //
-  // `states()` carries the same word in its `shell` member, and a caller that
+  // `states` carries the same word in its `shell` member, and a caller that
   // wants only the verdict would be building a public record and a lease count
   // for every registered unit to read one string. This walks the records and
   // allocates nothing, which is what makes it answerable on every unit event
@@ -184,8 +184,8 @@ Singleton {
     return refreshed
   }
 
-  // One event per transition, not per call. ensure(), refresh(), retain() and
-  // release() all end here, and boot calls them in bursts: 52 registrations,
+  // One event per transition, not per call. ensure, refresh, retain and
+  // release all end here, and boot calls them in bursts: 52 registrations,
   // then two cascades per eager unit, then one per drain step. Firing on every
   // call made each of those a whole-boot report rebuild and a dependency walk
   // that found nothing it did not already know (the bar control documents the same
@@ -352,7 +352,7 @@ Singleton {
     // it - the shell reported ready while its lock surface and session verbs
     // did not exist, and the boot table reported "constructed in 0ms" for a
     // constructor that never ran. So a decline leaves the unit unstarted and
-    // the demand alive; refresh() is what retries it once the half lands.
+    // the demand alive; refresh is what retries it once the half lands.
     let available = true
     try {
       available = record.descriptor.resolver() !== false
@@ -598,7 +598,7 @@ Singleton {
   }
 
   // A unit carries not_started, blocked, starting, ready, failed or stopped;
-  // "starting" is the constructed-but-not-ready state and refresh() is what
+  // "starting" is the constructed-but-not-ready state and refresh is what
   // promotes it, so no per-unit value is ever "degraded". Degraded is the
   // shell verdict: an essential unit that failed or is no longer running
   // takes the whole shell with it, and an essential unit still coming up
@@ -657,7 +657,7 @@ Singleton {
   }
 
   function _validId(id) {
-    return SU.isNonEmptyId(id)
+    return StringUtils.isNonEmptyId(id)
   }
 
   function _validOwner(owner) {

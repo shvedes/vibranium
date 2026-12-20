@@ -1,5 +1,4 @@
 pragma Singleton
-
 import Quickshell
 import "../runtime/HandlerSlot.js" as HandlerSlot
 
@@ -11,10 +10,10 @@ import "../runtime/HandlerSlot.js" as HandlerSlot
 // builds, so presentation stays in the feature and capture state stays in
 // the service.
 //
-//   AnnotationActions.adopt(handler)                   // annotation controller
-//   const res = AnnotationActions.request("region", spec)      // service
-//   AnnotationActions.settle(res.id, outcome)          // annotation controller
-//   AnnotationActions.close(res.id)                    // service teardown
+// AnnotationActions.adopt(handler) // annotation controller
+// const res = AnnotationActions.request("region", spec) // service
+// AnnotationActions.settle(res.id, outcome) // annotation controller
+// AnnotationActions.close(res.id) // service teardown
 //
 // The adopted handler takes one typed command record and answers
 // true, "busy" or a refusal for an open; the other commands carry
@@ -22,7 +21,7 @@ import "../runtime/HandlerSlot.js" as HandlerSlot
 // a command can never name a view the controller does not hold.
 //
 // Ids only move forward and each outcome fires once, synchronously inside
-// settle(), so a capture flow continues on the same tick it asked for the
+// settle, so a capture flow continues on the same tick it asked for the
 // view and an answer for a superseded id is refused instead of
 // overwriting a newer one. Every entry point answers a defined value: an
 // absent controller is "no_controller", never a silent no-op.
@@ -65,7 +64,7 @@ Singleton {
   // what keeps a re-adopt of the same controller idempotent.
   property var _handler: null
   property int _generation: 0
-  // id -> request and answer status. Every public read goes through spec().
+  // id -> request and answer status. Every public read goes through spec.
   property var _requests: Object.create(null)
   // The demand hook. The composition root binds a function that builds the
   // controller; common never names an annotation type, so this is a
@@ -226,7 +225,7 @@ Singleton {
   }
 
   // Output reconciliation: the screen object for a live id is replaced, and
-  // the stored record follows so a later spec() read sees the current one.
+  // the stored record follows so a later spec read sees the current one.
   function retarget(id, screen) {
     const key = root._key(id)
     if (key === null) return false
@@ -248,7 +247,7 @@ Singleton {
     delete root._requests[key]
     root._command({ code: "close", id: key, kind: record.spec.kind })
     // The last release is what lets a demand-loaded controller go. It is
-    // only ever a hint: the demand side re-reads liveRequests() when its
+    // only ever a hint: the demand side re-reads liveRequests when its
     // grace period expires, so a request that opened in between keeps the
     // controller alive.
     if (root.liveRequests() === 0) root.drained()

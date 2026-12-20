@@ -130,7 +130,7 @@ signature() {
   stat -c '%F|%s' -- "$1" 2>/dev/null || printf 'MISSING'
 }
 
-# tree_digest_root <dir> - a hash of a tree's file list and sizes, .git
+# tree_digest_root <dir> - a hash of a tree's file list and sizes,.git
 # excluded. This is what proves the probe wrote nothing into the repo,
 # including into a schema file it only ever had a read-only FileView on.
 #
@@ -362,7 +362,7 @@ assert_presence_reprobe() {
   qp_assert "reprobe() on an undefined path is refused" "reprobe.undefinedPath" "false"
 }
 
-# refresh() answers the verdict a read produced; reprobe() answers whether the
+# refresh answers the verdict a read produced; reprobe answers whether the
 # verdict moved. Each has to do what its name says, and each has to answer on a
 # handle that is no longer live.
 assert_presence_refresh() {
@@ -387,7 +387,7 @@ assert_presence_refresh() {
   qp_assert "a released handle does not resurrect its entry" "refresh.stale.entryGone" "true"
 }
 
-# diagnostics() is read field by field, so the key set is the contract.
+# diagnostics is read field by field, so the key set is the contract.
 assert_presence_diagnostics() {
   qp_assert "four paths are tracked at this point" "diag.trackedPaths" "4"
   qp_assert "the diagnostics key set is stable" "diag.keySet" "observers,present,probes,revision,watchers"

@@ -1,0 +1,3855 @@
+{
+  "version": 1,
+  "provenance": {
+    "gitHead": "46194b6e0f32f6f6f0303246d0428488971de5bb",
+    "generatedBy": "tests/shell/suites/native/fixtures/vibranium-parity/generate-corpus.mjs",
+    "catalogSha256": "5dc8ada476758913464cf8a212ee62c317bb8cbb45475b1359a6e1dccffb6aae",
+    "settingsLibSha256": "0c7a8906769fe9690a68c2ba61fe72c354fe9b4fa8d7d21422348251a5491026",
+    "hyprlandEditorSha256": "a7f3e2e587af20deaefb05f1ccfb233d5f0fd8b92d733269888cc4311e4caa52",
+    "bridgeSha256": "694e7341028fc3cfe036619713a1a6cf965430885ac27728493698a502b30972"
+  },
+  "cases": [
+    {
+      "id": "set-bool-false",
+      "kind": "transact",
+      "input": "{}\n",
+      "ops": [
+        {
+          "op": "set",
+          "key": "shell.wallpaper.enabled",
+          "value": false
+        }
+      ],
+      "expected": {
+        "ok": true,
+        "composedText": "{\n  \"shell\": {\n    \"wallpaper\": {\n      \"enabled\": false\n    }\n  }\n}\n",
+        "values": {
+          "shell.wallpaper.enabled": false,
+          "shell.wallpaper.transition": "fade",
+          "shell.wallpaper.transitionSpeed": "default",
+          "shell.menu.dimBackground": true,
+          "shell.menu.dimLevel": 45,
+          "shell.menu.dropShadow": false,
+          "shell.menu.shadowIntensity": 30,
+          "shell.menu.animationSpeed": "default",
+          "shell.privacy.overlay": true,
+          "shell.privacy.position": "top-right",
+          "shell.time.format": "24",
+          "shell.notifications.position": "follow-statusbar",
+          "misc.cursorTheme": "Adwaita",
+          "misc.cursorSize": 24,
+          "shell.launcher.showIcons": true,
+          "shell.launcher.showDescriptions": true,
+          "APP_LAUNCHER_ALWAYS_FOCUS": false,
+          "shell.launcher.autoSelect": false,
+          "shell.launcher.showClipboardSuggestion": true,
+          "shell.launcher.searchEngine": "duckduckgo",
+          "shell.launcher.sortMethod": "alphabetical",
+          "shell.launcher.showManagedBadge": true,
+          "shell.launcher.showGameBadge": true,
+          "shell.launcher.showChatBadge": true,
+          "shell.launcher.showBrowserBadge": true,
+          "shell.launcher.showDocumentBadge": true,
+          "shell.launcher.showMediaBadge": true,
+          "shell.launcher.showSystemBadge": true,
+          "shell.statusbar.enabled": true,
+          "shell.statusbar.showBorder": false,
+          "shell.statusbar.position": "top",
+          "shell.statusbar.layout": {
+            "left": [
+              "workspaces"
+            ],
+            "center": [
+              "clock"
+            ],
+            "right": [
+              "tray",
+              "keyboardLayout",
+              "notifications",
+              "caffeine",
+              "timer",
+              "update",
+              "readingMode",
+              "recording",
+              "weather",
+              "nowPlaying",
+              "colorPicker",
+              "downloader",
+              "powerProfile",
+              "privacy",
+              "printers",
+              "systemUpdates",
+              "nightLight",
+              "bluetooth",
+              "network",
+              "volume",
+              "battery",
+              "session"
+            ],
+            "disabled": [
+              "systemUpdates",
+              "colorPicker",
+              "nightLight",
+              "weather",
+              "printers",
+              "privacy",
+              "nowPlaying",
+              "downloader",
+              "notifications"
+            ]
+          },
+          "shell.statusbar.networkRightClick": "vb-launch-networkmanager",
+          "shell.statusbar.networkMiddleClick": "",
+          "shell.statusbar.bluetoothRightClick": "",
+          "shell.statusbar.bluetoothMiddleClick": "",
+          "shell.statusbar.workspacesRightClick": "",
+          "shell.statusbar.trayRightClick": "",
+          "shell.statusbar.sessionRightClick": "",
+          "shell.statusbar.keyboardLayoutLeftClick": "",
+          "shell.statusbar.keyboardLayoutRightClick": "",
+          "shell.statusbar.keyboardLayoutFlag": false,
+          "shell.statusbar.readingModeLeftClick": "",
+          "shell.statusbar.updateLeftClick": "",
+          "shell.statusbar.batteryPercent": false,
+          "shell.statusbar.nowPlayingTitle": false,
+          "shell.statusbar.nowPlayingFlash": true,
+          "shell.statusbar.recordingElapsed": false,
+          "shell.statusbar.volumeShowMic": false,
+          "shell.statusbar.volumePercent": false,
+          "shell.statusbar.volumeRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMiddleClick": "",
+          "shell.statusbar.volumeMicRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMicMiddleClick": "",
+          "shell.statusbar.clockSeconds": false,
+          "shell.statusbar.clockSecondsTooltip": false,
+          "shell.statusbar.clockFullDate": false,
+          "shell.statusbar.clockMoonPhase": true,
+          "shell.statusbar.clockRightClick": "",
+          "shell.statusbar.weatherShowTemp": false,
+          "shell.statusbar.weatherFlash": true,
+          "shell.statusbar.weatherUnit": "auto",
+          "shell.statusbar.weatherRefreshMinutes": 60,
+          "shell.statusbar.weatherVerbose": false,
+          "shell.statusbar.weatherMiddleClick": "",
+          "shell.statusbar.systemUpdatesHeavyWarning": true,
+          "shell.colorPicker.showLastColor": true,
+          "shell.audio.loopback": false,
+          "shell.volume.visualFeedback": true,
+          "shell.volume.step": 5,
+          "shell.volume.allowAboveHundred": false,
+          "shell.volume.micAllowAboveHundred": false,
+          "shell.screenshots.fileType": "png",
+          "shell.screenshots.showNotification": true,
+          "shell.screenshots.autoAnnotate": false,
+          "shell.screenshots.saveToDisk": true,
+          "shell.screenshots.captureCursor": false,
+          "shell.osd.position": "bottom",
+          "shell.osd.offset": 80,
+          "shell.nightLight.enabled": false,
+          "shell.nightLight.temperature": 3000,
+          "shell.nightLight.gamma": 100,
+          "shell.nightLight.step": 100,
+          "shell.nightLight.schedule.enabled": false,
+          "shell.nightLight.schedule.dayStart": "07:00",
+          "shell.nightLight.schedule.dayTemperature": 6500,
+          "shell.nightLight.schedule.dayGamma": 100,
+          "shell.nightLight.schedule.nightStart": "19:00",
+          "shell.nightLight.schedule.nightTemperature": 3000,
+          "shell.nightLight.schedule.nightGamma": 100,
+          "shell.colorPicker.notifyOnPick": true,
+          "shell.colorPicker.showLivePreview": true,
+          "shell.colorPicker.historySize": 10,
+          "shell.lockscreen.grace": true,
+          "shell.lockscreen.graceSeconds": 5,
+          "shell.lockscreen.clock": false,
+          "shell.lockscreen.date": false,
+          "shell.lockscreen.seconds": false,
+          "shell.lockscreen.backgroundMode": "background",
+          "shell.lockscreen.vignette": "off",
+          "shell.lockscreen.blurBackground": true,
+          "shell.lockscreen.blurPower": "medium",
+          "shell.lockscreen.dim": 50,
+          "shell.lockscreen.nowPlaying": true,
+          "shell.lockscreen.pauseMusic": true,
+          "shell.lockscreen.autohide": false,
+          "shell.lockscreen.autohideDelay": 15,
+          "shell.idle.enabled": true,
+          "shell.idle.timers": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ],
+          "shell.osd.blockBrowsers": true,
+          "PLAYER_FADE_DURATION": "off",
+          "shell.power.acProfile": "performance",
+          "shell.power.batteryProfile": "last",
+          "shell.power.profileOsd": true,
+          "shell.power.lowBattery": true,
+          "shell.power.warnLevel": 20,
+          "shell.power.criticalLevel": 5,
+          "RECORDING_FPS": 30,
+          "RECORDING_QUALITY": "high",
+          "RECORDING_CONTAINER_TYPE": "mp4",
+          "RECORDING_FRAMERATE_MODE": "cfr",
+          "RECORDING_VIDEO_CODEC": "auto",
+          "RECORDING_CAPTURE_SOURCE": false,
+          "RECORDING_CAPTURE_SINK": true,
+          "BRIGHTNESS_STEP": 5,
+          "BRIGHTNESS_NOTIFY": true
+        },
+        "rawOverrides": {},
+        "envText": "# Generated by Vibranium shell. DO NOT EDIT.\n# Source of truth: ~/.config/vibranium/settings.json\n\n# App launcher\nAPP_LAUNCHER_ALWAYS_FOCUS=false\n\n# Media Controls\nPLAYER_FADE_DURATION='off'\n\n# Recording\nRECORDING_FPS=30\nRECORDING_QUALITY='high'\nRECORDING_CONTAINER_TYPE='mp4'\nRECORDING_FRAMERATE_MODE='cfr'\nRECORDING_VIDEO_CODEC='auto'\nRECORDING_CAPTURE_SOURCE=false\nRECORDING_CAPTURE_SINK=true\n\n# Brightness\nBRIGHTNESS_STEP=5\nBRIGHTNESS_NOTIFY=true\n",
+        "changed": [
+          {
+            "key": "shell.wallpaper.enabled",
+            "hook": ""
+          }
+        ],
+        "idle": {
+          "raw": null,
+          "effective": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "set-int-from-string",
+      "kind": "transact",
+      "input": "{}\n",
+      "ops": [
+        {
+          "op": "set",
+          "key": "RECORDING_FPS",
+          "value": "60"
+        }
+      ],
+      "expected": {
+        "ok": true,
+        "composedText": "{\n  \"options\": {\n    \"RECORDING_FPS\": 60\n  }\n}\n",
+        "values": {
+          "shell.wallpaper.enabled": true,
+          "shell.wallpaper.transition": "fade",
+          "shell.wallpaper.transitionSpeed": "default",
+          "shell.menu.dimBackground": true,
+          "shell.menu.dimLevel": 45,
+          "shell.menu.dropShadow": false,
+          "shell.menu.shadowIntensity": 30,
+          "shell.menu.animationSpeed": "default",
+          "shell.privacy.overlay": true,
+          "shell.privacy.position": "top-right",
+          "shell.time.format": "24",
+          "shell.notifications.position": "follow-statusbar",
+          "misc.cursorTheme": "Adwaita",
+          "misc.cursorSize": 24,
+          "shell.launcher.showIcons": true,
+          "shell.launcher.showDescriptions": true,
+          "APP_LAUNCHER_ALWAYS_FOCUS": false,
+          "shell.launcher.autoSelect": false,
+          "shell.launcher.showClipboardSuggestion": true,
+          "shell.launcher.searchEngine": "duckduckgo",
+          "shell.launcher.sortMethod": "alphabetical",
+          "shell.launcher.showManagedBadge": true,
+          "shell.launcher.showGameBadge": true,
+          "shell.launcher.showChatBadge": true,
+          "shell.launcher.showBrowserBadge": true,
+          "shell.launcher.showDocumentBadge": true,
+          "shell.launcher.showMediaBadge": true,
+          "shell.launcher.showSystemBadge": true,
+          "shell.statusbar.enabled": true,
+          "shell.statusbar.showBorder": false,
+          "shell.statusbar.position": "top",
+          "shell.statusbar.layout": {
+            "left": [
+              "workspaces"
+            ],
+            "center": [
+              "clock"
+            ],
+            "right": [
+              "tray",
+              "keyboardLayout",
+              "notifications",
+              "caffeine",
+              "timer",
+              "update",
+              "readingMode",
+              "recording",
+              "weather",
+              "nowPlaying",
+              "colorPicker",
+              "downloader",
+              "powerProfile",
+              "privacy",
+              "printers",
+              "systemUpdates",
+              "nightLight",
+              "bluetooth",
+              "network",
+              "volume",
+              "battery",
+              "session"
+            ],
+            "disabled": [
+              "systemUpdates",
+              "colorPicker",
+              "nightLight",
+              "weather",
+              "printers",
+              "privacy",
+              "nowPlaying",
+              "downloader",
+              "notifications"
+            ]
+          },
+          "shell.statusbar.networkRightClick": "vb-launch-networkmanager",
+          "shell.statusbar.networkMiddleClick": "",
+          "shell.statusbar.bluetoothRightClick": "",
+          "shell.statusbar.bluetoothMiddleClick": "",
+          "shell.statusbar.workspacesRightClick": "",
+          "shell.statusbar.trayRightClick": "",
+          "shell.statusbar.sessionRightClick": "",
+          "shell.statusbar.keyboardLayoutLeftClick": "",
+          "shell.statusbar.keyboardLayoutRightClick": "",
+          "shell.statusbar.keyboardLayoutFlag": false,
+          "shell.statusbar.readingModeLeftClick": "",
+          "shell.statusbar.updateLeftClick": "",
+          "shell.statusbar.batteryPercent": false,
+          "shell.statusbar.nowPlayingTitle": false,
+          "shell.statusbar.nowPlayingFlash": true,
+          "shell.statusbar.recordingElapsed": false,
+          "shell.statusbar.volumeShowMic": false,
+          "shell.statusbar.volumePercent": false,
+          "shell.statusbar.volumeRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMiddleClick": "",
+          "shell.statusbar.volumeMicRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMicMiddleClick": "",
+          "shell.statusbar.clockSeconds": false,
+          "shell.statusbar.clockSecondsTooltip": false,
+          "shell.statusbar.clockFullDate": false,
+          "shell.statusbar.clockMoonPhase": true,
+          "shell.statusbar.clockRightClick": "",
+          "shell.statusbar.weatherShowTemp": false,
+          "shell.statusbar.weatherFlash": true,
+          "shell.statusbar.weatherUnit": "auto",
+          "shell.statusbar.weatherRefreshMinutes": 60,
+          "shell.statusbar.weatherVerbose": false,
+          "shell.statusbar.weatherMiddleClick": "",
+          "shell.statusbar.systemUpdatesHeavyWarning": true,
+          "shell.colorPicker.showLastColor": true,
+          "shell.audio.loopback": false,
+          "shell.volume.visualFeedback": true,
+          "shell.volume.step": 5,
+          "shell.volume.allowAboveHundred": false,
+          "shell.volume.micAllowAboveHundred": false,
+          "shell.screenshots.fileType": "png",
+          "shell.screenshots.showNotification": true,
+          "shell.screenshots.autoAnnotate": false,
+          "shell.screenshots.saveToDisk": true,
+          "shell.screenshots.captureCursor": false,
+          "shell.osd.position": "bottom",
+          "shell.osd.offset": 80,
+          "shell.nightLight.enabled": false,
+          "shell.nightLight.temperature": 3000,
+          "shell.nightLight.gamma": 100,
+          "shell.nightLight.step": 100,
+          "shell.nightLight.schedule.enabled": false,
+          "shell.nightLight.schedule.dayStart": "07:00",
+          "shell.nightLight.schedule.dayTemperature": 6500,
+          "shell.nightLight.schedule.dayGamma": 100,
+          "shell.nightLight.schedule.nightStart": "19:00",
+          "shell.nightLight.schedule.nightTemperature": 3000,
+          "shell.nightLight.schedule.nightGamma": 100,
+          "shell.colorPicker.notifyOnPick": true,
+          "shell.colorPicker.showLivePreview": true,
+          "shell.colorPicker.historySize": 10,
+          "shell.lockscreen.grace": true,
+          "shell.lockscreen.graceSeconds": 5,
+          "shell.lockscreen.clock": false,
+          "shell.lockscreen.date": false,
+          "shell.lockscreen.seconds": false,
+          "shell.lockscreen.backgroundMode": "background",
+          "shell.lockscreen.vignette": "off",
+          "shell.lockscreen.blurBackground": true,
+          "shell.lockscreen.blurPower": "medium",
+          "shell.lockscreen.dim": 50,
+          "shell.lockscreen.nowPlaying": true,
+          "shell.lockscreen.pauseMusic": true,
+          "shell.lockscreen.autohide": false,
+          "shell.lockscreen.autohideDelay": 15,
+          "shell.idle.enabled": true,
+          "shell.idle.timers": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ],
+          "shell.osd.blockBrowsers": true,
+          "PLAYER_FADE_DURATION": "off",
+          "shell.power.acProfile": "performance",
+          "shell.power.batteryProfile": "last",
+          "shell.power.profileOsd": true,
+          "shell.power.lowBattery": true,
+          "shell.power.warnLevel": 20,
+          "shell.power.criticalLevel": 5,
+          "RECORDING_FPS": 60,
+          "RECORDING_QUALITY": "high",
+          "RECORDING_CONTAINER_TYPE": "mp4",
+          "RECORDING_FRAMERATE_MODE": "cfr",
+          "RECORDING_VIDEO_CODEC": "auto",
+          "RECORDING_CAPTURE_SOURCE": false,
+          "RECORDING_CAPTURE_SINK": true,
+          "BRIGHTNESS_STEP": 5,
+          "BRIGHTNESS_NOTIFY": true
+        },
+        "rawOverrides": {},
+        "envText": "# Generated by Vibranium shell. DO NOT EDIT.\n# Source of truth: ~/.config/vibranium/settings.json\n\n# App launcher\nAPP_LAUNCHER_ALWAYS_FOCUS=false\n\n# Media Controls\nPLAYER_FADE_DURATION='off'\n\n# Recording\nRECORDING_FPS=60\nRECORDING_QUALITY='high'\nRECORDING_CONTAINER_TYPE='mp4'\nRECORDING_FRAMERATE_MODE='cfr'\nRECORDING_VIDEO_CODEC='auto'\nRECORDING_CAPTURE_SOURCE=false\nRECORDING_CAPTURE_SINK=true\n\n# Brightness\nBRIGHTNESS_STEP=5\nBRIGHTNESS_NOTIFY=true\n",
+        "changed": [
+          {
+            "key": "RECORDING_FPS",
+            "hook": ""
+          }
+        ],
+        "idle": {
+          "raw": null,
+          "effective": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "set-enum-string",
+      "kind": "transact",
+      "input": "{}\n",
+      "ops": [
+        {
+          "op": "set",
+          "key": "shell.time.format",
+          "value": "12"
+        }
+      ],
+      "expected": {
+        "ok": true,
+        "composedText": "{\n  \"shell\": {\n    \"time\": {\n      \"format\": \"12\"\n    }\n  }\n}\n",
+        "values": {
+          "shell.wallpaper.enabled": true,
+          "shell.wallpaper.transition": "fade",
+          "shell.wallpaper.transitionSpeed": "default",
+          "shell.menu.dimBackground": true,
+          "shell.menu.dimLevel": 45,
+          "shell.menu.dropShadow": false,
+          "shell.menu.shadowIntensity": 30,
+          "shell.menu.animationSpeed": "default",
+          "shell.privacy.overlay": true,
+          "shell.privacy.position": "top-right",
+          "shell.time.format": "12",
+          "shell.notifications.position": "follow-statusbar",
+          "misc.cursorTheme": "Adwaita",
+          "misc.cursorSize": 24,
+          "shell.launcher.showIcons": true,
+          "shell.launcher.showDescriptions": true,
+          "APP_LAUNCHER_ALWAYS_FOCUS": false,
+          "shell.launcher.autoSelect": false,
+          "shell.launcher.showClipboardSuggestion": true,
+          "shell.launcher.searchEngine": "duckduckgo",
+          "shell.launcher.sortMethod": "alphabetical",
+          "shell.launcher.showManagedBadge": true,
+          "shell.launcher.showGameBadge": true,
+          "shell.launcher.showChatBadge": true,
+          "shell.launcher.showBrowserBadge": true,
+          "shell.launcher.showDocumentBadge": true,
+          "shell.launcher.showMediaBadge": true,
+          "shell.launcher.showSystemBadge": true,
+          "shell.statusbar.enabled": true,
+          "shell.statusbar.showBorder": false,
+          "shell.statusbar.position": "top",
+          "shell.statusbar.layout": {
+            "left": [
+              "workspaces"
+            ],
+            "center": [
+              "clock"
+            ],
+            "right": [
+              "tray",
+              "keyboardLayout",
+              "notifications",
+              "caffeine",
+              "timer",
+              "update",
+              "readingMode",
+              "recording",
+              "weather",
+              "nowPlaying",
+              "colorPicker",
+              "downloader",
+              "powerProfile",
+              "privacy",
+              "printers",
+              "systemUpdates",
+              "nightLight",
+              "bluetooth",
+              "network",
+              "volume",
+              "battery",
+              "session"
+            ],
+            "disabled": [
+              "systemUpdates",
+              "colorPicker",
+              "nightLight",
+              "weather",
+              "printers",
+              "privacy",
+              "nowPlaying",
+              "downloader",
+              "notifications"
+            ]
+          },
+          "shell.statusbar.networkRightClick": "vb-launch-networkmanager",
+          "shell.statusbar.networkMiddleClick": "",
+          "shell.statusbar.bluetoothRightClick": "",
+          "shell.statusbar.bluetoothMiddleClick": "",
+          "shell.statusbar.workspacesRightClick": "",
+          "shell.statusbar.trayRightClick": "",
+          "shell.statusbar.sessionRightClick": "",
+          "shell.statusbar.keyboardLayoutLeftClick": "",
+          "shell.statusbar.keyboardLayoutRightClick": "",
+          "shell.statusbar.keyboardLayoutFlag": false,
+          "shell.statusbar.readingModeLeftClick": "",
+          "shell.statusbar.updateLeftClick": "",
+          "shell.statusbar.batteryPercent": false,
+          "shell.statusbar.nowPlayingTitle": false,
+          "shell.statusbar.nowPlayingFlash": true,
+          "shell.statusbar.recordingElapsed": false,
+          "shell.statusbar.volumeShowMic": false,
+          "shell.statusbar.volumePercent": false,
+          "shell.statusbar.volumeRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMiddleClick": "",
+          "shell.statusbar.volumeMicRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMicMiddleClick": "",
+          "shell.statusbar.clockSeconds": false,
+          "shell.statusbar.clockSecondsTooltip": false,
+          "shell.statusbar.clockFullDate": false,
+          "shell.statusbar.clockMoonPhase": true,
+          "shell.statusbar.clockRightClick": "",
+          "shell.statusbar.weatherShowTemp": false,
+          "shell.statusbar.weatherFlash": true,
+          "shell.statusbar.weatherUnit": "auto",
+          "shell.statusbar.weatherRefreshMinutes": 60,
+          "shell.statusbar.weatherVerbose": false,
+          "shell.statusbar.weatherMiddleClick": "",
+          "shell.statusbar.systemUpdatesHeavyWarning": true,
+          "shell.colorPicker.showLastColor": true,
+          "shell.audio.loopback": false,
+          "shell.volume.visualFeedback": true,
+          "shell.volume.step": 5,
+          "shell.volume.allowAboveHundred": false,
+          "shell.volume.micAllowAboveHundred": false,
+          "shell.screenshots.fileType": "png",
+          "shell.screenshots.showNotification": true,
+          "shell.screenshots.autoAnnotate": false,
+          "shell.screenshots.saveToDisk": true,
+          "shell.screenshots.captureCursor": false,
+          "shell.osd.position": "bottom",
+          "shell.osd.offset": 80,
+          "shell.nightLight.enabled": false,
+          "shell.nightLight.temperature": 3000,
+          "shell.nightLight.gamma": 100,
+          "shell.nightLight.step": 100,
+          "shell.nightLight.schedule.enabled": false,
+          "shell.nightLight.schedule.dayStart": "07:00",
+          "shell.nightLight.schedule.dayTemperature": 6500,
+          "shell.nightLight.schedule.dayGamma": 100,
+          "shell.nightLight.schedule.nightStart": "19:00",
+          "shell.nightLight.schedule.nightTemperature": 3000,
+          "shell.nightLight.schedule.nightGamma": 100,
+          "shell.colorPicker.notifyOnPick": true,
+          "shell.colorPicker.showLivePreview": true,
+          "shell.colorPicker.historySize": 10,
+          "shell.lockscreen.grace": true,
+          "shell.lockscreen.graceSeconds": 5,
+          "shell.lockscreen.clock": false,
+          "shell.lockscreen.date": false,
+          "shell.lockscreen.seconds": false,
+          "shell.lockscreen.backgroundMode": "background",
+          "shell.lockscreen.vignette": "off",
+          "shell.lockscreen.blurBackground": true,
+          "shell.lockscreen.blurPower": "medium",
+          "shell.lockscreen.dim": 50,
+          "shell.lockscreen.nowPlaying": true,
+          "shell.lockscreen.pauseMusic": true,
+          "shell.lockscreen.autohide": false,
+          "shell.lockscreen.autohideDelay": 15,
+          "shell.idle.enabled": true,
+          "shell.idle.timers": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ],
+          "shell.osd.blockBrowsers": true,
+          "PLAYER_FADE_DURATION": "off",
+          "shell.power.acProfile": "performance",
+          "shell.power.batteryProfile": "last",
+          "shell.power.profileOsd": true,
+          "shell.power.lowBattery": true,
+          "shell.power.warnLevel": 20,
+          "shell.power.criticalLevel": 5,
+          "RECORDING_FPS": 30,
+          "RECORDING_QUALITY": "high",
+          "RECORDING_CONTAINER_TYPE": "mp4",
+          "RECORDING_FRAMERATE_MODE": "cfr",
+          "RECORDING_VIDEO_CODEC": "auto",
+          "RECORDING_CAPTURE_SOURCE": false,
+          "RECORDING_CAPTURE_SINK": true,
+          "BRIGHTNESS_STEP": 5,
+          "BRIGHTNESS_NOTIFY": true
+        },
+        "rawOverrides": {},
+        "envText": "# Generated by Vibranium shell. DO NOT EDIT.\n# Source of truth: ~/.config/vibranium/settings.json\n\n# App launcher\nAPP_LAUNCHER_ALWAYS_FOCUS=false\n\n# Media Controls\nPLAYER_FADE_DURATION='off'\n\n# Recording\nRECORDING_FPS=30\nRECORDING_QUALITY='high'\nRECORDING_CONTAINER_TYPE='mp4'\nRECORDING_FRAMERATE_MODE='cfr'\nRECORDING_VIDEO_CODEC='auto'\nRECORDING_CAPTURE_SOURCE=false\nRECORDING_CAPTURE_SINK=true\n\n# Brightness\nBRIGHTNESS_STEP=5\nBRIGHTNESS_NOTIFY=true\n",
+        "changed": [
+          {
+            "key": "shell.time.format",
+            "hook": ""
+          }
+        ],
+        "idle": {
+          "raw": null,
+          "effective": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "toggle-to-default-prunes",
+      "kind": "transact",
+      "input": "{\"shell\":{\"wallpaper\":{\"enabled\":false}}}\n",
+      "ops": [
+        {
+          "op": "toggle",
+          "key": "shell.wallpaper.enabled"
+        }
+      ],
+      "expected": {
+        "ok": true,
+        "composedText": "{}\n",
+        "values": {
+          "shell.wallpaper.enabled": true,
+          "shell.wallpaper.transition": "fade",
+          "shell.wallpaper.transitionSpeed": "default",
+          "shell.menu.dimBackground": true,
+          "shell.menu.dimLevel": 45,
+          "shell.menu.dropShadow": false,
+          "shell.menu.shadowIntensity": 30,
+          "shell.menu.animationSpeed": "default",
+          "shell.privacy.overlay": true,
+          "shell.privacy.position": "top-right",
+          "shell.time.format": "24",
+          "shell.notifications.position": "follow-statusbar",
+          "misc.cursorTheme": "Adwaita",
+          "misc.cursorSize": 24,
+          "shell.launcher.showIcons": true,
+          "shell.launcher.showDescriptions": true,
+          "APP_LAUNCHER_ALWAYS_FOCUS": false,
+          "shell.launcher.autoSelect": false,
+          "shell.launcher.showClipboardSuggestion": true,
+          "shell.launcher.searchEngine": "duckduckgo",
+          "shell.launcher.sortMethod": "alphabetical",
+          "shell.launcher.showManagedBadge": true,
+          "shell.launcher.showGameBadge": true,
+          "shell.launcher.showChatBadge": true,
+          "shell.launcher.showBrowserBadge": true,
+          "shell.launcher.showDocumentBadge": true,
+          "shell.launcher.showMediaBadge": true,
+          "shell.launcher.showSystemBadge": true,
+          "shell.statusbar.enabled": true,
+          "shell.statusbar.showBorder": false,
+          "shell.statusbar.position": "top",
+          "shell.statusbar.layout": {
+            "left": [
+              "workspaces"
+            ],
+            "center": [
+              "clock"
+            ],
+            "right": [
+              "tray",
+              "keyboardLayout",
+              "notifications",
+              "caffeine",
+              "timer",
+              "update",
+              "readingMode",
+              "recording",
+              "weather",
+              "nowPlaying",
+              "colorPicker",
+              "downloader",
+              "powerProfile",
+              "privacy",
+              "printers",
+              "systemUpdates",
+              "nightLight",
+              "bluetooth",
+              "network",
+              "volume",
+              "battery",
+              "session"
+            ],
+            "disabled": [
+              "systemUpdates",
+              "colorPicker",
+              "nightLight",
+              "weather",
+              "printers",
+              "privacy",
+              "nowPlaying",
+              "downloader",
+              "notifications"
+            ]
+          },
+          "shell.statusbar.networkRightClick": "vb-launch-networkmanager",
+          "shell.statusbar.networkMiddleClick": "",
+          "shell.statusbar.bluetoothRightClick": "",
+          "shell.statusbar.bluetoothMiddleClick": "",
+          "shell.statusbar.workspacesRightClick": "",
+          "shell.statusbar.trayRightClick": "",
+          "shell.statusbar.sessionRightClick": "",
+          "shell.statusbar.keyboardLayoutLeftClick": "",
+          "shell.statusbar.keyboardLayoutRightClick": "",
+          "shell.statusbar.keyboardLayoutFlag": false,
+          "shell.statusbar.readingModeLeftClick": "",
+          "shell.statusbar.updateLeftClick": "",
+          "shell.statusbar.batteryPercent": false,
+          "shell.statusbar.nowPlayingTitle": false,
+          "shell.statusbar.nowPlayingFlash": true,
+          "shell.statusbar.recordingElapsed": false,
+          "shell.statusbar.volumeShowMic": false,
+          "shell.statusbar.volumePercent": false,
+          "shell.statusbar.volumeRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMiddleClick": "",
+          "shell.statusbar.volumeMicRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMicMiddleClick": "",
+          "shell.statusbar.clockSeconds": false,
+          "shell.statusbar.clockSecondsTooltip": false,
+          "shell.statusbar.clockFullDate": false,
+          "shell.statusbar.clockMoonPhase": true,
+          "shell.statusbar.clockRightClick": "",
+          "shell.statusbar.weatherShowTemp": false,
+          "shell.statusbar.weatherFlash": true,
+          "shell.statusbar.weatherUnit": "auto",
+          "shell.statusbar.weatherRefreshMinutes": 60,
+          "shell.statusbar.weatherVerbose": false,
+          "shell.statusbar.weatherMiddleClick": "",
+          "shell.statusbar.systemUpdatesHeavyWarning": true,
+          "shell.colorPicker.showLastColor": true,
+          "shell.audio.loopback": false,
+          "shell.volume.visualFeedback": true,
+          "shell.volume.step": 5,
+          "shell.volume.allowAboveHundred": false,
+          "shell.volume.micAllowAboveHundred": false,
+          "shell.screenshots.fileType": "png",
+          "shell.screenshots.showNotification": true,
+          "shell.screenshots.autoAnnotate": false,
+          "shell.screenshots.saveToDisk": true,
+          "shell.screenshots.captureCursor": false,
+          "shell.osd.position": "bottom",
+          "shell.osd.offset": 80,
+          "shell.nightLight.enabled": false,
+          "shell.nightLight.temperature": 3000,
+          "shell.nightLight.gamma": 100,
+          "shell.nightLight.step": 100,
+          "shell.nightLight.schedule.enabled": false,
+          "shell.nightLight.schedule.dayStart": "07:00",
+          "shell.nightLight.schedule.dayTemperature": 6500,
+          "shell.nightLight.schedule.dayGamma": 100,
+          "shell.nightLight.schedule.nightStart": "19:00",
+          "shell.nightLight.schedule.nightTemperature": 3000,
+          "shell.nightLight.schedule.nightGamma": 100,
+          "shell.colorPicker.notifyOnPick": true,
+          "shell.colorPicker.showLivePreview": true,
+          "shell.colorPicker.historySize": 10,
+          "shell.lockscreen.grace": true,
+          "shell.lockscreen.graceSeconds": 5,
+          "shell.lockscreen.clock": false,
+          "shell.lockscreen.date": false,
+          "shell.lockscreen.seconds": false,
+          "shell.lockscreen.backgroundMode": "background",
+          "shell.lockscreen.vignette": "off",
+          "shell.lockscreen.blurBackground": true,
+          "shell.lockscreen.blurPower": "medium",
+          "shell.lockscreen.dim": 50,
+          "shell.lockscreen.nowPlaying": true,
+          "shell.lockscreen.pauseMusic": true,
+          "shell.lockscreen.autohide": false,
+          "shell.lockscreen.autohideDelay": 15,
+          "shell.idle.enabled": true,
+          "shell.idle.timers": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ],
+          "shell.osd.blockBrowsers": true,
+          "PLAYER_FADE_DURATION": "off",
+          "shell.power.acProfile": "performance",
+          "shell.power.batteryProfile": "last",
+          "shell.power.profileOsd": true,
+          "shell.power.lowBattery": true,
+          "shell.power.warnLevel": 20,
+          "shell.power.criticalLevel": 5,
+          "RECORDING_FPS": 30,
+          "RECORDING_QUALITY": "high",
+          "RECORDING_CONTAINER_TYPE": "mp4",
+          "RECORDING_FRAMERATE_MODE": "cfr",
+          "RECORDING_VIDEO_CODEC": "auto",
+          "RECORDING_CAPTURE_SOURCE": false,
+          "RECORDING_CAPTURE_SINK": true,
+          "BRIGHTNESS_STEP": 5,
+          "BRIGHTNESS_NOTIFY": true
+        },
+        "rawOverrides": {
+          "shell.wallpaper.enabled": false
+        },
+        "envText": "# Generated by Vibranium shell. DO NOT EDIT.\n# Source of truth: ~/.config/vibranium/settings.json\n\n# App launcher\nAPP_LAUNCHER_ALWAYS_FOCUS=false\n\n# Media Controls\nPLAYER_FADE_DURATION='off'\n\n# Recording\nRECORDING_FPS=30\nRECORDING_QUALITY='high'\nRECORDING_CONTAINER_TYPE='mp4'\nRECORDING_FRAMERATE_MODE='cfr'\nRECORDING_VIDEO_CODEC='auto'\nRECORDING_CAPTURE_SOURCE=false\nRECORDING_CAPTURE_SINK=true\n\n# Brightness\nBRIGHTNESS_STEP=5\nBRIGHTNESS_NOTIFY=true\n",
+        "changed": [
+          {
+            "key": "shell.wallpaper.enabled",
+            "hook": ""
+          }
+        ],
+        "idle": {
+          "raw": null,
+          "effective": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "reset-deviant",
+      "kind": "transact",
+      "input": "{\"options\":{\"BRIGHTNESS_STEP\":9}}\n",
+      "ops": [
+        {
+          "op": "reset",
+          "key": "BRIGHTNESS_STEP"
+        }
+      ],
+      "expected": {
+        "ok": true,
+        "composedText": "{}\n",
+        "values": {
+          "shell.wallpaper.enabled": true,
+          "shell.wallpaper.transition": "fade",
+          "shell.wallpaper.transitionSpeed": "default",
+          "shell.menu.dimBackground": true,
+          "shell.menu.dimLevel": 45,
+          "shell.menu.dropShadow": false,
+          "shell.menu.shadowIntensity": 30,
+          "shell.menu.animationSpeed": "default",
+          "shell.privacy.overlay": true,
+          "shell.privacy.position": "top-right",
+          "shell.time.format": "24",
+          "shell.notifications.position": "follow-statusbar",
+          "misc.cursorTheme": "Adwaita",
+          "misc.cursorSize": 24,
+          "shell.launcher.showIcons": true,
+          "shell.launcher.showDescriptions": true,
+          "APP_LAUNCHER_ALWAYS_FOCUS": false,
+          "shell.launcher.autoSelect": false,
+          "shell.launcher.showClipboardSuggestion": true,
+          "shell.launcher.searchEngine": "duckduckgo",
+          "shell.launcher.sortMethod": "alphabetical",
+          "shell.launcher.showManagedBadge": true,
+          "shell.launcher.showGameBadge": true,
+          "shell.launcher.showChatBadge": true,
+          "shell.launcher.showBrowserBadge": true,
+          "shell.launcher.showDocumentBadge": true,
+          "shell.launcher.showMediaBadge": true,
+          "shell.launcher.showSystemBadge": true,
+          "shell.statusbar.enabled": true,
+          "shell.statusbar.showBorder": false,
+          "shell.statusbar.position": "top",
+          "shell.statusbar.layout": {
+            "left": [
+              "workspaces"
+            ],
+            "center": [
+              "clock"
+            ],
+            "right": [
+              "tray",
+              "keyboardLayout",
+              "notifications",
+              "caffeine",
+              "timer",
+              "update",
+              "readingMode",
+              "recording",
+              "weather",
+              "nowPlaying",
+              "colorPicker",
+              "downloader",
+              "powerProfile",
+              "privacy",
+              "printers",
+              "systemUpdates",
+              "nightLight",
+              "bluetooth",
+              "network",
+              "volume",
+              "battery",
+              "session"
+            ],
+            "disabled": [
+              "systemUpdates",
+              "colorPicker",
+              "nightLight",
+              "weather",
+              "printers",
+              "privacy",
+              "nowPlaying",
+              "downloader",
+              "notifications"
+            ]
+          },
+          "shell.statusbar.networkRightClick": "vb-launch-networkmanager",
+          "shell.statusbar.networkMiddleClick": "",
+          "shell.statusbar.bluetoothRightClick": "",
+          "shell.statusbar.bluetoothMiddleClick": "",
+          "shell.statusbar.workspacesRightClick": "",
+          "shell.statusbar.trayRightClick": "",
+          "shell.statusbar.sessionRightClick": "",
+          "shell.statusbar.keyboardLayoutLeftClick": "",
+          "shell.statusbar.keyboardLayoutRightClick": "",
+          "shell.statusbar.keyboardLayoutFlag": false,
+          "shell.statusbar.readingModeLeftClick": "",
+          "shell.statusbar.updateLeftClick": "",
+          "shell.statusbar.batteryPercent": false,
+          "shell.statusbar.nowPlayingTitle": false,
+          "shell.statusbar.nowPlayingFlash": true,
+          "shell.statusbar.recordingElapsed": false,
+          "shell.statusbar.volumeShowMic": false,
+          "shell.statusbar.volumePercent": false,
+          "shell.statusbar.volumeRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMiddleClick": "",
+          "shell.statusbar.volumeMicRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMicMiddleClick": "",
+          "shell.statusbar.clockSeconds": false,
+          "shell.statusbar.clockSecondsTooltip": false,
+          "shell.statusbar.clockFullDate": false,
+          "shell.statusbar.clockMoonPhase": true,
+          "shell.statusbar.clockRightClick": "",
+          "shell.statusbar.weatherShowTemp": false,
+          "shell.statusbar.weatherFlash": true,
+          "shell.statusbar.weatherUnit": "auto",
+          "shell.statusbar.weatherRefreshMinutes": 60,
+          "shell.statusbar.weatherVerbose": false,
+          "shell.statusbar.weatherMiddleClick": "",
+          "shell.statusbar.systemUpdatesHeavyWarning": true,
+          "shell.colorPicker.showLastColor": true,
+          "shell.audio.loopback": false,
+          "shell.volume.visualFeedback": true,
+          "shell.volume.step": 5,
+          "shell.volume.allowAboveHundred": false,
+          "shell.volume.micAllowAboveHundred": false,
+          "shell.screenshots.fileType": "png",
+          "shell.screenshots.showNotification": true,
+          "shell.screenshots.autoAnnotate": false,
+          "shell.screenshots.saveToDisk": true,
+          "shell.screenshots.captureCursor": false,
+          "shell.osd.position": "bottom",
+          "shell.osd.offset": 80,
+          "shell.nightLight.enabled": false,
+          "shell.nightLight.temperature": 3000,
+          "shell.nightLight.gamma": 100,
+          "shell.nightLight.step": 100,
+          "shell.nightLight.schedule.enabled": false,
+          "shell.nightLight.schedule.dayStart": "07:00",
+          "shell.nightLight.schedule.dayTemperature": 6500,
+          "shell.nightLight.schedule.dayGamma": 100,
+          "shell.nightLight.schedule.nightStart": "19:00",
+          "shell.nightLight.schedule.nightTemperature": 3000,
+          "shell.nightLight.schedule.nightGamma": 100,
+          "shell.colorPicker.notifyOnPick": true,
+          "shell.colorPicker.showLivePreview": true,
+          "shell.colorPicker.historySize": 10,
+          "shell.lockscreen.grace": true,
+          "shell.lockscreen.graceSeconds": 5,
+          "shell.lockscreen.clock": false,
+          "shell.lockscreen.date": false,
+          "shell.lockscreen.seconds": false,
+          "shell.lockscreen.backgroundMode": "background",
+          "shell.lockscreen.vignette": "off",
+          "shell.lockscreen.blurBackground": true,
+          "shell.lockscreen.blurPower": "medium",
+          "shell.lockscreen.dim": 50,
+          "shell.lockscreen.nowPlaying": true,
+          "shell.lockscreen.pauseMusic": true,
+          "shell.lockscreen.autohide": false,
+          "shell.lockscreen.autohideDelay": 15,
+          "shell.idle.enabled": true,
+          "shell.idle.timers": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ],
+          "shell.osd.blockBrowsers": true,
+          "PLAYER_FADE_DURATION": "off",
+          "shell.power.acProfile": "performance",
+          "shell.power.batteryProfile": "last",
+          "shell.power.profileOsd": true,
+          "shell.power.lowBattery": true,
+          "shell.power.warnLevel": 20,
+          "shell.power.criticalLevel": 5,
+          "RECORDING_FPS": 30,
+          "RECORDING_QUALITY": "high",
+          "RECORDING_CONTAINER_TYPE": "mp4",
+          "RECORDING_FRAMERATE_MODE": "cfr",
+          "RECORDING_VIDEO_CODEC": "auto",
+          "RECORDING_CAPTURE_SOURCE": false,
+          "RECORDING_CAPTURE_SINK": true,
+          "BRIGHTNESS_STEP": 5,
+          "BRIGHTNESS_NOTIFY": true
+        },
+        "rawOverrides": {
+          "BRIGHTNESS_STEP": 9
+        },
+        "envText": "# Generated by Vibranium shell. DO NOT EDIT.\n# Source of truth: ~/.config/vibranium/settings.json\n\n# App launcher\nAPP_LAUNCHER_ALWAYS_FOCUS=false\n\n# Media Controls\nPLAYER_FADE_DURATION='off'\n\n# Recording\nRECORDING_FPS=30\nRECORDING_QUALITY='high'\nRECORDING_CONTAINER_TYPE='mp4'\nRECORDING_FRAMERATE_MODE='cfr'\nRECORDING_VIDEO_CODEC='auto'\nRECORDING_CAPTURE_SOURCE=false\nRECORDING_CAPTURE_SINK=true\n\n# Brightness\nBRIGHTNESS_STEP=5\nBRIGHTNESS_NOTIFY=true\n",
+        "changed": [
+          {
+            "key": "BRIGHTNESS_STEP",
+            "hook": ""
+          }
+        ],
+        "idle": {
+          "raw": null,
+          "effective": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "setraw-preserves-foreign",
+      "kind": "transact",
+      "input": "{\n  \"shell\": {\"migration\": {\"x\": 1}, \"wallpaper\": {\"enabled\": true}},\n  \"foreignTop\": \"keepme\"\n}\n",
+      "ops": [
+        {
+          "op": "setRaw",
+          "section": "wallpaper",
+          "key": "custom",
+          "value": 42
+        }
+      ],
+      "expected": {
+        "ok": true,
+        "composedText": "{\n  \"shell\": {\n    \"migration\": {\n      \"x\": 1\n    },\n    \"wallpaper\": {\n      \"enabled\": true,\n      \"custom\": 42\n    }\n  },\n  \"foreignTop\": \"keepme\"\n}\n",
+        "values": {
+          "shell.wallpaper.enabled": true,
+          "shell.wallpaper.transition": "fade",
+          "shell.wallpaper.transitionSpeed": "default",
+          "shell.menu.dimBackground": true,
+          "shell.menu.dimLevel": 45,
+          "shell.menu.dropShadow": false,
+          "shell.menu.shadowIntensity": 30,
+          "shell.menu.animationSpeed": "default",
+          "shell.privacy.overlay": true,
+          "shell.privacy.position": "top-right",
+          "shell.time.format": "24",
+          "shell.notifications.position": "follow-statusbar",
+          "misc.cursorTheme": "Adwaita",
+          "misc.cursorSize": 24,
+          "shell.launcher.showIcons": true,
+          "shell.launcher.showDescriptions": true,
+          "APP_LAUNCHER_ALWAYS_FOCUS": false,
+          "shell.launcher.autoSelect": false,
+          "shell.launcher.showClipboardSuggestion": true,
+          "shell.launcher.searchEngine": "duckduckgo",
+          "shell.launcher.sortMethod": "alphabetical",
+          "shell.launcher.showManagedBadge": true,
+          "shell.launcher.showGameBadge": true,
+          "shell.launcher.showChatBadge": true,
+          "shell.launcher.showBrowserBadge": true,
+          "shell.launcher.showDocumentBadge": true,
+          "shell.launcher.showMediaBadge": true,
+          "shell.launcher.showSystemBadge": true,
+          "shell.statusbar.enabled": true,
+          "shell.statusbar.showBorder": false,
+          "shell.statusbar.position": "top",
+          "shell.statusbar.layout": {
+            "left": [
+              "workspaces"
+            ],
+            "center": [
+              "clock"
+            ],
+            "right": [
+              "tray",
+              "keyboardLayout",
+              "notifications",
+              "caffeine",
+              "timer",
+              "update",
+              "readingMode",
+              "recording",
+              "weather",
+              "nowPlaying",
+              "colorPicker",
+              "downloader",
+              "powerProfile",
+              "privacy",
+              "printers",
+              "systemUpdates",
+              "nightLight",
+              "bluetooth",
+              "network",
+              "volume",
+              "battery",
+              "session"
+            ],
+            "disabled": [
+              "systemUpdates",
+              "colorPicker",
+              "nightLight",
+              "weather",
+              "printers",
+              "privacy",
+              "nowPlaying",
+              "downloader",
+              "notifications"
+            ]
+          },
+          "shell.statusbar.networkRightClick": "vb-launch-networkmanager",
+          "shell.statusbar.networkMiddleClick": "",
+          "shell.statusbar.bluetoothRightClick": "",
+          "shell.statusbar.bluetoothMiddleClick": "",
+          "shell.statusbar.workspacesRightClick": "",
+          "shell.statusbar.trayRightClick": "",
+          "shell.statusbar.sessionRightClick": "",
+          "shell.statusbar.keyboardLayoutLeftClick": "",
+          "shell.statusbar.keyboardLayoutRightClick": "",
+          "shell.statusbar.keyboardLayoutFlag": false,
+          "shell.statusbar.readingModeLeftClick": "",
+          "shell.statusbar.updateLeftClick": "",
+          "shell.statusbar.batteryPercent": false,
+          "shell.statusbar.nowPlayingTitle": false,
+          "shell.statusbar.nowPlayingFlash": true,
+          "shell.statusbar.recordingElapsed": false,
+          "shell.statusbar.volumeShowMic": false,
+          "shell.statusbar.volumePercent": false,
+          "shell.statusbar.volumeRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMiddleClick": "",
+          "shell.statusbar.volumeMicRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMicMiddleClick": "",
+          "shell.statusbar.clockSeconds": false,
+          "shell.statusbar.clockSecondsTooltip": false,
+          "shell.statusbar.clockFullDate": false,
+          "shell.statusbar.clockMoonPhase": true,
+          "shell.statusbar.clockRightClick": "",
+          "shell.statusbar.weatherShowTemp": false,
+          "shell.statusbar.weatherFlash": true,
+          "shell.statusbar.weatherUnit": "auto",
+          "shell.statusbar.weatherRefreshMinutes": 60,
+          "shell.statusbar.weatherVerbose": false,
+          "shell.statusbar.weatherMiddleClick": "",
+          "shell.statusbar.systemUpdatesHeavyWarning": true,
+          "shell.colorPicker.showLastColor": true,
+          "shell.audio.loopback": false,
+          "shell.volume.visualFeedback": true,
+          "shell.volume.step": 5,
+          "shell.volume.allowAboveHundred": false,
+          "shell.volume.micAllowAboveHundred": false,
+          "shell.screenshots.fileType": "png",
+          "shell.screenshots.showNotification": true,
+          "shell.screenshots.autoAnnotate": false,
+          "shell.screenshots.saveToDisk": true,
+          "shell.screenshots.captureCursor": false,
+          "shell.osd.position": "bottom",
+          "shell.osd.offset": 80,
+          "shell.nightLight.enabled": false,
+          "shell.nightLight.temperature": 3000,
+          "shell.nightLight.gamma": 100,
+          "shell.nightLight.step": 100,
+          "shell.nightLight.schedule.enabled": false,
+          "shell.nightLight.schedule.dayStart": "07:00",
+          "shell.nightLight.schedule.dayTemperature": 6500,
+          "shell.nightLight.schedule.dayGamma": 100,
+          "shell.nightLight.schedule.nightStart": "19:00",
+          "shell.nightLight.schedule.nightTemperature": 3000,
+          "shell.nightLight.schedule.nightGamma": 100,
+          "shell.colorPicker.notifyOnPick": true,
+          "shell.colorPicker.showLivePreview": true,
+          "shell.colorPicker.historySize": 10,
+          "shell.lockscreen.grace": true,
+          "shell.lockscreen.graceSeconds": 5,
+          "shell.lockscreen.clock": false,
+          "shell.lockscreen.date": false,
+          "shell.lockscreen.seconds": false,
+          "shell.lockscreen.backgroundMode": "background",
+          "shell.lockscreen.vignette": "off",
+          "shell.lockscreen.blurBackground": true,
+          "shell.lockscreen.blurPower": "medium",
+          "shell.lockscreen.dim": 50,
+          "shell.lockscreen.nowPlaying": true,
+          "shell.lockscreen.pauseMusic": true,
+          "shell.lockscreen.autohide": false,
+          "shell.lockscreen.autohideDelay": 15,
+          "shell.idle.enabled": true,
+          "shell.idle.timers": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ],
+          "shell.osd.blockBrowsers": true,
+          "PLAYER_FADE_DURATION": "off",
+          "shell.power.acProfile": "performance",
+          "shell.power.batteryProfile": "last",
+          "shell.power.profileOsd": true,
+          "shell.power.lowBattery": true,
+          "shell.power.warnLevel": 20,
+          "shell.power.criticalLevel": 5,
+          "RECORDING_FPS": 30,
+          "RECORDING_QUALITY": "high",
+          "RECORDING_CONTAINER_TYPE": "mp4",
+          "RECORDING_FRAMERATE_MODE": "cfr",
+          "RECORDING_VIDEO_CODEC": "auto",
+          "RECORDING_CAPTURE_SOURCE": false,
+          "RECORDING_CAPTURE_SINK": true,
+          "BRIGHTNESS_STEP": 5,
+          "BRIGHTNESS_NOTIFY": true
+        },
+        "rawOverrides": {
+          "shell.wallpaper.enabled": true
+        },
+        "envText": "# Generated by Vibranium shell. DO NOT EDIT.\n# Source of truth: ~/.config/vibranium/settings.json\n\n# App launcher\nAPP_LAUNCHER_ALWAYS_FOCUS=false\n\n# Media Controls\nPLAYER_FADE_DURATION='off'\n\n# Recording\nRECORDING_FPS=30\nRECORDING_QUALITY='high'\nRECORDING_CONTAINER_TYPE='mp4'\nRECORDING_FRAMERATE_MODE='cfr'\nRECORDING_VIDEO_CODEC='auto'\nRECORDING_CAPTURE_SOURCE=false\nRECORDING_CAPTURE_SINK=true\n\n# Brightness\nBRIGHTNESS_STEP=5\nBRIGHTNESS_NOTIFY=true\n",
+        "changed": [],
+        "idle": {
+          "raw": null,
+          "effective": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "unknown-fields-order",
+      "kind": "transact",
+      "input": "{\n  \"options\": {\"RECORDING_FPS\": 30},\n  \"shell\": {\n    \"migration\": {\"x\": 1},\n    \"customThing\": {\"a\": [1, 2]},\n    \"wallpaper\": {\"enabled\": true}\n  },\n  \"wallpaper\": {\"rawSection\": {\"keep\": [1, 2, 3]}},\n  \"foreignTop\": \"keepme\",\n  \"zzz\": {\"last\": true}\n}\n",
+      "ops": [
+        {
+          "op": "set",
+          "key": "BRIGHTNESS_STEP",
+          "value": 7
+        }
+      ],
+      "expected": {
+        "ok": true,
+        "composedText": "{\n  \"options\": {\n    \"RECORDING_FPS\": 30,\n    \"BRIGHTNESS_STEP\": 7\n  },\n  \"shell\": {\n    \"migration\": {\n      \"x\": 1\n    },\n    \"customThing\": {\n      \"a\": [\n        1,\n        2\n      ]\n    },\n    \"wallpaper\": {\n      \"enabled\": true\n    }\n  },\n  \"wallpaper\": {\n    \"rawSection\": {\n      \"keep\": [\n        1,\n        2,\n        3\n      ]\n    }\n  },\n  \"foreignTop\": \"keepme\",\n  \"zzz\": {\n    \"last\": true\n  }\n}\n",
+        "values": {
+          "shell.wallpaper.enabled": true,
+          "shell.wallpaper.transition": "fade",
+          "shell.wallpaper.transitionSpeed": "default",
+          "shell.menu.dimBackground": true,
+          "shell.menu.dimLevel": 45,
+          "shell.menu.dropShadow": false,
+          "shell.menu.shadowIntensity": 30,
+          "shell.menu.animationSpeed": "default",
+          "shell.privacy.overlay": true,
+          "shell.privacy.position": "top-right",
+          "shell.time.format": "24",
+          "shell.notifications.position": "follow-statusbar",
+          "misc.cursorTheme": "Adwaita",
+          "misc.cursorSize": 24,
+          "shell.launcher.showIcons": true,
+          "shell.launcher.showDescriptions": true,
+          "APP_LAUNCHER_ALWAYS_FOCUS": false,
+          "shell.launcher.autoSelect": false,
+          "shell.launcher.showClipboardSuggestion": true,
+          "shell.launcher.searchEngine": "duckduckgo",
+          "shell.launcher.sortMethod": "alphabetical",
+          "shell.launcher.showManagedBadge": true,
+          "shell.launcher.showGameBadge": true,
+          "shell.launcher.showChatBadge": true,
+          "shell.launcher.showBrowserBadge": true,
+          "shell.launcher.showDocumentBadge": true,
+          "shell.launcher.showMediaBadge": true,
+          "shell.launcher.showSystemBadge": true,
+          "shell.statusbar.enabled": true,
+          "shell.statusbar.showBorder": false,
+          "shell.statusbar.position": "top",
+          "shell.statusbar.layout": {
+            "left": [
+              "workspaces"
+            ],
+            "center": [
+              "clock"
+            ],
+            "right": [
+              "tray",
+              "keyboardLayout",
+              "notifications",
+              "caffeine",
+              "timer",
+              "update",
+              "readingMode",
+              "recording",
+              "weather",
+              "nowPlaying",
+              "colorPicker",
+              "downloader",
+              "powerProfile",
+              "privacy",
+              "printers",
+              "systemUpdates",
+              "nightLight",
+              "bluetooth",
+              "network",
+              "volume",
+              "battery",
+              "session"
+            ],
+            "disabled": [
+              "systemUpdates",
+              "colorPicker",
+              "nightLight",
+              "weather",
+              "printers",
+              "privacy",
+              "nowPlaying",
+              "downloader",
+              "notifications"
+            ]
+          },
+          "shell.statusbar.networkRightClick": "vb-launch-networkmanager",
+          "shell.statusbar.networkMiddleClick": "",
+          "shell.statusbar.bluetoothRightClick": "",
+          "shell.statusbar.bluetoothMiddleClick": "",
+          "shell.statusbar.workspacesRightClick": "",
+          "shell.statusbar.trayRightClick": "",
+          "shell.statusbar.sessionRightClick": "",
+          "shell.statusbar.keyboardLayoutLeftClick": "",
+          "shell.statusbar.keyboardLayoutRightClick": "",
+          "shell.statusbar.keyboardLayoutFlag": false,
+          "shell.statusbar.readingModeLeftClick": "",
+          "shell.statusbar.updateLeftClick": "",
+          "shell.statusbar.batteryPercent": false,
+          "shell.statusbar.nowPlayingTitle": false,
+          "shell.statusbar.nowPlayingFlash": true,
+          "shell.statusbar.recordingElapsed": false,
+          "shell.statusbar.volumeShowMic": false,
+          "shell.statusbar.volumePercent": false,
+          "shell.statusbar.volumeRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMiddleClick": "",
+          "shell.statusbar.volumeMicRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMicMiddleClick": "",
+          "shell.statusbar.clockSeconds": false,
+          "shell.statusbar.clockSecondsTooltip": false,
+          "shell.statusbar.clockFullDate": false,
+          "shell.statusbar.clockMoonPhase": true,
+          "shell.statusbar.clockRightClick": "",
+          "shell.statusbar.weatherShowTemp": false,
+          "shell.statusbar.weatherFlash": true,
+          "shell.statusbar.weatherUnit": "auto",
+          "shell.statusbar.weatherRefreshMinutes": 60,
+          "shell.statusbar.weatherVerbose": false,
+          "shell.statusbar.weatherMiddleClick": "",
+          "shell.statusbar.systemUpdatesHeavyWarning": true,
+          "shell.colorPicker.showLastColor": true,
+          "shell.audio.loopback": false,
+          "shell.volume.visualFeedback": true,
+          "shell.volume.step": 5,
+          "shell.volume.allowAboveHundred": false,
+          "shell.volume.micAllowAboveHundred": false,
+          "shell.screenshots.fileType": "png",
+          "shell.screenshots.showNotification": true,
+          "shell.screenshots.autoAnnotate": false,
+          "shell.screenshots.saveToDisk": true,
+          "shell.screenshots.captureCursor": false,
+          "shell.osd.position": "bottom",
+          "shell.osd.offset": 80,
+          "shell.nightLight.enabled": false,
+          "shell.nightLight.temperature": 3000,
+          "shell.nightLight.gamma": 100,
+          "shell.nightLight.step": 100,
+          "shell.nightLight.schedule.enabled": false,
+          "shell.nightLight.schedule.dayStart": "07:00",
+          "shell.nightLight.schedule.dayTemperature": 6500,
+          "shell.nightLight.schedule.dayGamma": 100,
+          "shell.nightLight.schedule.nightStart": "19:00",
+          "shell.nightLight.schedule.nightTemperature": 3000,
+          "shell.nightLight.schedule.nightGamma": 100,
+          "shell.colorPicker.notifyOnPick": true,
+          "shell.colorPicker.showLivePreview": true,
+          "shell.colorPicker.historySize": 10,
+          "shell.lockscreen.grace": true,
+          "shell.lockscreen.graceSeconds": 5,
+          "shell.lockscreen.clock": false,
+          "shell.lockscreen.date": false,
+          "shell.lockscreen.seconds": false,
+          "shell.lockscreen.backgroundMode": "background",
+          "shell.lockscreen.vignette": "off",
+          "shell.lockscreen.blurBackground": true,
+          "shell.lockscreen.blurPower": "medium",
+          "shell.lockscreen.dim": 50,
+          "shell.lockscreen.nowPlaying": true,
+          "shell.lockscreen.pauseMusic": true,
+          "shell.lockscreen.autohide": false,
+          "shell.lockscreen.autohideDelay": 15,
+          "shell.idle.enabled": true,
+          "shell.idle.timers": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ],
+          "shell.osd.blockBrowsers": true,
+          "PLAYER_FADE_DURATION": "off",
+          "shell.power.acProfile": "performance",
+          "shell.power.batteryProfile": "last",
+          "shell.power.profileOsd": true,
+          "shell.power.lowBattery": true,
+          "shell.power.warnLevel": 20,
+          "shell.power.criticalLevel": 5,
+          "RECORDING_FPS": 30,
+          "RECORDING_QUALITY": "high",
+          "RECORDING_CONTAINER_TYPE": "mp4",
+          "RECORDING_FRAMERATE_MODE": "cfr",
+          "RECORDING_VIDEO_CODEC": "auto",
+          "RECORDING_CAPTURE_SOURCE": false,
+          "RECORDING_CAPTURE_SINK": true,
+          "BRIGHTNESS_STEP": 7,
+          "BRIGHTNESS_NOTIFY": true
+        },
+        "rawOverrides": {
+          "RECORDING_FPS": 30,
+          "shell.wallpaper.enabled": true
+        },
+        "envText": "# Generated by Vibranium shell. DO NOT EDIT.\n# Source of truth: ~/.config/vibranium/settings.json\n\n# App launcher\nAPP_LAUNCHER_ALWAYS_FOCUS=false\n\n# Media Controls\nPLAYER_FADE_DURATION='off'\n\n# Recording\nRECORDING_FPS=30\nRECORDING_QUALITY='high'\nRECORDING_CONTAINER_TYPE='mp4'\nRECORDING_FRAMERATE_MODE='cfr'\nRECORDING_VIDEO_CODEC='auto'\nRECORDING_CAPTURE_SOURCE=false\nRECORDING_CAPTURE_SINK=true\n\n# Brightness\nBRIGHTNESS_STEP=7\nBRIGHTNESS_NOTIFY=true\n",
+        "changed": [
+          {
+            "key": "BRIGHTNESS_STEP",
+            "hook": ""
+          }
+        ],
+        "idle": {
+          "raw": null,
+          "effective": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "invalid-value-rejected",
+      "kind": "transact",
+      "input": "{}\n",
+      "ops": [
+        {
+          "op": "set",
+          "key": "RECORDING_FPS",
+          "value": "fast"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "code": "invalid",
+        "error": "expected a number",
+        "key": "RECORDING_FPS"
+      }
+    },
+    {
+      "id": "invalid-enum-rejected",
+      "kind": "transact",
+      "input": "{}\n",
+      "ops": [
+        {
+          "op": "set",
+          "key": "shell.time.format",
+          "value": "25h"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "code": "invalid",
+        "error": "expected one of: 12, 24",
+        "key": "shell.time.format"
+      }
+    },
+    {
+      "id": "toggle-non-bool-rejected",
+      "kind": "transact",
+      "input": "{}\n",
+      "ops": [
+        {
+          "op": "toggle",
+          "key": "RECORDING_FPS"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "code": "invalid",
+        "error": "toggle needs a bool option",
+        "key": "RECORDING_FPS"
+      }
+    },
+    {
+      "id": "unknown-option-rejected",
+      "kind": "transact",
+      "input": "{}\n",
+      "ops": [
+        {
+          "op": "set",
+          "key": "NOPE_KEY",
+          "value": 1
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "code": "invalid",
+        "error": "unknown option",
+        "key": "NOPE_KEY"
+      }
+    },
+    {
+      "id": "nightlight-pair-ok",
+      "kind": "transact",
+      "input": "{}\n",
+      "ops": [
+        {
+          "op": "set",
+          "key": "shell.nightLight.schedule.dayStart",
+          "value": "08:00"
+        },
+        {
+          "op": "set",
+          "key": "shell.nightLight.schedule.nightStart",
+          "value": "20:00"
+        }
+      ],
+      "expected": {
+        "ok": true,
+        "composedText": "{\n  \"shell\": {\n    \"nightLight\": {\n      \"schedule\": {\n        \"dayStart\": \"08:00\",\n        \"nightStart\": \"20:00\"\n      }\n    }\n  }\n}\n",
+        "values": {
+          "shell.wallpaper.enabled": true,
+          "shell.wallpaper.transition": "fade",
+          "shell.wallpaper.transitionSpeed": "default",
+          "shell.menu.dimBackground": true,
+          "shell.menu.dimLevel": 45,
+          "shell.menu.dropShadow": false,
+          "shell.menu.shadowIntensity": 30,
+          "shell.menu.animationSpeed": "default",
+          "shell.privacy.overlay": true,
+          "shell.privacy.position": "top-right",
+          "shell.time.format": "24",
+          "shell.notifications.position": "follow-statusbar",
+          "misc.cursorTheme": "Adwaita",
+          "misc.cursorSize": 24,
+          "shell.launcher.showIcons": true,
+          "shell.launcher.showDescriptions": true,
+          "APP_LAUNCHER_ALWAYS_FOCUS": false,
+          "shell.launcher.autoSelect": false,
+          "shell.launcher.showClipboardSuggestion": true,
+          "shell.launcher.searchEngine": "duckduckgo",
+          "shell.launcher.sortMethod": "alphabetical",
+          "shell.launcher.showManagedBadge": true,
+          "shell.launcher.showGameBadge": true,
+          "shell.launcher.showChatBadge": true,
+          "shell.launcher.showBrowserBadge": true,
+          "shell.launcher.showDocumentBadge": true,
+          "shell.launcher.showMediaBadge": true,
+          "shell.launcher.showSystemBadge": true,
+          "shell.statusbar.enabled": true,
+          "shell.statusbar.showBorder": false,
+          "shell.statusbar.position": "top",
+          "shell.statusbar.layout": {
+            "left": [
+              "workspaces"
+            ],
+            "center": [
+              "clock"
+            ],
+            "right": [
+              "tray",
+              "keyboardLayout",
+              "notifications",
+              "caffeine",
+              "timer",
+              "update",
+              "readingMode",
+              "recording",
+              "weather",
+              "nowPlaying",
+              "colorPicker",
+              "downloader",
+              "powerProfile",
+              "privacy",
+              "printers",
+              "systemUpdates",
+              "nightLight",
+              "bluetooth",
+              "network",
+              "volume",
+              "battery",
+              "session"
+            ],
+            "disabled": [
+              "systemUpdates",
+              "colorPicker",
+              "nightLight",
+              "weather",
+              "printers",
+              "privacy",
+              "nowPlaying",
+              "downloader",
+              "notifications"
+            ]
+          },
+          "shell.statusbar.networkRightClick": "vb-launch-networkmanager",
+          "shell.statusbar.networkMiddleClick": "",
+          "shell.statusbar.bluetoothRightClick": "",
+          "shell.statusbar.bluetoothMiddleClick": "",
+          "shell.statusbar.workspacesRightClick": "",
+          "shell.statusbar.trayRightClick": "",
+          "shell.statusbar.sessionRightClick": "",
+          "shell.statusbar.keyboardLayoutLeftClick": "",
+          "shell.statusbar.keyboardLayoutRightClick": "",
+          "shell.statusbar.keyboardLayoutFlag": false,
+          "shell.statusbar.readingModeLeftClick": "",
+          "shell.statusbar.updateLeftClick": "",
+          "shell.statusbar.batteryPercent": false,
+          "shell.statusbar.nowPlayingTitle": false,
+          "shell.statusbar.nowPlayingFlash": true,
+          "shell.statusbar.recordingElapsed": false,
+          "shell.statusbar.volumeShowMic": false,
+          "shell.statusbar.volumePercent": false,
+          "shell.statusbar.volumeRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMiddleClick": "",
+          "shell.statusbar.volumeMicRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMicMiddleClick": "",
+          "shell.statusbar.clockSeconds": false,
+          "shell.statusbar.clockSecondsTooltip": false,
+          "shell.statusbar.clockFullDate": false,
+          "shell.statusbar.clockMoonPhase": true,
+          "shell.statusbar.clockRightClick": "",
+          "shell.statusbar.weatherShowTemp": false,
+          "shell.statusbar.weatherFlash": true,
+          "shell.statusbar.weatherUnit": "auto",
+          "shell.statusbar.weatherRefreshMinutes": 60,
+          "shell.statusbar.weatherVerbose": false,
+          "shell.statusbar.weatherMiddleClick": "",
+          "shell.statusbar.systemUpdatesHeavyWarning": true,
+          "shell.colorPicker.showLastColor": true,
+          "shell.audio.loopback": false,
+          "shell.volume.visualFeedback": true,
+          "shell.volume.step": 5,
+          "shell.volume.allowAboveHundred": false,
+          "shell.volume.micAllowAboveHundred": false,
+          "shell.screenshots.fileType": "png",
+          "shell.screenshots.showNotification": true,
+          "shell.screenshots.autoAnnotate": false,
+          "shell.screenshots.saveToDisk": true,
+          "shell.screenshots.captureCursor": false,
+          "shell.osd.position": "bottom",
+          "shell.osd.offset": 80,
+          "shell.nightLight.enabled": false,
+          "shell.nightLight.temperature": 3000,
+          "shell.nightLight.gamma": 100,
+          "shell.nightLight.step": 100,
+          "shell.nightLight.schedule.enabled": false,
+          "shell.nightLight.schedule.dayStart": "08:00",
+          "shell.nightLight.schedule.dayTemperature": 6500,
+          "shell.nightLight.schedule.dayGamma": 100,
+          "shell.nightLight.schedule.nightStart": "20:00",
+          "shell.nightLight.schedule.nightTemperature": 3000,
+          "shell.nightLight.schedule.nightGamma": 100,
+          "shell.colorPicker.notifyOnPick": true,
+          "shell.colorPicker.showLivePreview": true,
+          "shell.colorPicker.historySize": 10,
+          "shell.lockscreen.grace": true,
+          "shell.lockscreen.graceSeconds": 5,
+          "shell.lockscreen.clock": false,
+          "shell.lockscreen.date": false,
+          "shell.lockscreen.seconds": false,
+          "shell.lockscreen.backgroundMode": "background",
+          "shell.lockscreen.vignette": "off",
+          "shell.lockscreen.blurBackground": true,
+          "shell.lockscreen.blurPower": "medium",
+          "shell.lockscreen.dim": 50,
+          "shell.lockscreen.nowPlaying": true,
+          "shell.lockscreen.pauseMusic": true,
+          "shell.lockscreen.autohide": false,
+          "shell.lockscreen.autohideDelay": 15,
+          "shell.idle.enabled": true,
+          "shell.idle.timers": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ],
+          "shell.osd.blockBrowsers": true,
+          "PLAYER_FADE_DURATION": "off",
+          "shell.power.acProfile": "performance",
+          "shell.power.batteryProfile": "last",
+          "shell.power.profileOsd": true,
+          "shell.power.lowBattery": true,
+          "shell.power.warnLevel": 20,
+          "shell.power.criticalLevel": 5,
+          "RECORDING_FPS": 30,
+          "RECORDING_QUALITY": "high",
+          "RECORDING_CONTAINER_TYPE": "mp4",
+          "RECORDING_FRAMERATE_MODE": "cfr",
+          "RECORDING_VIDEO_CODEC": "auto",
+          "RECORDING_CAPTURE_SOURCE": false,
+          "RECORDING_CAPTURE_SINK": true,
+          "BRIGHTNESS_STEP": 5,
+          "BRIGHTNESS_NOTIFY": true
+        },
+        "rawOverrides": {},
+        "envText": "# Generated by Vibranium shell. DO NOT EDIT.\n# Source of truth: ~/.config/vibranium/settings.json\n\n# App launcher\nAPP_LAUNCHER_ALWAYS_FOCUS=false\n\n# Media Controls\nPLAYER_FADE_DURATION='off'\n\n# Recording\nRECORDING_FPS=30\nRECORDING_QUALITY='high'\nRECORDING_CONTAINER_TYPE='mp4'\nRECORDING_FRAMERATE_MODE='cfr'\nRECORDING_VIDEO_CODEC='auto'\nRECORDING_CAPTURE_SOURCE=false\nRECORDING_CAPTURE_SINK=true\n\n# Brightness\nBRIGHTNESS_STEP=5\nBRIGHTNESS_NOTIFY=true\n",
+        "changed": [
+          {
+            "key": "shell.nightLight.schedule.dayStart",
+            "hook": ""
+          },
+          {
+            "key": "shell.nightLight.schedule.nightStart",
+            "hook": ""
+          }
+        ],
+        "idle": {
+          "raw": null,
+          "effective": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "nightlight-equal-starts-rejected",
+      "kind": "transact",
+      "input": "{}\n",
+      "ops": [
+        {
+          "op": "set",
+          "key": "shell.nightLight.schedule.dayStart",
+          "value": "19:00"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "code": "invalid",
+        "error": "dayStart must differ from nightStart",
+        "key": "shell.nightLight.schedule.dayStart"
+      }
+    },
+    {
+      "id": "nightlight-bad-pattern-rejected",
+      "kind": "transact",
+      "input": "{}\n",
+      "ops": [
+        {
+          "op": "set",
+          "key": "shell.nightLight.schedule.dayStart",
+          "value": "8am"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "code": "invalid",
+        "error": "expected HH:MM",
+        "key": "shell.nightLight.schedule.dayStart"
+      }
+    },
+    {
+      "id": "temperature-out-of-range",
+      "kind": "transact",
+      "input": "{}\n",
+      "ops": [
+        {
+          "op": "set",
+          "key": "shell.nightLight.schedule.dayTemperature",
+          "value": 500
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "code": "invalid",
+        "error": "minimum is 1000",
+        "key": "shell.nightLight.schedule.dayTemperature"
+      }
+    },
+    {
+      "id": "idle-minutes-normalize",
+      "kind": "transact",
+      "input": "{}\n",
+      "ops": [
+        {
+          "op": "set",
+          "key": "shell.idle.timers",
+          "value": [
+            {
+              "minutes": 2,
+              "action": "lock"
+            },
+            {
+              "seconds": 300,
+              "action": "command",
+              "command": "true",
+              "commandClass": "suspend"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "ok": true,
+        "composedText": "{\n  \"shell\": {\n    \"idle\": {\n      \"timers\": [\n        {\n          \"seconds\": 120,\n          \"action\": \"lock\"\n        },\n        {\n          \"seconds\": 300,\n          \"action\": \"command\",\n          \"command\": \"true\",\n          \"commandClass\": \"suspend\"\n        }\n      ]\n    }\n  }\n}\n",
+        "values": {
+          "shell.wallpaper.enabled": true,
+          "shell.wallpaper.transition": "fade",
+          "shell.wallpaper.transitionSpeed": "default",
+          "shell.menu.dimBackground": true,
+          "shell.menu.dimLevel": 45,
+          "shell.menu.dropShadow": false,
+          "shell.menu.shadowIntensity": 30,
+          "shell.menu.animationSpeed": "default",
+          "shell.privacy.overlay": true,
+          "shell.privacy.position": "top-right",
+          "shell.time.format": "24",
+          "shell.notifications.position": "follow-statusbar",
+          "misc.cursorTheme": "Adwaita",
+          "misc.cursorSize": 24,
+          "shell.launcher.showIcons": true,
+          "shell.launcher.showDescriptions": true,
+          "APP_LAUNCHER_ALWAYS_FOCUS": false,
+          "shell.launcher.autoSelect": false,
+          "shell.launcher.showClipboardSuggestion": true,
+          "shell.launcher.searchEngine": "duckduckgo",
+          "shell.launcher.sortMethod": "alphabetical",
+          "shell.launcher.showManagedBadge": true,
+          "shell.launcher.showGameBadge": true,
+          "shell.launcher.showChatBadge": true,
+          "shell.launcher.showBrowserBadge": true,
+          "shell.launcher.showDocumentBadge": true,
+          "shell.launcher.showMediaBadge": true,
+          "shell.launcher.showSystemBadge": true,
+          "shell.statusbar.enabled": true,
+          "shell.statusbar.showBorder": false,
+          "shell.statusbar.position": "top",
+          "shell.statusbar.layout": {
+            "left": [
+              "workspaces"
+            ],
+            "center": [
+              "clock"
+            ],
+            "right": [
+              "tray",
+              "keyboardLayout",
+              "notifications",
+              "caffeine",
+              "timer",
+              "update",
+              "readingMode",
+              "recording",
+              "weather",
+              "nowPlaying",
+              "colorPicker",
+              "downloader",
+              "powerProfile",
+              "privacy",
+              "printers",
+              "systemUpdates",
+              "nightLight",
+              "bluetooth",
+              "network",
+              "volume",
+              "battery",
+              "session"
+            ],
+            "disabled": [
+              "systemUpdates",
+              "colorPicker",
+              "nightLight",
+              "weather",
+              "printers",
+              "privacy",
+              "nowPlaying",
+              "downloader",
+              "notifications"
+            ]
+          },
+          "shell.statusbar.networkRightClick": "vb-launch-networkmanager",
+          "shell.statusbar.networkMiddleClick": "",
+          "shell.statusbar.bluetoothRightClick": "",
+          "shell.statusbar.bluetoothMiddleClick": "",
+          "shell.statusbar.workspacesRightClick": "",
+          "shell.statusbar.trayRightClick": "",
+          "shell.statusbar.sessionRightClick": "",
+          "shell.statusbar.keyboardLayoutLeftClick": "",
+          "shell.statusbar.keyboardLayoutRightClick": "",
+          "shell.statusbar.keyboardLayoutFlag": false,
+          "shell.statusbar.readingModeLeftClick": "",
+          "shell.statusbar.updateLeftClick": "",
+          "shell.statusbar.batteryPercent": false,
+          "shell.statusbar.nowPlayingTitle": false,
+          "shell.statusbar.nowPlayingFlash": true,
+          "shell.statusbar.recordingElapsed": false,
+          "shell.statusbar.volumeShowMic": false,
+          "shell.statusbar.volumePercent": false,
+          "shell.statusbar.volumeRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMiddleClick": "",
+          "shell.statusbar.volumeMicRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMicMiddleClick": "",
+          "shell.statusbar.clockSeconds": false,
+          "shell.statusbar.clockSecondsTooltip": false,
+          "shell.statusbar.clockFullDate": false,
+          "shell.statusbar.clockMoonPhase": true,
+          "shell.statusbar.clockRightClick": "",
+          "shell.statusbar.weatherShowTemp": false,
+          "shell.statusbar.weatherFlash": true,
+          "shell.statusbar.weatherUnit": "auto",
+          "shell.statusbar.weatherRefreshMinutes": 60,
+          "shell.statusbar.weatherVerbose": false,
+          "shell.statusbar.weatherMiddleClick": "",
+          "shell.statusbar.systemUpdatesHeavyWarning": true,
+          "shell.colorPicker.showLastColor": true,
+          "shell.audio.loopback": false,
+          "shell.volume.visualFeedback": true,
+          "shell.volume.step": 5,
+          "shell.volume.allowAboveHundred": false,
+          "shell.volume.micAllowAboveHundred": false,
+          "shell.screenshots.fileType": "png",
+          "shell.screenshots.showNotification": true,
+          "shell.screenshots.autoAnnotate": false,
+          "shell.screenshots.saveToDisk": true,
+          "shell.screenshots.captureCursor": false,
+          "shell.osd.position": "bottom",
+          "shell.osd.offset": 80,
+          "shell.nightLight.enabled": false,
+          "shell.nightLight.temperature": 3000,
+          "shell.nightLight.gamma": 100,
+          "shell.nightLight.step": 100,
+          "shell.nightLight.schedule.enabled": false,
+          "shell.nightLight.schedule.dayStart": "07:00",
+          "shell.nightLight.schedule.dayTemperature": 6500,
+          "shell.nightLight.schedule.dayGamma": 100,
+          "shell.nightLight.schedule.nightStart": "19:00",
+          "shell.nightLight.schedule.nightTemperature": 3000,
+          "shell.nightLight.schedule.nightGamma": 100,
+          "shell.colorPicker.notifyOnPick": true,
+          "shell.colorPicker.showLivePreview": true,
+          "shell.colorPicker.historySize": 10,
+          "shell.lockscreen.grace": true,
+          "shell.lockscreen.graceSeconds": 5,
+          "shell.lockscreen.clock": false,
+          "shell.lockscreen.date": false,
+          "shell.lockscreen.seconds": false,
+          "shell.lockscreen.backgroundMode": "background",
+          "shell.lockscreen.vignette": "off",
+          "shell.lockscreen.blurBackground": true,
+          "shell.lockscreen.blurPower": "medium",
+          "shell.lockscreen.dim": 50,
+          "shell.lockscreen.nowPlaying": true,
+          "shell.lockscreen.pauseMusic": true,
+          "shell.lockscreen.autohide": false,
+          "shell.lockscreen.autohideDelay": 15,
+          "shell.idle.enabled": true,
+          "shell.idle.timers": [
+            {
+              "seconds": 120,
+              "action": "lock"
+            },
+            {
+              "seconds": 300,
+              "action": "command",
+              "command": "true",
+              "commandClass": "suspend"
+            }
+          ],
+          "shell.osd.blockBrowsers": true,
+          "PLAYER_FADE_DURATION": "off",
+          "shell.power.acProfile": "performance",
+          "shell.power.batteryProfile": "last",
+          "shell.power.profileOsd": true,
+          "shell.power.lowBattery": true,
+          "shell.power.warnLevel": 20,
+          "shell.power.criticalLevel": 5,
+          "RECORDING_FPS": 30,
+          "RECORDING_QUALITY": "high",
+          "RECORDING_CONTAINER_TYPE": "mp4",
+          "RECORDING_FRAMERATE_MODE": "cfr",
+          "RECORDING_VIDEO_CODEC": "auto",
+          "RECORDING_CAPTURE_SOURCE": false,
+          "RECORDING_CAPTURE_SINK": true,
+          "BRIGHTNESS_STEP": 5,
+          "BRIGHTNESS_NOTIFY": true
+        },
+        "rawOverrides": {},
+        "envText": "# Generated by Vibranium shell. DO NOT EDIT.\n# Source of truth: ~/.config/vibranium/settings.json\n\n# App launcher\nAPP_LAUNCHER_ALWAYS_FOCUS=false\n\n# Media Controls\nPLAYER_FADE_DURATION='off'\n\n# Recording\nRECORDING_FPS=30\nRECORDING_QUALITY='high'\nRECORDING_CONTAINER_TYPE='mp4'\nRECORDING_FRAMERATE_MODE='cfr'\nRECORDING_VIDEO_CODEC='auto'\nRECORDING_CAPTURE_SOURCE=false\nRECORDING_CAPTURE_SINK=true\n\n# Brightness\nBRIGHTNESS_STEP=5\nBRIGHTNESS_NOTIFY=true\n",
+        "changed": [
+          {
+            "key": "shell.idle.timers",
+            "hook": ""
+          }
+        ],
+        "idle": {
+          "raw": null,
+          "effective": [
+            {
+              "seconds": 120,
+              "action": "lock"
+            },
+            {
+              "seconds": 300,
+              "action": "command",
+              "command": "true",
+              "commandClass": "suspend"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "idle-empty-legal",
+      "kind": "transact",
+      "input": "{}\n",
+      "ops": [
+        {
+          "op": "set",
+          "key": "shell.idle.timers",
+          "value": []
+        }
+      ],
+      "expected": {
+        "ok": true,
+        "composedText": "{\n  \"shell\": {\n    \"idle\": {\n      \"timers\": []\n    }\n  }\n}\n",
+        "values": {
+          "shell.wallpaper.enabled": true,
+          "shell.wallpaper.transition": "fade",
+          "shell.wallpaper.transitionSpeed": "default",
+          "shell.menu.dimBackground": true,
+          "shell.menu.dimLevel": 45,
+          "shell.menu.dropShadow": false,
+          "shell.menu.shadowIntensity": 30,
+          "shell.menu.animationSpeed": "default",
+          "shell.privacy.overlay": true,
+          "shell.privacy.position": "top-right",
+          "shell.time.format": "24",
+          "shell.notifications.position": "follow-statusbar",
+          "misc.cursorTheme": "Adwaita",
+          "misc.cursorSize": 24,
+          "shell.launcher.showIcons": true,
+          "shell.launcher.showDescriptions": true,
+          "APP_LAUNCHER_ALWAYS_FOCUS": false,
+          "shell.launcher.autoSelect": false,
+          "shell.launcher.showClipboardSuggestion": true,
+          "shell.launcher.searchEngine": "duckduckgo",
+          "shell.launcher.sortMethod": "alphabetical",
+          "shell.launcher.showManagedBadge": true,
+          "shell.launcher.showGameBadge": true,
+          "shell.launcher.showChatBadge": true,
+          "shell.launcher.showBrowserBadge": true,
+          "shell.launcher.showDocumentBadge": true,
+          "shell.launcher.showMediaBadge": true,
+          "shell.launcher.showSystemBadge": true,
+          "shell.statusbar.enabled": true,
+          "shell.statusbar.showBorder": false,
+          "shell.statusbar.position": "top",
+          "shell.statusbar.layout": {
+            "left": [
+              "workspaces"
+            ],
+            "center": [
+              "clock"
+            ],
+            "right": [
+              "tray",
+              "keyboardLayout",
+              "notifications",
+              "caffeine",
+              "timer",
+              "update",
+              "readingMode",
+              "recording",
+              "weather",
+              "nowPlaying",
+              "colorPicker",
+              "downloader",
+              "powerProfile",
+              "privacy",
+              "printers",
+              "systemUpdates",
+              "nightLight",
+              "bluetooth",
+              "network",
+              "volume",
+              "battery",
+              "session"
+            ],
+            "disabled": [
+              "systemUpdates",
+              "colorPicker",
+              "nightLight",
+              "weather",
+              "printers",
+              "privacy",
+              "nowPlaying",
+              "downloader",
+              "notifications"
+            ]
+          },
+          "shell.statusbar.networkRightClick": "vb-launch-networkmanager",
+          "shell.statusbar.networkMiddleClick": "",
+          "shell.statusbar.bluetoothRightClick": "",
+          "shell.statusbar.bluetoothMiddleClick": "",
+          "shell.statusbar.workspacesRightClick": "",
+          "shell.statusbar.trayRightClick": "",
+          "shell.statusbar.sessionRightClick": "",
+          "shell.statusbar.keyboardLayoutLeftClick": "",
+          "shell.statusbar.keyboardLayoutRightClick": "",
+          "shell.statusbar.keyboardLayoutFlag": false,
+          "shell.statusbar.readingModeLeftClick": "",
+          "shell.statusbar.updateLeftClick": "",
+          "shell.statusbar.batteryPercent": false,
+          "shell.statusbar.nowPlayingTitle": false,
+          "shell.statusbar.nowPlayingFlash": true,
+          "shell.statusbar.recordingElapsed": false,
+          "shell.statusbar.volumeShowMic": false,
+          "shell.statusbar.volumePercent": false,
+          "shell.statusbar.volumeRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMiddleClick": "",
+          "shell.statusbar.volumeMicRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMicMiddleClick": "",
+          "shell.statusbar.clockSeconds": false,
+          "shell.statusbar.clockSecondsTooltip": false,
+          "shell.statusbar.clockFullDate": false,
+          "shell.statusbar.clockMoonPhase": true,
+          "shell.statusbar.clockRightClick": "",
+          "shell.statusbar.weatherShowTemp": false,
+          "shell.statusbar.weatherFlash": true,
+          "shell.statusbar.weatherUnit": "auto",
+          "shell.statusbar.weatherRefreshMinutes": 60,
+          "shell.statusbar.weatherVerbose": false,
+          "shell.statusbar.weatherMiddleClick": "",
+          "shell.statusbar.systemUpdatesHeavyWarning": true,
+          "shell.colorPicker.showLastColor": true,
+          "shell.audio.loopback": false,
+          "shell.volume.visualFeedback": true,
+          "shell.volume.step": 5,
+          "shell.volume.allowAboveHundred": false,
+          "shell.volume.micAllowAboveHundred": false,
+          "shell.screenshots.fileType": "png",
+          "shell.screenshots.showNotification": true,
+          "shell.screenshots.autoAnnotate": false,
+          "shell.screenshots.saveToDisk": true,
+          "shell.screenshots.captureCursor": false,
+          "shell.osd.position": "bottom",
+          "shell.osd.offset": 80,
+          "shell.nightLight.enabled": false,
+          "shell.nightLight.temperature": 3000,
+          "shell.nightLight.gamma": 100,
+          "shell.nightLight.step": 100,
+          "shell.nightLight.schedule.enabled": false,
+          "shell.nightLight.schedule.dayStart": "07:00",
+          "shell.nightLight.schedule.dayTemperature": 6500,
+          "shell.nightLight.schedule.dayGamma": 100,
+          "shell.nightLight.schedule.nightStart": "19:00",
+          "shell.nightLight.schedule.nightTemperature": 3000,
+          "shell.nightLight.schedule.nightGamma": 100,
+          "shell.colorPicker.notifyOnPick": true,
+          "shell.colorPicker.showLivePreview": true,
+          "shell.colorPicker.historySize": 10,
+          "shell.lockscreen.grace": true,
+          "shell.lockscreen.graceSeconds": 5,
+          "shell.lockscreen.clock": false,
+          "shell.lockscreen.date": false,
+          "shell.lockscreen.seconds": false,
+          "shell.lockscreen.backgroundMode": "background",
+          "shell.lockscreen.vignette": "off",
+          "shell.lockscreen.blurBackground": true,
+          "shell.lockscreen.blurPower": "medium",
+          "shell.lockscreen.dim": 50,
+          "shell.lockscreen.nowPlaying": true,
+          "shell.lockscreen.pauseMusic": true,
+          "shell.lockscreen.autohide": false,
+          "shell.lockscreen.autohideDelay": 15,
+          "shell.idle.enabled": true,
+          "shell.idle.timers": [],
+          "shell.osd.blockBrowsers": true,
+          "PLAYER_FADE_DURATION": "off",
+          "shell.power.acProfile": "performance",
+          "shell.power.batteryProfile": "last",
+          "shell.power.profileOsd": true,
+          "shell.power.lowBattery": true,
+          "shell.power.warnLevel": 20,
+          "shell.power.criticalLevel": 5,
+          "RECORDING_FPS": 30,
+          "RECORDING_QUALITY": "high",
+          "RECORDING_CONTAINER_TYPE": "mp4",
+          "RECORDING_FRAMERATE_MODE": "cfr",
+          "RECORDING_VIDEO_CODEC": "auto",
+          "RECORDING_CAPTURE_SOURCE": false,
+          "RECORDING_CAPTURE_SINK": true,
+          "BRIGHTNESS_STEP": 5,
+          "BRIGHTNESS_NOTIFY": true
+        },
+        "rawOverrides": {},
+        "envText": "# Generated by Vibranium shell. DO NOT EDIT.\n# Source of truth: ~/.config/vibranium/settings.json\n\n# App launcher\nAPP_LAUNCHER_ALWAYS_FOCUS=false\n\n# Media Controls\nPLAYER_FADE_DURATION='off'\n\n# Recording\nRECORDING_FPS=30\nRECORDING_QUALITY='high'\nRECORDING_CONTAINER_TYPE='mp4'\nRECORDING_FRAMERATE_MODE='cfr'\nRECORDING_VIDEO_CODEC='auto'\nRECORDING_CAPTURE_SOURCE=false\nRECORDING_CAPTURE_SINK=true\n\n# Brightness\nBRIGHTNESS_STEP=5\nBRIGHTNESS_NOTIFY=true\n",
+        "changed": [
+          {
+            "key": "shell.idle.timers",
+            "hook": ""
+          }
+        ],
+        "idle": {
+          "raw": null,
+          "effective": []
+        }
+      }
+    },
+    {
+      "id": "idle-nonincreasing-rejected",
+      "kind": "transact",
+      "input": "{}\n",
+      "ops": [
+        {
+          "op": "set",
+          "key": "shell.idle.timers",
+          "value": [
+            {
+              "seconds": 300,
+              "action": "lock"
+            },
+            {
+              "seconds": 100,
+              "action": "suspend"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "code": "invalid",
+        "error": "timers must be strictly increasing by seconds",
+        "key": "shell.idle.timers"
+      }
+    },
+    {
+      "id": "idle-duplicate-action-rejected",
+      "kind": "transact",
+      "input": "{}\n",
+      "ops": [
+        {
+          "op": "set",
+          "key": "shell.idle.timers",
+          "value": [
+            {
+              "seconds": 100,
+              "action": "lock"
+            },
+            {
+              "seconds": 200,
+              "action": "lock"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "code": "invalid",
+        "error": "timer 2 duplicates the action of timer 1",
+        "key": "shell.idle.timers"
+      }
+    },
+    {
+      "id": "malformed-input-fault",
+      "kind": "transact",
+      "input": "{ not json\n",
+      "ops": [
+        {
+          "op": "set",
+          "key": "BRIGHTNESS_STEP",
+          "value": 3
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "code": "fault",
+        "error": "settings file is malformed"
+      }
+    },
+    {
+      "id": "layout-value",
+      "kind": "transact",
+      "input": "{}\n",
+      "ops": [
+        {
+          "op": "set",
+          "key": "shell.statusbar.layout",
+          "value": {
+            "left": [
+              "clock"
+            ],
+            "center": [],
+            "right": [
+              "clock",
+              "clock"
+            ],
+            "disabled": [
+              "battery"
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "ok": true,
+        "composedText": "{\n  \"shell\": {\n    \"statusbar\": {\n      \"layout\": {\n        \"left\": [\n          \"clock\"\n        ],\n        \"center\": [],\n        \"right\": [\n          \"clock\"\n        ],\n        \"disabled\": [\n          \"battery\"\n        ]\n      }\n    }\n  }\n}\n",
+        "values": {
+          "shell.wallpaper.enabled": true,
+          "shell.wallpaper.transition": "fade",
+          "shell.wallpaper.transitionSpeed": "default",
+          "shell.menu.dimBackground": true,
+          "shell.menu.dimLevel": 45,
+          "shell.menu.dropShadow": false,
+          "shell.menu.shadowIntensity": 30,
+          "shell.menu.animationSpeed": "default",
+          "shell.privacy.overlay": true,
+          "shell.privacy.position": "top-right",
+          "shell.time.format": "24",
+          "shell.notifications.position": "follow-statusbar",
+          "misc.cursorTheme": "Adwaita",
+          "misc.cursorSize": 24,
+          "shell.launcher.showIcons": true,
+          "shell.launcher.showDescriptions": true,
+          "APP_LAUNCHER_ALWAYS_FOCUS": false,
+          "shell.launcher.autoSelect": false,
+          "shell.launcher.showClipboardSuggestion": true,
+          "shell.launcher.searchEngine": "duckduckgo",
+          "shell.launcher.sortMethod": "alphabetical",
+          "shell.launcher.showManagedBadge": true,
+          "shell.launcher.showGameBadge": true,
+          "shell.launcher.showChatBadge": true,
+          "shell.launcher.showBrowserBadge": true,
+          "shell.launcher.showDocumentBadge": true,
+          "shell.launcher.showMediaBadge": true,
+          "shell.launcher.showSystemBadge": true,
+          "shell.statusbar.enabled": true,
+          "shell.statusbar.showBorder": false,
+          "shell.statusbar.position": "top",
+          "shell.statusbar.layout": {
+            "left": [
+              "clock"
+            ],
+            "center": [],
+            "right": [
+              "clock"
+            ],
+            "disabled": [
+              "battery"
+            ]
+          },
+          "shell.statusbar.networkRightClick": "vb-launch-networkmanager",
+          "shell.statusbar.networkMiddleClick": "",
+          "shell.statusbar.bluetoothRightClick": "",
+          "shell.statusbar.bluetoothMiddleClick": "",
+          "shell.statusbar.workspacesRightClick": "",
+          "shell.statusbar.trayRightClick": "",
+          "shell.statusbar.sessionRightClick": "",
+          "shell.statusbar.keyboardLayoutLeftClick": "",
+          "shell.statusbar.keyboardLayoutRightClick": "",
+          "shell.statusbar.keyboardLayoutFlag": false,
+          "shell.statusbar.readingModeLeftClick": "",
+          "shell.statusbar.updateLeftClick": "",
+          "shell.statusbar.batteryPercent": false,
+          "shell.statusbar.nowPlayingTitle": false,
+          "shell.statusbar.nowPlayingFlash": true,
+          "shell.statusbar.recordingElapsed": false,
+          "shell.statusbar.volumeShowMic": false,
+          "shell.statusbar.volumePercent": false,
+          "shell.statusbar.volumeRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMiddleClick": "",
+          "shell.statusbar.volumeMicRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMicMiddleClick": "",
+          "shell.statusbar.clockSeconds": false,
+          "shell.statusbar.clockSecondsTooltip": false,
+          "shell.statusbar.clockFullDate": false,
+          "shell.statusbar.clockMoonPhase": true,
+          "shell.statusbar.clockRightClick": "",
+          "shell.statusbar.weatherShowTemp": false,
+          "shell.statusbar.weatherFlash": true,
+          "shell.statusbar.weatherUnit": "auto",
+          "shell.statusbar.weatherRefreshMinutes": 60,
+          "shell.statusbar.weatherVerbose": false,
+          "shell.statusbar.weatherMiddleClick": "",
+          "shell.statusbar.systemUpdatesHeavyWarning": true,
+          "shell.colorPicker.showLastColor": true,
+          "shell.audio.loopback": false,
+          "shell.volume.visualFeedback": true,
+          "shell.volume.step": 5,
+          "shell.volume.allowAboveHundred": false,
+          "shell.volume.micAllowAboveHundred": false,
+          "shell.screenshots.fileType": "png",
+          "shell.screenshots.showNotification": true,
+          "shell.screenshots.autoAnnotate": false,
+          "shell.screenshots.saveToDisk": true,
+          "shell.screenshots.captureCursor": false,
+          "shell.osd.position": "bottom",
+          "shell.osd.offset": 80,
+          "shell.nightLight.enabled": false,
+          "shell.nightLight.temperature": 3000,
+          "shell.nightLight.gamma": 100,
+          "shell.nightLight.step": 100,
+          "shell.nightLight.schedule.enabled": false,
+          "shell.nightLight.schedule.dayStart": "07:00",
+          "shell.nightLight.schedule.dayTemperature": 6500,
+          "shell.nightLight.schedule.dayGamma": 100,
+          "shell.nightLight.schedule.nightStart": "19:00",
+          "shell.nightLight.schedule.nightTemperature": 3000,
+          "shell.nightLight.schedule.nightGamma": 100,
+          "shell.colorPicker.notifyOnPick": true,
+          "shell.colorPicker.showLivePreview": true,
+          "shell.colorPicker.historySize": 10,
+          "shell.lockscreen.grace": true,
+          "shell.lockscreen.graceSeconds": 5,
+          "shell.lockscreen.clock": false,
+          "shell.lockscreen.date": false,
+          "shell.lockscreen.seconds": false,
+          "shell.lockscreen.backgroundMode": "background",
+          "shell.lockscreen.vignette": "off",
+          "shell.lockscreen.blurBackground": true,
+          "shell.lockscreen.blurPower": "medium",
+          "shell.lockscreen.dim": 50,
+          "shell.lockscreen.nowPlaying": true,
+          "shell.lockscreen.pauseMusic": true,
+          "shell.lockscreen.autohide": false,
+          "shell.lockscreen.autohideDelay": 15,
+          "shell.idle.enabled": true,
+          "shell.idle.timers": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ],
+          "shell.osd.blockBrowsers": true,
+          "PLAYER_FADE_DURATION": "off",
+          "shell.power.acProfile": "performance",
+          "shell.power.batteryProfile": "last",
+          "shell.power.profileOsd": true,
+          "shell.power.lowBattery": true,
+          "shell.power.warnLevel": 20,
+          "shell.power.criticalLevel": 5,
+          "RECORDING_FPS": 30,
+          "RECORDING_QUALITY": "high",
+          "RECORDING_CONTAINER_TYPE": "mp4",
+          "RECORDING_FRAMERATE_MODE": "cfr",
+          "RECORDING_VIDEO_CODEC": "auto",
+          "RECORDING_CAPTURE_SOURCE": false,
+          "RECORDING_CAPTURE_SINK": true,
+          "BRIGHTNESS_STEP": 5,
+          "BRIGHTNESS_NOTIFY": true
+        },
+        "rawOverrides": {},
+        "envText": "# Generated by Vibranium shell. DO NOT EDIT.\n# Source of truth: ~/.config/vibranium/settings.json\n\n# App launcher\nAPP_LAUNCHER_ALWAYS_FOCUS=false\n\n# Media Controls\nPLAYER_FADE_DURATION='off'\n\n# Recording\nRECORDING_FPS=30\nRECORDING_QUALITY='high'\nRECORDING_CONTAINER_TYPE='mp4'\nRECORDING_FRAMERATE_MODE='cfr'\nRECORDING_VIDEO_CODEC='auto'\nRECORDING_CAPTURE_SOURCE=false\nRECORDING_CAPTURE_SINK=true\n\n# Brightness\nBRIGHTNESS_STEP=5\nBRIGHTNESS_NOTIFY=true\n",
+        "changed": [
+          {
+            "key": "shell.statusbar.layout",
+            "hook": ""
+          }
+        ],
+        "idle": {
+          "raw": null,
+          "effective": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "int-comma-decimal-string",
+      "kind": "transact",
+      "input": "{}\n",
+      "ops": [
+        {
+          "op": "set",
+          "key": "RECORDING_FPS",
+          "value": "6,0"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "code": "invalid",
+        "error": "minimum is 15",
+        "key": "RECORDING_FPS"
+      }
+    },
+    {
+      "id": "resolve-invalid-override-keeps-default",
+      "kind": "resolve",
+      "input": "{\"options\":{\"RECORDING_FPS\":\"fast\",\"BRIGHTNESS_STEP\":11}}\n",
+      "expected": {
+        "ok": true,
+        "fault": "",
+        "values": {
+          "shell.wallpaper.enabled": true,
+          "shell.wallpaper.transition": "fade",
+          "shell.wallpaper.transitionSpeed": "default",
+          "shell.menu.dimBackground": true,
+          "shell.menu.dimLevel": 45,
+          "shell.menu.dropShadow": false,
+          "shell.menu.shadowIntensity": 30,
+          "shell.menu.animationSpeed": "default",
+          "shell.privacy.overlay": true,
+          "shell.privacy.position": "top-right",
+          "shell.time.format": "24",
+          "shell.notifications.position": "follow-statusbar",
+          "misc.cursorTheme": "Adwaita",
+          "misc.cursorSize": 24,
+          "shell.launcher.showIcons": true,
+          "shell.launcher.showDescriptions": true,
+          "APP_LAUNCHER_ALWAYS_FOCUS": false,
+          "shell.launcher.autoSelect": false,
+          "shell.launcher.showClipboardSuggestion": true,
+          "shell.launcher.searchEngine": "duckduckgo",
+          "shell.launcher.sortMethod": "alphabetical",
+          "shell.launcher.showManagedBadge": true,
+          "shell.launcher.showGameBadge": true,
+          "shell.launcher.showChatBadge": true,
+          "shell.launcher.showBrowserBadge": true,
+          "shell.launcher.showDocumentBadge": true,
+          "shell.launcher.showMediaBadge": true,
+          "shell.launcher.showSystemBadge": true,
+          "shell.statusbar.enabled": true,
+          "shell.statusbar.showBorder": false,
+          "shell.statusbar.position": "top",
+          "shell.statusbar.layout": {
+            "left": [
+              "workspaces"
+            ],
+            "center": [
+              "clock"
+            ],
+            "right": [
+              "tray",
+              "keyboardLayout",
+              "notifications",
+              "caffeine",
+              "timer",
+              "update",
+              "readingMode",
+              "recording",
+              "weather",
+              "nowPlaying",
+              "colorPicker",
+              "downloader",
+              "powerProfile",
+              "privacy",
+              "printers",
+              "systemUpdates",
+              "nightLight",
+              "bluetooth",
+              "network",
+              "volume",
+              "battery",
+              "session"
+            ],
+            "disabled": [
+              "systemUpdates",
+              "colorPicker",
+              "nightLight",
+              "weather",
+              "printers",
+              "privacy",
+              "nowPlaying",
+              "downloader",
+              "notifications"
+            ]
+          },
+          "shell.statusbar.networkRightClick": "vb-launch-networkmanager",
+          "shell.statusbar.networkMiddleClick": "",
+          "shell.statusbar.bluetoothRightClick": "",
+          "shell.statusbar.bluetoothMiddleClick": "",
+          "shell.statusbar.workspacesRightClick": "",
+          "shell.statusbar.trayRightClick": "",
+          "shell.statusbar.sessionRightClick": "",
+          "shell.statusbar.keyboardLayoutLeftClick": "",
+          "shell.statusbar.keyboardLayoutRightClick": "",
+          "shell.statusbar.keyboardLayoutFlag": false,
+          "shell.statusbar.readingModeLeftClick": "",
+          "shell.statusbar.updateLeftClick": "",
+          "shell.statusbar.batteryPercent": false,
+          "shell.statusbar.nowPlayingTitle": false,
+          "shell.statusbar.nowPlayingFlash": true,
+          "shell.statusbar.recordingElapsed": false,
+          "shell.statusbar.volumeShowMic": false,
+          "shell.statusbar.volumePercent": false,
+          "shell.statusbar.volumeRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMiddleClick": "",
+          "shell.statusbar.volumeMicRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMicMiddleClick": "",
+          "shell.statusbar.clockSeconds": false,
+          "shell.statusbar.clockSecondsTooltip": false,
+          "shell.statusbar.clockFullDate": false,
+          "shell.statusbar.clockMoonPhase": true,
+          "shell.statusbar.clockRightClick": "",
+          "shell.statusbar.weatherShowTemp": false,
+          "shell.statusbar.weatherFlash": true,
+          "shell.statusbar.weatherUnit": "auto",
+          "shell.statusbar.weatherRefreshMinutes": 60,
+          "shell.statusbar.weatherVerbose": false,
+          "shell.statusbar.weatherMiddleClick": "",
+          "shell.statusbar.systemUpdatesHeavyWarning": true,
+          "shell.colorPicker.showLastColor": true,
+          "shell.audio.loopback": false,
+          "shell.volume.visualFeedback": true,
+          "shell.volume.step": 5,
+          "shell.volume.allowAboveHundred": false,
+          "shell.volume.micAllowAboveHundred": false,
+          "shell.screenshots.fileType": "png",
+          "shell.screenshots.showNotification": true,
+          "shell.screenshots.autoAnnotate": false,
+          "shell.screenshots.saveToDisk": true,
+          "shell.screenshots.captureCursor": false,
+          "shell.osd.position": "bottom",
+          "shell.osd.offset": 80,
+          "shell.nightLight.enabled": false,
+          "shell.nightLight.temperature": 3000,
+          "shell.nightLight.gamma": 100,
+          "shell.nightLight.step": 100,
+          "shell.nightLight.schedule.enabled": false,
+          "shell.nightLight.schedule.dayStart": "07:00",
+          "shell.nightLight.schedule.dayTemperature": 6500,
+          "shell.nightLight.schedule.dayGamma": 100,
+          "shell.nightLight.schedule.nightStart": "19:00",
+          "shell.nightLight.schedule.nightTemperature": 3000,
+          "shell.nightLight.schedule.nightGamma": 100,
+          "shell.colorPicker.notifyOnPick": true,
+          "shell.colorPicker.showLivePreview": true,
+          "shell.colorPicker.historySize": 10,
+          "shell.lockscreen.grace": true,
+          "shell.lockscreen.graceSeconds": 5,
+          "shell.lockscreen.clock": false,
+          "shell.lockscreen.date": false,
+          "shell.lockscreen.seconds": false,
+          "shell.lockscreen.backgroundMode": "background",
+          "shell.lockscreen.vignette": "off",
+          "shell.lockscreen.blurBackground": true,
+          "shell.lockscreen.blurPower": "medium",
+          "shell.lockscreen.dim": 50,
+          "shell.lockscreen.nowPlaying": true,
+          "shell.lockscreen.pauseMusic": true,
+          "shell.lockscreen.autohide": false,
+          "shell.lockscreen.autohideDelay": 15,
+          "shell.idle.enabled": true,
+          "shell.idle.timers": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ],
+          "shell.osd.blockBrowsers": true,
+          "PLAYER_FADE_DURATION": "off",
+          "shell.power.acProfile": "performance",
+          "shell.power.batteryProfile": "last",
+          "shell.power.profileOsd": true,
+          "shell.power.lowBattery": true,
+          "shell.power.warnLevel": 20,
+          "shell.power.criticalLevel": 5,
+          "RECORDING_FPS": 30,
+          "RECORDING_QUALITY": "high",
+          "RECORDING_CONTAINER_TYPE": "mp4",
+          "RECORDING_FRAMERATE_MODE": "cfr",
+          "RECORDING_VIDEO_CODEC": "auto",
+          "RECORDING_CAPTURE_SOURCE": false,
+          "RECORDING_CAPTURE_SINK": true,
+          "BRIGHTNESS_STEP": 11,
+          "BRIGHTNESS_NOTIFY": true
+        },
+        "rawOverrides": {
+          "RECORDING_FPS": "fast",
+          "BRIGHTNESS_STEP": 11
+        },
+        "envText": "# Generated by Vibranium shell. DO NOT EDIT.\n# Source of truth: ~/.config/vibranium/settings.json\n\n# App launcher\nAPP_LAUNCHER_ALWAYS_FOCUS=false\n\n# Media Controls\nPLAYER_FADE_DURATION='off'\n\n# Recording\nRECORDING_FPS=30\nRECORDING_QUALITY='high'\nRECORDING_CONTAINER_TYPE='mp4'\nRECORDING_FRAMERATE_MODE='cfr'\nRECORDING_VIDEO_CODEC='auto'\nRECORDING_CAPTURE_SOURCE=false\nRECORDING_CAPTURE_SINK=true\n\n# Brightness\nBRIGHTNESS_STEP=11\nBRIGHTNESS_NOTIFY=true\n",
+        "idle": {
+          "raw": null,
+          "effective": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ]
+        },
+        "issues": [
+          "RECORDING_FPS: expected a number - using default"
+        ]
+      }
+    },
+    {
+      "id": "resolve-volume-migration",
+      "kind": "resolve",
+      "input": "{\"shell\":{\"statusbar\":{\"volumeRightClick\":\"vb-shell app audioMixer\"}}}\n",
+      "expected": {
+        "ok": true,
+        "fault": "",
+        "values": {
+          "shell.wallpaper.enabled": true,
+          "shell.wallpaper.transition": "fade",
+          "shell.wallpaper.transitionSpeed": "default",
+          "shell.menu.dimBackground": true,
+          "shell.menu.dimLevel": 45,
+          "shell.menu.dropShadow": false,
+          "shell.menu.shadowIntensity": 30,
+          "shell.menu.animationSpeed": "default",
+          "shell.privacy.overlay": true,
+          "shell.privacy.position": "top-right",
+          "shell.time.format": "24",
+          "shell.notifications.position": "follow-statusbar",
+          "misc.cursorTheme": "Adwaita",
+          "misc.cursorSize": 24,
+          "shell.launcher.showIcons": true,
+          "shell.launcher.showDescriptions": true,
+          "APP_LAUNCHER_ALWAYS_FOCUS": false,
+          "shell.launcher.autoSelect": false,
+          "shell.launcher.showClipboardSuggestion": true,
+          "shell.launcher.searchEngine": "duckduckgo",
+          "shell.launcher.sortMethod": "alphabetical",
+          "shell.launcher.showManagedBadge": true,
+          "shell.launcher.showGameBadge": true,
+          "shell.launcher.showChatBadge": true,
+          "shell.launcher.showBrowserBadge": true,
+          "shell.launcher.showDocumentBadge": true,
+          "shell.launcher.showMediaBadge": true,
+          "shell.launcher.showSystemBadge": true,
+          "shell.statusbar.enabled": true,
+          "shell.statusbar.showBorder": false,
+          "shell.statusbar.position": "top",
+          "shell.statusbar.layout": {
+            "left": [
+              "workspaces"
+            ],
+            "center": [
+              "clock"
+            ],
+            "right": [
+              "tray",
+              "keyboardLayout",
+              "notifications",
+              "caffeine",
+              "timer",
+              "update",
+              "readingMode",
+              "recording",
+              "weather",
+              "nowPlaying",
+              "colorPicker",
+              "downloader",
+              "powerProfile",
+              "privacy",
+              "printers",
+              "systemUpdates",
+              "nightLight",
+              "bluetooth",
+              "network",
+              "volume",
+              "battery",
+              "session"
+            ],
+            "disabled": [
+              "systemUpdates",
+              "colorPicker",
+              "nightLight",
+              "weather",
+              "printers",
+              "privacy",
+              "nowPlaying",
+              "downloader",
+              "notifications"
+            ]
+          },
+          "shell.statusbar.networkRightClick": "vb-launch-networkmanager",
+          "shell.statusbar.networkMiddleClick": "",
+          "shell.statusbar.bluetoothRightClick": "",
+          "shell.statusbar.bluetoothMiddleClick": "",
+          "shell.statusbar.workspacesRightClick": "",
+          "shell.statusbar.trayRightClick": "",
+          "shell.statusbar.sessionRightClick": "",
+          "shell.statusbar.keyboardLayoutLeftClick": "",
+          "shell.statusbar.keyboardLayoutRightClick": "",
+          "shell.statusbar.keyboardLayoutFlag": false,
+          "shell.statusbar.readingModeLeftClick": "",
+          "shell.statusbar.updateLeftClick": "",
+          "shell.statusbar.batteryPercent": false,
+          "shell.statusbar.nowPlayingTitle": false,
+          "shell.statusbar.nowPlayingFlash": true,
+          "shell.statusbar.recordingElapsed": false,
+          "shell.statusbar.volumeShowMic": false,
+          "shell.statusbar.volumePercent": false,
+          "shell.statusbar.volumeRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMiddleClick": "",
+          "shell.statusbar.volumeMicRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMicMiddleClick": "",
+          "shell.statusbar.clockSeconds": false,
+          "shell.statusbar.clockSecondsTooltip": false,
+          "shell.statusbar.clockFullDate": false,
+          "shell.statusbar.clockMoonPhase": true,
+          "shell.statusbar.clockRightClick": "",
+          "shell.statusbar.weatherShowTemp": false,
+          "shell.statusbar.weatherFlash": true,
+          "shell.statusbar.weatherUnit": "auto",
+          "shell.statusbar.weatherRefreshMinutes": 60,
+          "shell.statusbar.weatherVerbose": false,
+          "shell.statusbar.weatherMiddleClick": "",
+          "shell.statusbar.systemUpdatesHeavyWarning": true,
+          "shell.colorPicker.showLastColor": true,
+          "shell.audio.loopback": false,
+          "shell.volume.visualFeedback": true,
+          "shell.volume.step": 5,
+          "shell.volume.allowAboveHundred": false,
+          "shell.volume.micAllowAboveHundred": false,
+          "shell.screenshots.fileType": "png",
+          "shell.screenshots.showNotification": true,
+          "shell.screenshots.autoAnnotate": false,
+          "shell.screenshots.saveToDisk": true,
+          "shell.screenshots.captureCursor": false,
+          "shell.osd.position": "bottom",
+          "shell.osd.offset": 80,
+          "shell.nightLight.enabled": false,
+          "shell.nightLight.temperature": 3000,
+          "shell.nightLight.gamma": 100,
+          "shell.nightLight.step": 100,
+          "shell.nightLight.schedule.enabled": false,
+          "shell.nightLight.schedule.dayStart": "07:00",
+          "shell.nightLight.schedule.dayTemperature": 6500,
+          "shell.nightLight.schedule.dayGamma": 100,
+          "shell.nightLight.schedule.nightStart": "19:00",
+          "shell.nightLight.schedule.nightTemperature": 3000,
+          "shell.nightLight.schedule.nightGamma": 100,
+          "shell.colorPicker.notifyOnPick": true,
+          "shell.colorPicker.showLivePreview": true,
+          "shell.colorPicker.historySize": 10,
+          "shell.lockscreen.grace": true,
+          "shell.lockscreen.graceSeconds": 5,
+          "shell.lockscreen.clock": false,
+          "shell.lockscreen.date": false,
+          "shell.lockscreen.seconds": false,
+          "shell.lockscreen.backgroundMode": "background",
+          "shell.lockscreen.vignette": "off",
+          "shell.lockscreen.blurBackground": true,
+          "shell.lockscreen.blurPower": "medium",
+          "shell.lockscreen.dim": 50,
+          "shell.lockscreen.nowPlaying": true,
+          "shell.lockscreen.pauseMusic": true,
+          "shell.lockscreen.autohide": false,
+          "shell.lockscreen.autohideDelay": 15,
+          "shell.idle.enabled": true,
+          "shell.idle.timers": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ],
+          "shell.osd.blockBrowsers": true,
+          "PLAYER_FADE_DURATION": "off",
+          "shell.power.acProfile": "performance",
+          "shell.power.batteryProfile": "last",
+          "shell.power.profileOsd": true,
+          "shell.power.lowBattery": true,
+          "shell.power.warnLevel": 20,
+          "shell.power.criticalLevel": 5,
+          "RECORDING_FPS": 30,
+          "RECORDING_QUALITY": "high",
+          "RECORDING_CONTAINER_TYPE": "mp4",
+          "RECORDING_FRAMERATE_MODE": "cfr",
+          "RECORDING_VIDEO_CODEC": "auto",
+          "RECORDING_CAPTURE_SOURCE": false,
+          "RECORDING_CAPTURE_SINK": true,
+          "BRIGHTNESS_STEP": 5,
+          "BRIGHTNESS_NOTIFY": true
+        },
+        "rawOverrides": {
+          "shell.statusbar.volumeRightClick": "vb-shell app audioMixer"
+        },
+        "envText": "# Generated by Vibranium shell. DO NOT EDIT.\n# Source of truth: ~/.config/vibranium/settings.json\n\n# App launcher\nAPP_LAUNCHER_ALWAYS_FOCUS=false\n\n# Media Controls\nPLAYER_FADE_DURATION='off'\n\n# Recording\nRECORDING_FPS=30\nRECORDING_QUALITY='high'\nRECORDING_CONTAINER_TYPE='mp4'\nRECORDING_FRAMERATE_MODE='cfr'\nRECORDING_VIDEO_CODEC='auto'\nRECORDING_CAPTURE_SOURCE=false\nRECORDING_CAPTURE_SINK=true\n\n# Brightness\nBRIGHTNESS_STEP=5\nBRIGHTNESS_NOTIFY=true\n",
+        "idle": {
+          "raw": null,
+          "effective": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ]
+        },
+        "issues": []
+      }
+    },
+    {
+      "id": "resolve-env-projection",
+      "kind": "resolve",
+      "input": "{\"options\":{\"RECORDING_FPS\":60,\"SEARCH_ENGINE\":\"test engine 'x'\"},\"shell\":{\"debug\":false},\"foreignTop\":\"keepme\"}\n",
+      "expected": {
+        "ok": true,
+        "fault": "",
+        "values": {
+          "shell.wallpaper.enabled": true,
+          "shell.wallpaper.transition": "fade",
+          "shell.wallpaper.transitionSpeed": "default",
+          "shell.menu.dimBackground": true,
+          "shell.menu.dimLevel": 45,
+          "shell.menu.dropShadow": false,
+          "shell.menu.shadowIntensity": 30,
+          "shell.menu.animationSpeed": "default",
+          "shell.privacy.overlay": true,
+          "shell.privacy.position": "top-right",
+          "shell.time.format": "24",
+          "shell.notifications.position": "follow-statusbar",
+          "misc.cursorTheme": "Adwaita",
+          "misc.cursorSize": 24,
+          "shell.launcher.showIcons": true,
+          "shell.launcher.showDescriptions": true,
+          "APP_LAUNCHER_ALWAYS_FOCUS": false,
+          "shell.launcher.autoSelect": false,
+          "shell.launcher.showClipboardSuggestion": true,
+          "shell.launcher.searchEngine": "duckduckgo",
+          "shell.launcher.sortMethod": "alphabetical",
+          "shell.launcher.showManagedBadge": true,
+          "shell.launcher.showGameBadge": true,
+          "shell.launcher.showChatBadge": true,
+          "shell.launcher.showBrowserBadge": true,
+          "shell.launcher.showDocumentBadge": true,
+          "shell.launcher.showMediaBadge": true,
+          "shell.launcher.showSystemBadge": true,
+          "shell.statusbar.enabled": true,
+          "shell.statusbar.showBorder": false,
+          "shell.statusbar.position": "top",
+          "shell.statusbar.layout": {
+            "left": [
+              "workspaces"
+            ],
+            "center": [
+              "clock"
+            ],
+            "right": [
+              "tray",
+              "keyboardLayout",
+              "notifications",
+              "caffeine",
+              "timer",
+              "update",
+              "readingMode",
+              "recording",
+              "weather",
+              "nowPlaying",
+              "colorPicker",
+              "downloader",
+              "powerProfile",
+              "privacy",
+              "printers",
+              "systemUpdates",
+              "nightLight",
+              "bluetooth",
+              "network",
+              "volume",
+              "battery",
+              "session"
+            ],
+            "disabled": [
+              "systemUpdates",
+              "colorPicker",
+              "nightLight",
+              "weather",
+              "printers",
+              "privacy",
+              "nowPlaying",
+              "downloader",
+              "notifications"
+            ]
+          },
+          "shell.statusbar.networkRightClick": "vb-launch-networkmanager",
+          "shell.statusbar.networkMiddleClick": "",
+          "shell.statusbar.bluetoothRightClick": "",
+          "shell.statusbar.bluetoothMiddleClick": "",
+          "shell.statusbar.workspacesRightClick": "",
+          "shell.statusbar.trayRightClick": "",
+          "shell.statusbar.sessionRightClick": "",
+          "shell.statusbar.keyboardLayoutLeftClick": "",
+          "shell.statusbar.keyboardLayoutRightClick": "",
+          "shell.statusbar.keyboardLayoutFlag": false,
+          "shell.statusbar.readingModeLeftClick": "",
+          "shell.statusbar.updateLeftClick": "",
+          "shell.statusbar.batteryPercent": false,
+          "shell.statusbar.nowPlayingTitle": false,
+          "shell.statusbar.nowPlayingFlash": true,
+          "shell.statusbar.recordingElapsed": false,
+          "shell.statusbar.volumeShowMic": false,
+          "shell.statusbar.volumePercent": false,
+          "shell.statusbar.volumeRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMiddleClick": "",
+          "shell.statusbar.volumeMicRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMicMiddleClick": "",
+          "shell.statusbar.clockSeconds": false,
+          "shell.statusbar.clockSecondsTooltip": false,
+          "shell.statusbar.clockFullDate": false,
+          "shell.statusbar.clockMoonPhase": true,
+          "shell.statusbar.clockRightClick": "",
+          "shell.statusbar.weatherShowTemp": false,
+          "shell.statusbar.weatherFlash": true,
+          "shell.statusbar.weatherUnit": "auto",
+          "shell.statusbar.weatherRefreshMinutes": 60,
+          "shell.statusbar.weatherVerbose": false,
+          "shell.statusbar.weatherMiddleClick": "",
+          "shell.statusbar.systemUpdatesHeavyWarning": true,
+          "shell.colorPicker.showLastColor": true,
+          "shell.audio.loopback": false,
+          "shell.volume.visualFeedback": true,
+          "shell.volume.step": 5,
+          "shell.volume.allowAboveHundred": false,
+          "shell.volume.micAllowAboveHundred": false,
+          "shell.screenshots.fileType": "png",
+          "shell.screenshots.showNotification": true,
+          "shell.screenshots.autoAnnotate": false,
+          "shell.screenshots.saveToDisk": true,
+          "shell.screenshots.captureCursor": false,
+          "shell.osd.position": "bottom",
+          "shell.osd.offset": 80,
+          "shell.nightLight.enabled": false,
+          "shell.nightLight.temperature": 3000,
+          "shell.nightLight.gamma": 100,
+          "shell.nightLight.step": 100,
+          "shell.nightLight.schedule.enabled": false,
+          "shell.nightLight.schedule.dayStart": "07:00",
+          "shell.nightLight.schedule.dayTemperature": 6500,
+          "shell.nightLight.schedule.dayGamma": 100,
+          "shell.nightLight.schedule.nightStart": "19:00",
+          "shell.nightLight.schedule.nightTemperature": 3000,
+          "shell.nightLight.schedule.nightGamma": 100,
+          "shell.colorPicker.notifyOnPick": true,
+          "shell.colorPicker.showLivePreview": true,
+          "shell.colorPicker.historySize": 10,
+          "shell.lockscreen.grace": true,
+          "shell.lockscreen.graceSeconds": 5,
+          "shell.lockscreen.clock": false,
+          "shell.lockscreen.date": false,
+          "shell.lockscreen.seconds": false,
+          "shell.lockscreen.backgroundMode": "background",
+          "shell.lockscreen.vignette": "off",
+          "shell.lockscreen.blurBackground": true,
+          "shell.lockscreen.blurPower": "medium",
+          "shell.lockscreen.dim": 50,
+          "shell.lockscreen.nowPlaying": true,
+          "shell.lockscreen.pauseMusic": true,
+          "shell.lockscreen.autohide": false,
+          "shell.lockscreen.autohideDelay": 15,
+          "shell.idle.enabled": true,
+          "shell.idle.timers": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ],
+          "shell.osd.blockBrowsers": true,
+          "PLAYER_FADE_DURATION": "off",
+          "shell.power.acProfile": "performance",
+          "shell.power.batteryProfile": "last",
+          "shell.power.profileOsd": true,
+          "shell.power.lowBattery": true,
+          "shell.power.warnLevel": 20,
+          "shell.power.criticalLevel": 5,
+          "RECORDING_FPS": 60,
+          "RECORDING_QUALITY": "high",
+          "RECORDING_CONTAINER_TYPE": "mp4",
+          "RECORDING_FRAMERATE_MODE": "cfr",
+          "RECORDING_VIDEO_CODEC": "auto",
+          "RECORDING_CAPTURE_SOURCE": false,
+          "RECORDING_CAPTURE_SINK": true,
+          "BRIGHTNESS_STEP": 5,
+          "BRIGHTNESS_NOTIFY": true
+        },
+        "rawOverrides": {
+          "RECORDING_FPS": 60
+        },
+        "envText": "# Generated by Vibranium shell. DO NOT EDIT.\n# Source of truth: ~/.config/vibranium/settings.json\n\n# App launcher\nAPP_LAUNCHER_ALWAYS_FOCUS=false\n\n# Media Controls\nPLAYER_FADE_DURATION='off'\n\n# Recording\nRECORDING_FPS=60\nRECORDING_QUALITY='high'\nRECORDING_CONTAINER_TYPE='mp4'\nRECORDING_FRAMERATE_MODE='cfr'\nRECORDING_VIDEO_CODEC='auto'\nRECORDING_CAPTURE_SOURCE=false\nRECORDING_CAPTURE_SINK=true\n\n# Brightness\nBRIGHTNESS_STEP=5\nBRIGHTNESS_NOTIFY=true\n",
+        "idle": {
+          "raw": null,
+          "effective": [
+            {
+              "seconds": 600,
+              "action": "command",
+              "command": "vb-shell session lock",
+              "commandClass": "lock"
+            },
+            {
+              "seconds": 900,
+              "action": "command",
+              "command": "vb-shell session suspend",
+              "commandClass": "suspend"
+            }
+          ]
+        },
+        "issues": []
+      }
+    },
+    {
+      "id": "resolve-idle-legacy-minutes",
+      "kind": "resolve",
+      "input": "{\"shell\":{\"idle\":{\"timers\":[{\"minutes\":3,\"action\":\"lock\"}]}}}\n",
+      "expected": {
+        "ok": true,
+        "fault": "",
+        "values": {
+          "shell.wallpaper.enabled": true,
+          "shell.wallpaper.transition": "fade",
+          "shell.wallpaper.transitionSpeed": "default",
+          "shell.menu.dimBackground": true,
+          "shell.menu.dimLevel": 45,
+          "shell.menu.dropShadow": false,
+          "shell.menu.shadowIntensity": 30,
+          "shell.menu.animationSpeed": "default",
+          "shell.privacy.overlay": true,
+          "shell.privacy.position": "top-right",
+          "shell.time.format": "24",
+          "shell.notifications.position": "follow-statusbar",
+          "misc.cursorTheme": "Adwaita",
+          "misc.cursorSize": 24,
+          "shell.launcher.showIcons": true,
+          "shell.launcher.showDescriptions": true,
+          "APP_LAUNCHER_ALWAYS_FOCUS": false,
+          "shell.launcher.autoSelect": false,
+          "shell.launcher.showClipboardSuggestion": true,
+          "shell.launcher.searchEngine": "duckduckgo",
+          "shell.launcher.sortMethod": "alphabetical",
+          "shell.launcher.showManagedBadge": true,
+          "shell.launcher.showGameBadge": true,
+          "shell.launcher.showChatBadge": true,
+          "shell.launcher.showBrowserBadge": true,
+          "shell.launcher.showDocumentBadge": true,
+          "shell.launcher.showMediaBadge": true,
+          "shell.launcher.showSystemBadge": true,
+          "shell.statusbar.enabled": true,
+          "shell.statusbar.showBorder": false,
+          "shell.statusbar.position": "top",
+          "shell.statusbar.layout": {
+            "left": [
+              "workspaces"
+            ],
+            "center": [
+              "clock"
+            ],
+            "right": [
+              "tray",
+              "keyboardLayout",
+              "notifications",
+              "caffeine",
+              "timer",
+              "update",
+              "readingMode",
+              "recording",
+              "weather",
+              "nowPlaying",
+              "colorPicker",
+              "downloader",
+              "powerProfile",
+              "privacy",
+              "printers",
+              "systemUpdates",
+              "nightLight",
+              "bluetooth",
+              "network",
+              "volume",
+              "battery",
+              "session"
+            ],
+            "disabled": [
+              "systemUpdates",
+              "colorPicker",
+              "nightLight",
+              "weather",
+              "printers",
+              "privacy",
+              "nowPlaying",
+              "downloader",
+              "notifications"
+            ]
+          },
+          "shell.statusbar.networkRightClick": "vb-launch-networkmanager",
+          "shell.statusbar.networkMiddleClick": "",
+          "shell.statusbar.bluetoothRightClick": "",
+          "shell.statusbar.bluetoothMiddleClick": "",
+          "shell.statusbar.workspacesRightClick": "",
+          "shell.statusbar.trayRightClick": "",
+          "shell.statusbar.sessionRightClick": "",
+          "shell.statusbar.keyboardLayoutLeftClick": "",
+          "shell.statusbar.keyboardLayoutRightClick": "",
+          "shell.statusbar.keyboardLayoutFlag": false,
+          "shell.statusbar.readingModeLeftClick": "",
+          "shell.statusbar.updateLeftClick": "",
+          "shell.statusbar.batteryPercent": false,
+          "shell.statusbar.nowPlayingTitle": false,
+          "shell.statusbar.nowPlayingFlash": true,
+          "shell.statusbar.recordingElapsed": false,
+          "shell.statusbar.volumeShowMic": false,
+          "shell.statusbar.volumePercent": false,
+          "shell.statusbar.volumeRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMiddleClick": "",
+          "shell.statusbar.volumeMicRightClick": "vb-shell app toggle audioSettings",
+          "shell.statusbar.volumeMicMiddleClick": "",
+          "shell.statusbar.clockSeconds": false,
+          "shell.statusbar.clockSecondsTooltip": false,
+          "shell.statusbar.clockFullDate": false,
+          "shell.statusbar.clockMoonPhase": true,
+          "shell.statusbar.clockRightClick": "",
+          "shell.statusbar.weatherShowTemp": false,
+          "shell.statusbar.weatherFlash": true,
+          "shell.statusbar.weatherUnit": "auto",
+          "shell.statusbar.weatherRefreshMinutes": 60,
+          "shell.statusbar.weatherVerbose": false,
+          "shell.statusbar.weatherMiddleClick": "",
+          "shell.statusbar.systemUpdatesHeavyWarning": true,
+          "shell.colorPicker.showLastColor": true,
+          "shell.audio.loopback": false,
+          "shell.volume.visualFeedback": true,
+          "shell.volume.step": 5,
+          "shell.volume.allowAboveHundred": false,
+          "shell.volume.micAllowAboveHundred": false,
+          "shell.screenshots.fileType": "png",
+          "shell.screenshots.showNotification": true,
+          "shell.screenshots.autoAnnotate": false,
+          "shell.screenshots.saveToDisk": true,
+          "shell.screenshots.captureCursor": false,
+          "shell.osd.position": "bottom",
+          "shell.osd.offset": 80,
+          "shell.nightLight.enabled": false,
+          "shell.nightLight.temperature": 3000,
+          "shell.nightLight.gamma": 100,
+          "shell.nightLight.step": 100,
+          "shell.nightLight.schedule.enabled": false,
+          "shell.nightLight.schedule.dayStart": "07:00",
+          "shell.nightLight.schedule.dayTemperature": 6500,
+          "shell.nightLight.schedule.dayGamma": 100,
+          "shell.nightLight.schedule.nightStart": "19:00",
+          "shell.nightLight.schedule.nightTemperature": 3000,
+          "shell.nightLight.schedule.nightGamma": 100,
+          "shell.colorPicker.notifyOnPick": true,
+          "shell.colorPicker.showLivePreview": true,
+          "shell.colorPicker.historySize": 10,
+          "shell.lockscreen.grace": true,
+          "shell.lockscreen.graceSeconds": 5,
+          "shell.lockscreen.clock": false,
+          "shell.lockscreen.date": false,
+          "shell.lockscreen.seconds": false,
+          "shell.lockscreen.backgroundMode": "background",
+          "shell.lockscreen.vignette": "off",
+          "shell.lockscreen.blurBackground": true,
+          "shell.lockscreen.blurPower": "medium",
+          "shell.lockscreen.dim": 50,
+          "shell.lockscreen.nowPlaying": true,
+          "shell.lockscreen.pauseMusic": true,
+          "shell.lockscreen.autohide": false,
+          "shell.lockscreen.autohideDelay": 15,
+          "shell.idle.enabled": true,
+          "shell.idle.timers": [
+            {
+              "seconds": 180,
+              "action": "lock"
+            }
+          ],
+          "shell.osd.blockBrowsers": true,
+          "PLAYER_FADE_DURATION": "off",
+          "shell.power.acProfile": "performance",
+          "shell.power.batteryProfile": "last",
+          "shell.power.profileOsd": true,
+          "shell.power.lowBattery": true,
+          "shell.power.warnLevel": 20,
+          "shell.power.criticalLevel": 5,
+          "RECORDING_FPS": 30,
+          "RECORDING_QUALITY": "high",
+          "RECORDING_CONTAINER_TYPE": "mp4",
+          "RECORDING_FRAMERATE_MODE": "cfr",
+          "RECORDING_VIDEO_CODEC": "auto",
+          "RECORDING_CAPTURE_SOURCE": false,
+          "RECORDING_CAPTURE_SINK": true,
+          "BRIGHTNESS_STEP": 5,
+          "BRIGHTNESS_NOTIFY": true
+        },
+        "rawOverrides": {
+          "shell.idle.timers": [
+            {
+              "minutes": 3,
+              "action": "lock"
+            }
+          ]
+        },
+        "envText": "# Generated by Vibranium shell. DO NOT EDIT.\n# Source of truth: ~/.config/vibranium/settings.json\n\n# App launcher\nAPP_LAUNCHER_ALWAYS_FOCUS=false\n\n# Media Controls\nPLAYER_FADE_DURATION='off'\n\n# Recording\nRECORDING_FPS=30\nRECORDING_QUALITY='high'\nRECORDING_CONTAINER_TYPE='mp4'\nRECORDING_FRAMERATE_MODE='cfr'\nRECORDING_VIDEO_CODEC='auto'\nRECORDING_CAPTURE_SOURCE=false\nRECORDING_CAPTURE_SINK=true\n\n# Brightness\nBRIGHTNESS_STEP=5\nBRIGHTNESS_NOTIFY=true\n",
+        "idle": {
+          "raw": [
+            {
+              "minutes": 3,
+              "action": "lock"
+            }
+          ],
+          "effective": [
+            {
+              "seconds": 180,
+              "action": "lock"
+            }
+          ]
+        },
+        "issues": []
+      }
+    },
+    {
+      "id": "get-existing",
+      "kind": "hypr-get",
+      "content": "hl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n",
+      "path": [
+        "general",
+        "border_size"
+      ],
+      "opts": {},
+      "expected": {
+        "ok": true,
+        "value": 2
+      }
+    },
+    {
+      "id": "get-bool",
+      "kind": "hypr-get",
+      "content": "hl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n",
+      "path": [
+        "decoration",
+        "blur",
+        "enabled"
+      ],
+      "opts": {},
+      "expected": {
+        "ok": true,
+        "value": true
+      }
+    },
+    {
+      "id": "get-missing-option",
+      "kind": "hypr-get",
+      "content": "hl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n",
+      "path": [
+        "general",
+        "no_such_option"
+      ],
+      "opts": {},
+      "expected": {
+        "ok": false,
+        "error": "not found"
+      }
+    },
+    {
+      "id": "get-missing-section",
+      "kind": "hypr-get",
+      "content": "hl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n",
+      "path": [
+        "nope",
+        "x"
+      ],
+      "opts": {},
+      "expected": {
+        "ok": false,
+        "error": "not found"
+      }
+    },
+    {
+      "id": "get-deep-nested",
+      "kind": "hypr-get",
+      "content": "hl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n",
+      "path": [
+        "decoration",
+        "blur",
+        "acrylic"
+      ],
+      "opts": {},
+      "expected": {
+        "ok": true,
+        "value": false
+      }
+    },
+    {
+      "id": "get-bracket-key",
+      "kind": "hypr-get",
+      "content": "hl.config({\n    general = {\n        [\"col.active_border\"] = \"0xff89b4fa\",\n    },\n})\n",
+      "path": [
+        "general",
+        "col.active_border"
+      ],
+      "opts": {},
+      "expected": {
+        "ok": true,
+        "value": "0xff89b4fa"
+      }
+    },
+    {
+      "id": "edit-existing-scalar",
+      "kind": "hypr-edit",
+      "content": "hl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n",
+      "path": [
+        "general",
+        "border_size"
+      ],
+      "opts": {},
+      "expected": {
+        "ok": true,
+        "content": "hl.config({\n    general = {\n        border_size = 5,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n"
+      },
+      "value": 5
+    },
+    {
+      "id": "edit-string-value",
+      "kind": "hypr-edit",
+      "content": "hl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n",
+      "path": [
+        "general",
+        "layout"
+      ],
+      "opts": {},
+      "expected": {
+        "ok": true,
+        "content": "hl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n        layout = \"dwindle\",\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n"
+      },
+      "value": "dwindle"
+    },
+    {
+      "id": "edit-new-option-in-section",
+      "kind": "hypr-edit",
+      "content": "hl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n",
+      "path": [
+        "general",
+        "gaps_out"
+      ],
+      "opts": {},
+      "expected": {
+        "ok": true,
+        "content": "hl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n        gaps_out = 12,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n"
+      },
+      "value": 12
+    },
+    {
+      "id": "edit-new-nested-section",
+      "kind": "hypr-edit",
+      "content": "hl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n",
+      "path": [
+        "decoration",
+        "shadow",
+        "enabled"
+      ],
+      "opts": {},
+      "expected": {
+        "ok": true,
+        "content": "hl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n\n        shadow = {\n            enabled = true,\n        },\n    },\n})\n"
+      },
+      "value": true
+    },
+    {
+      "id": "edit-existing-nested",
+      "kind": "hypr-edit",
+      "content": "hl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n",
+      "path": [
+        "decoration",
+        "blur",
+        "acrylic"
+      ],
+      "opts": {},
+      "expected": {
+        "ok": true,
+        "content": "hl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = true,\n        },\n    },\n})\n"
+      },
+      "value": true
+    },
+    {
+      "id": "edit-root-scalar",
+      "kind": "hypr-edit",
+      "content": "hl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n",
+      "path": [
+        "border_size"
+      ],
+      "opts": {},
+      "expected": {
+        "ok": true,
+        "content": "hl.config({\n    general = {\n        border_size = 3,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n"
+      },
+      "value": 3
+    },
+    {
+      "id": "edit-batch-section",
+      "kind": "hypr-edit",
+      "content": "hl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n",
+      "path": [
+        "general"
+      ],
+      "opts": {},
+      "expected": {
+        "ok": true,
+        "content": "hl.config({\n    general = {\n        border_size = 9,\n        gaps_in = 2,\n        gaps_out = 6,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n"
+      },
+      "value": {
+        "border_size": 9,
+        "gaps_in": 2,
+        "gaps_out": 6
+      }
+    },
+    {
+      "id": "edit-batch-root",
+      "kind": "hypr-edit",
+      "content": "hl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n",
+      "path": [],
+      "opts": {},
+      "expected": {
+        "ok": true,
+        "content": "hl.config({\n    layout = \"master\",\n    border_size = 8,\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n"
+      },
+      "value": {
+        "border_size": 8,
+        "layout": "master"
+      }
+    },
+    {
+      "id": "edit-empty-file",
+      "kind": "hypr-edit",
+      "content": "",
+      "path": [
+        "general",
+        "border_size"
+      ],
+      "opts": {},
+      "expected": {
+        "ok": true,
+        "content": "hl.config({\n    general = {\n        border_size = 4,\n    },\n})\n"
+      },
+      "value": 4
+    },
+    {
+      "id": "edit-occurrence",
+      "kind": "hypr-edit",
+      "content": "hl.config({\n    general = {\n        border_size = 1,\n    },\n})\n\nhl.config({\n    general = {\n        border_size = 2,\n    },\n})\n",
+      "path": [
+        "general",
+        "border_size"
+      ],
+      "opts": {
+        "occurrence": 1
+      },
+      "expected": {
+        "ok": true,
+        "content": "hl.config({\n    general = {\n        border_size = 1,\n    },\n})\n\nhl.config({\n    general = {\n        border_size = 7,\n    },\n})\n"
+      },
+      "value": 7
+    },
+    {
+      "id": "edit-monitor-scope",
+      "kind": "hypr-edit",
+      "content": "hl.monitor({\n    output = \"HDMI-A-1\",\n    mode = \"preferred\",\n})\n\nhl.monitor({\n    output = \"DP-1\",\n    mode = \"highrr\",\n})\n",
+      "path": [
+        "mode"
+      ],
+      "opts": {
+        "scope": "monitor",
+        "output": "DP-1"
+      },
+      "expected": {
+        "ok": true,
+        "content": "hl.monitor({\n    output = \"HDMI-A-1\",\n    mode = \"preferred\",\n})\n\nhl.monitor({\n    output = \"DP-1\",\n    mode = \"1920x1080@60\",\n})\n"
+      },
+      "value": "1920x1080@60"
+    },
+    {
+      "id": "edit-string-escapes",
+      "kind": "hypr-edit",
+      "content": "hl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n",
+      "path": [
+        "general",
+        "layout"
+      ],
+      "opts": {},
+      "expected": {
+        "ok": true,
+        "content": "hl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n        layout = \"we\\\"ird\\\\path\",\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n"
+      },
+      "value": "we\"ird\\path"
+    },
+    {
+      "id": "edit-float-value",
+      "kind": "hypr-edit",
+      "content": "hl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n",
+      "path": [
+        "general",
+        "border_size"
+      ],
+      "opts": {},
+      "expected": {
+        "ok": true,
+        "content": "hl.config({\n    general = {\n        border_size = 2.5,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n"
+      },
+      "value": 2.5
+    },
+    {
+      "id": "edit-preserves-comments",
+      "kind": "hypr-edit",
+      "content": "-- top comment\nhl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 4,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n-- trailing\n",
+      "path": [
+        "general",
+        "gaps_in"
+      ],
+      "opts": {},
+      "expected": {
+        "ok": true,
+        "content": "-- top comment\nhl.config({\n    general = {\n        border_size = 2,\n        gaps_in = 8,\n    },\n    decoration = {\n        rounding = 0,\n        blur = {\n            enabled = true,\n            acrylic = false,\n        },\n    },\n})\n-- trailing\n"
+      },
+      "value": 8
+    },
+    {
+      "id": "get-number-forms",
+      "kind": "hypr-get",
+      "content": "hl.config({\n    general = {\n        a = 2.0,\n        b = -3,\n        c = \"text\",\n    },\n})\n",
+      "path": [
+        "general",
+        "a"
+      ],
+      "opts": {},
+      "expected": {
+        "ok": true,
+        "value": 2
+      }
+    },
+    {
+      "id": "get-negative-number",
+      "kind": "hypr-get",
+      "content": "hl.config({\n    general = {\n        a = 2.0,\n        b = -3,\n        c = \"text\",\n    },\n})\n",
+      "path": [
+        "general",
+        "b"
+      ],
+      "opts": {},
+      "expected": {
+        "ok": true,
+        "value": -3
+      }
+    },
+    {
+      "id": "smartgaps-template",
+      "kind": "smartgaps",
+      "expectedContent": "hl.workspace_rule({\n  workspace = \"w[tv1] w[g0] s[false]\",\n  gaps_out = 0,\n  gaps_in = 0,\n})\n\nhl.window_rule({\n  match = {\n    float = false,\n    workspace = \"w[tv1] w[g0] s[false]\",\n  },\n  decorate = false,\n  rounding = 0\n})\n"
+    }
+  ]
+}

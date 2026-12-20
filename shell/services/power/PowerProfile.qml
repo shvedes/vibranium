@@ -17,7 +17,7 @@ import "../../common/text/UnitIpc.js" as UnitIpc
 // profile changes arrive through profileChanged. Nothing shells out - no
 // powerprofilesctl, no state files. The singleton feeds
 // the per-monitor PowerProfile widgets, the `vb-shell powerProfile`
-// verbs (next/prev/set/get/list) and `apply()` - the public write entry point
+// verbs (next/prev/set/get/list) and `apply` - the public write entry point
 // `power/PowerPolicy` drives the AC policy through. A single instance means
 // one observer and one IPC target regardless of how many monitors render the
 // widget or how many policies want a profile, and it is `resident` in the boot
@@ -241,18 +241,18 @@ Singleton {
   // the service sets that mirror and emits profileChanged INSIDE the
   // assignment. Measured on 0.3.1, not assumed:
   //
-  //   PowerProfiles.profile = Performance   profileChanged fires, and
-  //                                       profile reads 2 before the next line
+  // PowerProfiles.profile = Performance profileChanged fires, and
+  // profile reads 2 before the next line
   //
   // So the property is not a readback of the daemon and the signal is not a
   // round trip arriving later. Two consequences shape everything below:
   //
-  //   - there is no latency to wait on. The elapsed time between the write and
-  //     the answer is 0.0 by construction.
-  //   - the only evidence that the daemon took a write is that the mirror
-  //     MOVED. A daemon that refuses leaves the mirror where it was, and
-  //     emits no signal at all, so "asked, and nothing answered" is
-  //     observable even though "answered wrongly" is not.
+  // - there is no latency to wait on. The elapsed time between the write and
+  // the answer is 0.0 by construction.
+  // - the only evidence that the daemon took a write is that the mirror
+  // MOVED. A daemon that refuses leaves the mirror where it was, and
+  // emits no signal at all, so "asked, and nothing answered" is
+  // observable even though "answered wrongly" is not.
   //
   // A daemon that is not running is not separately detectable: the mirror
   // holds its constructed default, which is a legal enum member, so

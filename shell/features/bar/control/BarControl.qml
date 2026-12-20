@@ -1,5 +1,4 @@
 pragma Singleton
-
 import QtQml
 import Quickshell
 import qs.common
@@ -8,6 +7,7 @@ import "../BarLib.js" as BarLib
 import "../BarIpc.js" as BarIpc
 import "../BarSlots.js" as Slots
 import "../../../common/text/IpcCatalog.js" as Catalog
+import Vibranium.Common.Ui 1.0
 
 // The resident half of the bar. It owns the persisted demand for the bar
 // runtime, the layout/module data behind `bar` IPC and the menu providers, and

@@ -6,29 +6,34 @@ import QtQml
 import Quickshell
 import Quickshell.Io
 import qs.common
-import "../../common/process/CommandSpec.js" as CommandSpec
+import qs.common as QSCommon
 import "../../common/text/UnitIpc.js" as UnitIpc
-import "../../common/text/ImageExts.js" as ImageExts
-import "../../common/text/StringUtils.js" as SU
-import "../../common/text/DropPayload.js" as DropPayload
-import "../../common/process/JobResult.js" as Job
-import "../../common/collections/EntryMap.js" as EntryMap
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
-// Pure-wallpaper renderer. The shell owns the *entire* decision stack: the
-// cycle, per-theme memory and current pointer live in a native JSON cache
-// ($VIBRANIUM_STATE/wallpaper.json), with no external daemon in the
-// decision path and no background symlink.
+// Pure-wallpaper renderer. The decision stack (cycle, per-theme memory,
+// current pointer) lives in the daemon: vibranium owns wallpaper.json
+// and publishes the resolved current in wallpaper.pub.json. This unit
+// paints that current and drives step/set through the daemon CLI.
 //
 // External work is a RequestGate generation plus registry-owned ProcessJobs.
-// Each logical operation (set and its copy chain, the cycle listing, a drop
-// chain, the realpath probe of a relative argument) is one immutable record
-// carrying the generation, the theme, the basename, the source and the argv
-// of every step it will run. A callback captures that record and asks
-// RequestGate.current() before touching state, so a result that outlives its
-// operation is a no-op instead of a race; an operation that is replaced, a
-// theme that changes, or teardown retires the generation *before* the child
-// is stopped, because cancelling a child reports its terminal transition
+// Each logical operation (a set, a drop chain, the realpath probe of a
+// relative argument) is one immutable record carrying the generation, the
+// theme, the basename, the source and the argv of every step it will run.
+// A callback captures that record and asks RequestGate.current before
+// touching state, so a result that outlives its operation is a no-op
+// instead of a race; an operation that is replaced, a theme that changes,
+// or teardown retires the generation *before* the child is stopped,
+// because cancelling a child reports its terminal transition
 // synchronously.
+//
+// Daemon client: pointer
+// persistence (step, set) goes through the daemon CLI and current reads
+// from wallpaper.pub.json; painting, transitions, the drop UI and the
+// HTTP fetch stay here unchanged - a downloaded file still lands in the
+// cache dir by curl, then the daemon imports and sets it. The
+// `wallpaper.*` IPC verbs forward to the same functions. There is no
+// local listing, copy chain or wallpaper.json write in this file.
 //
 // Every command travels as direct argv (CommandSpec.argv), so a path, a
 // basename or a URL is data and never source: there is no `bash -c` here.
@@ -71,26 +76,57 @@ Singleton {
     }
   }
 
-  // ---- wallpaper.json (replaces wallpaper.state + the background symlink) ----
-  //   { "<theme>": "<path: relative-to-state or absolute>" }
-  // Relative resolves under $VIBRANIUM_STATE; absolute is used verbatim.
-  // Persisted WRAPPED as {"data": ...}; flat pre-wrapper files migrate
-  // wholesale on load. The adapter suppresses our own write echo: a
-  // reload carrying identical content leaves `data` untouched.
-  property var _state: ({})
+  // The active theme name. Adopted from the wallpaper publication (and
+  // the theme.name watch below, which is only an adoption edge now);
+  // the per-theme pointer memory itself is daemon-owned in
+  // wallpaper.json - this unit keeps no local copy of it.
   property string activeTheme: ""
+
+  // --- vibranium publication client ---
+  //
+  // Same runtime resolution as Settings.qml: the daemon resolves
+  // VIBRANIUM_RUNTIME first, and the publication dir hangs off it.
+  readonly property string _runtimeBase: {
+    const rt = Paths.vibraniumRuntime
+    if (rt !== "" && rt !== null && rt !== undefined) return rt
+    const xdg = Quickshell.env("XDG_RUNTIME_DIR")
+    return (xdg !== null && xdg !== "" ? xdg : "") + "/vibranium"
+  }
+  readonly property string _pubDir: root._runtimeBase + "/pub"
+  readonly property string _pubManifestPath: root._pubDir + "/manifest.json"
+  readonly property string _pubWallpaperPath: root._pubDir + "/wallpaper.pub.json"
+
+  // True once a manifest-verified wallpaper publication has been adopted:
+  // from then on this unit paints the published current in the steady
+  // state (before the first adoption, daemon step/set replies publish
+  // the committed pointer the same way).
+  property bool _pubMode: false
+  property int _pubRevision: -1
+  property string _pubEpoch: ""
+  property bool _pubPending: false
+  property bool _pubForceAdopt: false
+  property bool _pubLoadFailed: false
+  property string _pubCurrent: ""
+  property string _pubTheme: ""
+
+  // Migration quiesce: when true, set/next/prev/drop and
+  // every internal pointer write refuse on their existing surfaces
+  // ("error:..." strings, drop-failure toasts, warn logs), while reads
+  // and publication adoption keep painting. Wallpaper's quiesce verb also
+  // quiesces HiddenWallpapers, which has no IPC target of its own. Set
+  // only by quiesce below, cleared only by unquiesce.
+  property bool _quiesced: false
   // Static extensions Qt decodes natively on this install - shared table
   // (ImageExts), same set the picker gates on.
   readonly property var _imageExts: ImageExts.EXTS
 
   // ---- request identity ----
-  // One key per kind of work, not per child: a set and its whole copy chain
-  // share the set key, a drop and its whole stat/mkdir/curl/mime chain share
-  // the drop key. Identity is therefore the operation, and two operations on
-  // different keys never retire each other.
+  // One key per kind of work, not per child: a set shares the set key, a
+  // drop and its whole stat/mkdir/curl/mime chain share the drop key.
+  // Identity is therefore the operation, and two operations on different
+  // keys never retire each other.
   readonly property string _gateScope: "wallpaper"
   readonly property string _setKey: "set"
-  readonly property string _cycleKey: "cycle"
   readonly property string _dropKey: "drop"
   readonly property string _resolveKey: "resolve"
 
@@ -99,12 +135,6 @@ Singleton {
   // the whole list) and the download scratch file the operation still has to
   // remove. The record callbacks capture is frozen and never appears here.
   property var _runs: ({})
-
-  // Cycle requests that arrived while a listing was running. Queued
-  // explicitly instead of collapsed into one slot, so N next presses advance
-  // N images; bounded so a cycle that never reports cannot grow the list.
-  property var _cyclePending: []
-  readonly property int _cyclePendingLimit: 8
 
   // In-flight swap count, reported by the per-screen views (decode plus
   // transition). Rapid next/prev IPC (key spam) is refused while any screen
@@ -128,7 +158,7 @@ Singleton {
   readonly property int _copyTimeoutMs: 60000
   readonly property int _curlTimeoutMs: 45000
 
-  // The handle current()/invalidate() compare: the captured generation
+  // The handle current/invalidate compare: the captured generation
   // together with the pair that owns it.
   function _handle(generation, key) {
     return { id: generation, scope: root._gateScope, key: key }
@@ -145,14 +175,7 @@ Singleton {
     if (generation === 0) return null
     root._runs = EntryMap.withEntry(root._runs, key, {
       job: null,
-      temp: typeof carried.temp === "string" ? carried.temp : "",
-      // The device and inode the filesystem reports for the source and for
-      // each destination, and the copy chain planned from them. Both live on
-      // the run rather than on the record: the identities are the
-      // filesystem's answer and the argv is built from them, so neither is
-      // known while the record is opened.
-      ids: [],
-      steps: null
+      temp: typeof carried.temp === "string" ? carried.temp : ""
     })
     return Object.freeze(Object.assign({
       handle: Object.freeze(root._handle(generation, key)),
@@ -177,7 +200,7 @@ Singleton {
     const job = run.job
     const temp = run.temp
     root._runs = EntryMap.withoutEntry(root._runs, key)
-    Job.stopJob(job, reason)
+    JobResult.stopJob(job, reason)
     if (temp !== "") root._cleanupPath(temp)
     return true
   }
@@ -213,12 +236,12 @@ Singleton {
     // The refusal callback above can settle the operation synchronously, so
     // currency is re-read before the job is recorded as owned.
     if (!root._live(record)) {
-      Job.stopJob(job, "stale")
+      JobResult.stopJob(job, "stale")
       return false
     }
     const run = root._runs[record.key]
     if (run === undefined) {
-      Job.stopJob(job, "stale")
+      JobResult.stopJob(job, "stale")
       return false
     }
     run.job = job
@@ -244,7 +267,7 @@ Singleton {
   function resolvePath(p) {
     if (!p) return ""
     if (p.length && p[0] === "/") return p
-    const verdict = PathPolicy.check(Paths.vibraniumState, p, { allowLeaf: true, mode: "read" })
+    const verdict = QSCommon.PathPolicy.check(Paths.vibraniumState, p, { allowLeaf: true, mode: "read" })
     return verdict.ok === true ? String(verdict.path) : ""
   }
 
@@ -257,7 +280,7 @@ Singleton {
   // QML has no no-follow filesystem primitive and the trusted path helper is
   // not part of the shell module.
   function _destOf(dir, leaf) {
-    const verdict = PathPolicy.check(dir, leaf, {
+    const verdict = QSCommon.PathPolicy.check(dir, leaf, {
       leafRelative: true,
       allowExisting: true,
       mode: "create"
@@ -277,218 +300,28 @@ Singleton {
     }
     if (cur !== root.activeTheme) {
       root.activeTheme = cur
-      // A listing of the previous theme's images is stale the moment the
-      // theme changes, and the queued cycles behind it ask for the same
-      // decision, so both go: the generation dies first, then the find
-      // child, and the fresh reconcile issues a new cycle.
-      root._retire(root._cycleKey, "theme_changed")
-      root._cyclePending = []
+      // The publication adoption publishes the new theme's current when
+      // its manifest lands. Reconciling here would repaint the previous
+      // theme's published file for one turn, so only a publication
+      // already naming this theme reconciles.
+      if (root._pubMode && root._pubTheme !== cur) return
       root._reconcile()
     }
   }
 
-  // Parse wallpaper.json; adopt flat pre-wrapper files wholesale and
-  // rewrite wrapped. Runs on every load; adapter echo needs no guard.
-  //
-  // The state file is the one thing on disk this component watches, and it is
-  // NOT the image: a wallpaper edited or replaced in place is invisible here.
-  // A text that does not parse is not adopted at all - the adapter's own value
-  // stands, so an unparseable pointer memory leaves the surface on whatever
-  // the last good load resolved rather than blanking it.
-  function _loadJson() {
-    let text = ""
-    try { text = wallpaperView.text() } catch (e) { text = "" }
-    if (text.trim() !== "") {
-      let parsed = null
-      try { parsed = JSON.parse(text) } catch (e) { parsed = null }
-      // The flat pre-wrapper layout, adopted wholesale and written back
-      // wrapped. A one-time rewrite of the user's state file.
-      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
-        && parsed.data === undefined && Object.keys(parsed).length > 0) {
-        stateAdapter.data = parsed
-        wallpaperView.writeAdapter()
-        return
-      }
-    }
-    root._state = stateAdapter.data
-    root._reconcile()
-  }
-
-  function saveJson() {
-    stateAdapter.data = root._state
-    wallpaperView.writeAdapter()
-  }
-
-  // Resolve Wallpaper.current for the active theme. Always via an async
-  // `find` listing (auto-pick): a recorded pointer is lexical only, so a
-  // deleted/renamed file still resolves and would publish a dangling path.
-  // The view keeps the previous frame on a load error, which reads as
-  // silently keeping the previous theme's wallpaper. The listing proves
-  // presence and _onCycleDone falls back to the theme's very first image
-  // (files[0]) when the recorded basename is gone.
+  // Resolve Wallpaper.current for the active theme by painting the
+  // published current. The daemon's pointer is already resolved and
+  // present by construction (auto-pick included, daemon-side); painting
+  // it is the whole job. An empty current paints the blank tint.
   function _reconcile() {
-    if (root.activeTheme === "") {
-      root._publish("", "", "")
-      return
-    }
-    root._startCycle("auto", 0)
+    if (root._pubCurrent !== "") root._publish(root._pubCurrent, StringUtils.basename(root._pubCurrent))
+    else root._publish("", "")
   }
 
-  // A cycle request that arrives while a listing runs is queued, never
-  // merged into the live record: the two records would then disagree about
-  // the mode and the theme they were asked for.
-  function _startCycle(mode, offset) {
-    if (root._runs[root._cycleKey] !== undefined) {
-      if (root._cyclePending.length < root._cyclePendingLimit) {
-        root._cyclePending = root._cyclePending.concat([{ mode: mode, offset: offset }])
-      }
-      return false
-    }
-    const record = root._open(root._cycleKey, {
-      mode: mode,
-      offset: offset,
-      theme: root.activeTheme
-    })
-    if (record === null) return false
-    root._runChild(record, CommandSpec.argv([
-      "find", Paths.themeBackgroundsDir, "-maxdepth", "1", "-xtype", "f"
-    ]), root._probeTimeoutMs, (result) => root._onCycleDone(record, result))
-    return true
-  }
-
-  // Terminal path of one listing. Image-only: backgrounds/ may hold stray
-  // non-images (a.sh sorts first alphabetically and would win every
-  // auto-pick), so the listing is filtered before choosing. Mirrors the set
-  // and drop paths, which already gate on ext.
-  //
-  // This is the answer to "does it index a directory": it lists one, and it
-  // keeps nothing. Every cycle request re-runs `find` and the result is
-  // thrown away after one name is chosen from it, so there is no index, no
-  // thumbnail cache and no listing cache.
-  function _onCycleDone(record, result) {
-    if (!root._live(record)) return
-    // A failed, timed out or refused listing has no output to choose from,
-    // which is the same as an empty directory.
-    const raw = Job.succeeded(result) ? String(result.stdout || "") : ""
-    // The operation is retired before anything visible moves, so a commit
-    // cannot be raced by a request that supersedes this one mid-callback.
-    root._retire(record.key, "cycle_done")
-    const names = raw.split("\n").filter(l => l).map(l => SU.basename(l))
-    // A builtin wallpaper the user disabled is not part of the set: the cycle
-    // and the auto pick both read this listing, so recording one as hidden
-    // removes it from what next/prev and the initial choice can reach.
-    const files = names.filter(f => ImageExts.ok(f)).sort()
-      .filter(f => !HiddenWallpapers.isHidden(record.theme, f))
-    // The theme a listing was issued for has to still be the active one;
-    // _onThemeNameChanged retires the cycle outright, and this is the cheap
-    // invariant that keeps a commit from ever naming another theme.
-    if (files.length === 0 || record.theme === "" || record.theme !== root.activeTheme) {
-      // A theme with no usable image in its backgrounds directory cannot pick
-      // one, and the fallback is a blank tint that looks deliberate. Every
-      // other way of producing no output lands here too - an unreadable
-      // directory, a `find` that is not there, a wedge the probe timeout
-      // caught. This is a fault, not a state: the wallpaper is on and shows
-      // nothing.
-      root._drainCycle()
-      return
-    }
-    if (record.mode === "auto") {
-      const saved = root._state[record.theme]
-      const recorded = saved ? SU.basename(saved) : ""
-      if (recorded !== "" && files.indexOf(recorded) >= 0) {
-        // Recorded pointer verified present by the listing: publish it
-        // without rewriting state. A write here would echo back through
-        // stateAdapter.onDataChanged -> _reconcile -> another auto listing
-        // -> another write, forever; the cycle key would never go idle and
-        // next/prev requests would starve behind the autos (ctrl+alt+w
-        // dead). _publish is idempotent, so re-verifying costs no write.
-        const resolved = root.resolvePath(saved)
-        if (resolved !== "") root._publish(resolved, recorded)
-        else root._commit(record.theme, files[0])
-      } else {
-        // No recording, or the recording names a file this theme no longer
-        // lists (deleted, renamed, or never an image - the listing has just
-        // proved it, which the lexical resolvePath could not). Fall back to
-        // the theme's very first image. This is the only auto path that
-        // writes state.
-        root._commit(record.theme, files[0])
-      }
-    } else {
-      // The position this listing holds the outgoing wallpaper at, kept
-      // across the fallback below so the discarded fact is reportable rather
-      // than lost with the assignment.
-      const found = files.indexOf(SU.basename(root.current))
-      let idx = found
-      if (idx < 0) idx = 0
-      if (record.mode === "next") idx = (idx + 1) % files.length
-      else idx = (idx - 1 + files.length) % files.length
-      root._commit(record.theme, files[idx])
-      // The direction, where it landed, and the size of the set - and not the
-      // file. A wallpaper basename is a user's own file, and this component
-      // already treats a theme name as user data reaching a path.
-      //
-      // The index is here rather than one line down because "which one is it
-      // now" is the question a person actually asks after pressing next, and an
-      // index answers it without naming the thing it points at. It is also the
-      // only way to see a wrap: `0 of 24` after `23 of 24` is the whole report
-      // that the arithmetic came back round.
-      Log.info("switched wallpaper (" + record.mode + "), "
-        + idx + " of " + files.length)
-      // How much of the listing the image filter refused. The count the line
-      // above reports is what survived it, and one stray non-image in a
-      // backgrounds directory is the whole reason a set is smaller than what
-      // `find` printed - a difference the count cannot express. Counts, never
-      // a name: a candidate the filter rejected is still a wallpaper, and this
-      // directory has never named one.
-      Log.debug("switched wallpaper (" + record.mode + "): " + files.length
-        + " of " + names.length + " listed are images")
-      // Whether the wallpaper that was on screen is one this listing knows at
-      // all. It is what made the arithmetic start at the edge, and it is what
-      // makes next and prev land somewhere the user did not predict after they
-      // replaced an image by hand: nothing watches the image, so `current`
-      // keeps naming a file the listing no longer holds.
-      //
-      // `found` and not `idx`. The landing position is the INFO line's job now;
-      // this is where the arithmetic STARTED, and the two differ exactly when
-      // the outgoing wallpaper was not in the listing - which is the case worth
-      // a diagnostic and not the case worth a line every cycle. The verdict and
-      // the position, never the basename the comparison was made on.
-      Log.debug("switched wallpaper (" + record.mode + "): current "
-        + (found < 0 ? "not among them" : "indexed at " + found))
-    }
-    root._drainCycle()
-  }
-
-  function _drainCycle() {
-    if (root._cyclePending.length === 0) return
-    const next = root._cyclePending[0]
-    root._cyclePending = root._cyclePending.slice(1)
-    root._startCycle(next.mode, next.offset)
-  }
-
-  // Record a background by basename and show it. Fresh object so the
-  // adapter change fires; the mirror plus reconcile land through it.
-  // Skips the state write when the value already stands: rewriting an
-  // identical pointer would echo back through stateAdapter.onDataChanged
-  // into another reconcile, and an auto verify would then re-list forever.
-  function _commit(theme, base) {
-    const rel = "theme/backgrounds/" + base
-    if (root._state[theme] !== rel) {
-      const next = Object.assign({}, root._state)
-      next[theme] = rel
-      root._state = next
-      root.saveJson()
-    }
-    // A pointer the policy refuses is still recorded (the file stays the
-    // source of truth for every other reader), it just does not publish a
-    // current image here: blanking a working wallpaper would be worse.
-    root._publish(root.resolvePath(rel), base)
-  }
-
-  // The one place `current` is assigned. Two callers reach it that do not go
-  // through _commit: a theme swap and a boot both land on the recorded
-  // pointer directly, because the pointer is already correct and _commit's
-  // job is to write one, not to re-publish it.
+  // The one place `current` is assigned. Its callers are the publication
+  // adoption, daemon step/set replies, and this reconcile: all of them
+  // land on the daemon's committed pointer directly, because the pointer
+  // is already correct and publishing it is the only job left here.
   //
   // `label` is the basename, not the path it was reached by.
   //
@@ -516,13 +349,306 @@ Singleton {
     root.current = resolved
   }
 
-  function next() { root._startCycle("next", 0) }
-  function prev() { root._startCycle("prev", 0) }
+  function next() {
+    if (root._quiesced) { Log.warn("wallpaper: writer is quiesced"); return }
+    root._queueDaemonStep(1)
+  }
+  function prev() {
+    if (root._quiesced) { Log.warn("wallpaper: writer is quiesced"); return }
+    root._queueDaemonStep(-1)
+  }
+
+  // --- daemon step queue (vibranium wallpaper step) ---
+  //
+  // One step child at a time, queued explicitly: N presses advance N
+  // images, in order, each against the
+  // daemon's committed pointer. A 5s watchdog settles a child that never
+  // reports (a missing binary), the same shape as Settings.qml's
+  // transact watchdog. A step that fails changes nothing locally: the
+  // next queued step still asks the daemon, whose pointer is the truth.
+  property var _stepQueue: []
+  property var _stepProc: null
+
+  function _queueDaemonStep(delta) {
+    if (root._quiesced) return
+    if (root._closing) return
+    root._stepQueue.push(delta)
+    root._drainDaemonStep()
+  }
+
+  function _drainDaemonStep() {
+    if (root._closing || root._stepProc !== null || root._stepQueue.length === 0) return
+    const delta = root._stepQueue.shift()
+    let proc = null
+    try {
+      proc = daemonStepComponent.createObject(root, {
+        command: ["vibranium", "--json", "wallpaper", "step", delta > 0 ? "+1" : "-1"]
+      })
+    } catch (ignored) {
+      proc = null
+    }
+    if (proc === null) {
+      Log.warn("wallpaper: vibranium wallpaper step could not start")
+      root._drainDaemonStep()
+      return
+    }
+    root._stepProc = proc
+    proc.exited.connect((code) => {
+      if (root._stepProc !== proc) return
+      const out = String(proc.stdout.text || "")
+      root._stepProc = null
+      daemonStepWatch.stop()
+      try { proc.destroy() } catch (ignored) { }
+      if (code !== 0) {
+        Log.warn("wallpaper: vibranium wallpaper step failed (exit " + code + ")")
+      } else {
+        root._publishFromDaemonReply(out)
+      }
+      root._drainDaemonStep()
+    })
+    proc.running = true
+    daemonStepWatch.restart()
+  }
+
+  function _daemonStepExpire() {
+    const proc = root._stepProc
+    if (proc === null) return
+    root._stepProc = null
+    try {
+      proc.running = false
+      proc.destroy()
+    } catch (ignored) { }
+    Log.warn("wallpaper: vibranium wallpaper step did not answer")
+    root._drainDaemonStep()
+  }
+
+  // A daemon reply's result.current is the committed pointer; publishing
+  // it paints now, and the manifest adoption that follows confirms the
+  // same value idempotently.
+  function _publishFromDaemonReply(text) {
+    let reply = null
+    const body = String(text || "").trim()
+    if (body !== "") {
+      try { reply = JSON.parse(body) } catch (ignored) { reply = null }
+    }
+    if (reply === null || typeof reply !== "object") return
+    const result = reply.result !== null && typeof reply.result === "object" ? reply.result : reply
+    const cur = typeof result.current === "string" ? result.current : ""
+    if (cur !== "") {
+      root._pubCurrent = cur
+      root._publish(cur, StringUtils.basename(cur))
+    }
+  }
+
+  // --- daemon publication adoption ---
+  //
+  // One manifest FileView (watchChanges) is the only publication edge:
+  // on a revision change it reads wallpaper.pub.json through the
+  // blockLoading loader and accepts it only when its revision equals the
+  // manifest revision. A mismatch is a torn read in flight and is
+  // dropped; the next manifest change retries. An absent manifest
+  // stays silent (no publication to adopt yet).
+
+  function _onManifestLoaded() {
+    root._adoptFromManifest(pubManifest.text())
+  }
+
+  function _onManifestFailed(error) {
+    root._pubPending = false
+    root._pubForceAdopt = false
+  }
+
+  function _adoptFromManifest(manifestText) {
+    let manifest = null
+    try {
+      manifest = JSON.parse(manifestText)
+    } catch (ignored) {
+      return
+    }
+    if (manifest === null || typeof manifest !== "object") return
+    if (typeof manifest.revision !== "number") return
+    const mrev = manifest.revision
+    const mepoch = typeof manifest.epoch === "string" ? manifest.epoch : ""
+    const epochChanged = mepoch !== "" && root._pubEpoch !== "" && mepoch !== root._pubEpoch
+    const force = root._pubForceAdopt || epochChanged
+    root._pubForceAdopt = false
+    if (!force && root._pubMode && mrev === root._pubRevision && mepoch === root._pubEpoch) return
+
+    root._pubLoadFailed = false
+    pubLoader.path = ""
+    pubLoader.path = root._pubWallpaperPath
+    if (root._pubLoadFailed) return
+    let pub = null
+    try {
+      pub = JSON.parse(pubLoader.text())
+    } catch (ignored) {
+      return
+    }
+    if (pub === null || typeof pub !== "object") return
+    // The torn-read gate: same revision = same values.
+    if (pub.revision !== mrev) return
+    root._applyWallpaperPublication(pub, mepoch)
+  }
+
+  function _applyWallpaperPublication(pub, epoch) {
+    root._pubMode = true
+    root._pubRevision = pub.revision
+    root._pubEpoch = epoch !== "" ? epoch
+      : (typeof pub.epoch === "string" ? pub.epoch : root._pubEpoch)
+    const theme = typeof pub.theme === "string" ? pub.theme : ""
+    root._pubTheme = theme
+    root._pubCurrent = typeof pub.current === "string" ? pub.current : ""
+    if (theme !== "" && theme !== root.activeTheme) {
+      root.activeTheme = theme
+    }
+    if (root._pubCurrent !== "") {
+      root._publish(root._pubCurrent, StringUtils.basename(root._pubCurrent))
+    } else if (theme !== "") {
+      root._publish("", "")
+    }
+    // HiddenWallpapers adopts the same publication's `hidden` through its
+    // own manifest watcher; nothing to do here.
+  }
+
+  // --- migration quiesce ---
+  //
+  // quiesce retires in-flight set/drop operations and stops queued
+  // daemon steps (a set half-run would otherwise commit or clean up
+  // after the hash names the file), then refuses every new write.
+  // Painting and publication adoption are reads and keep working.
+  // HiddenWallpapers is quiesced alongside; its result rides the reply.
+  // Idempotent.
+  function quiesce() {
+    if (!root._quiesced) {
+      root._retire(root._setKey, "quiesced")
+      root._retire(root._dropKey, "quiesced")
+      root._stepQueue = []
+      if (root._stepProc !== null) {
+        try {
+          root._stepProc.running = false
+          root._stepProc.destroy()
+        } catch (ignored) { }
+        root._stepProc = null
+      }
+      root._quiesced = true
+    }
+    let hidden = null
+    try { hidden = HiddenWallpapers.quiesce() } catch (e) { hidden = null }
+    const d = root._quiesceData()
+    d.hidden = hidden
+    return d
+  }
+
+  function unquiesce() {
+    root._quiesced = false
+    try { HiddenWallpapers.unquiesce() } catch (e) { }
+    return root._quiesceData()
+  }
+
+  function _quiesceData() {
+    let sha = null
+    try {
+      root._quiesceLoadFailed = false
+      quiesceReader.path = ""
+      quiesceReader.path = Paths.wallpaperStateJson
+      quiesceReader.waitForJob()
+      if (!root._quiesceLoadFailed) sha = root._sha256(quiesceReader.text())
+    } catch (e) { sha = null }
+    return {
+      quiesced: root._quiesced,
+      file: "wallpaper.json",
+      path: Paths.wallpaperStateJson,
+      sha256: sha,
+      pubMode: root._pubMode,
+      revision: root._pubRevision,
+      current: root.current
+    }
+  }
+
+  // Parked reader for the quiesce hash, same shape as pubLoader; a
+  // missing file reads as absent (sha256 null), tracked out of band.
+  property bool _quiesceLoadFailed: false
+
+  FileView {
+    id: quiesceReader
+
+    blockLoading: true
+    printErrors: false
+    onLoadFailed: (error) => { root._quiesceLoadFailed = true }
+  }
+
+  // SHA-256 over UTF-8 bytes, pure JS (see Settings.qml): identical copy
+  // in each quiescing singleton, verified against sha256sum in rehearsal.
+  function _sha256(text) {
+    const bytes = []
+    const s = String(text || "")
+    for (let i = 0; i < s.length; i++) {
+      let c = s.codePointAt(i)
+      if (c > 0xffff) i++
+      if (c < 0x80) bytes.push(c)
+      else if (c < 0x800) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f))
+      else if (c < 0x10000) bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f))
+      else bytes.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 0x3f), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f))
+    }
+    const bitLenLo = (bytes.length << 3) >>> 0
+    const bitLenHi = Math.floor(bytes.length / 0x20000000) >>> 0
+    bytes.push(0x80)
+    while (bytes.length % 64 !== 56) bytes.push(0)
+    bytes.push((bitLenHi >>> 24) & 0xff, (bitLenHi >>> 16) & 0xff, (bitLenHi >>> 8) & 0xff, bitLenHi & 0xff)
+    bytes.push((bitLenLo >>> 24) & 0xff, (bitLenLo >>> 16) & 0xff, (bitLenLo >>> 8) & 0xff, bitLenLo & 0xff)
+    const K = [
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+    ]
+    let H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
+    const rr = (x, n) => ((x >>> n) | (x << (32 - n))) >>> 0
+    const w = new Array(64)
+    for (let off = 0; off < bytes.length; off += 64) {
+      for (let t = 0; t < 16; t++) {
+        const i = off + t * 4
+        w[t] = ((bytes[i] << 24) | (bytes[i + 1] << 16) | (bytes[i + 2] << 8) | bytes[i + 3]) >>> 0
+      }
+      for (let t = 16; t < 64; t++) {
+        const s0 = (rr(w[t - 15], 7) ^ rr(w[t - 15], 18) ^ (w[t - 15] >>> 3)) >>> 0
+        const s1 = (rr(w[t - 2], 17) ^ rr(w[t - 2], 19) ^ (w[t - 2] >>> 10)) >>> 0
+        w[t] = (w[t - 16] + s0 + w[t - 7] + s1) >>> 0
+      }
+      let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7]
+      for (let t = 0; t < 64; t++) {
+        const S1 = (rr(e, 6) ^ rr(e, 11) ^ rr(e, 25)) >>> 0
+        const ch = ((e & f) ^ (~e & g)) >>> 0
+        const t1 = (h + S1 + ch + K[t] + w[t]) >>> 0
+        const S0 = (rr(a, 2) ^ rr(a, 13) ^ rr(a, 22)) >>> 0
+        const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0
+        const t2 = (S0 + maj) >>> 0
+        h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0
+      }
+      H = [(H[0] + a) >>> 0, (H[1] + b) >>> 0, (H[2] + c) >>> 0, (H[3] + d) >>> 0,
+           (H[4] + e) >>> 0, (H[5] + f) >>> 0, (H[6] + g) >>> 0, (H[7] + h) >>> 0]
+    }
+    return H.map(x => ("0000000" + x.toString(16)).slice(-8)).join("")
+  }
+
+  // wallpaper.refresh in daemon mode: re-read the publication.
+  function _reloadPublication() {
+    root._pubForceAdopt = true
+    pubManifest.reload()
+    try {
+      root._adoptFromManifest(pubManifest.text())
+    } catch (ignored) { }
+  }
 
   // Set an arbitrary image (Thunar / vb-shell / picker). External images are
   // copied into the user-themes dir and the state dir; files already living
   // there are recorded in place (no self-copies).
   function set(path) {
+    if (root._quiesced) return "error: writer quiesced"
     const raw = (path || "").trim()
     if (!raw) return "error: no path"
     if (!raw.startsWith("/")) return root._resolveArg(raw)
@@ -543,7 +669,7 @@ Singleton {
 
   function _onResolveDone(record, result) {
     if (!root._live(record)) return
-    const abs = Job.succeeded(result) ? String(result.stdout || "").trim() : ""
+    const abs = JobResult.succeeded(result) ? String(result.stdout || "").trim() : ""
     root._retire(record.key, "resolved")
     // A relative argument that will not resolve: a path that is not there,
     // or one the shell may not read. Nothing is published and the caller
@@ -557,7 +683,7 @@ Singleton {
     // _handleHttpUrl): the scratch file carries a timestamped leaf, but the
     // recorded basename is the stable one, so dropping one URL twice
     // overwrites one file instead of cluttering backgrounds/ with copies.
-    const base = (typeof destBase === "string" && destBase !== "") ? destBase : SU.basename(src)
+    const base = (typeof destBase === "string" && destBase !== "") ? destBase : StringUtils.basename(src)
     const ext = base.slice(base.lastIndexOf(".") + 1).toLowerCase()
     if (!root._imageExts[ext]) return "error: unsupported format: ." + ext
     const theme = root.activeTheme
@@ -566,173 +692,45 @@ Singleton {
       temp === undefined ? "" : temp, origin === undefined ? "set" : origin)
   }
 
-  // One set operation: an immutable record of the theme, the basename it will
-  // record, the source it copies from, the scratch file it owns, and the
-  // destination the policy authorized for each of the two directories. A
-  // second set retires this one instead of overwriting a shared slot, so a
-  // running chain can never commit another image's arguments, and neither can
-  // publish a pointer for a source it never copied. Which destinations are
-  // still owed a copy is deliberately not in the record: that is a question
-  // about the files, and only the filesystem can answer it (_runIdentity).
+  // One set operation: an immutable record of the theme, the basename
+  // it will record, the source the daemon imports from, and the scratch
+  // file it owns. A second set retires this one instead of overwriting
+  // a shared slot, so a running set can never commit another image's
+  // arguments.
   function _beginSet(theme, base, src, temp, origin) {
-    // The theme name is user data reaching a path, so the directory it
-    // selects is resolved through the policy too and the resolved form is
-    // what mkdir and the copy both use.
-    const userDir = root._destOf(Paths.userThemesDir(theme), "backgrounds")
-    const stateDest = root._destOf(Paths.themeBackgroundsDir, base)
-    const userDest = userDir === "" ? "" : root._destOf(userDir, base)
-    if (userDir === "" || stateDest === "" || userDest === "") {
-      return "error: unsafe destination"
-    }
-    // A destination named by the source's own path is already settled: the
-    // string test is exact there, and a path never has to be probed against
-    // itself. `mkdir` is the directory the destination needs created, empty
-    // where none does.
-    const copy = []
-    if (src !== stateDest) copy.push(Object.freeze({ dest: stateDest, mkdir: "" }))
-    if (src !== userDest) copy.push(Object.freeze({ dest: userDest, mkdir: userDir }))
+    if (root._quiesced) return "error: writer quiesced"
+    return root._beginDaemonSet(theme, base, src, temp, origin)
+  }
+
+  // The daemon set: one set record and generation, one child.
+  // `vibranium wallpaper set` imports an outside image into the user
+  // backgrounds and commits the pointer; the record's scratch file (a
+  // download) is cleaned up by the retire either way, after the daemon
+  // has read it. A second set supersedes this one.
+  function _beginDaemonSet(theme, base, src, temp, origin) {
     const record = root._open(root._setKey, {
       theme: theme,
       base: base,
       src: src,
       temp: temp,
-      origin: origin,
-      userDir: userDir,
-      copy: Object.freeze(copy)
+      origin: origin
     })
     if (record === null) return "error: busy"
-    // Both destinations are the source's own path, so there is nothing left to
-    // ask the filesystem and the commit can run straight away.
-    if (copy.length === 0) { root._planCopy(record); return "ok" }
-    root._runIdentity(record, 0)
+    root._runChild(record, CommandSpec.argv(["vibranium", "--json", "wallpaper", "set", src]),
+      root._copyTimeoutMs, (result) => root._onDaemonSetDone(record, result))
     return "ok"
   }
 
-  // Whether a destination still owes a copy is not a question about its name.
-  // The theme installer hard-links every wallpaper into the state tree (see
-  // bin/vb-theme-set), so the source and the state copy are one inode under two
-  // paths: the names differ, the file does not, and cp refuses that pair
-  // outright. The filesystem alone can say which case this is, so each path is
-  // stat-ed for its device and inode and the plan compares those.
-  //
-  // One path per child, and the format names nothing: a file whose name holds a
-  // newline cannot split the answer across lines, and a path that is not there
-  // reports no identity instead of shifting the ones after it. Index 0 is the
-  // source; the rest are the destinations in plan order, so the chain ends one
-  // past the last of them. A local filesystem answers in milliseconds - the
-  // shared probe window only bounds a wedged mount.
-  function _runIdentity(record, index) {
+  function _onDaemonSetDone(record, result) {
     if (!root._live(record)) return
-    const run = root._runs[record.key]
-    if (run === undefined) return
-    if (index > record.copy.length) { root._planCopy(record); return }
-    const path = index === 0 ? record.src : record.copy[index - 1].dest
-    // The name reaches stat as an argument after `--`, never as source, and a
-    // spec the contract refuses never spawns and reports as a failed run.
-    root._runChild(record, CommandSpec.argv(["stat", "-c", "%d:%i", "--", path]),
-      root._probeTimeoutMs, (result) => root._onIdentity(record, index, result))
-  }
-
-  // Only a child that reported an identity records one. A path that does not
-  // exist, a refused spec, and an unanswered child all leave the slot empty,
-  // which is what keeps the copy owed - the plan this operation ran before the
-  // probe existed. Verdicts are recorded by index rather than by removing a
-  // destination, so a probe that settles late cannot shift the ones still to be
-  // asked about.
-  function _onIdentity(record, index, result) {
-    if (!root._live(record)) return
-    const run = root._runs[record.key]
-    if (run === undefined) return
-    if (Job.succeeded(result)) run.ids[index] = String(result.stdout || "").trim()
-    root._runIdentity(record, index + 1)
-  }
-
-  // The copy chain, now that the identities are known. Binary copy stays on
-  // cp/mkdir children: FileView writes text and would corrupt images, and no
-  // QML dir primitive exists. A destination already holding the source's own
-  // file is recorded in place instead of copied onto itself, so a picker
-  // selection on a hard-linked wallpaper copies nothing at all and still
-  // commits.
-  //
-  // An unreadable or absent source leaves index 0 empty, the plan still owes
-  // a copy, and the failure arrives a moment later as a bare `cp` exit naming
-  // a step rather than a file.
-  function _planCopy(record) {
-    if (!root._live(record)) return
-    const run = root._runs[record.key]
-    if (run === undefined) return
-    const srcId = run.ids[0]
-    const commands = []
-    for (let i = 0; i < record.copy.length; i++) {
-      // An unknown identity is never equal to the source's, so a failed probe
-      // costs a copy rather than a commit over a stale file.
-      if (srcId !== "" && run.ids[i + 1] === srcId) continue
-      const target = record.copy[i]
-      // Only the user themes directory is created here; the state one arrives
-      // with the theme that owns it.
-      if (target.mkdir !== "") commands.push(["mkdir", "-p", target.mkdir])
-      commands.push(["cp", "--", record.src, target.dest])
-    }
-    const steps = []
-    for (let i = 0; i < commands.length; i++) {
-      const spec = CommandSpec.argv(commands[i])
-      if (spec.ok !== true) {
-        root._retire(record.key, "unusable_command")
-        root._notify(record.origin === "drop" ? "Drop failed: unusable copy command" : "Wallpaper set failed: unusable copy command", true)
-        return
-      }
-      steps.push(Object.freeze(spec))
-    }
-    run.steps = Object.freeze(steps)
-    root._runCopy(record, 0)
-  }
-
-  // One step of the copy chain. Every step's exit code decides: a failed
-  // mkdir or cp retires the operation instead of advancing, so a half-copied
-  // image can never reach the commit and never publishes a pointer. An empty
-  // step list is a source that already lives in both destinations.
-  function _runCopy(record, index) {
-    if (!root._live(record)) return
-    const run = root._runs[record.key]
-    if (run === undefined) return
-    if (index >= run.steps.length) {
-      root._commitSet(record)
+    const ok = JobResult.succeeded(result)
+    const out = ok ? String(result.stdout || "") : ""
+    root._retire(record.key, ok ? "committed" : "daemon_failed")
+    if (!ok) {
+      root._notify(record.origin === "drop" ? "Drop failed: wallpaper set failed" : "Wallpaper set failed: vibranium refused the image", true)
       return
     }
-    const spec = run.steps[index]
-    // The tool name is a literal of the captured argv, not a path.
-    const label = String(spec.argv[0])
-    root._runChild(record, spec, root._copyTimeoutMs,
-      (result) => root._onCopyChild(record, index, label, result))
-  }
-
-  function _onCopyChild(record, index, label, result) {
-    if (!root._live(record)) return
-    if (!Job.succeeded(result)) {
-      root._failSet(record, label)
-      return
-    }
-    root._runCopy(record, index + 1)
-  }
-
-  // The set landed.
-  function _commitSet(record) {
-    if (!root._live(record)) return
-    // Retire first: the generation dies, the chain is empty and the scratch
-    // file is gone, all before the pointer is published.
-    root._retire(record.key, "committed")
-    root._commit(record.theme, record.base)
-  }
-
-  // A copy that did not finish leaves no pointer behind, and the scratch file
-  // goes with it. The message keeps the drop vocabulary when the source was a
-  // download, so both paths read the same to the user. Nothing was applied and
-  // no pointer was written, so this is the one set failure the user has to act
-  // on. The step is a literal of the captured argv, not a path.
-  function _failSet(record, step) {
-    if (!root._live(record)) return
-    root._retire(record.key, "copy_failed")
-    root._notify(record.origin === "drop" ? "Drop failed: " + String(step) + " failed" : "Wallpaper set failed: " + String(step) + " failed", true)
+    root._publishFromDaemonReply(out)
   }
 
   // ---- drag-and-drop handling ----
@@ -811,6 +809,10 @@ Singleton {
     // only over IPC or from the bar, and a toast here would be a new
     // user-visible behavior for something that did nothing.
     if (!root.enabled) return
+    if (root._quiesced) {
+      root._dropFail("writer quiesced")
+      return
+    }
     if (root._busy()) {
       root._dropFail("another drop in progress")
       return
@@ -879,7 +881,7 @@ Singleton {
   function _onDropStat(record, result) {
     if (!root._live(record)) return
     const isTemp = record.temp !== ""
-    if (!Job.succeeded(result)) {
+    if (!JobResult.succeeded(result)) {
       // The dropped file is not there, or could not be read.
       root._retire(record.key, "stat_failed")
       root._dropFail("file not found")
@@ -973,10 +975,10 @@ Singleton {
       root._dropFail("no active theme")
       return
     }
-    let base = SU.basename(url.split("?")[0].split("#")[0])
+    let base = StringUtils.basename(url.split("?")[0].split("#")[0])
     try { base = decodeURIComponent(base) } catch (e) {}
-    if (base !== "") base = SU.sanitizeSegment(base)
-    let ext = SU.extname(base)
+    if (base !== "") base = StringUtils.sanitizeSegment(base)
+    let ext = StringUtils.extname(base)
     const named = root._imageExts[ext] === true
     // The recorded basename is stable per URL: the same drop twice lands on
     // the same file and overwrites it instead of minting a new timestamped
@@ -989,7 +991,7 @@ Singleton {
       base = "dropped-" + Date.now() + "." + ext
     } else {
       if (base.length > 120) base = base.slice(0, 120)
-      const stem = SU.stem(base)
+      const stem = StringUtils.stem(base)
       const stemCut = stem.length > 80 ? stem.slice(0, 80) : stem
       finalBase = stemCut + "-" + root._hash8(url) + "." + ext
       if (finalBase.length > 120) finalBase = finalBase.slice(0, 120)
@@ -1008,7 +1010,7 @@ Singleton {
 
   function _onDropMkdir(record, result) {
     if (!root._live(record)) return
-    if (!Job.succeeded(result)) {
+    if (!JobResult.succeeded(result)) {
       root._retire(record.key, "mkdir_failed")
       root._dropFail("cannot create cache dir")
       return
@@ -1028,7 +1030,7 @@ Singleton {
 
   function _onDropCurl(record, result) {
     if (!root._live(record)) return
-    if (!Job.succeeded(result)) {
+    if (!JobResult.succeeded(result)) {
       const err = result === null ? "download failed"
         : (String(result.stderr || "").trim() || "download failed")
       root._retire(record.key, "download_failed")
@@ -1043,11 +1045,11 @@ Singleton {
   }
 
   // The extension is the only gate a download has left, so the content type
-  // decides: a page of HTML named .png is refused before it is copied into
+  // decides: a page of HTML named.png is refused before it is copied into
   // either background directory.
   function _onDropMime(record, result) {
     if (!root._live(record)) return
-    const mime = Job.succeeded(result) ? String(result.stdout || "").trim() : ""
+    const mime = JobResult.succeeded(result) ? String(result.stdout || "").trim() : ""
     if (mime === "") {
       root._retire(record.key, "mime_unknown")
       root._dropFail("cannot detect file type")
@@ -1117,7 +1119,47 @@ Singleton {
   // Re-read palette and re-resolve the current pointer (on boot & IPC poke).
   function refreshBackground() {
     Theme.reloadPalette()
-    root._reconcile()
+    // Ask the daemon to reconcile: its auto-pick commits
+    // inventory[0] when the pointer is missing or stale, and the reply
+    // plus the following publication paint the result.
+    root._reloadPublication()
+    root._daemonGet()
+  }
+
+  property var _getProc: null
+
+  function _daemonGet() {
+    if (root._closing || root._getProc !== null) return
+    let proc = null
+    try {
+      proc = daemonStepComponent.createObject(root, {
+        command: ["vibranium", "--json", "wallpaper", "get", "--reconcile"]
+      })
+    } catch (ignored) {
+      proc = null
+    }
+    if (proc === null) return
+    root._getProc = proc
+    proc.exited.connect((code) => {
+      if (root._getProc !== proc) return
+      const out = String(proc.stdout.text || "")
+      root._getProc = null
+      daemonGetWatch.stop()
+      try { proc.destroy() } catch (ignored) { }
+      if (code === 0) root._publishFromDaemonReply(out)
+    })
+    proc.running = true
+    daemonGetWatch.restart()
+  }
+
+  function _daemonGetExpire() {
+    const proc = root._getProc
+    if (proc === null) return
+    root._getProc = null
+    try {
+      proc.running = false
+      proc.destroy()
+    } catch (ignored) { }
   }
 
   function refresh() {
@@ -1139,13 +1181,30 @@ Singleton {
   // the engine takes the tree down.
   function _shutdown() {
     root._closing = true
+    // The daemon step/get children are owned here too: stop them so no
+    // callback creates work under a singleton being torn down.
+    if (root._stepProc !== null) {
+      try {
+        root._stepProc.running = false
+        root._stepProc.destroy()
+      } catch (ignored) { }
+      root._stepProc = null
+    }
+    if (root._getProc !== null) {
+      try {
+        root._getProc.running = false
+        root._getProc.destroy()
+      } catch (ignored) { }
+      root._getProc = null
+    }
+    root._stepQueue = []
     const keys = Object.keys(root._runs)
     for (let i = 0; i < keys.length; i++) {
       RequestGate.invalidateScope(root._gateScope, keys[i])
       const run = root._runs[keys[i]]
       if (run === undefined || run.job === null || run.job === undefined) continue
       const job = run.job
-      Job.stopJob(job, "destroyed")
+      JobResult.stopJob(job, "destroyed")
       try {
         job.destroy()
       } catch (ignored) {
@@ -1153,7 +1212,6 @@ Singleton {
       }
     }
     root._runs = ({})
-    root._cyclePending = []
   }
 
   Component.onCompleted: {
@@ -1165,7 +1223,9 @@ Singleton {
       "wallpaper.get": function () { return ipc.get() },
       "wallpaper.drop": function (a) { return ipc.drop(a.uri) },
       "wallpaper.status": function () { return ipc.status() },
-      "wallpaper.ping": function () { return ipc.ping() }
+      "wallpaper.ping": function () { return ipc.ping() },
+      "wallpaper.quiesce": function () { return ipc.quiesce() },
+      "wallpaper.unquiesce": function () { return ipc.unquiesce() }
     })
     Registry.offer("wallpaper", {
       title: "Wallpaper",
@@ -1180,6 +1240,8 @@ Singleton {
         "status",
         "help",
         "ping",
+        "quiesce",
+        "unquiesce",
       ]
     })
     // The singleton's own start, before the first reconcile: the reconcile
@@ -1205,23 +1267,53 @@ Singleton {
     }
   }
 
+  // The publication edge: one watched manifest gates
+  // every adoption. A missing manifest stays silent (no publication to
+  // adopt yet), and the watcher fires again when the file appears.
   FileView {
-    id: wallpaperView
-    path: Paths.wallpaperStateJson
+    id: pubManifest
+
+    path: root._pubManifestPath
     watchChanges: true
-    atomicWrites: true
     printErrors: false
-    onLoaded: root._loadJson()
-    onLoadFailed: root._loadJson()
-    onFileChanged: wallpaperView.reload()
-    JsonAdapter {
-      id: stateAdapter
-      property var data: ({})
-      onDataChanged: {
-        root._state = stateAdapter.data
-        root._reconcile()
-      }
+    onFileChanged: pubManifest.reload()
+    onLoaded: root._onManifestLoaded()
+    onLoadFailed: (error) => root._onManifestFailed(error)
+  }
+
+  // Parked blockLoading reader for wallpaper.pub.json, loaded fresh on
+  // each adoption pass - see _adoptFromManifest for the revision gate.
+  FileView {
+    id: pubLoader
+
+    blockLoading: true
+    printErrors: false
+    onLoadFailed: (error) => { root._pubLoadFailed = true }
+  }
+
+  Component {
+    id: daemonStepComponent
+    Process {
+      stdout: StdioCollector {}
+      stderr: StdioCollector {}
     }
+  }
+
+  // The daemon step/get watchdogs mirror Settings.qml's transact
+  // watchdog: a missing vibranium binary never reports an exit, so a
+  // deadline is the only settlement.
+  Timer {
+    id: daemonStepWatch
+    interval: 5000
+    repeat: false
+    onTriggered: root._daemonStepExpire()
+  }
+
+  Timer {
+    id: daemonGetWatch
+    interval: 5000
+    repeat: false
+    onTriggered: root._daemonGetExpire()
   }
 
   IpcHandler {
@@ -1235,6 +1327,8 @@ Singleton {
         { name: "prev", help: "previous wallpaper" },
         { name: "refresh", help: "re-scan" },
         { name: "set", help: "(path) set the wallpaper" },
+        { name: "quiesce", help: "flush, then refuse writes (migration)" },
+        { name: "unquiesce", help: "accept writes again (migration rollback)" },
       ], command)
     }
     function status(): string {
@@ -1244,6 +1338,7 @@ Singleton {
         enabled: Settings.wallpaperEnabled,
         ready: Settings.ready,
         switching: root.switching,
+        quiesced: root._quiesced,
         path: root.current
       })
     }
@@ -1267,5 +1362,7 @@ Singleton {
     function set(path: string): string { return root.set(path) }
     function get(): string { return root.current }
     function drop(uri: string): string { root.handleDroppedUri(uri); return "ok" }
+    function quiesce(): string { return JSON.stringify(root.quiesce()) }
+    function unquiesce(): string { return JSON.stringify(root.unquiesce()) }
   }
 }

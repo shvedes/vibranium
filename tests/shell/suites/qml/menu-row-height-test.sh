@@ -13,29 +13,29 @@
 # compact primary pair and the taller fallback pair, selected per row by the
 # script its copy draws. This suite is both halves of the claim:
 #
-#   * MEASURED, in the real engine, over every row of the shipped settings
-#     catalog plus a fallback-face fixture, at 1.0, 1.25, 1.5 and 2.0: the pin
-#     never gives a string more than a pixel of real line less than the engine
-#     lays out, the pinned line is ONE number per register, and the rest heights
-#     the shipped arithmetic produces are the token arithmetic.
-#   * CLASSIFIED, over every row of that bundle: each row lands in exactly one
-#     kind, and the two projections the menu uses (the panel's install-time
-#     projection, the delegate's rendered copy) agree on every one of them.
+# * MEASURED, in the real engine, over every row of the shipped settings
+# catalog plus a fallback-face fixture, at 1.0, 1.25, 1.5 and 2.0: the pin
+# never gives a string more than a pixel of real line less than the engine
+# lays out, the pinned line is ONE number per register, and the rest heights
+# the shipped arithmetic produces are the token arithmetic.
+# * CLASSIFIED, over every row of that bundle: each row lands in exactly one
+# kind, and the two projections the menu uses (the panel's install-time
+# projection, the delegate's rendered copy) agree on every one of them.
 #
 # Why the assertions are not vacuous:
 #
-#   * the pin must be ONE number per register and equal ceil(FontMetrics
-#     .height). The failure mode is a missing lineHeightMode, which silently
-#     leaves the natural line box in place and returns plausible numbers per
-#     string.
-#   * a one-line row must land ON the Ui.rowMinH floor while a two-line row is
-#     genuinely taller than it - a rule that floored everything would satisfy
-#     the first and fail the second.
-#   * natural line boxes must NOT be one number across the same strings. That is
-#     the control: it is why the per-string cache existed, and it is why
-#     deleting it needed a pin rather than an argument.
-#   * the scale axis must be a real axis: the pin at 2.0 has to be taller than
-#     at 1.0, or "holds at four scales" would be one scale asserted four times.
+# * the pin must be ONE number per register and equal ceil(FontMetrics
+#.height). The failure mode is a missing lineHeightMode, which silently
+# leaves the natural line box in place and returns plausible numbers per
+# string.
+# * a one-line row must land ON the Ui.rowMinH floor while a two-line row is
+# genuinely taller than it - a rule that floored everything would satisfy
+# the first and fail the second.
+# * natural line boxes must NOT be one number across the same strings. That is
+# the control: it is why the per-string cache existed, and it is why
+# deleting it needed a pin rather than an argument.
+# * the scale axis must be a real axis: the pin at 2.0 has to be taller than
+# at 1.0, or "holds at four scales" would be one scale asserted four times.
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
@@ -197,11 +197,11 @@ t_section "one rule, in one file, called by both halves"
 
 MENU_DIR="$SHELL_DIR/features/menu"
 GEO_SRC="$(<"$MENU_DIR/RowGeometry.qml")"
-RULE_SRC="$(<"$MENU_DIR/RowRule.js")"
+RULE_SRC="$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Menu/RowRule.js")"
 ENTRY_SRC="$(<"$MENU_DIR/Entry.qml")"
 MENU_SRC="$(<"$MENU_DIR/MenuPanel.qml")"
 SERVICE_SRC="$(<"$MENU_DIR/Menu.qml")"
-MENU_LIB_SRC="$(<"$MENU_DIR/MenuLib.js")"
+MENU_LIB_SRC="$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Menu/MenuLib.js")"
 PANEL_WIDTH_SRC="$(<"$MENU_DIR/MenuWidth.qml")"
 
 t_contains "the arithmetic turns a kind into a column height" "function colH(kind, g)" "$RULE_SRC"
@@ -284,11 +284,11 @@ t_not_contains "nor does the panel" "RowGeometry {" "$MENU_SRC"
 # group-row delegate. A sixth would be a copy that drifts; a second definition
 # would be a rule that can disagree with itself.
 t_eq "the row kind is decided in exactly one module file" "1" \
-  "$(grep -l "function restKind" "$MENU_DIR"/*.js | grep -v 'MenuLib.js' | wc -l | tr -d ' ')"
+  "$(grep -l "function restKind" "$VIBRANIUM_DIR/qml/Vibranium/Common/Menu"/*.js | grep -v 'MenuLib.js' | wc -l | tr -d ' ')"
 t_contains "and MenuLib publishes it as a one-line delegate" \
   "function restKind(item, providerSub) { return Row.restKind(item, providerSub) }" "$MENU_LIB_SRC"
 t_eq "and the facade plus the three readers name it in five files" "5" \
-  "$(grep -rl "restKind" "$MENU_DIR" --include='*.js' --include='*.qml' | wc -l | tr -d ' ')"
+  "$(grep -Rl "restKind" "$MENU_DIR" "$VIBRANIUM_DIR/qml/Vibranium/Common/Menu" --include='*.js' --include='*.qml' | wc -l | tr -d ' ')"
 t_contains "the delegate classifies from the copy it renders" \
   "MenuLib.restKind(itm, row.subText)" "$ENTRY_SRC"
 t_contains "and the panel from the projection it installed" \

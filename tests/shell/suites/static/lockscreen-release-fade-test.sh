@@ -4,7 +4,7 @@
 # Unlocking used to drop `requested` in the same frame PAM succeeded, so the
 # compositor unmapped every lock surface before a fade could draw. The release
 # now arms a shared driver and only the animation's finished edge calls
-# finishRelease(). This suite lifts the two functions and drives them against
+# finishRelease. This suite lifts the two functions and drives them against
 # stubs - Lockscreen owns a WlSessionLock and a PAM context and cannot be built
 # headlessly. It also checks that every visual layer in the surface reads the
 # driver, so no layer can pop away while the rest fade.

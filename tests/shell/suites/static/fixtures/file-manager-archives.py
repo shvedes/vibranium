@@ -17,7 +17,7 @@ import zipfile
 class Backend:
     def __init__(self, binary, env=None):
         self.process = subprocess.Popen(
-            [binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            [binary, "--vb-backend"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, text=True, env=env,
         )
         self.sequence = 0

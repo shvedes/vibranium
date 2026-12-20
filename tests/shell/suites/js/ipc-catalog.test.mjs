@@ -12,7 +12,7 @@ const C = loadLib(path.join(SHELL_DIR, 'common/text/IpcCatalog.js'))
 const P = loadLib(path.join(SHELL_DIR, 'common/text/IpcProtocol.js'))
 
 const RETAINED = [
-  'shell', 'boot', 'log', 'keybindings', 'settings', 'systemFont', 'state', 'watch',
+  'shell', 'boot', 'log', 'settings', 'systemFont', 'state', 'watch',
   'notifications', 'osd', 'pass', 'polkit', 'power', 'themePicker', 'themeRemover',
   'wallpaper', 'wallpaperPicker', 'recording', 'timer', 'powerProfile', 'privacy',
   'screenshots', 'session', 'systemUpdates', 'printers',
@@ -26,7 +26,6 @@ const HANDLERS = [
   // Batch B owners. Their catalog targets are gateway routes registered by
   // the resident facade, not native IpcHandlers, but the registration
   // contract (one closure per public row id) is the same.
-  'features/apps/AppHost.qml',
   'features/launcher/AppLauncher.qml',
   'services/audio/Audio.qml',
   'services/tools/Tools.qml',
@@ -37,7 +36,6 @@ const HANDLERS = [
   'features/notifications/Notifications.qml',
   'features/osd/OSD.qml',
   'features/pass/Pass.qml',
-  'features/pickers/keybindings/Keybindings.qml',
   'features/pickers/theme/ThemePicker.qml',
   'features/pickers/theme/ThemeRemover.qml',
   'features/polkit/Polkit.qml',
@@ -48,7 +46,7 @@ const HANDLERS = [
   'services/media/Timer.qml',
   'services/power/PowerProfile.qml',
   'services/privacy/Privacy.qml',
-  'services/screenshots/Screenshots.qml',
+  'services/screenshots/ScreenshotsProxy.qml',
   'services/session/Session.qml',
   'services/system/SystemUpdates.qml',
   'services/system/Printers.qml',
@@ -62,9 +60,8 @@ const HANDLERS = [
   // the emoji picker. The four clipboard-copy rows are client-owned by design.
   'features/bar/control/BarControl.qml',
   'features/colorPicker/ColorPickerController.qml',
-  'features/clipboard/Clipboard.qml',
+  'features/clipboard/ClipboardProxy.qml',
   'features/pickers/emoji/EmojiPicker.qml',
-  'features/pickers/filePicker/FilePicker.qml',
 ]
 
 suite('ipc-catalog', 'frozen retained surface: records, grammar, registration')
@@ -297,10 +294,11 @@ group('retired native targets are absent', () => {
     ['vb-shell colorPicker status'])
   eq('colorPicker status stays unlisted', colorStatus.visible, undefined)
   eq('colorPicker has no result query', C.findRow('colorPicker.result'), null)
-  // No gateway owner may reintroduce a native target or a generic dispatch.
-  const src = fs.readFileSync(path.join(SHELL_DIR, 'features/apps/AppHost.qml'), 'utf8')
-  eq('the app host has no native IpcHandler', src.includes('IpcHandler'), false)
-  eq('the app host has no generic call adapter', /function\s+call\s*\(/.test(src), false)
+  // The app gateway has no shell catalog target: vb-shell owns the
+  // app verbs as a direct D-Bus client, so no shell owner reintroduces
+  // a native target or a generic dispatch.
+  eq('no app target remains in the catalog', C.findTarget('app'), null)
+  eq('no app row survives', C.allRowIds().filter(id => id.startsWith('app.')), [])
   // Retired native spellings must not survive in the D owners.
   const hypr = fs.readFileSync(path.join(SHELL_DIR, 'common/settings/HyprlandSettings.qml'), 'utf8')
   eq('hyprlandSettings has no native toggle', /function\s+toggle\s*\(/.test(hypr), false)
@@ -345,12 +343,12 @@ group('only raw JSON payload kinds may show Output in text help', () => {
     eq(`${id}: structured payload kind`, jsonKinds.includes(C.findRow(id).output.kind), true)
   }
   const scalars = ['session.lock', 'notifications.dnd.get', 'wallpaper.get',
-    'notifications.clear', 'app.call.list', 'audio.stream.mute']
+    'notifications.clear', 'audio.stream.mute']
   for (const id of scalars) {
     eq(`${id}: no Output prose`, jsonKinds.includes(C.findRow(id).output.kind), false)
   }
-  eq('injected status is text, not a payload query', C.findRow('app.status').output.kind, 'text')
-  eq('injected status has no Output prose', C.findRow('app.status').output.summary, '')
+  eq('injected status is text, not a payload query', C.findRow('audio.status').output.kind, 'text')
+  eq('injected status has no Output prose', C.findRow('audio.status').output.summary, '')
   for (const id of ['bar.enable', 'audio.volume.set', 'clipboard.select',
     'colorPicker.pick', 'inhibitor.start']) {
     eq(`${id}: an order has no output`, C.findRow(id).output.kind, 'none')
@@ -379,10 +377,8 @@ group('deep rows stay dispatchable but never appear on parent pages', () => {
     eq(`${r.id}: has an example`, r.examples.length > 0, true)
     eq(`${r.id}: teaches its branch`, P.compile(r.words).ok, true)
   }
-  eq('the app call placeholder is one row', C.findRow('app.call').helpOnly, true)
   eq('systemUpdates dump has one placeholder',
     C.findTarget('systemUpdates').rows.filter(r => r.helpOnly === true && r.words[0] === 'dump').length, 1)
-  eq('app call list is a help-kind result', C.findRow('app.call.list').output.kind, 'help')
 })
 
 group('every branch command is a real catalog row', () => {
@@ -423,8 +419,6 @@ section('quoted command samples in prose')
 
 group('notes quote command samples, examples stay bare', () => {
   const samples = [
-    ['app root note', C.findTarget('app').notes[0], "'vb-shell app call help'"],
-    ['call branch note', C.findTarget('app').branches.call.notes[0], "'vb-shell app list'"],
     ['plugin placeholder note', C.findRow('appLauncher.plugin').notes[0],
       "'vb-shell appLauncher plugin list'"],
     ['bar module note', C.findRow('bar.module').notes[0], "'vb-shell bar module list'"],
@@ -435,7 +429,7 @@ group('notes quote command samples, examples stay bare', () => {
     eq(`${label} quotes its sample`, note.includes(quoted), true)
   }
   eq('examples stay bare commands',
-    C.findRow('app.call.list').examples.includes('vb-shell app call list audioSettings'), true)
+    C.findRow('appLauncher.plugin.list').examples.includes('vb-shell appLauncher plugin list'), true)
 })
 
 // ---------------------------------------------------------------------------
@@ -446,7 +440,6 @@ group('nouns own verbs, never camelCase', () => {
   // placeholder in the target's own page and each of its verbs is a short
   // lowercase/hyphenated action in the controller page.
   const controllers = {
-    app: ['call'],
     appLauncher: ['history', 'plugin'],
     audio: ['volume', 'microphone', 'sink', 'source', 'stream'],
     bar: ['module', 'position', 'layout'],
@@ -477,7 +470,7 @@ group('nouns own verbs, never camelCase', () => {
   }
   // Every controller verb introduced by this reorganization is lowercase or
   // hyphenated; retained legacy verbs elsewhere are out of scope here.
-  for (const id of ['app.call.list', 'appLauncher.history.is-empty', 'appLauncher.history.show',
+  for (const id of ['appLauncher.history.is-empty', 'appLauncher.history.show',
     'appLauncher.history.clear', 'appLauncher.plugin.status', 'audio.volume.up',
     'audio.volume.down', 'audio.volume.toggle', 'audio.volume.get', 'audio.volume.set',
     'audio.microphone.up', 'audio.microphone.down', 'audio.microphone.toggle',

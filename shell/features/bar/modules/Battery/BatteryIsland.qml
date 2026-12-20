@@ -1,9 +1,9 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import Quickshell.Services.UPower
 import qs.common
 import "../../../../common/power/BatteryModel.js" as Model
+import Vibranium.Common.Ui 1.0
 
 // The battery island: a header with the device count, then the device
 // list - every UPower device with a battery, lowest charge first. Each

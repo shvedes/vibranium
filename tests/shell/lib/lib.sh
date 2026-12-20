@@ -8,7 +8,7 @@
 # --- exit cleanup -----------------------------------------------------------
 #
 # A suite owns several temp directories (fixtures, a probe mirror, a private
-# results file), and bash keeps exactly one EXIT trap: a second `trap ... EXIT`
+# results file), and bash keeps exactly one EXIT trap: a second `trap... EXIT`
 # silently replaces the first, which is how a standalone suite leaked its
 # results file and its probe mirror. trap_add appends instead, so every owner
 # registers its cleanup and all of them run.
@@ -24,7 +24,7 @@ trap_add() {
 }
 
 # Root of the Vibranium checkout, derived from this file's location:
-# tests/shell/lib/lib.sh -> ../../..
+# tests/shell/lib/lib.sh ->../../..
 SHELL_TEST_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TESTS_SHELL_DIR="$(dirname "$SHELL_TEST_LIB_DIR")"
 TESTS_DIR="$(dirname "$TESTS_SHELL_DIR")"
@@ -102,12 +102,12 @@ require_tools() {
   done
 }
 
-# Every .qml under the shell tree, sorted, so two suites agree on file order.
+# Every.qml under the shell tree, sorted, so two suites agree on file order.
 shell_qml_files() {
   find "$SHELL_DIR" -name '*.qml' -type f | sort
 }
 
-# Every .js under the shell tree, sorted.
+# Every.js under the shell tree, sorted.
 shell_js_files() {
   find "$SHELL_DIR" -name '*.js' -type f | sort
 }
@@ -133,7 +133,7 @@ _qmllint_run() {
   mapfile -t files < <(shell_qml_files | LC_ALL=C sort)
   cfg="$(mktemp -d "${TMPDIR:-/tmp}/vb-qmllint-i.XXXXXX")" || return 1
   ln -s "$SHELL_DIR" "$cfg/qs"
-  "$QMLLINT_BIN" -I "$cfg" "${files[@]}" >"$out" 2>&1
+  "$QMLLINT_BIN" -I "$cfg" -I "$VIBRANIUM_DIR/qml" "${files[@]}" >"$out" 2>&1
   rc=$?
   rm -rf "$cfg"
   return $rc

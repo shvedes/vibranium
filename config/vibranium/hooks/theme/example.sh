@@ -9,21 +9,21 @@
 # Here's some dummy yet still functional example:
 #
 # case "$THEME" in
-#       ^
-#       The theme name you just switched to.
-#       Automatically available to any script inside this folder.
-#   gruvbox-*-hard)
-#     TEMP=3000
-#     ;;
-#   gruvbox-*-medium)
-#     TEMP=3300
-#     ;;
-#   gruvbox-*)
-#     TEMP=3500
-#     ;;
-#   *)
-#     TEMP=4000
-#     ;;
+# ^
+# The theme name you just switched to.
+# Automatically available to any script inside this folder.
+# gruvbox-*-hard)
+# TEMP=3000
+#;;
+# gruvbox-*-medium)
+# TEMP=3300
+#;;
+# gruvbox-*)
+# TEMP=3500
+#;;
+# *)
+# TEMP=4000
+#;;
 # esac
 #
 # vb-cmd-nightshift --set "$TEMP"

@@ -7,15 +7,9 @@ import Quickshell
 import qs.common
 import qs.features.clipboard
 import qs.features.menu
-import "MenuLib.js" as MenuLib
-import "MenuLayout.js" as MenuLayout
-import "MenuRows.js" as MenuRows
-import "MenuQuiesce.js" as MenuQuiesce
-import "MenuSpawnProbe.js" as MenuSpawnProbe
-import "../../common/math/Range.js" as Range
-import "../../common/ui/PanelKeys.js" as PanelKeys
-import "../../common/ui/RowMetrics.js" as RowMetrics
-import "../../common/ui/SlotGrowth.js" as SlotGrowth
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Menu 1.0
+import Vibranium.Common.Ui 1.0
 
 // The menu card. Compact "name | value" list under a full-width filter,
 // key-hint footer below.
@@ -45,19 +39,19 @@ import "../../common/ui/SlotGrowth.js" as SlotGrowth
 // while focused; everything it declines lands here and drives the list.
 // In list mode printable keys flip into filter mode with that key applied.
 //
-//   arrows/tab     move selection (dropdown-aware)
-//   pgup/pgdn      same one-row step as up/down
-//   home/end       first/last selectable row
-//   enter          activate / pick option
-//   + - left right step number/range rows
-//   ctrl+i         expand description
-//   esc            de-focus filter / clear query -> collapse -> back -> close
-//   backspace      same chain as esc, but only while the field is inactive;
-//                  with the field active (or an inline editor open) it is the
-//                  field's, because text under the caret is not a row
-//   delete         arm the filter from list mode
-//   any typing     filters across every page of the bundle
-//   "/"            quick-filters the CURRENT page (sub/desc/options)
+// arrows/tab move selection (dropdown-aware)
+// pgup/pgdn same one-row step as up/down
+// home/end first/last selectable row
+// enter activate / pick option
+// + - left right step number/range rows
+// ctrl+i expand description
+// esc de-focus filter / clear query -> collapse -> back -> close
+// backspace same chain as esc, but only while the field is inactive;
+// with the field active (or an inline editor open) it is the
+// field's, because text under the caret is not a row
+// delete arm the filter from list mode
+// any typing filters across every page of the bundle
+// "/" quick-filters the CURRENT page (sub/desc/options)
 //
 // SPLIT MAP (one owner each, no behavior change): this file stays one
 // root, sectioned into three regions - Grid (grid pages: gridMode,
@@ -452,7 +446,7 @@ Rectangle {
   // One height tween with two owners. `gen` is the page transition that
   // owns the card, or -1 for a content-driven resize (a conditional
   // reveal, a search filter) that has no transition to finish. A resize
-  // the model asked for is no different from one the user asked for, and it
+  // the model requested is no different from one requested by user input, and it
   // is the one that repeats under the cursor, so it rides the same tween.
   // fromH names the height the card is showing when the caller has already
   // cleared the slot region that owned it. The ordinary callers omit it and
@@ -493,8 +487,8 @@ Rectangle {
     // size.
     //
     // `searching` and `_navInGate` are the gate's escapes: a keystroke or a
-    // submenu pick landing inside the window is a real resize the user asked
-    // for, not the opening layout, and tweening it is what the card has always
+    // submenu pick landing inside the window is a real user resize,
+    // not the opening layout, and tweening it is what the card has always
     // done for search.
     const gateShut = !panel.shown && !panel.searching && !panel.scopedSearching
       && !panel._navInGate
@@ -637,15 +631,15 @@ Rectangle {
   //
   // Intents:
   //
-  //   "rebuild" - the row set is being replaced wholesale for a reason
-  //     that is not a row appearing or disappearing: page navigation, a
-  //     new bundle, search teardown, the open-time reconcile, a startup
-  //     preload. Wholesale install, no row motion.
-  //   "reveal"  - rows were gained or lost in place while the user is
-  //     looking: a showIf commit, a guard verdict, the "/" filter, a
-  //     search keystroke, a column re-weave. Keyed incremental install,
-  //     with the add/remove transitions running unless the projection is
-  //     a ranked search (see rowSyncPlan).
+  // "rebuild" - the row set is being replaced wholesale for a reason
+  // that is not a row appearing or disappearing: page navigation, a
+  // new bundle, search teardown, the open-time reconcile, a startup
+  // preload. Wholesale install, no row motion.
+  // "reveal" - rows were gained or lost in place while the user is
+  // looking: a showIf commit, a guard verdict, the "/" filter, a
+  // search keystroke, a column re-weave. Keyed incremental install,
+  // with the add/remove transitions running unless the projection is
+  // a ranked search (see rowSyncPlan).
   //
   // Any other intent is a rebuild. An unrecognised intent is the safe
   // reading, never an accidental glide.
@@ -1033,7 +1027,7 @@ Rectangle {
   ScriptModel {
     id: listModel
     values: panel._records
-    // The identity keyedRows() mints, lifted onto the row itself so the
+    // The identity keyedRows mints, lifted onto the row itself so the
     // record the delegate receives IS the row and the body reads
     // `modelData.<field>`.
     objectProp: "uid"
@@ -1157,14 +1151,14 @@ Rectangle {
     // it is about to read.
     //
     // 1. The cursor's ROW keeps its place at a new index, resolved in the
-    //    payload: a lookup in the view answers with whatever row inherited the
-    //    old index (in a menu, a separator), because the view still holds the
-    //    previous row set. reseatAfter applies the index once the count has
-    //    moved (see List.onCountChanged).
+    // payload: a lookup in the view answers with whatever row inherited the
+    // old index (in a menu, a separator), because the view still holds the
+    // previous row set. reseatAfter applies the index once the count has
+    // moved (see List.onCountChanged).
     // 2. The bar is put where the row is in the same frame instead of gliding
-    //    across the gap the edit opened - a glide from the row's old y to its
-    //    new one is a bar covering the bottom of the row above and the top of
-    //    the row below. Re-orders (equal counts) keep the ordinary glide.
+    // across the gap the edit opened - a glide from the row's old y to its
+    // new one is a bar covering the bottom of the row above and the top of
+    // the row below. Re-orders (equal counts) keep the ordinary glide.
     const countEdit = panel._records !== null && panel._records.length !== records.length
     // A projection seats its own head (see _installRows and seatFilteredHead),
     // so it must not arm the identity restore: the arm is consumed by the
@@ -1194,7 +1188,7 @@ Rectangle {
     // A model replacement ends user-motion provenance: any cursor move
     // after this point is the view adjusting, not the user asking, until
     // the next seat. Without this, a native adjustment landing on some
-    // row would be persisted by track() as a remembered seat.
+    // row would be persisted by track as a remembered seat.
     list.noteModelWrite()
     // The identity epoch, advanced here and nowhere else: this is the
     // model's one write, so it is the only place a new key sequence can
@@ -2624,7 +2618,7 @@ Rectangle {
 
   // Content height as of the last idle moment (no open/closing slot).
   // Diagnostic only since the per-text estimate cache landed: sizing reads
-  // modelContentH() because sampled contentHeight extrapolates mid-layout
+  // modelContentH because sampled contentHeight extrapolates mid-layout
   // and latches stale on static pages. Kept for probe comparison.
 
   // Absolute ceiling from the screen (injected by MenuView); the normal
@@ -2839,9 +2833,9 @@ Rectangle {
   // destination bottom in content coordinates, so the shortfall is measured
   // against where the content actually sits:
   //
-  //   need <= base  the row is already inside the region; the dropdown is
-  //                 revealed by the rows below it sliding down. No resize.
-  //   need >  base  the region grows by exactly the shortfall.
+  // need <= base the row is already inside the region; the dropdown is
+  // revealed by the rows below it sliding down. No resize.
+  // need > base the region grows by exactly the shortfall.
   //
   // Past the screen ceiling the region stops and screenMaxListH is how far it
   // may go; growForSlot refuses anything past that, so the list scrolls the
@@ -3049,7 +3043,7 @@ Rectangle {
   //
   // A live slot and a height tween in flight outrank it: a dropdown opened
   // inside the opening window, and a search keystroke landing there, are
-  // sizes the user asked for.
+  // user-driven sizes.
   readonly property real modelListH: {
     // A query's provisional answer is never the row set's size: the results
     // are installed a turn later, so the outgoing rows would size the card
@@ -3085,12 +3079,12 @@ Rectangle {
     // been measured for this surface yet, which is two real cases and no
     // others:
     //
-    //   a summon, which has no card on screen to read a size off and latches
-    //     nothing (beginPageTransition) - there the model is the only size
-    //     there is;
+    // a summon, which has no card on screen to read a size off and latches
+    // nothing (beginPageTransition) - there the model is the only size
+    // there is;
     //
-    //   a navigation whose source page had no rows to hold, where the hold
-    //     is zero and the destination is the only answer available.
+    // a navigation whose source page had no rows to hold, where the hold
+    // is zero and the destination is the only answer available.
     //
     // Both arrive with exactListH below zero, which is what the test above
     // reads: a summon clears it on the close edge (_invalidatePageCallbacks)
@@ -3114,7 +3108,7 @@ Rectangle {
     // card is showing _committedListH, `renderedListH` reads this answer above
     // listRegionH - whose pending branch is holding that same size on purpose -
     // and the card is at the provisional height a turn before the tween that
-    // owns it starts. _startHeightTransition then reads _currentListH(), which
+    // owns it starts. _startHeightTransition then reads _currentListH, which
     // knows only the committed vocabulary, so the tween eases from the size the
     // card has just left: the card jumps to the target, springs back, and glides
     // to the target again. Measured on a backspace in the scoped filter, which
@@ -3124,7 +3118,7 @@ Rectangle {
     // which is why it reads as a delete-only defect: narrowing lands a fit, and
     // a landed fit outranks this answer on its own.
     //
-    // Both holds are the ones _currentListH() reads, in its order, so the two
+    // Both holds are the ones _currentListH reads, in its order, so the two
     // chains cannot disagree about what the card is showing. The summon and the
     // row-less navigation are untouched: neither commits a height, so both
     // still reach the model, which is the only size they have.
@@ -3137,12 +3131,12 @@ Rectangle {
   // publishes a new height each frame of its slot animation; the region is
   // simply that height, clamped to the resting region and the screen ceiling.
   // - The floor keeps a still-short slot from shrinking the card. A row with a
-  //   slot that FITS the resting region never crosses it, so the list scrolls
-  //   instead - growForSlot's decision is carried by the claim guard below.
+  // slot that FITS the resting region never crosses it, so the list scrolls
+  // instead - growForSlot's decision is carried by the claim guard below.
   // - The ceiling keeps a row taller than the screen from growing the card
-  //   past it; growForSlot refuses those and hands the rest to the list.
+  // past it; growForSlot refuses those and hands the rest to the list.
   // - A fold keeps following its live height until the row reaches rest, then
-  //   the region is released - there is no second tween to hand off to.
+  // the region is released - there is no second tween to hand off to.
   function _followSlotRow() {
     if (panel._resultReveal) return
     if (panel._modeRestoreFitOwned) return
@@ -3269,7 +3263,7 @@ Rectangle {
   // The card and the viewport are the same box, so they have to move as one.
   // Both read this one number. A mode clear arms it at the outgoing card's
   // height so a restored slot has a floor to unfold from; from the first grow
-  // frame on, _followSlotRow() is the only writer and drives it straight from
+  // frame on, _followSlotRow is the only writer and drives it straight from
   // the row's own unfold. There is no second animation for the card, so there
   // is no handoff between two clocks at the end of an unfold.
   //
@@ -3298,13 +3292,13 @@ Rectangle {
   // row's live height (_slotRegionH), not this target. Two rules earn that:
   //
   // - It must not be a binding. The claim comes from the list and the result
-  //   becomes this panel's height, so a binding would close the loop
-  //   height -> claim -> height. A plain property written from a change
-  //   handler sits outside the binding graph entirely.
+  // becomes this panel's height, so a binding would close the loop
+  // height -> claim -> height. A plain property written from a change
+  // handler sits outside the binding graph entirely.
   // - It must not be a per-frame re-read either. The claim is constant for
-  //   the whole unfold (that is the library's contract), so re-reading it on
-  //   a timer would buy nothing and would make the tween's own writes look
-  //   like inputs.
+  // the whole unfold (that is the library's contract), so re-reading it on
+  // a timer would buy nothing and would make the tween's own writes look
+  // like inputs.
   property real _claimListH: -1
 
   property real traceCardW: panel.width
@@ -3667,7 +3661,7 @@ Rectangle {
     Menu.saveFrame(idx, panel.gridMode ? grid.contentY : list.contentY, mItem.uid)
   }
 
-  // Unconditional flush for push navigation: unlike track() it ignores
+  // Unconditional flush for push navigation: unlike track it ignores
   // sweeping / _restorePending, so entering a submenu mid-tween or
   // mid-restore still saves the live cursor and scroll.
   function checkpoint() {
@@ -3986,7 +3980,7 @@ Rectangle {
     const viewH = panel.gridMode ? 0 : panel._modelListH()
     // Restore path only (pending leaves y undefined): exact seat via
     // the lib - index plus entrance scroll, no glide, no trailing
-    // re-center. settle() would recenter deferred and wipe the scroll.
+    // re-center. settle would recenter deferred and wipe the scroll.
     const seatScroll = snapRestore && !panel.gridMode && y !== undefined
     // Pass the final viewport height: on a synchronous page install the live
     // contentHeight/height still describe the outgoing page, and clamping
@@ -4616,9 +4610,9 @@ Rectangle {
   // A result selection is a two-phase handoff. ONE value drives it: 0 is
   // the search results in focus, 0.5 is the page-switch edge, 1 is the
   // target page revealed. Four presentations read this value; none of them
-  // owns a clock of its own. The two phases keep the L1 edge for the page
+  // owns a clock of its own. The two phases keep the first edge for the page
   // switch (commitResultFade runs in the first animation's onFinished), but
-  // every derived presentation is L2: a function of the one live value.
+  // every derived presentation is computed: a function of the one live value.
   //
   // Start just above zero so the guards that read `handoffActive` are true
   // on the very first frame, before the animation has advanced.
@@ -4661,7 +4655,7 @@ Rectangle {
     const it = panel._resultPending
     panel._resultPending = null
     if (!panel.handoffActive) return
-    // The L1 edge is here: the page switches only when phase one finishes.
+    // The first edge is here: the page switches only when phase one finishes.
     // The non-handoff fallback is already the revealed value, so the frame
     // where handoff reaches 1 cannot fall back to a hidden page.
     panel._pageSlideOpacity = 1
@@ -4986,7 +4980,7 @@ Rectangle {
       if (!childRow || !childRow.isGroup) return
       childRow.setExpanded(true)
       // A nested group row is hosted inside its parent's loader, never in
-      // the page list, so panel.currentRow() cannot name it. Walk the live
+      // the page list, so panel.currentRow cannot name it. Walk the live
       // delegate we just expanded instead of waiting for a page row that
       // never arrives.
       rows[n + 1] = childRow
@@ -5382,7 +5376,7 @@ Rectangle {
   }
 
   // Key names the routing table understands, with their Qt codes. The
-  // table is a plain .js library and may not name a Qt constant, so the
+  // table is a plain.js library and may not name a Qt constant, so the
   // vocabulary lives here - once, and the reverse lookup is derived from
   // it so a name and its code cannot drift. A press whose code is not in
   // here routes nowhere, which is what a key the table has no case for
@@ -5595,7 +5589,7 @@ Rectangle {
         // Replacing the field's text with the bare key on the next press
         // threw the earlier one away, so a word typed into that window came
         // out as its last letter - the search looked like it needed several
-        // characters before it took. `type()` is the field's own pipeline, so
+        // characters before it took. `type` is the field's own pipeline, so
         // the query is set by the same `edited` signal every other keystroke
         // uses, and the caret ends up where the field would have put it.
         searchField.type(searchField.text + arg)

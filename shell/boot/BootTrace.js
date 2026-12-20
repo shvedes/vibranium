@@ -1,7 +1,7 @@
 .pragma library
 
-// Phase 0 boot recorder. Direct port of specs/chat/boot-trace.prototype.cjs.
-// All capture state lives in the closure returned by create(); the library
+// Boot recorder. All capture state lives in the closure returned by
+// create; the library
 // itself is stateless, so several recorders can coexist in one engine.
 // Deliberately ES5/ES2015 only: no Map/Set, no Object.fromEntries, no spread.
 

@@ -14,9 +14,9 @@ import {
 
 suite('menu-ipc')
 
-const M = loadLib(path.join(SHELL_DIR, 'features/menu/MenuIpc.js'))
-const S = loadLib(path.join(SHELL_DIR, 'features/menu/MenuState.js'))
-const L = loadLib(path.join(SHELL_DIR, 'features/menu/MenuLib.js'))
+const M = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuIpc.js'))
+const S = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuState.js'))
+const L = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuLib.js'))
 
 section('safe shell templates')
 group('substituteQuoted recognition only accepts standalone unquoted slots', () => {

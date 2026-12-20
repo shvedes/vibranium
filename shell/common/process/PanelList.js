@@ -1,7 +1,6 @@
 .pragma library
 
-.import "../collections/StoreGuards.js" as StoreGuards
-
+.import Vibranium.Common.Core 1.0 as Core
 // The panel registry every panel-owning singleton keeps: a list of live panel
 // instances that the singleton walks when it has news for them (selection
 // repair after a delete, keyboard focus truth, delete confirmations).
@@ -19,7 +18,7 @@
 
 // Append `panel` to `list` and return a new array.
 function attach(list, panel) {
-  let next = StoreGuards.copyList(list)
+  let next = Core.StoreGuards.copyList(list)
   next.push(panel)
   return next
 }

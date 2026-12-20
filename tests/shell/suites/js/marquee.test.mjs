@@ -11,16 +11,15 @@ import { loadLib } from '../../lib/qmlloader.mjs'
 import { suite, section, group, eq, is, contains, notContains, finish } from '../../lib/assert.mjs'
 
 const SHELL = path.resolve(import.meta.dirname, '..', '..', '..', '..', 'shell')
-const M = loadLib(path.join(SHELL, 'common', 'motion', 'Marquee.js'))
+const M = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Ui/Marquee.js'))
 const DI = fs.readFileSync(path.join(SHELL, 'features', 'bar', 'modules',
   'Downloader', 'DownloaderIsland.qml'), 'utf8')
 const NI = fs.readFileSync(path.join(SHELL, 'features', 'bar', 'modules',
   'NowPlaying', 'NowPlayingIsland.qml'), 'utf8')
 const LE = fs.readFileSync(path.join(SHELL, 'features', 'launcher',
   'LauncherEntry.qml'), 'utf8')
-const CE = fs.readFileSync(path.join(SHELL, 'features', 'clipboard',
-  'ClipboardEntry.qml'), 'utf8')
-const SL = fs.readFileSync(path.join(SHELL, 'common', 'ui', 'ScrollLabel.qml'), 'utf8')
+const CE = fs.readFileSync(path.join(SHELL, '../src/services/clipboard/qml/ClipboardEntry.qml'), 'utf8')
+const SL = fs.readFileSync(path.join(SHELL, '../qml/Vibranium/Common/Ui/ScrollLabel.qml'), 'utf8')
 
 suite('marquee', 'the shared text-scroll overflow gate')
 
@@ -77,8 +76,10 @@ group('no call site carries a pause literal', () => {
 
 section('ScrollLabel owns the mechanics in one place')
 group('the shared type is the only reader of the timing library', () => {
+  // ScrollLabel and Marquee.js both live in Vibranium.Common.Ui now, so the
+  // import is the sibling "Marquee.js", not the old../motion/ relative path.
   contains('ScrollLabel imports the shared timing library', SL,
-    'import "../motion/Marquee.js" as Marquee')
+    'import "Marquee.js" as Marquee')
   contains('the endpoint beat is the shared value', SL,
     'property int endpointPauseMs: Marquee.endpointPauseMs()')
   contains('the overflow gate is the shared one', SL,

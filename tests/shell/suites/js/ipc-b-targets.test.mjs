@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-// Suite: 01B catalog rows - the app, appLauncher and audio gateway commands.
+// Suite: 01B catalog rows - the appLauncher and audio gateway commands.
+// The app gateway has no catalog target: vb-shell owns those verbs as a
+// direct D-Bus client (cli/app-help-golden, cli/app-control).
 // Pure records and the shared grammar: no Qt engine and no live shell. The
 // plugin half evaluates the shipped built-ins in the qmlloader harness and
 // checks that their named ipc closures exist and return typed values.
@@ -12,12 +14,13 @@ const C = loadLib(path.join(SHELL_DIR, 'common/text/IpcCatalog.js'))
 const P = loadLib(path.join(SHELL_DIR, 'common/text/IpcProtocol.js'))
 const L = loadLib(path.join(SHELL_DIR, 'features/launcher/LauncherLib.js'))
 
-suite('ipc-b-targets', 'typed app, launcher and audio gateway rows')
+suite('ipc-b-targets', 'typed launcher and audio gateway rows')
 
 section('catalog shape')
 
-group('the three B targets exist with complete metadata', () => {
-  for (const id of ['app', 'appLauncher', 'audio']) {
+group('the two B targets exist with complete metadata', () => {
+  eq('app: no catalog target (vb-shell is the D-Bus client)', C.findTarget('app'), null)
+  for (const id of ['appLauncher', 'audio']) {
     const t = C.findTarget(id)
     eq(`${id}: target`, t !== null, true)
     for (const r of t.rows.filter(r => r.route === 'gateway')) {
@@ -36,8 +39,6 @@ group('fixed allowlists and no generic dispatch', () => {
   eq('app ids are an explicit three-app list', L.builtinIpcVerbs('unknown'), [])
   eq('every built-in id has a fixed verb set', L.builtinIpcVerbs('time'), ['lookup', 'convert'])
   eq('binary has no feature verbs', L.builtinIpcVerbs('binary'), [])
-  eq('the generic app call row is presentation only', C.findRow('app.call').helpOnly, true)
-  eq('the generic app call row is not dispatchable', C.publicRowIds().includes('app.call'), false)
 })
 
 section('argument grammar')
@@ -47,46 +48,6 @@ function match(id, argv) {
   eq(`${id}: row`, row !== null, true)
   return P.match(row.words, argv)
 }
-
-group('apps', () => {
-  eq('app open validates the enum', match('app.open', ['open', 'audioSettings']).args.ID, 'audioSettings')
-  eq('a misspelled app is refused', match('app.open', ['open', 'AudioSettings']).ok, false)
-  eq('close consumes every id in order',
-    match('app.close', ['close', 'audioSettings', 'mediaPlayer']).args.ID,
-    ['audioSettings', 'mediaPlayer'])
-  eq('kill validates the enum', match('app.kill', ['kill', 'mediaPlayer']).args.ID, 'mediaPlayer')
-  eq('a misspelled kill target is refused', match('app.kill', ['kill', 'MediaPlayer']).ok, false)
-  eq('kill takes one id', match('app.kill', ['kill', 'canvas', 'mediaPlayer']).ok, false)
-  eq('call list keeps its fixed keyword', match('app.call.list', ['call', 'list', 'mediaPlayer']).ok, true)
-  eq('app open acceptscanvas', match('app.open', ['open', 'canvas']).args.ID, 'canvas')
-  eq('app close acceptscanvas among the ids',
-    match('app.close', ['close', 'canvas', 'audioSettings']).args.ID,
-    ['canvas', 'audioSettings'])
-  eq('app call list acceptscanvas', match('app.call.list', ['call', 'list', 'canvas']).ok, true)
-  eq('app open accepts paint', match('app.open', ['open', 'paint']).args.ID, 'paint')
-  eq('app close accepts paint among the ids',
-    match('app.close', ['close', 'paint', 'canvas']).args.ID, ['paint', 'canvas'])
-  eq('app call list accepts paint', match('app.call.list', ['call', 'list', 'paint']).ok, true)
-  eq('paint new is a fixed word', match('app.call.paint.new', ['call', 'paint', 'new']).ok, true)
-  eq('paint status is a fixed word', match('app.call.paint.status', ['call', 'paint', 'status']).ok, true)
-  eq('canvas openPath takes the path as one ref',
-    match('app.call.canvas.openPath', ['call', 'canvas', 'openPath', '/a plan.json']).args.PATH,
-    '/a plan.json')
-  eq('canvas openPath with no path opens a blank drawing',
-    match('app.call.canvas.openPath', ['call', 'canvas', 'openPath']).ok, true)
-  eq('canvas new is a fixed word', match('app.call.canvas.new', ['call', 'canvas', 'new']).ok, true)
-  eq('canvas status is a fixed word', match('app.call.canvas.status', ['call', 'canvas', 'status']).ok, true)
-  eq('an unknown app is refused by call list', match('app.call.list', ['call', 'list', 'nope']).ok, false)
-  eq('openPath takes the path as one ref',
-    match('app.call.mediaPlayer.openPath', ['call', 'mediaPlayer', 'openPath', '/a b.png']).args.PATH,
-    '/a b.png')
-  eq('openPath with no path opens the welcome screen',
-    match('app.call.mediaPlayer.openPath', ['call', 'mediaPlayer', 'openPath']).ok, true)
-  eq('openTab validates the six tabs',
-    match('app.call.audioSettings.openTab', ['call', 'audioSettings', 'openTab', 'graph']).ok, true)
-  eq('an unknown tab is refused',
-    match('app.call.audioSettings.openTab', ['call', 'audioSettings', 'openTab', 'other']).ok, false)
-})
 
 group('audio steps and setters', () => {
   eq('bare volume up', match('audio.volume.up', ['volume', 'up']).ok, true)
@@ -213,96 +174,10 @@ group('parent pages collapse the individual commands', () => {
   eq('the generic row is still in the manifest', C.allRowIds().includes('appLauncher.plugin'), true)
 })
 
-group('the app exemplar matches the authoritative snapshots', () => {
-  const host = fs.readFileSync(path.join(SHELL_DIR, 'features/apps/AppHost.qml'), 'utf8')
-  const app = C.findTarget('app')
-  eq('the target summary is exact', app.summary, "Manage Vibranium's Quickshell apps")
-  eq('the root note is exact', app.notes,
-    ["Use 'vb-shell app call help' to see available per-app calls"])
-  eq('list summary', C.findRow('app.list').summary, 'List all known apps')
-  eq('open label', C.findRow('app.open').labelSummary, 'Open an app by ID')
-  eq('open verb help has no summary', C.findRow('app.open').summary, '')
-  eq('close label', C.findRow('app.close').labelSummary || C.findRow('app.close').summary, 'Close apps by ID')
-  eq('kill label', C.findRow('app.kill').summary, 'Force-close an app by ID')
-  eq('toggle label', C.findRow('app.toggle').labelSummary, 'Toggle an app window')
-  eq('toggle verb help has no summary', C.findRow('app.toggle').summary, '')
-  eq('call branch summary', app.branches.call.summary, 'Explicit per-app commands')
-  eq('call branch note', app.branches.call.notes, ["Use 'vb-shell app list' to see available apps"])
-  eq('call branch usage is required', app.branches.call.usage, 'vb-shell app call <ID>')
-  eq('call branch examples', app.branches.call.examples,
-    ['vb-shell app call list audioSettings', 'vb-shell app call audioSettings help'])
-  eq('call list command summary', C.findRow('app.call.list').summary,
-    'List supported commands for ID')
-  eq('call list is a help-kind reply', C.findRow('app.call.list').output.kind, 'help')
-  for (const id of ['app.list', 'app.open', 'app.close', 'app.kill', 'app.toggle', 'app.call.list',
-    'app.call.audioSettings.openTab', 'app.call.audioSettings.selectTab',
-    'app.call.audioSettings.status', 'app.call.mediaPlayer.openPath',
-    'app.call.mediaPlayer.status', 'app.call.canvas.openPath', 'app.call.canvas.new',
-    'app.call.canvas.status', 'app.call.paint.new', 'app.call.paint.status']) {
-    eq(`${id}: no Output prose`, C.findRow(id).output.summary, '')
-  }
-  for (const id of ['app.open', 'app.close', 'app.kill', 'app.toggle',
-    'app.call.audioSettings.openTab', 'app.call.audioSettings.selectTab',
-    'app.call.mediaPlayer.openPath', 'app.call.canvas.openPath', 'app.call.canvas.new',
-    'app.call.paint.new']) {
-    eq(`${id}: silent success`, C.findRow(id).output.kind, 'none')
-  }
-  eq('app open returns the silent frame',
-    /function _open\(id\)[\s\S]*?return _ok\(\)\n  \}/.test(host), true)
-  eq('app toggle returns the silent frame',
-    /function _toggle\(id\)[\s\S]*?return _ok\(\)\n  \}/.test(host), true)
-  eq('a close with nothing open is silent success',
-    host.includes('if (open === 0) return _ok()'), true)
-  eq('app openPath returns the silent frame',
-    /function _openPath\(path\)[\s\S]*?return _ok\(\)\n  \}/.test(host), true)
-  eq('app openTab returns the silent frame',
-    /function _openTab\(tab\)[\s\S]*?return _ok\(\)\n  \}/.test(host), true)
-  eq('app selectTab returns the silent frame',
-    /function _selectTab\(tab\)[\s\S]*?return _ok\(\)\n  \}/.test(host), true)
-  for (const payload of ['open: true, state: "accepted"', 'open: !open',
-    'state: "accepted", url: answer.url', 'state: "accepted", tab: tab',
-    'tab: tab']) {
-    eq(`app action payload is gone: ${payload}`, host.includes(payload), false)
-  }
-  for (const id of ['app.open', 'app.close', 'app.toggle']) {
-    eq(`${id}: no Arguments`, C.findRow(id).arguments, [])
-    eq(`${id}: no Notes`, C.findRow(id).notes, [])
-  }
-  eq('app kill has no Arguments', C.findRow('app.kill').arguments, [])
-  eq('app kill warns about unsaved changes', C.findRow('app.kill').notes,
-    ["Discards unsaved changes without prompting; use 'close' to ask first"])
-  eq('app kill is registered',
-    host.includes('"app.kill": function (a) { return root._kill(a.ID) }'), true)
-  eq('app kill force-hides instead of closing',
-    /function _kill\(id\)[\s\S]*?root\._call\(id, "hide"\)[\s\S]*?return _ok\(\)\n  \}/.test(host), true)
-  eq('the owner builds one descriptor for both spellings',
-    (host.match(/function _callHelp\(id\)/g) || []).length, 1)
-  eq('the describe seam is registered', host.includes('}, root._describeApp)'), true)
-  eq('the describe seam cannot fabricate pages',
-    host.includes('if (!rest || rest.length !== 2 || rest[0] !== "call") return null'), true)
-  const exact = [
-    'Audio Settings: native Pavucontrol replacement, with Pipewire node graph included',
-    'Open Audio Settings with <TAB> focused',
-    'Select a <TAB> in existing window',
-    'Audio Settings status',
-    'Valid tab ids are: apps, devices, recording, equalizer, configuration, graph',
-    'vb-shell app call audioSettings openTab configuration',
-    'A simple, Vibranium-native media player and editor',
-    'Open a media file in <PATH>',
-    'Media Player status',
-    'vb-shell app call mediaPlayer openPath /home/user/Pictures/my-image.png'
-  ]
-  for (const text of exact) {
-    eq(`AppHost publishes the exact string: ${text}`, host.includes(text), true)
-  }
-  eq('the audio settings status summary is literal', host.includes('literalSummary: true'), true)
-})
-
 section('owner registration')
 
 group('every new row has one constant closure', () => {
   const files = {
-    app: fs.readFileSync(path.join(SHELL_DIR, 'features/apps/AppHost.qml'), 'utf8'),
     appLauncher: fs.readFileSync(path.join(SHELL_DIR, 'features/launcher/AppLauncher.qml'), 'utf8'),
     audio: fs.readFileSync(path.join(SHELL_DIR, 'services/audio/Audio.qml'), 'utf8')
   }

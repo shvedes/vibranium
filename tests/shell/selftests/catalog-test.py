@@ -60,7 +60,7 @@ class CatalogCase(unittest.TestCase):
         self.assertTrue(errs, "ambiguous short name must be an error")
         sel, errs = catalog_mod.resolve_selection(cat, ["definitely-not-a-target"])
         self.assertTrue(errs)
-        sel, errs = catalog_mod.resolve_selection(cat, ["qml/file-manager-"])
+        sel, errs = catalog_mod.resolve_selection(cat, ["qml/ipc-"])
         # multi-match prefix without group semantics: ambiguous
         self.assertTrue(errs)
 
@@ -174,14 +174,14 @@ profiles = ["headless"]
 
     def _artifact_repo(self, second_env_var):
         artifacts = (
-            '[artifacts.one]\ncomponent = "native/apps/one-comp"\n'
+            '[artifacts.one]\ncomponent = "src/apps/one-comp"\n'
             'env_var = "VB_DUP_BIN"\n'
-            '[artifacts.two]\ncomponent = "native/apps/two-comp"\n'
+            '[artifacts.two]\ncomponent = "src/apps/two-comp"\n'
             f'env_var = "{second_env_var}"\n')
         root = self._synthetic_repo(artifacts + self.BASE,
                                     ("tests/shell/suites/x/one-test.sh",))
         for comp in ("one-comp", "two-comp"):
-            comp_dir = os.path.join(root, "native/apps", comp)
+            comp_dir = os.path.join(root, "src/apps", comp)
             os.makedirs(comp_dir, exist_ok=True)
             with open(os.path.join(comp_dir, "Makefile"), "w") as fh:
                 fh.write("# synthetic\n")

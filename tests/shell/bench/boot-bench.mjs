@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Phase 5 opt-in boot benchmark engine (headless/common-observable pilot).
+// Opt-in boot benchmark engine (headless/common-observable pilot).
 //
 // This file is the engine behind tests/shell/bench/boot-bench.sh. It never
 // edits a suite, a baseline or a production file. It runs the REAL BootPump,
@@ -111,12 +111,12 @@ function observedPin() {
     const info = fs.readFileSync('/proc/cpuinfo', 'utf8')
     const line = info.split('\n').find((l) => /^model name\s*:/.test(l))
     if (line) cpuModel = line.split(':').slice(1).join(':').trim()
-  } catch { /* reported as unknown */ }
+  } catch { /* reported as unknown*/ }
   let memTotalKiB = null
   try {
     const line = fs.readFileSync('/proc/meminfo', 'utf8').split('\n').find((l) => /^MemTotal:/.test(l))
     if (line) memTotalKiB = Number(line.split(/\s+/)[1])
-  } catch { /* reported as unknown */ }
+  } catch { /* reported as unknown*/ }
   const settings = pinnedProfile.settings
   const digest = createHash(settings.algorithm || 'sha256')
   for (const rel of settings.sources) {
@@ -346,7 +346,7 @@ function countFiles(dir) {
       if (entry.isDirectory()) n += countFiles(path.join(dir, entry.name))
       else if (entry.isFile()) n++
     }
-  } catch { /* directory already removed */ }
+  } catch { /* directory already removed*/ }
   return n
 }
 
@@ -395,7 +395,7 @@ function runProbe(variant, cacheDir) {
       if (settled) return
       settled = true
       if (timer) clearTimeout(timer)
-      try { process.kill(-pid, 'SIGTERM') } catch { /* already gone */ }
+      try { process.kill(-pid, 'SIGTERM') } catch { /* already gone*/ }
       resolve(result)
     }
     let pid = -1
@@ -480,7 +480,7 @@ async function main() {
     }
   }
 
-  console.log('=== PHASE 5 BOOT BENCH ===')
+  console.log('=== BOOT BENCH ===')
   console.log('CLASS: PILOT / HEADLESS COMMON OBSERVABLE — NOT a boot endpoint, NOT a presentation claim')
   console.log('FULL PROTOCOL BLOCKED:')
   for (const reason of blockedReasons()) console.log('  - ' + reason)

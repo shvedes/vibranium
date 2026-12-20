@@ -1,12 +1,13 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import Quickshell
 import qs.common
 import qs.features.bar
-import "../../../../common/text/Clock.js" as ClockFmt
-import "../../../../common/ui/CalendarLib.js" as CalendarLib
+
 import qs.features.bar.control
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Graph 1.0
+import Vibranium.Common.Ui 1.0
 
 // Clock module. Minute precision: the label only re-renders when the
 // minute ticks. Clicking it opens the calendar island anchored to this
@@ -69,7 +70,7 @@ BarModule {
     // common/text/Clock.js fold both clocks use: hour 0 becomes 12, 13
     // becomes 1.
     const d = new Date(clock.date)
-    if (root.use12h) d.setHours(ClockFmt.foldHour12(d.getHours()))
+    if (root.use12h) d.setHours(Clock.foldHour12(d.getHours()))
     return Qt.formatDateTime(d, "hh:mm" + (withSeconds ? ":ss" : ""))
   }
   function suffixPart() {
@@ -267,7 +268,7 @@ BarModule {
     root.beginSwap(root.animOn)
   }
 
-  // First paint: refreshLabel() reads clock.date + renders the time, and
+  // First paint: refreshLabel reads clock.date + renders the time, and
   // the layers start with the clock in front.
   Component.onCompleted: {
     refreshLabel()
@@ -499,7 +500,7 @@ BarModule {
     }
   }
 
-  // The island this module opens, declared on the base so openIsland()
+  // The island this module opens, declared on the base so openIsland
   // below is the single call every click handler makes.
   islandComponent: islandComp
 }

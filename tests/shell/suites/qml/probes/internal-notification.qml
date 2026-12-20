@@ -4,16 +4,16 @@
 // two environment seams, because the offscreen engine has no PanelWindow
 // backend and the module import is eager:
 //
-//   * features/notifications/NotificationsView.qml is a bare Item. The view
-//     is the only thing in the module that reaches a LayerSurface, and nothing
-//     below draws a card.
-//   * features/notifications/Notifications.qml loses its `import qs.services
-//     as Core` line and its one `Core.Privacy.shareOn` read becomes `false`.
-//     Importing qs.services constructs Screenshots, which reaches a
-//     LayerSurface too. Forced-share DND is not this change's subject; manual
-//     DND and the withdraw/flush path are still exercised.
+// * features/notifications/NotificationsView.qml is a bare Item. The view
+// is the only thing in the module that reaches a LayerSurface, and nothing
+// below draws a card.
+// * features/notifications/Notifications.qml loses its `import qs.services
+// as Core` line and its one `Core.Privacy.shareOn` read becomes `false`.
+// Importing qs.services constructs Screenshots, which reaches a
+// LayerSurface too. Forced-share DND is not this change's subject; manual
+// DND and the withdraw/flush path are still exercised.
 //
-// Everything else is the shipped file: send(), admission, slot and tag
+// Everything else is the shipped file: send, admission, slot and tag
 // replacement, the deadline policy, the card bound, history and dismissal.
 // The probe is white-box on purpose - it reads `_tracked`, `_liveShown` and
 // `_overflow` to distinguish "still tracked for its exit fade" from "still on

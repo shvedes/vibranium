@@ -11,26 +11,26 @@
 # Three properties make this worth pinning rather than leaving to review.
 #
 # 1. A rule answered twice is a rule that drifts, and the drift is invisible
-#    until a list renders with its last row cut through the middle. The
-#    whole point of the stop-at-the-boundary is that a region's bottom edge
-#    is the bottom edge of a ROW; a region built from a different sum lands
-#    mid-row and the row renders cut.
+# until a list renders with its last row cut through the middle. The
+# whole point of the stop-at-the-boundary is that a region's bottom edge
+# is the bottom edge of a ROW; a region built from a different sum lands
+# mid-row and the row renders cut.
 #
 # 2. The arithmetic is shared, the row VOCABULARY is not. A helper that
-#    hardcodes one spelling of a row's title line answers a different
-#    question for every other consumer: the clipboard's rows carry `title`
-#    and `subLeft`, not `label`/`sub`, and the shared estimator read them as
-#    an EMPTY row - Ui.rowMinH, 34px, against a real 47. A plausible wrong
-#    number, in a shared helper, with nothing in the log, is the expensive
-#    shape of this bug and not the duplicated loop. So the primitive takes
-#    the caller's height function and never learns what a row looks like.
+# hardcodes one spelling of a row's title line answers a different
+# question for every other consumer: the clipboard's rows carry `title`
+# and `subLeft`, not `label`/`sub`, and the shared estimator read them as
+# an EMPTY row - Ui.rowMinH, 34px, against a real 47. A plausible wrong
+# number, in a shared hel, with nothing in the log, is the expensive
+# shape of this bug and not the duplicated loop. So the primitive takes
+# the caller's height function and never learns what a row looks like.
 #
 # 3. The probe must be able to say "I could not measure that". It used to
-#    answer the row floor instead, which is a real row height and therefore
-#    indistinguishable from a measurement - that is what let the empty-row
-#    answer travel. A negative answer is the only honest one, and the
-#    consumers that measure a CONSTANT string floor it themselves, knowing
-#    they are flooring a not-yet-laid-out probe and not an unmeasurable row.
+# answer the row floor instead, which is a real row height and therefore
+# indistinguishable from a measurement - that is what let the empty-row
+# answer travel. A negative answer is the only honest one, and the
+# consumers that measure a CONSTANT string floor it themselves, knowing
+# they are flooring a not-yet-laid-out probe and not an unmeasurable row.
 #
 # This is a SOURCE suite because no feature panel can be constructed
 # headlessly (no PanelWindow backend under QT_QPA_PLATFORM=offscreen, so all
@@ -43,7 +43,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
 
 t_init "row-metrics" "how tall is this list is one rule, and a row the vocabulary cannot read is not measured as empty"
 
-ROOT="$SHELL_DIR/common/ui"
+ROOT="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui"
 METRICS="$ROOT/RowMetrics.js"
 PANELCARD="$ROOT/PanelCard.qml"
 PROBE="$ROOT/RowHeightProbe.qml"
@@ -55,7 +55,7 @@ PROBE_SRC="$(<"$PROBE")"
 
 t_section "the shared primitive exists and owns the arithmetic"
 
-t_file "the row-metrics library is in common/ui" "$METRICS"
+t_file "the row-metrics library is in Vibranium.Common.Ui" "$METRICS"
 t_contains "it is a pure QML library" ".pragma library" "$METRICS_SRC"
 t_contains "it sums a whole row set" "function contentH" "$METRICS_SRC"
 t_contains "it stops at the row boundary" "function snappedH" "$METRICS_SRC"
@@ -81,7 +81,7 @@ t_not_contains "PanelCard keeps no hand-written row sum" "total += rowRestHeight
 # its own copy without this going red.
 MENU="$SHELL_DIR/features/menu/MenuPanel.qml"
 MENU_SRC="$(<"$MENU")"
-t_contains "MenuPanel imports the same arithmetic" "RowMetrics.js\" as RowMetrics" "$MENU_SRC"
+t_contains "MenuPanel imports the same arithmetic" "import Vibranium.Common.Ui" "$MENU_SRC"
 # The row set is a PARAMETER here, not the literal `panel.rowsModel`. It was
 # widened to that shape when the exit needed a region for rows that are not
 # installed yet (MenuPanel._modelListHFor), which is the same extraction with
@@ -112,7 +112,6 @@ t_not_contains "MenuPanel holds no spacing literal" "total += 2" "$MENU_SRC"
 # the list cannot disagree. Pinned as a list so a new card cannot arrive
 # without it.
 CARDS=(
-  "clipboard/ClipboardPanel"
   "launcher/LauncherPanel"
   "powerMenu/PowerMenuPanel"
 )
@@ -123,6 +122,10 @@ for c in "${CARDS[@]}"; do
   t_contains "$(basename "$c") reads the list's spacing" "rowSpacing: list.spacing" "$src"
   BOUND=$((BOUND + 1))
 done
+# The clipboard card lives with its service now (layer-shell overlay).
+t_contains "ClipboardPanel reads the list's spacing" "rowSpacing: list.spacing" \
+  "$(<"$VIBRANIUM_DIR/src/services/clipboard/qml/ClipboardPanel.qml")"
+BOUND=$((BOUND + 1))
 t_eq "and the scan cannot shrink: three cards are pinned" "3" "$BOUND"
 t_contains "and the menu reads its own" "readonly property real rowSpacing: list.spacing" "$MENU_SRC"
 
@@ -144,7 +147,7 @@ t_contains "and consults it before the vocabulary" "if (typeof root.rowHeightFn 
 # so the shared estimator read them as empty rows - and a static-size window
 # is by design there, so nothing about the card's height was ever going to
 # reveal it.
-CLIP="$SHELL_DIR/features/clipboard/ClipboardPanel.qml"
+CLIP="$VIBRANIUM_DIR/src/services/clipboard/qml/ClipboardPanel.qml"
 CLIP_SRC="$(<"$CLIP")"
 t_contains "the clipboard states its own row height" "rowHeightFn: (row) => panel.rowH" "$CLIP_SRC"
 

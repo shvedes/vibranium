@@ -1,10 +1,10 @@
 pragma Singleton
-
 import QtQml
 import QtQuick
 import Quickshell
 import qs.common
 import "../bar/BarIpc.js" as BarIpc
+import Vibranium.Common.Ui 1.0
 
 // Resident owner of the standalone color-picker gateway and its one active
 // seat. The bar module is only a caller: it hands in its screen and island

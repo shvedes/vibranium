@@ -92,12 +92,12 @@ const production = ROOTS.flatMap((root) => {
 }).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 const golden = JSON.parse(fs.readFileSync(path.join(REPO, 'tests/shell/fixtures/unit-catalog/golden.json'), 'utf8'))
 
-eq('the production tree has exactly the 52 declarations', production.length, 52)
+eq('the production tree has exactly the 48 declarations', production.length, 48)
 eq('declaration ids match the structural golden', production.map((d) => d.id).sort(),
   golden.units.map((u) => u.id).sort())
 eq('declaration order and digest are the pinned ones',
   effectiveDigest(insertDeclarations(production)), golden.unitsDigest)
-eq('the digest is 286ed08d', golden.unitsDigest, '286ed08d')
+eq('the digest is 62aeb02b', golden.unitsDigest, '62aeb02b')
 eq('all five providers are represented', [...new Set(production.map((d) => d.provider))].sort(),
   [...PROVIDERS].sort())
 eq('hasReady flags match the golden', production.filter((d) => d.hasReady).length,
@@ -114,7 +114,7 @@ for (const decl of hooked) {
       path.posix.dirname(decl.hooks), path.posix.dirname(decl.source))
     const src = fs.readFileSync(file, 'utf8')
     const functions = new Set([...src.matchAll(/^\s*function\s+(resolve|ready|teardown)\s*\(/gm)].map((m) => m[1]))
-    const RESOLVE_HOOKS = ['annotations', 'bar', 'pass', 'paths', 'screenshots']
+    const RESOLVE_HOOKS = ['annotations', 'bar', 'clipboard', 'pass', 'paths', 'screenshots']
     eq(`${decl.id} declares resolve only when the hook provides it`,
       functions.has('resolve'), RESOLVE_HOOKS.includes(decl.id))
     eq(`${decl.id} hook readiness matches its declaration`, functions.has('ready'), decl.hasReady)
@@ -139,9 +139,8 @@ const features = generated('features')
 const bar = generated('bar')
 const demand = generated('demand')
 
-group('facade pair: the four facades keep ready and teardown', () => {
-  for (const [id, type] of [['appLauncher', 'AppLauncher'],
-    ['audioSettings', 'AudioSettings'], ['mediaPlayer', 'MediaPlayerApp']]) {
+group('facade pair: the surviving facade keeps ready and teardown', () => {
+  for (const [id, type] of [['appLauncher', 'AppLauncher']]) {
     const body = row(features, id)
     contains(`${id} resolves lazily`, body, `void ${type}.tag`)
     contains(`${id} readiness is the facade flag`, body, `${type}.facadeReady === true`)
@@ -155,18 +154,12 @@ group('facade pair: the four facades keep ready and teardown', () => {
 })
 group('observation edges: pass and screenshots', () => {
   const passHook = readShell('features/pass/PassUnitHooks.qml')
-  const shotHook = readShell('services/screenshots/ScreenshotsUnitHooks.qml')
+  const shotHook = readShell('services/screenshots/ScreenshotsProxy.qml')
   contains('pass attaches its observation on first resolve', passHook, '_observePass()')
   contains('pass observation carries later transitions', passHook, 'onInitializedChanged')
-  contains('screenshots attaches its observation on first resolve', shotHook, '_observeScreenshots()')
-  contains('screenshots observation carries later transitions', shotHook, 'on_RuntimeReadyChanged')
+  contains('screenshots resolve is the proxy latch', shotHook, 'function resolve()')
   contains('screenshots generated resolve calls the hook', row(services, 'screenshots'),
     'root.screenshotsHooks.resolve()')
-})
-group('facade readiness without a controller split', () => {
-  const appHost = row(features, 'app')
-  contains('app readiness is generated from its hook', appHost, 'root.appHooks.ready()')
-  notContains('app has no invented teardown', appHost, 'teardown')
 })
 group('annotation and bar boot hooks stay demand-driven', () => {
   const annotation = row(demand, 'annotations')

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Suite: ColorPicker capture grace, scalar readout placement and one preview
-// report (WAL-5, WAL-6, WAL-13).
+// report.
 //
-//   shell/features/bar/modules/ColorPicker/ColorPickerOverlay.qml
-//   shell/features/bar/modules/ColorPicker/PreviewPlacement.js
-//   shell/features/bar/modules/ColorPicker/ColorPickerIsland.qml
+// shell/features/bar/modules/ColorPicker/ColorPickerOverlay.qml
+// shell/features/bar/modules/ColorPicker/PreviewPlacement.js
+// shell/features/bar/modules/ColorPicker/ColorPickerIsland.qml
 //
 // All three findings ride compositor edges or the pointer path, neither of
 // which exists in this node-only harness. The mechanism is pinned in source
@@ -59,10 +59,10 @@ const REPORT_BODY = liftFunction(ISLAND, '_reportPreview')
 const SET_HUE_BODY = liftFunction(ISLAND, 'setHue')
 const APPLY_CODE_BODY = liftFunction(ISLAND, '_applyCode')
 
-suite('color-picker', 'WAL-5 capture grace, WAL-6 scalar placement, WAL-13 one report')
+suite('color-picker', 'capture grace, scalar placement, one report')
 
 // ======================================================================
-section('WAL-5 - one compositor grace, then the stop edge')
+section('one compositor grace, then the stop edge')
 group('the retry ladder is gone', () => {
   absent('no attempt property on the view', OVERLAY, 'property int attempts')
   absent('no attempt reads', OVERLAY, 'view.attempts')
@@ -81,7 +81,7 @@ group('the grace is one shot and the stop edge owns the retries', () => {
 })
 
 // ======================================================================
-section('WAL-6 - scalar placement with no per-sample objects')
+section('scalar placement with no per-sample objects')
 group('the pure API is scalars in, scalars out', () => {
   eq('placeX is exported', typeof PP.placeX, 'function')
   eq('placeY is exported', typeof PP.placeY, 'function')
@@ -108,7 +108,7 @@ group('the scalar answers match the old geometry', () => {
 })
 
 // ======================================================================
-section('WAL-13 - one report from one setter pipeline')
+section('one report from one setter pipeline')
 group('there is a single report call site', () => {
   eq('one _reportPreview call', count(ISLAND, 'root._reportPreview()'), 1)
   reAbsent('no hue-change report', ISLAND, /onHueChanged[^\n]*_reportPreview/)

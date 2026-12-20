@@ -1,7 +1,7 @@
 // Probe: Exec.notify when the notifications unit is not registered.
 //
 // This imports only qs.common, so no Notifications singleton exists and
-// Registry.call("notifications", ...) answers null - the boot, gated-out and
+// Registry.call("notifications",...) answers null - the boot, gated-out and
 // early-start case the fallback exists for. The suite puts a recording
 // notify-send first on PATH; this probe asserts the argv Exec builds, and the
 // suite asserts the stub actually ran with it.

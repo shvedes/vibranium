@@ -13,7 +13,9 @@ var PREFIX = "v1:"
 var MAX_REQUEST_BYTES = 48 * 1024
 var MAX_WORDS = 128
 var MAX_REPLY_BYTES = 24 * 1024
+var MAX_SOCKET_REPLY_BYTES = 4 * 1024 * 1024
 var MAX_SNAPSHOT_BYTES = 4 * 1024 * 1024
+var MAX_SOCKET_SNAPSHOT_BYTES = 64 * 1024 * 1024
 var MAX_SNAPSHOTS = 8
 var SNAPSHOT_TTL_MS = 10000
 var PAGE_ITEMS = 24
@@ -38,6 +40,10 @@ function asciiJson(value) {
     return v
   })
   if (typeof text !== "string") return ""
+  // Fast path: an all-ASCII document needs no per-code-unit rewrite. Large
+  // socket pages are almost always ASCII, and the character loop below is
+  // too slow for multi-megabyte replies in the QML engine.
+  if (/^[\x00-\x7F]*$/.test(text)) return text
   var out = ""
   for (var i = 0; i < text.length; i++) {
     var c = text.charCodeAt(i)
@@ -99,7 +105,7 @@ function hasOnly(obj, keys) {
 }
 
 // `describe`: {v:1,kind:"index"|"help",path:[...]} or {v:1,kind:"next",cursor}
-// `invoke`:   {v:1,kind:"call",argv:[...],literalFrom:null|int} or next.
+// `invoke`: {v:1,kind:"call",argv:[...],literalFrom:null|int} or next.
 function validateRequest(kind, request) {
   if (!request || typeof request !== "object" || Array.isArray(request)) return fail("invalid-argument")
   if (request.v !== VERSION) return fail("invalid-argument")
@@ -244,7 +250,7 @@ function typedValue(text, spec) {
 
 // Recursive matcher: a complete match only, optional groups may be taken or
 // skipped, and a repeat consumes all remaining words. Fixed literals are
-// tested before placeholders because compile() keeps them in that order.
+// tested before placeholders because compile keeps them in that order.
 function matchSteps(steps, argv, index, args, tokens) {
   if (steps.length === 0) {
     if (index !== argv.length) return fail("usage")
@@ -325,7 +331,7 @@ function match(words, argv) {
   return matchCompiled(compile(words), argv)
 }
 
-// argv has already been checked by match() or the router's envelope validator.
+// argv has already been checked by match or the router's envelope validator.
 function matchCompiled(c, argv) {
   if (!c.ok) return c
   var r = matchSteps(c.seq, argv, 0, {}, {})

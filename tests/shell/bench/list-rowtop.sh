@@ -2,7 +2,7 @@
 # Benchmark: List.rowTop's prefix walk, old implementation vs the row-set
 # identity projection. See list-rowtop.qml for what is compared.
 #
-#   bash tests/shell/bench/list-rowtop.sh
+# bash tests/shell/bench/list-rowtop.sh
 
 set -uo pipefail
 

@@ -5,19 +5,20 @@
 // It sits on a hot path (a capture derives a row immediately), so the
 // properties under test are not "does it produce a value" but:
 //
-//   * type/format decisions are total - a nullish or hostile input must come
-//     back as "" / null / a typed sentinel rather than a throw (the handful
-//     that do throw are pinned with `throws`, and named as such);
-//   * the argv builders are the reviewable statement of which binaries this
-//     feature can run, so their exact arrays are pinned and every payload
-//     that reaches a `sh -c` fragment is pinned as landing inside a
-//     single-quoted span with the executable skeleton byte-identical;
-//   * the secret codec round-trips, and no projection or export can carry a
-//     credential into a non-secret surface.
+// * type/format decisions are total - a nullish or hostile input must come
+// back as "" / null / a typed sentinel rather than a throw (the handful
+// that do throw are pinned with `throws`, and named as such);
+// * the argv builders are the reviewable statement of which binaries this
+// feature can run, so their exact arrays are pinned and every payload
+// that reaches a `sh -c` fragment is pinned as landing inside a
+// single-quoted span with the executable skeleton byte-identical;
+// * the secret codec round-trips, and no projection or export can carry a
+// credential into a non-secret surface.
 //
 // Where a value is surprising the comment cites the source line or comment
 // that produces it, and the assertion pins the real value.
 
+import fs from 'node:fs'
 import path from 'node:path'
 import { loadLib, libSource } from '../../lib/qmlloader.mjs'
 import {
@@ -37,8 +38,8 @@ const CL = loadLib(path.join(SHELL_DIR, 'features/clipboard/ClipboardLib.js'))
 const SPAN = '@@'
 
 // scan(fragment) walks a `sh -c` body and reports:
-//   unquoted - the text with every single-quoted span replaced by SPAN
-//   spans    - each fully-quoted word, quotes included
+// unquoted - the text with every single-quoted span replaced by SPAN
+// spans - each fully-quoted word, quotes included
 // A payload that only ever appears inside a span cannot change the shell's
 // structure, so `unquoted` must be byte-identical for a benign path and for
 // an injection-shaped one.
@@ -53,7 +54,7 @@ function scan(frag) {
     unquoted += SPAN
     while (i < frag.length) {
       if (frag.charAt(i) === "'") {
-        // sq() emits '\'' for an embedded quote: close, escaped quote,
+        // sq emits '\'' for an embedded quote: close, escaped quote,
         // reopen - all four characters belong to the same word.
         if (frag.charAt(i + 1) === '\\' && frag.charAt(i + 2) === "'" && frag.charAt(i + 3) === "'") { i += 4; continue }
         i++
@@ -66,7 +67,7 @@ function scan(frag) {
   return { unquoted, spans }
 }
 
-// posixUnquote is the inverse of ClipboardLib.sq(): it parses one
+// posixUnquote is the inverse of ClipboardLib.sq: it parses one
 // single-quoted word and reports what the shell would receive plus whatever
 // text sat OUTSIDE the quotes. A correctly quoted payload has bare === "".
 function posixUnquote(word) {
@@ -125,39 +126,19 @@ const NASTY = "/tmp/'; id '.mp4"
 const HOME = '/home/u'
 const TS = Date.UTC(2024, 7, 25, 14, 32, 5)
 
-// A real `mediainfo` dump: section headers at column 0, kv lines as
-// "Key<pad> : value" with the key ALSO at column 0, blank lines between
-// sections (the parseMediaInfo header comment, verified on v26.05).
-const MI_AUDIO = [
-  'General',
-  'Complete name                            : /home/u/Music/track.flac',
-  'Format                                   : FLAC',
-  'File size                                : 5.73 MiB',
-  'Duration                                 : 2 min 38 s',
-  '',
-  'Audio',
-  'Format                                   : FLAC',
-  'Channel(s)                               : 2 channels',
-  'Sampling rate                            : 44.1 KHz',
-  'Bit depth                                : 16 bits',
-].join('\n')
+// Media card payloads as vb-core-clipboard emits them for the preview
+// (probe.cpp parseMediaInfoJson: only the keys the card reads; the dump
+// parsing itself is pinned by the native unit suite).
+const MI_AUDIO = {
+  format: 'FLAC', duration: '2 min 38 s',
+  audio: { Format: 'FLAC', 'Channel(s)': '2 channels', 'Sampling rate': '44.1 KHz' },
+}
 
-const MI_VIDEO = [
-  'General',
-  'Complete name                            : /home/u/Vids/clip.mp4',
-  'Format                                   : Matroska',
-  'Duration                                 : 1 h 2 min',
-  '',
-  'Video',
-  'Format                                   : AVC',
-  'Width                                    : 1 920 pixels',
-  'Height                                   : 1 080 pixels',
-  'Frame rate                               : 23.976 FPS',
-  '',
-  'Audio',
-  'Format                                   : AAC',
-  'Channel(s)                               : 6 channels',
-].join('\n')
+const MI_VIDEO = {
+  format: 'Matroska', duration: '1 h 2 min',
+  audio: { Format: 'AAC', 'Channel(s)': '6 channels' },
+  video: { Format: 'AVC', Width: '1 920 pixels', Height: '1 080 pixels', 'Frame rate': '23.976 FPS' },
+}
 
 // mk builds the hay/words pair a derived row carries, so searchEntries runs
 // against the same surface the service hands it.
@@ -171,11 +152,11 @@ const ids = (r) => r.map((x) => x.id)
 
 // tableKeys reads one of the library's `const` tables out of the source. The
 // loader only surfaces top-level `var`/`function` declarations (a `const` in
-// a .pragma library never lands on the context object), so a declared table
+// a.pragma library never lands on the context object), so a declared table
 // is read from the text - which is the sanctioned way to pin a contract the
 // namespace does not export.
 const SRC = libSource(path.join(SHELL_DIR, 'features/clipboard/ClipboardLib.js'))
-const CLOCK_SRC = libSource(path.join(SHELL_DIR, 'common/text/Clock.js'))
+const CLOCK_SRC = libSource(path.join(SHELL_DIR, '../qml/Vibranium/Common/Core/text/Clock.js'))
 function tableKeys(name) {
   const m = SRC.match(new RegExp('const ' + name + ' = (?:Object\\.assign\\(Object\\.create\\(null\\), )?\\{([^}]*)\\}'))
   if (!m) return null
@@ -201,7 +182,7 @@ group('detectType: text', () => {
   eq('empty content is still text', CL.detectType(['text/plain'], '', []), 'text')
   eq('whitespace-only content is still text', CL.detectType(['text/plain'], '   \n  ', []), 'text')
   // A bare absolute path pasted as text is NOT promoted here - the promotion
-  // is textImagePath()'s job, and Clipboard.qml calls that first (line 950)
+  // is textImagePath's job, and Clipboard.qml calls that first (line 950)
   // so a pasted image path becomes a real image row.
   eq('a path that looks like a path stays text', CL.detectType(['text/plain'], '/home/u/docs/a.txt', []), 'text')
   eq('a uri-list mime with no paths stays text', CL.detectType(['text/uri-list'], '/tmp/a.png', []), 'text')
@@ -222,7 +203,7 @@ group('detectType: image', () => {
   // A single uri-list path with an image extension promotes, so a copied
   // image file and a pasted image snapshot land on the same type.
   eq('a single image path in a uri-list', CL.detectType(['text/uri-list'], '', ['/tmp/a.PNG']), 'image')
-  // ... but a mixed multi-selection stays "files": the image branch is only
+  //... but a mixed multi-selection stays "files": the image branch is only
   // consulted for length === 1.
   eq('an image inside a multi-selection is not promoted', CL.detectType(['text/uri-list'], '', ['/tmp/a.png', '/tmp/b.txt']), 'files')
 })
@@ -278,7 +259,7 @@ group('detectType: url', () => {
   eq('http', CL.detectType(['text/plain'], 'http://x.dev', []), 'url')
   eq('www', CL.detectType(['text/plain'], 'www.x.dev', []), 'url')
   eq('uppercase scheme', CL.detectType(['text/plain'], 'HTTPS://X.DEV', []), 'url')
-  // isUrl() rejects a string containing a space, so a sentence with a URL in
+  // isUrl rejects a string containing a space, so a sentence with a URL in
   // it stays text rather than becoming a link row.
   eq('a url with a space is not a url', CL.detectType(['text/plain'], 'https://x.dev/a b', []), 'text')
   eq('a sentence with a period is not a url', CL.detectType(['text/plain'], 'See the docs.', []), 'text')
@@ -329,7 +310,7 @@ group('extOf / extIn - one shared membership check', () => {
   eq('no dot', CL.extOf('noext'), '')
   eq('a trailing dot yields an empty extension', CL.extOf('a.'), '')
   eq('undefined', CL.extOf(undefined), '')
-  // extIn is exported and is the single helper every isX() delegates to.
+  // extIn is exported and is the single helper every isX delegates to.
   eq('extIn hit', CL.extIn('a.mp4', { mp4: true }), true)
   eq('extIn miss', CL.extIn('a.txt', { mp4: true }), false)
   eq('extIn with an empty-string key hits a dotfile', CL.extIn('.png', { '': true }), true)
@@ -442,27 +423,6 @@ group('iconForType', () => {
   eq('an unknown type falls back to text', CL.iconForType('nope'), 'text')
   eq('undefined falls back to text', CL.iconForType(undefined), 'text')
   eq('the type is stringified', CL.iconForType(7), 'text')
-})
-
-group('isTextMime - the binary/zip reject list for the text probe', () => {
-  eq('text/plain', CL.isTextMime('text/plain'), true)
-  eq('a charset parameter is fine', CL.isTextMime('text/plain; charset=utf-8'), true)
-  // application/octet-stream is NOT in the list, so it reads as text; the
-  // probe's own "binary" marker is what rejects a real binary.
-  eq('octet-stream is not rejected by mime', CL.isTextMime('application/octet-stream'), true)
-  eq('charset=binary', CL.isTextMime('text/plain; charset=binary'), false)
-  eq('x-executable', CL.isTextMime('application/x-executable'), false)
-  eq('x-sharedlib', CL.isTextMime('application/x-sharedlib'), false)
-  eq('zip', CL.isTextMime('application/zip'), false)
-  eq('gzip', CL.isTextMime('application/gzip'), false)
-  eq('7z', CL.isTextMime('application/x-7z'), false)
-  eq('rar', CL.isTextMime('application/x-rar'), false)
-  eq('zstd', CL.isTextMime('application/zstd'), false)
-  eq('pdf', CL.isTextMime('application/pdf'), false)
-  eq('any vnd. type', CL.isTextMime('application/vnd.ms-excel'), false)
-  eq('image/png is not rejected by mime', CL.isTextMime('image/png'), true)
-  eq('the match lowercases', CL.isTextMime('APPLICATION/X-EXECUTABLE'), false)
-  eq('a suffix match is enough', CL.isTextMime('x-foo/application/zip-bar'), false)
 })
 
 // ===========================================================================
@@ -593,7 +553,6 @@ group('the payload-carrying copy commands take no value at all', () => {
   // The README: "No builder in ClipboardLib.js accepts a value parameter - the
   // structural reason a credential cannot be handed to one even by mistake."
   // Arity is the mechanical form of that claim for the stdin jobs.
-  eq('buildCopyTextCmd arity 0', CL.buildCopyTextCmd.length, 0)
   eq('buildCopySecretCmd arity 0', CL.buildCopySecretCmd.length, 0)
   eq('buildCopyUriListCmd arity 0', CL.buildCopyUriListCmd.length, 0)
   eq('buildClearCmd arity 0', CL.buildClearCmd.length, 0)
@@ -602,7 +561,6 @@ group('the payload-carrying copy commands take no value at all', () => {
   eq('buildListTypesCmd arity 0', CL.buildListTypesCmd.length, 0)
   eq('buildPasteTextCmd arity 0', CL.buildPasteTextCmd.length, 0)
   eq('buildPasteUriListCmd arity 0', CL.buildPasteUriListCmd.length, 0)
-  eq('buildCopyTextCmd argv', CL.buildCopyTextCmd(), ['wl-copy', '-n'])
   eq('buildCopySecretCmd argv', CL.buildCopySecretCmd(), ['wl-copy', '-n', '--sensitive', '--type', 'text/plain'])
   eq('buildCopyUriListCmd argv', CL.buildCopyUriListCmd(), ['wl-copy', '-n', '--type', 'text/uri-list'])
   eq('buildClearCmd argv', CL.buildClearCmd(), ['wl-copy', '--clear'])
@@ -619,15 +577,15 @@ group('the payload-carrying copy commands take no value at all', () => {
   eq('the secret copy type is text/plain', CL.buildCopySecretCmd()[4], 'text/plain')
   // -n is "do not serve the previous selection", which is what makes a
   // re-copy a real write rather than a re-offer of the old one.
-  eq('every copy command passes -n', CL.buildCopyTextCmd().indexOf('-n') >= 0, true)
+  eq('every copy command passes -n', CL.buildCopyUriListCmd().indexOf('-n') >= 0, true)
   eq('the clear command does not pass -n', CL.buildClearCmd().indexOf('-n'), -1)
 })
 
 group('buildWatchCmd - the change-event watcher', () => {
   eq('exact argv', CL.buildWatchCmd(), ['wl-paste', '--watch', 'sh', '-c', 'printf "__vc__\\n"'])
-  // "Direct exec (no sh wrapper): the Process child IS wl-paste, so shell
+  // "Direct exec (no sh wrap): the Process child IS wl-paste, so shell
   // teardown kills the watcher instead of orphaning it" - the sh appears as
-  // the *argument* to --watch, not as the program, so body() is null here.
+  // the *argument* to --watch, not as the program, so body is null here.
   eq('wl-paste is the program', CL.buildWatchCmd()[0], 'wl-paste')
   eq('--watch comes before the inner sh', CL.buildWatchCmd()[1], '--watch')
   eq('the protocol marker is one line', CL.buildWatchCmd()[4], 'printf "__vc__\\n"')
@@ -672,7 +630,7 @@ group('buildCopyUrisCmd / buildCopyImageFileCmd / buildCopyImageDataCmd', () => 
     notContains(`${label} never escapes the byte-offer quotes`, skeleton(data), p.replace(/\n/g, ''))
     eq(`${label} leaves the byte-offer skeleton untouched`, skeleton(data), `wl-copy --type ${SPAN} < ${SPAN}`)
   }
-  // encodeURIComponent leaves "'" alone, so the quote reaches sq() and is
+  // encodeURIComponent leaves "'" alone, so the quote reaches sq and is
   // spliced - close the word, escaped quote, reopen it.
   eq('an embedded quote is spliced, not dropped', body(CL.buildCopyImageFileCmd("/tmp/it's.png")), "printf %s 'file:///tmp/it'\\''s.png' | wl-copy -n --type text/uri-list")
   eq('the spliced word unquotes back to the uri', posixUnquote(scan(body(CL.buildCopyImageFileCmd("/tmp/it's.png"))).spans[0]).value, "file:///tmp/it's.png")
@@ -759,7 +717,7 @@ group('sq - the local stand-in for StringUtils.shellQuote', () => {
   eq('a backslash is not an escape character here', CL.sq('a\\b'), "'a\\b'")
   eq('undefined stringifies', CL.sq(undefined), "'undefined'")
   eq('a newline does not add a span', scan(CL.sq('a\nb')).spans.length, 1)
-  // The mechanical property: unquoting sq() gives the payload back, with
+  // The mechanical property: unquoting sq gives the payload back, with
   // nothing left outside the quotes.
   for (const [label, p] of INJECTIONS) {
     const u = posixUnquote(CL.sq(p))
@@ -798,136 +756,6 @@ group('buildImageSnapshotCmd', () => {
   eq('a mime with a quote is spliced', body(CL.buildImageSnapshotCmd("image/png'; rm -rf /", '/c/a.png')), "p='/c/a.png'; if wl-paste --type 'image/png'\\''; rm -rf /' > \"$p\" 2>/dev/null; then chmod 0600 -- \"$p\" 2>/dev/null; stat -c %s \"$p\" 2>/dev/null; sha1sum \"$p\" 2>/dev/null; else rm -f -- \"$p\"; echo EMPTY; fi")
 })
 
-group('buildDimCmd - identify with the first frame only', () => {
-  const frag = body(CL.buildDimCmd('/c/a.png'))
-  eq('exact fragment', frag, "identify -format '%w %h\\n' '/c/a.png[0]' 2>/dev/null || true")
-  // "[0] for first frame (GIFs) and no head pipe - format already single line"
-  contains('the [0] frame selector is inside the quoted path', frag, "'/c/a.png[0]'")
-  eq('no head pipe', frag.indexOf('| head'), -1)
-  contains('a failed identify cannot fail the caller', frag, '|| true')
-  eq('the skeleton is fixed', skeleton(frag), `identify -format ${SPAN} ${SPAN} 2>/dev/null || true`)
-  eq('the format string is its own quoted span', posixUnquote(scan(frag).spans[0]).value, '%w %h\\n')
-  eq('the path slot carries the frame selector', posixUnquote(scan(frag).spans[1]).value, '/c/a.png[0]')
-  for (const [label, p] of INJECTIONS) {
-    const f2 = body(CL.buildDimCmd(p))
-    eq(`the dim skeleton survives ${label}`, skeleton(f2), skeleton(frag))
-    notContains(`${label} does not reach unquoted text`, skeleton(f2), p.replace(/\n/g, ''))
-    eq(`the path slot still unquotes for ${label}`, posixUnquote(scan(f2).spans[1]).value, p + '[0]')
-  }
-  eq('a quote in the path is spliced around the [0]', body(CL.buildDimCmd("/c/a';id'.png")), "identify -format '%w %h\\n' '/c/a'\\'';id'\\''.png[0]' 2>/dev/null || true")
-  eq('the spliced path unquotes with its suffix intact', posixUnquote("'/c/a'\\'';id'\\''.png[0]'").value, "/c/a';id'.png[0]")
-})
-
-group('buildFileInfoCmd - one path, markerless', () => {
-  const frag = body(CL.buildFileInfoCmd(['/a/b']))
-  eq('exact fragment', frag, "stat -c 'META|%W|%Y' -- '/a/b' 2>/dev/null || true; if [ -d '/a/b' ]; then echo DIR; timeout 10 find '/a/b' -xdev -type f -printf '%s\n' 2>/dev/null | awk 'BEGIN{c=0;s=0;big=0} {c++; s+=$1; if(c>20000){print \"TOOBIG\"; big=1; exit}} END{if(!big) print c\" \"s}'; elif [ -f '/a/b' ]; then echo FILE; stat -c %s '/a/b' 2>/dev/null || echo 0; else echo MISSING; fi")
-  contains('a directory is walked with find', frag, "timeout 10 find '/a/b' -xdev -type f -printf '%s\n'")
-  contains('the walk stays on one filesystem', frag, '-xdev')
-  contains('the walk is time-bounded', frag, 'timeout 10 find')
-  contains('the walk is awk-summed', frag, "| awk 'BEGIN{c=0;s=0;big=0}")
-  contains('a capped walk reports TOOBIG instead of a sum', frag, 'print "TOOBIG"')
-  contains('generic stat metadata precedes the type branch', frag, "stat -c 'META|%W|%Y' -- '/a/b'")
-  contains('a file is stat-ed', frag, "stat -c %s '/a/b'")
-  contains('a missing path is named', frag, 'echo MISSING')
-  contains('a stat failure still emits a number', frag, '|| echo 0')
-  // The single-path protocol is markerless by design: the parser infers a
-  // directory from the line count, so no DIR/FILE token is emitted.
-  eq('no chunk marker is emitted for one path', frag.indexOf('ENDDIR'), -1)
-  eq('the skeleton is fixed', skeleton(frag), `stat -c ${SPAN} -- ${SPAN} 2>/dev/null || true; if [ -d ${SPAN} ]; then echo DIR; timeout 10 find ${SPAN} -xdev -type f -printf ${SPAN} 2>/dev/null | awk ${SPAN}; elif [ -f ${SPAN} ]; then echo FILE; stat -c %s ${SPAN} 2>/dev/null || echo 0; else echo MISSING; fi`)
-  // Eight quoted slots: the fixed META format, the five path slots, the
-  // fixed find -printf format and the fixed awk sum. Only the path slots
-  // carry user data.
-  eq('eight quoted slots', scan(frag).spans.length, 8)
-  eq('the first slot is the fixed META format', posixUnquote(scan(frag).spans[0]).value, 'META|%W|%Y')
-  eq('the fifth slot is the fixed printf format', posixUnquote(scan(frag).spans[4]).value, '%s\n')
-  eq('the sixth slot is the fixed awk sum', posixUnquote(scan(frag).spans[5]).value, 'BEGIN{c=0;s=0;big=0} {c++; s+=$1; if(c>20000){print "TOOBIG"; big=1; exit}} END{if(!big) print c" "s}')
-  for (const [label, p] of INJECTIONS) {
-    const f2 = body(CL.buildFileInfoCmd([p]))
-    eq(`the single-path skeleton survives ${label}`, skeleton(f2), skeleton(frag))
-    notContains(`${label} does not reach unquoted text`, skeleton(f2), p.replace(/\n/g, ''))
-    eq(`all five path slots unquote to the path for ${label}`, scan(f2).spans.map((s) => posixUnquote(s).value), ['META|%W|%Y', p, p, p, '%s\n', 'BEGIN{c=0;s=0;big=0} {c++; s+=$1; if(c>20000){print "TOOBIG"; big=1; exit}} END{if(!big) print c" "s}', p, p])
-  }
-  eq('a quote in the path is spliced into all five path slots', body(CL.buildFileInfoCmd(["/a/b';id"])).split("'/a/b'\\'';id'").length - 1, 5)
-})
-
-group('buildFileInfoCmd - many paths, marker-delimited chunks', () => {
-  const frag = body(CL.buildFileInfoCmd(['/a', '/b c', '/d']))
-  eq('the paths are a quoted word list in a for loop', frag.startsWith("for p in '/a' '/b c' '/d'; do "), true)
-  contains('each chunk is prefixed with its marker and path', frag, 'echo "DIR $p"')
-  contains('a directory chunk is closed', frag, 'echo "ENDDIR"')
-  contains('a file chunk is closed', frag, 'echo "ENDFILE"')
-  contains('a missing chunk is closed', frag, 'echo "ENDMISSING"')
-  contains('the walk is time-bounded', frag, 'timeout 10 find')
-  contains('the walk stays on one filesystem', frag, '-xdev')
-  // The loop reads its operand back through "$p", so even before quoting
-  // nothing in a path can be re-tokenised by the shell.
-  eq('the loop body only ever expands "$p"', frag.indexOf('$p') >= 0, true)
-  eq('the skeleton is fixed', skeleton(frag), `for p in ${SPAN} ${SPAN} ${SPAN}; do if [ -d "$p" ]; then echo "DIR $p"; timeout 10 find "$p" -xdev -type f -printf ${SPAN} 2>/dev/null | awk ${SPAN}; echo "ENDDIR"; elif [ -f "$p" ]; then echo "FILE $p"; stat -c %s "$p" 2>/dev/null || echo 0; echo "ENDFILE"; else echo "MISSING $p"; echo "ENDMISSING"; fi; done`)
-  eq('a space stays inside its quoted word', frag.indexOf("'/b c'") >= 0, true)
-  for (const [label, p] of INJECTIONS) {
-    const f2 = body(CL.buildFileInfoCmd([p, p]))
-    eq(`the multi skeleton survives ${label}`, skeleton(f2), `for p in ${SPAN} ${SPAN}; do if [ -d "$p" ]; then echo "DIR $p"; timeout 10 find "$p" -xdev -type f -printf ${SPAN} 2>/dev/null | awk ${SPAN}; echo "ENDDIR"; elif [ -f "$p" ]; then echo "FILE $p"; stat -c %s "$p" 2>/dev/null || echo 0; echo "ENDFILE"; else echo "MISSING $p"; echo "ENDMISSING"; fi; done`)
-    eq(`both path slots unquote to the path for ${label}`, scan(f2).spans.map((s) => posixUnquote(s).value), [p, p, '%s\n', 'BEGIN{c=0;s=0;big=0} {c++; s+=$1; if(c>20000){print "TOOBIG"; big=1; exit}} END{if(!big) print c" "s}'])
-  }
-  eq('a quote in one path is spliced', body(CL.buildFileInfoCmd(["/b';id", '/c'])).startsWith("for p in '/b'\\'';id' '/c'; do "), true)
-  eq('a single path takes the branch form, not the loop', body(CL.buildFileInfoCmd(["/b';id"])).startsWith('stat -c'), true)
-})
-
-group('buildFileInfoCmd - the degenerate list', () => {
-  eq('an empty list is a no-op', CL.buildFileInfoCmd([]), ['sh', '-c', 'true'])
-  eq('a null list is a no-op', CL.buildFileInfoCmd(null), ['sh', '-c', 'true'])
-  eq('an undefined list is a no-op', CL.buildFileInfoCmd(undefined), ['sh', '-c', 'true'])
-  // `true` rather than an empty loop: `for p in ; do` is a syntax error, and
-  // an empty `sh -c ""` would still spawn a shell to do nothing.
-  eq('the no-op fragment is a single word', body(CL.buildFileInfoCmd([])), 'true')
-  eq('two identical paths still take the loop form', body(CL.buildFileInfoCmd(['/a', '/a'])).startsWith('for p in'), true)
-  eq('one path takes the branch form', body(CL.buildFileInfoCmd(['/a'])).startsWith('stat -c'), true)
-})
-
-group('buildTextProbeCmd', () => {
-  const frag = body(CL.buildTextProbeCmd('/a/b.txt'))
-  eq('exact fragment', frag, 'if [ -r \'/a/b.txt\' ]; then file -b --mime \'/a/b.txt\' 2>/dev/null; printf "__HEAD__\\n"; head -c 24576 -- \'/a/b.txt\' 2>/dev/null || true; else echo "binary"; printf "__HEAD__\\n"; fi')
-  contains('the head read is capped at 24576 bytes', frag, 'head -c 24576')
-  contains('head uses -- so a leading dash is not an option', frag, 'head -c 24576 --')
-  contains('an unreadable path falls back to the binary marker', frag, 'echo "binary"')
-  contains('the separator is emitted in both branches', (frag.match(/__HEAD__/g) || []).length, 2)
-  eq('the skeleton is fixed', skeleton(frag), `if [ -r ${SPAN} ]; then file -b --mime ${SPAN} 2>/dev/null; printf "__HEAD__\\n"; head -c 24576 -- ${SPAN} 2>/dev/null || true; else echo "binary"; printf "__HEAD__\\n"; fi`)
-  for (const [label, p] of INJECTIONS) {
-    const f2 = body(CL.buildTextProbeCmd(p))
-    eq(`the probe skeleton survives ${label}`, skeleton(f2), skeleton(frag))
-    notContains(`${label} does not reach unquoted text`, skeleton(f2), p.replace(/\n/g, ''))
-    eq(`all three slots unquote to the path for ${label}`, scan(f2).spans.map((s) => posixUnquote(s).value), [p, p, p])
-  }
-  // A newline in the path is legal inside single quotes, so the fragment is
-  // still one word - it is just an odd filename.
-  eq('a newline in the path stays inside the quoted word', body(CL.buildTextProbeCmd('/a/b\nX.txt')).indexOf("'/a/b\nX.txt'") >= 0, true)
-})
-
-group('buildMediaInfoCmd - the JS-side extension gate', () => {
-  const frag = body(CL.buildMediaInfoCmd('/a/b.MP3'))
-  eq('mediainfo must exist or nothing runs', frag.startsWith('command -v mediainfo >/dev/null 2>&1 || exit 1; '), true)
-  // "The path is lowercased before the case so .MP3 matches the same way
-  // extOf() (which lowercases) matches inside isMediaPath()."
-  contains('the path is lowercased before the case', frag, "tr '[:upper:]' '[:lower:]'")
-  contains('the case covers the audio extensions', frag, '*.mp3|')
-  contains('the case covers the video extensions', frag, '*.m4v)')
-  contains('a non-media path exits 1', frag, '*) exit 1;;')
-  contains('mediainfo is exec-ed, not forked', frag, 'exec mediainfo --')
-  eq('the extension list has no uppercase arm', frag.indexOf('*.MP3'), -1)
-  eq('mediainfo gets -- so a leading dash is not an option', frag.indexOf('mediainfo -- ') >= 0, true)
-  eq('the skeleton is fixed', skeleton(frag), `command -v mediainfo >/dev/null 2>&1 || exit 1; p=${SPAN}; p=$(printf ${SPAN} "$p" | tr ${SPAN} ${SPAN}); case $p in *.mp3|*.flac|*.ogg|*.oga|*.opus|*.wav|*.m4a|*.aac|*.wma|*.mid|*.midi|*.it|*.xm|*.mp4|*.mkv|*.webm|*.mov|*.avi|*.m4v) ;; *) exit 1;; esac; exec mediainfo -- ${SPAN} 2>/dev/null`)
-  for (const [label, p] of INJECTIONS) {
-    const f2 = body(CL.buildMediaInfoCmd(p))
-    eq(`the media skeleton survives ${label}`, skeleton(f2), skeleton(frag))
-    notContains(`${label} does not reach unquoted text`, skeleton(f2), p.replace(/\n/g, ''))
-    const spans = scan(f2).spans.map((s) => posixUnquote(s).value)
-    eq(`the assigned path slot unquotes for ${label}`, spans[0], p)
-    eq(`the exec argument unquotes for ${label}`, spans[spans.length - 1], p)
-  }
-  eq('the literal spans are the printf and the tr classes', scan(body(CL.buildMediaInfoCmd('/a.mp3'))).spans.slice(1, 4).map((s) => posixUnquote(s).value), ['%s', '[:upper:]', '[:lower:]'])
-  eq('a quote in the path is spliced in both path slots', body(CL.buildMediaInfoCmd("/a/'; id '.mp3")).indexOf("p='/a/'\\''; id '\\''.mp3'") >= 0, true)
-})
-
 group('buildExistenceProbeCmd - the open-on-Enter existence gate', () => {
   const frag = body(CL.buildExistenceProbeCmd(['/a/b', '/c d']))
   eq('exact fragment', frag, 'if [ -e \'/a/b\' ]; then echo "0 ok"; else echo "0 missing"; fi; if [ -e \'/c d\' ]; then echo "1 ok"; else echo "1 missing"; fi; true')
@@ -959,97 +787,6 @@ group('parseExistenceProbe - index verdicts, never a silent open', () => {
   eq('an out-of-range index is ignored', CL.parseExistenceProbe('99 ok\n0 ok\n', 1), { existing: [0], missing: [] })
   eq('a line with no separator is ignored', CL.parseExistenceProbe('bogus\n0 ok\n', 1), { existing: [0], missing: [] })
   eq('a zero count answers empty', CL.parseExistenceProbe('0 ok\n', 0), { existing: [], missing: [] })
-})
-
-group('buildGitInfoCmd - the read-only repo probe', () => {
-  const argv = CL.buildGitInfoCmd('/a')
-  eq('three-element sh -c argv', [argv[0], argv[1], typeof argv[2]], ['sh', '-c', 'string'])
-  const frag = body(argv)
-  contains('no git means MISS, not failure', frag, 'command -v git >/dev/null 2>&1 || { echo "GIT MISS"; exit 0; }')
-  contains('a failed status means MISS too', frag, 'status --porcelain=v1 -b --untracked-files=no 2>/dev/null) || { echo "GIT MISS"; exit 0; }')
-  contains('the locale is pinned for every git read', frag, 'export LC_ALL=C; ')
-  contains('one status call carries the branch header', frag, 'echo "head $(printf')
-  for (const key of ['echo "GIT OK"', '"---STATUS---"', '"---END---"', '"---COMMIT---"', '"---ENDCOMMIT---"', 'echo "remote ']) {
-    contains(`the ${key} line is emitted`, frag, key)
-  }
-  contains('hash, author, email, time and subject share one log read', frag, "log -1 --format='chash %h%nauthor %an%nemail %ae%nctime %ct%nsubject %s'")
-  contains('status stays off the untracked walk', frag, '--untracked-files=no')
-  contains('a stale lock can never hang the probe', frag, '--no-optional-locks')
-  contains('branch, upstream and file list share one fork', frag, "--porcelain=v1 -b")
-  contains('the path is bound once and reused by variable', frag, "p='/a'")
-  eq('a nullish path still builds', Array.isArray(CL.buildGitInfoCmd(null)), true)
-  const benign = skeleton(body(CL.buildGitInfoCmd('/home/u/repo')))
-  for (const [label, p] of INJECTIONS) {
-    const f2 = body(CL.buildGitInfoCmd(p))
-    eq(`the git skeleton survives ${label}`, skeleton(f2), benign)
-    notContains(`${label} does not reach unquoted text`, skeleton(f2), p.replace(/\n/g, ''))
-  }
-  eq('the quoted span unquotes to the path', posixUnquote(scan(body(CL.buildGitInfoCmd("/tmp/it's"))).spans[0]).value, "/tmp/it's")
-})
-
-group('parseGitInfoOutput - the probe verdict, never a throw', () => {
-  const full = 'GIT OK\nhead ## main...origin/main [ahead 2, behind 1]\n---STATUS---\nR  old -> new\nUU both\nAA added\n?? new\n---END---\n---COMMIT---\nchash a1b2c3d\nauthor Ada Lovelace\nctime 1728998400\nsubject subject here\n---ENDCOMMIT---\nremote git@github.com:u/r.git\n'
-  eq('a non-repo is null', CL.parseGitInfoOutput('GIT MISS\n'), null)
-  eq('empty output is null', CL.parseGitInfoOutput(''), null)
-  eq('a missing header is null', CL.parseGitInfoOutput('head ## main\n'), null)
-  eq('a wrong header is null', CL.parseGitInfoOutput('GIT OKAY\nhead ## main\n'), null)
-  const g = CL.parseGitInfoOutput(full)
-  eq('branch', g.branch, 'main')
-  eq('upstream', g.upstream, 'origin/main')
-  eq('ahead', g.ahead, 2)
-  eq('behind', g.behind, 1)
-  eq('not detached', g.detached, false)
-  eq('not gone', g.gone, false)
-  eq('staged counts renames', g.staged, 3)
-  eq('unstaged counts modifications', g.unstaged, 2)
-  eq('hash', g.chash, 'a1b2c3d')
-  eq('author rides verbatim', g.cauthor, 'Ada Lovelace')
-  eq('no email line means empty email, not a throw', g.cemail, '')
-  eq('an email line rides verbatim', CL.parseGitInfoOutput(full.replace('\nctime ', '\nemail ada@example.com\nctime ')).cemail, 'ada@example.com')
-  eq('time stays numeric', g.ctime, '1728998400')
-  eq('subject rides verbatim', g.csubject, 'subject here')
-  eq('remote is cleaned at parse', g.remote, 'github.com/u/r')
-  // Head-line shapes: the whole branch/upstream/sync story in one line.
-  const plain = CL.parseGitInfoOutput('GIT OK\nhead ## main\n---STATUS---\n---END---\n')
-  eq('no upstream leaves counts zero', [plain.upstream, plain.ahead, plain.behind], ['', 0, 0])
-  const behind = CL.parseGitInfoOutput('GIT OK\nhead ## main...origin/main [behind 3]\n---STATUS---\n---END---\n')
-  eq('behind alone', [behind.ahead, behind.behind], [0, 3])
-  const det = CL.parseGitInfoOutput('GIT OK\nhead ## HEAD (no branch)\n---STATUS---\n---END---\n')
-  eq('detached names no branch', det.branch, '')
-  eq('and says so', det.detached, true)
-  const fresh = CL.parseGitInfoOutput('GIT OK\nhead ## No commits yet on main\n---STATUS---\n---END---\n')
-  eq('an unborn HEAD still names its branch', fresh.branch, 'main')
-  eq('and is not detached', fresh.detached, false)
-  const gone = CL.parseGitInfoOutput('GIT OK\nhead ## feat...origin/feat [gone]\n---STATUS---\n---END---\n')
-  eq('a deleted upstream keeps its name', gone.upstream, 'origin/feat')
-  eq('and reads as gone', gone.gone, true)
-  eq('a malformed head names nothing', CL.parseGitInfoOutput('GIT OK\nhead main\n---STATUS---\n---END---\n').branch, '')
-  // Absent data omits rather than fakes.
-  const bare = CL.parseGitInfoOutput('GIT OK\nhead ## main\n---STATUS---\n---END---\n---COMMIT---\n---ENDCOMMIT---\nremote \n')
-  eq('empty commit block stays empty', [bare.chash, bare.cauthor, bare.cemail, bare.ctime, bare.csubject], ['', '', '', '', ''])
-  eq('empty remote stays empty', bare.remote, '')
-  eq('a clean tree counts zero', [bare.staged, bare.unstaged], [0, 0])
-  // Unknown keys are ignored, truncated sections do not throw.
-  noThrow('unknown keys', () => CL.parseGitInfoOutput('GIT OK\nfrobnicate 1\ncounts 1 2\n'))
-  eq('a counts line no longer moves anything', CL.parseGitInfoOutput('GIT OK\nhead ## main\ncounts 9 9\n---STATUS---\n---END---\n').ahead, 0)
-  // A short line is not a verdict.
-  const short = CL.parseGitInfoOutput('GIT OK\n---STATUS---\nM\n---END---\n')
-  eq('a one-character status line counts nothing', [short.staged, short.unstaged], [0, 0])
-  eq('no status section counts nothing', CL.parseGitInfoOutput('GIT OK\nhead ## main\n').staged, 0)
-  eq('nullish input is null, not a throw', CL.parseGitInfoOutput(null), null)
-})
-
-group('cleanGitRemote - a URL reduced to host/path', () => {
-  eq('scp syntax', CL.cleanGitRemote('git@github.com:user/repo.git'), 'github.com/user/repo')
-  eq('scp without a user', CL.cleanGitRemote('github.com:user/repo.git'), 'github.com/user/repo')
-  eq('https', CL.cleanGitRemote('https://github.com/user/repo.git'), 'github.com/user/repo')
-  eq('https with credentials', CL.cleanGitRemote('https://user@github.com/user/repo'), 'github.com/user/repo')
-  eq('ssh scheme', CL.cleanGitRemote('ssh://git@github.com/user/repo.git'), 'github.com/user/repo')
-  eq('a local path passes through', CL.cleanGitRemote('/srv/git/repo.git'), '/srv/git/repo')
-  eq('a trailing slash goes', CL.cleanGitRemote('https://h/u/r/'), 'h/u/r')
-  eq('empty stays empty', CL.cleanGitRemote(''), '')
-  eq('nullish stays empty', CL.cleanGitRemote(null), '')
-  eq('whitespace is trimmed', CL.cleanGitRemote('  https://h/u/r.git  '), 'h/u/r')
 })
 
 group('gitInfoRows - the repo card in folder vocabulary', () => {
@@ -1211,11 +948,6 @@ group('every sh -c fragment has a fixed skeleton and a recoverable payload', () 
     // the quoted word is the URI itself, not the path behind it.
     ['buildCopyUrisCmd', (p) => CL.buildCopyUrisCmd(p), (p) => p],
     ['buildImageSnapshotCmd', (p) => CL.buildImageSnapshotCmd('image/png', p), (p) => p],
-    ['buildDimCmd', (p) => CL.buildDimCmd(p), (p) => p + '[0]'],
-    ['buildFileInfoCmd(one)', (p) => CL.buildFileInfoCmd([p]), (p) => p],
-    ['buildFileInfoCmd(multi)', (p) => CL.buildFileInfoCmd([p]), (p) => p],
-    ['buildTextProbeCmd', (p) => CL.buildTextProbeCmd(p), (p) => p],
-    ['buildMediaInfoCmd', (p) => CL.buildMediaInfoCmd(p), (p) => p],
     ['buildExistenceProbeCmd', (p) => CL.buildExistenceProbeCmd([p]), (p) => p],
   ]
   for (const [name, fn, want] of builders) {
@@ -1389,7 +1121,7 @@ group('toFileUri - one encodeURIComponent per segment', () => {
   eq('a relative path still gets the scheme', CL.toFileUri('tmp/a.png'), 'file:///tmp/a.png')
   eq('an empty path is the root', CL.toFileUri(''), 'file:///')
   eq('every segment is encoded separately', CL.toFileUri('/a/b c/d e.png'), 'file:///a/b%20c/d%20e.png')
-  // encodeURIComponent leaves "'" alone, which is why sq() has to splice it.
+  // encodeURIComponent leaves "'" alone, which is why sq has to splice it.
   eq("encodeURIComponent does not touch an apostrophe", CL.toFileUri("/tmp/it's.png"), "file:///tmp/it's.png")
   eq('undefined is stringified into a segment', CL.toFileUri(undefined), 'file:///undefined')
   eq('a null path is stringified into a segment', CL.toFileUri(null), 'file:///null')
@@ -1535,110 +1267,6 @@ group('parseSnapshotOutput - "<size>\\n<sha>  <path>"', () => {
   eq('extra lines after the digest are ignored', CL.parseSnapshotOutput('10\nabc\nnoise'), { size: 10, sha: 'abc' })
 })
 
-group('parseDimOutput - identify\'s "WxH"', () => {
-  eq('a real dimension', CL.parseDimOutput('1920 1080'), { w: 1920, h: 1080 })
-  eq('a newline separator works too', CL.parseDimOutput('10\n20'), { w: 10, h: 20 })
-  eq('tabs work', CL.parseDimOutput('640\t480'), { w: 640, h: 480 })
-  eq('extra columns are ignored', CL.parseDimOutput('800 600 72'), { w: 800, h: 600 })
-  eq('a leading dash is read as a number prefix', CL.parseDimOutput('-1 10'), null)
-  eq('a single value is not a dimension', CL.parseDimOutput('1920'), null)
-  eq('a zero width', CL.parseDimOutput('0 100'), null)
-  eq('a zero height', CL.parseDimOutput('100 0'), null)
-  eq('both zero', CL.parseDimOutput('0 0'), null)
-  eq('non-numeric', CL.parseDimOutput('x y'), null)
-  eq('empty', CL.parseDimOutput(''), null)
-  eq('whitespace only', CL.parseDimOutput('   \n  '), null)
-  eq('undefined', CL.parseDimOutput(undefined), null)
-  // An ImageMagick error string carries no digits at the front, so it is
-  // rejected rather than written as a zero.
-  eq('an error message', CL.parseDimOutput('identify: unable to open image'), null)
-  noThrow('a very long junk line', () => CL.parseDimOutput('x'.repeat(5000)))
-  noThrow('null', () => CL.parseDimOutput(null))
-  eq('null is empty', CL.parseDimOutput(null), null)
-})
-
-group('parseTextProbeOutput - "<mime>\\n__HEAD__\\n<head>"', () => {
-  eq('a real probe', CL.parseTextProbeOutput('text/plain; charset=utf-8\n__HEAD__\nline1\nline2\n'), { mime: 'text/plain; charset=utf-8', body: 'line1\nline2\n' })
-  eq('the body keeps its trailing newline', CL.parseTextProbeOutput('a/b\n__HEAD__\nx\n').body, 'x\n')
-  eq('an empty head', CL.parseTextProbeOutput('text/plain\n__HEAD__\n'), { mime: 'text/plain', body: '' })
-  // "A child that never reached the file emits the binary marker and an empty
-  // head" - the marker is parsed as the mime, and the empty body is what
-  // makes the caller fall back to the binary verdict.
-  eq('the unreadable branch', CL.parseTextProbeOutput('binary\n__HEAD__\n'), { mime: 'binary', body: '' })
-  eq('a missing separator makes the whole output the mime', CL.parseTextProbeOutput('just a mime'), { mime: 'just a mime', body: '' })
-  eq('empty output', CL.parseTextProbeOutput(''), { mime: '', body: '' })
-  eq('undefined is stringified', CL.parseTextProbeOutput(undefined), { mime: 'undefined', body: '' })
-  // Only the FIRST separator splits, so a __HEAD__ inside the body is data.
-  eq('a second separator stays in the body', CL.parseTextProbeOutput('a/b\n__HEAD__\n__HEAD__\nrest').body, '__HEAD__\nrest')
-  eq('a separator spelled with a trailing space is not the separator', CL.parseTextProbeOutput('a/b\n__HEAD__ x').mime, 'a/b\n__HEAD__ x')
-  eq('and that case leaves an empty body', CL.parseTextProbeOutput('a/b\n__HEAD__ x').body, '')
-  eq('a body that starts with a space keeps it', CL.parseTextProbeOutput('a/b\n__HEAD__\n x').body, ' x')
-  eq('a leading newline before the mime is trimmed', CL.parseTextProbeOutput('\n\ntext/plain\n__HEAD__\n').mime, 'text/plain')
-  eq('a mime with a charset keeps it verbatim', CL.parseTextProbeOutput('text/plain; charset=us-ascii\n__HEAD__\n').mime, 'text/plain; charset=us-ascii')
-  eq('a body with a NUL is preserved', CL.parseTextProbeOutput('a/b\n__HEAD__\nxSy').body.length, 3)
-})
-
-group('parseFileInfoReport - the current DIR/FILE/MISSING protocol', () => {
-  eq('a directory chunk', CL.parseFileInfoReport('DIR /a/b\n10\n20\nENDDIR', true), { folders: 1, files: 0, innerFiles: 2, bytes: 30 })
-  eq('a file chunk', CL.parseFileInfoReport('FILE /a/b\n30\nENDFILE', true), { folders: 0, files: 1, innerFiles: 0, bytes: 30 })
-  eq('a file with no size line', CL.parseFileInfoReport('FILE /a/b\nENDFILE', true), { folders: 0, files: 1, innerFiles: 0, bytes: 0 })
-  eq('a missing path names nothing', CL.parseFileInfoReport('MISSING /a/b\nENDMISSING', true), null)
-  eq('empty output', CL.parseFileInfoReport('', true), null)
-  eq('whitespace-only output', CL.parseFileInfoReport('   \n  ', true), null)
-  eq('two chunks in one dump', CL.parseFileInfoReport('DIR /a\n1\nENDDIR\nFILE /b\n2\nENDFILE', true), { folders: 1, files: 1, innerFiles: 1, bytes: 3 })
-  eq('a bare DIR with no path still opens a chunk', CL.parseFileInfoReport('DIR\n5\nENDDIR', true), { folders: 1, files: 0, innerFiles: 1, bytes: 5 })
-  eq('an awk-summed directory chunk', CL.parseFileInfoReport('DIR /a/b\n2 30\nENDDIR', true), { folders: 1, files: 0, innerFiles: 2, bytes: 30 })
-  eq('a capped walk leaves an empty directory chunk', CL.parseFileInfoReport('DIR /a/b\nTOOBIG\nENDDIR', true), { folders: 1, files: 0, innerFiles: 0, bytes: 0 })
-  eq('a bare FILE with no path', CL.parseFileInfoReport('FILE\n5\nENDFILE', true), { folders: 0, files: 1, innerFiles: 0, bytes: 5 })
-  eq('non-numeric lines inside a chunk are ignored', CL.parseFileInfoReport('DIR /a\n10\njunk\n20\nENDDIR', true), { folders: 1, files: 0, innerFiles: 2, bytes: 30 })
-  eq('a chunk that is never closed is still flushed', CL.parseFileInfoReport('DIR /a\n10\n20', true), { folders: 1, files: 0, innerFiles: 2, bytes: 30 })
-  eq('a MISSING chunk does not flush a previous one twice', CL.parseFileInfoReport('FILE /a\n1\nENDFILE\nMISSING /b\nENDMISSING', true), { folders: 0, files: 1, innerFiles: 0, bytes: 1 })
-  eq('a size of 0 in a file chunk still counts the file', CL.parseFileInfoReport('FILE /a\n0\nENDFILE', true), { folders: 0, files: 1, innerFiles: 0, bytes: 0 })
-  eq('a path with spaces is kept in the marker line, not the count', CL.parseFileInfoReport('DIR /a/my dir\n7\nENDDIR', true), { folders: 1, files: 0, innerFiles: 1, bytes: 7 })
-})
-
-group('parseFileInfoReport - old "d"/"f" lines are not a protocol', () => {
-  eq('a d/f dump names nothing', CL.parseFileInfoReport('d 3 100\nf 20\nf 5', true), null)
-  eq('an f only dump names nothing', CL.parseFileInfoReport('f 20', true), null)
-})
-
-group('parseFileInfoReport - the META line', () => {
-  const meta = 'META|1724596325|1728998400'
-  eq('a file carries its generic metadata', CL.parseFileInfoReport(meta + '\nFILE /a/b\n30\nENDFILE', true), {
-    folders: 0, files: 1, innerFiles: 0, bytes: 30,
-    meta: { created: 1724596325, modified: 1728998400 },
-  })
-  eq('a zero birth time becomes absent', CL.parseFileInfoReport('META|0|1728998400\nFILE /a\n5\nENDFILE', true).meta.created, undefined)
-  eq('a malformed META line is ignored', CL.parseFileInfoReport('META|nope\nFILE /a\n5\nENDFILE', true), { folders: 0, files: 1, innerFiles: 0, bytes: 5 })
-  eq('metadata alone names no row', CL.parseFileInfoReport(meta, true), null)
-  eq('the old report has no meta key', 'meta' in CL.parseFileInfoReport('FILE /a\n1\nENDFILE', true), false)
-})
-
-group('parseFileInfoReport - the unlabelled single-path fallback', () => {
-  // "an unlabelled single-path dump is read as a directory only when the row
-  // it would patch is still in history" - entryKnown is that one piece of
-  // controller state.
-  eq('one size, known row -> a file', CL.parseFileInfoReport('42', true), { folders: 0, files: 1, innerFiles: 0, bytes: 42 })
-  eq('one size, unknown row -> still a file', CL.parseFileInfoReport('42', false), { folders: 0, files: 1, innerFiles: 0, bytes: 42 })
-  eq('several sizes, known row -> a directory', CL.parseFileInfoReport('10\n20\n30', true), { folders: 1, files: 0, innerFiles: 3, bytes: 60 })
-  eq('several sizes, unknown row -> a file with the total', CL.parseFileInfoReport('10\n20\n30', false), { folders: 0, files: 1, innerFiles: 0, bytes: 60 })
-  // The guard is `!body.includes("DIR") && !body.includes("FILE")`, which is
-  // case-SENSITIVE, so a lowercase mention does not mark the run as labelled.
-  eq('a lowercase "filename" does not block the fallback', CL.parseFileInfoReport('10\n20\nfilename', false), { folders: 0, files: 1, innerFiles: 0, bytes: 30 })
-  // The bare token also opens a chunk, so the run is read as an empty chunk
-  // rather than as unlabelled sizes: a labelled-but-empty report.
-  eq('an uppercase FILE token opens an empty chunk', CL.parseFileInfoReport('10\n20\nFILE', true), { folders: 0, files: 1, innerFiles: 0, bytes: 0 })
-  eq('an uppercase DIR token opens an empty chunk', CL.parseFileInfoReport('10\n20\nDIR', true), { folders: 1, files: 0, innerFiles: 0, bytes: 0 })
-  eq('and a labelled run never falls through to the unlabelled branch', CL.parseFileInfoReport('10\n20\nFILE', false).files, 1)
-  eq('a non-numeric unlabelled run names nothing', CL.parseFileInfoReport('junk', true), null)
-  // Only the numeric lines count, so a partially numeric run of more than one
-  // size is still "a directory" for a known row.
-  eq('a partially numeric run counts only the numbers', CL.parseFileInfoReport('10\njunk\n20', true), { folders: 1, files: 0, innerFiles: 2, bytes: 30 })
-  eq('a zero size is still a file', CL.parseFileInfoReport('0', true), { folders: 0, files: 1, innerFiles: 0, bytes: 0 })
-  eq('a two-size run for a known row', CL.parseFileInfoReport('1\n2', true), { folders: 1, files: 0, innerFiles: 2, bytes: 3 })
-  eq('entryKnown undefined behaves as false', CL.parseFileInfoReport('1\n2', undefined), { folders: 0, files: 1, innerFiles: 0, bytes: 3 })
-})
-
 group('parseHistoryDocument - file shape', () => {
   eq('an object keyed entries', CL.parseHistoryDocument('{"entries":[{"id":"a"}]}'), { entries: [{ id: 'a' }], key: '' })
   eq('an object keyed history', CL.parseHistoryDocument('{"history":[{"id":"h"}]}'), { entries: [{ id: 'h' }], key: '' })
@@ -1666,69 +1294,6 @@ group('parseHistoryDocument - file shape', () => {
 
 section('ClipboardLib - media info')
 // ===========================================================================
-
-group('parseMediaInfo - a real audio dump', () => {
-  const mi = CL.parseMediaInfo(MI_AUDIO)
-  eq('the format comes from the General section', mi.format, 'FLAC')
-  eq('the duration is kept verbatim for the formatter', mi.duration, '2 min 38 s')
-  eq('the audio kv block is carried whole', mi.audio, { Format: 'FLAC', 'Channel(s)': '2 channels', 'Sampling rate': '44.1 KHz', 'Bit depth': '16 bits' })
-  eq('no video block for an audio file', mi.video, undefined)
-  eq('Complete name is not a card field', mi.track, undefined)
-  eq('File size is not a card field', mi.fileSize, undefined)
-  eq('a track name is picked up when present', CL.parseMediaInfo('General\nTrack name : Song\nDuration : 1 s\n').track, 'Song')
-  eq('a Movie key is the fourth-choice track source', CL.parseMediaInfo('General\nMovie : M\nDuration : 1 s\n').track, 'M')
-  eq('a Movie name key', CL.parseMediaInfo('General\nMovie name : M\nDuration : 1 s\n').track, 'M')
-  eq('Performer is the first artist choice', CL.parseMediaInfo('General\nPerformer : P\nArtist : A\nDuration : 1 s\n').artist, 'P')
-  eq('Artist is the fallback', CL.parseMediaInfo('General\nArtist : A\nDuration : 1 s\n').artist, 'A')
-  eq('an album', CL.parseMediaInfo('General\nAlbum : R\nDuration : 1 s\n').album, 'R')
-  eq('a wrapped value is rejoined onto its key', CL.parseMediaInfo('General\nTitle : long\n  title here\nDuration : 1 s\n').track, 'long title here')
-  eq('a value with internal runs of spaces is collapsed', CL.parseMediaInfo('General\nTitle : a   b\nDuration : 1 s\n').track, 'a b')
-  eq('a continuation before any kv is ignored', CL.parseMediaInfo('General\n  orphan\nDuration : 1 s\n').duration, '1 s')
-})
-
-group('parseMediaInfo - a real video dump', () => {
-  const mi = CL.parseMediaInfo(MI_VIDEO)
-  eq('format', mi.format, 'Matroska')
-  eq('duration', mi.duration, '1 h 2 min')
-  eq('the video kv block is carried whole', mi.video, { Format: 'AVC', Width: '1 920 pixels', Height: '1 080 pixels', 'Frame rate': '23.976 FPS' })
-  eq('the audio kv block is carried too', mi.audio, { Format: 'AAC', 'Channel(s)': '6 channels' })
-  // mediainfo groups 1000+ values with a thin space, which is kept verbatim -
-  // the card renders "1 920x1 080" and the parser does not normalise it.
-  eq('mediainfo groups 1000+ values with a thin space, which is kept', mi.video.Width, '1 920 pixels')
-})
-
-group('parseMediaInfo - the validity gate and malformed shapes', () => {
-  // "The one hard validity gate: a parsed media file always reports Duration."
-  eq('a General section with no Duration is rejected', CL.parseMediaInfo('General\nFormat : X\nFile size : 1 KiB\n'), null)
-  eq('an Audio section with no General is rejected', CL.parseMediaInfo('Audio\nFormat : FLAC\n'), null)
-  eq('empty output', CL.parseMediaInfo(''), null)
-  eq('whitespace only', CL.parseMediaInfo('   \n\n  '), null)
-  eq('undefined', CL.parseMediaInfo(undefined), null)
-  eq('a bare error message', CL.parseMediaInfo('mediainfo: cannot open the file'), null)
-  // A kv line before any section header has no owner, so it is dropped and
-  // the dump falls to the same null verdict.
-  eq('an orphan kv line before a section is dropped', CL.parseMediaInfo('Duration : 5 s\nGeneral\nFormat : MP3\n'), null)
-  eq('a duration alone is enough', CL.parseMediaInfo('General\nDuration : 10 s\n'), { duration: '10 s' })
-  eq('trailing whitespace on a line is trimmed', CL.parseMediaInfo('General   \nDuration : 10 s   \n').duration, '10 s')
-  // "section headers sit at column 0" - an indented one is read as a
-  // continuation line, so the dump has no section and is rejected.
-  eq('an indented section header is a continuation, not a section', CL.parseMediaInfo('  General  \nDuration : 1 s\n'), null)
-  eq('a trailing-space header is fine when it starts at column 0', CL.parseMediaInfo('General   \nDuration : 1 s\n').duration, '1 s')
-  eq('a repeated key keeps the last value', CL.parseMediaInfo('General\nDuration : 1 s\nDuration : 2 s\n').duration, '2 s')
-  eq('only the first General section is used', Object.keys(CL.parseMediaInfo('General\nDuration : 1 s\n\nGeneral\nDuration : 9 s\n')).length, 1)
-  eq('a second Video section is ignored', CL.parseMediaInfo(MI_VIDEO + '\n\nVideo\nFormat : VP9\nWidth : 1 pixels\nHeight : 1 pixels\n').video.Format, 'AVC')
-  eq('a second Audio section is ignored', CL.parseMediaInfo(MI_VIDEO + '\n\nAudio\nFormat : FLAC\n').audio.Format, 'AAC')
-  // The " : " separator is what makes a line a kv line, so a key with no
-  // space before the colon becomes a section header instead and the dump
-  // then has no Duration at all.
-  eq('a tight colon becomes a section header, so the dump is rejected', CL.parseMediaInfo('General\nDuration:1 s\n'), null)
-  noThrow('a dump with CRLF line endings', () => CL.parseMediaInfo('General\r\nDuration : 1 s\r\n'))
-  eq('CRLF still parses', CL.parseMediaInfo('General\r\nDuration : 1 s\r\n').duration, '1 s')
-  noThrow('a very long dump', () => CL.parseMediaInfo(new Array(5000).fill('k : v').join('\n')))
-  eq('a very long dump is still rejected without a General', CL.parseMediaInfo(new Array(5000).fill('k : v').join('\n')), null)
-  noThrow('null', () => CL.parseMediaInfo(null))
-  eq('null is empty', CL.parseMediaInfo(null), null)
-})
 
 group('formatMediaDuration', () => {
   eq('sub-second precision survives below 10 s', CL.formatMediaDuration('2 s 38 ms'), '0:02.038')
@@ -1767,12 +1332,29 @@ group('formatMediaDuration', () => {
   eq('null is the empty string', CL.formatMediaDuration(null), '')
 })
 
+group('serviceNotice - what the panel says when the service cannot serve it', () => {
+  eq('a working link shows no notice', CL.serviceNotice('ok', -1), null)
+  eq('a pending verdict shows no notice', CL.serviceNotice('connecting', -1), null)
+  eq('an unknown state shows no notice', CL.serviceNotice('bogus', 0), null)
+  eq('down names the service and how to start it', CL.serviceNotice('down', 2), {
+    icon: 'power', title: 'Clipboard service is not running',
+    detail: 'Start it with: systemctl --user start vibranium-clipboard',
+  })
+  eq('unreachable names the socket error', CL.serviceNotice('unreachable', 3).detail, 'Socket error: permission denied on the socket')
+  eq('an unmapped socket error keeps its code', CL.serviceNotice('unreachable', 42).detail, 'Socket error 42')
+  eq('unresponsive', CL.serviceNotice('unresponsive', -1).title, 'Clipboard service is not responding')
+  eq('incompatible', CL.serviceNotice('incompatible', -1).title, 'Clipboard service is out of date')
+  is('every notice names an existing icon', ['down', 'unreachable', 'unresponsive', 'incompatible'],
+    (states) => states.every((st) => fs.existsSync(path.join(SHELL_DIR, 'assets/icons', CL.serviceNotice(st, 3).icon + '.svg'))),
+    'icon files exist')
+})
+
 group('mediaInfoRows - the preview card rows', () => {
-  eq('an audio file yields a duration row and an audio row', CL.mediaInfoRows(CL.parseMediaInfo(MI_AUDIO)), [
+  eq('an audio file yields a duration row and an audio row', CL.mediaInfoRows(MI_AUDIO), [
     { icon: 'hourglass', label: 'Duration', value: '2:38' },
     { icon: 'speaker', label: 'Audio', value: 'FLAC - 2 channels - 44.1 KHz' },
   ])
-  eq('a video file yields a video row, not an audio row', CL.mediaInfoRows(CL.parseMediaInfo(MI_VIDEO)), [
+  eq('a video file yields a video row, not an audio row', CL.mediaInfoRows(MI_VIDEO), [
     { icon: 'hourglass', label: 'Duration', value: '1:02:00' },
     { icon: 'recording', label: 'Video', value: 'AVC - 1 920x1 080 - 23.976 FPS' },
   ])
@@ -2180,7 +1762,7 @@ group('newEntry - every field a row may carry', () => {
   eq('raw is stringified', CL.newEntry('a', 1, 42, 'm', 't').raw, '42')
   eq('an undefined raw is the empty string', CL.newEntry('a', 1, undefined, 'm', 't').raw, '')
   // The ternary tests `raw === undefined`, so a null (or any other value)
-  // goes through String() instead of being folded away.
+  // goes through String instead of being folded away.
   eq('a null raw is stringified, not folded', CL.newEntry('a', 1, null, 'm', 't').raw, 'null')
   eq('an object raw is stringified at construction', CL.newEntry('a', 1, { x: 1 }, 'm', 't').raw, '[object Object]')
   eq('a missing mime defaults to text/plain', CL.newEntry('a', 1, 'x').mime, 'text/plain')
@@ -2311,7 +1893,7 @@ group('buildTitleSub - the per-type title and icon', () => {
   eq('a files row is counted', [fi.title, fi.icon, fi.pathLike], ['3 files', 'files', false])
   const fo2 = one({ type: 'folders', filePaths: ['/a', '/b'], allFolders: true })
   eq('an all-folders row uses the folders icon', [fo2.title, fo2.icon], ['2 folders', 'file-folders'])
-  // "n > 0 ? n + \" folders\" : \"Folders\"" has no singular branch, so a
+  // "n > 0 ? n + \" folders\": \"Folders\"" has no singular branch, so a
   // one-item all-folders row reads "1 folders" while buildSubLeft says
   // "1 folder". Pinned because the asymmetry is invisible in review.
   const fo3 = one({ type: 'folders', filePaths: ['/a'], allFolders: true })
@@ -2387,7 +1969,7 @@ group('buildSubLeft - what the thing IS, quantified', () => {
   eq('the inner count is added', CL.buildSubLeft({ type: 'files', filePaths: ['/a', '/b', '/c'], foldersCount: 1, folderCount: 12, totalSize: 5 * 1024 * 1024 }), '3 items • 1 folder • 12 files • 5 MB')
   // "folders < n" suppresses the folder part when every entry is already one.
   eq('a full-folder mixed selection omits the folder count', CL.buildSubLeft({ type: 'files', filePaths: ['/a', '/b'], foldersCount: 2 }), '2 items')
-  // "const n = entry.filePaths ? entry.filePaths.length : (entry.fileCount || 0)"
+  // "const n = entry.filePaths ? entry.filePaths.length: (entry.fileCount || 0)"
   // - an empty array is truthy, so fileCount is only consulted when the field
   // is absent entirely.
   eq('an empty filePaths array does NOT fall back to fileCount', CL.buildSubLeft({ type: 'files', filePaths: [], fileCount: 7 }), '0 files')
@@ -2535,7 +2117,7 @@ group('projectFileInfo - the anatomy a file info report lands on', () => {
   const meta = { created: 1724596325, modified: 1728998400 }
   CL.projectFileInfo(fmeta, { folders: 1, files: 0, innerFiles: 2, bytes: 10, meta: meta })
   eq('generic stat metadata lands on the entry', fmeta.fileMeta, meta)
-  // "bytes > 0 ? bytes : undefined" - a zero-byte folder is "absent means
+  // "bytes > 0 ? bytes: undefined" - a zero-byte folder is "absent means
   // pending, never fake" rather than "0 B".
   eq('a zero-byte folder has no size', CL.projectFileInfo(CL.newEntry('c', 1, '', 'x', 'file', ['/a']), { folders: 1, files: 0, innerFiles: 0, bytes: 0 }).fileSize, undefined)
   eq('a zero-byte plain file also has no size', CL.projectFileInfo(CL.newEntry('c2', 1, '', 'x', 'file', ['/a']), { folders: 0, files: 1, innerFiles: 0, bytes: 0 }).fileSize, 0)
@@ -2750,7 +2332,7 @@ group('the library reads no host global and no clock of its own', () => {
   // Batch C adds five pure gateway helpers (ipcIndex, isIpcProtected,
   // safePreview, ipcContent, ipcProject) to the library surface; the bucket
   // clear adds bucketEntries.
-  eq('a fresh load of the clipboard lib has 112 names', Object.keys(loadLib(path.join(SHELL_DIR, 'features/clipboard/ClipboardLib.js'))).length, 112)
+  eq('a fresh load of the clipboard lib has 100 names', Object.keys(loadLib(path.join(SHELL_DIR, 'features/clipboard/ClipboardLib.js'))).length, 100)
   // The clipboard lib never calls Math.random outside generateKey.
   eq('and the clipboard lib only has it in generateKey', (SRC.match(/Math\.random/g) || []).length, 1)
 })
@@ -2787,11 +2369,10 @@ group('no builder ever hands a payload on to another command', () => {
   // the one value that must never appear in any of it, so this is a
   // whole-surface scan of the builders' output rather than a spot check.
   const argvSets = [
-    CL.buildCopyTextCmd(), CL.buildCopySecretCmd(), CL.buildCopyUriListCmd(), CL.buildClearCmd(),
+    CL.buildCopySecretCmd(), CL.buildCopyUriListCmd(), CL.buildClearCmd(),
     CL.buildWatchCmd(), CL.buildOrphanReapCmd(), CL.buildListTypesCmd(), CL.buildPasteUriListCmd(),
     CL.buildPasteTextCmd(), CL.buildCopyUrisCmd('file:///a.png'), CL.buildImageSnapshotCmd('image/png', '/a.png'),
-    CL.buildDimCmd('/a.png'), CL.buildFileInfoCmd(['/a']), CL.buildFileInfoCmd(['/a', '/b']),
-    CL.buildTextProbeCmd('/a'), CL.buildMediaInfoCmd('/a.mp3'), CL.buildMkdirCmd('/a', '/b'),
+    CL.buildMkdirCmd('/a', '/b'),
     CL.buildEnsurePrivateDirsCmd('/a', '/b'), CL.buildHistoryModeCmd('/a/h'),
     CL.buildRmPathCmd('/a'), CL.buildRmPathsCmd(['/a', '/b']),
     CL.buildExistenceProbeCmd(['/a']), CL.buildOpenCmd('/a'),
@@ -2806,7 +2387,9 @@ group('no builder ever hands a payload on to another command', () => {
   // The only shell in the set is `sh -c`, and every one of those fragments has
   // a fixed skeleton for a benign and a hostile path.
   const shells = argvSets.filter((a) => a[0] === 'sh')
-  eq('the sh fragments are the URI copy, the five probes, the no-op and the reap', shells.length, 9)
+  // File probes (stat, walk, dims, text, media, git) live in the native
+  // service now, so none of them is a shell fragment here.
+  eq('the sh fragments are the URI copy, the snapshot, the existence gate and the reap', shells.length, 4)
   eq('every sh fragment is argv[0..1] = sh -c', shells.every((a) => a[1] === '-c' && a.length === 3), true)
   eq('wl-copy and wl-paste are the only wayland binaries', argvSets.filter((a) => a[0].indexOf('wl-') === 0).every((a) => a[0] === 'wl-copy' || a[0] === 'wl-paste'), true)
   eq('no builder ever names a shell interpreter other than sh', argvSets.flat().filter((s) => s === 'bash' || s === 'zsh' || s === 'python' || s === 'eval').length, 0)
@@ -2819,7 +2402,7 @@ group('snapshotPath - a unique destination per capture', () => {
   eq('a webp snapshot', CL.snapshotPath('/tmp/imgs', 1727000000123, 4, 'image/webp'), '/tmp/imgs/t1727000000123-4.webp')
   eq('a png snapshot', CL.snapshotPath('/tmp/imgs', 1, 2, 'image/png'), '/tmp/imgs/t1-2.png')
   // The extension is the mime's subtype, so a malformed mime silently becomes
-  // a .png rather than a file with no extension.
+  // a.png rather than a file with no extension.
   eq('a mime with no subtype falls back to png', CL.snapshotPath('/tmp/imgs', 1, 2, 'weird'), '/tmp/imgs/t1-2.png')
   eq('an empty mime falls back to png', CL.snapshotPath('/tmp/imgs', 1, 2, ''), '/tmp/imgs/t1-2.png')
   eq('a subtype with a plus sign maps to its base extension', CL.snapshotPath('/tmp/imgs', 1, 2, 'image/svg+xml'), '/tmp/imgs/t1-2.svg')
@@ -2866,7 +2449,7 @@ group('every snapshot extension the library can mint is a real image mime', () =
 
 group('the published extension tables, read from the source', () => {
   // The tables are `const`, so they are not part of the library's exported
-  // namespace (a .pragma library's public surface is its top-level var/function
+  // namespace (a.pragma library's public surface is its top-level var/function
   // declarations). They are read from the source text instead, which is the
   // sanctioned way to pin a declared contract the namespace does not export.
   const counts = {
@@ -2896,12 +2479,13 @@ group('the published extension tables, read from the source', () => {
   eq('the music table has no overlap with the video table', tableKeys('MUSIC_EXTS').filter((k) => tableKeys('VIDEO_EXTS').indexOf(k) >= 0).length, 0)
   eq('the music table has no overlap with the image table', tableKeys('MUSIC_EXTS').filter((k) => tableKeys('IMAGE_EXTS').indexOf(k) >= 0).length, 0)
   eq('every code extension is distinct from the media tables', tableKeys('CODE_EXTS').filter((k) => tableKeys('MUSIC_EXTS').indexOf(k) >= 0 || tableKeys('VIDEO_EXTS').indexOf(k) >= 0).length, 0)
-  // The buildMediaInfoCmd case arm has to agree with the two media tables, or
-  // the JS gate and the shell gate disagree about the same file.
-  const arm = body(CL.buildMediaInfoCmd('/a.mp3'))
-  const armExts = (arm.match(/\*\.[a-z0-9]+/g) || []).map((t) => t.substring(2))
-  eq('the case arm lists exactly the media tables, in order', armExts, tableKeys('MUSIC_EXTS').concat(tableKeys('VIDEO_EXTS')))
-  eq('and the arm is closed with a catch-all exit', /\*\) exit 1;; esac;/.test(arm), true)
+  // The service routes a file preview to mediainfo by its own extension
+  // gate; it has to agree with the two media tables, or the card the shell
+  // expects and the probe the service runs disagree about the same file.
+  const native = fs.readFileSync(path.join(SHELL_DIR, '../src/services/clipboard/src/probe.cpp'), 'utf8')
+  const gate = native.slice(native.indexOf('bool isMediaPath('), native.indexOf('std::string parseMediaInfoJson('))
+  const gateExts = (gate.match(/"[a-z0-9]+"/g) || []).map((t) => t.slice(1, -1))
+  eq('the native media gate lists exactly the media tables, in order', gateExts, tableKeys('MUSIC_EXTS').concat(tableKeys('VIDEO_EXTS')))
 })
 
 group('the totality gaps that are pinned rather than papered over', () => {

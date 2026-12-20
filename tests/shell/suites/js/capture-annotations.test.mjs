@@ -254,7 +254,7 @@ group('clamps to the box on both axes', () => {
 })
 
 group('a NaN coordinate propagates so the caller can see the mapping broke', () => {
-  // Documented: "No finite guard on purpose ... substituting 0 for a NaN
+  // Documented: "No finite guard on purpose... substituting 0 for a NaN
   // would silently place a point at the frame origin instead of letting the
   // caller see that the mapping broke."
   is('NaN x', RM.clampPoint({ x: NaN, y: 1 }, { x: 0, y: 0, w: 10, h: 10 }),
@@ -319,7 +319,7 @@ group('no finite guard here, so strings coerce and NaN spreads', () => {
       'inside the box')
   }
   // A null rect is not guarded here either, the same way scaleRect's is not:
-  // the guard list in this file is a finite() check, not a shape check.
+  // the guard list in this file is a finite check, not a shape check.
   throws('a null rect throws', () => RM.clampRectInBox(null, 10, 10), /reading 'w'/)
   throws('an undefined rect throws', () => RM.clampRectInBox(undefined, 10, 10))
 })
@@ -332,7 +332,7 @@ const BOX = 120
 const GAP = 4
 
 // The rect the box is grown by before the collision test, and the test
-// itself: a box is clear when it is wholly left of, right of, above or
+// itself: a box is clear when it is wholly left, right, above or
 // below that rect, and touching counts as clear. This is the same
 // separating-axis form placeBox applies internally, written out so the
 // invariant is asserted against the return value rather than against the
@@ -810,7 +810,7 @@ group('seedRegionIdentity additionally matches the seed by identity and url', ()
   eq('a request with no url', SL.seedRegionIdentity(seed, seed, { jobId: 1 }, 1), false)
   // The url is compared as a string, so a numeric one still matches - but a
   // number is not a stringified number here, because the seed side is
-  // String()d and the request side is not folded the same way.
+  // Stringd and the request side is not folded the same way.
   eq('a numeric seed url against a string request url', SL.seedRegionIdentity({ jobId: 1, flowId: 1, url: 7 }, { jobId: 1, flowId: 1, url: 7 }, { jobId: 1, url: '7' }, 1), false)
   eq('a string seed url against a string request url', SL.seedRegionIdentity(seed, seed, { jobId: 1, url: 'file:///tmp/a.png' }, 1), true)
   eq('no arguments at all', SL.seedRegionIdentity(), false)
@@ -936,7 +936,7 @@ group('sq delegates to StringUtils.shellQuote', () => {
   eq('an embedded quote is escaped', SL.sq("it's"), "'it'\\''s'")
   // shellQuote stringifies its argument, so a nullish path becomes the shell
   // word 'undefined' rather than an empty one. The only caller passes
-  // fileUri(), which is always a string, so this is a pinned sharp edge
+  // fileUri, which is always a string, so this is a pinned sharp edge
   // rather than a live path.
   eq('no argument stringifies undefined', SL.sq(), "'undefined'")
   eq('null stringifies null', SL.sq(null), "'null'")
@@ -1008,7 +1008,7 @@ group('copyFileUriCmd offers the saved file as a file:// URI', () => {
 })
 
 group('notifyBody produces the published label strings', () => {
-  // The header calls this the bash tool's notify() case list. That bash list
+  // The header calls this the bash tool's notify case list. That bash list
   // is no longer in the tree, so the strings are pinned here as the shell's
   // own contract rather than as a cross-file equality.
   eq('a saved region', SL.notifyBody('region', true), 'Selected region saved to disk')
@@ -1220,32 +1220,8 @@ group('windowChoices decides the whole window mode', () => {
 })
 
 // ---------------------------------------------------------------------------
-section('ShotLib.echoGuard - one trigger delivered twice')
-group('a press inside the window is an echo', () => {
-  eq('just after the last press', SL.echoGuard(1050, 1000, 100), true)
-  eq('at the boundary the window has closed', SL.echoGuard(1100, 1000, 100), false)
-  eq('well past the window', SL.echoGuard(2000, 1000, 100), false)
-  eq('a first press has no earlier one', SL.echoGuard(1000, 0, 100), false)
-  eq('a clock that went backwards is not an echo', SL.echoGuard(900, 1000, 100), false)
-  eq('a zero window accepts every press', SL.echoGuard(1000, 1000, 0), false)
-  eq('a negative window falls back to 100ms', SL.echoGuard(1050, 1000, -1), true)
-  eq('a non-numeric clock is refused as an echo', SL.echoGuard('x', 1000, 100), true)
-  eq('a non-numeric last press is no echo', SL.echoGuard(1000, 'x', 100), false)
-  eq('a non-numeric window falls back to 100ms', SL.echoGuard(1050, 1000, 'x'), true)
-})
-
-// ---------------------------------------------------------------------------
-section('Screenshots._debounced - one echo window per verb (SVC-6)')
-//
-// Screenshots is a Singleton whose entry points fork capture processes, so the
-// guard is driven from the shipped source: lift the real _debounced body out
-// of the QML and run it against the real ShotLib.echoGuard with a stubbed
-// clock. openPicker() -> openRegionSelect() -> capture() in one 100 ms burst
-// are three intents; only a repeat of the same verb inside its window is an
-// echo.
-
-const SHOTS_QML = fs.readFileSync(
-  path.join(SHELL, 'services/screenshots/Screenshots.qml'), 'utf8')
+const PROXY_QML = fs.readFileSync(
+  path.join(SHELL, 'services/screenshots/ScreenshotsProxy.qml'), 'utf8')
 const CAPTURE_PICKER_QML = fs.readFileSync(
   path.join(SHELL, 'features/annotations/CapturePicker.qml'), 'utf8')
 const WINDOW_SELECTION_QML = fs.readFileSync(
@@ -1265,196 +1241,10 @@ function bracedBody(src, marker, label) {
   throw new Error(`${label} body never closes`)
 }
 
-const debouncedBody = bracedBody(SHOTS_QML, 'function _debounced(what) {', '_debounced')
-const captureBridgeBody = bracedBody(SHOTS_QML,
-  '"screenshots.capture": function (a) {', 'screenshots.capture')
-
-function captureBridge(ipc, a) {
-  return new Function('ipc', 'a', captureBridgeBody)(ipc, a)
-}
-
-function debounced(root, at, what) {
-  return new Function('Date', 'ShotLib', 'root', 'what', debouncedBody)(
-    { now: () => at }, SL, root, what)
-}
-
-group('a picker -> region -> capture burst is three intents', () => {
-  const root = { _lastStartMs: {} }
-  eq('the picker press is accepted', debounced(root, 1000, 'picker'), false)
-  eq('region right after is not the picker echo', debounced(root, 1050, 'region'), false)
-  eq('capture right after is not a region echo', debounced(root, 1080, 'capture'), false)
-  eq('a repeat picker press inside its window is still an echo', debounced(root, 1090, 'picker'), true)
-  eq('each verb owns one stamp', Object.keys(root._lastStartMs).sort(), ['capture', 'picker', 'region'])
-})
-
-group('the three entry points pass their own verb', () => {
-  contains('the picker', SHOTS_QML, '_debounced("picker")')
-  contains('the region selector', SHOTS_QML, '_debounced("region")')
-  contains('the screen capture', SHOTS_QML, '_debounced("capture")')
-})
-
-section('Screenshots completion toast - actions after a non-deferred save')
-//
-// The toast is a waiting notify-send, not a fire-and-forget daemon call: the
-// action keys are the contract with that child, and the two callbacks are the
-// only thing that makes the buttons do anything. A clipboard-only shot keeps
-// its runtime temp until the child answers, then cleans it on expiry. A second
-// capture is a second notification, so neither call carries a replace id and
-// every waiter lives until its own card is answered.
-group('the toast offers Annotate and Open on the shot it names', () => {
-  contains('both action keys are passed to notify-send', SHOTS_QML,
-    '"-A", "annotate=Annotate", "-A", "open=Open"')
-  contains('the card is asked to draw the shot itself', SHOTS_QML,
-    '"string:x-vb-preview:" + path')
-  contains('the deadline is the daemon\'s, not the waiter\'s', SHOTS_QML,
-    '"int:x-vb-timeout:" + root.toastTimeoutMs')
-  contains('the toast lifetime is stated once', SHOTS_QML,
-    'readonly property int toastTimeoutMs: 3000')
-  contains('annotate opens the viewer on that path', SHOTS_QML,
-    'if (!root.annotate(path, SU.isUnder(path, root.runtimeDir)))')
-  contains('the annotation handoff uses the viewer facade', SHOTS_QML,
-    'Registry.call("mediaPlayer", "annotatePath"')
-  notContains('no separate editor request is opened', SHOTS_QML,
-    'AnnotationActions.request("editor"')
-  contains('open hands that path to the default viewer', SHOTS_QML,
-    'Exec.run(["xdg-open", path])')
-  contains('a clipboard-only temp outlives the copy for the toast', SHOTS_QML,
-    'const keepForToast = job.config.showNotification === true')
-  contains('an unanswered toast removes the temp', SHOTS_QML,
-    'else root._discardToastTemp(path)')
-  notContains('a second capture does not replace the first toast', SHOTS_QML,
-    '"-r", "3"')
-  contains('each toast keeps its own waiter', SHOTS_QML,
-    'root._toastProcesses = root._toastProcesses.concat([proc])')
-  contains('a finished waiter leaves the live set', SHOTS_QML,
-    'root._toastProcesses = root._toastProcesses.filter(p => p !== proc)')
-})
-
-section('annotation document lifetime')
-
-function annotationHarness(onOpen) {
-  const events = []
-  const root = {
-    _annotation: null,
-    _annotationHandoff: null,
-    _activeFlow: 1,
-    lastPath: '/saved/previous.png',
-    _releaseFlow(id) {
-      events.push(['released', id])
-      if (root._activeFlow === id) root._activeFlow = 0
-    },
-    captured(path) { events.push(['captured', path]) },
-  }
-  const Exec = { rm(path) { events.push(['deleted', path]) } }
-  const Registry = {
-    call(unit, method, ...args) {
-      events.push(['registry', unit, method, ...args])
-      if (method === 'annotatePath') return onOpen(root, ...args)
-      return true
-    },
-  }
-  for (const [name, params] of [
-    ['_openAnnotation', 'id, path, savePath, temp'],
-    ['_cancelAnnotation', ''],
-    ['_takeAnnotation', 'id'],
-    ['_retireAnnotation', 'session, output'],
-    ['noteSaved', 'uid, path'],
-    ['noteCancelled', 'uid'],
-  ]) {
-    const body = bracedBody(SHOTS_QML, `function ${name}(${params}) {`, name)
-    const fn = new Function('root', 'Exec', 'Registry', params, body)
-    root[name] = (...args) => fn(root, Exec, Registry, ...args)
-  }
-  return { root, events }
-}
-
-group('a successful handoff transfers the source and frees the capture', () => {
-  const { root, events } = annotationHarness(() => ({ state: 'accepted' }))
-  eq('accepted', root._openAnnotation(1, '/temp/shot.png', '/saved/shot.png', '/temp/shot.png'), true)
-  eq('releases the claim before presenting the viewer', events[0], ['released', 1])
-  eq('holds the source for the viewer', root._annotation.temp, '/temp/shot.png')
-  root._activeFlow = 2
-  eq('saved annotation publishes while another capture runs', root.noteSaved(1, '/saved/shot.png'), true)
-  eq('keeps the active capture', root._activeFlow, 2)
-  eq('consumes the source and publishes the completed output', events.slice(-2),
-    [['deleted', '/temp/shot.png'], ['captured', '/saved/shot.png']])
-  eq('duplicate answer is inert', root.noteCancelled(1), false)
-})
-
-group('a failed replacement keeps the previous annotation', () => {
-  const { root, events } = annotationHarness((_, path) =>
-    path === '/temp/failed.png' ? { error: 'refused' } : { state: 'accepted' })
-  root._openAnnotation(1, '/temp/previous.png', '/saved/previous.png', '/temp/previous.png')
-  root._activeFlow = 2
-  eq('refused', root._openAnnotation(2, '/temp/failed.png', '/saved/failed.png', '/temp/failed.png'), false)
-  eq('spares the previous annotation', root._annotation.id, 1)
-  eq('cleans the refused source', events.at(-1), ['deleted', '/temp/failed.png'])
-  root.lastPath = '/saved/newer.png'
-  eq('previous annotation can still cancel', root.noteCancelled(1), true)
-  eq('cancel never undoes a newer capture', root.lastPath, '/saved/newer.png')
-})
-
-group('Save As publishes the chosen output', () => {
-  const { root, events } = annotationHarness(() => ({ state: 'accepted' }))
-  root._openAnnotation(1, '/temp/shot.png', '/saved/default.png', '/temp/shot.png')
-  eq('matched document accepts explicit file choice', root.noteSaved(1, '/saved/chosen.png'), true)
-  eq('last path follows the actual output', root.lastPath, '/saved/chosen.png')
-  eq('only the disposable source is removed', events.slice(-2),
-    [['deleted', '/temp/shot.png'], ['captured', '/saved/chosen.png']])
-})
-
-group('a replacement can answer synchronously without deleting its current source', () => {
-  const { root, events } = annotationHarness((owner, path, _, id) => {
-    if (id === 2) owner.noteCancelled(1)
-    if (id === 3) owner.noteCancelled(id)
-    return { state: 'accepted' }
-  })
-  root._openAnnotation(1, '/temp/shot.png', '/saved/shot.png', '/temp/shot.png')
-  root._activeFlow = 2
-  root._openAnnotation(2, '/temp/shot.png', '', '')
-  eq('reopening the same source transfers it', root._annotation.temp, '/temp/shot.png')
-  eq('prior completion did not delete the live source', events.filter(e => e[0] === 'deleted'), [])
-  root._activeFlow = 3
-  root._openAnnotation(3, '/temp/gone.png', '', '/temp/gone.png')
-  eq('synchronous cancellation does not resurrect the handoff', root._annotation.id, 2)
-  eq('cancellation cleans the incoming source', events.at(-1), ['deleted', '/temp/gone.png'])
-  root._cancelAnnotation()
-  eq('teardown addresses the document ID', events.at(-2), ['registry', 'mediaPlayer', 'cancelAnnotation', 2])
-})
-
 section('Screenshots IPC - the optional subtarget is always a string')
-group('screen and region receive an empty sub, not undefined', () => {
-  let seen = null
-  const ipc = { capture: (target, flags, sub) => { seen = [target, flags, sub]; return 'ok' } }
-  eq('screen is accepted', captureBridge(ipc, { TARGET: 'screen', flags: [] }), 'ok')
-  eq('screen target', seen[0], 'screen')
-  eq('screen flags', seen[1], '')
-  eq('screen sub is an empty string', seen[2], '')
-  eq('region is accepted', captureBridge(ipc, { TARGET: 'region', flags: [] }), 'ok')
-  eq('region sub is an empty string', seen[2], '')
-  eq('window current keeps its sub',
-    captureBridge(ipc, { TARGET: 'window', flags: [], SUBTARGET: 'current' }), 'ok')
-  eq('window flags', seen[1], '')
-  eq('window sub', seen[2], 'current')
-  contains('the capture handler still checks the empty value safely', SHOTS_QML,
+group('the proxy capture handler coerces the subtarget', () => {
+  contains('the capture handler still checks the empty value safely', PROXY_QML,
     'if (sub !== undefined && sub !== null && sub !== "" && target !== "window")')
-})
-
-group('focused window resolves from the model or hyprctl', () => {
-  contains('the model fallback reads the activated entry', SHOTS_QML,
-    't.activated === true')
-  contains('a missing monitor falls back to the focused output', SHOTS_QML,
-    'record.monitor = Number(focused.id)')
-  contains('the probe asks hyprctl for the active window', SHOTS_QML,
-    '["hyprctl", "activewindow", "-j"]')
-  contains('the IPC record uses the shared window record', SHOTS_QML,
-    'ShotLib.windowRecord({')
-  contains('the probe is single-flight', SHOTS_QML,
-    'if (root._focusProbe !== null) return false')
-  contains('the direct path probes when the model has no target', SHOTS_QML,
-    'return root._probeFocusedWindow(flags)')
-  contains('a retired focused-window process cannot claim the flow',
-    SHOTS_QML, 'if (root._focusProbe !== proc) return')
 })
 
 section('CapturePicker - keyboard input during a region drag')
@@ -1837,7 +1627,7 @@ group('an ellipse hit test is proximity to the curve, not containment', () => {
   const c = Math.SQRT1_2
   eq('on the curve at 45 degrees', AP.hitStroke(ell, 50 + 50 * c, 25 + 25 * c, 0), true)
   eq('a tolerance around it', AP.hitStroke(ell, 50 + 50 * c, 25 + 25 * c, 1), true)
-  // A zero-size ellipse still has a 1px radius from the max(1, ..) guard, so
+  // A zero-size ellipse still has a 1px radius from the max(1,..) guard, so
   // it is hittable within about 0.41px of its point.
   const dot = { tool: 'ellipse', points: [{ x: 0, y: 0 }, { x: 0, y: 0 }] }
   eq('a zero-size ellipse is not hittable with no tolerance', AP.hitStroke(dot, 0, 0, 0), false)

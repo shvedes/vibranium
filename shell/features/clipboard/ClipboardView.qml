@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import qs.common
 import qs.features.clipboard
+import Vibranium.Common.Ui 1.0
 
 // Clipboard overlay - scrim on every screen, panel on primary with preview.
 // The panel tree is loader-gated: idle secondary screens hold no clipboard

@@ -9,9 +9,9 @@
 //
 // The library is loaded through `node:vm` rather than `import`: it carries a
 // `.pragma library` line, which is a QML directive and not valid JavaScript.
-// Stripping it is cheaper, and truer to the shipped text, than keeping a third
+// Stripping it is chea, and truer to the shipped text, than keeping a third
 // file in sync. Everything that crosses back out of the context goes through
-// `host()`: an array made in the vm realm has that realm's prototype, and
+// `host`: an array made in the vm realm has that realm's prototype, and
 // deepEqual treats the two `Array` types as different objects.
 
 import { readFileSync } from 'node:fs'
@@ -57,10 +57,10 @@ group('the shipped table conforms to its own schema', () => {
   eq('the shipped table validates', validate(), [])
 })
 
-group('the table is fifteen classes over twenty-five windows', () => {
-  eq('fifteen classes', names().length, 15)
-  eq('twenty-five windows', allClients().length, 25)
-  eq('a client maps exactly one class', new Set(allClients()).size, 25)
+group('the table is fourteen classes over twenty-three windows', () => {
+  eq('fourteen classes', names().length, 14)
+  eq('twenty-three windows', allClients().length, 23)
+  eq('a client maps exactly one class', new Set(allClients()).size, 23)
 })
 
 group('every row carries the declared fields, in the declared order', () => {

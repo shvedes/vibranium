@@ -5,7 +5,7 @@ import { loadLib } from '../../lib/qmlloader.mjs'
 import { suite, section, group, eq, finish } from '../../lib/assert.mjs'
 
 const SHELL = path.resolve(import.meta.dirname, '..', '..', '..', '..', 'shell')
-const A = loadLib(path.join(SHELL, 'common', 'theme', 'Appearance.js'))
+const A = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Core/theme/Appearance.js'))
 
 suite('appearance', 'Light, dark and system resolution for document surfaces')
 

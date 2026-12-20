@@ -4,14 +4,13 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.common
 import qs.features.bar
-import "../../../../common/math/Color.js" as Color
 import "ColorHistory.js" as ColorHistory
-import "../../../../common/math/Range.js" as Range
 import "../../../../common/capture/ShotLib.js" as ShotLib
-import "../../../../common/process/JobResult.js" as Job
-import "../../../../common/text/StringUtils.js" as SU
+
 import qs.features.bar.control
 import qs.features.colorPicker
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // Color picker module. Left click starts a native pick: a full-screen
 // overlay on this module's screen shows the captured frame through
@@ -54,8 +53,8 @@ BarModule {
 
   // Cache slots live at <key>.json inside the cache dir, so this is the
   // file the adoption reader below reads. The reader itself is shared, not
-  // per output - see _adopt().
-  readonly property string _storePath: SU.joinPath(Paths.vibraniumCache, root._storeKey + ".json")
+  // per output - see _adopt.
+  readonly property string _storePath: StringUtils.joinPath(Paths.vibraniumCache, root._storeKey + ".json")
 
   // Persisted cap (schema option shell.colorPicker.historySize, 1..50).
   // The UI always shows ten rows regardless; the file itself holds at
@@ -77,7 +76,7 @@ BarModule {
   // Icon tint (shell.colorPicker.showLastColor, default on): when on
   // and the history holds at least one record, the small droplet inside
   // the droplet glyph is filled with the newest record's opaque color
-  // (the outline keeps the theme foreground). Settings.value() captures
+  // (the outline keeps the theme foreground). Settings.value captures
   // rev, so a settings toggle re-renders live; records is reassigned
   // wholesale on every store change, so picks, island copies and
   // deletes re-tint in the same frame.
@@ -92,7 +91,7 @@ BarModule {
 
   // Format a screen pick is copied and stored in. Not a schema option:
   // it follows the island's active format chip, which persists the
-  // choice itself; captured in beginPick() so mid-pick chip changes
+  // choice itself; captured in beginPick so mid-pick chip changes
   // cannot alter the outcome.
   property string pickFmt: "hex"
 
@@ -243,8 +242,8 @@ BarModule {
   //
   // A payload this process wrote is a plain JS object; one the singleton
   // read back from the file is the adapter's object tree, whose record
-  // list is array-like without being a JS array (Array.isArray() is false
-  // and join() does not work on it). The boundary converts that once, so
+  // list is array-like without being a JS array (Array.isArray is false
+  // and join does not work on it). The boundary converts that once, so
   // everything downstream sees a plain array.
   function _sharedRecords(): var {
     const payload = AppState.value(root._storeKey)
@@ -269,7 +268,7 @@ BarModule {
   // --- persistence ---
   // One document, one writer: the state singleton's coalesced atomic write.
   // `next` is the whole record array and callers build it from
-  // _sharedRecords(), which is what makes a write from any output a
+  // _sharedRecords, which is what makes a write from any output a
   // read-modify-write against the current shared history. Returns whether
   // the store took it.
   function _persist(next): bool {
@@ -279,7 +278,7 @@ BarModule {
       // and every caller here returns this verdict upward.
       return false
     }
-    // The singleton copies the payload wrapper, not the record array, so
+    // The singleton copies the payload wrap, not the record array, so
     // this output can hold the store's own array; the identity above then
     // makes the reconcile recognise this write and leave it alone.
     root._storeSeen = AppState.value(root._storeKey)
@@ -331,7 +330,7 @@ BarModule {
   // the slot for everyone.
   function _ensureStore() {
     // Adoption is needed when the slot is absent AND when it is present but
-    // holds the state store's `{data: [...]}` wrapper, which is what an
+    // holds the state store's `{data: [...]}` wrap, which is what an
     // upgrade from the pre-slot bare-array file looks like. A present slot
     // with no `records` key is unreadable history, not an empty history, so
     // treating it as "nothing to do" would silently drop every color the
@@ -576,8 +575,6 @@ BarModule {
   readonly property int _copySpawnWindowMs: 1500
   readonly property int _copyDeadlineMs: 5000
 
-
-
   // Copy `text` and report the outcome through cb(ok) when given. Island
   // copies pass the onCopyDone bridge; the pick path passes null.
   function _copyText(text, cb) {
@@ -629,7 +626,7 @@ BarModule {
     if (c && typeof c.onCopyDone === "function")
       return root._copyText(text, ok => c.onCopyDone(ok))
     // Nothing to land the result on: the island is already gone. The copy
-    // still runs - the user asked for the clipboard, not for the island.
+    // still runs even without the island.
     return root._copyText(text, null)
   }
 
@@ -646,7 +643,7 @@ BarModule {
   }
 
   function _copySettled(result) {
-    return Job.succeeded(result)
+    return JobResult.succeeded(result)
   }
 
   // A copy still in flight when the module goes away (a bar reload, the shell
@@ -664,7 +661,7 @@ BarModule {
   }
 
   function _cancelCopy(job, reason) {
-    return Job.cancelLive(job, reason)
+    return JobResult.cancelLive(job, reason)
   }
 
   // --- native picking ---
@@ -721,7 +718,7 @@ BarModule {
   // Live generation of this instance's pick; 0 while no pick runs.
   property int _pickGen: 0
 
-  // The handle current()/invalidate() compare: the captured generation
+  // The handle current/invalidate compare: the captured generation
   // plus the pair that owns it.
   function _pickHandle(gen): var {
     return { id: gen, scope: root._pickScope, key: root._pickKey }
@@ -753,7 +750,7 @@ BarModule {
     // The pick copies and stores in the island's active format; capture
     // it now, before the overlay hides the island. Read off the live
     // content when shown, else fall back to the persisted preference
-    // (the same section restoreFmt() reads).
+    // (the same section restoreFmt reads).
     const c = host ? host.content : null
     if (c && typeof c.fmt === "string" && Color.FORMATS.indexOf(c.fmt) >= 0) {
       root.pickFmt = c.fmt
@@ -783,7 +780,7 @@ BarModule {
   }
 
   // Abandon the live pick. A pick that COMMITS does not come through here -
-  // finishPick tears down through _teardownPick() instead.
+  // finishPick tears down through _teardownPick instead.
   function cancelPick() {
     root._teardownPick()
   }
@@ -808,7 +805,7 @@ BarModule {
   }
 
   // Window-logical click point -> frame pixel -> history + clipboard.
-  // grabToImage's callback result exposes url (string) and image() (a
+  // grabToImage's callback result exposes url (string) and image (a
   // method, not a property): frame dimensions come from the hidden Image
   // probe below once it decodes the url. The grab runs under the
   // generation live at click time, so a grab that outlives its pick
@@ -887,7 +884,7 @@ BarModule {
 
     visible: root.picking
     screen: root.picking ? root.pickScreen : null
-    // The island's active format, captured with beginPick(), is the spelling
+    // The island's active format, captured with beginPick, is the spelling
     // the floating readout shows for the pixel under the cross.
     format: root.pickFmt
     previewEnabled: root.showLivePreview
@@ -921,14 +918,14 @@ BarModule {
       promoteRecord: root.promoteRecord
       copyColor: root.copyColor
       // The picker's working state, read once on open and reported on
-      // every preview change. See workingState() for why this is not
+      // every preview change. See workingState for why this is not
       // the history's top record.
       workingState: root.workingState
       reportWorking: root.reportWorking
     }
   }
 
-  // The island this module opens, declared on the base so openIsland()
+  // The island this module opens, declared on the base so openIsland
   // below is the single call every click handler makes.
   islandComponent: islandComp
 

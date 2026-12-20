@@ -1,5 +1,4 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 
 // The one blink clock the bar glyphs share. Bluetooth and Network hold a name
@@ -22,7 +21,7 @@ QtObject {
 
   // The gate the caller supplies and the shape of the blink. A continuous
   // glyph (count 0) blinks while revealed holds. A counted glyph is started
-  // with pulse() and stops after count ticks; the downloader passes 5 and
+  // with pulse and stops after count ticks; the downloader passes 5 and
   // gates it on the island being closed.
   property bool active: true
   property int count: 0

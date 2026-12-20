@@ -1,7 +1,7 @@
 #!/bin/bash
-# Suite: byte-exact help pages for `app` and its branches. The fake transport
-# supplies the descriptors the catalog/AppHost now publish; the client must
-# render them exactly as the authoritative snapshots.
+# Suite: byte-exact help pages for `app` and its branches. The app pages
+# are served locally by vb-shell; the fake transport supplies the remaining
+# QS descriptors. The client must render them exactly as the snapshots.
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
@@ -19,9 +19,10 @@ export FAKE_QS_MODE=""
 
 check_page() {
   local label="$1" mode="$2" golden="$3"
+  shift 3
   FAKE_QS_MODE="$mode"
-  python3 -B "$CLIENT" app >"$WORK/out" 2>"$WORK/err"
-  t_status "$label exits 0" 0 python3 -B "$CLIENT" app
+  python3 -B "$CLIENT" "$@" >"$WORK/out" 2>"$WORK/err"
+  t_status "$label exits 0" 0 python3 -B "$CLIENT" "$@"
   t_eq "$label has no stderr" "" "$(cat "$WORK/err")"
   t_eq "$label matches the snapshot byte for byte" "0" "$(cmp -s "$WORK/out" "$golden"; echo $?)"
   t_eq "$label ends with one LF" "1" "$(python3 - "$WORK/out" <<'PY'
@@ -101,17 +102,17 @@ Examples:
 EOF
 
 t_section "snapshot 1 - vb-shell app"
-check_page "the app page" golden-app "$WORK/golden1"
+check_page "the app page" "" "$WORK/golden1" app
 t_not_contains "a target root never prints Examples" "Examples:" "$(cat "$WORK/out")"
 
 t_section "snapshot 2 - vb-shell app call"
-check_page "the call branch" golden-app-call "$WORK/golden2"
+check_page "the call branch" "" "$WORK/golden2" app call
 
 t_section "snapshot 3 - vb-shell app call audioSettings"
-check_page "the audio settings page" golden-app-mixer "$WORK/golden3"
+check_page "the audio settings page" "" "$WORK/golden3" app call audioSettings
 
 t_section "snapshot 4 - vb-shell app call mediaPlayer"
-check_page "the media player page" golden-app-viewer "$WORK/golden4"
+check_page "the media player page" "" "$WORK/golden4" app call mediaPlayer
 
 t_section "audio volume options share one column (no placeholder on toggle/get)"
 cat >"$WORK/golden-volume" <<'EOF'
@@ -129,7 +130,7 @@ Commands:
 Examples:
   vb-shell audio volume up step 10
 EOF
-check_page "the volume controller" golden-audio-volume "$WORK/golden-volume"
+check_page "the volume controller" golden-audio-volume "$WORK/golden-volume" audio volume
 t_eq "up/down/set options share the toggle column" "1" \
   "$(python3 - "$WORK/out" <<'PY'
 import sys
@@ -163,7 +164,7 @@ Commands:
   select  Seat one row of the open panel's current filter
   copy    Write new data to the system clipboard from the terminal
 EOF
-check_page "the clipboard root" golden-clipboard-root "$WORK/golden-clip-root"
+check_page "the clipboard root" golden-clipboard-root "$WORK/golden-clip-root" clipboard
 t_eq "root clipboard has exactly one window row" "1" "$(grep -c '^  window ' "$WORK/out")"
 t_eq "root clipboard has no window children" "0" \
   "$(grep -Ec '^  window (open|close|toggle)' "$WORK/out")"
@@ -185,7 +186,7 @@ Examples:
   vb-shell clipboard window toggle
   vb-shell clipboard window toggle pinned
 EOF
-check_page "the clipboard window controller" golden-clipboard-window "$WORK/golden-clip-window"
+check_page "the clipboard window controller" golden-clipboard-window "$WORK/golden-clip-window" clipboard window
 t_not_contains "window page has no Output section" "Output:" "$(cat "$WORK/out")"
 
 cat >"$WORK/golden-clip-list" <<'EOF'
@@ -202,7 +203,7 @@ Examples:
   vb-shell clipboard list
   vb-shell clipboard list pinned
 EOF
-check_page "the clipboard list controller" golden-clipboard-list "$WORK/golden-clip-list"
+check_page "the clipboard list controller" golden-clipboard-list "$WORK/golden-clip-list" clipboard list
 t_not_contains "list page has no Output section" "Output:" "$(cat "$WORK/out")"
 
 t_section "clipboard leaf and copy controller help"
@@ -218,7 +219,7 @@ Examples:
   vb-shell clipboard window open
   vb-shell clipboard window open pinned
 EOF
-check_page "the clipboard window open leaf" golden-clip-window-open "$WORK/golden-clip-open"
+check_page "the clipboard window open leaf" golden-clip-window-open "$WORK/golden-clip-open" clipboard window open
 t_not_contains "no Options section on the leaf" "Options:" "$(cat "$WORK/out")"
 t_not_contains "no PINNED label on the leaf" "PINNED" "$(cat "$WORK/out")"
 
@@ -246,7 +247,7 @@ Examples:
   vb-shell clipboard copy file ./notes.txt
   vb-shell clipboard copy image image/png - < shot.png
 EOF
-check_page "the clipboard copy controller" golden-clipboard-copy "$WORK/golden-clip-copy"
+check_page "the clipboard copy controller" golden-clipboard-copy "$WORK/golden-clip-copy" clipboard copy
 t_contains "copy controller teaches entry" "entry regular|pinned <INDEX>" "$(cat "$WORK/out")"
 
 t_section "root bar help lists bare branch nouns, no placeholders"
@@ -266,7 +267,7 @@ Commands:
   layout      Read or validate the complete slot layout
   module      Inspect and operate configured bar modules
 EOF
-check_page "the bar root" golden-bar-root "$WORK/golden-bar-root"
+check_page "the bar root" golden-bar-root "$WORK/golden-bar-root" bar
 t_eq "no angle-bracket placeholders in root bar help" "0" \
   "$(grep -c '[<[]' "$WORK/out")"
 
@@ -300,7 +301,7 @@ Examples:
   vb-shell audio stream n1.2 set 50
   vb-shell audio stream route-status r1.1
 EOF
-check_page "the stream controller" golden-audio-stream "$WORK/golden-stream"
+check_page "the stream controller" golden-audio-stream "$WORK/golden-stream" audio stream
 t_not_contains "stream help has no Arguments section" "Arguments:" "$(cat "$WORK/out")"
 t_contains "stream help quotes the list command" "'vb-shell audio stream list'" "$(cat "$WORK/out")"
 
@@ -321,24 +322,26 @@ for verb in open toggle; do
   t_not_contains "app $verb help has no Output" "Output:" "$(cat "$WORK/out")"
 done
 
-t_section "the removed sections on app open, close and toggle"
-for mode in app-open app-close app-toggle; do
-  FAKE_QS_MODE="$mode"
-  python3 -B "$CLIENT" app open audioSettings >"$WORK/leaf" 2>"$WORK/err"
-  t_not_contains "$mode has no Notes section" "Notes:" "$(cat "$WORK/leaf")"
-  t_not_contains "$mode has no Arguments section" "Arguments:" "$(cat "$WORK/leaf")"
-  t_not_contains "$mode has no Output section" "Output:" "$(cat "$WORK/leaf")"
+t_section "the leaf help pages on app open, close and toggle"
+for verb in open close toggle; do
+  python3 -B "$CLIENT" app "$verb" help >"$WORK/leaf" 2>"$WORK/err"
+  t_status "app $verb help exits 0" 0 python3 -B "$CLIENT" app "$verb" help
+  t_contains "app $verb help shows Usage" "Usage: vb-shell app $verb" "$(cat "$WORK/leaf")"
+  t_not_contains "app $verb help has no Notes section" "Notes:" "$(cat "$WORK/leaf")"
+  t_not_contains "app $verb help has no Arguments section" "Arguments:" "$(cat "$WORK/leaf")"
+  t_not_contains "app $verb help has no Output section" "Output:" "$(cat "$WORK/leaf")"
 done
 
-t_section "a close with nothing open is a silent success"
-FAKE_QS_MODE=app-close-noopen
-python3 -B "$CLIENT" app close audioSettings >"$WORK/out" 2>"$WORK/err"
-t_status "no open apps exits zero" 0 python3 -B "$CLIENT" app close audioSettings
-t_empty "no open apps prints nothing on stdout" "$(cat "$WORK/out")"
-t_empty "no open apps prints nothing on stderr" "$(cat "$WORK/err")"
-FAKE_QS_MODE=app-close-unknown
-python3 -B "$CLIENT" app close audioSettings >"$WORK/out" 2>"$WORK/err"
-t_status "an unknown id still exits non-zero" 1 python3 -B "$CLIENT" app close audioSettings
-t_contains "an unknown id still reports the diagnostic" "unknown app" "$(cat "$WORK/err")"
+t_section "an unknown app id is a local usage error"
+python3 -B "$CLIENT" app close bogusApp >"$WORK/out" 2>"$WORK/err"
+t_status "an unknown id exits 2" 2 python3 -B "$CLIENT" app close bogusApp
+t_contains "an unknown id reports unknown app" "unknown app" "$(cat "$WORK/out")"
+python3 -B "$CLIENT" --json app close bogusApp >"$WORK/out" 2>"$WORK/err"
+t_eq "the JSON envelope names the refusal" "unknown app" \
+  "$(python3 - "$WORK/out" <<'PY'
+import json, sys
+print(json.load(open(sys.argv[1]))["error"])
+PY
+)"
 
 t_summary

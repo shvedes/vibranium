@@ -1,4 +1,4 @@
-// Probe: notification fallback token and OSD exit edge (APP-3 / APP-6).
+// Probe: notification fallback token and OSD exit edge.
 //
 // Neither singleton can be constructed offscreen: Notifications owns a
 // NotificationServer and a LazyLoader surface, and OSD is bound to a
@@ -9,14 +9,13 @@
 // set of stubs; a rewrite the probe no longer understands is reported by the
 // `missing` keys rather than silently passing.
 //
-// APP-3: one global fallback timer is armed on the first release. It must drop
+// One global fallback timer is armed on the first release. It must drop
 // only the entry it was armed for, never the whole leaving set, and the live
 // fade edge (noteExitDone) must clear and disarm it.
 //
-// APP-6: the OSD surface must be retained by the card's live opacity edge; the
+// The OSD surface must be retained by the card's live opacity edge; the
 // exit timer is only the ceiling for a delegate that never published one. The
-// card's handler calls OSD._keepSurface(); the timer calls the same funnel.
-
+// card's handler calls OSD._keepSurface; the timer calls the same funnel.
 import QtQuick
 
 Item {
@@ -56,7 +55,7 @@ Item {
     return xhr.status === 200 ? (xhr.responseText || "") : ""
   }
 
-  // extract() returns one whole `function name(...) { ... }` from the source.
+  // extract returns one whole `function name(...) {... }` from the source.
   // Braces in strings and comments are skipped so a comment cannot close the
   // block early. Empty result means the file no longer has that function.
   function extract(src, name) {
@@ -89,7 +88,7 @@ Item {
     return ""
   }
 
-  // handlerAfter() returns the body of `name:` found after `anchor`. It
+  // handlerAfter returns the body of `name:` found after `anchor`. It
   // handles both a brace block and a single expression, which is why both
   // forms of onTriggered in the tree are readable here.
   function handlerAfter(src, anchor, name) {
@@ -130,7 +129,7 @@ Item {
     return src.slice(i, j).trim()
   }
 
-  // The OSD machine: real hide() and _keepSurface(), with the exitTimer's
+  // The OSD machine: real hide and _keepSurface, with the exitTimer's
   // onTriggered body as a callable fallback and the three timers stubbed.
   function buildOsdMachine() {
     const names = ["hide", "_keepSurface"]
@@ -221,7 +220,7 @@ Item {
       kv("slice.osdSource", root.osdSource.length > 0)
       kv("slice.cardSource", root.cardSource.length > 0)
 
-      // ---------------- APP-6 ----------------
+      // ---------------- OSD live fade edge ----------------
       const om = buildOsdMachine()
       root.osdMachine = om
       kv("osd.missing", root.osdMissing)

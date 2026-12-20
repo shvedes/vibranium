@@ -13,7 +13,7 @@
 # WlSessionLock and cannot be constructed headlessly, so the three grace
 # functions are lifted out of the QML and evaluated against stubs - the same
 # approach idle-wizard-test.sh uses for its flow literal. The stubs are the
-# whole world those functions touch: Settings, a controllable Date.now(), and
+# whole world those functions touch: Settings, a controllable Date.now, and
 # a root with the deadline field plus the two calls it makes.
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
@@ -165,7 +165,7 @@ t_note "The deadline is wall-clock, not a QML timer: monotonic timers freeze dur
 # surface can accept the press that unlocked and keep it out of the password.
 # A press that does not unlock must still type normally.
 
-PASSWORD_BOX="$SHELL_DIR/common/ui/PasswordBox.qml"
+PASSWORD_BOX="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/PasswordBox.qml"
 KEY_SURFACE="$SHELL_DIR/features/lock/LockscreenSurfaceView.qml"
 t_file "the shared password field source exists" "$PASSWORD_BOX"
 
@@ -262,8 +262,8 @@ t_eq "suspend still reports the sleep handoff" "ok" "${S[suspendVerdict]}"
 
 # --- a released lock can engage again --------------------------------------
 # Quickshell 0.3.2's WlSessionLock never notifies `locked` on unlock, so a
-# binding that reads it stays true after the first release. lock() and
-# answerLockRequest() both early-return on that stale value: an idle lock
+# binding that reads it stays true after the first release. lock and
+# answerLockRequest both early-return on that stale value: an idle lock
 # after a grace unlock is refused, and the later suspend sleeps unlocked.
 # `secure` notifies on unlock, so the lock state must read request + secure.
 
@@ -351,7 +351,7 @@ t_eq "the rearm path bumps the epoch" "true" "${RE[epochBumped]}"
 t_eq "the rearm path clears spent rows" "true" "${RE[firedCleared]}"
 t_eq "the rearm path rebuilds the monitors" "true" "${RE[rowsRebuilt]}"
 
-# --- LCK-5: a policy flip mid-tween must stop the tween and snap its driver ---
+# --- A policy flip mid-tween must stop the tween and snap its driver ---
 # appearAnim, fitAnim and progressAppearAnim each sample the animation gate once
 # when they start. A global switch flipped off mid-reveal left the tween running
 # to completion, so every derived reader kept moving after motion was off. The
@@ -363,7 +363,7 @@ t_eq "the rearm path rebuilds the monitors" "true" "${RE[rowsRebuilt]}"
 # real QML and evaluate them against stubs, as the grace block does above.
 
 SURFACE="$SHELL_DIR/features/lock/LockscreenSurfaceView.qml"
-NP="$SHELL_DIR/features/lock/NowPlaying.qml"
+NP="$SHELL_DIR/features/lock/LockNowPlaying.qml"
 t_file "the lock surface source exists" "$SURFACE"
 t_file "the lock now-playing source exists" "$NP"
 
@@ -471,11 +471,11 @@ t_eq "the gate edge stops progressAppearAnim" "true" "${G[progressStopped]}"
 t_eq "the gate edge snaps root.progressAppear to 1" "true" "${G[progressSnapped]}"
 t_eq "the progress gate does nothing when motion stays on" "true" "${G[progressOnNoop]}"
 
-# --- LCK-6/LCK-9: one owner per reveal countdown -----------------------------
-# LCK-6: the autohide timer's self-restart on `authenticating` duplicates the
+# --- one owner per reveal countdown ------------------------------------------
+# The autohide timer's self-restart on `authenticating` duplicates the
 # auth edge that re-arms it on exit. The timer must not read auth at all; the
-# edge stops the countdown on entry and grabFocus() re-arms it on exit.
-# LCK-9: the progress reveal must not also be reset on the visible edge;
+# edge stops the countdown on entry and grabFocus re-arms it on exit.
+# The progress reveal must not also be reset on the visible edge;
 # `hasTrack` owns that reset. `visible` owns neither the reveal nor the
 # position, which is derived from the live player.
 #
@@ -562,7 +562,7 @@ out.idleTimerNoRearm = !fireIdle.includes("restart")
 const fireTyped = drive(triggerBody, c => autohideStubs(c, false, "secret"))
 out.typedPasswordKeepsFieldRevealed = !fireTyped.includes("fade:true")
 
-// LCK-9: visible writes nothing; hasTrack owns the reset in both directions.
+// Visible writes nothing; hasTrack owns the reset in both directions.
 const shown = reveal(visibleBody, true, true)
 out.visibleWritesNothing = shown.calls.length === 0
 out.visibleKeepsDriver = shown.root.progressAppear === 7
@@ -582,7 +582,7 @@ while IFS='=' read -r key value; do
   [[ -n $key ]] && O["$key"]="$value"
 done <<<"$OWNER"
 
-t_section "LCK-6: the auth edge, not the timer, owns the autohide countdown"
+t_section "the auth edge, not the timer, owns the autohide countdown"
 t_eq "the timer does not restart itself on auth" "true" "${O[timerNoSelfRearm]}"
 t_eq "the auth edge stops the countdown on entry" "true" "${O[authStopsCountdown]}"
 t_eq "auth entry leaves the field revealed" "true" "${O[authKeepsField]}"
@@ -591,7 +591,7 @@ t_eq "the idle timer still fades an empty field" "true" "${O[idleTimerFades]}"
 t_eq "a typed password keeps the field revealed" "true" "${O[typedPasswordKeepsFieldRevealed]}"
 t_eq "the idle timer never restarts itself" "true" "${O[idleTimerNoRearm]}"
 
-t_section "LCK-9: the has-track edge alone resets the progress reveal"
+t_section "the has-track edge alone resets the progress reveal"
 t_eq "the visible edge writes no position or reveal" "true" "${O[visibleWritesNothing]}"
 t_eq "the visible edge leaves the reveal driver alone" "true" "${O[visibleKeepsDriver]}"
 t_eq "a new track restarts the reveal" "true" "${O[trackRestartsReveal]}"

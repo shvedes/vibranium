@@ -1,9 +1,9 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import qs.common
 import qs.features.bar
 import qs.features.bar.control
+import Vibranium.Common.Ui 1.0
 
 // Collapsible module slot: the one tray-convention collapse every dynamic
 // bar module hand-rolled before this file existed.
@@ -17,17 +17,17 @@ import qs.features.bar.control
 // linear Ui.fastMs travel, driven once here rather than per icon).
 //
 // Per-site surface, the only lines a module keeps:
-//   collapseShown  the visibility condition (was the slide binding)
-//   collapseFull   the open width in px (was the Math.round argument)
-//   collapseInOut  Tray only: InOutCubic instead of OutCubic at the same
-//                  Ui.slowMs (a ~50px slide jerks on OutCubic's initial
-//                  velocity and crawls sub-pixel in its tail; InOutCubic
-//                  ramps from rest and settles gently - see Tray.qml)
-//   collapseArmed  extra slide-Behavior gate (Volume's cold-boot settle:
-//                  parked until the first layout pass, so creation never
-//                  slides in)
-//   collapseAnimated  motion gate; defaults to MotionPolicy.enabled, with
-//                     Tray opting into its reveal while global motion is off
+// collapseShown the visibility condition (was the slide binding)
+// collapseFull the open width in px (was the Math.round argument)
+// collapseInOut Tray only: InOutCubic instead of OutCubic at the same
+// Ui.slowMs (a ~50px slide jerks on OutCubic's initial
+// velocity and crawls sub-pixel in its tail; InOutCubic
+// ramps from rest and settles gently - see Tray.qml)
+// collapseArmed extra slide-Behavior gate (Volume's cold-boot settle:
+// parked until the first layout pass, so creation never
+// slides in)
+// collapseAnimated motion gate; defaults to MotionPolicy.enabled, with
+// Tray opting into its reveal while global motion is off
 // Modules with a second axis (Caffeine's pill, NowPlaying's title) keep
 // that axis local and read it inside collapseFull.
 BarModule {

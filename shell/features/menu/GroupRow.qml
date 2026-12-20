@@ -4,7 +4,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.common
 import qs.features.menu
-import "MenuLib.js" as MenuLib
+import Vibranium.Common.Menu 1.0
+import Vibranium.Common.Ui 1.0
 
 // One child of a group row's inline dropdown. The row is Entry.qml itself:
 // every view, state write and animation below is the page row's, drawn at the

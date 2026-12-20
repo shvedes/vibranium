@@ -5,9 +5,9 @@
 // Three pure `.pragma library` files with no Qt in them, so a plain node
 // harness drives all of them:
 //
-//   LogScope   a path -> a scope, plus the subtree match that resolves overlap
-//   LogSpec    levels, terms, precedence, and the printed form of a message
-//   LogCore    the shared configuration state and the gate over it
+// LogScope a path -> a scope, plus the subtree match that resolves overlap
+// LogSpec levels, terms, precedence, and the printed form of a message
+// LogCore the shared configuration state and the gate over it
 //
 // LogCore is the one with state, and it is state on purpose: a library
 // evaluated once per engine is what lets `Log.qml` and a dozen feature
@@ -19,8 +19,8 @@
 // as examples, because they are the two a later change is most likely to
 // break silently:
 //
-//   levels are a SET, not a threshold - `debug` does not imply `info`;
-//   a scope is DERIVED from the call site's file, so no call site names it.
+// levels are a SET, not a threshold - `debug` does not imply `info`;
+// a scope is DERIVED from the call site's file, so no call site names it.
 //
 // The last section pins this library's own export list, so a function added
 // without a case here is a red suite rather than an untested one.
@@ -33,7 +33,7 @@ import {
 } from '../../lib/assert.mjs'
 
 const SHELL = path.resolve(import.meta.dirname, '..', '..', '..', '..', 'shell')
-const SRC = (name) => path.join(SHELL, 'common/log', name)
+const SRC = (name) => path.join(SHELL, '../qml/Vibranium/Common/Core/log', name)
 const Scope = loadLib(SRC('LogScope.js'))
 const Spec = loadLib(SRC('LogSpec.js'))
 const Core = loadLib(SRC('LogCore.js'))
@@ -179,9 +179,9 @@ group('the depth is an index, and the caller is index 2', () => {
   // as a plausible scope and so survives review.
   //
   // The layout, measured in the shell rather than assumed:
-  //   0  emit          (LogCore.js) - where `new Error()` is evaluated
-  //   1  the forwarding method - LogCore's own `info`, or Log.qml's
-  //   2  the call site  - the caller's own file, whatever its shape
+  // 0 emit (LogCore.js) - where `new Error` is evaluated
+  // 1 the forwarding method - LogCore's own `info`, or Log.qml's
+  // 2 the call site - the caller's own file, whatever its shape
   //
   // A direct caller and a facaded one sit at the SAME index, because the
   // forwarding method occupies one slot either way. An earlier version of this
@@ -481,10 +481,10 @@ group('silence outranks everything, and a scope term ADDS to the global set', ()
     levelsFor(resolve('clipboard=debug', 'info', null), 'bar'), ['error', 'info', 'warn'])
   eq('the addition reaches the subtree',
     levelsFor(resolve('clipboard=debug', 'info', null), 'clipboard.panel'), ['debug', 'error', 'info', 'warn'])
-  // This is the spec workflow W2 exists for, and it was inexpressible while a
-  // scope term PINNED: `scope=info,scope=debug` kept only the last term, so a
-  // scope could never hold INFO and DEBUG together.
-  eq('the workflow spec: one scope below the rest',
+  // This workflow was inexpressible while a scope term PINNED:
+  // `scope=info,scope=debug` kept only the last term, so a scope could
+  // never hold INFO and DEBUG together.
+  eq('the workflow: one scope below the rest',
     levelsFor(resolve('info,pass.passController=debug', 'warn', null), 'pass.passController'),
     ['debug', 'error', 'info', 'warn'])
   eq('and nothing else moved',
@@ -872,7 +872,7 @@ group('emit reports whether it printed, so a caller can tell a suppressed call f
 group('an explicit scope short-circuits the trace, so no depth has to be right', () => {
   // This is the seam `Log.qml` crosses: it passes `callerDepth`, and a wrong
   // number there would misattribute every line in the shell. A claimed scope
-  // carries no depth, which is why `at()` is the escape hatch and not just a
+  // carries no depth, which is why `at` is the escape hatch and not just a
   // convenience.
   captureConsole(() => {
     Core.configure('*')
@@ -979,9 +979,9 @@ group('a rejected term is reported through console.warn, ungated', () => {
   eq('and it is printed even when everything is off', printedAt('warn').length, 1)
 })
 group('scoped is the un-memoised form behind at(), and at() is the memo', () => {
-  // The two are separate so the memo has one owner: `at()` caches, `scoped()`
+  // The two are separate so the memo has one owner: `at` caches, `scoped`
   // builds. A caller that reached for `scoped` directly would allocate per
-  // call, which is the cost `at()` exists to avoid.
+  // call, which is the cost `at` exists to avoid.
   const built = Core.scoped('built.scope')
   eq('it carries the same gate as at()', Object.keys(built).sort(),
     ['allows', 'debug', 'error', 'info', 'trace', 'warn'])

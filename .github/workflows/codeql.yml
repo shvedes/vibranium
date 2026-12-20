@@ -93,19 +93,25 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-            build-essential pkgconf qt6-base-dev qt6-svg-dev \
+            build-essential clang pkgconf qt6-base-dev qt6-svg-dev \
             libpipewire-0.3-dev libspa-0.2-dev \
             libavformat-dev libavcodec-dev libswscale-dev libavutil-dev \
             libvips-dev libmediainfo-dev libarchive-dev liblzma-dev libzip-dev \
-            libcups2-dev libglib2.0-dev libsqlite3-dev
+            libcups2-dev libfontconfig-dev libglib2.0-dev libgit2-dev libsqlite3-dev libsystemd-dev
+
+      - name: Show compiler versions
+        if: matrix.language == 'c-cpp'
+        run: |
+          clang++ --version
+          g++ --version
 
       - name: Build native components
         if: matrix.language == 'c-cpp'
         run: |
           set -euo pipefail
-          for dir in native/apps/*/; do
+          for dir in src/apps/*/ src/services/*/ src/tools/*/; do
             echo "::group::make ${dir}"
-            make -C "$dir" -j"$(nproc)" BUILD_DIR="$RUNNER_TEMP/native/$(basename "$dir")"
+            make -C "$dir" -j"$(nproc)" BUILD_DIR="$RUNNER_TEMP/src/$(basename "$dir")"
             echo "::endgroup::"
           done
 

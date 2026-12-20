@@ -36,10 +36,26 @@ unset _native_data _native_cache _native_state
 # settings.env is a schema-validated environment projection rendered by the
 # Vibranium shell. When readable, it is sourced in the caller's scope. The
 # shell validates every value before writing, so consumers read the projection
-# directly and supply their own fallback for absent keys.
+# directly and supply their own fallback for absent keys. The fast path is
+# the readable check first: no daemon work happens while the file exists.
 if [[ -r "$VIBRANIUM_RUNTIME/settings.env" ]]; then
   # shellcheck source=/dev/null
   source "$VIBRANIUM_RUNTIME/settings.env"
+elif [[ -x "$VIBRANIUM_NATIVE_ROOT/current/bin/vibranium" ]]; then
+  # No projection yet (tmpfs wiped, shell not started): let the daemon
+  # render it, then source what it wrote. Silent no-op when the binary
+  # is absent, exactly as before this hook existed.
+  "$VIBRANIUM_NATIVE_ROOT/current/bin/vibranium" env ensure < /dev/null > /dev/null 2>&1 || true
+  if [[ -r "$VIBRANIUM_RUNTIME/settings.env" ]]; then
+    # shellcheck source=/dev/null
+    source "$VIBRANIUM_RUNTIME/settings.env"
+  fi
+elif command -v vibranium > /dev/null 2>&1; then
+  vibranium env ensure < /dev/null > /dev/null 2>&1 || true
+  if [[ -r "$VIBRANIUM_RUNTIME/settings.env" ]]; then
+    # shellcheck source=/dev/null
+    source "$VIBRANIUM_RUNTIME/settings.env"
+  fi
 fi
 
 # Theme colors are optional: both VIBRANIUM_STATE and colors.bash must be
@@ -144,119 +160,105 @@ vb::lock_release() {
   printf -v "$_name" '%s' ""
 }
 
+# Query an app's AppControl1 Status without activating it. Prints
+# `busy: <detail>` and returns 0 when busy or dirty, returns 1 when no
+# owner is on the bus, and prints `busy: unknown` with return 0 for any
+# other D-Bus error (the safe direction for an update guard).
+_vb::app_control_busy() {
+  local _bus=$1 _path=$2 _output _row _busy _detail
+
+  if ! _output=$(busctl --user --auto-start=no --json=short call \
+      "$_bus" "$_path" org.vibranium.AppControl1 Status 2>&1); then
+    case "$_output" in
+      *"Name \"$_bus\" does not exist"*|*"Destination does not exist"*|*"was not provided"*|*"not owned"*|*"No such name"*|*"no such name"*|*"ServiceUnknown"*)
+        return 1
+        ;;
+      *)
+        printf 'busy: unknown\n'
+        return 0
+        ;;
+    esac
+  fi
+
+  if ! _row=$(printf '%s\n' "$_output" | jq -er \
+      '.data[0] | fromjson | [(.busy == true or .dirty == true), (.detail // "")] | @tsv' \
+      2>/dev/null); then
+    printf 'busy: unknown\n'
+    return 0
+  fi
+
+  IFS=$'\t' read -r _busy _detail <<< "$_row" || true
+  [[ "$_busy" == "true" ]] || return 1
+  if [[ -n "$_detail" ]]; then
+    printf 'busy: %s\n' "$_detail"
+  else
+    printf 'busy\n'
+  fi
+  return 0
+}
+
 # A running File Manager owns the only long-lived user work in the shell.
-# Ask it over its private control socket before replacing the runtime or
-# restarting the shell. A missing socket means no backend is running, so no
-# mutation can be interrupted. Prints `busy: ...` and returns 0 when the
-# backend reports active work.
+# Ask its AppControl1 Status before replacing the runtime or restarting the
+# shell. No owner means no backend is running, so no mutation can be
+# interrupted. Prints `busy: ...` and returns 0 when it reports active work.
 vb::file_manager_busy() {
-  local _runtime=${VIBRANIUM_RUNTIME:-} _socket _binary _output
-
-  if [[ -z "$_runtime" && -n "${XDG_RUNTIME_DIR:-}" ]]; then
-    _runtime=$XDG_RUNTIME_DIR/vibranium
-  fi
-  [[ -n "$_runtime" ]] || return 1
-
-  _socket=${_runtime%/}/file-manager.sock
-  [[ -S "$_socket" ]] || return 1
-
-  _binary=$VIBRANIUM_NATIVE_ROOT/current/bin/vb-file-manager
-  [[ -x "$_binary" ]] || return 1
-
-  # The client has its own receive timeout. Redirecting stdin keeps an old
-  # binary that predates --ping from starting a backend on the caller's tty.
-  if ! _output=$("$_binary" --ping < /dev/null 2> /dev/null); then
-    return 1
-  fi
-
-  [[ "$_output" == busy* ]] || return 1
-  printf '%s\n' "$_output"
+  _vb::app_control_busy org.vibranium.FileManager /org/vibranium/FileManager
 }
 
 # An open Text Editor with unsaved work would lose it when the shell restarts.
-# The service answers over its own private socket, and a missing socket means
-# no editor is running. Prints `busy: ...` and returns 0 when it reports work
-# that a reload would discard.
+# Ask its AppControl1 Status; no owner means no editor is running. Prints
+# `busy: ...` and returns 0 when it reports work that a reload would discard.
 vb::text_editor_busy() {
-  local _runtime=${VIBRANIUM_RUNTIME:-} _socket _binary _output
-
-  if [[ -z "$_runtime" && -n "${XDG_RUNTIME_DIR:-}" ]]; then
-    _runtime=$XDG_RUNTIME_DIR/vibranium
-  fi
-  [[ -n "$_runtime" ]] || return 1
-
-  _socket=${_runtime%/}/text-editor.sock
-  [[ -S "$_socket" ]] || return 1
-
-  _binary=$VIBRANIUM_NATIVE_ROOT/current/bin/vb-text-editor
-  [[ -x "$_binary" ]] || return 1
-
-  # The client has its own receive timeout. Redirecting stdin keeps an old
-  # binary that predates --ping from starting a service on the caller's tty.
-  if ! _output=$("$_binary" --ping < /dev/null 2> /dev/null); then
-    return 1
-  fi
-
-  [[ "$_output" == busy* ]] || return 1
-  printf '%s\n' "$_output"
+  _vb::app_control_busy org.vibranium.TextEditor /org/vibranium/TextEditor
 }
 
 # A pending portal file-selection request would be answered with an error
 # if the shell restarted underneath the external application waiting on
-# it. The portal service answers over its own private socket, and a
-# missing socket means no picker request is running. Prints `busy: ...`
+# it. The portal exposes a read-only Busy property on its FileChooser
+# adaptor; no owner means no picker request is running. Prints `busy: ...`
 # and returns 0 when a request is pending.
 vb::file_picker_busy() {
-  local _runtime=${VIBRANIUM_RUNTIME:-} _socket _binary _output
+  local _bus=org.freedesktop.impl.portal.desktop.vibranium
+  local _path=/org/freedesktop/portal/desktop
+  local _iface=org.freedesktop.impl.portal.FileChooser
+  local _owned _output
 
-  if [[ -z "$_runtime" && -n "${XDG_RUNTIME_DIR:-}" ]]; then
-    _runtime=$XDG_RUNTIME_DIR/vibranium
+  if ! _owned=$(busctl --user --auto-start=no --json=short call \
+      org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus \
+      NameHasOwner s "$_bus" 2>&1); then
+    printf 'busy: unknown\n'
+    return 0
   fi
-  [[ -n "$_runtime" ]] || return 1
-
-  _socket=${_runtime%/}/file-picker-portal.sock
-  [[ -S "$_socket" ]] || return 1
-
-  _binary=$VIBRANIUM_NATIVE_ROOT/current/bin/vb-file-picker-portal
-  [[ -x "$_binary" ]] || return 1
-
-  # The client has its own receive timeout. Redirecting stdin keeps an old
-  # binary that predates --ping from starting a service on the caller's tty.
-  if ! _output=$("$_binary" --ping < /dev/null 2> /dev/null); then
+  if printf '%s\n' "$_owned" | jq -e '.data[0] == false' >/dev/null 2>&1; then
     return 1
   fi
+  if ! printf '%s\n' "$_owned" | jq -e '.data[0] == true' >/dev/null 2>&1; then
+    printf 'busy: unknown\n'
+    return 0
+  fi
 
-  [[ "$_output" == busy* ]] || return 1
-  printf '%s\n' "$_output"
+  if ! _output=$(busctl --user --auto-start=no --json=short get-property \
+      "$_bus" "$_path" "$_iface" Busy 2>&1); then
+    printf 'busy: unknown\n'
+    return 0
+  fi
+  if printf '%s\n' "$_output" | jq -e '(.data | if type == "array" then .[0] else . end) == true' >/dev/null 2>&1; then
+    printf 'busy: presented\n'
+    return 0
+  fi
+  if printf '%s\n' "$_output" | jq -e '(.data | if type == "array" then .[0] else . end) == false' >/dev/null 2>&1; then
+    return 1
+  fi
+  printf 'busy: unknown\n'
+  return 0
 }
 
 # An open Media Player with unsaved edits, an export or an encode in
-# flight would lose that work when the shell restarts. The service
-# answers over its own private socket, and a missing socket means no
-# player backend is running. Prints `busy: ...` and returns 0 when it
-# reports work that a reload would discard.
+# flight would lose that work when the shell restarts. Ask its AppControl1
+# Status; no owner means no player is running. Prints `busy: ...` and
+# returns 0 when it reports work that a reload would discard.
 vb::media_player_busy() {
-  local _runtime=${VIBRANIUM_RUNTIME:-} _socket _binary _output
-
-  if [[ -z "$_runtime" && -n "${XDG_RUNTIME_DIR:-}" ]]; then
-    _runtime=$XDG_RUNTIME_DIR/vibranium
-  fi
-  [[ -n "$_runtime" ]] || return 1
-
-  _socket=${_runtime%/}/media-player.sock
-  [[ -S "$_socket" ]] || return 1
-
-  _binary=$VIBRANIUM_NATIVE_ROOT/current/bin/vb-media-player
-  [[ -x "$_binary" ]] || return 1
-
-  # The client has its own receive timeout. Redirecting stdin keeps an old
-  # binary that predates --ping from starting a service on the caller's tty.
-  if ! _output=$("$_binary" --ping < /dev/null 2> /dev/null); then
-    return 1
-  fi
-
-  [[ "$_output" == busy* ]] || return 1
-  printf '%s\n' "$_output"
+  _vb::app_control_busy org.vibranium.MediaPlayer /org/vibranium/MediaPlayer
 }
 
 term::cursor_hide() {
@@ -677,4 +679,464 @@ log::error() {
     printf "%s[error]%s %s\n" \
       "$R" "$RS" "$*" >&2
   fi
+}
+
+# --- FileChooser portal backend selection (portals.conf) --------------------
+# Shared by migrations/1798900000.sh and the portal-selection probe so
+# they cannot drift. The frontend reads at most one file: a desktop-specific
+# user file wins over portals.conf, which wins over the system defaults,
+# so only the first of those is ever edited. No other desktop's conf and
+# no other interface's line is touched.
+#
+# Enable records, on the first enable only, the state file
+# $VIBRANIUM_STATE/portal-backend.json:
+#   {"conf":path,"seeded":bool,"previous":"<line or empty>",
+#    "seeded_sha256":"<sha256 of the conf right after seeding>"}
+# `previous` is the exact FileChooser line present immediately before
+# enable rewrites it (after any seeding), or empty when there was none.
+# `seeded_sha256` extends the base schema (empty when the conf was not
+# seeded) because disable may delete a seeded conf only when it is
+# byte-identical to the seeded content, which `previous` alone cannot
+# prove. Re-enable updates the conf line but never overwrites the
+# recorded previous/seeded values.
+#
+# Results are returned in globals so callers under `set -e` need not
+# recover them from stdout: VB_PORTAL_BACKEND_CONF (the conf path),
+# VB_PORTAL_BACKEND_LINE (current FileChooser line, empty when absent),
+# VB_PORTAL_BACKEND_CHANGED (1 when the call changed the conf, else 0),
+# VB_PORTAL_BACKEND_ENABLED (status), VB_PORTAL_BACKEND_NO_STATE
+# (disable ran without a state file).
+VB_PORTAL_BACKEND_CONF=""
+VB_PORTAL_BACKEND_LINE=""
+VB_PORTAL_BACKEND_CHANGED=0
+VB_PORTAL_BACKEND_ENABLED=0
+VB_PORTAL_BACKEND_NO_STATE=0
+
+vb::portal_backend_state_path() {
+  local _state_root="${VIBRANIUM_STATE:-${XDG_STATE_HOME:-${HOME:-}/.local/state}/vibranium}"
+  printf '%s\n' "${_state_root%/}/portal-backend.json"
+}
+
+# Print the conf the frontend would read first for this desktop.
+vb::portal_backend_conf() {
+  local _config_home="${XDG_CONFIG_HOME:-${HOME:-}/.config}"
+  local _rest="${XDG_CURRENT_DESKTOP:-Hyprland}" _desktop _lower
+  while [[ -n "$_rest" ]]; do
+    if [[ "$_rest" == *:* ]]; then
+      _desktop="${_rest%%:*}"
+      _rest="${_rest#*:}"
+    else
+      _desktop="$_rest"
+      _rest=""
+    fi
+    if [[ -n "$_desktop" ]]; then
+      _lower="$(printf '%s' "$_desktop" | tr '[:upper:]' '[:lower:]')"
+      if [[ -f "$_config_home/xdg-desktop-portal/$_lower-portals.conf" ]]; then
+        printf '%s\n' "$_config_home/xdg-desktop-portal/$_lower-portals.conf"
+        return 0
+      fi
+    fi
+  done
+  printf '%s\n' "$_config_home/xdg-desktop-portal/portals.conf"
+}
+
+# Print the first FileChooser line in $1, or nothing when there is none.
+vb::portal_backend_line() {
+  local _conf="$1" _line=""
+  if [[ -f "$_conf" ]]; then
+    _line="$(grep -E '^org\.freedesktop\.impl\.portal\.FileChooser=' "$_conf" 2> /dev/null | head -n 1)" || _line=""
+  fi
+  printf '%s' "$_line"
+}
+
+# Print $1 (`;`-separated) without empty entries or the named entries.
+_vb::portal_backend_join_without() {
+  local _rest_value="$1" _drop="$2" _drop2="${3:-}"
+  local _entry _joined=""
+  while [[ -n "$_rest_value" ]]; do
+    if [[ "$_rest_value" == *";"* ]]; then
+      _entry="${_rest_value%%;*}"
+      _rest_value="${_rest_value#*;}"
+    else
+      _entry="$_rest_value"
+      _rest_value=""
+    fi
+    if [[ -z "$_entry" || "$_entry" == "$_drop" ]]; then
+      continue
+    fi
+    if [[ -n "$_drop2" && "$_entry" == "$_drop2" ]]; then
+      continue
+    fi
+    _joined="${_joined:+$_joined;}$_entry"
+  done
+  printf '%s' "$_joined"
+}
+
+_vb::portal_backend_list_contains() {
+  local _rest_value="$1" _needle="$2" _entry
+  while [[ -n "$_rest_value" ]]; do
+    if [[ "$_rest_value" == *";"* ]]; then
+      _entry="${_rest_value%%;*}"
+      _rest_value="${_rest_value#*;}"
+    else
+      _entry="$_rest_value"
+      _rest_value=""
+    fi
+    if [[ "$_entry" == "$_needle" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# The line enable writes for a given current list value: vibranium first,
+# then the surviving fallbacks (gtk when none survive).
+_vb::portal_backend_desired_line() {
+  local _rest
+  _rest="$(_vb::portal_backend_join_without "$1" "vibranium" "none")"
+  if [[ -z "$_rest" ]]; then
+    _rest="gtk"
+  fi
+  printf 'org.freedesktop.impl.portal.FileChooser=vibranium;%s' "$_rest"
+}
+
+_vb::portal_backend_sha256() {
+  local _out
+  [[ -f "$1" ]] || return 1
+  _out="$(sha256sum -- "$1" 2> /dev/null)" || return 1
+  printf '%s' "${_out%% *}"
+}
+
+_vb::portal_backend_json_escape() {
+  local _value="$1"
+  _value="${_value//\\/\\\\}"
+  _value="${_value//\"/\\\"}"
+  printf '%s' "$_value"
+}
+
+_vb::portal_backend_state_get() {
+  local _file="$1" _key="$2" _value=""
+  [[ -f "$_file" ]] || return 1
+  if [[ "$_key" == "seeded" ]]; then
+    _value="$(sed -n 's/.*"seeded":\(true\|false\).*/\1/p' "$_file" | head -n 1)" || _value=""
+  else
+    _value="$(sed -n "s/.*\"$_key\":\"\\([^\"]*\\)\".*/\\1/p" "$_file" | head -n 1)" || _value=""
+  fi
+  printf '%s' "$_value"
+}
+
+_vb::portal_backend_state_write() {
+  local _conf="$1" _seeded="$2" _previous="$3" _seeded_sha="$4"
+  local _state _tmp _dir
+  _state="$(vb::portal_backend_state_path)"
+  _dir="${_state%/*}"
+  [[ -n "$_dir" ]] || _dir="/"
+  mkdir -p "$_dir" || return 1
+  _tmp="${_state}.tmp.$$"
+  if ! printf '{"conf":"%s","seeded":%s,"previous":"%s","seeded_sha256":"%s"}\n' \
+      "$(_vb::portal_backend_json_escape "$_conf")" "$_seeded" \
+      "$(_vb::portal_backend_json_escape "$_previous")" "$_seeded_sha" > "$_tmp"; then
+    rm -f "$_tmp"
+    return 1
+  fi
+  mv -f "$_tmp" "$_state"
+}
+
+# Seed a missing conf from the effective system default so other
+# interfaces keep resolving exactly as before; fall back to the known
+# Vibranium default when no system file is found.
+_vb::portal_backend_seed() {
+  local _conf="$1"
+  local _desktop_rest="${XDG_CURRENT_DESKTOP:-Hyprland}" _desktop _lower
+  local _data_dirs="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+  local _dir_rest _dir
+  while [[ -n "$_desktop_rest" ]]; do
+    if [[ "$_desktop_rest" == *:* ]]; then
+      _desktop="${_desktop_rest%%:*}"
+      _desktop_rest="${_desktop_rest#*:}"
+    else
+      _desktop="$_desktop_rest"
+      _desktop_rest=""
+    fi
+    if [[ -z "$_desktop" ]]; then
+      continue
+    fi
+    _lower="$(printf '%s' "$_desktop" | tr '[:upper:]' '[:lower:]')"
+    _dir_rest="$_data_dirs"
+    while [[ -n "$_dir_rest" ]]; do
+      if [[ "$_dir_rest" == *:* ]]; then
+        _dir="${_dir_rest%%:*}"
+        _dir_rest="${_dir_rest#*:}"
+      else
+        _dir="$_dir_rest"
+        _dir_rest=""
+      fi
+      if [[ -f "$_dir/xdg-desktop-portal/$_lower-portals.conf" ]]; then
+        if cp "$_dir/xdg-desktop-portal/$_lower-portals.conf" "$_conf"; then
+          return 0
+        fi
+      fi
+    done
+  done
+  printf '[preferred]\ndefault=hyprland;gtk\n' > "$_conf"
+}
+
+# Write $2 as $1 with `vibranium` removed from every FileChooser list
+# (the line goes when its list empties). A missing trailing newline in
+# $1 is preserved so byte comparisons against seeded content stay exact.
+_vb::portal_backend_strip_file() {
+  local _src="$1" _dst="$2" _line _value _rest _no_nl=0
+  if [[ -s "$_src" && -n "$(tail -c 1 "$_src")" ]]; then
+    _no_nl=1
+  fi
+  : > "$_dst" || return 1
+  while IFS= read -r _line || [[ -n "$_line" ]]; do
+    if [[ "$_line" == org.freedesktop.impl.portal.FileChooser=* ]]; then
+      _value="${_line#*=}"
+      _rest="$(_vb::portal_backend_join_without "$_value" "vibranium")"
+      if [[ -n "$_rest" ]]; then
+        printf '%s\n' "org.freedesktop.impl.portal.FileChooser=$_rest" >> "$_dst" || return 1
+      fi
+    else
+      printf '%s\n' "$_line" >> "$_dst" || return 1
+    fi
+  done < "$_src"
+  if ((_no_nl)) && [[ -s "$_dst" ]]; then
+    truncate -s -1 "$_dst" || return 1
+  fi
+}
+
+_vb::portal_backend_strip_in_place() {
+  local _conf="$1" _tmp
+  _tmp="$(mktemp)" || return 1
+  if ! _vb::portal_backend_strip_file "$_conf" "$_tmp"; then
+    rm -f "$_tmp"
+    return 1
+  fi
+  if ! cp "$_tmp" "$_conf"; then
+    rm -f "$_tmp"
+    return 1
+  fi
+  rm -f "$_tmp"
+}
+
+_vb::portal_backend_restore_line() {
+  local _escaped="$2"
+  _escaped="${_escaped//\\/\\\\}"
+  _escaped="${_escaped//&/\\&}"
+  _escaped="${_escaped//|/\\|}"
+  sed -i "s|^org\.freedesktop\.impl\.portal\.FileChooser=.*|$_escaped|" "$1"
+}
+
+# Set VB_PORTAL_BACKEND_CONF/_LINE/_ENABLED; return 0 when enabled.
+vb::portal_backend_status() {
+  local _state _conf="" _line=""
+  VB_PORTAL_BACKEND_ENABLED=0
+  _state="$(vb::portal_backend_state_path)"
+  if [[ -f "$_state" ]]; then
+    _conf="$(_vb::portal_backend_state_get "$_state" "conf")" || _conf=""
+  fi
+  if [[ -z "$_conf" ]]; then
+    _conf="$(vb::portal_backend_conf)"
+  fi
+  VB_PORTAL_BACKEND_CONF="$_conf"
+  _line="$(vb::portal_backend_line "$_conf")"
+  VB_PORTAL_BACKEND_LINE="$_line"
+  if [[ -n "$_line" ]] && _vb::portal_backend_list_contains "${_line#*=}" "vibranium"; then
+    VB_PORTAL_BACKEND_ENABLED=1
+    return 0
+  fi
+  return 1
+}
+
+# Insert `vibranium` at the head of the FileChooser list in the resolved
+# conf, seeding the conf first when it is missing. Idempotent.
+vb::portal_backend_enable() {
+  local _conf _seeded="false" _seeded_sha="" _previous="" _current_value=""
+  local _desired _changed=0 _state _dir
+  VB_PORTAL_BACKEND_CHANGED=0
+  VB_PORTAL_BACKEND_NO_STATE=0
+  VB_PORTAL_BACKEND_LINE=""
+  _conf="$(vb::portal_backend_conf)"
+  VB_PORTAL_BACKEND_CONF="$_conf"
+  _dir="${_conf%/*}"
+  [[ -n "$_dir" ]] || _dir="/"
+  mkdir -p "$_dir" || return 1
+  if [[ ! -f "$_conf" ]]; then
+    _vb::portal_backend_seed "$_conf" || return 1
+    _seeded="true"
+    _seeded_sha="$(_vb::portal_backend_sha256 "$_conf")" || _seeded_sha=""
+    _changed=1
+  fi
+  _previous="$(vb::portal_backend_line "$_conf")"
+  if [[ -n "$_previous" ]]; then
+    _current_value="${_previous#*=}"
+  fi
+  _desired="$(_vb::portal_backend_desired_line "$_current_value")"
+  if grep -qE '^org\.freedesktop\.impl\.portal\.FileChooser=' "$_conf"; then
+    if ! grep -qxF "$_desired" "$_conf"; then
+      sed -i "s|^org\.freedesktop\.impl\.portal\.FileChooser=.*|$_desired|" "$_conf" || return 1
+      _changed=1
+    fi
+  else
+    if ! grep -q '^\[preferred\]' "$_conf"; then
+      printf '[preferred]\n' >> "$_conf" || return 1
+    fi
+    # A seeded system file may lack a trailing newline; never glue onto it.
+    if [[ -s "$_conf" && -n "$(tail -c 1 "$_conf")" ]]; then
+      printf '\n' >> "$_conf" || return 1
+    fi
+    printf '%s\n' "$_desired" >> "$_conf" || return 1
+    _changed=1
+  fi
+  # Record the pre-enable state once; re-enable never overwrites it.
+  _state="$(vb::portal_backend_state_path)"
+  if [[ ! -f "$_state" ]]; then
+    _vb::portal_backend_state_write "$_conf" "$_seeded" "$_previous" "$_seeded_sha" || return 1
+  fi
+  VB_PORTAL_BACKEND_CHANGED="$_changed"
+  VB_PORTAL_BACKEND_LINE="$(vb::portal_backend_line "$_conf")"
+  return 0
+}
+
+# Remove `vibranium` from the FileChooser list. With a state file the
+# recorded conf is used (never re-resolved) and `previous` is restored
+# exactly when the line is still the one enable wrote, so a conf with
+# no intervening edits returns byte-identical to its pre-enable sha256;
+# a line the user edited since enable keeps their edits with only
+# `vibranium` stripped. A seeded conf is deleted only when a candidate
+# restoration proves byte-identical to the seeded sha256 (no file
+# existed before enable, so none remains). The state file is removed
+# on success. Without a state file, `vibranium` is stripped from the
+# resolved conf and VB_PORTAL_BACKEND_NO_STATE is set.
+vb::portal_backend_disable() {
+  local _state _conf="" _seeded="false" _previous="" _seeded_sha=""
+  local _current_line="" _expected="" _before="" _after=""
+  local _had_state=1 _tmpdir="" _cand_a="" _cand_b="" _cand_c=""
+  local _sha_a="" _sha_b="" _sha_c="" _rc=0
+  VB_PORTAL_BACKEND_CHANGED=0
+  VB_PORTAL_BACKEND_NO_STATE=0
+  VB_PORTAL_BACKEND_LINE=""
+  _state="$(vb::portal_backend_state_path)"
+  if [[ -f "$_state" ]]; then
+    _conf="$(_vb::portal_backend_state_get "$_state" "conf")" || _conf=""
+    _seeded="$(_vb::portal_backend_state_get "$_state" "seeded")" || _seeded="false"
+    _previous="$(_vb::portal_backend_state_get "$_state" "previous")" || _previous=""
+    _seeded_sha="$(_vb::portal_backend_state_get "$_state" "seeded_sha256")" || _seeded_sha=""
+  else
+    _had_state=0
+    VB_PORTAL_BACKEND_NO_STATE=1
+  fi
+  if [[ -z "$_conf" ]]; then
+    _conf="$(vb::portal_backend_conf)"
+  fi
+  VB_PORTAL_BACKEND_CONF="$_conf"
+  if [[ ! -f "$_conf" ]]; then
+    if ((_had_state)); then
+      rm -f "$_state"
+    fi
+    return 0
+  fi
+  _before="$(_vb::portal_backend_sha256 "$_conf")" || _before="absent"
+  _current_line="$(vb::portal_backend_line "$_conf")"
+
+  if ((_had_state)) && [[ "$_seeded" == "true" && -n "$_seeded_sha" ]]; then
+    _tmpdir="$(mktemp -d)" || return 1
+    _cand_a="$_tmpdir/a"
+    _cand_b="$_tmpdir/b"
+    _cand_c="$_tmpdir/c"
+    if ! _vb::portal_backend_strip_file "$_conf" "$_cand_a"; then
+      rm -rf "$_tmpdir"
+      return 1
+    fi
+    if ! sed '/^org\.freedesktop\.impl\.portal\.FileChooser=/d' "$_cand_a" > "$_cand_b"; then
+      rm -rf "$_tmpdir"
+      return 1
+    fi
+    # Candidate C drops a trailing newline enable may have added as the
+    # separator before an appended line (a seeded file without one).
+    if ! cp "$_cand_b" "$_cand_c"; then
+      rm -rf "$_tmpdir"
+      return 1
+    fi
+    if [[ -s "$_cand_c" && -z "$(tail -c 1 "$_cand_c")" ]]; then
+      truncate -s -1 "$_cand_c" || true
+    fi
+    _sha_a="$(_vb::portal_backend_sha256 "$_cand_a")" || _sha_a=""
+    _sha_b="$(_vb::portal_backend_sha256 "$_cand_b")" || _sha_b=""
+    _sha_c="$(_vb::portal_backend_sha256 "$_cand_c")" || _sha_c=""
+    if [[ "$_sha_a" == "$_seeded_sha" || "$_sha_b" == "$_seeded_sha" || "$_sha_c" == "$_seeded_sha" ]]; then
+      rm -f "$_conf" || _rc=1
+    elif [[ -n "$_previous" ]]; then
+      _expected="$(_vb::portal_backend_desired_line "${_previous#*=}")"
+      if [[ "$_current_line" == "$_expected" ]]; then
+        if ! _vb::portal_backend_restore_line "$_conf" "$_previous"; then
+          _rc=1
+        else
+          _after="$(_vb::portal_backend_sha256 "$_conf")" || _after=""
+          if [[ "$_after" == "$_seeded_sha" ]]; then
+            rm -f "$_conf" || _rc=1
+          fi
+        fi
+      else
+        cp "$_cand_a" "$_conf" || _rc=1
+      fi
+    elif [[ "$_current_line" == "org.freedesktop.impl.portal.FileChooser=vibranium;gtk" ]]; then
+      if ! sed -i '/^org\.freedesktop\.impl\.portal\.FileChooser=/d' "$_conf"; then
+        _rc=1
+      else
+        _after="$(_vb::portal_backend_sha256 "$_conf")" || _after=""
+        if [[ "$_after" == "$_seeded_sha" ]]; then
+          rm -f "$_conf" || _rc=1
+        else
+          # The deleted line may have left enable's separator newline.
+          if ! cp "$_conf" "$_cand_c"; then
+            _rc=1
+          else
+            if [[ -s "$_cand_c" && -z "$(tail -c 1 "$_cand_c")" ]]; then
+              truncate -s -1 "$_cand_c" || true
+            fi
+            _sha_c="$(_vb::portal_backend_sha256 "$_cand_c")" || _sha_c=""
+            if [[ "$_sha_c" == "$_seeded_sha" ]]; then
+              rm -f "$_conf" || _rc=1
+            fi
+          fi
+        fi
+      fi
+    else
+      cp "$_cand_a" "$_conf" || _rc=1
+    fi
+    rm -rf "$_tmpdir"
+    if ((_rc)); then
+      return 1
+    fi
+  elif ((_had_state)) && [[ -n "$_previous" ]]; then
+    _expected="$(_vb::portal_backend_desired_line "${_previous#*=}")"
+    if [[ "$_current_line" == "$_expected" ]]; then
+      _vb::portal_backend_restore_line "$_conf" "$_previous" || return 1
+    else
+      _vb::portal_backend_strip_in_place "$_conf" || return 1
+    fi
+  elif ((_had_state)); then
+    # The conf pre-existed without a FileChooser line, so enable wrote
+    # exactly vibranium;gtk; deleting it restores the previous state
+    # (bar an appended [preferred] header enable may have added).
+    if [[ "$_current_line" == "org.freedesktop.impl.portal.FileChooser=vibranium;gtk" ]]; then
+      sed -i '/^org\.freedesktop\.impl\.portal\.FileChooser=/d' "$_conf" || return 1
+    else
+      _vb::portal_backend_strip_in_place "$_conf" || return 1
+    fi
+  else
+    _vb::portal_backend_strip_in_place "$_conf" || return 1
+  fi
+
+  if ((_had_state)); then
+    rm -f "$_state" || return 1
+  fi
+  _after="$(_vb::portal_backend_sha256 "$_conf")" || _after="absent"
+  if [[ "$_after" != "$_before" ]]; then
+    VB_PORTAL_BACKEND_CHANGED=1
+  fi
+  VB_PORTAL_BACKEND_LINE="$(vb::portal_backend_line "$_conf")"
+  return 0
 }

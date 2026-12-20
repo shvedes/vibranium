@@ -3,7 +3,7 @@
 // fuzzy search, keyword-array parsing and shell helpers. Everything here is a
 // deterministic transform of values it is handed - a FileView read, a Process
 // line, a settings section - so a defect is drivable without a running shell.
-// Shared helpers are delegated to common/text/StringUtils.js - single source of
+// Shared helpers are delegated to common/text/Core.StringUtils.js - single source of
 // truth.
 //
 // Deliberately NOT here: FileView, Process, Timer, plugin hosts and any QML
@@ -15,17 +15,17 @@
 // Everything here is deterministic and unit-drivable - no Qt imports.
 .pragma library
 
-.import "../../common/text/StringUtils.js" as SU
-.import "../../common/collections/StoreGuards.js" as StoreGuards
-.import "../../common/text/SearchLib.js" as SL
+.import Vibranium.Common.Core 1.0 as Core
+
+
 // File-opener rows reuse the Clipboard component's extension -> icon
 // mapping verbatim, so a pasted path shows the same glyph it would show
 // as a clipboard entry.
 .import "../clipboard/ClipboardLib.js" as CL
 
-function stripJsonc(raw) { return SU.stripJsonc(raw) }
-function shellQuote(s) { return SU.shellQuote(s) }
-function styledMarkup(text) { return SU.styledMarkup(text) }
+function stripJsonc(raw) { return Core.StringUtils.stripJsonc(raw) }
+function shellQuote(s) { return Core.StringUtils.shellQuote(s) }
+function styledMarkup(text) { return Core.StringUtils.styledMarkup(text) }
 
 // --- desktop entry index ---
 
@@ -51,7 +51,7 @@ const BASE_EXCLUDED_CATEGORIES = ["Power"]
 // The TryExec term is the sorted id list the scan verdict produces, so its
 // order is deterministic and an unchanged set cannot look like a move.
 function indexFingerprint(entryCount, sortMethod, usageSignal, tryExecSignal) {
-  return (entryCount || 0) + "|" + SU.textOf(sortMethod) + "|" + JSON.stringify(usageSignal)
+  return (entryCount || 0) + "|" + Core.StringUtils.textOf(sortMethod) + "|" + JSON.stringify(usageSignal)
     + "|" + JSON.stringify(tryExecSignal ?? [])
 }
 
@@ -176,12 +176,12 @@ function appRecord(entry) {
     kind: "app",
     uid: "app:" + entry.id,
     app: entry,
-    label: SU.textOf(entry.name),
+    label: Core.StringUtils.textOf(entry.name),
     sub: "",
-    desc: SU.textOf(entry.comment),
-    genericName: SU.textOf(entry.genericName),
-    icon: SU.textOf(entry.icon),
-    id: SU.textOf(entry.id),
+    desc: Core.StringUtils.textOf(entry.comment),
+    genericName: Core.StringUtils.textOf(entry.genericName),
+    icon: Core.StringUtils.textOf(entry.icon),
+    id: Core.StringUtils.textOf(entry.id),
     runInTerminal: entry.runInTerminal === true,
     hay: hay,
     words: hay.split(" "),
@@ -206,12 +206,12 @@ function badgeList(rec) {
   if (raw !== null && raw !== undefined && typeof raw === "object"
     && typeof raw.length === "number") {
     for (let i = 0; i < raw.length; i++) {
-      const stem = SU.textOf(raw[i])
+      const stem = Core.StringUtils.textOf(raw[i])
       if (stem !== "") out.push(stem)
     }
   }
   if (out.length > 0) return out
-  const one = SU.textOf(rec.badge)
+  const one = Core.StringUtils.textOf(rec.badge)
   return one !== "" ? [one] : []
 }
 
@@ -225,7 +225,7 @@ function badgeList(rec) {
 function appRow(rec, options) {
   const opt = options || {}
   const showDesc = opt.showDescriptions === true
-  const desc = SU.textOf(rec && rec.desc)
+  const desc = Core.StringUtils.textOf(rec && rec.desc)
   // Every badge family owns its switch; there is no master. Filtering keeps
   // the record's precedence order, so `badges` is the exact cycle the delegate
   // runs and `badge` stays its first stem. The three media stems share one
@@ -233,7 +233,7 @@ function appRow(rec, options) {
   const src = badgeList(rec)
   const badges = []
   for (let i = 0; i < src.length; i++) {
-    const stem = SU.textOf(src[i])
+    const stem = Core.StringUtils.textOf(src[i])
     if (stem === "") continue
     let on = true
     if (stem === "webapp" || stem === "tui") on = opt.showManagedBadge === true
@@ -341,7 +341,7 @@ function buildAppIndex(entries, sortMethod, usageMap, missingTryExec) {
   const out = []
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i]
-    if (hasHidden && hidden[SU.textOf(entry.id)] === true) continue
+    if (hasHidden && hidden[Core.StringUtils.textOf(entry.id)] === true) continue
     const rec = appRecord(entry)
     if (rec && rec.label !== "") out.push(rec)
   }
@@ -351,7 +351,7 @@ function buildAppIndex(entries, sortMethod, usageMap, missingTryExec) {
   // search by fuzzy relevance alone, which is the strict matcher's order.
   // - alphabetical: classic A-Z (default)
   // - frequency: most-used first (cached across sessions),
-  //   tie -> alphabetical.
+  // tie -> alphabetical.
   //
   // The comparator runs O(n log n) times, so its inputs are computed once per
   // record instead of per comparison: a lowercase label and, on the frequency
@@ -393,7 +393,7 @@ function buildAppIndex(entries, sortMethod, usageMap, missingTryExec) {
 // {count} objects (older rows). Anything else reads as unused.
 function usageCountFor(usageMap, id) {
   if (!usageMap || typeof usageMap !== "object") return 0
-  const u = usageMap[SU.textOf(id)]
+  const u = usageMap[Core.StringUtils.textOf(id)]
   if (u && typeof u.count === "number") return u.count
   if (typeof u === "number") return u
   return 0
@@ -414,7 +414,7 @@ function usageCountFor(usageMap, id) {
 // same verdict as an empty object. hasHistory is "the file holds at least one
 // key", so a cache that exists but is `{}` reads as no history.
 function parseUsageText(text) {
-  const txt = SU.textOf(text)
+  const txt = Core.StringUtils.textOf(text)
   if (txt.trim() === "") return null
   let parsed
   try {
@@ -438,7 +438,7 @@ function serializeUsage(map) {
 // is no counter to write, and the caller must not report an increment that
 // did not happen.
 function bumpUsage(usageMap, id) {
-  const key = SU.textOf(id).trim()
+  const key = Core.StringUtils.textOf(id).trim()
   if (key === "") return null
   const next = Object.assign({}, usageMap)
   const cur = next[key]
@@ -541,7 +541,7 @@ function buildPluginConfigs(dirs, persisted, readMeta) {
   const list = []
   for (let i = 0; i < dirs.length; i++) {
     const dir = dirs[i]
-    const id = SU.basename(dir)
+    const id = Core.StringUtils.basename(dir)
     if (seen[id] !== undefined) continue
     seen[id] = true
     const cfg = pluginConfigFromMeta(id, dir, readMeta(dir), persisted)
@@ -555,7 +555,7 @@ function buildPluginConfigs(dirs, persisted, readMeta) {
 // entries that name an id, in file order. Settings is the controller's to
 // read; what a section MEANS is here.
 function persistedPluginList(section) {
-  const list = StoreGuards.asList(section && section.plugins)
+  const list = Core.StoreGuards.asList(section && section.plugins)
   return list.filter(p => p && typeof p.id === "string")
 }
 
@@ -588,7 +588,7 @@ function pluginConfigsForPersist(persisted, plugins) {
 // is transient and its tree can be torn down before the scan lands, so a
 // request held only in that tree would go with it.
 function persistedPluginWithState(persisted, id, enabled) {
-  const key = SU.textOf(id)
+  const key = Core.StringUtils.textOf(id)
   if (key === "") return persisted
   const out = persisted.slice()
   for (let i = 0; i < out.length; i++) {
@@ -644,7 +644,7 @@ function enabledPrefixes(plugins) {
 // writer and the enablement read all need to find a config that is disabled
 // as much as one that is loaded.
 function pluginById(plugins, id) {
-  const key = SU.textOf(id)
+  const key = Core.StringUtils.textOf(id)
   if (key === "") return null
   for (let i = 0; i < plugins.length; i++) {
     if (plugins[i].id === key) return plugins[i]
@@ -921,7 +921,7 @@ function pluginToggles(plugins) {
 // explains. Both are above calc, which takes anything with an operator in it.
 const ENGINE_ORDER = ["color", "fx", "time", "unit", "constants", "calc"]
 
-// `itemsFor(plugin)` is the plugin's own items() call, injected so a throwing
+// `itemsFor(plugin)` is the plugin's own items call, injected so a throwing
 // implementation can be caught by the controller rather than here.
 //
 // The claim is the plugin's WHOLE list, not its first row: an engine may
@@ -985,13 +985,13 @@ function fallbackOrder() { return FALLBACK_ORDER }
 
 function forcedOrder() { return FORCED_ORDER }
 
-// The first live plugin in `order` whose items() claims the query, with every
+// The first live plugin in `order` whose items claims the query, with every
 // row it answered - the slot renders the plugin's own list, so unlike the
 // engine path the claim is not narrowed to its first row. `itemsFor` is the
-// plugin's own items() call, injected for the same reason as above.
+// plugin's own items call, injected for the same reason as above.
 //
 // `order` narrows WHICH types may fill the slot, and defaults to the whole
-// chain. A non-array is no narrowing, the same reading intersect() gives a
+// chain. A non-array is no narrowing, the same reading intersect gives a
 // manifest's request; an array is taken as given, so an empty one means
 // nothing can claim and the caller gets null.
 //
@@ -1026,17 +1026,17 @@ function firstFallbackClaiming(plugins, query, itemsFor, order, loadFor) {
 // stays off that surface - while the menu suite's private re-evaluation of
 // MenuLib (which re-supplies its import aliases by hand) already carries
 // this LauncherLib alias and so resolves SearchLib underneath, where a new
-// .import in MenuLib would dangle.
+//.import in MenuLib would dangle.
 // -> Behavioral delegation, the same shape as the StringUtils re-exports
 // -> at the top of this file.
-var SearchPlumbing = SL
+var SearchPlumbing = Core.SearchLib
 
 // Score ONE query token against a record's pre-split words. The bands and
 // the first-hit-wins loop live in SearchLib so the menu's filterCounter and
 // this launcher share one matcher; this name stays for LauncherLib's callers
 // and its suite, and typoTokenScore below reads the same bands inline.
 function tokenScore(words, t) {
-  return SL.tokenScore(words, t)
+  return Core.SearchLib.tokenScore(words, t)
 }
 
 // Damerau optimal-string-alignment distance capped at two: 0 for identical
@@ -1059,8 +1059,8 @@ function tokenScore(words, t) {
 var _typoDistanceTable = new Int32Array(64)
 
 function typoDistance(a, b) {
-  const x = SU.textOf(a)
-  const y = SU.textOf(b)
+  const x = Core.StringUtils.textOf(a)
+  const y = Core.StringUtils.textOf(b)
   if (x === y) return 0
   const la = x.length
   const lb = y.length
@@ -1101,7 +1101,7 @@ function typoDistance(a, b) {
 // guessed: the flat cap rescues nothing extra on short tokens that the
 // strict one misses for a reason.
 function typoBudget(t) {
-  return SU.textOf(t).length < 5 ? 1 : 2
+  return Core.StringUtils.textOf(t).length < 5 ? 1 : 2
 }
 
 // One token's typo verdict against pre-split words: the best within-budget
@@ -1117,7 +1117,7 @@ function typoBudget(t) {
 // that short and turn an unknown filter into a wall of false hits sharing
 // one band - the entries that then fight for a single slot.
 function typoTokenScore(words, t) {
-  const token = SU.textOf(t)
+  const token = Core.StringUtils.textOf(t)
   if (token.length < 2) return tokenScore(words, token)
   const budget = typoBudget(token)
   let best = -1
@@ -1163,7 +1163,7 @@ function typoTokenScore(words, t) {
 // the menu's filterCounter reads the same matcher and used to pull this whole
 // library - and ClipboardLib underneath it - into its load graph for it.
 function searchRecords(records, query, cap, tiebreak, tiebreakFirst) {
-  return SL.searchRecords(records, query, cap, tiebreak, tiebreakFirst)
+  return Core.SearchLib.searchRecords(records, query, cap, tiebreak, tiebreakFirst)
 }
 
 // Typo rescue over a records array: the AND-search shape of searchRecords
@@ -1174,9 +1174,9 @@ function searchRecords(records, query, cap, tiebreak, tiebreakFirst) {
 // reports zero, so the full scan lands on dead-end keystrokes alone, and
 // the counter reads the true hit total the same way.
 function searchTypo(records, query, cap, tiebreak, tiebreakFirst) {
-  const q = SL.normalizeQuery(query)
+  const q = Core.SearchLib.normalizeQuery(query)
   if (q === "" || !Array.isArray(records)) return { rows: [], count: 0 }
-  const tokens = SL.splitTokens(q)
+  const tokens = Core.SearchLib.splitTokens(q)
   // Parallel arrays and an order index, like searchRecords: the scan position
   // is the push index, so no per-hit {rec, score, idx} object is needed, and
   // only the returned cap is materialized.
@@ -1197,7 +1197,7 @@ function searchTypo(records, query, cap, tiebreak, tiebreakFirst) {
     }
   }
   const m = hitRecs.length
-  const order = SL.orderHits(hitRecs, hitScores, tiebreak, tiebreakFirst)
+  const order = Core.SearchLib.orderHits(hitRecs, hitScores, tiebreak, tiebreakFirst)
   const n = Math.min(m, cap)
   const out = new Array(n)
   for (let i = 0; i < n; i++) out[i] = hitRecs[order[i]]
@@ -1213,18 +1213,18 @@ function searchTypo(records, query, cap, tiebreak, tiebreakFirst) {
 // The optional `tiebreak` (rec -> number, higher wins) breaks equal
 // relevance scores, and `tiebreakFirst` makes it the primary order.
 function filterCounter(pool, query, cap, tiebreak, tiebreakFirst) {
-  return SL.filterCounter(pool, query, cap, searchRecords, tiebreak, tiebreakFirst)
+  return Core.SearchLib.filterCounter(pool, query, cap, searchRecords, tiebreak, tiebreakFirst)
 }
 
 // Kinds rendered as a synthetic row by design (never a filterable pool).
 // Single source for the counter gate, single-row patching and swap-fade
 // regime checks across the service and the panel.
 function isEngineKind(kind) {
-  return ENGINE_ORDER.indexOf(SU.textOf(kind)) >= 0
+  return ENGINE_ORDER.indexOf(Core.StringUtils.textOf(kind)) >= 0
 }
 
 function isSynthKind(kind) {
-  const k = SU.textOf(kind)
+  const k = Core.StringUtils.textOf(kind)
   return k === "web" || isEngineKind(k)
 }
 
@@ -1265,8 +1265,8 @@ function allSynthKinds(rows) {
 // extend "raptor 3"; "raptor 3 th x" is a second word, and "falcon 9 th" is a
 // different name, so neither carries anything.
 function stickyExtends(prevQuery, query) {
-  const p = SU.textOf(prevQuery).trim()
-  const q = SU.textOf(query)
+  const p = Core.StringUtils.textOf(prevQuery).trim()
+  const q = Core.StringUtils.textOf(query)
   if (p === "" || q.length <= p.length) return false
   if (q.substring(0, p.length).toLowerCase() !== p.toLowerCase()) return false
   const extra = q.substring(p.length).trim()
@@ -1284,14 +1284,14 @@ function stickyExtends(prevQuery, query) {
 // query relates to itself - an engine that stops claiming its own query (a
 // guess that became ambiguous) still has its rows to show.
 function stickyRelated(prevQuery, query) {
-  const p = SU.textOf(prevQuery).trim()
+  const p = Core.StringUtils.textOf(prevQuery).trim()
   if (p === "") return false
-  if (SU.textOf(query).trim() === p) return true
+  if (Core.StringUtils.textOf(query).trim() === p) return true
   return stickyExtends(p, query) || stickyExtends(query, p)
 }
 
 function stickyKeep(prev, query, rows) {
-  if (Array.isArray(rows) && rows.length > 0) return { query: SU.textOf(query), rows: rows }
+  if (Array.isArray(rows) && rows.length > 0) return { query: Core.StringUtils.textOf(query), rows: rows }
   if (prev && prev.rows && stickyExtends(prev.query, query)) return prev
   return null
 }
@@ -1332,14 +1332,14 @@ function anySticky(rows) {
 // difference is load-bearing, so this is one function rather than a `?? null`
 // at the call site:
 //
-//   null   never asked, or a request is in flight
-//   ""     the fetch settled and produced nothing usable
-//   text   the body
+// null never asked, or a request is in flight
+// "" the fetch settled and produced nothing usable
+// text the body
 //
 // The controller stores a record ({ body, at }) so it can carry the TTL; this
 // projects the body out of it. Handing the record over instead is the bug
 // this function exists to make impossible: a plugin handed an object gets
-// "[object Object]" out of String(), which parses as no rates, so the row
+// "[object Object]" out of String, which parses as no rates, so the row
 // reads "rate table unavailable" no matter how good the fetch was. And a
 // missing entry must be null rather than "", because "" means SETTLED.
 function netBody(record) {
@@ -1355,43 +1355,43 @@ function netBody(record) {
 // updates a row in place or recreates it:
 //
 // - Multi-row engines (fx, unit, color): uid names the READING
-//   ("fx:<pair>", "unit:<target>", "color:<format>"), never the query.
-//   A reading that survives the keystroke keeps its delegate; a new
-//   reading set advances the epoch and prunes the rest.
+// ("fx:<pair>", "unit:<target>", "color:<format>"), never the query.
+// A reading that survives the keystroke keeps its delegate; a new
+// reading set advances the epoch and prunes the rest.
 // - Single-mirror engines (calc, time, web): ONE constant uid for
-//   the engine's row ("calc", mirrorUid("time"),
-//   controller-stamped "web:<id>:<i>); the query and its resolution
-//   travel in the payload (label/sub/item) only. Minting the uid from
-//   the resolution ("time:<tz>") makes every keystroke a new identity
-//   while typing, so the entry repaints per press instead of mirroring
-//   the query. The incomplete-hint state shares the mirror uid.
+// the engine's row ("calc", mirrorUid("time"),
+// controller-stamped "web:<id>:<i>); the query and its resolution
+// travel in the payload (label/sub/item) only. Minting the uid from
+// the resolution ("time:<tz>") makes every keystroke a new identity
+// while typing, so the entry repaints per press instead of mirroring
+// the query. The incomplete-hint state shares the mirror uid.
 // - Plugin main.js sources run in an eval scope with no imports, so
-//   engines spell the literal and this file is the contract's home;
-//   mirrorUid below exists so controller-side stamping and future
-//   engines share the one shape instead of re-deriving it.
+// engines spell the literal and this file is the contract's home;
+// mirrorUid below exists so controller-side stamping and future
+// engines share the one shape instead of re-deriving it.
 // Rendered-content equality between two row records: every field the
 // delegate paints. Identity-adjacent fields (uid, clip, plugin owner, item payload) are
 // the caller's job - see rowsEqual. When ignoreSub is true the sub line
 // is skipped (web rows echo the live query; the patch path owns those).
 function rowContentEqual(a, b, ignoreSub) {
   if (!a || !b) return false
-  if (SU.textOf(a.label) !== SU.textOf(b.label)) return false
-  if (!ignoreSub && SU.textOf(a.sub) !== SU.textOf(b.sub)) return false
-  if (SU.textOf(a.desc) !== SU.textOf(b.desc)) return false
-  if (SU.textOf(a.icon) !== SU.textOf(b.icon)) return false
-  if (SU.textOf(a.badge) !== SU.textOf(b.badge)) return false
+  if (Core.StringUtils.textOf(a.label) !== Core.StringUtils.textOf(b.label)) return false
+  if (!ignoreSub && Core.StringUtils.textOf(a.sub) !== Core.StringUtils.textOf(b.sub)) return false
+  if (Core.StringUtils.textOf(a.desc) !== Core.StringUtils.textOf(b.desc)) return false
+  if (Core.StringUtils.textOf(a.icon) !== Core.StringUtils.textOf(b.icon)) return false
+  if (Core.StringUtils.textOf(a.badge) !== Core.StringUtils.textOf(b.badge)) return false
   // The delegate cycles every gated stem, so a changed secondary badge (one
   // toggle hiding a single family) has to repaint the row even when the first
   // stem is unchanged.
   const ab = Array.isArray(a.badges) ? a.badges.join(",") : ""
   const bb = Array.isArray(b.badges) ? b.badges.join(",") : ""
   if (ab !== bb) return false
-  if (SU.textOf(a.command) !== SU.textOf(b.command)) return false
+  if (Core.StringUtils.textOf(a.command) !== Core.StringUtils.textOf(b.command)) return false
   // The fabricated dot of a color row. It is painted instead of an icon rather
   // than beside one, so a swatch that changed under an unchanged label would
   // repaint a row this comparison had called equal.
-  if (SU.textOf(a.swatch) !== SU.textOf(b.swatch)) return false
-  if (SU.textOf(a.swatchEdge) !== SU.textOf(b.swatchEdge)) return false
+  if (Core.StringUtils.textOf(a.swatch) !== Core.StringUtils.textOf(b.swatch)) return false
+  if (Core.StringUtils.textOf(a.swatchEdge) !== Core.StringUtils.textOf(b.swatchEdge)) return false
   return true
 }
 
@@ -1413,23 +1413,23 @@ function rowsEqual(a, b, ignoreWebSub) {
     const xp = x.plugin
     const yp = y.plugin
     if ((xp ? 1 : 0) !== (yp ? 1 : 0)) return false
-    if (xp && yp && SU.textOf(xp.id) !== SU.textOf(yp.id)) return false
+    if (xp && yp && Core.StringUtils.textOf(xp.id) !== Core.StringUtils.textOf(yp.id)) return false
     const xi = x.item
     const yi = y.item
     if ((xi ? 1 : 0) !== (yi ? 1 : 0)) return false
     if (xi && yi) {
-      if (SU.textOf(xi.copyValue) !== SU.textOf(yi.copyValue)) return false
+      if (Core.StringUtils.textOf(xi.copyValue) !== Core.StringUtils.textOf(yi.copyValue)) return false
       const xd = xi.data
       const yd = yi.data
       if ((xd ? 1 : 0) !== (yd ? 1 : 0)) return false
       if (xd && yd) {
-        if (SU.textOf(xd.action) !== SU.textOf(yd.action)) return false
-        if (SU.textOf(xd.exec) !== SU.textOf(yd.exec)) return false
-        if (SU.textOf(xd.id) !== SU.textOf(yd.id)) return false
+        if (Core.StringUtils.textOf(xd.action) !== Core.StringUtils.textOf(yd.action)) return false
+        if (Core.StringUtils.textOf(xd.exec) !== Core.StringUtils.textOf(yd.exec)) return false
+        if (Core.StringUtils.textOf(xd.id) !== Core.StringUtils.textOf(yd.id)) return false
       }
     }
-    const webPair = ignoreWebSub && SU.textOf(x.kind) === "web"
-      && SU.textOf(y.kind) === "web"
+    const webPair = ignoreWebSub && Core.StringUtils.textOf(x.kind) === "web"
+      && Core.StringUtils.textOf(y.kind) === "web"
     if (!rowContentEqual(x, y, webPair)) return false
   }
   return true
@@ -1451,7 +1451,7 @@ function pluginScanArgv(builtinRoot, userRoot) {
     "for r in " + shellQuote(builtinRoot) + " " + shellQuote(userRoot) + "; do\n"
     + "  [[ -d \"$r\" ]] || continue\n"
     + "  for d in \"$r\"/*; do [[ -d \"$d\" ]] && echo \"${d%/}\"; done\n"
-    + "done"]
+ + "done"]
 }
 
 // The applications directories the desktop-entry scanner reads, in the
@@ -1461,16 +1461,16 @@ function pluginScanArgv(builtinRoot, userRoot) {
 // are skipped. The first root that holds a desktop id is the entry the live
 // list uses, which is why the TryExec scan walks the same order.
 function desktopEntryRoots(dataHome, dataDirs, home) {
-  const out = []
-  const dh = SU.textOf(dataHome)
-  if (dh !== "") out.push(dh + "/applications")
-  else if (SU.textOf(home) !== "") out.push(String(home) + "/.local/share/applications")
-  const dirs = SU.textOf(dataDirs) !== "" ? String(dataDirs) : "/usr/local/share:/usr/share"
-  const parts = dirs.split(":")
-  for (let i = 0; i < parts.length; i++) {
-    if (parts[i] !== "") out.push(parts[i] + "/applications")
-  }
-  return out
+ const out = []
+ const dh = Core.StringUtils.textOf(dataHome)
+ if (dh !== "") out.push(dh + "/applications")
+ else if (Core.StringUtils.textOf(home) !== "") out.push(String(home) + "/.local/share/applications")
+ const dirs = Core.StringUtils.textOf(dataDirs) !== "" ? String(dataDirs): "/usr/local/share:/usr/share"
+ const parts = dirs.split(":")
+ for (let i = 0; i < parts.length; i++) {
+ if (parts[i] !== "") out.push(parts[i] + "/applications")
+ }
+ return out
 }
 
 // TryExec scan: one desktop id per line for entries whose TryExec names an
@@ -1489,48 +1489,48 @@ function desktopEntryRoots(dataHome, dataDirs, home) {
 // 117 desktop files took ~90ms here, 27 of them with a TryExec, against
 // ~11ms for the filtered form with byte-identical output.
 function tryExecScanArgv(roots, binDir) {
-  const script = [
-    "bin=\"$1\"; shift",
-    "declare -A seen",
-    "for root in \"$@\"; do",
-    "  [[ -d \"$root\" ]] || continue",
-    "  while IFS=$'\\t' read -r -d '' file try; do",
-    "    rel=\"${file#\"$root\"/}\"",
-    "    id=\"${rel%.desktop}\"",
-    "    id=\"${id//\\//-}\"",
-    "    [[ -z \"${seen[$id]}\" ]] || continue",
-    "    seen[$id]=1",
-    "    if [[ \"$try\" == /* ]]; then",
-    "      [[ -f \"$try\" && -x \"$try\" ]] && continue",
-    "    else",
-    "      command -v \"$try\" > /dev/null 2>&1 && continue",
-    "      [[ -n \"$bin\" && -f \"$bin/$try\" && -x \"$bin/$try\" ]] && continue",
-    "    fi",
-    "    printf '%s\\n' \"$id\"",
-    "  done < <(find \"$root\" \\( -type f -o -type l \\) -name '*.desktop' -exec awk '",
-    "    FNR == 1 {",
-    "      if (NR > 1) emit()",
-    "      prev = FILENAME",
-    "      group = \"\"",
-    "      try = \"\"",
-    "    }",
-    "    {",
-    "      line = $0",
-    "      sub(/\\r$/, \"\", line)",
-    "      sub(/^[ \\t]+/, \"\", line)",
-    "      if (line ~ /^\\[/) { group = substr(line, 2, length(line) - 2); next }",
-    "      if (group == \"Desktop Entry\" && line ~ /^TryExec=/) try = substr(line, 9)",
-    "    }",
-    "    function emit() { if (try != \"\") printf \"%s\\t%s%c\", prev, try, 0 }",
-    "    END { emit() }",
-    "  ' {} +)",
-    "done",
-    "exit 0"
-  ].join("\n")
-  const argv = ["/bin/bash", "-c", script, "tryexec", SU.textOf(binDir)]
-  const list = StoreGuards.asList(roots)
-  for (let i = 0; i < list.length; i++) argv.push(String(list[i]))
-  return argv
+ const script = [
+ "bin=\"$1\"; shift",
+ "declare -A seen",
+ "for root in \"$@\"; do",
+ " [[ -d \"$root\" ]] || continue",
+ " while IFS=$'\\t' read -r -d '' file try; do",
+ " rel=\"${file#\"$root\"/}\"",
+ " id=\"${rel%.desktop}\"",
+ " id=\"${id//\\//-}\"",
+ " [[ -z \"${seen[$id]}\" ]] || continue",
+ " seen[$id]=1",
+ " if [[ \"$try\" == /* ]]; then",
+ " [[ -f \"$try\" && -x \"$try\" ]] && continue",
+ " else",
+ " command -v \"$try\" > /dev/null 2>&1 && continue",
+ " [[ -n \"$bin\" && -f \"$bin/$try\" && -x \"$bin/$try\" ]] && continue",
+ " fi",
+ " printf '%s\\n' \"$id\"",
+ " done < <(find \"$root\" \\( -type f -o -type l \\) -name '*.desktop' -exec awk '",
+ " FNR == 1 {",
+ " if (NR > 1) emit()",
+ " prev = FILENAME",
+ " group = \"\"",
+ " try = \"\"",
+ " }",
+ " {",
+ " line = $0",
+ " sub(/\\r$/, \"\", line)",
+ " sub(/^[ \\t]+/, \"\", line)",
+ " if (line ~ /^\\[/) { group = substr(line, 2, length(line) - 2); next }",
+ " if (group == \"Desktop Entry\" && line ~ /^TryExec=/) try = substr(line, 9)",
+ " }",
+ " function emit() { if (try != \"\") printf \"%s\\t%s%c\", prev, try, 0 }",
+ " END { emit() }",
+ " ' {} +)",
+ "done",
+ "exit 0"
+ ].join("\n")
+ const argv = ["/bin/bash", "-c", script, "tryexec", Core.StringUtils.textOf(binDir)]
+ const list = Core.StoreGuards.asList(roots)
+ for (let i = 0; i < list.length; i++) argv.push(String(list[i]))
+ return argv
 }
 
 // The ids a finished TryExec scan printed, deduped and sorted. The sort is
@@ -1538,19 +1538,19 @@ function tryExecScanArgv(roots, binDir) {
 // empty list means every entry either has no TryExec or has one that is
 // installed.
 function tryExecVerdict(out) {
-  const text = SU.textOf(out)
-  if (text === "") return []
-  const seen = Object.create(null)
-  const ids = []
-  const lines = text.split("\n")
-  for (let i = 0; i < lines.length; i++) {
-    const id = lines[i].trim()
-    if (id === "" || seen[id] === true) continue
-    seen[id] = true
-    ids.push(id)
-  }
-  ids.sort()
-  return ids
+ const text = Core.StringUtils.textOf(out)
+ if (text === "") return []
+ const seen = Object.create(null)
+ const ids = []
+ const lines = text.split("\n")
+ for (let i = 0; i < lines.length; i++) {
+ const id = lines[i].trim()
+ if (id === "" || seen[id] === true) continue
+ seen[id] = true
+ ids.push(id)
+ }
+ ids.sort()
+ return ids
 }
 
 // The PATH scan behind the binary-launch fallback: one executable basename per
@@ -1565,13 +1565,13 @@ function tryExecVerdict(out) {
 // report as the exit status, and a directory with no executables in it would
 // read as a failed probe.
 function binariesArgv() {
-  return ["/bin/bash", "-c",
-    "IFS=: read -ra dirs <<< \"$PATH\"\n"
-    + "for d in \"${dirs[@]}\"; do\n"
-    + "  [[ -d \"$d\" ]] || continue\n"
-    + "  for f in \"$d\"/*; do\n"
-    + "    [[ -f \"$f\" && -x \"$f\" ]] || continue\n"
-    + "    printf '%s\\n' \"${f##*/}\"\n"
+ return ["/bin/bash", "-c",
+ "IFS=: read -ra dirs <<< \"$PATH\"\n"
+ + "for d in \"${dirs[@]}\"; do\n"
+ + " [[ -d \"$d\" ]] || continue\n"
+ + " for f in \"$d\"/*; do\n"
+ + " [[ -f \"$f\" && -x \"$f\" ]] || continue\n"
+ + " printf '%s\\n' \"${f##*/}\"\n"
     + "  done\n"
     + "done\n"
     + "exit 0"]
@@ -1586,7 +1586,7 @@ function binariesArgv() {
 // resolution a launch would pick. The `at` stamp is the caller's: it owns the
 // cache, exactly as it does for timeVerdict.
 function binariesVerdict(out) {
-  const text = SU.textOf(out)
+  const text = Core.StringUtils.textOf(out)
   if (text === "") return null
   const seen = Object.create(null)
   const names = []
@@ -1609,8 +1609,8 @@ function binariesVerdict(out) {
 // PATH order is deterministic, so two scans of the same PATH print the same
 // sequence, and an index-wise comparison is the honest shape of that.
 function sameNameSet(a, b) {
-  const x = StoreGuards.asList(a)
-  const y = StoreGuards.asList(b)
+  const x = Core.StoreGuards.asList(a)
+  const y = Core.StoreGuards.asList(b)
   if (x.length !== y.length) return false
   for (let i = 0; i < x.length; i++) {
     if (x[i] !== y[i]) return false
@@ -1637,7 +1637,7 @@ function statProbeArgv(path, seq) {
 // probing and a late answer would describe a path nobody asked about. A line
 // with no separator, or a generation that is not a number, is never current.
 function statVerdict(out, seq) {
-  const line = SU.textOf(out)
+  const line = Core.StringUtils.textOf(out)
   const sp = line.indexOf(" ")
   const seen = sp < 0 ? -1 : parseInt(line.substring(0, sp), 10)
   if (seen !== seq) return null
@@ -1753,10 +1753,10 @@ var H12_ZONES = [
 // reading in the cache is already on the right one and a format change never
 // has to re-probe.
 function timeProbeFormat(tz) {
-  const z = SU.textOf(tz)
+  const z = Core.StringUtils.textOf(tz)
   for (let i = 0; i < H12_ZONES.length; i++) {
     const r = H12_ZONES[i]
-    if (SU.isAtOrUnder(z, r)) return "%I:%M %p"
+    if (Core.StringUtils.isAtOrUnder(z, r)) return "%I:%M %p"
   }
   return "%H:%M"
 }
@@ -1768,7 +1768,7 @@ function timeProbeFormat(tz) {
 // false for an identical verdict, which is what lets a minute-boundary
 // probe that read the same time rest instead of repainting the row.
 function timeVerdict(line, previous) {
-  const parts = SU.textOf(line).trim() === "" ? [] : String(line).trim().split("|")
+  const parts = Core.StringUtils.textOf(line).trim() === "" ? [] : String(line).trim().split("|")
   if (parts.length < 4) return null
   const reading = {
     time: parts[0],
@@ -1807,7 +1807,7 @@ function execArgs(entry) {
   const hasCommand = parsed !== null && typeof parsed === "object" && typeof parsed.length === "number"
   let parts = hasCommand ? parsed : []
   if (parts.length === 0) {
-    const raw = entry ? SU.textOf(entry.execString).trim() : ""
+    const raw = entry ? Core.StringUtils.textOf(entry.execString).trim() : ""
     if (raw === "") return []
     parts = raw.split(/\s+/)
   }
@@ -1831,12 +1831,12 @@ function execArgs(entry) {
 // The bash vb-launch-* shims own focus-or-launch (they match an existing
 // window and focus it, or start the app), so selecting an entry delegates to
 // them rather than matching windows in JS:
-//   - Terminal=true entries (yazi) open inside a terminal via
-//     vb-launch-tui (Quickshell's DesktopEntry.execute() ignores
-//     runInTerminal, which is why the launcher wraps them).
-//   - Entries whose Exec already is a vb-launch-* wrapper (TUI / PWA
-//     entries use vb-launch-tui / vb-launch-webapp) run as-is.
-//   - Everything else goes through vb-launch-cmd -- <command>.
+// - Terminal=true entries (yazi) open inside a terminal via
+// vb-launch-tui (Quickshell's DesktopEntry.execute ignores
+// runInTerminal, which is why the launcher wraps them).
+// - Entries whose Exec already is a vb-launch-* wrapper (TUI / PWA
+// entries use vb-launch-tui / vb-launch-webapp) run as-is.
+// - Everything else goes through vb-launch-cmd -- <command>.
 // argv only; the detached exec is the facade's, so a command outlives the
 // launcher.
 function launchArgv(args, runInTerminal) {
@@ -1858,10 +1858,10 @@ function launchArgv(args, runInTerminal) {
 // input is not a path candidate. The caller decides existence via a
 // filesystem probe; this stays pure so it is unit-drivable.
 function localPathCandidate(text, home) {
-  const t = SU.textOf(text).trim()
+  const t = Core.StringUtils.textOf(text).trim()
   if (t === "" || t.length > 4096) return ""
   if (t.indexOf("\n") >= 0) return ""
-  let p = SU.expandHome(t, home)
+  let p = Core.StringUtils.expandHome(t, home)
   if (p.charAt(0) !== "/") return ""
   while (p.length > 1 && p.charAt(p.length - 1) === "/") p = p.substring(0, p.length - 1)
   return p
@@ -1871,14 +1871,14 @@ function localPathCandidate(text, home) {
 // slashes are stripped here too so untrimmed input still reads right;
 // the filesystem root names itself.
 function pathBasename(path) {
-  let p = SU.textOf(path)
+  let p = Core.StringUtils.textOf(path)
   while (p.length > 1 && p.charAt(p.length - 1) === "/") p = p.substring(0, p.length - 1)
   if (p === "" || p === "/") return p
-  return SU.basename(p) || p
+  return Core.StringUtils.basename(p) || p
 }
 
 // Icon basename for the file-opener row, routed through ClipboardLib's
-// exact extension mapping (image, archive, pdf, code, ...). Directories
+// exact extension mapping (image, archive, pdf, code,...). Directories
 // use the clipboard folder glyph; unknown extensions fall back to the
 // generic file glyph - the same fallback ClipboardEntry applies.
 function pathIconName(isDir, path) {
@@ -1894,7 +1894,7 @@ const RE_URI_TAIL = /^([a-z][a-z0-9+.-]*):\/\/([^\/?#]*)(\/[^?#]*)?/i
 // %XX decoder for URI path segments; malformed sequences keep the raw
 // text (decodeURIComponent throws on them).
 function percentDecode(s) {
-  const t = SU.textOf(s)
+  const t = Core.StringUtils.textOf(s)
   if (t.indexOf("%") < 0) return t
   try { return decodeURIComponent(t) } catch (e) { return t }
 }
@@ -1903,7 +1903,7 @@ function percentDecode(s) {
 // local filesystem, anything else is not a local file. Returns the
 // decoded, trailing-slash-stripped path or "".
 function fileUriPath(text) {
-  const t = SU.textOf(text).trim()
+  const t = Core.StringUtils.textOf(text).trim()
   if (!RE_FILE_URI.test(t)) return ""
   let rest = t.substring(7)
   if (rest.indexOf("localhost") === 0) rest = rest.substring(9)
@@ -1916,8 +1916,8 @@ function fileUriPath(text) {
 // Human-facing tail of a remote URI for the row title: the last path
 // segment when one exists, else the host. Percent-decoded for display.
 function uriBasename(u) {
-  const m = SU.textOf(u).match(RE_URI_TAIL)
-  if (!m) return SU.textOf(u)
+  const m = Core.StringUtils.textOf(u).match(RE_URI_TAIL)
+  if (!m) return Core.StringUtils.textOf(u)
   const host = m[2]
   const path = m[3] ? percentDecode(m[3]) : ""
   if (path !== "" && path !== "/") return pathBasename(path)
@@ -1926,13 +1926,13 @@ function uriBasename(u) {
 
 // Full opener-target resolution for a query. Returns null when the query
 // is not openable, otherwise:
-//   { kind: "local", path, basename } - probe the fs, then open
-//   { kind: "uri",   uri,  basename } - open directly, nothing to probe
+// { kind: "local", path, basename } - probe the fs, then open
+// { kind: "uri", uri, basename } - open directly, nothing to probe
 // file:// URIs unwrap into local paths and follow the local flow (so a
 // dead file:// link falls back to web search); network schemes (ftp,
-// sftp, smb, ssh, ...) and http(s) open as-is via xdg-open.
+// sftp, smb, ssh,...) and http(s) open as-is via xdg-open.
 function openTarget(text, home) {
-  const t = SU.textOf(text).trim()
+  const t = Core.StringUtils.textOf(text).trim()
   if (t === "" || t.length > 4096) return null
   if (t.indexOf("\n") >= 0) return null
   const fp = fileUriPath(t)
@@ -1951,13 +1951,13 @@ function openTarget(text, home) {
 // The openable target the newest clipboard entry names, or null.
 // Any entry that names exactly one destination file participates -
 // uri-list copies (file managers, screenshot tools) land here whatever
-// their content type says (image, folder, archive, ...) - plus URL,
+// their content type says (image, folder, archive,...) - plus URL,
 // network and path-shaped text entries. Secrets and raw binary
 // payloads never suggest anything. Returns
 // { kind: "url" | "uri" | "local", value, basename }.
 function clipTargetFor(entry, home) {
   if (!entry) return null
-  const secretType = SU.textOf(entry.type)
+  const secretType = Core.StringUtils.textOf(entry.type)
   if (secretType === "secret" || secretType === "credential"
     || secretType === "credentials") return null
   const paths = entry.filePaths
@@ -1969,17 +1969,17 @@ function clipTargetFor(entry, home) {
   }
   const type = String(entry.type ?? "text")
   if (type === "url") {
-    const u = SU.textOf(entry.raw).trim()
+    const u = Core.StringUtils.textOf(entry.raw).trim()
     return u === "" ? null : { kind: "url", value: u }
   }
   if (type === "network") {
-    const t = openTarget(SU.textOf(entry.raw), home)
+    const t = openTarget(Core.StringUtils.textOf(entry.raw), home)
     return t && t.kind === "uri"
       ? { kind: "uri", value: t.uri, basename: t.basename } : null
   }
   if (type === "text") {
     // Text that is really a path or protocol URI (terminal copies).
-    const t = openTarget(SU.textOf(entry.raw), home)
+    const t = openTarget(Core.StringUtils.textOf(entry.raw), home)
     if (!t) return null
     return t.kind === "local"
       ? { kind: "local", value: t.path, basename: t.basename }
@@ -1999,11 +1999,11 @@ function clipTargetFor(entry, home) {
 // A path-shaped text entry was never probed, and answers "".
 function clipEntryKind(entry) {
   if (!entry) return ""
-  const secretType = SU.textOf(entry.type)
+  const secretType = Core.StringUtils.textOf(entry.type)
   if (secretType === "secret" || secretType === "credential"
     || secretType === "credentials") return ""
   const paths = entry.filePaths
   if (!paths || paths.length !== 1) return ""
   if (String(paths[0]).trim().charAt(0) !== "/") return ""
-  return SU.textOf(entry.type) === "folder" ? "dir" : "file"
+  return Core.StringUtils.textOf(entry.type) === "folder" ? "dir" : "file"
 }

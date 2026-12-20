@@ -1,19 +1,20 @@
 #!/usr/bin/env node
-// Suite: HyprlandSettings overlapping fetch and preset batches (SET-4, SET-5).
+// Suite: HyprlandSettings daemon-client batches.
 //
-//   shell/common/settings/HyprlandSettings.qml   _fetchLive, the fetch exit,
-//                                               _writeAnimPreset and the
-//                                               test -L -> mv -> ln chain
+// shell/common/settings/HyprlandSettings.qml talks to the daemon only:
+// publications arrive through VbDaemonClient (hyprChanged), writes go
+// through VbDaemonClient.transact, and the compositor observation
+// fetch + reload live daemon-side (covered by the C++ smoke fake-IPC
+// tests and cli/vibranium-race, not here).
 //
-// Limitation: HyprlandSettings is a pragma Singleton that forks hyprctl, uses
-// FileView/probes against the real config tree, and is driven by compositor
-// events. This suite runs under node with no compositor, no hyprctl and no
-// config tree, so the live flip-back in the menu cannot be observed here. It
-// reads the real QML, lifts the handlers by brace matching, and drives two
-// overlapping batches against stubbed processes and stdio. What is pinned is
-// the mechanism: each exit merges under its own snapshot, a newer request is
-// queued rather than started, and a retired generation cannot publish - not
-// the compositor answers themselves.
+// Limitation: HyprlandSettings is a pragma Singleton driven by the
+// daemon client. This suite runs under node with no compositor and no
+// daemon, so it reads the real QML, lifts the handlers by brace
+// matching, and drives overlapping commit batches against a stubbed
+// daemon client. What is pinned is the mechanism: one in-flight
+// Transact at a time, kind-prefix draining with last-value-per-key
+// merging, optimistic revert on failure, watchdog settlement, and
+// publication adoption binding observed only at the current revision.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -51,53 +52,24 @@ function liftFunction(src, name, required) {
   return bracedBody(src, src.indexOf('{', at), head)
 }
 
-function liftProcessHandler(src, id, handler, required = true) {
-  const idAt = src.indexOf(`id: ${id}`)
-  if (idAt < 0) {
-    if (required) throw new Error(`HyprlandSettings.qml has no id ${id}`)
-    return ''
-  }
-  const procAt = src.lastIndexOf('Process {', idAt)
-  if (procAt < 0) throw new Error(`HyprlandSettings.qml has no Process for ${id}`)
-  const block = bracedBody(src, src.indexOf('{', procAt), `Process ${id}`)
-  const at = block.indexOf(`${handler}:`)
-  if (at < 0) {
-    if (required) throw new Error(`Process ${id} has no ${handler}`)
-    return ''
-  }
-  // Both `onExited: function(...) {` and `onExited: (...) => {` are in the
-  // tree; anchor on the arrow when present, otherwise on the label itself.
-  const arrowAt = block.indexOf('=>', at)
-  const braceAt = arrowAt >= 0 ? block.indexOf('{', arrowAt) : block.indexOf('{', at)
-  return bracedBody(block, braceAt, `${id}.${handler}`)
-}
+const QUEUE_BODY = liftFunction(QML, '_queueHyprOp', true)
+const DRAIN_BODY = liftFunction(QML, '_drainHyprQueue', true)
+const TRANS_FINISHED_BODY = liftFunction(QML, '_onTransactFinished', true)
+const EXPIRE_BODY = liftFunction(QML, '_hyprDaemonExpire', true)
+const SETTLE_OK_BODY = liftFunction(QML, '_settleHyprOk', false)
+const SETTLE_FAIL_BODY = liftFunction(QML, '_settleHyprFail', false)
+const KNOWNREV_BODY = liftFunction(QML, '_knownRevision', false)
+const APPLY_PUB_BODY = liftFunction(QML, '_applyHyprPublication', false)
+const ON_DAEMON_HYPR_BODY = liftFunction(QML, '_onDaemonHypr', false)
 
-const FETCH_BODY = liftFunction(QML, '_fetchLive', true)
-const FETCH_EXIT_BODY = liftProcessHandler(QML, 'fetchProc', 'onExited')
-// These helpers and the ln exit are absent on the unfixed tree; an absent body
-// is an empty string so the source assertions fail as assertions, not crashes.
-const MERGE_BODY = liftFunction(QML, '_mergeFetch', false)
-const FETCH_DRAIN_BODY = liftFunction(QML, '_drainFetchQueue', false)
-const PRESET_BODY = liftFunction(QML, '_writeAnimPreset', true)
-const TEST_EXIT_BODY = liftProcessHandler(QML, 'animTestLProc', 'onExited')
-const MV_EXIT_BODY = liftProcessHandler(QML, 'animMvProc', 'onExited')
-const LN_EXIT_BODY = liftProcessHandler(QML, 'lnProc', 'onExited', false)
-const PRESET_DRAIN_BODY = liftFunction(QML, '_drainPresetQueue', false)
-
-// SET-6 / SET-7: the store surface whose write paths and option records this
+// The store surface whose write paths and option records this
 // suite pins. An absent body is an empty string so the assertions below fail
 // as assertions on the unfixed tree.
 const VALUE_BODY = liftFunction(QML, 'value', false)
 const COMMIT_BODY = liftFunction(QML, '_commitHypr', false)
 const SCHEMA_DONE_BODY = liftFunction(QML, '_schemaDone', false)
-const PROBE_GAPS_BODY = liftFunction(QML, '_probeSmartGaps', false)
-const FALLBACK_BODY = liftFunction(QML, '_fallbackToFiles', false)
-const READLINK_EXIT_BODY = liftProcessHandler(QML, 'readlinkProc', 'onExited', false)
 const REFRESH_PRESET_BODY = liftFunction(QML, '_refreshAnimPresetValues', false)
 
-// Two different _byKey orders. A batch launched under ORDER_A and answered
-// with the int/string pair must not be merged under ORDER_B's slots: that is
-// the flip-back the two instance-slot sets produce on the unfixed tree.
 const K_SIZE = 'hypr.general.border_size'
 const K_COLOR = 'hypr.general.border_color'
 const OPTS = {
@@ -108,81 +80,59 @@ const OPTS = {
     file: '$XDG_CONFIG_HOME/hypr/hyprland.conf.d/advanced.lua',
     path: ['general', 'border_color'] } },
 }
-const ORDER_A = [K_SIZE, K_COLOR]
-const ORDER_B = [K_COLOR, K_SIZE]
-const byKey = (order) => {
+const byKey = () => {
   const out = {}
-  for (const k of order) out[k] = OPTS[k]
+  for (const k of Object.keys(OPTS)) out[k] = OPTS[k]
   return out
 }
 
-const TARGET = '/home/u/.config/hypr/hyprland.conf.d/animations.lua'
-const SRC_ALPHA = '/home/u/.config/hypr/animations/alpha.lua'
-const SRC_BETA = '/home/u/.config/hypr/animations/beta.lua'
+const PRESET_KEY = 'hypr.animations.preset'
 
-function makeProc(id, extra = {}) {
-  const p = Object.assign({ id, running: false, command: [], launches: [] }, extra)
-  Object.defineProperty(p, 'running', {
-    get() { return this._running },
-    set(v) {
-      this._running = v
-      if (v) this.launches.push({
-        command: this.command.slice(),
-        gen: this.batchGen,
-        keys: this.batchKeys && this.batchKeys.slice(),
-        src: this.presetSrc,
-        target: this.presetTarget,
-      })
-    },
-  })
-  return p
-}
-
-function makeSim() {
+function makeSim(opts = {}) {
   const publishes = []
-  const probes = []
-  const reloads = []
   const changes = []
-  const fileReads = []
-  const calls = { merges: [], fetchDrains: 0, presetDrains: 0 }
+  const transactCalls = []
+  const calls = { scheduledDrains: 0, presetRefreshes: 0 }
+
+  const daemonClient = {
+    hypr: '',
+    epoch: 'e1',
+    revision: 9,
+    transactCalls,
+    transact(expected, domain, opsJson) {
+      transactCalls.push({ expected, domain, ops: JSON.parse(opsJson) })
+    },
+  }
 
   const root = {
     tag: 'hyprlandSettings',
-    _byKey: byKey(ORDER_A),
-    values: { [K_SIZE]: 1, [K_COLOR]: '0x22' },
+    _byKey: byKey(),
     rev: 0,
     ready: false,
-    _writtenKeys: {},
-    _fetchGen: 0,
-    _fetchQueued: false,
-    // instance slots the unfixed tree reads from on exit
-    _fetchKeys: [],
-    _fetchCtls: [],
-    _fetchTypeByCtl: {},
-    _fetchBuf: '',
-    _animCustomNames: ['alpha', 'beta'],
-    _presetGen: 0,
-    _presetQueued: null,
-    _animPendingSrc: '',
-    _animPendingTarget: '',
+    _schema: opts.schema === null ? null : {},
+    _quiesced: false,
+    _pubMode: false,
+    _pubRevision: -1,
+    _pubEpoch: '',
+    _pubPresets: [],
+    _pubPresetsKey: '',
+    _commitRevision: -1,
+    _hyprQueue: [],
+    _hyprInflight: [],
+    _hyprTransactBusy: false,
+    _hyprDrainPending: false,
   }
-  // values is written once per merge; snapshot it so "one exit, one publish"
-  // is measured rather than assumed.
+  // Shards funnel like the real store: _putShard publishes one fresh
+  // merged map through the values setter, so publishes are counted.
   Object.defineProperty(root, 'values', {
     configurable: true,
     get() { return this._values },
     set(v) {
       this._values = v
-      // The store bumps rev immediately after publishing, so the frame a
-      // reader sees carries the new generation, not the one being replaced.
       publishes.push({ size: v[K_SIZE], color: v[K_COLOR], rev: this.rev + 1 })
     },
   })
   root._values = { [K_SIZE]: 1, [K_COLOR]: '0x22' }
-
-  // Eight shards with the same funnel the QML store has. The merge body under
-  // test calls _replaceAllShards, which publishes one fresh map through the
-  // setter above, so "one exit, one publish" keeps its meaning.
   root._shards = [{}, {}, {}, {}, {}, {}, {}, {}]
   root._shardMemo = Object.create(null)
   root._shardOf = (k) => {
@@ -199,6 +149,7 @@ function makeSim() {
     for (const shard of shards) m = Object.assign(m, shard)
     return m
   }
+  root._shardOfMap = (k) => root._shards[root._shardOf(k)]
   root._putShard = (k, v) => {
     const s = root._shardOf(k)
     const m = Object.assign({}, root._shards[s])
@@ -212,30 +163,13 @@ function makeSim() {
     root._shards = shards
     root.values = mergedValues(shards)
   }
-
-  root._expandFile = (p) => String(p)
-    .replace('$XDG_CONFIG_HOME', '/home/u/.config')
-    .replace('$VIBRANIUM', '/opt/vb')
-  root._readFileContent = (p) => { fileReads.push(p); return '' }
-  root._fallbackToFiles = () => { calls.merges.push({ fallback: true }) }
   root._markReady = () => { root.ready = true }
-  root._reloadHyprland = () => { reloads.push(root.rev) }
   root.optionChanged = (k, v) => { changes.push([k, v]) }
-
-  const fetchProc = makeProc('fetchProc', {
-    batchGen: 0, batchKeys: [], batchCtls: [], batchTypeByCtl: {}, batchBuf: '',
-  })
-  const fetchOut = { text: '' }
-  const fetchErr = { text: '' }
-  const animTestLProc = makeProc('animTestLProc', { presetGen: 0, presetSrc: '', presetTarget: '' })
-  const animMvProc = makeProc('animMvProc', { presetGen: 0, presetSrc: '', presetTarget: '' })
-  const lnProc = makeProc('lnProc', { presetGen: 0, presetSrc: '', presetTarget: '' })
-  const animProbe = {
-    _path: '',
-    get path() { return this._path },
-    set path(v) { this._path = v; probes.push(v) },
-    waitForJob() { return !String(this._path).endsWith('.bak') },
-    text() { return '' },
+  root.optionError = (k, msg) => { changes.push([k, 'error:' + msg]) }
+  root._refreshAnimPresetValues = () => { calls.presetRefreshes++ }
+  root._initSchema = (schema) => {
+    root._receivedSchema = schema
+    root._schema = { sections: [] }
   }
 
   const SL = {
@@ -244,220 +178,180 @@ function makeSim() {
       if (opt.type === 'string' && typeof value === 'string') return { ok: true, value }
       return { ok: false, error: 'bad value' }
     },
+    valuesEqual: (a, b) => a === b,
   }
-  const HE = { hyprGetContent: () => ({ ok: false }) }
-  const SU = {
-    joinPath: (a, b) => `${a}/${b}`,
-    basename: (p) => String(p).split('/').pop(),
-  }
-  const Paths = { vibraniumHome: '/opt/vb', configHome: '/home/u/.config' }
+  const LogStub = { error: () => {}, warn: () => {} }
+  const hyprDaemonWatch = { restart: () => {}, stop: () => {} }
 
   const compile = (body, params) => body
     ? new Function(...params, `with (root) {\n${body}\n}`) : null
 
-  const fetchFn = compile(FETCH_BODY, ['root', 'fetchProc', 'fetchOut', 'fetchErr', 'SL', 'HE'])
-  const mergeFn = compile(MERGE_BODY, ['root', 'fetchProc', 'fetchOut', 'SL', 'HE', 'code', 'status', 'raw'])
-  const fetchExitFn = compile(FETCH_EXIT_BODY,
-    ['root', 'fetchProc', 'fetchOut', 'SL', 'HE', 'code', 'status'])
-  const fetchDrainFn = compile(FETCH_DRAIN_BODY, ['root'])
+  const queueFn = compile(QUEUE_BODY, ['root', 'op'])
+  const drainFn = compile(DRAIN_BODY, ['root', 'daemonClient', 'hyprDaemonWatch'])
+  const transFinishedFn = compile(TRANS_FINISHED_BODY, ['root', 'hyprDaemonWatch', 'ok', 'revision', 'errorMessage'])
+  const expireFn = compile(EXPIRE_BODY, ['root'])
+  const settleOkFn = compile(SETTLE_OK_BODY, ['root', 'batch', 'revision'])
+  const settleFailFn = compile(SETTLE_FAIL_BODY, ['root', 'Log', 'batch', 'msg'])
+  const knownRevFn = compile(KNOWNREV_BODY, ['root'])
+  const applyPubFn = compile(APPLY_PUB_BODY, ['root', 'SL', 'daemonClient', 'pub', 'epoch'])
+  const onDaemonHyprFn = compile(ON_DAEMON_HYPR_BODY, ['root', 'daemonClient'])
 
-  const presetFn = compile(PRESET_BODY, ['root', 'animTestLProc', 'animMvProc', 'lnProc', 'animProbe', 'SU', 'Paths', 'preset'])
-  const testExitFn = compile(TEST_EXIT_BODY, ['root', 'animTestLProc', 'animMvProc', 'lnProc', 'animProbe', 'code', 'status'])
-  const mvExitFn = compile(MV_EXIT_BODY, ['root', 'animMvProc', 'lnProc', 'code', 'status'])
-  const lnExitFn = compile(LN_EXIT_BODY, ['root', 'lnProc', 'code', 'status'])
-  const presetDrainFn = compile(PRESET_DRAIN_BODY, ['root'])
+  root._scheduleHyprDrain = () => { calls.scheduledDrains++ }
+  root._knownRevision = () => knownRevFn(root)
+  root._queueHyprOp = (op) => queueFn(root, op)
+  root._drainHyprQueue = () => drainFn(root, daemonClient, hyprDaemonWatch)
+  root._onTransactFinished = (ok, revision, errorMessage) =>
+    transFinishedFn(root, hyprDaemonWatch, ok, revision, errorMessage)
+  root._hyprDaemonExpire = () => expireFn(root)
+  root._settleHyprOk = (batch, revision) => settleOkFn(root, batch, revision)
+  root._settleHyprFail = (batch, msg) => settleFailFn(root, LogStub, batch, msg)
+  root._applyHyprPublication = (pub, epoch) => applyPubFn(root, SL, daemonClient, pub, epoch)
+  root._onDaemonHypr = () => onDaemonHyprFn(root, daemonClient)
 
-  root._fetchLive = () => fetchFn(root, fetchProc, fetchOut, fetchErr, SL, HE)
-  root._mergeFetch = (code, status, raw) => {
-    calls.merges.push({ code, status, raw })
-    if (mergeFn) mergeFn(root, fetchProc, fetchOut, SL, HE, code, status, raw)
-  }
-  root._drainFetchQueue = () => {
-    calls.fetchDrains++
-    if (fetchDrainFn) fetchDrainFn(root)
-  }
-  root._writeAnimPreset = (preset) =>
-    presetFn(root, animTestLProc, animMvProc, lnProc, animProbe, SU, Paths, preset)
-  root._drainPresetQueue = () => {
-    calls.presetDrains++
-    if (presetDrainFn) presetDrainFn(root)
-  }
-
-  const sim = { root, fetchProc, animTestLProc, animMvProc, lnProc, animProbe,
-    publishes, probes, reloads, changes, fileReads, calls }
-  sim.fetchLive = () => root._fetchLive()
-  // QML clears running before onExited is delivered; do the same here so a
-  // follow-up started inside the handler stays running.
-  sim.fetchExit = (code, raw, status = 0) => {
-    fetchOut.text = raw
-    fetchProc.running = false
-    fetchExitFn(root, fetchProc, fetchOut, SL, HE, code, status)
-  }
-  sim.preset = (name) => root._writeAnimPreset(name)
-  sim.testExit = (code, status = 0) => {
-    animTestLProc.running = false
-    testExitFn(root, animTestLProc, animMvProc, lnProc, animProbe, code, status)
-  }
-  sim.mvExit = (code, status = 0) => {
-    animMvProc.running = false
-    mvExitFn(root, animMvProc, lnProc, code, status)
-  }
-  sim.lnExit = (code, status = 0) => {
-    lnProc.running = false
-    if (lnExitFn) lnExitFn(root, lnProc, code, status)
+  const sim = { root, daemonClient, publishes, changes, transactCalls, calls }
+  sim.queuePreset = (name, base = 'default') =>
+    root._queueHyprOp({ kind: 'animPreset', key: PRESET_KEY, value: name, base })
+  sim.queueOption = (v, base = 1) =>
+    root._queueHyprOp({ kind: 'option', key: K_SIZE, value: v, base })
+  sim.queueSmartGaps = (v, base = false) =>
+    root._queueHyprOp({ kind: 'smartGaps', key: 'hypr.general.smart_gaps', value: v, base })
+  sim.drain = () => root._drainHyprQueue()
+  sim.transactFinished = (ok, revision, msg = '') => root._onTransactFinished(ok, revision, msg)
+  sim.expire = () => root._hyprDaemonExpire()
+  sim.publish = (pub) => {
+    daemonClient.hypr = JSON.stringify(pub)
+    root._onDaemonHypr()
   }
   return sim
 }
 
-// A fetch under ORDER_A is answered first; a second request arrives while it
-// is in flight (now under ORDER_B), then A's answer lands before B's.
-function driveFetchOverlap(sim) {
-  sim.fetchLive()
-  sim.root._byKey = byKey(ORDER_B)
-  sim.fetchLive()
-  sim.fetchExit(0, '[{"int":11},{"str":"0xff"}]')
-  sim.fetchExit(0, '[{"str":"0xbb"},{"int":33}]')
-}
-
-suite('hyprland-settings batches', 'generation-scoped fetches and preset chains')
+suite('hyprland-settings daemon batches', 'client transact queue and publication adoption')
 
 // ---------------------------------------------------------------------------
-section('a fetch request while a batch runs is queued, not started')
+section('a preset pick behind a running transaction is queued, not started')
 
-group('two requests collapse to one in-flight process plus one follow-up', () => {
+group('two fast picks collapse to the newest preset in one transaction', () => {
   const sim = makeSim()
-  sim.fetchLive()
-  sim.fetchLive()
+  sim.queuePreset('alpha')
+  sim.queuePreset('beta')
 
-  eq('only the first batch started a process', sim.fetchProc.launches.length, 1)
-  eq('the newer request armed the queue', sim.root._fetchQueued, true)
-  eq('the generation is owned by a started batch', sim.root._fetchGen, 1)
-  eq('the first batch kept its own key snapshot', sim.fetchProc.launches[0].keys, ORDER_A)
+  eq('the two picks merged into one queued op', sim.root._hyprQueue.length, 1)
+  eq('the newest pick is the queued value', sim.root._hyprQueue[0].value, 'beta')
+  eq('the revert base stayed the first pick base', sim.root._hyprQueue[0].base, 'default')
+  eq('a drain was scheduled per pick', sim.calls.scheduledDrains, 2)
+
+  sim.drain()
+  eq('exactly one daemon transaction started', sim.transactCalls.length, 1)
+  eq('it is one hypr transact with the newest pick as a set op', sim.transactCalls[0],
+    { expected: 0, domain: 'hypr', ops: [{ op: 'set', key: PRESET_KEY, value: 'beta' }] })
+  eq('the queue was consumed into the in-flight batch', sim.root._hyprQueue.length, 0)
+
+  sim.queuePreset('gamma')
+  sim.drain()
+  eq('no second transaction starts behind the running one', sim.transactCalls.length, 1)
+  eq('the newer pick waits in the queue', sim.root._hyprQueue[0].value, 'gamma')
+
+  sim.transactFinished(true, 10)
+  eq('the settled pick started as its own transaction', sim.transactCalls.length, 2)
+  eq('the follow-up carries the waiting pick', sim.transactCalls[1].ops,
+    [{ op: 'set', key: PRESET_KEY, value: 'gamma' }])
+  eq('the commit revision was recorded from the reply', sim.root._commitRevision, 10)
 })
 
-group('each exit publishes under its own keys and ctls', () => {
+group('a drain takes one kind prefix, then the next transaction', () => {
   const sim = makeSim()
-  driveFetchOverlap(sim)
+  sim.queuePreset('alpha')
+  sim.queueOption(5)
 
-  eq('the first batch merged its own answer', sim.publishes[0],
-    { size: 11, color: '0xff', rev: 1 })
-  eq('the follow-up started under the second order', sim.fetchProc.launches[1].keys, ORDER_B)
-  eq('the follow-up advanced the generation', sim.fetchProc.launches[1].gen, 2)
-  eq('the second batch merged its own answer', sim.publishes[1],
-    { size: 33, color: '0xbb', rev: 2 })
-  eq('two batches, exactly two publishes', sim.publishes.length, 2)
-  eq('the live values are the latest answer', sim.root.values,
-    { [K_SIZE]: 33, [K_COLOR]: '0xbb' })
-  eq('the fallback path never ran', sim.calls.merges.some((m) => m.fallback), false)
+  sim.drain()
+  eq('only the preset transaction started', sim.transactCalls.length, 1)
+  eq('the preset transact is a set op on the preset key', sim.transactCalls[0].ops,
+    [{ op: 'set', key: PRESET_KEY, value: 'alpha' }])
+  eq('the option op stayed queued behind it', sim.root._hyprQueue.length, 1)
+  eq('the queued op is the option', sim.root._hyprQueue[0].kind, 'option')
+
+  sim.transactFinished(true, 10)
+  eq('the option transaction started next', sim.transactCalls.length, 2)
+  eq('it carries the one set op', sim.transactCalls[1].ops,
+    [{ op: 'set', key: K_SIZE, value: 5 }])
+  eq('a single-key batch is unconditional', sim.transactCalls[1].expected, 0)
 })
 
-group('a retired generation cannot republish', () => {
+group('smart gaps rides the same transact queue as a set op', () => {
   const sim = makeSim()
-  sim.fetchLive()
-  sim.root._fetchGen++ // a newer intent retired the batch still in flight
-  const before = sim.publishes.length
-  const callsBefore = sim.calls.merges.length
-
-  sim.fetchExit(0, '[{"int":99},{"str":"0xdead"}]')
-  sim.fetchExit(0, '[{"int":99},{"str":"0xdead"}]')
-
-  eq('no extra publish from a stale exit', sim.publishes.length, before)
-  eq('no merge was attempted for a stale exit', sim.calls.merges.length, callsBefore)
-  eq('the values stay at the defaults', sim.root.values,
-    { [K_SIZE]: 1, [K_COLOR]: '0x22' })
+  sim.queueSmartGaps(true)
+  sim.drain()
+  eq('one transaction started', sim.transactCalls.length, 1)
+  eq('it sets hypr.general.smart_gaps', sim.transactCalls[0].ops,
+    [{ op: 'set', key: 'hypr.general.smart_gaps', value: true }])
 })
 
-group('_writtenKeys still withholds a pre-reload answer', () => {
+group('a failed transaction reverts optimistic shards and drains on', () => {
   const sim = makeSim()
-  sim.root._writtenKeys = { [K_SIZE]: true }
-  sim.fetchLive()
-  sim.fetchExit(0, '[{"int":11},{"str":"0xff"}]')
+  sim.queueOption(5, 1)
+  sim.drain()
+  sim.transactFinished(false, 0, 'stale revision')
+  eq('the shard reverted to its base', sim.root._shardOfMap(K_SIZE)[K_SIZE], 1)
+  contains('the option error was reported', JSON.stringify(sim.changes), 'stale revision')
+})
 
-  eq('the written key keeps its value', sim.root.values[K_SIZE], 1)
-  eq('the other key still lands', sim.root.values[K_COLOR], '0xff')
-  eq('one publish', sim.publishes.length, 1)
+group('the watchdog settles a lost reply exactly once', () => {
+  const sim = makeSim()
+  sim.queueOption(5, 1)
+  sim.drain()
+  sim.expire()
+  eq('the shard reverted to its base', sim.root._shardOfMap(K_SIZE)[K_SIZE], 1)
+  const changesAfterExpire = sim.changes.length
+  sim.transactFinished(true, 10)
+  eq('a late finish does not settle again', sim.changes.length, changesAfterExpire)
+  eq('the late finish recorded no revision', sim.root._commitRevision, -1)
 })
 
 // ---------------------------------------------------------------------------
-section('a preset pick while a chain runs is queued, not started')
+section('publications adopt through the daemon client')
 
-group('two fast picks leave each chain on its own source and target', () => {
+group('observed binds only at the current revision', () => {
   const sim = makeSim()
-  sim.preset('alpha')
-  sim.preset('beta')
-
-  eq('only the first chain started a test', sim.animTestLProc.launches.length, 1)
-  eq('the newer pick was queued', sim.root._presetQueued, 'beta')
-  eq('the generation belongs to the started chain', sim.root._presetGen, 1)
-
-  sim.testExit(1) // target is a regular file: back it up
-  eq('the backup move uses this chain target', sim.animMvProc.launches[0].command,
-    ['mv', TARGET, `${TARGET}.bak`])
-  eq('this chain did not start a second test', sim.animTestLProc.launches.length, 1)
-
-  sim.mvExit(0)
-  eq('the ln uses this chain source, not the queued pick', sim.lnProc.launches[0].command,
-    ['ln', '-sf', SRC_ALPHA, TARGET])
-
-  sim.lnExit(0)
-  eq('the queued pick started after the chain', sim.animTestLProc.launches.length, 2)
-  eq('the queued pick has its own source', sim.animTestLProc.launches[1].src, SRC_BETA)
-  eq('the queue was consumed', sim.root._presetQueued, null)
-  eq('the generation advanced for the follow-up', sim.root._presetGen, 2)
-
-  sim.testExit(0)
-  eq('the follow-up ln uses the follow-up source', sim.lnProc.launches[1].command,
-    ['ln', '-sf', SRC_BETA, TARGET])
+  sim.publish({ revision: 10, desired: { [K_SIZE]: 21 }, observed: { [K_SIZE]: 22 }, observedRevision: 10 })
+  eq('observed wins at equal revision', sim.root._shardOfMap(K_SIZE)[K_SIZE], 22)
+  sim.publish({ revision: 11, desired: { [K_SIZE]: 21 }, observed: { [K_SIZE]: 22 }, observedRevision: 10 })
+  eq('stale observed loses to desired', sim.root._shardOfMap(K_SIZE)[K_SIZE], 21)
 })
 
-group('a stale handler exit retires without touching the live chain', () => {
-  const sim = makeSim()
-  sim.preset('alpha')
-  sim.preset('beta')
-  const gen = sim.root._presetGen
-  sim.animTestLProc.presetGen = gen - 1
-
-  sim.testExit(1)
-  eq('no move was started', sim.animMvProc.launches.length, 0)
-  eq('no symlink was written', sim.lnProc.launches.length, 0)
-  eq('the queued pick is untouched', sim.root._presetQueued, 'beta')
+group('the first publication initializes the schema', () => {
+  const sim = makeSim({ schema: null })
+  sim.publish({ revision: 3, schema: { pages: [{ group: 'hypr' }] }, desired: { [K_SIZE]: 5 }, observed: {}, observedRevision: 0 })
+  eq('the schema was handed to the initializer', sim.root._receivedSchema.pages.length, 1)
+  eq('the same publication then applied', sim.root._shardOfMap(K_SIZE)[K_SIZE], 5)
 })
 
 // ---------------------------------------------------------------------------
 section('the mechanism is in the handlers, not in the test stubs')
 
-group('fetch is generation-scoped and single-flight', () => {
-  contains('_fetchLive refuses a running batch', FETCH_BODY, 'fetchProc.running')
-  contains('_fetchLive arms the queue', FETCH_BODY, '_fetchQueued = true')
-  match('_fetchLive bumps its generation', FETCH_BODY, /\+\+root\._fetchGen/)
-  contains('the exit compares the captured generation', FETCH_EXIT_BODY,
-    'fetchProc.batchGen === root._fetchGen')
-  contains('the exit drains the queue', FETCH_EXIT_BODY, '_drainFetchQueue()')
-  contains('the merge reads the per-run keys', MERGE_BODY, 'fetchProc.batchKeys')
-  contains('the merge still respects _writtenKeys', MERGE_BODY,
-    'root._writtenKeys[key] === true')
-  notContains('the merge no longer reads a shared key slot', MERGE_BODY, 'root._fetchKeys')
+group('the store talks only to the daemon client', () => {
+  contains('a VbDaemonClient is instantiated', QML, 'VbDaemonClient {')
+  contains('writes go through daemonClient.transact', DRAIN_BODY, 'daemonClient.transact(expected, "hypr", JSON.stringify(ops))')
+  contains('the drain takes one kind prefix at a time', DRAIN_BODY,
+    'root._hyprQueue[0].kind === kind')
+  notContains('no hyprctl spawn remains in the store', QML, '["hyprctl"')
+  notContains('no fetch process remains', QML, 'fetchProc')
+  notContains('no child-process transact remains', QML, '_runHyprDaemon')
+  notContains('no QS-side reload remains', QML, '_reloadHyprland')
+  notContains('no written-keys withholding remains', QML, '_writtenKeys')
 })
 
-group('the preset chain carries src, target and generation per run', () => {
-  contains('_writeAnimPreset refuses a running chain', PRESET_BODY, 'animTestLProc.running')
-  contains('_writeAnimPreset also checks the move and ln legs', PRESET_BODY,
-    'animMvProc.running || lnProc.running')
-  contains('a newer pick is queued', PRESET_BODY, '_presetQueued = ')
-  match('a generation is captured', PRESET_BODY, /\+\+root\._presetGen/)
-  contains('the test handler reads its own source', TEST_EXIT_BODY,
-    'animTestLProc.presetSrc')
-  contains('the move handler reads its own source', MV_EXIT_BODY, 'animMvProc.presetSrc')
-  match('the test handler retires a stale generation', TEST_EXIT_BODY,
-    /animTestLProc\.presetGen !== root\._presetGen/)
-  match('the move handler retires a stale generation', MV_EXIT_BODY,
-    /animMvProc\.presetGen !== root\._presetGen/)
-  contains('the ln handler drains the queued pick', LN_EXIT_BODY, '_drainPresetQueue()')
-  notContains('the global pending source slot is gone', QML, '_animPendingSrc')
+group('the daemon queue carries kind, key and base per op', () => {
+  contains('_commitHypr routes animPreset ops to the preset kind', COMMIT_BODY,
+    'meta.kind === "animPreset" ? "animPreset"')
+  contains('queued picks merge last-value-per-key', QUEUE_BODY, 'queued.value = op.value')
+  contains('a merged pick reschedules the drain', QUEUE_BODY, 'root._scheduleHyprDrain()')
+  contains('a settled commit drains the next transaction', SETTLE_OK_BODY, 'root._drainHyprQueue()')
+  notContains('no local symlink chain remains', QML, '_writeAnimPreset')
+  notContains('no preset generation slots remain', QML, '_presetGen')
 })
 
 // ---------------------------------------------------------------------------
-section('SET-6: the whole map is derived, single-key writes use one shard')
+section('the whole map is derived, single-key writes use one shard')
 
 group('value() reads one shard, not the whole map or the coarse rev', () => {
   notMatch('values is not a writable property', QML, /\n\s*property var values:/)
@@ -468,23 +362,24 @@ group('value() reads one shard, not the whole map or the coarse rev', () => {
 
 group('single-key writers use _putShard, bulk publishers use _replaceAllShards', () => {
   contains('_commitHypr writes one shard', COMMIT_BODY, 'root._putShard(key, v)')
-  notContains('_commitHypr no longer replaces the map', COMMIT_BODY, 'root.values = next')
+  notContains('_commitHypr no longer replacing the map', COMMIT_BODY, 'root.values = next')
   contains('the schema seed replaces all shards', SCHEMA_DONE_BODY, 'root._replaceAllShards(init)')
-  contains('the fetch merge replaces all shards', MERGE_BODY, 'root._replaceAllShards(next)')
-  contains('the file fallback replaces all shards', FALLBACK_BODY, 'root._replaceAllShards(next)')
-  contains('the readlink exit writes one shard', READLINK_EXIT_BODY, 'root._putShard(key, check.value)')
+  contains('the publication writes preset shards', APPLY_PUB_BODY, 'root._putShard(k, check.value)')
+  eq('no file fallback function remains', liftFunction(QML, '_fallbackToFiles', false), '')
+  notContains('no fetch merge remains', QML, '_mergeFetch')
 })
 
-group('smart gaps has one write path and one emission', () => {
-  contains('_probeSmartGaps writes through _putShard', PROBE_GAPS_BODY, 'root._putShard(key, enabled)')
-  match('_probeSmartGaps emits rev once', PROBE_GAPS_BODY, /root\.rev\+\+/)
-  contains('_probeSmartGaps emits optionChanged once', PROBE_GAPS_BODY, 'root.optionChanged(key, enabled)')
-  notContains('the file view no longer bumps rev itself', QML,
-    'root._probeSmartGaps(); root.rev++')
+group('smart gaps rides the daemon queue kind like every other op', () => {
+  contains('_commitHypr routes smartGaps ops to their own kind', COMMIT_BODY,
+    'meta.kind === "smartGaps" ? "smartGaps"')
+  contains('the drain sets the smart gaps key', DRAIN_BODY, '"hypr.general.smart_gaps"')
+  contains('the publication carries the smart gaps desired value', APPLY_PUB_BODY, 'pub.desired')
+  notContains('no smart-gaps file probe remains', QML, '_probeSmartGaps')
+  notContains('no symlink preset probe remains', QML, 'readlinkProc')
 })
 
 // ---------------------------------------------------------------------------
-section('SET-7: the preset refresh republishes a fresh option record')
+section('the preset refresh republishes a fresh option record')
 
 group('the dynamic enum never mutates the shared catalog record', () => {
   notContains('no in-place values write', REFRESH_PRESET_BODY, 'opt.values =')
@@ -492,6 +387,7 @@ group('the dynamic enum never mutates the shared catalog record', () => {
   contains('a fresh record is built', REFRESH_PRESET_BODY, 'Object.assign({}, opt,')
   contains('the fresh record is republished through the index and schema',
     REFRESH_PRESET_BODY, 'root._republishOption(')
+  contains('the shelf names come from the publication', REFRESH_PRESET_BODY, 'root._pubPresets')
 })
 
 finish()

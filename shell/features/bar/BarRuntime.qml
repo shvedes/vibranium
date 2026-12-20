@@ -1,5 +1,4 @@
 pragma ComponentBehavior: Bound
-
 import QtQml
 import QtQuick
 import Quickshell
@@ -7,7 +6,7 @@ import qs.common
 import qs.features.lyrics
 import qs.services as Core
 import qs.features.bar
-import qs.features.bar.modules.Clock
+import qs.features.bar.modules.Clock as ClockModule
 import qs.features.bar.modules.KeyboardLayout
 import qs.features.bar.modules.Session
 import qs.features.bar.modules.Bluetooth
@@ -27,26 +26,27 @@ import qs.features.bar.modules.Volume
 import qs.features.bar.modules.Weather
 import qs.features.bar.modules.Tray
 import qs.features.bar.modules.Printers
-import qs.features.bar.modules.NowPlaying
+import qs.features.bar.modules.NowPlaying as NowPlayingModule
 import qs.features.bar.modules.Notifications
 import qs.features.bar.modules.Workspaces
 import qs.features.bar.modules.Downloader
 import "BarSlots.js" as Slots
-import "../../common/math/Range.js" as Range
 import "BarLib.js" as BarLib
 import "BarIpc.js" as BarIpc
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // The bar. Owns the bar's shell-internal settings (the raw "statusbar"
 // section under shell.* in settings.json: enabled, position, showBorder
 // and the zone layout) and exposes them to the per-monitor BarView windows
-// plus the `qs ipc call bar ...` surface.
+// plus the `qs ipc call bar...` surface.
 //
 // Zones: three logical areas (left, center, right) hold EVERY known slot
 // id in order - including disabled ones - plus a `disabled` array with
 // the static ids that are off. A single option, shell.statusbar.layout,
 // is the only source of truth:
 //
-//   { left: [...], center: [...], right: [...], disabled: [...] }
+// { left: [...], center: [...], right: [...], disabled: [...] }
 //
 // Disabled ids keep their zone gaps, so re-enabling restores order.
 // Owned dynamic modules (caffeine, timer, recording, readingMode, update)
@@ -147,7 +147,7 @@ Item {
   // Dumb off list for static slots. Owned dynamic modules never enter here.
   readonly property var disabledModules: (storedLayout.disabled || []).slice()
   // Derived enabled list (static slots minus disabled, plus workspaces and
-  // permanent slots, which are always on). Kept for IPC compat; isEnabled()
+  // permanent slots, which are always on). Kept for IPC compat; isEnabled
   // is the truth.
   readonly property var enabledModules: {
     const out = []
@@ -503,7 +503,6 @@ Item {
     }
   }
 
-
   function _releaseMenuProviders() {
     // Snapshot first: the loop must not walk a collection it rewrites.
     const ids = root._toggleIds()
@@ -634,7 +633,7 @@ Item {
   // the evaluation and drops the binding, so that Loader never resolves its
   // component again.
   //
-  // The stamps are `var` and not `int` because Date.now() is ~1.79e12 and a QML
+  // The stamps are `var` and not `int` because Date.now is ~1.79e12 and a QML
   // int is 32-bit, so a stamp held in one truncates negative.
   property var _buildOpen: ({})   // kind -> { comp, t0 } while a Loader holds it
   property var _buildDone: ({})   // kind -> true once the kind first reported
@@ -644,13 +643,13 @@ Item {
   // The lifecycle record for one module kind, with the stamp for each point
   // where the module's state actually changes:
   //
-  //   found     the id entered the catalog: a static slot, a group key, or an
-  //             owned registration. Nothing has been constructed.
-  //   booting   a Loader was handed the Component; the clock opens. The same
-  //             synchronous turn as the construction.
-  //   booted    that Loader reached Ready, so the component exists.
-  //   ready     the id ALSO reached the rendered layout, so the user sees it.
-  //   rebuilt   a later instance of a kind the first one already established.
+  // found the id entered the catalog: a static slot, a group key, or an
+  // owned registration. Nothing has been constructed.
+  // booting a Loader was handed the Component; the clock opens. The same
+  // synchronous turn as the construction.
+  // booted that Loader reached Ready, so the component exists.
+  // ready the id ALSO reached the rendered layout, so the user sees it.
+  // rebuilt a later instance of a kind the first one already established.
   //
   // `ready` is the one that carries what the others cannot: `booted` says a
   // Component was instantiated and `ready` says the user can see it, and the
@@ -1229,7 +1228,7 @@ Item {
   Component {
     id: clockComp
 
-    Clock {}
+    ClockModule.Clock {}
   }
   Component {
     id: keyboardLayoutComp
@@ -1284,7 +1283,7 @@ Item {
   Component {
     id: nowPlayingComp
 
-    NowPlaying {}
+    NowPlayingModule.NowPlaying {}
   }
 
   // Owned indicator: registered as a dynamic module (see onCompleted), so
@@ -1439,14 +1438,14 @@ Item {
   // rather than hardcoded in the library, so no common module learns a slot
   // id:
   //
-  //   stale     - "microphone" is carried by older default layouts but
-  //               no registry slot serves it; the stale id is dropped on
-  //               every write so an upgraded file heals silently instead
-  //               of leaking a dead entry.
-  //   alwaysOn  - the workspaces slot carries no toggle upstream
-  //               (ensurePermanentSlots), so it is never disableable.
-  //   permanent - currently empty; a slot listed there would be both
-  //               force-enabled at boot and un-disableable here.
+  // stale - "microphone" is carried by older default layouts but
+  // no registry slot serves it; the stale id is dropped on
+  // every write so an upgraded file heals silently instead
+  // of leaking a dead entry.
+  // alwaysOn - the workspaces slot carries no toggle upstream
+  // (ensurePermanentSlots), so it is never disableable.
+  // permanent - currently empty; a slot listed there would be both
+  // force-enabled at boot and un-disableable here.
   function _normalizeLayout(raw) {
     return BarLib.normalizeLayout(raw, root.zones,
       id => root._isStandaloneSlot(id), id => root.isOwned(id),
@@ -1709,7 +1708,7 @@ Item {
   }
   onPositionChanged: root.publishDesktopLayout()
 
-  // LYR-1: the ONE owner of "close the bar surface showing this player".
+  // The ONE owner of "close the bar surface showing this player".
   // The menu/keybind verb converges on showLyrics below. Resolving the
   // player first matters: the programmatic path has no explicit client,
   // so the close is keyed on the player the overlay will actually open,
@@ -1757,7 +1756,7 @@ Item {
   // the bar icon, not the keybind. BarView hosts a headless engine on the
   // primary screen as a fallback owner; it is not a layout slot and its
   // barScreen stays null, so it never claims the verb from a visible module
-  // and beginPick() falls back to the primary screen.
+  // and beginPick falls back to the primary screen.
   property Item _pickerFallback: null
   property Item _pickerOwner: null
 

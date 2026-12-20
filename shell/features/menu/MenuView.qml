@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import qs.common
 import qs.features.menu
+import Vibranium.Common.Ui 1.0
 
 // Menu overlay: every screen gets a dimming scrim at the
 // compositor-independent Quickshell level, the primary screen alone hosts

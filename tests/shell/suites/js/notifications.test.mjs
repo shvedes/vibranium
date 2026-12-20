@@ -3,17 +3,18 @@
 // replace tag and the tag-aware history.
 //
 // A fixed `notify-send -r ID` cannot replace: Quickshell 0.3.x answers an
-// unknown replaces_id with a fresh server id instead of echoing it (spec 1.2
-// says a non-zero replaces_id is echoed back), so every send is a new card.
+// unknown replaces_id with a fresh server id instead of echoing it,
+// although a non-zero replaces_id is supposed to be echoed back, so every
+// send is a new card.
 // The tag is the daemon-side replacement that does not depend on server ids:
 // a new arrival carrying the same tag retires the live card(s) carrying it
 // (Notifications._admit), and the history keeps one row per tag instead of
 // one per server-allocated id (pushHistory). What is asserted is the pure
 // policy the QML owns the objects for:
 //
-//   replaceTagOf   the hint names read, their precedence, and the "" answers
-//   pushHistory    the tag eviction alongside the existing id overwrite and
-//                  bound - a volume drag keeps one row, not one per send.
+// replaceTagOf the hint names read, their precedence, and the "" answers
+// pushHistory the tag eviction alongside the existing id overwrite and
+// bound - a volume drag keeps one row, not one per send.
 
 import path from 'node:path'
 import { loadLib } from '../../lib/qmlloader.mjs'

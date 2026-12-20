@@ -5,8 +5,7 @@ import Quickshell
 import Quickshell.Io
 import qs.common
 import "../text/UnitIpc.js" as UnitIpc
-import "../text/StringUtils.js" as SU
-import "../collections/StoreGuards.js" as StoreGuards
+import Vibranium.Common.Core 1.0
 
 // State - multi-file JSON persistence with coalesced atomic writes and
 // watch-driven external change notification. Each slot is a JSON file at
@@ -40,7 +39,7 @@ Singleton {
       description: "Vibranium shell state & runtime queries",
       verbNames: ["get", "set", "dump", "status", "help", "ping"]
     })
-    // K1: ensure core slots exist at boot even if their consumers are
+    // Ensure core slots exist at boot even if their consumers are
     // gated/deferred. The shared "shell" slot (shell.jsonc) carries the
     // cursor/weather/update sections; per-file cursor-theme.json is
     // superseded (one-shot import + removal by CursorPicker).
@@ -139,7 +138,7 @@ Singleton {
     }
     // "staged", not "saved", and DEBUG rather than INFO. The old line here
     // said "saved the {key} document" and was wrong twice over. Writes are
-    // coalesced - set() arms a flush and Qt.callLater writes once - so two
+    // coalesced - set arms a flush and Qt.callLater writes once - so two
     // deletes in a row printed "saved the shell document" twice while the
     // file was written once. The line claimed a save per staged value, which
     // is the same class of defect as a line that prints for the sake of
@@ -210,7 +209,7 @@ Singleton {
   function _ensureSlot(key, defaultValue, scope, file) {
     const dir = scope === "cache" ? Paths.vibraniumCache : Paths.vibraniumState
     const stem = typeof file === "string" && file !== "" ? file : key + ".json"
-    const path = SU.joinPath(dir, stem)
+    const path = StringUtils.joinPath(dir, stem)
 
     // Single view per slot: atomic writes, watch, reload. The JsonAdapter
     // child owns JSON parse plus stringify plus echo suppression.

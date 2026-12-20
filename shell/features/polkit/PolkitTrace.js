@@ -21,23 +21,23 @@
 // TWO INVARIANTS hold for everything below.
 //
 // 1. Nothing here can be given the field value. No function takes, reads or
-//    returns anything derived from what a user typed into a PAM prompt.
-//    `apply("submit", ...)` is the only event that corresponds to a user
-//    pressing enter, and it accepts a timestamp and a sequence number and
-//    nothing else - there is no parameter through which a response could
-//    arrive. That is structural rather than a convention: there is no door.
+// returns anything derived from what a user typed into a PAM prompt.
+// `apply("submit",...)` is the only event that corresponds to a user
+// pressing enter, and it accepts a timestamp and a sequence number and
+// nothing else - there is no parameter through which a response could
+// arrive. That is structural rather than a convention: there is no door.
 //
 // 2. Nothing here can be given a string a client chose. Every decision this
-//    file answers is a fixed token from this file, a number or a boolean. The
-//    one string it holds is the action id - the well-known bus name polkit
-//    sent - and it is held because it is the one identifier that answers
-//    "which app asked for this"; it is a name out of polkit's own vocabulary,
-//    not free text, and nothing here interprets it. Everything else off the
-//    wire is narrowed before it is stored: `ev.type` is matched against a
-//    closed list and an event that is not on it is refused, `ev.by` collapses
-//    to "user" or "daemon", and `ev.identities` is a count. The request cookie
-//    is never held at all: it is polkit's own internal identifier, and no
-//    rule here needs it.
+// file answers is a fixed token from this file, a number or a boolean. The
+// one string it holds is the action id - the well-known bus name polkit
+// sent - and it is held because it is the one identifier that answers
+// "which app asked for this"; it is a name out of polkit's own vocabulary,
+// not free text, and nothing here interprets it. Everything else off the
+// wire is narrowed before it is stored: `ev.type` is matched against a
+// closed list and an event that is not on it is refused, `ev.by` collapses
+// to "user" or "daemon", and `ev.identities` is a count. The request cookie
+// is never held at all: it is polkit's own internal identifier, and no
+// rule here needs it.
 
 // ---- the closed vocabularies ----------------------------------------------
 
@@ -279,25 +279,25 @@ function apply(s, ev) {
 // never happened or a failure nobody caused.
 //
 // Order matters and is the argument:
-//   * an explicit terminal event is what it says, first and without
-//     qualification. A grant is a grant whatever else happened.
-//   * otherwise, if the last exchange was a rejection AND at least one turn
-//     was issued, the request ended on a wrong password. The backend normally
-//     answers a rejection by opening a new session, so a conversation whose
-//     LAST event is a rejection is one whose retry loop was taken away - and
-//     past the attempt bound that is a lockout rather than a denial, which is
-//     why the bound is tested here and not in a separate branch.
-//   * a request that was never asked a single question is `no-prompt`: the app
-//     is waiting and the user was never asked, which is the most confusing
-//     state there is.
-//   * no verdict otherwise is a timeout. polkitd delivers a timeout to the
-//     agent through the same cancellable it uses for its own cancellations, and
-//     quickshell's handler is `cancelAuthentication(request)` with no reason
-//     attached, so a timeout and a daemon-side cancel are NOT separable from
-//     QML. The split this file does make is the one the record supports: a
-//     turn the user never answered and a turn they answered and then abandoned
-//     are two different reader problems, and the outcome token folds them
-//     together into one timeout.
+// * an explicit terminal event is what it says, first and without
+// qualification. A grant is a grant whatever else happened.
+// * otherwise, if the last exchange was a rejection AND at least one turn
+// was issued, the request ended on a wrong password. The backend normally
+// answers a rejection by opening a new session, so a conversation whose
+// LAST event is a rejection is one whose retry loop was taken away - and
+// past the attempt bound that is a lockout rather than a denial, which is
+// why the bound is tested here and not in a separate branch.
+// * a request that was never asked a single question is `no-prompt`: the app
+// is waiting and the user was never asked, which is the most confusing
+// state there is.
+// * no verdict otherwise is a timeout. polkitd delivers a timeout to the
+// agent through the same cancellable it uses for its own cancellations, and
+// quickshell's handler is `cancelAuthentication(request)` with no reason
+// attached, so a timeout and a daemon-side cancel are NOT separable from
+// QML. The split this file does make is the one the record supports: a
+// turn the user never answered and a turn they answered and then abandoned
+// are two different reader problems, and the outcome token folds them
+// together into one timeout.
 function outcome(s) {
   const c = s || newConversation()
   if (c.closedBy === "granted") return "granted"
@@ -330,14 +330,14 @@ function outcome(s) {
 // but the request is pending" state, and it is a distinct token rather than the
 // absence of one.
 //
-//   requested   a request is pending in the singleton
-//   locked      Lockscreen.locked
-//   screens     how many screens Ui considers real
-//   primary     whether a primary screen was found among them
+// requested a request is pending in the singleton
+// locked Lockscreen.locked
+// screens how many screens Ui considers real
+// primary whether a primary screen was found among them
 // True when the prompt SHOULD be on screen: a request is pending, nothing is
 // suppressing it, and there is a screen to put it on. `closing` is not an input:
 // the exit fade owns the window while it plays, and hiding on its first frame
-// cuts the fade. `suppression()` still reports `closing` as a diagnostic.
+// cuts the fade. `suppression` still reports `closing` as a diagnostic.
 //
 // This is the one decision in this file that must never read the window's
 // visibility back, because the window's `visible` is bound to it. A binding
@@ -345,7 +345,7 @@ function outcome(s) {
 // - it is a window rendering a card it believes is hidden, which is exactly the
 // dead prompt this function exists to prevent.
 //
-// `suppression()` below answers the same question AND takes the window's
+// `suppression` below answers the same question AND takes the window's
 // visibility as its last input, because "a request is pending and the window is
 // not up" is a diagnostic worth naming. So there are two, deliberately: this one
 // is the cause, that one is the report. A single decision cannot be both without

@@ -1,8 +1,8 @@
 #!/bin/bash
 # Wrapper: run tests/template-engine.sh and translate its summary into
 # the runner's TSV assertion transport. The template suite's own
-# assertions (176 checks) run unchanged; this adapter only reports
-# the outcome through the authoritative collector.
+# assertions run unchanged; this adapter only reports the outcome
+# through the authoritative collector.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -16,8 +16,8 @@ rc=0
 bash "$TARGET" >"$out_file" 2>&1 || rc=$?
 cat "$out_file"
 
-# The engine summary line, ANSI stripped: "  N passed  M failed  T total".
-# Anchor both captures at the fields: a greedy leading .* would eat
+# The engine summary line, ANSI stripped: " N passed M failed T total".
+# Anchor both captures at the fields: a greedy leading.* would eat
 # all but the last digit of N (176 read as 6).
 summary="$(sed -e 's/\x1b\[[0-9;]*m//g' "$out_file" | grep -E '[0-9]+ passed' | tail -1 || true)"
 passed="$(printf '%s' "$summary" | sed -nE 's/^[[:space:]]*([0-9]+)[[:space:]]+passed.*/\1/p')"

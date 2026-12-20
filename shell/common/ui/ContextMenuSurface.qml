@@ -1,5 +1,4 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 // qmllint disable import
 import Quickshell.Hyprland
@@ -7,6 +6,7 @@ import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.common
 import "AnchorMap.js" as AnchorMap
+import Vibranium.Common.Ui 1.0
 
 // A context menu that needs a surface of its own: the tray's DBusMenu and the
 // desktop's right-click menu. The bar's 30px strip cannot hold the tray card,
@@ -162,7 +162,7 @@ LayerSurface {
     const wasOpen = root.open
     root.point = Qt.point(x, y)
     root.anchorItem = null
-    // A point-open must not keep feeding anchorScreen()/grabWindows() from
+    // A point-open must not keep feeding anchorScreen/grabWindows from
     // the window a previous anchored open named.
     root.anchorWindow = null
     root.open = true

@@ -1,10 +1,11 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import qs.common
 import qs.services
 import qs.features.bar
 import qs.features.bar.control
+
+import Vibranium.Common.Ui 1.0
 
 // Keyboard layout indicator: the active layout as a lowercased two-letter
 // code ("us", "de", "ru"), or as its country flag when
@@ -132,7 +133,7 @@ CollapsibleSlot {
   }
 
   // Both buttons run through the click contract, so
-  // shell.statusbar.keyboardLayoutLeftClick / ...RightClick win over the
+  // shell.statusbar.keyboardLayoutLeftClick /...RightClick win over the
   // defaults. The compositor command stays the fallback: an undeclared key
   // resolves to "", and an empty click command must not leave the button
   // inert. The direction is a fallback for compositors that publish no

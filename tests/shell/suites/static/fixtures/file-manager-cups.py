@@ -316,7 +316,7 @@ class Backend:
         for key in ("HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "VIBRANIUM_CACHE",
                     "VIBRANIUM_RUNTIME"):
             os.makedirs(env[key], exist_ok=True)
-        self.proc = subprocess.Popen([binary], stdin=subprocess.PIPE,
+        self.proc = subprocess.Popen([binary, "--vb-backend"], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                      env=env)
         self.buffer = b""

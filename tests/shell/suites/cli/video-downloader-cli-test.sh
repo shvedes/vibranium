@@ -13,7 +13,7 @@
 # tools directory, so the host's own yt-dlp (present on some machines) can
 # never decide a --probe case.
 #
-# shellcheck disable=SC2317  # fake binaries are written as heredocs
+# shellcheck disable=SC2317 # fake binaries are written as heredocs
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
@@ -31,7 +31,7 @@ export XDG_CONFIG_HOME="$R/config"
 export XDG_STATE_HOME="$R/state"
 export XDG_CACHE_HOME="$R/cache"
 export XDG_DOWNLOAD_DIR="$R/downloads"
-export VIBRANIUM_RUNTIME="$R/runtime"
+export VIBRANIUM_RUNTIME="$R/runtime/vibranium"
 export VIBRANIUM_STATE="$R/vibranium/state"
 export VIBRANIUM_CACHE="$R/vibranium/cache"
 mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME" \

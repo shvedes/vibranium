@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Paired overhead benchmark for Phase 0 boot observation.
+// Paired overhead benchmark for boot observation.
 //
 // Both variants process the SAME representative stream of boot turns and
 // produce the SAME encoded report on the wire. The traced variant uses the real

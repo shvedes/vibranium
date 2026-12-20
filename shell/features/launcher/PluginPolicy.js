@@ -1,7 +1,7 @@
 // Capability policy for launcher plugins.
 //
 // A launcher plugin is TRUSTED CODE, not sandboxed code. Its main.js is
-// evaluated by PluginInstance.evaluate() inside this shell's own JS engine,
+// evaluated by PluginInstance.evaluate inside this shell's own JS engine,
 // with the engine's whole authority, and it can reach that authority
 // without asking: anything the host object exposes, anything the engine
 // itself exposes, anything it finds on the value it was handed. No verdict
@@ -31,34 +31,33 @@
 // on its own.
 .pragma library
 
-.import "../../common/text/StringUtils.js" as SU
-.import "../../common/collections/StoreGuards.js" as StoreGuards
+.import Vibranium.Common.Core 1.0 as Core
 
 // Operations a plugin may hold. Every entry is a key on the object the
 // launcher hands over; `outside` marks the ones that leave this process,
 // which is exactly the set the launcher has to name deliberately.
 //
-//   id              the plugin's own directory name
-//   configDir       XDG config root, for a plugin that keeps its own files
-//   pluginDir       the plugin's own directory
-//   setting         read a settings option
-//   shellQuote      quote a string for a shell the plugin builds itself
-//   stripJsonc      drop // comments and trailing commas from JSONC
-//   requestTime     ask for one timezone clock reading
-//   cachedTime      read the last reading for a timezone
-//   requestBinaries ask the shell to rescan PATH          (outside)
-//   cachedBinaries  read the last PATH scan
-//   cachedNet       read the last body fetched for a URL
-//   cachedOnline    read the last online verdict
-//   cachedSection   read a namespaced section of the shell cache
-//   log             the silent no-op the plugin API contract keeps
-//   readFile        read an arbitrary file                   (outside)
-//   execDetached    run a detached command from shell source (outside)
-//   requestNet      ask the shell to fetch a URL             (outside)
-//   setCacheSection write a namespaced section of the shell cache (outside)
-//   network         open a remote URL                        (outside)
-//   clipboard       write the clipboard                      (outside)
-//   secret          read a stored secret                     (outside)
+// id the plugin's own directory name
+// configDir XDG config root, for a plugin that keeps its own files
+// pluginDir the plugin's own directory
+// setting read a settings option
+// shellQuote quote a string for a shell the plugin builds itself
+// stripJsonc drop // comments and trailing commas from JSONC
+// requestTime ask for one timezone clock reading
+// cachedTime read the last reading for a timezone
+// requestBinaries ask the shell to rescan PATH (outside)
+// cachedBinaries read the last PATH scan
+// cachedNet read the last body fetched for a URL
+// cachedOnline read the last online verdict
+// cachedSection read a namespaced section of the shell cache
+// log the silent no-op the plugin API contract keeps
+// readFile read an arbitrary file (outside)
+// execDetached run a detached command from shell source (outside)
+// requestNet ask the shell to fetch a URL (outside)
+// setCacheSection write a namespaced section of the shell cache (outside)
+// network open a remote URL (outside)
+// clipboard write the clipboard (outside)
+// secret read a stored secret (outside)
 //
 // The fetch is split in two on purpose, and only one half is `outside`.
 // `requestNet` is: it makes the shell open a socket, so it is a capability
@@ -170,7 +169,7 @@ function outsideOperations() {
 function normalize(grants) {
   const out = []
   const seen = {}
-  const list = StoreGuards.asList(grants)
+  const list = Core.StoreGuards.asList(grants)
   for (let i = 0; i < list.length; i++) {
     const name = list[i]
     if (!isOperation(name) || seen[name] === true) continue
@@ -201,12 +200,12 @@ function intersect(granted, requested) {
 // directory outward: the root is what has to prefix it. Asking the root to
 // contain its own child can never be true, and a builtin plugin then reads as
 // a user one - which costs it every operation the shipped table holds, so its
-// activate() throws and the launcher degrades the plugin for good.
+// activate throws and the launcher degrades the plugin for good.
 function underRoot(dir, root) {
   const d = String(dir === null || dir === undefined ? "" : dir)
   const r = String(root === null || root === undefined ? "" : root)
   if (d === "" || r === "") return false
-  return SU.isUnder(d, r)
+  return Core.StringUtils.isUnder(d, r)
 }
 
 // The grant set for one discovered plugin: the table its discovery root owns,
@@ -223,7 +222,7 @@ function underRoot(dir, root) {
 // into a user root matching a shipped one resolves in favour of the shipped
 // root anyway, so the map cannot become a way to name your way into a
 // privilege. A map entry naming something outside the vocabulary, or
-// something the table already holds, is dropped by normalize() like any
+// something the table already holds, is dropped by normalize like any
 // other grant.
 function grantsForRoot(root, dir, builtinGrants, userGrants, requested, extrasById, id) {
   if (!underRoot(dir, root)) return intersect(userGrants, requested)
@@ -235,7 +234,7 @@ function grantsForRoot(root, dir, builtinGrants, userGrants, requested, extrasBy
 }
 
 // An error crossing the boundary, reduced to its shape. The kind is a
-// fixed platform vocabulary (TypeError, RangeError, ...) and is the only
+// fixed platform vocabulary (TypeError, RangeError,...) and is the only
 // part of a thrown value that can be reported without risking what the
 // message carried; a bare string or a non-standard name reports nothing.
 function redact(error) {

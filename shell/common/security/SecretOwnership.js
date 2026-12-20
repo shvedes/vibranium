@@ -1,7 +1,6 @@
 .pragma library
 
-.import "../collections/StoreGuards.js" as StoreGuards
-.import "../text/StringUtils.js" as SU
+.import Vibranium.Common.Core 1.0 as Core
 
 // Secret handle ownership: the tracking list an owner keeps beside
 // SecretStore.
@@ -16,19 +15,19 @@
 // pure and node-testable - the QML singleton that owns the slots is not. The
 // guards are unified here: null and undefined mean the empty handle, an empty
 // handle is a no-op that returns a copy of the list, and a real handle is
-// compared in string form because the list only holds the strings stash()
+// compared in string form because the list only holds the strings stash
 // accepted.
 
 function _key(handle) {
-  return SU.textOf(handle)
+  return Core.StringUtils.textOf(handle)
 }
 
 function _copy(handles) {
-  return StoreGuards.copyList(handles)
+  return Core.StoreGuards.copyList(handles)
 }
 
 // Remove `handle` from the tracking list without touching the store. This is
-// the "the value already left through feed()" path.
+// the "the value already left through feed" path.
 function untrack(handles, handle) {
   const key = _key(handle)
   const owned = _copy(handles)

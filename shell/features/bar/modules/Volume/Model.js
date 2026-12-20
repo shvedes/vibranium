@@ -1,8 +1,7 @@
 .pragma library
 
 .import "../../../../common/audio/AudioNodeKind.js" as Kind
-.import "../../../../common/theme/DeviceIcons.js" as DeviceIcons
-
+.import Vibranium.Common.Core 1.0 as Core
 // Helpers for the volume bar module. Not a blind copy of the omarchy
 // implementation - same ideas, rewritten for the Vibranium island.
 
@@ -80,9 +79,9 @@ function sinkDeviceIcon(node) {
   let p = nodeProps(node)
   // Collect candidate strings in priority order: authoritative
   // form_factor first, then icon_name, then human labels and node name.
-  // The match itself is canonicalized in common/theme/DeviceIcons.js.
+  // The match itself is canonicalized in common/theme/Core.DeviceIcons.js.
   function lower(v) { return String(v || "").toLowerCase() }
-  return DeviceIcons.iconForFormFactor(
+  return Core.DeviceIcons.iconForFormFactor(
     lower(p["device.form_factor"] || p["device.formFactor"]),
     lower(p["device.icon_name"] || p["device.iconName"] || p["device.icon-name"]),
     lower(node.name),
@@ -133,7 +132,7 @@ function appIconName(node) {
   // stream looks the same in the island and in the mixer. Deliberately
   // no raw node.name fallback (see DeviceIcons): values like
   // "eq_output" have no icon and produce purple checker.
-  return DeviceIcons.appIconNameFromProps(function(key) {
+  return Core.DeviceIcons.appIconNameFromProps(function(key) {
     let v = p[key]
     return typeof v === "string" ? v.trim() : ""
   })
@@ -143,7 +142,7 @@ function outputVolumeName(volume, muted) {
   if (muted) return "Muted"
   // The band contract is NaN-propagating: an absent or unparsable level
   // matches no threshold and reads as Quiet, while an explicit zero reads
-  // as Silenced. percentInt() folds NaN to 0 and would erase that answer.
+  // as Silenced. percentInt folds NaN to 0 and would erase that answer.
   let p = Math.round(volume * 100)
   if (p === 0) return "Silenced"
   if (p >= 100) return "Loud"

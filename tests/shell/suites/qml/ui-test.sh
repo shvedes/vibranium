@@ -6,11 +6,11 @@
 # and this is how. QT_QPA_PLATFORM=offscreen suppresses the render loop, not
 # the binding, layout or animation passes, so:
 #
-#   * a declared binding can be read back and asserted (`implicitWidth`)
-#   * a derived property can be asserted (`ProgressBar.clamped`)
-#   * a signal can be fired and observed (`Toggle.toggled`)
-#   * an animation can be sampled *in flight*, which is what proves the
-#     animation machinery is wired rather than a value snapping to its target
+# * a declared binding can be read back and asserted (`implicitWidth`)
+# * a derived property can be asserted (`ProgressBar.clamped`)
+# * a signal can be fired and observed (`Toggle.toggled`)
+# * an animation can be sampled *in flight*, which is what proves the
+# animation machinery is wired rather than a value snapping to its target
 #
 # What is still not reachable, and is not claimed here: rendered pixels,
 # presentation latency, input routing from a real compositor, and anything
@@ -114,7 +114,7 @@ t_eq "a negative value clamps to 0" "0" "$(qp_get bar.clamped.low)"
 t_eq "and the ratio is 0, never negative" "0" "$(qp_get bar.ratio.low)"
 t_eq "the bar starts determinate" "false" "$(qp_get bar.indeterminate)"
 
-t_section "UI-5: both indeterminate sweep legs read one derived duration"
+t_section "both indeterminate sweep legs read one derived duration"
 t_eq "both legs were found" "true" "$(qp_get ui5.legs.found)"
 t_eq "the round trip is one token" "400" "$(qp_get ui5.sweepMs)"
 t_eq "each leg is half that token" "200" "$(qp_get ui5.sweepLegMs)"
@@ -149,7 +149,7 @@ t_eq "a disabled Toggle does not move" "false" "$(qp_get toggle.disabled.checked
 t_eq "and reports itself disabled by default" "false" "$(qp_get toggle.disabled.default)"
 
 t_section "the motion gate is what decides whether anything animates"
-# MotionPolicy.duration() is the single place a requested duration becomes a
+# MotionPolicy.duration is the single place a requested duration becomes a
 # runnable one, and the contract is that it is either the request or exactly
 # zero - the value still arrives, only the motion is gone.
 t_eq "a zero duration is zero either way" "0" "$(qp_get motion.duration.zero)"
@@ -192,7 +192,7 @@ else
   t_note "the tween finished before the first sample this run, so the in-flight assertions were not applicable; the machine was too slow to catch a 120ms tween at a 5ms sample rate"
 fi
 
-t_section "UI-4: an exit mark is retired by its own fade finishing"
+t_section "an exit mark is retired by its own fade finishing"
 # A second flip restarts the old wall-clock retire past A's fade, so the mark
 # can only be clear at the `finished` edge if the edge itself retires it. The
 # probe reads the mark on that edge, not after a timer could have caught up.

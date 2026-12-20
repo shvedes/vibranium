@@ -45,10 +45,8 @@ export VIBRANIUM_NATIVE_CACHE="$XDG_CACHE_HOME/vibranium/build"
 export VIBRANIUM_NATIVE_STATE="$VIBRANIUM_STATE/native"
 export VIBRANIUM="$XDG_DATA_HOME/vibranium"
 
-export QS_CONFIG_PATH="$VIBRANIUM/shell"
-
 path_add "$HOME/.local/bin"
-path_add "$VIBRANIUM_PATH"
+path_add "$VIBRANIUM_NATIVE_ROOT/current/scripts"
 path_add "$HOME/.local/bin/vibranium"
 
 # Theming
@@ -56,14 +54,18 @@ path_add "$HOME/.local/bin/vibranium"
 export XCURSOR_PATH="$XDG_DATA_HOME/icons:/usr/share/icons"
 export QT_QPA_PLATFORMTHEME="qt6ct"
 
-if [[ -f "$VIBRANIUM_STATE/cursor-theme.json" ]]; then
+_cursor_settings="${XDG_CONFIG_HOME:-$HOME/.config}/vibranium/settings.json"
+if [[ -f "$_cursor_settings" ]]; then
+	_cursor_theme="$(jq -r '.misc.cursor.theme // empty' "$_cursor_settings" 2> /dev/null)"
+	_cursor_size="$(jq -r '.misc.cursor.size // empty' "$_cursor_settings" 2> /dev/null)"
+fi
+if [[ -z "${_cursor_theme:-}" && -f "$VIBRANIUM_STATE/cursor-theme.json" ]]; then
 	_cursor_theme="$(jq -r '.theme // empty' "$VIBRANIUM_STATE/cursor-theme.json" 2> /dev/null)"
 	_cursor_size="$(jq -r '.size // empty' "$VIBRANIUM_STATE/cursor-theme.json" 2> /dev/null)"
-
-	[[ -n "$_cursor_theme" ]] && export XCURSOR_THEME="$_cursor_theme"
-	[[ -n "$_cursor_size" ]] && export XCURSOR_SIZE="$_cursor_size"
-	unset _cursor_theme _cursor_size
 fi
+
+[[ -n "${_cursor_theme:-}" ]] && export XCURSOR_THEME="$_cursor_theme"
+[[ -n "${_cursor_size:-}" ]] && export XCURSOR_SIZE="$_cursor_size"
 
 # Use Wayland when possible. Fallback to XWayland otherwise
 export GDK_BACKEND="wayland,x11"

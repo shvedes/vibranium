@@ -5,8 +5,9 @@ import QtQuick
 import Quickshell
 import qs.common
 import qs.features.bar
-import "../../../../common/text/Duration.js" as Duration
 import qs.features.bar.control
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 // Recording indicator. Owned slot that appears only while a screen
 // recording is ongoing: it paints the red recording-ongoing icon with a
 // tooltip and stops the recording on left click. The module owns no

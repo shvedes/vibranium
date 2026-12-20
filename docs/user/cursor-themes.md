@@ -15,7 +15,7 @@ Open **Vibranium Menu** -> **Install** -> **Package**, then install any cursor t
 
 ## Selecting a cursor theme
 
-Open **Vibranium Menu** -> **Settings** -> **Misc** -> **Cursor theme**.  
+Open **Vibranium Menu** -> **Settings** -> **General** -> **Cursor**.
 The menu displays every installed cursor theme together with the available cursor sizes.  
 Selecting a theme applies it immediately. Your selection remains active across reboots.
 
@@ -35,5 +35,4 @@ This ensures that nearly all applications use the same cursor theme without requ
 
 ## Listing installed themes
 
-`vb-cursor-list` lists every installed cursor theme together with the cursor sizes they provide.  
-This can be useful for scripting or for inspecting the available themes from the command line.
+Installed cursor themes are discovered automatically from the standard icon directories (`~/.local/share/icons`, `~/.icons`, `/usr/share/icons`) and shown in the Cursor settings above, together with their available sizes. For scripting, the same discovery is available from the daemon: `vibranium cursor get --rescan` (add `--json` for machine-readable output).

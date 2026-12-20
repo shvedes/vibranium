@@ -1,8 +1,8 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import qs.common
 import qs.features.bar.control
+import Vibranium.Common.Ui 1.0
 
 // One status notifier icon. Left-click activates (or opens the menu for
 // menu-only items), middle-click secondary-activates, right-click opens

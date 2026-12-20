@@ -1,8 +1,8 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import Quickshell
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 // DBusMenu popup for a tray item. The layer surface, screen claim, outside
 // click net, focus scope and placement are the shared ContextMenuSurface; this
@@ -66,7 +66,7 @@ ContextMenuSurface {
   // a submenu. Mapped into the shared menu's record shape here, so the menu
   // itself knows nothing about DBus. `payload` carries the QsMenuEntry
   // untouched - activation still forwards to the application through the
-  // entry's own `triggered()`.
+  // entry's own `triggered`.
   readonly property var rows: {
     const out = []
     if (root.stack.length > 0) {

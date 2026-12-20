@@ -1,5 +1,6 @@
 import QtQuick
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 // A confirmation slot folded across a row-set swap. LauncherPanel cannot be
 // constructed offscreen, but the failure is in the model swap itself: ListView

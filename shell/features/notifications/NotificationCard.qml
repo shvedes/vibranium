@@ -1,5 +1,4 @@
 pragma ComponentBehavior: Bound
-
 import QtQml
 import QtQuick
 import QtQuick.Shapes
@@ -7,8 +6,8 @@ import Quickshell.Services.Notifications
 import qs.common
 import qs.features.notifications
 import "NotificationsLib.js" as NotificationsLib
-import "../../common/text/StringUtils.js" as SU
-import "../../common/text/Format.js" as Format
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // One notification, as a card. Everything drawn here is read off the entry's
 // plain-value snapshot rather than off the Notification itself, and that is not
@@ -23,13 +22,13 @@ import "../../common/text/Format.js" as Format
 //
 // Layout, from the requirement:
 //
-//   | appicon > app <spacing> <time> |
-//   | <title>                        |
-//   | <preview> or <body>  <provided_icon> |
-//   | <volume / progress lane>       |
-//   +--------------------------------+
-//   | action 1 | action 2            |  <- the action bar, edge to edge
-//   +--------------------------------+
+// | appicon > app <spacing> <time> |
+// | <title> |
+// | <preview> or <body> <provided_icon> |
+// | <volume / progress lane> |
+// +--------------------------------+
+// | action 1 | action 2 | <- the action bar, edge to edge
+// +--------------------------------+
 //
 // The artwork shares the body's row and centers against it. It is taller
 // than a one-line body, so on a short body the artwork is what decides the
@@ -89,7 +88,7 @@ Rectangle {
   // The body as it is drawn: the sender's markup with the shell's link
   // treatment on it - the anchors in the theme's accent color and without
   // an underline of their own, and the one under the pointer underlined.
-  readonly property string bodyMarkup: SU.linkMarkup(
+  readonly property string bodyMarkup: StringUtils.linkMarkup(
     String(root.shot.body), root.linkColor, root.hoveredLink)
 
   // The color the body's links are painted in.
@@ -334,11 +333,11 @@ Rectangle {
   // the line emptied 200-600 ms before the controller's deadline. The card
   // then sat with no countdown until the deadline timer caught up - the
   // visible stall between the line reaching its end and the card leaving.
-  // The controller's deadline is wall time (`Notifications._now()`), and
+  // The controller's deadline is wall time (`Notifications._now`), and
   // `_sampleExpiryLine` reads it, so a frame ticker keeps the line on the
   // deadline the notification actually expires on. FrameAnimation is only
   // the repaint trigger here, not the clock: every value comes from
-  // `Date.now()`.
+  // `Date.now`.
   FrameAnimation {
     // Only while there is a line to draw: no deadline, an already departing
     // card and a paused deadline all leave the last sample standing.
@@ -360,21 +359,21 @@ Rectangle {
   // 6.11.2) decide its shape, and both are the reason it is not written the
   // obvious way:
   //
-  //   - a Column assigns its children's y itself, and a Behavior never sees
-  //     that assignment. A Column whose middle child collapsed moved the cards
-  //     below from y=48 to y=24 in one frame, while the same property driven
-  //     by a binding tweened 24 -> 33.8 -> 40.8 -> 44.0 over the same
-  //     interval. So this card is not laid out by a Column; Notifications.yOf
-  //     gives the target and the card's y is a binding, which the Behavior can
-  //     see. See NotificationsView for why the pile is an Item.
+  // - a Column assigns its children's y itself, and a Behavior never sees
+  // that assignment. A Column whose middle child collapsed moved the cards
+  // below from y=48 to y=24 in one frame, while the same property driven
+  // by a binding tweened 24 -> 33.8 -> 40.8 -> 44.0 over the same
+  // interval. So this card is not laid out by a Column; Notifications.yOf
+  // gives the target and the card's y is a binding, which the Behavior can
+  // see. See NotificationsView for why the pile is an Item.
   //
-  //   - a Repeater over a plain JS array recreates every delegate whenever the
-  //     array changes, and a recreated delegate starts AT its bound value,
-  //     which is a slide with no distance. The pile is therefore repeated over
-  //     a row-wise model (NotificationsView.rows), whose surviving rows keep
-  //     their delegates - measured, an array-backed Repeater went from
-  //     serials 32,33,34,35,31 to 43,44,45,42 across one dismissal while a
-  //     ListModel-backed one kept 11,15,13,12.
+  // - a Repeater over a plain JS array recreates every delegate whenever the
+  // array changes, and a recreated delegate starts AT its bound value,
+  // which is a slide with no distance. The pile is therefore repeated over
+  // a row-wise model (NotificationsView.rows), whose surviving rows keep
+  // their delegates - measured, an array-backed Repeater went from
+  // serials 32,33,34,35,31 to 43,44,45,42 across one dismissal while a
+  // ListModel-backed one kept 11,15,13,12.
   //
   // `Notifications.yOf` sums the card heights above this one, which is why
   // this card publishes its own below: a card's height is its content - the
@@ -465,7 +464,6 @@ Rectangle {
   // through noteCardHeight.
   onYChanged: Notifications._checkSnapSettled()
 
-
   // Fade with the slide: up on admission, down on release. The controller
   // keeps a released entry in the pile until this has landed, so the slide has
   // a gap to move into and the window stays mapped until the last card goes.
@@ -487,11 +485,11 @@ Rectangle {
   // off fractions of the tween's duration, because the card is the only thing
   // that knows how visible it is:
   //
-  //   - half gone: the card gives its slot up, so the cards after it start
-  //     gliding into the gap while it finishes fading instead of waiting for
-  //     the last frame. Invisible to the user as a step; it is what makes the
-  //     pile close the gap when the exiting card is still half there.
-  //   - gone: the controller drops the entry.
+  // - half gone: the card gives its slot up, so the cards after it start
+  // gliding into the gap while it finishes fading instead of waiting for
+  // the last frame. Invisible to the user as a step; it is what makes the
+  // pile close the gap when the exiting card is still half there.
+  // - gone: the controller drops the entry.
   //
   // With motion off the opacity binding is already 0, so both land at once and
   // the card leaves without waiting on a clock.

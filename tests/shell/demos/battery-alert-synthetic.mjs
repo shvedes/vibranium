@@ -10,17 +10,17 @@
 //
 // What is real here and what is not:
 //
-//   REAL    every decision. The device filter, the per-device level set, the
-//           re-arm rule, the most-urgent-crossed verdict, the label, the icon
-//           and the notify-send argv all come from the same
-//           common/power/BatteryModel.js the running service calls, and the
-//           orchestration below is the service's own _devicesChanged /
-//           _evaluate / _pending / _announce step for step.
-//   NOT     the QML object itself. `Connections`, `createObject`, `Settings`
-//           and `Exec` need a live Quickshell runtime, so this re-derives
-//           their inputs instead of constructing them. A disagreement between
-//           the two would show up as a differing argv, which is the thing
-//           worth checking.
+// REAL every decision. The device filter, the per-device level set, the
+// re-arm rule, the most-urgent-crossed verdict, the label, the icon
+// and the notify-send argv all come from the same
+// common/power/BatteryModel.js the running service calls, and the
+// orchestration below is the service's own _devicesChanged /
+// _evaluate / _pending / _announce step for step.
+// NOT the QML object itself. `Connections`, `createObject`, `Settings`
+// and `Exec` need a live Quickshell runtime, so this re-derives
+// their inputs instead of constructing them. A disagreement between
+// the two would show up as a differing argv, which is the thing
+// worth checking.
 //
 // `percentage` arrives as the 0..1 fraction Quickshell's UPowerDevice
 // reports (probed live, not the 0..100 UPower puts on the bus), and `type` is
@@ -29,8 +29,8 @@
 // the way the daemon writes them.
 //
 // Usage:
-//   node tests/shell/demos/battery-alert-synthetic.mjs          # table only
-//   node tests/shell/demos/battery-alert-synthetic.mjs --send   # post the cards
+// node tests/shell/demos/battery-alert-synthetic.mjs # table only
+// node tests/shell/demos/battery-alert-synthetic.mjs --send # post the cards
 //
 // --send fires the real notify-send argv at the real notification daemon, so
 // the cards land in the running shell's pile exactly as the service's would.
@@ -278,8 +278,8 @@ for (const { device: name, script } of REPLAYS) {
   replayRows.push(cells)
 }
 console.log(table(replayRows.map((r) => {
-  // Sample columns are packed to one width here rather than in sample(),
-  // so table() is the only thing that decides a column's width.
+  // Sample columns are packed to one width here rather than in sample,
+  // so table is the only thing that decides a column's width.
   const out = r.slice(0, 2)
   for (let i = 2; i < r.length; i += 2) out.push(sample(r[i], r[i + 1]))
   return out

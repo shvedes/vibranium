@@ -1,0 +1,16 @@
+module Vibranium.Common.Menu
+# vb-version 1.0
+
+MenuGuard 1.0 MenuGuard.js
+MenuIndex 1.0 MenuIndex.js
+MenuIpc 1.0 MenuIpc.js
+MenuLayout 1.0 MenuLayout.js
+MenuLib 1.0 MenuLib.js
+MenuPage 1.0 MenuPage.js
+MenuQuiesce 1.0 MenuQuiesce.js
+MenuRow 1.0 MenuRow.js
+MenuRows 1.0 MenuRows.js
+MenuSpawnProbe 1.0 MenuSpawnProbe.js
+MenuState 1.0 MenuState.js
+RowRule 1.0 RowRule.js
+singleton Compat 1.0 Compat.qml

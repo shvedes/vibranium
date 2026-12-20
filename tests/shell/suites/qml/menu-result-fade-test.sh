@@ -112,8 +112,8 @@ collect_deep "$WORK/deep.jsonl"
 frames="$(deep_frames "$WORK/deep.jsonl")"
 
 # frame_metrics <frames> -> mid minPos maxH badPage badText badField
-#   earlyGhost lateGhost lateMono wrongBefore wrongAfter finalPage
-#   finalHandoff finalPageOpacity
+# earlyGhost lateGhost lateMono wrongBefore wrongAfter finalPage
+# finalHandoff finalPageOpacity
 frame_metrics() {
   printf '%s\n' "$1" | python3 -c '
 import sys

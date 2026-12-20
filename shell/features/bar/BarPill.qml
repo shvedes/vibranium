@@ -1,8 +1,8 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import qs.common
 import qs.features.bar.control
+import Vibranium.Common.Ui 1.0
 
 // The bar's small filled pill: one line of tabular copy in a themed
 // background, sized from its own text and glided as the digits narrow so

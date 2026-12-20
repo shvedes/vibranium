@@ -1,9 +1,9 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import qs.common
-import "RowRule.js" as RowRule
+import Vibranium.Common.Menu 1.0
+import Vibranium.Common.Ui 1.0
 
 // The menu row's token set: the theme's two line registers and the numbers the
 // rest-height rule is asked with. The RULE is RowRule.js; this file supplies

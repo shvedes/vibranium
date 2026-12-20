@@ -1,12 +1,10 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import Quickshell.Services.Mpris
 import qs.common
 import qs.services
-import "../../common/NowPlaying.js" as NP
-import "../../common/math/Range.js" as Range
-import "../../common/text/Format.js" as Format
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // The active client's own volume row: [mute icon][lane][percentage]. Shared by
 // the Now Playing island and the player view so the capability gate, the
@@ -45,7 +43,7 @@ Row {
 
   readonly property bool capable: MediaState.volumeCapable(root.player)
   readonly property real volume: root.player !== null
-    ? NP.normalizeVolume(root.player.volume) : 0
+    ? NowPlaying.normalizeVolume(root.player.volume) : 0
 
   TextMetrics {
     id: percentMetrics
@@ -65,16 +63,16 @@ Row {
   function adjust(direction) {
     const d = Number(direction)
     if (!root.capable || !isFinite(d) || d === 0) return false
-    return root.setRatio(NP.adjustedVolume(root.volume, d, Audio.step))
+    return root.setRatio(NowPlaying.adjustedVolume(root.volume, d, Audio.step))
   }
 
   function toggleMute() {
     if (!root.capable) return false
-    const next = NP.togglePlayerVolume(root.player, 0.5)
+    const next = NowPlaying.togglePlayerVolume(root.player, 0.5)
     const wasPlaying = root.player !== null
       && root.player.playbackState === MprisPlaybackState.Playing
     const changed = root.setRatio(next)
-    if (changed && next === 0) NP.setMuteResumePending(root.player, wasPlaying)
+    if (changed && next === 0) NowPlaying.setMuteResumePending(root.player, wasPlaying)
     // Muting pauses some clients; that is a transport call the user did not
     // make and no pad on either surface suggests one.
     if (changed && next === 0 && wasPlaying && root.player.canPause === true) {

@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.vibranium.FileManager
+Exec=@EXECUTABLE@ --dbus-activate
+SystemdService=app-org.vibranium.FileManager.service

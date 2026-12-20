@@ -1,11 +1,10 @@
 #!/usr/bin/env node
-// Suite: the bar's one blink clock, shared by the reveal and failure glyphs
-// (BAR-7, BAR-14).
+// Suite: the bar's one blink clock, shared by the reveal and failure glyphs.
 //
-//   shell/features/bar/RevealFlash.qml                     the one phase clock
-//   shell/features/bar/modules/Bluetooth/Bluetooth.qml     nameSlide consumer
-//   shell/features/bar/modules/Network/Network.qml         nameSlide consumer
-//   shell/features/bar/modules/Downloader/Downloader.qml   counted failure blink
+// shell/features/bar/RevealFlash.qml the one phase clock
+// shell/features/bar/modules/Bluetooth/Bluetooth.qml nameSlide consumer
+// shell/features/bar/modules/Network/Network.qml nameSlide consumer
+// shell/features/bar/modules/Downloader/Downloader.qml counted failure blink
 //
 // Limitation: a bar module is a BarModule and cannot be constructed under
 // QT_QPA_PLATFORM=offscreen; RevealFlash is a plain QtObject and can, but the
@@ -27,7 +26,7 @@ const BLUETOOTH = read('features', 'bar', 'modules', 'Bluetooth', 'Bluetooth.qml
 const NETWORK = read('features', 'bar', 'modules', 'Network', 'Network.qml')
 const DOWNLOADER = read('features', 'bar', 'modules', 'Downloader', 'Downloader.qml')
 
-// Lift a `{ ... }` body by brace matching, so nested ifs survive intact.
+// Lift a `{... }` body by brace matching, so nested ifs survive intact.
 function bracedBody(src, firstBrace, label) {
   let depth = 0
   for (let i = firstBrace; i < src.length; i++) {
@@ -121,10 +120,10 @@ function makeFlash(count, active) {
   }
 }
 
-suite('bar/blink-clock', 'BAR-7 and BAR-14: one clock behind two glyphs')
+suite('bar/blink-clock', 'one clock behind two glyphs')
 
 // ---------------------------------------------------------------------------
-section('BAR-7: the reveal owns one phase clock and no copies')
+section('the reveal owns one phase clock and no copies')
 
 group('the phase has one writer', () => {
   notMatch('the old two-writer tick is gone', FLASH, /_flashTick/)
@@ -169,7 +168,7 @@ group('both pill consumers derive the slide from their own two bools', () => {
 })
 
 // ---------------------------------------------------------------------------
-section('BAR-14: the failure blink is the same clock, counted')
+section('the failure blink is the same clock, counted')
 
 group('the module supplies the count and the gate, not a timer', () => {
   const flash = componentBlock(DOWNLOADER, 'RevealFlash')

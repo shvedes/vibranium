@@ -279,7 +279,7 @@ SCALE_NOTIF = 22
 SCALE_FAIL_NOTIF = 23
 
 -- Persists a monitor scale into the user config so it survives a restart. The
--- config is a text file, so the write belongs to the shell's config editor
+-- config is a text file, so the write belongs to the daemon's config editor
 -- rather than to this compositor-side helper; only the compositor state that
 -- makes a scale legal stays here.
 --
@@ -292,7 +292,7 @@ SCALE_FAIL_NOTIF = 23
 -- Returns ok, message where message is only meaningful when ok is false.
 local function persist_monitor_scale(output, value)
   local pipe = io.popen(
-    "vb-hypr-config set scale "
+    "vibranium hypr edit set scale "
       .. Hypr.Helpers.ShellQuote(value)
       .. ' "$XDG_CONFIG_HOME/hypr/hyprland.conf.d/monitors.lua"'
       .. " --scope monitor --output "

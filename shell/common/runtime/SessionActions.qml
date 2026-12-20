@@ -1,5 +1,4 @@
 pragma Singleton
-
 import Quickshell
 import qs.common
 import "HandlerSlot.js" as HandlerSlot
@@ -9,9 +8,9 @@ import "HandlerSlot.js" as HandlerSlot
 // authority belongs to the surface and its PAM exchange, so nothing reachable
 // through this contract clears a lock.
 //
-//   SessionActions.adopt(handler)                         // lock surface
-//   const result = SessionActions.requestLock("suspend")  // { ok, code }
-//   SessionActions.reportLock(result.id, "locked")        // lock surface
+// SessionActions.adopt(handler) // lock surface
+// const result = SessionActions.requestLock("suspend") // { ok, code }
+// SessionActions.reportLock(result.id, "locked") // lock surface
 //
 // Every entry point answers with a defined value, so a caller never infers
 // whether a lock engaged: a refusal names its code and the caller alone

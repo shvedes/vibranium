@@ -1,10 +1,9 @@
 .pragma library
 
-.import "../../../../common/text/Format.js" as Format
-.import "../../../../common/text/StringUtils.js" as SU
-.import "../../../../common/collections/DeviceList.js" as DeviceList
-.import "../../../../common/math/Range.js" as Range
-.import "../../../../common/collections/StoreGuards.js" as StoreGuards
+.import Vibranium.Common.Core 1.0 as Core
+
+
+
 
 // Pure helpers for the Network bar module: signal tiers, metric
 // formatting, throughput deltas and wifi row sorting.
@@ -77,11 +76,11 @@ function throughputState(previous, sample, now) {
 }
 
 function formatBytes(bytes) {
-  return Format.formatBytes(bytes)
+  return Core.Format.formatBytes(bytes)
 }
 
 function formatRate(bytesPerSec) {
-  return Format.formatByteRate(bytesPerSec)
+  return Core.Format.formatByteRate(bytesPerSec)
 }
 
 // Human label for a WifiSecurityType enum value (ordered by its numeric
@@ -118,7 +117,7 @@ function subtextFor(row) {
   let r = row || {}
   let sig = Number(r.signal)
   if (!isFinite(sig)) sig = 0
-  sig = Range.clamp(Math.round(sig), 0, 100)
+  sig = Core.Range.clamp(Math.round(sig), 0, 100)
   let label = r.securityLabel ? r.securityLabel : "Open"
   let out = sig + "% signal \u00b7 " + label
   if (r.known && !r.connected) out += " \u00b7 saved"
@@ -136,7 +135,7 @@ function isOutOfReach(network) {
 // openSecurity/oweSecurity are the WifiSecurityType enums from QML.
 function wifiRow(network, openSecurity, oweSecurity) {
   if (!network) return null
-  let signal = Format.percentInt(network.signalStrength || 0)
+  let signal = Core.Format.percentInt(network.signalStrength || 0)
   return {
     connected: !!network.connected,
     known: !!network.known,
@@ -193,8 +192,8 @@ function sortWifiRows(rows) {
 // the ListView model and recreates every delegate (focus loss, scroll
 // pursuit). Skip the assignment when nothing visible changed.
 function wifiRowsEqual(a, b) {
-  let x = StoreGuards.asList(a)
-  let y = StoreGuards.asList(b)
+  let x = Core.StoreGuards.asList(a)
+  let y = Core.StoreGuards.asList(b)
   if (x.length !== y.length) return false
   for (let i = 0; i < x.length; i++) {
     let r = x[i] || {}
@@ -215,7 +214,7 @@ function wifiRowsEqual(a, b) {
 // (or "OTHER NETWORKS" when nothing is known), and any known->other
 // transition opens "OTHER NETWORKS".
 function sectionTitleFor(index, rows) {
-  return DeviceList.sectionTitleFor(index, rows, function(row, prev, i) {
+  return Core.DeviceList.sectionTitleFor(index, rows, function(row, prev, i) {
     if (!row.known) {
       if (i === 0 || (prev && prev.known)) return "OTHER NETWORKS"
       return ""
@@ -229,14 +228,14 @@ function sectionTitleFor(index, rows) {
 // at most one page of rows. Single argument - there is no divider row left
 // to sniff for.
 function wifiListViewportHeight(contentHeight) {
-  return DeviceList.viewportH(contentHeight)
+  return Core.DeviceList.viewportH(contentHeight)
 }
 
 // Stable key for a display row: the ssid under its namespace. The key is
 // never empty - a missing row still keys - and the "ssid:" prefix keeps the
 // shape the model diff was written against.
 function wifiDisplayKey(row) {
-  return DeviceList.displayKey(row, "ssid", (row && row.ssid) || "")
+  return Core.DeviceList.displayKey(row, "ssid", (row && row.ssid) || "")
 }
 
 // Whole wifi display-model derivation, as one pure step: the caller
@@ -258,7 +257,7 @@ function wifiDisplayKey(row) {
 // its own blank section header - a phantom gap.
 function deriveWifiState(prev, rows) {
   let p = prev || {}
-  let sorted = sortWifiRows(StoreGuards.asList(rows))
+  let sorted = sortWifiRows(Core.StoreGuards.asList(rows))
 
   let currentSection = ""
   for (let i = 0; i < sorted.length; i++) {
@@ -267,9 +266,9 @@ function deriveWifiState(prev, rows) {
     sorted[i].section = currentSection
   }
 
-  let prevSorted = StoreGuards.asList(p.sorted)
-  let prevKnown = StoreGuards.asList(p.known)
-  let prevOther = StoreGuards.asList(p.other)
+  let prevSorted = Core.StoreGuards.asList(p.sorted)
+  let prevKnown = Core.StoreGuards.asList(p.known)
+  let prevOther = Core.StoreGuards.asList(p.other)
 
   // The poll rebuilds the same rows every tick, so the common answer is
   // "nothing changed". When the sorted set is equal, the known/other split
@@ -443,7 +442,7 @@ function profileToggles(map) {
   }
 }
 
-// Toggle key -> the settings patch handed to NMSettings.write(). A patch
+// Toggle key -> the settings patch handed to NMSettings.write. A patch
 // is the only place the section NAME ("ipv4" not "IP4") and the on/off
 // vocabulary ("auto" / "disabled") are spelled, so it is a pure transform
 // rather than four inline object literals in the click path. Returns null
@@ -463,8 +462,8 @@ function profilePatch(key, on) {
 // Escape for RichText labels: SSIDs are arbitrary bytes and must never
 // break out of the markup.
 //
-// Canonicalized in StringUtils.escapeHtml, and deliberately not
-// StringUtils.styledMarkup even though that is the shared home for the same
+// Canonicalized in Core.StringUtils.escapeHtml, and deliberately not
+// Core.StringUtils.styledMarkup even though that is the shared home for the same
 // three replacements: styledMarkup formats text that is ALREADY markup - it
 // restores &lt;b&gt; to a live <b> and turns a newline into <br>, because its
 // callers pass styled bodies. This is the inverse contract, where an SSID is
@@ -472,7 +471,7 @@ function profilePatch(key, on) {
 // would let a network called `<b>x</b>` render as a bold x. The two agree on
 // every non-markup input and disagree on exactly those cases.
 function escapeHtml(s) {
-  return SU.escapeHtml(s)
+  return Core.StringUtils.escapeHtml(s)
 }
 
 // Verdict word for the connected-row suffix: the watcher's linkNote in
@@ -549,7 +548,7 @@ function speedScaleLabel(mbps) {
   if (!isFinite(n) || n <= 0) n = SPEED_SCALE_STOPS[0]
   if (n < 1000) return String(Math.round(n)) + " Mbps"
   let g = n / 1000
-  return (g % 1 === 0 ? String(g) : Format.fixed(g, 1)) + " Gbps"
+  return (g % 1 === 0 ? String(g) : Core.Format.fixed(g, 1)) + " Gbps"
 }
 
 // Parses vb-network-qr output: a "meta\t<iface>\t<security>\t<ssid>"

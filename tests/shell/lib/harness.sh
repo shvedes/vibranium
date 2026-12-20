@@ -3,18 +3,18 @@
 #
 # Contract every suite follows:
 #
-#   source lib/harness.sh
-#   t_init "suite-name"          # or: t_init "name" "description"
-#   t_section "group"
-#   t_eq "label" expected actual
-#   t_summary
+# source lib/harness.sh
+# t_init "suite-name" # or: t_init "name" "description"
+# t_section "group"
+# t_eq "label" expected actual
+# t_summary
 #
 # t_summary is what decides the suite's exit status:
 #
-#   0   every assertion passed
-#   1   at least one assertion failed
-#   77  BLOCKED - the suite could not run here (missing tool, failed
-#       platform gate). Never used to report a failure.
+# 0 every assertion passed
+# 1 at least one assertion failed
+# 77 BLOCKED - the suite could not run here (missing tool, failed
+# platform gate). Never used to report a failure.
 #
 # The runner in run-all.sh reads the machine-readable result file to tell a
 # genuine regression from a recorded pre-existing failure, so suites must
@@ -106,8 +106,8 @@ t_section() {
 
 _t_record() {
   local status="$1" label="$2" detail="${3:-}"
-  # The detail is free text and routinely spans two lines ("expect: ...
-  # got: ..."). Written raw, that second line becomes a second TSV row with
+  # The detail is free text and routinely spans two lines ("expect:...
+  # got:..."). Written raw, that second line becomes a second TSV row with
   # one field, and a detail line could even forge a PASS row for
   # run-all.sh's classifier. Escape the two characters the format cannot
   # carry, so one assertion is always exactly one row. Bound first: the
@@ -119,7 +119,7 @@ _t_record() {
   # The label itself is free text too (multi-line NOTE texts are
   # labels): escape it and the section the same way, or one
   # assertion becomes several malformed rows (host-button, js/menu).
-  # A carriage return counts: splitlines() treats it as a line break.
+  # A carriage return counts: splitlines treats it as a line break.
   label="${label//$'\n'/\\n}"
   label="${label//$'\r'/\\r}"
   label="${label//$'\t'/\\t}"

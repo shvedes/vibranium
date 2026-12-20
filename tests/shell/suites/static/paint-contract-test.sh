@@ -16,31 +16,35 @@ t_init "paint-contract" "Paint registration, allowlist, desktop integration and 
 
 require_tools awk sed grep sort wc cut
 
-PAINT="$SHELL_DIR/features/apps/paint"
+PAINT="$VIBRANIUM_DIR/src/apps/paint/qml/Paint"
 QMLDIR="$PAINT/qmldir"
-APP_HOST="$SHELL_DIR/features/apps/AppHost.qml"
-CATALOG="$SHELL_DIR/common/text/IpcCatalog.js"
-APPEARANCE="$SHELL_DIR/common/theme/Appearance.js"
-PICKER="$SHELL_DIR/common/ui/ColorPicker.qml"
+VB_SHELL="$VIBRANIUM_DIR/bin/vb-shell"
+CATALOG="$VIBRANIUM_DIR/bin/vb-shell"
+APPEARANCE="$VIBRANIUM_DIR/qml/Vibranium/Common/Core/theme/Appearance.js"
+PICKER="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml"
 PALETTE="$SHELL_DIR/common/image/CanvasTheme.js"
-SLIDER="$SHELL_DIR/common/ui/SliderRow.qml"
-DESKTOP="$VIBRANIUM_DIR/applications/paint.desktop"
-MIGRATION="$VIBRANIUM_DIR/migrations/1796568084.sh"
+SLIDER="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/SliderRow.qml"
+DESKTOP="$VIBRANIUM_DIR/src/apps/paint/share/org.vibranium.Paint.desktop"
+MIGRATION="$VIBRANIUM_DIR/migrations/1798900000.sh"
 
 t_section "the module and its public types"
 t_file "the paint qmldir exists" "$QMLDIR"
-t_contains "it declares the paint module" "module qs.features.apps.paint" "$(<"$QMLDIR")"
+t_contains "it declares the paint module" "module Paint" "$(<"$QMLDIR")"
 
 DECLARED="$(awk '$1 == "singleton" { print $2 } $1 != "singleton" && NF && $1 != "module" { print $1 }' "$QMLDIR" | LC_ALL=C sort | paste -sd' ' -)"
-t_eq "the qmldir declares exactly the four public types" \
-  "PaintApp PaintController PaintSurface PaintWindow" "$DECLARED"
+t_eq "the qmldir declares exactly the seven public types" \
+  "Exec Icons PaintController PaintSurface PaintWindow Paths ShellState" "$DECLARED"
 t_eq "every entry is version 1.0" "0" \
   "$(awk '$1 == "singleton" && $3 != "1.0" { n++ } $1 != "singleton" && NF && $1 != "module" && $2 != "1.0" { n++ } END { print n + 0 }' "$QMLDIR")"
 
-for file in PaintApp PaintController PaintSurface PaintWindow; do
+for file in PaintController PaintSurface PaintWindow; do
   t_file "$file.qml exists" "$PAINT/$file.qml"
 done
-t_eq "PaintApp is the one singleton" "singleton PaintApp 1.0 PaintApp.qml" \
+t_eq "the four shim singletons are the only singletons" \
+  "singleton Paths 1.0 Paths.qml
+singleton ShellState 1.0 ShellState.qml
+singleton Exec 1.0 Exec.qml
+singleton Icons 1.0 Icons.qml" \
   "$(grep -E '^singleton ' "$QMLDIR")"
 t_eq "the window is a QtObject holder, not a second Window root" "QtObject {" \
   "$(grep -m1 '^[A-Z]' "$PAINT/PaintWindow.qml" | sed 's/ *$//')"
@@ -62,8 +66,8 @@ t_contains "undo restores through the helper" "root._blit(ctx, tile.before, tile
 t_contains "redo restores through the helper" "root._blit(ctx, entry.after.data, entry.after.x, entry.after.y)" \
   "$(<"$PAINT/PaintSurface.qml")"
 
-t_section "the drawing area starts at the largest native Hyprland monitor"
-t_contains "the window reads the Hyprland monitor model" "Hyprland.monitors" \
+t_section "the drawing area starts at the largest connected output"
+t_contains "the window reads the host screen model" "VbHost.screens" \
   "$(<"$PAINT/PaintWindow.qml")"
 t_contains "and hands it to the model's largest-monitor helper" "Model.largestMonitorSize(" \
   "$(<"$PAINT/PaintWindow.qml")"
@@ -401,47 +405,35 @@ t_contains "the save picker offers PPM" '{ name: "PPM", globs: ["*.ppm"] }' "$(<
 t_contains "the native picker shield blocks the canvas" \
   'objectName: "paintExternalPickerShield"' "$(<"$PAINT/PaintWindow.qml")"
 
-t_section "the AppHost publishes Paint and dispatches only its fixed verbs"
-t_contains "AppHost imports the paint module to force registration" "import qs.features.apps.paint" \
-  "$(<"$APP_HOST")"
-t_contains "the facade's readiness is read before any call" "PaintApp.facadeReady" "$(<"$APP_HOST")"
-t_contains "the paint app row exists" 'id: "paint"' "$(<"$APP_HOST")"
-t_contains "its public verb list is new and status" 'verbs: ["new", "status"]' "$(<"$APP_HOST")"
-t_contains "its close is the document-app close verb" 'closeVerb: "close"' "$(<"$APP_HOST")"
-t_contains "new uses the facade's own newDocument verb" 'root._call("paint", "newDocument")' \
-  "$(<"$APP_HOST")"
-for command in "app.call.paint.new" "app.call.paint.status"; do
-  t_contains "the IPC table registers $command" "\"$command\":" "$(<"$APP_HOST")"
-done
-t_eq "no arbitrary app.call escape hatch remains" "0" \
-  "$(grep -Fc 'app.call.${' "$APP_HOST" || true)"
+t_section "the vb-shell client publishes Paint and dispatches only its fixed verbs"
+t_contains "the client knows the paint bus name" '"org.vibranium.Paint"' "$(<"$VB_SHELL")"
+PAINT_SPEC="$(sed -n '/_APP_CALL_SPEC = {/,/^}/p' "$VB_SHELL" | sed -n '/    "paint": {/,/    "textEditor": {/p')"
+t_contains "its public verb list is new and status" '"new": {"usage": "new"' "$PAINT_SPEC"
+t_contains "the status verb is in the list" '"status": {"usage": "status", "description": "Paint status"' "$PAINT_SPEC"
+t_contains "new routes to the standalone app action" 'elif verb == "new" and app_id in ("textEditor", "canvas", "paint"):' "$(<"$VB_SHELL")"
 t_eq "no Paint file installs its own IpcHandler" "" \
   "$(grep -RInE '^[[:space:]]*IpcHandler[[:space:]]*\{' "$PAINT" || true)"
 
-t_section "the facade registers, unregisters and stays lazy"
-t_contains "PaintApp registers under the paint id" 'Registry.register("paint", root)' \
-  "$(<"$PAINT/PaintApp.qml")"
-t_contains "and unregisters on destruction" 'Registry.unregister("paint")' \
-  "$(<"$PAINT/PaintApp.qml")"
-t_contains "the controller Loader starts inactive" 'active: false' "$(<"$PAINT/PaintApp.qml")"
-t_contains "and loads asynchronously" 'asynchronous: true' "$(<"$PAINT/PaintApp.qml")"
+t_section "the standalone controller stays lazy"
+t_contains "the controller Loader starts gated on boot readiness" \
+  'active: root._bootReady && root._loadWindow' "$(<"$PAINT/PaintController.qml")"
+t_contains "and loads asynchronously" 'asynchronous: true' "$(<"$PAINT/PaintController.qml")"
 t_contains "the controller holds the window in a Loader" 'id: windowLoader' \
   "$(<"$PAINT/PaintController.qml")"
 t_contains "it accepts a pending request when the window maps" 'acceptPendingRequest' \
   "$(<"$PAINT/PaintController.qml")"
 
 t_section "the catalog and the desktop entry agree"
-t_contains "paint is an allowed app id" '"audioSettings", "mediaPlayer", "canvas", "paint"' \
-  "$(<"$CATALOG")"
-t_contains "the catalog documents new" '"app.call.paint.new"' "$(<"$CATALOG")"
-t_contains "the catalog documents status" '"app.call.paint.status"' "$(<"$CATALOG")"
-t_contains "and the per-app help page" '"call.paint"' "$(<"$CATALOG")"
+t_contains "paint is an allowed app id" '"paint": {' "$PAINT_SPEC"
+t_contains "the client documents new" '"usage": "new", "description": "Open Paint with a blank canvas"' "$(<"$CATALOG")"
+t_contains "the client documents status" '"description": "Paint status"' "$(<"$CATALOG")"
+t_contains "and the per-app help examples" '"examples": ["vb-shell app call paint new", "vb-shell app call paint status"]' "$(<"$CATALOG")"
 
 t_file "the desktop entry exists" "$DESKTOP"
 desktop_field() { sed -n "s/^$1=//p" "$DESKTOP" | head -1; }
 t_eq "the entry is an Application" "Application" "$(desktop_field Type)"
-t_eq "it opens through the public app gateway" "vb-shell app call paint new" "$(desktop_field Exec)"
-t_eq "it requires the private shell launcher" "vb-shell" "$(desktop_field TryExec)"
+t_eq "it activates the standalone app with the opened file" "@EXECUTABLE@ %F" "$(desktop_field Exec)"
+t_eq "it is D-Bus activatable" "true" "$(desktop_field DBusActivatable)"
 t_eq "it is a raster graphics application" "Graphics;2DGraphics;RasterGraphics;" "$(desktop_field Categories)"
 t_not_empty "it names an icon" "$(desktop_field Icon)"
 t_contains "and is searchable by keyword" "paint;drawing;sketch;" \
@@ -449,14 +441,13 @@ t_contains "and is searchable by keyword" "paint;drawing;sketch;" \
 t_eq "and only appears on Hyprland" "Hyprland;" "$(desktop_field OnlyShowIn)"
 t_eq "it claims no file association Paint cannot open" "" "$(desktop_field MimeType)"
 
-t_section "the upgrade migration installs the entry"
+t_section "the upgrade migrations leave the entry to the generation"
 t_file "the Paint migration exists" "$MIGRATION"
-t_file "the icon refresh migration exists" \
-  "$VIBRANIUM_DIR/migrations/1796576483.sh"
-t_contains "it refreshes the installed entry" 'apps_dir/paint.desktop' \
-  "$(<"$VIBRANIUM_DIR/migrations/1796576483.sh")"
-t_contains "it copies the desktop entry" 'apps_dir/paint.desktop' "$(<"$MIGRATION")"
-t_contains "it refreshes the desktop database" 'update-desktop-database' "$(<"$MIGRATION")"
-t_contains "it respects the XDG data home" 'XDG_DATA_HOME:-$HOME/.local/share' "$(<"$MIGRATION")"
+t_file "the consolidated migration exists" "$MIGRATION"
+t_file "the Paint desktop entry ships in the component share" \
+  "$VIBRANIUM_DIR/src/apps/paint/share/org.vibranium.Paint.desktop"
+t_file_not_contains "the consolidated migration no longer copies the entry" 'apps_dir/paint.desktop' "$MIGRATION"
+t_file_not_contains "it no longer refreshes the desktop database" 'update-desktop-database' "$MIGRATION"
+t_contains "it exits successfully" 'exit 0' "$(<"$MIGRATION")"
 
 t_summary

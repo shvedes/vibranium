@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Suite: the bar's pure JS layer.
 //
-//   shell/features/bar/BarLib.js                        the layout algebra
-//   shell/features/bar/modules/SystemUpdates/Model.js      search + selection
-//   shell/features/bar/modules/Volume/Model.js           stream classification
-//   shell/features/bar/modules/Workspaces/Model.js       number-strip geometry
-//   shell/features/bar/modules/ColorPicker/PreviewPlacement.js  floating readout
-//   shell/common/NowPlaying.js                           the media helpers
+// shell/features/bar/BarLib.js the layout algebra
+// shell/features/bar/modules/SystemUpdates/Model.js search + selection
+// shell/features/bar/modules/Volume/Model.js stream classification
+// shell/features/bar/modules/Workspaces/Model.js number-strip geometry
+// shell/features/bar/modules/ColorPicker/PreviewPlacement.js floating readout
+// qml/Vibranium/Common/Ui/NowPlaying.js the media helpers
 //
 // Every one of these sits on a binding that re-evaluates per keystroke or per
 // frame, so each function is checked against the contract in its own header
@@ -21,7 +21,7 @@
 import vm from 'node:vm'
 import fs from 'node:fs'
 import path from 'node:path'
-import { loadLib } from '../../lib/qmlloader.mjs'
+import { loadLib, loadModuleNamespace } from '../../lib/qmlloader.mjs'
 import {
   suite, section, group, eq, ne, is, match, notMatch, contains, notContains,
   throws, noThrow, approx, skip, deepEqual, finish, SHELL_DIR,
@@ -42,27 +42,32 @@ const AU = loadLib(path.join(BAR, 'modules', 'SystemUpdates', 'Model.js'))
 const VO = loadLib(path.join(BAR, 'modules', 'Volume', 'Model.js'))
 const WSM = loadLib(path.join(BAR, 'modules', 'Workspaces', 'Model.js'))
 const PP = loadLib(path.join(BAR, 'modules', 'ColorPicker', 'PreviewPlacement.js'))
-const CN = loadLib(path.join(SHELL, 'common', 'NowPlaying.js'))
+const CN = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Ui/NowPlaying.js'))
 const BG = loadLib(path.join(BAR, 'BackendGrace.js'))
 
 // --- a fresh library instance per group ---------------------------------
 //
-// A .pragma library shares one instance per QML engine, and the intent
+// A.pragma library shares one instance per QML engine, and the intent
 // helpers below keep their generation counter and player slots in module
 // state. To assert exact ids and one-shot consumption without groups leaking
-// into each other, freshLib() re-evaluates the same source in a new vm
-// context with the same .import bindings loadLib gives it.
+// into each other, freshLib re-evaluates the same source in a new vm
+// context with the same.import bindings loadLib gives it.
 //
 // It is a second loader, not a replacement: loadLib above is still what every
 // assertion that does not mint an intent runs against, and the first group
-// below asserts that freshLib() publishes the same function set.
+// below asserts that freshLib publishes the same function set.
 const DECL = /^(?:function\s+([A-Za-z_$][\w$]*)|(?:var|let|const)\s+([A-Za-z_$][\w$]*))/gm
 const IMPORT_RE = /^[ \t]*\.import\s+["']([^"']+)["']\s+as\s+([A-Za-z_$][\w$]*)\s*;?\s*$/gm
+const MODULE_IMPORT_RE = /^[ \t]*\.import\s+([A-Za-z_$][\w$.]*)(?:\s+[\d.]+)?\s+as\s+([A-Za-z_$][\w$]*)\s*;?\s*$/gm
 function freshLib(file) {
   const abs = path.resolve(file)
   let src = fs.readFileSync(abs, 'utf8')
   src = src.replace(/^[ \t]*\.pragma\s+library\s*;?\s*$/gm, '')
   const holder = { console }
+  src = src.replace(MODULE_IMPORT_RE, (_m, spec, alias) => {
+    holder[alias] = loadModuleNamespace(spec)
+    return ''
+  })
   src = src.replace(IMPORT_RE, (_m, spec, alias) => {
     holder[alias] = loadLib(path.resolve(path.dirname(abs), spec))
     return ''
@@ -76,7 +81,7 @@ function freshLib(file) {
   }
   return out
 }
-const freshNp = () => freshLib(path.join(SHELL, 'common', 'NowPlaying.js'))
+const freshNp = () => freshLib(path.join(SHELL, '../qml/Vibranium/Common/Ui/NowPlaying.js'))
 
 const ZONES = ['left', 'center', 'right']
 // Registry facts Bar.qml injects into normalizeLayout/renderLayout.
@@ -572,7 +577,7 @@ group('zones minus disabled, minus ids the registry cannot resolve', () => {
 group('an absent positions object reads as three empty zones', () => {
   // Bar.qml derives `positions` from the settings store, and QML delivers
   // storedLayoutChanged before that binding has been evaluated - so the first
-  // two updateLayout() calls of a cold boot hand this function `undefined` and
+  // two updateLayout calls of a cold boot hand this function `undefined` and
   // used to throw at BarLib.js:192. It must read as "nothing known yet" and
   // let the next notification supply the real value, so the bar is not
   // blanked by the gap. Reproduced 4x per boot with VIBRANIUM_LOG_DEBUG=1.
@@ -2050,7 +2055,7 @@ group('playerLength refuses a duration-unknown sentinel', () => {
   const INT64_MAX = 9223372036854775807
   eq('INT64_MAX microseconds, as Quickshell divides it', CN.playerLength({ lengthSupported: true, length: INT64_MAX / 1e6 }), 0)
   eq('the raw microsecond value, unconverted', CN.playerLength({ lengthSupported: true, length: INT64_MAX }), 0)
-  eq('a zero length is unknown per the spec', CN.playerLength({ lengthSupported: true, length: 0 }), 0)
+  eq('a zero length is unknown', CN.playerLength({ lengthSupported: true, length: 0 }), 0)
   eq('a negative length', CN.playerLength({ lengthSupported: true, length: -1 }), 0)
   eq('an infinite length', CN.playerLength({ lengthSupported: true, length: Infinity }), 0)
   eq('a length past the plausible bound', CN.playerLength({ lengthSupported: true, length: 200000 }), 0)
@@ -2702,7 +2707,7 @@ group('a slot is the label plus equal padding', () => {
   eq('a two-digit slot is wider than a one-digit one', WSM.numberBoxWidth(14, 2) > WSM.numberBoxWidth(8, 2), true)
 })
 
-// BAR-5 and BAR-6 live in Workspaces.qml, not in the pure Model.js, so the
+// The workspace strip and urgency layer live in Workspaces.qml, not in the pure Model.js, so the
 // behavioural change is pinned at the source level: the strip must render the
 // live derivation with no second copy, and the urgency flash must ride its own
 // layer instead of writing a glyph layer's opacity. A QML probe cannot construct
@@ -2710,15 +2715,15 @@ group('a slot is the label plus equal padding', () => {
 // structure is asserted directly from the file the shell loads.
 const WS_QML = fs.readFileSync(path.join(SHELL, 'features', 'bar', 'modules', 'Workspaces', 'Workspaces.qml'), 'utf8')
 
-section('workspaces: reactive strip and urgency layer (BAR-5, BAR-6)')
-group('BAR-5: the strip renders the live ids, with no second copy', () => {
+section('workspaces: reactive strip and urgency layer')
+group('the strip renders the live ids, with no second copy', () => {
   match('the Repeater binds straight to root.ids', WS_QML, /model:\s*root\.ids\b/)
   notMatch('no stored shown copy remains', WS_QML, /property\s+var\s+shown\b/)
   notMatch('no syncIds function or calls remain', WS_QML, /\bsyncIds\s*\(/)
   notMatch('no onIdsChanged resync handler remains', WS_QML, /onIdsChanged\s*:/)
   notMatch('no click fallback re-sync remains', WS_QML, /root\.syncIds\(\)/)
 })
-group('BAR-6: the urgency flash is its own layer, no glyph opacity is written', () => {
+group('the urgency flash is its own layer, no glyph opacity is written', () => {
   notMatch('no handler writes label.opacity', WS_QML, /label\.opacity\s*=/)
   notMatch('no onUrgentChanged correction remains', WS_QML, /onUrgentChanged\b/)
   match('the number layer derives its opacity from focusK', WS_QML, /id:\s*label\b[\s\S]*?opacity:\s*1 - slot\.focusK\b/)

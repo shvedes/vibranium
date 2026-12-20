@@ -131,18 +131,17 @@ else
   rm -rf "$chosen_path"
 fi
 
-# This branch targets the flat wallpaper map, {"<theme>":"<path>"}.
-# `del(.[$k])` removes that top-level key; it does not address a nested key
-# in a shell `{"data":{...}}` document. jq writes through a temporary file;
-# mv commits only a successful parse, and failure leaves existing state.
-wallpaper_json="$VIBRANIUM_STATE/wallpaper.json"
-if [[ -f "$wallpaper_json" ]] && command -v jq > /dev/null 2>&1; then
-  tmp="$(mktemp)"
-  if jq --arg k "$chosen_name" 'del(.[$k])' "$wallpaper_json" > "$tmp" 2> /dev/null; then
-    mv "$tmp" "$wallpaper_json"
-  else
-    rm -f "$tmp"
-  fi
+# The wallpaper pointer for the removed theme goes through the daemon
+# (vibranium wallpaper purge-theme), which owns wallpaper.json and
+# hidden-wallpapers.json. It is the only purge path: with no daemon
+# binary (or a refused verb) the pointer is NOT edited here, because a
+# direct jq edit would race the single writer. The removal of the
+# theme folder above already happened, so a purge failure is reported
+# and the rest of the farewell flow still runs.
+if ! command -v vibranium > /dev/null 2>&1; then
+  log Error "vibranium not found on PATH; cannot purge the wallpaper pointer for $chosen_name"
+elif ! vibranium wallpaper purge-theme "$chosen_name" > /dev/null 2>&1; then
+  log Error "vibranium wallpaper purge-theme failed for $chosen_name; wallpaper pointer not purged"
 fi
 
 # Display name for the farewell notice (packaging affixes stripped).

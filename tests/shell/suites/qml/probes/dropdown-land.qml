@@ -1,9 +1,10 @@
 import QtQuick
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 // A landed slot must still follow its content: landing disables the easing,
 // not the live height binding. The landing slot here is landed, shrunk and
-// read back; it then drives a stale land (land() then release() before the
+// read back; it then drives a stale land (land then release before the
 // deferred write) to prove a released slot cannot be frozen on an old hold.
 // A second, never-landed slot is closed and observed to prove no deferred
 // body outlives the fold. The slots are separate: the rapid land/release

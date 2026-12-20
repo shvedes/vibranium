@@ -15,7 +15,7 @@ import {
   suite, section, group, eq, is, approx, match, finish, SHELL_DIR,
 } from '../../lib/assert.mjs'
 
-const SUN = loadLib(path.join(SHELL_DIR, 'common/ui/SunLib.js'))
+const SUN = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Graph/SunLib.js'))
 
 suite('common/ui/SunLib', 'solar times and day length for the clock island')
 

@@ -1,6 +1,5 @@
 .pragma library
-.import "../../../common/math/Color.js" as Color
-
+.import Vibranium.Common.Core 1.0 as Core
 // Shared reads for the theme surfaces. The picker and the remover are two
 // singletons in one feature: the picker turns colors.list into the preview
 // palette, while the remover reads a directory's display name and swatches.
@@ -94,7 +93,7 @@ function preview(colors, isLight) {
 }
 
 function mix(a, b, t) {
-  const out = Color.mix(a, b, t)
+  const out = Core.Color.mix(a, b, t)
   return out === "" ? a : out
 }
 

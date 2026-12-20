@@ -10,14 +10,28 @@ t_init "vb-shell-help" "exact help snapshots, widths, aliases and JSON shapes"
 CLIENT="$VIBRANIUM_DIR/bin/vb-shell"
 FIXTURE="$TESTS_SHELL_DIR/suites/cli/fixtures"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-shell-help.XXXXXX")"
-trap_add 'rm -rf "$WORK"'
 export PATH="$FIXTURE:$PATH"
 export VIBRANIUM="$VIBRANIUM_DIR"
 export PYTHONPYCACHEPREFIX="${TMPDIR:-/tmp}/opencode/vb-shell-help-pycache"
+export VIBRANIUM_RUNTIME="$WORK/runtime"
+mkdir -p "$VIBRANIUM_RUNTIME"
+export FAKE_QS_MODE_FILE="$WORK/mode"
+export FAKE_QS_LOG="$WORK/qs.log"
+: >"$FAKE_QS_LOG"
+echo ok >"$FAKE_QS_MODE_FILE"
+python3 -B "$FIXTURE/shell_socket.py" "$VIBRANIUM_RUNTIME/shell.sock" \
+  "$FAKE_QS_MODE_FILE" "$FAKE_QS_LOG" "$VIBRANIUM_DIR" &
+SOCKET_PID=$!
+trap_add 'kill "$SOCKET_PID" 2>/dev/null || true; wait "$SOCKET_PID" 2>/dev/null || true; rm -rf "$WORK"'
+for _ in $(seq 1 100); do
+  [[ -S "$VIBRANIUM_RUNTIME/shell.sock" ]] && break
+  sleep 0.05
+done
 FAKE_QS_MODE=ok
 export FAKE_QS_MODE
 
 help_text() {
+  echo "${FAKE_QS_MODE:-ok}" >"$FAKE_QS_MODE_FILE"
   python3 -B "$CLIENT" "$@" >"$WORK/out" 2>"$WORK/err"
   return $?
 }
@@ -196,6 +210,7 @@ print(client.cells('\t'))
 PY
 )"
 
+echo table >"$FAKE_QS_MODE_FILE"
 FAKE_QS_MODE=table python3 -B "$CLIENT" state ping >"$WORK/table" 2>"$WORK/err"
 t_not_empty "unicode table produced output" "$(cat "$WORK/table")"
 t_eq "table separators align by cells" "5" "$(python3 - "$CLIENT" "$WORK/table" <<'PY'
@@ -411,6 +426,7 @@ help_text --json help audio volume up
 t_eq "-j help and --json help are byte-identical" "0" "$(cmp -s "$WORK/j-help" "$WORK/out"; echo $?)"
 
 t_section "a help-kind data reply uses the same layout"
+echo app-help >"$FAKE_QS_MODE_FILE"
 FAKE_QS_MODE=app-help python3 -B "$CLIENT" app call list audioSettings >"$WORK/out" 2>"$WORK/err"
 FAKE_QS_MODE=app-help
 t_status "app call list succeeds" 0 python3 -B "$CLIENT" app call list audioSettings
@@ -419,16 +435,17 @@ t_contains "the commands section is present" "Commands:" "$(cat "$WORK/out")"
 t_eq "openTab is columnized with its argument" "1" \
   "$(grep -Ec '^  openTab +<TAB>  Open Audio Settings' "$WORK/out")"
 t_contains "selectTab is documented" "selectTab <TAB>" "$(cat "$WORK/out")"
-t_contains "the real tab ids are taught" "configuration and graph" "$(cat "$WORK/out")"
+t_contains "the real tab ids are taught" "configuration, graph" "$(cat "$WORK/out")"
 t_contains "examples are rendered" "Examples:" "$(cat "$WORK/out")"
 t_contains "a concrete openTab example is rendered" \
-  "vb-shell app call audioSettings openTab apps" "$(cat "$WORK/out")"
+  "vb-shell app call audioSettings openTab configuration" "$(cat "$WORK/out")"
 t_not_contains "no raw table header is printed" "Verb | Usage | Description" "$(cat "$WORK/out")"
 t_eq "help text has no trailing blanks" "0" "$(grep -c '[[:blank:]]$' "$WORK/out")"
 
+echo app-help >"$FAKE_QS_MODE_FILE"
 FAKE_QS_MODE=app-help python3 -B "$CLIENT" --json app call list audioSettings >"$WORK/out" 2>"$WORK/err"
 t_eq "JSON mode keeps the descriptor unchanged" \
-  "vb-shell app call audioSettings|2|app.call.audioSettings.openTab" \
+  "vb-shell app call audioSettings|3|app.call.audioSettings.openTab" \
   "$(python3 - "$WORK/out" <<'PY'
 import json, sys
 v = json.load(open(sys.argv[1]))
@@ -439,6 +456,7 @@ PY
 t_section "Output prose only for raw JSON payload queries"
 check_output() {
   local mode="$1" want="$2"
+  echo "$mode" >"$FAKE_QS_MODE_FILE"
   FAKE_QS_MODE="$mode" python3 -B "$CLIENT" audit >"$WORK/out" 2>"$WORK/err"
   t_status "$mode exits 0" 0 python3 -B "$CLIENT" audit
   t_eq "$mode Output section count" "$want" "$(grep -c '^Output:$' "$WORK/out")"

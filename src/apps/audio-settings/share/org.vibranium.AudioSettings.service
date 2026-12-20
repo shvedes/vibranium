@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.vibranium.AudioSettings
+Exec=@EXECUTABLE@ --dbus-activate
+SystemdService=app-org.vibranium.AudioSettings.service

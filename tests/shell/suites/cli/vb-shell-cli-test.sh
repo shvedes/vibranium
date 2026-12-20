@@ -15,7 +15,6 @@ CLIENT="$VIBRANIUM_DIR/bin/vb-shell"
 FIXTURE="$TESTS_SHELL_DIR/suites/cli/fixtures"
 PYCACHE="${TMPDIR:-/tmp}/opencode/vb-shell-cli-pycache"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-shell-cli.XXXXXX")"
-trap_add 'rm -rf "$WORK"'
 t_file "the Python client exists" "$CLIENT"
 t_true "the client compiles" env PYTHONPYCACHEPREFIX="$PYCACHE" python3 -B -m py_compile "$CLIENT"
 
@@ -39,10 +38,30 @@ export VIBRANIUM="$VIBRANIUM_DIR"
 export FAKE_QS_LOG="$WORK/qs.log"
 export PYTHONPYCACHEPREFIX="$PYCACHE"
 : >"$FAKE_QS_LOG"
+export VIBRANIUM_RUNTIME="$WORK/runtime"
+mkdir -p "$VIBRANIUM_RUNTIME"
+export FAKE_QS_MODE_FILE="$WORK/mode"
+export FAKE_QS_COUNTER_FILE="$WORK/counter_path"
+echo ok >"$FAKE_QS_MODE_FILE"
+: >"$FAKE_QS_COUNTER_FILE"
+python3 -B "$FIXTURE/shell_socket.py" "$VIBRANIUM_RUNTIME/shell.sock" \
+  "$FAKE_QS_MODE_FILE" "$FAKE_QS_LOG" "$VIBRANIUM_DIR" "$FAKE_QS_COUNTER_FILE" &
+SOCKET_PID=$!
+trap_add 'kill "$SOCKET_PID" 2>/dev/null || true; wait "$SOCKET_PID" 2>/dev/null || true; rm -rf "$WORK"'
+for _ in $(seq 1 100); do
+  [[ -S "$VIBRANIUM_RUNTIME/shell.sock" ]] && break
+  sleep 0.05
+done
 
 cli() {
   local out="$1" err="$2" mode="${3:-ok}"
   shift 3
+  echo "$mode" >"$FAKE_QS_MODE_FILE"
+  if [[ -n ${FAKE_QS_COUNTER:-} ]]; then
+    printf '%s' "$FAKE_QS_COUNTER" >"$FAKE_QS_COUNTER_FILE"
+  else
+    : >"$FAKE_QS_COUNTER_FILE"
+  fi
   FAKE_QS_MODE="$mode" python3 -B "$CLIENT" "$@" >"$out" 2>"$err"
   return $?
 }
@@ -87,12 +106,11 @@ t_section "exact argv preservation"
 cli "$WORK/out" "$WORK/err" ok state set 'a b' '{"x":"é 😀"}'
 assert_forwarded "spaces, Unicode and JSON stay one atom" \
   '{"argv": ["state", "set", "a b", "{\"x\":\"é 😀\"}"], "kind": "call", "literalFrom": null, "v": 1}'
-t_eq "the transport path is exactly qs -p VIBRANIUM/shell ipc call shell invoke" \
-  '["-p", "'"$VIBRANIUM_DIR"'/shell", "ipc", "call", "shell", "invoke"]' \
+t_eq "the transport is the shell socket" "$VIBRANIUM_RUNTIME/shell.sock" \
   "$(python3 - "$FAKE_QS_LOG" <<'PY'
 import json, sys
 line = open(sys.argv[1], encoding='utf-8').read().splitlines()[-1]
-print(json.dumps(json.loads(line)['argv'][:6]))
+print(json.loads(line)['socket'])
 PY
 )"
 
@@ -192,6 +210,7 @@ t_section "the four stream formats still take the data route"
 for form in "text hello" "uri https://example.org/a" "file ./notes.txt"; do
   read -ra parts <<<"$form"
   : >"$FAKE_QS_LOG"
+  echo ok >"$FAKE_QS_MODE_FILE"
   FAKE_QS_MODE=ok python3 -B "$CLIENT" clipboard copy "${parts[@]}" >"$WORK/out" 2>"$WORK/err" || true
   t_contains "copy ${parts[0]} confirms via clipboard ping" "ping" "$(cat "$FAKE_QS_LOG")"
   t_not_contains "copy ${parts[0]} sends no gateway invoke" '"kind":"call"' "$(cat "$FAKE_QS_LOG")"
@@ -226,18 +245,18 @@ t_empty "an error prints nothing on stdout" "$(cat "$WORK/out")"
 t_status "a validation failure exits 2" 2 cli "$WORK/out" "$WORK/err" validation state ping
 t_contains "the validation code" "invalid-argument" "$(cat "$WORK/err")"
 
-t_status "a discoverable branch usage hint exits 2" 2 cli "$WORK/out" "$WORK/err" usage app call audioSettings
+t_status "a discoverable branch usage hint exits 2" 2 cli "$WORK/out" "$WORK/err" usage audio volume
 t_contains "the usage hint code" "usage" "$(cat "$WORK/err")"
 t_contains "the usage hint names the branch help page" \
-  "Use 'vb-shell app call audioSettings help' to see available options." "$(cat "$WORK/err")"
-t_status "a JSON usage hint also exits 2" 2 cli "$WORK/out" "$WORK/err" usage --json app call audioSettings
-t_status "a bare target usage hint also exits 2" 2 cli "$WORK/out" "$WORK/err" usage-target app
+  "Use 'vb-shell audio volume help' to see available options." "$(cat "$WORK/err")"
+t_status "a JSON usage hint also exits 2" 2 cli "$WORK/out" "$WORK/err" usage --json audio volume
+t_status "a bare target usage hint also exits 2" 2 cli "$WORK/out" "$WORK/err" usage-target audio
 t_contains "the bare target hint names its help page" \
-  "Use 'vb-shell app help' to see available options." "$(cat "$WORK/err")"
+  "Use 'vb-shell audio help' to see available options." "$(cat "$WORK/err")"
 t_not_contains "no bare no-command diagnostic" "no command" "$(cat "$WORK/err")"
-cli "$WORK/out" "$WORK/err" usage --json app call audioSettings
+cli "$WORK/out" "$WORK/err" usage --json audio volume
 t_eq "the JSON usage hint keeps its code and message" \
-  "usage|Use 'vb-shell app call audioSettings help' to see available options." \
+  "usage|Use 'vb-shell audio volume help' to see available options." \
   "$(python3 - "$WORK/err" <<'PY'
 import json, sys
 e = json.loads(open(sys.argv[1]).read())['error']
@@ -273,9 +292,8 @@ cli "$WORK/out" "$WORK/err" state-nested --json menu item r1.1.1.2 get
 t_not_contains "nested state is dropped in JSON" '"state"' "$(cat "$WORK/out")"
 t_contains "the rest of the nested row stays" "n1.2" "$(cat "$WORK/out")"
 
-t_status "an enum/ref miss exits 2" 2 cli "$WORK/out" "$WORK/err" bad-enum app toggle audioMicer
-t_contains "the enum miss names the label" "unknown ID" "$(cat "$WORK/err")"
-t_not_contains "the bad token is not echoed" "audioMicer" "$(cat "$WORK/err")"
+t_status "an unknown app id exits 2" 2 cli "$WORK/out" "$WORK/err" "" app toggle audioMicer
+t_contains "the unknown id refusal is named" "unknown app" "$(cat "$WORK/out")"
 
 t_status "unavailable exits 1" 1 cli "$WORK/out" "$WORK/err" unavailable state ping
 t_status "no running Quickshell exits 1" 1 cli "$WORK/out" "$WORK/err" no-instance state ping
@@ -692,12 +710,13 @@ cli "$WORK/out" "$WORK/err" ok log ping
 t_eq "a valid log status proves liveness" "pong" "$(cat "$WORK/out")"
 cli "$WORK/out" "$WORK/err" ok log help
 t_contains "log help appends native prose under Notes" "a scope is derived" "$(cat "$WORK/out")"
-t_eq "log help is called with no arguments" \
-  '["-p", "'"$VIBRANIUM_DIR"'/shell", "ipc", "call", "log", "help"]' \
+t_eq "log help is described over the shell socket" \
+  '["help", ["log"]]' \
   "$(python3 - "$FAKE_QS_LOG" <<'PY'
 import json, sys
 line = open(sys.argv[1], encoding='utf-8').read().splitlines()[-1]
-print(json.dumps(json.loads(line)['argv'][:6]))
+request = json.loads(json.loads(line)['argv'][-1][3:])
+print(json.dumps([request['kind'], request['path']]))
 PY
 )"
 
@@ -705,109 +724,9 @@ t_eq "bin/vb-shell is the Python client" "1" \
   "$(head -1 "$VIBRANIUM_DIR/bin/vb-shell" | grep -Ec '^#!/usr/bin/env (-S )?python3([[:space:]]|$)')"
 t_eq "the client has no Bash opt-in flag" "0" \
   "$(grep -c 'VB_SHELL_IPC' "$VIBRANIUM_DIR/bin/vb-shell")"
+echo ok >"$FAKE_QS_MODE_FILE"
 t_eq "the client reaches the fake transport" "ok" \
-  "$(FAKE_QS_MODE=ok "$VIBRANIUM_DIR/bin/vb-shell" state ping 2>/dev/null)"
-
-t_section "private IPC cache"
-t_true "valid endpoints reuse the cache and stale endpoints preserve the binary verdict" python3 - "$CLIENT" "$WORK" <<'PYTEST'
-import os
-from pathlib import Path
-import runpy
-import socket
-import stat
-import sys
-from unittest.mock import patch
-
-script, work = map(Path, sys.argv[1:])
-client = runpy.run_path(str(script))
-runtime = work / "ipc"
-runtime.mkdir(mode=0o700)
-instance = "abc123"
-byid = runtime / "quickshell" / "by-id" / instance
-bypid = runtime / "quickshell" / "by-pid"
-byid.mkdir(parents=True)
-bypid.mkdir()
-sock = byid / "ipc.sock"
-pid = os.getpid()
-link = bypid / str(pid)
-link.symlink_to(byid)
-config = str(work / "shell.qml")
-directory = Path(client["_cache_dir"](str(runtime)))
-cache = directory / (client["qs_path_id"](config) + ".json")
-compat = {"v": 1, "qs": {"key": client["qs_binary_key"](script.stat()), "supported": True}}
-record = {**compat, "socket": str(sock), "pid": pid, "instance": instance,
-          "config": config, "display": client["qs_display"]()}
-read = client["qs_cache_read"]
-write = client["qs_cache_write"]
-
-with socket.socket(socket.AF_UNIX) as listener:
-    listener.bind(str(sock))
-    write(str(cache), {}, record)
-    assert read(str(cache)) == record
-    with patch("os.scandir", side_effect=AssertionError("cache hit scanned the registry")):
-        assert client["qs_endpoint"](str(runtime), config, record) == (str(sock), pid, True)
-    validate = client["qs_cached_endpoint"]
-    assert validate(str(runtime), config, {**record, "pid": 1_000_000_000}) is None
-    link.unlink()
-    link.symlink_to(byid.parent / "different-instance")
-    assert validate(str(runtime), config, record) is None
-    link.unlink()
-    link.symlink_to(byid)
-    sock.unlink()
-    assert validate(str(runtime), config, record) is None
-    client["qs_cache_invalidate"](str(cache), record)
-    assert read(str(cache)) == compat
-    # A late failure referring to the old snapshot must not clobber a newer one.
-    updated = {**record, "pid": pid + 1}
-    write(str(cache), compat, updated)
-    client["qs_cache_invalidate"](str(cache), record)
-    assert read(str(cache)) == updated
-
-assert stat.S_IMODE(directory.stat().st_mode) == 0o700
-assert stat.S_IMODE(cache.stat().st_mode) == 0o600
-assert list(directory.iterdir()) == [cache]
-assert client["_cache_dir"](str(work / "missing-runtime")) is None
-PYTEST
-
-t_true "startup warms the binary verdict without looking up a shell instance" python3 - "$CLIENT" "$WORK" <<'PYTEST'
-from pathlib import Path
-import runpy
-import sys
-from types import SimpleNamespace
-from unittest.mock import patch
-
-script, work = map(Path, sys.argv[1:])
-client = runpy.run_path(str(script))
-warm = client["warm_qs_cache"]
-runtime = work / "warm-runtime"
-runtime.mkdir(mode=0o700)
-project = work / "warm-project"
-config = project / "shell" / "shell.qml"
-config.parent.mkdir(parents=True)
-config.touch()
-with patch.dict("os.environ", {"XDG_RUNTIME_DIR": str(runtime), "VIBRANIUM": str(project)}), patch.dict(
-    warm.__globals__, {"find_program": lambda _: sys.executable}
-), patch("os.scandir", side_effect=AssertionError("warmup looked up a shell")), patch(
-    "subprocess.run",
-    return_value=SimpleNamespace(returncode=0, stdout=b"Quickshell " + client["QS_VERSION"]),
-) as probe:
-    warm()
-    warm()
-    probe.assert_called_once()
-    assert probe.call_args.args[0] == [sys.executable, "--version"]
-cache, = (runtime / "vibranium" / "vb-shell").glob("*.json")
-record = client["qs_cache_read"](str(cache))
-assert record["qs"]["supported"] and "pid" not in record
-
-# A verified incompatible binary should go directly to the CLI fallback,
-# even if the native instance registry is large.
-unsupported = {**record, "qs": {**record["qs"], "supported": False}}
-client["qs_cache_write"](str(cache), record, unsupported)
-with patch.dict("os.environ", {"XDG_RUNTIME_DIR": str(runtime)}), patch(
-    "os.scandir", side_effect=AssertionError("incompatible binary scanned for an endpoint")
-):
-    assert client["qs_direct"](sys.executable, str(config.parent), "shell", "invoke", (), 0) is None
-PYTEST
+  "$("$VIBRANIUM_DIR/bin/vb-shell" state ping 2>/dev/null)"
 
 cli "$WORK/ping-a" "$WORK/err" ok state ping
 cli "$WORK/ping-b" "$WORK/err" ok state ping
@@ -817,6 +736,8 @@ t_eq "repeated calls return byte-identical results" "0" \
 t_section "a cold time lookup waits for the clock probe"
 COUNTER="$WORK/time-lookup.counter"
 : >"$COUNTER"
+echo time-lookup >"$FAKE_QS_MODE_FILE"
+printf '%s' "$COUNTER" >"$FAKE_QS_COUNTER_FILE"
 FAKE_QS_MODE=time-lookup FAKE_QS_COUNTER="$COUNTER" \
   python3 -B "$CLIENT" appLauncher plugin command time lookup Moscow >"$WORK/out" 2>"$WORK/err"
 t_eq "the cold lookup exits 0" "0" "$?"
@@ -825,6 +746,8 @@ t_contains "the resolved city is printed" "city: Moscow" "$(cat "$WORK/out")"
 t_eq "the accepted reply was retried exactly once" "2" "$(cat "$COUNTER")"
 t_empty "the retry keeps stderr clean" "$(cat "$WORK/err")"
 
+echo time-lookup-pending >"$FAKE_QS_MODE_FILE"
+: >"$FAKE_QS_COUNTER_FILE"
 FAKE_QS_MODE=time-lookup-pending \
   python3 -B "$CLIENT" appLauncher plugin command time lookup Moscow >"$WORK/out" 2>"$WORK/err"
 t_eq "a probe that never lands still exits 0" "0" "$?"
@@ -833,6 +756,7 @@ t_contains "the resolved zone is still printed" "timezone: Europe/Moscow" "$(cat
 t_empty "the pending reply keeps stderr clean" "$(cat "$WORK/err")"
 
 t_section "bytecode cache"
+echo ok >"$FAKE_QS_MODE_FILE"
 t_true "help bytecode is deferred, warm caches are reused, and source edits invalidate them" python3 - "$CLIENT" "$WORK" <<'PY'
 import os
 from pathlib import Path
@@ -848,7 +772,8 @@ script.write_bytes(source.read_bytes())
 script.chmod(0o700)
 runtime = work / "bytecode-runtime"
 runtime.mkdir(mode=0o700)
-env = {**os.environ, "XDG_RUNTIME_DIR": str(runtime)}
+env = {**os.environ, "XDG_RUNTIME_DIR": str(runtime),
+       "VIBRANIUM_RUNTIME": os.environ["VIBRANIUM_RUNTIME"]}
 env.pop("PYTHONDONTWRITEBYTECODE", None)
 cache_dir = runtime / "vibranium" / "vb-shell"
 

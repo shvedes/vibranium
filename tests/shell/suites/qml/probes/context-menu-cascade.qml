@@ -3,6 +3,7 @@
 import QtQuick
 import QtTest
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 Window {
   id: probe
@@ -67,6 +68,10 @@ Window {
 
     boundWidth: 300
     boundHeight: 300
+    // No floor width: with the narrow fallback font the runner's
+    // private HOME resolves, the long label's fitted width lands
+    // under the default 190 floor and both menus read equal.
+    minWidth: 0
     entries: [ { label: "X" } ]
   }
 
@@ -75,6 +80,7 @@ Window {
 
     boundWidth: 300
     boundHeight: 300
+    minWidth: 0
     entries: [ { label: "A very long entry label" }, { label: "X" } ]
   }
 
@@ -109,8 +115,12 @@ Window {
     when: false
   }
 
+  // The width reads below need settled text metrics: on a cold
+  // fontconfig cache (the runner's private HOME) the first glyph
+  // measurements come back zero well past 180 ms, and both sizing
+  // menus read at their floor width.
   Timer {
-    interval: 180
+    interval: 900
     running: true
     onTriggered: probe.checkMenus()
   }

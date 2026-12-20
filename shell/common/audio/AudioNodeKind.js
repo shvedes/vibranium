@@ -9,8 +9,7 @@
 // Pure: no Qt, no QML object references, no host object. A node is a value
 // with a property map and two boolean flags; an accessor that throws answers
 // "absent" rather than taking a binding or an IPC reply down with it.
-.import "../math/Range.js" as Range
-
+.import Vibranium.Common.Core 1.0 as Core
 var SHELL_OWN_NAME = "quickshell"
 var OUTPUT_CLASS = "Stream/Output/Audio"
 var CAPTURE_CLASS = "Stream/Input/Audio"
@@ -223,7 +222,7 @@ function percent(volume) {
 // At zero an explicit mute is preserved, unlike an absolute device set.
 function applyVolume(audio, value, maximum) {
   if (audio === null || audio === undefined) return false
-  audio.volume = Range.clamp(Number(value), 0, Number(maximum))
+  audio.volume = Core.Range.clamp(Number(value), 0, Number(maximum))
   if (Number(value) > 0 && audio.muted) audio.muted = false
   return true
 }

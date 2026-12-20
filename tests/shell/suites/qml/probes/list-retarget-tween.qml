@@ -1,13 +1,13 @@
 // Probe: does mutating a running NumberAnimation's `to` retarget it?
 //
-// List.qml carries two contradictory claims about this. pursue() (the
+// List.qml carries two contradictory claims about this. pursue (the
 // open-slot pursuit) bends its running tween by writing scrollAnim.to
 // mid-flight, while onContentHeightChanged says this engine captures a
 // tween's endpoints at start, so mutating `to` is ignored and only a
 // reseat (stop/restart via seatTo) bends the flight. Both cannot be
 // right; this probe settles it empirically on the pinned Qt build.
 //
-// Leg A replicates pursue()'s exact pattern on an isolated
+// Leg A replicates pursue's exact pattern on an isolated
 // contentY-like property: start 0 -> 100 (Linear, 800ms), then mid-flight
 // write `to = 300` (guarded by the same >= 0.05 test pursue uses), and
 // sample the value on Timer turns until the tween finishes. Landing on
@@ -23,10 +23,10 @@
 // are read off the LANDED values, not off `to` read back mid-flight -
 // the readback reports the property write, which is exactly the false
 // evidence the captured-endpoint claim warns about.
-
 import QtQuick
 import Quickshell
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 Item {
   id: root
@@ -100,7 +100,7 @@ Item {
     kv("a.start.running", animA.running)
   }
 
-  // pursue()'s pattern verbatim: if |target - anim.to| >= 0.05, anim.to = target.
+  // pursue's pattern verbatim: if |target - anim.to| >= 0.05, anim.to = target.
   function mutateA(target) {
     root.aAtMutate = holderA.v
     root.aToBefore = animA.to

@@ -181,18 +181,24 @@ SHELL_DIR = os.path.join(VIBRANIUM_DIR, "shell")
 
 THEMES_DIR = os.path.join(VIBRANIUM_DIR, "themes")
 THEMED_DIR = os.path.join(VIBRANIUM_DIR, "default", "themed")
-THEME_AWK = os.path.join(VIBRANIUM_DIR, "awk", "vb-theme-set-templates.awk")
+THEME_ENGINE = os.path.join(VIBRANIUM_DIR, "src", "services", "vibranium", "src", "domains", "theme", "template.cpp")
 THEME_QML = os.path.join(SHELL_DIR, "common", "theme", "Theme.qml")
 THEME_PICKER = os.path.join(SHELL_DIR, "features", "pickers", "theme", "ThemePicker.qml")
 THEME_REMOVER = os.path.join(SHELL_DIR, "features", "pickers", "theme", "ThemeRemover.qml")
 THEME_ROOTS = os.path.join(SHELL_DIR, "features", "pickers", "theme", "ThemeRoots.qml")
 THEME_SCAN = os.path.join(SHELL_DIR, "features", "pickers", "theme", "ThemeScan.js")
-IMAGE_EXTS = os.path.join(SHELL_DIR, "common", "text", "ImageExts.js")
-MEDIAPLAYER_META = os.path.join(SHELL_DIR, "features", "apps", "mediaPlayer", "MediaPlayerMeta.js")
+IMAGE_EXTS = os.path.join(SHELL_DIR, '../qml/Vibranium/Common/Core/text/ImageExts.js')
+MEDIAPLAYER_META = os.path.join(SHELL_DIR, '../src/apps/media-player/qml/MediaPlayer/MediaPlayerMeta.js')
 WALLPAPER_QML = os.path.join(SHELL_DIR, "features", "wallpaper", "Wallpaper.qml")
 THEME_SET = os.path.join(VIBRANIUM_DIR, "bin", "vb-theme-set")
 THEME_TEMPLATES = os.path.join(VIBRANIUM_DIR, "bin", "vb-theme-set-templates")
 THEME_DOC = os.path.join(VIBRANIUM_DIR, "docs", "understanding", "making-your-own-theme.md")
+#: the wallpaper cycler (listing/filter/sort/commit) and the
+# theme.name write are daemon-owned now; their source assertions below
+# read the daemon domain sources instead of the deleted QS local paths.
+DAEMON_DOMAINS = os.path.join(VIBRANIUM_DIR, "src", "services", "vibranium", "src", "domains")
+DAEMON_WALLPAPER = os.path.join(DAEMON_DOMAINS, "wallpaper", "wallpaper_domain.cpp")
+DAEMON_THEME = os.path.join(DAEMON_DOMAINS, "theme", "theme_domain.cpp")
 
 WS = " \t\r\n\v\f"
 
@@ -502,16 +508,16 @@ def lua_ends(text):
 
 t = Harness("themes",
             "the 51 shipped palettes: required files, the derived color set, neovim.lua, backgrounds")
-# NOTE: the .sh require_tools-gates awk/sed/grep/.../iconv (comm+iconv are
+# NOTE: the.sh require_tools-gates awk/sed/grep/.../iconv (comm+iconv are
 # required but never used there). The port needs none of them in-process;
-# only luac is optional-external, handled exactly as in the .sh below.
+# only luac is optional-external, handled exactly as in the.sh below.
 
 t.section("the sources this suite reads, and the rules it holds the data to")
 t.true("themes/ is a directory", os.path.isdir(THEMES_DIR),
        f"command: test -d {THEMES_DIR}\nexit:    1\noutput:  ")
 t.true("default/themed/ is a directory", os.path.isdir(THEMED_DIR),
        f"command: test -d {THEMED_DIR}\nexit:    1\noutput:  ")
-t.file("the template engine", THEME_AWK)
+t.file("the template engine", THEME_ENGINE)
 t.file("Theme.qml", THEME_QML)
 t.file("ThemePicker.qml", THEME_PICKER)
 t.file("ThemeRemover.qml", THEME_REMOVER)
@@ -545,17 +551,16 @@ t.eq("ThemePicker.qml reads the same three", "FAMILY LIGHT VARIANT",
 t.contains("and vb-theme-set-templates resolves LIGHT",
            'if [[ "$light" == true ]]', read_text(THEME_TEMPLATES))
 t.contains("with a dark default when the field is absent",
-           "THEME_LIGHT[$folder_name]", _theme_set)
+           "_ts_is_light=false", _theme_set)
 
 EXT_OK = set()
 for _m in grep_o(read_text(IMAGE_EXTS), re.compile(r"[a-z0-9]*: 1")):
     EXT_OK.add(_m[:-3])
 t.eq("the image-extension table holds 22 entries", "22", str(len(EXT_OK)))
-t.contains("and both the wallpaper picker and the cycler gate on ok()",
+t.contains("the image-extension table gates the wallpaper surfaces",
            "function ok(name)", read_text(IMAGE_EXTS))
-t.contains("the cycler filters its find listing through it",
-           ".filter(f => ImageExts.ok(f))",
-           grep_first_line(read_text(WALLPAPER_QML), re.compile(r"ImageExts\.ok\(f\)")))
+t.contains("the daemon cycler filters its listing through the same gate",
+           "imageExtOk(name)", read_text(DAEMON_WALLPAPER))
 t.note("gif and mng are deliberately absent from ImageExts.js: Qt caches every decoded frame as RGBA, so a small gif costs gigabytes of RAM. No theme ships either, so the exclusion costs nothing here")
 
 # --------------------------------------------------------------------------
@@ -726,7 +731,7 @@ for theme in THEMES:
     if count_dot_lines_text(join_lines(keys)) != len(keys) or (
             not keys and join_lines(keys) == ""):
         # printf '%s\n' "$keys" | grep -c '^$' fires only on an empty palette
-        # here (palette_keys never emits an empty name); mirror the .sh's
+        # here (palette_keys never emits an empty name); mirror the.sh's
         # string-concat counters exactly for that case.
         try:
             _nxt = int(PAL_EMPTY_NAME, 8) + 1
@@ -752,17 +757,15 @@ t.note("a palette names one background and one foreground and nothing above or b
 # --------------------------------------------------------------------------
 
 t.section("the required color set, derived from default/themed/*.tpl")
-_suffixes = set()
-for _m in grep_o(read_text(THEME_AWK), re.compile(r"sub\(/(_[a-z0-9]*)\$")):
-    _suffixes.add(_m[5:].replace("$", ""))
+_suffixes = set(re.findall(r'endsWith\(baseKey, "(_[a-z0-9]+)"\)', read_text(THEME_ENGINE)))
 SUFFIXES = c_sort_u(_suffixes)
 SUFFIXES_STR = " ".join(SUFFIXES)
 t.eq("the engine strips 14 format suffixes off a key",
      "_0x _b _g _h _hsl _hwb _l _lower _r _rgb _s _strip _upper _w", SUFFIXES_STR)
-_awk_text = read_text(THEME_AWK)
-t.contains("and tries the bare key before any suffix", "if (base_key in subs) {", _awk_text)
+_engine_text = read_text(THEME_ENGINE)
+t.contains("and tries the bare key before any suffix", "if (!subs_.contains(baseKey)) {", _engine_text)
 t.contains("leaving an unresolvable placeholder in the output",
-           "rather than replaced with an empty string", _awk_text)
+           "result += rest.substr(0, closePos + 2);", _engine_text)
 
 PAL = set(palette_keys(os.path.join(THEMES_DIR, "nightfox", "colors.list")))
 
@@ -825,7 +828,7 @@ t.count("default/themed/ holds 22 templates, the whole render set", "22",
         str(len(TPL_NAMES)) if TPL_NAMES else "1")
 t.contains("and the renderer globs that set rather than naming it",
            'for tpl in "$tpl_dir"/*.tpl; do', read_text(THEME_TEMPLATES))
-t.note("181 distinct {{ key }} tokens collapse to 14 base palette keys, because the engine derives _rgb/_hsl/_lower/_r/... forms from one key (awk/vb-theme-set-templates.awk:279-292). The token count is the number of derived forms a theme must be able to satisfy, the 14 is the number of colors it must define")
+t.note("181 distinct {{ key }} tokens collapse to 14 base palette keys, because the engine derives _rgb/_hsl/_lower/_r/... forms from one key (src/services/vibranium/src/domains/theme/template.cpp). The token count is the number of derived forms a theme must be able to satisfy, the 14 is the number of colors it must define")
 _resolved_bases = c_sort_u([b for b in (resolve_key(x) for x in TEMPLATE_TOKENS) if b])
 t.eq("the 14 base keys the templates can reach are exactly this",
      "accent background black blue cyan foreground gray green orange pink purple red white yellow",
@@ -1133,7 +1136,7 @@ for theme in THEMES:
             continue
         path = os.path.join(THEMES_DIR, theme, "backgrounds", base)
         ext = base.rsplit(".", 1)[-1].lower() if "." in base else base.lower()
-        # ${base##*.} leaves a dotless name whole; .lower() is ${ext,,}.
+        # ${base##*.} leaves a dotless name whole;.lower is ${ext,,}.
         if "." not in base:
             ext = base.lower()
         if ext not in EXT_OK:
@@ -1152,12 +1155,10 @@ for _rel, _full in _walk_regular_files(THEMES_DIR):
         _base = _parts[-1]
         _wall_exts.add(_base.rsplit(".", 1)[-1] if "." in _base else _base)
 t.eq("the wallpapers are only jpg and png", "jpg png", " ".join(c_sort_u(_wall_exts)))
-t.contains("the cycler sorts the listing it chose from, so a rename changes the pick",
-           ".sort()",
-           grep_first_line(read_text(WALLPAPER_QML),
-                           re.compile(r"filter\(f => ImageExts.ok\(f\)\).sort\(\)")))
+t.contains("the daemon cycler sorts the inventory it chose from (an ordered set), so a rename changes the pick",
+           "std::set<std::string> bases;", read_text(DAEMON_WALLPAPER))
 t.contains("and commits the recorded path as theme/backgrounds/<name>",
-           'const rel = "theme/backgrounds/" + base', read_text(WALLPAPER_QML))
+           'return "theme/backgrounds/" + base;', read_text(DAEMON_WALLPAPER))
 t.note("the 13 png wallpapers are the onedark, osaka-light, rosepine-dark-hard and dracula sets; everything else is jpg. Both are in ImageExts.js, so the set passes the same filter Qt will apply at decode time")
 
 # --------------------------------------------------------------------------
@@ -1171,7 +1172,7 @@ for theme in THEMES:
     file = os.path.join(THEMES_DIR, theme, "theme.info")
     family = info_or(file, "FAMILY", "")
     variant = info_or(file, "VARIANT", "")
-    _light = info_or(file, "LIGHT", "false")  # read by the .sh, then unused
+    _light = info_or(file, "LIGHT", "false")  # read by the.sh, then unused
     if not re.sub(r"[ \t\r\n\v\f]", "", family):
         key = variant
     else:
@@ -1189,7 +1190,7 @@ for theme in THEMES:
 
 
 def _dup_group_count(items):
-    # sort | uniq -d | grep -c . : duplicate groups, blank lines uncounted.
+    # sort | uniq -d | grep -c.: duplicate groups, blank lines uncounted.
     counts = {}
     for it in items:
         counts[it] = counts.get(it, 0) + 1
@@ -1219,7 +1220,7 @@ for theme in THEMES:
         DIGEST[_digest] = []
         _DIGEST_ORDER.append(_digest)
     DIGEST[_digest].append(theme)
-# for d ... printf '%s ' | grep -c .: one output line if any dup group exists.
+# for d... printf '%s ' | grep -c.: one output line if any dup group exists.
 t.eq("all 51 themes hash to 51 distinct digests", "0",
      "1" if any(len(v) > 1 for v in DIGEST.values()) else "0")
 DUPLICATES = ""
@@ -1270,7 +1271,7 @@ UNREACHABLE = sum(1 for theme in THEMES
                   if not os.path.exists(os.path.join(THEMES_DIR, theme, ".uninstalled")))
 t.eq("all 51 directories are reachable by both listings", "51", str(UNREACHABLE))
 t.contains("the persisted theme name is the folder name",
-           'printf "%s" "$folder_name" > "$THEME_NAME_FILE"', _theme_set)
+           "fs::writeAtomic(paths.themeNameFile, folder)", read_text(DAEMON_THEME))
 t.contains("which is what the picker treats as the active theme",
            "Paths.themeNameFile", read_text(THEME_PICKER))
 t.contains("and the picker accepts a folder name only if the listing contains it",

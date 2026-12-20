@@ -1,0 +1,59 @@
+{
+  "schema": "craft-design-theme",
+  "schema_version": 1,
+  "id": "user.vibranium",
+  "name": "Vibranium",
+  "version": 1,
+  "variants": "both",
+  "contrast_intent": "standard",
+  "seeds": {
+    "neutral": "#d7dae2",
+    "accent": "#1e66f5",
+    "status": {
+      "good": "#40a02b",
+      "warn": "#df8e1d",
+      "bad": "#d20f39",
+      "info": "#1e66f5"
+    }
+  },
+  "light": {
+    "surface.background": "#d7dae2",
+    "surface.canvas": "#d7dae2",
+    "surface.page": "#d7dae2",
+    "surface.panel": "#d7dae2",
+    "surface.chrome": "#d7dae2",
+    "surface.sunken": "#d7dae2",
+    "text.normal": "#4c4f69",
+    "line.divider": "#7c7f93",
+    "line.border": "#7c7f93",
+    "line.focus": "#1e66f5",
+    "accent.solid": "#1e66f5",
+    "accent.text": "#1e66f5",
+    "data.red": "#d20f39",
+    "data.green": "#40a02b",
+    "data.blue": "#1e66f5",
+    "data.cyan": "#179299",
+    "data.magenta": "#ea76cb",
+    "data.yellow": "#df8e1d"
+  },
+  "dark": {
+    "surface.background": "#d7dae2",
+    "surface.canvas": "#d7dae2",
+    "surface.page": "#d7dae2",
+    "surface.panel": "#d7dae2",
+    "surface.chrome": "#d7dae2",
+    "surface.sunken": "#d7dae2",
+    "text.normal": "#4c4f69",
+    "line.divider": "#7c7f93",
+    "line.border": "#7c7f93",
+    "line.focus": "#1e66f5",
+    "accent.solid": "#1e66f5",
+    "accent.text": "#1e66f5",
+    "data.red": "#d20f39",
+    "data.green": "#40a02b",
+    "data.blue": "#1e66f5",
+    "data.cyan": "#179299",
+    "data.magenta": "#ea76cb",
+    "data.yellow": "#df8e1d"
+  }
+}

@@ -15,24 +15,24 @@
 #
 # The rules under test, quoted:
 #
-#   tests/shell/README.md:32 "52 descriptors, 14 `essential` and 38 optional."
-#   shell/boot/README.md:30   "`id` | unique; the dependency graph is keyed on it"
-#   shell/boot/README.md:31   "`criticality` | `essential` or `optional`"
-#   shell/boot/README.md:32   "`activation` | `eager`, `resident`,
-#                             `gated_compat`, or `facade`"
-#   shell/boot/README.md:33   "`dependencies` | unit ids that must be ready
-#                             first; the graph is validated, not assumed"
-#   shell/boot/README.md:37   "`retry` | bounded: `maxAttempts`, `backoffMs`,
-#                             `maxBackoffMs`"
-#   shell/boot/README.md:41   the essential 14, in dependency order
-#   shell/boot/README.md:82   "`clipboard` and `lockscreen` are plain
-#                             `resident` units with no controller split"
-#   shell/boot/README.md:76   "`activation: \"eager\"` is not a substitute"
-#   shell/boot/README.md:105  "A `ready` that returns `true` unconditionally
-#                             converts the whole mechanism into a no-op"
-#   UnitGate.qml:219-233      the registration rules the data must satisfy
-#   Boot.qml:748              "catalog dependency cycle or later-only
-#                             dependency"
+# tests/shell/README.md:32 "48 descriptors, 14 `essential` and 34 optional."
+# shell/boot/README.md:30 "`id` | unique; the dependency graph is keyed on it"
+# shell/boot/README.md:31 "`criticality` | `essential` or `optional`"
+# shell/boot/README.md:32 "`activation` | `eager`, `resident`,
+# `gated_compat`, or `facade`"
+# shell/boot/README.md:33 "`dependencies` | unit ids that must be ready
+# first; the graph is validated, not assumed"
+# shell/boot/README.md:37 "`retry` | bounded: `maxAttempts`, `backoffMs`,
+# `maxBackoffMs`"
+# shell/boot/README.md:41 the essential 14, in dependency order
+# shell/boot/README.md:82 "`clipboard` and `lockscreen` are plain
+# `resident` units with no controller split"
+# shell/boot/README.md:76 "`activation: \"eager\"` is not a substitute"
+# shell/boot/README.md:105 "A `ready` that returns `true` unconditionally
+# converts the whole mechanism into a no-op"
+# UnitGate.qml:219-233 the registration rules the data must satisfy
+# Boot.qml:748 "catalog dependency cycle or later-only
+# dependency"
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
@@ -67,7 +67,7 @@ LEGAL_ACT_RE='^(eager|resident|settings|first_use|gated_compat|facade)$'
 # asserted stale: `expect_count` notes the difference and pins the real value.
 DOC_TOTAL=52
 DOC_ESSENTIAL=14
-DOC_OPTIONAL=38
+DOC_OPTIONAL=34
 DOC_EAGER=12
 DOC_RESIDENT=33
 DOC_GATED=2
@@ -76,7 +76,7 @@ DOC_FIRST_USE=1
 
 DOC_ESSENTIAL_CSV='log,paths,watch,settings,hyprlandSettings,miscSettings,systemFont,theme,ui,icons,exec,state,session,lockscreen'
 DOC_GATED_CSV='systemUpdates,printers'
-DOC_FACADE_CSV='appLauncher,pass,audioSettings,mediaPlayer'
+DOC_FACADE_CSV='appLauncher,pass'
 
 DESC_KEYS='activation,criticality,dependencies,id,phase,ready,resolver,retry,teardown'
 
@@ -567,7 +567,7 @@ t_eq "the phases partition the catalog" "$U_N" \
 t_eq "the floor is exactly the eager 12" "12" "$(count_field PHASE floor)"
 t_eq "the visual pair is wallpaper and bar" "wallpaper,bar" "$(units_with PHASE visual)"
 t_eq "the early tier is every facade plus the daemons behind them" \
-  "idleDaemon,inhibitor,session,lockscreen,clipboard,privacy,notifications,audio,keyboard,app,appLauncher,polkit,keybindings,pass,audioSettings,mediaPlayer,powerProfile,powerPolicy,batteryAlert,connectivity,screenshots,tools" \
+  "idleDaemon,inhibitor,session,lockscreen,clipboard,privacy,notifications,audio,keyboard,appLauncher,polkit,pass,powerProfile,powerPolicy,batteryAlert,connectivity,screenshots,tools" \
   "$(units_with PHASE early)"
 t_eq "the deferred tier is the page-building, scanning units" \
   "menu,mediaArt,emojiPicker,themePicker,themeRemover,cursorPicker,wallpaperPicker,fontPicker,powerMenu" \
@@ -773,8 +773,8 @@ t_contains "the generated/hook ownership releases the appLauncher controller" "A
   "$(cat "${GENERATED_HANDLERS[@]}"; hook_bodies)"
 t_contains "the generated/hook ownership releases the pass controller" "Pass.teardownController()" \
   "$(cat "${GENERATED_HANDLERS[@]}"; hook_bodies)"
-t_eq "exactly eight units sit outside the eager/resident floor" \
-  "annotations,appLauncher,audioSettings,bar,mediaPlayer,pass,printers,systemUpdates" \
+t_eq "exactly six units sit outside the eager/resident floor" \
+  "annotations,appLauncher,bar,pass,printers,systemUpdates" \
   "$(printf '%s\n' "${U_ID[@]}" |
     while read -r unit; do
       case "$(unit_field "$unit" ACT)" in
@@ -795,7 +795,7 @@ t_eq "audio has no controller split" "null" "$(unit_field audio TDKIND)"
 t_eq "annotations is first_use" "first_use" "$(unit_field annotations ACT)"
 t_ne "annotations is not a facade" "facade" "$(unit_field annotations ACT)"
 # annotations is the one first_use unit, and unlike the four facades it does not
-# release its controller through a teardownController() call: it delegates to
+# release its controller through a teardownController call: it delegates to
 # the loader teardown boot owns. Both halves are checked, because a delegation
 # to a function that does not release anything would look identical here.
 t_contains "annotations' teardown delegates to boot's loader teardown" \
@@ -811,7 +811,7 @@ for unit in systemUpdates printers; do
 done
 
 # --------------------------------------------------------------------------
-# SET-8: a half that never lands must still settle its ref-counted slot.
+# A half that never lands must still settle its ref-counted slot.
 #
 # A headless QML probe cannot force this: building Boot starts the shell (see
 # suites/qml/probes/unitgate.qml:9-10), and offscreen has no BootLate component
@@ -871,7 +871,7 @@ const boot = {
   _pendingLateResolves: [], _replayQueue: [],
   _queue: [], _deferredQueue: [], _catalog: [],
   _shellMilestone: "starting", frameBudgetMs: 8,
-  // Phase 0 observation stubs. These must stay inert: the lifted bodies only
+  // Observation stubs. These must stay inert: the lifted bodies only
   // report facts, so none of them may move a half, the drain, the verdict or
   // the error count this sandbox measures.
   trace: {
@@ -930,7 +930,7 @@ boot._beginDrain = function() { calls.push("drain"); return drain() }
 
 // AsyncLoader hands Boot an already-created object, not a component: the
 // only member the lifted adoption body reads from it is annotationComponent().
-// SET-8 is about a half that never lands, which is now the loader's failed
+// A half that never lands, which is now the loader's failed
 // signal, so drive that real handler first (log -> settle -> drain), then
 // exercise the already-created-object adoption shape with no second settle.
 boot._onFeaturesFailed("loadError", 1, "fake load error")

@@ -5,9 +5,10 @@ import QtQuick
 import qs.common
 import qs.features.bar
 import "BarLib.js" as BarLib
-import "../../common/collections/ZoneGeometry.js" as ZoneGeometry
-import "../../common/math/Range.js" as Range
+
 import qs.features.bar.control
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // One bar zone (left / center / right). Renders the zone's slots from a
 // single ordered model - layout slots (plain modules and module groups)
@@ -405,8 +406,8 @@ Item {
   }
 
   // Every live delegate, in row order. A full scan, for the callers that
-  // want all of them. Quickshell's Repeater carries itemAt(), a plain Qt
-  // Repeater only objectAt(), so the accessor is picked per call.
+  // want all of them. Quickshell's Repeater carries itemAt, a plain Qt
+  // Repeater only objectAt, so the accessor is picked per call.
   function _slotItems() {
     const out = []
     for (let i = 0; i < slotRep.count; i++) {
@@ -883,7 +884,7 @@ Item {
     // propagates synchronously, so zoneLayout already matches workList and
     // there is no flash-back window for a deferred release to paper over.
     // onZoneLayoutChanged stays as a backstop in case a future settings
-    // write path ever becomes async. See releaseWorkList().
+    // write path ever becomes async. See releaseWorkList.
     // Defense in depth: if workList is somehow still live and zoneLayout
     // already reflects it, drop it here rather than waiting on the signal -
     // unless the caller keeps it alive for a release glide (homeTimer).

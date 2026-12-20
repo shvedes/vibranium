@@ -16,10 +16,10 @@ import qs.features.notifications
 // card draws or a history record holds is therefore a plain value in
 // `snapshot`, refreshed on every content change and frozen at `closed`.
 //
-// The entry is also what a replacement lands on. `Notify()` resolves
-// `replacesId` to this same object and calls updateProperties() on it, so
+// The entry is also what a replacement lands on. `Notify` resolves
+// `replacesId` to this same object and calls updateProperties on it, so
 // `-r` produces no new entry, no new card and no new id: it fires the
-// content signals below, one `touch()` refreshes the snapshot, and the
+// content signals below, one `touch` refreshes the snapshot, and the
 // deadline is re-armed because `expireTimeoutChanged` is one of them.
 QtObject {
   id: root
@@ -92,9 +92,9 @@ QtObject {
   // match, so the match never has to dereference the live hints.
   property string replaceTag: ""
   // When it arrived, in epoch millis. `real`, not `int`: a QML int property
-  // is 32-bit and Date.now() does not fit it.
+  // is 32-bit and Date.now does not fit it.
   property real arrivedAt: 0
-  // How many content revisions this notification has taken. One per touch(),
+  // How many content revisions this notification has taken. One per touch,
   // however many properties a single replacement changed.
   property int revisions: 0
   // The shape, with every field present. An entry's snapshot is empty for the
@@ -127,7 +127,6 @@ QtObject {
   // the progress fraction and the clock. This is what the card renders and
   // what the history record is.
   property var snapshot: root.emptySnapshot
-
 
   // The one live-state question, asked as `alive` rather than as
   // `notif !== null` at every site, so the answer to "is the object this
@@ -182,7 +181,7 @@ QtObject {
   // content signal, because the two things a content change has to cause are
   // the same: the card needs the new values and the clock restarts.
   //
-  // `expireTimeoutChanged` is the load-bearing one. updateProperties()
+  // `expireTimeoutChanged` is the load-bearing one. updateProperties
   // assigns expireTimeout unconditionally, so a replacement always restarts
   // the clock - a client that streams the same notification is holding it
   // open, not asking for it to be timed out from the first send.
@@ -193,9 +192,9 @@ QtObject {
 
   // Invoke one action by identifier. The card names the action it draws; the
   // entry, which is the only holder of the live notification, resolves the
-  // identifier against the live action list and calls invoke().
+  // identifier against the live action list and calls invoke.
   //
-  // invoke() closes the notification unless it is `resident`, so the card
+  // invoke closes the notification unless it is `resident`, so the card
   // fades out on its own afterwards and needs no branch of its own.
   function invokeAction(identifier) {
     if (!root.alive) return false

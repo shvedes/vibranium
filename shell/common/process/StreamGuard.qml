@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell.Io
 import qs.common
 import "ProcProbe.js" as ProcProbe
+import Vibranium.Common.Core 1.0
 
 // One supervised streaming child: a long-lived Process whose lines are events.
 //
@@ -14,7 +15,7 @@ import "ProcProbe.js" as ProcProbe
 // accounting. Only the command and the meaning of a line differed, so those are
 // the two things this component asks its owner for.
 //
-// Ownership: the guard owns the child and its generation. start() retires the
+// Ownership: the guard owns the child and its generation. start retires the
 // previous generation BEFORE the child is stopped, because cancelling a child
 // reports its terminal transition synchronously and that callback has to find a
 // stale generation. Lines are emitted only while the generation is current.
@@ -24,7 +25,7 @@ import "ProcProbe.js" as ProcProbe
 // Either way the generation dies, `degraded` rises, the failure count grows and
 // a respawn is scheduled at the capped backoff. `spawned` is emitted for every
 // new generation so an owner with per-generation state can reset it; a genuine
-// line proves the stream works and `noteAlive()` resets the backoff.
+// line proves the stream works and `noteAlive` resets the backoff.
 //
 // The spawn window is a deadline, not a cadence: `started` is what confirms a
 // child, and only the absence of it at spawnWatchMs is a failure. A confirmed
@@ -144,7 +145,7 @@ Item {
   // `started` is the confirmation the window waits for. It is an invokable on
   // the Process type rather than a notifier, so the signal is reached through a
   // Connections element naming the Process as its target. Stopping the watch
-  // here is what keeps a confirmed child from ever being sampled; start() arms
+  // here is what keeps a confirmed child from ever being sampled; start arms
   // it again for every generation, so the window still applies to each one.
   Connections {
     target: proc

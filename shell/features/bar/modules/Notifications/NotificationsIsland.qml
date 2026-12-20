@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.common
 import qs.features.notifications as Notif
+import Vibranium.Common.Ui 1.0
 
 // Notification island: the session history, newest first, plus the header's
 // do-not-disturb toggle and Clear action. DND hides the history list and shows

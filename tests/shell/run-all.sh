@@ -7,12 +7,12 @@
 # This file only locates the checkout and execs it, so existing
 # invocations keep working unchanged:
 #
-#   bash tests/shell/run-all.sh                 headless profile
-#   bash tests/shell/run-all.sh --ui            all profile (compositor BLOCKed)
-#   bash tests/shell/run-all.sh --list          catalog listing (no execution)
-#   bash tests/shell/run-all.sh --only menu,unitgate -v
-#   bash tests/shell/run-all.sh --jobs 8
-#   bash tests/shell/run-all.sh --baseline      expected-failure registry
+# bash tests/shell/run-all.sh headless profile
+# bash tests/shell/run-all.sh --ui all profile (compositor BLOCKed)
+# bash tests/shell/run-all.sh --list catalog listing (no execution)
+# bash tests/shell/run-all.sh --only menu,unitgate -v
+# bash tests/shell/run-all.sh --jobs 8
+# bash tests/shell/run-all.sh --baseline expected-failure registry
 #
 # See tests/shell/ARCHITECTURE.md for the CLI and exit-status contract.
 set -uo pipefail

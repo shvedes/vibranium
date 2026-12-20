@@ -14,7 +14,7 @@ helpers::_needs_sudo() {
 }
 
 # Print the sudo command to use for a path, or nothing for plain $HOME paths.
-# Usage: local as_root; as_root=$(helpers::_sudo_for "$path"); $as_root cp ...
+# Usage: local as_root; as_root=$(helpers::_sudo_for "$path"); $as_root cp...
 helpers::_sudo_for() {
   if helpers::_needs_sudo "$1"; then
     printf 'sudo'

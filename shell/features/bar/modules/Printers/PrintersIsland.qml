@@ -5,6 +5,7 @@ import QtQuick
 import qs.common
 import qs.services as Svc
 import "../../../../services/system/PrintersLib.js" as Model
+import Vibranium.Common.Ui 1.0
 
 // Printers island. Header: the section-cap style (lib Title level 2,
 // the caps + leading glyph the SystemUpdates island uses for its own

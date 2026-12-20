@@ -10,6 +10,9 @@ system_services=(
 user_services=(
 	"vibranium-shell"
 	"vibranium-equalizer"
+	"vibranium-audio"
+	"vibranium-audio.path"
+	"vibranium-clipboard"
 )
 
 if [[ "$CHASSIS_TYPE" != vm ]]; then

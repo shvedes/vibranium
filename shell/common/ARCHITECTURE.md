@@ -6,8 +6,8 @@ motion policy and animated primitives (`motion/`, `ui/Glide.qml`,
 transport client (`process/NativeBackend.qml`), window hosting
 (`window/AppWindow*.qml`), requests/bus/state contracts, and the shared
 file-presentation components (`file/`). The design rules these
-primitives implement are stated in `shell/AGENTS.md` and
-`specs/00-reactive-design.md`; this document records the concrete
+primitives implement are stated in `shell/AGENTS.md`; this document
+records the concrete
 contracts consumers depend on.
 
 ## Motion gate
@@ -74,6 +74,41 @@ proportionally long legs by design.
 - `DropdownSlot` publishes `latchedH` (the destination held through a
   close) and `held` (the destination-hold state) so hosts never read
   its private latch fields.
+
+## Shell command socket
+
+`bus/ShellSocket.qml` owns the Vibranium shell command socket at
+`$VIBRANIUM_RUNTIME/shell.sock` (falling back to
+`$XDG_RUNTIME_DIR/vibranium/shell.sock`). It is a Quickshell `SocketServer`
+with a pre-bind `Socket` probe: a live owner refuses the second shell, a
+stale path is replaced by the bind, the runtime directory is created 0700,
+the socket is chmod 0600 after bind, and the shell unit sets `UMask=0077`.
+
+One JSON-lines protocol carries the existing `v1:` envelopes:
+
+- Before hello, only `{"hello":1,"client":"<name>"}` is accepted; the
+  answer is `{"hello":1,"shell":"<boot id>"}`.
+- After hello, each line is a `v1:` request with an `id`. The server strips
+  `id` before `IpcRouter.handle(kind, requestText, sink, options)` and adds
+  the same `id` to every progress line (`{"id":N,"progress":...}`) and the
+  final `v1:` line.
+- `IpcRouter.handle` is the single transport-neutral entry point. The
+  synchronous `IpcHandler` adapter keeps the 24 KiB reply cap; the socket
+  passes the 4 MiB cap and 64 MiB snapshot cap. A socket reply over 4 MiB
+  pages `data.items` with the existing `next.cursor` shape and returns
+  `oversize` otherwise. Never truncate.
+- A connection may have 64 outstanding requests; the 65th gets `busy`. At
+  most 16 connections are open; the 17th gets one busy error line. Closing a
+  connection cancels every pending operation it started through
+  `IpcRouter.cancelConnection`.
+- `IpcRouter` exposes `ctx.pending(cancel)`, `ctx.settle(token, frame)` and
+  `ctx.progress(token, value)` to owners. `services/tools/Tools.qml` uses
+  them for picker visits so a settled pick is pushed as the final line and a
+  closed connection stops the picker. The synchronous `IpcHandler` path
+  keeps its polling contract.
+
+`bin/vb-shell` and `vb::cli::ShellClient` are the two clients. No Vibranium
+code invokes `qs ipc`; the `IpcHandler` targets remain for interactive use.
 
 ## AppHost laziness (startup invariant)
 

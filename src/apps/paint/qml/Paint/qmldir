@@ -1,0 +1,9 @@
+module Paint
+
+singleton Paths 1.0 Paths.qml
+singleton ShellState 1.0 ShellState.qml
+singleton Exec 1.0 Exec.qml
+singleton Icons 1.0 Icons.qml
+PaintController 1.0 PaintController.qml
+PaintWindow 1.0 PaintWindow.qml
+PaintSurface 1.0 PaintSurface.qml

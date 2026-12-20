@@ -6,7 +6,7 @@ import QtQml
 import Quickshell
 import qs.common
 import "Model.js" as Model
-import "../../common/text/Clock.js" as ClockFmt
+import Vibranium.Common.Core 1.0
 
 // Weather service - single source of truth for forecast data. Owns the
 // location file, both fetch trees (wttr.in fallback + Open-Meteo
@@ -22,27 +22,27 @@ import "../../common/text/Clock.js" as ClockFmt
 // instantly and toggles spawn no fetches at all.
 //
 // Data strategy (adapted from Omarchy's weather panel):
-//   - Open-Meteo is the fast primary: one request bundles current
-//     conditions + 7-day forecast, no API key, WMO codes map straight to
-//     our SVG set. With coordinates it fires immediately.
-//   - wttr.in ?format=j1 is the fallback: slower and capped at ~3 days,
-//     and it is the fallback only for a refresh that has coordinates. A
-//     refresh without any goes to wttr.in first, because Open-Meteo needs
-//     latitude/longitude and resolving them from the IP is what wttr.in
-//     is for; that is the location-resolution step, not a fallback, and
-//     the island still works when Open-Meteo is unreachable.
-//   - One cycle carries one provider request: the Open-Meteo query is the
-//     whole refresh, and the wttr.in leg is a cycle of its own entered
-//     once the Open-Meteo burst is spent.
-//   - Location lives in the shared shell.jsonc "weather" section as
-//     {"name", "latitude", "longitude"} (same shape as Omarchy, so the
-//     format is familiar). A missing/empty section means IP auto-detect.
-//   - Units: shell.statusbar.weatherUnit override ("auto", "metric",
-//     "imperial") > wttr-reported country > system locale. A cycle that
-//     never reaches wttr.in carries no country, so the locale decides.
-//   - Refresh every shell.statusbar.weatherRefreshMinutes (default 60),
-//     with a short retry burst so waking with the network down does not
-//     leave a stale icon until the next cycle.
+// - Open-Meteo is the fast primary: one request bundles current
+// conditions + 7-day forecast, no API key, WMO codes map straight to
+// our SVG set. With coordinates it fires immediately.
+// - wttr.in ?format=j1 is the fallback: slower and capped at ~3 days,
+// and it is the fallback only for a refresh that has coordinates. A
+// refresh without any goes to wttr.in first, because Open-Meteo needs
+// latitude/longitude and resolving them from the IP is what wttr.in
+// is for; that is the location-resolution step, not a fallback, and
+// the island still works when Open-Meteo is unreachable.
+// - One cycle carries one provider request: the Open-Meteo query is the
+// whole refresh, and the wttr.in leg is a cycle of its own entered
+// once the Open-Meteo burst is spent.
+// - Location lives in the shared shell.jsonc "weather" section as
+// {"name", "latitude", "longitude"} (same shape as Omarchy, so the
+// format is familiar). A missing/empty section means IP auto-detect.
+// - Units: shell.statusbar.weatherUnit override ("auto", "metric",
+// "imperial") > wttr-reported country > system locale. A cycle that
+// never reaches wttr.in carries no country, so the locale decides.
+// - Refresh every shell.statusbar.weatherRefreshMinutes (default 60),
+// with a short retry burst so waking with the network down does not
+// leave a stale icon until the next cycle.
 Singleton {
   id: root
 
@@ -116,8 +116,8 @@ Singleton {
   property int forecastRetries: 0
   property int dailyForecastRetries: 0
   // Set when the wttr.in leg of the cycle in flight is the fallback for a
-  // refresh that has coordinates. refresh() clears it and
-  // _startWttrFallback() sets it, so the flag never outlives the cycle it
+  // refresh that has coordinates. refresh clears it and
+  // _startWttrFallback sets it, so the flag never outlives the cycle it
   // describes.
   property bool wttrFallbackActive: false
   // No validated coordinate pair could be resolved, so the daily forecast
@@ -465,7 +465,7 @@ Singleton {
   // is the entry's target-zone wall hour.
   function hourLabel(entry) {
     if (!entry) return ""
-    return ClockFmt.formatHour(entry.hour, root.clockUse12h)
+    return Clock.formatHour(entry.hour, root.clockUse12h)
   }
 
   function dayDetailsLine(day) {
@@ -592,7 +592,7 @@ Singleton {
           parsed.current_condition && parsed.current_condition[0], root.conditionIcon)
       root.forecastRetries = 0
       // Whichever provider answered a save carries the committed place, so
-      // either one ends it. finishSavingLocation() is the guard that this is
+      // either one ends it. finishSavingLocation is the guard that this is
       // a save in progress at all.
       root.finishSavingLocation()
       // A reported area is the pair source of last resort: it answers the

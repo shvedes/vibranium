@@ -1,4 +1,4 @@
-// Probe: lyrics overlay seek commit and track-swap opacity (APP-4 / APP-5).
+// Probe: lyrics overlay seek commit and track-swap opacity.
 //
 // LyricsFullscreenOverlay cannot be constructed offscreen: it owns a Window and
 // four MultiEffect passes, and offscreen has no compositor, no screens and no
@@ -9,22 +9,23 @@
 // a rewrite the probe no longer understands is reported by the `missing` keys
 // rather than silently passing.
 //
-// APP-4: the four commit routes (seekAt, seekTo, drag release, wheel) must all
+// The four commit routes (seekAt, seekTo, drag release, wheel) must all
 // funnel through ONE commitSeek that clamps, writes the player's position once,
 // clears _seeking and notifies once. The shown lane is a binding on the live
 // position; scrubTo is the only writer of the preview, and only while seeking.
 //
-// APP-5: the swap animation must own one scalar; lyricsSide.opacity is derived
+// The swap animation must own one scalar; lyricsSide.opacity is derived
 // from it, and closing mid-swap resets it so reopening the SAME track (no new
 // trackKey edge) cannot restore a dim transcript.
 //
 // Two source-side rewrites are applied to the lifted bytes, both named where
 // they happen: QML identifiers cannot start upper case, so `Range.clamp(` ->
 // `clamp(` and `NP.scrubPosition(` -> `scrubPosition(` against local stubs, and
-// the one explicit `player.positionChanged()` in commitSeek -> `explicitNotify()`
+// the one explicit `player.positionChanged` in commitSeek -> `explicitNotify`
 // so the probe counts only the code's own notify, not Qt's property signal.
-
 import QtQuick
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 Item {
   id: root
@@ -58,7 +59,7 @@ Item {
     return xhr.status === 200 ? (xhr.responseText || "") : ""
   }
 
-  // extract() returns one whole `function name(...) { ... }` from the source.
+  // extract returns one whole `function name(...) {... }` from the source.
   // Braces in strings and comments are skipped so a comment cannot close the
   // block early.
   function extract(src, name) {
@@ -91,7 +92,7 @@ Item {
     return ""
   }
 
-  // handlerAfter() returns the body of `name:` found after `anchor`. It
+  // handlerAfter returns the body of `name:` found after `anchor`. It
   // handles both a brace block and a single expression.
   function handlerAfter(src, anchor, name) {
     const a = anchor === "" ? 0 : src.indexOf(anchor)
@@ -102,7 +103,7 @@ Item {
     if (!m) return ""
     let i = m.index + m[0].length
     while (i < src.length && /\s/.test(src[i])) i++
-    // An arrow handler (`onReleased: mouse => { ... }`) has its brace after
+    // An arrow handler (`onReleased: mouse => {... }`) has its brace after
     // the parameter list, not right after the colon. Find that brace on the
     // same line before falling back to a single-expression handler.
     if (src[i] !== "{") {
@@ -146,7 +147,7 @@ Item {
     return haystack.split(needle).length - 1
   }
 
-  // ---- APP-4 machine: the real commit functions and the two lane handlers --
+  // ---- Commit machine: the real commit functions and the two lane handlers --
   function buildSeekMachine() {
     const src = root.source
     const names = ["commitSeek", "seekAt", "seekTo", "scrubTo"]
@@ -159,6 +160,7 @@ Item {
       // QML identifiers cannot start upper case: map the library namespaces
       // onto local stubs (see the header).
       fn = fn.replace(/\bNP\.scrubPosition\(/g, "scrubPosition(")
+        .replace(/\bNowPlaying\.scrubPosition\(/g, "scrubPosition(")
         .replace(/\bRange\.clamp\(/g, "clamp(")
       if (names[i] === "commitSeek") commit = fn
       else bodies += "\n" + fn + "\n"
@@ -179,6 +181,7 @@ Item {
 
     const lines = [
       'import QtQml',
+      'import Vibranium.Common.Ui 1.0',
       'QtObject {',
       '  id: root',
       '  property bool canSeekPosition: true',
@@ -202,7 +205,7 @@ Item {
     return Qt.createQmlObject(lines.join("\n"), root, "lyrics_seek_slice.qml")
   }
 
-  // ---- APP-5 machine: the real swap script and opened/trackKey handlers ----
+  // ---- Swap machine: the real swap script and opened/trackKey handlers ----
   function buildSwapMachine() {
     const src = root.source
     const script = handlerAfter(src, "id: trackSwap", "script")
@@ -223,6 +226,7 @@ Item {
 
     const lines = [
       'import QtQml',
+      'import Vibranium.Common.Ui 1.0',
       'QtObject {',
       '  id: root',
       '  property bool opened: false',
@@ -256,7 +260,7 @@ Item {
 
       const src = root.source
 
-      // ---------------- APP-4: one commit path ----------------
+      // ---------------- One commit path ----------------
       const commit = extract(src, "commitSeek")
       const seekAt = extract(src, "seekAt")
       const seekTo = extract(src, "seekTo")
@@ -326,7 +330,7 @@ Item {
         kv("p4.derived.idle", Math.round(sm.shownPosition * 100) / 100)
       }
 
-      // ---------------- APP-5: opacity survives same-track reopen ----------
+      // ---------------- Opacity survives same-track reopen ----------
       const script = handlerAfter(src, "id: trackSwap", "script")
       const opened = handlerAfter(src, "", "onOpenedChanged")
       const trackKey = extract(src, "onTrackKeyChanged")

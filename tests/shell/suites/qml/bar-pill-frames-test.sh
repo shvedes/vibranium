@@ -20,10 +20,10 @@ require_qs
 # Settings.setRawSection. The verdicts do not depend on the session's real
 # pick, and this keeps the run from writing it.
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-shell-bar-pill.XXXXXX")"
-mkdir -p "$WORK/config" "$WORK/state" "$WORK/cache" "$WORK/data" "$WORK/run"
+mkdir -p "$WORK/config" "$WORK/state" "$WORK/cache" "$WORK/data" "$WORK/run" "$WORK/run/vibranium"
 export XDG_CONFIG_HOME="$WORK/config" XDG_STATE_HOME="$WORK/state"
 export XDG_CACHE_HOME="$WORK/cache" XDG_DATA_HOME="$WORK/data"
-export VIBRANIUM_RUNTIME="$WORK/run"
+export VIBRANIUM_RUNTIME="$WORK/run/vibranium"
 cleanup() {
   qp_teardown
   [[ -n ${WORK:-} && -d $WORK ]] && rm -rf "$WORK"

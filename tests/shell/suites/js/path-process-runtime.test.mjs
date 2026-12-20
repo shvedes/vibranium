@@ -38,8 +38,8 @@ import {
 // is not usable as a load root here.
 const SHELL = path.resolve(import.meta.dirname, '..', '..', '..', '..', 'shell')
 const REPO = path.resolve(SHELL, '..')
-const PP = loadLib(path.join(SHELL, 'common', 'path', 'PathPolicy.js'))
-const CS = loadLib(path.join(SHELL, 'common', 'process', 'CommandSpec.js'))
+const PP = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Core/path/PathPolicy.js'))
+const CS = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Core/process/CommandSpec.js'))
 
 
 // The keys that only an allow carries. A refusal that grew one of them would
@@ -113,7 +113,7 @@ section('PathPolicy - containment is a segment prefix, never a string prefix')
 // ---------------------------------------------------------------------------
 
 group('the classic bug: a string prefix that is not a path prefix', () => {
-  // This is the case a startsWith() check gets wrong. `prefixed()` compares
+  // This is the case a startsWith check gets wrong. `prefixed` compares
   // segments one by one, so a sibling whose name merely extends the root's
   // last segment is an escape, not a hit.
   eq('/home/u/.config does not authorise /home/u/.configevil/x', PP.lexical('/home/u/.config', '/home/u/.configevil/x', { allowLeaf: true }).code, 'escapes_root')
@@ -306,7 +306,7 @@ group('a tilde is a name, not an expansion', () => {
 })
 
 group('percent-encoding is not decoded, and the header says the consumer must', () => {
-  // "%2e%2e%2f" decodes to "../" . The header states plainly that
+  // "%2e%2e%2f" decodes to "../". The header states plainly that
   // percent-encoding is not decoded here "so a consumer that decodes a name
   // must check the decoded name again", so the lexical allow here is correct
   // and the second check is the caller's job. Pinned with the decoded form
@@ -661,7 +661,7 @@ group('targetLexical refuses a data-shaped path before the root is consulted', (
   eq('a single segment', PP.targetLexical('a', {}), { segments: ['a'], absolute: false, path: 'a' })
   eq('leafRelative collapses to one segment', PP.targetLexical('a', { leafRelative: true }), { segments: ['a'], absolute: false })
   // The leafRelative branch builds its record by hand and omits `path`, which
-  // `segments()` always carries. Nothing reads it - `evaluate`, `under` and
+  // `segments` always carries. Nothing reads it - `evaluate`, `under` and
   // `allowed` use `segments` and `absolute` and join the text themselves - so
   // the omission is invisible above this line. Pinned because an internal
   // record that is shaped differently depending on the flag is a trap for the
@@ -742,7 +742,7 @@ group('a real argv is accepted and copied', () => {
 })
 
 group('every shell metacharacter is data in an argv element', () => {
-  // The header: "data reaches a process as an argv element ... never as shell
+  // The header: "data reaches a process as an argv element... never as shell
   // source". Nothing here is interpreted, so nothing here is rejected.
   const nasty = [
     '; rm -rf /',
@@ -955,11 +955,11 @@ group('the template itself must be a usable string', () => {
 })
 
 group('the builder validates the form, not the data it carries', () => {
-  // `argv()` runs isData over every element; `templateShell()` does not run
+  // `argv` runs isData over every element; `templateShell` does not run
   // isData over args at all, because the README's gate column for this builder
   // is positionalOnly/templateForm/maxRef and nothing else. Pinned so the
   // asymmetry is visible: a caller that wants the element rule must apply
-  // `argv()` to the same list.
+  // `argv` to the same list.
   eq('an empty arg is carried through', CS.templateShell('echo "$1"', ['']).argv[4], '')
   eq('a number arg is carried through', CS.templateShell('echo "$1"', [5]).argv[4], 5)
   eq('a NUL arg is carried through', CS.templateShell('echo "$1"', ['a\0b']).argv[4], 'a\0b')

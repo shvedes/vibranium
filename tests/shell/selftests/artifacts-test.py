@@ -217,7 +217,7 @@ COMPONENT_ID := apps/fake-fp
 COMPONENT_EXECUTABLES := vb-fake
 COMPONENT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 @NATIVE_LINE@
-CXX ?= g++
+CXX ?= clang++
 @AR_LINE@
 MOC := @MOC@
 READELF ?= readelf
@@ -246,8 +246,8 @@ class ComponentFingerprintCase(unittest.TestCase):
             os.path.join(self.tmp, "fake"),
             ar_line=f"AR := {self.fake_ar}",
             moc=self.fake_moc,
-            native_line=f"NATIVE_ROOT := {os.path.join(REPO, 'native')}",
-            include=os.path.join(REPO, "native/build/component.mk"))
+            native_line=f"NATIVE_ROOT := {os.path.join(REPO, 'src')}",
+            include=os.path.join(REPO, "src/build/component.mk"))
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -333,12 +333,12 @@ class ComponentFingerprintCase(unittest.TestCase):
             fh.write("/* shared */\n")
 
         def tree(base):
-            native = os.path.join(base, "native")
-            os.makedirs(os.path.join(native, "build"))
-            shutil.copy(os.path.join(REPO, "native/build/component.mk"),
-                        os.path.join(native, "build/component.mk"))
+            src_root = os.path.join(base, "src")
+            os.makedirs(os.path.join(src_root, "build"))
+            shutil.copy(os.path.join(REPO, "src/build/component.mk"),
+                        os.path.join(src_root, "build/component.mk"))
             comp = self._build_component(
-                os.path.join(native, "apps", "fake"),
+                os.path.join(src_root, "apps", "fake"),
                 ar_line="AR ?= ar",
                 moc=self.fake_moc,
                 native_line="",

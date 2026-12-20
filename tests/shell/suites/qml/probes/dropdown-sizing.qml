@@ -6,6 +6,7 @@
 // tip's anchor.
 import QtQuick
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 Item {
   id: probe

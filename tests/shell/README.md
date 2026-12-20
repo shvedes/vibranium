@@ -49,8 +49,7 @@ compiles production components itself any more: the text-editor and
 audio-settings service+unit binaries are single prepared builds
 with shared translation units, clean compilation is verified by
 `--profile clean-build --cache-mode cold`, and the wall clock is
-set by the File Manager interaction/backend groups
-(`qml/file-manager-interaction` ~52 s, `static/file-manager-backend`
+set by the native backend groups (`static/file-manager-backend`
 ~42 s — the backend suite is wait-bound: 40 s wall vs 5.6 CPU-s).
 Descendant CPU and sampled peak PSS (≈3.5 GB at 16 slots, ≈1.9 GB
 at 4) are measured with `tests/shell/bench/measure.py`; concurrency
@@ -359,7 +358,7 @@ being assumed compatible.
   reloading the file per assertion.
 - **Native artifacts are prepared once by the runner.** Identity is the
   production `make fingerprint` (component-relative sources, compiler,
-  flags, package versions, all `native/build/*.mk`, make version) plus
+  flags, package versions, all `src/build/*.mk`, make version) plus
   declared make variables; builds publish atomically into a read-only
   cache and resolve in ~0.05–0.27 s warm (File Manager cold build ~31 s).
   Suites receive binaries only through the run's artifact plan
@@ -398,7 +397,7 @@ profile in the new image before committing.
 | --- | --- |
 | Python ≥ 3.11 (stdlib `tomllib`), Node.js | runner, JS suites, CLIs under test |
 | Quickshell 0.3.2 + Qt 6.12.1 (`qt6-multimedia`, `qt6-imageformats`, …), `qmllint` at `/usr/lib/qt6/bin/qmllint` | platform gate (`lib/lib.sh`) |
-| `gcc`/`g++`, `make`, `pkg-config`, headers per `PKG_DEPS` in each `native/apps/*/Makefile`, optional features included (gio, libmediainfo, libarchive/liblzma/libzip, vips, cups incl. `cups.pc`, libpipewire/libspa/wireplumber, libpulse, libavformat/codec/util/swscale, ffmpegthumbnailer) | native artifacts build with the same optional features as a development machine |
+| `clang`/`clang++`, `make`, `pkg-config`, headers per `PKG_DEPS` in each `src/apps/*/Makefile`, optional features included (gio, libmediainfo, libarchive/liblzma/libzip, vips, cups incl. `cups.pc`, libpipewire/libspa/wireplumber, libpulse, libavformat/codec/util/swscale, ffmpegthumbnailer) | native artifacts build with the same optional features as a development machine |
 | `dbus`, `glib2` (`gdbus`), `gvfs`/`gvfs-mtp`, `udisks2` | private buses, portal and File Manager remote layers |
 | `xdg-desktop-portal` + `-gtk` (frontend `/usr/lib/xdg-desktop-portal`), `python-gobject` | `static/file-picker-portal` fixture |
 | `ffmpeg`/`ffprobe`, `gpu-screen-recorder` (`gsr-cli`), `mediainfo`, `lua`, `jq`, `git`, `file`, `tar` | assorted suites and fixtures |

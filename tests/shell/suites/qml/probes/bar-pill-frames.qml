@@ -1,21 +1,20 @@
-// Probe: the two bar pill clocks (BAR-1, BAR-2, BAR-3).
+// Probe: the two bar pill clocks.
 //
 // Two checks share this probe:
 //
-//   1. Frame check. A pill whose width is one binding of animated scalars is
-//      sampled on consecutive turns. It must equal that binding at every
-//      turn (no lagging second clock) and its curve must be monotone (no
-//      correction frame). A cycle's shownRow is sampled across the 0.5
-//      midpoint: the outgoing row must never be painted after the land.
+// 1. Frame check. A pill whose width is one binding of animated scalars is
+// sampled on consecutive turns. It must equal that binding at every
+// turn (no lagging second clock) and its curve must be monotone (no
+// correction frame). A cycle's shownRow is sampled across the 0.5
+// midpoint: the outgoing row must never be painted after the land.
 //
-//   2. Source check. The suite passes the two real module files in through
-//      the environment, so the structural half of the contract is checked
-//      against the files under test, not against a copy of them. A shape
-//      probe alone would stay green however the real files were edited.
+// 2. Source check. The suite passes the two real module files in through
+// the environment, so the structural half of the contract is checked
+// against the files under test, not against a copy of them. A shape
+// probe alone would stay green however the real files were edited.
 //
 // The mini model uses the real BatteryModel.cycleKey for the row walk; the
 // row derivation and the width expression are the ones the fixed modules use.
-
 import QtQuick
 import Quickshell
 import "common/power/BatteryModel.js" as Model
@@ -46,7 +45,7 @@ Item {
 
   function kv(key, value) { console.log("##KV## " + key + "=" + String(value)) }
 
-  // --- the cycle row derivation (BAR-1) -----------------------------------
+  // --- the cycle row derivation  -----------------------------------
 
   readonly property var rows: [
     { key: "dev-a", percentage: 30 },
@@ -85,7 +84,7 @@ Item {
   property string midAt: ""
   property string midAfter: ""
 
-  // --- the single-clock width (BAR-2 / BAR-3) -----------------------------
+  // --- the single-clock width  -----------------------------
 
   property real textSlide: 0
   Behavior on textSlide { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }

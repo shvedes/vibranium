@@ -1,0 +1,19 @@
+module YtMusic
+
+singleton Paths 1.0 Paths.qml
+singleton ShellState 1.0 ShellState.qml
+singleton Exec 1.0 Exec.qml
+singleton Icons 1.0 Icons.qml
+singleton Log 1.0 Log.qml
+singleton TimeFormat 1.0 TimeFormat.qml
+singleton PlaybackClock 1.0 PlaybackClock.qml
+PlaybackClockHold 1.0 PlaybackClockHold.qml
+YtMusicApp 1.0 YtMusicApp.qml
+YtMusicBackend 1.0 YtMusicBackend.qml
+YtMusicController 1.0 YtMusicController.qml
+YtMusicWindow 1.0 YtMusicWindow.qml
+AppWindow 1.0 AppWindow.qml
+AppWindowLoader 1.0 AppWindowLoader.qml
+internal BrowseItemMenu BrowseItemMenu.qml
+internal SettingsPage SettingsPage.qml
+internal EditPlaylistPopup EditPlaylistPopup.qml

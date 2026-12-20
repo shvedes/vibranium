@@ -1,4 +1,4 @@
-// Probe: LauncherPanel fit settled-edge waiter (LNC-1).
+// Probe: LauncherPanel fit settled-edge waiter.
 //
 // LauncherPanel cannot be constructed offscreen: PanelCard needs a LayerSurface
 // and a screen. This probe reads the real file and evaluates its OWN fit
@@ -11,8 +11,8 @@
 // first live edge (swap close, slot motion finished, count, content polish),
 // not by a retry budget. A settle wait can never spend a fit retry's turn, and
 // there is exactly one labelled bounded fallback for the edgeless case.
-
 import QtQuick
+import Vibranium.Common.Ui 1.0
 
 Item {
   id: root
@@ -33,7 +33,7 @@ Item {
     return xhr.status === 200 ? (xhr.responseText || "") : ""
   }
 
-  // One whole `function name(...) { ... }`, with braces in strings and line
+  // One whole `function name(...) {... }`, with braces in strings and line
   // comments skipped so a comment cannot close the block early.
   function extract(src, name) {
     const re = new RegExp("^[ \\t]*function " + name + "\\s*\\(", "m")
@@ -68,7 +68,7 @@ Item {
     return ""
   }
 
-  // A handler block (`onShownChanged: { ... }`) as a brace-balanced slice.
+  // A handler block (`onShownChanged: {... }`) as a brace-balanced slice.
   function extractBlock(src, anchor) {
     const idx = src.indexOf(anchor)
     if (idx < 0) return ""
@@ -112,7 +112,7 @@ Item {
     }
   }
 
-  // LNC-4 and LNC-5: the snap state machine and the swap generation, read
+  // The snap state machine and the swap generation, read
   // out of the same source bytes as the fit functions above.
   function snapStrings() {
     return {
@@ -287,7 +287,7 @@ Item {
       root, "launcher_entry_stub.qml")
   }
 
-  // LNC-11: cursor decisions must read the view's model, not the producer's
+  // Cursor decisions must read the view's model, not the producer's
   // pending array. The functions and the two callbacks are lifted verbatim;
   // only the component boundaries (panel, list, AppLauncher) are rewritten.
   function cursorStrings() {
@@ -540,14 +540,14 @@ Item {
     kv("snap.source.closeArms", /setSnap\("close-arm",\s*\+\+panel\._snapGen\)/.test(src))
     kv("snap.source.gateReleases", /panel\.setSnap\("shown",\s*panel\._snapGen\)/.test(bodies.shown))
     kv("snap.source.inputReleases", /AppLauncher\.visible\)\s*panel\.setSnap\("input"/.test(src))
-    // LNC-5: the open seat mints a generation in both branches, and the
+    // The open seat mints a generation in both branches, and the
     // deferred sync captures one at schedule time and checks it at fire.
     kv("swap.source.genInSyncNow", (bodies.syncNow.match(/panel\._swapGen\+\+/g) || []).length === 1
       && bodies.syncNow.indexOf("panel._swapGen++") < bodies.syncNow.indexOf("list.beginSwap"))
     kv("swap.source.capturedGen", /const scheduledGen = panel\._swapGen/.test(bodies.sync)
       && /scheduledGen !== panel\._swapGen/.test(bodies.sync))
 
-    // LNC-5: hidden recompute -> deferred sync -> open seat. The seat steals
+    // Hidden recompute -> deferred sync -> open seat. The seat steals
     // the install and bumps the generation; the stale closure must retire
     // instead of installing and settling a second row set over it.
     let m = buildSnapMachine(bodies)
@@ -565,7 +565,7 @@ Item {
     m.drainLater()
     kv("swap.staleRetired", m.installCalls === seatInstalls && m.swapRunCalls === 0)
 
-    // LNC-4: open -> typed query -> close -> hidden typed query + recompute
+    // Open -> typed query -> close -> hidden typed query + recompute
     // -> close -> open. The first sizing of the last open must still snap.
     let n = buildSnapMachine(bodies)
     n.rows = [{ uid: "a" }, { uid: "b" }]

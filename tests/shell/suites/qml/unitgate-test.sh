@@ -212,7 +212,7 @@ t_eq "failed before the fix" "failed" "$(qp_get retry.recovers.beforeFix)"
 t_eq "retry() is accepted" "true" "$(qp_get retry.recovers.retryAccepted)"
 t_eq "the unit is ready" "ready" "$(qp_get retry.recovers.state)"
 t_eq "and healthy" "healthy" "$(qp_get retry.recovers.health)"
-# The counter is not reset by a successful retry: only a fresh ensure() with
+# The counter is not reset by a successful retry: only a fresh ensure with
 # resetRetries clears it, so the budget still bounds the unit's whole life.
 t_eq "the attempt is still counted" "1" "$(qp_get retry.recovers.retryCountReset)"
 

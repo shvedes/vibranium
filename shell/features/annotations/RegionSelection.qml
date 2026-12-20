@@ -7,8 +7,9 @@ import Quickshell.Wayland
 import qs.common
 import "AnnotationTools.js" as AnnotationTools
 import "../../common/capture/RectMath.js" as RectMath
-import "../../common/math/Range.js" as Range
 import "../../common/capture/ShotLib.js" as ShotLib
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // Native region selector: a frozen still frame of one screen with a drag
 // rectangle, size badge and magnifier lens. Multi-monitor crossing is out
@@ -139,7 +140,7 @@ Item {
     live: false
     paintCursor: false
     // NOT visible: false. An invisible item is skipped by the scene
-    // graph entirely on most Qt versions, so grabToImage() on it grabs
+    // graph entirely on most Qt versions, so grabToImage on it grabs
     // nothing (or whatever stale/default-sized buffer happens to be
     // lying around) - that is the "smaller than needed, pinned top
     // left, black borders on the right/bottom" bug: it's not being
@@ -246,7 +247,8 @@ Item {
     overlay.grabFrameW = 0
     overlay.grabFrameH = 0
     frameImg.source = ""
-    if (view.hasContent) view.destroyContextWithUpdate()
+    if (view.hasContent && typeof view.destroyContextWithUpdate === "function")
+      view.destroyContextWithUpdate()
   }
 
   // Start the one freeze this selector owns. Seeded selectors already have
@@ -405,7 +407,8 @@ Item {
       overlay._grabResult = null
       overlay.grabFrameW = 0
       overlay.grabFrameH = 0
-      view.destroyContextWithUpdate()
+      if (typeof view.destroyContextWithUpdate === "function")
+        view.destroyContextWithUpdate()
     }
     view.attempts = 0
     capTimer.restart()
@@ -424,14 +427,14 @@ Item {
   //
   // hasContent is the one signal that names the window exactly. It turns
   // true the moment the compositor's frame lands, and
-  // destroyContextWithUpdate() turns it back to false, which is the path
+  // destroyContextWithUpdate turns it back to false, which is the path
   // both an output retarget and a _reframe re-grab take - so the gate
   // covers the opening request, every capTimer retry and every re-grab
   // alike, and a re-grab dims nothing while it is in flight either.
   //
   // A seeded selector is exempt for a reason of its own: its preview is a
   // frame the service grabbed before this surface existed, so there is no
-  // request to be inside of, and it dims from the moment its seed decodes.
+  // request to be inside, and it dims from the moment its seed decodes.
   readonly property bool capturing: overlay.visible && overlay.frameActive
     && !overlay.seeded && !view.hasContent
 

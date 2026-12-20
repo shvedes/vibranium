@@ -432,9 +432,9 @@ qp_assert "and clears any pursuit claim" st.pursuitIdxAfterFollow -1
 qp_assert "a page seat takes the follow claim away" st.followIdxAfterPage -1
 qp_assert "a seat that really moves clears every claim" st.claimAfterMovingSeat "-1,-1"
 qp_assert "a seat that does not move releases both claims" st.claimAfterNoopSeat "-1,-1"
-# A no-op seat starts no tween, so it owns nothing: seatTo() releases the
+# A no-op seat starts no tween, so it owns nothing: seatTo releases the
 # follow/pursuit claims before its already-reached return. Leaving them armed
-# let pursue() mistake a foreign tween for its own and re-aim it on the next
+# let pursue mistake a foreign tween for its own and re-aim it on the next
 # height step. _seatEpoch is still bumped, which the deferred retries guard on.
 qp_assert "and the probe sees the release" st.noopSeatReleasesClaims true
 # The count includes the two out-of-range reconcile clamps from scrollModel:

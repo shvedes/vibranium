@@ -1,5 +1,4 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import "./ThemeScan.js" as ThemeScan
 
@@ -18,12 +17,12 @@ import "./ThemeScan.js" as ThemeScan
 // Everything is sized off `u`, one design unit derived from the card's
 // width, so the same component reads at the big selected card and at a
 // small family child without a second layout. Colors arrive as the theme's
-// raw colors.list map; ThemeScan.preview() derives the surfaces from its
+// raw colors.list map; ThemeScan.preview derives the surfaces from its
 // background and foreground exactly the way the generated palette does.
 Item {
   id: root
 
-  // Raw colors.list map (background, foreground, accent, ...).
+  // Raw colors.list map (background, foreground, accent,...).
   property var colors: ({})
   // LIGHT from theme.info.
   property bool light: false

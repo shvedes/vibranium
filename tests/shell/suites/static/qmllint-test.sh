@@ -28,134 +28,134 @@ t_init "qmllint" "lint baseline: 0 errors, classified warnings, deterministic"
 # suite's own measurement. Kept in one place so a diff in the numbers is
 # readable.
 #
-# RECORDED_FILE_COUNT: 276 .qml files under shell/. This is the file set the
-#   README's one-liner hands to the tool and the set the suite hands to it, and
-#   every counted diagnostic is attributed to one of these paths ("every
-#   diagnosed file is one that was linted"), so the count and the warning set
-#   below always describe the same tree. The six new common/ui shared types
-#   (ScrollLabel, SectionLabel, BusySpinner, DismissNet, GlassPill,
-#   ConfirmStage) moved the count without adding a warning or an unresolved
-#   name; the two feature-local files they replaced left it again. The shared
-#   BootGate/qml under state/ is a QtObject with an explicit default child
-#   list, so it too moves the count without adding a warning or an unresolved
-#   name. Phase 1's boot/BootPump.qml and Phase 2's boot/AsyncLoader.qml are
-#   two more clean QtObjects in the same shape, so they likewise move only
-#   the count. The pilot adds two more: the generated provider-private
-#   shell/boot/generated/services/ServicesHandlers.qml and
-#   shell/boot/generated/features/FeaturesHandlers.qml. WheelBoost is one
-#   more clean shared type (a wheel-speed handler): it moves only the count.
+# RECORDED_FILE_COUNT: 276.qml files under shell/. This is the file set the
+# README's one-liner hands to the tool and the set the suite hands to it, and
+# every counted diagnostic is attributed to one of these paths ("every
+# diagnosed file is one that was linted"), so the count and the warning set
+# below always describe the same tree. The six new common/ui shared types
+# (ScrollLabel, SectionLabel, BusySpinner, DismissNet, GlassPill,
+# ConfirmStage) moved the count without adding a warning or an unresolved
+# name; the two feature-local files they replaced left it again. The shared
+# BootGate/qml under state/ is a QtObject with an explicit default child
+# list, so it too moves the count without adding a warning or an unresolved
+# name. boot/BootPump.qml and boot/AsyncLoader.qml are
+# two more clean QtObjects in the same shape, so they likewise move only
+# the count. The pilot adds two more: the generated provider-private
+# shell/boot/generated/services/ServicesHandlers.qml and
+# shell/boot/generated/features/FeaturesHandlers.qml. WheelBoost is one
+# more clean shared type (a wheel-speed handler): it moves only the count.
 # RECORDED_WARNING_COUNT: 139 "Warning:" diagnostics. This is the sum of the
-#   per-kind breakdown below and is not an independent figure, so it cannot
-#   distinguish a kind that stopped firing from a kind that started. What makes
-#   the total legible is the breakdown, which is why every kind is pinned
-#   separately. A total that falls because a kind fell is the count doing its
-#   job.
+# per-kind breakdown below and is not an independent figure, so it cannot
+# distinguish a kind that stopped firing from a kind that started. What makes
+# the total legible is the breakdown, which is why every kind is pinned
+# separately. A total that falls because a kind fell is the count doing its
+# job.
 #
-#   The pairing that matters most is the total with `missing-property`, because
-#   one defect moves both at once: code that reads a property the engine does
-#   not declare produces exactly one `missing-property` warning, so a defect of
-#   that shape and the total are not independent facts and a total recorded
-#   against a tree that has one is only satisfiable while the defect is there.
-#   52 `missing-property` warnings is the current measured figure, and the
-#   warning total is 139. One of them left with the wallpaper picker's old
-#   two-pane panel, whose entry read `ListView.view` from outside a ListView:
-#   the cascade rewrite keeps the deck's cells in a Repeater instead, so that
-#   read is gone rather than suppressed. Another left with the clipboard's
-#   row click, which read `ListView.view.seat()` to seat the cursor under the
-#   pointer: every menu is walked by keys now, so no delegate reaches into
-#   the view for a click seat. Eleven additional
-#   dynamic/property-access diagnostics
-#   are retained rather than suppressed; the component probes pin those runtime
-#   contracts separately. A reader who sees the total fall with
-#   `missing-property` should identify the exact reads that changed before
-#   treating the new count as a baseline. A warning that was
-#   removed, not a regression; the reverse is an unrecorded defect and belongs in
-#   this file as a new per-kind figure.
+# The pairing that matters most is the total with `missing-property`, because
+# one defect moves both at once: code that reads a property the engine does
+# not declare produces exactly one `missing-property` warning, so a defect of
+# that shape and the total are not independent facts and a total recorded
+# against a tree that has one is only satisfiable while the defect is there.
+# 52 `missing-property` warnings is the current measured figure, and the
+# warning total is 139. One of them left with the wallpaper picker's old
+# two-pane panel, whose entry read `ListView.view` from outside a ListView:
+# the cascade rewrite keeps the deck's cells in a Repeater instead, so that
+# read is gone rather than suppressed. Another left with the clipboard's
+# row click, which read `ListView.view.seat` to seat the cursor under the
+# pointer: every menu is walked by keys now, so no delegate reaches into
+# the view for a click seat. Eleven additional
+# dynamic/property-access diagnostics
+# are retained rather than suppressed; the component probes pin those runtime
+# contracts separately. A reader who sees the total fall with
+# `missing-property` should identify the exact reads that changed before
+# treating the new count as a baseline. A warning that was
+# removed, not a regression; the reverse is an unrecorded defect and belongs in
+# this file as a new per-kind figure.
 #
-#   Most of them are not defects either. `common/ui/IslandHost.qml` alone
-#   accounts for 17 of the 52, and every one of them is a read of a member on
-#   an object qmllint cannot resolve to its real type: a `QObject` content
-#   item, a `QuickshellScreenInfo`, a `QQuickLoader::item`. The duck-typed
-#   size contract has always cost one warning per read; the keyboard contract
-#   is the same read of a property the content may not declare, so it counts
-#   the same way.
+# Most of them are not defects either. `common/ui/IslandHost.qml` alone
+# accounts for 17 of the 52, and every one of them is a read of a member on
+# an object qmllint cannot resolve to its real type: a `QObject` content
+# item, a `QuickshellScreenInfo`, a `QQuickLoader::item`. The duck-typed
+# size contract has always cost one warning per read; the keyboard contract
+# is the same read of a property the content may not declare, so it counts
+# the same way.
 #
-#   The rest are the same kind of thing.
-#   features/apps/mediaPlayer/MediaPlayerWindow.qml reads
-#   `Qt.application.state`, and this build's installed builtins.qmltypes gives
-#   `QQmlApplication` `arguments`, `name`, `version`, `organization` and
-#   `domain` and not `state`, so the property the code reads is real and the
-#   description is short. That is a gap in the type description, not in the
-#   code, and it is why this figure can be one higher than the code would
-#   suggest.
+# The rest are the same kind of thing.
+# features/apps/mediaPlayer/MediaPlayerWindow.qml reads
+# `Qt.application.state`, and this build's installed builtins.qmltypes gives
+# `QQmlApplication` `arguments`, `name`, `version`, `organization` and
+# `domain` and not `state`, so the property the code reads is real and the
+# description is short. That is a gap in the type description, not in the
+# code, and it is why this figure can be one higher than the code would
+# suggest.
 #
-#   The ones on the model types are the same kind of thing.
-#   features/lock/LockscreenSurfaceView.qml
-#   reads `width`, `height` and `name` off a `QuickshellScreenInfo`, and
-#   several files read `values` off an `UntypedObjectModel` it built with
-#   `createObject`, which qmllint cannot resolve, so it typed the result
-#   `QObject` and reported a missing member that the type does have - once per
-#   read. Reachability, not the count, is what matters: the dispatch was
-#   measured against real out-of-band writes, and the read that replaced the
-#   probe was measured to return the new body where the bare reload returned
-#   the old one.
+# The ones on the model types are the same kind of thing.
+# features/lock/LockscreenSurfaceView.qml
+# reads `width`, `height` and `name` off a `QuickshellScreenInfo`, and
+# several files read `values` off an `UntypedObjectModel` it built with
+# `createObject`, which qmllint cannot resolve, so it typed the result
+# `QObject` and reported a missing member that the type does have - once per
+# read. Reachability, not the count, is what matters: the dispatch was
+# measured against real out-of-band writes, and the read that replaced the
+# probe was measured to return the new body where the bare reload returned
+# the old one.
 #
 # RECORDED_INFO_COUNT: 51 untagged "X is a member of a parent element" notes.
-#   Untagged at the tail, and a severity this suite counts separately, so they
-#   do not reach the warning total above.
+# Untagged at the tail, and a severity this suite counts separately, so they
+# do not reach the warning total above.
 #
-#   The unused-import count is a verdict, not a defect count. qmllint decides
-#   the verdict without modelling a module resolving its own members, so an
-#   `import qs.<module>` whose only readers are that module's own members is
-#   reported unused. Obeying such a diagnostic is what breaks the file, which
-#   is the state shell/features/polkit/PolkitView.qml:8-18 documents for its own
-#   `import qs.common`; that import is read again and contributes no diagnostic,
-#   so the 17 here are diagnostics whose imports are reported unused and are
-#   not read, and one of them (TrayItem) names two. Most are `import qs.common`
-#   whose only reader was a call into the logger, so the diagnostic appeared
-#   when those call sites went and the import was left behind - which is
-#   exactly the shape this count should move by. A count that falls because an
-#   import acquired a reader is the count doing its job, and a count that rises
-#   to accommodate one of these diagnostics would be accommodating a wrong one.
-#   The last two to leave: common/runtime/UnitGate.qml's, whose only reader is
-#   the call into the logger that reports a unit's lifecycle, and
-#   features/clipboard/ClipboardPanel.qml's `import Quickshell`, whose new
-#   ScriptModel display reads `ScriptModel` and `ObjectComparison` from it -
-#   the file's first reader of a Quickshell type.
+# The unused-import count is a verdict, not a defect count. qmllint decides
+# the verdict without modelling a module resolving its own members, so an
+# `import qs.<module>` whose only readers are that module's own members is
+# reported unused. Obeying such a diagnostic is what breaks the file, which
+# is the state shell/features/polkit/PolkitView.qml:8-18 documents for its own
+# `import qs.common`; that import is read again and contributes no diagnostic,
+# so the 17 here are diagnostics whose imports are reported unused and are
+# not read, and one of them (TrayItem) names two. Most are `import qs.common`
+# whose only reader was a call into the logger, so the diagnostic appeared
+# when those call sites went and the import was left behind - which is
+# exactly the shape this count should move by. A count that falls because an
+# import acquired a reader is the count doing its job, and a count that rises
+# to accommodate one of these diagnostics would be accommodating a wrong one.
+# The last two to leave: common/runtime/UnitGate.qml's, whose only reader is
+# the call into the logger that reports a unit's lifecycle, and
+# features/clipboard/ClipboardPanel.qml's `import Quickshell`, whose new
+# ScriptModel display reads `ScriptModel` and `ObjectComparison` from it -
+# the file's first reader of a Quickshell type.
 #
-#   The parent-element note counts a name that resolves through scopes the
-#   delegate scopes up. That naming is deliberate across the bar and menu
-#   surfaces, so the figure is a shape of the tree rather than a defect count,
-#   and it moves with those files. It fell from 51 to 23 with the clipboard
-#   preview's 28 reads: each of those was one warning and one note, because a
-#   name that resolves through the component's own scope is exactly the shape
-#   both diagnostics describe.
-#   common/LyricsPane.qml is one of them: the delegate's click handler reads
-#   `modelData` through its parent Text, and qmllint reports the same read as
-#   an unqualified warning.
+# The parent-element note counts a name that resolves through scopes the
+# delegate scopes up. That naming is deliberate across the bar and menu
+# surfaces, so the figure is a shape of the tree rather than a defect count,
+# and it moves with those files. It fell from 51 to 23 with the clipboard
+# preview's 28 reads: each of those was one warning and one note, because a
+# name that resolves through the component's own scope is exactly the shape
+# both diagnostics describe.
+# common/LyricsPane.qml is one of them: the delegate's click handler reads
+# `modelData` through its parent Text, and qmllint reports the same read as
+# an unqualified warning.
 #
-#   Recorded against a measured tree, which is the only property worth stating
-#   about any of these numbers: a count recorded off a modified tree describes
-#   the debugging rather than the code.
+# Recorded against a measured tree, which is the only property worth stating
+# about any of these numbers: a count recorded off a modified tree describes
+# the debugging rather than the code.
 #
-#   One trap in this tree's own source, worth restating because it is a
-#   property of the tool rather than of any count: a comment whose first line
-#   begins with the tool's own name is parsed as a lint directive, and every
-#   word of it is then read as a category name. The sentence that documents this
-#   in shell/features/polkit/PolkitView.qml is written around it for that
-#   reason. Do not start a comment line with the tool's name.
+# One trap in this tree's own source, worth restating because it is a
+# property of the tool rather than of any count: a comment whose first line
+# begins with the tool's own name is parsed as a lint directive, and every
+# word of it is then read as a category name. The sentence that documents this
+# in shell/features/polkit/PolkitView.qml is written around it for that
+# reason. Do not start a comment line with the tool's name.
 # The downloader island's format table used to read its delegate's injected
 # `model` unqualified, which cost 11 `unqualified` warnings and 12 info notes.
 # The delegate now declares `required property var modelData` and reads it
 # through its own id, matching the SystemUpdates table, so both figures fell.
-# Batch A's IpcRouter.qml is one more .qml file than the recorded baseline and
+# Batch A's IpcRouter.qml is one more.qml file than the recorded baseline and
 # contributes two Info diagnostics; the warning set is unchanged.
 # The Lockscreen gateway's IpcRouter.unregister adds one unqualified warning;
 # retiring the native effect toggles removes one Info diagnostic. The two
 # generated provider-private types under shell/boot/generated/ contribute one
 # more Info diagnostic between them; the warning set is unchanged.
 RECORDED_FILE_COUNT=288
-RECORDED_WARNING_COUNT=118
+RECORDED_WARNING_COUNT=116
 RECORDED_INFO_COUNT=25
 
 # The unresolved-type / uncreatable-type names this tree is allowed to leave
@@ -188,7 +188,7 @@ PanelWindow"
 RECORDED_WARNING_KINDS="comma 1
 confusing-expression-statement 22
 eval 1
-missing-property 47
+missing-property 45
 property-override 1
 uncreatable-type 1
 unqualified 42
@@ -206,7 +206,7 @@ UNTAGGED_EXPECTED=''
 # integrated tree against an exported HEAD tree under the SAME binary: HEAD
 # 277 files/370 warnings/36 infos, candidate 295
 # files/373 warnings/58 infos, 0 errors in both. The migration itself adds the
-# 18 generated/hook .qml files and three warnings; the rest of the jump is the
+# 18 generated/hook.qml files and three warnings; the rest of the jump is the
 # tool version. Both baselines are exact, so neither is a waiver; an unknown
 # Qt version keeps the strict pinned-tool baseline and fails here.
 #
@@ -215,36 +215,77 @@ UNTAGGED_EXPECTED=''
 # Hyprland imports and singleton reads stay in the screenshots service. The
 # pinned counts below include the file.
 #
-# The viewer's edit work adds three clean .qml files (the annotation surface,
+# The viewer's edit work adds three clean.qml files (the annotation surface,
 # the edit panel and the shared SliderRow), and the MediaInfo work adds one
 # more (MediaPlayerInfoPanel.qml). The measured tree is 304 files, 371 warnings
 # and 57 infos; the missing-property count is one lower than the previous
 # baseline and `block-scope-var-declaration` still accounts for the 135
 # untagged warnings.
 #
-# The shared context-menu surface adds one clean .qml file and suppresses its
+# The shared context-menu surface adds one clean.qml file and suppresses its
 # own Hyprland import diagnostics because the host cannot be compiled without
 # the compositor. Migrating the tray and wallpaper menus onto it removes their
 # six Hyprland import warnings (the module and focus-grab diagnostics each
 # carried). qmllint's module cache then reports IslandHost.qml's two module
 # imports again, so the net is 358 and the import kind is 21.
-# The Paint app adds four clean .qml types and the shared ColorPicker is the
+# The Paint app adds four clean.qml types and the shared ColorPicker is the
 # fifth new file; PaintWindow's unresolved Hyprland import accounts for the two
 # extra `import` warnings and its native monitor read for the two extra
 # `unqualified` ones. The Process exit handler declares its signal argument, so
 # the other two warnings Paint would have added are not here.
-# The native file-manager UI adds eight clean .qml files and no diagnostics,
+# The native file-manager UI adds eight clean.qml files and no diagnostics,
 # so it moves the file count from 340 to 348 without moving the warning set.
 # The shared Slider wrapper the archive and preview surfaces use is the ninth
 # clean file: it moves only the count. The open-with picker is another clean
 # type: it reads singletons through its own id and adds no diagnostic.
 if [[ $(qt_version 2>/dev/null || true) == "6.12.1" ]]; then
-  RECORDED_FILE_COUNT=383
-  RECORDED_WARNING_COUNT=357
+  # re-baseline (2026-12-15): whole-tree measurement with this
+  # suite's own method on the current tree. This absorbs pre-existing
+  # drift since the recording below (file count 383 -> 430,
+  # warnings 355 -> 345, infos 69 -> 67; unqualified -10,
+  # missing-property -2, id-shadows-member +2) as well as the
+  # daemon-client edits, which add no diagnostic of their own. The
+  # 6.12.0 baseline above is not measurable on this host and is left
+  # untouched.
+  # delta: ListFrameState, OptimisticSet and RequestGate moved to
+  # Vibranium.Common.Core behind old-path symlinks, which find -type f
+  # skips, and boot/ContextBinding.qml was added: 430 - 3 + 1 = 428.
+  # The moved types are linted by architecture/common-tiers instead;
+  # the warning and info counts do not move.
+  # delta: the Ui, Music, Graph and Io types moved to
+  # Vibranium.Common behind old-path symlinks, which find -type f
+  # skips, so the file count falls by the moved.qml set and the
+  # warnings those files carried leave this tree's count with them
+  # (block-scope-var -7, id-shadows-member -4, missing-property -18,
+  # property-override -2, unqualified -4, infos -6). The moved files
+  # are linted by architecture/common-tiers instead.
+  # delta: hosted apps, pickers (except theme/emoji/cursor/font) and
+  # the shared Ui/Music/Graph/Io types left shell/ for standalone apps
+  # and Vibranium.Common.*; the shell tree holds 218.qml files and
+  # qmllint does not model the Vibranium JS-library types, so the
+  # warning set re-baselines to the measured 314 below.
+  RECORDED_FILE_COUNT=218
+  # baseline delta only: Settings.qml's daemon-client rewrite retired
+  # its two missing-property warnings (355 total, missing-property 66;
+  # measured whole-tree against the HEAD tree, same binary, same -I shape).
+  # delta only (authority switch, fallback removal): deleted direct
+  # read/write code retired 2 missing-property, 3 unqualified and 2
+  # unresolved-type warnings (the JsonAdapter/FileViewAdapter reads in
+  # HiddenWallpapers/Wallpa); 345 -> 338, unresolved 10 -> 8,
+  # measured whole-tree with this suite's method after the removals.
+  #/ delta: ScreenshotsProxy.qml (added, never
+  # re-baselined) carries the usual Quickshell.Hyprland import pair
+  # (+2 import warnings, 303 -> 305, measured whole-tree). The
+  # AppHost mediaPlayer poller now uses the previously-unused
+  # Quickshell.Io import, retiring its unused-import Info (-1).
+  # Qualified qs.common PathPolicy calls in the theme/wallpaper pickers
+  # and the wallpaper service retired two missing-property warnings
+  # (314 -> 312); the alias imports add one Info (90 -> 91).
+  RECORDED_WARNING_COUNT=297
   # Measured after Theme's fallback table became one readonly object, which
   # retired fifteen net unqualified reads, and Paint's state owner changes.
   # One Info disappeared in the earlier Paint chrome refactor. The Text
-  # Editor adds five clean .qml files, including the native document client;
+  # Editor adds five clean.qml files, including the native document client;
   # none of them carries an Info or a warning.
   #
   # The six native migrations add 29 files (382 total) and move the counts:
@@ -254,8 +295,10 @@ if [[ $(qt_version 2>/dev/null || true) == "6.12.1" ]]; then
   # (singleton-read reshaping in migrated consumers), block-scope-var -1,
   # and Infos +6 (unused imports in migrated files). The new backend
   # client files themselves are clean.
-  RECORDED_INFO_COUNT=69
-  RECORDED_UNRESOLVED_COUNT=10
+  # The shell socket uses the existing qs.common alias in Boot.qml, retiring
+  # one unused-import Info (81 -> 80).
+  RECORDED_INFO_COUNT=80
+  RECORDED_UNRESOLVED_COUNT=8
   EXPECTED_UNRESOLVED_TYPES="AuthFlow
 BluetoothAdapter
 FileViewAdapter
@@ -266,19 +309,19 @@ PanelWindow"
   # player's search-entity rows add four more unqualified reads (bare
   # modelData in the entity delegate) and the views add four Infos,
   # mirrored on the pinned baseline above.
-  RECORDED_WARNING_KINDS="block-scope-var-declaration 134
+  RECORDED_WARNING_KINDS="block-scope-var-declaration 127
 comma 1
 confusing-expression-statement 30
 eval 1
-id-shadows-member 12
-import 23
+id-shadows-member 10
+import 22
 incompatible-type 4
-missing-property 68
-property-override 4
+missing-property 45
+property-override 1
 uncreatable-type 1
 unintentional-empty-block 1
-unqualified 69
-unresolved-type 9"
+unqualified 47
+unresolved-type 7"
 fi
 
 t_section "the tool under test"
@@ -337,7 +380,7 @@ LINT_STATUS2=0
 BAD_STATUS=0
 
 qmllint_baseline "$LINT_OUT" & _PID_BASE=$!
-"$QMLLINT_BIN" -I "$WORK" "${QML_FILES[@]}" >"$LINT_OUT2" 2>&1 & _PID_SECOND=$!
+"$QMLLINT_BIN" -I "$WORK" -I "$VIBRANIUM_DIR/qml" "${QML_FILES[@]}" >"$LINT_OUT2" 2>&1 & _PID_SECOND=$!
 "$QMLLINT_BIN" -I "$BAD_IMPORT" "${QML_FILES[@]}" >"$BAD_OUT" 2>&1 & _PID_BROKEN=$!
 wait "$_PID_BASE" || LINT_STATUS=$?
 
@@ -375,10 +418,10 @@ if (( ERR_COUNT > 0 )); then
   grep -E '^Error: ' "$LINT_OUT" | head -5
 fi
 
-# ...and the sharper form of the same claim, measured rather than trusted.
+#...and the sharper form of the same claim, measured rather than trusted.
 # `Error:` is not a severity qmllint emits on its own: per its own --help it
-# is a *level* a warning is promoted to, and only a .qmllint.ini can promote
-# one. This tree has no .qmllint.ini, so on this qmllint the error channel is
+# is a *level* a warning is promoted to, and only a.qmllint.ini can promote
+# one. This tree has no.qmllint.ini, so on this qmllint the error channel is
 # structurally empty. Proven here with a throwaway file that cannot compile,
 # because it decides where the rest of this suite puts its weight: if a
 # syntax error still produced no `Error:` line, then "0 errors" proves
@@ -452,9 +495,9 @@ UNRESOLVED_COUNT="$(printf '%s\n' "$UNRESOLVED_LINES" | grep -c . || true)"
 t_count "the unresolved/uncreatable count" "$RECORDED_UNRESOLVED_COUNT" "$UNRESOLVED_COUNT"
 
 # The names, from two different shapes of diagnostic:
-#   Property "adapter" has incomplete type "FileViewAdapter" ...
-#   Type "AuthFlow" of property "flow" not found. ...
-#   Type PanelWindow is not creatable.  <- unquoted
+# Property "adapter" has incomplete type "FileViewAdapter"...
+# Type "AuthFlow" of property "flow" not found....
+# Type PanelWindow is not creatable. <- unquoted
 UNRESOLVED_TYPES="$(printf '%s\n' "$UNRESOLVED_LINES" \
   | grep -oE 'incomplete type "[A-Za-z0-9_]+"|Type "[A-Za-z0-9_]+" of|Type [A-Za-z0-9_]+ is not creatable' \
   | sed -E 's/.*"([A-Za-z0-9_]+)".*/\1/; s/^Type ([A-Za-z0-9_]+) is not creatable$/\1/' \

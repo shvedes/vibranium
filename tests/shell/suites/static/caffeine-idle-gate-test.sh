@@ -16,7 +16,7 @@ t_init "caffeine-idle-gate" "both Caffeine controls dim when the Idle daemon is 
 
 CATALOG="$SHELL_DIR/common/settings/catalog.jsonc"
 MENU="$SHELL_DIR/features/menu/Menu.qml"
-INDEX="$SHELL_DIR/features/menu/MenuIndex.js"
+INDEX="$VIBRANIUM_DIR/qml/Vibranium/Common/Menu/MenuIndex.js"
 WINDOW="$SHELL_DIR/features/bar/modules/NowPlaying/LyricsFullscreenOverlay.qml"
 t_file "the utilities catalog exists" "$CATALOG"
 t_file "the Player view source exists" "$WINDOW"

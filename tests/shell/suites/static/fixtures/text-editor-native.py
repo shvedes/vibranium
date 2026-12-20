@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive vb-text-editor (protocol 2) over its JSON-lines protocol.
+"""Drive vb-app-text-editor (protocol 2) over its JSON-lines protocol.
 
 The service is the authoritative owner of documents, history and Vim
 state, so this fixture pins the contract the QML projection relies on:
@@ -37,12 +37,12 @@ def check(label, condition, detail=""):
 
 class Service:
     def __init__(self, runtime=None):
-        self.runtime = runtime or tempfile.TemporaryDirectory(prefix="vb-text-editor-")
+        self.runtime = runtime or tempfile.TemporaryDirectory(prefix="vb-app-text-editor-")
         env = os.environ.copy()
         env["VIBRANIUM_RUNTIME"] = self.runtime.name
         self.env = env
         self.proc = subprocess.Popen(
-            [BIN, "--control"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            [BIN], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1,
             env=env)
         self.next_id = 1
@@ -50,11 +50,6 @@ class Service:
         self._lines = []
         self._buffer = b""
         self.ready = json.loads(self._readline(10))
-
-    def ping(self):
-        result = subprocess.run([BIN, "--ping"], env=self.env,
-                                capture_output=True, text=True, timeout=5)
-        return result.stdout.strip()
 
     def send(self, cmd, **fields):
         request = {"id": self.next_id, "cmd": cmd}
@@ -185,9 +180,8 @@ service = Service()
 check("the handshake is protocol 2", service.ready.get("protocol") == 2, service.ready)
 check("the handshake names the commands",
       "vimKey" in (service.ready.get("commands") or []), service.ready)
-check("a running idle service reports idle", service.ping() == "idle", service.ping())
 
-workdir = tempfile.mkdtemp(prefix="vb-text-editor-files-")
+workdir = tempfile.mkdtemp(prefix="vb-app-text-editor-files-")
 history_path = os.path.join(workdir, "text-editor-history.json")
 service.result_of("setHistoryPath", path=history_path)
 service.result_of("setUndoLimit", limit=50)
@@ -537,6 +531,51 @@ roundtrip("utf16le.txt", "a\r\nb\r\n".encode("utf-16"), "Xa\r\nb\r\n".encode("ut
 roundtrip("utf16be.txt", b"\xfe\xff" + "a\nb\n".encode("utf-16-be"),
           b"\xfe\xff" + "Xa\nb\n".encode("utf-16-be"))
 
+long_line = "a" * 16383 + "🙂" + "b" * 32768
+roundtrip("block-boundary.txt", (long_line + "\r\nlast\n").encode(),
+          ("X" + long_line + "\r\nlast\n").encode())
+
+read_chunk = 128 * 1024
+read_boundary = (
+    b"a" * (read_chunk - 1) + b"\r\n"
+    + b"b" * (read_chunk - 2) + "🙂".encode() + b"\nlast\r"
+)
+roundtrip("read-boundary.txt", read_boundary, b"X" + read_boundary)
+
+wide_boundary = "a" * (read_chunk // 2 - 1) + "🙂\r\nlast\r"
+roundtrip("read-utf16le-boundary.txt", b"\xff\xfe" + wide_boundary.encode("utf-16-le"),
+          b"\xff\xfe" + ("X" + wide_boundary).encode("utf-16-le"))
+roundtrip("read-utf16be-boundary.txt", b"\xfe\xff" + wide_boundary.encode("utf-16-be"),
+          b"\xfe\xff" + ("X" + wide_boundary).encode("utf-16-be"))
+
+truncated = os.path.join(workdir, "truncated-utf8.txt")
+with open(truncated, "wb") as handle:
+    handle.write(b"a" * (read_chunk - 1) + b"\xf0\x9f")
+meta = service.result_of("open", doc="truncated-utf8", path=truncated)
+check("an incomplete UTF-8 suffix is flagged invalid", meta.get("formatValid") is False)
+
+truncated_wide = os.path.join(workdir, "truncated-utf16.txt")
+with open(truncated_wide, "wb") as handle:
+    handle.write(b"\xff\xfe" + b"a\x00" * (read_chunk // 2 - 1) + b"\x3d\xd8")
+meta = service.result_of("open", doc="truncated-utf16", path=truncated_wide)
+check("an unpaired UTF-16 surrogate at EOF is flagged invalid", meta.get("formatValid") is False)
+
+mixed_edit = os.path.join(workdir, "mixed-edit.txt")
+with open(mixed_edit, "wb") as handle:
+    handle.write(b"a\r\nb\nc\rd")
+meta = service.result_of("open", doc="mixed-edit", path=mixed_edit)
+service.result_of("edit", doc="mixed-edit", baseSeq=meta["seq"], start=0, end=0,
+                  removed="", text="x\ny\n", cursorBefore=0, cursorAfter=4)
+service.result_of("save", doc="mixed-edit", path=mixed_edit)
+with open(mixed_edit, "rb") as handle:
+    check("inserting multiple lines preserves adjacent separators",
+          handle.read() == b"x\r\ny\r\na\r\nb\nc\rd")
+service.result_of("undo", doc="mixed-edit", count=1)
+service.result_of("save", doc="mixed-edit", path=mixed_edit)
+with open(mixed_edit, "rb") as handle:
+    check("removing multiple lines preserves the original separators",
+          handle.read() == b"a\r\nb\nc\rd")
+
 # Invalid UTF-8: viewable, but in-place saves (manual and Auto Save) refuse.
 bad = os.path.join(workdir, "invalid.txt")
 with open(bad, "wb") as handle:
@@ -754,7 +793,6 @@ service.call("shutdown")
 code, err = service.close()
 check("the final shutdown exits cleanly", code == 0, "exit=%s stderr=%s" % (code, err))
 check("the service writes no diagnostics", err.strip() == "", err)
-check("a stopped service reports idle", service.ping() == "idle", service.ping())
 service.runtime.cleanup()
 
 print("%d checks, %d failed" % (checks, len(failures)))

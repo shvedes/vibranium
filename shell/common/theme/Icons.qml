@@ -5,14 +5,14 @@ import QtQml
 import Quickshell
 import Quickshell.Io
 import qs.common
-import "../collections/BoundedCache.js" as BoundedCache
+import Vibranium.Common.Core 1.0
 
 // Themed icon set shipped with the shell (assets/icons). The glyphs live in
 // the tree and are recolored in process, so a theme switch paints the live
 // palette without touching the user's icon theme.
 //
 // How it works: a single boot scan reads every svg under assets/icons once,
-// keeping raw text in memory (the whole set, tens of KB in total). url()
+// keeping raw text in memory (the whole set, tens of KB in total). url
 // then serves each icon as a data URL whose fills/strokes are rewritten to
 // the live palette color on demand. Results are memoized per icon and
 // palette state, and the memo is bounded and evicted least recently used,
@@ -30,7 +30,7 @@ import "../collections/BoundedCache.js" as BoundedCache
 // fill/stroke and only indicators opt into the accent color. Animation
 // rides on top as a second pre-rasterized indicator layer driven by GPU
 // opacity (Icon.qml); the SVG string is never regenerated per frame. The
-// contract is the tone rewrite in recolor() below.
+// contract is the tone rewrite in recolor below.
 Singleton {
   id: root
 
@@ -41,7 +41,7 @@ Singleton {
   property var _raw: ({})
 
   // Resolved recolored data URLs, one entry per (name, body hex, accent
-  // hex, ghost hex, layer mode, dimTiers) - every input recolor() takes,
+  // hex, ghost hex, layer mode, dimTiers) - every input recolor takes,
   // with the palette resolved, so a served entry is the recolor of exactly
   // those inputs and nothing about it is revalidated after the read.
   //
@@ -85,13 +85,13 @@ Singleton {
   readonly property int indexedCount: root._indexed
 
   // layer: "" -> normal URL (default, monochrome or two-tone when
-  //        accentKey is set); "base" -> indicators forced transparent;
-  //        "indicator" -> everything but indicators forced transparent.
-  //        The split layers stack pixel-perfectly in Icon.qml (same
-  //        viewBox, same item geometry), so base + indicator overlays
-  //        reassemble the normal render exactly.
+  // accentKey is set); "base" -> indicators forced transparent;
+  // "indicator" -> everything but indicators forced transparent.
+  // The split layers stack pixel-perfectly in Icon.qml (same
+  // viewBox, same item geometry), so base + indicator overlays
+  // reassemble the normal render exactly.
   // dimTiers: 0 -> whole glyph (default); N -> tier classes above N
-  //        hidden (tiered strength/level glyphs, see recolor below).
+  // hidden (tiered strength/level glyphs, see recolor below).
   function url(name, key, accentKey, layer, dimTiers) {
     if (!name) return ""
     const colorKey = key ?? "foreground_0"
@@ -128,7 +128,7 @@ Singleton {
     // tiered bindings re-evaluate on every volume/wifi change, and the mix
     // must not be repaid on a cache hit.
     const ghost = dim !== 0 ? root._ghostFor(hex, String(Theme.color("background_0") ?? "#000000")) : ""
-    // The six fields are the arguments recolor() receives, resolved rather
+    // The six fields are the arguments recolor receives, resolved rather
     // than named. Keying on the symbolic palette names instead would make
     // one slot serve every palette and force the entry to be revalidated
     // against the resolved colors on every read; keying on the resolved
@@ -246,7 +246,7 @@ Singleton {
   //
   // Tone rewrite (accentHex given): colors each element by its tone class -
   // class="indicator" -> accentHex, everything else -> bodyHex (the tone
-  // contract is toneFor() below). The rewrite stays a
+  // contract is toneFor below). The rewrite stays a
   // flat string pipeline: assets are machine-formatted with no `>` inside
   // attribute values (contract-tested), so matching one whole element tag
   // and rewriting its paint attributes in place decides the tone per
@@ -277,7 +277,7 @@ Singleton {
   // N > dimTiers into a dimmed ghost tone (a 50/50 mix of the body
   // color toward the bar background), so one asset renders every
   // level; dimTiers 0 paints the whole glyph. Tiers need no accent and
-  // work from the plain colorKey; url() keys them into the cache like
+  // work from the plain colorKey; url keys them into the cache like
   // any other variant.
   function recolor(svg, hex, accentHex, mode, dimTiers, ghostHex) {
     const dim = dimTiers ?? 0

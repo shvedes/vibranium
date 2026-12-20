@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Suite: shell/common/ui/RowMetrics.js - the whole-row height arithmetic both
+// Suite: qml/Vibranium/Common/Ui/RowMetrics.js - the whole-row height arithmetic both
 // cards share.
 //
 // ## Why this file is tested at all
@@ -25,7 +25,7 @@ import {
   suite, section, group, eq, finish, SHELL_DIR,
 } from '../../lib/assert.mjs'
 
-const FILE = path.join(SHELL_DIR, 'common/ui/RowMetrics.js')
+const FILE = path.join(SHELL_DIR, '../qml/Vibranium/Common/Ui/RowMetrics.js')
 const RM = loadLib(FILE)
 
 // A list's own gap on this tree (List.spacing, 2). Every expectation is

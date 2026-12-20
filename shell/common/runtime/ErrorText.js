@@ -5,7 +5,7 @@
 // SurfaceClaim, DeferredQueue and UnitGate each catch consumer code and
 // publish what it threw. The rule was written out three times: a string is
 // already text, an object with a message is that message, and anything else
-// is stringified. A value whose toString() itself throws must not take the
+// is stringified. A value whose toString itself throws must not take the
 // reporter down with it, so the fallback is the caller's - each registry
 // names its own ("Unknown unit error") rather than sharing one wording.
 function message(error, fallback) {

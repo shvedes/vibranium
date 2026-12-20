@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Suite: Weather refresh-cycle isolation (SVC-5).
+// Suite: Weather refresh-cycle isolation.
 //
-//   shell/services/weather/Weather.qml   refresh, _startWttrFallback,
-//                                        _abortForecast/_abortDailyForecast,
-//                                        _get, _startForecast/_startDailyForecast,
-//                                        _onForecast/_onDailyForecast
+// shell/services/weather/Weather.qml refresh, _startWttrFallback,
+// _abortForecast/_abortDailyForecast,
+// _get, _startForecast/_startDailyForecast,
+// _onForecast/_onDailyForecast
 //
 // Limitation: Weather is a Singleton whose two legs are XMLHttpRequest fetches
 // to wttr.in and open-meteo. Under `QT_QPA_PLATFORM=offscreen` the network is

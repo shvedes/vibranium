@@ -38,7 +38,7 @@ focus_or_launch() {
     jq -r --arg key "$match_key" '
       . as $clients |
 
-      # Phase 1: exact match against .class and .initialClass.
+      # Step 1: exact match against .class and .initialClass.
       (
         try first(
           $clients[]
@@ -51,7 +51,7 @@ focus_or_launch() {
 
       //
 
-      # Phase 2: partial match - either the class is a substring of the
+      # Step 2: partial match - either the class is a substring of the
       # key or the key is a substring of the class. The empty-string
       # guard prevents "" from matching everything via contains().
       # Example: key="google-chrome-stable", class="google-chrome" ->

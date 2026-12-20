@@ -1,0 +1,18 @@
+{
+  "background_0": "#282a36",
+  "background_1": "#353848",
+  "background_2": "#424559",
+  "background_3": "#4f536b",
+  "foreground_0": "#f8f8f2",
+  "foreground_1": "#ededde",
+  "accent": "#bd93f9",
+  "red": "#ff5555",
+  "green": "#50fa7b",
+  "yellow": "#f1fa8c",
+  "blue": "#6ba7ff",
+  "cyan": "#8be9fd",
+  "orange": "#ffb86c",
+  "purple": "#bd93f9",
+  "pink": "#ff79c6",
+  "white": "#cbcbc7"
+}

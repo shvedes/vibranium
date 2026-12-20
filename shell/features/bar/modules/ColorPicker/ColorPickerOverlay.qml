@@ -6,9 +6,10 @@ import QtQuick.Effects
 import Quickshell.Wayland
 import qs.common
 import "../../../../common/capture/ShotLib.js" as ShotLib
-import "../../../../common/math/Color.js" as Color
-import "../../../../common/math/Range.js" as Range
+
 import "PreviewPlacement.js" as PreviewPlacement
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // Full-screen still frame of one screen for the native color pick: the
 // captured frame renders through ScreencopyView (same backend as the
@@ -172,7 +173,7 @@ LayerSurface {
     paintCursor: false
     visible: true
     // Rendered from the first frame, shown only once a frame exists:
-    // grabToImage() reads the scene graph, and an item the scene graph
+    // grabToImage reads the scene graph, and an item the scene graph
     // never rendered (visible: false) hands back a near-empty node - the
     // "smaller than needed, pinned top left, black borders on the
     // right/bottom" result, which is a broken grab and not a scaled one.

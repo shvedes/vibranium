@@ -1,9 +1,9 @@
 pragma Singleton
-
 import QtQml
 import QtQuick
 import Quickshell
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 // Owner of the Utilities `lyrics` target and the fullscreen player surface.
 // It is resident: the menu row must work with no bar mounted. The overlay

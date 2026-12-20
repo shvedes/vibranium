@@ -6,7 +6,7 @@ QtObject {
   property var handlers: ({
     "nullComment": {
       resolve: function() { void NullComment.tag },
-      // ready: function() { return NullComment.facadeReady === true },
+      // ready: function { return NullComment.facadeReady === true },
       teardown: null
     }
   })

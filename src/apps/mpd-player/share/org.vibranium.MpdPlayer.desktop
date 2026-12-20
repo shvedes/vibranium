@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=MPD Player
+GenericName=MPD Player
+Icon=multimedia-player
+Comment=Graphical Music Player Daemon client with library, queue, playlists and lyrics
+TryExec=mpd
+Exec=@EXECUTABLE@
+DBusActivatable=true
+Categories=Audio;Player;
+Keywords=mpd;music;player;daemon;playlist;lyrics;
+OnlyShowIn=Hyprland;
+X-Vibranium-Component=apps/mpd-player

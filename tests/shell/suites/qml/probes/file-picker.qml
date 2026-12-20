@@ -8,6 +8,7 @@ import QtQuick
 import Quickshell
 import qs.features.pickers.filePicker
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 Item {
   id: probe
@@ -291,13 +292,13 @@ Item {
         case 17:
           // Two distinct behaviours, recorded under distinct keys so
           // neither can mask the other:
-          //  - the delete itself succeeded: the still-open dialog with
-          //    the "selection changed" notice is the validated
-          //    rejection (victimAccepted=false), and an accept of the
-          //    deleted path would be a genuine defect;
-          //  - the delete request failed/refused: the file still
-          //    exists, so accepting it is the legitimate existing-path
-          //    behaviour (victimAcceptedAfterDeleteFailure), not a race.
+          // - the delete itself succeeded: the still-open dialog with
+          // the "selection changed" notice is the validated
+          // rejection (victimAccepted=false), and an accept of the
+          // deleted path would be a genuine defect;
+          // - the delete request failed/refused: the file still
+          // exists, so accepting it is the legitimate existing-path
+          // behaviour (victimAcceptedAfterDeleteFailure), not a race.
           probe.kv("victimDeleteOk", probe.victimDeleteOk)
           if (probe.acceptedPaths !== null) {
             probe.kv("victimStillOpen", false)

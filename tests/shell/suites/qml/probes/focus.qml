@@ -1,3 +1,5 @@
+import Vibranium.Common.Menu 1.0
+import Vibranium.Common.Ui 1.0
 // Probe: PanelFocus's window re-seat against a consumer's own editors,
 // headless, in a real Window.
 //
@@ -25,8 +27,8 @@
 //
 // The editors are the shell's own. NumberPicker is read from disk and
 // evaluated (see below); the text editor is the real InputField, which is
-// what InlineEditor hands focus to. Both are entered through `grabFocus()`,
-// the call InlineEditor.takeFocus() makes on either of them.
+// what InlineEditor hands focus to. Both are entered through `grabFocus`,
+// the call InlineEditor.takeFocus makes on either of them.
 //
 // NumberPicker cannot simply be written out as a type. `qs.features.menu`
 // declares `singleton Menu`, and the module pulls in MenuView -> OverlayWindow
@@ -34,35 +36,34 @@
 // importing the module at all fails to load. Two lines are therefore
 // rewritten and nothing else:
 //
-//   * `import qs.features.menu` if the picker grows one - the module load
-//     above. NumberPicker references no type from it; MenuLib arrives on the
-//     next line.
-//   * `import "MenuLib.js"` - the rewritten file is evaluated from the
-//     config root, so a sibling-relative import no longer resolves.
+// * `import qs.features.menu` if the picker grows one - the module load
+// above. NumberPicker references no type from it; MenuLib arrives on the
+// next line.
+// * `import "MenuLib.js"` - the rewritten file is evaluated from the
+// config root, so a sibling-relative import no longer resolves.
 //
 // Both rewrites are reported and asserted, so a NumberPicker that starts
 // using a module type turns this suite red instead of quietly testing
-// something else. The file's own grabFocus(), TextInput, validator, caret
+// something else. The file's own grabFocus, TextInput, validator, caret
 // clamp and OK button are its own bytes.
 //
 // Why a Window and not an Item: the bug lives on QQuickWindow, PanelFocus
-// watches `Window.window.activeFocusItemChanged`, and `forceActiveFocus()`
+// watches `Window.window.activeFocusItemChanged`, and `forceActiveFocus`
 // against an item with no window is a no-op - a probe without one would
 // assert the absence of a fight that could not have happened. Offscreen
 // reports `window.active === true` from the first turn, which is what makes
 // the handler reachable at all.
 //
 // What is NOT covered here, and is not claimed: the InlineEditor's own
-// takeFocus() (two lines, dispatching to the two editors under test, and its
+// takeFocus (two lines, dispatching to the two editors under test, and its
 // module is the one that cannot load offscreen), anything a keystroke would
 // do - there is no compositor and no QTest, so what a focused field does with
 // a key is out of reach - and the pre-grant case itself, a focus request made
 // while the surface is still inactive, which needs a compositor to stage. All
 // three are skips in the driver.
 //
-// Everything is read on a later event-loop turn: `forceActiveFocus()` only
+// Everything is read on a later event-loop turn: `forceActiveFocus` only
 // takes effect from the first one.
-
 import QtQuick
 import Quickshell
 import qs.common
@@ -227,8 +228,8 @@ Window {
     focusCtrl.grabList()
   }
 
-  // 3: a number row opens its editor. grabFocus() is the call
-  // InlineEditor.takeFocus() makes on the picker.
+  // 3: a number row opens its editor. grabFocus is the call
+  // InlineEditor.takeFocus makes on the picker.
   function onThirdTurn() {
     kv("focus.turn3.sink", focusCtrl.keySink.activeFocus)
     root.picker.grabFocus()
@@ -282,7 +283,7 @@ Window {
   function onTenthTurn() {
     kv("focus.turn10.owner", who(root.activeFocusItem))
     kv("focus.turn10.text", ownerText())
-    // The consumer's own lever, for contrast. reassert() is an explicit
+    // The consumer's own lever, for contrast. reassert is an explicit
     // request and answers it: in filter mode it takes the field back, which is
     // why MenuPanel has its own editor-aware reassertFocus rather than
     // delegating. Recorded, not asserted - the automatic paths are the claim.

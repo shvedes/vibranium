@@ -10,9 +10,9 @@ import { loadLib } from '../../lib/qmlloader.mjs'
 import { suite, section, group, eq, is, match, notMatch, contains, notContains, noThrow, finish } from '../../lib/assert.mjs'
 
 const SHELL = path.resolve(import.meta.dirname, '..', '..', '..', '..', 'shell')
-const SU = loadLib(path.join(SHELL, 'common/text/StringUtils.js'))
-const EU = loadLib(path.join(SHELL, 'common/text/EditUtils.js'))
-const IE = loadLib(path.join(SHELL, 'common/text/ImageExts.js'))
+const SU = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Core/text/StringUtils.js'))
+const EU = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Core/text/EditUtils.js'))
+const IE = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Core/text/ImageExts.js'))
 
 suite('common/text', 'StringUtils, EditUtils, ImageExts')
 
@@ -62,10 +62,10 @@ group('tolerates the degenerate inputs', () => {
 })
 
 group('leaves block comments alone, as the regex documents', () => {
-  // The implementation is line-oriented; /* */ is not stripped. Pinned so a
+  // The implementation is line-oriented; /**/ is not stripped. Pinned so a
   // future "improvement" is a deliberate change rather than a surprise.
-  eq('block comment is not removed', SU.stripJsonc('{/* c */"a":1}'), '{/* c */"a":1}')
-  notMatch('no stray marker introduced', SU.stripJsonc('{/* c */"a":1}'), /comment/)
+  eq('block comment is not removed', SU.stripJsonc('{/* c*/"a":1}'), '{/* c*/"a":1}')
+  notMatch('no stray marker introduced', SU.stripJsonc('{/* c*/"a":1}'), /comment/)
 })
 
 section('StringUtils.shellQuote - POSIX single-quote escaping')

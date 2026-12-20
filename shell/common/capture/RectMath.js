@@ -6,8 +6,7 @@
 // second copy. The only import is the shared numeric clamp, which is pure JS
 // and touches no shell state.
 //
-.import "../math/Range.js" as Range
-
+.import Vibranium.Common.Core 1.0 as Core
 // scaleRect, clampPoint, clampRectInBox and placeBox are the rest of
 // that vocabulary: the one scale a logical selection takes before it is
 // clamped onto frame pixels, the two clamps the selection rects use, and
@@ -56,8 +55,8 @@ function clampRect(rect, fw, fh) {
   const rawH = rect !== null && rect !== undefined && finite(rect.h) ? rect.h : 0
   const rawRight = finite(rawX + rawW) ? rawX + rawW : rawX
   const rawBottom = finite(rawY + rawH) ? rawY + rawH : rawY
-  let x = Math.round(Range.clamp(rawX, 0, frameW))
-  let y = Math.round(Range.clamp(rawY, 0, frameH))
+  let x = Math.round(Core.Range.clamp(rawX, 0, frameW))
+  let y = Math.round(Core.Range.clamp(rawY, 0, frameH))
   let w = Math.round(Math.max(1, Math.min(frameW, rawRight) - x))
   let h = Math.round(Math.max(1, Math.min(frameH, rawBottom) - y))
   if (x + w > frameW) {
@@ -90,8 +89,8 @@ function clampPoint(p, box) {
   // A negative-size box collapses to its origin rather than its far edge, so
   // the upper bound is the origin when the box runs backwards.
   return {
-    x: Range.clamp(p.x, box.x, Math.max(box.x, box.x + box.w)),
-    y: Range.clamp(p.y, box.y, Math.max(box.y, box.y + box.h))
+    x: Core.Range.clamp(p.x, box.x, Math.max(box.x, box.x + box.w)),
+    y: Core.Range.clamp(p.y, box.y, Math.max(box.y, box.y + box.h))
   }
 }
 
@@ -104,10 +103,10 @@ function clampRectInBox(rect, boxW, boxH) {
   const maxY = Math.max(0, boxH)
   const fitW = Math.min(rect.w, maxX)
   const fitH = Math.min(rect.h, maxY)
-  const x = Range.clamp(rect.x, 0, maxX - fitW)
-  const y = Range.clamp(rect.y, 0, maxY - fitH)
-  const w = Range.clamp(rect.w, 0, maxX - x)
-  const h = Range.clamp(rect.h, 0, maxY - y)
+  const x = Core.Range.clamp(rect.x, 0, maxX - fitW)
+  const y = Core.Range.clamp(rect.y, 0, maxY - fitH)
+  const w = Core.Range.clamp(rect.w, 0, maxX - x)
+  const h = Core.Range.clamp(rect.h, 0, maxY - y)
   return { x: x, y: y, w: w, h: h }
 }
 
@@ -134,8 +133,8 @@ function placeBox(px, py, size, rect, boxW, boxH, gap) {
   const cx = finite(px) ? px : 0
   const cy = finite(py) ? py : 0
   const home = {
-    x: Range.clamp(cx - s / 2, 0, maxX),
-    y: Range.clamp(cy - s / 2, 0, maxY)
+    x: Core.Range.clamp(cx - s / 2, 0, maxX),
+    y: Core.Range.clamp(cy - s / 2, 0, maxY)
   }
   if (rect === null || rect === undefined) return home
   if (!(rect.w > 0) && !(rect.h > 0)) return home
@@ -159,8 +158,8 @@ function placeBox(px, py, size, rect, boxW, boxH, gap) {
   let bestCost = Infinity
   for (let i = 0; i < escapes.length; i++) {
     const p = {
-      x: Range.clamp(escapes[i].x, 0, maxX),
-      y: Range.clamp(escapes[i].y, 0, maxY)
+      x: Core.Range.clamp(escapes[i].x, 0, maxX),
+      y: Core.Range.clamp(escapes[i].y, 0, maxY)
     }
     if (!clear(p)) continue
     const cost = Math.abs(p.x - home.x) + Math.abs(p.y - home.y)

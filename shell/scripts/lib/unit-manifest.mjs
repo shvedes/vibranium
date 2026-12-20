@@ -223,7 +223,7 @@ export function fnv1a(text) {
   return hash.toString(16).padStart(8, '0')
 }
 
-// The same effective descriptor projection as Units.catalog.js digest().
+// The same effective descriptor projection as Units.catalog.js digest.
 // after/ref/hooks/source are implementation hints and are not projected.
 export function effectiveRows(rows) {
   return rows.map((row) => ({
@@ -270,14 +270,14 @@ export function compareGolden(rows, golden, digest = effectiveDigest(rows)) {
 
 const CATALOG_HEADER = `.pragma library
 
-// Phase 3 ordered catalog: data-only port of Boot.qml's pre-extraction
+// Ordered unit catalog: data-only port of Boot.qml's pre-extraction
 // \`readonly property var _catalog\` literal (52 rows, declaration order).
 // \`provider\` is derived from the pre-extraction resolver site of each id:
-//   floor    -> Boot.qml _resolveDescriptor cases (including wallpaper)
-//   demand   -> Boot.qml demand-driven annotation loader (annotations)
-//   bar      -> Boot.qml _mountBarRuntime (bar)
-//   services -> BootServices.qml resolve(id) cases
-//   features -> BootLate.qml resolve(id) cases
+// floor -> Boot.qml _resolveDescriptor cases (including wallpa)
+// demand -> Boot.qml demand-driven annotation loader (annotations)
+// bar -> Boot.qml _mountBarRuntime (bar)
+// services -> BootServices.qml resolve(id) cases
+// features -> BootLate.qml resolve(id) cases
 // hasReady/hasTeardown record whether the old literal declared a function
 // for that member; absence changes UnitGate semantics and must survive.
 // No closures, no provider imports, no log prose, no durations, no clock.
@@ -378,7 +378,7 @@ export function emitCatalog(rows) {
 // --- generated handler types ------------------------------------------------
 // One inert QtObject per provider. Nothing is resolved at construction: a
 // mechanical resolve only reads a member, and authored hooks are functions.
-// Hook objects are created by an `_ensure<Id>Hooks()` function on first handler
+// Hook objects are created by an `_ensure<Id>Hooks` function on first handler
 // use, never by a property initializer: a URL component load at Boot module
 // construction would be a new eager load edge even when no hook method runs.
 // The provider qualifier for mechanical refs is data, not an id table:
@@ -442,11 +442,11 @@ function memberBase(ref) {
 }
 
 // moduleIndex is produced by the CLI from qmldir files:
-//   sources[decl.source] -> module of the nearest qmldir above the declaration
-//   types[TypeName]      -> module (or array of modules) declaring that type
-//   aliases[Alias]       -> module whose last path segment matches the alias
+// sources[decl.source] -> module of the nearest qmldir above the declaration
+// types[TypeName] -> module (or array of modules) declaring that type
+// aliases[Alias] -> module whose last path segment matches the alias
 // Types take precedence over aliases: `Wallpaper.enabled` is an unqualified
-// import of qs.features.wallpaper, while `Common.AppState.tag` needs the
+// import of qs.features.wallpa, while `Common.AppState.tag` needs the
 // alias import of qs.common.
 function importForRoot(root, decl, moduleIndex) {
   const types = moduleIndex.types || {}
@@ -454,7 +454,15 @@ function importForRoot(root, decl, moduleIndex) {
   const sources = moduleIndex.sources || {}
   if (Object.prototype.hasOwnProperty.call(types, root)) {
     const found = types[root]
-    if (Array.isArray(found)) fail(`${decl.source}: ambiguous QML type ${root} in modules ${found.join(', ')}`)
+    if (Array.isArray(found)) {
+      // A type name declared by two modules (a bar submodule reusing a
+      // feature's name) resolves to the declaration's own module; the
+      // mechanical base uses the same preference.
+      const own = (moduleIndex.sources || {})[decl.source]
+      const preferred = found.filter((name) => name === own)
+      if (preferred.length !== 1) fail(`${decl.source}: ambiguous QML type ${root} in modules ${found.join(', ')}`)
+      return { module: preferred[0], alias: '' }
+    }
     return { module: found, alias: '' }
   }
   if (Object.prototype.hasOwnProperty.call(aliases, root)) return { module: aliases[root], alias: root }
@@ -503,8 +511,8 @@ function emitImports(rows, moduleIndex) {
 
 // Quickshell maps a loaded config to a qs: URL scheme. Under that scheme a
 // single-file QML import with `..` segments is resolved as a directory
-// (`<Stem> is not a type` / `Namespace ... cannot be used as a type`), and the
-// namespace has no usable `create()`. Qt.createComponent with the same
+// (`<Stem> is not a type` / `Namespace... cannot be used as a type`), and the
+// namespace has no usable `create`. Qt.createComponent with the same
 // relative path does resolve and construct the authored hook, so hooks are
 // instantiated that way instead of by a static import. The call lives inside a
 // generated function body, reached only from a handler closure; construction
@@ -561,7 +569,7 @@ export function emitHandlers(provider, declarations, moduleIndex = {}) {
     const hookSet = hookMembers(decl, moduleIndex)
     const ref = decl.ref || `${mechanicalBase(provider, decl, moduleIndex)}.tag`
     const base = memberBase(ref)
-    // Keep the established `root.<id>Hooks.<member>()` call in every closure;
+    // Keep the established `root.<id>Hooks.<member>` call in every closure;
     // the ensure call in front of it only moves component creation out of the
     // constructor and onto first handler use.
     const ensure = `root._ensure${typeName(decl.id)}Hooks(); `
@@ -617,7 +625,7 @@ function triviaAt(src, i, label) {
       continue
     }
     if (src.startsWith('/*', i)) {
-      const end = src.indexOf('*/', i + 2)
+ const end = src.indexOf('*/', i + 2)
       if (end < 0) fail(`${label}: unterminated block comment`)
       i = end + 2
       continue
@@ -648,32 +656,32 @@ function balancedEnd(src, i, open, close, label) {
     if (c === '"' || c === "'" || c === '`') { i = quotedEnd(src, i, label); continue }
     if (src.startsWith('//', i)) { i = triviaAt(src, i, label); continue }
     if (src.startsWith('/*', i)) { i = triviaAt(src, i, label); continue }
-    if (c === open) depth++
-    else if (c === close) {
-      depth--
-      if (depth === 0) return i + 1
-    }
-    i++
-  }
-  fail(`${label}: unbalanced ${open}${close}`)
+ if (c === open) depth++
+ else if (c === close) {
+ depth--
+ if (depth === 0) return i + 1
+ }
+ i++
+ }
+ fail(`${label}: unbalanced ${open}${close}`)
 }
 
 function isWordChar(c) {
-  return !!c && /[A-Za-z0-9_$]/.test(c)
+ return !!c && /[A-Za-z0-9_$]/.test(c)
 }
 
 export function extractAuthoredHandlers(source, label = '<authored handlers>') {
-  if (typeof source !== 'string') fail(`${label}: source must be a string`)
-  const marker = /^[ \t]*(?:readonly[ \t]+)?property[ \t]+var[ \t]+handlers[ \t]*:[ \t]*\([ \t]*\{/gm
-  const found = [...source.matchAll(marker)]
-  if (found.length !== 1) fail(`${label}: expected exactly one handlers literal, found ${found.length}`)
-  const at = () => triviaAt(source, i, label)
-  let i = found[0].index + found[0][0].length
-  const result = {}
+ if (typeof source !== 'string') fail(`${label}: source must be a string`)
+ const marker = /^[ \t]*(?:readonly[ \t]+)?property[ \t]+var[ \t]+handlers[ \t]*:[ \t]*\([ \t]*\{/gm
+ const found = [...source.matchAll(marker)]
+ if (found.length !== 1) fail(`${label}: expected exactly one handlers literal, found ${found.length}`)
+ const at = () => triviaAt(source, i, label)
+ let i = found[0].index + found[0][0].length
+ const result = {}
 
-  function readName() {
-    const start = at()
-    const match = /^[A-Za-z_$][A-Za-z0-9_$]*/.exec(source.slice(start))
+ function readName() {
+ const start = at()
+ const match = /^[A-Za-z_$][A-Za-z0-9_$]*/.exec(source.slice(start))
     if (!match) fail(`${label}: expected member name at offset ${start}`)
     i = start + match[0].length
     return match[0]

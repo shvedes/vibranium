@@ -3,8 +3,8 @@ pragma ComponentBehavior: Bound
 // qmllint disable signal-handler-parameters
 import QtQuick
 import qs.common
-import "../../../../common/math/Color.js" as Color
-import "../../../../common/math/Range.js" as Range
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // Color picker island: the history section (five fixed rows, overflow
 // under the scrollbar, a red clear-all button below) and the picker
@@ -71,7 +71,7 @@ Item {
   // Hue is picker state of its own, not a derivation of the color: gray
   // colors (s = 0) carry no hue, so deriving it back from the color
   // would snap the hue thumb to 0 and make the rainbow slider inert on
-  // white/black. Seeded from arriving colors in pickRecord().
+  // white/black. Seeded from arriving colors in pickRecord.
   // Clamped to 0..360, not wrapped: the rainbow's two ends are both pure
   // red, so the far right is a real position and has to be able to hold it.
   // Color.hsvToRgb wraps whatever it is given, so 360 paints as red
@@ -632,7 +632,7 @@ Item {
         gradient: Gradient {
           orientation: Gradient.Horizontal
 
-          // Qt.alpha() does not coerce a JS {r,g,b,a} object the way a plain
+          // Qt.alpha does not coerce a JS {r,g,b,a} object the way a plain
           // `color:` property does - handed the object directly it returns
           // opaque black. Serialize first so the transparent stop keeps the
           // picked hue instead of shading the ramp to black.
@@ -685,7 +685,7 @@ Item {
       spacing: Ui.s
 
       // Live preview. The overlay is Qt.rgba with the working alpha -
-      // QML color properties reject CSS rgba() strings (they render
+      // QML color properties reject CSS rgba strings (they render
       // black), so the checkerboard shows through exactly as far as the
       // alpha allows at every slider position.
       Rectangle {

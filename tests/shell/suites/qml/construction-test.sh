@@ -15,20 +15,20 @@
 #
 # Four buckets, exactly one per declared entry:
 #
-#   clean                    built, no error.
-#   declared-but-uncreatable the entry's own root object is a type Quickshell
-#                            registers from C++ - 15 PanelWindow, 6 Variants,
-#                            1 WlSessionLockSurface. PanelWindow is one of the
-#                            names qmllint reports as `uncreatable-type`, for
-#                            the same reason this suite will not build it; the
-#                            other two are never used in a position qmllint
-#                            flags, so the check is against the installed type
-#                            descriptions rather than against qmllint's output.
-#   needs-environment        built only with a real windowing backend, screen,
-#                            audio daemon, polkit agent or Quickshell.screens
-#                            entry. The reason string is the type's own, not a
-#                            guess, and the list is pinned.
-#   broken                   a genuine construction error. MUST BE EMPTY.
+# clean built, no error.
+# declared-but-uncreatable the entry's own root object is a type Quickshell
+# registers from C++ - 15 PanelWindow, 6 Variants,
+# 1 WlSessionLockSurface. PanelWindow is one of the
+# names qmllint reports as `uncreatable-type`, for
+# the same reason this suite will not build it; the
+# other two are never used in a position qmllint
+# flags, so the check is against the installed type
+# descriptions rather than against qmllint's output.
+# needs-environment built only with a real windowing backend, screen,
+# audio daemon, polkit agent or Quickshell.screens
+# entry. The reason string is the type's own, not a
+# guess, and the list is pinned.
+# broken a genuine construction error. MUST BE EMPTY.
 #
 # A `required property` is not any of those: "Required property flickable was
 # not initialized" is correct code refusing an incomplete construction, so the
@@ -73,12 +73,12 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-shell-construction.XXXXXX")"
 # so exporting here is what the probe process sees.
 ISOLATION="$WORK/env"
 mkdir -p "$ISOLATION/config" "$ISOLATION/state" "$ISOLATION/cache" \
-  "$ISOLATION/data" "$ISOLATION/run"
+  "$ISOLATION/data" "$ISOLATION/run" "$ISOLATION/run/vibranium"
 export XDG_CONFIG_HOME="$ISOLATION/config"
 export XDG_STATE_HOME="$ISOLATION/state"
 export XDG_CACHE_HOME="$ISOLATION/cache"
 export XDG_DATA_HOME="$ISOLATION/data"
-export VIBRANIUM_RUNTIME="$ISOLATION/run"
+export VIBRANIUM_RUNTIME="$ISOLATION/run/vibranium"
 
 # The harness's mirror of the shell tree, seeded here because qp_setup assigns
 # _QP_CFG inside a command substitution: a caller that never learns the path
@@ -225,51 +225,19 @@ qs.features.annotations.AnnotationController
 qs.features.annotations.AnnotationOverlay
 qs.features.annotations.CapturePicker
 qs.features.annotations.WindowPicker
-qs.features.apps.audioSettings.AudioSettings
-qs.features.apps.audioSettings.AudioSettingsController
-qs.features.apps.audioSettings.AudioSettingsWindow
-qs.features.apps.audioSettings.DeviceRow
-qs.features.apps.audioSettings.EqualizerBand
-qs.features.apps.audioSettings.EqualizerTab
-qs.features.apps.audioSettings.GraphCanvas
-qs.features.apps.audioSettings.GraphChrome
-qs.features.apps.audioSettings.GraphLegend
-qs.features.apps.audioSettings.GraphNode
-qs.features.apps.audioSettings.GraphTab
-qs.features.apps.audioSettings.StreamRow
-qs.features.apps.audioSettings.VolumeSlider
-qs.features.apps.mediaPlayer.MediaPlayerWindow
 qs.features.bar.BarRuntime
 qs.features.bar.BarView
-qs.features.bar.MoveWindow
-qs.features.bar.ToolTipHost
 qs.features.bar.modules.ColorPicker.ColorPicker
 qs.features.bar.modules.ColorPicker.ColorPickerOverlay
-qs.features.bar.modules.KeyboardLayout.KeyboardLayout
 qs.features.bar.modules.Network.Network
-qs.features.bar.modules.Network.NetworkIsland
 qs.features.bar.modules.Network.NetworkQrOverlay
 qs.features.bar.modules.Notifications.Notifications
 qs.features.bar.modules.Notifications.NotificationsIsland
-qs.features.bar.modules.NowPlaying.LyricsFullscreenOverlay
-qs.features.bar.modules.NowPlaying.NowPlaying
-qs.features.bar.modules.NowPlaying.NowPlayingIsland
-qs.features.bar.modules.PowerProfile.PowerProfile
-qs.features.bar.modules.Printers.Printers
-qs.features.bar.modules.Printers.PrintersIsland
-qs.features.bar.modules.Privacy.Privacy
 qs.features.bar.modules.Session.Session
-qs.features.bar.modules.SystemUpdates.SystemUpdates
 qs.features.bar.modules.Tray.Tray
 qs.features.bar.modules.Tray.TrayMenu
-qs.features.bar.modules.Volume.Volume
-qs.features.bar.modules.Volume.VolumeIsland
-qs.features.bar.modules.Weather.Weather
-qs.features.bar.modules.Weather.WeatherIsland
-qs.features.clipboard.Clipboard
-qs.features.clipboard.ClipboardEntry
-qs.features.clipboard.ClipboardPanel
-qs.features.clipboard.ClipboardPreview
+qs.features.bar.MoveWindow
+qs.features.bar.ToolTipHost
 qs.features.launcher.AppLauncher
 qs.features.launcher.AppLauncherController
 qs.features.launcher.LauncherEntry
@@ -277,7 +245,7 @@ qs.features.launcher.LauncherPanel
 qs.features.launcher.PluginInstance
 qs.features.lock.LockClock
 qs.features.lock.Lockscreen
-qs.features.lock.NowPlaying
+qs.features.lock.LockNowPlaying
 qs.features.menu.Entry
 qs.features.menu.GridCell
 qs.features.menu.GroupRow
@@ -299,10 +267,7 @@ qs.features.osd.OSDCard
 qs.features.osd.OSDView
 qs.features.pass.Pass
 qs.features.pass.PassController
-qs.features.pickers.cursor.CursorPicker
 qs.features.pickers.emoji.EmojiPicker
-qs.features.pickers.font.FontPicker
-qs.features.pickers.keybindings.Keybindings
 qs.features.pickers.theme.ThemePicker
 qs.features.pickers.theme.ThemePickerPanel
 qs.features.pickers.theme.ThemePreview
@@ -313,34 +278,11 @@ qs.features.powerMenu.PowerMenu
 qs.features.powerMenu.PowerMenuPanel
 qs.features.privacy.PrivacyIndicators
 qs.features.privacy.PrivacyOverlay
-qs.features.wallpaper.Wallpaper
-qs.features.wallpaper.WallpaperView
 qs.features.wallpaperPicker.WallpaperEntry
 qs.features.wallpaperPicker.WallpaperPicker
 qs.features.wallpaperPicker.WallpaperPickerPanel
-qs.services.Audio
-qs.services.BatteryAlert
-qs.services.Connectivity
-qs.services.IdleDaemon
-qs.services.Inhibitor
-qs.services.Keyboard
-qs.services.MediaArt
-qs.services.MediaState
-qs.services.PipeWireState
-qs.services.PlayerModePad
-qs.services.PlayerVolumeRow
-qs.services.PowerPolicy
-qs.services.PowerProfile
-qs.services.Printers
-qs.services.Privacy
-qs.services.Recording
-qs.services.Screenshots
-qs.services.Session
-qs.services.SystemUpdates
-qs.services.Timer
-qs.services.Tools
-qs.services.Update
-qs.services.Weather"
+qs.features.wallpaper.Wallpaper
+qs.features.wallpaper.WallpaperView"
 
 # The distinct reasons a type gave. Each is the phrase Quickshell put in its own
 # diagnostic, so this is the whole environmental vocabulary the tree currently
@@ -353,10 +295,8 @@ EXPECTED_NEEDS_REASONS="No PanelWindow backend loaded"
 # is a change to notice, not to absorb. (TrayMenuRow was the second until the
 # tray menu moved onto the shared ContextMenu, whose rows take a plain record
 # rather than a required DBusMenu entry.)
-EXPECTED_SUPPLIED="supplied.qs.common.ScrollBar=flickable: null
-supplied.qs.common.SoftShadow=host: null
-supplied.qs.common.MenuOverlayShadow=host: null
-supplied.qs.common.LyricsPane=player: null"
+EXPECTED_SUPPLIED="supplied.qs.services.PlayerVolumeRow=player: null
+supplied.qs.services.PlayerModePad=mode: \"shuffle\"; player: null"
 
 # The counts, for a reader who wants the shape without counting lines.
 # 272 declared entries over 51 qmldir files, one of which is excluded from the
@@ -374,14 +314,14 @@ supplied.qs.common.LyricsPane=player: null"
 # qs.common.ConfirmStage replace the two feature-local declarations, all clean
 # headless builds over Text/Item/QtObject.)
 # Batch A declared qs.common.IpcRouter in common/qmldir, so the tree published
-# 274 entries rather than 273. Phase 1 declares qs.boot.BootPump in boot/qmldir,
-# raising the published surface to 275; Phase 2 adds qs.boot.AsyncLoader for 276.
+# 274 entries rather than 273. boot/qmldir declares qs.boot.BootPump
+# (275) and qs.boot.AsyncLoader (276).
 # qs.features.notifications.InternalNotification publishes the in-process
 # sender's object, raising the surface to 294.
 # The Paint app publishes four types in a new module and the shared ColorPicker
 # adds one to qs.common, so the surface is 309 entries over 54 modules.
 # The Text Editor publishes three types in a new module: 313 over 55.
-EXPECTED_DECLARED_COUNT=313
+EXPECTED_DECLARED_COUNT=198
 # qs.common.AppIcons is a clean type: it resolves icon names through the
 # static Quickshell.iconPath and BoundedCache, with no window and no
 # environment behind it.
@@ -393,7 +333,7 @@ EXPECTED_DECLARED_COUNT=313
 # Glide and a ColorAnim inside it, and a `peak` that defaults rather than
 # being required so the type constructs without a call site.
 # qs.common.IslandNav joins them for a fourth: a plain Item whose only
-# dependencies are PanelFocus, Ui and a .pragma library, and every one of
+# dependencies are PanelFocus, Ui and a.pragma library, and every one of
 # those constructs headlessly.
 # qs.common.FlashReveal joins them for a fifth and simplest reason: an Item
 # and a Timer, reading no singleton and no bar token, so the shared reveal
@@ -411,22 +351,22 @@ EXPECTED_DECLARED_COUNT=313
 # RotationAnimation, DismissNet a QtObject, GlassPill an Item over a Rectangle
 # and ConfirmStage a QtObject state machine - none reaches a window.
 # qs.common.IpcRouter (Batch A) is a clean singleton over plain JS libraries.
-# qs.boot.BootPump (Phase 1) is a clean QtObject: its one-shot timer is owned
+# qs.boot.BootPump is a clean QtObject: its one-shot timer is owned
 # through an explicit default child list, so it builds headlessly.
-# qs.boot.AsyncLoader (Phase 2) is a clean QtObject: it holds one URL load and
+# qs.boot.AsyncLoader is a clean QtObject: it holds one URL load and
 # an injectable factory, with no window, timer or environment behind it.
 # qs.common.ContextMenuSurface is not clean: it is a LayerSurface host and
 # therefore needs the same compositor backend as every other window surface.
 # The Paint types and the shared ColorPicker all construct headlessly, so the
 # clean set is 171. The Text Editor's facade, controller and window join them:
 # 175.
-EXPECTED_CLEAN_COUNT=175
+EXPECTED_CLEAN_COUNT=124
 # The equalizer pair is in the needs-environment bucket through its MODULE
 # rather than through a window of its own: qs.features.apps.audioSettings declares
 # the AudioSettings singleton, and importing that module compiles the singleton,
 # which reaches AudioSettingsWindow through the controller and then a PanelWindow.
 # A band and a tab are plain Items and would otherwise build headlessly.
-EXPECTED_NEEDS_COUNT=126
+EXPECTED_NEEDS_COUNT=68
 EXPECTED_UNCREATABLE_COUNT=9
 
 # --------------------------------------------------------------------------
@@ -474,7 +414,7 @@ CASE_COUNT="$(grep -c '^    \["' "$WORKLIST")"
 
 t_section "the work list comes from the qmldir files, not from a hand-written list"
 
-t_true "the tree still has a substantial qmldir surface" test "$QMLDIR_COUNT" -ge 55
+t_true "the tree still has a substantial qmldir surface" test "$QMLDIR_COUNT" -ge 46
 
 # The declared surface itself, held still. Every count below is measured
 # against a list that moved, so without this the suite would stay green while

@@ -1,5 +1,4 @@
 pragma Singleton
-
 import QtQml
 import Quickshell
 
@@ -7,9 +6,9 @@ import Quickshell
 // `qs ipc call` processes. Any singleton can register itself under a name
 // and peers can invoke its methods or read its properties through this hub.
 //
-//   Registry.register("appLauncher", AppLauncher)
-//   Registry.call("appLauncher", "clearUsageHistory")
-//   Registry.get("appLauncher", "hasUsageHistory")
+// Registry.register("appLauncher", AppLauncher)
+// Registry.call("appLauncher", "clearUsageHistory")
+// Registry.get("appLauncher", "hasUsageHistory")
 //
 // Discrete cross-layer events go through Bus; the registry is for direct
 // command/read of a registered unit.
@@ -17,7 +16,7 @@ import Quickshell
 // No module imports the hub's clients, so circular dependencies are avoided:
 // both sides import only `qs.common`.
 //
-// The return values are unchanged: `call()` still answers null for a name
+// The return values are unchanged: `call` still answers null for a name
 // that is not registered and for a member that is not callable, because
 // callers compare against that null.
 Singleton {

@@ -1,8 +1,4 @@
 import QtQml
-import qs.features.apps
-import qs.features.apps.audioSettings
-import qs.features.apps.mediaPlayer
-import qs.features.clipboard
 import qs.features.launcher
 import qs.features.menu
 import qs.features.notifications
@@ -10,7 +6,6 @@ import qs.features.osd
 import qs.features.pickers.cursor
 import qs.features.pickers.emoji
 import qs.features.pickers.font
-import qs.features.pickers.keybindings
 import qs.features.pickers.theme
 import qs.features.polkit
 import qs.features.powerMenu
@@ -20,12 +15,13 @@ import qs.features.wallpaperPicker
 QtObject {
   id: root
   property var boot: null
+  property var clipboardHooks: null
   property var notificationsHooks: null
-  property var appHooks: null
   property var passHooks: null
   readonly property var handlers: ({
     "clipboard": {
-      resolve: function() { void Clipboard.tag }
+      resolve: function() { root._ensureClipboardHooks(); return root.clipboardHooks.resolve() },
+      ready: function() { root._ensureClipboardHooks(); return root.clipboardHooks.ready() }
     },
     "osd": {
       resolve: function() { void OSD.tag }
@@ -37,10 +33,6 @@ QtObject {
     "menu": {
       resolve: function() { void Menu.tag }
     },
-    "app": {
-      resolve: function() { void AppHost.tag },
-      ready: function() { root._ensureAppHooks(); return root.appHooks.ready() }
-    },
     "appLauncher": {
       resolve: function() { void AppLauncher.tag },
       ready: function() { return AppLauncher.facadeReady === true },
@@ -51,9 +43,6 @@ QtObject {
     },
     "emojiPicker": {
       resolve: function() { void EmojiPicker.tag }
-    },
-    "keybindings": {
-      resolve: function() { void Keybindings.tag }
     },
     "themePicker": {
       resolve: function() { void ThemePicker.tag }
@@ -75,33 +64,23 @@ QtObject {
       ready: function() { root._ensurePassHooks(); return root.passHooks.ready() },
       teardown: function() { root._ensurePassHooks(); root.passHooks.teardown() }
     },
-    "audioSettings": {
-      resolve: function() { void AudioSettings.tag },
-      ready: function() { return AudioSettings.facadeReady === true },
-      teardown: function() { AudioSettings.teardownController() }
-    },
-    "mediaPlayer": {
-      resolve: function() { void MediaPlayerApp.tag },
-      ready: function() { return MediaPlayerApp.facadeReady === true },
-      teardown: function() { MediaPlayerApp.teardownController() }
-    },
     "powerMenu": {
       resolve: function() { void PowerMenu.tag }
     }
   })
+
+  function _ensureClipboardHooks() {
+    if (root.clipboardHooks === null) {
+      root.clipboardHooks = Qt.createComponent("../../../features/clipboard/ClipboardUnitHooks.qml").createObject(root, { boot: root.boot })
+    }
+    return root.clipboardHooks
+  }
 
   function _ensureNotificationsHooks() {
     if (root.notificationsHooks === null) {
       root.notificationsHooks = Qt.createComponent("../../../features/notifications/NotificationsUnitHooks.qml").createObject(root, { boot: root.boot })
     }
     return root.notificationsHooks
-  }
-
-  function _ensureAppHooks() {
-    if (root.appHooks === null) {
-      root.appHooks = Qt.createComponent("../../../features/apps/AppHostUnitHooks.qml").createObject(root, { boot: root.boot })
-    }
-    return root.appHooks
   }
 
   function _ensurePassHooks() {

@@ -5,7 +5,8 @@ import QtQuick
 import qs.common
 import qs.features.menu
 import qs.services as Core
-import "../../common/text/Format.js" as Format
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // Expansion editor shell for range/number/text rows: the validating
 // NumberPicker for numeric types, a free-form InputField for text. Enter is
@@ -114,7 +115,7 @@ Item {
       if (!root.isText || root.initialText === "") return
       text = root.initialText
     }
-    // InputField emits accepted()/escaped() on the next turn, so this commit
+    // InputField emits accepted/escaped on the next turn, so this commit
     // never folds the slot while Enter/Escape is still being delivered (which
     // would re-fire the key on the list and re-open the row just committed).
     onAccepted: text => root.commit(text)

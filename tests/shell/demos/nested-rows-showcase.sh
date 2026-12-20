@@ -8,10 +8,10 @@
 # page is safe to poke at repeatedly.
 #
 # Usage:
-#   bash tests/shell/demos/nested-rows-showcase.sh
+# bash tests/shell/demos/nested-rows-showcase.sh
 #
 # Close it with the usual menu key, or:
-#   qs -p "$VIBRANIUM/shell" ipc call menu close
+# qs -p "$VIBRANIUM/shell" ipc call menu close
 
 set -u
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Test suite for vb-theme-set-templates.awk
+# Test suite for the C++ template engine (vibranium theme render)
 #
 # Exercises the template engine: plain substitution, format suffixes
 # (_strip/_upper/_lower/_0x/_rgb/_hsl/_hwb, per-channel scalars), pipe
@@ -8,7 +8,17 @@
 # non-hex passthrough, and unresolvable-token preservation.
 
 SELF="${0##*/}"
-AWK_SCRIPT="$(cd "$(dirname "$0")/../awk" && pwd)/vb-theme-set-templates.awk"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+if [[ -n ${VB_TEMPLATE_ENGINE_BIN:-} && -x $VB_TEMPLATE_ENGINE_BIN ]]; then
+  VIBRANIUM_BIN="$VB_TEMPLATE_ENGINE_BIN"
+elif [[ -n ${VB_TEST_ARTIFACT_VIBRANIUM:-} && -x "$VB_TEST_ARTIFACT_VIBRANIUM/bin/vibranium" ]]; then
+  VIBRANIUM_BIN="$VB_TEST_ARTIFACT_VIBRANIUM/bin/vibranium"
+elif [[ -x "$ROOT/src/services/vibranium/build/bin/vibranium" ]]; then
+  VIBRANIUM_BIN="$ROOT/src/services/vibranium/build/bin/vibranium"
+else
+  echo "vibranium binary not found; build src/services/vibranium first" >&2
+  exit 1
+fi
 TMPDIR=$(mktemp -d "${TMPDIR:-/tmp}/vb_test_tpl.XXXXXX")
 trap 'rm -rf "$TMPDIR"' EXIT
 
@@ -25,11 +35,11 @@ _R=$'\e[0m'
 
 section() { printf "\n${_c}=== %s ===${_R}\n\n" "$1"; }
 
-# Build a subs file and outmap, create templates, then run the awk engine.
+# Build a subs file and outmap, create templates, then run the C++ engine.
 # Usage: _run \
-#   --subs key val key val ... -- \
-#   --outmap tpl_name out_name tpl_name out_name ... -- \
-#   --tpl name content name content ...
+# --subs key val key val... -- \
+# --outmap tpl_name out_name tpl_name out_name... -- \
+# --tpl name content name content...
 _run() {
   local phase="" subs_file="$TMPDIR/subs" outmap_file="$TMPDIR/outmap"
 
@@ -72,7 +82,7 @@ _run() {
     [[ -f $f && $f != "$TMPDIR/subs" && $f != "$TMPDIR/outmap" ]] && tpl_files+=("$f")
   done
 
-  awk -f "$AWK_SCRIPT" "$subs_file" "$outmap_file" "${tpl_files[@]}" 2>/dev/null
+  "$VIBRANIUM_BIN" theme render "$subs_file" "$outmap_file" "${tpl_files[@]}" >/dev/null 2>/dev/null
 }
 
 _read_out() { cat "$TMPDIR/out_$1" 2>/dev/null; }
@@ -329,8 +339,8 @@ _run \
 log_case "two tokens one line"        "color4=#c94f6d, accent=#719cd6"  "$(_read_out multi)"
 IFS= read -r l1 <"$TMPDIR/out_ml"
 IFS= read -r l2 < <(tail -n +2 "$TMPDIR/out_ml")
-log_case "multi-line line 1"          "first: #c94f6d"                  "$l1"
-log_case "multi-line line 2"          "second: #719cd6"                 "$l2"
+log_case "multi-line line 1"          "first: #c94f6d" "$l1"
+log_case "multi-line line 2"          "second: #719cd6" "$l2"
 
 # =============================================================================
 # 7. Passthrough - no placeholders
@@ -374,7 +384,7 @@ _run \
     edge1 '{{red}}  {{  red  }}  {{red_rgb}}' \
     edge2 '{{ red|lightness=-0.05 }}'
 
-log_case "adjacent and padded tokens" "#ff0000  #ff0000  255,0,0"  "$(_read_out edge1)"
+log_case "adjacent and padded tokens" "#ff0000  #ff0000  255,0,0" "$(_read_out edge1)"
 log_case "piped with inner spaces"    "#e60000"                    "$(_read_out edge2)"
 
 # =============================================================================
@@ -576,12 +586,12 @@ _run \
 # color4_h = 345
 # +1.5: (345 + 1.5*360) % 360 = 165
 # -2.0: (345 - 2.0*360) % 360 -> ((345-720) % 360 + 360) % 360 = (-375 % 360 + 360) % 360
-#   In AWK: -375 % 360 = -375 - (-2 * 360) = -375 + 720 = 345
+# In AWK: -375 % 360 = -375 - (-2 * 360) = -375 + 720 = 345
 # wait: int(-375/360) = int(-1.0417) = -1 (AWK truncates toward zero? No, AWK uses floor.)
-#   Actually, AWK's `%` operator: x % y = x - (int(x/y) * y)
-#   int(-1.0417) = -1 in AWK (truncates toward zero)
-#   So -375 % 360 = -375 - (-1 * 360) = -375 + 360 = -15
-#   Then: (-15 + 360) % 360 = 345 % 360 = 345
+# Actually, AWK's `%` operator: x % y = x - (int(x/y) * y)
+# int(-1.0417) = -1 in AWK (truncates toward zero)
+# So -375 % 360 = -375 - (-1 * 360) = -375 + 360 = -15
+# Then: (-15 + 360) % 360 = 345 % 360 = 345
 # Hmm wait, that doesn't wrap. Let me reconsider.
 # For hue -= 2.0*360: scalar_val + (-2.0) * 360.0 = 345 - 720 = -375
 # ((345 - 720) % 360 + 360) % 360 = ((-375) % 360 + 360) % 360
@@ -744,8 +754,8 @@ log_case "lightness + alpha"  "#ff333380"  "$(_read_out hla)"
 
 section "garbage data - invalid hex digits"
 
-# The awk engine does NOT validate hex digits. Plain {{ key }} returns the
-# literal value from subs as-is. Format suffixes trigger parse_hex() which
+# The engine does NOT validate hex digits. Plain {{ key }} returns the
+# literal value from subs as-is. Format suffixes trigger parse_hex which
 # maps unknown chars through _hv[] where undefined entries return 0. Short
 # hex strings partially parse: existing digits are read, missing positions
 # default to zero.
@@ -1011,7 +1021,7 @@ printf 'red\x01#ff0000\n' >"$TMPDIR/subs"
 printf '%s\x01%s\n' "$TMPDIR/tpl_warn" "$TMPDIR/out_warn" >"$TMPDIR/outmap"
 printf '%s' '{{ red|alpha=+0.5 }}' >"$TMPDIR/tpl_warn"
 
-warn_output="$(awk -f "$AWK_SCRIPT" "$TMPDIR/subs" "$TMPDIR/outmap" "$TMPDIR/tpl_warn" 2>&1 >/dev/null)"
+warn_output="$("$VIBRANIUM_BIN" theme render "$TMPDIR/subs" "$TMPDIR/outmap" "$TMPDIR/tpl_warn" 2>&1 >/dev/null)"
 log_case "warning printed for signed alpha" \
   "[vb-theme-set-templates] Warn alpha= does not support relative +/- values, sign ignored." \
   "$warn_output"
@@ -1021,7 +1031,7 @@ printf 'red\x01#ff0000\n' >"$TMPDIR/subs"
 printf '%s\x01%s\n' "$TMPDIR/tpl_nowarn" "$TMPDIR/out_nowarn" >"$TMPDIR/outmap"
 printf '%s' '{{ red|alpha=0.5 }}' >"$TMPDIR/tpl_nowarn"
 
-nowarn_output="$(awk -f "$AWK_SCRIPT" "$TMPDIR/subs" "$TMPDIR/outmap" "$TMPDIR/tpl_nowarn" 2>&1 >/dev/null)"
+nowarn_output="$("$VIBRANIUM_BIN" theme render "$TMPDIR/subs" "$TMPDIR/outmap" "$TMPDIR/tpl_nowarn" 2>&1 >/dev/null)"
 log_case "no warning for unsigned alpha" "" "$nowarn_output"
 
 # =============================================================================
@@ -1129,7 +1139,7 @@ printf 'is_light\x01false\nred\x01#ff0000\n' >"$TMPDIR/subs"
 printf '%s\x01%s\n' "$TMPDIR/tpl_dwarn" "$TMPDIR/out_dwarn" >"$TMPDIR/outmap"
 printf '%s' '{{ red|dim=+0.1 }}' >"$TMPDIR/tpl_dwarn"
 
-dimwarn_output="$(awk -f "$AWK_SCRIPT" "$TMPDIR/subs" "$TMPDIR/outmap" "$TMPDIR/tpl_dwarn" 2>&1 >/dev/null)"
+dimwarn_output="$("$VIBRANIUM_BIN" theme render "$TMPDIR/subs" "$TMPDIR/outmap" "$TMPDIR/tpl_dwarn" 2>&1 >/dev/null)"
 log_case "warning printed for signed dim=" \
   "[vb-theme-set-templates] Warn dim= does not support a signed operand, operation ignored." \
   "$dimwarn_output"
@@ -1299,8 +1309,8 @@ nest_out="$(_read_out nest)"
 # The nested opener is left as literal text and a warning is printed
 # (checked separately below); the block that was already open when the
 # nested opener appeared keeps running as before.
-log_case "nested #light: outer content still kept" "1" "$( [[ $nest_out == *outer-line* ]] && echo 1 || echo 0 )"
-log_case "nested #light: nested opener left as literal text" "1" "$( [[ $nest_out == *'{{ #light }}'* ]] && echo 1 || echo 0 )"
+log_case "nested #light: outer content still kept" "1" "$( [[ $nest_out == *outer-line* ]] && echo 1 || echo 0)"
+log_case "nested #light: nested opener left as literal text" "1" "$( [[ $nest_out == *'{{ #light }}'* ]] && echo 1 || echo 0)"
 
 _clean
 printf 'is_light\x01true\n' >"$TMPDIR/subs"
@@ -1310,8 +1320,8 @@ printf '%s' '{{ #light }}
 {{ #end }}
 {{ #end }}' >"$TMPDIR/tpl_neststderr"
 
-nest_warn="$(awk -f "$AWK_SCRIPT" "$TMPDIR/subs" "$TMPDIR/outmap" "$TMPDIR/tpl_neststderr" 2>&1 >/dev/null)"
-log_case "nested #light warns" "1" "$( [[ $nest_warn == *"nested"* ]] && echo 1 || echo 0 )"
+nest_warn="$("$VIBRANIUM_BIN" theme render "$TMPDIR/subs" "$TMPDIR/outmap" "$TMPDIR/tpl_neststderr" 2>&1 >/dev/null)"
+log_case "nested #light warns" "1" "$( [[ $nest_warn == *"nested"* ]] && echo 1 || echo 0)"
 
 # =============================================================================
 # 38. Block directives - cross-file leak guard
@@ -1329,7 +1339,7 @@ printf '%s' '{{ #light }}
 first-file-line' >"$TMPDIR/tpl_leakfirst"
 printf '%s' 'second-file-line' >"$TMPDIR/tpl_leaksecond"
 
-leak_stderr="$(awk -f "$AWK_SCRIPT" "$TMPDIR/subs" "$TMPDIR/outmap" \
+leak_stderr="$("$VIBRANIUM_BIN" theme render "$TMPDIR/subs" "$TMPDIR/outmap" \
   "$TMPDIR/tpl_leakfirst" "$TMPDIR/tpl_leaksecond" 2>&1 >/dev/null)"
 
 # This is the most important case in the whole set: an unterminated block
@@ -1486,7 +1496,7 @@ printf '%s\x01%s\n%s\x01%s\n' \
 printf '%s' '{{ red_hwb|pop=-0.1 }}' >"$TMPDIR/tpl_hwbwarn"
 printf '%s' '{{ red_l|pop=+0.1 }}' >"$TMPDIR/tpl_sclwarn"
 
-ramp_warn="$(awk -f "$AWK_SCRIPT" "$TMPDIR/subs" "$TMPDIR/outmap" \
+ramp_warn="$("$VIBRANIUM_BIN" theme render "$TMPDIR/subs" "$TMPDIR/outmap" \
   "$TMPDIR/tpl_hwbwarn" "$TMPDIR/tpl_sclwarn" 2>&1 >/dev/null)"
 
 # The lenses that gained the ramp inherit the operand rule the hex branch has
@@ -1540,5 +1550,74 @@ log_case "saturation is held"                "2"          "$(_read_out gs)"
 log_case "lightness moves by exactly the step" "75"        "$(_read_out gl)"
 log_case "and the hsl format agrees"          "210,2,75"   "$(_read_out ghsl)"
 log_case "and so does hwb on the hue"        "210,74%,25%" "$(_read_out ghwb)"
+
+# =============================================================================
+# 41. Golden corpus - every default/themed/*.tpl for three shipped themes
+# =============================================================================
+
+section "golden corpus - byte parity over all shipped templates"
+
+GOLDEN_DIR="$ROOT/tests/shell/fixtures/template-golden"
+if [[ ! -f "$GOLDEN_DIR/themes.txt" ]]; then
+  log_case "golden corpus ships themes.txt" "1" "0"
+else
+  while IFS= read -r theme; do
+    [[ -n $theme ]] || continue
+    _clean
+    golden_subs="$TMPDIR/subs"
+    golden_outmap="$TMPDIR/outmap"
+    golden_tpls=()
+    : > "$golden_subs"
+    : > "$golden_outmap"
+    while IFS='=' read -r key value; do
+      key="${key//[\"\' ]/}"
+      if [[ ! $key || $key == \#* ]]; then
+        continue
+      fi
+      value="${value#*[\"\']}"
+      value="${value%%[\"\']*}"
+      printf '%s\x01%s\n' "$key" "$value" >> "$golden_subs"
+    done < "$ROOT/themes/$theme/colors.list"
+    light=false
+    if [[ -f "$ROOT/themes/$theme/theme.info" ]]; then
+      while IFS='=' read -r key value; do
+        [[ $key == LIGHT ]] && light="$value"
+      done < "$ROOT/themes/$theme/theme.info"
+    fi
+    printf 'is_light\x01%s\n' "$light" >> "$golden_subs"
+    golden_first="$TMPDIR/golden-first-$theme"
+    golden_second="$TMPDIR/golden-second-$theme"
+    mkdir -p "$golden_first" "$golden_second"
+    for tpl in "$ROOT"/default/themed/*.tpl; do
+      base="${tpl##*/}"
+      base="${base%.tpl}"
+      printf '%s\x01%s\n' "$tpl" "$golden_first/$base" >> "$golden_outmap"
+      golden_tpls+=("$tpl")
+    done
+    "$VIBRANIUM_BIN" theme render "$golden_subs" "$golden_outmap" "${golden_tpls[@]}" >/dev/null 2>"$TMPDIR/golden.err"
+    golden_rc=$?
+    # Render a second time into a fresh tree for the determinism check.
+    : > "$golden_outmap"
+    for tpl in "${golden_tpls[@]}"; do
+      base="${tpl##*/}"
+      base="${base%.tpl}"
+      printf '%s\x01%s\n' "$tpl" "$golden_second/$base" >> "$golden_outmap"
+    done
+    "$VIBRANIUM_BIN" theme render "$golden_subs" "$golden_outmap" "${golden_tpls[@]}" >/dev/null 2>>"$TMPDIR/golden.err"
+    golden_rc2=$?
+    log_case "golden $theme render exit status" "0 0" "$golden_rc $golden_rc2"
+    for tpl in "${golden_tpls[@]}"; do
+      base="${tpl##*/}"
+      base="${base%.tpl}"
+      golden_expected="$GOLDEN_DIR/$theme/$base"
+      if cmp -s "$golden_first/$base" "$golden_second/$base" && cmp -s "$golden_first/$base" "$golden_expected"; then
+        result="identical"
+      else
+        result="different"
+      fi
+      log_case "golden parity $theme/$base" "identical" "$result"
+    done
+  done < "$GOLDEN_DIR/themes.txt"
+fi
 
 summary

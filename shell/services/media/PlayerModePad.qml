@@ -1,8 +1,8 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import Quickshell.Services.Mpris
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 // Shuffle and loop transport pad, shared by the Now Playing island and the
 // player view. Both modes write straight to the MPRIS object: the display

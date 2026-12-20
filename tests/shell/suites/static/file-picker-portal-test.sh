@@ -1,10 +1,10 @@
 #!/bin/bash
-# Suite: file-picker-portal - the native FileChooser backend exercised
-# through the real xdg-desktop-portal frontend in a private D-Bus session.
-# The shell is a fake bridge client (see the fixture), so this proves the
-# frontend<->backend protocol (handle/Response/Close/shell-loss), while
-# suites/qml/file-picker-test.sh covers the window. Isolated XDG dirs and
-# a stubbed systemctl target: nothing here touches the host session.
+# Suite: file-picker-portal - the native FileChooser backend's admission
+# policy, plus frontend fallback selection in a private D-Bus session.
+# The live frontend<->backend protocol (handle/Response/Close) is proven
+# by cli/portal-impl through the backend's test driver, and the window
+# by qml/file-picker-window. Isolated XDG dirs: nothing here touches
+# the host session.
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
@@ -12,6 +12,35 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
 t_init "file-picker-portal" "FileChooser backend through the xdg-desktop-portal frontend"
 
 require_tools python3 dbus-run-session
+
+t_section "the admission policy is pinned (11 section 3.6)"
+PORTAL_SERVICE_H="$VIBRANIUM_DIR/src/tools/file-picker-portal/src/portalservice.h"
+PORTAL_SERVICE_CPP="$VIBRANIUM_DIR/src/tools/file-picker-portal/src/portalservice.cpp"
+t_file "the portal service header exists" "$PORTAL_SERVICE_H"
+t_file "the portal service implementation exists" "$PORTAL_SERVICE_CPP"
+t_contains "at most 31 requests queue" "static constexpr int kMaxQueued = 31;" "$(<"$PORTAL_SERVICE_H")"
+t_contains "a full queue is rejected before export" "file-picker portal: queue full, rejecting request" \
+  "$(grep -A6 '_queue.size() >= kMaxQueued' "$PORTAL_SERVICE_CPP")"
+t_contains "the queue-full path replies immediately" "sendImmediateReply(request->call);" \
+  "$(grep -A6 '_queue.size() >= kMaxQueued' "$PORTAL_SERVICE_CPP")"
+t_contains "the queue-full path returns before admission" "return;" \
+  "$(grep -A6 '_queue.size() >= kMaxQueued' "$PORTAL_SERVICE_CPP")"
+QUEUE_FULL_LINE="$(grep -n '_queue.size() >= kMaxQueued' "$PORTAL_SERVICE_CPP" | head -1 | cut -d: -f1)"
+REGISTER_OBJECT_LINE="$(grep -n 'bus.registerObject(path, object' "$PORTAL_SERVICE_CPP" | head -1 | cut -d: -f1)"
+if [[ -n $QUEUE_FULL_LINE && -n $REGISTER_OBJECT_LINE && $QUEUE_FULL_LINE -lt $REGISTER_OBJECT_LINE ]]; then
+  t_ok "the queue-full check precedes registerObject" \
+    "queue-full line $QUEUE_FULL_LINE < registerObject line $REGISTER_OBJECT_LINE"
+else
+  t_no "the queue-full check precedes registerObject" \
+    "queue-full=$QUEUE_FULL_LINE registerObject=$REGISTER_OBJECT_LINE"
+fi
+t_contains "a failed registerObject replies immediately" "sendImmediateReply(request->call);" \
+  "$(grep -A6 'if (!bus.registerObject(path, object' "$PORTAL_SERVICE_CPP")"
+t_contains "a failed registerObject deletes the request object" "delete object;" \
+  "$(grep -A6 'if (!bus.registerObject(path, object' "$PORTAL_SERVICE_CPP")"
+t_contains "a failed registerObject returns before admission" "return;" \
+  "$(grep -A6 'if (!bus.registerObject(path, object' "$PORTAL_SERVICE_CPP")"
+
 if [[ ! -x /usr/lib/xdg-desktop-portal ]]; then
   t_block "xdg-desktop-portal frontend not installed"
   t_summary
@@ -21,14 +50,14 @@ fi
 # artifact (fail-closed below if unset); VB_TEST_RUN_ID is set only by
 # the runner. Direct runs keep the legacy dev-build fallback.
 if [[ -z ${VB_TEST_RUN_ID:-} ]]; then
-  PORTAL_BIN="${VB_FILE_PICKER_PORTAL_BIN:-$VIBRANIUM_DIR/native/apps/file-picker/build/bin/vb-file-picker-portal}"
+  PORTAL_BIN="${VB_FILE_PICKER_PORTAL_BIN:-$VIBRANIUM_DIR/src/tools/file-picker-portal/build/bin/vb-core-file-picker-portal}"
 elif [[ -z ${VB_FILE_PICKER_PORTAL_BIN:-} ]]; then
-  t_block "vb-file-picker-portal: declared artifact env VB_FILE_PICKER_PORTAL_BIN unset under runner"
+  t_block "vb-core-file-picker-portal: declared artifact env VB_FILE_PICKER_PORTAL_BIN unset under runner"
 else
   PORTAL_BIN="$VB_FILE_PICKER_PORTAL_BIN"
 fi
 if [[ ! -x "$PORTAL_BIN" ]]; then
-  t_block "vb-file-picker-portal not prepared (runner artifact or dev build missing)"
+  t_block "vb-core-file-picker-portal not prepared (runner artifact or dev build missing)"
   t_summary
   exit 0
 fi
@@ -41,7 +70,6 @@ export XDG_DATA_HOME="$ROOT/data"
 export XDG_RUNTIME_DIR="$ROOT/runtime"
 export XDG_CURRENT_DESKTOP="Hyprland"
 export XDG_DATA_DIRS="/usr/share"
-export VB_FILE_PICKER_PORTAL_SOCKET="$XDG_RUNTIME_DIR/file-picker-portal.sock"
 export VB_FILE_PICKER_PORTAL_IDLE_MS=30000
 export VB_FILE_PICKER_PORTAL_SHELL_WAIT_MS=3000
 export VB_PICKER_FIXTURE="$ROOT/fixture"
@@ -55,94 +83,16 @@ printf 'reserved\n' > "$VB_PICKER_FIXTURE/a b%c#.txt"
 python3 -c "import os,sys; open(os.path.join(sys.argv[1].encode(), b'bad\xffname.txt'),'wb').write(b'x')" "$VB_PICKER_FIXTURE"
 ln -s missing-target "$VB_PICKER_FIXTURE/broken-link"
 
-cp "$VIBRANIUM_DIR/native/apps/file-picker/share/vibranium.portal" \
+cp "$VIBRANIUM_DIR/src/tools/file-picker-portal/share/vibranium.portal" \
   "$XDG_DATA_HOME/xdg-desktop-portal/portals/vibranium.portal"
 sed "s|@EXECUTABLE@|$PORTAL_BIN|" \
-  "$VIBRANIUM_DIR/native/apps/file-picker/share/org.freedesktop.impl.portal.desktop.vibranium.service" \
+  "$VIBRANIUM_DIR/src/tools/file-picker-portal/share/org.freedesktop.impl.portal.desktop.vibranium.service" \
   > "$XDG_DATA_HOME/dbus-1/services/org.freedesktop.impl.portal.desktop.vibranium.service"
 cat > "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf" <<'EOF'
 [preferred]
 default=hyprland;gtk
 org.freedesktop.impl.portal.FileChooser=vibranium;gtk
 EOF
-
-OUT="$ROOT/out.txt"
-dbus-run-session -- bash -c \
-  'timeout 90 python3 "$1" "$2"' _ \
-  "$TESTS_SHELL_DIR/suites/static/fixtures/file-picker-portal.py" "$OUT" \
-  > "$OUT" 2>&1 || true
-
-if ! grep -q '##DONE##' "$OUT"; then
-  t_no "the portal probe reached ##DONE##" "$(tail -40 "$OUT")"
-else
-  kv() { sed -n "s/.*##KV## $1=//p" "$OUT" | head -1; }
-  t_eq "the frontend owns its bus name" "True" "$(kv frontendOwned)"
-  t_eq "the backend received the OpenFile" "True" "$(kv backendGotOpen)"
-  t_eq "the filters survived the frontend" "True" "$(kv backendSawFilter)"
-  t_eq "the frontend answered the call" "True" "$(kv openResponded)"
-  t_eq "the response code is success" "0" "$(kv openResponseCode)"
-  t_contains "the chosen URI came back" "hello.txt" "$(kv openUris)"
-  t_contains "the choice came back" "utf8" "$(kv openChoices)"
-  t_eq "the current filter came back" "Text" "$(kv openFilterName)"
-  t_eq "the backend received the SaveFile" "True" "$(kv backendGotSave)"
-  t_eq "Close was forwarded to the shell" "True" "$(kv closeForwarded)"
-  t_eq "the backend received the third request" "True" "$(kv backendGotThird)"
-  t_eq "shell loss did not hang the caller" "True" "$(kv shellLossResponded)"
-  if [[ "$(kv shellLossResponseCode)" != "0" ]]; then
-    t_ok "shell loss answered with a non-success response ($(kv shellLossResponseCode))"
-  else
-    t_no "shell loss answered with a non-success response" "got success"
-  fi
-fi
-
-# Impl-level lifecycle: delayed shell handshake, queued cancellation,
-# URI encoding incl. non-UTF-8 via pathKey, backend termination.
-export VB_PICKER_PORTAL_BIN="$PORTAL_BIN"
-rm -f "$VB_FILE_PICKER_PORTAL_SOCKET"
-OUT2="$ROOT/out2.txt"
-VB_PICKER_IDLE_MS="${VB_PICKER_IDLE_MS:-700}" dbus-run-session -- bash -c \
-  'timeout 120 python3 "$1"' _ \
-  "$TESTS_SHELL_DIR/suites/static/fixtures/file-picker-portal-impl.py" \
-  > "$OUT2" 2>&1 || true
-kv2() { sed -n "s/.*##KV## $1=//p" "$OUT2" | head -1; }
-if ! grep -q '##DONE##' "$OUT2"; then
-  t_no "the impl probe reached ##DONE##" "$(tail -30 "$OUT2")"
-else
-  t_eq "a request before the shell still presents" "True" "$(kv2 delayedShellPresented)"
-  t_eq "the delayed-shell call completes" "True" "$(kv2 delayedShellCompleted)"
-  t_eq "the second request presents" "True" "$(kv2 secondPresented)"
-  t_eq "the third call waits queued" "True" "$(kv2 queuedNotPresented)"
-  t_eq "closing a queued request completes it" "True" "$(kv2 queuedCancelCompleted)"
-  t_eq "a cancelled queued request never presents" "True" "$(kv2 queuedCancelNotPresented)"
-  t_eq "the presented call still completes" "True" "$(kv2 presentedCompletedAfterQueuedCancel)"
-  t_eq "reserved characters percent-encode" \
-    "file://$VB_PICKER_FIXTURE/a%20b%25c%23.txt" "$(kv2 reservedUri)"
-  t_eq "non-UTF-8 names survive via pathKey" \
-    "file://$VB_PICKER_FIXTURE/bad%FFname.txt" "$(kv2 nonUtf8Uri)"
-  t_eq "the reconnect-test request presented" "True" "$(kv2 reconnectPresented)"
-  t_eq "a reconnect re-presents the live request" "True" "$(kv2 reconnectRePresented)"
-  t_eq "reconnect does not complete the request early" "True" "$(kv2 reconnectNotCompletedEarly)"
-  t_eq "the reconnected request completes" "True" "$(kv2 reconnectCompletes)"
-  t_eq "the owner shell presented the request" "True" "$(kv2 ownerPresented)"
-  t_eq "a competing hello received nothing" "True" "$(kv2 rivalGotNothing)"
-  t_eq "the competing hello did not complete the request" "True" "$(kv2 ownerKeptRequest)"
-  t_eq "the owner shell completes normally" "True" "$(kv2 ownerCompletesNormally)"
-  t_note "portal backend poll details: keptAlive=$(kv2 idleKeptAliveWhilePresentedDetail) resident=$(kv2 idleResidentWhileShellConnectedDetail)"
-  t_eq "the idle-test request presented" "True" "$(kv2 idlePresented)"
-  t_eq "a presented request survives the idle boundary" "True" "$(kv2 idleKeptAliveWhilePresented)"
-  t_eq "the idle timer did not complete it early" "True" "$(kv2 idleDidNotCompleteEarly)"
-  t_eq "the idle-survived request still completes" "True" "$(kv2 idleRequestStillCompletes)"
-  t_eq "the service stays resident while the shell is connected" "True" "$(kv2 idleResidentWhileShellConnected)"
-  t_eq "the service exits after shell loss" "True" "$(kv2 idleExitsAfterShellLoss)"
-  t_eq "an untouched service exits on its own" "True" "$(kv2 idleExitsUntouched)"
-  t_eq "interior-NUL folder input is rejected" "True" "$(kv2 malformedRejected)"
-  t_eq "malformed input never reaches the shell" "True" "$(kv2 malformedNeverPresented)"
-  t_eq "a broken symlink selection succeeds" "True" "$(kv2 brokenLinkAccepted)"
-  t_eq "the kill-test request presented first" "True" "$(kv2 killPresented)"
-  t_note "portal kill detail: $(kv2 killSurfacedDetail)"
-  t_eq "backend death surfaces as a call error" "True" "$(kv2 killSurfacedError)"
-  t_eq "backend death does not hang the caller" "True" "$(kv2 killDidNotHang)"
-fi
 
 # GTK fallback: with our service file absent the frontend must select the
 # GTK backend for FileChooser (the configured fallback list at work).

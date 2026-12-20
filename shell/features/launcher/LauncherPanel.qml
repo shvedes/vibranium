@@ -6,8 +6,7 @@ import qs.common
 import qs.features.launcher
 import qs.features.clipboard
 import "LauncherLib.js" as LauncherLib
-import "../../common/ui/SlotGrowth.js" as SlotGrowth
-import "../../common/ui/PanelKeys.js" as PanelKeys
+import Vibranium.Common.Ui 1.0
 
 // The launcher card: search bar over a compact result list, built from the
 // same region math and chrome tokens as MenuPanel so the two surfaces read
@@ -20,14 +19,14 @@ import "../../common/ui/PanelKeys.js" as PanelKeys
 // printable flips into filter mode with that key applied, and the caret
 // is live from there on. Arrows/Tab/PageUp/Down move selection in either
 // mode without surrendering the caret once filtering.
-//   any typing (list) -> filter + filters live
-//   arrows/tab     move selection
-//   enter          activate current row (or run armed action)
-//   delete/ctrl+d  remove current row, from the list or the filtered field
-//   ctrl+i         toggle description
-//   backspace      empty field: peel action/info/mode, then de-focus to list;
-//                  empty list: close the launcher
-//   esc            single ESC close when in normal root, otherwise peel
+// any typing (list) -> filter + filters live
+// arrows/tab move selection
+// enter activate current row (or run armed action)
+// delete/ctrl+d remove current row, from the list or the filtered field
+// ctrl+i toggle description
+// backspace empty field: peel action/info/mode, then de-focus to list;
+// empty list: close the launcher
+// esc single ESC close when in normal root, otherwise peel
 //
 // The list-mode routes below are the seat: a summon runs before its
 // surface holds the keyboard, so the first printable key still feeds the
@@ -90,7 +89,7 @@ PanelCard {
       foldRowsTimer.rev = -1
       panel._foldHeldRows = null
       // A newer result set during the hold owns the install now; its own
-      // handler either armed a new timer or ran syncRows() already.
+      // handler either armed a new timer or ran syncRows already.
       if (mine !== panel._rowsRev) return
       panel.recalcWidth()
       panel.syncRows()
@@ -174,7 +173,7 @@ PanelCard {
       }
       if (!panel.searching) panel.recalcWidth()
       panel.closeTrailingInfo()
-      // Deliberately no queueFit() here. `results` is assigned a turn before
+      // Deliberately no queueFit here. `results` is assigned a turn before
       // the install (syncRows defers it), so a fit armed on this signal sizes
       // the card from rows the view has NOT shown yet - queueFit writes that
       // model height into PanelCard's resting fit, the region moves in this
@@ -234,7 +233,7 @@ PanelCard {
       // the first key. The first printable flips into filter mode via
       // handleKey, like every other filter surface. A request made before
       // the compositor's keyboard grant records nothing, and the grant
-      // runs PanelFocus.reassert() again.
+      // runs PanelFocus.reassert again.
       focusCtrl.grabList()
     }
     function onEntryChanged() {
@@ -268,7 +267,7 @@ PanelCard {
   // frame (see both re-arms in the deferred swap below).
   property int _swapGen: 0
   // The open-time sizing snap is one labelled state with a single writer.
-  // close() mints a fresh arm generation; the gate and visible input release
+  // close mints a fresh arm generation; the gate and visible input release
   // only that generation, so a late release from an older open cannot clear
   // the snap the close just armed for this one.
   property int _snapGen: 0
@@ -304,7 +303,7 @@ PanelCard {
   // application list arriving from DesktopEntries, a delete - assigns a new
   // record array, so the List keeps its measured-height table (keyed by uid
   // below) instead of losing it to unkeyed estimates. The panel never assigns
-  // `list.model` directly; installRows() is its single writer, and
+  // `list.model` directly; installRows is its single writer, and
   // panel._records is the array the view reads.
   //
   // The key is the record `uid`, which every producer namespaces ("app:",
@@ -327,8 +326,8 @@ PanelCard {
   // Cursor decisions read this array, never panel.rows. A refused install
   // leaves the producer array ahead of the view, so a key action that indexed
   // it would name a record the cursor is not on. panel.rows is producer input
-  // to keyedRows() only; every seat and key action resolves its record through
-  // currentRecord() on the model the view holds.
+  // to keyedRows only; every seat and key action resolves its record through
+  // currentRecord on the model the view holds.
   //
   // The live row objects the view shows. The List reads this array
   // directly as its model: ListView diffs array swaps by index, so a filter
@@ -434,7 +433,7 @@ PanelCard {
     }
   }
 
-  // LNC-1: one settled-edge waiter replaces the fit poll. queueFit arms a
+  // One settled-edge waiter replaces the fit poll. queueFit arms a
   // single {fn, guard} waiter; _fitReady is one derivation of the four live
   // signals the fit actually depends on (swap window, slot motion, count,
   // content polish) and its change handler drains the waiter. An attempt
@@ -450,7 +449,7 @@ PanelCard {
 
   // 1 = a slot is open or folding (wait for its motion-finished edge),
   // 2 = a slot is open but resting (give up: the region falls back to the
-  //     card's resting buffer), 0 = no slot claims the region.
+  // card's resting buffer), 0 = no slot claims the region.
   // Reading each delegate's live motion/heights makes this derivation follow
   // the same edges the old 16 ms poll only sampled.
   function _fitSlotVerdict() {
@@ -631,7 +630,7 @@ PanelCard {
     // Synchronous open-path seat: runs the pending-rows body inline
     // without callLater when rows are already computed, so the first
     // frame maps at final size and scroll. Returns false when the
-    // deferred syncRows() must handle it (cold boot with no rows yet).
+    // deferred syncRows must handle it (cold boot with no rows yet).
     if (panel.rows.length === 0) return false
     // The open owns the first paint, so an open seat steals a pending
     // deferred install instead of bailing behind it: the facade computes
@@ -691,7 +690,7 @@ PanelCard {
   // app pool <-> engine answer (any row counts), or a kind switch within
   // single engine answers (web fallback -> live time row, app-single ->
   // calc). The install below rebuilds every delegate for these, so the
-  // caller masks it with playSwapFade(). Multi<->multi filtering within one
+  // caller masks it with playSwapFade. Multi<->multi filtering within one
   // side never fades.
   function _needsSwapFade() {
     // The live row's payload, not list.model[0]: the model is a
@@ -791,7 +790,7 @@ PanelCard {
           // a live delegate so it does not depend on row 0 being
           // instantiated, and resolved through _rowKey so it names the same
           // string the guard deduplicated on and the epoch's sequence is
-          // folded from. installRows() runs below, after which the answer
+          // folded from. installRows runs below, after which the answer
           // is the new head's.
           const oldHead = list.count > 0 ? panel._rowKey(panel._records[0] ?? null) : ""
           const newHead = panel._rowKey(panel.rows[0] ?? null)
@@ -809,7 +808,7 @@ PanelCard {
           panel._openSeat = false
           if (!openSeat && headStable && list.currentIndex === idx) {
             // Model already installed above; cursor already home.
-            // Nothing to do - deliberately no settle(), no contentY touch.
+            // Nothing to do - deliberately no settle, no contentY touch.
           } else if (idx >= 0) list.settle(idx, true)
           else list.seat(-1, "land")
         })
@@ -1155,8 +1154,8 @@ PanelCard {
             return
           }
         }
-        // Single write through the field pipeline: type() assigns once and
-        // emits one edited() -> submit(), so a press can never edit twice.
+        // Single write through the field pipeline: type assigns once and
+        // emits one edited -> submit, so a press can never edit twice.
         searchField.type(event.text)
         focusCtrl.grabFilter()
         event.accepted = true
@@ -1355,7 +1354,7 @@ PanelCard {
         // jump while off.
         smoothScroll: MotionPolicy.enabled
         // Separator rows (clipboard-suggestion divider) never take the
-        // keyboard cursor - move()/settle() walk straight past them.
+        // keyboard cursor - move/settle walk straight past them.
         // Wrap stays on (menu parity: Tab/S-Tab cycle the ends); the
         // big-list teleport in List clamps overshoot so a wrap landing can
         // never strand the cursor below the window.

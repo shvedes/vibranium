@@ -10,7 +10,7 @@ import qs.features.menu
 import qs.features.clipboard
 import "CalcLib.js" as CalcLib
 import "LauncherLib.js" as LauncherLib
-import "../../common/collections/BoundedCache.js" as BoundedCache
+import Vibranium.Common.Core 1.0
 
 // Prewarmed child of the AppLauncher facade: every piece of expensive
 // launcher work lives here and stays resident once built. The usage-data
@@ -27,7 +27,7 @@ import "../../common/collections/BoundedCache.js" as BoundedCache
 //
 // The launcher's view state is NOT here: mode, the query and visibility are
 // the facade's, so a reload or a close can reset them without a controller,
-// and this object reads them (AppLauncher.mode / .entry / .visible) exactly
+// and this object reads them (AppLauncher.mode /.entry /.visible) exactly
 // the way PassController reads Pass.visible for its window.
 //
 // WHAT IS NOT HERE
@@ -212,10 +212,10 @@ Item {
   // descriptions are enabled.
   readonly property string noDescriptionText: "This app does not have description"
 
-  // Result rows consumed by the panel; rebuilt wholesale by recompute().
+  // Result rows consumed by the panel; rebuilt wholesale by recompute.
   property var results: []
-  // Matched/total are both fed by LauncherLib.filterCounter() inside
-  // recompute() - the full-pool hit count and the pool size. Never
+  // Matched/total are both fed by LauncherLib.filterCounter inside
+  // recompute - the full-pool hit count and the pool size. Never
   // derived from results, which are display-capped; an unfiltered pool
   // must read "3085/3085", not "100/3085".
   property int matchedCount: 0
@@ -251,7 +251,7 @@ Item {
 
   // The executable names on PATH behind the binary-launch fallback row:
   // { names: [...], at: ms }, or null when no scan has landed yet. Fed by
-  // requestBinaries() on demand; entries older than _binTtlMs rescan.
+  // requestBinaries on demand; entries older than _binTtlMs rescan.
   // Replaces the record wholesale on every settle, which is what lets a
   // plugin rebuild its lookup by reference (see the binary plugin) instead of
   // re-folding a few thousand names on each keystroke.
@@ -274,12 +274,12 @@ Item {
   readonly property int _timeTtlMs: 15000
 
   // Response bodies for the "value <CUR> in <CUR>" rows: URL ->
-  // { body, at: ms }. Fed by requestNet() on demand; entries older than
+  // { body, at: ms }. Fed by requestNet on demand; entries older than
   // _netTtlMs re-fetch. Mirrors the clock cache, and for the same reason: a
-  // plugin's items() runs on every recompute, so the request has to be
+  // plugin's items runs on every recompute, so the request has to be
   // TTL-guarded or a rate row would re-arm its own fetch forever.
   property var netCache: ({})
-  // URLs with a request in flight, so a second items() for the same URL
+  // URLs with a request in flight, so a second items for the same URL
   // joins the first rather than opening a second socket.
   property var _netPending: ({})
   // Live net handles, so teardown can retire them. A handle is a plain JS
@@ -628,7 +628,7 @@ Item {
     if (r.typo === true) return
     // only auto-activate app rows
     if (r.kind !== "app") return
-    // debounce already in activate(), but ensure single activation
+    // debounce already in activate, but ensure single activation
     root.activate(r)
   }
 
@@ -641,7 +641,7 @@ Item {
   // and different zones wait their turn in _timePendingZones so outputs can
   // never swap zones.
   function requestTime(tz) {
-    // Fresh cache answers without spawning: items() asks on every
+    // Fresh cache answers without spawning: items asks on every
     // recompute, so an unguarded probe re-arms itself forever
     // (probe -> verdict -> recompute -> probe) and the row repaints
     // continuously. TTL gates the cadence; the 10s timeTick drives it.
@@ -675,7 +675,7 @@ Item {
 
   // On-demand PATH scan for a granted plugin (see requestBinaries in
   // AppLauncher.qml). One scan per TTL, and a request while a run is in
-  // flight is dropped rather than queued - a plugin's items() runs on every
+  // flight is dropped rather than queued - a plugin's items runs on every
   // recompute, so an unguarded call would re-arm a directory walk on every
   // keystroke forever, exactly as the clock and fetch pairs do.
   function requestBinaries() {
@@ -695,7 +695,7 @@ Item {
     const current = root.binCache
     if (v === null) {
       // A scan that found nothing usable is stored as such rather than
-      // dropped, so cachedBinaries() distinguishes "no scan has landed" from
+      // dropped, so cachedBinaries distinguishes "no scan has landed" from
       // "the scan landed empty" and the TTL applies to the failure too.
       if (current !== null) return
       root.binCache = { names: [], at: Date.now() }
@@ -757,7 +757,7 @@ Item {
   // One GET per URL per TTL, a second request while the first is in flight is
   // dropped rather than queued, and the verdict lands in netCache keyed by
   // URL. A failed or empty body is cached as an empty string rather than
-  // omitted: cachedNet() then answers "" (settled, unusable) where it answers
+  // omitted: cachedNet then answers "" (settled, unusable) where it answers
   // null (never asked or in flight), which is the difference between a row
   // that says the rate is unavailable and one that waits forever.
   function requestNet(url, timeoutMs) {
@@ -791,7 +791,7 @@ Item {
           + (warm ? "warm, answered with no request sent" : "cold, fetch asked"))
       }
       if (warm) {
-        // A warm TTL answers without a fetch: a plugin's items() runs on
+        // A warm TTL answers without a fetch: a plugin's items runs on
         // every recompute, so this is asked many times per open panel.
         return
       }
@@ -1014,7 +1014,7 @@ Item {
 
   // `preferred` pins the serving plugin (the mode's owner in explicit
   // web mode); the fallback path passes whatever the chain found. `given`
-  // carries rows the chain already asked for, so a claiming plugin's items()
+  // carries rows the chain already asked for, so a claiming plugin's items
   // runs once per recompute rather than once per lookup.
   function _webRows(query, preferred, given) {
     const blank = String(query ?? "").trim() === ""
@@ -1069,12 +1069,12 @@ Item {
   // (see launchArgv); what this file owns is the order the two side effects
   // happen in and the one detached exec, which the facade provides so the
   // command outlives the launcher:
-  //   - Terminal=true entries (yazi) open inside a terminal via
-  //     vb-launch-tui (Quickshell's DesktopEntry.execute() ignores
-  //     runInTerminal, which is why the launcher wraps them).
-  //   - Entries whose Exec already is a vb-launch-* wrapper (TUI / PWA
-  //     entries use vb-launch-tui / vb-launch-webapp) run as-is.
-  //   - Everything else goes through vb-launch-cmd -- <command>.
+  // - Terminal=true entries (yazi) open inside a terminal via
+  // vb-launch-tui (Quickshell's DesktopEntry.execute ignores
+  // runInTerminal, which is why the launcher wraps them).
+  // - Entries whose Exec already is a vb-launch-* wrapper (TUI / PWA
+  // entries use vb-launch-tui / vb-launch-webapp) run as-is.
+  // - Everything else goes through vb-launch-cmd -- <command>.
   function _launchApp(row) {
     const entry = row.app
     const args = LauncherLib.execArgs(entry)
@@ -1179,7 +1179,7 @@ Item {
     return !root._clipSettled()
   }
 
-  // The finishing half of a waited open: everything onOpened() does except
+  // The finishing half of a waited open: everything onOpened does except
   // the force revalidate, which the wait just settled - revalidating here
   // would start a second probe and replay the post-open correction the
   // wait avoided. The verdict the wait landed is the one this paints.
@@ -1300,7 +1300,7 @@ Item {
   // The null-_impl return is a DEFERRED plugin, not a broken one, and the
   // distinction is the whole of load-on-demand: the implementations are read
   // when a claim reaches them, so a caller can arrive before the load has
-  // happened. Reading `plugin._impl.items()` unguarded would throw a
+  // happened. Reading `plugin._impl.items` unguarded would throw a
   // TypeError into the catch below and latch `broken`, which is permanent -
   // so a plugin that had merely not loaded yet would be disabled for the
   // life of the controller and never retried. It answers nothing and leaves
@@ -1318,7 +1318,7 @@ Item {
     }
   }
 
-  // A row is only ever built from a plugin's own items(), so its impl was
+  // A row is only ever built from a plugin's own items, so its impl was
   // loaded when the row appeared. The null return covers the one way that
   // can stop being true - a settings revision disabling the plugin between
   // the row's build and the Enter - and says the same thing: nothing to
@@ -1572,7 +1572,7 @@ Item {
       // The capability boundary itself (the grant table, the policy view
       // and the host operations behind it) is the facade's, so the
       // security contract that pins _apiFor/_pluginHostFor keeps one
-      // address. Building the impl and running init() are this file's
+      // address. Building the impl and running init are this file's
       // work, and happen only here.
       if (typeof cfg._impl.init === "function") cfg._impl.init(AppLauncher._apiFor(cfg))
     } catch (e) {
@@ -1595,18 +1595,18 @@ Item {
   // otherwise skip them. This is the batch form of _loadOne, and the only
   // place that decides which plugins a query SHAPE can reach:
   //
-  //   - a blank query reaches no engine. Every shipped engine answers []
-  //     for "", and the claim has no way to prove one would not, so the
-  //     whole set is loaded for any other query and none of it for this
-  //     one. That is what makes an open the user only looks at free.
-  //   - a non-blank query reaches all of them. firstEngineClaiming tries
-  //     every id in ENGINE_ORDER and the first to answer wins, so which one
-  //     claims is only knowable by having asked - the implementations
-  //     decide, not the query's shape. There is no cheaper routing.
-  //   - the fallback types are NOT loaded here. The chain is entered only
-  //     when nothing local matched, so binary and websearch load on the
-  //     query that reaches them, through the loadFor that
-  //     firstFallbackClaiming takes.
+  // - a blank query reaches no engine. Every shipped engine answers []
+  // for "", and the claim has no way to prove one would not, so the
+  // whole set is loaded for any other query and none of it for this
+  // one. That is what makes an open the user only looks at free.
+  // - a non-blank query reaches all of them. firstEngineClaiming tries
+  // every id in ENGINE_ORDER and the first to answer wins, so which one
+  // claims is only knowable by having asked - the implementations
+  // decide, not the query's shape. There is no cheaper routing.
+  // - the fallback types are NOT loaded here. The chain is entered only
+  // when nothing local matched, so binary and websearch load on the
+  // query that reaches them, through the loadFor that
+  // firstFallbackClaiming takes.
   //
   // Why this pre-pass and not a per-candidate hook inside the library's loop
   // (the same shape the fallback path uses): the loop above asks on EVERY
@@ -1682,7 +1682,7 @@ Item {
 
   // --- usage counters ---
 
-  // On-demand reload of usage counts from disk. Called on each open()
+  // On-demand reload of usage counts from disk. Called on each open
   // unless a debounced write is still pending (in-memory increments must
   // not be clobbered by a stale disk read). The read is async
   // (loaded/loadFailed continue below): every exit publishes, so the
@@ -1728,7 +1728,7 @@ Item {
     // load fails async and its loadFailed continuation clears this latch
     // before the real read lands, so the real read is dropped and the map
     // never populates (frequency sort stays alphabetical). Same-path is the
-    // only case that needs a kick, and that is what reload() is for.
+    // only case that needs a kick, and that is what reload is for.
     if (drunReader.path === Paths.drunCacheFile) drunReader.reload()
     else drunReader.path = Paths.drunCacheFile
   }

@@ -6,8 +6,9 @@ import Quickshell
 import Quickshell.Wayland
 import qs.common
 import qs.features.notifications
-import "../../common/math/Range.js" as Range
 import "NotificationsLib.js" as NotificationsLib
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // The notification pile. A full-screen transparent layer-shell window with
 // the cards parked in one corner, anchored on all four edges so the pile has
@@ -16,17 +17,17 @@ import "NotificationsLib.js" as NotificationsLib
 //
 // Three things about this window are deliberate:
 //
-//   - `keyboardFocus: None`, always. Nothing in a card wants keys: the only
-//     thing that ever did was an inline reply field, and inline replies are not
-//     offered. See the property for why `OnDemand` was worse than it sounds.
-//   - the input region follows the pile, not the window. A full-screen
-//     layer-shell surface that takes input over its whole rectangle would
-//     swallow every click on the desktop underneath it; `mask: Region { item:
-//     pile }` claims exactly the cards and passes everything else through.
-//   - the window is never unmapped between notifications. `specs/04` measured
-//     that gating a window's loading on its visibility unmaps and re-maps it,
-//     and the pile is the last surface that wants that: it is up in bursts and
-//     down between them.
+// - `keyboardFocus: None`, always. Nothing in a card wants keys: the only
+// thing that ever did was an inline reply field, and inline replies are not
+// offered. See the property for why `OnDemand` was worse than it sounds.
+// - the input region follows the pile, not the window. A full-screen
+// layer-shell surface that takes input over its whole rectangle would
+// swallow every click on the desktop underneath it; `mask: Region { item:
+// pile }` claims exactly the cards and passes everything else through.
+// - the window is never unmapped between notifications. Gating a window's
+// loading on its visibility was measured to unmap and re-map it,
+// and the pile is the last surface that wants that: it is up in bursts and
+// down between them.
 LayerSurface {
   id: win
 
@@ -177,7 +178,7 @@ LayerSurface {
   // and a Column assigns y itself: its Behavior never sees that assignment and
   // it re-asserts it on every polish, so the slide the requirement asks for
   // cannot be built on one (measured on this build - see NotificationCard's y).
-  // This holds the cards' box and nothing else; Notifications.yOf() places each
+  // This holds the cards' box and nothing else; Notifications.yOf places each
   // card inside it.
   Item {
     id: pile
@@ -206,13 +207,13 @@ LayerSurface {
     //
     // At the bottom dock it is anchored by its bottom edge, and the edge is the
     // window's height less the inset - so `y` is written against the box's own
-    // `height` rather than against `pileHeight()` again. That is what makes the
+    // `height` rather than against `pileHeight` again. That is what makes the
     // bar edge the box's bottom edge at every frame rather than only once the
     // pile has stopped moving: `y + height` reduces to `win.height -
     // _bottomInset`, which the height animation cannot change; the inset glide
     // is the one motion that moves the edge, and that is the dock change
     // itself. Written the other way -
-    // two bindings each naming `pileHeight()`, one on `y` and one on `height` -
+    // two bindings each naming `pileHeight`, one on `y` and one on `height` -
     // the sum only holds while both animations are in step from a settled
     // start, and a pile that is still moving when a new card lands breaks that:
     // measured at the bottom dock, a flush landing on the tail of a dismissal
@@ -247,9 +248,9 @@ LayerSurface {
     // The snap-reflow settled predicate, asked by Notifications on every
     // dock-driven geometry edge: has every value the suppression froze
     // reached the target its binding names? The animated insets against
-    // their settled targets and this box against pileHeight(), within
+    // their settled targets and this box against pileHeight, within
     // half a pixel. The card side of the agreement is the singleton's:
-    // pileHeight() is built from the published cardHeights, and each
+    // pileHeight is built from the published cardHeights, and each
     // card's y writes yOf(entry) directly while suppressed, so box and
     // insets landing on their targets with every cardHeight published
     // (the singleton's half) is the whole agreement. While snapReflow
@@ -284,7 +285,7 @@ LayerSurface {
     // A role holding the live object rather than a key into a lookup, because
     // the card binds to the entry itself and a second indirection would be a
     // second place to keep in step. The role's type is fixed by the first
-    // insert, and syncRows() only ever inserts real entries.
+    // insert, and syncRows only ever inserts real entries.
     Repeater {
       model: rows
 
@@ -397,7 +398,7 @@ LayerSurface {
   // the compositor and stalled animations on the same GUI thread. The mask
   // instead uses the box's TARGET height - the same value the Behavior eases
   // toward - so it moves once when the pile changes and holds still through
-  // the glide. x, width and the insets are step bindings already; pileHeight()
+  // the glide. x, width and the insets are step bindings already; pileHeight
   // is a pure read of the settled content, not the animated geometry.
   mask: Region {
     x: pile.x

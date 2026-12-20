@@ -1,9 +1,9 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import qs.common
 import qs.services as Svc
 import qs.features.bar
+import Vibranium.Common.Ui 1.0
 
 // Power profile indicator. Purely presentational: it paints the live
 // profile served by the PowerProfile service (which owns the D-Bus observation

@@ -11,22 +11,23 @@
 // the machine too.
 //
 // The contract under test:
-//   OVL-7  reset() lands in close(), not on a later turn where a close->open
-//          in one turn lets the old reset wipe the new session's query.
-//   OVL-8  a dispatch carries the generation of the intent that armed it.
-//          A newer open/activate retires an earlier queued dispatch, but the
-//          close() that belongs to the same activation must NOT bump it.
-//   OVL-9  InputField.value is the one guarded bridge from an owning source
-//          into the control; edited() is the way the control writes back,
-//          and a source write never emits edited(). PowerMenuPanel holds no
-//          imperative copy of the query into searchField.text.
+// Reset lands in close, not on a later turn where a close->open
+// in one turn lets the old reset wipe the new session's query.
+// A dispatch carries the generation of the intent that armed it.
+// A newer open/activate retires an earlier queued dispatch, but the
+// close that belongs to the same activation must NOT bump it.
+// InputField.value is the one guarded bridge from an owning source
+// into the control; edited is the way the control writes back,
+// and a source write never emits edited. PowerMenuPanel holds no
+// imperative copy of the query into searchField.text.
 //
 // The event loop is pumped by a Timer: Qt.callLater callbacks posted in one
 // turn are drained before the next tick, exactly as in the shell.
-
 import QtQuick
 import Quickshell
 import qs.common
+import Vibranium.Common.Menu 1.0
+import Vibranium.Common.Ui 1.0
 
 Item {
   id: probe
@@ -56,7 +57,7 @@ Item {
   property var m6: null
 
   // The bridge under test, instantiated for real. `value` does not exist on
-  // the pre-fix control, so the probe binds it defensively in drive().
+  // the pre-fix control, so the probe binds it defensively in drive.
   property string sourceText: ""
   property int edits: 0
   property string bridgeError: ""
@@ -70,7 +71,7 @@ Item {
     console.log("##KV## " + key + "=" + String(value).replace(/\n/g, "\\n"))
   }
 
-  // extract() returns one whole `function name(...) { ... }` from the source.
+  // extract returns one whole `function name(...) {... }` from the source.
   // Braces in strings and // comments are skipped so neither can close the
   // block early. Empty means the file no longer has that function.
   function extract(src, name) {
@@ -216,7 +217,7 @@ Item {
   }
 
   function drive() {
-    // --- OVL-7: a close->open in one turn must not let the old reset wipe
+    // --- a close->open in one turn must not let the old reset wipe
     // the new session's query.
     probe.m1 = makeMachine()
     probe.m1.open()
@@ -227,37 +228,37 @@ Item {
     probe.m1.submit("second")
     kv("reset.beforeDrain", probe.m1.query === "second")
 
-    // --- OVL-8: two open+activate pairs before the drain.
+    // --- two open+activate pairs before the drain.
     probe.m2 = makeMachine()
     probe.m2.open()
     probe.m2.activate(probe.actions[0])
     probe.m2.open()
     probe.m2.activate(probe.actions[1])
 
-    // --- OVL-8: one honest activation must not be cancelled by its own
-    // dismiss close().
+    // --- one honest activation must not be cancelled by its own
+    // dismiss close.
     probe.m3 = makeMachine()
     probe.m3.open()
     probe.m3.activate(probe.actions[0])
 
-    // --- OVL-8: the confirm path publishes its verdict after dismissal.
+    // --- the confirm path publishes its verdict after dismissal.
     probe.m4 = makeMachine()
     probe.m4.open()
     probe.m4.activate(probe.actions[2])
     probe.m4.confirmPending()
 
-    // --- OVL-8: a new intent retires a queued confirmation too.
+    // --- a new intent retires a queued confirmation too.
     probe.m5 = makeMachine()
     probe.m5.open()
     probe.m5.activate(probe.actions[2])
     probe.m5.confirmPending()
     probe.m5.open()
 
-    // --- OVL-8: _execute keeps its destructive-family gate.
+    // --- _execute keeps its destructive-family gate.
     probe.m6 = makeMachine()
     probe.m6._execute(probe.actions[2], probe.m6._dispatchGen)
 
-    // --- OVL-9: the guarded value bridge on a real InputField.
+    // --- the guarded value bridge on a real InputField.
     kv("bridge.hasValue", "value" in bridgeField)
     let bound = false
     try {
@@ -298,7 +299,7 @@ Item {
     const writes = panel.match(/searchField\.text\s*=/g) || []
     kv("panel.fieldWrites", writes.length)
     kv("panel.valueBinding", /value\s*:\s*PowerMenu\.query/.test(panel))
-    // One guarded bridge in InputField: value writes input.text, edited() is
+    // One guarded bridge in InputField: value writes input.text, edited is
     // the user-edit path, and nothing else writes the source on a value set.
     kv("input.valueProperty", /property\s+string\s+value/.test(input))
     kv("input.valueHandler", /onValueChanged\s*:/.test(input))

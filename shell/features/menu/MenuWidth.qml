@@ -4,7 +4,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.common
 import qs.features.menu
-import "MenuLib.js" as MenuLib
+import Vibranium.Common.Menu 1.0
+import Vibranium.Common.Ui 1.0
 
 // The menu card's WIDTH: how wide a page of rows has to be.
 //
@@ -643,7 +644,7 @@ Item {
     // The page's own width, or 0 when it names none.
     const declared = root.declaredPageWidth()
     // Compute unified value-column width first so all little bars share one
-    // column. Counted in place: filter() allocated a whole array per install
+    // column. Counted in place: filter allocated a whole array per install
     // (so per keystroke on a search projection) to answer a boolean.
     let barRows = 0
     for (let i = 0; i < items.length; i++) {

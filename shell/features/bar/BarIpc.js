@@ -5,9 +5,9 @@
 // This module is data only: no Qt, no QML object references, no closures held
 // in the tables. It answers three questions for Bar.qml:
 //
-//   1. what a shipped module id is called and whether it can own an island,
-//   2. which persisted setting suffixes belong to that id,
-//   3. what a gateway reply looks like on the wire.
+// 1. what a shipped module id is called and whether it can own an island,
+// 2. which persisted setting suffixes belong to that id,
+// 3. what a gateway reply looks like on the wire.
 //
 // The ids are the REAL layout ids from Bar.qml's registry, not filenames. An
 // owned service extends this table through Bar.ownModule(spec) with its own

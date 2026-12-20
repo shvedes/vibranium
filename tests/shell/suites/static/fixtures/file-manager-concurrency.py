@@ -19,21 +19,40 @@ def exercise(binary, fixture):
     after.mkdir()
     gate = fixture / "release-mount"
     os.mkfifo(gate)
-    # The helper signals that mount is executing before it waits. Its exit
-    # status is intentional: this test never needs a filesystem or polkit.
-    helper = fixture / "udisksctl"
-    helper.write_text('#!/bin/sh\ntouch "$HOME/mount-started"\nread -r _ < "$HOME/release-mount"\nexit 1\n')
-    helper.chmod(0o755)
-    lsblk = fixture / "lsblk"
-    lsblk.write_text('#!/bin/sh\ntouch "$HOME/disk-probed"\nexit 1\n')
-    lsblk.chmod(0o755)
     config = fixture / "config"
     config.mkdir()
     (config / "user-dirs.dirs").write_text('XDG_DOCUMENTS_DIR="$HOME/second"\n')
+
+    # Own private buses and a UDisks2 fake. The fake logs Mount and blocks on
+    # the gate FIFO, which keeps the Devices lane occupied without a helper
+    # process or a real block device.
+    bus = subprocess.Popen(
+        ["dbus-daemon", "--session", "--nofork",
+         "--address=unix:path=" + str(fixture / "bus.sock"),
+         "--print-address=1"], stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, text=True)
+    address = bus.stdout.readline().strip()
+    assert address, "private bus did not start"
+    fake_script = Path(__file__).resolve().parents[2] / "cli" / "fixtures" / "udisks2-fake.py"
+    udisks_root = fixture / "udisks-root"
+    udisks_root.mkdir()
+    log = fixture / "udisks.log"
+    ready = fixture / "udisks.ready"
+    fake_env = dict(os.environ, DBUS_SYSTEM_BUS_ADDRESS=address,
+                    VB_UDISKS2_ROOT=str(udisks_root), VB_UDISKS2_LOG=str(log),
+                    VB_UDISKS2_READY=str(ready), VB_UDISKS2_MOUNT_GATE=str(gate))
+    fake = subprocess.Popen([sys.executable, str(fake_script)], env=fake_env,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    until = time.monotonic() + 5
+    while not ready.exists():
+        if fake.poll() is not None:
+            raise AssertionError("UDisks2 fake exited: " + fake.stderr.read())
+        assert time.monotonic() < until, "UDisks2 fake did not start"
+        time.sleep(.02)
     env = dict(os.environ, HOME=str(fixture), XDG_CONFIG_HOME=str(config),
                XDG_DATA_HOME=str(fixture / "data"),
-               PATH=f"{fixture}:{os.environ['PATH']}")
-    proc = subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+               DBUS_SYSTEM_BUS_ADDRESS=address, DBUS_SESSION_BUS_ADDRESS=address)
+    proc = subprocess.Popen([binary, "--vb-backend"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             text=True, env=env, start_new_session=True)
     lines = queue.Queue()
 
@@ -62,9 +81,13 @@ def exercise(binary, fixture):
         assert receive().get("event") == "ready"
         send("watch-first", "list", path=str(before))
         assert receive()["result"]["path"] == str(before)
-        send("held", "mount", device="/dev/test-only")
+        send("held", "mount", device="/dev/fake0")
         until = time.monotonic() + 5
-        while not (fixture / "mount-started").exists():
+        while True:
+            text = log.read_text(encoding="utf-8") if log.exists() else ""
+            if '"method": "Mount"' in text:
+                break
+            assert fake.poll() is None, "UDisks2 fake exited before Mount"
             assert time.monotonic() < until, "backend never started the test mount"
             time.sleep(.01)
 
@@ -80,7 +103,7 @@ def exercise(binary, fixture):
         assert replies["watch-second"]["result"]["path"] == str(after)
         locations = replies["locations"]["result"]
         assert {place["path"] for place in locations["places"]} >= {str(fixture), str(after)}
-        assert "devices" not in locations and not (fixture / "disk-probed").exists(), locations
+        assert "devices" not in locations, locations
         (before / "old").touch()
         (after / "new").touch()
         change = receive()
@@ -199,7 +222,11 @@ def exercise(binary, fixture):
         while requests:
             message = receive()
             requests.remove(message["id"])
-            assert not message["ok"], message
+            if message["id"] == "held":
+                assert message["ok"] and message["result"]["mountPath"].endswith(
+                    "/mounts/Backup"), message
+            else:
+                assert not message["ok"], message
         assert proc.wait(timeout=5) == 0
         reader.join(timeout=5)
         assert not reader.is_alive()
@@ -208,6 +235,14 @@ def exercise(binary, fixture):
         if proc.poll() is None:
             os.killpg(proc.pid, signal.SIGKILL)
             proc.wait()
+        for child in (fake, bus):
+            if child.poll() is None:
+                child.terminate()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
 
 
 def exercise_replacement(binary, fixture):
@@ -234,7 +269,7 @@ def exercise_replacement(binary, fixture):
     ]
     env = dict(os.environ, HOME=str(fixture), XDG_DATA_HOME=str(fixture / "data"))
     completed = subprocess.run(
-        [binary], input="".join(json.dumps(dict(id=i, **message)) + "\n"
+        [binary, "--vb-backend"], input="".join(json.dumps(dict(id=i, **message)) + "\n"
                                 for i, message in enumerate(messages)),
         capture_output=True, text=True, env=env, check=True, timeout=5,
     )
@@ -254,7 +289,7 @@ def exercise_stalled_reader(binary, fixture):
     for i in range(count):
         (fixture / f"{i:05d}-{'long-' * 32}.txt").touch()
     env = dict(os.environ, HOME=str(fixture), XDG_DATA_HOME=str(fixture / "data"))
-    with subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    with subprocess.Popen([binary, "--vb-backend"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True, env=env) as proc:
         try:
             assert json.loads(proc.stdout.readline())["event"] == "ready"

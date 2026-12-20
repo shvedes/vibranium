@@ -16,12 +16,12 @@
 // The cap's stated purpose is cost ("A cost cap in rows, the unit cost scales
 // with"). Cost has two parts, and only one of them is worth asserting:
 //
-//   - HOW MANY delegates exist. Deterministic, machine-independent, and
-//     exactly the quantity the cap is meant to bound. Pinned below.
-//   - HOW LONG they take to build. Real, but it is a property of this
-//     machine's CPU and of the offscreen platform plugin, so asserting a
-//     millisecond figure here would be a flaky test wearing a number as a
-//     costume. Measured, reported, and deliberately not asserted.
+// - HOW MANY delegates exist. Deterministic, machine-independent, and
+// exactly the quantity the cap is meant to bound. Pinned below.
+// - HOW LONG they take to build. Real, but it is a property of this
+// machine's CPU and of the offscreen platform plugin, so asserting a
+// millisecond figure here would be a flaky test wearing a number as a
+// costume. Measured, reported, and deliberately not asserted.
 //
 // The delegate is mandatory, for the reason list.qml's own header spells out:
 // a QQuickListView that never receives one never gets its model at all, so
@@ -31,10 +31,10 @@
 // 300x300 viewport, Ui.rowMinH (34) delegates, List.qml's default 2px spacing
 // - a 36px row pitch, so the viewport holds eight rows and a whole 150-row
 // list is 5382px of content.
-
 import QtQuick
 import Quickshell
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 Item {
   id: root

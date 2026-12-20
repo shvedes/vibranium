@@ -1,5 +1,4 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import qs.common
 import qs.services as Svc
@@ -7,6 +6,7 @@ import qs.features.bar
 import qs.features.bar.modules.SystemUpdates
 import "Model.js" as Model
 import qs.features.bar.control
+import Vibranium.Common.Ui 1.0
 
 // System updates indicator. Static right-zone module that visualises
 // the SystemUpdates service (official repository packages and AUR,
@@ -116,7 +116,7 @@ BarModule {
     }
   }
 
-  // The island this module opens, declared on the base so openIsland()
+  // The island this module opens, declared on the base so openIsland
   // below is the single call every click handler makes.
   islandComponent: islandComp
 }

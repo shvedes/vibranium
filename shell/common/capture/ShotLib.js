@@ -1,24 +1,23 @@
 // Pure capture helpers: naming, suffix/mime mapping, clipboard URIs and
 // notification copy. No shell access and no feature policy, so the capture
 // service and the annotation views can both resolve it from the neutral
-// capture library. Quoting delegates to the dependency-free StringUtils.
+// capture library. Quoting delegates to the dependency-free Core.StringUtils.
 //
 // The rest of this file is the capture path's arithmetic and vocabulary,
 // kept in the one neutral home so the service and the region overlay do not
 // keep second copies of it:
-//   - the DPR chain (qtDpr, compositorScale, grabSourceSize, grabItemSize,
-//     sourceSizeMatches): logical selection coordinates are mapped onto
-//     physical frame pixels through these, and the two consumers of them
-//     read the same numbers rather than each mapping them by hand;
-//   - output identity (screenKey, matchScreen, pickFocusedScreen);
-//   - the flow sequencing guards the asynchronous capture callbacks are
-//     matched against. The guards are pure; the effects they gate stay in
-//     the service, which owns the processes, timers and windows.
+// - the DPR chain (qtDpr, compositorScale, grabSourceSize, grabItemSize,
+// sourceSizeMatches): logical selection coordinates are mapped onto
+// physical frame pixels through these, and the two consumers of them
+// read the same numbers rather than each mapping them by hand;
+// - output identity (screenKey, matchScreen, pickFocusedScreen);
+// - the flow sequencing guards the asynchronous capture callbacks are
+// matched against. The guards are pure; the effects they gate stay in
+// the service, which owns the processes, timers and windows.
 .pragma library
 
-.import "../collections/StoreGuards.js" as StoreGuards
-.import "../text/StringUtils.js" as SU
-.import "../text/FileUri.js" as FileUri
+.import Vibranium.Common.Core 1.0 as Core
+
 
 // Qt's device pixel ratio, floored at 1 when the platform reports nothing
 // usable. Used to size a grab target, never to map coordinates.
@@ -76,10 +75,10 @@ function sourceSizeMatches(expectedW, expectedH, actualW, actualH, tolerance) {
 // a hotplug mid-capture would resolve to a stale object. "name:" alone is
 // the unusable answer - an unnamed screen with no serial matches nothing.
 function screenKey(candidate, other) {
-  const aSerial = SU.textOf(candidate.serialNumber)
-  const bSerial = SU.textOf(other.serialNumber)
+  const aSerial = Core.StringUtils.textOf(candidate.serialNumber)
+  const bSerial = Core.StringUtils.textOf(other.serialNumber)
   if (aSerial !== "" && bSerial !== "") return "serial:" + aSerial + "|" + bSerial
-  return "name:" + SU.textOf(candidate.name)
+  return "name:" + Core.StringUtils.textOf(candidate.name)
 }
 
 // The live screen object for a captured one, or null when it is gone.
@@ -88,7 +87,7 @@ function screenKey(candidate, other) {
 // resolution change reads as a different screen rather than the old one.
 function matchScreen(candidate, screens) {
   if (candidate === null || candidate === undefined) return null
-  const list = StoreGuards.asList(screens)
+  const list = Core.StoreGuards.asList(screens)
   for (let i = 0; i < list.length; i++) {
     const current = list[i]
     if (current === candidate) return current
@@ -197,7 +196,7 @@ function fileStem(ms) {
   return "screenshot-" + String(ms == null ? Date.now() : ms)
 }
 
-// Canvas.save() picks the encoder from the file suffix; "jpg" (not
+// Canvas.save picks the encoder from the file suffix; "jpg" (not
 // "jpeg") is the suffix it checks.
 function suffixFor(fileType) {
   return fileType === "jpeg" ? "jpg" : "png"
@@ -211,14 +210,14 @@ function suffixFor(fileType) {
 // that refusal, and the path itself comes from the shared FileUri decode so the
 // localhost authority and the reserved characters are read one way only.
 function pathFromFileUrl(value) {
-  const raw = SU.textOf(value)
-  if (!FileUri.isFileUri(raw)) return ""
+  const raw = Core.StringUtils.textOf(value)
+  if (!Core.FileUri.isFileUri(raw)) return ""
   try { decodeURIComponent(raw) } catch (e) { return "" }
-  return FileUri.pathOf(raw)
+  return Core.FileUri.pathOf(raw)
 }
 
 function mimeForPath(path) {
-  const s = SU.textOf(path).toLowerCase()
+  const s = Core.StringUtils.textOf(path).toLowerCase()
   if (/\.(jpg|jpeg)$/.test(s)) return "image/jpeg"
   if (/\.webp$/.test(s)) return "image/webp"
   if (/\.bmp$/.test(s)) return "image/bmp"
@@ -228,7 +227,7 @@ function mimeForPath(path) {
 }
 
 function ensureImageSuffix(path, preferred) {
-  const value = SU.textOf(path)
+  const value = Core.StringUtils.textOf(path)
   if (/\.(png|jpg|jpeg|webp|bmp|tif|tiff)$/i.test(value)) return value
   return value + "." + suffixFor(preferred)
 }
@@ -249,11 +248,11 @@ function echoGuard(now, lastMs, windowMs) {
 }
 
 function sq(s) {
-  return SU.shellQuote(s)
+  return Core.StringUtils.shellQuote(s)
 }
 
 function fileUri(path) {
-  return FileUri.toUri(path, { keepExisting: true, blankNull: true })
+  return Core.FileUri.toUri(path, { keepExisting: true, blankNull: true })
 }
 
 // Chromium and Electron paste targets (browsers, Discord) only recognise
@@ -276,7 +275,7 @@ function copyFileUriCmd(path) {
   return ["sh", "-c", "printf %s " + sq(fileUri(path)) + " | wl-copy --type text/uri-list"]
 }
 
-// Label map identical to the bash tool's notify() case list.
+// Label map identical to the bash tool's notify case list.
 function notifyBody(mode, saved) {
   const label = mode === "region" ? "Selected region"
     : mode === "window" ? "Window"
@@ -348,8 +347,8 @@ function windowRects(windows, monitorX, monitorY, monitorId, workspaceId, outW, 
     if (w2 <= 0 || h2 <= 0) continue
     result.push({
       x: x, y: y, w: w2, h: h2,
-      className: SU.textOf(w.className),
-      address: SU.textOf(w.address),
+      className: Core.StringUtils.textOf(w.className),
+      address: Core.StringUtils.textOf(w.address),
       fullscreen: w.fullscreen === true
     })
   }

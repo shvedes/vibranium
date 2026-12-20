@@ -1,13 +1,12 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQml
 import Quickshell
 import qs.common
 
 // ShellState - one general JSON state file owned by the whole shell:
 // $VIBRANIUM_STATE/shell.jsonc, namespaced by section
-// ({"cursor": {"theme": "Adwaita", "size": 24}, "weather": {...}, ...}).
+// ({"cursor": {"theme": "Adwaita", "size": 24}, "weather": {...},...}).
 //
 // Thin synchronous facade over AppState's "state"-scoped "shell" slot,
 // which owns the debounced atomic writes, echo suppression and watching -

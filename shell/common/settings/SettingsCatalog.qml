@@ -1,6 +1,5 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQml
 import Quickshell
 import Quickshell.Io
@@ -10,20 +9,21 @@ import "SettingsLib.js" as SL
 // One read and one parse of the unified settings catalog for every store that
 // projects a group out of it.
 //
-// Settings, HyprlandSettings and MiscSettings each used to own a FileView onto
-// the same catalog.jsonc and each called waitForJob() + parseUnifiedCatalog on
-// it while the floor was still constructing: three blocking reads and three
+// Settings and MiscSettings each used to own a FileView onto
+// the same catalog.jsonc and each called waitForJob + parseUnifiedCatalog on
+// it while the floor was still constructing: two blocking reads and two
 // parses of ~5k lines before the first frame, of the same bytes. Both are
-// memoized here, so the first store to ask pays for them and the other two get
-// the same object.
+// memoized here, so the first store to ask pays for them and the other gets
+// the same object. (HyprlandSettings reads its schema from the daemon
+// publication instead; see HyprlandSettings.qml.)
 //
-// Synchronous on purpose. The three stores are floor units with a
+// Synchronous on purpose. The stores are floor units with a
 // deterministic construction order, and this keeps that order intact instead
 // of making them wait on a signal they would each have to re-enter.
 Singleton {
   readonly property string tag: "settingsCatalog"
 
-  // Parsed catalog: { sections, rootWidth, rootTitle }. null until load()
+  // Parsed catalog: { sections, rootWidth, rootTitle }. null until load
   // succeeds, and stays null after a failure so a later store does not retry a
   // file that is already known bad.
   property var catalog: null

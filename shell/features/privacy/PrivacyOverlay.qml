@@ -5,7 +5,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.common
-import qs.services
+import qs.services as Services
+import Vibranium.Common.Ui 1.0
 
 // Always-on privacy indicator for one screen, on the Overlay layer.
 //
@@ -90,11 +91,11 @@ LayerSurface {
   // duration cannot serve the 120ms show/hide fade and this slower level
   // change at once.
   readonly property real dotOpacity:
-    Settings.privacyOverlay && Privacy.active ? 1 : 0
+    Settings.privacyOverlay && Services.Privacy.active ? 1 : 0
   // A window shot is grabbed after the selector unmaps, so hiding only while
   // the selector is on screen would still bake the dots into the frame. The
   // service's flag spans its whole window flow; no other capture moves it.
-  readonly property bool hiddenForCapture: Screenshots.windowCaptureActive
+  readonly property bool hiddenForCapture: Registry.get("screenshots", "windowCaptureActive") === true
   // The dot and the gap that follows it. The gap belongs to the dot's own slot
   // rather than to the Row's `spacing`, so it collapses with the dot instead of
   // being charged across a collapsed slot; the wrapper's width is what trims
@@ -234,21 +235,21 @@ LayerSurface {
       }
 
       CaptureDot {
-        on: Privacy.micOn
+        on: Services.Privacy.micOn
         colorKey: "green"
         dotSize: root.dotSize
         dotGap: root.dotGap
       }
 
       CaptureDot {
-        on: Privacy.camOn
+        on: Services.Privacy.camOn
         colorKey: "purple"
         dotSize: root.dotSize
         dotGap: root.dotGap
       }
 
       CaptureDot {
-        on: Privacy.shareOn
+        on: Services.Privacy.shareOn
         colorKey: "orange"
         dotSize: root.dotSize
         dotGap: root.dotGap

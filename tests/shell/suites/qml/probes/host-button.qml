@@ -3,7 +3,7 @@
 // IslandHost is a PanelWindow, and QT_QPA_PLATFORM=offscreen has no
 // PanelWindow backend, so `IslandHost {}` cannot be constructed at all:
 //
-//   @common/ui/IslandHost.qml[67:1]: No PanelWindow backend loaded.
+// @common/ui/IslandHost.qml[67:1]: No PanelWindow backend loaded.
 //
 // What is worth testing in it is not window code: the open state machine, the
 // frozen footprint cache, the key derivation, the diagnostics shape and
@@ -13,12 +13,12 @@
 // the Connections are the file's own bytes.
 //
 // Dropped, and unreachable rather than untested:
-//   * the root type PanelWindow -> Item: the type does not resolve offscreen
-//   * screen, color, exclusionMode, exclusiveZone, the four anchored edges and
-//     WlrLayershell.*: Window-only properties, not assignable on an Item
-//   * onBackingWindowVisibleChanged: a PanelWindow signal
-//   * the HyprlandFocusGrab block: it dispatches a real focus grab through the
-//     compositor whenever root.open is true, which a test must never do
+// * the root type PanelWindow -> Item: the type does not resolve offscreen
+// * screen, color, exclusionMode, exclusiveZone, the four anchored edges and
+// WlrLayershell.*: Window-only properties, not assignable on an Item
+// * onBackingWindowVisibleChanged: a PanelWindow signal
+// * the HyprlandFocusGrab block: it dispatches a real focus grab through the
+// compositor whenever root.open is true, which a test must never do
 // `visible` is KEPT - it is a real Item property here, and the same
 // `root.open || cardItem.opacity > 0` expression is what gates the real window.
 //
@@ -32,10 +32,10 @@
 // the icon scan land after boot, the open and close fades run for ~120ms, and
 // the card's height tween is only observable while it is in flight. Each phase
 // reports and the next runs on a later event-loop turn.
-
 import QtQuick
 import Quickshell
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 ShellRoot {
   id: root
@@ -121,9 +121,9 @@ ShellRoot {
 
   // The pressed state cannot be reached: AbstractButton.pressed is read-only
   // and is set by the platform's press handling, so with no compositor and no
-  // window there is no API to move it. clicked() is therefore driven by
+  // window there is no API to move it. clicked is therefore driven by
   // emitting the native signal the wrapper re-emits (onClicked:
-  // root.clicked()), which covers the wrapper's wiring and a handler's
+  // root.clicked), which covers the wrapper's wiring and a handler's
   // arity, not the platform's press-to-click mapping.
   property int clickCount: 0
   // The inert button's own counter: it has to be a separate tally, because
@@ -307,7 +307,7 @@ ShellRoot {
     kv("ib.radius.afterChange", bRounded.cornerRadius)
     kv("ib.radius.afterChangeChrome", root.innerButton(bRounded).background.radius)
     bRounded.cornerRadius = 9
-    // clicked(): the native signal the wrapper re-emits.
+    // clicked: the native signal the wrapper re-emits.
     kv("ib.click.count", root.clickCount)
     nb.clicked()
     kv("ib.click.afterOne", root.clickCount)
@@ -319,7 +319,7 @@ ShellRoot {
     // one must not reach the wrapper's signal. Only the native path is
     // checked: `clicked` is a plain signal and emitting it directly is a QML
     // fact, not the platform's press mapping - which is the same reason the
-    // count above is driven through innerButton().
+    // count above is driven through innerButton.
     const inertNb = root.innerButton(bClickInert)
     inertNb.clicked()
     kv("ib.click.inertNative", root.inertClickCount)
@@ -494,7 +494,7 @@ ShellRoot {
 
   // Forty distinct slots, for the eviction bound. Built at runtime rather than
   // from a Repeater: under this Quickshell a Repeater reports count 5 with an
-  // empty children list and itemAt() returning null, so a delegate-based
+  // empty children list and itemAt returning null, so a delegate-based
   // source of anchors would silently hand the probe nulls.
   property var floodAnchors: []
 
@@ -573,7 +573,7 @@ ShellRoot {
     root.hostSource = xhr.responseText || ""
   }
 
-  // headless() performs the rewrite and records what it removed, so the driver
+  // headless performs the rewrite and records what it removed, so the driver
   // can hold the rewrite to the file it is rewriting.
   function headless() {
     const lines = root.hostSource.split("\n")
@@ -689,8 +689,8 @@ ShellRoot {
     kv("hl.functions", root.keptFunctions)
     kv("hl.keepsLoader", root.hostText.indexOf("id: cardLoader") >= 0)
     kv("hl.keepsCard", root.hostText.indexOf('objectName: "islandCard"') >= 0)
-    kv("hl.keepsSaveCall", root.hostText.indexOf("FP.save(root._footprint, root._key, w, h)") >= 0)
-    kv("hl.keepsCapacityBind", root.hostText.indexOf("FP.create(root.frozenCapacity)") >= 0)
+    kv("hl.keepsSaveCall", root.hostText.indexOf("FrozenFootprint.save(root._footprint, root._key, w, h)") >= 0)
+    kv("hl.keepsCapacityBind", root.hostText.indexOf("FrozenFootprint.create(root.frozenCapacity)") >= 0)
     kv("hl.keepsVisible", root.hostText.indexOf("visible: root.open") >= 0)
     kv("hl.keepsPositionCard", root.hostText.indexOf("function positionCard()") >= 0)
     kv("hl.keepsKeyFor", root.hostText.indexOf("function _keyFor(anchor)") >= 0)
@@ -1244,7 +1244,7 @@ ShellRoot {
   function onNullAnchor() {
     const h = root.h1
     try {
-      // A null anchor is a show() before the module wiring lands. The key falls
+      // A null anchor is a show before the module wiring lands. The key falls
       // back to "default" and the screen resolves to null, but the state
       // machine must still work and positionCard must stay a no-op.
       h.show(null, compTall)
@@ -1373,7 +1373,7 @@ ShellRoot {
       // may land anywhere inside that span. The last Glide frame can land a
       // fraction below its target, so the lower bound carries a pixel of slack.
       kv("ih.shared.cardHeightDropping", h.card.height >= 89 && h.card.height <= 141)
-      // ...and the twin's slot is frozen too: show() saves the live size when
+      //...and the twin's slot is frozen too: show saves the live size when
       // the component is unchanged, which is the case neither the content
       // change nor the content size change covers.
       kv("ih.shared.frozenSharedW", h._frozenW("shared"))
@@ -1466,7 +1466,7 @@ ShellRoot {
 
   // One anchor per event-loop turn. The Loader only recreates the content when
   // the component actually changes, so alternating two components is what makes
-  // each show() write a new footprint under its own key.
+  // each show write a new footprint under its own key.
   function onFloodTurn(i) {
     const f = root.h4
     try {

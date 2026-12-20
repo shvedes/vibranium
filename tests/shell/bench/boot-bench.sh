@@ -1,10 +1,10 @@
 #!/bin/bash
-# Phase 5 opt-in boot benchmark (deliberately OUTSIDE suites/, so run-all.sh
+# Opt-in boot benchmark (deliberately OUTSIDE suites/, so run-all.sh
 # never discovers it).
 #
-#   bash tests/shell/bench/boot-bench.sh --runs=20 --mode=cold --compare=<baseline.json>
-#   bash tests/shell/bench/boot-bench.sh --runs=20 --mode=cold --pilot
-#   bash tests/shell/bench/boot-bench.sh --help
+# bash tests/shell/bench/boot-bench.sh --runs=20 --mode=cold --compare=<baseline.json>
+# bash tests/shell/bench/boot-bench.sh --runs=20 --mode=cold --pilot
+# bash tests/shell/bench/boot-bench.sh --help
 #
 # Full protocol = live shell with the registered `boot` target under an
 # isolated compositor, external IPC readiness as endpoint, identical probe
@@ -93,7 +93,7 @@ full_protocol_reason() {
   printf '%s\n' "${reasons[@]}"
 }
 
-printf '=== PHASE 5 BOOT BENCH (opt-in; not part of run-all.sh) ===\n'
+printf '=== BOOT BENCH (opt-in; not part of run-all.sh) ===\n'
 printf 'mode=%s runs=%s compare=%s\n' "$mode" "$runs" "${compare:-<none>}"
 printf 'FULL PROTOCOL BLOCKED ON THIS HOST:\n'
 while IFS= read -r reason; do printf '  - %s\n' "$reason"; done < <(full_protocol_reason)

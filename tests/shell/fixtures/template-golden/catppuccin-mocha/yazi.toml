@@ -1,0 +1,194 @@
+[app]
+overall = {}
+
+[mgr]
+marker_copied = { fg = "#a6e3a1", bg = "#a6e3a1" }
+marker_cut = { fg = "#f38ba8", bg = "#f38ba8" }
+marker_marked = { fg = "#cba6f7", bg = "#cba6f7" }
+marker_selected = { fg = "#f9e2af", bg = "#f9e2af" }
+marker_symbol = "│"
+
+cwd = { fg = "#fdf3de" }
+
+symlink_target = { italic = true }
+
+find_keyword = { fg = "#bad3fc", underline = true }
+find_position = { }
+
+count_copied = { fg = "#252535", bg = "#cbefc8" }
+count_cut = { fg = "#252535", bg = "#f8b9cb" }
+count_selected = { fg = "#252535", bg = "#fdf3de" }
+
+border_symbol = "│"
+border_style = { fg = "#5a5a8b" }
+
+[indicator]
+parent  = { reversed = false }
+current = { reversed = true }
+preview = { underline = false }
+padding = { open = " ", close = " " }
+
+[tabs]
+active = { fg = "#252535", bg = "#89b4fa" }
+inactive = { fg = "#89b4fa", bg = "#252535" }
+
+sep_inner = { open = "", close = "" }
+sep_outer = { open = "", close = "" }
+
+
+[mode]
+normal_main = { fg = "#252535", bg = "#89b4fa" }
+normal_alt = { fg = "#cdd6f4", bg = "#4e4e78" }
+select_main = { fg = "#252535", bg = "#cba6f7" }
+select_alt = { fg = "#cdd6f4", bg = "#4e4e78" }
+unset_main = { fg = "#252535", bg = "#f9e2af" }
+unset_alt = { fg = "#cdd6f4", bg = "#4e4e78" }
+
+
+[status]
+sep_left = { open = "", close = "" }
+sep_right = { open = "", close = "" }
+overall = { fg = "#cdd6f4", bg = "#252535" }
+
+progress_label  = { fg = "#89b4fa", bold = true }
+progress_normal = { fg = "#a6e3a1", bg = "#252535" }
+progress_error  = { fg = "#f9e2af", bg = "#f38ba8" }
+
+perm_type = { fg = "#89b4fa" }
+perm_read = { fg = "#f9e2af" }
+perm_write = { fg = "#f38ba8" }
+perm_exec = { fg = "#a6e3a1" }
+perm_sep = { fg = "#5a5a8b" }
+
+
+[confirm]
+border     = { fg = "#89b4fa" }
+title      = { fg = "#89b4fa" }
+body       = {}
+list       = {}
+btn_yes    = { reversed = true }
+btn_no     = {}
+btn_labels = [ "  [Y]es  ", "  (N)o  " ]
+
+[pick]
+border = { fg = "#5a5a8b" }
+active = { fg = "#f38ba8", bold = true }
+inactive = {}
+
+[spot]
+border = { fg = "#89b4fa" }
+title  = { fg = "#89b4fa" }
+
+tbl_col  = { fg = "#89b4fa" }
+tbl_cell = { fg = "#f9e2af", reversed = true }
+
+[input]
+border = { fg = "#89b4fa" }
+title = {}
+value = {}
+selected = { reversed = true }
+
+[cmp]
+border = { fg = "#89b4fa" }
+active = { reversed = true }
+inactive = {}
+
+icon_file    = ""
+icon_folder  = ""
+icon_command = ""
+
+[tasks]
+border  = { fg = "#89b4fa" }
+title   = {}
+hovered = { fg = "#cba6f7", bold = true }
+
+[which]
+cols = 3
+separator = " - "
+separator_style = { fg = "#5a5a8b" }
+mask = { bg = "#2a2a41" }
+rest = { fg = "#f38ba8" }
+cand = { fg = "#89b4fa" }
+desc = { fg = "#9bade9" }
+
+[help]
+border  = { fg = "#89b4fa" }
+chord   = { fg = "#cbefc8" }
+action  = {}
+hovered = { reversed = true, bold = true }
+
+[notify]
+title_info  = { fg = "#a6e3a1" }
+title_warn  = { fg = "#f9e2af" }
+title_error = { fg = "#f38ba8" }
+
+icon_info  = ""
+icon_warn  = ""
+icon_error = ""
+
+[icon]
+globs = []
+dirs  = []
+files = []
+
+conds = [
+  { if = "dir", text = "[D]" },
+  { if = "link", text = "[L]", fg = "#a6e3a1" },
+
+  { if = "socket", text = "[S]" },
+  { if = "fifo", text = "[P]" },
+  { if = "block", text = "[B]", fg = "#eba0ac" },
+  { if = "char", text = "[C]", fg = "#94e2d5" },
+
+  { if = "!(dir | link | socket | fifo | block | char)", text = "[F]", fg = "#a3b4eb" },
+]
+
+exts = [
+  # Archives
+  { name = "zip", text = "[A]", fg = "#94e2d5" },
+  { name = "tar", text = "[A]", fg = "#94e2d5" },
+  { name = "rar", text = "[A]", fg = "#94e2d5" },
+  { name = "7z", text = "[A]", fg = "#94e2d5" },
+  { name = "gz", text = "[A]", fg = "#94e2d5" },
+
+  # Images
+  { name = "png", text = "[I]", fg = "#bad3fc" },
+  { name = "ppm", text = "[I]", fg = "#bad3fc" },
+  { name = "svg", text = "[I]", fg = "#bad3fc" },
+  { name = "jpg", text = "[I]", fg = "#bad3fc" },
+  { name = "jxl", text = "[I]", fg = "#bad3fc" },
+  { name = "jpeg", text = "[I]", fg = "#bad3fc" },
+  { name = "heic", text = "[I]", fg = "#bad3fc" },
+
+  # Videos
+  { name = "mp4", text = "[V]", fg = "#cba6f7" },
+  { name = "mkv", text = "[V]", fg = "#cba6f7" },
+  { name = "webm", text = "[V]", fg = "#cba6f7" },
+]
+
+[filetype]
+rules = [
+    # images
+    { mime = "image/*", fg = "#f9e2af" },
+
+    # media
+    { mime = "{audio,video}/*", fg = "#89b4fa" },
+
+    # archives
+    { mime = "application/{zip,rar,7z*,tar,gzip,xz,zstd,bzip*,lzma,compress,archive,cpio,arj,xar,ms-cab*}", fg = "#94e2d5" },
+
+    # documents
+    { mime = "application/{pdf,doc,rtf,vnd.*}", fg = "#cba6f7" },
+
+    # broken links
+    { url = "*", is = "orphan", fg = "#f38ba8" },
+
+    # executables
+    { url = "*", is = "exec", fg = "#a6e3a1" },
+
+    # fallback
+    { url = "*", fg = "#f9e2af" },
+    { url = "*/", fg = "#89b4fa" },
+]
+
+# vim:ft=toml

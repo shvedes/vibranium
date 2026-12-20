@@ -36,8 +36,16 @@ group('microphone key', () => {
 section('shell shortcuts')
 const router = read('shell', 'common', 'bus', 'IpcRouter.qml')
 for (const config of [DEFAULT, USER]) {
-  notContains('avoids spawning the CLI from a keybind', config, 'exec_raw("vb-shell ')
+  // Standalone apps exec the vb-shell app gateway directly: their
+  // keybinds must work with the shell process stopped, so this one
+  // spawn is the sanctioned exception to the no-CLI rule below.
+  const withoutAppOpens = config.replace(/exec_raw\("vb-shell app open [A-Za-z]+"\)/g, '')
+  notContains('avoids spawning the CLI from a keybind', withoutAppOpens, 'exec_raw("vb-shell ')
   for (const [, action] of config.matchAll(/Hypr\.Helpers\.BindShell\(\s*[^\n,]+,\s*"([^"]+)"/g)) {
     contains(`router allows ${action}`, router, `"${action}": [`)
   }
 }
+contains('SUPER+E execs the standalone app gateway',
+  DEFAULT, 'exec_raw("vb-shell app open fileManager")')
+notContains('SUPER+E is not a shell shortcut', DEFAULT,
+  'BindShell(mainMod .. " + E", "fileManager.open"')

@@ -3,8 +3,8 @@
 //
 // Line geometry, cursor arithmetic, search and the font ladder are decided
 // without a TextEdit, so they are pinned here rather than in a window probe.
-import * as M from '../../../../shell/features/apps/textEditor/TextEditorModel.mjs'
-import { LineIndex, TextBuffer } from '../../../../shell/features/apps/textEditor/TextEditorBuffer.mjs'
+import * as M from '../../../../src/apps/text-editor/qml/TextEditor/TextEditorModel.mjs'
+import { LineIndex, TextBuffer } from '../../../../src/apps/text-editor/qml/TextEditor/TextEditorBuffer.mjs'
 import { suite, section, group, eq, is, ne, finish } from '../../lib/assert.mjs'
 
 const startsOf = value => M.lineStartsOf(value)

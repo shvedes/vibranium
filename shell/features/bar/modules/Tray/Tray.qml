@@ -1,10 +1,10 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import Quickshell.Services.SystemTray
 import qs.common
 import qs.features.bar
 import qs.features.bar.control
+import Vibranium.Common.Ui 1.0
 
 // Tray module. Hosts the StatusNotifier items in a collapsible slot with its
 // own disclosure affordance: a left-pointing chevron pinned to the slot's

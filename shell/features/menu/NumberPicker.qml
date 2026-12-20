@@ -3,8 +3,9 @@ pragma ComponentBehavior: Bound
 // qmllint disable signal-handler-parameters
 import QtQuick
 import qs.common
-import "MenuLib.js" as MenuLib
-import "../../common/text/Format.js" as Format
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Menu 1.0
+import Vibranium.Common.Ui 1.0
 
 // Numeric-only editor box: [-] validated field [+] living inside a
 // bordered input-height rectangle. The validator rejects any non-numeric
@@ -12,14 +13,14 @@ import "../../common/text/Format.js" as Format
 // painted beside the value and is not part of the field's text, which is
 // what keeps the caret out of it by construction and the filter alive:
 //
-//   A QValidator only applies while the text ALREADY in the field passes it.
-//   Seed a DoubleValidator field with "5min" and it accepts every keystroke
-//   - letters, dots, all of it - because the string it is validating is one
-//   the validator rejects; seed the same field with "5" and it refuses a
-//   letter. A read-only unit living inside the text therefore switches the
-//   numeric filter off for the entire edit, silently, on every row that
-//   declares a unit. The unit is chrome here so the field only ever holds a
-//   value, and "numeric only" is the validator's ordinary job.
+// A QValidator only applies while the text ALREADY in the field passes it.
+// Seed a DoubleValidator field with "5min" and it accepts every keystroke
+// - letters, dots, all of it - because the string it is validating is one
+// the validator rejects; seed the same field with "5" and it refuses a
+// letter. A read-only unit living inside the text therefore switches the
+// numeric filter off for the entire edit, silently, on every row that
+// declares a unit. The unit is chrome here so the field only ever holds a
+// value, and "numeric only" is the validator's ordinary job.
 //
 // Raw TextInput on purpose, not InputField: this picker's contract is the
 // centred pair - digits centred in the box the unit's share leaves, the
@@ -30,7 +31,7 @@ import "../../common/text/Format.js" as Format
 // reproducing the float over InputField would mean re-deriving its inner
 // viewport geometry (lead/right insets, the text control's own padding)
 // here. InputField also has no +/- step interception ahead of editing
-// (stepped() must fire live per keypress with clamp+quantize), no
+// (stepped must fire live per keypress with clamp+quantize), no
 // validator property of its own (only via the internal control alias),
 // and traps Tab only through forwardNavigation, which also consumes
 // Up/Down as navigation. The +/- hints, the seeded-validator rule and
@@ -84,7 +85,7 @@ Rectangle {
     const before = input.text
     input.text = formatted(next)
     input.cursorPosition = Math.min(pos, input.text.length)
-    // Writing the text already emits recovered() through onTextChanged, which
+    // Writing the text already emits recovered through onTextChanged, which
     // is why this is not unconditional: an unconditional call fired the signal
     // twice on every step. It is still needed in the one case where nothing
     // fires - a quantised step that renders to the text the field already
@@ -222,7 +223,7 @@ Rectangle {
       }
     }
     // Commit/cancel are emitted off the key event, like InputField's
-    // accepted()/escaped(): the consumer folds this picker, and a field torn
+    // accepted/escaped: the consumer folds this picker, and a field torn
     // down mid-delivery lets the same key re-fire on whatever takes focus.
     Keys.onReturnPressed: event => {
       event.accepted = true

@@ -20,12 +20,12 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-ipc-c-completion.XXXXXX")"
 trap_add 'qp_teardown; rm -rf "$WORK"'
 # Private XDG roots: constructing these singletons reads configuration and
 # cache paths. Nothing here may touch the user's session.
-mkdir -p "$WORK/config" "$WORK/state" "$WORK/cache" "$WORK/data" "$WORK/run"
+mkdir -p "$WORK/config" "$WORK/state" "$WORK/cache" "$WORK/data" "$WORK/run" "$WORK/run/vibranium"
 export XDG_CONFIG_HOME="$WORK/config"
 export XDG_STATE_HOME="$WORK/state"
 export XDG_CACHE_HOME="$WORK/cache"
 export XDG_DATA_HOME="$WORK/data"
-export VIBRANIUM_RUNTIME="$WORK/run"
+export VIBRANIUM_RUNTIME="$WORK/run/vibranium"
 # The inherited config path would put the real module tree ahead of the
 # stub root below, so nothing here may inherit it.
 export QS_CONFIG_PATH= QS_CONFIG_NAME= QS_MANIFEST=

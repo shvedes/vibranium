@@ -38,13 +38,22 @@ DROP = {
     "VIBRANIUM_NATIVE_ROOT", "VIBRANIUM_NATIVE_CACHE",
     "VIBRANIUM_NATIVE_STATE", "VIBRANIUM_FILE_MANAGER_BACKEND",
     "VIBRANIUM_TEXT_EDITOR_BACKEND", "VIBRANIUM_MEDIA_PLAYER_BACKEND",
-    "VIBRANIUM_AUDIO_SETTINGS_BACKEND",
-    "VB_FILE_PICKER_PORTAL_SOCKET", "VB_FILE_PICKER_PORTAL_BIN",
+    "VIBRANIUM_AUDIO_SETTINGS_BACKEND", "VIBRANIUM_DAEMON_BACKEND",
+    "VB_FILE_PICKER_PORTAL_BIN",
     "LD_LIBRARY_PATH", "LD_PRELOAD",
-    "QML2_IMPORT_PATH", "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH",
+    "QML2_IMPORT_PATH", "QML_IMPORT_PATH", "QT_PLUGIN_PATH",
+    "QT_QPA_PLATFORM_PLUGIN_PATH",
 }
 
-PRIVATE_DIRS = ("home", "config", "cache", "state", "data", "run", "tmp", "work")
+# The shared-library modules (Vibranium.Common.*) live under the
+# checkout's qml/ tree, mirroring the shell service's QML_IMPORT_PATH.
+# Tests construct it here instead of inheriting the invoking session's,
+# so a stray host value can never shadow the checkout copy.
+REPO_QML_IMPORT_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))))), "qml")
+
+PRIVATE_DIRS = ("home", "config", "cache", "state", "data", "run", "run/vibranium", "tmp", "work")
 
 
 def make_private_root(parent, name):
@@ -106,6 +115,7 @@ def build_env(base_env, root, *, bus_address="", extra=None, no_color=True):
     env["TMPDIR"] = os.path.join(root, "tmp")
 
     env["QT_QPA_PLATFORM"] = "offscreen"
+    env["QML_IMPORT_PATH"] = REPO_QML_IMPORT_PATH
     # No suite may write Python bytecode into the checkout: concurrent
     # targets would otherwise race the fresh-checkout integrity digest
     # in `qml/paths-presence` (see suites/qml/paths-presence-test.sh).
@@ -130,7 +140,7 @@ def build_env(base_env, root, *, bus_address="", extra=None, no_color=True):
     # never resolve to the user's installed generation.
     env["VIBRANIUM_STATE"] = os.path.join(root, "state", "vibranium")
     env["VIBRANIUM_CACHE"] = os.path.join(root, "cache", "vibranium")
-    env["VIBRANIUM_RUNTIME"] = os.path.join(root, "run")
+    env["VIBRANIUM_RUNTIME"] = os.path.join(root, "run", "vibranium")
     env["VIBRANIUM_NATIVE_ROOT"] = os.path.join(root, "native-root")
     env["VIBRANIUM_NATIVE_CACHE"] = os.path.join(root, "cache", "vibranium-native")
     env["VIBRANIUM_NATIVE_STATE"] = os.path.join(root, "state", "vibranium-native")

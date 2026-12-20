@@ -1,0 +1,1537 @@
+// Parsing, normalization, guards and search over menu bundles.
+//
+// A bundle is either a single page object or { "pages": [page,...] }.
+// Pages carry a unique id, a title and an items array. Items are plain
+// objects; normalizeItem fills every role the row renderer reads so
+// views never branch on missing keys, and stamps each item with a uid
+// usable as a key into the runtime state store held by the Menu service.
+//
+// Input files may be JSONC: whole-line // comments and trailing commas are
+// stripped before parsing. Inline // inside a value line will break the
+// parse - keep comments on their own lines. A file that fails to parse
+// contributes nothing (the extension path relies on this to fail soft).
+.pragma library
+
+.import "../Core/text/StringUtils.js" as SU
+.import "../Core/text/Format.js" as Format
+.import "../Core/math/Range.js" as Range
+.import "../Core/collections/StoreGuards.js" as StoreGuards
+// Filter counting over a full pool uses the strict records matcher (not the
+// menu's cross-word fuzzy search) - those two engines are deliberately
+// different, so the counter reuses the one its caller uses. That matcher
+// lives in SearchLib, which keeps the launcher - and ClipboardLib under it -
+// out of this file's load graph; nothing else from either is read here.
+.import "../Core/text/SearchLib.js" as SL
+.import "MenuGuard.js" as Guard
+.import "MenuRow.js" as Row
+.import "MenuRows.js" as Rows
+.import "MenuPage.js" as Page
+// SettingsLib is NOT imported. The live section counters are
+// Menu.refreshSectionCounts and Menu.recomputeDeadLinks, which walk
+// Menu.isVisible and therefore Menu.conditionsMet, in QML where the store
+// singletons already are. Keeping SettingsLib out takes 1485 lines of it out
+// of the menu's load graph, and it leaves no second evaluator here at all:
+// every visibility question is answered by the one above.
+
+function stripJsonc(raw) { return SU.stripJsonc(raw) }
+function styledMarkup(text) { return SU.styledMarkup(text) }
+function shellQuote(s) { return SU.shellQuote(s) }
+
+// Clamp v into [lo, hi].
+function clamp(v, lo, hi) {
+  return Range.clamp(v, lo, hi)
+}
+
+// Round away float drift from stepping/parsing; 3 decimals covers every
+// shipped step size.
+function quantize(v) {
+  return Range.round(v, 3)
+}
+
+// Decimal digits implied by a step spec ("0.05" -> 2, "1" -> 0).
+function decimalsOf(step) {
+  const s = String(step)
+  const dot = s.indexOf(".")
+  return dot < 0 ? 0 : s.length - dot - 1
+}
+
+// Suffix a numeric value renders behind: a declared unit rides after a
+// space, no unit renders nothing. Absent and empty are the same answer
+// here, which is why this never stringifies blindly - an unnormalized
+// payload would print "undefined" into the value slot.
+function unitSuffix(unit) {
+  return unit !== undefined && unit !== null && String(unit) !== "" ? " " + String(unit) : ""
+}
+
+// Widest display string for a numeric/progress item - right-hand value
+// must never elide, so the card reserves space for the longest possible
+// reading. Used by MenuPanel to align all little bars in one perfect column.
+function widestValueString(item) {
+  if (!item) return ""
+  const unit = unitSuffix(item.unit)
+  const dec = decimalsOf(item.step ?? 1)
+  if (item.type === "range" || item.type === "number") {
+    const lo = Number(item.min ?? 0)
+    const hi = Number(item.max ?? 100)
+    const loStr = Format.fixed(lo, dec)
+    const hiStr = Format.fixed(hi, dec)
+    // If range straddles zero, the negative side may be longest even when
+    // hi has more digits - e.g. -1.00 (5) vs 1.00 (4). Pick longest of lo/hi.
+    let longest = loStr.length >= hiStr.length ? loStr : hiStr
+    // Also consider hi with forced minus when min < 0 but hi positive and longer
+    if (Number(item.min) < 0) {
+      const negHi = "-" + hiStr
+      if (negHi.length > longest.length) longest = negHi
+    }
+    return longest + unit
+  }
+  if (item.type === "progress") return "100 %"
+  return ""
+}
+
+// --- row and page construction -------------------------------------------
+//
+// The declared vocabulary - a row's default shape, the page assembly, the parse
+// and the extension merge - lives in MenuPage.js. These forwarders keep the one
+// import the panel and the pickers already use.
+
+function defaultsFor(type) { return Page.defaultsFor(type) }
+function stripForHay(s) { return Page.stripForHay(s) }
+function hayFromItem(item, includeMetadata) { return Page.hayFromItem(item, includeMetadata) }
+function uidKey(rawId, index) { return Page.uidKey(rawId, index) }
+function normalizeItem(raw, pageId, index) { return Page.normalizeItem(raw, pageId, index) }
+function normalizeChildren(rawChildren, pageId, parentKey) { return Page.normalizeChildren(rawChildren, pageId, parentKey) }
+function buildPage(id, title, width, rawItems, opts) { return Page.buildPage(id, title, width, rawItems, opts) }
+function buildOptionsPage(sel) { return Page.buildOptionsPage(sel) }
+function mergedPageOpts(extPage, base) { return Page.mergedPageOpts(extPage, base) }
+function normalizePage(raw, fallbackId) { return Page.normalizePage(raw, fallbackId) }
+function parseBundle(text) { return Page.parseBundle(text) }
+function bundleFromPages(rawPages) { return Page.bundleFromPages(rawPages) }
+function orderSettingsIndex(base) { return Page.orderSettingsIndex(base) }
+function normalizePages(descriptors) { return Page.normalizePages(descriptors) }
+function mergePages(base, pages) { return Page.mergePages(base, pages) }
+function applyExtension(base, extText) { return Page.applyExtension(base, extText) }
+function mergedLabel(extTitle, baseLabel) { return Page.mergedLabel(extTitle, baseLabel) }
+function mergedWidth(extWidth, baseWidth) { return Page.mergedWidth(extWidth, baseWidth) }
+function replacePage(pages, page) { return Page.replacePage(pages, page) }
+function mergeRawItems(baseRaw, extRaw) { return Page.mergeRawItems(baseRaw, extRaw) }
+
+// Per-row cache of the scoped-filter haystacks below, so a filter keystroke
+// over a page it has already narrowed does not rebuild one hay per row. Weak:
+// the rows of a replaced page are collected with their strings.
+//
+// Keyed by ROW and stamped with the raw visible text the hay was built from,
+// not by row alone. The menu mirrors a live value into its row (`it.value`
+// follows the settings store) without rebuilding the row, so a row can change
+// under the filter; a hay cached against its identity alone would keep
+// matching the value it had when the filter first saw it.
+var _filterHay = new WeakMap()
+
+// Haystack for the "/" in-page quick-filter: ONLY what the row shows at
+// rest (label, subLead, sub, placeholder, unit, current value). Descriptions,
+// warnings and bodies need ctrl+i/expansion to be seen, so matching them
+// trims by invisible text - typing "h" on the main menu kept every row whose
+// description mentions "themes"/"hardware" and felt broken. Cross-page search
+// keeps matching everything via hayFromItem; the trim matches what is there.
+// The raw (unlowercased, undeduped) visible text of a row: the input the
+// filter hay is built from, and the stamp the cache in scopedFilter compares.
+// Split out so the two cannot drift over which fields count as visible.
+function hayFilterRaw(item) {
+  const parts = SL.titleParts(item)
+  if (item.placeholder) parts.push(String(item.placeholder))
+  if (item.unit) parts.push(String(item.unit))
+  if (item.value !== undefined && item.value !== null) {
+    const vs = String(item.value).trim()
+    if (vs !== "") parts.push(vs)
+  }
+  return parts.join(" ")
+}
+
+function hayFilterOf(raw) {
+  const lower = raw.toLowerCase()
+  return SL.dedupeWords(lower.split(/\s+/)).join(" ")
+}
+
+function hayForFilter(item) {
+  return hayFilterOf(hayFilterRaw(item))
+}
+
+// The key half of a uid, from a declared id or from the row's position.
+//
+// "#" and ":" are structural - they delimit uid and the guard verdict token -
+// so they cannot survive in a key. Neither can a control character, and that
+// one is not cosmetic: the verdict channel is LINE-oriented (the reader splits
+// the script's stdout on "\n") while shellQuote preserves a newline verbatim
+// inside its single quotes, so a newline in an id made one row's verdict print
+// as two lines and forge an answer for whatever uid the second line spelled.
+// Page ids reach the same channel, so they are sanitized the same way.
+
+// --- guards ---
+//
+// The emission lives in MenuGuard.js, beside nothing else: it is the one place
+// that writes config-authored shell source, and the batch format it writes is
+// read back by Menu itself. These five names stay on this namespace so callers
+// (and the suite that pins the emitted text byte for byte) keep one import.
+
+function buildGuardScript(pages) { return Guard.buildGuardScript(pages) }
+function requiresExpr(requires) { return Guard.requiresExpr(requires) }
+function requiresGuard(uid, requires) { return Guard.requiresGuard(uid, requires) }
+function hideLine(uid) { return Guard.hideLine(uid) }
+function guardLine(uid, tag, expression) { return Guard.guardLine(uid, tag, expression) }
+
+// Flatten all selectable items across all pages into search entries.
+// Each entry carries its breadcrumb path: the chain of submenu pages from
+// the entry page down to the owning page, so hits can show WHERE they live
+// (omarchy-style). Unreachable pages contribute their own title only.
+// Sub-bundle spanning an entry's reachable pages: the unified catalog holds
+// every menu, but search (and the external-half gate) span only the opened
+// entry's tree - the way one-file-per-menu scoped both before. Reachability
+// follows submenu links inside `base`; `extraIds` (user-extension pages,
+// always searched, as before) join the seeds. The entry names the bundle's
+// own entry so breadcrumbs read relative to the opened page, as before.
+function scopeBundle(base, entryId, extraIds) {
+  const seeds = []
+  const seed = (id) => {
+    if (typeof id !== "string" || id === "" || base.byId[id] === undefined) return
+    if (seeds.indexOf(id) < 0) seeds.push(id)
+  }
+  seed(entryId)
+  if (seeds.length === 0) seed(base.entry)
+  if (Array.isArray(extraIds)) for (let i = 0; i < extraIds.length; i++) seed(extraIds[i])
+  const seen = Object.create(null)
+  const queue = seeds.slice()
+  for (let i = 0; i < seeds.length; i++) seen[seeds[i]] = true
+  // Cursor, not shift: a page graph this walks is the opened menu's whole
+  // reachable set, and shifting moves the tail of the queue for every page.
+  let head = 0
+  while (head < queue.length) {
+    const id = queue[head++]
+    const pg = base.byId[id]
+    if (!pg || !Array.isArray(pg.items)) continue
+    for (let i = 0; i < pg.items.length; i++) {
+      const it = pg.items[i]
+      if (!it || it.type !== "submenu" || typeof it.page !== "string" || it.page === "") continue
+      if (seen[it.page] === true || base.byId[it.page] === undefined) continue
+      seen[it.page] = true
+      queue.push(it.page)
+    }
+  }
+  const pages = base.pages.filter(p => seen[p.id] === true)
+  const byId = Object.create(null)
+  for (let i = 0; i < pages.length; i++) byId[pages[i].id] = pages[i]
+  let entry = base.entry
+  if (typeof entryId === "string" && entryId !== "" && seen[entryId] === true) entry = entryId
+  else if (byId[base.entry] === undefined) entry = pages.length > 0 ? pages[0].id : base.entry
+  return {
+    entry: entry,
+    pages: pages,
+    byId: byId
+  }
+}
+
+function buildIndex(bundle) {
+  // parent page id -> set of child page ids (via submenu items).
+  // Prototype-less throughout: every key here is a page id, so a page named
+  // "toString" or "__proto__" would otherwise be read as an inherited member -
+  // and `seen["__proto__"] = true` is silently ignored, which made such a page
+  // look already-visited and drop it out of the walk entirely.
+  const childrenOf = Object.create(null)
+  for (const page of bundle.pages) {
+    for (let i = 0; i < page.items.length; i++) {
+      const item = page.items[i]
+      if (item.type !== "submenu" || typeof item.page !== "string"
+        || item.page === "" || !bundle.byId[item.page]) continue
+      if (!childrenOf[page.id]) childrenOf[page.id] = Object.create(null)
+      childrenOf[page.id][item.page] = true
+    }
+  }
+
+  // Shortest submenu chain from the entry page to each page, excluding
+  // the page itself; cycles break via the visited set.
+  const chainOf = Object.create(null)
+  const queue = [{
+    id: bundle.entry,
+    chain: []
+  }]
+  const seen = Object.create(null)
+  seen[bundle.entry] = true
+  // Cursor, not shift, for the reason scopeBundle states: the walk visits
+  // every reachable page and shifting costs the queue's tail per page.
+  let head = 0
+  while (head < queue.length) {
+    const cur = queue[head++]
+    const kids = childrenOf[cur.id]
+    if (!kids) continue
+    for (const kidId in kids) {
+      if (seen[kidId]) continue
+      seen[kidId] = true
+      const chain = cur.chain.concat([cur.id])
+      chainOf[kidId] = chain
+      queue.push({
+        id: kidId,
+        chain: chain
+      })
+    }
+  }
+
+  const entries = []
+  for (let p = 0; p < bundle.pages.length; p++) {
+    const page = bundle.pages[p]
+    // Paths read relative to the main menu: the entry page names no prefix,
+    // so neither it nor any chain carries it. "Vibranium > Settings" is just
+    // "Settings" - and the entry page's own rows carry no breadcrumb at all.
+    const chain = (chainOf[page.id] || []).filter(pid => pid !== bundle.entry)
+      .map(pid => bundle.byId[pid].label)
+    const path = page.id === bundle.entry ? [] : chain.concat([page.label])
+    buildPageIndex(page, path, entries)
+  }
+  return entries
+}
+
+// Index entries for ONE page, appended to `into`. `path` is the breadcrumb
+// whose words join every row haystack, so location terms work as search
+// tokens ("ins pack" finds Arch Package via its Install breadcrumb).
+//
+// Shared by buildIndex (bundle pages, which resolve `path` from the submenu
+// chain) and Menu.indexExternal (injected pages, which have no bundle parent
+// and pass a bare [page.label]). The entry shape is defined here alone so an
+// externally indexed row is indistinguishable to search and jumpTo.
+function buildPageIndex(page, path, into) {
+  if (!page || !Array.isArray(page.items) || !Array.isArray(into)) return into
+  const breadcrumb = Array.isArray(path) ? path : [page.label]
+  // Path words join the haystack so location terms work as search
+  // tokens ("ins pack" finds Arch Package via its Install breadcrumb).
+  const hayBase = breadcrumb.join(" ")
+  const hayBaseLower = hayBase.toLowerCase()
+  // Deduplicate path words already present in item.hay by building
+  // a quick Set per entry? Instead keep it simple: the per-item hay
+  // is already deduped, concatenating the already-lowercased base
+  // avoids a second toLowerCase per selectable row. An empty breadcrumb
+  // (the entry page names no prefix) contributes nothing - appending it
+  // would leave a trailing space that splits into a phantom empty word.
+  const items = page.items
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]
+    if (!item.selectable || item.label === "") continue
+    // item.hay is already lowercased and deduped; hayBaseLower is
+    // lowercased once per page.
+    const hay = hayBaseLower !== "" ? item.hay + " " + hayBaseLower : item.hay
+    into.push({
+      pageId: page.id,
+      // No pageTitle: the entry carried one and nothing read it. The group
+      // separator renders the breadcrumb from `path`, because rows keep
+      // their own subtexts, and the page is reachable by pageId for
+      // anything that needs the page object.
+      path: breadcrumb,
+      row: i,
+      label: item.label,
+      hay: hay,
+      words: hay.split(" ")
+    })
+  }
+  return into
+}
+
+// Score one haystack against the query. Exact substrings win (earlier and
+// word-start positions rank higher), and their scores live in a band above
+// everything the word path can pay out for the same query.
+//
+// That band cannot be a constant. The word path is worth 10 a character plus
+// 5 for consuming a whole word, and it never consumes a word for fewer than
+// one character, so its ceiling is 15 * q.length - a long query climbs past
+// any constant, and an exact hit then ranks below a scattered one. String(q)
+// because indexOf folds a non-string needle and the band belongs to the
+// needle that was searched for.
+//
+// Inside the band the position is scored against a FIXED reference length
+// rather than the hay's own. Scoring against the hay's own length looks
+// tidier and is wrong here: a hay is the row's label plus its metadata plus
+// its breadcrumb, so a row on a deeply nested page carries a longer hay and
+// an early match inside it would outrank an earlier match in a short hay -
+// the breadcrumb would decide the rank. A fixed reference keeps the ordering
+// absolute, while the 999
+// buckets spread over the whole reference keep it from collapsing. A fixed
+// reference has no clamp in it, and a clamp is a tie: a formula that folded
+// every match past ~200 chars onto one bucket would let a scattered fuzzy hit
+// at 20 outrank a real match buried in a description.
+// The reference is far above any real hay - rows reach ~350 characters once
+// descriptions and option lists expand - and the 9999 buckets over it leave
+// more than two per character, so neighbouring positions stay strictly
+// ordered across every length a hay can actually reach. The floor only
+// applies past 4096 characters, where a row is pathological either way and a
+// tie costs nothing: a hay that long is one no real row reaches.
+//
+// Otherwise the query must decompose into word prefixes in CONSECUTIVE words -
+// "fcap" hits "FPS cap", but "codec" does not hit "Flash the screen" from
+// scattered letters, and "theme" does not reach "the" plus "me" out of
+// "medium". A word that does not continue the query ends the attempt rather
+// than being stepped over; every start position is tried and the best score
+// wins, the earliest start breaking a tie. Predictable beats clever for menus.
+// `words` is the pre-split haystack (built once per index entry, not per
+// keystroke).
+function fuzzyScore(hay, words, q) {
+  if (q === "") return -1
+  const idx = hay.indexOf(q)
+  if (idx >= 0) {
+    const wordStart = idx === 0 || hay[idx - 1] === " "
+    const band = 15 * String(q).length
+    // The reference is a literal rather than a module var: the library's
+    // top-level surface is part of its contract, and one more declaration
+    // would be one more name to keep in step with it.
+    const ref = 4096
+    const share = idx >= ref ? 0 : Math.floor(9999 * (ref - idx) / ref)
+    return band + (wordStart ? 1500 : 500) + share
+  }
+
+  let best = -1
+  for (let start = 0; start < words.length; start++) {
+    let qi = 0
+    let score = 0
+    for (let w = start; w < words.length && qi < q.length; w++) {
+      const word = words[w]
+      if (word.charCodeAt(0) !== q.charCodeAt(qi)) break
+      let take = 1
+      while (take < word.length && qi + take < q.length
+        && word.charCodeAt(take) === q.charCodeAt(qi + take)) take++
+      qi += take
+      score += 10 * take + (take === word.length ? 5 : 0)
+    }
+    if (qi === q.length && score > best) best = score
+  }
+  return best
+}
+
+// --- incremental search cache ---
+// Menu typing is sequential: "p" -> "po" -> "pow" -> "power". Re-scanning
+// the full 80-entry index per keystroke is already cheap (<0.5ms), but
+// filtering the previous hit set when the query only grows is O(hits)
+// instead of O(index) and avoids re-scoring 90% of rows on every press.
+var _searchCacheIndex = null
+var _searchCacheLen = -1
+var _searchCacheQ = ""
+var _searchCacheEntries = null
+var _searchCacheHitSet = null
+
+// Queries already scored against THIS index, oldest first, as
+// { q, hits, rows }. The incremental cache above only helps while the query
+// GROWS; backspacing ("power" -> "powe" -> "pow") is a shrink, and a query
+// that is not a prefix of the last one is a full scan of the index plus a
+// full sort of its hits. Those keys were scored seconds ago against the same
+// index, so their hit set and capped projection are still exact. Bounded to
+// eight queries because a hit set can be the whole index and the window only
+// has to span one editing session. Named with the other cache vars because
+// this is module state, not a published function.
+var _searchCacheRecent = []
+
+// Tokenized AND-search: every space-separated term must match on its own
+// (substring, or word-prefix like "fcap" -> "FPS cap"). "ins pack" finds
+// "Install" pages containing "Package"; single garbage tokens reject.
+//
+// Performance notes:
+// - hay is lowercased + deduped at build time, and runs far shorter than a
+// raw label + metadata + breadcrumb concatenation would: measured on the
+// shipped main menu at ~37 chars average, ~135 at the longest
+// - hayBase lowercased once per page, not per row
+// - per-entry fast reject: token longer than hay -> skip scoring
+// - incremental path: when query grows as a string prefix, scan only
+// previous hits (typically 2-8 entries) instead of the full index
+// - recent-query path: a query already scored in this editing session
+// (backspace, a removed token, toggling between two queries) is restored
+// from a bounded cache instead of rescanning the index
+//
+// The index is not a fixed size and must not be reasoned about as one. It is
+// the bundle's own selectable rows PLUS every externally registered row
+// (Menu.indexExternal), and the external half is the machine's: one entry per
+// installed font family, per keybinding, per anything else a picker
+// enumerates off-disk. On a machine with 337 fonts the merged index is ~375
+// entries even before the settings bundle merges in, so a per-keystroke
+// figure quoted against "the settings bundle" alone understates the real scan
+// by the whole external half.
+function search(index, query) {
+  const q = query.toLowerCase().trim()
+  // Length-aware identity lives in SearchLib.sameCacheIndex, reached here
+  // through this file's own SL alias: the same array with a
+  // different length is a different index.
+  // Menu.indexExternal appends entries into the array it already searched,
+  // and an identity-only key answered the next identical query from before
+  // the append, without the new rows. The recent map rides the same test: a
+  // hit set scored against another index is not evidence about this one.
+  const sameIndex = SL.sameCacheIndex(_searchCacheIndex, _searchCacheLen, index)
+  if (!sameIndex) {
+    _searchCacheRecent = []
+  }
+  if (q === "") {
+    _searchCacheIndex = index
+    _searchCacheLen = index.length
+    _searchCacheQ = ""
+    _searchCacheEntries = []
+    _searchCacheHitSet = []
+    return []
+  }
+
+  // Cache hit: identical query on same index instance.
+  if (SL.identicalQuery(sameIndex, _searchCacheQ, q, _searchCacheEntries)) {
+    return _searchCacheEntries.slice()
+  }
+
+  // Cache hit: a query already scored in this editing session. Restore it as
+  // the active cache as well, so the next forward key narrows from these hits
+  // instead of falling back to a full scan. Its projection was capped for
+  // this exact query length, which is the only input the cap reads.
+  function restoreRecent() {
+    for (let i = 0; i < _searchCacheRecent.length; i++) {
+      const recent = _searchCacheRecent[i]
+      if (recent.q !== q) continue
+      _searchCacheIndex = index
+      _searchCacheLen = index.length
+      _searchCacheQ = q
+      _searchCacheHitSet = recent.hits
+      _searchCacheEntries = recent.rows
+      const at = _searchCacheRecent.indexOf(recent)
+      if (at >= 0) {
+        _searchCacheRecent.splice(at, 1)
+        _searchCacheRecent.push(recent)
+      }
+      return recent.rows.slice()
+    }
+    return null
+  }
+  const recentRows = restoreRecent()
+  if (recentRows !== null) return recentRows
+
+  // No empty-token guard: `q` is trimmed and non-empty past the check above,
+  // and a non-empty string always yields at least one token, so the branch was
+  // unreachable. (The same dead guard sat in SearchLib.searchRecords and
+  // ClipboardLib.searchEntries.)
+  const tokens = SL.splitTokens(q)
+
+  // Decide scan source: full index vs incremental subset.
+  let source = index
+  if (SL.narrowsQuery(sameIndex, _searchCacheQ, q, _searchCacheHitSet)) {
+    // Query grew as a prefix (user typed another char or added a token);
+    // new hits are a subset of the previous hits, so scanning the cached
+    // hit set is O(hits) instead of O(index) -> the per-keystroke win.
+    source = _searchCacheHitSet
+  }
+
+  // Parallel arrays, not one object per hit. A one-character query matches a
+  // large share of the index, and minting a fresh {entry, score, pos} for
+  // every hit is thousands of short-lived objects on the GUI thread per
+  // keypress - garbage the next collection has to walk while the user is still
+  // typing. The scan position never has to be stored: it IS the array index.
+  function scanSource() {
+  const hitEntries = []
+  const hitScores = []
+  const n = source.length
+  const tlen = tokens.length
+
+  // Single-token fast path: avoids inner token loop overhead for the
+  // common case of typing the first word.
+  if (tlen === 1) {
+    const tok = tokens[0]
+    for (let i = 0; i < n; i++) {
+      const entry = source[i]
+      const hay = entry.hay
+      if (SL.lengthReject(tok, hay)) continue
+      const s = fuzzyScore(hay, entry.words, tok)
+      if (s >= 0) {
+        hitEntries.push(entry)
+        hitScores.push(s)
+      }
+    }
+  } else {
+    // Longest token first -> the cheapest reject runs first. The AND total
+    // is a sum, so the evaluation order never moves the score or the rank.
+    // `tokens` is local to this call and never read in its original order,
+    // so the sort is in place instead of allocating a throwaway array.
+    tokens.sort((a, b) => b.length - a.length)
+    for (let i = 0; i < n; i++) {
+      const entry = source[i]
+      const hay = entry.hay
+      let total = 0
+      let ok = true
+      for (let t = 0; t < tlen; t++) {
+        const tok = tokens[t]
+        if (SL.lengthReject(tok, hay)) { ok = false; break }
+        const s = fuzzyScore(hay, entry.words, tok)
+        if (s < 0) { ok = false; break }
+        total += s
+      }
+      if (ok) {
+        hitEntries.push(entry)
+        hitScores.push(total)
+      }
+    }
+  }
+  return { entries: hitEntries, scores: hitScores }
+  }
+  const scanned = scanSource()
+  const hitEntries = scanned.entries
+  const hitScores = scanned.scores
+
+  // If we scanned an incremental subset, the subset already respects the
+  // previous query's filter, but the full index might contain entries that
+  // match the new query without matching the old prefix (e.g. previous
+  // "pow" -> "power" is prefix, so subset is valid; but "pow" -> "wol"
+  // is not a prefix, we already fell back to full scan). So subset path
+  // is sound and we keep its results.
+
+  // The incremental scan above is the per-keystroke win (O(hits) instead of
+  // O(index)); the sort stays. New token scores do NOT preserve the previous
+  // rank order in general (e.g. "needle" -> "needle 2" reorders exact hits by
+  // the new token's position term), so skipping the re-sort would change the
+  // ranking, which is out of scope -> sort every path identically.
+  //
+  // The hit set is kept in SCAN order, before the sort, and ties rank by that
+  // order. Both matter. A subset scan sees the entries in the order they were
+  // stored, so storing them score-sorted made a tie rank by the previous
+  // query's order, and the same final query listed equal hits differently
+  // depending on whether it was typed or pasted. Scan order is index order by
+  // induction (the full scan is, and a subset of an ordered set is), which is
+  // exactly what a fresh search gives, and the explicit position tiebreak
+  // stops the result depending on the engine's sort being stable.
+  // Rank an ORDER ARRAY over the parallel hit arrays. The position term is
+  // the array index, so equal scores keep scan order exactly as the previous
+  // stable sort of score plus explicit position did - and only the returned
+  // window is materialized, never the ranked whole.
+  const m = hitEntries.length
+  // The cap is on what is RETURNED and it grows with what the user has typed:
+  // a one-character query ranks the index almost evenly, so handing back the
+  // whole index makes the panel project a screenful of rows for a keystroke
+  // that says nothing about which row is wanted. Below five characters the
+  // cap therefore scales with the query - `40 * q.length`, so ONE character
+  // returns 40 and not the 200 the ceiling is: a four-character query gets 160
+  // - and from five characters up the ceiling is the whole allowance. The hit
+  // set stays complete either way, because the incremental branch above scans
+  // it - anything past the cap is one more keystroke away, never one lost.
+  const capLen = q.length >= 5 ? 200 : 40 * q.length
+  const cap = m > capLen ? capLen : m
+  const out = new Array(cap)
+  if (m === 1) {
+    out[0] = hitEntries[0]
+  } else if (m > 1) {
+    const order = new Array(m)
+    for (let i = 0; i < m; i++) order[i] = i
+    order.sort((a, b) => hitScores[b] - hitScores[a] || a - b)
+    for (let i = 0; i < cap; i++) out[i] = hitEntries[order[i]]
+  }
+
+  _searchCacheIndex = index
+  _searchCacheLen = index.length
+  _searchCacheQ = q
+  _searchCacheHitSet = hitEntries
+  _searchCacheEntries = out
+  // Remember this query for the editing session (see _searchCacheRecent): the
+  // scan-order hits feed the next forward key's subset scan, and the capped
+  // projection is what a backspace to this query returns. A recent-hit query
+  // returned above, so this list never holds a duplicate.
+  _searchCacheRecent.push({ q: q, hits: hitEntries, rows: out })
+  if (_searchCacheRecent.length > 8) _searchCacheRecent.shift()
+  // Copy on return on every path. The cache keeps `out`; handing the caller
+  // that same array let a mutation of a first-search result rewrite both the
+  // identical-query answer and the recent-query projection.
+  return out.slice()
+}
+
+// Filter counter shared with the app launcher (its normal + action modes)
+// and the power menu. Both the shell and the matcher are SearchLib's, so the
+// menu reaches it directly and the launcher's copy of the pool never enters
+// this file's import graph.
+function filterCounter(pool, query, cap, tiebreak) {
+  return SL.filterRecords(pool, query, cap, tiebreak)
+}
+
+// Scoped in-page quick-filter for the menu's "/" trigger: narrows the
+// CURRENT page's visible fields to those matching every token, AND-style.
+// Unlike the cross-page buildIndex/search pipeline this never leaves the
+// page - no breadcrumbs, no grouping, just a live trim of what's already
+// on screen. `items` should already be guard-visible.
+function scopedFilter(items, query) {
+  const list = StoreGuards.asList(items)
+  const q = (query ?? "").toLowerCase().trim()
+  if (q === "") return list.slice()
+  const tokens = q.split(/\s+/).filter(t => t !== "")
+  const out = []
+  for (let i = 0; i < list.length; i++) {
+    const it = list[i]
+    if (!it || typeof it !== "object") continue
+    if (it.type === "separator") continue
+    let hay = hayForFilter(it)
+    let ok = true
+    for (let t = 0; t < tokens.length; t++) {
+      if (hay.indexOf(tokens[t]) < 0) {
+        ok = false
+        break
+      }
+    }
+    if (ok) out.push(it)
+  }
+  return out
+}
+
+// Substitute %v placeholders in command templates.
+//
+// RAW. The value lands in a command that Menu.runCommand hands to
+// `/bin/bash -c`, so a value carrying `;`, `$(...)`, a backtick, a newline or
+// a glob is shell source by the time it runs - and a text row's value is
+// whatever the user just typed (Entry's submit path), so the injection is
+// reachable without a config author doing anything unusual. The value is data
+// at every call site here, never source, and the guard emitter already treats
+// its data half that way (guardLine runs the verdict token through shellQuote).
+//
+// Kept separate from substituteQuoted because runCall substitutes into a
+// Registry argv array where a shell never sees the value and quoting it would
+// pass the quotes through as part of the argument.
+function substitute(command, value) {
+  if (typeof command !== "string" || command === "") return ""
+  return command.split("%v").join(String(value))
+}
+
+// substitute for a template that is about to be executed by a shell: the value
+// is quoted as ONE word, so a space does not word-split it, a glob does not
+// expand, and a metacharacter stays inside it.
+function substituteQuoted(command, value) {
+  if (typeof command !== "string" || command === "") return ""
+  return command.split("%v").join(shellQuote(String(value)))
+}
+
+// Group search hits into page sections for result rendering: one bucket
+// per owning page, opened by the page's best hit, and rank order inside it.
+// A submenu hit stays on the page that OWNS it - the "Animations" link
+// stays under "Settings > Hyprland > Appearance" while the rows inside
+// the Animations page group under
+// "Settings > Hyprland > Appearance > Animations". Filing the link under
+// its target page instead collapsed both into one pile headed by the
+// parent breadcrumb, which reads as if the child rows live on the parent.
+// Hidden items (guard "when") drop out; separator rows open every group
+// with a breadcrumb. Returns the flat rows array ready for the list model.
+// Sectioning (bucket per owning page, separators opening each group) for
+// a ranked hit set.
+//
+// `lookup` resolves a pageId to a page object. It is a function rather than
+// a byId map because an externally indexed hit names a page the bundle never
+// declared - Menu.indexExternal registers rows under a dynamic page id - and
+// a bundle-only map drops every such hit, which surfaces as "No matches"
+// for a query that demonstrably has one. Menu.pageById already spans bundle,
+// dynamic and option pages, so it is the resolver both halves need.
+//
+// A hit that resolves to nothing is still rendered, from the entry alone:
+// the entry carries label, hay and row, which is what the row needs to draw
+// and what jumpTo needs to resolve. Skipping unresolved pages outright would
+// reinstate the silent drop for a page that is registered but not yet
+// loaded.
+//
+// EVERY row this returns is keyed, which is the contract the caller's keyed
+// model depends on: it refuses an install on the first unkeyable row rather
+// than dropping that one, so an unkeyed row here is a whole-projection
+// failure and not a one-row gap. A resolved row is keyed by the item; an
+// entry-only row is keyed from the entry. A row that can be neither drawn nor
+// keyed does not belong in the result.
+//
+// Scoped "/" filter projection. The filter stays on one page, and a nested
+// match used to surface as its OWNING GROUP row - which hid the entry the
+// user actually typed ("drop shadow" showed "Menus"). This flattens matched
+// descendants into top-level result rows in the same visual language as
+// global search, while carrying the group chain the landing walks to open
+// their real nesting. While a query is live the projection is ALWAYS a flat
+// list of top-level result rows: a group matched by its own label is a result
+// row too, not a page group carrying its whole subtree. Activating any row
+// walks its chain to open the real nesting on the restored page.
+function scopedResultRows(page, text) {
+  const out = []
+  if (!page || !Array.isArray(page.items)) return out
+  const q = String(text === undefined || text === null ? "" : text).toLowerCase().trim()
+  const tokens = q === "" ? [] : q.split(/\s+/).filter(function(t) { return t !== "" })
+  const matches = function(it) {
+    const hay = hayForFilter(it)
+    for (let t = 0; t < tokens.length; t++)
+      if (hay.indexOf(tokens[t]) < 0) return false
+    return true
+  }
+  const seen = Object.create(null)
+  const push = function(item, owner, ownerIndex, chain) {
+    const uid = item.uid !== undefined && item.uid !== null ? String(item.uid) : ""
+    if (uid !== "" && seen[uid] === true) return
+    if (uid !== "") seen[uid] = true
+    // With no query the filter shows the page itself, unchanged.
+    if (tokens.length === 0) {
+      out.push(item)
+      return
+    }
+    // A leaf already on the page needs no landing chain; only groups and
+    // nested hits are result rows that walk back into the real nesting.
+    if (!owner && !Array.isArray(item.children)) {
+      out.push(item)
+      return
+    }
+    const flat = Object.assign({}, item)
+    // Never carry the subtree into the projection: the page shows result
+    // rows only while a query is live, regardless of which label matched.
+    delete flat.children
+    flat.type = "group"
+    flat.groupUid = owner ? owner.uid : uid
+    flat.childUid = uid
+    flat.childUids = chain.slice()
+    flat.pageId = page.id
+    flat.row = ownerIndex
+    flat.scopedResult = true
+    if (flat.uid === undefined || flat.uid === null) flat.uid = uid
+    out.push(flat)
+  }
+  function scan(list, owner, ownerIndex, chain) {
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i]
+      if (!it || typeof it !== "object" || Array.isArray(it)) continue
+      if (tokens.length === 0 || matches(it)) {
+        push(it, owner, i, chain.concat(
+          it.uid !== undefined && it.uid !== null ? [String(it.uid)] : []))
+        continue
+      }
+      if (!Array.isArray(it.children) || it.children.length === 0) continue
+      if (owner) {
+        scan(it.children, owner, ownerIndex, chain.concat(
+          it.uid !== undefined && it.uid !== null ? [String(it.uid)] : []))
+      } else {
+        scan(it.children, it, i, [])
+      }
+    }
+  }
+  scan(page.items, null, -1, [])
+  return out
+}
+
+function groupSearchResults(hits, lookup, isVisible, query) {
+  const rows = []
+  const buckets = []
+  // Prototype-less, like every other map keyed by a page id in this file: a
+  // page named "constructor" or "__proto__" read as an existing bucket here and
+  // threw on the push below, for every search that reached the page.
+  const bucketIndex = Object.create(null)
+  // The query, lowercased/trimmed like every other search comparison, is what
+  // lets a hit be read as a SECTION rather than as an entry. Absent it (a
+  // caller that only wants the sectioning) no hit is hoisted, which is the
+  // behavior every pre-section caller already had.
+  const q = typeof query === "string" ? query.toLowerCase().trim() : ""
+  // Whether a hit is a SECTION - a row that opens a page, under the query's
+  // own name - rather than an entry found inside one.
+  //
+  // WHY THE LINK NEEDS ITS OWN TIER. Typing a page's name matches the page's
+  // link and every row inside it (the breadcrumb joins the row hay), and the
+  // link is one row competing against dozens: "blur" ranked the Blur link
+  // third and filed it in the Appearance bucket, under "Blurred backdrop"
+  // and "Blur strength" from Lock screen, while fifty Blur rows filled the
+  // buckets after it. A lookup by section name returned everything except that
+  // section. Hoisting the link turns the answer into what was typed: the
+  // section first, its matching entries below.
+  //
+  // Label-only, literal, and only for a submenu that actually opens a page. A
+  // link that matched through its description ("Configure blur under
+  // windows") is an entry like any other - a description is not a name. A
+  // query of two words ("blur motion") is not a page name, so it stays filed.
+  // And a submenu with no `page` is a dead row, not a destination, so it
+  // cannot lead the list. Local rather than a top-level helper: the library's
+  // declaration list is its published surface, and this is one caller's rule.
+  const isSection = (hit, item) => {
+    if (q === "") return false
+    if (!item || item.type !== "submenu") return false
+    if (typeof item.page !== "string" || item.page === "") return false
+    return String(hit.label).toLowerCase().indexOf(q) >= 0
+  }
+
+  // A fresh copy per hit, every call. A copy cached by index entry would make
+  // an identity comparison in the panel succeed where the live candidate
+  // fails it, which is only a safe shortcut if the copy can never go stale -
+  // and it can. Menu.refreshSectionCounts rewrites a submenu link's `sub` in
+  // place ("N items") without replacing the index entry, so a cached row kept
+  // a count the page had already moved past. The copy is also what makes "the
+  // candidate changed" mean "the projection changed".
+  //
+  // Object.assign, NOT a spread literal. QML's JS engine rejects object
+  // spread ("Expected token `}'") and the parse failure takes the whole
+  // library down, which takes every menu surface with it - the node suite
+  // accepts the syntax, so only the engine can catch this.
+  function mergedRow(hit, item, q) {
+    // A group hit can name one of the children inside the row, the same way a
+    // select hit names an option. Resolve it once here: the result shows the
+    // child's copy, and activation lands the cursor on that child. The row it
+    // jumps to is still the parent, keyed by pageId + row. A query that names
+    // no child - the group's own name, matching every child equally - leaves
+    // the parent row as the result.
+    // Walk the group chain one level at a time. Each level's hay carries its
+    // descendants, so the child that best matches the query at one level leads
+    // to the next; the deepest match is the entry the user searched for.
+    // Deep group landing stays local to this resolver. A child's hay carries
+    // every descendant, so a query can name a grandchild that no child label
+    // contains; score each query word before the tie rule hides the match.
+    function deepChildIndex(children, query, family) {
+      const exact = bestChildIndex(children, query, family)
+      if (exact >= 0) return exact
+      // A query that names the group itself leaves the group row on the
+      // result; its family word reaches every child hay through bestChildIndex.
+      if (String(family).toLowerCase().indexOf(String(query)) >= 0) return -1
+      const tokens = String(query).split(" ").filter(function(w) { return w !== "" })
+      const list = StoreGuards.asList(children)
+      let found = -1
+      let best = 0
+      for (let c = 0; c < list.length; c++) {
+        const kid = list[c] || {}
+        const hay = typeof kid.hay === "string" ? kid.hay : ""
+        if (hay === "") continue
+        const words = hay.split(" ")
+        let score = 0
+        let matched = true
+        for (let t = 0; t < tokens.length; t++) {
+          const s = fuzzyScore(hay, words, tokens[t])
+          if (s <= 0) { matched = false; break }
+          score += s
+        }
+        if (matched && score > best) { best = score; found = c }
+      }
+      return found
+    }
+    const chain = []
+    let level = item
+    while (level && Array.isArray(level.children)) {
+      const idx = deepChildIndex(level.children, q, level.label)
+      if (idx < 0) break
+      const child = level.children[idx]
+      if (!child || typeof child !== "object") break
+      chain.push({ index: idx, uid: child.uid })
+      level = child
+    }
+    const childIndex = chain.length > 0 ? chain[0].index : -1
+    const kid = chain.length > 0 ? level : null
+    const row = Object.assign({}, kid || item || {}, {
+      label: hit.label,
+      hay: hit.hay,
+      path: hit.path,
+      pageId: hit.pageId,
+      row: hit.row
+    })
+    if (kid) {
+      row.type = "group"
+      row.child = childIndex
+      // Gated children drop out of the live dropdown, so the landing resolves
+      // the uid against the visible children rather than trusting this index.
+      row.childUid = kid.uid
+      row.groupUid = item.uid
+      const uids = []
+      for (let c = 0; c < chain.length; c++) {
+        if (chain[c].uid !== undefined && chain[c].uid !== null)
+          uids.push(String(chain[c].uid))
+      }
+      row.childUids = uids
+      // The child's uid is unique across children and stable across reorders;
+      // carrying it through the copy above keeps child hits distinct in the
+      // keyed model without inventing a positional key.
+      row.label = String(kid.label)
+      row.sub = kid.sub || ""
+      row.icon = kid.icon || ""
+      row.glyph = kid.glyph || ""
+      row.desc = kid.desc || ""
+      row.warning = kid.warning || ""
+    }
+    // An entry-only row has to be KEYED as well as drawn. The panel installs a
+    // search projection through a keyed model, and its keying step refuses the
+    // WHOLE install on the first row it cannot key instead of skipping that
+    // row, so a hit carrying no `uid` took every other hit down with it - a
+    // single registered picker row in the set was enough to answer a query
+    // that demonstrably had results. The entry already holds the two halves
+    // the key is composed from, and an entry that could not name its page is a
+    // page whose rows are anonymous (normalizeItem keys a blank id by row
+    // index), so this reproduces the key that row WOULD have had rather than
+    // inventing one. A resolved item keeps its own uid, so the key a row
+    // carries does not move when its page starts resolving.
+    if (row.uid === undefined || row.uid === null)
+      row.uid = hit.pageId + "#" + hit.row
+    return row
+  }
+  const sections = []
+  for (let i = 0; i < hits.length; i++) {
+    const hit = hits[i]
+    // A hit is only renderable if it can name itself. A row with no label
+    // cannot be drawn and cannot be jumped to, so a malformed entry is
+    // dropped rather than rendered as an empty row - which is what the
+    // entry-only path below would otherwise produce for a bad pageId, a row
+    // index past the end, or a non-numeric one.
+    if (!hit || typeof hit.label !== "string" || hit.label === "") continue
+    const page = typeof lookup === "function" ? lookup(hit.pageId)
+      : (lookup ? lookup[hit.pageId] : null)
+    const item = page ? page.items[hit.row] : null
+    // A page that resolved but has no such row is a stale index entry, and
+    // is dropped like any other malformed hit. A page that did NOT resolve is
+    // the external case: the entry is the row.
+    if (page && !item) continue
+    if (page && item && typeof isVisible === "function" && !isVisible(item)) continue
+
+    // Group by the page that owns the row. A submenu link belongs to its
+    // parent page, not to the page it opens: grouping by the target merged
+    // the link with the target's own rows under one parent header.
+    const group = hit.pageId
+    if (bucketIndex[group] === undefined) {
+      bucketIndex[group] = buckets.length
+      buckets.push([])
+    }
+    // item is null for a page outside the lookup - an externally registered
+    // one - so the entry supplies the fields a row draws from. The `type` and
+    // `call` the entry cannot carry are the reason an external row needs its
+    // page: without them it would render and do nothing on Enter.
+    const merged = mergedRow(hit, item, q)
+    // A submenu link whose own LABEL spells the query is the section the user
+    // is looking for, and it is hoisted instead of filed (see isSectionHit).
+    // The test is on the label, not on the hit, because the hit only says the
+    // row matched somewhere: the breadcrumb a section's children inherit means
+    // every child of "Blur" matched the moment the user typed the page name,
+    // and those children outrank and outnumber the link that names the page.
+    if (isSection(merged, item)) {
+      sections.push(merged)
+      continue
+    }
+    // `hits` arrives ranked, so appending keeps rank order inside the
+    // bucket. Unshifting a submenu to the head of the page it opens would
+    // put a weaker match above the stronger ones filed with
+    // it: typing "p" in the main bundle would lead the results with "Install"
+    // (1920, matched through its description) rather than the best hit
+    // "PWA" (2000, matched on its label), and the cursor the caller seats
+    // on row 0 would land on the wrong row.
+    buckets[bucketIndex[group]].push(merged)
+  }
+  // Sections lead the list, in hit order - rank order among themselves, since
+  // the hit set is already sorted. Their own bucket is skipped entirely below
+  // (`sections` rows never enter one), so no link is listed twice. The header
+  // names the group rather than a breadcrumb: these rows live in different
+  // places, and where each one lives is the thing the header cannot say.
+  if (sections.length > 0) {
+    rows.push({
+      type: "separator",
+      uid: "sep:sections",
+      label: "Sections"
+    })
+    for (let s = 0; s < sections.length; s++) rows.push(sections[s])
+  }
+  // The group header names where the bucket lives: the first row's
+    // breadcrumb, which is the best hit's location and the page the rest
+    // of the bucket shares it with.
+    function groupHeader(bucket, index) {
+      const head = bucket[0]
+      const headPath = StoreGuards.asList(head && head.path)
+      const headLabel = headPath.join(" > ")
+      if (headLabel === "") return
+      rows.push({
+        type: "separator",
+        uid: "sep:group" + index,
+        label: headLabel,
+      })
+    }
+
+  for (let b = 0; b < buckets.length; b++) {
+    // The group header names where the bucket lives: the first row's
+    // breadcrumb, which is the best hit's location and the page the rest
+    // of the bucket shares it with. Entries below keep their own
+    // subtexts; the path moves out of them and onto this line, which is
+    // also what sizes the card for it (a labelled separator carries its
+    // label like any row's). Every bucket with a location opens with one,
+    // including the first: without it the head group reads as unlocated.
+    //
+    // A bucket with NO breadcrumb (the entry page) opens with no header at
+    // all, not an empty one. The empty header rendered as a plain hairline
+    // between two result groups - and next to a submenu's own bare separator
+    // it read as a separator row copied out of that submenu. An unlocated
+    // bucket simply runs on until the next named header; the absence of a
+    // header is not a thing to draw. (An empty bucket, every row of it
+    // hoisted into Sections above, opens nothing for the same reason.)
+    groupHeader(buckets[b], b)
+    for (let j = 0; j < buckets[b].length; j++) {
+      rows.push(buckets[b][j])
+    }
+  }
+  return rows
+}
+
+// --- provider hook dispatch ---
+// A provider surface overlays per-row behavior onto bundle-declared rows by
+// id. WHICH surfaces exist is controller state - the registry outlives any
+// single open, and a surface may register before the menu does - but what a
+// hook's return value MEANS is a value contract, and that is what lives
+// here.
+//
+// Each family below owns exactly one accept rule. A hook returning anything
+// outside its rule has declined, and the caller's fallback then decides the
+// row. Passing a fallback outside the accepted set (null is the usual
+// choice) is what makes a decline distinguishable from an answered false,
+// because the dispatcher hands the fallback back verbatim.
+//
+// Hooks are invoked as methods of the surface, so a surface written against
+// `this` sees itself and not the dispatching controller.
+
+// Raw value: a nullish or empty answer is a decline, anything else passes
+// through uncoerced so a non-string value stays non-string.
+function hookValue(provider, name, item, ctx, fallback) {
+  if (!provider) return fallback
+  const hook = provider[name]
+  if (typeof hook !== "function") return fallback
+  const r = hook.call(provider, item, ctx)
+  return r !== null && r !== undefined && r !== "" ? r : fallback
+}
+
+// Strict boolean: only true/false is an answer, so a truthy stand-in a
+// surface returned by mistake cannot flip a row the bundle owns.
+//
+// The three-line dispatch is spelled out rather than delegated to hookValue
+// with a sentinel fallback: a sentinel would be a sixth module-level binding,
+// and this library's namespace IS its top-level declarations (the surface is
+// pinned by tests/js/menu.test.mjs), so a private marker is not available.
+function hookBool(provider, name, item, ctx, fallback) {
+  if (!provider) return fallback
+  const hook = provider[name]
+  if (typeof hook !== "function") return fallback
+  const r = hook.call(provider, item, ctx)
+  return r === true || r === false ? r : fallback
+}
+
+// A row's staged-confirmation descriptor. A surface's own descriptor wins
+// over the one the bundle declared: the surface knows the row's live state
+// and can refuse a confirmation the bundle would otherwise arm. Absent
+// either, the row arms nothing and its dropdown stays a plain dropdown.
+//
+// The provided side is tested with `!== null && !== undefined`, so false, 0
+// and "" are ANSWERS - a surface arms nothing by handing back a falsy value,
+// and that is distinguishable from declining because null is the decline. The
+// bundle side must be an object: a string or a number there is a bundle that
+// does not know the shape, and arming a confirmation from it would arm
+// whatever the row's renderer happens to do with a truthy scalar.
+function resolveConfirm(item, provided) {
+  if (provided !== null && provided !== undefined) return provided
+  const declared = item === null || item === undefined ? null : item.confirm
+  return declared !== null && typeof declared === "object" ? declared : null
+}
+
+// --- row presentation projections ---
+//
+// The bodies live in MenuRow.js; these names stay on the MenuLib namespace so
+// every caller - and the coverage ledger that names all 73 - keeps one import.
+
+function isFlow(item) { return Row.isFlow(item) }
+function flowStep(item, idx) { return Row.flowStep(item, idx) }
+function flowCount(item) { return Row.flowCount(item) }
+function nextFlowIndex(item, from, stored) { return Row.nextFlowIndex(item, from, stored) }
+function restKind(item, providerSub) { return Row.restKind(item, providerSub) }
+function stageText(expanded, step, key) { return Row.stageText(expanded, step, key) }
+function stageUnitSuffix(stageUnit, fallback) { return Row.stageUnitSuffix(stageUnit, fallback) }
+function stageSeedText(isFlow, kind, stored) { return Row.stageSeedText(isFlow, kind, stored) }
+function numberDisplay(override, value, decimals, suffix) { return Row.numberDisplay(override, value, decimals, suffix) }
+function valueSlotW(unified, contentW, pad, cap) { return Row.valueSlotW(unified, contentW, pad, cap) }
+function optionLabelFor(options, value) { return Row.optionLabelFor(options, value) }
+function optionSeedIndex(options, value) { return Row.optionSeedIndex(options, value) }
+function optionColumnCount(count) { return Row.optionColumnCount(count) }
+function optionRowCount(count) { return Row.optionRowCount(count) }
+function optionColumnStride(count) { return Row.optionColumnStride(count) }
+function optionCellCol(index, count) { return Row.optionCellCol(index, count) }
+function optionCellRow(index, count) { return Row.optionCellRow(index, count) }
+function leadingNumber(text) { return Row.leadingNumber(text) }
+
+// Which option a search query names exactly, or -1 when it names none.
+// The query is read as the option's own label or value, either alone or
+// qualified by the row's family label, because a query run together reads
+// as "Family Option" and "Family-Option" both. A filtered select can then
+// seat the option the user typed instead of always the first one. An empty
+// query names nothing, deliberately: it expands the row and leaves the
+// option cursor where the row's stored value put it.
+//
+// `query` is compared as handed over, and the option text is case-folded
+// before it is compared, so the caller lowercases the query - which is what
+// the search bar already does. A query that was not folded would match
+// nothing, and folding it here would fold it twice for no gain.
+//
+// The fold is a local arrow rather than a module-level helper on purpose: a
+// pragma library exports every top-level declaration, so a shared `optionText`
+// was part of the public surface whether or not anyone asked for it. The one
+// line below is the whole rule, and both readers spell it the same way.
+function exactOptionIndex(options, query, family) {
+  const q = String(query)
+  if (q === "") return -1
+  const lower = SU.lowerTrim
+  const fam = SU.lowerTrim(family)
+  const list = StoreGuards.asList(options)
+  for (let o = 0; o < list.length; o++) {
+    const opt = list[o] || {}
+    // The fold, not `|| ""`: a value of 0 (the "never" of a timeout) is
+    // falsy and would read as an option with no value, so "0" could not name
+    // it. The fold itself turns null/undefined into empty and leaves 0 alone.
+    const varLower = lower(opt.label)
+    const valLower = lower(opt.value)
+    if (q === varLower || q === valLower
+      || q === fam + " " + varLower || q === fam + "-" + varLower)
+      return o
+  }
+  return -1
+}
+
+// Which option a search query names, or -1 when it names none. The strict
+// reading above is only half of what a user means by "the one that
+// matched": they type the start of a name far more often than the whole
+// of it, and a row that opened on its stored value in answer to "lat" was
+// not reading the query at all. So the exact forms are tried first, to
+// leave every query that already resolves unchanged, and the remainder is
+// scored with the same matcher the row itself was found by (fuzzyScore),
+// so the option the user half-typed is the one the cursor lands on.
+//
+// A tie answers -1 rather than picking a winner. A query that hits every
+// option equally says nothing about which variant to show - the family
+// name, which every option's value carries as its own prefix, is the case
+// that matters, since that is the query a user types to open the family in
+// the first place. Seating an arbitrary option there would walk the cursor
+// off the row's stored value on a query that never mentioned a variant.
+// The caller then leaves the cursor where the stored value put it, which is
+// the right answer for "open this family"; -1 plus a coin flip is the only
+// wrong one.
+//
+// `query` is compared as handed over, and the option text is case-folded
+// before it is compared, so the caller lowercases the query - which is what
+// the search bar already does, and what exactOptionIndex above documents.
+function bestOptionIndex(options, query, family) {
+  const exact = exactOptionIndex(options, query, family)
+  if (exact >= 0) return exact
+  const q = String(query)
+  if (q === "") return -1
+  // The same fold exactOptionIndex applies, for the same reason it is local.
+  const lower = SU.lowerTrim
+  const fam = SU.lowerTrim(family)
+  const list = StoreGuards.asList(options)
+  let best = -1
+  let bestScore = 0
+  let tied = false
+  for (let o = 0; o < list.length; o++) {
+    const opt = list[o] || {}
+    const varLower = lower(opt.label)
+    const valLower = lower(opt.value)
+    if (varLower === "" && valLower === "") continue
+    // Value first: it carries the family as a prefix, so a query naming the
+    // family alone scores every option at once and ties, which is the case
+    // the tie rule above exists for. The label and the two family-qualified
+    // spellings are what discriminate a query that means the variant, and
+    // the qualified ones are what let a multi-word query ("Osaka solar")
+    // reach an option at all - a single hyphen-joined token is one word to
+    // fuzzyScore and cannot match across the space.
+    let score = 0
+    const forms = [valLower, varLower, fam + " " + varLower, fam + "-" + valLower]
+    for (let f = 0; f < forms.length; f++) {
+      const text = forms[f]
+      if (text === "") continue
+      const s = fuzzyScore(text, text.split(" "), q)
+      if (s > score) score = s
+    }
+    if (score <= 0) continue
+    if (score > bestScore) {
+      best = o
+      bestScore = score
+      tied = false
+    } else if (score === bestScore) {
+      tied = true
+    }
+  }
+  return tied ? -1 : best
+}
+
+// Which child a search query names inside a group row, or -1 when it names
+// none. A group's children are rows of their own one level down, so this is the
+// child-side twin of bestOptionIndex: the same exact-then-fuzzy resolution,
+// over the hay indexing gives the child rather than a second copy of its copy
+// roles. The family label stands in for the select's family prefix, so a query
+// run together ("badges game") reaches a child the same way it reaches an
+// option.
+//
+// The tie rule is the same for the same reason: a query that hits every child
+// equally - the group's own name, carried in every child's hay through the
+// breadcrumb and the parent's copy - says which group to open, not which child
+// to seat. -1 leaves the cursor where the group itself opened it.
+//
+// `query` is compared as handed over and the child's hay is already folded by
+// hayFromItem, so the caller lowercases the query - the same contract
+// bestOptionIndex documents.
+function bestChildIndex(children, query, family) {
+  const q = String(query)
+  if (q === "") return -1
+  const lower = SU.lowerTrim
+  const fam = SU.lowerTrim(family)
+  const list = StoreGuards.asList(children)
+  // Exact label first, bare and family-qualified, mirroring exactOptionIndex.
+  for (let c = 0; c < list.length; c++) {
+    const kid = list[c] || {}
+    const label = lower(kid.label)
+    if (label !== "" && (q === label || q === fam + " " + label
+      || q === fam + "-" + label)) return c
+  }
+  let best = -1
+  let bestScore = 0
+  let tied = false
+  for (let c = 0; c < list.length; c++) {
+    const kid = list[c] || {}
+    const hay = typeof kid.hay === "string" ? kid.hay : ""
+    if (hay === "") continue
+    let score = 0
+    const forms = [hay, fam === "" ? "" : fam + " " + hay]
+    for (let f = 0; f < forms.length; f++) {
+      const text = forms[f]
+      if (text === "") continue
+      const s = fuzzyScore(text, text.split(" "), q)
+      if (s > score) score = s
+    }
+    if (score <= 0) continue
+    if (score > bestScore) {
+      best = c
+      bestScore = score
+      tied = false
+    } else if (score === bestScore) {
+      tied = true
+    }
+  }
+  return tied ? -1 : best
+}
+
+// --- keyboard routing ---
+//
+// Which panel route a key press takes, as a decision over state the panel
+// hands over. Nothing here reads a delegate, a cursor, a focus sink or the
+// Menu service, so the whole menu keyboard model is drivable without a QML
+// item tree, and a key can be checked without building a card.
+//
+// The caller keeps every side effect. A route is a name plus an argument;
+// the panel dispatches, so focus ownership stays where it was: the table
+// never takes a focus sink and never names one.
+
+// End of the model keyboard navigation can land on: the first selectable
+// index scanning from the front, or the last one scanning from the back,
+// and -1 when nothing in the model is selectable. Home, End and the grid's
+// end jumps all answer with this, so one scan serves every caller. A walk of
+// exactly `rows.length` steps from either end never needs to wrap its index
+// modulo the model length: it
+// visits every index once and comes back to the end it started from.
+function selectableEdge(rows, isSelectable, last) {
+  const n = rows.length
+  if (n === 0) return -1
+  const dir = last ? -1 : 1
+  const from = last ? n - 1 : 0
+  for (let i = 0; i < n; i++) {
+    const idx = from + dir * i
+    if (isSelectable(idx)) return idx
+  }
+  return -1
+}
+
+// Which route a key press takes, or null when none of the routes below
+// claim it. `ctx` is a plain object the panel fills from its own state:
+//
+// key the press, named from the caller's key vocabulary; "" for a
+// key the vocabulary omits, which no route claims
+// ctrl/meta modifier bits
+// mode "list" or "filter"
+// grid the page renders as a grid
+// editor the current row has an open inline editor
+// del the current row declares a delCommand
+// confirm the current row declares a staged confirmation
+// field the search field holds focus
+// text the event's text
+//
+// editor/del/confirm are read through the caller's getters, not up front:
+// the confirm probe reaches a provider callback, and asking every
+// keystroke would spend a provider call on a decision only Delete reads.
+//
+// The route says which effect, never whether the key is claimed - that
+// belongs to the route, so a Space in filter mode, an Enter under the
+// field and a Left in filter mode all stay unclaimed without the caller
+// re-deriving a mode check per route.
+// The page whose layout rules the card is currently drawing. Search results
+// inherit the ENTRY page's mode (an emoji bundle filters within its own grid),
+// otherwise the page the panel installed beside the row set decides, and only
+// then the navigation singleton's current page. The installed page is read
+// before the singleton because the latter is a cached binding that still names
+// the outgoing page inside a change handler.
+function layoutPageOf(bundle, searching, installedPage, pageById, currentPageId) {
+  if (!bundle) return null
+  if (searching === true) return bundle.byId[bundle.entry] || null
+  if (installedPage) return installedPage
+  return pageById(currentPageId)
+}
+
+// --- grid geometry ------------------------------------------------------
+
+// The cell side a grid page asks for, with the floor that keeps a degenerate
+// declaration usable.
+function gridCellSpec(page) {
+  return page && typeof page.cell === "number" && page.cell > 16 ? page.cell : 46
+}
+
+// Grid geometry from the card width and the outer padding. Columns fit the
+// inner width; the side stretches so the cells fill that width exactly, which
+// is what keeps a grid page's last column flush with the card.
+function gridGeometry(width, outerPad, cellSpec) {
+  const innerW = Math.max(0, Number(width) - 2 * Number(outerPad))
+  const spec = Number(cellSpec) > 0 ? Number(cellSpec) : 46
+  const cols = Math.max(1, Math.floor(innerW / spec))
+  const side = cols > 0 ? Math.floor(innerW / cols) : spec
+  return { innerW: innerW, cols: cols, side: side }
+}
+
+// --- row-set identity ---------------------------------------------------
+//
+// Both questions are pure over plain arrays, so MenuRows owns them beside the
+// cursor rules that ask the same thing about the same row set. They stay on
+// this namespace because the panel's install path is one import.
+
+function rowKeySeq(rows) { return Rows.keySeq(rows) }
+function rowSetGuard(candidate) { return Rows.setGuard(candidate) }
+
+function keyRoute(ctx) {
+  const k = ctx.key
+  const ctrl = ctx.ctrl === true
+  const meta = ctx.meta === true
+  const list = ctx.mode === "list"
+  const unclaimed = { name: "", arg: null }
+
+  // A blocking dropdown (confirmation, editor, description) owns the
+  // navigation keys until it closes. A SELECTION dropdown is the exception:
+  // its arrows move the option cursor below, through optionOrStep. This is
+  // the same rule PanelKeys.gateNavigation applies in the other panels.
+  if (ctx.dropdown === true && (k === "down" || k === "up" || k === "tab"
+    || k === "backtab" || k === "left" || k === "right" || k === "home" || k === "endKey"
+    || k === "pageUp" || k === "pageDown"))
+    return { name: "swallow", arg: null }
+
+  // Modified-letter binds live OUTSIDE the switch: a bare case would
+  // swallow the plain letter and break type-to-search ("i", "w",...).
+  if (ctrl) {
+    if (k === "keyI") return { name: "info", arg: null }
+    if (k === "keyF") return { name: "filter", arg: null }
+  }
+
+  // Grid pages: arrows move spatially - Left/Right step cells, Up/Down
+  // jump rows. Tab/Backtab and PgUp/PgDn keep the linear next/prev walk
+  // of lists; everything else (Enter, Esc, Home/End, typing) falls
+  // through to the shared routes. Delete/Ctrl+D removes a cell that
+  // declares a forget command (recents) without closing, so this route
+  // is chosen whether or not such a command exists - whether the key is
+  // claimed is the dispatcher's to decide. The filter field active on a
+  // grid keeps Left/Right for its caret but still needs Up/Down to jump
+  // rows, so both grid states live in one nested route.
+  function gridRoute() {
+    if (ctx.grid === true && list) {
+      if (k === "deleteKey" || (ctrl && k === "keyD")) return { name: "forget", arg: null }
+      if (k === "left") return { name: "cell", arg: -1 }
+      if (k === "right") return { name: "cell", arg: 1 }
+      if (k === "up") return { name: "gridRow", arg: -1 }
+      if (k === "down") return { name: "gridRow", arg: 1 }
+    }
+    if (ctx.grid === true && !list) {
+      if (k === "up") return { name: "gridRow", arg: -1 }
+      if (k === "down") return { name: "gridRow", arg: 1 }
+    }
+    return null
+  }
+  const grid = gridRoute()
+  if (grid !== null) return grid
+
+  // Inline editors own navigation: arrows belong to the caret, and list
+  // movement must not leak while typing.
+  if (ctx.editor === true && (k === "up" || k === "down" || k === "tab"
+    || k === "backtab" || k === "pageUp" || k === "pageDown" || k === "left"
+    || k === "right" || k === "home" || k === "endKey")) return { name: "swallow", arg: null }
+
+  // List rows declaring a delCommand remove via the staged confirmation
+  // (Delete / Ctrl+D arm and advance it), matching the grid-side forget
+  // handling above. Rows carrying the generic staged confirmation instead
+  // walk the same stages as Enter/click. Rows with neither fall through
+  // to the filter behavior of Delete below. Editors are skipped so
+  // Delete keeps deleting text inside an open input.
+  if (ctx.grid !== true && list && ctx.editor !== true && ctx.field !== true
+    && (k === "deleteKey" || (ctrl && k === "keyD"))) {
+    if (ctx.del === true) return { name: "delete", arg: null }
+    if (ctx.confirm === true) return { name: "confirm", arg: null }
+    // Delete is the row verb, not the filter opener. A row without a
+    // delCommand simply swallows it, the way Ctrl+D does.
+    return { name: "delete", arg: null }
+  }
+
+  switch (k) {
+    // Same semantics as Enter while the search bar is inactive; while it
+    // is, the field keeps the key. Space and Enter stay two routes
+    // because they were two call sites: Enter hands activate the shift
+    // bit and Space never did, and the parameter is dead today only by
+    // luck.
+    case "space":
+      if (list && ctx.field !== true) return { name: "activateNoShift", arg: null }
+      return unclaimed
+    case "down":
+    case "tab":
+    case "pageDown":
+      return { name: "move", arg: 1 }
+    case "up":
+    case "backtab":
+    case "pageUp":
+      return { name: "move", arg: -1 }
+    case "plus":
+    case "equal":
+      return { name: "step", arg: 1 }
+    case "minus":
+    case "underscore":
+      return { name: "step", arg: -1 }
+    // An open dropdown takes a side arrow first and a numeric row behind
+    // it steps; whether the dropdown consumed it is the dispatcher's to
+    // find out, so the route names both halves. In filter mode the field
+    // owns the caret and keeps the key.
+    case "left":
+    case "right":
+      if (!list) return unclaimed
+      return { name: "optionOrStep", arg: k === "left" ? -1 : 1 }
+    // The field's onAccepted already handles Enter when it has focus;
+    // don't double-activate.
+    case "returnKey":
+    case "enterKey":
+      if (ctx.field === true) return unclaimed
+      return { name: "activate", arg: null }
+    case "escape":
+      return { name: "escape", arg: null }
+    case "home":
+      return { name: "end", arg: false }
+    case "endKey":
+      return { name: "end", arg: true }
+    // Delete opens the filter rather than removing a row; in filter mode the
+    // field keeps deleting text itself.
+    //
+    // Backspace is the menu's way BACK rather than a filter key: with the
+    // field inactive it walks the chain Escape walks (de-focus the filter,
+    // collapse, pop, close), which is the conventional home binding and leaves
+    // Delete to arm the filter. With the field active it is the field's, since
+    // text under the caret is not a row. An open editor owns it as well: the
+    // caret had the key first, and a key meant for a number being typed must
+    // not become the menu closing around it, so it is swallowed rather than
+    // routed - the same answer a letter the field refused gets.
+    case "backspace":
+      if (ctx.editor === true) return { name: "swallow", arg: null }
+      if (list) return { name: "escape", arg: null }
+      return unclaimed
+    case "deleteKey":
+      if (list) return { name: "filter", arg: null }
+      return unclaimed
+  }
+
+  // Typing in list mode filters across every page of the bundle. "/" arms
+  // the in-page quick-filter instead and is not itself part of the query.
+  // No modifier may be held, or Ctrl+A and friends would be swallowed.
+  //
+  // An open editor is not a panel command, and this is where that has to be
+  // said. The caret had the character first: a key only reaches the panel
+  // after the focused field has already seen it and let it go, and a field
+  // lets a character go for exactly one reason - it is not a character this
+  // field takes. A number picker's validator refusing a letter IS the filter,
+  // so the letter is finished with. Routing it into the query instead types
+  // the character into a box the user never opened and pulls the filter
+  // field's focus off the editor mid-edit, which is how a numeric row ends
+  // up behaving like a text field that takes letters.
+  if (ctx.editor === true) return { name: "swallow", arg: null }
+  const text = SU.textOf(ctx.text)
+  if (!ctrl && !meta && list && text.length === 1 && text.charCodeAt(0) >= 32)
+    return { name: text === "/" ? "scoped" : "query", arg: text }
+
+  return null
+}

@@ -7,6 +7,7 @@ import qs.common
 import qs.features.bar
 import "DownloadsLib.js" as DL
 import qs.features.bar.control
+import Vibranium.Common.Ui 1.0
 
 // Statusbar entry for the downloader. The module owns the running job and the
 // busy state so the island can be closed mid-download without cancelling

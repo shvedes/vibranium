@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 // Shared scrim window - the common layer surface for menu, launcher, power,
 // clipboard, wallpaper picker and pass. The anchors, the ignoring exclusion

@@ -4,12 +4,12 @@
 // and the three helpers they read are asserted in services-power.test.mjs
 // rather than here.
 //
-//   shell/common/power/BatteryModel.js                  level table + rows
-//   shell/common/text/UnitIpc.js                       the ipc help block
-//   shell/features/bar/modules/Bluetooth/Model.js      device snapshot + sort
-//   shell/features/bar/modules/Network/Model.js        speedtest, stats, wifi
-//   shell/features/pass/Model.js                       the pass vocabulary
-//   shell/features/wallpaper/WallpaperTrans.js         transition geometry
+// shell/common/power/BatteryModel.js level table + rows
+// shell/common/text/UnitIpc.js the ipc help block
+// shell/features/bar/modules/Bluetooth/Model.js device snapshot + sort
+// shell/features/bar/modules/Network/Model.js speedtest, stats, wifi
+// shell/features/pass/Model.js the pass vocabulary
+// shell/features/wallpaper/WallpaperTrans.js transition geometry
 //
 // Every one of these sits on a binding that re-evaluates per frame or per
 // keystroke, and every one has a header comment stating a contract the tests
@@ -19,16 +19,16 @@
 //
 // Two conventions worth stating up front:
 //
-//   * Colors. Five of these libraries return a PALETTE KEY ("red",
-//     "green", "orange", "yellow", "foreground_0"), never a color value -
-//     Icon.qml resolves the key through the theme. No assertion here pins a
-//     theme color or a palette entry: the battery cluster tints the returned
-//     key through a probe-local `tint()` fed a SYNTHETIC palette and asserts
-//     the shape of the result, so the test is about the level table and not
-//     about whichever theme is loaded.
-//   * Surprises. Behavior that reads wrong at first glance is pinned with a
-//     `//` comment naming the source line that causes it, and the real value
-//     is asserted, so a future "fix" turns this suite red rather than silent.
+// * Colors. Five of these libraries return a PALETTE KEY ("red",
+// "green", "orange", "yellow", "foreground_0"), never a color value -
+// Icon.qml resolves the key through the theme. No assertion here pins a
+// theme color or a palette entry: the battery cluster tints the returned
+// key through a probe-local `tint` fed a SYNTHETIC palette and asserts
+// the shape of the result, so the test is about the level table and not
+// about whichever theme is loaded.
+// * Surprises. Behavior that reads wrong at first glance is pinned with a
+// `//` comment naming the source line that causes it, and the real value
+// is asserted, so a future "fix" turns this suite red rather than silent.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -58,11 +58,11 @@ const LINE_POWER = 1
 const UNKNOWN = 0
 const BATTERY_TYPE = 2
 
-// WifiSecurityType.Open / .Owe, passed in by NetworkIsland.qml:362.
+// WifiSecurityType.Open /.Owe, passed in by NetworkIsland.qml:362.
 const OPEN_SEC = 10
 const OWE_SEC = 9
 
-// tint() mirrors Ui.qml:132 - `Theme.color(key)` then `Qt.alpha(c, a)` -
+// tint mirrors Ui.qml:132 - `Theme.color(key)` then `Qt.alpha(c, a)` -
 // with a palette supplied by the test. It exists so the battery assertions
 // can talk about the SHAPE of a tinted color (8-digit #aarrggbb, alpha as
 // asked for) rather than about a theme value, which changes during
@@ -449,7 +449,7 @@ group('the returned strings are palette keys and icon stems, never colors', () =
     is(`the accent ${l.accent || '(empty)'} is a key`, l.accent, (s) => s === '' || /^[a-z]+_[0-9]$/.test(s) || /^[a-z]+$/.test(s), 'a palette key, not a color')
   }
   // And the shape of what the view then paints, through a probe-local tint
-  // over a synthetic palette (see tint() at the top).
+  // over a synthetic palette (see tint at the top).
   is('the empty accent tints to nothing', tint(BAT.batteryAccentFor(3, false), 1), (s) => s === 'transparent', 'no accent means no second tone')
   is('a named key tints to #aarrggbb', tint(BAT.batteryAccentFor(10, false), 1), (s) => /^#[0-9a-f]{8}$/.test(s), '8 hex digits with alpha')
   is('the alpha is the one the component asked for', tint(BAT.batteryAccentFor(10, false), 0.5), (s) => s.slice(1, 3) === '80', 'alpha ff * 0.5 = 80')
@@ -655,7 +655,7 @@ group('the hour and minute forms', () => {
   eq('a whole day', BAT.formatDuration(86400), '24h')
   eq('a day and a bit', BAT.formatDuration(90000), '25h')
   eq('an hour plus 59 minutes', BAT.formatDuration(8999), '2h 29m')
-  // "m > 0 ? h + "h " + m + "m" : h + "h"" - so an exact hour never
+  // "m > 0 ? h + "h " + m + "m": h + "h"" - so an exact hour never
   // carries a trailing " 0m".
   eq('an exact hour has no minutes fragment', BAT.formatDuration(7200), '2h')
   eq('a fractional hour floors', BAT.formatDuration(3600.9), '1h')
@@ -1152,7 +1152,7 @@ group('a device with no identity is refused, not projected', () => {
 group('the battery field is passed through with one guard', () => {
   eq('a real fraction', BT.deviceRow({ battery: 0.5 }).battery, 0.5)
   eq('a missing battery is zero', BT.deviceRow({}).battery, 0)
-  // `device.battery !== undefined ? device.battery : 0` - so an explicit
+  // `device.battery !== undefined ? device.battery: 0` - so an explicit
   // null survives as null, unlike a missing key. Pinned because the equality
   // check downstream folds both to 0 anyway, so it cannot become a visible
   // regression, but it is the difference between the two guards.
@@ -1313,7 +1313,7 @@ group('the degenerate row lists', () => {
   // The comparator reads `a.connected` unguarded, so a null ENTRY throws
   // while a null LIST is handled: the list guard is `Array.isArray`, the
   // entry guard is absent. Pinned because the island builds its rows from
-  // `deviceRow()`, which refuses a falsy device, so an entry is never null.
+  // `deviceRow`, which refuses a falsy device, so an entry is never null.
   throws('a null entry inside the list', () => BT.sortDeviceRows([null, { name: 'x' }]), /connected/)
   eq('but a single null entry never reaches the comparator', BT.sortDeviceRows([null]).length, 1)
   noThrow('a row with no fields at all', () => BT.sortDeviceRows([{}]))
@@ -1605,7 +1605,7 @@ group('the arc-group count mirrors the old 25/50/75 thresholds', () => {
 })
 group('the reachable tier range is 1..4, and the documented 0 is not in it', () => {
   // Both the source comment and the README say "0 = whole glyph, 1 = dot
-  // only ... 4 = everything", but the lowest branch is `s < 0.25 -> 1`, so
+  // only... 4 = everything", but the lowest branch is `s < 0.25 -> 1`, so
   // no input returns 0. Pinned as the observed range: a reader who takes
   // the comment literally will look for a 0 that cannot arrive. See the
   // report.
@@ -1944,7 +1944,7 @@ group('an unusable signal and label read as 0% and Open', () => {
   eq('undefined', NET.subtextFor(undefined), '0% signal · Open')
   eq('no argument', NET.subtextFor(), '0% signal · Open')
   eq('a string row', NET.subtextFor('x'), '0% signal · Open')
-  // `r.securityLabel ? r.securityLabel : "Open"` is a falsy fold, so a row
+  // `r.securityLabel ? r.securityLabel: "Open"` is a falsy fold, so a row
   // whose label is the empty string reads as an open network - which is the
   // one place this function guesses, and it is the guess the island wants
   // only because wifiRow always fills a label.
@@ -2024,7 +2024,7 @@ group('firstSettings takes the first profile whatever shape the backend hands ov
   eq('and it still reaches the row with the fail-closed label', NET.wifiRow({}, OPEN_SEC, OWE_SEC).securityLabel, 'Secured')
 })
 group('the ssid and the flags are normalised', () => {
-  // `network.name || ""` is a falsiness fold, not a String() call, so a
+  // `network.name || ""` is a falsiness fold, not a String call, so a
   // numeric name survives as a number. wifiDisplayKey and escapeHtml
   // stringify it downstream, so nothing renders wrong - but the row is not
   // primitive-normalised the way the other eight fields are.
@@ -2137,7 +2137,7 @@ group('the degenerate row lists', () => {
   noThrow('a row with no fields at all', () => NET.sortWifiRows([{}]))
   // The comparator reads `a.connected` unguarded, so a null ENTRY throws
   // while a null LIST is handled by the Array.isArray guard. The island
-  // builds its rows from wifiRow(), which refuses a falsy network, so an
+  // builds its rows from wifiRow, which refuses a falsy network, so an
   // entry is never null.
   throws('a null entry inside the list', () => NET.sortWifiRows([null, { ssid: 'a' }]), /connected/)
   eq('but a single null entry never reaches the comparator', NET.sortWifiRows([null]).length, 1)
@@ -2409,7 +2409,7 @@ group('the patch is the one place the section name is spelled', () => {
   eq('autoconnect off', NET.profilePatch('autoconnect', false), { connection: { autoconnect: false } })
   eq('ipv4 off', NET.profilePatch('ipv4', false), { ipv4: { method: 'disabled' } })
   eq('ipv6 off', NET.profilePatch('ipv6', false), { ipv6: { method: 'disabled' } })
-  // "on ? "auto" : "disabled"" - a truthiness test, so the caller does not
+  // "on ? "auto": "disabled"" - a truthiness test, so the caller does not
   // have to pass a real boolean.
   eq('a truthy non-boolean on', NET.profilePatch('ipv4', 1), { ipv4: { method: 'auto' } })
   eq('a string on', NET.profilePatch('ipv4', 'yes'), { ipv4: { method: 'auto' } })
@@ -2575,7 +2575,7 @@ group('the matrix parser is the half that validates', () => {
   eq('and the one-module case is a single character', NET.parseQrMatrix(['0']), { rows: ['0'], size: 1 })
   // The parser takes an array and indexes `.length` unguarded, so a nullish
   // list throws rather than reading as empty. The only caller passes the
-  // result of String(raw || "").split(), which is always an array.
+  // result of String(raw || "").split, which is always an array.
   throws('a null list', () => NET.parseQrMatrix(null), /length/)
   throws('an undefined list', () => NET.parseQrMatrix(undefined), /length/)
   throws('a null row inside', () => NET.parseQrMatrix([null]), /length/)
@@ -2583,7 +2583,7 @@ group('the matrix parser is the half that validates', () => {
   eq('a string is not a list of rows', NET.parseQrMatrix('00'), { rows: [], size: 0 })
   // `lines[0].length` is read unguarded, so a number throws: `(7).length` is
   // undefined, the `lines.length === 0` guard is false, and `(7)[0]` is
-  // undefined. The only caller passes the result of String(raw).split(),
+  // undefined. The only caller passes the result of String(raw).split,
   // which is always an array.
   throws('a number list', () => NET.parseQrMatrix(7), /length/)
   throws('a boolean list', () => NET.parseQrMatrix(true), /length/)
@@ -2867,7 +2867,7 @@ group('the rejections, each for its own reason', () => {
   eq('a newline', PASS.isValidName('a\nb'), false)
   eq('a non-ascii letter', PASS.isValidName('naïve'), false)
   eq('an emoji', PASS.isValidName('a😀'), false)
-  // "no leading dot, no .. anywhere" - so an internal single dot is fine but
+  // "no leading dot, no.. anywhere" - so an internal single dot is fine but
   // a leading one is not even without a second.
   eq('an internal dot is fine', PASS.isValidName('a.b'), true)
   eq('a leading dot is not', PASS.isValidName('.a.b'), false)
@@ -2939,7 +2939,7 @@ group('the returned dir is verbatim, with no normalisation', () => {
 group('the no-env fallback does not read the host environment', () => {
   // The env map is a parameter, so a suite can pass a stub; a missing map
   // means "no environment at all" rather than "process.env", because a
-  // .pragma library context has no `process` - which is why the tilde
+  //.pragma library context has no `process` - which is why the tilde
   // answer is the reachable one in a probe.
   eq('a null map', PASS.storeDir(null), '~/.local/share/password-store')
   eq('an undefined map', PASS.storeDir(undefined), '~/.local/share/password-store')
@@ -3026,7 +3026,7 @@ group('a folder whose only entry is deeper does not appear at the root', () => {
   eq('a duplicate extraDir collapses', PASS.childrenOf([], 'b', ['b/x', 'b/x']).dirs, ['x'])
   eq('an extraDir that is an entry dir is skipped', PASS.childrenOf(ENTRIES, 'b', ['b']).dirs, ['x'])
   // `String(extra[i] || "")` folds a nullish entry to the empty string, and
-  // consider() skips an empty path. A path that is not under `dir` is
+  // consider skips an empty path. A path that is not under `dir` is
   // skipped too - extraDirs are store-relative, so 'x' is not a child of 'b'.
   eq('an empty extraDir string is skipped', PASS.childrenOf([], 'b', ['', null, undefined]).dirs, [])
   eq('an extraDir outside this folder is skipped', PASS.childrenOf([], 'b', ['', null, 'x']).dirs, [])
@@ -3038,8 +3038,8 @@ group('a folder whose only entry is deeper does not appear at the root', () => {
 group('a null entry in the list is skipped', () => {
   eq('the surviving root entry', PASS.childrenOf([null, { path: 'x', dir: '' }], ''), { dirs: [], files: [{ path: 'x', dir: '' }] })
   eq('and the entry object is the caller\'s, name field and all', PASS.childrenOf([null, { path: 'x', dir: '', name: 'x' }], ''), { dirs: [], files: [{ path: 'x', dir: '', name: 'x' }] })
-  // A null or missing `dir` on an entry reaches consider(), which calls
-  // .indexOf on it. The projection always sets `dir` to a string, so an
+  // A null or missing `dir` on an entry reaches consider, which calls
+  //.indexOf on it. The projection always sets `dir` to a string, so an
   // entry missing it is outside the contract - pinned as a throw rather than
   // a silent skip.
   throws('a null dir on an entry', () => PASS.childrenOf([{ path: 'x', dir: null }], ''), /indexOf/)
@@ -3189,7 +3189,7 @@ group('statusError prefers the controller, else the transport', () => {
   eq('a numeric controller error is returned as-is', PASS.statusError(7, 'transport'), 7)
 })
 group('navigationBack peels exactly one step', () => {
-  // "one peel step of the panel's navigation ... Menu dismissal is the
+  // "one peel step of the panel's navigation... Menu dismissal is the
   // terminal step - there are no Back rows anywhere."
   eq('an action step returns to browse', PASS.navigationBack('action', 'email'), { mode: 'browse' })
   eq('a create step returns to browse', PASS.navigationBack('create', 'email'), { mode: 'browse' })
@@ -3693,7 +3693,7 @@ group('the pool is split into four equal quarters', () => {
 })
 group('r is clamped into the half-open unit interval', () => {
   // "if (isNaN(r) || r < 0) r = 0; if (r >= 1) r = 0.999999" - so a Math
-  // .random() that somehow returns 1, or a caller passing a percentage, can
+  //.random that somehow returns 1, or a caller passing a percentage, can
   // never index past the end of the pool (which would be `undefined`).
   eq('r = 1 clamps to the last entry', WT.resolveKind('random', 1), 'circle')
   eq('r = 1.5 clamps too', WT.resolveKind('random', 1.5), 'circle')
@@ -3746,7 +3746,7 @@ group('durationFor reads the preset name, not the table key', () => {
   // The composition the view actually does (WallpaperView.qml:66):
   // durationFor(normalizeSpeed(Settings.value(...))).
   // The composition is what makes a hand-edited setting work: normalizeSpeed
-  // folds the case and the padding first, so 'SLOW' and '  slow  ' both reach
+  // folds the case and the padding first, so 'SLOW' and ' slow ' both reach
   // the 1200 preset. durationFor on the raw string would not.
   for (const raw of ['slow', 'fast', 'def', 'default', 'quick', '', null, undefined, 'SLOW', '  slow  ']) {
     const composed = WT.durationFor(WT.normalizeSpeed(raw))
@@ -3757,8 +3757,8 @@ group('durationFor reads the preset name, not the table key', () => {
   eq('and every normalised name reaches a real preset', ['slow', 'fast', 'def', 'default', 'quick', '', null, undefined, 'SLOW', '  slow  '].map((r) => Object.values(WT.speeds()).includes(WT.durationFor(WT.normalizeSpeed(r)))), [true, true, true, true, true, true, true, true, true, true])
 })
 group('the middle preset is spelled "def" in the table and "default" as a name', () => {
-  // normalizeSpeed names it "default" and speeds() keys it "def", so a
-  // `speeds()[normalizeSpeed(raw)]` lookup only resolves for slow and fast.
+  // normalizeSpeed names it "default" and speeds keys it "def", so a
+  // `speeds[normalizeSpeed(raw)]` lookup only resolves for slow and fast.
   // The view never does that - it goes through durationFor - but the asymmetry
   // is worth pinning, because it is the kind of thing a new caller would trip
   // over. See the report.
@@ -3959,7 +3959,7 @@ group('-0 is normalized to 0, for strict consumers', () => {
 
 section('WallpaperTrans.swipeBandRect - the slanted masked reveal')
 group('progress drives the band WIDTH, and the height is fixed', () => {
-  // "progress 0..1 grows the band width 0 -> full coverage ... Returns
+  // "progress 0..1 grows the band width 0 -> full coverage... Returns
   // frame-space center, full size and the echoed angle for a centered
   // rectangle." fullH is the long axis, sized for the whole frame at p=0
   // already; fullW is the progress axis.
@@ -4132,7 +4132,7 @@ group('the fractions are guarded and the progress is clamped', () => {
 })
 group('invert is a truthiness test, and omitting it means grow', () => {
   // "invert flips the sweep for the shrink variant" - the view passes `false`
-  // for grow and `true` for outer (WallpaperView.qml:292 and :310).
+  // for grow and `true` for outer (WallpaperView.qml:292 and:310).
   eq('grow is the default', WT.discDiameter(0.25, 100, 100, 0.5, 0.5), WT.discDiameter(0.25, 100, 100, 0.5, 0.5, false))
   eq('false is grow', WT.discDiameter(0.25, 100, 100, 0.5, 0.5, false), WT.discDiameter(0.25, 100, 100, 0.5, 0.5, 0))
   eq('true is outer', WT.discDiameter(0.25, 100, 100, 0.5, 0.5, true), WT.discDiameter(0.75, 100, 100, 0.5, 0.5, false))
@@ -4250,7 +4250,7 @@ group('the surface lists match the loaded namespaces exactly', () => {
     'sectionTitleFor in Bluetooth/Model + Network/Model',
     'subtextFor in Bluetooth/Model + Network/Model',
   ])
-  // ...and each of those six is reached through BOTH namespaces in this file,
+  //...and each of those six is reached through BOTH namespaces in this file,
   // so the call check above cannot be satisfied by one library's usage.
   const ALIAS = { 'UnitIpc': 'UI', 'Battery/Model': 'BAT', 'Bluetooth/Model': 'BT', 'Network/Model': 'NET', 'pass/Model': 'PASS', 'WallpaperTrans': 'WT' }
   for (const name of ['deviceLabel', 'deviceIconName', 'formatRate', 'subtextFor', 'sectionTitleFor', 'listEntries']) {
@@ -4328,7 +4328,7 @@ group('the interface a route reply names', () => {
 })
 
 // ======================================================================
-section('HiddenWallpapers - the file is canonical, _adopt is the one publisher')
+section('HiddenWallpapers - the publication is canonical, _adopt is the one publisher')
 // ======================================================================
 const HW_QML = fs.readFileSync(
   path.join(SHELL_DIR, 'common', 'state', 'HiddenWallpapers.qml'), 'utf8')
@@ -4352,28 +4352,28 @@ const ADOPT_BODY = hwBody('_adopt')
 const NORMALIZE_BODY = hwBody('_normalize')
 const ASLIST_BODY = hwBody('_asList')
 
-group('hide/show persist the adapter and publish through _adopt', () => {
-  for (const [label, body] of [['hide', HIDE_BODY], ['show', SHOW_BODY]]) {
+group('hide/show publish optimistically and queue through the daemon', () => {
+  for (const [label, verb, body] of [['hide', 'hide', HIDE_BODY], ['show', 'restore', SHOW_BODY]]) {
     notContains(`${label} does not write the mirror`, body, 'root._hidden =')
     notContains(`${label} does not bump rev`, body, 'root.rev++')
-    contains(`${label} assigns the adapter`, body, 'storeAdapter.hidden =')
-    contains(`${label} calls writeAdapter`, body, 'storeView.writeAdapter()')
+    contains(`${label} queues the daemon ${verb} op`, body, `_queueDaemonOp({ verb: "${verb}"`)
+    notContains(`${label} writes no local adapter file`, body, 'storeView.writeAdapter()')
     contains(`${label} publishes the edit before returning`, body, 'root._adopt(next)')
     contains(`${label} returns`, body, 'return true')
   }
-  contains('hide computes the next array before writing', HIDE_BODY, 'const next =')
-  contains('show computes the next array before writing', SHOW_BODY, 'const next =')
+  contains('hide computes the next array before queueing', HIDE_BODY, 'const next =')
+  contains('show computes the next array before queueing', SHOW_BODY, 'const next =')
 })
 
 group('_adopt is the only writer of the mirror, and only on a real change', () => {
-  contains('_adopt normalizes both local and loaded keys', ADOPT_BODY, 'root._normalize(keys)')
+  contains('_adopt normalizes publication and optimistic keys', ADOPT_BODY, 'root._normalize(keys)')
   contains('_adopt compares against the current mirror', ADOPT_BODY, 'root._hidden')
   contains('_adopt publishes the mirror', ADOPT_BODY, 'root._hidden = next')
   match('_adopt bumps rev once', ADOPT_BODY, /root\.rev\+\+/)
   eq('exactly one rev bump in _adopt', (ADOPT_BODY.match(/root\.rev\+\+/g) || []).length, 1)
 })
 
-group('the adapter-shape helpers stay byte-identical', () => {
+group('the sequence-shape helpers stay byte-identical', () => {
   contains('_asList handles C++ sequences', ASLIST_BODY, 'Array.isArray(raw)')
   contains('_normalize de-dupes and sorts', NORMALIZE_BODY, 'out.sort()')
 })
@@ -4381,7 +4381,7 @@ group('the adapter-shape helpers stay byte-identical', () => {
 // ======================================================================
 section('WallpaperPicker - one listing verdict, live re-aim, delete epochs')
 // ======================================================================
-// WAL-9/10/11 are QML decisions, not pure JS. The real bodies are lifted by
+// These QML decisions are not pure JS. The real bodies are lifted by
 // brace matching and driven with stubs, so a retry budget, a counter-driven
 // re-aim or an unguarded deferred delete turns this suite red without needing
 // FolderListModel, ProcessRegistry or the compositor offscreen.
@@ -4411,7 +4411,7 @@ const DEL_BODY = wpBody('deleteFile')
 const ABORT_BODY = wpBody('_abortDelete')
 const count = (s, needle) => (s.match(needle) || []).length
 
-group('WAL-9 - a git listing has one terminal verdict and one debounce', () => {
+group('a git listing has one terminal verdict and one debounce', () => {
   for (const token of ['_gitAttempts', '_gitAttemptLimit', '_gitDegraded',
     '_gitDelay', '_gitRerunMaxMs']) {
     eq(`${token} is gone`, count(WP_QML, new RegExp(token, 'g')), 0)
@@ -4454,7 +4454,7 @@ function runOnBg(o) {
   return { calls, root }
 }
 
-group('WAL-10 - the re-aim follows the live folder/filePath pair', () => {
+group('the re-aim follows the live folder/filePath pair', () => {
   eq('_bgReaimLimit is gone', count(WP_QML, /_bgReaimLimit/g), 0)
   eq('_bgReaims is gone', count(WP_QML, /_bgReaims/g), 0)
   eq('no call site passes a capped flag', count(WP_QML, /_reaimBgModel\((?:true|false)\)/g), 0)
@@ -4519,7 +4519,7 @@ function runDelete(o) {
   return { calls, ret }
 }
 
-group('WAL-11 - the deferred delete carries a RequestGate handle', () => {
+group('the deferred delete carries a RequestGate handle', () => {
   contains('the request mints the handle', REQ_BODY, 'root._beginWork("delete:" + name)')
   contains('the deferred callback captures it', REQ_BODY, 'root.commitDelete(name, handle)')
   notContains('the callback is not keyed by name alone', REQ_BODY,

@@ -1,14 +1,13 @@
 // Pure helpers for the pass password manager: listing, validation, paths.
 // No Qt imports - deterministic and unit-drivable, like Network Model.js.
 // Entry shape: { path, dir, name } where path is the pass-relative name
-// without .gpg (e.g. "email/gmail"), dir the parent folder ("" at root).
+// without.gpg (e.g. "email/gmail"), dir the parent folder ("" at root).
 // The list projection is that shape and nothing else: a row names an entry,
 // it never carries its value, so the vault listing, the panel model, and the
 // status counters cannot leak a credential. Decrypted values live in
 // SecretStore and are reached by handle.
 
-.import "../../common/text/StringUtils.js" as SU
-.import "../../common/collections/StoreGuards.js" as StoreGuards
+.import Vibranium.Common.Core 1.0 as Core
 
 // Approximate `sort -V`: numeric chunks compare by value, the rest by
 // code point. Close enough for stable entry ordering in the panel.
@@ -43,7 +42,7 @@ function stripGpg(p) {
 
 function splitEntry(path) {
   let p = String(path || "");
-  return { path: p, dir: SU.dirname(p), name: SU.basename(p) };
+  return { path: p, dir: Core.StringUtils.dirname(p), name: Core.StringUtils.basename(p) };
 }
 
 // The store root as the parsers compare it: no trailing slash, and the one
@@ -82,7 +81,7 @@ function _storedPath(dir, raw) {
 // Combined `find` output -> { files, dirs }. The probe prints one line
 // per hit prefixed with its kind: "f <rel>" for entries, "d <rel>" for
 // folders (the store root itself prints an empty rel and is dropped).
-// .git bookkeeping never surfaces on either side.
+//.git bookkeeping never surfaces on either side.
 function parseFindOutput(storeDir, lines) {
   let dir = _storeDir(storeDir);
   let files = [];
@@ -109,7 +108,7 @@ function parseFindOutput(storeDir, lines) {
 
 // Flat find output -> sorted entries. Called as listEntries(files) or
 // listEntries(storeDir, files); with a store dir, absolute paths are
-// relativized first. .git bookkeeping never surfaces as entries.
+// relativized first..git bookkeeping never surfaces as entries.
 function listEntries(a, b) {
   let dir = "";
   let files = [];
@@ -132,7 +131,7 @@ function listEntries(a, b) {
   return out;
 }
 
-// Mirrors prompt_valid_name: non-empty after trim, no leading dot, no ..
+// Mirrors prompt_valid_name: non-empty after trim, no leading dot, no..
 // anywhere, allowlist [a-zA-Z0-9._ @-] only (no slashes or meta chars).
 function isValidName(name) {
   if (typeof name !== "string") return false;
@@ -181,7 +180,7 @@ function childrenOf(entries, dir, extraDirs) {
   let dirs = [];
   let seen = {};
   let files = [];
-  let extra = StoreGuards.asList(extraDirs);
+  let extra = Core.StoreGuards.asList(extraDirs);
   let i, e, rest, head;
   let consider = function (dirPath) {
     if (dirPath === d) return;
@@ -226,9 +225,9 @@ function childrenOf(entries, dir, extraDirs) {
 // ("mail" vs "mail2") apart. dir "" counts the whole vault.
 function countUnder(entries, dir) {
   let d = String(dir || "");
-  if (d === "") return StoreGuards.asList(entries).length;
+  if (d === "") return Core.StoreGuards.asList(entries).length;
   let n = 0;
-  let arr = StoreGuards.asList(entries);
+  let arr = Core.StoreGuards.asList(entries);
   for (let i = 0; i < arr.length; i++) {
     let e = arr[i];
     if (!e) continue;
@@ -262,7 +261,7 @@ function searchVault(entries, allDirs, query) {
   }
   hits.sort(function (x, y) { return versionCompare(x.path, y.path); });
   let ds = [];
-  let dirs = StoreGuards.asList(allDirs);
+  let dirs = Core.StoreGuards.asList(allDirs);
   for (let j = 0; j < dirs.length; j++) {
     let d = String(dirs[j] || "");
     if (d !== "" && d.toLowerCase().indexOf(q) !== -1) ds.push(d);
@@ -483,8 +482,8 @@ function fieldCounts(text) {
 // something - the difference between a small vault and a broken scan, which
 // is otherwise the same two numbers.
 function storeStats(files, dirs) {
-  let farr = StoreGuards.asList(files)
-  let darr = StoreGuards.asList(dirs)
+  let farr = Core.StoreGuards.asList(files)
+  let darr = Core.StoreGuards.asList(dirs)
   let depth = 0
   function depthOf(p) {
     let s = String(p === null || p === undefined ? "" : p)
@@ -540,7 +539,7 @@ function navigationBack(mode, dir) {
   if (mode === "browse") {
     let d = String(dir || "");
     if (d === "") return { mode: "menu" };
-    return { mode: "browse", dir: SU.dirname(d) };
+    return { mode: "browse", dir: Core.StringUtils.dirname(d) };
   }
   return { close: true };
 }
@@ -615,7 +614,7 @@ function siblingIds(entries, allDirs, parent) {
 function neighbourAfter(entries, allDirs, path) {
   const p = String(path === undefined || path === null ? "" : path);
   if (p === "") return "";
-  const parent = SU.dirname(p);
+  const parent = Core.StringUtils.dirname(p);
   const siblings = siblingIds(entries, allDirs, parent);
   const gone = rowId("file", p);
   let at = -1;

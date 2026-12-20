@@ -1,0 +1,10 @@
+module Vibranium.Common.Io
+# vb-version 1.0
+
+Chooser 1.0 Chooser.qml
+singleton AppIcons 1.0 AppIcons.qml
+FilePickerBackend 1.0 FilePickerBackend.qml
+FilePickerModel 1.0 FilePickerModel.js
+GtkBookmarkStore 1.0 GtkBookmarkStore.qml
+NativeBackend 1.0 NativeBackend.qml
+singleton Compat 1.0 Compat.qml

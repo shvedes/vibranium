@@ -5,18 +5,10 @@
 .pragma library
 
 .import "../launcher/CalcLib.js" as Calc
-.import "../../common/math/FuncLib.js" as Func
-.import "../../common/text/SearchLib.js" as SL
-.import "../../common/text/Format.js" as Format
-.import "../../common/text/Clock.js" as ClockFmt
-.import "../../common/text/Duration.js" as DurationFmt
-.import "../../common/text/StringUtils.js" as SU
-.import "../../common/collections/StoreGuards.js" as StoreGuards
-.import "../../common/text/FileUri.js" as FileUri
-.import "../../common/theme/FileIcons.js" as FileIcons
+.import Vibranium.Common.Core 1.0 as Core
 
 // Icon basenames under shell/assets/icons, canonicalized in
-// common/theme/FileIcons.js so clipboard rows and file views share one
+// common/theme/Core.FileIcons.js so clipboard rows and file views share one
 // table. Kept under this name so the builders below read unchanged.
 const ICONS = {
   text: "text",
@@ -122,10 +114,10 @@ const RE_URI_SCHEME_HOST = /^([a-z0-9+.-]+):\/\/([^\/?#]*)/i
 const RE_NUMBER_TEXT = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/
 
 // Icon basename for a concrete filesystem path, canonicalized in
-// common/theme/FileIcons.js. Falls back to "" so callers decide their
+// common/theme/Core.FileIcons.js. Falls back to "" so callers decide their
 // own generic.
 function extIconName(path) {
-  return FileIcons.extIconName(path)
+  return Core.FileIcons.extIconName(path)
 }
 
 function isVideo(path) {
@@ -176,8 +168,8 @@ function mathTextKind(s) {
     if (Calc.tryEvaluate(t) !== null) return "expr"
   } catch (e) {}
   try {
-    const fr = Func.tryParseFunction(t)
-    return (fr !== null && !Func.isBareVariable(fr.body)) ? "func" : ""
+    const fr = Core.FuncLib.tryParseFunction(t)
+    return (fr !== null && !Core.FuncLib.isBareVariable(fr.body)) ? "func" : ""
   } catch (e) {
     return ""
   }
@@ -188,8 +180,8 @@ function mathTextKind(s) {
 // same curve the launcher draws live.
 function funcBodyFor(s) {
   try {
-    const r = Func.tryParseFunction(String(s || ""))
-    if (!r || Func.isBareVariable(r.body)) return ""
+    const r = Core.FuncLib.tryParseFunction(String(s || ""))
+    if (!r || Core.FuncLib.isBareVariable(r.body)) return ""
     return String(r.body)
   } catch (e) {
     return ""
@@ -206,17 +198,16 @@ function textImagePath(text, home) {
   if (RE_ANY_WS.test(t)) return ""
   if (!isImageExt(t)) return ""
   let p = t
-  if (FileUri.isFileUri(p)) {
+  if (Core.FileUri.isFileUri(p)) {
     const parsed = parseUriList(p)
     if (parsed.length !== 1) return ""
     p = parsed[0]
   }
   if (!isImageExt(p)) return ""
-  p = SU.expandHome(p, home)
+  p = Core.StringUtils.expandHome(p, home)
   if (p.charAt(0) !== "/") return ""
   return p
 }
-
 
 // $HOME is injected by the service at boot so titles read ~/x/y instead
 // of /home/u/x/y. Pure-lib (and therefore unit-test friendly).
@@ -233,7 +224,7 @@ function isUrl(s) {
 }
 
 function extOf(path) {
-  return SU.leafExt(path)
+  return Core.StringUtils.leafExt(path)
 }
 
 // Shared membership check - every isX(path) below is extOf(path) tested
@@ -259,29 +250,29 @@ function mimeForExt(path) {
   return m !== undefined ? m : "image/png"
 }
 
-// Copy time, canonicalized in common/text/Clock.js. Follows the shell's
+// Copy time, canonicalized in common/text/Core.Clock.js. Follows the shell's
 // TimeFormat config (12/24-hour) instead of the OS locale. Same calendar
 // day -> clock time, otherwise the day rides along. `use12h` is optional
 // (defaults to 24-hour) so callers without a config still render.
 // `now` is injectable so tests stay deterministic.
 function formatTime(ts, now, use12h) {
-  return ClockFmt.formatTime(ts, now, use12h === true)
+  return Core.Clock.formatTime(ts, now, use12h === true)
 }
 
 function formatSize(bytes) {
-  return Format.formatFileSize(bytes)
+  return Core.Format.formatFileSize(bytes)
 }
 
 // Text titles collapse whitespace and cap length, canonicalized in
-// common/text/StringUtils.js.
+// common/text/Core.StringUtils.js.
 function truncateText(s, max) {
-  return SU.truncateText(s, max)
+  return Core.StringUtils.truncateText(s, max)
 }
 
 // Path titles cut from the FRONT, canonicalized in
-// common/text/StringUtils.js.
+// common/text/Core.StringUtils.js.
 function truncatePath(path, max) {
-  return SU.truncatePath(path, max)
+  return Core.StringUtils.truncatePath(path, max)
 }
 
 // Display form: $HOME shrinks to "~" so more real path fits a title.
@@ -301,7 +292,7 @@ function stripFileScheme(s) {
   // Seven characters decide this, and the test used to lowercase the WHOLE
   // path to ask - a copy of a multi-kilobyte URI per row per rebuild. The
   // prefix is lowercased instead; the verdict is the same.
-  return FileUri.isFileUri(t) ? t.substring(7) : t
+  return Core.FileUri.isFileUri(t) ? t.substring(7) : t
 }
 
 function countWords(s) {
@@ -362,7 +353,7 @@ function hayFor(entry) {
   // Lowercase once, dedupe via SearchLib (prototype-less, for the reason
   // stated there - a plain {} drops "constructor" / "__proto__" words).
   const raw = parts.join(" ").toLowerCase()
-  const hay = SL.dedupeWords(raw.split(RE_WS_SPLIT)).join(" ")
+  const hay = Core.SearchLib.dedupeWords(raw.split(RE_WS_SPLIT)).join(" ")
   entry.hayCache = {
     title: title, subLeft: subLeft, preview: preview, mime: mime, type: type, hay: hay
   }
@@ -376,9 +367,9 @@ function wordsFor(hay) {
 // Tokenized AND search with substring-beats-prefix scoring - light twin
 // of LauncherLib.searchRecords, allocation-capped through `cap`.
 function searchEntries(entries, query, cap) {
-  const q = SL.normalizeQuery(query)
+  const q = Core.SearchLib.normalizeQuery(query)
   if (q === "") return entries.slice(0, cap !== undefined ? cap : entries.length)
-  const tokens = SL.splitTokens(q)
+  const tokens = Core.SearchLib.splitTokens(q)
   // Parallel arrays, not one object per hit: a one-character query matches a
   // large share of the history, and minting a fresh {e, s} per hit is garbage
   // the next collection has to walk while the user is still typing. The scan
@@ -410,7 +401,7 @@ function searchEntries(entries, query, cap) {
     let total = baseScore
     for (let t = 0; t < tokens.length; t++) {
       const tok = tokens[t]
-      if (SL.lengthReject(tok, hay)) { ok = false; break }
+      if (Core.SearchLib.lengthReject(tok, hay)) { ok = false; break }
       let s = -1
       const idx = hay.indexOf(tok)
       if (idx >= 0) {
@@ -454,7 +445,7 @@ function searchEntries(entries, query, cap) {
 }
 
 // Credential hint mimes, as one predicate. The read path decides from this
-// whether a paste is a credential at all, and detectType() below decides the
+// whether a paste is a credential at all, and detectType below decides the
 // same thing to type a row; two copies of the hint list would let them
 // disagree about the same mime.
 function isCredentialMimeTypes(types) {
@@ -751,11 +742,11 @@ function buildSubLeft(entry) {
 
 // text/uri-list -> local paths ([] when remote URLs ride along).
 function parseUriList(text) {
-  const lines = SU.uriLines(text)
+  const lines = Core.StringUtils.uriLines(text)
   const out = []
   for (let i = 0; i < lines.length; i++) {
     let line = lines[i]
-    if (FileUri.isFileUri(line)) line = FileUri.pathOf(line)
+    if (Core.FileUri.isFileUri(line)) line = Core.FileUri.pathOf(line)
     if (line.indexOf("://") > 0) continue // ftp://... etc are not files (handled as network)
     if (line.charAt(0) !== "/") continue
     out.push(line)
@@ -764,7 +755,7 @@ function parseUriList(text) {
 }
 
 function extractNetworkUris(text) {
-  const lines = SU.uriLines(text)
+  const lines = Core.StringUtils.uriLines(text)
   const out = []
   for (let i = 0; i < lines.length; i++) {
     if (isNetworkUri(lines[i])) out.push(lines[i])
@@ -787,8 +778,8 @@ function hex4(n) {
 // why the history writer always generates one; a nullish payload is the empty
 // string rather than the word "null".
 function encryptSecret(s, key) {
-  const text = SU.textOf(s)
-  const k = SU.textOf(key)
+  const text = Core.StringUtils.textOf(s)
+  const k = Core.StringUtils.textOf(key)
   if (text === "") return ""
   if (k === "") return text
   let out = ""
@@ -845,25 +836,15 @@ function decryptSecret(hex, key) {
 // spaces, "#" and unicode survive the trip through any consumer.
 // Root must serialize as the canonical triple-slash form.
 function toFileUri(path) {
-  return FileUri.toUri(path)
+  return Core.FileUri.toUri(path)
 }
 
 // --- shell quoting and native helpers (always in memory) ---
-// Single-quote escaping, canonicalized in StringUtils.shellQuote.
+// Single-quote escaping, canonicalized in Core.StringUtils.shellQuote.
 function sq(s) {
-  return SU.shellQuote(s)
+  return Core.StringUtils.shellQuote(s)
 }
 
-// wl-copy helpers - keep construction in JS, QML just calls CL.build*
-//
-// The payload-carrying commands are stdin jobs: the argv holds flags and the
-// mime type only, and the bytes go to the child over its write channel, where
-// they never reach /proc/<pid>/cmdline or a shell source string. Taking the
-// value as a parameter is what put it in argv, so no builder here accepts one
-// - a caller cannot hand a credential to these functions even by mistake.
-function buildCopyTextCmd() {
-  return ["wl-copy", "-n"]
-}
 function buildCopySecretCmd() {
   return ["wl-copy", "-n", "--sensitive", "--type", "text/plain"]
 }
@@ -877,7 +858,7 @@ function buildCopyImageDataCmd(mime, path) {
   return ["sh", "-c", "wl-copy --type " + sq(mime) + " < " + sq(path)]
 }
 // A URI list reaches wl-copy as one quoted word instead of a stdin write.
-// The data is a file:// URI, not credential material, and sq() keeps a path
+// The data is a file:// URI, not credential material, and sq keeps a path
 // with spaces or quotes from splitting the command.
 function buildCopyUrisCmd(uris) {
   return ["sh", "-c", "printf %s " + sq(uris) + " | wl-copy -n --type text/uri-list"]
@@ -895,14 +876,14 @@ function buildMkdirCmd(imgDir, cacheDir) {
   return ["mkdir", "-p", "--", String(imgDir), String(cacheDir)]
 }
 function buildWatchCmd() {
-  // Direct exec (no sh wrapper): the Process child IS wl-paste, so
+  // Direct exec (no sh wrap): the Process child IS wl-paste, so
   // shell teardown kills the watcher instead of orphaning it behind
   // a dead sh. Protocol unchanged: one __vc__ line per clipboard write.
   return ["wl-paste", "--watch", "sh", "-c", "printf \"__vc__\\n\""]
 }
 
 // Controller-side argv: every other child the service spawns. The Process
-// objects stay in Clipboard.qml (a .pragma library carries no Qt types), so
+// objects stay in Clipboard.qml (a.pragma library carries no Qt types), so
 // what moves here is the command line alone - the reviewable statement of
 // which binaries this feature can run. None of these carries a payload: they
 // name directories this feature created, snapshot files it wrote, or the mime
@@ -957,7 +938,7 @@ const MIME_EXT = {
 // existing entry, and the sequence keeps two snapshots inside the same
 // millisecond apart.
 function snapshotPath(imgDir, ts, seq, mime) {
-  const raw = SU.lowerTrim((String(mime).split("/")[1] || "png").split(";")[0])
+  const raw = Core.StringUtils.lowerTrim((String(mime).split("/")[1] || "png").split(";")[0])
   const ext = MIME_EXT[raw] || raw.split("+")[0] || "png"
   return String(imgDir) + "/t" + ts + "-" + seq + "." + ext
 }
@@ -972,234 +953,6 @@ function buildImageSnapshotCmd(mime, path) {
     + "sha1sum \"$p\" 2>/dev/null; "
     + "else rm -f -- \"$p\"; echo EMPTY; fi"]
 }
-function buildDimCmd(path) {
-  // Use [0] for first frame (GIFs) and no head pipe - format already single line
-  return ["sh", "-c", "identify -format '%w %h\\n' " + sq(path + "[0]") + " 2>/dev/null || true"]
-}
-
-// File info - shell emits sizes and generic stat metadata; JS aggregates.
-// For a single path:
-//   stat -> one META line: birth time, mtime
-//   dir  -> timeout-bounded find, awk-summed to "<count> <bytes>"
-//   file -> stat -c %s
-// For multiple: loop, prefix each chunk with marker so JS can group. META is
-// single-path only: a selection has no one creation date to show.
-// The find stays on one filesystem (-xdev) and dies after 10s; walks past
-// 20000 files print TOOBIG instead of a sum so a home-directory copy can
-// never wedge the probe.
-function buildFileInfoCmd(paths) {
-  if (!paths || paths.length === 0)
-    return ["sh", "-c", "true"]
-  const awkSum = "awk 'BEGIN{c=0;s=0;big=0} {c++; s+=$1; if(c>20000){print \"TOOBIG\"; big=1; exit}} END{if(!big) print c\" \"s}'"
-  // Fixed format, no payload interpolation. %W is 0 on a filesystem without
-  // a birth timestamp; the row layer omits that field rather than printing
-  // 1970.
-  const statMeta = "stat -c 'META|%W|%Y' -- "
-  if (paths.length === 1) {
-    const q = sq(paths[0])
-    return ["sh", "-c",
-      statMeta + q + " 2>/dev/null || true; "
-      + "if [ -d " + q + " ]; then "
-      + "echo DIR; timeout 10 find " + q + " -xdev -type f -printf '%s\n' 2>/dev/null | " + awkSum + "; "
-      + "elif [ -f " + q + " ]; then "
-      + "echo FILE; stat -c %s " + q + " 2>/dev/null || echo 0; "
-      + "else echo MISSING; fi"]
-  }
-  let list = ""
-  for (let i = 0; i < paths.length; i++)
-    list += (i ? " " : "") + sq(paths[i])
-  return ["sh", "-c",
-    "for p in " + list + "; do "
-    + "if [ -d \"$p\" ]; then "
-    + "echo \"DIR $p\"; timeout 10 find \"$p\" -xdev -type f -printf '%s\n' 2>/dev/null | " + awkSum + "; echo \"ENDDIR\"; "
-    + "elif [ -f \"$p\" ]; then "
-    + "echo \"FILE $p\"; stat -c %s \"$p\" 2>/dev/null || echo 0; echo \"ENDFILE\"; "
-    + "else echo \"MISSING $p\"; echo \"ENDMISSING\"; fi; "
-    + "done"]
-}
-
-// Text probe - shell emits mime and head, JS decides binary vs text.
-function buildTextProbeCmd(path) {
-  return ["sh", "-c",
-    "if [ -r " + sq(path) + " ]; then "
-    + "file -b --mime " + sq(path) + " 2>/dev/null; "
-    + "printf \"__HEAD__\\n\"; "
-    + "head -c 24576 -- " + sq(path) + " 2>/dev/null || true; "
-    + "else "
-    + "echo \"binary\"; printf \"__HEAD__\\n\"; "
-    + "fi"]
-}
-
-// Media probe - shell gates, JS parses the default dump and decides.
-// The path is lowercased before the case so .MP3 matches the same way
-// extOf() (which lowercases) matches inside isMediaPath().
-function buildMediaInfoCmd(path) {
-  return ["sh", "-c",
-    "command -v mediainfo >/dev/null 2>&1 || exit 1; "
-    + "p=" + sq(path) + "; "
-    + "p=$(printf '%s' \"$p\" | tr '[:upper:]' '[:lower:]'); "
-    + "case $p in "
-    + "*.mp3|*.flac|*.ogg|*.oga|*.opus|*.wav|*.m4a|*.aac|*.wma|*.mid|*.midi|*.it|*.xm|*.mp4|*.mkv|*.webm|*.mov|*.avi|*.m4v) ;; "
-    + "*) exit 1;; esac; "
-    + "exec mediainfo -- " + sq(path) + " 2>/dev/null"]
-}
-
-// Git probe for a singular folder: read-only, one cheap script. A missing
-// git binary or a failed status (not a work tree at all) answers GIT MISS
-// and the folder card renders as today.
-//
-// Fork budget, deliberately three: the `status -b` call folds the branch
-// header, the upstream, the ahead/behind counts AND the file list into one
-// repo discovery, the log block carries hash/author/time/subject in one
-// read, and the remote URL has no cheaper source than its own read. Every
-// git runs guarded so one failure cannot kill the rest. The locale is
-// pinned so a non-English environment can never reshape a parsed line:
-// porcelain is stable by contract and %ct is numeric, but the guarantee
-// should not have to be re-derived per line. The status uses
-// --untracked-files=no so even a huge checkout answers from the index
-// alone, and --no-optional-locks so a stale lock can never hang the probe.
-// The parser below owns the line protocol, so the shell never interprets
-// a branch name, an author or a commit subject.
-function buildGitInfoCmd(path) {
-  const q = sq(String(path))
-  return ["sh", "-c",
-    "export LC_ALL=C; "
-    + "command -v git >/dev/null 2>&1 || { echo \"GIT MISS\"; exit 0; }; "
-    + "p=" + q + "; "
-    + "st=$(git --no-optional-locks -C \"$p\" status --porcelain=v1 -b --untracked-files=no 2>/dev/null) || { echo \"GIT MISS\"; exit 0; }; "
-    + "echo \"GIT OK\"; "
-    + "echo \"head $(printf '%s\\n' \"$st\" | head -n 1)\"; "
-    + "echo \"---STATUS---\"; "
-    + "printf '%s\\n' \"$st\" | tail -n +2; "
-    + "echo \"---END---\"; "
-    + "echo \"---COMMIT---\"; "
-    + "git -C \"$p\" log -1 --format='chash %h%nauthor %an%nemail %ae%nctime %ct%nsubject %s' 2>/dev/null; "
-    + "echo \"---ENDCOMMIT---\"; "
-    + "echo \"remote $(git -C \"$p\" config --get remote.origin.url 2>/dev/null)\""]
-}
-
-// Verdict for buildGitInfoCmd's stdout, or null when the directory is no
-// repo (or git is absent): { branch, upstream, ahead, behind, gone,
-// detached, staged, unstaged, chash, csubject, cauthor, cemail, ctime, remote }.
-// Presence is the verdict - a non-repo answers null, never an object.
-// Absent data omits rather than fakes - a detached HEAD names no branch, a
-// missing upstream leaves no counts, and an empty commit block means no
-// commit yet.
-function parseGitInfoOutput(text) {
-  // The raw `## ...` header of `git status -b`: branch, upstream and
-  // ahead/behind in one line. Refnames cannot hold three dots in a row
-  // (no component may start or end with one), so the first "..." is
-  // always the branch/upstream separator, never part of a name.
-  function parseHead(line) {
-    const out = { branch: "", upstream: "", ahead: 0, behind: 0, gone: false, detached: false }
-    let rest = String(line || "")
-    if (rest.indexOf("## ") === 0) rest = rest.substring(3)
-    else return out
-    if (rest === "HEAD (no branch)") { out.detached = true; return out }
-    const NONAME = "No commits yet on "
-    if (rest.indexOf(NONAME) === 0) rest = rest.substring(NONAME.length)
-    const cut = rest.indexOf("...")
-    let tail = ""
-    if (cut < 0) {
-      out.branch = rest.trim()
-      return out
-    }
-    out.branch = rest.substring(0, cut).trim()
-    tail = rest.substring(cut + 3)
-    let bracket = ""
-    const bo = tail.lastIndexOf(" [")
-    if (bo >= 0 && tail.charAt(tail.length - 1) === "]") {
-      bracket = tail.substring(bo + 2, tail.length - 1)
-      tail = tail.substring(0, bo)
-    }
-    out.upstream = tail.trim()
-    const a = bracket.match(/ahead (\d+)/)
-    const b = bracket.match(/behind (\d+)/)
-    if (a) out.ahead = parseInt(a[1], 10)
-    if (b) out.behind = parseInt(b[1], 10)
-    if (/(^| )gone($| )/.test(bracket)) out.gone = true
-    return out
-  }
-  const lines = String(text || "").split("\n")
-  if (lines.length === 0 || lines[0].trim() !== "GIT OK") return null
-  function emptyGitInfo() {
-    return { branch: "", upstream: "", ahead: 0, behind: 0, gone: false, detached: false, staged: 0, unstaged: 0, chash: "", csubject: "", cauthor: "", cemail: "", ctime: "", remote: "" }
-  }
-  const g = emptyGitInfo()
-  let inStatus = false
-  let inCommit = false
-
-  // One labeled commit field per line; anything else (a smuggled newline
-  // inside a name, a truncated tail) matches no key and is dropped.
-  function applyCommitLine(line) {
-    if (line.indexOf("chash ") === 0) g.chash = line.substring(6).trim()
-    else if (line.indexOf("author ") === 0) g.cauthor = line.substring(7).trim()
-    else if (line.indexOf("email ") === 0) g.cemail = line.substring(6).trim()
-    else if (line.indexOf("ctime ") === 0) g.ctime = line.substring(6).trim()
-    else if (line.indexOf("subject ") === 0) g.csubject = line.substring(8).trim()
-  }
-
-  // Porcelain v1 XY columns: staged is X, unstaged is Y. Renames (R),
-  // unmerged (UU/AA) and typechanges (T) all count on the side they appear,
-  // which is exactly what "how much is uncommitted" asks.
-  function applyStatusLine(line) {
-    if (line.length < 2) return
-    const x = line.charAt(0), y = line.charAt(1)
-    if (x !== " " && x !== "?") g.staged++
-    if (y !== " " && y !== "?") g.unstaged++
-  }
-
-  // The head and remote lines outside the two sections.
-  function applyHeadLine(line) {
-    const sp = line.indexOf(" ")
-    const key = sp < 0 ? line : line.substring(0, sp)
-    const val = sp < 0 ? "" : line.substring(sp + 1).trim()
-    if (key === "head") {
-      const h = parseHead(val)
-      g.branch = h.branch
-      g.upstream = h.upstream
-      g.ahead = h.ahead
-      g.behind = h.behind
-      g.gone = h.gone
-      g.detached = h.detached
-    }
-    else if (key === "remote") g.remote = cleanGitRemote(val)
-  }
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i]
-    if (line === "---STATUS---") { inStatus = true; inCommit = false; continue }
-    if (line === "---END---") { inStatus = false; continue }
-    if (line === "---COMMIT---") { inCommit = true; inStatus = false; continue }
-    if (line === "---ENDCOMMIT---") { inCommit = false; continue }
-    if (inCommit) {
-      applyCommitLine(line)
-      continue
-    }
-    if (inStatus) {
-      applyStatusLine(line)
-      continue
-    }
-    applyHeadLine(line)
-  }
-  return g
-}
-
-// A remote URL reduced to host/path for the row: scp syntax
-// ([user@]host:path), scheme URLs (with optional user@), and anything
-// else (local paths, odd transports) passed through trimmed. Trailing
-// .git and slashes go; the value stays recognizable.
-function cleanGitRemote(url) {
-  const u = String(url || "").trim().replace(/\.git$/, "")
-  if (u === "") return ""
-  if (u.indexOf("://") < 0) {
-    const m = u.match(/^(?:[^@/]+@)?([^:/@]+):(.+)$/)
-    if (m) return (m[1] + "/" + m[2]).replace(/\/+$/, "")
-    return u
-  }
-  const m = u.match(/^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]+@)?([^/]+)\/(.+)$/i)
-  if (m) return (m[1] + "/" + m[2]).replace(/\/+$/, "")
-  return u
-}
 
 // A unix timestamp (seconds) as local YYYY-MM-DD HH:MM. Used by the git
 // commit date and the generic file metadata rows. Numeric fields only, so
@@ -1211,8 +964,8 @@ function formatGitTime(ts) {
   if (isNaN(n) || n <= 0) return ""
   const d = new Date(n * 1000)
   if (isNaN(d.getTime())) return ""
-  return d.getFullYear() + "-" + Format.pad2(d.getMonth() + 1) + "-" + Format.pad2(d.getDate())
-    + " " + Format.pad2(d.getHours()) + ":" + Format.pad2(d.getMinutes())
+  return d.getFullYear() + "-" + Core.Format.pad2(d.getMonth() + 1) + "-" + Core.Format.pad2(d.getDate())
+    + " " + Core.Format.pad2(d.getHours()) + ":" + Core.Format.pad2(d.getMinutes())
 }
 
 // Folder-card git rows from a parseGitInfoOutput payload, in the same
@@ -1340,7 +1093,7 @@ function openPathsFor(entry) {
     const s = String(p === undefined || p === null ? "" : p)
     if (s.charAt(0) === "/") out.push(s)
   }
-  const paths = StoreGuards.asList(entry.filePaths)
+  const paths = Core.StoreGuards.asList(entry.filePaths)
   if (entry.type === "image") {
     if (String(entry.imageFile || "") !== "") push(entry.imageFile)
     else if (String(entry.imageDataFile || "") !== "") push(entry.imageDataFile)
@@ -1368,77 +1121,12 @@ function openMissingText(missing, total) {
   if (!isFinite(t) || t <= 1) return "File not found"
   return n + (n === 1 ? " file not found" : " files not found")
 }
-// Parse the plain `mediainfo` dump into a card payload. Format facts
-// (verified on MediaInfoLib v26.05): section headers sit at column 0,
-// kv lines are "Key<pad> : value" with the key ALSO at column 0, blank
-// lines separate sections, and long values wrap onto space-indented
-// continuation lines with no separator. Returns null when the dump
-// carries no real media info (unparseable file: General section with
-// only Complete name/File size, no Duration, no Audio/Video). Absent
-// metadata simply produces absent fields - never fake copy.
-function parseMediaInfo(text) {
-  const lines = String(text).split("\n")
-  const sections = []
-  let cur = null
-  let lastKey = ""
-  for (let i = 0; i < lines.length; i++) {
-    const l = lines[i].replace(/\s+$/, "")
-    if (l === "") { cur = null; continue }
-    const sep = l.indexOf(" : ")
-    if (sep > 0) {
-      if (cur === null) continue
-      lastKey = l.substring(0, sep).trim()
-      cur.kv[lastKey] = l.substring(sep + 3).trim()
-      continue
-    }
-    if (l.charAt(0) === " ") {
-      // Wrapped value continuation - rejoin onto the previous key.
-      if (cur !== null && lastKey !== "" && cur.kv[lastKey] !== undefined)
-        cur.kv[lastKey] += " " + l.trim()
-      continue
-    }
-    cur = { name: l.trim(), kv: {} }
-    lastKey = ""
-    sections.push(cur)
-  }
-  let g = null, a = null, v = null
-  for (let s = 0; s < sections.length; s++) {
-    if (g === null && sections[s].name === "General") g = sections[s]
-    else if (a === null && sections[s].name === "Audio") a = sections[s]
-    else if (v === null && sections[s].name === "Video") v = sections[s]
-  }
-  // The one hard validity gate: a parsed media file always reports Duration.
-  if (g === null || g.kv.Duration === undefined) return null
-  const t = k => {
-    const s = g.kv[k]
-    return s === undefined ? "" : String(s).replace(/\s+/g, " ").trim()
-  }
-  const mi = {}
-  const first = keys => {
-    for (let i = 0; i < keys.length; i++) {
-      const s = t(keys[i])
-      if (s !== "") return s
-    }
-    return ""
-  }
-  const track = first(["Track name", "Title", "Movie", "Movie name"])
-  if (track !== "") mi.track = track
-  const artist = first(["Performer", "Artist"])
-  if (artist !== "") mi.artist = artist
-  const album = first(["Album"])
-  if (album !== "") mi.album = album
-  if (g.kv.Format !== undefined) mi.format = g.kv.Format
-  if (g.kv.Duration !== undefined) mi.duration = g.kv.Duration
-  if (a !== null) mi.audio = a.kv
-  if (v !== null) mi.video = v.kv
-  return mi
-}
 
 // "2 s 38 ms" -> "0:02.038", canonicalized in
-// common/text/Duration.js. Sub-second precision only survives below 10 s;
+// common/text/Core.Duration.js. Sub-second precision only survives below 10 s;
 // longer media round down.
 function formatMediaDuration(s) {
-  return DurationFmt.formatMediaDuration(s)
+  return Core.Duration.formatMediaDuration(s)
 }
 
 // No-mediainfo fallback: basename + extension class, same copy rules as
@@ -1462,7 +1150,7 @@ function mediaBaseName(path) {
   return String(path).replace(/^.*\//, "")
 }
 
-// Preview-card rows from a parseMediaInfo() payload. Everything
+// Preview-card rows from a parseMediaInfo payload. Everything
 // user-readable comes from here; the QML side only maps icon -> glyph.
 // Rows: Track / Artist / Album / Duration, then exactly one codec line -
 // video (WxH + FPS) when a Video track exists, else audio (channels +
@@ -1504,7 +1192,7 @@ function folderInfoRows(entry) {
   // count, file count and total size. The entry keeps its "files" type,
   // flagged allFolders so the shape is not confused with mixed selections.
   if (entry && entry.allFolders === true) {
-    const paths = StoreGuards.asList(entry.filePaths)
+    const paths = Core.StoreGuards.asList(entry.filePaths)
     if (paths.length > 0)
       rows.push({ icon: "file-folders", label: "Folders",
         value: paths.length + (paths.length === 1 ? " folder" : " folders") })
@@ -1537,7 +1225,7 @@ function folderInfoRows(entry) {
 function fileInfoRows(entry) {
   const rows = []
   if (!entry || entry.type === "secret") return rows
-  const paths = StoreGuards.asList(entry.filePaths)
+  const paths = Core.StoreGuards.asList(entry.filePaths)
   if (paths.length !== 1) return rows
   const meta = (entry.fileMeta && typeof entry.fileMeta === "object"
     && !Array.isArray(entry.fileMeta)) ? entry.fileMeta : null
@@ -1552,21 +1240,6 @@ function fileInfoRows(entry) {
       value: entry.fileSize === 0 ? "0 B" : formatSize(entry.fileSize) })
   }
   return rows
-}
-
-function isTextMime(mime) {
-  const m = String(mime).toLowerCase()
-  if (m.indexOf("charset=binary") >= 0) return false
-  if (m.indexOf("application/x-executable") >= 0) return false
-  if (m.indexOf("application/x-sharedlib") >= 0) return false
-  if (m.indexOf("application/zip") >= 0) return false
-  if (m.indexOf("application/gzip") >= 0) return false
-  if (m.indexOf("application/x-7z") >= 0) return false
-  if (m.indexOf("application/x-rar") >= 0) return false
-  if (m.indexOf("application/zstd") >= 0) return false
-  if (m.indexOf("application/pdf") >= 0) return false
-  if (m.indexOf("application/vnd.") >= 0) return false
-  return true
 }
 
 // JS-side parsers - keep shell minimal, do aggregation here.
@@ -1615,7 +1288,7 @@ function hasFileCopyMime(types) {
   return false
 }
 
-// Image snapshot stdout: "<size>\n<sha>  <path>". The EMPTY marker and the
+// Image snapshot stdout: "<size>\n<sha> <path>". The EMPTY marker and the
 // child's own failure are the controller's to notice; a non-positive size or
 // a missing digest means there is no snapshot to offer. A size that is not a
 // number at all is not a non-positive one, so it passes here exactly as it
@@ -1627,104 +1300,6 @@ function parseSnapshotOutput(text) {
   const sha = (lines[1] || "").split(/\s+/)[0] || ""
   if (size <= 0 || sha === "") return null
   return { size, sha }
-}
-
-// `identify` stdout: "WxH". Anything else leaves the entry's dimensions alone
-// rather than writing a zero.
-function parseDimOutput(text) {
-  const m = String(text).trim().split(/\s+/)
-  const w = parseInt(m[0] || "0", 10)
-  const h = parseInt(m[1] || "0", 10)
-  if (w > 0 && h > 0) return { w, h }
-  return null
-}
-
-// Text probe stdout: "<mime>\n__HEAD__\n<head>". A child that never reached
-// the file emits the binary marker and an empty head, so a missing separator
-// yields the whole output as the mime and an empty body.
-function parseTextProbeOutput(text) {
-  const raw = String(text)
-  const sep = "__HEAD__\n"
-  const idx = raw.indexOf(sep)
-  if (idx >= 0)
-    return { mime: raw.substring(0, idx).trim(), body: raw.substring(idx + sep.length) }
-  return { mime: raw.trim(), body: "" }
-}
-
-// File info stdout, aggregated in JS so the shell only walks sizes.
-// The DIR/FILE/MISSING chunks are the only protocol. `entryKnown` is the
-// one piece of controller state the fallback branch reaches for: an
-// unlabelled single-path dump is read as a directory only when the row it
-// would patch is still in history. null means the report named nothing, so
-// the entry keeps its pending shape.
-function parseFileInfoReport(text, entryKnown) {
-  const body = String(text).trim()
-  if (body === "") return null
-  const lines = body.split("\n").map(s => s.trim())
-  let folders = 0, files = 0, innerFiles = 0, bytes = 0
-  let mode = ""
-  let meta = null
-  let curCount = 0, curSum = 0
-  const flush = () => {
-    if (mode === "DIR") { folders++; innerFiles += curCount; bytes += curSum }
-    else if (mode === "FILE") { files++; bytes += curSum }
-    curCount = 0; curSum = 0; mode = ""
-  }
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    if (line === "") continue
-    // Generic stat line, emitted before the DIR/FILE chunk for a single
-    // path. A malformed line is ignored: the size report still stands.
-    if (line.indexOf("META|") === 0) {
-      const fields = line.split("|")
-      if (fields.length >= 3) {
-        const created = parseInt(fields[1], 10)
-        const modified = parseInt(fields[2], 10)
-        meta = {
-          created: created > 0 ? created : undefined,
-          modified: modified > 0 ? modified : undefined
-        }
-      }
-      continue
-    }
-    if (line === "DIR" || line.startsWith("DIR ")) { flush(); mode = "DIR"; continue }
-    if (line === "FILE" || line.startsWith("FILE ")) { flush(); mode = "FILE"; continue }
-    if (line.startsWith("MISSING") || line === "ENDDIR" || line === "ENDFILE" || line === "ENDMISSING") {
-      if (line.startsWith("END")) flush()
-      continue
-    }
-    // Bounded-walk aggregate: "<count> <bytes>" from the awk sum. A capped
-    // walk prints TOOBIG instead, which falls through as non-numeric and
-    // leaves the chunk empty (a bounded undercount, never a wedge).
-    const agg = line.match(/^(\d+)\s+(\d+)$/)
-    if (agg !== null && mode === "DIR") {
-      curCount += parseInt(agg[1], 10)
-      curSum += parseInt(agg[2], 10)
-      continue
-    }
-    const n = parseInt(line, 10)
-    if (!isNaN(n)) { curCount++; curSum += n }
-  }
-  flush()
-  // Unlabelled sizes: one path, no headers. A run of more than one size
-  // came from find, so it is a directory - but only for a row that is still
-  // in history to receive that verdict.
-  if (folders === 0 && files === 0 && lines.length > 0
-    && !body.includes("DIR") && !body.includes("FILE")) {
-    let c = 0, s = 0
-    for (let i = 0; i < lines.length; i++) {
-      const n = parseInt(lines[i], 10)
-      if (!isNaN(n)) { c++; s += n }
-    }
-    if (c > 0) {
-      if (entryKnown === true && c > 1) { folders = 1; innerFiles = c; bytes = s }
-      else { files = 1; bytes = s }
-    }
-  }
-  if (folders === 0 && files === 0) return null
-  const report = { folders, files, innerFiles, bytes }
-  if (meta !== null) report.meta = meta
-  return report
 }
 
 // The persisted history document. Accepted shapes: a bare array, an
@@ -1834,7 +1409,9 @@ function entryFromStored(o, id, fileKey, use12h, decrypt, now) {
       : clear
     unavailable = plain === '' && (ciphered !== '' || clear !== '')
   }
-  const raw = isSecret ? '' : String(src.raw == null ? '' : src.raw)
+  // The service stream carries text once, as the (capped) preview; a
+  // row without `raw` reads it from there.
+  const raw = isSecret ? '' : String(src.raw != null ? src.raw : (src.preview != null ? src.preview : ''))
   const preview = isSecret ? '' : String(src.preview == null ? raw : src.preview)
   const e = newEntry(rowId, src.ts || now, raw, src.mime || 'text/plain',
     src.type || 'text', src.filePaths || [], preview)
@@ -1868,7 +1445,7 @@ function entryPaths(entry) {
   const add = value => {
     const raw = String(value == null ? "" : value)
     if (raw === "") return
-    if (FileUri.isFileUri(raw)) {
+    if (Core.FileUri.isFileUri(raw)) {
       const parsed = parseUriList(raw)
       for (let i = 0; i < parsed.length; i++) paths.push(parsed[i])
     } else if (raw.charAt(0) === "/") {
@@ -2129,3 +1706,37 @@ function ipcProject(entries) {
   return out
 }
 
+
+// --- service link notice ----------------------------------------------------
+// What the panel says when vb-core-clipboard cannot serve it. `state` is the
+// proxy's link verdict; `code` the last QLocalSocket::LocalSocketError for an
+// unreachable socket. Available states ("ok", "connecting") answer null so the
+// panel shows its ordinary content.
+const SOCKET_ERRORS = {
+  1: "the service closed the connection",
+  3: "permission denied on the socket",
+  4: "out of socket resources",
+  5: "the connection timed out",
+  7: "connection error"
+}
+
+function serviceNotice(state, code) {
+  switch (String(state)) {
+    case "down":
+      return { icon: "power", title: "Clipboard service is not running",
+        detail: "Start it with: systemctl --user start vibranium-clipboard" }
+    case "unreachable": {
+      const why = SOCKET_ERRORS[Number(code)]
+      return { icon: "link-off", title: "Can't reach the clipboard service",
+        detail: why !== undefined ? "Socket error: " + why : "Socket error " + String(code) }
+    }
+    case "unresponsive":
+      return { icon: "circle-alert", title: "Clipboard service is not responding",
+        detail: "Connected, but it sent no history. Try: systemctl --user restart vibranium-clipboard" }
+    case "incompatible":
+      return { icon: "warning", title: "Clipboard service is out of date",
+        detail: "It does not speak the shell stream. Update and restart vibranium-clipboard" }
+    default:
+      return null
+  }
+}

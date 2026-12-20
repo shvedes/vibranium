@@ -1,15 +1,16 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import qs.common
 
+import Vibranium.Common.Ui 1.0
+
 // One slot of a grid-layout page (page.layout === "grid", see MenuLib
 // buildPage). Three shapes:
-//   action cell  - glyph centered in a square hit target
-//   submenu cell - category link, icon or label instead of a glyph
-//   header/spacer- non-selectable chrome slots woven into the model by
-//                  MenuPanel.composeGridRows (this GridView build has no
-//                  native sections); headers span the card width.
+// action cell - glyph centered in a square hit target
+// submenu cell - category link, icon or label instead of a glyph
+// header/spacer- non-selectable chrome slots woven into the model by
+// MenuPanel.composeGridRows (this GridView build has no
+// native sections); headers span the card width.
 // Selection paints instantly like list rows. The grid holds no pointer
 // handlers: the panel seats and activates the cursor through the key sink,
 // the same rule the list delegates follow. Corners follow RoundingPolicy

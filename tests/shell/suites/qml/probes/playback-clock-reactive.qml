@@ -8,9 +8,9 @@
 // is compared against the source position it just read. A copied or lagging
 // snapshot fails the per-tick comparison; a clock that never advances fails
 // the idle or tick-count checks.
-
 import QtQuick
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 Item {
   id: root
@@ -43,7 +43,7 @@ Item {
     return xhr.status === 200 ? (xhr.responseText || "") : ""
   }
 
-  // One whole `readonly property real shownPosition: ...` line, without the
+  // One whole `readonly property real shownPosition:...` line, without the
   // property keyword, so the exact source expression can be evaluated.
   function extractShown(src) {
     const m = /(?:^|\n)[ \t]*readonly property real shownPosition:[ \t]*([^\n]+)/.exec(src)
@@ -52,6 +52,7 @@ Item {
 
   function build(src) {
     const expr = extractShown(src).replace(/\bNP\.reanchorPosition\(/g, "reanchorPosition(")
+      .replace(/\bNowPlaying\.reanchorPosition\(/g, "reanchorPosition(")
     root.expr = expr
     if (expr === "") return null
     const lines = [

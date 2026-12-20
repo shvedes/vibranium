@@ -1,0 +1,110 @@
+#!/bin/bash
+
+# Install Vibranium's rendered Craft theme in the shared ArtCraft library.
+# Craft applications watch the active library theme's file stamp and reloads its
+# tokens when the file changes, even when the selected theme ID stays the same.
+source vb-lib-cli
+
+VERBOSE=${VERBOSE:-false}
+SELF=${0##*/}
+
+usage() {
+	printf '%s\n' "Usage: $SELF [OPTION]...
+
+Install the current Vibranium theme in the shared ArtCraft theme library.
+Running Craft applications using the Vibranium theme update without a restart.
+
+Options:
+  -v, --verbose     Enable verbose output
+  -h, --help        Show this help and exit"
+}
+
+while (($#)); do
+	case $1 in
+		-v | --verbose)
+			VERBOSE=true
+			shift
+			;;
+		-h | --help)
+			usage
+			exit 0
+			;;
+		*)
+			log Error "Unknown option: $1"
+			exit 1
+			;;
+	esac
+done
+
+source_theme="$VIBRANIUM_STATE/theme/artcraft.theme.json"
+[[ -s $source_theme ]] || {
+	log Info "no rendered ArtCraft theme, skipping"
+	exit 0
+}
+
+if [[ ${CRAFT_SUITE_DIR+x} ]]; then
+	# The empty override deliberately selects Craft's in-memory store.
+	[[ -n $CRAFT_SUITE_DIR ]] || {
+		log Info "Craft suite is in-memory, skipping"
+		exit 0
+	}
+	suite_dir=$CRAFT_SUITE_DIR
+else
+	suite_dir="$XDG_CONFIG_HOME/ArtCraft/themes"
+fi
+
+command -v jq > /dev/null 2>&1 || {
+	log Error "jq is required"
+	exit 1
+}
+
+if ! jq -e '.schema == "craft-design-theme" and .schema_version == 1 and .id == "user.vibranium"' "$source_theme" > /dev/null; then
+	log Error "invalid or unexpected ArtCraft theme: $source_theme"
+	exit 1
+fi
+
+# Keep the store's advisory lock and revision protocol: watchers re-list the
+# library when library_revision advances. Existing suite choices are untouched.
+mkdir -p -- "$suite_dir/library" || exit 1
+exec 8> "$suite_dir/selection.lock" || exit 1
+flock -x -w 2 8 || exit 1
+
+installed="$suite_dir/library/user.vibranium.json"
+selection="$suite_dir/selection.json"
+
+if [[ -f $installed ]] && cmp -s -- "$source_theme" "$installed"; then
+	log Info "ArtCraft theme already current"
+	exit 0
+fi
+
+# Refuse to overwrite a selection written by a future Craft version, or a
+# damaged selection. Such files must be repaired by the owning application.
+if [[ -e $selection ]]; then
+	if [[ ! -f $selection || $(wc -c < "$selection") -gt 65536 ]] ||
+		! jq -e 'type == "object" and (.schema_version == 1 or .schema_version == 2) and
+			((.revision // 0) | type == "number" and . >= 0 and floor == .) and
+			((.library_revision // 0) | type == "number" and . >= 0 and floor == .) and
+			((.suite // {}) | type == "object")' "$selection" > /dev/null; then
+		log Error "Craft selection is invalid or from a newer version; refusing to modify it"
+		exit 1
+	fi
+fi
+
+# Prepare the selection in memory before modifying either file.
+if [[ -e $selection ]]; then
+	selection_json=$(jq '.schema_version = 2 |
+		.revision = ((.revision // 0) + 1) |
+		.library_revision = ((.library_revision // 0) + 1) |
+		.written_by = "vibranium" |
+		if (.suite.theme | type) == "string" then
+			.suite.theme = {light: .suite.theme, dark: .suite.theme}
+		else . end' "$selection") || exit 1
+else
+	selection_json='{"schema_version":2,"revision":1,"library_revision":1,"written_by":"vibranium"}'
+fi
+
+# Publish the theme before its revision. Direct writes are not atomic.
+# Preserve the source's exact bytes, including trailing newlines.
+cp -- "$source_theme" "$installed" || exit 1
+printf '%s\n' "$selection_json" > "$selection" || exit 1
+log Info "updated ArtCraft theme library: $installed"

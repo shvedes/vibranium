@@ -4,13 +4,13 @@
 //
 // Input JSON on stdin or as argv[2]:
 // {
-//   "endpoint": "powerProfile.status",
-//   "mode": "cold",
-//   "resolutionMs": 1,
-//   "pairs": [
-//     { "baseline": 123, "candidate": 124,
-//       "baselineCensored": false, "candidateCensored": false }
-//   ]
+// "endpoint": "powerProfile.status",
+// "mode": "cold",
+// "resolutionMs": 1,
+// "pairs": [
+// { "baseline": 123, "candidate": 124,
+// "baselineCensored": false, "candidateCensored": false }
+// ]
 // }
 //
 // A censored observation is a non-start, timeout or wrong-instance result and

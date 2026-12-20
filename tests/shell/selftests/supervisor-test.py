@@ -229,7 +229,7 @@ class SupervisorCase(unittest.TestCase):
     def test_08_09_cross_target_ownership(self):
         # Two concurrent targets. A exits at once leaving a detached
         # sleeper; B stays active (its worker hangs) with its own
-        # detached sleeper, so B must be untouched by A's cleanup.
+        # detached slee, so B must be untouched by A's cleanup.
         proc_a, res_a, pf_a, _ja = self.launch("detached", pidfile_name="a.pid")
         proc_b, res_b, pf_b, _jb = self.launch("detached-hang", pidfile_name="b.pid", deadline=30)
         child_a = self.child_pid(pf_a)

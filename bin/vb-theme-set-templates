@@ -3,8 +3,8 @@
 source vb-lib-cli
 
 # Template rendering consumes the staged palette, expands placeholders through
-# the external awk engine, and writes user or built-in outputs according to
-# precedence and force rules.
+# the daemon's C++ template engine (vibranium theme render), and writes user or
+# built-in outputs according to precedence and force rules.
 
 # When invoked by vb-theme-set, rendering targets its private staging tree.
 TEMPLATES_DIR="$VIBRANIUM/default/themed"
@@ -108,8 +108,8 @@ if [[ ${#color_sources[@]} -gt 0 ]]; then
     done < "$src"
   done > "$subs_file" || exit 1
 
-  # Add is_light as an ordinary substitution record; the awk engine's mode-
-  # relative operations and block directives consume that key directly.
+  # Add is_light as an ordinary substitution record; the engine's mode-relative
+  # operations and block directives consume that key directly.
   printf 'is_light\x01%s\n' "$is_light" >> "$subs_file" || exit 1
 
   shopt -s nullglob
@@ -191,13 +191,16 @@ if [[ ${#color_sources[@]} -gt 0 ]]; then
     done
   } > "$outmap_file" || exit 1
 
-  # Hand the color table, output map, and selected templates to one awk
-  # process. The argument order preloads both maps; temporary maps are removed
-  # after awk returns, while the caller owns the commit decision.
+  # Hand the color table, output map, and selected templates to the daemon CLI
+  # in one call. Temporary maps are removed after the command returns, while
+  # the caller owns the commit decision.
   if ((${#tpl_files[@]} > 0)); then
-    log Info "rendering ${#tpl_files[@]} templates via awk"
-    awk -f "$VIBRANIUM/awk/vb-theme-set-templates.awk" \
-      "$subs_file" "$outmap_file" "${tpl_files[@]}" || exit 1
+    log Info "rendering ${#tpl_files[@]} templates via vibranium"
+    if ! command -v vibranium > /dev/null 2>&1; then
+      log Error "vibranium not found on PATH; theme rendering requires the daemon CLI"
+      exit 1
+    fi
+    vibranium theme render "$subs_file" "$outmap_file" "${tpl_files[@]}" > /dev/null || exit 1
   else
     log Info "no templates to render (all outputs already exist or forced)"
   fi

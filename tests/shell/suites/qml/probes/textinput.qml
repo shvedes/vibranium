@@ -9,16 +9,16 @@
 // only correct after an event-loop turn, and each of them reads as a plausible
 // wrong answer if sampled immediately:
 //
-//   * the mode chip fades through `Behavior on opacity`, so `opacity` is
-//     mid-flight on the first turn and 1 on a later one;
-//   * the failure border cross-fades over Ui.fastMs through `Behavior on
-//     border.color`, so mid-flash its value is a blend of the two ends;
-//   * `PasswordBox.failure` is `failureTimer.running` and the window is
-//     1400ms, so "still failing" and "expired" are 1400ms apart and the
-//     driver samples both ends of that range;
-//   * the theme palette lands milliseconds after boot, so the border
-//     assertions read `Theme.color()` in the same turn as the color they
-//     compare against, and no assertion anywhere depends on a literal color.
+// * the mode chip fades through `Behavior on opacity`, so `opacity` is
+// mid-flight on the first turn and 1 on a later one;
+// * the failure border cross-fades over Ui.fastMs through `Behavior on
+// border.color`, so mid-flash its value is a blend of the two ends;
+// * `PasswordBox.failure` is `failureTimer.running` and the window is
+// 1400ms, so "still failing" and "expired" are 1400ms apart and the
+// driver samples both ends of that range;
+// * the theme palette lands milliseconds after boot, so the border
+// assertions read `Theme.color` in the same turn as the color they
+// compare against, and no assertion anywhere depends on a literal color.
 //
 // What is NOT reachable, and is not claimed: posting an actual key press.
 // There is no compositor and no QTest, so `escaped` and `backspaceEmpty`
@@ -27,17 +27,16 @@
 // included: PasswordBox swallows them unconditionally and has no
 // navigation routing left to observe. InputField's
 // `accepted` payload is tested by emitting the native control's signal
-// directly, the same way the key-driven eraseLine() primitive is driven
+// directly, the same way the key-driven eraseLine primitive is driven
 // directly below. Everything else is asserted through the routing property
 // each handler reads, and the negative contract that nothing else emits them.
 //
-// The root is a Window rather than an Item: `forceActiveFocus()` on an item
+// The root is a Window rather than an Item: `forceActiveFocus` on an item
 // with no window is a no-op, and focus is half of what these components own.
-
 import QtQuick
 import Quickshell
 import qs.common
-import "common/motion/CapsJitter.js" as CapsJitter
+import Vibranium.Common.Ui 1.0
 
 Window {
   id: root
@@ -48,7 +47,7 @@ Window {
 
   property int phase: 0
 
-  // UI-1 smoothing sample: one hand-written tick, then consecutive short
+  // Smoothing sample: one hand-written tick, then consecutive short
   // turns that must show the pose moving toward the new target and arriving.
   property int smoothTurn: 0
   property real pwFirstX: 0
@@ -86,7 +85,7 @@ Window {
   property bool pwAllSameTurnHeld: true
   property bool inAllSameTurnHeld: true
 
-  // UI-2 frame samples: the shake translation and the glyph row's recentre
+  // Frame samples: the shake translation and the glyph row's recentre
   // are the two visible legs the border's grouped color cannot show here.
   property real fbShakePeak: 0
   property real fbRowFirst: 0
@@ -111,7 +110,7 @@ Window {
 
   property int pwEditedCount: 0
   property string pwEditedLast: "none"
-  // Ctrl+U / Alt+U eraseLine contract (LCK-1). Kept separate from pwMask's
+  // Ctrl+U / Alt+U eraseLine contract. Kept separate from pwMask's
   // counters so the key-driven-signal invariant below stays untouched.
   property int eraseEditedCount: 0
   property string eraseEditedLast: "none"
@@ -195,11 +194,11 @@ Window {
   // Caps jitter sampled without a tween: the poses are read on both sides of
   // the switch in one turn, which a Behavior would smear.
   PasswordBox { id: pwCaps; y: 1700; x: 600; animated: false }
-  // Driven through eraseLine() directly: Keys.onPressed cannot be posted
+  // Driven through eraseLine directly: Keys.onPressed cannot be posted
   // headlessly (no compositor, no QTest), so the primitive the key branch
   // calls is what gets asserted.
   PasswordBox { id: pwErase; y: 700; x: 600 }
-  // UI-1: the tick is the only pose clock and the shared leg smooths the
+  // the tick is the only pose clock and the shared leg smooths the
   // move between two ticks. capsActive starts false so the probe can stop the
   // random Timer before it fires and drive consecutive poses by hand.
   PasswordBox { id: pwCapsSmooth; y: 700; x: 60; text: "abcd" }
@@ -262,7 +261,7 @@ Window {
     }
   }
 
-  // Ctl.TextField.accepted() cannot be posted as a key event headlessly, but
+  // Ctl.TextField.accepted cannot be posted as a key event headlessly, but
   // emitting the native signal directly still exercises InputField's wrapper:
   // both the one-turn deferral and the text payload belong to the wrapper.
   function emitAccepted() {
@@ -596,7 +595,7 @@ Window {
       emacsEditedLast = t
     })
 
-    // `type()` is the single write path every consumer funnels through, so
+    // `type` is the single write path every consumer funnels through, so
     // one call has to mean one `edited` carrying the post-change value.
     plain.text = "abc"
     plain.type("xyz")
@@ -613,7 +612,7 @@ Window {
     kv("type.empty.payload", ifEditedLast)
     kv("type.empty.text", plain.text)
 
-    // The clear affordance and `clear()` both emit `edited("")`. The method is
+    // The clear affordance and `clear` both emit `edited("")`. The method is
     // measured here; the button's click is not reachable without a pointer
     // event, so its half is pinned from the source.
     ifEditedCount = 0
@@ -754,8 +753,8 @@ Window {
   // ---- InputField: clipboard paste ------------------------------------
 
   // A paste a panel routes while the caret is NOT live - the list-mode Ctrl-V
-  // every menu takes: the text lands at the end, commits through type() so the
-  // panel filters on the same edited() path as a keystroke, and the caret
+  // every menu takes: the text lands at the end, commits through type so the
+  // panel filters on the same edited path as a keystroke, and the caret
   // follows it so the next key extends the paste instead of replacing it.
   function reportPaste() {
     kv("paste.handler.pastableText", typeof plain.pastableText)
@@ -1052,7 +1051,7 @@ Window {
     pwDouble.fail()
     kv("pw.double.failure", pwDouble.failure)
 
-    // `clearFailure()` on a box that is not failing is a no-op, not a throw.
+    // `clearFailure` on a box that is not failing is a no-op, not a throw.
     kv("pw.quiet.before", pwQuiet.failure)
     pwQuiet.clearFailure()
     kv("pw.quiet.afterNoOpClear", pwQuiet.failure)
@@ -1114,7 +1113,7 @@ Window {
   // Ctrl+U / Alt+U must carry the same user-edit contract as onTextEdited:
   // exactly one edited("") for the lockscreen to mirror, plus a wiped field
   // and a silenced failure flash. The key branch itself cannot be posted
-  // headlessly, so eraseLine() - the primitive it calls - is driven directly.
+  // headlessly, so eraseLine - the primitive it calls - is driven directly.
   function reportErase() {
     kv("erase.handler.type", typeof pwErase.eraseLine)
     if (typeof pwErase.eraseLine !== "function") {
@@ -1146,7 +1145,7 @@ Window {
     kv("erase.failure", pwErase.failure)
   }
 
-  // ---- UI-2: one feedback clock for border, shake and recenter ---------
+  // ---- one feedback clock for border, shake and recenter ---------
 
   // The border fade, the four shake legs and the glyph row's recentre are one
   // choreography on one clock. Read the clock and every reader from the box,
@@ -1196,13 +1195,13 @@ Window {
     kv("feedback.gateBackOn", pwMask.animated && MotionPolicy.enabled)
   }
 
-  // PasswordBox has no releaseFocus(), so the probe hands focus back to a
+  // PasswordBox has no releaseFocus, so the probe hands focus back to a
   // field that has one and the rest of the run starts unfocused.
   function releaseFocusForTest() {
     plain.grabFocus()
   }
 
-  // ---- UI-1: one tick, one shared smoothing leg -----------------------
+  // ---- one tick, one shared smoothing leg -----------------------
 
   // The shortest cadence nextInterval can ever produce. The published leg is
   // deliberately LONGER than this: consecutive poses blend into one another,
@@ -1544,11 +1543,11 @@ Window {
     kv("fail.revealed.failureStillOn", pwFailedRevealed.failure)
     kv("fail.revealed.echoMode", pwFailedRevealed.input.echoMode)
 
-    // `clear()` takes the text and the reveal state together.
+    // `clear` takes the text and the reveal state together.
     pwWiped.text = "typed"
     pwWiped.revealed = true
     pwWiped.clear()
-    // pw.clear.text, not clear.text: clear.text is InputField's clear()
+    // pw.clear.text, not clear.text: clear.text is InputField's clear
     // above, and qp_get's last-emission-wins would silently read this
     // PasswordBox value for that assertion (and vice versa).
     kv("pw.clear.text", pwWiped.text)

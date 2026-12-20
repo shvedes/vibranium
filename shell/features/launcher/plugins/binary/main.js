@@ -108,7 +108,7 @@ function launchSub(name) {
   // The last cache record the index was built from, held by identity. The
   // controller replaces the record wholesale when a scan settles, so an
   // unchanged reference is a scan that has not moved, and rebuilding would
-  // re-fold a few thousand names for no reason. items() runs on every
+  // re-fold a few thousand names for no reason. items runs on every
   // recompute, which is every keystroke, so this is the difference between one
   // map lookup per keypress and a full reindex.
   let indexSource = null
@@ -169,7 +169,7 @@ function launchSub(name) {
         sub: launchSub(match),
         desc: "",
         icon: "application-x-executable",
-        // The resolved spelling travels as the payload so activate() runs the
+        // The resolved spelling travels as the payload so activate runs the
         // name this row was built from, and so a row whose match changed is
         // not the same row to the change-aware comparison above it.
         data: { exec: match }

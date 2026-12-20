@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQml
 import QtQuick as QQ
 
-// Phase 1 FIFO pump: a literal port of the boot-owned drain pump. One callback
+// First-frame FIFO pump: a literal port of the boot-owned drain pump. One callback
 // per tick, in arrival order. No policy, clock or retry decision lives here.
 QtObject {
   id: pump
@@ -27,7 +27,7 @@ QtObject {
   // recorder-backed observer; a missing observer is not an error.
   property var observer: null
 
-  // Boot injects its existing monotonic clock. No BootClock, no Date.now().
+  // Boot injects its existing monotonic clock. No BootClock, no Date.now.
   property var now: function () { return 0 }
 
   // Every observer call is fault-contained: a throw is reported once (when an
@@ -99,7 +99,7 @@ QtObject {
       })
     }
     // A throwing callback that self-enqueued already armed the timer in
-    // enqueue(); do not rearm it here. The original error is rethrown.
+    // enqueue; do not rearm it here. The original error is rethrown.
     if (!threw && pump.pending.length > 0) tick.restart()
     if (threw) throw error
   }

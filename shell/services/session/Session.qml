@@ -1,6 +1,5 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
-
 import QtQml
 import QtQuick
 import Quickshell
@@ -107,9 +106,9 @@ Singleton {
   // only what this call established: a child that is running has not locked
   // the session yet, and its outcome reaches the caller on
   // session.lock.failed.
-  //   "ok"       the surface engaged the lock
-  //   "pending"  an owned loginctl child is running
-  //   "failed"   no surface engaged the lock and no child could be started
+  // "ok" the surface engaged the lock
+  // "pending" an owned loginctl child is running
+  // "failed" no surface engaged the lock and no child could be started
   //
   // `via` is the second argument and `reason` the first, so a caller that
   // only means to say why still can: both default, and neither reaches the
@@ -123,7 +122,7 @@ Singleton {
 
   // One owned child at a time. ProcessRegistry destroys the job on its single
   // terminal transition, so the only cleanup here is dropping the pending
-  // flag, and the guard keeps a refusal that settled inside start() from being
+  // flag, and the guard keeps a refusal that settled inside start from being
   // counted a second time when the child later reports. The return is the
   // request verdict, not a lock claim: "pending" when a child is running,
   // including one an earlier call started, and "failed" when none could be.
@@ -209,9 +208,9 @@ Singleton {
   // Lock first so wake always lands on the lockscreen, then hand the suspend to
   // logind as an owned child. The verdict is the whole synchronous report: the
   // child's outcome is asynchronous, so a refusal is published instead.
-  //   "ok"       an owned child is running
-  //   "busy"     a suspend child is already in flight
-  //   "failed"   no child could be started
+  // "ok" an owned child is running
+  // "busy" a suspend child is already in flight
+  // "failed" no child could be started
   //
   // The lock goes through lockForSleep, so a request raised here is
   // recognisable downstream as part of the suspend rather than as a second
@@ -230,7 +229,7 @@ Singleton {
 
   // The same single-flight shape as the other two owned children: a direct argv
   // so no string reaches a shell, and a guard that covers a preflight refusal
-  // settling inside start() as well as the child's own terminal transition.
+  // settling inside start as well as the child's own terminal transition.
   function _suspendViaSystemctl() {
     if (root._suspendPending) return "busy"
     root._suspendPending = true
@@ -249,7 +248,7 @@ Singleton {
       root._onSuspendFailed("spawn_refused")
       return "failed"
     }
-    // A preflight refusal settles inside start() and already cleared the
+    // A preflight refusal settles inside start and already cleared the
     // guard, so no child is running and the request must not read as accepted.
     if (!root._suspendPending) return "failed"
     return "ok"
@@ -284,10 +283,10 @@ Singleton {
   // returned, or taken as a parameter and a same-UID IPC caller has no way to
   // supply one at all. One owned child at a time, and the verdict string is
   // the only report of whether the request was accepted.
-  //   "ok"                 the action is authorized and a child is started
-  //   "unknown_action"     the argument is not a string naming a table entry
-  //   "busy"               a destructive child is already in flight
-  //   "failed"             no child could be started
+  // "ok" the action is authorized and a child is started
+  // "unknown_action" the argument is not a string naming a table entry
+  // "busy" a destructive child is already in flight
+  // "failed" no child could be started
   function requestDestructive(action, via) {
     // A non-string argument is refused without a table lookup: a boolean, an
     // object, or an interpolated string cannot name a table entry, so it
@@ -312,7 +311,7 @@ Singleton {
       root._onDestructiveFailed(action, "spawn_refused")
       return "failed"
     }
-    // A preflight refusal settles inside start() and already cleared the
+    // A preflight refusal settles inside start and already cleared the
     // guard, so no child is running and the request must not read as
     // accepted.
     if (!root._destructivePending) return "failed"
@@ -322,7 +321,7 @@ Singleton {
   // Exactly the same single-flight shape as the lock child: ProcessRegistry
   // destroys the job on its one terminal transition, so the only cleanup here
   // is dropping the pending flag, and the guard keeps a refusal that settled
-  // inside start() from being counted a second time.
+  // inside start from being counted a second time.
   function _onDestructiveSettled(action, result) {
     if (!root._destructivePending) return
     root._destructivePending = false
@@ -406,7 +405,7 @@ Singleton {
     }
     function ping(): string { return "pong" }
 
-    // lock() and suspend() answer with the member's verdict rather than an
+    // lock and suspend answer with the member's verdict rather than an
     // unconditional ack, so a caller can tell a request that started from a
     // request that did not.
     //

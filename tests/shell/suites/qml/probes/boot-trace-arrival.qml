@@ -1,10 +1,11 @@
 // Probe: the real BootTrace recorder inside the QML engine. Both join arrival
 // orders, deferred handoff vs skip, the watchdog deadline (including a stalled
 // GUI turn), and the earlier-seal race. Clock and fixture semantics match
-// specs/chat/fixture-driver.cjs; the rows come from the copied fixtures.
+// the trace fixtures; the rows come from the copied fixtures.
 import QtQuick
 import Quickshell
 import "boot/BootTrace.js" as BT
+import Vibranium.Common.Core 1.0
 
 Item {
   id: root
@@ -129,7 +130,7 @@ Item {
     wd.setMs(4999)
     var before = JSON.stringify(wd.trace.snapshot())
     var spinUntil = Date.now() + 25
-    while (Date.now() < spinUntil) { /* occupy the GUI thread briefly */ }
+    while (Date.now() < spinUntil) { /* occupy the GUI thread briefly*/ }
     kv("stall.occupiedMs", Date.now() - spinUntil + 25 >= 25)
     kv("stall.noEarlyFire", wd.trace.watchdogFired(4999))
     kv("stall.reportUnchanged", JSON.stringify(wd.trace.snapshot()) === before)

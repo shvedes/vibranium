@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Suite: boot-trace fixtures — the 44 executable gates from
-// specs/chat/fixture-driver.cjs, run against the PRODUCTION recorder and codec.
+// Suite: boot-trace fixtures — the 44 executable gates against the
+// PRODUCTION recorder and codec.
 //
-// Fixtures are byte copies of specs/chat/fixtures/*.json. The recorder is the
-// installed shell/boot/BootTrace.js .pragma library and the wire codec is the
-// installed common/text/IpcProtocol.js .pragma library; nothing is patched in
+// Fixtures are copies of the trace fixture set. The recorder is the
+// installed shell/boot/BootTrace.js.pragma library and the wire codec is the
+// installed common/text/IpcProtocol.js.pragma library; nothing is patched in
 // memory and no prototype code is loaded here.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -215,7 +215,7 @@ group('reserved slots', () => {
   eq('all reserved slots bounded', r.coverage.reservedEntries === 4, true)
 })
 
-// --- G-04: own-key schema membership ---------------------------------------
+// --- own-key schema membership ---------------------------------------------
 section('schema strictness')
 
 group('unknown fields', () => {
@@ -233,7 +233,7 @@ group('unknown fields', () => {
   }
 })
 
-// --- G-15: real protocol codec, synthetic limit ----------------------------
+// --- real protocol codec, synthetic limit ----------------------------------
 section('wire fit')
 
 group('real codec and synthetic pruning', () => {

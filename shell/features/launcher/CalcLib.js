@@ -1,15 +1,15 @@
 // Inline calculator engine for AppLauncher: pure-JS deterministic evaluator.
 // Basic arithmetic only: + - * / % ^ parentheses, decimals, unary +/-.
-// No external deps, no eval(), safe for per-keystroke use.
+// No external deps, no eval, safe for per-keystroke use.
 //
 // Usage: CalcLib.tryEvaluate(query) -> null | { expr, value, formatted }
-//        CalcLib.isPotentialCalc(query) quick reject for non-math input.
+// CalcLib.isPotentialCalc(query) quick reject for non-math input.
 .pragma library
 
 // Quick reject before full parse: must look like math.
 // - allowed chars: digits, operators, parentheses, dot, whitespace, ^ %
 // - must contain at least one digit and one operator/paren that proves
-//   it's an expression rather than a plain number/app name.
+// it's an expression rather than a plain number/app name.
 // Single number alone (e.g. "42") is NOT considered calc to avoid hiding
 // apps when typing a number.
 function isPotentialCalc(query) {

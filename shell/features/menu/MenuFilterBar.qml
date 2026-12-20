@@ -1,5 +1,6 @@
 import QtQuick
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 // The menu's filter header: the one field the card's SearchScope drives.
 //

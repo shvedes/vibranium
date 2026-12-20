@@ -5,32 +5,32 @@
 # Two probes, because the two halves of Exec.notify need different
 # environments:
 #
-#   internal-notification.qml imports the real qs.features.notifications
-#   module. On the offscreen platform that module cannot construct two things:
-#   NotificationsView (a LayerSurface/PanelWindow) and the qs.services module
-#   it pulls in for Privacy.shareOn (Screenshots reaches a LayerSurface too).
-#   The suite copies the shell tree into a throwaway directory and applies
-#   exactly two seams, each pinned below:
+# internal-notification.qml imports the real qs.features.notifications
+# module. On the offscreen platform that module cannot construct two things:
+# NotificationsView (a LayerSurface/PanelWindow) and the qs.services module
+# it pulls in for Privacy.shareOn (Screenshots reaches a LayerSurface too).
+# The suite copies the shell tree into a throwaway directory and applies
+# exactly two seams, each pinned below:
 #
-#     - features/notifications/NotificationsView.qml becomes a bare Item.
-#     - features/notifications/Notifications.qml loses its
-#       `import qs.services as Core` line and its single
-#       `Core.Privacy.shareOn` read becomes `false`. Forced-share DND is the
-#       only behavior not under test; manual DND and the withdraw/flush path
-#       are still exercised.
+# - features/notifications/NotificationsView.qml becomes a bare Item.
+# - features/notifications/Notifications.qml loses its
+# `import qs.services as Core` line and its single
+# `Core.Privacy.shareOn` read becomes `false`. Forced-share DND is the
+# only behavior not under test; manual DND and the withdraw/flush path
+# are still exercised.
 #
-#   Everything else is the shipped file: send(), admission, slot and tag
-#   replacement, the deadline policy, the card bound, history, dismissal and
-#   Exec.notify's in-process route.
+# Everything else is the shipped file: send, admission, slot and tag
+# replacement, the deadline policy, the card bound, history, dismissal and
+# Exec.notify's in-process route.
 #
-#   exec-notify-fallback.qml imports only qs.common, so it runs in the
-#   standard mirror. It records the notify-send argv through a stub on PATH and
-#   proves the fallback is byte-for-byte the argv the callers used to build.
+# exec-notify-fallback.qml imports only qs.common, so it runs in the
+# standard mirror. It records the notify-send argv through a stub on PATH and
+# proves the fallback is byte-for-byte the argv the callers used to build.
 #
 # What this suite cannot observe, and records as skips:
-#   * the real NotificationsView / PanelWindow (no offscreen backend);
-#   * a rendered card (the view seam draws nothing);
-#   * forced-share DND (the Privacy seam).
+# * the real NotificationsView / PanelWindow (no offscreen backend);
+# * a rendered card (the view seam draws nothing);
+# * forced-share DND (the Privacy seam).
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/qmlprobe.sh"
@@ -84,8 +84,8 @@ t_note "the copy's NotificationsView is a 1x1 Item and dndForcedShare is false; 
 # ---------------------------------------------------------------------------
 # the module probe
 # ---------------------------------------------------------------------------
-mkdir -p "$WORK/xdg-config" "$WORK/xdg-state" "$WORK/xdg-cache" "$WORK/runtime"
-chmod 700 "$WORK/runtime"
+mkdir -p "$WORK/xdg-config" "$WORK/xdg-state" "$WORK/xdg-cache" "$WORK/runtime" "$WORK/runtime/vibranium"
+chmod 700 "$WORK/runtime" "$WORK/runtime/vibranium"
 MODULE_OUT="$WORK/module.log"
 
 run_module_probe() {
@@ -97,7 +97,7 @@ run_module_probe() {
     XDG_CACHE_HOME="$WORK/xdg-cache" \
     XDG_RUNTIME_DIR="$WORK/runtime" \
     VIBRANIUM="$VIBRANIUM_DIR" \
-    VIBRANIUM_RUNTIME="$WORK/runtime" \
+    VIBRANIUM_RUNTIME="$WORK/runtime/vibranium" \
     VIBRANIUM_STATE="$WORK/xdg-state" \
     VIBRANIUM_CACHE="$WORK/xdg-cache" \
     qs --no-color -p "$WORK/cfg/__probe.qml" >"$MODULE_OUT" 2>&1 &

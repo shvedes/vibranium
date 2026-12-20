@@ -11,22 +11,22 @@
 //
 // Two things are pinned here, both as consecutive-frame observations:
 //
-//   1. EVERY programmatic seat (page, settle, reveal, jump) goes through the
-//      same funnel as a keyboard step. The funnel owns a write counter; each
-//      entry point must take exactly one seat, the same as moveBy does.
-//   2. A page step taken after a wrap gesture is never pulled back to the
-//      captured sweepY0. The wrap's sweep starts from the view's LIVE
-//      contentY on the seat's change edge, so no later frame may show the
-//      step being undone. The sweep itself is still sampled gliding on a
-//      plain wrap, so the motion is not simply removed.
+// 1. EVERY programmatic seat (page, settle, reveal, jump) goes through the
+// same funnel as a keyboard step. The funnel owns a write counter; each
+// entry point must take exactly one seat, the same as moveBy does.
+// 2. A page step taken after a wrap gesture is never pulled back to the
+// captured sweepY0. The wrap's sweep starts from the view's LIVE
+// contentY on the seat's change edge, so no later frame may show the
+// step being undone. The sweep itself is still sampled gliding on a
+// plain wrap, so the motion is not simply removed.
 //
 // The trailing two cells are non-selectable so a Down step off cell 39 wraps
 // to cell 37 - the only shape that arms the sweep. A 400x200 viewport over
 // 40 cells of 100x80 gives 800px of content and a 600px scroll range.
-
 import QtQuick
 import Quickshell
 import qs.common
+import Vibranium.Common.Ui 1.0
 
 Item {
   id: root

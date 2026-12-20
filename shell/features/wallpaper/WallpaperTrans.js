@@ -10,8 +10,7 @@
 // the bar modules' Model.js files. The view binds thin wrappers around
 // these helpers; nothing here touches items or animations.
 
-.import "../../common/math/Range.js" as Range
-.import "../../common/text/StringUtils.js" as SU
+.import Vibranium.Common.Core 1.0 as Core
 
 function transitions() {
   return ["none", "fade", "slide", "swipe", "circle", "random"]
@@ -31,7 +30,7 @@ function speeds() {
 // slide keys, grow/outer and all wipe keys. Unknown/hand-edited values
 // fall back to the plain crossfade.
 function normalizeKind(raw) {
-  let k = SU.lowerTrim(raw)
+  let k = Core.StringUtils.lowerTrim(raw)
   if (k === "wipe" || k === "wipe-horizontal" || k === "wipe-vertical") return "swipe"
   if (k === "slide-left" || k === "slide-right" || k === "slide-top" || k === "slide-bottom") return "slide"
   if (k === "grow" || k === "outer") return "circle"
@@ -44,12 +43,12 @@ function slideDirections() {
 }
 
 function normalizeDirection(raw) {
-  let d = SU.lowerTrim(raw)
+  let d = Core.StringUtils.lowerTrim(raw)
   return slideDirections().indexOf(d) >= 0 ? d : "left"
 }
 
 // Resolve one swap's kind. `rand01` is injectable so tests stay
-// deterministic (the view passes Math.random()).
+// deterministic (the view passes Math.random).
 function resolveKind(raw, rand01) {
   let k = normalizeKind(raw)
   if (k !== "random") return k
@@ -61,7 +60,7 @@ function resolveKind(raw, rand01) {
 }
 
 function normalizeSpeed(raw) {
-  let s = SU.lowerTrim(raw)
+  let s = Core.StringUtils.lowerTrim(raw)
   if (s === "slow" || s === "fast") return s
   return "default"
 }
@@ -176,11 +175,11 @@ function discDiameter(progress, w, h, centerFracX, centerFracY, invert) {
 }
 
 function fracOr(v, fallback) {
-  return Range.clampOr(v, 0, 1, fallback)
+  return Core.Range.clampOr(v, 0, 1, fallback)
 }
 
 function clamp01(v) {
-  return Range.clampOr(v, 0, 1, 0)
+  return Core.Range.clampOr(v, 0, 1, 0)
 }
 
 if (typeof module !== "undefined") {

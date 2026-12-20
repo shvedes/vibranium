@@ -2,7 +2,7 @@
 # Suite: picker-sized-fade - no deck animation before the panel has a size,
 # and one inherited fade for the whole theme picker overlay.
 #
-# WAL-1/WAL-2. The panel cannot be built under offscreen (its LayerSurface has
+# The panel cannot be built under offscreen (its LayerSurface has
 # no PanelWindow backend), so the QML probe checks the real source handed in
 # through the environment and drives a turn-based model of the reveal gate.
 # The model's verdicts are derived from the source facts, so a source that

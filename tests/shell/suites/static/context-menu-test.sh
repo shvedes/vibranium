@@ -12,21 +12,22 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
 
 t_init "context-menu" "one library owns rows, placement, fade, dismissal and the surface host"
 
-CM="$SHELL_DIR/common/ui/ContextMenu.qml"
+CM="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ContextMenu.qml"
 CM_SRC="$(<"$CM")"
-PLACE="$SHELL_DIR/common/ui/ContextMenuPlace.js"
+PLACE="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ContextMenuPlace.js"
 PLACE_SRC="$(<"$PLACE")"
 SURFACE="$SHELL_DIR/common/ui/ContextMenuSurface.qml"
 SURFACE_SRC="$(<"$SURFACE")"
 QLDIR="$(<"$SHELL_DIR/common/qmldir")"
-UI="$(<"$SHELL_DIR/common/ui/Ui.qml")"
+UI_QLDIR="$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/qmldir")"
+UI="$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/Ui.qml")"
 
 t_section "the library is a self-contained, registered feature"
 t_file "the menu type exists" "$CM"
 t_file "the placement engine exists" "$PLACE"
 t_file "the surface host exists" "$SURFACE"
-t_contains "the menu is exported from qs.common" \
-  "ContextMenu 1.0 ui/ContextMenu.qml" "$QLDIR"
+t_contains "the menu is exported from Vibranium.Common.Ui" \
+  "ContextMenu 1.0 ContextMenu.qml" "$UI_QLDIR"
 t_contains "the surface host is exported too" \
   "ContextMenuSurface 1.0 ui/ContextMenuSurface.qml" "$QLDIR"
 t_contains "the placement engine is a pure library" ".pragma library" "$PLACE_SRC"
@@ -124,9 +125,9 @@ t_contains "and only then applies the host's autoClose" \
   "if (root.autoClose && root._samePresentation(generation, snapshot))" "$SURFACE_SRC"
 
 t_section "every consumer uses the shared library"
-CANVAS="$SHELL_DIR/features/apps/canvas/CanvasWindow.qml"
+CANVAS="$VIBRANIUM_DIR/src/apps/canvas/qml/Canvas/CanvasWindow.qml"
 CANVAS_SRC="$(<"$CANVAS")"
-MEDIA="$SHELL_DIR/features/apps/mediaPlayer/MediaPlayerWindow.qml"
+MEDIA="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerWindow.qml"
 MEDIA_SRC="$(<"$MEDIA")"
 WALLPAPER="$SHELL_DIR/features/wallpaper/WallpaperView.qml"
 WALLPAPER_SRC="$(<"$WALLPAPER")"

@@ -1,29 +1,24 @@
 pragma ComponentBehavior: Bound
 import QtQml
 import QtQuick
+import qs.common
 import qs.features.menu
 import qs.features.launcher
-import qs.features.clipboard
 import qs.features.polkit
 import qs.features.osd
 import qs.features.notifications
 import qs.features.pass
 import qs.features.annotations
-import qs.features.apps
-import qs.features.apps.audioSettings
-import qs.features.apps.mediaPlayer
 import qs.features.pickers.theme
 import qs.features.pickers.emoji
-import qs.features.pickers.keybindings
 import qs.features.pickers.cursor
 import qs.features.pickers.font
-import qs.features.pickers.filePicker
 import qs.features.wallpaperPicker
 import qs.features.powerMenu
 import "generated/features" as Generated
 
 // Feature half of the late boot: the feature modules nothing on the first
-// screen needs (menu, launcher, apps, pickers, annotations, notifications,
+// screen needs (menu, launcher, pickers, annotations, notifications,
 // clipboard, polkit, OSD, power menu) and the singleton touches that reach
 // them.
 //
@@ -41,9 +36,8 @@ import "generated/features" as Generated
 // Loaded via Qt.createComponent(..., Component.Asynchronous) from Boot, never
 // via `import qs.boot` member access, so no pre-paint import edge reaches this
 // file. resolve/ready/teardown are pure dispatches and the Connections only
-// observe. The one resident this file constructs is the file-picker host: it
-// owns neither a lifecycle nor a retry, and it builds the picker window on the
-// first demand rather than here.
+// observe. File picking is presented by the standalone portal binary; this
+// file constructs no window of its own.
 Item {
   id: late
 
@@ -89,8 +83,4 @@ Item {
     return annotationComp
   }
 
-  // Shared picker host. Constructing this host is what constructs the resident
-  // FilePicker service and registers its IPC target; the window itself stays
-  // unbuilt until the first open.
-  FilePickerHost {}
 }

@@ -1,16 +1,16 @@
 #!/usr/bin/env node
-// Explicit golden generator / candidate comparator for the Phase 3 catalog.
+// Explicit golden generator / candidate comparator for the ordered unit catalog.
 //
 // This file is NOT a test suite (it lives under bench/, outside suites/). It
 // has two jobs:
 //
-//   --write-golden       build the versioned structural golden ONCE from the
-//                        pre-extraction catalog in `git HEAD:shell/boot/Boot.qml`
-//                        plus the published identity fixtures, and write it.
-//   --candidate <path>   snapshot the installed Units.catalog.js (and the same
-//                        identity sources) to an explicit destination, print a
-//                        line diff against the golden, and fail on a stale
-//                        golden or a removed record.
+// --write-golden build the versioned structural golden ONCE from the
+// pre-extraction catalog in `git HEAD:shell/boot/Boot.qml`
+// plus the published identity fixtures, and write it.
+// --candidate <path> snapshot the installed Units.catalog.js (and the same
+// identity sources) to an explicit destination, print a
+// line diff against the golden, and fail on a stale
+// golden or a removed record.
 //
 // With neither flag the candidate is built in memory and compared, so the
 // comparison can be used as a gate without leaving a file behind.
@@ -164,7 +164,7 @@ function evaluate(text, bindings = {}) {
   return new Function(...names, 'return (' + text + ')')(...names.map(n => bindings[n]))
 }
 
-// Top-level string keys of a generated `handlers: ({ ... })` literal. The
+// Top-level string keys of a generated `handlers: ({... })` literal. The
 // lexer tracks bracket depth and skips strings and comments, so a nested key
 // inside a resolver body cannot be mistaken for an owned unit id. Nothing is
 // evaluated: the generated closures are irrelevant to ownership.

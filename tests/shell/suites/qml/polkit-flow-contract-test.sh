@@ -27,7 +27,7 @@ qp_assert "the view source was read" "slice.viewSourceStatus" "true"
 qp_assert "every function under test was found" "slice.missingFns" ""
 qp_assert "the known alias rewrite is the only one" "slice.rewrites" "svc-alias"
 
-t_section "LCK-2: an action follows the observed flow and obeys the verdict"
+t_section "an action follows the observed flow and obeys the verdict"
 qp_assert "submit reaches the wired flow" "submit.onWired" "1"
 qp_assert "submit never reaches agent.flow" "submit.onForeign" "0"
 qp_assert "no submit follows a refused _apply" "submit.afterRefusedApply" "0"
@@ -38,12 +38,12 @@ qp_assert "cancel reaches the wired flow" "cancel.onWired" "1"
 qp_assert "cancel never reaches agent.flow" "cancel.onForeign" "0"
 qp_assert "a retired flow and epoch are refused" "guard.stale" "false"
 
-t_section "LCK-3: beginClose goes through the one funnel"
+t_section "beginClose goes through the one funnel"
 qp_assert "a refused beginClose leaves conv intact" "beginClose.refusedConvNull" "false"
 qp_assert "a refused beginClose does not start closing" "beginClose.refusedClosing" "false"
 qp_assert "a legal beginClose still closes" "beginClose.acceptedClosing" "true"
 
-t_section "LCK-4: the failure flash has a conversation-scoped token"
+t_section "the failure flash has a conversation-scoped token"
 qp_assert "a rejection does not bump the conversation token" "token.afterFailure" "1"
 qp_assert "a new request does bump it" "token.afterNewRequest" "2"
 qp_assert "the view has a conversation-token handler" "token.viewHandler" "true"
@@ -53,12 +53,12 @@ qp_assert "the conversation token clears it exactly once" "token.viewConversatio
 qp_assert "resetToken still refocuses" "token.viewRefocuses" "1"
 qp_assert "only one site clears the flash" "view.clearFailureCalls" "1"
 
-t_section "LCK-7: shouldShow never owns the exit fade"
+t_section "shouldShow never owns the exit fade"
 qp_assert "shouldShow ignores closing" "show.closingIgnored" "true"
 qp_assert "shouldShow still gates on locked" "show.locked" "false"
 qp_assert "shouldShow still gates on a screen" "show.noScreen" "false"
 qp_assert "suppression still reports closing" "suppression.closing" "closing"
-# XHR cannot read a .js import, so the doc claim is checked as source text.
+# XHR cannot read a.js import, so the doc claim is checked as source text.
 t_false "no stale visible-binding claim remains" \
   grep -Fq 'visible: Polkit.visible && !Lockscreen.locked' \
   "$SHELL_DIR/features/polkit/PolkitTrace.js"

@@ -56,6 +56,10 @@ log Info "Reloading configuration"
 
 hyprctl -q reload config-only
 
+# The shell service drop-in is rewritten on each generation switch. Re-read
+# units before restarting so the new process resolves the current generation.
+systemctl -q --user daemon-reload
+
 SYSTEMD_TARGETS=(vibranium-shell)
 
 if ((${#SYSTEMD_TARGETS[@]} > 0)); then

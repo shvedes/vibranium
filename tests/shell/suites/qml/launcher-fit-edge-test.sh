@@ -1,5 +1,5 @@
 #!/bin/bash
-# Suite: launcher-fit-edge - LNC-1 fit measurement rides real settled edges.
+# Suite: launcher-fit-edge - fit measurement rides real settled edges.
 #
 # LauncherPanel cannot be constructed offscreen (PanelCard needs a LayerSurface
 # and a screen), so the QML probe reads the real file and evaluates its own fit
@@ -25,7 +25,7 @@ qp_assert "the probe ran without throwing" "probe.error" ""
 qp_assert "the QML source was read" "source.read" "true"
 qp_assert "every fit function was found" "source.allFound" "true"
 
-t_section "LNC-1: structure - one waiter, one derivation, one fallback"
+t_section "structure - one waiter, one derivation, one fallback"
 qp_assert "no 16 ms fit poll timer" "source.noRetryTimer" "true"
 qp_assert "no shared attempt counter" "source.noSharedCounter" "true"
 qp_assert "no two retry ladders" "source.noRetryLadder" "true"
@@ -37,7 +37,7 @@ qp_assert "one labelled bounded fallback" "source.oneFallback" "true"
 qp_assert "fallback names its missing edge" "source.fallbackLabelled" "true"
 
 t_section "preserved contracts"
-qp_assert "slotRegionH / slotOpen L3 geometry unchanged" "source.geometryPreserved" "true"
+qp_assert "slotRegionH / slotOpen geometry unchanged" "source.geometryPreserved" "true"
 qp_assert "rowsPending and identity epochs unchanged" "source.epochsPreserved" "true"
 qp_assert "settled resting-buffer relatch kept" "source.restBufferKept" "true"
 
@@ -69,7 +69,7 @@ qp_assert "give-up clears pending" "resting.pendingCleared" "false"
 qp_assert "count mismatch waits" "count.waited" "110"
 qp_assert "count edge latches fit" "count.latched" "120"
 
-t_section "LNC-4: one labelled, generation-guarded snap writer"
+t_section "one labelled, generation-guarded snap writer"
 qp_assert "snap functions found in source" "snap.source.found" "true"
 qp_assert "sizeSnap has one writer" "snap.source.singleWriter" "true"
 qp_assert "writer checks the arm generation" "snap.source.guarded" "true"
@@ -78,7 +78,7 @@ qp_assert "close arms with a fresh generation" "snap.source.closeArms" "true"
 qp_assert "gate releases on the armed generation" "snap.source.gateReleases" "true"
 qp_assert "visible input releases on the armed generation" "snap.source.inputReleases" "true"
 
-t_section "LNC-4: close -> hidden sync -> reopen first sizing snaps"
+t_section "close -> hidden sync -> reopen first sizing snaps"
 qp_assert "first open has no snap" "snap.afterFirstOpen" "false"
 qp_assert "gate release keeps snap off" "snap.afterGate" "false"
 qp_assert "typing glides" "snap.afterTyping" "false"
@@ -93,7 +93,7 @@ qp_assert "first sizing after reopen snaps" "snap.beforeReopenGate" "true"
 qp_assert "reopen gate releases the snap" "snap.afterReopenGate" "false"
 qp_assert "release labels the reason" "snap.releaseReason" "shown"
 
-t_section "LNC-5: open seat retires the deferred sync"
+t_section "open seat retires the deferred sync"
 qp_assert "generation is bumped in syncRowsNow" "swap.source.genInSyncNow" "true"
 qp_assert "deferred sync captures and checks its generation" "swap.source.capturedGen" "true"
 qp_assert "deferred install was pending" "swap.pendingArmed" "true"
@@ -101,7 +101,7 @@ qp_assert "open seat bumped the generation" "swap.genBumped" "true"
 qp_assert "open seat installed once" "swap.installsAfterSeat" "1"
 qp_assert "stale deferred install retired" "swap.staleRetired" "true"
 
-t_section "LNC-11: cursor decisions read the live model"
+t_section "cursor decisions read the live model"
 qp_assert "cursor readers were found in source" "cursor.source.found" "true"
 qp_assert "currentRecord derives from the live model" "cursor.source.live" "true"
 qp_assert "no cursor reader indexes panel.rows" "cursor.source.noProducer" "true"

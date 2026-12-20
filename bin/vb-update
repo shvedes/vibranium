@@ -150,7 +150,7 @@ _native_run() {
 }
 
 # Replacing the runtime or restarting the shell interrupts every active
-# File Manager mutation. The backend answers over its control socket, so the
+# File Manager mutation. The app answers through AppControl1.Status, so the
 # update can stop before the checkout or installed runtime changes.
 _refuse_busy() {
 	local detail
@@ -237,8 +237,15 @@ _prepare_target() {
 _commit_target() {
 	local target=$1
 	_pending_write committing "$target"
-	if ! _native_run commit "$target"; then
-		_fail "Native components could not be installed for $target. The checkout is updated; run vb-update again to repair the runtime."
+	if ! _native_run commit --defer-checkout "$target"; then
+		_fail "Native components could not be installed for $target. The checkout was not changed; run vb-update again to repair the runtime."
+	fi
+}
+
+_require_fast_forward() {
+	local target=$1 message=$2
+	if ! git -C "$VIBRANIUM" merge-base --is-ancestor HEAD "$target"; then
+		_fail "$message"
 	fi
 }
 
@@ -272,10 +279,6 @@ _recover_up_to_date() {
 	marker_before=$(_migration_marker_count)
 	current_before=$(_native_current_target)
 
-	_pending_write migrating "$target"
-	if ! "$VIBRANIUM/bin/vb-update-migrate"; then
-		_fail "Migration failed. The next vb-update run retries it."
-	fi
 	_pending_write verifying "$target"
 	if ! _native_run reconcile "$target"; then
 		_fail "Native components could not be repaired for ${target:0:12}."
@@ -283,6 +286,11 @@ _recover_up_to_date() {
 	if [[ "$NATIVE_OUTPUT" == *"Native changed"* ]]; then
 		needs_reload=1
 	fi
+	_pending_write migrating "$target"
+	if ! "$VIBRANIUM/bin/vb-update-migrate"; then
+		_fail "Migration failed. The next vb-update run retries it."
+	fi
+	_pending_write verifying "$target"
 	if ! _native_run verify --required "$target"; then
 		_fail "Native verification failed for ${target:0:12}."
 	fi
@@ -381,28 +389,24 @@ _nuke() {
 		target="$remote_ref"
 	fi
 
-	# Reset, clean, and stash clear intentionally run in that order: tracked
-	# content, untracked or ignored content, then recoverable snapshots.
+	local target_commit
+	target_commit=$(git -C "$VIBRANIUM" rev-parse "$target") || _fail "Failed to resolve $target."
+	_prepare_target "$target_commit"
+	_commit_target "$target_commit"
+
+	# Reset, clean, and stash clear intentionally run in that order after the
+	# generation switch: tracked content, untracked or ignored content, then
+	# recoverable snapshots. Nothing running reads the checkout.
 	vb::print "$Y" "Resetting to $target..."
 	if ! git -C "$VIBRANIUM" reset --hard "$target"; then
-		_fail "Failed to reset to $target."
+		_fail "Failed to reset to $target. The native runtime was installed for ${target_commit:0:12}."
 	fi
-
 	vb::print "$Y" "Cleaning untracked files..."
 	git -C "$VIBRANIUM" clean -fdx
-
 	vb::print "$Y" "Clearing all stashes..."
 	git -C "$VIBRANIUM" stash clear
-
 	rm -f "$VIBRANIUM_STATE/update.available" || true
 	vb::print "$G" "Repository reset to clean state"
-
-	local target_commit
-	target_commit=$(git -C "$VIBRANIUM" rev-parse HEAD)
-	_pending_write committing "$target_commit"
-	if ! _native_run reconcile "$target_commit"; then
-		_fail "Repository was reset, but the native runtime could not be installed."
-	fi
 	if ! _native_run verify --required "$target_commit"; then
 		_fail "Repository was reset, but native verification failed."
 	fi
@@ -457,17 +461,18 @@ _update() {
 
 		_lock_all
 		_refuse_busy
+		_require_fast_forward "$latest_commit" "Failed to fast-forward to $latest_tag."
 		_prepare_target "$latest_commit"
+		_commit_target "$latest_commit"
 		_check_and_stash
 
 		vb::print "$Y" "Updating to ${latest_tag}..."
 		if ! git -C "$VIBRANIUM" merge --ff-only "$latest_tag" -q; then
-			_restore_stash_and_fail "Failed to fast-forward to $latest_tag."
+			_restore_stash_and_fail "Failed to fast-forward to $latest_tag. The native runtime was installed for ${latest_commit:0:12}."
 		fi
 
 		# Install the target runtime before restoring user state. A stash conflict
 		# then leaves target QML paired with the target backend, never the old one.
-		_commit_target "$latest_commit"
 		_apply_stash
 		_finish_update "$latest_commit"
 		vb::print "$G" "Vibranium updated to $latest_tag"
@@ -518,17 +523,18 @@ _update() {
 
 		_lock_all
 		_refuse_busy
+		_require_fast_forward "$remote_commit" "Failed to merge upstream changes."
 		_prepare_target "$remote_commit"
+		_commit_target "$remote_commit"
 		_check_and_stash
 
 		vb::print "$Y" "Updating to latest $channel..."
 
 		# We already fetched, so merge rather than pull to avoid a second fetch
 		if ! git -C "$VIBRANIUM" merge --ff-only "$remote_ref" -q; then
-			_restore_stash_and_fail "Failed to merge upstream changes."
+			_restore_stash_and_fail "Failed to merge upstream changes. The native runtime was installed for ${remote_commit:0:12}."
 		fi
 
-		_commit_target "$remote_commit"
 		_apply_stash
 		_finish_update "$remote_commit"
 		vb::print "$G" "Vibranium updated to $remote_short ($channel)"

@@ -10,7 +10,7 @@ import path from 'node:path'
 import { loadLib } from '../../lib/qmlloader.mjs'
 import { suite, section, group, eq, finish, SHELL_DIR } from '../../lib/assert.mjs'
 
-const L = loadLib(path.join(SHELL_DIR, 'common/file/FileListLayout.js'))
+const L = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Ui/FileListLayout.js'))
 
 suite('file-list-layout', 'one column width and flow mapping for both file surfaces')
 

@@ -6,9 +6,10 @@ import Quickshell.Services.Mpris
 import qs.common
 import qs.services as Core
 import qs.features.bar
-import "../../../../common/NowPlaying.js" as NP
-import "../../../../common/text/Format.js" as Format
+
 import qs.features.bar.control
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // Now Playing bar module (opt-in, off by default). Shows the active
 // MPRIS track title in the bar; left click opens the island, right click
@@ -27,16 +28,16 @@ CollapsibleSlot {
   // on the model itself; Ui.trackerValues owns that two-step fold so the
   // branch below cannot filter one set and sort another.
   readonly property var allPlayers: Ui.trackerValues(Mpris.players)
-  readonly property var players: NP.sortPlayers(
-    root.blockBrowsers ? NP.filterBrowsers(root.allPlayers) : root.allPlayers,
+  readonly property var players: NowPlaying.sortPlayers(
+    root.blockBrowsers ? NowPlaying.filterBrowsers(root.allPlayers) : root.allPlayers,
     p => p.playbackState === MprisPlaybackState.Playing)
   property int playerIndex: 0
   readonly property var player: root.players.length > 0
     ? root.players[Math.min(root.playerIndex, root.players.length - 1)] ?? null
     : null
-  readonly property string title: root.player !== null ? NP.displayText(root.player.trackTitle) : ""
-  readonly property string artist: root.player !== null ? NP.displayText(root.player.trackArtist) : ""
-  readonly property string album: root.player !== null ? NP.displayText(root.player.trackAlbum) : ""
+  readonly property string title: root.player !== null ? NowPlaying.displayText(root.player.trackTitle) : ""
+  readonly property string artist: root.player !== null ? NowPlaying.displayText(root.player.trackArtist) : ""
+  readonly property string album: root.player !== null ? NowPlaying.displayText(root.player.trackAlbum) : ""
   // The module is here for a registered client, whatever that client is
   // doing: the pill is the click target for the island, and a paused or idle
   // player is precisely what the island is there to be resumed from.
@@ -89,7 +90,7 @@ CollapsibleSlot {
   // A like action is not part of MPRIS; it is a per-client capability. The
   // bar offers it only for the client whose like shortcut the shell knows,
   // and only while there is a track to like.
-  readonly property bool canLike: root.hasTrack && NP.canLikePlayer(root.player)
+  readonly property bool canLike: root.hasTrack && NowPlaying.canLikePlayer(root.player)
   readonly property bool shown: root.hasClient
   // Read the host at trigger time: a property binding on the host can lag the
   // open, and an anchor check can miss the island while the bar is already
@@ -122,7 +123,7 @@ CollapsibleSlot {
   // that reveal, drop it instead of parking it for another replay on exit,
   // so a fast fullscreen toggle cannot re-flash the same event.
   property bool _flashReplayed: false
-  readonly property string trackKey: root.player !== null ? NP.playerKey(root.player) : ""
+  readonly property string trackKey: root.player !== null ? NowPlaying.playerKey(root.player) : ""
   property bool _trackSeeded: false
   property string _lastTrackKey: ""
   property bool _trackObserveQueued: false
@@ -264,11 +265,11 @@ CollapsibleSlot {
   property var _lastPlayers: []
 
   // The pill follows the active client on every regroup
-  // (`NP.pickPlayerIndex`), while the island card holds until its next open:
+  // (`NowPlaying.pickPlayerIndex`), while the island card holds until its next open:
   // the island settles its card once, when it opens, and keeps it for as long
   // as it stays open, so a regroup must not hand the card to another client.
   onPlayersChanged: {
-    const next = NP.pickPlayerIndex(root._lastPlayers, root.players, root.playerIndex,
+    const next = NowPlaying.pickPlayerIndex(root._lastPlayers, root.players, root.playerIndex,
       p => p.playbackState === MprisPlaybackState.Playing)
     root._lastPlayers = root.players
     if (next === root.playerIndex) return
@@ -431,7 +432,7 @@ CollapsibleSlot {
   // dispatch is fire-and-forget because the player publishes no state to
   // read back; the flash is the optimistic confirmation.
   function _sendLikeShortcut() {
-    Exec.run(["hyprctl", "-q", "eval", NP.likeShortcutScript()])
+    Exec.run(["hyprctl", "-q", "eval", NowPlaying.likeShortcutScript()])
   }
 
   // Click contract: left opens the island; middle likes the track when the
@@ -442,7 +443,7 @@ CollapsibleSlot {
   fillButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
   onClicked: mouse => {
     if (mouse.button === Qt.MiddleButton && root.canLike) {
-      const liked = NP.toggleLiked(root.player)
+      const liked = NowPlaying.toggleLiked(root.player)
       root._flashTransport(liked ? "heart" : "heart-off")
       root._sendLikeShortcut()
       return
@@ -474,8 +475,8 @@ CollapsibleSlot {
     // contradicts the island's muted-style fill and the gate every writer
     // uses. Read the same normalized level, and show "--" when there is no
     // level to report at all.
-    { icon: "volume-max", text: root.player !== null && NP.volumeKnown(root.player.volume)
-      ? Format.percent(NP.normalizeVolume(root.player.volume)) : "--" }
+    { icon: "volume-max", text: root.player !== null && NowPlaying.volumeKnown(root.player.volume)
+      ? Format.percent(NowPlaying.normalizeVolume(root.player.volume)) : "--" }
   ]
 
   barTipText: root.hasTrack ? root.title : "Now Playing"
@@ -487,7 +488,7 @@ CollapsibleSlot {
     NowPlayingIsland {}
   }
 
-  // The island this module opens, declared on the base so openIsland()
+  // The island this module opens, declared on the base so openIsland
   // below is the single call every click handler makes.
   islandComponent: islandComp
 
@@ -509,7 +510,7 @@ CollapsibleSlot {
       if (!root.canSetVolume) return
       const step = 0.05
       const d = event.angleDelta.y > 0 ? step : -step
-      if (!Core.MediaState.setPlayerVolume(root.player, NP.normalizeVolume(root.player.volume) + d)) return
+      if (!Core.MediaState.setPlayerVolume(root.player, NowPlaying.normalizeVolume(root.player.volume) + d)) return
       event.accepted = true
     }
   }

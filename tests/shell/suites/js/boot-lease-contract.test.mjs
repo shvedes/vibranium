@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Static companion for the Phase 4 conditional lease audit.
+// Static companion for the conditional lease audit.
 //
 // The live probe (suites/qml/probes/boot-lease-audit.qml) exercises the neutral
 // UnitLease/UnitGate/IpcRouter contract. This suite pins the SHIPPED call sites

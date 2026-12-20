@@ -8,10 +8,11 @@ import Quickshell.Services.Pipewire
 import qs.common
 import qs.services as Core
 import "Model.js" as Model
-import "../../../../common/text/Format.js" as Format
-import "../../../../common/math/Range.js" as Range
+
 import "../../../../common/audio/LevelBand.js" as LevelBand
 import "../../../../common/audio/AudioNodeKind.js" as Kind
+import Vibranium.Common.Core 1.0
+import Vibranium.Common.Ui 1.0
 
 // Volume island: output and input sliders plus per-application mixers.
 // Mirrors the Network/Bluetooth islands: Card chrome from the shared
@@ -63,15 +64,15 @@ Item {
   // subscription is N times the work for one device. The island therefore
   // reads state, it does not subscribe to it:
   //
-  //   sink/source  the Audio service owns the single PwObjectTracker pair
-  //                for the default sink and source (and with them the
-  //                step/max policy this island already read), so the live
-  //                devices and their subscriptions are read from there -
-  //                one pair, one place, unchanged values.
-  //   nodes        the neutral AudioNodes tracker owns the one
-  //                PwObjectTracker over the backend's node set, and the
-  //                three projections below run this island's own filters
-  //                over the list it publishes.
+  // sink/source the Audio service owns the single PwObjectTracker pair
+  // for the default sink and source (and with them the
+  // step/max policy this island already read), so the live
+  // devices and their subscriptions are read from there -
+  // one pair, one place, unchanged values.
+  // nodes the neutral AudioNodes tracker owns the one
+  // PwObjectTracker over the backend's node set, and the
+  // three projections below run this island's own filters
+  // over the list it publishes.
   //
   // Five views are needed over the device set: the sink, the source, both
   // candidate lists and the stream list. Two of them are the default devices,
@@ -744,7 +745,7 @@ Item {
         }
       }
 
-      // ...and the pct readout reserve (fits "Muted", 32 wide).
+      //...and the pct readout reserve (fits "Muted", 32 wide).
       SkeletonBar {
         anchors.verticalCenter: parent.verticalCenter
         width: 32

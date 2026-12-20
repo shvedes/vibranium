@@ -1,20 +1,20 @@
 #!/usr/bin/env node
 // Suite: features/apps/audioSettings/MixerModel.js - what a node IS, what a row is
 // CALLED, and what a level prints as. (The daemon parsers that used to live
-// here moved to the native backend; see native/apps/audio-settings.)
+// here moved to the native backend; see src/apps/audio-settings.)
 //
 // A `.pragma library` with no Qt imports and no host object, so every claim in
 // it is a claim about plain values: two booleans, a property map, and a
 // string. Four contracts live here, and each is the difference between a row
 // that is right and a row that acts on the wrong object:
 //
-//   classify            four rows out of the two booleans the API documents,
-//                       and null for everything else - a guessed row would
-//                       write a volume onto whatever node it landed next to
-//   label / iconName    a fallback order, with the client-chosen node name last
-//                       because that is the string a filter chain publishes
-//   volumeText          a mute prints no percentage, and a percent string that
-//   parsePercent        is not one is refused rather than coerced
+// classify four rows out of the two booleans the API documents,
+// and null for everything else - a guessed row would
+// write a volume onto whatever node it landed next to
+// label / iconName a fallback order, with the client-chosen node name last
+// because that is the string a filter chain publishes
+// volumeText a mute prints no percentage, and a percent string that
+// parsePercent is not one is refused rather than coerced
 //
 // The parser section runs against a fixture committed in this file. There is no
 // daemon read, no child process and no network here, so the suite answers the
@@ -40,9 +40,9 @@ import {
 // tests/shell/lib and lands beside the repo rather than in it, so a suite that
 // used it would not find the library at all.
 const SHELL = path.resolve(import.meta.dirname, '..', '..', '..', '..', 'shell')
-const M = loadLib(path.join(SHELL, 'features', 'apps', 'audioSettings', 'MixerModel.js'))
+const M = loadLib(path.join(SHELL, '../src/apps/audio-settings/qml/AudioSettings/MixerModel.js'))
 
-// A node with both boolean flags present and nothing else. classify() is
+// A node with both boolean flags present and nothing else. classify is
 // documented as reading those two fields only, so this is the whole input the
 // four-row table needs.
 const NODE = (sink, stream, extra) => ({ isSink: sink, isStream: stream, ...extra })
@@ -210,9 +210,9 @@ group('a node with nothing to name it answers ""', () => {
 })
 
 group('the app name asks who is playing, in the stream-shaped order', () => {
-  // This is the primary line of a stream row and `label()` is its last resort,
+  // This is the primary line of a stream row and `label` is its last resort,
   // so the two share a vocabulary: application.name, then media.name, then the
-  // same four-rung label().
+  // same four-rung label.
   eq('the application name wins', M.appName(NODE(true, true, {
     properties: { 'application.name': 'Firefox', 'media.name': 'Sound Tab' },
   })), 'Firefox')
@@ -441,7 +441,7 @@ group('unmuted is exactly the percentage half, so the two cannot disagree', () =
 group('an unusable level prints nothing rather than NaN%', () => {
   // The readout is a string in a QML binding, so "" is what a row renders as no
   // text. Anything else would put "NaN%" on screen.
-  // Named rather than rendered, because show() prints NaN and both infinities as
+  // Named rather than rendered, because show prints NaN and both infinities as
   // the same "null", and three identical assertion labels would hide which
   // shape each one exercises.
   const notLevels = [
@@ -459,8 +459,8 @@ group('an unusable level prints nothing rather than NaN%', () => {
     eq(`${what} is not a level`, M.percentText(v), '')
   }
   eq('and the row inherits that', M.volumeText('abc', false), '')
-  // Number() is applied verbatim to a string, so a numeric string is a level and
-  // anything else Number() rejects is not. This is the asymmetry with
+  // Number is applied verbatim to a string, so a numeric string is a level and
+  // anything else Number rejects is not. This is the asymmetry with
   // parsePercent below: one coerces and the other refuses.
   eq('a numeric string is a level', M.percentText('0.42'), '42%')
   eq('Number() decides, so a padded string keeps its value', M.percentText(' 42 '), '4200%')
@@ -525,7 +525,7 @@ group('a percent string that is not one is refused, not coerced', () => {
 // The Pulse-index parser and card parser that used to live here moved to the
 // native backend with the rest of the audio graph: device enumeration,
 // profiles and stream routing are now PipeWire-native in C++ and covered by
-// the native unit tests (native/apps/audio-settings/tests) and the isolated
+// the native unit tests (src/apps/audio-settings/tests) and the isolated
 // protocol suite, not by a stdout parser. What remains here is the
 // presentation model - classification, labels, levels and card-shape policy
 // over plain values, which is what this library still owns.
