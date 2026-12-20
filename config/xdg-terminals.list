@@ -1,2 +1,6 @@
+# Default terminal order for xdg-terminal-exec. The first installed entry wins.
+# foot ships in install/vb-base.pkgs. Alacritty is not installed by default,
+# and its entry runs `alacritty msg create-window`, which needs the opt-in
+# alacritty.service daemon, so it stays a fallback for users who set it up.
+foot.desktop
 Alacritty.desktop
-# foot.desktop
