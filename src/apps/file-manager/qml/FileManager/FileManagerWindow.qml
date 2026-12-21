@@ -12719,6 +12719,8 @@ QtObject {
         property string tip: ""
         property bool active: false
         property bool usable: true
+        property bool middleClickable: false
+        property bool middleUsable: tool.usable
         property bool danger: false
         // A conditional toolbar action owns its footprint, not just its
         // paint: presence collapses the button and the rhythm gap after it
@@ -12734,6 +12736,7 @@ QtObject {
         readonly property bool mouseHovered: hover.containsMouse
         signal clicked()
         signal alternateClicked()
+        signal middleClicked()
         width: (tool.slotWidth + tool.slotGap) * tool.presence
         height: 30
         // Transparent: the face below paints the slot; a Rectangle's
@@ -12781,10 +12784,20 @@ QtObject {
           width: tool.slotWidth * tool.presence
           height: parent.height
           hoverEnabled: true
-          enabled: tool.usable && tool.presence > 0.999
+          enabled: (tool.usable || (tool.middleClickable && tool.middleUsable))
+            && tool.presence > 0.999
           acceptedButtons: Qt.LeftButton | Qt.RightButton
+            | (tool.middleClickable ? Qt.MiddleButton : 0)
           cursorShape: Qt.PointingHandCursor
           onClicked: (mouse) => {
+            if (mouse.button === Qt.MiddleButton) {
+              if (tool.middleUsable) {
+                root._focusView()
+                tool.middleClicked()
+              }
+              return
+            }
+            if (!tool.usable) return
             root._focusView()
             if (mouse.button === Qt.RightButton) tool.alternateClicked()
             else tool.clicked()
@@ -14000,7 +14013,10 @@ QtObject {
             tip: root.splitFocused ? "Home in split pane" : "Home"
             usable: root.splitFocused
               ? root.splitDir !== Paths.home : root.dir !== Paths.home
+            middleClickable: true
+            middleUsable: true
             onClicked: root._goHome()
+            onMiddleClicked: root._openInNewTab(Paths.home, false)
           }
         }
 
