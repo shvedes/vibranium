@@ -21,8 +21,7 @@ TextEditorSurface {
   readonly property Window surface: root
 
   property bool appVisible: false
-  property var _pending: null
-  property var _pendingUris: []
+  property var _pendingRequests: []
   property bool _bootReady: false
 
   presented: root.appVisible
@@ -144,8 +143,12 @@ TextEditorSurface {
   }
 
   onAppVisibleChanged: {
-    if (root.appVisible)
-      root._presentBackend()
+    if (!root.appVisible) return
+    root._presentBackend()
+    if (root.contentComponent === null) {
+      root.contentComponent = Qt.createComponent(Qt.resolvedUrl("TextEditorWindow.qml"),
+        Component.Asynchronous, root)
+    }
   }
 
   Component.onDestruction: TextEditorBackend.endSession()
@@ -223,7 +226,7 @@ TextEditorSurface {
 
   function _openPaths(uris) {
     const paths = []
-    const list = Array.isArray(uris) ? uris : [uris]
+    const list = typeof uris === "string" ? [uris] : Array.from(uris ?? [])
     for (let i = 0; i < list.length; i++) {
       const clean = root._asPath(list[i])
       if (clean !== "")
@@ -237,8 +240,7 @@ TextEditorSurface {
         holder.openFile(paths[i])
       return true
     }
-    root._pending = { kind: "open", path: paths[0] }
-    root._pendingUris = paths.slice(1)
+    root._pendingRequests.push({ kind: "open", paths: paths })
     root.presentWindow()
     return true
   }
@@ -257,15 +259,15 @@ TextEditorSurface {
       holder.newDocument()
       return true
     }
-    root._pending = { kind: "new" }
+    root._pendingRequests.push({ kind: "new" })
     root.presentWindow()
     return true
   }
 
-  function takeRequest() {
-    const request = root._pending
-    root._pending = null
-    return request
+  function takePendingRequests() {
+    const requests = root._pendingRequests
+    root._pendingRequests = []
+    return requests
   }
 
   // --- session restore -------------------------------------------------------
@@ -284,7 +286,7 @@ TextEditorSurface {
       holder.restoreSession(session)
       return true
     }
-    root._pending = { kind: "restore", session: session }
+    root._pendingRequests.push({ kind: "restore", session: session })
     if (!vbTextEditor.startHidden)
       root.presentWindow()
     return true
@@ -294,15 +296,6 @@ TextEditorSurface {
     target: root.contentView
     ignoreUnknownSignals: true
     function onSessionKeyChanged() { vbTextEditor.noteSessionDirty() }
-    function on_PresentedChanged() {
-      const holder = root.contentView
-      if (holder === null || holder === undefined || holder._presented !== true)
-        return
-      const rest = root._pendingUris
-      root._pendingUris = []
-      for (let i = 0; i < rest.length; i++)
-        holder.openFile(rest[i])
-    }
   }
 
   // --- lifecycle ---------------------------------------------------------------
@@ -310,9 +303,8 @@ TextEditorSurface {
   Component.onCompleted: {
     root.bindContext()
     root._bootReady = true
-    root.contentComponent = Qt.createComponent(Qt.resolvedUrl("TextEditorWindow.qml"))
     if (vbTextEditor.startNew)
-      root._pending = { kind: "new" }
+      root._pendingRequests.push({ kind: "new" })
     // A first process presents (argv launch, D-Bus activation and
     // probes alike); only --toggle as the first process loads hidden.
     root.appVisible = vbTextEditor.startHidden !== true

@@ -920,7 +920,7 @@ QtObject {
       // on the rail without raising its focus ring, a key raises it.
       function activateTab(key, fromKeyboard) {
         if (mixer.tabKeys.indexOf(key) === -1) return
-        equalizerTab.releaseInputFocus()
+        (equalizerTabLoader.item as EqualizerTab)?.releaseInputFocus()
         root.focusRail(fromKeyboard)
         mixer.tab = key
       }
@@ -1258,20 +1258,25 @@ QtObject {
     // `active` rather than `visible` alone, because a collapsed canvas whose
     // Repeater still had a model would build every card, take every peak hold
     // and hold a selection for a tab nobody is looking at.
-    GraphTab {
-
+    Loader {
       anchors.left: parent.left
       anchors.leftMargin: mixer.railW
       anchors.right: parent.right
       anchors.top: parent.top
       anchors.bottom: parent.bottom
-      visible: mixer.tab === "graph"
       // The graph's own chrome is part of the page, so it dims with the ghost
       // when there is no graph to show; the placeholder is a sibling above it
       // and is not dimmed with the ghost.
       opacity: (mixer.emptyGraphTab ? mixer.ghostOpacity : 1) * mixer.tabFade
-      controller: mixer.controller
-      active: mixer.tab === "graph"
+      visible: mixer.tab === "graph"
+      property bool visited: false
+      active: visible || visited
+      onLoaded: visited = true
+
+      sourceComponent: GraphTab {
+        controller: mixer.controller
+        active: mixer.tab === "graph"
+      }
     }
 
     // --- the Equalizer tab body ---
@@ -1282,49 +1287,54 @@ QtObject {
     // a curve of its own and two windows could not disagree about one. The
     // holder is passed for the selector for the same reason a device row gets
     // it: one popover owns what is open, not one per trigger.
-    EqualizerTab {
-      id: equalizerTab
-
+    Loader {
+      id: equalizerTabLoader
       anchors.left: parent.left
       anchors.leftMargin: mixer.railW
       anchors.right: parent.right
       anchors.top: parent.top
       anchors.bottom: parent.bottom
-      visible: mixer.tab === "equalizer"
-      active: mixer.tab === "equalizer"
       opacity: mixer.tabFade
-      windowActive: mixer.active
-      gains: mixer.equalizerGains
-      limiter: mixer.equalizerLimiter
-      preamp: mixer.equalizerPreamp
-      frequencies: mixer.equalizerFrequencies
-      qualities: mixer.equalizerQualities
-      presets: mixer.equalizerPresets
-      favorites: mixer.equalizerFavorites
-      preset: mixer.equalizerPreset
-      presetDirty: mixer.equalizerPresetDirty
-      presetError: mixer.equalizerPresetError
-      choices: mixer.equalizerChoices
-      output: mixer.equalizerOutput
-      outputLabel: mixer.equalizerOutputLabel
-      live: mixer.equalizerLive
-      starting: mixer.equalizerStarting
-      powered: mixer.equalizerEnabled
-      mixerRef: mixer
-      onGainMoved: function(index, gain) { mixer.setEqualizerGain(index, gain) }
-      onLimiterEdited: function(value) { mixer.setEqualizerLimiter(value) }
-      onPresetFavoriteToggled: function(name) { mixer.toggleEqualizerFavorite(name) }
-      onPreampEdited: function(value) { mixer.setEqualizerPreamp(value) }
-      onFlatRequested: mixer.flatEqualizer()
-      onOutputPicked: function(name, label) { mixer.chooseEqualizerOutput(name, label) }
-      onFrequencyEdited: function(index, hz) { mixer.setEqualizerFrequency(index, hz) }
-      onQualityEdited: function(index, q) { mixer.setEqualizerQuality(index, q) }
-      onPresetSelected: function(name) { mixer.selectEqualizerPreset(name) }
-      onPresetSaved: function(name) { mixer.saveEqualizerPreset(name) }
-      onPresetReverted: function(name) { mixer.selectEqualizerPreset(name) }
-      onPresetDeleted: function(name) { mixer.deleteEqualizerPreset(name) }
-      onPresetListOpened: mixer.refreshEqualizerPresets()
-      onPowerToggled: mixer.toggleEqualizer()
+      visible: mixer.tab === "equalizer"
+      property bool visited: false
+      active: visible || visited
+      onLoaded: visited = true
+
+      sourceComponent: EqualizerTab {
+        active: mixer.tab === "equalizer"
+        windowActive: mixer.active
+        gains: mixer.equalizerGains
+        limiter: mixer.equalizerLimiter
+        preamp: mixer.equalizerPreamp
+        frequencies: mixer.equalizerFrequencies
+        qualities: mixer.equalizerQualities
+        presets: mixer.equalizerPresets
+        favorites: mixer.equalizerFavorites
+        preset: mixer.equalizerPreset
+        presetDirty: mixer.equalizerPresetDirty
+        presetError: mixer.equalizerPresetError
+        choices: mixer.equalizerChoices
+        output: mixer.equalizerOutput
+        outputLabel: mixer.equalizerOutputLabel
+        live: mixer.equalizerLive
+        starting: mixer.equalizerStarting
+        powered: mixer.equalizerEnabled
+        mixerRef: mixer
+        onGainMoved: function(index, gain) { mixer.setEqualizerGain(index, gain) }
+        onLimiterEdited: function(value) { mixer.setEqualizerLimiter(value) }
+        onPresetFavoriteToggled: function(name) { mixer.toggleEqualizerFavorite(name) }
+        onPreampEdited: function(value) { mixer.setEqualizerPreamp(value) }
+        onFlatRequested: mixer.flatEqualizer()
+        onOutputPicked: function(name, label) { mixer.chooseEqualizerOutput(name, label) }
+        onFrequencyEdited: function(index, hz) { mixer.setEqualizerFrequency(index, hz) }
+        onQualityEdited: function(index, q) { mixer.setEqualizerQuality(index, q) }
+        onPresetSelected: function(name) { mixer.selectEqualizerPreset(name) }
+        onPresetSaved: function(name) { mixer.saveEqualizerPreset(name) }
+        onPresetReverted: function(name) { mixer.selectEqualizerPreset(name) }
+        onPresetDeleted: function(name) { mixer.deleteEqualizerPreset(name) }
+        onPresetListOpened: mixer.refreshEqualizerPresets()
+        onPowerToggled: mixer.toggleEqualizer()
+      }
     }
 
     // --- the empty-state skeletons ---
@@ -1487,7 +1497,7 @@ QtObject {
         anchors.fill: parent
         acceptedButtons: Qt.AllButtons
         onPressed: {
-          equalizerTab.releaseInputFocus()
+          (equalizerTabLoader.item as EqualizerTab)?.releaseInputFocus()
           root.focusRail(false)
         }
       }
@@ -1727,7 +1737,7 @@ QtObject {
           anchors.fill: parent
           cursorShape: Qt.PointingHandCursor
           onClicked: {
-            equalizerTab.releaseInputFocus()
+            (equalizerTabLoader.item as EqualizerTab)?.releaseInputFocus()
             root.focusRail(false)
             ShellState.updateSection("audioSettings",
               { railLocked: !mixer.railLocked })
@@ -1878,7 +1888,7 @@ QtObject {
         // the list does, and the paths that already released (a tab
         // switch, a power-off) simply release again.
         onClosed: {
-          equalizerTab.releaseInputFocus()
+          (equalizerTabLoader.item as EqualizerTab)?.releaseInputFocus()
           mixer.closePop()
         }
         onPointed: function(index) { mixer.pointOpen(index) }

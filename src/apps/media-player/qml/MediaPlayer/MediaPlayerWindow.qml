@@ -1444,7 +1444,11 @@ QtObject {
     if (previous.length === list.length && previous[0] === path) return
     ShellState.updateSection("mediaPlayer", { recent: list })
   }
-  onInfoRevealChanged: if (root.infoReveal) root.refreshInfo()
+  onInfoRevealChanged: {
+    if (!root.infoReveal) return
+    root._infoPanelUsed = true
+    root.refreshInfo()
+  }
 
   // ------------------------------------------------------------ clipboard
   // The welcome screen can open a clipboard image or a clipboard path. The
@@ -1926,6 +1930,7 @@ QtObject {
     readyGate: root.isMedia || root.imageReady || img.status === Image.Error
   }
   readonly property int infoDockFullWidth: 300
+  property bool _infoPanelUsed: false
   // Let a restored panel wait for the first photo before opening.
   readonly property bool imageReady: root.hasFile
     && (img.status === Image.Ready || (root._tilesMode && tilesGrid.ready))
@@ -6589,22 +6594,25 @@ QtObject {
         clip: true
         z: 5
 
-        MediaPlayerInfoPanel {
-          id: infoPanel
+        Loader {
+          id: infoPanelLoader
 
           width: root.infoDockFullWidth
           height: infoDock.height
-          // The panel follows the bars as they reveal, but the image fit
-          // stays tied to pinned chrome: a hover must move the panel's title
-          // and last row without resizing or re-centering the picture.
-          topInset: root.toolbarInset
-          bottomInset: root.statusInset
-          fileName: root.currentFileName
-          fileIcon: root.fileIcon
-          fileTypeKey: root.fileTypeKey
-          busy: root.infoBusy
-          error: root.infoError
-          info: root.infoData
+          active: root._infoPanelUsed
+          source: Qt.resolvedUrl("MediaPlayerInfoPanel.qml")
+
+          onLoaded: {
+            // The panel follows the overlay bars independently of the image fit.
+            item.topInset = Qt.binding(() => root.toolbarInset)
+            item.bottomInset = Qt.binding(() => root.statusInset)
+            item.fileName = Qt.binding(() => root.currentFileName)
+            item.fileIcon = Qt.binding(() => root.fileIcon)
+            item.fileTypeKey = Qt.binding(() => root.fileTypeKey)
+            item.busy = Qt.binding(() => root.infoBusy)
+            item.error = Qt.binding(() => root.infoError)
+            item.info = Qt.binding(() => root.infoData)
+          }
         }
 
         // The picture surface sits under this dock and owns the wheel-to-zoom
@@ -6619,7 +6627,7 @@ QtObject {
           onWheel: function(wheel) {
             const delta = wheel.angleDelta.y !== 0
               ? wheel.angleDelta.y : wheel.angleDelta.x
-            if (delta !== 0) infoPanel.scrollBy(-delta)
+            if (delta !== 0) infoPanelLoader.item?.scrollBy(-delta)
             wheel.accepted = true
           }
         }

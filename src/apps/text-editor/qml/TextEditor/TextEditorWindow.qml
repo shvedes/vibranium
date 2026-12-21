@@ -627,11 +627,16 @@ QtObject {
     const first = !root._presented
     root._presented = true
     if (!first || root._closing) return
-    const request = root.controller?.takeRequest() ?? null
-    if (request === null || request === undefined) return
-    if (request.kind === "open" && request.path) root.openFile(request.path)
-    else if (request.kind === "new") root.newDocument()
-    else if (request.kind === "restore") root.restoreSession(request.session)
+    const requests = root.controller?.takePendingRequests() ?? []
+    for (const request of requests) {
+      if (request.kind === "open") {
+        for (const path of request.paths) root.openFile(path)
+      } else if (request.kind === "new") {
+        root.newDocument()
+      } else if (request.kind === "restore") {
+        root.restoreSession(request.session)
+      }
+    }
   }
 
   // ---------------------------------------------------------------- session

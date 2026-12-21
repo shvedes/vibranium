@@ -214,7 +214,8 @@ t_empty "Status with the app absent answers nothing (no activation)" "$BEFORE"
 OWNS="$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus NameHasOwner s org.vibranium.TextEditor 2>/dev/null || true)"
 t_match "the name is still unowned after Status" 'false' "$OWNS"
 
-"$APP_BIN" "$FIX/note.txt" < /dev/null > "$TMP/app.log" 2>&1 &
+printf 'First startup tab\n' > "$FIX/first.txt"
+"$APP_BIN" "$FIX/first.txt" "$FIX/note.txt" < /dev/null > "$TMP/app.log" 2>&1 &
 APP_PID=$!
 OWN_PIDS+=("$APP_PID")
 READY=0
@@ -235,6 +236,19 @@ for _ in $(seq 1 100); do
   sleep 0.1
 done
 t_eq "Status reports the open path" "$FIX/note.txt" "$STATUS_PATH"
+SESSION_JSON="$FIX/state/apps/org.vibranium.TextEditor/session.json"
+STARTUP_TABS=""
+for _ in $(seq 1 50); do
+  STARTUP_TABS="$(python3 - "$SESSION_JSON" 2>/dev/null <<'PYEOF'
+import json, sys
+with open(sys.argv[1]) as checkpoint:
+    print("\n".join(tab["path"] for tab in json.load(checkpoint).get("tabs", [])))
+PYEOF
+)"
+  [[ "$STARTUP_TABS" == "$FIX/first.txt"$'\n'"$FIX/note.txt" ]] && break
+  sleep 0.1
+done
+t_eq "cold argv retains both files in order" "$FIX/first.txt"$'\n'"$FIX/note.txt" "$STARTUP_TABS"
 PID1="$(bus_status | status_json | python3 -c 'import json,sys,re; print(re.search(r"pid=(\d+)", json.load(sys.stdin)["detail"]).group(1))')"
 
 # Warm argv forward: a second process exits 0, same owner, new tab.
@@ -259,7 +273,6 @@ if kill -0 "$APP_PID" 2>/dev/null; then
 else
   t_ok "app exited after GracefulClose" ""
 fi
-SESSION_JSON="$FIX/state/apps/org.vibranium.TextEditor/session.json"
 t_eq "clean exit wrote a clean checkpoint" "True" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["clean"])' "$SESSION_JSON")"
 
 t_section "dirty documents prompt on GracefulClose"

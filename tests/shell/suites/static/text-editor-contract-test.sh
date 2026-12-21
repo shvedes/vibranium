@@ -60,7 +60,9 @@ t_contains "new is a controller verb" "function mpNew()" "$(<"$APP")"
 t_contains "openPath is a controller verb" "function mpOpenUri(uri)" "$(<"$APP")"
 t_contains "the controller projects a status record" "function mpStatus()" "$(<"$APP")"
 t_contains "paths go through the shared file URI rule" "FileUri.localAbsolutePath" "$(<"$APP")"
-t_contains "the window content is retained and precompiled" 'contentComponent = Qt.createComponent(Qt.resolvedUrl("TextEditorWindow.qml"))' "$(<"$APP")"
+t_contains "the window compiles on first presentation" 'contentComponent = Qt.createComponent(Qt.resolvedUrl("TextEditorWindow.qml"),' \
+  "$(sed -n '/^  onAppVisibleChanged:/,/^  }/p' "$APP")"
+t_contains "window compilation runs asynchronously" 'Component.Asynchronous, root)' "$(<"$APP")"
 t_contains "the surface hosts the window content" "TextEditorSurface {" "$(<"$WINDOW")"
 
 t_section "the vb-shell allowlist and the D-Bus dispatch"

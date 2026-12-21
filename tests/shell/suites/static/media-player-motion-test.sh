@@ -924,7 +924,7 @@ t_not_contains "the info shadow is no longer a hairline source" \
 t_contains "the info shadow spans the dock" \
   "height: infoDock.height" "$SRC"
 t_contains "the info dock is a wheel surface" \
-  "if (delta !== 0) infoPanel.scrollBy(-delta)" "$SRC"
+  "if (delta !== 0) infoPanelLoader.item?.scrollBy(-delta)" "$SRC"
 t_contains "the info dock consumes the wheel notch" "wheel.accepted = true" "$SRC"
 t_contains "the info panel exposes one clamped scroll offset" \
   "const to = Math.max(0, Math.min(max, flick.contentY + dy))" "$INFO_PANEL_SRC"
@@ -1047,8 +1047,9 @@ t_contains "the rail starts closed at the compact width" \
   "readonly property int infoDockFullWidth: 300" "$SRC"
 t_contains "the rail slides on the policy clock" "Behavior on infoDockWidth" "$SRC"
 t_contains "the panel is mounted in a left dock" "id: infoDock" "$SRC"
+t_contains "the info panel loads on first reveal" "active: root._infoPanelUsed" "$SRC"
 t_contains "the panel follows the revealed top bar" \
-  "topInset: root.toolbarInset" "$SRC"
+  "item.topInset = Qt.binding(() => root.toolbarInset)" "$SRC"
 t_contains "the probe runs through the native backend" \
   'root.backend.request("probeFull",' "$INFO_SERVICE_SRC"
 t_contains "the probe asks MediaInfo for JSON" 'mediaString("Inform"), mediaString("JSON")' "$MEDIALIB_SRC"
@@ -1086,7 +1087,7 @@ t_contains "the parser validates MediaInfo's track list" \
   "const tracks = media && media.track" "$INFO_SRC"
 t_contains "the parser builds curated sections" "function sections(data)" "$INFO_SRC"
 t_contains "the window hands the parsed payload to the panel" \
-  "info: root.infoData" "$SRC"
+  "item.info = Qt.binding(() => root.infoData)" "$SRC"
 t_contains "the panel renders those sections" "Info.sections(root.info)" "$INFO_PANEL_SRC"
 t_contains "the rail scrolls independently" "flickable: flick" "$INFO_PANEL_SRC"
 t_contains "the panel clears a visible bar smoothly" \
@@ -1634,7 +1635,7 @@ t_file "the pause glyph is shipped" "$ICONS/player/pause.svg"
 
 t_section "the file format colour belongs to the header icon"
 t_contains "the panel receives the format family" \
-  "fileTypeKey: root.fileTypeKey" "$SRC"
+  "item.fileTypeKey = Qt.binding(() => root.fileTypeKey)" "$SRC"
 t_contains "the panel exposes a format key" \
   'property string fileTypeKey: ""' "$INFO_PANEL_SRC"
 t_contains "the header icon takes the file family colour" \

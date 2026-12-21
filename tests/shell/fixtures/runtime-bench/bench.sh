@@ -743,6 +743,7 @@ for i in range(1, pairs + 1):
     first_buffer_ms = None
     attach_surface = None
     deadline = time.monotonic() + 20.0
+    settle_until = None
     while time.monotonic() < deadline:
         fresh, offset = read_new(stderr_path, offset)
         if fresh:
@@ -766,11 +767,12 @@ for i in range(1, pairs + 1):
                     if cm and attach_surface is not None and cm.group(1) == attach_surface:
                         first_buffer_ms = round((time.monotonic_ns() - start_ns) / 1e6, 3)
         target_ns = ready_ns if job_id == "B-cold" else content_ns
-        if target_ns is not None:
-            target_wall = time.monotonic_ns()
-            wait_until = target_wall + 650_000_000
-            while time.monotonic_ns() < wait_until and proc.poll() is None:
-                time.sleep(0.01)
+        if target_ns is not None and settle_until is None:
+            settle_until = time.monotonic() + 0.65
+        # Keep reading commits during settling so a late first buffer is
+        # timestamped when observed rather than at the end of the sample.
+        if (settle_until is not None and time.monotonic() >= settle_until
+                and (lane != "nest" or first_buffer_ms is not None)):
             break
         if proc.poll() is not None:
             break

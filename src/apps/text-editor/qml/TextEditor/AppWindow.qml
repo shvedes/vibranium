@@ -110,7 +110,11 @@ Window {
     Qt.callLater(root._attachContent)
   }
 
-  onContentComponentChanged: Qt.callLater(root._attachContent)
+  onContentComponentChanged: {
+    if (root.contentComponent?.status === Component.Loading)
+      root._showWhileLoading = true
+    Qt.callLater(root._attachContent)
+  }
   onPresentedChanged: {
     if (!root.presented) root._shown = false
     else if (root.fadeColdContent && root.contentView === null)
