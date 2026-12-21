@@ -119,10 +119,26 @@ GVfs when the optional GIO headers are available at build time; their mounted
 shares appear under Networks rather than as removable disks. Right click a
 disk for Open, Mount or Unmount as applicable, Properties or Hide from
 sidebar. Removable media never offers Hide from sidebar and cannot be hidden:
-only fixed disks and the System row have a permanent slot to clear. Properties asks the backend for the native facts and shows them in a
-two-column popup: type, device node, model, serial, revision, connection, state,
-removable and hot-plug flags, rotational and read-only flags, size, filesystem,
-labels, UUIDs, sector sizes, mount point, free space and mount options. The
+only fixed disks and the System row have a permanent slot to clear. Properties opens a single scrollable page with a fixed title bar and a Close
+button outside the scroll area. The title names the partition or disk label in
+the accent colour followed by Properties, or the raw device path when no label
+is reported. The General section lists the native facts: type, device node,
+model, serial, revision, connection, state, removable and hot-plug flags,
+rotational and read-only flags, size, filesystem, labels, UUIDs, sector sizes,
+mount point, free space and mount options. Below it, Drive Health reads SMART
+data once for ATA and NVMe drives, including the physical drive behind a
+partition or unlocked LUKS volume. The drive state follows the Drive Health
+heading after a dot, and hovering the state shows the explanation in a tooltip
+instead of a message line. The section shows reported temperature, power-on
+hours, ATA bad sectors and failing attributes, or NVMe wear used, available
+spare, media errors and critical warnings. SMART Attributes is its own
+sub-section with a separator, a two-column list matching Drive Health, and
+Refresh on the right of its title. Missing readings say Not reported. Refresh
+re-reads health once without waking a sleeping ATA disk; there is no polling,
+live sampling or timestamp. Sleeping, unsupported, unavailable and
+permission-denied drives keep General usable and show that state in Drive
+Health. The page scrolls while the title bar and Close button stay reachable in
+small windows. The
 Disks heading itself is a context menu, opened with a right click: it
 toggles Show hidden disks and refreshes the disk list. The heading stays
 visually static while the pointer is over it. Hidden entries

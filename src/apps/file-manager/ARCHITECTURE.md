@@ -61,6 +61,26 @@ by `mountinfo.h` (kernel octal escapes decoded) and watched with a
 `QSocketNotifier::Exception` notifier, so no `udisksctl`, `lsblk` or
 `findmnt` subprocess runs.
 
+Drive properties combine `deviceInfo` with on-demand SMART reads through the
+same UDisks2 connection. `deviceInfo` stays on the inventory snapshot;
+`deviceHealth`, `deviceHealthAttributes` and `deviceHealthRefresh` resolve a
+partition or unlocked LUKS volume to its physical drive through the UDisks
+block relationships, use `Drive.Ata` for ATA and `NVMe.Controller` for NVMe,
+and return unavailable when more than one physical target matches. ATA reads
+send `nowakeup=true`; Refresh uses `SmartUpdate` with non-interactive
+authorization, and `deviceHealthSample` remains as the backend sampling
+command for tests. The window loads health once on open and only Refresh
+re-reads it: there is no QML timer, polling or live sample control. Counters
+stay exact decimal strings, missing readings are null, and service health
+failures become sleeping, permission-denied, unsupported or unavailable
+states while General stays usable. `SettingsSection.qml` can show an optional
+status after a dot with a hover tooltip and an optional trailing action whose
+rule stops before the action. The Disk properties page uses it for the General,
+Drive Health and SMART Attributes headings; SMART Attributes is a separate
+sub-section with its own separator, a two-column attribute grid and Refresh as
+the trailing action. The popup title names the accent-coloured disk label
+followed by Properties, or the raw device path when no label is available.
+
 GVfs locations mount and unmount through GIO
 (`g_file_mount_enclosing_volume`, `g_mount_unmount_with_operation` and a
 `GVolumeMonitor` mount-added wait). Default opening uses GIO

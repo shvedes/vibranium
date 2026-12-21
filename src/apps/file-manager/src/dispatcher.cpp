@@ -237,7 +237,11 @@ Dispatcher::Lane Dispatcher::laneFor(const QString &command, const QJsonObject &
         || command == QLatin1String("networks")
         || command == QLatin1String("diagnostics"))
         return Inventory;
-    if (command == QLatin1String("deviceInfo"))
+    if (command == QLatin1String("deviceInfo") ||
+        command == QLatin1String("deviceHealth") ||
+        command == QLatin1String("deviceHealthAttributes") ||
+        command == QLatin1String("deviceHealthRefresh") ||
+        command == QLatin1String("deviceHealthSample"))
         return Devices;
     if (command == QLatin1String("search"))
         return Search;

@@ -842,6 +842,29 @@ QtObject {
   property var _unlockDevice: null
   property real promptReveal: 0
 
+  // Disk properties health state. The General facts come from deviceInfo;
+  // these fields are fed only by the separate health commands on the Devices
+  // lane. Health is read once when the popup opens and again only when the
+  // user presses Refresh. Requests are tracked per drive so one drive never
+  // has two health requests in flight, while a reply from an older popup
+  // generation is discarded without touching the new drive.
+  property var _deviceHealth: ({})
+  property var _deviceHealthAttributes: []
+  property bool _deviceHealthDetailsLoaded: false
+  property bool _deviceHealthRefreshing: false
+  property bool _deviceHealthBusy: false
+  property bool _deviceHealthDetailsPending: false
+  property bool _deviceHealthOverviewPending: false
+  property string _deviceHealthDetailError: ""
+  property string _deviceHealthDevice: ""
+  property string _deviceHealthDrive: ""
+  property string _deviceHealthFamily: ""
+  property string _deviceHealthDriveKey: ""
+  property int _deviceHealthGen: 0
+  property int _deviceHealthRevision: 0
+  property int _deviceHealthTokenSeq: 0
+  property var _healthInFlight: ({})
+
   // ---------------------------------------------------------------- settings
   property bool settingsOpen: false
   property string settingsStartupPath: ""
@@ -7841,6 +7864,7 @@ QtObject {
 
   function _closePrompt() {
     ++root._propertiesGen
+    root._stopDeviceHealth()
     root.promptOpen = false
     root.promptValue = ""
     root._unlockDevice = null
@@ -10192,19 +10216,343 @@ QtObject {
     }, result => {
       if (generation !== root._propertiesGen || root.promptOpen) return
       const lines = Array.isArray(result.lines) ? result.lines : []
+      const diskName = String(result.title ?? root._deviceLabel(device)).trim()
+        || String(device.device ?? "")
       root.prompt = {
         kind: "deviceProperties",
-        title: "Disk properties",
-        message: String(result.title ?? root._deviceLabel(device)),
+        title: diskName + " Properties",
+        message: diskName,
         input: false,
         lines: lines,
         accept: "Close"
       }
       root.promptOpen = true
+      root._startDeviceHealth(device, result.health)
     }, error => {
       if (generation === root._propertiesGen)
         root._showNotice(error.message ?? "Could not read the disk information", true)
     })
+  }
+
+  function _devicePropertiesTitleHtml() {
+    const name = String(root.displayPrompt.message ?? "").trim()
+    const accent = String(Ui.solid("accent"))
+    return '<font color="' + accent + '">' + Listing.escapeHtml(name)
+      + '</font> Properties'
+  }
+
+  function _terminalDeviceHealthResult(state, reason, canRefresh) {
+    return {
+      state: String(state ?? "unavailable"),
+      status: String(state ?? "unavailable"),
+      statusText: state === "loading" ? "Checking SMART"
+        : state === "sleeping" ? "Sleeping"
+        : state === "unsupported" ? "Unsupported"
+        : state === "permission-denied" ? "Permission denied"
+        : state === "unavailable" ? "Unavailable" : "Unknown",
+      message: String(reason ?? ""),
+      reason: String(reason ?? ""),
+      sampleUpdated: null,
+      temperature: null,
+      powerOnHours: null,
+      badSectors: null,
+      failingAttributes: null,
+      failingAttributesInPast: null,
+      wearUsed: null,
+      availableSpare: null,
+      availableSpareThreshold: null,
+      mediaErrors: null,
+      criticalWarnings: null,
+      criticalWarningText: null,
+      metrics: [],
+      capabilities: { refresh: canRefresh === true, nvmeSampling: false }
+    }
+  }
+
+  function _startDeviceHealth(device, target) {
+    root._deviceHealthGen += 1
+    root._deviceHealthRefreshing = false
+    root._deviceHealthDetailError = ""
+    root._deviceHealthDetailsPending = false
+    root._deviceHealthOverviewPending = false
+    root._deviceHealthAttributes = []
+    root._deviceHealthDetailsLoaded = false
+    root._deviceHealth = root._terminalDeviceHealthResult("loading", "Reading SMART health…", false)
+    root._deviceHealthRevision += 1
+    const health = target && typeof target === "object" ? target : ({})
+    root._deviceHealthDevice = String(device.device ?? "")
+    root._deviceHealthDrive = String(health.drive ?? "")
+    root._deviceHealthFamily = String(health.family ?? "")
+    root._deviceHealthDriveKey = root._deviceHealthDrive !== ""
+      ? root._deviceHealthDrive : (root._deviceHealthDevice !== "" ? "device:" + root._deviceHealthDevice : "")
+    const initial = String(health.state ?? "ready")
+    if (root._deviceHealthDrive === "" || root._deviceHealthFamily === "") {
+      const state = initial === "ready" ? "unavailable" : initial
+      const reason = String(health.reason ?? "")
+        || (state === "unsupported" ? "SMART is not supported for this drive."
+          : "SMART health is unavailable for this drive.")
+      root._deviceHealth = root._terminalDeviceHealthResult(state, reason, false)
+      root._deviceHealthRevision += 1
+      return
+    }
+    root._deviceHealthBusy = root._healthIsBusy(root._deviceHealthDriveKey)
+    root._loadDeviceHealthOverview()
+  }
+
+  function _loadDeviceHealthOverview() {
+    const started = root._sendDeviceHealthRequest("deviceHealth", result => {
+      root._applyDeviceHealthResult(result, false, false)
+    }, error => root._applyDeviceHealthError(error, false))
+    if (!started && root._healthIsBusy(root._deviceHealthDriveKey))
+      root._deviceHealthOverviewPending = true
+  }
+
+  function _stopDeviceHealth() {
+    root._deviceHealthGen += 1
+    root._deviceHealthRefreshing = false
+    root._deviceHealthBusy = false
+    root._deviceHealthDetailsPending = false
+    root._deviceHealthOverviewPending = false
+    root._deviceHealthDetailError = ""
+    root._deviceHealth = ({})
+    root._deviceHealthAttributes = []
+    root._deviceHealthDetailsLoaded = false
+    root._deviceHealthDevice = ""
+    root._deviceHealthDrive = ""
+    root._deviceHealthFamily = ""
+    root._deviceHealthDriveKey = ""
+    root._deviceHealthRevision += 1
+  }
+
+  function _healthIsBusy(key) {
+    const id = String(key ?? "")
+    return id !== "" && root._healthInFlight[id] !== undefined
+  }
+
+  function _healthBegin(key) {
+    const id = String(key ?? "")
+    if (id === "" || root._healthInFlight[id] !== undefined) return 0
+    const token = ++root._deviceHealthTokenSeq
+    const next = Object.assign({}, root._healthInFlight)
+    next[id] = token
+    root._healthInFlight = next
+    if (id === root._deviceHealthDriveKey) root._deviceHealthBusy = true
+    return token
+  }
+
+  function _healthEnd(key, token) {
+    const id = String(key ?? "")
+    if (id === "" || root._healthInFlight[id] !== token) return false
+    const next = Object.assign({}, root._healthInFlight)
+    delete next[id]
+    root._healthInFlight = next
+    if (id === root._deviceHealthDriveKey) {
+      root._deviceHealthBusy = false
+      if (root._deviceHealthDetailsPending || root._deviceHealthOverviewPending)
+        Qt.callLater(root._deviceHealthFlushPending)
+    }
+    return true
+  }
+
+  function _sendDeviceHealthRequest(command, onOk, onFail) {
+    if (!root.promptOpen || root.prompt.kind !== "deviceProperties") return false
+    const key = root._deviceHealthDriveKey
+    if (key === "") return false
+    const token = root._healthBegin(key)
+    if (token === 0) return false
+    const generation = root._deviceHealthGen
+    const args = {
+      device: root._deviceHealthDevice,
+      drive: root._deviceHealthDrive,
+      family: root._deviceHealthFamily
+    }
+    const id = root._request(command, args, result => {
+      root._healthEnd(key, token)
+      if (generation !== root._deviceHealthGen || !root.promptOpen
+          || root.prompt.kind !== "deviceProperties" || key !== root._deviceHealthDriveKey) return
+      onOk(result ?? {})
+    }, error => {
+      root._healthEnd(key, token)
+      if (generation !== root._deviceHealthGen || !root.promptOpen
+          || root.prompt.kind !== "deviceProperties" || key !== root._deviceHealthDriveKey) return
+      onFail(error ?? {})
+    })
+    if (id === 0) {
+      root._healthEnd(key, token)
+      return false
+    }
+    return true
+  }
+
+  function _deviceHealthFlushPending() {
+    if (!root.promptOpen || root.prompt.kind !== "deviceProperties") return
+    if (root._healthIsBusy(root._deviceHealthDriveKey)) return
+    if (root._deviceHealthOverviewPending) {
+      root._deviceHealthOverviewPending = false
+      root._loadDeviceHealthOverview()
+      return
+    }
+    if (!root._deviceHealthDetailsPending) return
+    root._deviceHealthDetailsPending = false
+    root._loadDeviceHealthDetails(false)
+  }
+
+  function _refreshDeviceHealth() {
+    if (!root._deviceHealthCanRefresh()) return
+    root._deviceHealthRefreshing = true
+    root._deviceHealthDetailError = ""
+    const started = root._sendDeviceHealthRequest("deviceHealthRefresh", result => {
+      root._deviceHealthRefreshing = false
+      root._applyDeviceHealthResult(result, false, true)
+    }, error => {
+      root._deviceHealthRefreshing = false
+      root._applyDeviceHealthError(error, false)
+    })
+    if (!started) root._deviceHealthRefreshing = false
+  }
+
+  function _loadDeviceHealthDetails(force) {
+    if (!root.promptOpen || root.prompt.kind !== "deviceProperties") return
+    if (root._deviceHealthDriveKey === "") return
+    const state = String(root._deviceHealth.state ?? "")
+    if (state !== "ok" && state !== "loading") return
+    if (!force && root._deviceHealthDetailsLoaded) return
+    if (root._healthIsBusy(root._deviceHealthDriveKey)) {
+      root._deviceHealthDetailsPending = true
+      return
+    }
+    root._deviceHealthDetailsPending = false
+    const started = root._sendDeviceHealthRequest("deviceHealthAttributes", result => {
+      root._applyDeviceHealthResult(result, true, false)
+    }, error => {
+      root._deviceHealthDetailError = String(error.message ?? "Could not read SMART attributes.")
+      root._deviceHealthDetailsLoaded = false
+      root._deviceHealthAttributes = []
+      root._deviceHealthRevision += 1
+    })
+    if (!started && root._healthIsBusy(root._deviceHealthDriveKey))
+      root._deviceHealthDetailsPending = true
+  }
+
+  function _applyDeviceHealthError(error, isDetails) {
+    if (isDetails) {
+      root._deviceHealthDetailError = String(error.message ?? "Could not read SMART attributes.")
+      root._deviceHealthDetailsLoaded = false
+      root._deviceHealthAttributes = []
+      root._deviceHealthRevision += 1
+      return
+    }
+    const reason = String(error.message ?? "Could not read SMART health.")
+    root._deviceHealth = root._terminalDeviceHealthResult("unavailable", reason, false)
+    root._deviceHealthRevision += 1
+  }
+
+  function _applyDeviceHealthResult(result, isDetails, fromRefresh) {
+    if (!root.promptOpen || root.prompt.kind !== "deviceProperties") return
+    if (!result || typeof result !== "object") return
+    const state = String(result.state ?? "unavailable")
+    const previous = root._deviceHealth ?? ({})
+    const previousState = String(previous.state ?? "")
+    if ((state === "sleeping" || state === "permission-denied")
+        && (previousState === "ok" || previousState === "sleeping"
+          || previousState === "permission-denied")) {
+      // Keep the overview facts the cached properties already reported.
+      const merged = Object.assign({}, result)
+      const fields = ["temperature", "powerOnHours", "badSectors", "failingAttributes",
+        "failingAttributesInPast", "wearUsed", "availableSpare",
+        "availableSpareThreshold", "mediaErrors", "criticalWarnings",
+        "criticalWarningText"]
+      for (const field of fields) {
+        if ((merged[field] === null || merged[field] === undefined)
+            && previous[field] !== null && previous[field] !== undefined)
+          merged[field] = previous[field]
+      }
+      if ((!Array.isArray(merged.metrics) || merged.metrics.length === 0)
+          && Array.isArray(previous.metrics))
+        merged.metrics = previous.metrics
+      result = merged
+    }
+    root._deviceHealth = result
+    root._deviceHealthRevision += 1
+    root._deviceHealthDetailError = ""
+    if (isDetails) {
+      if (state === "ok") {
+        root._deviceHealthAttributes = Array.isArray(result.attributes)
+          ? result.attributes.slice() : []
+        root._deviceHealthDetailsLoaded = true
+      } else {
+        root._deviceHealthAttributes = []
+        root._deviceHealthDetailsLoaded = false
+      }
+      return
+    }
+    root._deviceHealthAttributes = []
+    root._deviceHealthDetailsLoaded = false
+    if (state === "ok")
+      root._loadDeviceHealthDetails(fromRefresh === true)
+  }
+
+  function _deviceHealthMetricsSource() {
+    const metrics = root._deviceHealth.metrics
+    return Array.isArray(metrics) ? metrics : []
+  }
+
+  function _deviceHealthMetricText(metric) {
+    if (!metric || metric.value === null || metric.value === undefined) return "Not reported"
+    return String(metric.value)
+  }
+
+  function _deviceHealthStatusColor() {
+    const state = String(root._deviceHealth.state ?? "")
+    const status = String(root._deviceHealth.status ?? "")
+    const label = String(root._deviceHealth.statusText ?? "").toLowerCase()
+    if (status === "failing" || status === "critical" || label === "failing"
+        || label === "critical" || state === "permission-denied")
+      return Ui.solid("red")
+    if (status === "warning" || label === "warning") return Ui.solid("orange")
+    if (status === "healthy") return Ui.solid("accent")
+    return Ui.solid("foreground_0")
+  }
+
+  function _deviceHealthAttributeText(attribute) {
+    if (!attribute || attribute.value === null || attribute.value === undefined) return "Not reported"
+    const unit = String(attribute.unit ?? "")
+    return String(attribute.value) + (unit !== "" ? " " + unit : "")
+  }
+
+  function _deviceHealthAttributePrimary(attribute) {
+    if (!attribute) return "Not reported"
+    if (attribute.prettyText !== undefined && attribute.prettyText !== null
+        && String(attribute.prettyText) !== "") return String(attribute.prettyText)
+    return root._deviceHealthAttributeText(attribute)
+  }
+
+  function _deviceHealthAttributeTitle(attribute) {
+    if (!attribute) return ""
+    return String(attribute.name ?? attribute.id ?? "")
+  }
+
+  function _deviceHealthCanRefresh() {
+    const caps = root._deviceHealth.capabilities
+    return root._deviceHealthDriveKey !== ""
+      && caps !== null && caps !== undefined && caps.refresh === true
+      && !root._deviceHealthBusy && !root._deviceHealthRefreshing
+  }
+
+  function _deviceHealthStatusMessage() {
+    const message = String(root._deviceHealth.message ?? "").trim()
+    if (message !== "") return message
+    const reason = String(root._deviceHealth.reason ?? "").trim()
+    if (reason !== "") return reason
+    return String(root._deviceHealth.state ?? "") === "loading"
+      ? "Reading SMART health…" : ""
+  }
+
+  function _deviceHealthStatusLabel() {
+    const label = String(root._deviceHealth.statusText ?? "").trim()
+    if (label !== "") return label
+    const state = String(root._deviceHealth.state ?? "")
+    return state === "loading" ? "Checking SMART" : state === "ok" ? "Unknown" : "Unavailable"
   }
 
   // Repository rows from the same fields the clipboard card shows. A real
@@ -16639,6 +16987,11 @@ QtObject {
         // usable width. A value wider than that wraps instead of being elided,
         // and the height follows the taller rows.
         readonly property real maxCardWidth: Math.max(320, content.width - 80)
+        readonly property real devicePageWidth: Math.min(760, Math.max(200, content.width - 24))
+        readonly property real deviceFixedHeight: Ui.l * 2 + devicePromptHeading.implicitHeight
+          + Ui.m * 2 + devicePromptButtons.height
+        readonly property real deviceCardMaxHeight: Math.max(deviceFixedHeight, content.height - 32)
+        readonly property real devicePageMaxHeight: Math.max(0, deviceCardMaxHeight - deviceFixedHeight)
         readonly property real widestPropertyValue: {
           let widest = promptValueMetrics.advanceWidth(
             String(root.displayPrompt.message ?? ""))
@@ -16649,7 +17002,7 @@ QtObject {
           return widest
         }
         width: root.displayPrompt.kind === "deviceProperties"
-          ? Math.min(760, content.width - 80)
+          ? devicePageWidth
           : root.displayPrompt.kind === "networkProperties"
             ? Math.min(560, content.width - 80)
             : root.displayPrompt.kind === "properties"
@@ -16658,7 +17011,9 @@ QtObject {
               : root.displayPrompt.kind === "fileConflict"
                 ? Math.min(560, Math.max(440, content.width - 80))
                 : 440
-        height: promptColumn.implicitHeight + Ui.l * 2
+        height: root.displayPrompt.kind === "deviceProperties"
+          ? deviceFixedHeight + Math.max(0, Math.min(devicePage.implicitHeight, devicePageMaxHeight))
+          : promptColumn.implicitHeight + Ui.l * 2
         radius: RoundingPolicy.radius
         color: Ui.solid("background_1")
         border.width: 1
@@ -16678,6 +17033,7 @@ QtObject {
 
         Column {
           id: promptColumn
+          visible: root.displayPrompt.kind !== "deviceProperties"
           anchors.left: parent.left
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
@@ -16976,6 +17332,354 @@ QtObject {
                 && root.displayPrompt.kind !== "networkProperties"
                 && !(root.displayPrompt.kind === "executable"
                   && root.displayPrompt.binary === true)
+              onClicked: root._dismissPrompt()
+            }
+          }
+        }
+
+        // Disk properties is a single scrollable page with two stacked
+        // sections. The Close button lives in the footer below the Flickable,
+        // outside the scroll area, so it stays reachable in a small window.
+        Column {
+          id: devicePromptColumn
+          visible: root.displayPrompt.kind === "deviceProperties"
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          anchors.margins: Ui.l
+          spacing: Ui.m
+
+          Column {
+            id: devicePromptHeading
+            width: parent.width
+            spacing: Ui.s
+
+            Text {
+              objectName: "fileManagerDevicePropertiesTitle"
+              width: parent.width
+              text: root._devicePropertiesTitleHtml()
+              color: Ui.solid("foreground_0")
+              font.family: Ui.fontFamily
+              font.pixelSize: Ui.fontCardTitle
+              font.bold: true
+              elide: Text.ElideRight
+              textFormat: Text.StyledText
+            }
+          }
+
+          Item {
+            id: devicePageArea
+            width: parent.width
+            height: Math.max(0, devicePromptColumn.height - devicePromptHeading.height
+              - devicePromptButtons.height - devicePromptColumn.spacing * 2)
+
+            Flickable {
+              id: devicePageFlickable
+              objectName: "fileManagerDevicePropertiesPage"
+              anchors.fill: parent
+              contentWidth: width
+              contentHeight: devicePage.implicitHeight
+              clip: true
+              boundsBehavior: Flickable.StopAtBounds
+              flickableDirection: Flickable.VerticalFlick
+
+              Column {
+                id: devicePage
+                width: devicePageFlickable.width - 10
+                spacing: 0
+
+              SettingsSection {
+                objectName: "fileManagerSettingsSectionHeader"
+                labelObjectName: "fileManagerSettingsSectionTitle"
+                ruleObjectName: "fileManagerSettingsSectionRule"
+                text: "GENERAL"
+                air: Ui.l
+              }
+              Item { width: 1; height: Ui.m }
+
+              Grid {
+                id: deviceFactsGrid
+                objectName: "fileManagerDevicePropertiesLines"
+                width: parent.width
+                columns: width >= 500 ? 2 : 1
+                columnSpacing: Ui.m
+                rowSpacing: Ui.s
+
+                Repeater {
+                  model: root.displayPrompt.lines ?? []
+                  delegate: Row {
+                    id: deviceFactRow
+                    required property var modelData
+                    readonly property real cellWidth: deviceFactsGrid.columns === 2
+                      ? (deviceFactsGrid.width - deviceFactsGrid.columnSpacing) / 2
+                      : deviceFactsGrid.width
+                    readonly property real labelWidth:
+                      Math.min(120, Math.round(cellWidth * 0.36))
+                    width: cellWidth
+                    spacing: Ui.s
+
+                    Text {
+                      width: deviceFactRow.labelWidth
+                      text: String(modelData.label ?? "")
+                      color: Ui.tint("foreground_1", 0.55)
+                      font.family: Ui.fontFamily
+                      font.pixelSize: Ui.fontXs
+                      elide: Text.ElideRight
+                      textFormat: Text.PlainText
+                    }
+                    Text {
+                      objectName: "fileManagerDevicePropertyValue"
+                      width: Math.max(0, deviceFactRow.width
+                        - deviceFactRow.labelWidth - deviceFactRow.spacing)
+                      text: String(modelData.value ?? "")
+                      color: modelData.error === true
+                        ? Ui.solid("red") : Ui.solid("foreground_0")
+                      font.family: Ui.fontFamily
+                      font.pixelSize: Ui.fontXs
+                      wrapMode: Text.WrapAnywhere
+                      textFormat: Text.PlainText
+                    }
+                  }
+                }
+              }
+
+              Item { width: 1; height: Ui.l }
+
+              SettingsSection {
+                objectName: "fileManagerSettingsSectionHeader"
+                labelObjectName: "fileManagerSettingsSectionTitle"
+                ruleObjectName: "fileManagerSettingsSectionRule"
+                text: "DRIVE HEALTH"
+                air: Ui.l
+                statusObjectName: "fileManagerDeviceHealthStatus"
+                statusText: root._deviceHealthStatusLabel()
+                statusColor: root._deviceHealthStatusColor()
+                statusTooltip: root._deviceHealthStatusMessage()
+                statusToolTipObjectName: "fileManagerDeviceHealthStatusTip"
+              }
+              Item { width: 1; height: Ui.m }
+
+              Column {
+                objectName: "fileManagerDeviceHealthSection"
+                width: parent.width
+                spacing: 0
+
+                Grid {
+                  id: deviceHealthMetricsGrid
+                  objectName: "fileManagerDeviceHealthMetrics"
+                  visible: root._deviceHealthMetricsSource().length > 0
+                  width: parent.width
+                  columns: width >= 420 ? 2 : 1
+                  columnSpacing: Ui.m
+                  rowSpacing: Ui.s
+
+                  Repeater {
+                    model: root._deviceHealthMetricsSource()
+                    delegate: Row {
+                      id: deviceHealthMetricRow
+                      required property var modelData
+                      readonly property real cellWidth: deviceHealthMetricsGrid.columns === 2
+                        ? (deviceHealthMetricsGrid.width - deviceHealthMetricsGrid.columnSpacing) / 2
+                        : deviceHealthMetricsGrid.width
+                      readonly property real labelWidth:
+                        Math.min(132, Math.round(cellWidth * 0.46))
+                      width: cellWidth
+                      spacing: Ui.s
+
+                      Text {
+                        width: deviceHealthMetricRow.labelWidth
+                        text: String(modelData.label ?? "")
+                        color: Ui.tint("foreground_1", 0.55)
+                        font.family: Ui.fontFamily
+                        font.pixelSize: Ui.fontXs
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                      }
+                      Text {
+                        objectName: "fileManagerDeviceHealthMetricValue_" + String(modelData.id ?? "")
+                        width: Math.max(0, deviceHealthMetricRow.width
+                          - deviceHealthMetricRow.labelWidth - deviceHealthMetricRow.spacing)
+                        text: root._deviceHealthMetricText(modelData)
+                        color: modelData.value === null || modelData.value === undefined
+                          ? Ui.tint("foreground_1", 0.45) : Ui.solid("foreground_0")
+                        font.family: Ui.fontFamily
+                        font.pixelSize: Ui.fontXs
+                        wrapMode: Text.WrapAnywhere
+                        textFormat: Text.PlainText
+                      }
+                    }
+                  }
+                }
+
+                Item {
+                  width: 1
+                  height: Ui.l
+                  visible: root._deviceHealthMetricsSource().length > 0
+                }
+
+                SettingsSection {
+                  id: deviceHealthAttributesHeading
+                  objectName: "fileManagerDeviceHealthAttributesHeader"
+                  labelObjectName: "fileManagerDeviceHealthAttributesTitle"
+                  ruleObjectName: "fileManagerDeviceHealthAttributesRule"
+                  text: "SMART ATTRIBUTES"
+                  air: Ui.l
+
+                  trailingComponent: Component {
+                    Button {
+                      id: healthRefreshButton
+                      objectName: "fileManagerDeviceHealthRefresh"
+                      height: Math.max(16, Math.round(
+                        deviceHealthAttributesHeading.titleHeight + 6))
+                      implicitHeight: height
+                      padH: Ui.s
+                      variant: "outline"
+                      animationsEnabled: MotionPolicy.enabled
+                        && root.promptReveal >= 0.999
+                      label: root._deviceHealthRefreshing ? "Refreshing…" : "Refresh"
+                      enabled: root._deviceHealthCanRefresh()
+                      onClicked: root._refreshDeviceHealth()
+                    }
+                  }
+                }
+                Item { width: 1; height: Ui.m }
+
+                Column {
+                  objectName: "fileManagerDeviceHealthAttributes"
+                  visible: String(root._deviceHealth.state ?? "") === "ok"
+                  width: parent.width
+                  spacing: Ui.s
+
+                  Text {
+                    visible: root._deviceHealthDetailError !== ""
+                    width: parent.width
+                    text: root._deviceHealthDetailError
+                    color: Ui.solid("red")
+                    font.family: Ui.fontFamily
+                    font.pixelSize: Ui.fontXs
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                  }
+                  Text {
+                    visible: root._deviceHealthDetailError === ""
+                      && !root._deviceHealthDetailsLoaded
+                    width: parent.width
+                    text: "Reading SMART attributes…"
+                    color: Ui.tint("foreground_1", 0.55)
+                    font.family: Ui.fontFamily
+                    font.pixelSize: Ui.fontXs
+                    textFormat: Text.PlainText
+                  }
+                  Text {
+                    visible: root._deviceHealthDetailError === ""
+                      && root._deviceHealthDetailsLoaded
+                      && root._deviceHealthAttributes.length === 0
+                    width: parent.width
+                    text: "No SMART attributes reported."
+                    color: Ui.tint("foreground_1", 0.55)
+                    font.family: Ui.fontFamily
+                    font.pixelSize: Ui.fontXs
+                    textFormat: Text.PlainText
+                  }
+                  Grid {
+                    id: deviceHealthAttributesGrid
+                    objectName: "fileManagerDeviceHealthAttributesList"
+                    visible: root._deviceHealthDetailsLoaded
+                      && root._deviceHealthAttributes.length > 0
+                    width: parent.width
+                    columns: width >= 420 ? 2 : 1
+                    columnSpacing: Ui.m
+                    rowSpacing: Ui.s
+
+                    Repeater {
+                      model: root._deviceHealthAttributes
+                      delegate: Rectangle {
+                        id: attributeCell
+                        required property var modelData
+                        readonly property real cellWidth:
+                          deviceHealthAttributesGrid.columns === 2
+                            ? (deviceHealthAttributesGrid.width
+                              - deviceHealthAttributesGrid.columnSpacing) / 2
+                            : deviceHealthAttributesGrid.width
+                        width: cellWidth
+                        height: Math.max(attributeTitle.implicitHeight,
+                          attributeValue.implicitHeight)
+                        radius: RoundingPolicy.radius
+                        color: modelData.failing === true
+                          ? Ui.tint("red", 0.10) : "transparent"
+
+                        Row {
+                          id: attributeRow
+                          anchors.left: parent.left
+                          anchors.right: parent.right
+                          anchors.verticalCenter: parent.verticalCenter
+                          anchors.leftMargin: Ui.s
+                          anchors.rightMargin: Ui.s
+                          spacing: Ui.s
+
+                          Text {
+                            id: attributeTitle
+                            width: Math.max(0, attributeCell.width - attributeValue.width
+                              - attributeRow.spacing - Ui.s * 2)
+                            text: root._deviceHealthAttributeTitle(modelData)
+                            color: modelData.failing === true
+                              ? Ui.solid("red") : Ui.tint("foreground_1", 0.55)
+                            font.family: Ui.fontFamily
+                            font.pixelSize: Ui.fontXs
+                            elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                          }
+                          Text {
+                            id: attributeValue
+                            width: Math.min(160, Math.max(56,
+                              attributeCell.width * 0.4))
+                            horizontalAlignment: Text.AlignRight
+                            text: root._deviceHealthAttributePrimary(modelData)
+                            color: modelData.failing === true
+                              ? Ui.solid("red") : Ui.solid("foreground_0")
+                            font.family: Ui.fontFamily
+                            font.pixelSize: Ui.fontXs
+                            wrapMode: Text.WrapAnywhere
+                            textFormat: Text.PlainText
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+            ScrollBar {
+              objectName: "fileManagerDevicePropertiesScrollBar"
+              flickable: devicePageFlickable
+              anchors.right: parent.right
+              anchors.rightMargin: 2
+              anchors.top: parent.top
+              anchors.topMargin: Ui.s
+              anchors.bottom: parent.bottom
+              anchors.bottomMargin: Ui.s
+              thickness: 3
+              margin: 2
+            }
+          }
+
+          Row {
+            id: devicePromptButtons
+            width: parent.width
+            height: 28
+            layoutDirection: Qt.RightToLeft
+            spacing: Ui.s
+
+            Button {
+              objectName: "fileManagerDevicePropertiesClose"
+              width: parent.width
+              height: 28
+              variant: "primary"
+              animationsEnabled: MotionPolicy.enabled && root.promptReveal >= 0.999
+              label: "Close"
               onClicked: root._dismissPrompt()
             }
           }
@@ -17861,7 +18565,7 @@ QtObject {
           objectName: "fileManagerSettingsTabsInsteadRow"
           checkedValue: root.prefs.openNewTabInstead === true
           title: "Open new tabs instead of windows"
-          subtext: "External launches (open containing folder, xdg-open) open a new tab in the active window"
+          subtext: "For files opened from other apps"
           subtextObjectName: "fileManagerSettingsTabsInsteadSubtext"
           toggleObjectName: "fileManagerSettingsTabsInsteadToggle"
           animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999

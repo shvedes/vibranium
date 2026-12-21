@@ -19,7 +19,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/nativebuild.sh"
 
 t_init "file-manager-standalone" "standalone app: import, probe-open, AppControl1, restore, pinning"
 
-require_tools bash python3 grep sed awk timeout dbus-daemon busctl
+require_tools bash python3 grep sed awk jq timeout dbus-daemon busctl
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/vb-file-manager-standalone.XXXXXX")"
 OWN_PIDS=()
@@ -315,5 +315,290 @@ else
   CP="missing"
 fi
 t_match "unclean exit left a checkpoint (clean=False)" '^False' "$CP"
+
+t_section "Disk properties: one-shot ATA health, header Refresh and small window"
+SMART_ROOT="$TMP/smart"
+REPO_ROOT="${VIBRANIUM_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}"
+SMART_FIXTURE="$REPO_ROOT/tests/shell/suites/cli/fixtures/udisks2-fake.py"
+SMART_DIR=""
+SMART_BUS_ADDR=""
+SMART_BUS_PID=""
+SMART_FAKE_PID=""
+smart_world() {
+  local name="$1" mode="$2" delay="${3:-0}" bus_out
+  SMART_DIR="$SMART_ROOT/$name"
+  mkdir -p "$SMART_DIR/run/vibranium" "$SMART_DIR/root" "$SMART_DIR/docs" \
+    "$SMART_DIR/home" "$SMART_DIR/config/vibranium" "$SMART_DIR/state" \
+    "$SMART_DIR/cache" "$SMART_DIR/data"
+  chmod 700 "$SMART_DIR/run" "$SMART_DIR/run/vibranium"
+  printf '{}\n' > "$SMART_DIR/config/vibranium/settings.json"
+  touch "$SMART_DIR/docs/a.txt"
+  bus_out="$(dbus-daemon --session --fork --print-address=1 --print-pid=1 2>/dev/null || true)"
+  if [[ -z "$bus_out" ]]; then
+    t_no "$name private system bus starts" "dbus-daemon failed"
+    return 1
+  fi
+  SMART_BUS_ADDR="$(printf '%s\n' "$bus_out" | head -n 1)"
+  SMART_BUS_PID="$(printf '%s\n' "$bus_out" | tail -n 1)"
+  OWN_PIDS+=("$SMART_BUS_PID")
+  DBUS_SYSTEM_BUS_ADDRESS="$SMART_BUS_ADDR" \
+    VB_UDISKS2_ROOT="$SMART_DIR/root" \
+    VB_UDISKS2_LOG="$SMART_DIR/log.jsonl" \
+    VB_UDISKS2_READY="$SMART_DIR/ready" \
+    VB_UDISKS2_SMART_MODE="$mode" \
+    VB_UDISKS2_SMART_DELAY_MS="$delay" \
+    python3 "$SMART_FIXTURE" > "$SMART_DIR/fake.out" 2> "$SMART_DIR/fake.err" &
+  SMART_FAKE_PID=$!
+  OWN_PIDS+=("$SMART_FAKE_PID")
+  for _ in $(seq 1 150); do
+    [[ -f "$SMART_DIR/ready" ]] && break
+    sleep 0.05
+  done
+  if [[ ! -f "$SMART_DIR/ready" ]]; then
+    t_no "$name UDisks2 fixture starts" "$(head -n 2 "$SMART_DIR/fake.err" 2>/dev/null)"
+    return 1
+  fi
+  t_ok "$name UDisks2 fixture starts" "$mode delay=$delay"
+  touch "$SMART_DIR/log.jsonl"
+  return 0
+}
+smart_probe() {
+  local steps="$1" rc
+  printf '%s\n' "$steps" | sed "s|@DOCS@|$SMART_DIR/docs|g" > "$SMART_DIR/steps.json"
+  env HOME="$SMART_DIR/home" \
+    XDG_CONFIG_HOME="$SMART_DIR/config" \
+    XDG_CACHE_HOME="$SMART_DIR/cache" \
+    XDG_DATA_HOME="$SMART_DIR/data" \
+    XDG_RUNTIME_DIR="$SMART_DIR/run" \
+    VIBRANIUM_RUNTIME="$SMART_DIR/run/vibranium" \
+    VIBRANIUM_STATE="$SMART_DIR/state" \
+    VIBRANIUM_CACHE="$SMART_DIR/cache" \
+    QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1 \
+    DBUS_SYSTEM_BUS_ADDRESS="$SMART_BUS_ADDR" \
+    DBUS_SESSION_BUS_ADDRESS="$SMART_BUS_ADDR" \
+    timeout 50 "$APP_BIN" --probe-drive "$SMART_DIR/steps.json" \
+    < /dev/null > "$SMART_DIR/app.log" 2>&1
+  rc=$?
+  t_eq "$SMART_DIR probe exits 0" "0" "$rc"
+  warn_gate "$SMART_DIR/app.log" "$SMART_DIR probe"
+}
+smart_state() {
+  grep -a "KV $1 " "$SMART_DIR/app.log" 2>/dev/null | tail -n 1 \
+    | sed 's/^.*KV [^ ]* //'
+}
+smart_jq() {
+  smart_state "$1" | jq -r "$2" 2>/dev/null || true
+}
+smart_count() {
+  jq -r --arg method "$1" 'select(.method == $method) | .method' \
+    "$SMART_DIR/log.jsonl" 2>/dev/null | wc -l | tr -d ' '
+}
+
+if smart_world ata ata 0; then
+  smart_probe '
+    [{"do":"waitBackend"},{"do":"open","path":"@DOCS@"},
+     {"do":"wait","ms":2200},
+     {"do":"deviceProperties","device":"/dev/fake0"},
+     {"do":"wait","ms":900},{"do":"deviceState","tag":"ata"},
+     {"do":"resize","width":560,"height":560},{"do":"wait","ms":300},
+     {"do":"deviceState","tag":"small"},
+     {"do":"deviceRefresh"},{"do":"wait","ms":900},
+     {"do":"deviceState","tag":"refreshed"},
+     {"do":"wait","ms":800},{"do":"deviceState","tag":"quiet"},
+     {"do":"deviceClose"},{"do":"wait","ms":300},
+     {"do":"deviceState","tag":"closed"},{"do":"quit"}]
+  '
+  t_eq "Disk properties opens General and ATA health on the selected partition" \
+    "true deviceProperties Backup Properties Backup true" \
+    "$(smart_jq ata '"\(.promptOpen) \(.kind) \(.title) \(.name) \(.factCount > 0)"')"
+  t_eq "the popup title accents the partition label and drops the subtitle and rule" \
+    "true true false false" \
+    "$(smart_jq ata '"\(.titleAccent) \(.titleText | test(">Backup</font> Properties$")) \(.hasPopupName) \(.hasPopupSeparator)"')"
+  t_eq "Healthy follows the Drive Health title and its explanation is only in the tooltip" \
+    "Healthy healthy Drive health is good. Drive health is good." \
+    "$(smart_jq ata '"\(.statusText) \(.healthStatus) \(.statusMessage) \(.tooltipText)"')"
+  t_eq "The health page has no body message, timestamp, sample checkbox or attributes dropdown" \
+    "false false false false" \
+    "$(smart_jq ata '"\(.hasMessageText) \(.hasTimestamp) \(.hasSampleControl) \(.hasAttributesToggle)"')"
+  t_eq "ATA health shows temperature, hours, bad sectors and failing attributes" \
+    "temperature=37 °C; powerOnHours=3429 h; badSectors=0; failingAttributes=0" \
+    "$(smart_jq ata '.metrics')"
+  t_eq "SMART attributes are a two-column sub-section listed without a dropdown" \
+    "SMART ATTRIBUTES true true 2 3 true true Reallocated Sectors 0 sectors" \
+    "$(smart_jq ata '"\(.attributesHeaderTitle) \(.attributesHeaderVisible) \(.attributesSeparatorVisible) \(.attributesColumns) \(.attributesCount) \(.attributesVisible) \(.attributesHeight > 25) \(.attributes[0].title) \(.attributes[0].primary)"')"
+  t_eq "Refresh sits on the right of the SMART attributes title above its separator" \
+    "true true true true true true true" \
+    "$(smart_jq ata '"\(.refreshInTitle) \(.refreshInsideWindow) \(.refreshEnabled) \(.refreshLabel == "Refresh") \(.attributesRuleInHeader) \(.attributesSeparatorVisible) \(.refreshSmallerThanClose)"')"
+  t_eq "Close is a filled primary button" "primary" \
+    "$(smart_jq ata '.closeVariant')"
+  t_eq "a small window scrolls only the page and keeps Refresh and Close reachable" \
+    "560x560 true true true true true true" \
+    "$(smart_jq small '"\(.windowWidth)x\(.windowHeight) \(.refreshInTitle) \(.closeInsideWindow) \(.closeBelowPage) \(.pageInsideWindow) \(.pageScrollable) \(.attributesVisible)"')"
+  t_eq "Refresh reloads ATA health once without live updates" \
+    "ok Healthy true 3 true" \
+    "$(smart_jq refreshed '"\(.healthState) \(.statusText) \(.detailsLoaded) \(.attributesCount) \(.attributesVisible)"')"
+  t_eq "ATA health polling stays at zero" "2 1" \
+    "$(smart_count SmartGetAttributes) $(smart_count SmartUpdate)"
+  t_eq "ATA Refresh and attribute reads use nowakeup" "true true true" \
+    "$(jq -r 'select(.method == "SmartUpdate") | "\(.options.nowakeup) \(.options["auth.no_user_interaction"])"' "$SMART_DIR/log.jsonl" | tail -n 1) $(jq -r 'select(.method == "SmartGetAttributes") | .options.nowakeup' "$SMART_DIR/log.jsonl" | sort -u | paste -sd, -)"
+  t_eq "closing Disk properties drops the pending health state" "false 0" \
+    "$(smart_jq closed '"\(.promptOpen) \(.attributesCount)"')"
+fi
+
+t_section "Disk properties: one-shot NVMe health"
+if smart_world nvme nvme 0; then
+  smart_probe '
+    [{"do":"waitBackend"},{"do":"open","path":"@DOCS@"},
+     {"do":"wait","ms":2200},
+     {"do":"deviceProperties","device":"/dev/fake0"},
+     {"do":"wait","ms":900},{"do":"deviceState","tag":"nvme"},
+     {"do":"wait","ms":1200},{"do":"deviceState","tag":"quiet"},
+     {"do":"deviceRefresh"},{"do":"wait","ms":900},
+     {"do":"deviceState","tag":"refreshed"},
+     {"do":"wait","ms":1200},{"do":"deviceState","tag":"settled"},
+     {"do":"deviceClose"},{"do":"wait","ms":300},{"do":"quit"}]
+  '
+  t_eq "NVMe health shows status, wear, spare, errors and critical warnings" \
+    "ok Healthy Drive health is good. Drive health is good. temperature=37.9 °C; powerOnHours=4321 h; wearUsed=3%; availableSpare=100%; mediaErrors=0; criticalWarnings=None" \
+    "$(smart_jq nvme '"\(.healthState) \(.statusText) \(.statusMessage) \(.tooltipText) \(.metrics)"')"
+  t_eq "NVMe SMART attributes stay visible in two columns and no live controls appear" \
+    "true true 14 true true 2 true true false false false false" \
+    "$(smart_jq nvme '"\(.detailsLoaded) \(.attributesVisible) \(.attributesCount) \(.attributesHeight > 25) \(.refreshInTitle) \(.attributesColumns) \(.attributesHeaderVisible) \(.attributesSeparatorVisible) \(.hasMessageText) \(.hasTimestamp) \(.hasSampleControl) \(.hasAttributesToggle)"')"
+  t_eq "NVMe attribute rows decode without losing units" \
+    "Available Spare 100 % Wear Used 3 %" \
+    "$(smart_jq nvme '"\(.attributes[0].title) \(.attributes[0].primary) \(.attributes[2].title) \(.attributes[2].primary)"')"
+  t_eq "NVMe Refresh reloads once and never starts live sampling" \
+    "ok Healthy true 14 2 1" \
+    "$(smart_jq settled '"\(.healthState) \(.statusText) \(.detailsLoaded) \(.attributesCount)"') $(smart_count SmartGetAttributes) $(smart_count SmartUpdate)"
+  t_eq "NVMe Refresh asks UDisks2 for non-interactive authorization" "true false" \
+    "$(jq -r 'select(.method == "SmartUpdate") | "\(.options["auth.no_user_interaction"]) \(.options.nowakeup // false)"' "$SMART_DIR/log.jsonl" | tail -n 1)"
+fi
+
+t_section "Disk properties: sleeping and denied ATA drives"
+if smart_world sleeping ata-sleeping 0; then
+  smart_probe '
+    [{"do":"waitBackend"},{"do":"open","path":"@DOCS@"},
+     {"do":"wait","ms":2200},
+     {"do":"deviceProperties","device":"/dev/fake0"},
+     {"do":"wait","ms":900},{"do":"deviceState","tag":"sleeping"},
+     {"do":"deviceRefresh"},{"do":"wait","ms":900},
+     {"do":"deviceState","tag":"sleeping_refresh"},
+     {"do":"deviceClose"},{"do":"wait","ms":300},{"do":"quit"}]
+  '
+  t_eq "a sleeping ATA drive keeps General usable and explains its state in the tooltip" \
+    "true Backup sleeping Sleeping The drive is sleeping and was not woken. true" \
+    "$(smart_jq sleeping '"\(.promptOpen) \(.name) \(.healthState) \(.statusText) \(.tooltipText) \(.factCount > 0)"')"
+  t_eq "sleeping ATA keeps the overview readings after Refresh and hides no SMART list behind a toggle" \
+    "temperature=37 °C; powerOnHours=3429 h; badSectors=0; failingAttributes=0 false 0 false" \
+    "$(smart_jq sleeping_refresh '"\(.metrics) \(.attributesVisible) \(.attributesCount) \(.hasAttributesToggle)"')"
+  t_eq "sleeping ATA Refresh never wakes the disk" "true true true 1 1" \
+    "$(jq -r 'select(.method == "SmartUpdate") | "\(.options.nowakeup) \(.options["auth.no_user_interaction"])"' "$SMART_DIR/log.jsonl" | tail -n 1) $(jq -r 'select(.method == "SmartGetAttributes") | .options.nowakeup' "$SMART_DIR/log.jsonl" | sort -u | paste -sd, -) $(smart_count SmartGetAttributes) $(smart_count SmartUpdate)"
+fi
+if smart_world denied denied 0; then
+  smart_probe '
+    [{"do":"waitBackend"},{"do":"open","path":"@DOCS@"},
+     {"do":"wait","ms":2200},
+     {"do":"deviceProperties","device":"/dev/fake0"},
+     {"do":"wait","ms":900},{"do":"deviceState","tag":"denied"},
+     {"do":"deviceClose"},{"do":"wait","ms":300},{"do":"quit"}]
+  '
+  t_eq "a denied ATA drive shows permission-denied with its explanation in the tooltip" \
+    "permission-denied Permission denied Permission to read SMART data was denied. false" \
+    "$(smart_jq denied '"\(.healthState) \(.statusText) \(.tooltipText) \(.hasMessageText)"')"
+  t_eq "denied ATA keeps General and the overview readings usable" \
+    "true Backup temperature=37 °C; powerOnHours=3429 h; badSectors=0; failingAttributes=0 false 0" \
+    "$(smart_jq denied '"\(.promptOpen) \(.name) \(.metrics) \(.attributesVisible) \(.attributesCount)"')"
+  t_eq "denied ATA attribute reads still use nowakeup" "true" \
+    "$(jq -r 'select(.method == "SmartGetAttributes") | .options.nowakeup' "$SMART_DIR/log.jsonl" | sort -u | paste -sd, -)"
+fi
+
+t_section "Disk properties: unsupported and ambiguous drives"
+if smart_world unsupported unsupported 0; then
+  smart_probe '
+    [{"do":"waitBackend"},{"do":"open","path":"@DOCS@"},
+     {"do":"wait","ms":2200},
+     {"do":"deviceProperties","device":"/dev/fake0"},
+     {"do":"wait","ms":900},{"do":"deviceState","tag":"unsupported"},
+     {"do":"deviceClose"},{"do":"wait","ms":300},
+     {"do":"deviceProperties","device":"/dev/missing"},
+     {"do":"wait","ms":900},{"do":"deviceState","tag":"fallback"},
+     {"do":"deviceClose"},{"do":"wait","ms":300},{"do":"quit"}]
+  '
+  t_eq "an unsupported drive shows its state with a disabled Refresh in the title" \
+    "true Backup unsupported Unsupported This drive does not support SMART. false true true true true true" \
+    "$(smart_jq unsupported '"\(.promptOpen) \(.name) \(.healthState) \(.statusText) \(.tooltipText) \(.refreshEnabled) \(.refreshInTitle) \(.refreshInsideWindow) \(.factCount > 0) \(.attributesHeaderVisible) \(.attributesSeparatorVisible)"')"
+  t_eq "a drive with no label falls back to the raw device path in the title" \
+    "/dev/missing Properties /dev/missing true true false false unavailable Unavailable" \
+    "$(smart_jq fallback '"\(.title) \(.name) \(.titleAccent) \(.titleText | test(">/dev/missing</font> Properties$")) \(.hasPopupName) \(.hasPopupSeparator) \(.healthState) \(.statusText)"')"
+  t_eq "unsupported drives issue no SMART calls" "0 0" \
+    "$(smart_count SmartGetAttributes) $(smart_count SmartUpdate)"
+fi
+if smart_world ambiguous ambiguous 0; then
+  smart_probe '
+    [{"do":"waitBackend"},{"do":"open","path":"@DOCS@"},
+     {"do":"wait","ms":2200},
+     {"do":"unlock","device":"/dev/fake1","secret":"vb-luks-test-passphrase-7f3a9c"},
+     {"do":"wait","ms":500},
+     {"do":"deviceProperties","device":"/dev/dm-9"},
+     {"do":"wait","ms":900},{"do":"deviceState","tag":"ambiguous"},
+     {"do":"deviceClose"},{"do":"wait","ms":300},{"do":"quit"}]
+  '
+  t_eq "an ambiguous physical target shows unavailable without blocking General" \
+    "true Vault unavailable Unavailable The physical drive for this device is ambiguous. false true true false 0" \
+    "$(smart_jq ambiguous '"\(.promptOpen) \(.name) \(.healthState) \(.statusText) \(.tooltipText) \(.refreshEnabled) \(.refreshInTitle) \(.refreshInsideWindow) \(.attributesVisible) \(.attributesCount)"')"
+  t_eq "ambiguous drives issue no SMART calls" "0 0" \
+    "$(smart_count SmartGetAttributes) $(smart_count SmartUpdate)"
+fi
+
+t_section "Disk properties: close and switch during a pending health read"
+if smart_world switch ambiguous 1500; then
+  smart_probe '
+    [{"do":"waitBackend"},{"do":"open","path":"@DOCS@"},
+     {"do":"wait","ms":2200},
+     {"do":"deviceProperties","device":"/dev/fake0"},
+     {"do":"wait","ms":100},{"do":"deviceState","tag":"during"},
+     {"do":"deviceClose"},{"do":"wait","ms":30},
+     {"do":"deviceState","tag":"closed"},
+     {"do":"deviceProperties","device":"/dev/fake2"},
+     {"do":"deviceState","tag":"switched"},
+     {"do":"wait","ms":800},{"do":"deviceState","tag":"switched_late"},
+     {"do":"deviceClose"},{"do":"wait","ms":300},{"do":"quit"}]
+  '
+  t_eq "the pending attribute request is still in flight during the first popup" \
+    "true Backup ok Healthy true false true 0" \
+    "$(smart_jq during '"\(.promptOpen) \(.name) \(.healthState) \(.statusText) \(.busy) \(.detailsLoaded) \(.attributesVisible) \(.attributesCount)"')"
+  t_eq "closing during the request clears the health state" "false 0" \
+    "$(smart_jq closed '"\(.promptOpen) \(.attributesCount)"')"
+  t_eq "switching drives shows the new drive General facts without its health" \
+    "true OtherVault unsupported Unsupported false false 0" \
+    "$(smart_jq switched '"\(.promptOpen) \(.name) \(.healthState) \(.statusText) \(.refreshEnabled) \(.detailsLoaded) \(.attributesCount)"')"
+  t_eq "the old delayed reply does not overwrite the switched drive" \
+    "true OtherVault unsupported Unsupported false 0" \
+    "$(smart_jq switched_late '"\(.promptOpen) \(.name) \(.healthState) \(.statusText) \(.busy) \(.attributesCount)"')"
+  t_eq "closing stops further SMART requests" "1 0" \
+    "$(smart_count SmartGetAttributes) $(smart_count SmartUpdate)"
+fi
+if smart_world reopen ata 1000; then
+  smart_probe '
+    [{"do":"waitBackend"},{"do":"open","path":"@DOCS@"},
+     {"do":"wait","ms":2200},
+     {"do":"deviceProperties","device":"/dev/fake0"},
+     {"do":"wait","ms":100},{"do":"deviceState","tag":"during"},
+     {"do":"deviceClose"},{"do":"wait","ms":30},
+     {"do":"deviceState","tag":"closed"},
+     {"do":"deviceProperties","device":"/dev/fake0"},
+     {"do":"wait","ms":100},{"do":"deviceState","tag":"reopened"},
+     {"do":"wait","ms":1600},{"do":"deviceState","tag":"settled"},
+     {"do":"deviceClose"},{"do":"wait","ms":300},{"do":"quit"}]
+  '
+  t_eq "reopening while the first request is pending waits without a stale overwrite" \
+    "true Backup ok Healthy true false true 0" \
+    "$(smart_jq reopened '"\(.promptOpen) \(.name) \(.healthState) \(.statusText) \(.busy) \(.detailsLoaded) \(.attributesVisible) \(.attributesCount)"')"
+  t_eq "the reopened drive completes its one-shot health load" \
+    "true Backup ok Healthy true 3 true false" \
+    "$(smart_jq settled '"\(.promptOpen) \(.name) \(.healthState) \(.statusText) \(.detailsLoaded) \(.attributesCount) \(.attributesVisible) \(.busy)"')"
+  t_eq "the reopened drive performs one fresh attribute read only" "2 0" \
+    "$(smart_count SmartGetAttributes) $(smart_count SmartUpdate)"
+fi
 
 t_summary

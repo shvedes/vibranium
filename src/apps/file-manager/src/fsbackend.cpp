@@ -1362,6 +1362,14 @@ Reply FsBackend::handle(const QJsonObject &request, const CancelToken &cancel,
         return _thumbnails.clear();
     if (command == QLatin1String("deviceInfo"))
         return _devices.deviceInfo(request, cancel);
+    if (command == QLatin1String("deviceHealth"))
+        return _devices.deviceHealth(request, cancel);
+    if (command == QLatin1String("deviceHealthAttributes"))
+        return _devices.deviceHealthAttributes(request, cancel);
+    if (command == QLatin1String("deviceHealthRefresh"))
+        return _devices.deviceHealthRefresh(request, cancel);
+    if (command == QLatin1String("deviceHealthSample"))
+        return _devices.deviceHealthSample(request, cancel);
     if (command == QLatin1String("mount"))
         return _devices.mount(request, cancel);
     if (command == QLatin1String("unlock"))

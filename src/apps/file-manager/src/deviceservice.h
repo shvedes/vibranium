@@ -36,6 +36,10 @@ public:
     // Runtime health of the optional daemons and libraries the window uses.
     Reply diagnostics(const CancelToken &cancel);
     Reply deviceInfo(const QJsonObject &request, const CancelToken &cancel);
+    Reply deviceHealth(const QJsonObject &request, const CancelToken &cancel);
+    Reply deviceHealthAttributes(const QJsonObject &request, const CancelToken &cancel);
+    Reply deviceHealthRefresh(const QJsonObject &request, const CancelToken &cancel);
+    Reply deviceHealthSample(const QJsonObject &request, const CancelToken &cancel);
     Reply mount(const QJsonObject &request, const CancelToken &cancel);
     Reply unlock(const QJsonObject &request, const CancelToken &cancel);
     Reply unmount(const QJsonObject &request, const CancelToken &cancel);

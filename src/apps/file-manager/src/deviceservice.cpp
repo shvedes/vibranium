@@ -47,6 +47,7 @@
 #include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -68,6 +69,9 @@ constexpr const char *kUDisksBlockInterface = "org.freedesktop.UDisks2.Block";
 constexpr const char *kUDisksFilesystemInterface = "org.freedesktop.UDisks2.Filesystem";
 constexpr const char *kUDisksEncryptedInterface = "org.freedesktop.UDisks2.Encrypted";
 constexpr const char *kUDisksDriveInterface = "org.freedesktop.UDisks2.Drive";
+constexpr const char *kUDisksAtaInterface = "org.freedesktop.UDisks2.Drive.Ata";
+constexpr const char *kUDisksNvmeInterface = "org.freedesktop.UDisks2.NVMe.Controller";
+constexpr const char *kUDisksPropertiesInterface = "org.freedesktop.DBus.Properties";
 constexpr const char *kUDisksPartitionInterface = "org.freedesktop.UDisks2.Partition";
 
 QString variantText(const QVariant &value)
@@ -201,6 +205,7 @@ struct UDisksReply {
   bool ok = false;
   bool cancelled = false;
   QString error;
+  QString errorName;
   QVariantList arguments;
 };
 
@@ -228,9 +233,10 @@ UDisksReply callUDisks(const QString &objectPath, const QString &interface,
     const QDBusMessage response =
         QDBusConnection::systemBus().call(message, QDBus::Block, timeoutMs);
     if (response.type() == QDBusMessage::ErrorMessage) {
+      reply.errorName = response.errorName();
       reply.error = response.errorMessage();
       if (reply.error.isEmpty())
-        reply.error = response.errorName();
+        reply.error = reply.errorName;
       if (reply.error.isEmpty())
         reply.error = QStringLiteral("UDisks2 request failed");
     } else if (response.type() == QDBusMessage::ReplyMessage) {
@@ -391,6 +397,12 @@ struct UDisksDriveInfo {
   bool rotational = false;
   bool readOnly = false;
   bool canPowerOff = false;
+  bool hasAta = false;
+  bool hasNvme = false;
+  bool smartSupported = false;
+  bool smartSupportedKnown = false;
+  bool smartEnabled = false;
+  bool smartEnabledKnown = false;
 };
 
 struct UDisksSnapshot {
@@ -450,6 +462,22 @@ UDisksSnapshot readUDisksSnapshot(const CancelToken &cancel) {
       drive.rotational = props.value(QStringLiteral("Rotational")).toBool();
       drive.readOnly = props.value(QStringLiteral("ReadOnly")).toBool();
       drive.canPowerOff = props.value(QStringLiteral("CanPowerOff")).toBool();
+      drive.hasAta = object.interfaces.contains(QLatin1String(kUDisksAtaInterface));
+      drive.hasNvme = object.interfaces.contains(QLatin1String(kUDisksNvmeInterface));
+      if (drive.hasAta) {
+        const QVariantMap ataProps =
+            object.interfaces.value(QLatin1String(kUDisksAtaInterface));
+        if (ataProps.contains(QStringLiteral("SmartSupported"))) {
+          drive.smartSupportedKnown = true;
+          drive.smartSupported =
+              ataProps.value(QStringLiteral("SmartSupported")).toBool();
+        }
+        if (ataProps.contains(QStringLiteral("SmartEnabled"))) {
+          drive.smartEnabledKnown = true;
+          drive.smartEnabled =
+              ataProps.value(QStringLiteral("SmartEnabled")).toBool();
+        }
+      }
       snapshot.drives.insert(object.path, drive);
     }
   }
@@ -527,12 +555,1002 @@ UDisksSnapshot readUDisksSnapshot(const CancelToken &cancel) {
     UDisksBlockInfo &clear = snapshot.blocks[child];
     clear.removable = clear.removable || parent.removable;
     clear.hotplug = clear.hotplug || parent.hotplug;
-    if (clear.drivePath.isEmpty()) {
+    if (clear.drivePath.isEmpty() || clear.drivePath == QLatin1String("/")) {
       clear.drivePath = parent.drivePath;
       clear.model = snapshot.drives.value(parent.drivePath).model;
     }
   }
   return snapshot;
+}
+
+// ------------------------------------------------------------ SMART health
+//
+// SMART property reads happen through org.freedesktop.DBus.Properties.GetAll
+// on the already-resolved drive object, so the one-second poll never asks
+// ObjectManager for the inventory again. ATA and NVMe attributes are fetched
+// only when the caller asks for the detail list or clicks Refresh. Every
+// counter is formatted from its 64-bit integer type (or qlonglong) into a
+// decimal string, so values beyond JavaScript's safe integer range survive
+// the JSON boundary exactly.
+
+QVariantMap parsePropertyMap(const QVariant &value)
+{
+  if (!value.isValid() || value.isNull())
+    return {};
+  if (value.metaType().id() == qMetaTypeId<QDBusArgument>()) {
+    const QDBusArgument arg = value.value<QDBusArgument>();
+    if (arg.currentType() == QDBusArgument::MapType)
+      return readVariantMap(arg);
+    return {};
+  }
+  if (value.canConvert<QVariantMap>())
+    return value.toMap();
+  return {};
+}
+
+std::optional<qulonglong> unsignedProperty(const QVariantMap &props,
+                                           const QString &key)
+{
+  if (!props.contains(key))
+    return std::nullopt;
+  const QVariant value = props.value(key);
+  if (!value.isValid() || value.isNull())
+    return std::nullopt;
+  if (value.metaType().id() == qMetaTypeId<QDBusArgument>()) {
+    qulonglong out = 0;
+    QDBusArgument arg = value.value<QDBusArgument>();
+    arg >> out;
+    return out;
+  }
+  bool ok = false;
+  const qulonglong out = value.toULongLong(&ok);
+  if (!ok)
+    return std::nullopt;
+  return out;
+}
+
+std::optional<qint64> signedProperty(const QVariantMap &props,
+                                     const QString &key)
+{
+  if (!props.contains(key))
+    return std::nullopt;
+  const QVariant value = props.value(key);
+  if (!value.isValid() || value.isNull())
+    return std::nullopt;
+  if (value.metaType().id() == qMetaTypeId<QDBusArgument>()) {
+    qlonglong out = 0;
+    QDBusArgument arg = value.value<QDBusArgument>();
+    arg >> out;
+    return out;
+  }
+  bool ok = false;
+  const qlonglong out = value.toLongLong(&ok);
+  if (!ok)
+    return std::nullopt;
+  return out;
+}
+
+std::optional<double> doubleProperty(const QVariantMap &props,
+                                     const QString &key)
+{
+  if (!props.contains(key))
+    return std::nullopt;
+  const QVariant value = props.value(key);
+  if (!value.isValid() || value.isNull())
+    return std::nullopt;
+  if (value.metaType().id() == qMetaTypeId<QDBusArgument>()) {
+    double out = 0;
+    QDBusArgument arg = value.value<QDBusArgument>();
+    arg >> out;
+    return out;
+  }
+  bool ok = false;
+  const double out = value.toDouble(&ok);
+  if (!ok)
+    return std::nullopt;
+  return out;
+}
+
+std::optional<bool> boolProperty(const QVariantMap &props, const QString &key)
+{
+  if (!props.contains(key))
+    return std::nullopt;
+  const QVariant value = props.value(key);
+  if (!value.isValid() || value.isNull())
+    return std::nullopt;
+  if (value.metaType().id() == qMetaTypeId<QDBusArgument>()) {
+    bool out = false;
+    QDBusArgument arg = value.value<QDBusArgument>();
+    arg >> out;
+    return out;
+  }
+  if (value.metaType().id() != QMetaType::Bool)
+    return std::nullopt;
+  return value.toBool();
+}
+
+enum class UDisksErrorKind {
+  None,
+  Cancelled,
+  PermissionDenied,
+  WouldWakeup,
+  Unsupported,
+  Unavailable,
+  Other,
+};
+
+UDisksErrorKind classifyUDisksError(const UDisksReply &reply)
+{
+  if (reply.cancelled)
+    return UDisksErrorKind::Cancelled;
+  const QString name = reply.errorName;
+  const QString message = reply.error;
+  if (name.contains(QLatin1String("AccessDenied")) ||
+      name.contains(QLatin1String("NotAuthorized")) ||
+      name.contains(QLatin1String("NotAuthorised")) ||
+      name.contains(QLatin1String("AuthFailed")) ||
+      message.contains(QLatin1String("not authorized"), Qt::CaseInsensitive) ||
+      message.contains(QLatin1String("permission denied"), Qt::CaseInsensitive) ||
+      message.contains(QLatin1String("interactive authentication"), Qt::CaseInsensitive) ||
+      message.contains(QLatin1String("authentication is required"), Qt::CaseInsensitive))
+    return UDisksErrorKind::PermissionDenied;
+  if (name.contains(QLatin1String("WouldWakeup")) ||
+      message.contains(QLatin1String("WouldWakeup"), Qt::CaseInsensitive) ||
+      message.contains(QLatin1String("would wake"), Qt::CaseInsensitive))
+    return UDisksErrorKind::WouldWakeup;
+  if (name.contains(QLatin1String("NotSupported")) ||
+      name.contains(QLatin1String("UnknownInterface")) ||
+      message.contains(QLatin1String("not supported"), Qt::CaseInsensitive) ||
+      message.contains(QLatin1String("no such interface"), Qt::CaseInsensitive))
+    return UDisksErrorKind::Unsupported;
+  if (name.contains(QLatin1String("UnknownObject")) ||
+      name.contains(QLatin1String("DeviceNotFound")) ||
+      name.contains(QLatin1String("NoSuchObject")) ||
+      name.contains(QLatin1String("ServiceUnknown")) ||
+      name.contains(QLatin1String("NoReply")) ||
+      name.contains(QLatin1String("Disconnected")) ||
+      message.contains(QLatin1String("timed out"), Qt::CaseInsensitive) ||
+      message.contains(QLatin1String("no longer available"), Qt::CaseInsensitive))
+    return UDisksErrorKind::Unavailable;
+  return UDisksErrorKind::Other;
+}
+
+QString formatCelsius(double kelvin)
+{
+  if (!(kelvin > 0.0) || kelvin > 10000.0)
+    return {};
+  const double celsius = kelvin - 273.15;
+  const double rounded = qRound(celsius * 10.0) / 10.0;
+  const bool whole = qAbs(rounded - qRound(rounded)) < 0.05;
+  return (whole ? QString::number(qRound(rounded))
+                : QString::number(rounded, 'f', 1))
+      + QStringLiteral(" \u00b0C");
+}
+
+QString criticalWarningLabel(const QString &warning)
+{
+  if (warning == QLatin1String("spare"))
+    return QStringLiteral("Available spare below threshold");
+  if (warning == QLatin1String("temperature"))
+    return QStringLiteral("Temperature out of range");
+  if (warning == QLatin1String("degraded"))
+    return QStringLiteral("Reliability degraded");
+  if (warning == QLatin1String("readonly"))
+    return QStringLiteral("Media is read-only");
+  if (warning == QLatin1String("volatile_mem"))
+    return QStringLiteral("Volatile memory backup failed");
+  if (warning == QLatin1String("pmr_readonly"))
+    return QStringLiteral("Persistent memory is read-only");
+  return warning;
+}
+
+QString criticalWarningsText(const QJsonValue &value)
+{
+  if (value.isNull() || !value.isArray())
+    return {};
+  const QJsonArray warnings = value.toArray();
+  if (warnings.isEmpty())
+    return QStringLiteral("None");
+  QStringList labels;
+  for (const QJsonValue &warning : warnings)
+    labels.append(criticalWarningLabel(warning.toString()));
+  return labels.join(QStringLiteral(", "));
+}
+
+QJsonArray healthMetrics(const QJsonObject &result)
+{
+  QJsonArray metrics;
+  const QString family = result.value(QStringLiteral("family")).toString();
+  const auto add = [&metrics, &result](const char *id, const char *label,
+                                       const char *key) {
+    const QJsonValue value = result.value(QString::fromLatin1(key));
+    QJsonObject row;
+    row.insert(QStringLiteral("id"), QString::fromLatin1(id));
+    row.insert(QStringLiteral("label"), QString::fromLatin1(label));
+    row.insert(QStringLiteral("value"), value.isNull() ? QJsonValue()
+                                                       : QJsonValue(value.toString()));
+    metrics.append(row);
+  };
+  add("temperature", "Temperature", "temperature");
+  add("powerOnHours", "Power-On Hours", "powerOnHours");
+  if (family == QLatin1String("ata")) {
+    add("badSectors", "Bad sectors", "badSectors");
+    add("failingAttributes", "Failing attributes", "failingAttributes");
+  } else if (family == QLatin1String("nvme")) {
+    add("wearUsed", "Wear used", "wearUsed");
+    add("availableSpare", "Available spare", "availableSpare");
+    add("mediaErrors", "Media errors", "mediaErrors");
+    add("criticalWarnings", "Critical warnings", "criticalWarningText");
+  }
+  return metrics;
+}
+
+struct ResolvedHealthTarget {
+  QString drivePath;
+  QString family;
+  QString state = QStringLiteral("unavailable");
+  QString reason;
+};
+
+ResolvedHealthTarget healthTargetForReference(const UDisksSnapshot &snapshot,
+                                              const QString &reference)
+{
+  ResolvedHealthTarget result;
+  if (reference.isEmpty()) {
+    result.reason = QStringLiteral("No device was selected.");
+    return result;
+  }
+
+  QSet<QString> candidateDrives;
+  QSet<QString> visited;
+  const auto addDrive = [&](const QString &path) {
+    if (path.isEmpty() || path == QLatin1String("/") ||
+        !snapshot.drives.contains(path))
+      return;
+    candidateDrives.insert(path);
+  };
+  std::function<void(const UDisksBlockInfo *)> walk =
+      [&](const UDisksBlockInfo *block) {
+        if (block == nullptr)
+          return;
+        const QString key = block->objectPath.isEmpty() ? block->device
+                                                        : block->objectPath;
+        if (visited.contains(key))
+          return;
+        visited.insert(key);
+        addDrive(block->drivePath);
+        for (const UDisksBlockInfo &candidate : snapshot.blocks) {
+          if (!candidate.hasEncrypted || candidate.cleartextDevice.isEmpty())
+            continue;
+          const QString clear = candidate.cleartextDevice;
+          bool matches = clear == block->objectPath || clear == block->device;
+          if (!matches && clear.startsWith(QLatin1String("/dev/")) &&
+              !block->device.isEmpty() &&
+              canonicalBlockPath(clear) == canonicalBlockPath(block->device))
+            matches = true;
+          if (!matches)
+            continue;
+          addDrive(candidate.drivePath);
+          walk(&candidate);
+        }
+      };
+
+  const int index = findBlockIndex(snapshot, reference);
+  if (index >= 0) {
+    walk(&snapshot.blocks.at(index));
+  } else if (snapshot.drives.contains(reference)) {
+    addDrive(reference);
+  }
+
+  if (candidateDrives.isEmpty()) {
+    result.reason = QStringLiteral("No physical drive is associated with this device.");
+    return result;
+  }
+  if (candidateDrives.size() > 1) {
+    result.reason = QStringLiteral("The physical drive for this device is ambiguous.");
+    return result;
+  }
+
+  const QString drivePath = *candidateDrives.constBegin();
+  const UDisksDriveInfo drive = snapshot.drives.value(drivePath);
+  result.drivePath = drivePath;
+  if (drive.hasAta && drive.hasNvme) {
+    result.reason = QStringLiteral("The drive reports more than one SMART interface.");
+    return result;
+  }
+  if (drive.hasNvme) {
+    result.family = QStringLiteral("nvme");
+    result.state = QStringLiteral("ready");
+    return result;
+  }
+  if (drive.hasAta) {
+    result.family = QStringLiteral("ata");
+    if (drive.smartSupportedKnown && !drive.smartSupported) {
+      result.state = QStringLiteral("unsupported");
+      result.reason = QStringLiteral("SMART is not supported for this drive.");
+      return result;
+    }
+    if (drive.smartEnabledKnown && !drive.smartEnabled) {
+      result.state = QStringLiteral("unsupported");
+      result.reason = QStringLiteral("SMART is disabled for this drive.");
+      return result;
+    }
+    result.state = QStringLiteral("ready");
+    return result;
+  }
+  result.state = QStringLiteral("unsupported");
+  result.reason = QStringLiteral("This drive does not support SMART.");
+  return result;
+}
+
+QJsonObject healthTargetJson(const ResolvedHealthTarget &target)
+{
+  QJsonObject result;
+  result.insert(QStringLiteral("state"), target.state);
+  result.insert(QStringLiteral("drive"), target.drivePath);
+  result.insert(QStringLiteral("family"), target.family);
+  result.insert(QStringLiteral("reason"), target.reason);
+  return result;
+}
+
+struct HealthContext {
+  QString device;
+  QString drive;
+  QString family;
+  QString state = QStringLiteral("ready");
+  QString reason;
+};
+
+bool resolveHealthContext(const QJsonObject &request, const CancelToken &cancel,
+                          HealthContext *out, QString *errorCode,
+                          QString *errorMessage)
+{
+  QString device = request.value(QStringLiteral("device")).toString().trimmed();
+  QString drive = request.value(QStringLiteral("drive")).toString().trimmed();
+  if (drive.isEmpty())
+    drive = request.value(QStringLiteral("drivePath")).toString().trimmed();
+  QString family = request.value(QStringLiteral("family")).toString().trimmed().toLower();
+  if (family.isEmpty())
+    family = request.value(QStringLiteral("kind")).toString().trimmed().toLower();
+  if (family != QLatin1String("ata") && family != QLatin1String("nvme"))
+    family.clear();
+  if (device.contains(QChar::Null) || drive.contains(QChar::Null)) {
+    *errorCode = QStringLiteral("invalid-argument");
+    *errorMessage = QStringLiteral("A drive is required");
+    return false;
+  }
+  if (drive.isEmpty() && device.isEmpty()) {
+    *errorCode = QStringLiteral("invalid-argument");
+    *errorMessage = QStringLiteral("A drive is required");
+    return false;
+  }
+  if (device.contains(QStringLiteral("://"))) {
+    out->device = device;
+    out->state = QStringLiteral("unsupported");
+    out->reason = QStringLiteral("SMART health is only available for local drives.");
+    return true;
+  }
+  if (drive.isEmpty()) {
+    const UDisksSnapshot snapshot = readUDisksSnapshot(cancel);
+    if (cancel.cancelled()) {
+      *errorCode = QStringLiteral("cancelled");
+      *errorMessage = QStringLiteral("The SMART health request was cancelled");
+      return false;
+    }
+    const ResolvedHealthTarget target = healthTargetForReference(snapshot, device);
+    out->device = device;
+    out->drive = target.drivePath;
+    out->family = target.family;
+    out->state = target.state;
+    out->reason = target.reason;
+    if (out->state == QLatin1String("unavailable") && target.drivePath.isEmpty() &&
+        snapshot.blocks.isEmpty() && snapshot.drives.isEmpty() &&
+        !QDBusConnection::systemBus().isConnected())
+      out->reason = QStringLiteral("UDisks2 is not available on the system bus.");
+    return true;
+  }
+  if (!drive.startsWith(QLatin1Char('/'))) {
+    *errorCode = QStringLiteral("invalid-argument");
+    *errorMessage = QStringLiteral("A drive is required");
+    return false;
+  }
+  out->device = device.isEmpty() ? drive : device;
+  out->drive = drive;
+  out->family = family;
+  if (family.isEmpty()) {
+    const UDisksSnapshot snapshot = readUDisksSnapshot(cancel);
+    if (cancel.cancelled()) {
+      *errorCode = QStringLiteral("cancelled");
+      *errorMessage = QStringLiteral("The SMART health request was cancelled");
+      return false;
+    }
+    const QString reference = device.startsWith(QLatin1String("/dev/")) ||
+                                      device.startsWith(QLatin1String("/org/"))
+                                  ? device
+                                  : drive;
+    const ResolvedHealthTarget target = healthTargetForReference(snapshot, reference);
+    if (!target.drivePath.isEmpty())
+      out->drive = target.drivePath;
+    out->family = target.family;
+    out->state = target.state;
+    out->reason = target.reason;
+    return true;
+  }
+  out->state = QStringLiteral("ready");
+  return true;
+}
+
+QJsonObject healthBaseResult(const HealthContext &context, const QString &state,
+                             const QString &reason)
+{
+  QJsonObject result;
+  result.insert(QStringLiteral("device"), context.device);
+  result.insert(QStringLiteral("drive"), context.drive);
+  result.insert(QStringLiteral("family"), context.family);
+  result.insert(QStringLiteral("state"), state);
+  result.insert(QStringLiteral("reason"), reason);
+  const QString status = state == QLatin1String("ok") ? QStringLiteral("unknown")
+                                                       : state;
+  QString statusText = QStringLiteral("Unknown");
+  if (state == QLatin1String("sleeping"))
+    statusText = QStringLiteral("Sleeping");
+  else if (state == QLatin1String("unsupported"))
+    statusText = QStringLiteral("Unsupported");
+  else if (state == QLatin1String("unavailable"))
+    statusText = QStringLiteral("Unavailable");
+  else if (state == QLatin1String("permission-denied"))
+    statusText = QStringLiteral("Permission denied");
+  result.insert(QStringLiteral("status"), status);
+  result.insert(QStringLiteral("statusText"), statusText);
+  result.insert(QStringLiteral("message"), reason);
+  result.insert(QStringLiteral("sampleUpdated"), QJsonValue());
+  result.insert(QStringLiteral("temperature"), QJsonValue());
+  result.insert(QStringLiteral("powerOnHours"), QJsonValue());
+  result.insert(QStringLiteral("badSectors"), QJsonValue());
+  result.insert(QStringLiteral("failingAttributes"), QJsonValue());
+  result.insert(QStringLiteral("failingAttributesInPast"), QJsonValue());
+  result.insert(QStringLiteral("wearUsed"), QJsonValue());
+  result.insert(QStringLiteral("availableSpare"), QJsonValue());
+  result.insert(QStringLiteral("availableSpareThreshold"), QJsonValue());
+  result.insert(QStringLiteral("mediaErrors"), QJsonValue());
+  result.insert(QStringLiteral("criticalWarnings"), QJsonValue());
+  result.insert(QStringLiteral("criticalWarningText"), QJsonValue());
+  result.insert(QStringLiteral("metrics"), QJsonArray());
+  QJsonObject capabilities;
+  const bool supportedFamily = context.family == QLatin1String("ata") ||
+                               context.family == QLatin1String("nvme");
+  capabilities.insert(QStringLiteral("refresh"),
+                      supportedFamily && state != QLatin1String("unsupported") &&
+                          state != QLatin1String("unavailable"));
+  capabilities.insert(QStringLiteral("nvmeSampling"),
+                      context.family == QLatin1String("nvme") &&
+                          state != QLatin1String("unsupported") &&
+                          state != QLatin1String("unavailable") &&
+                          state != QLatin1String("permission-denied"));
+  result.insert(QStringLiteral("capabilities"), capabilities);
+  return result;
+}
+
+QJsonObject healthErrorResult(const HealthContext &context,
+                              const UDisksReply &reply, const QString &fallback)
+{
+  const UDisksErrorKind kind = classifyUDisksError(reply);
+  if (kind == UDisksErrorKind::PermissionDenied) {
+    const QString reason = QStringLiteral("Permission to read SMART data was denied.");
+    QJsonObject result = healthBaseResult(context, QStringLiteral("permission-denied"), reason);
+    result.insert(QStringLiteral("message"), reason);
+    return result;
+  }
+  if (kind == UDisksErrorKind::WouldWakeup) {
+    const QString reason = QStringLiteral("The drive is sleeping and was not woken.");
+    QJsonObject result = healthBaseResult(context, QStringLiteral("sleeping"), reason);
+    result.insert(QStringLiteral("message"), reason);
+    return result;
+  }
+  if (kind == UDisksErrorKind::Unsupported) {
+    const QString reason = QStringLiteral("SMART is not supported for this drive.");
+    QJsonObject result = healthBaseResult(context, QStringLiteral("unsupported"), reason);
+    result.insert(QStringLiteral("message"), reason);
+    return result;
+  }
+  QString reason = reply.error.trimmed();
+  if (reason.isEmpty())
+    reason = fallback;
+  if (kind == UDisksErrorKind::Unavailable &&
+      (reply.errorName.contains(QLatin1String("UnknownObject")) ||
+       reply.errorName.contains(QLatin1String("DeviceNotFound"))))
+    reason = QStringLiteral("The drive is no longer available.");
+  QJsonObject result = healthBaseResult(context, QStringLiteral("unavailable"), reason);
+  result.insert(QStringLiteral("message"), reason);
+  return result;
+}
+
+struct UDisksPropertyReply {
+  UDisksReply reply;
+  QVariantMap properties;
+};
+
+UDisksPropertyReply readInterfaceProperties(const QString &drivePath,
+                                            const QString &interfaceName,
+                                            const CancelToken &cancel)
+{
+  UDisksPropertyReply result;
+  result.reply = callUDisks(
+      drivePath, QString::fromLatin1(kUDisksPropertiesInterface),
+      QStringLiteral("GetAll"),
+      QVariantList{interfaceName}, cancel, 5000);
+  if (result.reply.ok && !result.reply.arguments.isEmpty())
+    result.properties = parsePropertyMap(result.reply.arguments.at(0));
+  return result;
+}
+
+QJsonObject readHealthOverview(const HealthContext &context,
+                               const CancelToken &cancel)
+{
+  if (context.state != QLatin1String("ready")) {
+    QString reason = context.reason;
+    if (reason.isEmpty()) {
+      if (context.state == QLatin1String("unsupported"))
+        reason = QStringLiteral("SMART is not supported for this drive.");
+      else if (context.state == QLatin1String("unavailable"))
+        reason = QStringLiteral("SMART health is unavailable for this drive.");
+    }
+    QJsonObject result = healthBaseResult(context, context.state, reason);
+    result.insert(QStringLiteral("message"), reason);
+    return result;
+  }
+  if (context.family != QLatin1String("ata") &&
+      context.family != QLatin1String("nvme")) {
+    const QString reason = QStringLiteral("SMART is not supported for this drive.");
+    QJsonObject result = healthBaseResult(context, QStringLiteral("unsupported"), reason);
+    result.insert(QStringLiteral("message"), reason);
+    return result;
+  }
+
+  const QString interfaceName = context.family == QLatin1String("ata")
+                                    ? QString::fromLatin1(kUDisksAtaInterface)
+                                    : QString::fromLatin1(kUDisksNvmeInterface);
+  const UDisksPropertyReply propertyReply =
+      readInterfaceProperties(context.drive, interfaceName, cancel);
+  if (propertyReply.reply.cancelled)
+    return healthBaseResult(context, QStringLiteral("unavailable"),
+                            QStringLiteral("The SMART health request was cancelled"));
+  if (!propertyReply.reply.ok)
+    return healthErrorResult(context, propertyReply.reply,
+                             QStringLiteral("SMART health is unavailable for this drive."));
+  if (propertyReply.properties.isEmpty()) {
+    const QString reason = QStringLiteral("SMART properties are unavailable for this drive.");
+    QJsonObject result = healthBaseResult(context, QStringLiteral("unavailable"), reason);
+    result.insert(QStringLiteral("message"), reason);
+    return result;
+  }
+
+  const QVariantMap &props = propertyReply.properties;
+  QJsonObject result = healthBaseResult(context, QStringLiteral("ok"), QString());
+  bool supportedKnown = false;
+  bool supported = true;
+  bool enabledKnown = false;
+  bool enabled = true;
+  if (context.family == QLatin1String("ata")) {
+    if (props.contains(QStringLiteral("SmartSupported"))) {
+      supportedKnown = true;
+      supported = boolProperty(props, QStringLiteral("SmartSupported")).value_or(false);
+    }
+    if (props.contains(QStringLiteral("SmartEnabled"))) {
+      enabledKnown = true;
+      enabled = boolProperty(props, QStringLiteral("SmartEnabled")).value_or(false);
+    }
+    if (supportedKnown && !supported) {
+      const QString reason = QStringLiteral("SMART is not supported for this drive.");
+      result = healthBaseResult(context, QStringLiteral("unsupported"), reason);
+      result.insert(QStringLiteral("message"), reason);
+      return result;
+    }
+    if (enabledKnown && !enabled) {
+      const QString reason = QStringLiteral("SMART is disabled for this drive.");
+      result = healthBaseResult(context, QStringLiteral("unsupported"), reason);
+      result.insert(QStringLiteral("message"), reason);
+      return result;
+    }
+  }
+
+  const std::optional<qulonglong> updated =
+      unsignedProperty(props, QStringLiteral("SmartUpdated"));
+  QString sample;
+  if (updated && *updated > 0)
+    sample = QString::number(*updated);
+  if (!sample.isEmpty())
+    result.insert(QStringLiteral("sampleUpdated"), sample);
+
+  const std::optional<double> temperature =
+      doubleProperty(props, QStringLiteral("SmartTemperature"));
+  if (temperature && *temperature > 0.0 && *temperature <= 10000.0) {
+    const QString text = formatCelsius(*temperature);
+    if (!text.isEmpty())
+      result.insert(QStringLiteral("temperature"), text);
+  }
+
+  std::optional<bool> failing;
+  std::optional<qint64> failingCount;
+  std::optional<qint64> badSectors;
+  std::optional<qint64> failedPast;
+  QJsonValue criticalWarnings;
+  bool criticalWarningsPresent = false;
+
+  if (context.family == QLatin1String("ata")) {
+    const std::optional<qulonglong> seconds =
+        unsignedProperty(props, QStringLiteral("SmartPowerOnSeconds"));
+    if (seconds)
+      result.insert(QStringLiteral("powerOnHours"),
+                    QString::number(*seconds / 3600ULL) + QStringLiteral(" h"));
+    failing = boolProperty(props, QStringLiteral("SmartFailing"));
+    failingCount = signedProperty(props, QStringLiteral("SmartNumAttributesFailing"));
+    if (failingCount && *failingCount < 0)
+      failingCount.reset();
+    badSectors = signedProperty(props, QStringLiteral("SmartNumBadSectors"));
+    if (badSectors && *badSectors < 0)
+      badSectors.reset();
+    failedPast =
+        signedProperty(props, QStringLiteral("SmartNumAttributesFailedInThePast"));
+    if (failedPast && *failedPast < 0)
+      failedPast.reset();
+    if (failingCount)
+      result.insert(QStringLiteral("failingAttributes"),
+                    QString::number(*failingCount));
+    if (badSectors)
+      result.insert(QStringLiteral("badSectors"), QString::number(*badSectors));
+    if (failedPast)
+      result.insert(QStringLiteral("failingAttributesInPast"),
+                    QString::number(*failedPast));
+
+    QString status = QStringLiteral("unknown");
+    QString statusText = QStringLiteral("Unknown");
+    QString message = QStringLiteral("SMART data has not been sampled yet.");
+    if (sample.isEmpty()) {
+      // Keep the unknown message until UDisks publishes a sample.
+    } else if (failing.value_or(false) ||
+               (failingCount && *failingCount > 0)) {
+      status = QStringLiteral("failing");
+      statusText = QStringLiteral("Failing");
+      message = QStringLiteral("SMART reports failing attributes.");
+    } else if ((badSectors && *badSectors > 0) ||
+               (failedPast && *failedPast > 0)) {
+      status = QStringLiteral("warning");
+      statusText = QStringLiteral("Warning");
+      message = QStringLiteral("SMART reports bad sectors or past attribute failures.");
+    } else {
+      status = QStringLiteral("healthy");
+      statusText = QStringLiteral("Healthy");
+      message = QStringLiteral("Drive health is good.");
+    }
+    result.insert(QStringLiteral("status"), status);
+    result.insert(QStringLiteral("statusText"), statusText);
+    result.insert(QStringLiteral("message"), message);
+  } else {
+    const std::optional<qulonglong> hours =
+        unsignedProperty(props, QStringLiteral("SmartPowerOnHours"));
+    if (hours)
+      result.insert(QStringLiteral("powerOnHours"),
+                    QString::number(*hours) + QStringLiteral(" h"));
+    if (props.contains(QStringLiteral("SmartCriticalWarning"))) {
+      criticalWarningsPresent = true;
+      QJsonArray warnings;
+      for (const QString &warning :
+           variantStrings(props.value(QStringLiteral("SmartCriticalWarning"))))
+        warnings.append(warning);
+      criticalWarnings = QJsonValue(warnings);
+      result.insert(QStringLiteral("criticalWarnings"), warnings);
+      const QString text = criticalWarningsText(criticalWarnings);
+      result.insert(QStringLiteral("criticalWarningText"), text);
+    }
+
+    QString status = QStringLiteral("unknown");
+    QString statusText = QStringLiteral("Unknown");
+    QString message = QStringLiteral("SMART data has not been sampled yet.");
+    if (sample.isEmpty()) {
+      // Keep the unknown message until UDisks publishes a sample.
+    } else if (criticalWarningsPresent && criticalWarnings.isArray() &&
+               !criticalWarnings.toArray().isEmpty()) {
+      status = QStringLiteral("failing");
+      statusText = QStringLiteral("Failing");
+      message = QStringLiteral("SMART reports critical warnings.");
+    } else {
+      status = QStringLiteral("healthy");
+      statusText = QStringLiteral("Healthy");
+      message = QStringLiteral("Drive health is good.");
+    }
+    result.insert(QStringLiteral("status"), status);
+    result.insert(QStringLiteral("statusText"), statusText);
+    result.insert(QStringLiteral("message"), message);
+  }
+
+  result.insert(QStringLiteral("metrics"), healthMetrics(result));
+  return result;
+}
+
+int healthStatusSeverity(const QString &status)
+{
+  if (status == QLatin1String("failing"))
+    return 3;
+  if (status == QLatin1String("warning"))
+    return 2;
+  if (status == QLatin1String("healthy"))
+    return 1;
+  return 0;
+}
+
+void mergeHealthDetail(QJsonObject *overview, const QJsonObject &detail)
+{
+  const QStringList keys = {
+      QStringLiteral("wearUsed"),
+      QStringLiteral("availableSpare"),
+      QStringLiteral("availableSpareThreshold"),
+      QStringLiteral("mediaErrors"),
+  };
+  for (const QString &key : keys) {
+    if (overview->value(key).isNull() && !detail.value(key).isNull())
+      overview->insert(key, detail.value(key));
+  }
+  if (healthStatusSeverity(detail.value(QStringLiteral("status")).toString()) >
+      healthStatusSeverity(overview->value(QStringLiteral("status")).toString())) {
+    overview->insert(QStringLiteral("status"), detail.value(QStringLiteral("status")));
+    overview->insert(QStringLiteral("statusText"),
+                     detail.value(QStringLiteral("statusText")));
+    overview->insert(QStringLiteral("message"), detail.value(QStringLiteral("message")));
+  }
+  overview->insert(QStringLiteral("metrics"), healthMetrics(*overview));
+}
+
+QString ataAttributeLabel(int id)
+{
+  switch (id) {
+  case 1: return QStringLiteral("Raw Read Error Rate");
+  case 2: return QStringLiteral("Throughput Performance");
+  case 3: return QStringLiteral("Spin-Up Time");
+  case 4: return QStringLiteral("Start/Stop Cycles");
+  case 5: return QStringLiteral("Reallocated Sectors");
+  case 7: return QStringLiteral("Seek Error Rate");
+  case 8: return QStringLiteral("Seek Time Performance");
+  case 9: return QStringLiteral("Power-On Hours");
+  case 10: return QStringLiteral("Spin Retries");
+  case 11: return QStringLiteral("Calibration Retry Count");
+  case 12: return QStringLiteral("Power Cycles");
+  case 13: return QStringLiteral("Soft Read Error Rate");
+  case 170: return QStringLiteral("Available Reserved Space");
+  case 171: return QStringLiteral("Program Fail Count");
+  case 172: return QStringLiteral("Erase Fail Count");
+  case 173: return QStringLiteral("Wear Leveling Count");
+  case 174: return QStringLiteral("Unexpected Power Loss Count");
+  case 175: return QStringLiteral("Program Fail Count (Chip)");
+  case 176: return QStringLiteral("Erase Fail Count (Chip)");
+  case 177: return QStringLiteral("Wear Range Delta");
+  case 178: return QStringLiteral("Used Reserved Blocks (Chip)");
+  case 179: return QStringLiteral("Used Reserved Blocks (Total)");
+  case 180: return QStringLiteral("Unused Reserved Blocks (Total)");
+  case 181: return QStringLiteral("Program Fail Count (Total)");
+  case 182: return QStringLiteral("Erase Fail Count (Total)");
+  case 183: return QStringLiteral("Runtime Bad Blocks");
+  case 184: return QStringLiteral("End-to-End Error");
+  case 185: return QStringLiteral("Head Stability");
+  case 186: return QStringLiteral("Induced Vibration");
+  case 187: return QStringLiteral("Reported Uncorrectable");
+  case 188: return QStringLiteral("Command Timeout");
+  case 189: return QStringLiteral("High Fly Writes");
+  case 190: return QStringLiteral("Airflow Temperature");
+  case 191: return QStringLiteral("G-Sense Errors");
+  case 192: return QStringLiteral("Power-Off Retracts");
+  case 193: return QStringLiteral("Load Cycles");
+  case 194: return QStringLiteral("Temperature");
+  case 195: return QStringLiteral("Hardware ECC Recovered");
+  case 196: return QStringLiteral("Reallocated Events");
+  case 197: return QStringLiteral("Pending Sectors");
+  case 198: return QStringLiteral("Offline Uncorrectable");
+  case 199: return QStringLiteral("UDMA CRC Errors");
+  case 200: return QStringLiteral("Multi-Zone Error Rate");
+  case 201: return QStringLiteral("Soft Read Error Rate");
+  case 202: return QStringLiteral("Data Address Mark Errors");
+  case 203: return QStringLiteral("Run Out Cancel");
+  case 204: return QStringLiteral("Soft ECC Correction");
+  case 205: return QStringLiteral("Thermal Asperity Rate");
+  case 206: return QStringLiteral("Flying Height");
+  case 207: return QStringLiteral("Spin High Current");
+  case 208: return QStringLiteral("Spin Buzz");
+  case 209: return QStringLiteral("Offline Seek Performance");
+  case 220: return QStringLiteral("Disk Shift");
+  case 222: return QStringLiteral("Loaded Hours");
+  case 223: return QStringLiteral("Load Retries");
+  case 224: return QStringLiteral("Load Friction");
+  case 225: return QStringLiteral("Load-In Time");
+  case 240: return QStringLiteral("Head Flying Hours");
+  case 241: return QStringLiteral("Total LBAs Written");
+  case 242: return QStringLiteral("Total LBAs Read");
+  case 250: return QStringLiteral("Read Error Retry Rate");
+  case 254: return QStringLiteral("Free Fall Protection");
+  default: return QString();
+  }
+}
+
+QString prettifyAtaAttributeName(const QString &raw)
+{
+  QString text = raw;
+  text.replace(QLatin1Char('_'), QLatin1Char(' '));
+  text.replace(QLatin1Char('-'), QLatin1Char(' '));
+  text = text.simplified();
+  if (!text.isEmpty())
+    text.replace(0, 1, text.left(1).toUpper());
+  return text;
+}
+
+QJsonArray parseAtaAttributes(const QVariant &value, int *failingCount,
+                              int *reportedCount)
+{
+  if (failingCount != nullptr)
+    *failingCount = 0;
+  if (reportedCount != nullptr)
+    *reportedCount = 0;
+  QJsonArray attributes;
+  if (!value.isValid() || value.isNull())
+    return attributes;
+  if (value.metaType().id() != qMetaTypeId<QDBusArgument>())
+    return attributes;
+  const QDBusArgument array = value.value<QDBusArgument>();
+  if (array.currentType() != QDBusArgument::ArrayType)
+    return attributes;
+  array.beginArray();
+  while (!array.atEnd()) {
+    array.beginStructure();
+    uchar id = 0;
+    QString name;
+    ushort flags = 0;
+    qint32 current = -1;
+    qint32 worst = -1;
+    qint32 threshold = -1;
+    qlonglong pretty = 0;
+    qint32 prettyUnit = 0;
+    QVariantMap expansion;
+    array >> id >> name >> flags >> current >> worst >> threshold >> pretty >>
+        prettyUnit >> expansion;
+    Q_UNUSED(expansion);
+    array.endStructure();
+
+    const bool failing = threshold > 0 && current >= 0 && current <= threshold;
+    if (failing && failingCount != nullptr)
+      *failingCount += 1;
+    if (reportedCount != nullptr)
+      *reportedCount += 1;
+    QJsonObject row;
+    QString label = ataAttributeLabel(int(id));
+    if (label.isEmpty()) {
+      label = name.isEmpty() ? QString::number(int(id))
+                             : prettifyAtaAttributeName(name);
+    }
+    row.insert(QStringLiteral("id"), int(id));
+    row.insert(QStringLiteral("name"), label);
+    row.insert(QStringLiteral("flags"), int(flags));
+    row.insert(QStringLiteral("value"),
+               current >= 0 ? QJsonValue(QString::number(current)) : QJsonValue());
+    row.insert(QStringLiteral("worst"),
+               worst >= 0 ? QJsonValue(QString::number(worst)) : QJsonValue());
+    row.insert(QStringLiteral("threshold"),
+               threshold >= 0 ? QJsonValue(QString::number(threshold)) : QJsonValue());
+    row.insert(QStringLiteral("pretty"), QString::number(pretty));
+    row.insert(QStringLiteral("prettyUnit"), int(prettyUnit));
+    QString prettyText;
+    if (prettyUnit == 1) {
+      prettyText = QString::number(pretty);
+    } else if (prettyUnit == 2) {
+      prettyText = QString::number(pretty) + QStringLiteral(" ms");
+    } else if (prettyUnit == 3) {
+      prettyText = QString::number(pretty) +
+                   (qAbs(pretty) == 1 ? QStringLiteral(" sector")
+                                      : QStringLiteral(" sectors"));
+    } else if (prettyUnit == 4) {
+      prettyText = formatCelsius(double(pretty) / 1000.0);
+    }
+    row.insert(QStringLiteral("prettyText"),
+               prettyText.isEmpty() ? QJsonValue() : QJsonValue(prettyText));
+    row.insert(QStringLiteral("failing"), failing);
+    attributes.append(row);
+  }
+  array.endArray();
+  return attributes;
+}
+
+struct NvmeAttributeDetails {
+  QJsonArray attributes;
+  std::optional<qulonglong> percentUsed;
+  std::optional<qulonglong> availableSpare;
+  std::optional<qulonglong> availableSpareThreshold;
+  std::optional<qulonglong> mediaErrors;
+};
+
+NvmeAttributeDetails parseNvmeAttributes(const QVariantMap &attrs)
+{
+  NvmeAttributeDetails details;
+  struct Spec {
+    const char *key;
+    const char *label;
+    const char *unit;
+  };
+  static const Spec specs[] = {
+      {"avail_spare", "Available Spare", "%"},
+      {"spare_thresh", "Available Spare Threshold", "%"},
+      {"percent_used", "Wear Used", "%"},
+      {"total_data_read", "Data Read", "bytes"},
+      {"total_data_written", "Data Written", "bytes"},
+      {"ctrl_busy_time", "Controller Busy Time", "min"},
+      {"power_cycles", "Power Cycles", ""},
+      {"unsafe_shutdowns", "Unsafe Shutdowns", ""},
+      {"media_errors", "Media and Data Integrity Errors", ""},
+      {"num_err_log_entries", "Error Log Entries", ""},
+      {"wctemp", "Warning Temperature Threshold", "K"},
+      {"cctemp", "Critical Temperature Threshold", "K"},
+      {"warning_temp_time", "Warning Temperature Time", "min"},
+      {"critical_temp_time", "Critical Temperature Time", "min"},
+  };
+  QSet<QString> known;
+  const auto valueText = [&attrs](const QString &key) -> QJsonValue {
+    if (!attrs.contains(key))
+      return QJsonValue();
+    const QVariant value = attrs.value(key);
+    if (!value.isValid() || value.isNull())
+      return QJsonValue();
+    bool ok = false;
+    qulonglong number = 0;
+    if (value.metaType().id() == qMetaTypeId<QDBusArgument>()) {
+      QDBusArgument arg = value.value<QDBusArgument>();
+      arg >> number;
+      ok = true;
+    } else {
+      number = value.toULongLong(&ok);
+    }
+    if (ok)
+      return QJsonValue(QString::number(number));
+    const QString text = variantText(value).trimmed();
+    if (text.isEmpty())
+      return QJsonValue();
+    return QJsonValue(text);
+  };
+  // The raw sensor array is noisy and duplicates the main temperature
+  // reading. Keep it out of the attribute rows without exposing an orphan
+  // unknown field.
+  known.insert(QStringLiteral("temp_sensors"));
+  for (const Spec &spec : specs) {
+    const QString key = QString::fromLatin1(spec.key);
+    known.insert(key);
+    const bool present = attrs.contains(key) && valueText(key).isString();
+    const QJsonValue value = valueText(key);
+    QJsonObject row;
+    row.insert(QStringLiteral("id"), key);
+    row.insert(QStringLiteral("name"), QString::fromLatin1(spec.label));
+    row.insert(QStringLiteral("value"), present ? value : QJsonValue());
+    row.insert(QStringLiteral("present"), present);
+    row.insert(QStringLiteral("unit"), QString::fromLatin1(spec.unit));
+    details.attributes.append(row);
+  }
+  for (auto it = attrs.constBegin(); it != attrs.constEnd(); ++it) {
+    if (known.contains(it.key()))
+      continue;
+    const QJsonValue value = valueText(it.key());
+    if (value.isNull())
+      continue;
+    QJsonObject row;
+    row.insert(QStringLiteral("id"), it.key());
+    row.insert(QStringLiteral("name"), it.key());
+    row.insert(QStringLiteral("value"), value);
+    row.insert(QStringLiteral("present"), true);
+    row.insert(QStringLiteral("unit"), QString());
+    details.attributes.append(row);
+  }
+
+  const auto number = [&attrs](const char *key) -> std::optional<qulonglong> {
+    return unsignedProperty(attrs, QString::fromLatin1(key));
+  };
+  details.availableSpare = number("avail_spare");
+  details.availableSpareThreshold = number("spare_thresh");
+  details.percentUsed = number("percent_used");
+  details.mediaErrors = number("media_errors");
+  return details;
 }
 
 // Every leaf filesystem UDisks2 knows about that is not currently mounted,
@@ -2891,6 +3909,10 @@ Reply adminSearchResult(AdminSession &session, const QString &root,
 } // namespace
 
 struct DeviceService::Impl {
+  struct HealthDetailCache {
+    QString sample;
+    QJsonObject detail;
+  };
   EventSink events;
   AdminSession admin;
   QObject monitorContext;
@@ -2898,6 +3920,7 @@ struct DeviceService::Impl {
   UDisksWatcher *udisks = nullptr;
   QSocketNotifier *mountInfoNotifier = nullptr;
   int mountInfoFd = -1;
+  QHash<QString, HealthDetailCache> healthCache;
 
   void emitDevicesChanged() {
     if (events)
@@ -3471,6 +4494,9 @@ Reply DeviceService::deviceInfo(const QJsonObject &request,
 
   QString title = QFileInfo(mountHint).fileName();
   QString mountPath = mountHint;
+  ResolvedHealthTarget healthTarget;
+  healthTarget.state = QStringLiteral("unsupported");
+  healthTarget.reason = QStringLiteral("SMART health is only available for local drives.");
 
   if (requested.contains(QStringLiteral("://"))) {
     add(QStringLiteral("Type"), QStringLiteral("Portable or network volume"));
@@ -3478,6 +4504,13 @@ Reply DeviceService::deviceInfo(const QJsonObject &request,
     add(QStringLiteral("Mounted at"), mountPath);
   } else {
     const UDisksSnapshot snapshot = readUDisksSnapshot(cancel);
+    healthTarget = healthTargetForReference(snapshot, requested);
+    if (healthTarget.state == QLatin1String("unavailable") &&
+        snapshot.blocks.isEmpty() && snapshot.drives.isEmpty() &&
+        !QDBusConnection::systemBus().isConnected()) {
+      healthTarget.reason =
+          QStringLiteral("UDisks2 is not available on the system bus.");
+    }
     const int index = findBlockIndex(snapshot, requested);
     const UDisksBlockInfo block =
         index >= 0 ? snapshot.blocks.at(index) : UDisksBlockInfo{};
@@ -3494,9 +4527,7 @@ Reply DeviceService::deviceInfo(const QJsonObject &request,
     QString label = block.label;
     if (label.isEmpty())
       label = block.partLabel;
-    title = !label.isEmpty()
-                ? label
-                : !drive.model.isEmpty() ? drive.model : name;
+    title = !label.isEmpty() ? label : nodePath;
     QString type;
     if (block.hasPartition)
       type = QStringLiteral("Partition");
@@ -3578,7 +4609,329 @@ Reply DeviceService::deviceInfo(const QJsonObject &request,
       {QStringLiteral("title"), title.isEmpty() ? requested : title},
       {QStringLiteral("device"), requested},
       {QStringLiteral("lines"), lines},
+      {QStringLiteral("health"), healthTargetJson(healthTarget)},
   });
+}
+
+Reply DeviceService::deviceHealth(const QJsonObject &request,
+                                 const CancelToken &cancel) {
+  HealthContext context;
+  QString errorCode;
+  QString errorMessage;
+  if (!resolveHealthContext(request, cancel, &context, &errorCode, &errorMessage))
+    return Reply::fail(errorCode, errorMessage);
+  if (cancel.cancelled())
+    return Reply::fail(QStringLiteral("cancelled"),
+                       QStringLiteral("The SMART health request was cancelled"));
+  QJsonObject result = readHealthOverview(context, cancel);
+  if (cancel.cancelled())
+    return Reply::fail(QStringLiteral("cancelled"),
+                       QStringLiteral("The SMART health request was cancelled"));
+  const QString state = result.value(QStringLiteral("state")).toString();
+  if (state == QLatin1String("unavailable")) {
+    _impl->healthCache.remove(context.drive);
+  } else if (state == QLatin1String("ok")) {
+    const QString sample = result.value(QStringLiteral("sampleUpdated")).toString();
+    auto it = _impl->healthCache.find(context.drive);
+    if (it != _impl->healthCache.end()) {
+      if (it->sample == sample)
+        mergeHealthDetail(&result, it->detail);
+      else
+        _impl->healthCache.erase(it);
+    }
+  }
+  return Reply::ok(result);
+}
+
+Reply DeviceService::deviceHealthAttributes(const QJsonObject &request,
+                                            const CancelToken &cancel) {
+  HealthContext context;
+  QString errorCode;
+  QString errorMessage;
+  if (!resolveHealthContext(request, cancel, &context, &errorCode, &errorMessage))
+    return Reply::fail(errorCode, errorMessage);
+  if (cancel.cancelled())
+    return Reply::fail(QStringLiteral("cancelled"),
+                       QStringLiteral("The SMART attribute request was cancelled"));
+  QJsonObject detail = readHealthOverview(context, cancel);
+  if (cancel.cancelled())
+    return Reply::fail(QStringLiteral("cancelled"),
+                       QStringLiteral("The SMART attribute request was cancelled"));
+  if (detail.value(QStringLiteral("state")).toString() != QLatin1String("ok")) {
+    if (detail.value(QStringLiteral("state")).toString() == QLatin1String("unavailable"))
+      _impl->healthCache.remove(context.drive);
+    return Reply::ok(detail);
+  }
+  const QString sample = detail.value(QStringLiteral("sampleUpdated")).toString();
+
+  if (context.family == QLatin1String("ata")) {
+    QVariantMap options;
+    options.insert(QStringLiteral("nowakeup"), true);
+    const UDisksReply reply = callUDisks(
+        context.drive, QString::fromLatin1(kUDisksAtaInterface),
+        QStringLiteral("SmartGetAttributes"),
+        QVariantList{QVariant::fromValue(options)}, cancel, 10000);
+    if (cancel.cancelled() || reply.cancelled)
+      return Reply::fail(QStringLiteral("cancelled"),
+                         QStringLiteral("The SMART attribute request was cancelled"));
+    if (!reply.ok) {
+      QJsonObject failure = healthErrorResult(
+          context, reply, QStringLiteral("Could not read SMART attributes."));
+      if (failure.value(QStringLiteral("state")).toString() ==
+          QLatin1String("unavailable"))
+        _impl->healthCache.remove(context.drive);
+      return Reply::ok(failure);
+    }
+    int failingCount = 0;
+    int reportedCount = 0;
+    const QVariant attributeValue = reply.arguments.isEmpty()
+                                        ? QVariant()
+                                        : reply.arguments.at(0);
+    detail.insert(QStringLiteral("attributes"),
+                  parseAtaAttributes(attributeValue, &failingCount, &reportedCount));
+    detail.insert(QStringLiteral("failingAttributeCount"),
+                  QString::number(failingCount));
+
+    const qlonglong propertyFailing =
+        detail.value(QStringLiteral("failingAttributes")).toString().toLongLong();
+    const qlonglong badSectors =
+        detail.value(QStringLiteral("badSectors")).toString().toLongLong();
+    const qlonglong failedPast =
+        detail.value(QStringLiteral("failingAttributesInPast")).toString().toLongLong();
+    QString status = detail.value(QStringLiteral("status")).toString();
+    QString statusText = detail.value(QStringLiteral("statusText")).toString();
+    QString message = detail.value(QStringLiteral("message")).toString();
+    if (sample.isEmpty()) {
+      status = QStringLiteral("unknown");
+      statusText = QStringLiteral("Unknown");
+      message = QStringLiteral("SMART data has not been sampled yet.");
+    } else if (status == QLatin1String("failing") || propertyFailing > 0 ||
+               failingCount > 0) {
+      status = QStringLiteral("failing");
+      statusText = QStringLiteral("Failing");
+      message = QStringLiteral("SMART reports failing attributes.");
+    } else if (badSectors > 0 || failedPast > 0) {
+      status = QStringLiteral("warning");
+      statusText = QStringLiteral("Warning");
+      message = QStringLiteral("SMART reports bad sectors or past attribute failures.");
+    } else {
+      status = QStringLiteral("healthy");
+      statusText = QStringLiteral("Healthy");
+      message = QStringLiteral("Drive health is good.");
+    }
+    detail.insert(QStringLiteral("status"), status);
+    detail.insert(QStringLiteral("statusText"), statusText);
+    detail.insert(QStringLiteral("message"), message);
+  } else {
+    const UDisksReply reply = callUDisks(
+        context.drive, QString::fromLatin1(kUDisksNvmeInterface),
+        QStringLiteral("SmartGetAttributes"),
+        QVariantList{QVariant::fromValue(QVariantMap{})}, cancel, 10000);
+    if (cancel.cancelled() || reply.cancelled)
+      return Reply::fail(QStringLiteral("cancelled"),
+                         QStringLiteral("The SMART attribute request was cancelled"));
+    if (!reply.ok) {
+      QJsonObject failure = healthErrorResult(
+          context, reply, QStringLiteral("Could not read SMART attributes."));
+      if (failure.value(QStringLiteral("state")).toString() ==
+          QLatin1String("unavailable"))
+        _impl->healthCache.remove(context.drive);
+      return Reply::ok(failure);
+    }
+    const QVariantMap attrs = reply.arguments.isEmpty()
+                                  ? QVariantMap()
+                                  : parsePropertyMap(reply.arguments.at(0));
+    const NvmeAttributeDetails parsed = parseNvmeAttributes(attrs);
+    detail.insert(QStringLiteral("attributes"), parsed.attributes);
+    if (parsed.percentUsed)
+      detail.insert(QStringLiteral("wearUsed"),
+                    QString::number(*parsed.percentUsed) + QStringLiteral("%"));
+    if (parsed.availableSpare)
+      detail.insert(QStringLiteral("availableSpare"),
+                    QString::number(*parsed.availableSpare) + QStringLiteral("%"));
+    if (parsed.availableSpareThreshold)
+      detail.insert(QStringLiteral("availableSpareThreshold"),
+                    QString::number(*parsed.availableSpareThreshold) +
+                        QStringLiteral("%"));
+    if (parsed.mediaErrors)
+      detail.insert(QStringLiteral("mediaErrors"),
+                    QString::number(*parsed.mediaErrors));
+
+    QString status = detail.value(QStringLiteral("status")).toString();
+    QString statusText = detail.value(QStringLiteral("statusText")).toString();
+    QString message = detail.value(QStringLiteral("message")).toString();
+    const QJsonValue warnings = detail.value(QStringLiteral("criticalWarnings"));
+    if (sample.isEmpty()) {
+      status = QStringLiteral("unknown");
+      statusText = QStringLiteral("Unknown");
+      message = QStringLiteral("SMART data has not been sampled yet.");
+    } else if (warnings.isArray() && !warnings.toArray().isEmpty()) {
+      status = QStringLiteral("failing");
+      statusText = QStringLiteral("Failing");
+      message = QStringLiteral("SMART reports critical warnings.");
+    } else if (parsed.availableSpare && parsed.availableSpareThreshold &&
+               *parsed.availableSpare < *parsed.availableSpareThreshold) {
+      status = QStringLiteral("warning");
+      statusText = QStringLiteral("Warning");
+      message = QStringLiteral("Available spare is below its threshold.");
+    } else if (parsed.mediaErrors && *parsed.mediaErrors > 0) {
+      status = QStringLiteral("warning");
+      statusText = QStringLiteral("Warning");
+      message = QStringLiteral("SMART reports media errors.");
+    } else {
+      status = QStringLiteral("healthy");
+      statusText = QStringLiteral("Healthy");
+      message = QStringLiteral("Drive health is good.");
+    }
+    detail.insert(QStringLiteral("status"), status);
+    detail.insert(QStringLiteral("statusText"), statusText);
+    detail.insert(QStringLiteral("message"), message);
+  }
+
+  detail.insert(QStringLiteral("metrics"), healthMetrics(detail));
+  DeviceService::Impl::HealthDetailCache cacheEntry;
+  cacheEntry.sample = sample;
+  cacheEntry.detail = detail;
+  _impl->healthCache.insert(context.drive, cacheEntry);
+  if (_impl->healthCache.size() > 32)
+    _impl->healthCache.erase(_impl->healthCache.begin());
+  return Reply::ok(detail);
+}
+
+Reply DeviceService::deviceHealthRefresh(const QJsonObject &request,
+                                         const CancelToken &cancel) {
+  HealthContext context;
+  QString errorCode;
+  QString errorMessage;
+  if (!resolveHealthContext(request, cancel, &context, &errorCode, &errorMessage))
+    return Reply::fail(errorCode, errorMessage);
+  if (cancel.cancelled())
+    return Reply::fail(QStringLiteral("cancelled"),
+                       QStringLiteral("The SMART refresh request was cancelled"));
+  if (context.state != QLatin1String("ready")) {
+    QJsonObject result = healthBaseResult(context, context.state,
+                                          context.reason.isEmpty()
+                                              ? QStringLiteral("SMART is not supported for this drive.")
+                                              : context.reason);
+    result.insert(QStringLiteral("message"), result.value(QStringLiteral("reason")));
+    return Reply::ok(result);
+  }
+  if (context.family != QLatin1String("ata") &&
+      context.family != QLatin1String("nvme")) {
+    QJsonObject result = readHealthOverview(context, cancel);
+    if (cancel.cancelled())
+      return Reply::fail(QStringLiteral("cancelled"),
+                         QStringLiteral("The SMART refresh request was cancelled"));
+    return Reply::ok(result);
+  }
+  QVariantMap options;
+  options.insert(QStringLiteral("auth.no_user_interaction"), true);
+  if (context.family == QLatin1String("ata"))
+    options.insert(QStringLiteral("nowakeup"), true);
+  const QString interfaceName = context.family == QLatin1String("ata")
+                                    ? QString::fromLatin1(kUDisksAtaInterface)
+                                    : QString::fromLatin1(kUDisksNvmeInterface);
+  const UDisksReply reply = callUDisks(
+      context.drive, interfaceName, QStringLiteral("SmartUpdate"),
+      QVariantList{QVariant::fromValue(options)}, cancel, 15000);
+  if (cancel.cancelled() || reply.cancelled)
+    return Reply::fail(QStringLiteral("cancelled"),
+                       QStringLiteral("The SMART refresh request was cancelled"));
+  if (!reply.ok)
+    return Reply::ok(healthErrorResult(
+        context, reply, QStringLiteral("Could not update SMART data.")));
+  QJsonObject result = readHealthOverview(context, cancel);
+  if (cancel.cancelled())
+    return Reply::fail(QStringLiteral("cancelled"),
+                       QStringLiteral("The SMART refresh request was cancelled"));
+  const QString state = result.value(QStringLiteral("state")).toString();
+  if (state == QLatin1String("ok")) {
+    const QString sample = result.value(QStringLiteral("sampleUpdated")).toString();
+    auto it = _impl->healthCache.find(context.drive);
+    if (it != _impl->healthCache.end()) {
+      if (it->sample == sample)
+        mergeHealthDetail(&result, it->detail);
+      else
+        _impl->healthCache.erase(it);
+    }
+  } else if (state == QLatin1String("unavailable")) {
+    _impl->healthCache.remove(context.drive);
+  }
+  result.insert(QStringLiteral("refreshed"), true);
+  return Reply::ok(result);
+}
+
+Reply DeviceService::deviceHealthSample(const QJsonObject &request,
+                                        const CancelToken &cancel) {
+  HealthContext context;
+  QString errorCode;
+  QString errorMessage;
+  if (!resolveHealthContext(request, cancel, &context, &errorCode, &errorMessage))
+    return Reply::fail(errorCode, errorMessage);
+  if (cancel.cancelled())
+    return Reply::fail(QStringLiteral("cancelled"),
+                       QStringLiteral("The NVMe sample request was cancelled"));
+  if (context.family != QLatin1String("nvme")) {
+    if (context.family == QLatin1String("ata")) {
+      QJsonObject result = healthBaseResult(
+          context, QStringLiteral("unsupported"),
+          QStringLiteral("One-second hardware sampling is only available for NVMe drives."));
+      return Reply::ok(result);
+    }
+    QJsonObject result = readHealthOverview(context, cancel);
+    if (cancel.cancelled())
+      return Reply::fail(QStringLiteral("cancelled"),
+                         QStringLiteral("The NVMe sample request was cancelled"));
+    return Reply::ok(result);
+  }
+  if (context.state != QLatin1String("ready")) {
+    QJsonObject result = healthBaseResult(context, context.state, context.reason);
+    return Reply::ok(result);
+  }
+  QVariantMap options;
+  options.insert(QStringLiteral("auth.no_user_interaction"), true);
+  const UDisksReply reply = callUDisks(
+      context.drive, QString::fromLatin1(kUDisksNvmeInterface),
+      QStringLiteral("SmartUpdate"),
+      QVariantList{QVariant::fromValue(options)}, cancel, 10000);
+  if (cancel.cancelled() || reply.cancelled)
+    return Reply::fail(QStringLiteral("cancelled"),
+                       QStringLiteral("The NVMe sample request was cancelled"));
+  if (!reply.ok) {
+    QJsonObject result = healthErrorResult(
+        context, reply, QStringLiteral("Could not sample NVMe SMART data."));
+    if (result.value(QStringLiteral("state")).toString() ==
+        QLatin1String("permission-denied")) {
+      const QString reason = QStringLiteral(
+          "NVMe hardware sampling was denied or requires interactive authorization.");
+      result.insert(QStringLiteral("reason"), reason);
+      result.insert(QStringLiteral("message"), reason);
+      result.insert(QStringLiteral("samplingDenied"), true);
+    }
+    if (result.value(QStringLiteral("state")).toString() ==
+        QLatin1String("unavailable"))
+      _impl->healthCache.remove(context.drive);
+    return Reply::ok(result);
+  }
+  QJsonObject result = readHealthOverview(context, cancel);
+  if (cancel.cancelled())
+    return Reply::fail(QStringLiteral("cancelled"),
+                       QStringLiteral("The NVMe sample request was cancelled"));
+  const QString state = result.value(QStringLiteral("state")).toString();
+  if (state == QLatin1String("ok")) {
+    const QString sample = result.value(QStringLiteral("sampleUpdated")).toString();
+    auto it = _impl->healthCache.find(context.drive);
+    if (it != _impl->healthCache.end()) {
+      if (it->sample == sample)
+        mergeHealthDetail(&result, it->detail);
+      else
+        _impl->healthCache.erase(it);
+    }
+  } else if (state == QLatin1String("unavailable")) {
+    _impl->healthCache.remove(context.drive);
+  }
+  result.insert(QStringLiteral("sampled"), true);
+  return Reply::ok(result);
 }
 
 Reply DeviceService::mount(const QJsonObject &request,

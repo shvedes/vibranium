@@ -750,7 +750,7 @@ UDISKS_BUS_ADDR="${_udisks_bus_lines[0]:-}"
 UDISKS_BUS_PID="${_udisks_bus_lines[1]:-}"
 t_not_empty "the UDisks2 test bus started" "$UDISKS_BUS_ADDR"
 start_udisks_fake() {
-  local tag="$1" delay="${2:-0}"
+  local tag="$1" delay="${2:-0}" mode="${3:-ata}" smart_delay="${4:-0}"
   rm -f "$UDISKS_ROOT/log-$tag" "$UDISKS_ROOT/ready-$tag"
   mkdir -p "$UDISKS_ROOT/root-$tag"
   DBUS_SYSTEM_BUS_ADDRESS="$UDISKS_BUS_ADDR" \
@@ -758,6 +758,8 @@ start_udisks_fake() {
   VB_UDISKS2_LOG="$UDISKS_ROOT/log-$tag" \
   VB_UDISKS2_READY="$UDISKS_ROOT/ready-$tag" \
   VB_UDISKS2_UNLOCK_DELAY_MS="$delay" \
+  VB_UDISKS2_SMART_MODE="$mode" \
+  VB_UDISKS2_SMART_DELAY_MS="$smart_delay" \
     python3 "$TESTS_SHELL_DIR/suites/cli/fixtures/udisks2-fake.py" \
       >"$UDISKS_ROOT/out-$tag" 2>"$UDISKS_ROOT/err-$tag" &
   UDISKS_PID=$!
@@ -936,4 +938,242 @@ t_eq "the cancelled request still reached UDisks2 Encrypted.Unlock" "true" \
   "$(jq -r 'select(.method == "Unlock") | .accepted' "$DELAYED_LOG" 2>/dev/null)"
 t_eq "the cancelled request keeps the passphrase out of the log" "0" \
   "$(grep -Fc "$UNLOCK_SECRET" "$DELAYED_LOG" 2>/dev/null || true)"
+stop_udisks_fake
+
+t_section "SMART health resolves UDisks drives and uses cached properties"
+run_udisks_bin() {
+  local tag="$1" req="$2"
+  DBUS_SYSTEM_BUS_ADDRESS="$UDISKS_BUS_ADDR" \
+  DBUS_SESSION_BUS_ADDRESS="$UDISKS_BUS_ADDR" \
+  HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" \
+  XDG_RUNTIME_DIR="$UDISKS_RUNTIME" VIBRANIUM_RUNTIME="$UDISKS_RUNTIME/vibranium" \
+    timeout 25 "$BIN" --vb-backend < "$req" \
+      > "$UDISKS_ROOT/replies-$tag" 2> "$UDISKS_ROOT/errors-$tag"
+  return $?
+}
+udisks_reply() {
+  local tag="$1" id="$2" filter="$3"
+  jq -r --arg id "$id" "select(.id == \$id) | $filter" "$UDISKS_ROOT/replies-$tag"
+}
+start_udisks_fake smart-ata 0 ata 0 || t_no "ATA SMART fixture starts" "$(cat "$UDISKS_ROOT/err-smart-ata" 2>/dev/null)"
+SMART_LOG="$UDISKS_ROOT/log-smart-ata"
+DRIVE_OBJ="/org/freedesktop/UDisks2/drives/UsbDrive0"
+printf '%s\n' \
+  '{"id":"i1","cmd":"deviceInfo","device":"/dev/fake0"}' \
+  '{"id":"h1","cmd":"deviceHealth","device":"/dev/fake0"}' \
+  '{"id":"h2","cmd":"deviceHealth","device":"/dev/fake0","drive":"'"$DRIVE_OBJ"'","family":"ata"}' \
+  > "$UDISKS_ROOT/req-smart-ata-info"
+run_udisks_bin smart-ata-info "$UDISKS_ROOT/req-smart-ata-info"
+t_empty "the ATA SMART backend writes no stderr" "$(cat "$UDISKS_ROOT/errors-smart-ata-info" 2>/dev/null)"
+t_eq "a partition resolves to its underlying ATA drive" "ready ata $DRIVE_OBJ" \
+  "$(udisks_reply smart-ata-info i1 '.result.health | "\(.state) \(.family) \(.drive)"')"
+t_eq "deviceInfo keeps the General facts" "Partition /dev/fake0" \
+  "$(udisks_reply smart-ata-info i1 '.result.lines[] | select(.label == "Type" or .label == "Device") | .value' | paste -sd' ' -)"
+t_eq "deviceInfo titles a labeled partition by its label" "Backup" \
+  "$(udisks_reply smart-ata-info i1 '.result.title')"
+t_eq "ATA health decodes temperature, power-on hours and zero counters" \
+  "ok healthy 37 °C 3429 h 0 0 1769000000" \
+  "$(udisks_reply smart-ata-info h1 '.result | "\(.state) \(.status) \(.temperature) \(.powerOnHours) \(.badSectors) \(.failingAttributes) \(.sampleUpdated)"')"
+t_eq "a cached drive health read matches the resolved target" \
+  "ok $DRIVE_OBJ ata true false" \
+  "$(udisks_reply smart-ata-info h2 '.result | "\(.state) \(.drive) \(.family) \(.capabilities.refresh) \(.capabilities.nvmeSampling)"')"
+t_eq "initial info and direct health scan the inventory twice, not per poll" "2" \
+  "$(jq -r 'select(.method == "GetManagedObjects") | .method' "$SMART_LOG" | wc -l | tr -d ' ')"
+t_eq "the cached property poll never calls SmartGetAttributes" "0" \
+  "$(jq -r 'select(.method == "SmartGetAttributes") | .method' "$SMART_LOG" | wc -l | tr -d ' ')"
+printf '%s\n' \
+  '{"id":"p1","cmd":"deviceHealth","device":"/dev/fake0","drive":"'"$DRIVE_OBJ"'","family":"ata"}' \
+  > "$UDISKS_ROOT/req-smart-ata-poll"
+run_udisks_bin smart-ata-poll "$UDISKS_ROOT/req-smart-ata-poll"
+t_eq "the cached poll does not rescan the UDisks inventory" "2" \
+  "$(jq -r 'select(.method == "GetManagedObjects") | .method' "$SMART_LOG" | wc -l | tr -d ' ')"
+t_eq "the cached poll still reads the drive properties" "true" \
+  "$(jq -r 'select(.method == "GetProperty" and .object == "'"$DRIVE_OBJ"'") | .property' "$SMART_LOG" | grep -qx SmartUpdated && echo true || echo false)"
+printf '%s\n' \
+  '{"id":"a1","cmd":"deviceHealthAttributes","device":"/dev/fake0","drive":"'"$DRIVE_OBJ"'","family":"ata"}' \
+  > "$UDISKS_ROOT/req-smart-ata-attrs"
+run_udisks_bin smart-ata-attrs "$UDISKS_ROOT/req-smart-ata-attrs"
+t_eq "ATA attribute details decode the attribute table" \
+  "ok 3 0 3 5 Pending Sectors 3 0 sectors" \
+  "$(udisks_reply smart-ata-attrs a1 '.result | "\(.state) \(.attributes|length) \(.failingAttributeCount) \(.attributes[0].prettyUnit) \(.attributes[0].id) \(.attributes[2].name) \(.attributes[2].prettyUnit) \(.attributes[2].prettyText)"')"
+t_eq "ATA SmartGetAttributes asks UDisks not to wake a sleeping disk" "true" \
+  "$(jq -r 'select(.method == "SmartGetAttributes" and .object == "'"$DRIVE_OBJ"'") | .options.nowakeup' "$SMART_LOG" | tail -n 1)"
+t_eq "attribute details do not rescan the inventory" "2" \
+  "$(jq -r 'select(.method == "GetManagedObjects") | .method' "$SMART_LOG" | wc -l | tr -d ' ')"
+printf '%s\n' \
+  '{"id":"r1","cmd":"deviceHealthRefresh","device":"/dev/fake0","drive":"'"$DRIVE_OBJ"'","family":"ata"}' \
+  > "$UDISKS_ROOT/req-smart-ata-refresh"
+run_udisks_bin smart-ata-refresh "$UDISKS_ROOT/req-smart-ata-refresh"
+t_eq "ATA Refresh runs SmartUpdate and reports the new sample" \
+  "ok true 1769000060" \
+  "$(udisks_reply smart-ata-refresh r1 '.result | "\(.state) \(.refreshed) \(.sampleUpdated)"')"
+t_eq "ATA Refresh sends nowakeup and suppresses interactive auth" "true true" \
+  "$(jq -r 'select(.method == "SmartUpdate" and .object == "'"$DRIVE_OBJ"'") | "\(.options.nowakeup) \(.options["auth.no_user_interaction"])"' "$SMART_LOG" | tail -n 1)"
+stop_udisks_fake
+
+t_section "SMART health converts an unlocked encrypted volume to its physical drive"
+start_udisks_fake smart-luks 0 ata 0 || t_no "encrypted SMART fixture starts" "$(cat "$UDISKS_ROOT/err-smart-luks" 2>/dev/null)"
+printf '%s\n' \
+  '{"id":"u1","cmd":"unlock","device":"/dev/fake1","secret":"'"$UNLOCK_SECRET"'"}' \
+  '{"id":"i1","cmd":"deviceInfo","device":"/dev/dm-9"}' \
+  '{"id":"h1","cmd":"deviceHealth","device":"/dev/dm-9"}' \
+  > "$UDISKS_ROOT/req-smart-luks"
+run_udisks_bin smart-luks "$UDISKS_ROOT/req-smart-luks"
+t_empty "the encrypted SMART backend writes no stderr" "$(cat "$UDISKS_ROOT/errors-smart-luks" 2>/dev/null)"
+t_eq "the unlocked cleartext volume resolves through its encrypted parent" "ready ata $DRIVE_OBJ" \
+  "$(udisks_reply smart-luks i1 '.result.health | "\(.state) \(.family) \(.drive)"')"
+t_eq "cleartext device health reaches the same physical drive" "ok $DRIVE_OBJ healthy" \
+  "$(udisks_reply smart-luks h1 '.result | "\(.state) \(.drive) \(.status)"')"
+stop_udisks_fake
+
+t_section "SMART health keeps missing readings separate from zero"
+start_udisks_fake smart-missing 0 ata-missing 0 || t_no "missing ATA SMART fixture starts" "$(cat "$UDISKS_ROOT/err-smart-missing" 2>/dev/null)"
+printf '%s\n' \
+  '{"id":"h1","cmd":"deviceHealth","device":"/dev/fake0","drive":"'"$DRIVE_OBJ"'","family":"ata"}' \
+  > "$UDISKS_ROOT/req-smart-missing"
+run_udisks_bin smart-missing "$UDISKS_ROOT/req-smart-missing"
+t_eq "missing temperature and bad sectors stay null while zero power-on and failures stay zero" \
+  "ok null 0 h null 0 1769000000" \
+  "$(udisks_reply smart-missing h1 '.result | "\(.state) \(.temperature) \(.powerOnHours) \(.badSectors) \(.failingAttributes) \(.sampleUpdated)"')"
+t_eq "missing values stay null in the metrics list" "null 0 h" \
+  "$(udisks_reply smart-missing h1 '.result.metrics[] | select(.id == "temperature" or .id == "powerOnHours") | .value' | paste -sd' ' -)"
+stop_udisks_fake
+
+t_section "SMART health reports ATA failure, large counters and permission states"
+start_udisks_fake smart-failing 0 ata-failing 0 || t_no "failing ATA SMART fixture starts" "$(cat "$UDISKS_ROOT/err-smart-failing" 2>/dev/null)"
+printf '%s\n' \
+  '{"id":"h1","cmd":"deviceHealth","device":"/dev/fake0","drive":"'"$DRIVE_OBJ"'","family":"ata"}' \
+  '{"id":"a1","cmd":"deviceHealthAttributes","device":"/dev/fake0","drive":"'"$DRIVE_OBJ"'","family":"ata"}' \
+  > "$UDISKS_ROOT/req-smart-failing"
+run_udisks_bin smart-failing "$UDISKS_ROOT/req-smart-failing"
+t_eq "ATA health marks failing status and preserves large counters exactly" \
+  "failing 1 9007199254740993 5003999585967 h" \
+  "$(udisks_reply smart-failing h1 '.result | "\(.status) \(.failingAttributes) \(.badSectors) \(.powerOnHours)"')"
+t_eq "failing attributes are marked and their pretty counter stays exact" \
+  "failing true 9007199254740993 1" \
+  "$(udisks_reply smart-failing a1 '.result as $r | "\($r.status) \($r.attributes[0].failing) \($r.attributes[0].pretty) \($r.failingAttributeCount)"')"
+stop_udisks_fake
+
+start_udisks_fake smart-sleep 0 ata-sleeping 0 || t_no "sleeping ATA fixture starts" "$(cat "$UDISKS_ROOT/err-smart-sleep" 2>/dev/null)"
+printf '%s\n' \
+  '{"id":"a1","cmd":"deviceHealthAttributes","device":"/dev/fake0","drive":"'"$DRIVE_OBJ"'","family":"ata"}' \
+  '{"id":"r1","cmd":"deviceHealthRefresh","device":"/dev/fake0","drive":"'"$DRIVE_OBJ"'","family":"ata"}' \
+  > "$UDISKS_ROOT/req-smart-sleep"
+run_udisks_bin smart-sleep "$UDISKS_ROOT/req-smart-sleep"
+t_eq "nowakeup detail and Refresh report a sleeping drive" "sleeping sleeping" \
+  "$(jq -r 'select(.id == "a1" or .id == "r1") | .result.state' "$UDISKS_ROOT/replies-smart-sleep" | paste -sd' ' -)"
+t_eq "the sleeping drive message explains it was not woken" "true" \
+  "$(jq -r 'select(.id == "a1") | .result.message | contains("not woken")' "$UDISKS_ROOT/replies-smart-sleep")"
+stop_udisks_fake
+
+start_udisks_fake smart-denied 0 denied 0 || t_no "denied SMART fixture starts" "$(cat "$UDISKS_ROOT/err-smart-denied" 2>/dev/null)"
+printf '%s\n' \
+  '{"id":"a1","cmd":"deviceHealthAttributes","device":"/dev/fake0","drive":"'"$DRIVE_OBJ"'","family":"ata"}' \
+  '{"id":"r1","cmd":"deviceHealthRefresh","device":"/dev/fake0","drive":"'"$DRIVE_OBJ"'","family":"ata"}' \
+  > "$UDISKS_ROOT/req-smart-denied"
+run_udisks_bin smart-denied "$UDISKS_ROOT/req-smart-denied"
+t_eq "denied ATA SMART calls show permission-denied instead of an error reply" "true permission-denied true permission-denied" \
+  "$(jq -r 'select(.id == "a1" or .id == "r1") | "\(.ok) \(.result.state)"' "$UDISKS_ROOT/replies-smart-denied" | tr '\n' ' ' | sed 's/ $//')"
+stop_udisks_fake
+
+start_udisks_fake smart-unsupported 0 unsupported 0 || t_no "unsupported SMART fixture starts" "$(cat "$UDISKS_ROOT/err-smart-unsupported" 2>/dev/null)"
+printf '%s\n' \
+  '{"id":"i1","cmd":"deviceInfo","device":"/dev/fake0"}' \
+  '{"id":"i2","cmd":"deviceInfo","device":"/dev/missing"}' \
+  '{"id":"h1","cmd":"deviceHealth","device":"/dev/fake0"}' \
+  > "$UDISKS_ROOT/req-smart-unsupported"
+run_udisks_bin smart-unsupported "$UDISKS_ROOT/req-smart-unsupported"
+t_eq "a drive without a SMART interface reports unsupported" "unsupported unsupported" \
+  "$(jq -r 'select(.id == "i1" or .id == "h1") | if .id == "i1" then .result.health.state else .result.state end' "$UDISKS_ROOT/replies-smart-unsupported" | paste -sd' ' -)"
+t_eq "deviceInfo without a label falls back to the raw device path" "/dev/missing" \
+  "$(jq -r 'select(.id == "i2") | .result.title' "$UDISKS_ROOT/replies-smart-unsupported")"
+stop_udisks_fake
+
+t_section "SMART health decodes NVMe controller data and sampling"
+start_udisks_fake smart-nvme 0 nvme 0 || t_no "NVMe SMART fixture starts" "$(cat "$UDISKS_ROOT/err-smart-nvme" 2>/dev/null)"
+NVME_LOG="$UDISKS_ROOT/log-smart-nvme"
+printf '%s\n' \
+  '{"id":"i1","cmd":"deviceInfo","device":"/dev/fake0"}' \
+  '{"id":"h1","cmd":"deviceHealth","device":"/dev/fake0","drive":"'"$DRIVE_OBJ"'","family":"nvme"}' \
+  > "$UDISKS_ROOT/req-smart-nvme-info"
+run_udisks_bin smart-nvme-info "$UDISKS_ROOT/req-smart-nvme-info"
+t_eq "NVMe controller resolves to the physical drive" "ready nvme $DRIVE_OBJ" \
+  "$(udisks_reply smart-nvme-info i1 '.result.health | "\(.state) \(.family) \(.drive)"')"
+t_eq "NVMe cached health decodes temperature, power-on hours and empty critical warnings" \
+  "ok healthy 37.9 °C 4321 h None 1769000100" \
+  "$(udisks_reply smart-nvme-info h1 '.result | "\(.state) \(.status) \(.temperature) \(.powerOnHours) \(.criticalWarningText) \(.sampleUpdated)"')"
+printf '%s\n' \
+  '{"id":"a1","cmd":"deviceHealthAttributes","device":"/dev/fake0","drive":"'"$DRIVE_OBJ"'","family":"nvme"}' \
+  '{"id":"p1","cmd":"deviceHealth","device":"/dev/fake0","drive":"'"$DRIVE_OBJ"'","family":"nvme"}' \
+  > "$UDISKS_ROOT/req-smart-nvme-attrs"
+run_udisks_bin smart-nvme-attrs "$UDISKS_ROOT/req-smart-nvme-attrs"
+t_eq "NVMe attributes decode wear, spare, media errors and large counters" \
+  "ok healthy 3% 100% 10% 0 27723431936000 22890461184000" \
+  "$(udisks_reply smart-nvme-attrs a1 '.result as $r | "\($r.state) \($r.status) \($r.wearUsed) \($r.availableSpare) \($r.availableSpareThreshold) \($r.mediaErrors) \(($r.attributes[] | select(.id == "total_data_written") | .value)) \(($r.attributes[] | select(.id == "total_data_read") | .value))"')"
+t_eq "NVMe attribute rows include decoded fields with a presence flag" "true 100" \
+  "$(udisks_reply smart-nvme-attrs a1 '.result.attributes[] | select(.id == "avail_spare") | "\(.present) \(.value)"')"
+t_eq "NVMe attribute rows omit the temperature sensor array" "0" \
+  "$(udisks_reply smart-nvme-attrs a1 '[.result.attributes[] | select(.id == "temp_sensors")] | length')"
+t_eq "a cached poll in the same backend reuses detailed NVMe fields without another attribute read" \
+  "3% 100% 0 1" \
+  "$(udisks_reply smart-nvme-attrs p1 '.result | "\(.wearUsed) \(.availableSpare) \(.mediaErrors)"') $(jq -r 'select(.method == "SmartGetAttributes") | .method' "$NVME_LOG" | wc -l | tr -d ' ')"
+t_eq "the NVMe cached poll does not call SmartGetAttributes again" "1" \
+  "$(jq -r 'select(.method == "SmartGetAttributes") | .method' "$NVME_LOG" | wc -l | tr -d ' ')"
+printf '%s\n' \
+  '{"id":"s1","cmd":"deviceHealthSample","device":"/dev/fake0","drive":"'"$DRIVE_OBJ"'","family":"nvme"}' \
+  > "$UDISKS_ROOT/req-smart-nvme-sample"
+run_udisks_bin smart-nvme-sample "$UDISKS_ROOT/req-smart-nvme-sample"
+t_eq "opt-in NVMe sampling updates the sample timestamp" "true ok true 1769000117" \
+  "$(jq -r 'select(.id == "s1") | "\(.ok) \(.result.state) \(.result.sampled) \(.result.sampleUpdated)"' "$UDISKS_ROOT/replies-smart-nvme-sample")"
+t_eq "NVMe sampling asks UDisks without interactive authorization" "true" \
+  "$(jq -r 'select(.method == "SmartUpdate" and .object == "'"$DRIVE_OBJ"'") | .options["auth.no_user_interaction"]' "$NVME_LOG" | tail -n 1)"
+stop_udisks_fake
+
+start_udisks_fake smart-nvme-warning 0 nvme-warning 0 || t_no "NVMe warning fixture starts" "$(cat "$UDISKS_ROOT/err-smart-nvme-warning" 2>/dev/null)"
+printf '%s\n' \
+  '{"id":"h1","cmd":"deviceHealth","device":"/dev/fake0","drive":"'"$DRIVE_OBJ"'","family":"nvme"}' \
+  '{"id":"a1","cmd":"deviceHealthAttributes","device":"/dev/fake0","drive":"'"$DRIVE_OBJ"'","family":"nvme"}' \
+  > "$UDISKS_ROOT/req-smart-nvme-warning"
+run_udisks_bin smart-nvme-warning "$UDISKS_ROOT/req-smart-nvme-warning"
+t_eq "NVMe critical warnings propagate to the status summary" "failing true Available spare below threshold" \
+  "$(udisks_reply smart-nvme-warning h1 '.result | "\(.status) \(.criticalWarnings | length > 0) \(.criticalWarningText)"')"
+t_eq "NVMe warning details preserve wear and large media error counters" "105% 5% 10% 9007199254740993 9007199254740993" \
+  "$(udisks_reply smart-nvme-warning a1 '.result as $r | "\($r.wearUsed) \($r.availableSpare) \($r.availableSpareThreshold) \($r.mediaErrors) \(($r.attributes[] | select(.id == "media_errors") | .value))"')"
+stop_udisks_fake
+
+start_udisks_fake smart-nvme-missing 0 nvme-missing 0 || t_no "NVMe missing fixture starts" "$(cat "$UDISKS_ROOT/err-smart-nvme-missing" 2>/dev/null)"
+printf '%s\n' \
+  '{"id":"h1","cmd":"deviceHealth","device":"/dev/fake0","drive":"'"$DRIVE_OBJ"'","family":"nvme"}' \
+  '{"id":"a1","cmd":"deviceHealthAttributes","device":"/dev/fake0","drive":"'"$DRIVE_OBJ"'","family":"nvme"}' \
+  > "$UDISKS_ROOT/req-smart-nvme-missing"
+run_udisks_bin smart-nvme-missing "$UDISKS_ROOT/req-smart-nvme-missing"
+t_eq "NVMe missing temperature and zero hours stay distinct" "ok null 0 h None 1769000100" \
+  "$(udisks_reply smart-nvme-missing h1 '.result | "\(.state) \(.temperature) \(.powerOnHours) \(.criticalWarningText) \(.sampleUpdated)"')"
+t_eq "NVMe missing wear and threshold stay null while zero spare and media errors stay zero" \
+  "null 0% null 0 0%" \
+  "$(udisks_reply smart-nvme-missing a1 '.result as $r | "\($r.wearUsed) \($r.availableSpare) \($r.availableSpareThreshold) \($r.mediaErrors) \(($r.attributes[] | select(.id == "avail_spare") | .value) + "%")"')"
+stop_udisks_fake
+
+start_udisks_fake smart-nvme-denied 0 nvme-denied 0 || t_no "NVMe denied fixture starts" "$(cat "$UDISKS_ROOT/err-smart-nvme-denied" 2>/dev/null)"
+printf '%s\n' \
+  '{"id":"s1","cmd":"deviceHealthSample","device":"/dev/fake0","drive":"'"$DRIVE_OBJ"'","family":"nvme"}' \
+  > "$UDISKS_ROOT/req-smart-nvme-denied"
+run_udisks_bin smart-nvme-denied "$UDISKS_ROOT/req-smart-nvme-denied"
+t_eq "denied NVMe sampling reports permission-denied and marks the denial" "true permission-denied true" \
+  "$(jq -r 'select(.id == "s1") | "\(.ok) \(.result.state) \(.result.samplingDenied)"' "$UDISKS_ROOT/replies-smart-nvme-denied")"
+t_eq "denied NVMe sampling still used non-interactive authorization" "true" \
+  "$(jq -r 'select(.method == "SmartUpdate" and .object == "'"$DRIVE_OBJ"'") | .options["auth.no_user_interaction"]' "$UDISKS_ROOT/log-smart-nvme-denied" | tail -n 1)"
+stop_udisks_fake
+
+t_section "SMART health rejects an ambiguous physical target"
+start_udisks_fake smart-ambiguous 0 ambiguous 0 || t_no "ambiguous SMART fixture starts" "$(cat "$UDISKS_ROOT/err-smart-ambiguous" 2>/dev/null)"
+printf '%s\n' \
+  '{"id":"u1","cmd":"unlock","device":"/dev/fake1","secret":"'"$UNLOCK_SECRET"'"}' \
+  '{"id":"i1","cmd":"deviceInfo","device":"/dev/dm-9"}' \
+  '{"id":"h1","cmd":"deviceHealth","device":"/dev/dm-9"}' \
+  > "$UDISKS_ROOT/req-smart-ambiguous"
+run_udisks_bin smart-ambiguous "$UDISKS_ROOT/req-smart-ambiguous"
+t_eq "two encrypted parents with different drives make health unavailable" \
+  "unavailable true unavailable true" \
+  "$(jq -r 'select(.id == "i1") | "\(.result.health.state) \(.result.health.reason | contains("ambiguous"))"' "$UDISKS_ROOT/replies-smart-ambiguous") $(jq -r 'select(.id == "h1") | "\(.result.state) \(.result.reason | contains("ambiguous"))"' "$UDISKS_ROOT/replies-smart-ambiguous")"
 stop_udisks_fake

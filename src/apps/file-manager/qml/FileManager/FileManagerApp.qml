@@ -1614,6 +1614,162 @@ QtObject {
     vbFileManager.quitNow()
   }
 
+  function _probeFindItem(item, name) {
+    if (!item || !item.children)
+      return null
+    for (let i = 0; i < item.children.length; i++) {
+      const child = item.children[i]
+      if (!child)
+        continue
+      if (child.objectName === name)
+        return child
+      const nested = root._probeFindItem(child, name)
+      if (nested)
+        return nested
+    }
+    return null
+  }
+
+  function _probeCountItems(item, name) {
+    if (!item || !item.children)
+      return 0
+    let count = 0
+    for (let i = 0; i < item.children.length; i++) {
+      const child = item.children[i]
+      if (!child)
+        continue
+      if (child.objectName === name)
+        count += 1
+      count += root._probeCountItems(child, name)
+    }
+    return count
+  }
+
+  function _probeItemRect(item, content) {
+    if (!item || !content || typeof item.mapToItem !== "function")
+      return null
+    const point = item.mapToItem(content, 0, 0)
+    return { x: point.x, y: point.y, width: item.width, height: item.height,
+      visible: item.visible === true }
+  }
+
+  function _probeDeviceSnapshot(tag) {
+    const win = root._activeWindow()
+    if (!win) {
+      console.log("KV " + tag + " " + JSON.stringify({ available: false }))
+      return
+    }
+    const surface = win.window
+    const content = surface ? surface.contentItem : null
+    const find = name => content ? root._probeFindItem(content, name) : null
+    const page = find("fileManagerDevicePropertiesPage")
+    const titleItem = find("fileManagerDevicePropertiesTitle")
+    const popupName = find("fileManagerDevicePropertiesName")
+    const popupSeparator = find("fileManagerDevicePropertiesSeparator")
+    const close = find("fileManagerDevicePropertiesClose")
+    const status = find("fileManagerDeviceHealthStatus")
+    const statusTip = find("fileManagerDeviceHealthStatusTip")
+    const refresh = find("fileManagerDeviceHealthRefresh")
+    const attrHeader = find("fileManagerDeviceHealthAttributesHeader")
+    const attrTitle = find("fileManagerDeviceHealthAttributesTitle")
+    const attrRule = find("fileManagerDeviceHealthAttributesRule")
+    const attrList = find("fileManagerDeviceHealthAttributesList")
+    const attributes = find("fileManagerDeviceHealthAttributes")
+    const pageRect = root._probeItemRect(page, content)
+    const closeRect = root._probeItemRect(close, content)
+    const refreshRect = root._probeItemRect(refresh, content)
+    const attrHeaderRect = root._probeItemRect(attrHeader, content)
+    const attrTitleRect = root._probeItemRect(attrTitle, content)
+    const attrRuleRect = root._probeItemRect(attrRule, content)
+    const attributesValue = Array.isArray(win._deviceHealthAttributes)
+      ? win._deviceHealthAttributes : []
+    const metrics = Array.isArray(win._deviceHealth?.metrics)
+      ? win._deviceHealth.metrics : []
+    const info = {
+      available: true,
+      promptOpen: win.promptOpen === true,
+      kind: String(win.prompt?.kind ?? ""),
+      title: String(win.prompt?.title ?? ""),
+      titleText: titleItem ? String(titleItem.text ?? "") : "",
+      titleAccent: !!(titleItem && String(titleItem.text ?? "").indexOf(
+        '<font color="' + String(Ui.solid("accent")) + '">') === 0),
+      name: String(win.prompt?.message ?? ""),
+      hasPopupName: !!popupName,
+      hasPopupSeparator: !!popupSeparator,
+      healthState: String(win._deviceHealth?.state ?? ""),
+      healthStatus: String(win._deviceHealth?.status ?? ""),
+      statusText: status ? String(status.text ?? "") : "",
+      statusMessage: String(win._deviceHealthStatusMessage()),
+      tooltipText: statusTip ? String(statusTip.text ?? "") : "",
+      hasMessageText: !!find("fileManagerDeviceHealthMessage"),
+      hasTimestamp: !!find("fileManagerDeviceHealthTimestamp"),
+      hasSampleControl: !!(find("fileManagerDeviceHealthSample")
+        || find("fileManagerDeviceHealthSampleRow")),
+      hasAttributesToggle: !!find("fileManagerDeviceHealthAttributesToggle"),
+      factCount: content ? root._probeCountItems(content, "fileManagerDevicePropertyValue") : 0,
+      detailsLoaded: win._deviceHealthDetailsLoaded === true,
+      detailError: String(win._deviceHealthDetailError ?? ""),
+      attributesCount: attributesValue.length,
+      attributesVisible: attributes ? attributes.visible === true : false,
+      attributesHeight: attributes ? attributes.height : -1,
+      busy: win._deviceHealthBusy === true,
+      refreshEnabled: refresh ? refresh.enabled === true : false,
+      refreshLabel: refresh ? String(refresh.label ?? "") : "",
+      refresh: refreshRect,
+      closeVariant: close ? String(close.variant ?? "") : "",
+      refreshSmallerThanClose: !!(refreshRect && closeRect
+        && refreshRect.height < closeRect.height),
+      attributesHeaderTitle: attrTitle ? String(attrTitle.text ?? "") : "",
+      attributesHeaderVisible: attrHeader ? attrHeader.visible === true : false,
+      attributesHeader: attrHeaderRect,
+      attributesTitle: attrTitleRect,
+      attributesRule: attrRuleRect,
+      attributesRuleInHeader: !!(attrRuleRect && attrTitleRect && refreshRect
+        && attrRuleRect.x >= attrTitleRect.x + attrTitleRect.width - 1
+        && attrRuleRect.x + attrRuleRect.width <= refreshRect.x + 1),
+      attributesSeparatorVisible: attrRule
+        ? attrRule.visible === true && attrRule.width > 0 : false,
+      attributesColumns: attrList ? Number(attrList.columns ?? -1) : -1,
+      attributesListVisible: attrList ? attrList.visible === true : false,
+      refreshInTitle: !!(refreshRect && attrHeaderRect && attrTitleRect
+        && refreshRect.x >= attrTitleRect.x + attrTitleRect.width
+        && Math.abs((refreshRect.x + refreshRect.width)
+          - (attrHeaderRect.x + attrHeaderRect.width)) <= 1
+        && refreshRect.y >= attrHeaderRect.y - 0.5
+        && refreshRect.y + refreshRect.height
+          <= attrHeaderRect.y + attrHeaderRect.height + 0.5),
+      refreshInsideWindow: !!(refreshRect && surface
+        && refreshRect.x >= -0.5 && refreshRect.y >= -0.5
+        && refreshRect.x + refreshRect.width <= surface.width + 0.5
+        && refreshRect.y + refreshRect.height <= surface.height + 0.5),
+      metrics: metrics.map(metric => String(metric.id ?? "") + "=" + String(metric.value ?? ""))
+        .join("; "),
+      attributes: attributesValue.slice(0, 3).map(attribute => ({
+        title: win._deviceHealthAttributeTitle(attribute),
+        primary: win._deviceHealthAttributePrimary(attribute)
+      })),
+      windowWidth: surface ? surface.width : -1,
+      windowHeight: surface ? surface.height : -1,
+      page: pageRect,
+      pageContentHeight: page ? page.contentHeight : -1,
+      pageContentWidth: page ? page.contentWidth : -1,
+      pageScrollY: page ? page.contentY : -1,
+      pageScrollable: page ? page.contentHeight > page.height + 0.5 : false,
+      close: closeRect,
+      closeBelowPage: !!(pageRect && closeRect
+        && closeRect.y + 0.5 >= pageRect.y + pageRect.height),
+      closeInsideWindow: !!(closeRect && surface
+        && closeRect.x >= -0.5 && closeRect.y >= -0.5
+        && closeRect.x + closeRect.width <= surface.width + 0.5
+        && closeRect.y + closeRect.height <= surface.height + 0.5),
+      pageInsideWindow: !!(pageRect && surface
+        && pageRect.x >= -0.5 && pageRect.y >= -0.5
+        && pageRect.x + pageRect.width <= surface.width + 0.5
+        && pageRect.y + pageRect.height <= surface.height + 0.5)
+    }
+    console.log("KV " + tag + " " + JSON.stringify(info))
+  }
+
   function _probeDriveTick() {
     if (root._driveWaiting) {
       if (root._probeElapsed < root._driveWaitUntil)
@@ -1659,6 +1815,40 @@ QtObject {
     } else if (doWhat === "hide") {
       console.log("KV step" + root._driveIndex + "_hide="
         + String(root.hideWindow()))
+    } else if (doWhat === "deviceProperties") {
+      const win = root._activeWindow()
+      if (!win || typeof win._showDeviceProperties !== "function")
+        return
+      win._showDeviceProperties({ device: String(step.device ?? ""),
+        label: String(step.label ?? "") })
+      console.log("KV step" + root._driveIndex + "_device_properties=true")
+      wait = true
+    } else if (doWhat === "deviceState") {
+      root._probeDeviceSnapshot(String(step.tag ?? ("step" + root._driveIndex)))
+    } else if (doWhat === "deviceRefresh") {
+      const win = root._activeWindow()
+      if (win && typeof win._refreshDeviceHealth === "function")
+        win._refreshDeviceHealth()
+      wait = true
+    } else if (doWhat === "deviceClose") {
+      const win = root._activeWindow()
+      if (win && typeof win._dismissPrompt === "function")
+        win._dismissPrompt()
+      wait = true
+    } else if (doWhat === "unlock") {
+      const win = root._activeWindow()
+      if (win && typeof win._unlockVolume === "function")
+        win._unlockVolume({ device: String(step.device ?? "") },
+          String(step.secret ?? ""))
+      wait = true
+    } else if (doWhat === "resize") {
+      const win = root._activeWindow()
+      const surface = win ? win.window : null
+      if (surface) {
+        surface.width = Number(step.width ?? surface.width)
+        surface.height = Number(step.height ?? surface.height)
+      }
+      wait = true
     } else if (doWhat === "quit") {
       console.log("KV DONE=drive-quit")
       probeTimer.stop()
