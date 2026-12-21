@@ -4209,6 +4209,10 @@
           "powerProfile",
           "next"
         ],
+        "recording.toggle": [
+          "recording",
+          "toggle"
+        ],
         "screenshots.picker": [
           "screenshots",
           "picker"

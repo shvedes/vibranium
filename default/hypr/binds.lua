@@ -421,7 +421,7 @@ hl.bind("CTRL + ALT + P", hl.dsp.exec_raw("qs -p \"$VIBRANIUM/shell\" ipc call p
 Hypr.Helpers.BindShell(mainMod .. " + period", "emojiPicker.toggle", { description = "Emoji picker" })
 
 if chassis_type ~= "vm" then
-  hl.bind("CTRL + ALT + R", hl.dsp.exec_raw("qs -p \"$VIBRANIUM/shell\" ipc call recording toggle"), { description = "Record screen" })
+  Hypr.Helpers.BindShell("CTRL + ALT + R", "recording.toggle", { description = "Record screen" })
 end
 
 -- Clipboard
