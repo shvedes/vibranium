@@ -15,8 +15,7 @@ import Vibranium.Common.Ui 1.0
 // front, clipped to the bar's own bounds: the highlight exists only
 // where skeleton shapes are (a stencil over the placeholder block,
 // never a wash over the page background), and aligned bars crest
-// together as the front passes. The bar acquires the wave while its
-// pulse runs and releases it again on destruction.
+// together as the front passes. Only visible, pulsing bars hold the wave.
 //
 // Callers own the box (width, height, anchors, and any parent opacity); this
 // primitive owns the color, the corner and the sweep. A site that fades the
@@ -47,7 +46,7 @@ Rectangle {
   opacity: bar.restingOpacity
   clip: true
 
-  readonly property bool _waveOn: bar.pulse && MotionPolicy.enabled
+  readonly property bool _waveOn: bar.visible && bar.pulse && MotionPolicy.enabled
   readonly property color _waveTint: Ui.solid("foreground_0")
 
   // The moving highlight: a soft band rotated 45 degrees to lie
@@ -88,7 +87,7 @@ Rectangle {
   property bool _waveHeld: false
 
   function _syncWave() {
-    const want = bar.pulse && MotionPolicy.enabled
+    const want = bar._waveOn
     if (want === bar._waveHeld)
       return
     bar._waveHeld = want
@@ -98,11 +97,7 @@ Rectangle {
       SkeletonWave.release()
   }
 
-  onPulseChanged: bar._syncWave()
-  Connections {
-    target: MotionPolicy
-    function onEnabledChanged() { bar._syncWave() }
-  }
+  on_WaveOnChanged: bar._syncWave()
   Component.onCompleted: bar._syncWave()
   Component.onDestruction: {
     if (bar._waveHeld) {

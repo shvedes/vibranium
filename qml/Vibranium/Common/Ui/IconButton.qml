@@ -279,7 +279,7 @@ Item {
         to: 360
         duration: 1000
         loops: Animation.Infinite
-        running: root.iconSpinning && MotionPolicy.enabled
+        running: icon.visible && root.iconSpinning && MotionPolicy.enabled
         onRunningChanged: if (!running) icon.rotation = 0
       }
 
