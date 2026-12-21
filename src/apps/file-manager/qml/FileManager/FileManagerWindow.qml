@@ -6830,6 +6830,15 @@ QtObject {
     })
   }
 
+  // Every create prompt starts with its default name selected, so typing
+  // replaces the whole suggestion instead of appending to it.
+  function _focusCreatePrompt() {
+    Qt.callLater(function() {
+      promptField.grabFocus()
+      promptField.input.selectAll()
+    })
+  }
+
   // ---------------------------------------------------------------- dialogs
 
   function _newFolder() {
@@ -6851,9 +6860,9 @@ QtObject {
       placeholder: "Folder name",
       accept: "Create"
     }
-    root.promptValue = ""
+    root.promptValue = "New Folder"
     root.promptOpen = true
-    Qt.callLater(function() { promptField.grabFocus() })
+    root._focusCreatePrompt()
   }
 
   function _newFile() {
@@ -6875,9 +6884,9 @@ QtObject {
       placeholder: "File name",
       accept: "Create"
     }
-    root.promptValue = ""
+    root.promptValue = "New File"
     root.promptOpen = true
-    Qt.callLater(function() { promptField.grabFocus() })
+    root._focusCreatePrompt()
   }
 
   // A finished copy or move selects exactly what it produced in the target
@@ -8708,9 +8717,9 @@ QtObject {
       message: "Enter a name for the new folder.", input: true,
       placeholder: "Folder name", accept: "Create"
     }
-    root.promptValue = ""
+    root.promptValue = "New Folder"
     root.promptOpen = true
-    Qt.callLater(function() { promptField.grabFocus() })
+    root._focusCreatePrompt()
   }
 
   function _splitNewFile() {
@@ -8723,9 +8732,9 @@ QtObject {
       message: "Enter a name for the new empty file.", input: true,
       placeholder: "File name", accept: "Create"
     }
-    root.promptValue = ""
+    root.promptValue = "New File"
     root.promptOpen = true
-    Qt.callLater(function() { promptField.grabFocus() })
+    root._focusCreatePrompt()
   }
 
   function _trashSplitSelection() {

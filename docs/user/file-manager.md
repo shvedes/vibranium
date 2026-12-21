@@ -505,7 +505,8 @@ library, the CUPS server and a default printer are available.
 Right-click blank space for Create New Folder, Create New File, Paste, and an
 Open in submenu holding Open in New Tab, Open in Split View and Open in
 Terminal, with Open as Root directly below the submenu, then a separate
-section with Copy Path and Select All, and the current folder's Properties. A
+section with Copy Path and Select All, and the current folder's Properties. New
+Folder and New File start with those names filled in and selected. A
 folder row offers the same Open in group, then Open as Root and the bookmark
 action in one uninterrupted section. The children keep their own availability
 rules, so Split View stays disabled while the pane is already split, and
