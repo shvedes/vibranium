@@ -1025,7 +1025,7 @@ Item {
       enabled: settingsFlick.contentHeight > settingsFlick.height
       acceptedButtons: Qt.LeftButton
       preventStealing: true
-      cursorShape: Qt.PointingHandCursor
+      cursorShape: Qt.ArrowCursor
       onPressed: mouse => root._settingsThumbScrolled(mouse.y, height)
       onPositionChanged: mouse => {
         if (pressed) root._settingsThumbScrolled(mouse.y, height)

@@ -209,8 +209,7 @@ Item {
       anchors.topMargin: -3
       anchors.bottomMargin: -3
       enabled: root.hasResetLabel && root.interactive && !root.atReset
-      cursorShape: root.hasResetLabel && root.interactive && !root.atReset
-        ? Qt.PointingHandCursor : Qt.ArrowCursor
+      cursorShape: Qt.ArrowCursor
       onClicked: root.reset()
     }
 

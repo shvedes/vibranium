@@ -82,11 +82,11 @@ Item {
     HoverHandler {
       id: hideHover
 
-      cursorShape: Qt.PointingHandCursor
+      cursorShape: Qt.ArrowCursor
     }
     MouseArea {
       anchors.fill: parent
-      cursorShape: Qt.PointingHandCursor
+      cursorShape: Qt.ArrowCursor
       onClicked: if (root.adapter !== null
           && typeof root.adapter.closeQueuePanel === "function")
         root.adapter.closeQueuePanel()

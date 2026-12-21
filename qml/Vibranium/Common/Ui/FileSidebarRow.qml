@@ -159,7 +159,7 @@ Rectangle {
         id: bookmarkStarHover
         anchors.fill: parent
         hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: Qt.ArrowCursor
         // Leave wheel events to the sidebar Flickable; a MouseArea
         // otherwise accepts them and stops the sidebar scrolling.
         onWheel: (wheel) => wheel.accepted = false
@@ -260,8 +260,7 @@ Rectangle {
     // Rows cover nearly the whole sidebar, so swallowing the wheel here
     // made the sidebar look hard-capped at whatever fit on screen.
     onWheel: (wheel) => wheel.accepted = false
-    cursorShape: side._dragging ? Qt.ClosedHandCursor
-      : side.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
+    cursorShape: side._dragging ? Qt.ClosedHandCursor : Qt.ArrowCursor
     onPressed: (mouse) => {
       if (mouse.button !== Qt.LeftButton || !side.reorderable) return
       side._dragPressSceneY = mapToItem(null, mouse.x, mouse.y).y

@@ -925,7 +925,7 @@ Item {
           anchors.fill: parent
           hoverEnabled: true
           enabled: !stepUpArea.blocked
-          cursorShape: stepUpArea.blocked ? Qt.ArrowCursor : Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
           Accessible.role: Accessible.Button
           Accessible.name: "Increase value"
           onClicked: unitField.stepUp()
@@ -965,7 +965,7 @@ Item {
           anchors.fill: parent
           hoverEnabled: true
           enabled: !stepDownArea.blocked
-          cursorShape: stepDownArea.blocked ? Qt.ArrowCursor : Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
           Accessible.role: Accessible.Button
           Accessible.name: "Decrease value"
           onClicked: unitField.stepDown()
@@ -1420,8 +1420,7 @@ Item {
       HoverHandler {
         id: outputHover
 
-        cursorShape: tab.powered && tab.outputSwitchable
-          ? Qt.PointingHandCursor : Qt.ArrowCursor
+        cursorShape: Qt.ArrowCursor
         onHoveredChanged: tab.showOutputTip(hovered)
       }
     }
@@ -1531,7 +1530,7 @@ Item {
       HoverHandler {
         id: presetHover
 
-        cursorShape: tab.powered ? Qt.PointingHandCursor : Qt.ArrowCursor
+        cursorShape: Qt.ArrowCursor
         onHoveredChanged: tab.refreshPresetTip()
       }
     }
@@ -2120,7 +2119,7 @@ Item {
 
                 anchors.fill: parent
                 hoverEnabled: true
-                cursorShape: presetRow.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
+                cursorShape: Qt.ArrowCursor
                 onClicked: {
                   if (!presetRow.usable) {
                     // A broken file cannot be loaded, and the menu no longer

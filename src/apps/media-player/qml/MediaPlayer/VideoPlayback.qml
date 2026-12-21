@@ -2042,7 +2042,7 @@ Item {
           Accessible.name: root.showRemaining
             ? "Show elapsed playback time" : "Show remaining playback time"
 
-          HoverHandler { cursorShape: Qt.PointingHandCursor }
+          HoverHandler { cursorShape: Qt.ArrowCursor }
           TapHandler {
             acceptedButtons: Qt.LeftButton
             onTapped: root.toggleTimeDisplay()

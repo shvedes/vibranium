@@ -33,7 +33,7 @@ MouseArea {
   implicitWidth: root._slot
   implicitHeight: root._slot
   hoverEnabled: true
-  cursorShape: Qt.PointingHandCursor
+  cursorShape: Qt.ArrowCursor
   acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
 
   function tooltipText() {

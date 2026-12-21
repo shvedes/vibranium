@@ -736,7 +736,7 @@ Item {
     HoverHandler {
       id: toggleHover
 
-      cursorShape: Qt.PointingHandCursor
+      cursorShape: Qt.ArrowCursor
     }
 
     TapHandler {
@@ -811,7 +811,7 @@ Item {
       // the frame still brightens under the pointer because the reason is why
       // the user is there.
       enabled: row.monitorable
-      cursorShape: monitor.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
+      cursorShape: Qt.ArrowCursor
 
       onHoveredChanged: {
         if (row.mixerWindow === null) return
@@ -875,7 +875,7 @@ Item {
 
         MouseArea {
           anchors.fill: parent
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
           onClicked: row.toggleExpanded()
         }
 
@@ -1051,7 +1051,7 @@ Item {
         MouseArea {
           anchors.fill: parent
           enabled: row.audio !== null
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
           onClicked: row.toggleMute()
         }
 
@@ -1181,7 +1181,7 @@ Item {
           anchors.fill: parent
           enabled: row.profilesReadable
           hoverEnabled: row.profilesReadable
-          cursorShape: row.profilesReadable ? Qt.PointingHandCursor : Qt.ArrowCursor
+          cursorShape: Qt.ArrowCursor
           onClicked: row.togglePicker()
         }
 

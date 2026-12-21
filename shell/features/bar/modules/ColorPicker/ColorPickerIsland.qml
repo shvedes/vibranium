@@ -444,7 +444,7 @@ Item {
       HoverHandler {
         id: clearHover
 
-        cursorShape: clearBtn.hasEntries ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+        cursorShape: clearBtn.hasEntries ? Qt.ArrowCursor : Qt.ForbiddenCursor
       }
 
       TapHandler {
@@ -808,7 +808,7 @@ Item {
 
               MouseArea {
                 anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
+                cursorShape: Qt.ArrowCursor
                 onClicked: root.setFmt(chip.modelData)
               }
             }

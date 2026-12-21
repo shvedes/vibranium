@@ -291,11 +291,11 @@ FocusScope {
           }
           HoverHandler {
             id: artworkHover
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
           }
           MouseArea {
             anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: dialog.pickArtwork()
           }
         }

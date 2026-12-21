@@ -735,7 +735,7 @@ QtObject {
         // layers so a click reaches it regardless of which one is settled.
         MouseArea {
           anchors.fill: parent
-          cursorShape: root.artUrl !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor
+          cursorShape: Qt.ArrowCursor
           onClicked: root.toggleArtExpanded()
         }
       }
@@ -1208,7 +1208,7 @@ QtObject {
 
       MouseArea {
         anchors.fill: parent
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: Qt.ArrowCursor
         onClicked: root.artExpanded = false
       }
     }

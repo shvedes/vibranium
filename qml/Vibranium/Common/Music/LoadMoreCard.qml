@@ -82,7 +82,7 @@ Rectangle {
   MouseArea {
     anchors.fill: parent
     cursorShape: root.loading || root.unavailable
-      ? Qt.ForbiddenCursor : Qt.PointingHandCursor
+      ? Qt.ForbiddenCursor : Qt.ArrowCursor
     onClicked: if (!root.loading && !root.unavailable) root.clicked()
   }
 

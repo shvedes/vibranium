@@ -159,7 +159,7 @@ Item {
                   model: modelData.targets ?? []
 
                   // Actionable targets (pipewire streams, mic mute) are
-                  // buttons: hover wash, pointer cursor, click invokes.
+                  // buttons: hover wash, click invokes.
                   // Anything without a handle (direct-V4L2 watchers) stays
                   // a plain glyph in the same style.
                   delegate: Item {
@@ -197,7 +197,7 @@ Item {
                       anchors.fill: parent
                       visible: actionable
                       hoverEnabled: true
-                      cursorShape: Qt.PointingHandCursor
+                      cursorShape: Qt.ArrowCursor
                       onClicked: {
                         root.invokeRequested(String(rowItem.modelData.app ?? ""),
                           String(targetBtn.modelData.key ?? ""))

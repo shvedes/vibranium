@@ -2072,7 +2072,7 @@ QtObject {
       enabled: ibtn.enabled && ibtn.present
       hoverEnabled: ima.enabled
       acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-      cursorShape: ibtn.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+      cursorShape: Qt.ArrowCursor
 
       onClicked: function(mouse) {
         if (mouse.button === Qt.MiddleButton)
@@ -2490,7 +2490,7 @@ QtObject {
       anchors.fill: parent
       enabled: db.enabled
       hoverEnabled: db.enabled
-      cursorShape: db.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+      cursorShape: Qt.ArrowCursor
       onClicked: db.clicked()
     }
 
@@ -5117,7 +5117,7 @@ QtObject {
 
                     anchors.fill: parent
                     hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: Qt.ArrowCursor
                     onClicked: {
                       root.openPath(recentCard.path)
                     }
@@ -5393,7 +5393,7 @@ QtObject {
 
                     anchors.fill: parent
                     hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: Qt.ArrowCursor
                     onClicked: root.openFolder(folderCard.path)
                   }
                 }
@@ -5792,7 +5792,7 @@ QtObject {
                 anchors.fill: parent
                 enabled: !stripSlot.selectionLocked
                 hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
+                cursorShape: Qt.ArrowCursor
                 onClicked: root.selectIndex(thumbCell.index)
               }
             }

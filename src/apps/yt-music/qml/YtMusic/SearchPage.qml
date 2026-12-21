@@ -368,7 +368,7 @@ Item {
 
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: if (root.controller !== null)
               root.controller.openItem(resultRow.modelData)
           }
@@ -1014,7 +1014,7 @@ Item {
                   // every click on it submits the entry instead.
                   MouseArea {
                     anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: Qt.ArrowCursor
                     onClicked: if (root.controller !== null)
                       root.controller.submitRecentSearch(recentRow.modelData)
                   }
@@ -1109,7 +1109,7 @@ Item {
                     objectName: "recentSearchTileArea"
                     anchors.fill: parent
                     hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: Qt.ArrowCursor
                     onClicked: recentTile.activate()
                   }
                   IconButton {
@@ -1540,7 +1540,7 @@ Item {
 
     MouseArea {
       anchors.fill: parent
-      cursorShape: Qt.PointingHandCursor
+      cursorShape: Qt.ArrowCursor
       onClicked: hero._activate()
     }
 
@@ -1686,7 +1686,7 @@ Item {
 
       anchors.fill: parent
       hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
+      cursorShape: Qt.ArrowCursor
       onClicked: chipRoot.clicked()
     }
   }

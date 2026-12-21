@@ -3152,7 +3152,7 @@ Item {
           hoverEnabled: true
           enabled: tool.usable
           acceptedButtons: Qt.LeftButton | Qt.RightButton
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
           onClicked: (mouse) => {
             root._focusView()
             if (mouse.button === Qt.RightButton) tool.alternateClicked()
@@ -3222,7 +3222,7 @@ Item {
         MouseArea {
           anchors.fill: parent
           acceptedButtons: Qt.LeftButton | Qt.RightButton
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
           onClicked: (mouse) => {
             if (mouse.button === Qt.RightButton)
               root._openColumnsMenu(mapToItem(content, mouse.x, mouse.y))
@@ -3577,7 +3577,7 @@ Item {
             anchors.fill: parent
             enabled: !root.pathPopupOpen
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: root._openPathPopup()
           }
           InputField {
@@ -3624,7 +3624,7 @@ Item {
               id: pathCloseHover
               anchors.fill: parent
               hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
+              cursorShape: Qt.ArrowCursor
               onClicked: {
                 if (root.pathPopupOpen) root._closePathPopup()
                 else root._openPathPopup()
@@ -4903,7 +4903,7 @@ Item {
                         id: choiceHover
                         anchors.fill: parent
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: Qt.ArrowCursor
                         onClicked: root._openChoiceMenu(choiceRow.choiceId, choiceField)
                       }
                     }
@@ -4928,7 +4928,7 @@ Item {
                       MouseArea {
                         anchors.fill: parent
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: Qt.ArrowCursor
                         onClicked: {
                           const next = Object.assign({}, root._choiceSelections)
                           next[choiceRow.choiceId] = choiceRow.selectedId === "true"
@@ -5015,7 +5015,7 @@ Item {
                 id: clearHover
                 anchors.fill: parent
                 hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
+                cursorShape: Qt.ArrowCursor
                 onClicked: {
                   root.pathText = ""
                   pathField.grabFocus()
@@ -5090,7 +5090,7 @@ Item {
                 id: filterFooterHover
                 anchors.fill: parent
                 hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
+                cursorShape: Qt.ArrowCursor
                 onClicked: {
                   if (filterMenu.open) {
                     filterMenu.close()

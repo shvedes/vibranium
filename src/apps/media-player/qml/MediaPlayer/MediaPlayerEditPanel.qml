@@ -336,7 +336,7 @@ Rectangle {
 
               anchors.fill: parent
               anchors.margins: -2
-              cursorShape: Qt.PointingHandCursor
+              cursorShape: Qt.ArrowCursor
               hoverEnabled: true
               onClicked: root.inkSelected(swatch.modelData)
             }
@@ -390,7 +390,7 @@ Rectangle {
             anchors.fill: parent
             anchors.margins: -2
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: {
               if (root._pickerOpen) root._closePicker()
               else root._openPicker()
@@ -729,7 +729,7 @@ Rectangle {
       anchors.fill: parent
       enabled: btn.enabled
       hoverEnabled: btn.enabled
-      cursorShape: btn.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+      cursorShape: Qt.ArrowCursor
       onClicked: btn.clicked()
     }
 
@@ -779,7 +779,7 @@ Rectangle {
       anchors.fill: parent
       enabled: tb.enabled
       hoverEnabled: tb.enabled
-      cursorShape: tb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+      cursorShape: Qt.ArrowCursor
       onClicked: tb.clicked()
     }
 
@@ -852,7 +852,7 @@ Rectangle {
       anchors.fill: parent
       enabled: sa.enabled
       hoverEnabled: sa.enabled
-      cursorShape: sa.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+      cursorShape: Qt.ArrowCursor
       // Consume the secondary press too: letting it fall through reached
       // the picture below and could trigger a viewer action the button was
       // never asked to perform.
@@ -961,7 +961,7 @@ Rectangle {
       anchors.fill: parent
       enabled: ab.enabled
       hoverEnabled: ab.enabled
-      cursorShape: ab.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+      cursorShape: Qt.ArrowCursor
       // Apply crop is the button this matters for: a right click must not
       // fall through to the picture's own secondary action and leave the
       // crop session. It is swallowed, not treated as a left click.

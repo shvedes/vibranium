@@ -2746,7 +2746,7 @@ QtObject {
                     anchors.fill: parent
                     hoverEnabled: true
                     acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: Qt.ArrowCursor
                     onClicked: function(mouse) {
                       if (mouse.button === Qt.MiddleButton) root.closeTabAt(tabChip.modelData.tabId)
                       else root._activateTab(tabChip.modelData.tabId)

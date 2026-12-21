@@ -199,7 +199,7 @@ Item {
 
         anchors.fill: parent
         hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: Qt.ArrowCursor
         onClicked: root.viewToggleRequested()
       }
     }
@@ -221,7 +221,7 @@ Item {
 
         anchors.fill: parent
         hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: Qt.ArrowCursor
         onClicked: root.stepMonth(-1, true)
       }
     }
@@ -243,7 +243,7 @@ Item {
 
         anchors.fill: parent
         hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: Qt.ArrowCursor
         onClicked: root.stepMonth(1, true)
       }
     }
@@ -381,7 +381,7 @@ Item {
         MouseArea {
           anchors.fill: parent
           hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
           acceptedButtons: Qt.LeftButton | Qt.RightButton
           // Explicit function params: signal-parameter injection is
           // deprecated in Qt 6.

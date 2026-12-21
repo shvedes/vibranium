@@ -322,7 +322,7 @@ BarModule {
         anchors.fill: parent
         enabled: micBox.collapseShown
         hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: Qt.ArrowCursor
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
         onClicked: mouse => {
           if (mouse.button === Qt.MiddleButton) {
@@ -404,7 +404,7 @@ BarModule {
         id: hoverArea
         anchors.fill: parent
         hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: Qt.ArrowCursor
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
         onClicked: mouse => {
           if (mouse.button === Qt.MiddleButton) {

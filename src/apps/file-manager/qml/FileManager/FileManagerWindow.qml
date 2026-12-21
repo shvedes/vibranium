@@ -5328,7 +5328,7 @@ QtObject {
     MouseArea {
       anchors.fill: parent
       enabled: parent.more && !parent.page.loading
-      cursorShape: Qt.PointingHandCursor
+      cursorShape: Qt.ArrowCursor
       onClicked: root._loadMore(parent.split)
     }
   }
@@ -12661,7 +12661,7 @@ QtObject {
                   enabled: !root.modalActive
                   hoverEnabled: !root.modalActive
                   acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                  cursorShape: Qt.PointingHandCursor
+                  cursorShape: Qt.ArrowCursor
                   onClicked: (mouse) => {
                     if (mouse.button === Qt.MiddleButton)
                       paneTabs.closed(paneTabChip.tabData.id)
@@ -12820,7 +12820,7 @@ QtObject {
             && tool.presence > 0.999
           acceptedButtons: Qt.LeftButton | Qt.RightButton
             | (tool.middleClickable ? Qt.MiddleButton : 0)
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
           onClicked: (mouse) => {
             if (mouse.button === Qt.MiddleButton) {
               if (tool.middleUsable) {
@@ -13286,7 +13286,7 @@ QtObject {
           hoverEnabled: !root.modalActive
           acceptedButtons: row.splitPane
             ? Qt.LeftButton | Qt.MiddleButton : Qt.RightButton
-          cursorShape: row.splitPane ? Qt.PointingHandCursor : Qt.ArrowCursor
+          cursorShape: Qt.ArrowCursor
           onEntered: if (!row.splitPane) root._hoverPathIndex = row.index
           onExited: {
             if (!row.splitPane && root._hoverPathIndex === row.index)
@@ -13521,7 +13521,7 @@ QtObject {
           hoverEnabled: !root.modalActive
           acceptedButtons: cell.splitPane
             ? Qt.LeftButton | Qt.MiddleButton : Qt.RightButton
-          cursorShape: cell.splitPane ? Qt.PointingHandCursor : Qt.ArrowCursor
+          cursorShape: Qt.ArrowCursor
           onEntered: if (!cell.splitPane) root._hoverPathIndex = cell.index
           onExited: if (!cell.splitPane && root._hoverPathIndex === cell.index)
             root._hoverPathIndex = -1
@@ -13616,7 +13616,7 @@ QtObject {
         thumbnailObjectName: "fileManagerRowThumbnail"
         acceptedButtons: compact.splitPane
           ? Qt.LeftButton | Qt.MiddleButton : Qt.RightButton
-        cursorShape: compact.splitPane ? Qt.PointingHandCursor : Qt.ArrowCursor
+        cursorShape: Qt.ArrowCursor
         hoverEnabled: !root.modalActive && compact.entry.pending !== true
 
         onClickedAt: (x, y, button) => {
@@ -13846,7 +13846,7 @@ QtObject {
           id: crumbHover
           anchors.fill: parent
           hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
           acceptedButtons: Qt.LeftButton | Qt.RightButton
           onClicked: (mouse) => {
             if (mouse.button === Qt.RightButton)
@@ -13922,7 +13922,7 @@ QtObject {
         MouseArea {
           anchors.fill: parent
           acceptedButtons: Qt.LeftButton | Qt.RightButton
-          cursorShape: column._reorderDragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+          cursorShape: column._reorderDragging ? Qt.ClosedHandCursor : Qt.ArrowCursor
           onPressed: (mouse) => {
             column._pressSceneX = mapToItem(content, mouse.x, 0).x
             column._dragOffset = 0
@@ -14116,7 +14116,7 @@ QtObject {
             anchors.fill: parent
             enabled: !(root.pathEditing && root.pathPane === "main") && !root.searchOpen
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             onClicked: (mouse) => {
               if (mouse.button === Qt.RightButton) {
@@ -14286,7 +14286,7 @@ QtObject {
             anchors.fill: parent
             enabled: !(root.pathEditing && root.pathPane === "split") && !root.splitSearchOpen
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             onClicked: (mouse) => {
               if (mouse.button === Qt.RightButton) {
@@ -14854,7 +14854,7 @@ QtObject {
                       hoverEnabled: true
                       acceptedButtons: Qt.LeftButton
                       cursorShape: root.networkAvailable
-                        ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+                        ? Qt.ArrowCursor : Qt.ForbiddenCursor
                       onWheel: (wheel) => wheel.accepted = false
                       onClicked: root._openNetworkAdd()
                     }
@@ -17227,7 +17227,7 @@ QtObject {
                   anchors.fill: parent
                   enabled: root.displayPrompt.supportsExecutable === true
                     && root.displayPrompt.busy !== true
-                  cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                  cursorShape: Qt.ArrowCursor
                   onClicked: root._setPropertiesExecutable(
                     root.displayPrompt.executable !== true)
                 }
@@ -18171,7 +18171,7 @@ QtObject {
 
         MouseArea {
           anchors.fill: parent
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
           onClicked: root._setStartupMode(choice.mode)
         }
       }

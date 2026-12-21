@@ -646,14 +646,13 @@ Item {
         tipSide: "bottom"
         onClicked: root._playDetails()
 
-        // Pointer cursor over the button: a hover-only area on
-        // top (no buttons accepted, so presses still land on the
-        // button beneath).
+        // Hover-only area on top of the button (no buttons accepted, so
+        // presses still land on the button beneath).
         MouseArea {
           anchors.fill: parent
           hoverEnabled: true
           acceptedButtons: Qt.NoButton
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
         }
       }
     }

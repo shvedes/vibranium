@@ -199,7 +199,7 @@ Item {
             anchors.fill: parent
             enabled: toolSlot.modelData.id === "geo"
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: root.activateTool(toolSlot.modelData.id)
           }
 
@@ -392,7 +392,7 @@ Item {
 
                   anchors.fill: parent
                   hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
+                  cursorShape: Qt.ArrowCursor
                   onClicked: {
                     root.geo = geoCell.modelData
                     root.geoPicked(geoCell.modelData)

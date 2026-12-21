@@ -316,7 +316,7 @@ LayerSurface {
             anchors.fill: parent
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             hoverEnabled: true
-            cursorShape: delegate.available ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+            cursorShape: delegate.available ? Qt.ArrowCursor : Qt.ForbiddenCursor
             onClicked: mouse => {
               if (mouse.button === Qt.RightButton) {
                 picker.cancelled()

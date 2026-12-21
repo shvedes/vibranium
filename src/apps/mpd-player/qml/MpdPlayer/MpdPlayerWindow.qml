@@ -965,7 +965,7 @@ QtObject {
 
                   anchors.fill: parent
                   hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
+                  cursorShape: Qt.ArrowCursor
                   onClicked: root.controller.openSearchEntity(modelData)
                 }
               }
@@ -1291,7 +1291,7 @@ Text {
                   id: artistRowArea
                   anchors.fill: parent
                   hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
+                  cursorShape: Qt.ArrowCursor
                   onClicked: root.controller.openArtist(artistRow.artistName)
                 }
               }
@@ -1365,7 +1365,7 @@ Text {
                   id: genreRowArea
                   anchors.fill: parent
                   hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
+                  cursorShape: Qt.ArrowCursor
                   onClicked: root.controller.openGenre(genreRow.genreName)
                 }
               }
@@ -1597,7 +1597,7 @@ Text {
               }
               MouseArea {
                 anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
+                cursorShape: Qt.ArrowCursor
                 onClicked: {
                   const c = root.controller
                   if (!c) return
@@ -1644,7 +1644,7 @@ Text {
                   id: collectionAlbumArtistArea
                   anchors.fill: parent
                   hoverEnabled: true
-                  cursorShape: parent.text !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor
+                  cursorShape: Qt.ArrowCursor
                   onClicked: if (parent.text !== "")
                     root.controller.openArtist(collectionView._albumArtist)
                 }
@@ -2050,7 +2050,7 @@ Text {
                   anchors.fill: parent
                   hoverEnabled: true
                   enabled: folderRow.kind !== "file"
-                  cursorShape: Qt.PointingHandCursor
+                  cursorShape: Qt.ArrowCursor
                   onClicked: {
                     if (!root.controller) return
                     if (folderRow.kind === "directory")
@@ -2235,7 +2235,7 @@ Text {
                   id: playlistRowArea
                   anchors.fill: parent
                   hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
+                  cursorShape: Qt.ArrowCursor
                   onClicked: root.controller.openStoredPlaylist(String(playlistRow.modelData.name ?? ""))
                 }
               }
@@ -2465,7 +2465,7 @@ Text {
 
             MouseArea {
               anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
+              cursorShape: Qt.ArrowCursor
               onClicked: root.activateNav(navRow.modelData.key)
             }
           }
@@ -2522,12 +2522,12 @@ Text {
 
         HoverHandler {
           id: settingsHover
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
         }
 
         MouseArea {
           anchors.fill: parent
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
           onClicked: if (root.controller) root.controller.setView("settings")
         }
       }
@@ -2577,7 +2577,7 @@ Text {
 
         HoverHandler {
           id: lockHover
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
         }
 
         ToolTip {
@@ -2589,7 +2589,7 @@ Text {
 
         MouseArea {
           anchors.fill: parent
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
           onClicked: root.controller.setSetting("sidebarLocked", !railLock.locked)
         }
       }
@@ -2780,7 +2780,7 @@ Text {
         anchors.fill: parent
         hoverEnabled: true
         enabled: !root.panelForcedHidden && root._artK <= 0.01
-        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+        cursorShape: enabled ? Qt.ArrowCursor : Qt.ForbiddenCursor
         onClicked: root.controller.setSetting("showRightPanel", true)
       }
 

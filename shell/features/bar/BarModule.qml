@@ -12,7 +12,7 @@ import Vibranium.Common.Ui 1.0
 // (implicitHeight: bar.height, width follows implicitWidth);
 // - the settings-command click: clickSetting/clickCommand resolve
 // shell.statusbar.<moduleId><action> and run the command through Exec;
-// - the hover surface: a built-in fill MouseArea (pointing-hand cursor,
+// - the hover surface: a built-in fill MouseArea (arrow cursor,
 // hoverEnabled) that reports `hovered` and forwards clicks to the
 // module's `onClicked`. The fill sits raised above module content (z=1)
 // so the click surface covers the whole module. Sibling MouseAreas do not
@@ -175,7 +175,7 @@ Item {
     // must sit above (the tray row is z=2) and OR its hover in.
     z: 1
     hoverEnabled: true
-    cursorShape: Qt.PointingHandCursor
+    cursorShape: Qt.ArrowCursor
     acceptedButtons: root.fillButtons
     onClicked: mouse => root.clicked(mouse)
   }

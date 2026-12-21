@@ -125,7 +125,7 @@ Rectangle {
         anchors.fill: parent
         enabled: root.enabled
         hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: Qt.ArrowCursor
         propagateComposedEvents: false
         onContainsMouseChanged: root._hovered = containsMouse
         onClicked: root._activate()

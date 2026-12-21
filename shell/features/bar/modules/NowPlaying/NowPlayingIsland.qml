@@ -810,7 +810,7 @@ Item {
 
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             onClicked: mouse => {
               if (mouse.button === Qt.RightButton) return

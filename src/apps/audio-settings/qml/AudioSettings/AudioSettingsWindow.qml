@@ -1651,7 +1651,7 @@ QtObject {
 
             MouseArea {
               anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
+              cursorShape: Qt.ArrowCursor
               // A pointer tab change still leaves the keyboard on the rail, so
               // Up/Down keep working without a second click; the action keeps
               // the focus ring off because the pointer did not ask for it.
@@ -1722,7 +1722,7 @@ QtObject {
 
         HoverHandler {
           id: lockHover
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
           // With the rail locked, the title beside the glyph is clipped away:
           // the glyph and the accent are the state, and this bubble is the one
           // place the word is still readable. Unlocked keeps the label on
@@ -1735,7 +1735,7 @@ QtObject {
 
         MouseArea {
           anchors.fill: parent
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
           onClicked: {
             (equalizerTabLoader.item as EqualizerTab)?.releaseInputFocus()
             root.focusRail(false)

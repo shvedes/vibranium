@@ -177,7 +177,7 @@ Item {
     // The gate rides `toggle` rather than the area: a disabled area takes no
     // hover, and an inert switch would then never show the forbidden cursor.
     hoverEnabled: true
-    cursorShape: root._live ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+    cursorShape: root._live ? Qt.ArrowCursor : Qt.ForbiddenCursor
     onPressed: if (root.focusable) root.forceActiveFocus()
     onClicked: {
       root.toggle()

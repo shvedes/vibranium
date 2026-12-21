@@ -75,7 +75,7 @@ Rectangle {
 
     anchors.fill: parent
     hoverEnabled: true
-    cursorShape: root._live ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+    cursorShape: root._live ? Qt.ArrowCursor : Qt.ForbiddenCursor
     onClicked: if (root._live) root.activated()
   }
 

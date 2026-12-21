@@ -223,7 +223,7 @@ Item {
     // leaves it clear until the pointer moves again.
     hoverEnabled: root.enabled
     acceptedButtons: root.available ? Qt.LeftButton : Qt.NoButton
-    cursorShape: root.available ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+    cursorShape: root.available ? Qt.ArrowCursor : Qt.ForbiddenCursor
     onClicked: {
       control.forceActiveFocus()
       root.open()

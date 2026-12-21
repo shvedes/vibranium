@@ -667,8 +667,7 @@ Item {
             width: parent.width
             height: 20
 
-            // No hover tint anywhere in the table: the only hover
-            // affordance is the pointer cursor over the checkboxes.
+            // No hover tint anywhere in the table.
 
             Row {
               anchors.fill: parent

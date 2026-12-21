@@ -387,7 +387,7 @@ Item {
     HoverHandler {
       id: toggleHover
 
-      cursorShape: Qt.PointingHandCursor
+      cursorShape: Qt.ArrowCursor
     }
 
     TapHandler {
@@ -583,7 +583,7 @@ Item {
         // this guard is only the fallback for a transient short list. It is
         // still an ordinary pointer there, not a refusal cursor: the short
         // list is a state, not an error the user caused.
-        cursorShape: sel.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
+        cursorShape: Qt.ArrowCursor
         onClicked: if (sel.interactive) root.popOpen = sel.expanded ? "" : sel.popKey
       }
     }
@@ -672,7 +672,7 @@ Item {
               id: optMouse
               anchors.fill: parent
               hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
+              cursorShape: Qt.ArrowCursor
               onClicked: sel.pick(opt.modelData)
             }
           }
@@ -855,7 +855,7 @@ Item {
           size: 18
           MouseArea {
             anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: Core.Audio.toggleSinkMute()
           }
         }
@@ -946,7 +946,7 @@ Item {
           size: 18
           MouseArea {
             anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: Core.Audio.toggleSourceMute()
           }
         }
@@ -1191,7 +1191,7 @@ Item {
             }
             MouseArea {
               anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
+              cursorShape: Qt.ArrowCursor
               onClicked: {
                 if (row.node && row.node.audio) {
                   row.node.audio.muted = !row.muted

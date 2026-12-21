@@ -534,7 +534,7 @@ Item {
           MouseArea {
             anchors.fill: parent
             enabled: headerArt.headerArtUrl !== ""
-            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: if (root.controller !== null)
               root.controller.openArtworkUrl(headerArt.headerArtUrl)
           }

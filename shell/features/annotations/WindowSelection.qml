@@ -355,7 +355,7 @@ Item {
     anchors.fill: parent
     hoverEnabled: true
     acceptedButtons: Qt.LeftButton | Qt.RightButton
-    cursorShape: Qt.PointingHandCursor
+    cursorShape: Qt.ArrowCursor
 
     onPositionChanged: mouse => {
       const i = picker._hoverIndexAt(mouse.x, mouse.y, pointer.previousX, pointer.previousY)

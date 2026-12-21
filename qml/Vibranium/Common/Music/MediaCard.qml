@@ -615,7 +615,7 @@ Rectangle {
     anchors.fill: parent
     acceptedButtons: Qt.LeftButton | Qt.RightButton
     hoverEnabled: true
-    cursorShape: Qt.PointingHandCursor
+    cursorShape: Qt.ArrowCursor
     onClicked: mouse => {
       if (mouse.button === Qt.RightButton)
         root._requestMenu(mouse.x, mouse.y)
@@ -662,7 +662,7 @@ Rectangle {
       id: playArea
       anchors.fill: parent
       hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
+      cursorShape: Qt.ArrowCursor
       onClicked: {
         const a = root.adapter
         if (a !== null && a !== undefined

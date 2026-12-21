@@ -458,12 +458,12 @@ Item {
 
     HoverHandler {
       id: navHover
-      cursorShape: Qt.PointingHandCursor
+      cursorShape: Qt.ArrowCursor
     }
     MouseArea {
       anchors.fill: parent
       acceptedButtons: Qt.LeftButton | Qt.RightButton
-      cursorShape: Qt.PointingHandCursor
+      cursorShape: Qt.ArrowCursor
       onClicked: mouse => {
         if (navTile.controller === null) return
         if (mouse.button === Qt.RightButton)

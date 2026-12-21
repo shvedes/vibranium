@@ -280,7 +280,7 @@ Item {
                 anchors.fill: parent
                 enabled: !root.fetching
                 hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
+                cursorShape: Qt.ArrowCursor
                 onClicked: root.weather.toggleUnits()
               }
             }
@@ -306,7 +306,7 @@ Item {
                 MouseArea {
                   anchors.fill: parent
                   anchors.margins: -6
-                  cursorShape: Qt.PointingHandCursor
+                  cursorShape: Qt.ArrowCursor
                   onClicked: root.openEditor()
                 }
               }
@@ -323,7 +323,7 @@ Item {
                 MouseArea {
                   anchors.fill: parent
                   hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
+                  cursorShape: Qt.ArrowCursor
                   onClicked: root.openEditor()
                 }
               }
@@ -508,7 +508,6 @@ Item {
               anchors.fill: parent
               rowIndex: sug.index
               selected: root.weather && sug.index === root.weather.suggestionIndex
-              hoverCursor: true
               hoverable: true
               onClicked: root.weather.pickSuggestion(sug.modelData)
             }

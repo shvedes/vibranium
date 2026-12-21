@@ -4210,7 +4210,7 @@ QtObject {
                     anchors.fill: parent
                     hoverEnabled: true
                     acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: Qt.ArrowCursor
                     onClicked: function(mouse) {
                       if (mouse.button === Qt.MiddleButton) root.closeTabAt(tabChip.tabData.id)
                       else {
@@ -5408,7 +5408,7 @@ QtObject {
                   id: previousMouse
                   anchors.fill: parent
                   hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
+                  cursorShape: Qt.ArrowCursor
                   onClicked: root.findPrevious()
                 }
               }
@@ -5433,7 +5433,7 @@ QtObject {
                   id: nextMouse
                   anchors.fill: parent
                   hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
+                  cursorShape: Qt.ArrowCursor
                   onClicked: root.findNext()
                 }
               }
@@ -5566,7 +5566,7 @@ QtObject {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: root.toggleSetting(settingBlock.settingId)
           }
         }
@@ -6157,7 +6157,7 @@ QtObject {
 
             MouseArea {
               anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
+              cursorShape: Qt.ArrowCursor
               onClicked: {
                 root.setFontFamily(fontRow.modelData.id)
                 root.closeFontMenu()

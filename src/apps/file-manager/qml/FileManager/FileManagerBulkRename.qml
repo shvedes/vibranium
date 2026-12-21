@@ -210,7 +210,7 @@ FocusScope {
     }
     MouseArea {
       anchors.fill: parent
-      cursorShape: Qt.PointingHandCursor
+      cursorShape: Qt.ArrowCursor
       onClicked: toggle.toggled()
     }
   }
@@ -1003,7 +1003,7 @@ FocusScope {
                       }
                       MouseArea {
                         anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: Qt.ArrowCursor
                         onClicked: {
                           dialog.ruleModel.setProperty(ruleRow.index, "enabled", !ruleRow.enabled)
                           dialog.rulesChanged()
@@ -1462,7 +1462,7 @@ FocusScope {
                   anchors.fill: parent
                   enabled: dialog.visibleCount > 0
                   hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
+                  cursorShape: Qt.ArrowCursor
                   onClicked: dialog.toggleAllVisible()
                   onContainsMouseChanged: {
                     if (containsMouse && dialog.visibleCount > 0) {
@@ -1593,7 +1593,7 @@ FocusScope {
                     objectName: "fileManagerBulkRenameIncludeHit" + previewRow.index
                     anchors.fill: parent
                     enabled: !previewRow.locked
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: Qt.ArrowCursor
                     onClicked: dialog.toggleEntry(previewRow.modelData)
                   }
                 }

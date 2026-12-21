@@ -197,7 +197,7 @@ CollapsibleSlot {
     height: parent.height
     z: 3
     hoverEnabled: true
-    cursorShape: Qt.PointingHandCursor
+    cursorShape: Qt.ArrowCursor
     // Right-click belongs to the item DBusMenus, or to the configured
     // command on the fill below; the chevron consumes hover and left-click.
     acceptedButtons: Qt.LeftButton

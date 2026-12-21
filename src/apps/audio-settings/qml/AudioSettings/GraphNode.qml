@@ -788,7 +788,7 @@ Item {
       MouseArea {
         anchors.fill: parent
         enabled: card.audio !== null
-        cursorShape: card.audio !== null ? Qt.PointingHandCursor : Qt.ArrowCursor
+        cursorShape: Qt.ArrowCursor
         onClicked: card.toggleMute()
       }
 

@@ -372,7 +372,7 @@ Item {
 
         anchors.fill: swatch
         hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: Qt.ArrowCursor
         onClicked: {
           if (row.rec) root.copyRequested(row.rec)
         }

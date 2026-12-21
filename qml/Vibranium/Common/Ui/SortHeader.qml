@@ -76,11 +76,11 @@ Item {
     id: area
 
     anchors.fill: parent
-    // A plain label is not a target: no hover delivery, no hand cursor, no
-    // click. `enabled` is what drops it out of hit testing entirely.
+    // A plain label is not a target: no hover delivery, no click.
+    // `enabled` is what drops it out of hit testing entirely.
     enabled: root.sortable
     hoverEnabled: root.sortable
-    cursorShape: root.sortable ? Qt.PointingHandCursor : Qt.ArrowCursor
+    cursorShape: Qt.ArrowCursor
     onClicked: root.clicked()
   }
 }

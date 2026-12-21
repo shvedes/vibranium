@@ -78,11 +78,11 @@ Item {
   }
 
   // The pointer cursor (the Button/IconButton pattern): a live button
-  // reads as clickable, an inert one as a refusal. A HoverHandler, because
+  // keeps the arrow, an inert one reads as a refusal. A HoverHandler, because
   // the native control owns the press; the hard `enabled` lock is out of
   // hover delivery and can set no cursor at all.
   HoverHandler {
-    cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+    cursorShape: root.enabled ? Qt.ArrowCursor : Qt.ForbiddenCursor
   }
 
   // The wrapper's OWN clicked signal, not the native one: a consumer's

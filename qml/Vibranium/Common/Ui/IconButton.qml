@@ -197,14 +197,14 @@ Item {
   // handler is attached here, so this is the edge a consumer of the
   // primitive sees. The native edge re-emits into it from `btn` below.
 
-  // The pointer: a live slot reads as a click, an inert one (the soft
+  // The pointer: a live slot keeps the arrow, an inert one (the soft
   // `actionable` gate) as a refusal. A HoverHandler rather than a MouseArea,
   // because an area over the native button takes the press with it - the area
   // is a sibling of the button, not an ancestor, so the button never sees the
   // click. The hard `enabled` lock is out of hover delivery entirely and can
   // set no cursor at all.
   HoverHandler {
-    cursorShape: root.live ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+    cursorShape: root.live ? Qt.ArrowCursor : Qt.ForbiddenCursor
   }
 
   Ctl.Button {

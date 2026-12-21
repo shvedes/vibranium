@@ -923,7 +923,7 @@ Rectangle {
           HoverHandler {
             id: cellHover
 
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
           }
         }
       }

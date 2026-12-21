@@ -965,7 +965,7 @@ Item {
         hoverEnabled: true
         // Soft gate: busy is a refusal, not an invisible surface, so the area
         // stays in hover delivery and the click guards itself.
-        cursorShape: root.busy ? Qt.ForbiddenCursor : Qt.PointingHandCursor
+        cursorShape: root.busy ? Qt.ForbiddenCursor : Qt.ArrowCursor
         onClicked: if (!root.busy) root.connectRow(row.dev)
       }
     }

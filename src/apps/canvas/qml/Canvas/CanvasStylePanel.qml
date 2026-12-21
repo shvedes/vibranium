@@ -233,8 +233,7 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton
-        cursorShape: root.currentOpacity < 0.999
-          ? Qt.PointingHandCursor : Qt.ArrowCursor
+        cursorShape: Qt.ArrowCursor
         objectName: "canvasOpacityHeaderMouse"
         onClicked: root.resetOpacity()
       }
@@ -416,7 +415,7 @@ Item {
 
             MouseArea {
               anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
+              cursorShape: Qt.ArrowCursor
               onClicked: root.host.applyStyle("color", swatch.modelData)
             }
           }
@@ -475,7 +474,7 @@ Item {
 
           MouseArea {
             anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: root.customOpen ? root.closeCustom() : root.openCustom()
           }
         }
@@ -583,7 +582,7 @@ Item {
               id: fillMouse
               anchors.fill: parent
               hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
+              cursorShape: Qt.ArrowCursor
               onClicked: root.host.applyStyle("fill", fillChip.modelData.id)
             }
 
@@ -678,7 +677,7 @@ Item {
               id: dashMouse
               anchors.fill: parent
               hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
+              cursorShape: Qt.ArrowCursor
               onClicked: root.host.applyStyle("dash", dashChip.modelData.id)
             }
 
@@ -770,7 +769,7 @@ Item {
               id: fontMouse
               anchors.fill: parent
               hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
+              cursorShape: Qt.ArrowCursor
               onClicked: root.host.applyStyle("font", fontChip.modelData.id)
             }
 
@@ -838,7 +837,7 @@ Item {
               id: richMouse
               anchors.fill: parent
               hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
+              cursorShape: Qt.ArrowCursor
               onClicked: root.host.applyRichStyle(richChip.modelData.id)
             }
           }

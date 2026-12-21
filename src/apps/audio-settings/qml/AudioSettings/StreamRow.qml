@@ -520,7 +520,7 @@ Item {
         MouseArea {
           anchors.fill: parent
           enabled: row.audio !== null
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
           onClicked: row.toggleMute()
         }
 
@@ -624,7 +624,7 @@ Item {
           anchors.fill: parent
           enabled: row.pickable
           hoverEnabled: row.pickable
-          cursorShape: row.pickable ? Qt.PointingHandCursor : Qt.ArrowCursor
+          cursorShape: Qt.ArrowCursor
           onClicked: row.togglePicker()
         }
 

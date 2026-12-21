@@ -39,10 +39,6 @@ Item {
   // Click surface. False for decorative rows (skeletons, forecast days)
   // that only want the band.
   property bool interactive: true
-  // Pointer cursor on hover (click affordance for fully-clickable rows).
-  // Off by default: checkbox tables keep the arrow and signal clicks
-  // through their controls instead.
-  property bool hoverCursor: false
   // Hover highlight for interactive rows. Off by default: checkbox tables
   // stay click-only per the table contract. Opt in where the row itself
   // is the control (pickers, suggestion lists).
@@ -76,8 +72,7 @@ Item {
     id: hoverArea
     anchors.fill: parent
     visible: root.interactive && root.enabled
-    hoverEnabled: root.hoverable || root.hoverCursor
-    cursorShape: root.hoverCursor ? Qt.PointingHandCursor : Qt.ArrowCursor
+    hoverEnabled: root.hoverable
     onClicked: mouse => root.clicked(mouse)
   }
 }

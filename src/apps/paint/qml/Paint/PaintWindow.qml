@@ -1697,7 +1697,7 @@ QtObject {
     MouseArea {
       anchors.fill: parent
       anchors.margins: -2
-      cursorShape: Qt.PointingHandCursor
+      cursorShape: Qt.ArrowCursor
       onClicked: tile.clicked()
     }
 

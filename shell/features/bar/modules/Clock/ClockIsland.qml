@@ -250,7 +250,7 @@ Item {
 
               anchors.fill: parent
               hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
+              cursorShape: Qt.ArrowCursor
               onClicked: {
                 calendar.selectDay(root.yearViewYear, parent.index, 1)
                 root.toggleView()
@@ -285,7 +285,7 @@ Item {
 
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: root.changeYear(-1)
           }
         }
@@ -304,7 +304,7 @@ Item {
 
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: root.toggleView()
           }
         }
@@ -326,7 +326,7 @@ Item {
 
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: root.changeYear(1)
           }
         }

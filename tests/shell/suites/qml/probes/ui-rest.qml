@@ -392,7 +392,7 @@ Item {
   ZebraRow { id: zebra3; x: 0; y: 460; width: 90; height: 20; rowIndex: 3 }
   ZebraRow { id: zebraSelOdd; x: 100; y: 460; width: 90; height: 20; rowIndex: 1; selected: true }
   ZebraRow { id: zebraSelEven; x: 200; y: 460; width: 90; height: 20; rowIndex: 2; selected: true }
-  ZebraRow { id: zebraCursor; x: 300; y: 460; width: 90; height: 20; rowIndex: 0; hoverCursor: true; hoverable: true }
+  ZebraRow { id: zebraCursor; x: 300; y: 460; width: 90; height: 20; rowIndex: 0; hoverable: true }
   ZebraRow { id: zebraStill; x: 0; y: 500; width: 90; height: 20; rowIndex: 0; interactive: false }
 
   // PanelCard: parented into sized hosts so its own `width` binding is the
@@ -1043,7 +1043,7 @@ Item {
     kv("zebra.sel.parityIrrelevant", String(firstRect(zebraSelOdd).color) === String(firstRect(zebraSelEven).color))
     kv("zebra.hovered.withoutPointer", zebra0.hovered)
     kv("zebra.hovered.optedIn", zebraCursor.hovered)
-    kv("zebra.cursor.pointing", areaOf(zebraCursor).cursorShape === Qt.PointingHandCursor)
+    kv("zebra.cursor.arrowOptedIn", areaOf(zebraCursor).cursorShape === Qt.ArrowCursor)
     kv("zebra.cursor.arrow", areaOf(zebra0).cursorShape === Qt.ArrowCursor)
     kv("zebra.area.visible", areaOf(zebra0).visible)
     kv("zebra.area.decoration", areaOf(zebraStill).visible)
@@ -1145,7 +1145,7 @@ Item {
     kv("toggle.dimmed.areaEnabled", areaOf(togDim).enabled)
     kv("toggle.on.areaEnabled", areaOf(togOn).enabled)
     kv("toggle.dimmed.cursorForbidden", areaOf(togDim).cursorShape === Qt.ForbiddenCursor)
-    kv("toggle.on.cursorPointing", areaOf(togOn).cursorShape === Qt.PointingHandCursor)
+    kv("toggle.on.cursorArrow", areaOf(togOn).cursorShape === Qt.ArrowCursor)
     kv("toggle.dimmed.stillChecked", togDim.checked)
     let dimToggled = 0
     togDim.toggled.connect(function () { dimToggled++ })
@@ -1230,11 +1230,11 @@ Item {
     // and re-checked in its onClicked): a disabled button's native control
     // refuses the press outright. The HoverHandler is always declared, so
     // its cursorShape binding still reads as a refusal on a disabled
-    // button and as clickable on a live one.
+    // button and as the arrow on a live one.
     kv("dbtn.off.nativeEnabled", nativeBtnOf(dbtnOff) !== null ? nativeBtnOf(dbtnOff).enabled : "null")
     kv("dbtn.on.nativeEnabled", nativeBtnOf(dbtnOn) !== null ? nativeBtnOf(dbtnOn).enabled : "null")
     kv("dbtn.off.cursorForbidden", hoverOf(dbtnOff) !== null ? hoverOf(dbtnOff).cursorShape === Qt.ForbiddenCursor : "null")
-    kv("dbtn.on.cursorPointing", hoverOf(dbtnOn) !== null ? hoverOf(dbtnOn).cursorShape === Qt.PointingHandCursor : "null")
+    kv("dbtn.on.cursorArrow", hoverOf(dbtnOn) !== null ? hoverOf(dbtnOn).cursorShape === Qt.ArrowCursor : "null")
     kv("dbtn.clicks", dbtnClicks)
 
     // Card: the padded content host and the click-capture net under it.

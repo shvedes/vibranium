@@ -165,7 +165,7 @@ Item {
     enabled: root.hasVideo
     hoverEnabled: false
     acceptedButtons: Qt.LeftButton
-    cursorShape: Qt.PointingHandCursor
+    cursorShape: Qt.ArrowCursor
     onClicked: root._togglePlayback()
   }
 

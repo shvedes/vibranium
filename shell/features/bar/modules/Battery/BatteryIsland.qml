@@ -456,7 +456,7 @@ Item {
 
             anchors.fill: baseRow
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: root.toggleRow(String(row.modelData.dropId || ""))
           }
         }

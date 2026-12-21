@@ -760,7 +760,7 @@ Item {
                 ? Qt.NoButton : Qt.LeftButton
               cursorShape: row.disabled
                 ? (root.hoverDisabled ? Qt.ArrowCursor : Qt.ForbiddenCursor)
-                : Qt.PointingHandCursor
+                : Qt.ArrowCursor
               onEntered: {
                 if (!root._landable(row.index)) return
                 // External cursor: report the row, never seat it here -

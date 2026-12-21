@@ -113,7 +113,7 @@ DropdownSlot {
       MouseArea {
         anchors.fill: parent
         enabled: root.confirmByPointer && root.open && root.stage >= 2
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: Qt.ArrowCursor
         onClicked: root.confirmed()
       }
     }

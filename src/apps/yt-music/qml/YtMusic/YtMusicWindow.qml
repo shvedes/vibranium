@@ -901,7 +901,7 @@ QtObject {
         anchors.fill: parent
         enabled: !errorBanner.errorShown
           && errorBanner.currentNotification !== null
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: Qt.ArrowCursor
         onClicked: if (root.controller !== null
             && errorBanner.currentNotification !== null)
           root.controller.dismissNotification(
@@ -1196,7 +1196,7 @@ QtObject {
         enabled: !root.panelForcedHidden
           && (root.controller === null || !root.controller.artworkExpanded)
         cursorShape: enabled && !root.queueEmpty
-          ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+          ? Qt.ArrowCursor : Qt.ForbiddenCursor
         onClicked: if (root.controller !== null && !root.queueEmpty) {
           // Manual open wins over the empty-queue auto-hide.
           root._queueAutoHidden = false
@@ -1253,7 +1253,7 @@ QtObject {
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: Qt.ArrowCursor
         onClicked: mouse => {
           if (mouse.button === Qt.LeftButton && root.controller !== null)
             root.controller.closeArtwork()
@@ -1383,13 +1383,12 @@ QtObject {
           HoverHandler {
             id: backHover
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            cursorShape: rail.backAvailable
-              ? Qt.PointingHandCursor : Qt.ArrowCursor
+            cursorShape: Qt.ArrowCursor
           }
           MouseArea {
             anchors.fill: parent
             enabled: rail.backAvailable
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: Qt.ArrowCursor
             onClicked: {
               if (root.controller === null) return
               if (root.controller.page === "detail")
@@ -1546,7 +1545,7 @@ QtObject {
               id: navHover
 
               cursorShape: navRow.disabled
-                ? Qt.ForbiddenCursor : Qt.PointingHandCursor
+                ? Qt.ForbiddenCursor : Qt.ArrowCursor
             }
 
             ToolTip {
@@ -1559,7 +1558,7 @@ QtObject {
             MouseArea {
               anchors.fill: parent
               enabled: !navRow.disabled
-              cursorShape: Qt.PointingHandCursor
+              cursorShape: Qt.ArrowCursor
               onClicked: root.activateNav(navRow.modelData.key)
             }
           }
@@ -1615,12 +1614,12 @@ QtObject {
 
         HoverHandler {
           id: settingsHover
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
         }
 
         MouseArea {
           anchors.fill: parent
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
           onClicked: root.activateNav("settings")
         }
       }
@@ -1670,7 +1669,7 @@ QtObject {
 
         HoverHandler {
           id: lockHover
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
         }
 
         ToolTip {
@@ -1683,7 +1682,7 @@ QtObject {
 
         MouseArea {
           anchors.fill: parent
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: Qt.ArrowCursor
           onClicked: if (root.controller !== null)
             root.controller.setSetting("sidebarLocked", !railLock.locked)
         }

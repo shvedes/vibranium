@@ -126,7 +126,7 @@ Rectangle {
       MouseArea {
         anchors.fill: parent
         enabled: root.enabled
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: Qt.ArrowCursor
         propagateComposedEvents: false
         onClicked: root._activate()
       }

@@ -1391,7 +1391,7 @@ Item {
           enabled: !root.toolMissing
             && (root.previewUrl !== "" || root._clipboardUrl !== "")
           hoverEnabled: true
-          cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+          cursorShape: Qt.ArrowCursor
           acceptedButtons: Qt.LeftButton
 
           // The pane sits above the title strip, so the strip's own hover is
@@ -2069,7 +2069,7 @@ Item {
                     // what lets it show the disabled-button cursor.
                     HoverHandler {
                       cursorShape: !root.downloading && root.plCount > 1
-                        ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+                        ? Qt.ArrowCursor : Qt.ForbiddenCursor
                     }
                   }
                 }
@@ -2093,7 +2093,7 @@ Item {
                 MouseArea {
                   anchors.fill: parent
                   enabled: !root.downloading
-                  cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                  cursorShape: Qt.ArrowCursor
                   onClicked: root.plEmbedThumbnail = !root.plEmbedThumbnail
                 }
 
@@ -2385,7 +2385,6 @@ Item {
         // navigable until it ends.
         interactive: rowCell.liveRow && !root.downloading
         hoverable: rowCell.liveRow && !root.downloading
-        hoverCursor: rowCell.liveRow && !root.downloading
         onClicked: {
           formatList.seat(rowCell.index, "click")
           root.pickIndex(rowCell.index)
@@ -2393,12 +2392,12 @@ Item {
       }
 
       // The pointer contract lives on the row it describes. A live pick
-      // points; a placeholder or running job refuses. A table-wide overlay
+      // keeps the arrow; a placeholder or running job refuses. A table-wide overlay
       // could outlive the row state and leave the refusal cursor over rows
       // the user can still select.
       HoverHandler {
         cursorShape: rowCell.liveRow && !root.downloading
-          ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+          ? Qt.ArrowCursor : Qt.ForbiddenCursor
       }
 
       Row {
@@ -2593,7 +2592,6 @@ Item {
         rowIndex: plCell.index
         interactive: plCell.liveRow && !plCell.have
         hoverable: plCell.liveRow && !plCell.have
-        hoverCursor: plCell.liveRow && !plCell.have
         onClicked: root.togglePlaylist(plCell.index)
       }
 
@@ -2601,7 +2599,7 @@ Item {
       // pointer reads the same refusal as a disabled button.
       HoverHandler {
         cursorShape: plCell.liveRow && !plCell.have
-          ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+          ? Qt.ArrowCursor : Qt.ForbiddenCursor
       }
 
       Row {
@@ -2655,7 +2653,7 @@ Item {
           HoverHandler {
             id: plTitleHover
             cursorShape: plCell.liveRow && !plCell.have
-              ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+              ? Qt.ArrowCursor : Qt.ForbiddenCursor
           }
         }
 
@@ -2709,7 +2707,6 @@ Item {
         // Same rule as the format table: a download in flight owns the list.
         interactive: histCell.liveRow && !root.downloading
         hoverable: histCell.liveRow && !root.downloading
-        hoverCursor: histCell.liveRow && !root.downloading
         onClicked: root.selectHistory(histCell.index)
       }
 
@@ -2767,8 +2764,7 @@ Item {
 
           HoverHandler {
             id: histTitleHover
-            cursorShape: histCell.liveRow && !root.downloading
-              ? Qt.PointingHandCursor : Qt.ArrowCursor
+            cursorShape: Qt.ArrowCursor
           }
         }
 

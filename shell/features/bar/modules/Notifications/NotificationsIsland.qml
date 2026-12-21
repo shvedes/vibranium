@@ -350,7 +350,7 @@ Item {
 
       HoverHandler {
         id: rowHover
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: Qt.ArrowCursor
       }
     }
   }

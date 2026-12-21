@@ -1198,7 +1198,7 @@ Item {
     // the scale labeled underneath. No dials, no fullscreen. The section
     // title itself is the toggle: hover crossfades the caps title into
     // the underlined action ("Start test" bright, "Stop test" red) with
-    // a pointer cursor; click starts, click while running cancels. Show
+    // the arrow cursor; click starts, click while running cancels. Show
     // and hide glide through the height like the networks section above.
     Column {
       visible: (root.hasInternet && root.hasLink) || root.connectInflight || height > 0
@@ -1290,7 +1290,7 @@ Item {
           hoverEnabled: true
           // Soft gate: the area stays in hover delivery so a speed test on a
           // dead link reads as a refusal instead of a dead click.
-          cursorShape: root.hasLink ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+          cursorShape: root.hasLink ? Qt.ArrowCursor : Qt.ForbiddenCursor
           onClicked: {
             if (!root.hasLink) return
             if (root.speedtestRunning) root.stopSpeedtest()
@@ -2102,7 +2102,7 @@ Item {
         hoverEnabled: true
         // Soft gate: busy is a refusal, not an invisible surface, so the area
         // stays in hover delivery and the click guards itself.
-        cursorShape: root.busy ? Qt.ForbiddenCursor : Qt.PointingHandCursor
+        cursorShape: root.busy ? Qt.ForbiddenCursor : Qt.ArrowCursor
         onClicked: if (!root.busy) root.connectRow(row.modelData)
       }
     }
