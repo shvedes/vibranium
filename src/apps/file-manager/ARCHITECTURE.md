@@ -71,8 +71,16 @@ use the build-linked ffmpegthumbnailer/libav libraries when present.
 Printing uses linked libcups when built with `HAVE_CUPS`; otherwise the
 print dialog reports it unavailable.
 
-The build requires Qt6DBus, GIO, libmediainfo and libvips. CUPS and the
-media thumbnailer are optional compile-time features.
+A local folder whose direct child is a `.git` folder is marked `isGitRepo`
+in listing and stat replies. Properties reads its branch, upstream, status,
+ahead/behind, last commit and origin remote with libgit2 in-process
+(`gitservice.cpp`, `GIT_REPOSITORY_OPEN_NO_SEARCH`); no `git` subprocess runs
+and a parent repository never marks a plain child folder.
+
+The build requires Qt6DBus, GIO, libmediainfo and libvips. CUPS, libgit2 and
+the media thumbnailer are optional compile-time features; a build without
+libgit2 still lists folders and marks repositories from `.git`, but skips
+the repository details.
 
 ## D-Bus ownership and lifecycle
 
@@ -126,4 +134,7 @@ entry points for testing. The stdio fixtures drive the test-only
 JSON transport and the typed transport and compares the canonical replies.
 `--statops-parity` does the same for stat, capabilities, usage, mkdir, newFile,
 rename, setExecutable, conflicts, copy, move, trash, trashList, restoreTrash,
-emptyTrash and delete, including progress events.
+emptyTrash, delete and shred, including progress events. Shred drives the GNU
+coreutils `shred` executable over raw file paths with a fixed argv, one child
+per file, with stderr captured for the failure row and cancellation killing the
+child.

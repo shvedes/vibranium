@@ -22,6 +22,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QSocketNotifier>
@@ -42,6 +43,8 @@
 #include <fnmatch.h>
 #include <mutex>
 #include <optional>
+#include <poll.h>
+#include <signal.h>
 #include <sys/eventfd.h>
 #include <sys/inotify.h>
 #include <sys/wait.h>
@@ -352,6 +355,270 @@ bool spawnDetached(const QList<QByteArray> &arguments)
     ::close(pipefd[0]);
     return WIFEXITED(status) && WEXITSTATUS(status) == 0
         && received == 0;
+}
+
+// Run one executable file directly from its own folder. The path is already
+// raw bytes, so execv receives the exact inode name. The child is detached
+// like any other launched application and launch errors remain observable.
+bool spawnExecutableDetached(const QByteArray &path)
+{
+    if (path.isEmpty() || path[0] != '/')
+        return false;
+    const QByteArray folder = parentRawPath(path);
+    std::vector<char *> argv;
+    argv.push_back(const_cast<char *>(path.constData()));
+    argv.push_back(nullptr);
+
+    int pipefd[2];
+    if (::pipe2(pipefd, O_CLOEXEC) != 0)
+        return false;
+    const pid_t child = ::fork();
+    if (child < 0) {
+        ::close(pipefd[0]);
+        ::close(pipefd[1]);
+        return false;
+    }
+    if (child == 0) {
+        ::close(pipefd[0]);
+        if (::setsid() < 0) {
+            const int error = errno;
+            (void)!::write(pipefd[1], &error, sizeof(error));
+            ::_exit(127);
+        }
+        const pid_t grandchild = ::fork();
+        if (grandchild < 0) {
+            const int error = errno;
+            (void)!::write(pipefd[1], &error, sizeof(error));
+            ::_exit(127);
+        }
+        if (grandchild > 0)
+            ::_exit(0);
+        if (::chdir(folder.constData()) != 0) {
+            const int error = errno;
+            (void)!::write(pipefd[1], &error, sizeof(error));
+            ::_exit(127);
+        }
+        ::execv(path.constData(), argv.data());
+        const int error = errno;
+        (void)!::write(pipefd[1], &error, sizeof(error));
+        ::_exit(127);
+    }
+    ::close(pipefd[1]);
+    int status = 0;
+    while (::waitpid(child, &status, 0) < 0 && errno == EINTR) {}
+    int launchError = 0;
+    ssize_t received = 0;
+    do {
+        received = ::read(pipefd[0], &launchError, sizeof(launchError));
+    } while (received < 0 && errno == EINTR);
+    ::close(pipefd[0]);
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0
+        && received == 0;
+}
+
+// GNU coreutils does not ship a linkable shred library, so the executable is
+// the in-process backend's worker: argv is passed without a shell and read by
+// the backend itself. PATH wins so a user-installed coreutils is honored; the
+// standard directories cover a service environment whose PATH omits sbin.
+bool findShredProgram(QByteArray *program)
+{
+    QString found = QStandardPaths::findExecutable(QStringLiteral("shred"));
+    if (found.isEmpty()) {
+        const QStringList fallbacks = {
+            QStringLiteral("/usr/bin/shred"),
+            QStringLiteral("/bin/shred"),
+            QStringLiteral("/usr/sbin/shred"),
+            QStringLiteral("/sbin/shred"),
+            QStringLiteral("/usr/local/bin/shred"),
+        };
+        for (const QString &candidate : fallbacks) {
+            const QFileInfo info(candidate);
+            if (info.isFile() && info.isExecutable()) {
+                found = candidate;
+                break;
+            }
+        }
+    }
+    if (found.isEmpty())
+        return false;
+    *program = QFile::encodeName(found);
+    return true;
+}
+
+// The size forms GNU shred accepts: bytes, or a scale letter with an optional
+// uppercase B/iB suffix (K, KB, KiB, M, G and the rest up to E).
+bool shredSizeValid(const QString &size)
+{
+    static const QRegularExpression pattern(
+        QStringLiteral("^[0-9]+(?:[KMGTPEkmgtpe](?:i?B)?|[bB])?$"));
+    return pattern.match(size).hasMatch();
+}
+
+struct ShredProcessOutcome {
+    bool started = false;
+    bool succeeded = false;
+    bool cancelled = false;
+    bool failedToStart = false;
+    QByteArray stderrText;
+};
+
+// First diagnostic line with shred's program prefix and the target path
+// removed, so a failure card reads "failed to open for writing: Permission
+// denied" instead of repeating the file name the card already shows.
+QString shredErrorText(const QByteArray &stderrText, const QByteArray &rawPath)
+{
+    QString text = QString::fromLocal8Bit(stderrText).trimmed();
+    if (text.isEmpty())
+        return QStringLiteral("shred could not overwrite this file");
+    const int newline = text.indexOf(QLatin1Char('\n'));
+    if (newline >= 0)
+        text = text.left(newline).trimmed();
+    if (text.startsWith(QLatin1String("shred: ")))
+        text = text.mid(7);
+    const QString prefix = displayPathText(rawPath) + QStringLiteral(": ");
+    if (text.startsWith(prefix))
+        text = text.mid(prefix.length());
+    return text.isEmpty() ? QStringLiteral("shred could not overwrite this file") : text;
+}
+
+// Run one shred invocation to completion, capturing stderr and killing the
+// child on cancellation. stdout and stdin are /dev/null; the CLOEXEC error
+// pipe reports exec failures before the process exists. The parent polls
+// stderr every 40 ms so a chatty child can never block on a full pipe and
+// cancellation lands promptly.
+ShredProcessOutcome runShredProcess(const QByteArray &program,
+                                    const std::vector<QByteArray> &args,
+                                    const CancelToken &cancel)
+{
+    ShredProcessOutcome outcome;
+    std::vector<char *> argv;
+    argv.reserve(args.size() + 2);
+    argv.push_back(const_cast<char *>(program.constData()));
+    for (const QByteArray &argument : args)
+        argv.push_back(const_cast<char *>(argument.constData()));
+    argv.push_back(nullptr);
+
+    int errPipe[2] = {-1, -1};
+    int outPipe[2] = {-1, -1};
+    if (::pipe2(errPipe, O_CLOEXEC) != 0) {
+        outcome.failedToStart = true;
+        return outcome;
+    }
+    if (::pipe2(outPipe, O_CLOEXEC) != 0) {
+        ::close(errPipe[0]);
+        ::close(errPipe[1]);
+        outcome.failedToStart = true;
+        return outcome;
+    }
+    const pid_t child = ::fork();
+    if (child < 0) {
+        ::close(errPipe[0]);
+        ::close(errPipe[1]);
+        ::close(outPipe[0]);
+        ::close(outPipe[1]);
+        outcome.failedToStart = true;
+        return outcome;
+    }
+    if (child == 0) {
+        ::close(errPipe[0]);
+        ::close(outPipe[0]);
+        const int nullFd = ::open("/dev/null", O_RDWR);
+        if (nullFd >= 0) {
+            ::dup2(nullFd, STDIN_FILENO);
+            ::dup2(nullFd, STDOUT_FILENO);
+            if (nullFd > STDERR_FILENO)
+                ::close(nullFd);
+        }
+        ::dup2(outPipe[1], STDERR_FILENO);
+        if (outPipe[1] > STDERR_FILENO)
+            ::close(outPipe[1]);
+        ::execv(program.constData(), argv.data());
+        const int error = errno;
+        (void)!::write(errPipe[1], &error, sizeof(error));
+        ::_exit(127);
+    }
+    outcome.started = true;
+    ::close(errPipe[1]);
+    ::close(outPipe[1]);
+    const int pipeFlags = ::fcntl(outPipe[0], F_GETFL, 0);
+    if (pipeFlags >= 0)
+        ::fcntl(outPipe[0], F_SETFL, pipeFlags | O_NONBLOCK);
+
+    constexpr qsizetype maxStderr = 8192;
+    QByteArray captured;
+    char buffer[2048];
+    const auto drain = [&]() {
+        for (;;) {
+            const ssize_t got = ::read(outPipe[0], buffer, sizeof(buffer));
+            if (got > 0) {
+                if (captured.size() < maxStderr) {
+                    const qsizetype room = maxStderr - captured.size();
+                    captured.append(buffer, int(std::min<ssize_t>(got, room)));
+                }
+                continue;
+            }
+            if (got < 0 && errno == EINTR)
+                continue;
+            break;
+        }
+    };
+
+    int status = 0;
+    bool reaped = false;
+    bool statusKnown = false;
+    bool cancelSent = false;
+    bool killSent = false;
+    QElapsedTimer cancelClock;
+    while (!reaped) {
+        drain();
+        if (!cancelSent && cancel.cancelled()) {
+            cancelSent = true;
+            cancelClock.start();
+            ::kill(child, SIGTERM);
+        } else if (cancelSent && !killSent && cancelClock.elapsed() >= 500) {
+            killSent = true;
+            ::kill(child, SIGKILL);
+        }
+        const pid_t waited = ::waitpid(child, &status, WNOHANG);
+        if (waited == child) {
+            reaped = true;
+            statusKnown = true;
+            break;
+        }
+        if (waited < 0 && errno != EINTR) {
+            reaped = true;
+            break;
+        }
+        struct pollfd descriptor;
+        descriptor.fd = outPipe[0];
+        descriptor.events = POLLIN;
+        descriptor.revents = 0;
+        ::poll(&descriptor, 1, 40);
+    }
+    drain();
+
+    int launchError = 0;
+    ssize_t received = 0;
+    do {
+        received = ::read(errPipe[0], &launchError, sizeof(launchError));
+    } while (received < 0 && errno == EINTR);
+    ::close(errPipe[0]);
+    ::close(outPipe[0]);
+
+    if (received > 0) {
+        outcome.failedToStart = true;
+        return outcome;
+    }
+    if (statusKnown && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+        outcome.succeeded = true;
+        return outcome;
+    }
+    if (cancelSent || cancel.cancelled()) {
+        outcome.cancelled = true;
+        return outcome;
+    }
+    outcome.stderrText = std::move(captured);
+    return outcome;
 }
 
 // Keep-both names must retain the original bytes, including non-UTF-8 ones.
@@ -933,6 +1200,10 @@ private:
 FsBackend::FsBackend(Emitter emitter, ListingEventSink listingEvents)
     : _emitter(std::move(emitter))
     , _listingEvents(std::move(listingEvents))
+    , _templates([this](const QJsonObject &event) {
+        if (_emitter)
+            _emitter(event);
+    })
     , _devices([this](const QJsonObject &event) {
         if (_emitter)
             _emitter(event);
@@ -1022,6 +1293,9 @@ Reply FsBackend::handle(const QJsonObject &request, const CancelToken &cancel,
     if (command == QLatin1String("openTerminal") && requestTouchesRemote(request))
         return Reply::fail(QStringLiteral("unavailable"),
                            QStringLiteral("A terminal opens local folders only"));
+    if (command == QLatin1String("execute") && requestTouchesRemote(request))
+        return Reply::fail(QStringLiteral("unavailable"),
+                           QStringLiteral("Executable files run from local folders only"));
     if (command == QLatin1String("list") || command == QLatin1String("unwatch")) {
         const auto parsed = listingCommandFromJson(request);
         if (!parsed)
@@ -1114,6 +1388,8 @@ Reply FsBackend::handle(const QJsonObject &request, const CancelToken &cancel,
     }
     if (command == QLatin1String("open"))
         return _open(request, cancel);
+    if (command == QLatin1String("execute"))
+        return _execute(request);
     if (command == QLatin1String("openTerminal"))
         return _openTerminal(request);
     if (command == QLatin1String("applications"))
@@ -1122,6 +1398,10 @@ Reply FsBackend::handle(const QJsonObject &request, const CancelToken &cancel,
         return ApplicationService::candidates(request);
     if (command == QLatin1String("openWith"))
         return _openWith(request);
+    if (command == QLatin1String("templates"))
+        return Reply::ok(_templates.list());
+    if (command == QLatin1String("newFromTemplate"))
+        return _newFromTemplate(request);
     return Reply::fail(QStringLiteral("unknown-command"),
                        QStringLiteral("Unknown command: %1").arg(command));
 }
@@ -1275,6 +1555,15 @@ StatOperationResult FsBackend::handleStatOperation(const StatOperationRequest &r
         return statOperationOutcome(_restoreTrash(*restore, id, cancel));
     if (const auto *empty = std::get_if<EmptyTrashRequest>(&request))
         return statOperationOutcome(_emptyTrash(*empty, id, cancel));
+    if (const auto *shred = std::get_if<ShredRequest>(&request)) {
+        if (statOperationTouchesRemote(request))
+            return BackendError{QStringLiteral("unavailable"),
+                                QStringLiteral("Shredding is available for local files only")};
+        if (statOperationUsesAdminSession(request))
+            return BackendError{QStringLiteral("unavailable"),
+                                QStringLiteral("Root-only files cannot be shredded")};
+        return statOperationOutcome(_shred(*shred, id, cancel));
+    }
     const auto &remove = std::get<DeleteRequest>(request);
     if (statOperationTouchesRemote(request)) {
         QStringList paths;
@@ -1597,6 +1886,16 @@ vb::Result<StatResult> FsBackend::_stat(const StatRequest &request,
     result.links = facts.links;
     result.canonical = QFileInfo(displayPathText(path)).canonicalFilePath();
     result.accessed = facts.accessed;
+
+    // Details for a folder whose direct `.git` marked it as a repository.
+    // libgit2 runs in-process and opens this folder only, never a parent.
+    if (facts.isDir && facts.isGitRepo) {
+        GitInfo git;
+        if (probeGitRepository(path, cancel, &git)) {
+            result.hasGit = true;
+            result.git = std::move(git);
+        }
+    }
 
     // Exact, and only when the caller asks: a directory scan on the Browse
     // lane would otherwise delay navigation of a large folder.
@@ -1927,6 +2226,48 @@ vb::Result<EntryOperationResult> FsBackend::_mkdir(const CreateEntryRequest &req
     result.entry.standard = true;
     result.entry.facts = facts;
     return result;
+}
+
+// Raw-command companion to _newFile: a template copy is a local-only file
+// creation. Paths stay raw bytes through requestidentity just like the other
+// file operations, and the template source is the absolute path published by
+// the discovery command. The icon/discovery layer never constructs a template,
+// so this path only has to refuse non-local destinations and copy bytes.
+Reply FsBackend::_newFromTemplate(const QJsonObject &request)
+{
+    const QJsonValue pathValue = request.value(QStringLiteral("path"));
+    const QString displayPath = requestPathText(pathValue);
+    if (RemoteService::isRemoteUri(displayPath)) {
+        return Reply::fail(QStringLiteral("unavailable"),
+                           QStringLiteral("Templates are available for local folders only"));
+    }
+    QByteArray path;
+    QString code;
+    QString message;
+    if (!decodeRequestPath(pathValue, &path)) {
+        return Reply::fail(QStringLiteral("invalid-path"),
+                           QStringLiteral("The path identity is malformed"));
+    }
+    if (path == "/")
+        return Reply::fail(QStringLiteral("invalid-name"), QStringLiteral("Choose a name"));
+    if (DeviceService::isAdminPath(displayPathText(path)))
+        return Reply::fail(QStringLiteral("unavailable"),
+                           QStringLiteral("Templates are available for local folders only"));
+    const QString source = request.value(QStringLiteral("template")).toString();
+    if (!TemplateService::createFromTemplate(path, source, &code, &message))
+        return Reply::fail(code.isEmpty() ? QStringLiteral("failed") : code,
+                           message.isEmpty() ? QStringLiteral("Could not create the file")
+                                             : message);
+    EntryFacts facts;
+    if (!describePath(path, &facts, nullptr))
+        return Reply::fail(QStringLiteral("failed"),
+                           QStringLiteral("Could not read the new file"));
+    ListingEntry entry;
+    entry.standard = true;
+    entry.facts = facts;
+    return Reply::ok(QJsonObject{{
+        QStringLiteral("entry"), listingEntryToJsonObject(entry),
+    }});
 }
 
 vb::Result<EntryOperationResult> FsBackend::_newFile(const CreateEntryRequest &request)
@@ -2891,6 +3232,171 @@ vb::Result<DeleteResult> FsBackend::_remove(const DeleteRequest &request,
     return result;
 }
 
+vb::Result<ShredResult> FsBackend::_shred(const ShredRequest &request,
+                                          const QJsonValue &id,
+                                          const CancelToken &cancel)
+{
+    if (request.paths.isEmpty())
+        return vb::Result<ShredResult>::fail(QStringLiteral("invalid-argument"),
+                                               QStringLiteral("Choose at least one file"));
+    if (request.iterations < 0 || request.iterations > 100)
+        return vb::Result<ShredResult>::fail(
+            QStringLiteral("invalid-argument"),
+            QStringLiteral("The number of passes must be between 0 and 100"));
+    const QString removeMode = request.removeMode.trimmed().toLower();
+    if (request.remove && removeMode != QLatin1String("wipesync")
+        && removeMode != QLatin1String("wipe")
+        && removeMode != QLatin1String("unlink"))
+        return vb::Result<ShredResult>::fail(
+            QStringLiteral("invalid-argument"),
+            QStringLiteral("Unknown file removal method"));
+    const QString size = request.size.trimmed();
+    if (!size.isEmpty() && !shredSizeValid(size))
+        return vb::Result<ShredResult>::fail(
+            QStringLiteral("invalid-argument"),
+            QStringLiteral("The size must be bytes or use a suffix such as K, M or G"));
+    const QString randomSource = request.randomSource.trimmed();
+    if (!randomSource.isEmpty()
+        && (randomSource.contains(QChar::Null)
+            || !randomSource.startsWith(QLatin1Char('/'))))
+        return vb::Result<ShredResult>::fail(
+            QStringLiteral("invalid-argument"),
+            QStringLiteral("The random source must be an absolute path"));
+
+    QByteArray program;
+    if (!findShredProgram(&program))
+        return vb::Result<ShredResult>::fail(
+            QStringLiteral("unavailable"),
+            QStringLiteral("GNU shred is not available. Install coreutils."));
+
+    // The whole selection is validated before any byte is written. A folder
+    // or a non-regular entry refuses the request outright so the backend
+    // enforces the same rule the menu applies; a file that vanished since the
+    // listing keeps its own per-file failure instead of blocking its
+    // siblings.
+    struct PlannedShred {
+        bool ready = false;
+        QString failure;
+    };
+    QVector<PlannedShred> planned;
+    planned.reserve(request.paths.size());
+    qint64 plannedBytes = 0;
+    for (const OperationPathValue &value : request.paths) {
+        PlannedShred entry;
+        if (!value.valid || value.rawPath.isEmpty() || value.rawPath[0] != '/') {
+            entry.failure = QStringLiteral("The path identity is malformed");
+        } else {
+            FileStat stat;
+            int statError = 0;
+            if (statPath(value.rawPath, false, &stat, &statError)) {
+                if (stat.isDir())
+                    return vb::Result<ShredResult>::fail(
+                        QStringLiteral("invalid-argument"),
+                        QStringLiteral("Folders cannot be shredded"));
+                if (!stat.isRegular())
+                    return vb::Result<ShredResult>::fail(
+                        QStringLiteral("invalid-argument"),
+                        QStringLiteral("Only regular files can be shredded"));
+                entry.ready = true;
+                plannedBytes += qint64(stat.size);
+            } else if (statError == ENOENT || statError == ENOTDIR) {
+                entry.failure = QStringLiteral("This file no longer exists");
+            } else if (statError == EACCES || statError == EPERM) {
+                entry.failure = QStringLiteral("Permission denied");
+            } else {
+                entry.failure = QStringLiteral("This file cannot be shredded");
+            }
+        }
+        planned.append(entry);
+    }
+
+    std::vector<QByteArray> baseArgs;
+    baseArgs.push_back(QByteArrayLiteral("--iterations=")
+        + QByteArray::number(request.iterations));
+    if (request.zero)
+        baseArgs.push_back(QByteArrayLiteral("-z"));
+    if (request.remove)
+        baseArgs.push_back(QByteArrayLiteral("--remove=") + removeMode.toLatin1());
+    if (request.force)
+        baseArgs.push_back(QByteArrayLiteral("--force"));
+    if (request.exact)
+        baseArgs.push_back(QByteArrayLiteral("-x"));
+    if (!size.isEmpty())
+        baseArgs.push_back(QByteArrayLiteral("--size=") + size.toUtf8());
+    if (!randomSource.isEmpty()) {
+        baseArgs.push_back(QByteArrayLiteral("--random-source=")
+            + QFile::encodeName(randomSource));
+    }
+
+    QStringList shredded;
+    QVector<OperationFailure> failed;
+    const auto appendFailure = [&failed](const OperationPathValue &value,
+                                         const QString &display, const QString &message) {
+        OperationFailure failure;
+        failure.path = display;
+        if (!value.rawPath.isEmpty()) {
+            failure.hasPathKey = true;
+            failure.pathKey = QString::fromLatin1(pathKeyOf(value.rawPath));
+        }
+        failure.message = message;
+        failed.append(failure);
+    };
+
+    const qint64 total = request.paths.size();
+    qint64 done = 0;
+    bool cancelled = false;
+    OperationProgress progress(_emitter, id, QStringLiteral("shred"));
+    progress.publish(request.paths.first().display, 0, total, 0, 0, 0, total);
+    for (qsizetype i = 0; i < request.paths.size(); ++i) {
+        if (cancel.cancelled()) {
+            cancelled = true;
+            break;
+        }
+        const OperationPathValue &value = request.paths.at(i);
+        const PlannedShred &entry = planned.at(i);
+        const QString display = value.rawPath.isEmpty()
+            ? value.display : displayPathText(value.rawPath);
+        if (!entry.ready) {
+            appendFailure(value, display, entry.failure);
+            continue;
+        }
+        progress.publish(display, done, total, 0, 0, done, total);
+        std::vector<QByteArray> args = baseArgs;
+        args.push_back(QByteArrayLiteral("--"));
+        args.push_back(value.rawPath);
+        const ShredProcessOutcome outcome = runShredProcess(program, args, cancel);
+        if (outcome.succeeded) {
+            // The bytes are gone even when the entry stays (--remove omitted):
+            // every cached thumbnail of the old content is stale.
+            _thumbnails.forget(value.rawPath);
+            shredded.append(display);
+            ++done;
+            progress.publish(display, done, total, 0, 0, done, total);
+        } else if (outcome.cancelled || cancel.cancelled()) {
+            cancelled = true;
+            break;
+        } else {
+            appendFailure(value, display,
+                outcome.failedToStart ? QStringLiteral("Could not start shred")
+                    : shredErrorText(outcome.stderrText, value.rawPath));
+        }
+    }
+    progress.publish({}, done, total, 0, 0, done, total);
+    const qint64 elapsed = progress.elapsed();
+    const bool counted = failed.isEmpty() && !cancelled
+        && shredded.size() == request.paths.size();
+    ShredResult result;
+    result.shredded = shredded;
+    result.failed = failed;
+    result.cancelled = cancelled;
+    result.summary = counted
+        ? operationSummaryTyped(shredded.size(), 0, plannedBytes, elapsed)
+        : operationSummaryTyped(done, 0, 0, elapsed, false);
+    result.hasNotice = true;
+    result.notice = progress.settle();
+    return result;
+}
+
 Reply FsBackend::_open(const QJsonObject &request, const CancelToken &cancel)
 {
     const QString requested = requestFieldText(request, QStringLiteral("path"));
@@ -2931,6 +3437,34 @@ Reply FsBackend::_open(const QJsonObject &request, const CancelToken &cancel)
     if (!launched)
         return Reply::fail(QStringLiteral("failed"),
                            QStringLiteral("Could not launch the default application"));
+    return Reply::ok(QJsonObject{
+        {QStringLiteral("path"), displayPathText(path)},
+        {QStringLiteral("pathKey"), QString::fromLatin1(pathKeyOf(path))},
+    });
+}
+
+Reply FsBackend::_execute(const QJsonObject &request)
+{
+    QByteArray path;
+    Reply failure;
+    if (!requestPath(request, "path", "pathKey", &path, &failure))
+        return failure;
+    if (DeviceService::isAdminPath(displayPathText(path)))
+        return Reply::fail(QStringLiteral("unavailable"),
+                           QStringLiteral("Root-only files cannot be executed here"));
+    FileStat stat;
+    if (!statPath(path, true, &stat, nullptr))
+        return Reply::fail(QStringLiteral("not-found"),
+                           QStringLiteral("This path does not exist"));
+    if (!stat.isRegular())
+        return Reply::fail(QStringLiteral("invalid-argument"),
+                           QStringLiteral("Only regular files can be run"));
+    if (::access(path.constData(), X_OK) != 0)
+        return Reply::fail(QStringLiteral("denied"),
+                           QStringLiteral("This file is not executable"));
+    if (!spawnExecutableDetached(path))
+        return Reply::fail(QStringLiteral("failed"),
+                           QStringLiteral("Could not execute the file"));
     return Reply::ok(QJsonObject{
         {QStringLiteral("path"), displayPathText(path)},
         {QStringLiteral("pathKey"), QString::fromLatin1(pathKeyOf(path))},

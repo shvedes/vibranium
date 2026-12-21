@@ -163,7 +163,7 @@ FocusScope {
     ? dialog.folderName
     : dialog.titleCount + (dialog.titleCount === 1 ? " item" : " items")
   readonly property string titleHtml: "Bulk Rename (<font color=\""
-    + Theme.color("accent") + "\">" + dialog._escape(dialog.titleContext)
+    + Ui.solid("accent") + "\">" + dialog._escape(dialog.titleContext)
     + "</font>)"
 
   property ListModel ruleModel: ListModel {}

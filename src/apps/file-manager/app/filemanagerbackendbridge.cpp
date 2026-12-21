@@ -2,6 +2,7 @@
 
 #include "../src/dispatcher.h"
 #include "../src/fsbackend.h"
+#include "../src/gitservice.h"
 #include "../src/pathkey.h"
 #include "../src/thumbnailrunner.h"
 #include "vb/host/allocator.h"
@@ -157,6 +158,7 @@ QJSValue listingEntryToJsValue(QQmlEngine *engine, const ListingEntry &entry)
     object.setProperty(QStringLiteral("executable"), QJSValue(facts.executable));
     object.setProperty(QStringLiteral("executableEditable"),
                        QJSValue(facts.executableEditable));
+    object.setProperty(QStringLiteral("isGitRepo"), QJSValue(facts.isGitRepo));
     object.setProperty(QStringLiteral("target"), QJSValue(facts.target));
     if (entry.hasPending)
         object.setProperty(QStringLiteral("pending"), QJSValue(entry.pending));
@@ -320,6 +322,9 @@ QJSValue statOperationResultToJsValue(QQmlEngine *engine, const StatOperationRes
         }
         if (stat->hasChildCount)
             object.setProperty(QStringLiteral("childCount"), QJSValue(double(stat->childCount)));
+        if (stat->hasGit)
+            object.setProperty(QStringLiteral("git"),
+                               jsonObjectToJsValue(engine, gitInfoToJsonObject(stat->git)));
         return object;
     }
     if (const auto *caps = std::get_if<CapabilitiesResult>(&result)) {
@@ -479,18 +484,33 @@ QJSValue statOperationResultToJsValue(QQmlEngine *engine, const StatOperationRes
             object.setProperty(QStringLiteral("notice"), QJSValue(empty->notice));
         return object;
     }
-    const auto &remove = std::get<DeleteResult>(result);
-    QJSValue object = engine->newObject();
-    object.setProperty(QStringLiteral("deleted"),
-                       stringListToJsValue(engine, remove.deleted));
-    object.setProperty(QStringLiteral("failed"),
-                       operationFailuresToJsValue(engine, remove.failed));
-    object.setProperty(QStringLiteral("cancelled"), QJSValue(remove.cancelled));
-    object.setProperty(QStringLiteral("summary"),
-                       operationSummaryToJsValue(engine, remove.summary));
-    if (remove.hasNotice)
-        object.setProperty(QStringLiteral("notice"), QJSValue(remove.notice));
-    return object;
+    if (const auto *shred = std::get_if<ShredResult>(&result)) {
+        QJSValue object = engine->newObject();
+        object.setProperty(QStringLiteral("shredded"),
+                           stringListToJsValue(engine, shred->shredded));
+        object.setProperty(QStringLiteral("failed"),
+                           operationFailuresToJsValue(engine, shred->failed));
+        object.setProperty(QStringLiteral("cancelled"), QJSValue(shred->cancelled));
+        object.setProperty(QStringLiteral("summary"),
+                           operationSummaryToJsValue(engine, shred->summary));
+        if (shred->hasNotice)
+            object.setProperty(QStringLiteral("notice"), QJSValue(shred->notice));
+        return object;
+    }
+    if (const auto *remove = std::get_if<DeleteResult>(&result)) {
+        QJSValue object = engine->newObject();
+        object.setProperty(QStringLiteral("deleted"),
+                           stringListToJsValue(engine, remove->deleted));
+        object.setProperty(QStringLiteral("failed"),
+                           operationFailuresToJsValue(engine, remove->failed));
+        object.setProperty(QStringLiteral("cancelled"), QJSValue(remove->cancelled));
+        object.setProperty(QStringLiteral("summary"),
+                           operationSummaryToJsValue(engine, remove->summary));
+        if (remove->hasNotice)
+            object.setProperty(QStringLiteral("notice"), QJSValue(remove->notice));
+        return object;
+    }
+    return QJSValue();
 }
 
 } // namespace

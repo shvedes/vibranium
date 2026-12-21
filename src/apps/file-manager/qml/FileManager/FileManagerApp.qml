@@ -85,6 +85,8 @@ QtObject {
     // in the active window instead of a new window. Explicit New Window
     // gestures (Ctrl+N) always open a window.
     openNewTabInstead: false,
+    emptyDoubleClick: "selectAll",
+    executableWarning: true,
     thumbnailRemote: false,
     thumbnailRemoteMaxBytes: 8388608,
     thumbnailLocalMaxBytes: 26214400,
@@ -112,6 +114,10 @@ QtObject {
     // default.
     lastArchiveFormat: "",
     archiveLevels: ({}),
+    // The Shred dialog resumes the options from the last submitted job.
+    shredOptions: ({ iterations: 3, size: "", randomSource: "",
+      remove: true, removeMode: "wipesync", zero: false, force: false,
+      exact: false }),
     recentOpenWith: ({}),
     // The last Print as... configuration per printer name. Kept apart from
     // every other preference: the plain Print action never reads it.
@@ -416,6 +422,8 @@ QtObject {
     const startupMode = ["last", "home", "path"].includes(String(s.startupMode))
       ? String(s.startupMode) : "last"
     const startupPath = typeof s.startupPath === "string" ? s.startupPath : ""
+    const emptyDoubleClick = ["selectAll", "toggleHidden", "openTerminal"].includes(
+      String(s.emptyDoubleClick)) ? String(s.emptyDoubleClick) : "selectAll"
     const remoteMax = root._normalizedRemoteMaxBytes(
       Number(s.thumbnailRemoteMaxBytes))
     const localMax = root._normalizedLocalMaxBytes(
@@ -435,6 +443,7 @@ QtObject {
     const printOptions = root._printOptions(s.printOptions)
     const printPrinter = typeof s.printPrinter === "string" ? s.printPrinter.trim() : ""
     const bulkRenameRules = root._bulkRenameRules(s.bulkRenameRules)
+    const shredOptions = root._shredOptions(s.shredOptions)
     const rawArchiveLevels = s.archiveLevels !== null && typeof s.archiveLevels === "object"
       && !Array.isArray(s.archiveLevels) ? s.archiveLevels : {}
     const archiveLevels = {}
@@ -467,6 +476,8 @@ QtObject {
       startupPath: startupPath,
       restoreTabs: s.restoreTabs !== false,
       openNewTabInstead: s.openNewTabInstead === true,
+      emptyDoubleClick: emptyDoubleClick,
+      executableWarning: s.executableWarning !== false,
       thumbnailRemote: s.thumbnailRemote === true,
       // Zero is the explicit unlimited budget. Finite budgets are whole MiB
       // between 1 and 100; anything above the ceiling normalizes to unlimited
@@ -517,10 +528,38 @@ QtObject {
       },
       lastArchiveFormat: lastArchiveFormat,
       archiveLevels: archiveLevels,
+      shredOptions: shredOptions,
       recentOpenWith: recentOpenWith,
       printOptions: printOptions,
       printPrinter: printPrinter,
       bulkRenameRules: bulkRenameRules
+    }
+  }
+
+  // The Shred dialog remembers its last submitted options. Normalize the
+  // object here so a hand-edited state file cannot reach the dialog with an
+  // out-of-range pass count, an unknown removal method or an unusable size or
+  // random-source string.
+  function _shredOptions(value) {
+    const raw = value !== null && typeof value === "object" && !Array.isArray(value)
+      ? value : {}
+    const iterations = Number(raw.iterations)
+    const removeMode = ["wipesync", "wipe", "unlink"].includes(String(raw.removeMode))
+      ? String(raw.removeMode) : "wipesync"
+    const size = typeof raw.size === "string" ? raw.size.trim() : ""
+    const randomSource = typeof raw.randomSource === "string"
+      ? raw.randomSource.trim() : ""
+    return {
+      iterations: Number.isFinite(iterations)
+        ? Math.max(0, Math.min(100, Math.round(iterations))) : 3,
+      size: /^\d+(?:[KMGTPEkmgtpe](?:i?B)?|[bB])?$/.test(size) ? size : "",
+      randomSource: randomSource.startsWith("/") && !randomSource.includes("\u0000")
+        ? randomSource : "",
+      remove: raw.remove !== false,
+      removeMode: removeMode,
+      zero: raw.zero === true,
+      force: raw.force === true,
+      exact: raw.exact === true
     }
   }
 
@@ -570,11 +609,16 @@ QtObject {
       || key === "thumbnailImages" || key === "thumbnailVideos" || key === "thumbnailAudio"
       || key === "thumbnailIcons" || key === "thumbnailList" || key === "thumbnailDetails"
       || key === "thumbnailRemote" || key === "restoreTabs" || key === "openNewTabInstead"
+      || key === "executableWarning"
       || key === "sidebarOpen" || key === "sidebarPlaces" || key === "sidebarBookmarks"
       || key === "sidebarNetworks" || key === "sidebarDisks"
       || key === "hiddenLast" || key === "foldersFirst"
       || key === "showHiddenDevices" || key === "splitOpen") {
       next[key] = value === true
+    } else if (key === "emptyDoubleClick") {
+      if (!["selectAll", "toggleHidden", "openTerminal"].includes(String(value)))
+        return false
+      next.emptyDoubleClick = String(value)
     } else if (key === "thumbnailRemoteMaxBytes") {
       const bytes = Number(value)
       if (!Number.isFinite(bytes)) return false
@@ -669,6 +713,9 @@ QtObject {
       next.printOptions = root._printOptions(value)
     } else if (key === "printPrinter") {
       next.printPrinter = String(value ?? "").trim()
+    } else if (key === "shredOptions") {
+      if (value === null || typeof value !== "object" || Array.isArray(value)) return false
+      next.shredOptions = root._shredOptions(value)
     } else if (key === "bulkRenameRules") {
       if (!Array.isArray(value)) return false
       next.bulkRenameRules = root._bulkRenameRules(value)

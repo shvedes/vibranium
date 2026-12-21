@@ -8,6 +8,7 @@
 #include "deviceservice.h"
 #include "fileentry.h"
 #include "reply.h"
+#include "templateservice.h"
 #include "thumbnails.h"
 
 #include <QJsonObject>
@@ -67,6 +68,7 @@ public:
 private:
     Emitter _emitter;
     ListingEventSink _listingEvents;
+    TemplateService _templates;
     DeviceService _devices;
     CupsService _cups;
     ThumbnailService _thumbnails;
@@ -96,6 +98,7 @@ private:
                                                  const CancelToken &cancel);
     vb::Result<UsageResult> _usage(const UsageRequest &request, const CancelToken &cancel);
     Reply _mediaInfo(const QJsonObject &request, const CancelToken &cancel);
+    Reply _newFromTemplate(const QJsonObject &request);
     Reply _search(const QJsonObject &request, const CancelToken &cancel,
                   const ChunkSink &stream);
     vb::Result<EntryOperationResult> _mkdir(const CreateEntryRequest &request);
@@ -117,7 +120,10 @@ private:
                                              const CancelToken &cancel);
     vb::Result<DeleteResult> _remove(const DeleteRequest &request, const QJsonValue &id,
                                      const CancelToken &cancel);
+    vb::Result<ShredResult> _shred(const ShredRequest &request, const QJsonValue &id,
+                                   const CancelToken &cancel);
     Reply _open(const QJsonObject &request, const CancelToken &cancel);
+    Reply _execute(const QJsonObject &request);
     Reply _openTerminal(const QJsonObject &request);
     Reply _openWith(const QJsonObject &request);
 };

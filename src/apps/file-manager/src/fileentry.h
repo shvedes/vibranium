@@ -46,6 +46,10 @@ struct EntryFacts {
     bool readable = false;
     bool writable = false;
     bool executable = false;
+    // True for a folder whose direct child is a `.git` folder (one level
+    // deep, never a parent repository). The window paints file-folder-git
+    // and Properties reads the repository details.
+    bool isGitRepo = false;
     // Whether this process's credentials can change the mode bits (chmod is
     // owner-or-root, not file-write). The window disables the Properties
     // checkbox when false instead of offering a write the backend must refuse.

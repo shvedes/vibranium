@@ -195,7 +195,9 @@ too narrow to dock the sidebar, Ctrl+E keeps the request without painting the
 panel, reserving no space and starting no transition, and a notice explains
 that more width is needed; widening the window restores the requested sidebar
 without another toggle. Hovering the left edge still
-opens the compact overlay. The Bookmarks panel is not
+opens the compact sidebar overlay, and hovering the right edge in the same
+compact layout opens the preview overlay with the same dwell, slide and hover
+containment; neither overlay reserves space while it is closed. The Bookmarks panel is not
 scrollable on its own: it grows with its rows and
 the whole sidebar scrolls, so a new bookmark pushes the sections below it down
 instead of shrinking the list. The row wheel events pass through to that
@@ -226,8 +228,10 @@ with Bulk Rename, then Split View and the view-mode switch, then Sorting, and
 ends with Settings. A rule is drawn only between two groups
 that both have a visible button, so turning search or split view off never
 leaves a stray separator. Alt+Left,
-Alt+Right and Backspace work from the listing, and the keypad Home key jumps
-straight to $HOME without taking over the main Home key. Home and End animate
+Alt+Right and Backspace work from the listing. Alt+Home also jumps straight
+to $HOME from either pane or location, and does nothing while a popup or menu
+is open; the keypad Home key keeps the same jump without taking over the main
+Home key. Home and End animate
 the focused listing to its first or last entry, while Page Up and Page Down
 scroll one page at a time under the motion policy. Going back selects the
 folder that was just left, ready for another open.
@@ -244,7 +248,14 @@ after a shelf heading. Every choice applies as it is changed,
 and the Done button closes the card; there is no separate close button. It
 carries a VIEW section with the Show hidden files switch, so the toolbar
 spends no button on it. The switch follows the focused pane and refreshes an
-open search, the same action as Ctrl+H. A PANELS section holds the sidebar and
+open search, the same action as Ctrl+H. The same VIEW section holds the
+Double-click on empty space dropdown: Select all (the default), Toggle hidden
+files or Open terminal. The choice applies to empty space in both panes and is
+saved with the other preferences. A BEHAVIOR section holds the Warn before
+running executables switch. It is on by default: activating an executable file
+opens a warning popup with Open as text, Execute and Cancel, or Execute and
+Close for a binary. With the switch off, activation runs the executable file
+directly. A PANELS section holds the sidebar and
 preview panel toggles, and a SIDEBAR section holds the four section switches. A switch changes only when its Toggle is clicked; the label
 beside it is not a second hit target. Startup folder chooses Last used folder, Home folder, or Predefined path.
 Last used returns to the folder visited earlier in this shell session. A
@@ -331,7 +342,8 @@ is restored.
 The path bar shows clickable breadcrumb segments. The strip measures the whole
 path at the live font and only shortens it when it genuinely does not fit:
 then it keeps the root, an ellipsis that opens the path editor, and the last
-four segments, scrolling to the tail. A path with many short segments that fits
+four segments, scrolling to the tail. Hovering the ellipsis shows the full
+absolute path in a tooltip. A path with many short segments that fits
 the field stays complete. Split view gives each pane its
 own path bar in the same row, so either side can be typed into by clicking its
 breadcrumbs or blank area without affecting the other. Segments have no hover
@@ -358,7 +370,9 @@ stay local because they have no URI-safe implementation. Folders, files and
 their metadata can be listed, opened and inspected as before. Rows, their zebra fill and
 their selection frame all follow the global corner rounding; a lone selected row
 is outlined as one rounded card. The three views are one click away or on Ctrl+1/2/3, cycle with the
-view button and share Ctrl + `+`, Ctrl + `-` and Ctrl+0 zoom. Switching views
+view button and share Ctrl + `+`, Ctrl + `-` and Ctrl+0 zoom. While search is
+active, the view button and Ctrl+1/2/3 are disabled because search results
+always use Details; Filter keeps the active view and leaves them enabled. Switching views
 takes one frame: the incoming listing replaces the outgoing one immediately,
 and Details' column headers take their final positions on that same frame, on
 the first switch and every later one. Icons view
@@ -502,11 +516,21 @@ printer. Sheets are shown as work completes; CUPS does not expose a reliable
 percentage for a job. Settings → Diagnostics reports whether the CUPS client
 library, the CUPS server and a default printer are available.
 
-Right-click blank space for Create New Folder, Create New File, Paste, and an
-Open in submenu holding Open in New Tab, Open in Split View and Open in
-Terminal, with Open as Root directly below the submenu, then a separate
-section with Copy Path and Select All, and the current folder's Properties. New
-Folder and New File start with those names filled in and selected. A
+Right-click blank space for a Create submenu, Paste, and an Open in submenu
+holding Open in New Tab, Open in Split View and Open in Terminal, with Open as
+Root directly below the submenu, then a separate section with Copy Path and
+Select All, and the current folder's Properties. New Folder and New File start
+with those names filled in and selected. Create holds New Folder, New
+File and the discovered file templates, with nested template folders as
+submenus. Templates come from `XDG_TEMPLATES_DIR` (usually `~/Templates`) and
+from KDE's `$XDG_DATA_HOME/templates` and each `$XDG_DATA_DIRS/templates`.
+Raw template files appear directly, while KDE `.desktop` `Type=Link`
+descriptors use their localized Name and Comment, Icon and local URL source.
+Hidden, disabled, malformed and missing-source descriptors are skipped. Naming
+a template copies the real file contents, or the whole folder tree for a
+directory template, so the new file keeps its format; templates are offered in
+local, non-root folders only. The list follows template directory changes
+while the window is open. A
 folder row offers the same Open in group, then Open as Root and the bookmark
 action in one uninterrupted section. The children keep their own availability
 rules, so Split View stays disabled while the pane is already split, and
@@ -519,7 +543,10 @@ read-only. Right-clicking a file or folder keeps only that entry's actions; a
 right-click on a /dev device disables every operation in that menu, Open
 included, and an entry the backend reports as not writable disables Cut, Copy,
 Paste, the pane transfers, Rename, Duplicate, Trash and Delete while Open and
-Copy Path stay available.
+Copy Path stay available. A supported image offers Set as wallpaper, which
+applies it to the active theme through the wallpaper service; the entry uses
+the same ImageExts formats as the wallpaper picker and is omitted for remote,
+Trash and root-mode rows.
 creation lives on the blank space, not in a folder's menu.
 
 Open as Root is also offered on a folder and in a mounted disk's sidebar
@@ -604,11 +631,13 @@ Ctrl+Shift+Z redoes it. History lasts for the session and covers clean local
 operations; copied targets are removed through the Trash, and an operation that
 used Overwrite or Keep Both is not replayed.
 
-Bulk Rename is in the toolbar pencil button and in the row menu; the menu
-entry appears for a multiple selection of files or of folders, never a mixed
-one, and F2 opens the same surface. The toolbar action stays in place for a
-batch that cannot be renamed and dims instead of disappearing, so the reason
-stays one hover away. The toolbar button also opens for a folder with nothing
+Bulk Rename is in the toolbar pencil button and in the row menu. The row menu
+keeps one rename slot: one selected item reads Rename, a multiple selection
+reads Bulk Rename instead of showing a disabled Rename beside a second entry.
+The entry dims for a mixed selection or a place where the batch cannot run,
+and F2 opens the same surface. The toolbar action stays in place for a batch
+that cannot be renamed and dims instead of disappearing, so the reason stays
+one hover away. The toolbar button also opens for a folder with nothing
 selected, in which case a Files/Folders choice in the dialog picks the
 immediate children to include. The title names the batch — `Bulk Rename (7
 items)` for a selection, `Bulk Rename (folder)` for the folder workflow — and
@@ -669,6 +698,21 @@ selected. For a broken symlink, the Target path is shown in red with an italic
 `(broken)` note after it. With a multiple or mixed selection, Properties
 summarises the number of items, folders, files, total file size and whether
 they share one location instead of disappearing.
+Shred is in the row menu for one or more selected local regular files. The
+entry is not offered when the selection includes a folder, a symbolic link, a
+device or a broken entry, and it is hidden in remote locations, the Trash and
+root browsing. The dialog lists the options GNU coreutils `shred` supports:
+overwrite passes (default 3), bytes per pass, a random source file, the
+wipe-and-sync, wipe or unlink method used by Shred and delete, a final zero
+pass, forced write access and exact file size. The dialog has Cancel, Shred
+(keep the file) and Shred and delete buttons. The last two start as red
+outlines and use the two-step destructive confirmation: the first press fills
+the button red, and the second press starts the shred. Changing an option or
+arming the other button disarms the first. The work runs as one operation with
+progress and cancellation; the backend also refuses a folder or non-regular
+entry before writing anything. The dialog reopens with the options from the
+last submitted shred, which are kept in the app state file.
+
 Creating a folder or file is silent, and the new entry is selected only after
 the refreshed listing arrives so a successful create cannot report a missing
 path. Renaming updates the row from the backend's reply immediately instead of
@@ -687,10 +731,17 @@ side. The selection no longer repeats a verbose type label beside the name. Zero
 "0 B", a folder-only selection does not report "0 files", and an empty folder
 does not report "0 items". Modules are
 separated by the same vertical rules as the left side, with no rule before the
-selection icon. Double-click empty space in the listing to select everything.
+selection icon. Double-click empty space in the listing to run the action chosen
+in Settings → VIEW: Select all by default, Toggle hidden files or Open terminal.
 
 File rows and bookmarks use the available file-type glyphs, including distinct
 video, audio, PDF, font, archive, spreadsheet, database and code icons.
+A folder whose own direct child is a `.git` folder is a repository and shows
+the Git folder glyph. Its Properties card also lists the branch and upstream,
+working-tree status, sync state, last commit hash and subject, commit date,
+author and origin remote. Only a direct `.git` marks the folder: a
+repository nested deeper inside it does not, and a plain child of a repository
+is not marked.
 
 Mounted volumes are classified from the block device's own removable/hotplug
 facts. Being mounted under `/run/media` does not by itself put a fixed disk in
@@ -788,8 +839,10 @@ the first paint instead of animating from the defaults while it boots. The
 first listing itself is part of that paint: the content fade waits for the
 initial directory read, with a short fallback if the location is slow or
 unavailable. A narrow launch resolves its compact layout from the window width
-before that paint, so the hidden sidebar and the full-width listing are correct
-on frame one rather than sliding into place.
+before that paint, so the hidden sidebar, hidden preview and full-width listing
+are correct on frame one rather than sliding into place. In that compact
+layout the sidebar reveals from the left edge and the preview reveals from the
+right edge on the same hover dwell, slide and containment behavior.
 
 ## Trash and operations
 
@@ -898,7 +951,10 @@ prompt's accent.
 
 
 Disk listing uses `lsblk`; mounting and unmounting use `udisksctl` from
-udisks2, with LUKS volumes unlocked through `udisksctl unlock`. GVfs media such
+udisks2, with LUKS volumes unlocked through `udisksctl unlock`. Shredding uses
+the GNU coreutils `shred` program, found on `PATH` or in the standard system
+directories; when it is missing the operation reports that it is not
+available. GVfs media such
 as MTP phones are mounted through `gio mount`; install `libglib2.0-dev` (or
 the distribution's GIO development package) before building to enable that
 discovery path, otherwise block disks still work. MediaInfo preview details

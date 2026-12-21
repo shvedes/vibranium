@@ -37,11 +37,9 @@ QtObject {
   // The animations flag, bound vs unbound. A bound hyprland store (the
   // shell's HyprlandSettings, which carries a `ready` property the
   // VbContext stub does not) answers real booleans in a live shell, and
-  // only an explicit true is on: an absent flag in an isolated config
-  // reads off, as this policy behaved before the Ui move. An unbound
-  // context (plain-host stub) answers undefined, which reads as on -
-  // the plain-host default - while an explicit false still turns every
-  // tween off.
+  // only an explicit true is on. The standalone context supplies the
+  // daemon's motion setting without the shell store's ready property.
+  // A context with no host falls back to on.
   readonly property bool enabled: {
     if (root.debugForceOn) return true
     if (root.debugDisabled) return false

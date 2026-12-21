@@ -64,11 +64,13 @@ const Dispatcher::Operation Dispatcher::_operations[] = {
     {"copy", Files, true, "copy %1 -> %2", Operation::Transfer},
     {"move", Files, true, "move %1 -> %2", Operation::Transfer},
     {"delete", Files, true, "delete %1", Operation::Paths},
+    {"shred", Files, true, "shredding %1", Operation::Paths},
     {"trash", Files, true, "trash %1", Operation::Paths},
     {"restoreTrash", Files, true, "restoring items from the Trash"},
     {"emptyTrash", Files, true, "emptying the Trash"},
     {"mkdir", Files, false, "creating a folder", Operation::None},
     {"newFile", Files, false, "creating a file", Operation::None},
+    {"newFromTemplate", Files, false, "creating a file from a template", Operation::None},
     {"rename", Files, false, "renaming %1", Operation::Path},
     {"bulkRename", Files, true, "bulk renaming selected items"},
     {"bulkRenameUndo", Files, true, "undoing a bulk rename"},
@@ -251,12 +253,13 @@ Dispatcher::Lane Dispatcher::laneFor(const QString &command, const QJsonObject &
          || command == QLatin1String("capabilities") || command == QLatin1String("open"))
         && RemoteService::isRemoteUri(request.value(QStringLiteral("path")).toString()))
         return Network;
-    if (command == QLatin1String("open") || command == QLatin1String("openTerminal"))
+    if (command == QLatin1String("open") || command == QLatin1String("openTerminal")
+        || command == QLatin1String("execute"))
         return Launch;
     // Discovery, association resolution and application launching share one
     // lane: they read the same catalog and its monitors are thread-affine.
     if (command == QLatin1String("applications") || command == QLatin1String("openWithCandidates")
-        || command == QLatin1String("openWith"))
+        || command == QLatin1String("openWith") || command == QLatin1String("templates"))
         return Applications;
     // Printing is its own lane: a CUPS socket that stops answering must not
     // hold up browse, launch or archive work.

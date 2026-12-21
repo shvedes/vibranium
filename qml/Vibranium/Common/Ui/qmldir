@@ -25,6 +25,7 @@ DropdownButton 1.0 DropdownButton.qml
 DropdownField 1.0 DropdownField.qml
 DropdownPlace 1.0 DropdownPlace.js
 DropdownSlot 1.0 DropdownSlot.qml
+DynamicPanelReveal 1.0 DynamicPanelReveal.qml
 EmptyState 1.0 EmptyState.qml
 FieldLabel 1.0 FieldLabel.qml
 FileArtTile 1.0 FileArtTile.qml

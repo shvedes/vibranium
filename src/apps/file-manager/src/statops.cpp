@@ -175,6 +175,24 @@ std::optional<StatOperationRequest> parseCommand(const QString &command, GetFn g
         request.interactive = interactive;
         return StatOperationRequest(request);
     }
+    if (command == QLatin1String("shred")) {
+        ShredRequest request;
+        request.paths = parsePathArray(get, "paths");
+        const QJsonValue iterations = get("iterations");
+        request.iterations = iterations.isDouble() ? int(iterations.toDouble()) : 3;
+        request.zero = get("zero").toBool();
+        request.remove = get("remove").toBool(true);
+        request.removeMode = get("removeMode").toString().trimmed();
+        if (request.removeMode.isEmpty())
+            request.removeMode = QStringLiteral("wipesync");
+        request.size = get("size").toString().trimmed();
+        request.randomSource = get("randomSource").toString().trimmed();
+        request.force = get("force").toBool();
+        request.exact = get("exact").toBool();
+        request.replaceKey = get("replaceKey").toString();
+        request.interactive = interactive;
+        return StatOperationRequest(request);
+    }
     return std::nullopt;
 }
 
@@ -314,6 +332,9 @@ qsizetype statOperationRequestWireSize(const StatOperationRequest &request)
                              || std::is_same_v<T, RestoreTrashRequest>
                              || std::is_same_v<T, DeleteRequest>) {
             size += valuesSize(value.paths);
+        } else if constexpr (std::is_same_v<T, ShredRequest>) {
+            size += valuesSize(value.paths) + value.size.toUtf8().size()
+                + value.randomSource.toUtf8().size() + value.removeMode.toUtf8().size();
         }
         return size;
     }, request);
@@ -345,6 +366,8 @@ QString statOperationCommand(const StatOperationRequest &request)
         return QStringLiteral("restoreTrash");
     if (std::holds_alternative<EmptyTrashRequest>(request))
         return QStringLiteral("emptyTrash");
+    if (std::holds_alternative<ShredRequest>(request))
+        return QStringLiteral("shred");
     return QStringLiteral("delete");
 }
 
@@ -387,6 +410,12 @@ bool statOperationUsesAdminSession(const StatOperationRequest &request)
                 return true;
         }
     }
+    if (const auto *shred = std::get_if<ShredRequest>(&request)) {
+        for (const OperationPathValue &path : shred->paths) {
+            if (DeviceService::isAdminPath(path.display))
+                return true;
+        }
+    }
     return false;
 }
 
@@ -424,6 +453,8 @@ bool statOperationTouchesRemote(const StatOperationRequest &request)
         return remoteValues(restore->paths);
     if (const auto *remove = std::get_if<DeleteRequest>(&request))
         return remoteValues(remove->paths);
+    if (const auto *shred = std::get_if<ShredRequest>(&request))
+        return remoteValues(shred->paths);
     return false;
 }
 
@@ -479,6 +510,8 @@ QStringList operationPathListDisplay(const StatOperationRequest &request)
         paths = &restore->paths;
     else if (const auto *remove = std::get_if<DeleteRequest>(&request))
         paths = &remove->paths;
+    else if (const auto *shred = std::get_if<ShredRequest>(&request))
+        paths = &shred->paths;
     if (paths != nullptr) {
         for (const OperationPathValue &value : *paths)
             out.append(value.display);
@@ -534,6 +567,8 @@ QJsonObject statOperationResultToJsonObject(const StatOperationResult &result)
         }
         if (stat->hasChildCount)
             object.insert(QStringLiteral("childCount"), double(stat->childCount));
+        if (stat->hasGit)
+            object.insert(QStringLiteral("git"), gitInfoToJsonObject(stat->git));
         return object;
     }
     if (const auto *caps = std::get_if<CapabilitiesResult>(&result)) {
@@ -670,15 +705,27 @@ QJsonObject statOperationResultToJsonObject(const StatOperationResult &result)
             object.insert(QStringLiteral("notice"), empty->notice);
         return object;
     }
-    const auto &remove = std::get<DeleteResult>(result);
-    QJsonObject object;
-    appendList(&object, QStringLiteral("deleted"), remove.deleted);
-    object.insert(QStringLiteral("failed"), failureArray(remove.failed));
-    object.insert(QStringLiteral("cancelled"), remove.cancelled);
-    object.insert(QStringLiteral("summary"), summaryObject(remove.summary));
-    if (remove.hasNotice)
-        object.insert(QStringLiteral("notice"), remove.notice);
-    return object;
+    if (const auto *shred = std::get_if<ShredResult>(&result)) {
+        QJsonObject object;
+        appendList(&object, QStringLiteral("shredded"), shred->shredded);
+        object.insert(QStringLiteral("failed"), failureArray(shred->failed));
+        object.insert(QStringLiteral("cancelled"), shred->cancelled);
+        object.insert(QStringLiteral("summary"), summaryObject(shred->summary));
+        if (shred->hasNotice)
+            object.insert(QStringLiteral("notice"), shred->notice);
+        return object;
+    }
+    if (const auto *remove = std::get_if<DeleteResult>(&result)) {
+        QJsonObject object;
+        appendList(&object, QStringLiteral("deleted"), remove->deleted);
+        object.insert(QStringLiteral("failed"), failureArray(remove->failed));
+        object.insert(QStringLiteral("cancelled"), remove->cancelled);
+        object.insert(QStringLiteral("summary"), summaryObject(remove->summary));
+        if (remove->hasNotice)
+            object.insert(QStringLiteral("notice"), remove->notice);
+        return object;
+    }
+    return QJsonObject();
 }
 
 Reply statOperationResultToReply(const StatOperationResult &result)

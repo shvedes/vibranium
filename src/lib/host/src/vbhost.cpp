@@ -44,7 +44,9 @@
 #include <QRegularExpression>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
+#include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlPropertyMap>
 #include <QScreen>
 #include <QStandardPaths>
 #include <QtConcurrent>
@@ -1346,6 +1348,62 @@ QmlEngineHost::~QmlEngineHost()
     release();
 }
 
+static void bindMotionSettings(QQmlEngine *engine)
+{
+    const QString enabledKey = QStringLiteral("animationsEnabled");
+    const QString speedKey = QStringLiteral("animationSpeed");
+#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)
+    auto *motion = QQmlPropertyMap::create(engine);
+#else
+    auto *motion = new QQmlPropertyMap(engine);
+#endif
+    // Keep entrance animations off until the daemon answers.
+    motion->insert(enabledKey, false);
+    motion->insert(speedKey, QStringLiteral("default"));
+    engine->rootContext()->setContextProperty(QStringLiteral("vbStandaloneMotionSettings"), motion);
+
+    auto *client = new vb::daemonclient::DaemonClient(motion);
+    QObject::connect(client, &vb::daemonclient::DaemonClient::hyprChanged, motion,
+                     [client, motion, enabledKey] {
+                         const auto pub = QJsonDocument::fromJson(client->hypr().toUtf8()).object();
+                         const auto observed = pub.value(QStringLiteral("observed"));
+                         const auto revision = pub.value(QStringLiteral("revision"));
+                         const bool useObserved = observed.isObject() && revision.isDouble()
+                             && pub.value(QStringLiteral("observedRevision")) == revision;
+                         const auto values = useObserved ? observed.toObject()
+                             : pub.value(QStringLiteral("desired")).toObject();
+                         motion->insert(enabledKey,
+                                        values.value(QStringLiteral("hypr.animations.enabled")).toBool(true));
+                     });
+    QObject::connect(client, &vb::daemonclient::DaemonClient::readyChanged, motion,
+                     [client, motion, enabledKey] {
+                         if (client->ready() && client->hypr().isEmpty())
+                             motion->insert(enabledKey, true);
+                     });
+    QObject::connect(client, &vb::daemonclient::DaemonClient::settingsChanged, motion,
+                     [client, motion, speedKey] {
+                         const auto pub = QJsonDocument::fromJson(client->settings().toUtf8()).object();
+                         const auto values = pub.value(QStringLiteral("values")).toObject();
+                         motion->insert(speedKey, values.value(QStringLiteral("shell.menu.animationSpeed"))
+                                                      .toString(QStringLiteral("default")));
+                     });
+    auto *manifest = new VbFileView(motion);
+    manifest->setPreload(false);
+    const QString publicationDir = client->publicationDir();
+    if (!publicationDir.isEmpty())
+        manifest->setPath(publicationDir + QStringLiteral("/manifest.json"));
+    QObject::connect(manifest, &VbFileView::fileChanged, client,
+                     &vb::daemonclient::DaemonClient::refresh);
+    QObject::connect(client, &vb::daemonclient::DaemonClient::availableChanged, manifest,
+                     [client, manifest] { manifest->setWatchChanges(!client->available()); });
+    QTimer::singleShot(0, client, [client, manifest, motion, enabledKey] {
+        client->start();
+        manifest->setWatchChanges(!client->available());
+        if (!client->available() && !client->ready())
+            motion->insert(enabledKey, true);
+    });
+}
+
 QQmlApplicationEngine *QmlEngineHost::create()
 {
     if (_engine != nullptr)
@@ -1361,6 +1419,7 @@ QQmlApplicationEngine *QmlEngineHost::create()
         if (!paths.isEmpty())
             _engine->setImportPathList(paths);
     }
+    bindMotionSettings(_engine);
     return _engine;
 }
 

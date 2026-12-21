@@ -101,13 +101,23 @@ QtObject {
     function debug() {}
     function trace() {}
   }
+  // The standalone host supplies just the two values used by MotionPolicy.
+  // qmllint disable unqualified
+  readonly property var _standaloneMotion: typeof vbStandaloneMotionSettings === "undefined"
+    ? null : vbStandaloneMotionSettings
+  // qmllint enable unqualified
+
   property QtObject settings: QtObject {
     readonly property int rev: 0
-    function value(key) { return undefined }
+    function value(key) {
+      return key === "shell.menu.animationSpeed" ? root._standaloneMotion?.animationSpeed : undefined
+    }
   }
   property QtObject hyprland: QtObject {
     readonly property int rev: 0
-    function value(key) { return undefined }
+    function value(key) {
+      return key === "hypr.animations.enabled" ? root._standaloneMotion?.animationsEnabled : undefined
+    }
   }
   property QtObject host: QtObject {
     property var screens: []

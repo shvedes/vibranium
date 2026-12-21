@@ -20,6 +20,7 @@ GIO_LIBS := $(shell $(PKG_CONFIG) --libs gio-2.0 gio-unix-2.0 2>/dev/null)
 REQUIRED_PKGS := Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6Network Qt6Concurrent Qt6DBus gio-2.0 gio-unix-2.0 libmediainfo vips
 $(foreach pkg,$(REQUIRED_PKGS),$(if $(shell $(PKG_CONFIG) --exists $(pkg) 2>/dev/null && echo yes),,$(error Required package $(pkg) was not found. Install its development files.)))
 CUPS_FOUND := $(shell $(PKG_CONFIG) --exists cups 2>/dev/null && echo yes)
+GIT_FOUND := $(shell $(PKG_CONFIG) --exists libgit2 2>/dev/null && echo yes)
 ARCHIVE_FOUND := $(shell $(PKG_CONFIG) --exists libarchive 2>/dev/null && echo yes)
 ARCHIVE_LZMA_FOUND := $(shell $(PKG_CONFIG) --exists 'liblzma >= 5.4' 2>/dev/null && echo yes)
 ARCHIVE_ZIP_FOUND := $(shell $(PKG_CONFIG) --exists 'libzip >= 1.7' 2>/dev/null && echo yes)
@@ -59,6 +60,13 @@ CPPFLAGS += $(shell $(PKG_CONFIG) --cflags cups) -DHAVE_CUPS=1
 LDLIBS += $(shell $(PKG_CONFIG) --libs cups)
 endif
 
+# Repository details use libgit2 in-process, the same library the clipboard
+# service links; without it folders still list and only the icon remains.
+ifeq ($(GIT_FOUND),yes)
+CPPFLAGS += $(shell $(PKG_CONFIG) --cflags libgit2) -DHAVE_LIBGIT2=1
+LDLIBS += $(shell $(PKG_CONFIG) --libs libgit2)
+endif
+
 ifeq ($(ARCHIVE_FOUND),yes)
 CPPFLAGS += $(shell $(PKG_CONFIG) --cflags libarchive) -DHAVE_LIBARCHIVE=1
 LDLIBS += $(shell $(PKG_CONFIG) --libs libarchive)
@@ -83,7 +91,7 @@ COMPONENT_BUNDLE_QML := qml
 COMPONENT_LIBRARIES :=
 COMPONENT_SOURCE_PATHS := . ../../lib/ipc ../../lib/mediainfo ../../lib/image ../../lib/host ../../lib/paths ../../lib/session ../../lib/portalclient ../../lib/daemonclient
 PKG_DEPS := Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6Network Qt6Concurrent Qt6DBus gio-2.0 gio-unix-2.0 libmediainfo vips
-PKG_DEPS_OPTIONAL := libarchive liblzma libzip cups \
+PKG_DEPS_OPTIONAL := libarchive liblzma libzip cups libgit2 \
                      $(MEDIA_THUMB_DEPS)
 VB_FINGERPRINT_CPPFLAGS := $(filter -D%,$(CPPFLAGS) $(THUMB_CPPFLAGS))
 
@@ -102,8 +110,9 @@ include ../../lib/session/build.mk
 
 TARGET := $(BIN_DIR)/vb-app-file-manager
 SOURCES := src/backend_main.cpp src/cancel.cpp src/dispatcher.cpp src/fsbackend.cpp \
-           src/listing.cpp src/statops.cpp src/deviceservice.cpp src/fileentry.cpp src/filetree.cpp src/filestat.cpp \
+           src/listing.cpp src/statops.cpp src/deviceservice.cpp src/fileentry.cpp src/gitservice.cpp src/filetree.cpp src/filestat.cpp \
            src/pathkey.cpp src/archiveservice.cpp src/applicationservice.cpp \
+           src/templateservice.cpp \
            src/remoteservice.cpp src/thumbnails.cpp src/thumbnaildecoder.cpp \
            src/thumbnailrunner.cpp src/bulkrename.cpp src/fileaccess.cpp \
            src/protectednames.cpp src/cupservice.cpp src/udiskswatcher.cpp

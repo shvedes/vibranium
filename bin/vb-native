@@ -33,6 +33,7 @@ TRIAL_LOCK_FD=""
 JOBS="${VB_NATIVE_JOBS:-$(getconf _NPROCESSORS_ONLN 2> /dev/null || printf '1')}"
 FORCE=0
 BUILD_REUSED=0
+BUILD_REFRESHED=0
 _LOCK_OWNED=0
 
 declare -a COMPONENT_ORDER=()
@@ -232,6 +233,7 @@ _build_one() {
 	local -a refresh=(stage-assets)
 
 	BUILD_REUSED=0
+	BUILD_REFRESHED=0
 
 	if ((FORCE == 0)) && [[ -f "$build/build-fingerprint.env" ]] &&
 		[[ "$(< "$build/build-fingerprint.env")" == "$bfp" ]] &&
@@ -258,6 +260,7 @@ _build_one() {
 		) > "$logfile" 2>&1; then
 			printf '%s\n' "$fp" > "$build/fingerprint.env"
 			BUILD_REUSED=1
+			BUILD_REFRESHED=1
 			return 0
 		fi
 	fi
@@ -329,7 +332,9 @@ _prepare_components() {
 			_die "required component failed: $id"
 		fi
 
-		if ((BUILD_REUSED)); then
+		if ((BUILD_REFRESHED)); then
+			vb::print "$Y" "Refreshed: ${B}$id${RS} payload"
+		elif ((BUILD_REUSED)); then
 			vb::print "$Y" "Up to date: ${B}$id${RS}"
 		fi
 
@@ -1575,7 +1580,9 @@ _cmd_build() {
 			_die "build failed: $id"
 		fi
 
-		if ((BUILD_REUSED)); then
+		if ((BUILD_REFRESHED)); then
+			vb::print "$Y" "Refreshed: ${B}$id${RS} payload"
+		elif ((BUILD_REUSED)); then
 			vb::print "$Y" "Up to date: ${B}$id${RS}"
 		fi
 	done

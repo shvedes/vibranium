@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fileentry.h"
+#include "gitservice.h"
 #include "reply.h"
 
 #include <vb/ipc/result.h>
@@ -188,7 +189,7 @@ bool listingEntryEquals(const ListingEntry &a, const ListingEntry &b);
 
 // Typed requests, results and operation metadata for the File Manager stat
 // and file-operations family (`stat`, `capabilities`, `usage`, create/rename/
-// chmod, conflicts, copy/move, trash/restore/empty/delete).
+// chmod, conflicts, copy/move, trash/restore/empty/delete/shred).
 
 struct OperationPathField {
     QString requested;
@@ -294,11 +295,29 @@ struct DeleteRequest {
     bool interactive = true;
 };
 
+// GNU coreutils shred over local regular files. The options mirror the tool's
+// own switches; the dialog's defaults (3 passes, remove with wipesync) arrive
+// explicitly from the frontend. `size` and `randomSource` are empty when the
+// user leaves the optional fields blank.
+struct ShredRequest {
+    QVector<OperationPathValue> paths;
+    int iterations = 3;
+    bool zero = false;
+    bool remove = true;
+    QString removeMode = QStringLiteral("wipesync");
+    QString size;
+    QString randomSource;
+    bool force = false;
+    bool exact = false;
+    QString replaceKey;
+    bool interactive = true;
+};
+
 using StatOperationRequest = std::variant<
     StatRequest, CapabilitiesRequest, UsageRequest, CreateEntryRequest,
     RenameEntryRequest, SetExecutableRequest, ConflictsRequest, TransferRequest,
     TrashRequest, TrashListRequest, RestoreTrashRequest, EmptyTrashRequest,
-    DeleteRequest>;
+    DeleteRequest, ShredRequest>;
 
 struct OperationSummary {
     qint64 files = 0;
@@ -325,6 +344,8 @@ struct StatResult {
     qint64 accessed = 0;
     bool hasChildCount = false;
     qint64 childCount = 0;
+    bool hasGit = false;
+    GitInfo git;
 };
 
 struct CapabilitiesResult {
@@ -472,11 +493,20 @@ struct DeleteResult {
     bool notice = false;
 };
 
+struct ShredResult {
+    QStringList shredded;
+    QVector<OperationFailure> failed;
+    bool cancelled = false;
+    OperationSummary summary;
+    bool hasNotice = false;
+    bool notice = false;
+};
+
 using StatOperationResult = std::variant<
     StatResult, CapabilitiesResult, UsageResult, EntryOperationResult,
     SetExecutableResult, ConflictsResult, TransferResult, TrashResult,
     TrashListResult, RestoreTrashResult, EmptyTrashResult, DeleteResult,
-    BackendError>;
+    ShredResult, BackendError>;
 
 std::optional<StatOperationRequest> statOperationCommandFromJson(const QJsonObject &request);
 std::optional<StatOperationRequest> statOperationCommandFromVariant(const QString &command,

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Vibranium.Common.Ui 1.0
+import Vibranium.Common.Io 1.0
 
 // The application chooser behind "Open with...". The picker owns its target
 // and its filtered rows, so navigating or re-selecting in the file manager

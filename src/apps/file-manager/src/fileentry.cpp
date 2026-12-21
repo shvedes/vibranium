@@ -315,6 +315,28 @@ bool hiddenPath(const QString &relative)
 
 namespace {
 
+// One level deep: a folder is a repository only when its own direct child is
+// a `.git` folder. A parent repository never marks a plain child folder.
+bool directGitFolderAt(int parentFd, const QByteArray &rawName)
+{
+    if (rawName.isEmpty() || rawName == "." || rawName == "..")
+        return false;
+    QByteArray dotgit = rawName;
+    dotgit += QByteArrayLiteral("/.git");
+    FileStat gitStat;
+    return statAt(parentFd, dotgit.constData(), true, &gitStat, nullptr)
+        && gitStat.isDir();
+}
+
+bool directGitFolderPath(const QByteArray &path)
+{
+    if (path.isEmpty())
+        return false;
+    FileStat gitStat;
+    return statPath(joinRawPath(path, QByteArrayLiteral(".git")), true, &gitStat, nullptr)
+        && gitStat.isDir();
+}
+
 void populate(EntryFacts *facts, const QByteArray &path, const QByteArray &rawName,
               const FileStat &stat, bool isSymlink, bool broken,
               const QString &target, bool inspectExecutable)
@@ -335,6 +357,7 @@ void populate(EntryFacts *facts, const QByteArray &path, const QByteArray &rawNa
     facts->mode = stat.mode & 07777u;
     facts->isDir = stat.isDir();
     facts->isRegular = stat.isRegular();
+    facts->isGitRepo = false;
     facts->isSymlink = isSymlink;
     facts->broken = broken;
     facts->hidden = rawName.startsWith('.');
@@ -463,6 +486,7 @@ bool describeAt(int parentFd, const QByteArray &parentPath, const QByteArray &na
     }
     populate(facts, path, name, effective, link.isSymlink(), broken, target,
              inspectExecutable);
+    facts->isGitRepo = effective.isDir() && directGitFolderAt(parentFd, name);
     return true;
 }
 
@@ -486,6 +510,7 @@ bool describePath(const QByteArray &path, EntryFacts *facts, int *error)
             broken = true;
     }
     populate(facts, path, nameRawPath(path), effective, link.isSymlink(), broken, target, true);
+    facts->isGitRepo = effective.isDir() && directGitFolderPath(path);
     return true;
 }
 
@@ -587,6 +612,8 @@ void appendEntryBody(QByteArray &out, const EntryFacts &facts)
     out += facts.executableEditable ? "true" : "false";
     out += ",\"target\":";
     appendJsonString(out, facts.target);
+    out += ",\"isGitRepo\":";
+    out += facts.isGitRepo ? "true" : "false";
 }
 
 void appendEntry(QByteArray &out, const EntryFacts &facts)

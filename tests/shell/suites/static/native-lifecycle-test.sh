@@ -17,9 +17,17 @@ FAKE_HOME="$TMP/home"
 FAKE_RUNTIME="$TMP/runtime/vibranium"
 FAKE_BIN="$TMP/bin"
 COUNTER="$TMP/migration-count"
-mkdir -p "$REPO/src/apps/fake/src" "$REPO/src/build" "$REPO/bin" "$REPO/migrations" \
-  "$REPO/shell" "$FAKE_HOME" "$FAKE_RUNTIME" "$FAKE_BIN"
+mkdir -p "$REPO/src/apps/fake/src" "$REPO/src/apps/fake/qml/FakeApp" "$REPO/src/build" \
+  "$REPO/bin" "$REPO/migrations" "$REPO/shell" "$REPO/qml/Vibranium/Common" \
+  "$REPO/qml/Vibranium/Host" "$FAKE_HOME" "$FAKE_RUNTIME" "$FAKE_BIN"
 printf 'import QtQuick\nItem {}\n' > "$REPO/shell/shell.qml"
+printf 'module Vibranium.Common\n' > "$REPO/qml/Vibranium/Common/qmldir"
+printf 'QtObject {}\n' > "$REPO/qml/Vibranium/Common/Common.qml"
+printf 'module Vibranium.Host\n' > "$REPO/qml/Vibranium/Host/qmldir"
+printf 'QtObject {}\n' > "$REPO/qml/Vibranium/Host/Host.qml"
+printf 'dummyhostplugin' > "$REPO/qml/Vibranium/Host/libvb-host-qml.so"
+printf '// Main v1\nimport QtQuick\nItem {}\n' > "$REPO/src/apps/fake/qml/FakeApp/Main.qml"
+printf 'module FakeApp\n' > "$REPO/src/apps/fake/qml/FakeApp/qmldir"
 cp "$VIBRANIUM_DIR/src/build/component.mk" "$REPO/src/build/component.mk"
 cp "$VIBRANIUM_DIR/banner.txt" "$REPO/banner.txt"
 cp "$VIBRANIUM_BIN/vb-native" "$VIBRANIUM_BIN/vb-lib-core" \
@@ -36,14 +44,24 @@ COMPONENT_ID := apps/fake
 COMPONENT_PROTOCOL := 1
 COMPONENT_PROBE := 1
 COMPONENT_EXECUTABLES := fake-daemon
+COMPONENT_BUNDLE := fake
+COMPONENT_BUNDLE_QML := qml
 COMPONENT_SOURCE_PATHS := .
 PKG_DEPS := fake
 include ../../build/component.mk
 
-all: $(BIN_DIR)/fake-daemon
+STAGE_QML := $(BUILD_DIR)/qml
+
+.PHONY: stage-qml
+all: $(BIN_DIR)/fake-daemon stage-qml
 $(BIN_DIR)/fake-daemon: src/main.cpp Makefile
 	@mkdir -p $(@D)
 	$(CXX) -O2 -o $@ $<
+
+stage-qml:
+	@mkdir -p $(STAGE_QML)
+	rm -rf $(STAGE_QML)/FakeApp
+	cp -a $(COMPONENT_DIR)/qml/FakeApp $(STAGE_QML)/FakeApp
 EOF
 
 cat > "$REPO/src/apps/fake/src/main.cpp" << 'EOF'
@@ -287,15 +305,30 @@ t_eq "a documentation change keeps the build fingerprint" \
 DOCS_OUT="$(run_native build 2>&1)"
 t_contains "documentation leaves the build up to date" "Up to date" "$DOCS_OUT"
 INODE_BEFORE="$(stat -c %i "$REPO/src/apps/fake/build/bin/fake-daemon")"
-printf 'import QtQuick\nItem {}\n' > "$REPO/src/apps/fake/Main.qml"
+printf '// Main v2\nimport QtQuick\nItem {}\n' > "$REPO/src/apps/fake/qml/FakeApp/Main.qml"
 t_ne "a QML change changes the full fingerprint" \
   "$FP_BEFORE" "$(fake_fp fingerprint)"
 t_eq "a QML change keeps the build fingerprint" \
   "$BFP_BEFORE" "$(fake_fp build-fingerprint)"
 QML_OUT="$(run_native build 2>&1)"
-t_contains "a QML change reuses the compiled binary" "Up to date" "$QML_OUT"
+t_contains "a QML change refreshes the payload instead of recompiling" \
+  "Refreshed" "$QML_OUT"
 t_eq "the binary was not recompiled" \
   "$INODE_BEFORE" "$(stat -c %i "$REPO/src/apps/fake/build/bin/fake-daemon")"
+t_contains "the staged QML payload refreshed" "Main v2" \
+  "$(<"$REPO/src/apps/fake/build/qml/FakeApp/Main.qml")"
+# Settle the cache build at the restored package version first: the cache
+# still holds the 2.0 build, so an install here would legitimately rebuild.
+t_status "settle the cache build" 0 run_native reconcile HEAD
+GEN_BEFORE_QML="$(current_generation)"
+CACHE_INODE_BEFORE="$(stat -c %i "$TMP/cache/build/apps__fake/bin/fake-daemon")"
+t_status "install picks up a QML-only change" 0 run_native install
+t_ne "a QML-only change installs a new generation" \
+  "$GEN_BEFORE_QML" "$(current_generation)"
+t_contains "the installed generation carries the new QML" "Main v2" \
+  "$(<"$TMP/native/current/qml/FakeApp/Main.qml")"
+t_eq "the cache binary was not recompiled on refresh" \
+  "$CACHE_INODE_BEFORE" "$(stat -c %i "$TMP/cache/build/apps__fake/bin/fake-daemon")"
 mkdir -p "$REPO/src/apps/fake/share" "$REPO/config/systemd/user"
 printf '[D-BUS Service]\nName=org.vibranium.Fake\nExec=@EXECUTABLE@\nSystemdService=app-org.vibranium.Fake.service\n' \
   > "$REPO/src/apps/fake/share/org.vibranium.Fake.service"
@@ -306,7 +339,8 @@ printf '[Unit]\nDescription=two\n' \
   > "$REPO/config/systemd/user/app-org.vibranium.Fake.service"
 t_ne "a systemd unit change changes the build fingerprint" \
   "$BFP_UNIT" "$(fake_fp build-fingerprint)"
-rm -rf "$REPO/src/apps/fake/ARCHITECTURE.md" "$REPO/src/apps/fake/Main.qml" \
+git -C "$REPO" checkout -- src/apps/fake/qml/FakeApp/Main.qml
+rm -rf "$REPO/src/apps/fake/ARCHITECTURE.md" \
   "$REPO/src/apps/fake/share" "$REPO/config"
 
 # A build fingerprint persisted by the new rules is needed before the next

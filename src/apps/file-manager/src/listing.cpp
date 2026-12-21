@@ -78,6 +78,8 @@ void appendAdminEntryBody(QByteArray &out, const EntryFacts &facts)
     appendBool(out, facts.executableEditable);
     out += ",\"target\":";
     appendJsonString(out, facts.target);
+    out += ",\"isGitRepo\":";
+    appendBool(out, facts.isGitRepo);
 }
 
 void appendListingEntry(QByteArray &out, const ListingEntry &entry)
@@ -320,6 +322,7 @@ QJsonObject listingEntryToJsonObject(const ListingEntry &entry)
     object.insert(QStringLiteral("executable"), facts.executable);
     object.insert(QStringLiteral("executableEditable"), facts.executableEditable);
     object.insert(QStringLiteral("target"), facts.target);
+    object.insert(QStringLiteral("isGitRepo"), facts.isGitRepo);
     if (entry.hasPending)
         object.insert(QStringLiteral("pending"), entry.pending);
     if (entry.hasRequestId)
@@ -558,5 +561,6 @@ bool listingEntryEquals(const ListingEntry &a, const ListingEntry &b)
         && x.readable == y.readable
         && x.writable == y.writable
         && x.executable == y.executable
-        && x.executableEditable == y.executableEditable;
+        && x.executableEditable == y.executableEditable
+        && x.isGitRepo == y.isGitRepo;
 }

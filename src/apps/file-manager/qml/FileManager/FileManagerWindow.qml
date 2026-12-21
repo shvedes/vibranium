@@ -13,6 +13,7 @@ import Vibranium.Host 1.0
 import "../Vibranium/Common/Core/theme/FileIcons.js" as FileIcons
 import "../Vibranium/Common/Core/text/Clock.js" as ClockFmt
 import "../Vibranium/Common/Core/text/FileUri.js" as FileUri
+import "../Vibranium/Common/Core/text/ImageExts.js" as ImageExts
 import Vibranium.Common.Io 1.0
 import "FileManagerLayout.js" as Layout
 import "FileManagerListing.js" as Listing
@@ -187,55 +188,13 @@ QtObject {
   readonly property bool sidebarDocked: root.sidebarEffective
   readonly property bool previewDocked: root.previewRequested
     && !root.compactLayout
-  property bool sidebarOverlayOpen: false
-  property bool _overlayHoverBlocked: false
-  property bool _leftEdgeHovered: false
-  property bool _leftPanelHovered: false
   readonly property bool _overlayInputBlocked: root.modalActive
     || root.settingsOpen || root.diagnosticsOpen || root.networkDialogOpen
     || root.menuOpen || root._dragActive || root._rubberActive
     || root._splitRubberActive || root.renamingPath !== ""
-  // The preview has no compact overlay. Only the left sidebar can be revealed
-  // transiently. Its reveal interpolates between the docked edge and the
-  // full panel width without reserving any additional listing space.
-  property real sidebarOverlayReveal: root.sidebarOverlayOpen ? 1 : 0
   // In the docked layout the panel ends where the listing begins. Hover
   // extends that edge over the listing without changing the reserved width.
-  readonly property real sidebarRightEdge: root.sidebarLayoutWidth
-    + (root.sidebarWidth - root.sidebarLayoutWidth) * root.sidebarOverlayReveal
-  Behavior on sidebarOverlayReveal {
-    enabled: MotionPolicy.enabled
-    NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
-  }
-  onCompactLayoutChanged: root.sidebarOverlayOpen = false
-  onMenuOpenChanged: {
-    if (root.menuOpen) {
-      // A menu opened from the edge cancels activation; the pointer has to
-      // leave the trigger and come back before the overlay can arm again.
-      root._overlayHoverBlocked = true
-      root.sidebarOverlayOpen = false
-    } else if (!root._leftEdgeHovered) {
-      root._overlayHoverBlocked = false
-    }
-  }
-
-  function _reconcileOverlayHover() {
-    if (root.sidebarOverlayOpen && !root._leftEdgeHovered
-        && !root._leftPanelHovered) root.sidebarOverlayOpen = false
-    if (!root._leftEdgeHovered && !root.menuOpen)
-      root._overlayHoverBlocked = false
-  }
-
-  // The edge dwell is interaction scheduling, not an animation clock: the
-  // reveal itself runs on the panel's shared presence Behavior above.
-  property Timer sidebarOverlayTimer: Timer {
-    interval: 500
-    repeat: false
-    running: root.compactLayout && root.sidebarRequested
-      && root._leftEdgeHovered && !root._overlayInputBlocked
-      && !root._overlayHoverBlocked && !root.sidebarOverlayOpen
-    onTriggered: root.sidebarOverlayOpen = true
-  }
+  readonly property real sidebarRightEdge: sidebarPanelReveal.visibleWidth
 
   // Split view divides the whole file view into two real panes. The default
   // width is exactly half of the available file-view area; a width saved by
@@ -304,6 +263,9 @@ QtObject {
   readonly property bool splitDetailsActive: root.splitViewMode === "details"
   readonly property bool splitListActive: root.splitViewMode === "list"
   readonly property string focusViewMode: root.splitFocused ? root.splitViewMode : root.mainViewMode
+  readonly property bool focusSearchActive: root.splitFocused
+    ? (root.splitSearchOpen && root.splitQueryMode === "search")
+    : (root.searchOpen && root.queryMode === "search")
   readonly property string focusSortKey: root.splitFocused ? root.splitSortKey : root.prefs.sortKey
   readonly property bool splitShowHidden: root.prefs.splitShowHidden === undefined
     ? root.prefs.showHidden === true : root.prefs.splitShowHidden === true
@@ -317,6 +279,7 @@ QtObject {
   readonly property bool modalActive: root.promptReveal > 0.001
     || root.networkDialogReveal > 0.001 || root.bookmarkEditReveal > 0.001
     || root.menuOpen || root.settingsOpen || root.diagnosticsOpen || archiveDialog.visible
+    || shredDialog.visible
     || openWithPicker.visible || root.printDialog?.visible === true
     || root.bulkRename?.opened === true
   property string _deviceBusyKey: ""
@@ -727,6 +690,12 @@ QtObject {
   property var _menuTarget: null
   property bool _extractHereAllowed: false
   on_MenuTargetChanged: root._extractHereAllowed = false
+  // Discovered file templates. The backend republishes this snapshot with a
+  // templatesChanged event when any XDG or KDE template directory changes, so
+  // the Create cascade stays live without rescanning folders on menu open.
+  property var templates: []
+  property bool _templatesLoaded: false
+  property int _templatesGen: 0
 
   // Keep the row alive while the destination check completes so the result
   // can enable it without resetting the pointer's cascade.
@@ -1005,9 +974,10 @@ QtObject {
 
   // ---------------------------------------------------------- bulk rename
   // The toolbar opens for a local folder with no selection, or for a
-  // homogeneous selection of files or folders. The context menu is stricter:
-  // it only appears for a multiple, homogeneous selection. A mixed selection
-  // has no single Files/Folders scope, so it is refused rather than guessed.
+  // homogeneous selection of files or folders. In the row menu the entry
+  // takes the Rename slot for a multiple selection; a mixed selection has no
+  // single Files/Folders scope, so that entry stays dimmed rather than guessed
+  // or hidden behind a disabled Rename.
   readonly property var bulkRename: bulkRenameLoader.item
   function _bulkRenameAllowed(pane, requireMultiple) {
     const split = pane === "split"
@@ -1602,6 +1572,13 @@ QtObject {
     root._pathBarFullWidth, root._pathBarWidth)
   readonly property var splitBreadcrumbs: Listing.fitCrumbs(root._splitFullBreadcrumbs,
     root._splitPathBarFullWidth, root._splitPathBarWidth)
+  // The full location each path field shows, including the real path while
+  // browsing as root. The ellipsis crumb shows this in its tooltip.
+  readonly property string _pathBarFullPath: root.trashOpen ? "trash:"
+    : (root.rootBrowseActive
+      ? root._displayPath(root.dir, root._rootBrowsePath) : root.dir)
+  readonly property string _splitPathBarFullPath: root.splitRootBrowseActive
+    ? root._displayPath(root.splitDir, root._splitRootBrowsePath) : root.splitDir
   property real _pathBarWidth: 0
   property real _pathBarFullWidth: 0
   property real _splitPathBarWidth: 0
@@ -1974,6 +1951,7 @@ QtObject {
     // cold cupsd or a slow queue never delays a frame; that read just gives
     // the first context menu an answer instead of growing one live.
     root.adoptRequest()
+    root._refreshTemplates()
     if (root.window?.visible) {
       root._shownBefore = true
       Qt.callLater(root._focusView)
@@ -2080,9 +2058,14 @@ QtObject {
       } else if (payload.event === "devicesChanged") {
         devicesRefreshTimer.restart()
         root._loadNetworks()
+      } else if (payload.event === "templatesChanged") {
+        root._refreshTemplates()
       }
     }
-    function onReadyChanged() { root._refreshPreview() }
+    function onReadyChanged() {
+      root._refreshPreview()
+      if (root.ready) root._refreshTemplates()
+    }
     function onStagedOutputsPublished(outputs) { root._queueOutputFades(outputs) }
     function onBusyChanged() { root._syncClosePrompt() }
     function onCanCancelChanged() { root._syncClosePrompt() }
@@ -2393,7 +2376,7 @@ QtObject {
   }
 
   function _iconOf(row) {
-    if (row.isDir) return "file-folder"
+    if (row.isDir) return row.isGitRepo === true ? "file-folder-git" : "file-folder"
     if (row.kind === "script") return "file-code"
     const icon = FileIcons.extIconName(row.name)
     if (icon !== "") return icon
@@ -3987,6 +3970,9 @@ QtObject {
   // Subordinate surfaces - Diagnostics inside Settings, dropdowns, tooltips
   // and context menus - are part of their dialog and never claim it.
   property string _activeDialog: ""
+  // The pane the open shred dialog was launched from, so its completion
+  // clears the matching selection and reloads the matching view.
+  property string _shredPane: "main"
 
   function _dismissDialog(kind) {
     switch (kind) {
@@ -3995,6 +3981,7 @@ QtObject {
     case "bookmark": root._closeBookmarkEditor(); break
     case "prompt": root._dismissPrompt(); break
     case "archive": archiveDialog?.close(); break
+    case "shred": shredDialog?.close(); break
     case "openWith": openWithPicker?.close(); break
     case "print": root.printDialog?.close(); break
     case "bulkRename": root.bulkRename?.close(); break
@@ -4116,6 +4103,7 @@ QtObject {
 
   function _closeSettings() {
     if (!root.settingsOpen) return
+    if (emptyDoubleClickDropdown.open) emptyDoubleClickDropdown.close()
     root._abortStartupPicker()
     root._commitStartupPath()
     root.settingsOpen = false
@@ -4932,8 +4920,12 @@ QtObject {
   function _activateSplitRow(entry) {
     if (!entry) return
     if (root._denyRestrictedFolder(entry, true)) return
-    if (entry.isDir === true) root._loadSplitDir(entry.path)
-    else root._openFiles([root._rowIdentity(entry)])
+    if (entry.isDir === true) {
+      root._loadSplitDir(entry.path)
+      return
+    }
+    if (root._promptExecutable(entry, true)) return
+    root._openFiles([root._rowIdentity(entry)])
   }
 
   function _splitResizePress(sceneX) {
@@ -6099,8 +6091,12 @@ QtObject {
     // double click must not move files out of the Trash by accident.
     if (root.trashOpen) return
     if (root._denyRestrictedFolder(row)) return
-    if (row.isDir === true) root._navigate(row.path, true)
-    else root._openFiles([root._rowIdentity(row)])
+    if (row.isDir === true) {
+      root._navigate(row.path, true)
+      return
+    }
+    if (root._promptExecutable(row, false)) return
+    root._openFiles([root._rowIdentity(row)])
   }
 
   function _openSelected() {
@@ -6126,8 +6122,80 @@ QtObject {
       return
     }
     if (root._denyRestrictedFolder(selected[0])) return
-    if (selected[0].isDir === true) root._navigate(selected[0].path, true)
-    else root._openFiles([root._rowIdentity(selected[0])])
+    if (selected[0].isDir === true) {
+      root._navigate(selected[0].path, true)
+      return
+    }
+    if (root._promptExecutable(selected[0], false)) return
+    root._openFiles([root._rowIdentity(selected[0])])
+  }
+
+  // An executable file needs an explicit choice before it runs. A script or
+  // other readable file can be inspected as text or run; an ELF binary shows
+  // its warning and can still be run or closed. Both cases show the warning
+  // text.
+  function _executableKind(row, split) {
+    if (!row || row.isDir === true || row.broken === true) return ""
+    if (row.executable !== true || row.kind === "device") return ""
+    if (split ? root.splitRootBrowseActive : root.rootBrowseActive) return ""
+    const path = String(row.path ?? "")
+    if (path === "" || path.charAt(0) !== "/" || root._isRemoteUri(path)) return ""
+    if (row.kind === "binary") return "binary"
+    if (row.readable === true || row.kind === "script") return "script"
+    return "binary"
+  }
+
+  function _runExecutableTarget(target) {
+    if (target === null || target === undefined) return
+    root._request("execute", { path: target }, function() {}, error => {
+      root._showNotice(String(error.message ?? "Could not execute the file"), true)
+    })
+  }
+
+  function _promptExecutable(row, split) {
+    const kind = root._executableKind(row, split)
+    if (kind === "") return false
+    const binary = kind === "binary"
+    // The warning popup is optional. With it off, activation runs the file
+    // directly, the same action as the prompt's Execute button.
+    if (root.prefs.executableWarning === false) {
+      root._runExecutableTarget(root._identityArg(row))
+      return true
+    }
+    root.prompt = {
+      kind: "executable",
+      binary: binary,
+      title: binary ? "Executable binary" : "Executable file",
+      message: binary
+        ? "Warning: this is an executable binary. Running it can change or damage your computer."
+        : "Warning: this file is executable. Running it can change or damage your computer. Open it as text to check its contents first.",
+      input: false,
+      accept: binary ? "Close" : "Cancel",
+      target: root._identityArg(row),
+      path: String(row.path ?? ""),
+      split: split === true
+    }
+    root.promptOpen = true
+    return true
+  }
+
+  function _openExecutableAsText() {
+    if (!root.promptOpen || root.prompt.kind !== "executable"
+        || root.prompt.binary === true) return
+    const target = root.prompt.target
+    root._closePrompt()
+    if (target === null || target === undefined) return
+    root._request("openWith", { paths: [target],
+      appId: "org.vibranium.TextEditor.desktop" }, function() {}, error => {
+        root._showNotice(String(error.message ?? "Could not open the file as text"), true)
+      })
+  }
+
+  function _executeExecutable() {
+    if (!root.promptOpen || root.prompt.kind !== "executable") return
+    const target = root.prompt.target
+    root._closePrompt()
+    root._runExecutableTarget(target)
   }
 
   function _openFiles(paths) {
@@ -6830,6 +6898,247 @@ QtObject {
     })
   }
 
+  // Shred is for local regular files only. A selection that includes a folder,
+  // a device, a symlink or a broken entry does not get the entry at all:
+  // the menu is shorter rather than showing a dimmed action the backend would
+  // refuse. Remote locations, Trash and root browsing are out of scope too.
+  function _shredAllowed(rows, split) {
+    if (!Array.isArray(rows) || rows.length === 0) return false
+    if (root.trashOpen) return false
+    if (split ? root.splitRootBrowseActive : root.rootBrowseActive) return false
+    const dir = split ? root.splitDir : root.dir
+    if (dir === "" || root._isRemoteUri(dir)) return false
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i]
+      if (!row || row.isDir === true || row.isRegular !== true
+          || row.kind === "device" || row.broken === true)
+        return false
+      const path = String(row.path ?? "")
+      if (path === "" || path.charAt(0) !== "/" || root._isRemoteUri(path))
+        return false
+    }
+    return true
+  }
+
+  function _shredOpen(split) {
+    const selected = split ? root.splitSelectedRows : root._selectedRows
+    if (!root._shredAllowed(selected, split)) return false
+    const identities = root._selectionIdentities(split)
+    if (identities.length === 0) return false
+    root._shredPane = split ? "split" : "main"
+    shredDialog.open({
+      targets: identities,
+      names: selected.map(row => String(row?.name ?? row?.path ?? "")),
+      pane: split ? "split" : "main",
+      options: root.controller.app.prefs.shredOptions ?? null
+    })
+    return true
+  }
+
+  function _shredSelection(targets, options) {
+    if (!Array.isArray(targets) || targets.length === 0) return
+    const split = root._shredPane === "split"
+    const count = targets.length + (targets.length === 1 ? " file" : " files")
+    const args = Object.assign({ paths: targets }, options)
+    root._runFileOperation("shred", args, {
+      kind: "shred", label: "Shredding " + count,
+      hideCounts: false,
+      cancelledLabel: "Shred cancelled",
+      error: "The shred failed",
+      success: () => "Shredded " + count,
+      failure: (result, failed) => ({
+        label: failed.length + (failed.length === 1
+          ? " file could not be shredded" : " files could not be shredded")
+      })
+    }, (result, ok) => {
+      if (ok) {
+        if (split) root._clearSplitSelection()
+        else root._clearSelection()
+      }
+      if (split) root._reloadPaneViews()
+      else root._reload()
+    })
+  }
+
+  // ---------------------------------------------------------------- templates
+
+  function _refreshTemplates() {
+    const generation = ++root._templatesGen
+    root._request("templates", {}, result => {
+      if (generation !== root._templatesGen) return
+      const received = Array.isArray(result?.templates) ? result.templates : []
+      const list = []
+      for (let i = 0; i < received.length; i++) {
+        const item = received[i]
+        if (!item || typeof item !== "object") continue
+        const source = String(item.source ?? "")
+        if (source === "" || source.charAt(0) !== "/") continue
+        list.push({
+          name: String(item.name ?? ""),
+          comment: String(item.comment ?? ""),
+          icon: String(item.icon ?? ""),
+          source: source,
+          group: String(item.group ?? ""),
+          suggestedName: String(item.suggestedName ?? item.name ?? ""),
+          isDir: item.isDir === true
+        })
+      }
+      root.templates = list
+      root._templatesLoaded = true
+      root._syncTemplateMenu()
+    }, error => {
+      if (generation !== root._templatesGen) return
+      root.templates = []
+      root._templatesLoaded = true
+      root._syncTemplateMenu()
+    })
+  }
+
+  function _syncTemplateMenu() {
+    if (!root.menuOpen || root._menuTarget === null) return
+    const kind = String(root._menuTarget.kind ?? "")
+    if (kind === "empty" && !root.trashOpen) root._menuEntries = root._emptyMenuEntries()
+    else if (kind === "splitEmpty") root._menuEntries = root._splitEmptyMenuEntries()
+  }
+
+  function _templateIconSource(entry) {
+    const fallback = entry?.isDir === true ? "file-folder"
+      : (FileIcons.extIconName(String(entry?.suggestedName ?? entry?.name ?? "")) || "file")
+    const icon = String(entry?.icon ?? "").trim()
+    if (icon !== "") {
+      const resolved = AppIcons.url(icon, fallback)
+      if (resolved !== "") return resolved
+    }
+    return Icons.url(fallback)
+  }
+
+  function _templateLeafEntry(entry, split, writable, blockReason) {
+    return {
+      label: String(entry?.name ?? ""),
+      iconSource: root._templateIconSource(entry),
+      payload: split ? "splitTemplate" : "template",
+      templateSource: String(entry?.source ?? ""),
+      templateName: String(entry?.name ?? ""),
+      templateComment: String(entry?.comment ?? ""),
+      templateSuggestedName: String(entry?.suggestedName ?? entry?.name ?? ""),
+      enabled: writable,
+      disabledTip: writable ? "" : blockReason
+    }
+  }
+
+  // Templates arrive sorted by group then name. Each nested group becomes a
+  // folder cascade in the same ContextMenu record shape the Create menu uses.
+  function _templateMenuBranch(list, group, split, writable, blockReason, depth) {
+    if (depth > 32) return []
+    const out = []
+    const subgroups = []
+    const seen = {}
+    const prefix = group === "" ? "" : group + "/"
+    for (let i = 0; i < list.length; i++) {
+      const entry = list[i]
+      const entryGroup = String(entry?.group ?? "").replace(/^\/+|\/+$/g, "")
+      if (entryGroup === group) {
+        out.push(root._templateLeafEntry(entry, split, writable, blockReason))
+        continue
+      }
+      if (entryGroup === "" || !entryGroup.startsWith(prefix)) continue
+      const rest = entryGroup.substring(prefix.length)
+      const slash = rest.indexOf("/")
+      const part = slash >= 0 ? rest.substring(0, slash) : rest
+      if (part !== "" && seen[part] !== true) {
+        seen[part] = true
+        subgroups.push(part)
+      }
+    }
+    for (let i = 0; i < subgroups.length; i++) {
+      const path = group === "" ? subgroups[i] : group + "/" + subgroups[i]
+      const children = root._templateMenuBranch(list, path, split, writable, blockReason, depth + 1)
+      if (children.length === 0) continue
+      out.push({ label: subgroups[i], icon: "file-folder", cascade: children })
+    }
+    return out
+  }
+
+  function _templateMenuEntries(split, writable, blockReason) {
+    const list = Array.isArray(root.templates) ? root.templates : []
+    if (list.length === 0) return []
+    return root._templateMenuBranch(list, "", split, writable, blockReason, 0)
+  }
+
+  // The Create cascade owns both the built-in blank entries and the discovered
+  // templates. Remote folders and admin/root browsing never get template
+  // entries: the backend copies templates on the local Files lane only.
+  function _createMenuEntries(split) {
+    const remote = root._isRemoteUri(split ? root.splitDir : root.dir)
+    const elevated = split ? root.splitRootBrowseActive : root.rootBrowseActive
+    const writable = split ? root.splitDirWritable : root.canCreateHere
+    const blockReason = split ? root.splitCreateBlockReason : root.createBlockReason
+    const entries = [
+      { label: "New Folder", icon: "file-folder",
+        payload: split ? "splitMkdir" : "mkdir",
+        enabled: writable, disabledTip: writable ? "" : blockReason },
+      { label: "New File", icon: "file",
+        payload: split ? "splitNewfile" : "newfile",
+        enabled: writable, disabledTip: writable ? "" : blockReason }
+    ]
+    if (!remote && !elevated) {
+      const templateEntries = root._templateMenuEntries(split, writable, blockReason)
+      if (templateEntries.length > 0) {
+        entries.push({ separator: true })
+        for (let i = 0; i < templateEntries.length; i++) entries.push(templateEntries[i])
+      }
+    }
+    return { label: "Create", icon: "plus", cascade: entries }
+  }
+
+  function _newFromTemplate(entry, split) {
+    if (!entry || typeof entry !== "object") return
+    const source = String(entry.templateSource ?? "")
+    if (source === "" || source.charAt(0) !== "/") return
+    if (split) {
+      if (root._isRemoteUri(root.splitDir) || root.splitRootBrowseActive) {
+        root._showNotice("Templates are available for local folders only", true)
+        return
+      }
+      if (!root.splitDirWritable) {
+        root._showNotice(root.splitCreateBlockReason, true)
+        return
+      }
+      root.activePane = "split"
+    } else {
+      if (root.trashOpen) {
+        root._showNotice("Create files in a normal folder, not the Trash", true)
+        return
+      }
+      if (root._isRemoteUri(root.dir) || root.rootBrowseActive) {
+        root._showNotice("Templates are available for local folders only", true)
+        return
+      }
+      if (!root.canCreateHere) {
+        root._showNotice(root.createBlockReason, true)
+        return
+      }
+    }
+    const templateName = String(entry.templateName ?? entry.label ?? "Template")
+    const comment = String(entry.templateComment ?? "").trim()
+    root.prompt = {
+      kind: split ? "splitTemplate" : "template",
+      title: templateName,
+      message: comment !== "" ? comment
+        : "Enter a name for the new item from this template.",
+      input: true,
+      placeholder: "File name",
+      accept: "Create",
+      templateSource: source,
+      templateName: templateName,
+      templateComment: comment,
+      templateSplit: split === true
+    }
+    root.promptValue = String(entry.templateSuggestedName ?? entry.label ?? "")
+    root.promptOpen = true
+    root._focusCreatePrompt()
+  }
+
   // Every create prompt starts with its default name selected, so typing
   // replaces the whole suggestion instead of appending to it.
   function _focusCreatePrompt() {
@@ -7343,7 +7652,7 @@ QtObject {
     const kind = String(root.prompt.kind ?? "")
     const value = root.promptValue.trim()
     if (kind === "properties" || kind === "deviceProperties"
-        || kind === "networkProperties") {
+        || kind === "networkProperties" || kind === "executable") {
       root._closePrompt()
       return
     }
@@ -7371,6 +7680,27 @@ QtObject {
       const secret = root.promptValue
       root._closePrompt()
       root._unlockVolume(device, secret)
+      return
+    }
+    if (kind === "template" || kind === "splitTemplate") {
+      if (value === "") return
+      const split = kind === "splitTemplate"
+      const directory = split ? root.splitDir : root.dir
+      const templateSource = String(root.prompt.templateSource ?? "")
+      if (directory === "" || templateSource === "") return
+      const target = FilePickerModel.joinPath(directory, value)
+      root._mutate("newFromTemplate", {
+        path: target, template: templateSource
+      }, result => {
+        root._closePrompt()
+        const created = String(result.entry?.path ?? target)
+        if (split) root._loadSplitDir(directory, false, created)
+        else {
+          root._pendingSelect = created
+          root._reload()
+        }
+      }, error => root._showNotice(
+        String(error.message ?? "Could not create the file from the template"), true))
       return
     }
     if (value === "") return
@@ -7504,8 +7834,9 @@ QtObject {
     const noneReadable = selected.length > 0
       && selected.every(entry => entry.readable === false)
     const removeOps = [
-      "rename", "cut", "duplicate", "trash", "delete",
-      "splitCut", "splitDuplicate", "splitTrash", "splitDelete"
+      "rename", "bulkRename", "cut", "duplicate", "trash", "delete", "shred",
+      "splitBulkRename", "splitCut", "splitDuplicate", "splitTrash", "splitDelete",
+      "splitShred"
     ]
     const copyOps = ["copy", "splitCopy"]
     const destOps = [
@@ -7596,10 +7927,11 @@ QtObject {
     const renamePayload = split ? "splitRename" : "rename"
     const map = split ? {
         "splitCut": "rename", "splitTrash": "remove",
-        "splitDelete": "remove", "splitDuplicate": "rename"
+        "splitDelete": "remove", "splitShred": "remove",
+        "splitDuplicate": "rename"
       } : {
         "rename": "rename", "cut": "rename", "trash": "remove",
-        "delete": "remove", "duplicate": "rename"
+        "delete": "remove", "shred": "remove", "duplicate": "rename"
       }
     map[renamePayload] = "rename"
     root._menuEntries = root._menuEntries.map(entry => {
@@ -8082,6 +8414,30 @@ QtObject {
       cascade: actions }
   }
 
+  // The wallpaper service takes one local image whose extension is in the
+  // shared ImageExts table, the same static formats the wallpaper and its
+  // picker decode. Remote URIs, Trash and root-mode rows resolve to paths the
+  // daemon cannot read, so those rows do not offer the action.
+  function _wallpaperPath(row, split) {
+    if (!row || row.isDir === true || row.broken === true) return ""
+    if (root.trashOpen) return ""
+    if (split ? root.splitRootBrowseActive : root.rootBrowseActive) return ""
+    const path = String(row.path ?? "")
+    if (path === "" || path.charAt(0) !== "/" || root._isRemoteUri(path)) return ""
+    if (row.kind === "device" || path.startsWith("/dev/")) return ""
+    return ImageExts.ok(String(row.name ?? path)) ? path : ""
+  }
+
+  function _setAsWallpaper(row, split) {
+    const path = root._wallpaperPath(row, split === true)
+    if (path === "") return false
+    if (!VbHost.setWallpaper(path)) {
+      root._showNotice("Could not set the wallpaper", true)
+      return false
+    }
+    return true
+  }
+
   function _rowEntry() {
     const selected = root._selectedRows
     const one = selected.length === 1
@@ -8145,6 +8501,10 @@ QtObject {
       entries.push({ separator: true })
       entries.push(...printEntries)
     }
+    if (one && root._wallpaperPath(row, false) !== "") {
+      entries.push({ label: "Set as wallpaper", icon: "image",
+        payload: "setWallpaper" })
+    }
     // A search result is shown under its parent path, not inside it, so a
     // file offers a second way to open the folder that contains it.
     if (root.searchOpen && one && row.isDir !== true) {
@@ -8195,22 +8555,17 @@ QtObject {
       icon: "text-input", payload: "copyPath" })
     entries.push({ label: "Select All", icon: "selection", payload: "selectAll" })
     entries.push({ separator: true })
-    entries.push({ label: "Rename", icon: "pencil", payload: "rename", enabled: one })
-    // Multiple files or multiple folders, never a mixed selection: only that
-    // case has one scope the dialog can apply without asking again. The entry
-    // stays visible but disabled when permissions exclude the whole batch.
-    let homogeneous = selected.length > 1
-    let countFiles = 0
-    let countFolders = 0
-    for (const row of selected) {
-      if (row?.isDir === true) countFolders++
-      else countFiles++
-    }
-    if (countFiles > 0 && countFolders > 0) homogeneous = false
-    if (homogeneous && !root.trashOpen && !root.rootBrowseActive
-        && !root.searchOpen && !root._isRemoteUri(root.dir))
+    // Rename and Bulk Rename share one row-menu slot and switch by context:
+    // one selected entry renames inline, a multiple selection opens the bulk
+    // surface instead of dimming Rename beside a second action. A mixed
+    // selection, or a place where the batch cannot run, keeps the single
+    // Bulk Rename entry and dims it.
+    if (one) {
+      entries.push({ label: "Rename", icon: "pencil", payload: "rename" })
+    } else {
       entries.push({ label: "Bulk Rename\u2026", icon: "pencil", payload: "bulkRename",
         enabled: root._bulkRenameAllowed("main", true) })
+    }
     entries.push({ label: "Duplicate", icon: "copy", payload: "duplicate" })
     entries.push(...root._archiveEntries(selected, root.rootBrowseActive))
     entries.push({ separator: true })
@@ -8218,6 +8573,8 @@ QtObject {
     if (!root.rootBrowseActive)
       entries.push({ label: "Move to Trash", icon: "trash", payload: "trash" })
     entries.push({ label: "Delete Permanently", icon: "trash", iconColor: "red", payload: "delete" })
+    if (root._shredAllowed(selected, false))
+      entries.push({ label: "Shred", icon: "shredder", iconColor: "red", payload: "shred" })
     entries.push({ separator: true })
     entries.push({ label: "Properties", icon: "info", payload: "properties" })
     return root._disableRowMenuOps(entries, selected, row)
@@ -8303,12 +8660,7 @@ QtObject {
     }
     if (root.rootBrowseActive) {
       return [
-        { label: "Create New Folder", icon: "file-folder", payload: "mkdir",
-          enabled: root.canCreateHere,
-          disabledTip: root.canCreateHere ? "" : root.createBlockReason },
-        { label: "Create New File", icon: "file", payload: "newfile",
-          enabled: root.canCreateHere,
-          disabledTip: root.canCreateHere ? "" : root.createBlockReason },
+        root._createMenuEntries(false),
         { label: "Paste", icon: "clipboard", payload: "paste",
           enabled: root.canCreateHere && root.canPaste,
           disabledTip: root.canCreateHere ? "" : root.createBlockReason },
@@ -8326,12 +8678,7 @@ QtObject {
       ]
     }
     return [
-      { label: "Create New Folder", icon: "file-folder", payload: "mkdir",
-        enabled: root.canCreateHere,
-        disabledTip: root.canCreateHere ? "" : root.createBlockReason },
-      { label: "Create New File", icon: "file", payload: "newfile",
-        enabled: root.canCreateHere,
-        disabledTip: root.canCreateHere ? "" : root.createBlockReason },
+      root._createMenuEntries(false),
       { label: "Paste", icon: "clipboard", payload: "paste",
         enabled: root.canCreateHere && root.canPaste,
         disabledTip: root.canCreateHere ? "" : root.createBlockReason },
@@ -8504,6 +8851,10 @@ QtObject {
       entries.push({ separator: true })
       entries.push(...printEntries)
     }
+    if (one && root._wallpaperPath(row, true) !== "") {
+      entries.push({ label: "Set as wallpaper", icon: "image",
+        payload: "splitSetWallpaper" })
+    }
     if (root.splitSearchOpen && one && row.isDir !== true) {
       entries.push({ label: "Open target path", icon: "file-folder",
         payload: "splitOpenTargetPath" })
@@ -8567,6 +8918,8 @@ QtObject {
       entries.push({ label: "Move to Trash", icon: "trash", payload: "splitTrash" })
     entries.push({ label: "Delete Permanently", icon: "trash", iconColor: "red",
       payload: "splitDelete" })
+    if (root._shredAllowed(selected, true))
+      entries.push({ label: "Shred", icon: "shredder", iconColor: "red", payload: "splitShred" })
     entries.push({ separator: true })
     entries.push({ label: "Properties", icon: "info", payload: "splitProperties" })
     return root._disableRowMenuOps(entries, selected, row)
@@ -8576,12 +8929,7 @@ QtObject {
     const remote = root._isRemoteUri(root.splitDir)
     const elevated = root.splitRootBrowseActive
     const entries = [
-      { label: "Create New Folder", icon: "file-folder", payload: "splitMkdir",
-        enabled: root.splitDirWritable,
-        disabledTip: root.splitDirWritable ? "" : root.splitCreateBlockReason },
-      { label: "Create New File", icon: "file", payload: "splitNewfile",
-        enabled: root.splitDirWritable,
-        disabledTip: root.splitDirWritable ? "" : root.splitCreateBlockReason },
+      root._createMenuEntries(true),
       { label: "Paste", icon: "clipboard", payload: "splitPaste",
         enabled: root.splitDirWritable && root.canPaste,
         disabledTip: root.splitDirWritable ? "" : root.splitCreateBlockReason },
@@ -8856,11 +9204,18 @@ QtObject {
       root._showNotice("Copied folder path")
       return true
     }
+    if (payload === "splitSetWallpaper") {
+      const row = target?.kind === "splitRows" ? target.row : null
+      root._setAsWallpaper(row, true)
+      return true
+    }
     if (payload === "splitSelectAll") { root._selectAllSplit(); return true }
     if (payload === "splitBulkRename") { root._bulkRenameOpen("split"); return true }
     if (payload === "splitDuplicate") { root._splitDuplicate(); return true }
     if (payload === "splitTrash") { root._trashSplitSelection(); return true }
     if (payload === "splitDelete") { root._confirmSplitDelete(); return true }
+    if (payload === "splitShred") { root._shredOpen(true); return true }
+    if (payload === "splitTemplate") { root._newFromTemplate(entry, true); return true }
     if (payload === "splitMkdir") { root._splitNewFolder(); return true }
     if (payload === "splitNewfile") { root._splitNewFile(); return true }
     if (payload === "splitProperties") { root._splitProperties(); return true }
@@ -9498,6 +9853,11 @@ QtObject {
       else root._openPrintDialog(rows, pane)
       return
     }
+    if (payload === "setWallpaper") {
+      const row = target.kind === "rows" ? target.row : null
+      root._setAsWallpaper(row, false)
+      return
+    }
     if (payload === "openTargetPath") {
       const row = target.kind === "rows" ? target.row : null
       const parent = root._parentLocation(String(row?.path ?? ""))
@@ -9506,6 +9866,10 @@ QtObject {
     }
     if (payload === "archiveCompress" || payload === "archiveExtractHere" || payload === "archiveExtractTo") {
       root._activateArchiveEntry(payload, target)
+      return
+    }
+    if (payload === "template") {
+      root._newFromTemplate(entry, false)
       return
     }
     if (target.pane === "split" && root._splitMenuActivated(entry)) return
@@ -9708,6 +10072,10 @@ QtObject {
       root._confirmDelete()
       return
     }
+    if (payload === "shred") {
+      root._shredOpen(false)
+      return
+    }
     if (payload === "copyToRight" || payload === "moveToRight") {
       root._mainCopyToSplit(payload === "moveToRight")
       return
@@ -9777,6 +10145,71 @@ QtObject {
     })
   }
 
+  // Repository rows from the same fields the clipboard card shows. A real
+  // probe always names a branch or reports detached; anything else adds no
+  // rows, so a plain folder card stays unchanged.
+  function _gitTimeLabel(stamp) {
+    const epoch = parseInt(String(stamp ?? "").trim(), 10)
+    if (isNaN(epoch) || epoch <= 0) return ""
+    const date = new Date(epoch * 1000)
+    if (isNaN(date.getTime())) return ""
+    const pad = value => (value < 10 ? "0" : "") + String(value)
+    return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate())
+      + " " + pad(date.getHours()) + ":" + pad(date.getMinutes())
+  }
+
+  function _gitPropertiesLines(git) {
+    const rows = []
+    if (!git || typeof git !== "object") return rows
+    const branch = String(git.branch ?? "")
+    const detached = git.detached === true
+    if (branch === "" && !detached) return rows
+    if (detached) {
+      rows.push({ label: "Branch", value: "(detached)" })
+    } else {
+      rows.push({ label: "Branch", value: branch
+        + (String(git.upstream ?? "") !== "" ? " \u2192 " + String(git.upstream) : "") })
+    }
+    const dirty = []
+    const staged = Number(git.staged) || 0
+    const unstaged = Number(git.unstaged) || 0
+    if (staged > 0) dirty.push(staged + " staged")
+    if (unstaged > 0) dirty.push(unstaged + " unstaged")
+    rows.push({ label: "Status", value: dirty.length > 0 ? dirty.join(", ") : "clean" })
+    const upstream = String(git.upstream ?? "")
+    if (git.gone === true) {
+      rows.push({ label: "Sync", value: "upstream gone" })
+    } else if (upstream !== "") {
+      const ahead = Number(git.ahead) || 0
+      const behind = Number(git.behind) || 0
+      const sync = []
+      if (ahead > 0) sync.push("ahead " + ahead)
+      if (behind > 0) sync.push("behind " + behind)
+      rows.push({ label: "Sync", value: sync.length > 0 ? sync.join(", ") : "up to date" })
+    }
+    const hash = String(git.chash ?? "")
+    if (hash !== "") {
+      let subject = String(git.csubject ?? "")
+      if (subject.length > 200) subject = subject.substring(0, 200) + "\u2026"
+      rows.push({ label: "Commit", value: subject !== ""
+        ? hash + " - " + subject : hash })
+    }
+    const when = root._gitTimeLabel(git.ctime)
+    if (when !== "") rows.push({ label: "Date", value: when })
+    const author = String(git.cauthor ?? "")
+    const email = String(git.cemail ?? "").trim()
+    if (author !== "" && email !== "") {
+      rows.push({ label: "Author", value: author + " (" + email + ")" })
+    } else if (author !== "") {
+      rows.push({ label: "Author", value: author })
+    } else if (email !== "") {
+      rows.push({ label: "Author", value: email })
+    }
+    const remote = String(git.remote ?? "")
+    if (remote !== "") rows.push({ label: "Remote", value: remote })
+    return rows
+  }
+
   function _propertiesLines(result, rootPath) {
     const lines = [
       { label: "Type", value: String(result.typeLabel ?? "") },
@@ -9796,6 +10229,8 @@ QtObject {
         suffix: broken ? "(broken)" : ""
       })
     }
+    const gitLines = root._gitPropertiesLines(result.git)
+    for (let i = 0; i < gitLines.length; i++) lines.push(gitLines[i])
     return lines
   }
 
@@ -10038,6 +10473,9 @@ QtObject {
   function _cycleView(delta, pane) {
     const targetPane = pane === "split" || (pane === undefined && root.splitFocused)
       ? "split" : "main"
+    if (targetPane === "split"
+        ? (root.splitSearchOpen && root.splitQueryMode === "search")
+        : (root.searchOpen && root.queryMode === "search")) return
     const order = ["icons", "list", "details"]
     const current = targetPane === "split" ? root.splitBaseViewMode : root.prefs.view
     const at = Math.max(0, order.indexOf(String(current)))
@@ -10048,6 +10486,11 @@ QtObject {
   function _setView(view, pane) {
     const targetPane = pane === "split" || (pane === undefined && root.splitFocused)
       ? "split" : "main"
+    // Search results are always Details, so the view choice waits until the
+    // search closes; Filter keeps whichever view is active.
+    if (targetPane === "split"
+        ? (root.splitSearchOpen && root.splitQueryMode === "search")
+        : (root.searchOpen && root.queryMode === "search")) return
     root.controller.app.setPref(targetPane === "split" ? "splitView" : "view", view)
   }
 
@@ -10139,7 +10582,7 @@ QtObject {
   function _setSidebarOpen(open) {
     const shown = open === true
     const wasRequested = root.sidebarRequested
-    if (!shown) root.sidebarOverlayOpen = false
+    if (!shown) sidebarPanelReveal.close()
     root.controller.app.setPref("sidebarOpen", shown)
     if (shown && !wasRequested && !root.sidebarEffective)
       root._showNotice("Not enough space to show the sidebar")
@@ -10152,9 +10595,10 @@ QtObject {
   // One visibility action for the keyboard toggle and the Settings row. The
   // focused pane owns the write, and the listing is rebuilt with the same
   // pref the backend was asked to list.
-  function _setHiddenShown(shown) {
+  function _setHiddenShown(shown, pane) {
     const show = shown === true
-    if (root.splitFocused) {
+    const split = pane === "split" || (pane === undefined && root.splitFocused)
+    if (split) {
       root.controller.app.setPref("splitShowHidden", show)
       root._rebuildSplit()
       root._pruneSplitSelection()
@@ -10175,6 +10619,49 @@ QtObject {
 
   function _toggleHidden() {
     root._setHiddenShown(!root.focusShowHidden)
+  }
+
+  // Empty-space double-click is configurable. Select all stays the default;
+  // Toggle hidden files and Open terminal reuse the existing actions.
+  function _emptyDoubleClickEntries() {
+    return [
+      { id: "selectAll", label: "Select all" },
+      { id: "toggleHidden", label: "Toggle hidden files" },
+      { id: "openTerminal", label: "Open terminal" }
+    ]
+  }
+
+  function _emptyDoubleClickLabel(value) {
+    const key = String(value ?? "selectAll")
+    const entries = root._emptyDoubleClickEntries()
+    for (let i = 0; i < entries.length; i++) {
+      if (entries[i].id === key) return entries[i].label
+    }
+    return "Select all"
+  }
+
+  function _runEmptyDoubleClick(pane) {
+    const split = pane === "split"
+    const action = String(root.prefs.emptyDoubleClick ?? "selectAll")
+    if (action === "toggleHidden") {
+      const shown = split ? root.splitShowHidden : root.prefs.showHidden === true
+      root._setHiddenShown(!shown, split ? "split" : "main")
+      return
+    }
+    if (action === "openTerminal") {
+      if (root.trashOpen) {
+        root._showNotice("A terminal cannot open the Trash", true)
+        return
+      }
+      if (split ? root.splitRootBrowseActive : root.rootBrowseActive) {
+        root._showNotice("A terminal cannot enter the root-only view", true)
+        return
+      }
+      root._openTerminal(split ? root.splitDir : root.dir)
+      return
+    }
+    if (split) root._selectAllSplit()
+    else root._selectAll()
   }
 
   // The scroll view that currently presents `pane`, for viewport anchoring.
@@ -10698,6 +11185,10 @@ QtObject {
         archiveDialog.close()
         return
       }
+      if (shredDialog.opened) {
+        shredDialog.close()
+        return
+      }
       if (root.diagnosticsOpen) {
         root._closeDiagnostics()
         return
@@ -10753,6 +11244,7 @@ QtObject {
     if (root.displayPromptOpen) return
     if (root.networkDialogOpen) return
     if (archiveDialog.opened) return
+    if (shredDialog.opened) return
     if (openWithPicker.opened) return
     if (root.printDialog?.visible === true) return
     if (root.bulkRename?.opened === true) return
@@ -10946,7 +11438,13 @@ QtObject {
       root._activateTabNumber(tabNumber)
       return
     }
-    if (root._isNumpadHome(event)) {
+    if (alt && !ctrl && !shift && event.key === Qt.Key_Home) {
+      if (!root.modalActive) {
+        event.accepted = true
+        root._goHome()
+      }
+      return
+    } else if (root._isNumpadHome(event)) {
       event.accepted = true
       root._goHome()
     } else if (event.key === Qt.Key_Home) {
@@ -11387,6 +11885,7 @@ QtObject {
         root._closePromptFocus = null
         root._closePrompt()
         archiveDialog.close()
+        shredDialog.close()
         openWithPicker.close()
         root.pathEditing = false
         reloadTimer.stop()
@@ -11819,29 +12318,44 @@ QtObject {
         property real presence: tool.present ? 1 : 0
         readonly property real slotWidth: 30
         readonly property real slotGap: 3
+        // The face reads hover through the root: a child binding that
+        // names the later MouseArea sibling evaluates before it exists
+        // and dies, leaving the face at Rectangle's default lightgray.
+        readonly property bool mouseHovered: hover.containsMouse
         signal clicked()
         signal alternateClicked()
         width: (tool.slotWidth + tool.slotGap) * tool.presence
         height: 30
+        // Transparent: the face below paints the slot; a Rectangle's
+        // default fill would paint the whole footprint white.
+        color: "transparent"
         visible: tool.presence > 0.001
         clip: true
-        radius: RoundingPolicy.radius
-        color: tool.danger && hover.containsMouse && tool.usable
-            ? Ui.tint("red", 0.16)
-          : tool.active ? Ui.tint("accent", 0.2)
-          : hover.containsMouse && tool.usable ? Ui.tint("foreground_1", 0.1) : "transparent"
         opacity: tool.presence * (tool.usable ? 1 : 0.38)
         Behavior on presence {
           enabled: MotionPolicy.enabled
           Glide { ms: Ui.normalMs }
         }
-        Behavior on color {
-          enabled: MotionPolicy.enabled
-          ColorAnim {}
-        }
         Behavior on opacity {
           enabled: MotionPolicy.enabled
           NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+        }
+        // The face paints only the slot; the trailing gap in the footprint
+        // is transparent spacing, so the glyph sits dead center of the
+        // hover/active pill and of the hit area (both are the slot).
+        Rectangle {
+          width: tool.slotWidth * tool.presence
+          height: parent.height
+          radius: RoundingPolicy.radius
+          color: tool.danger && tool.mouseHovered && tool.usable
+              ? Ui.tint("red", 0.16)
+            : tool.active ? Ui.tint("accent", 0.2)
+            : tool.mouseHovered && tool.usable ? Ui.tint("foreground_1", 0.1) : "transparent"
+
+          Behavior on color {
+            enabled: MotionPolicy.enabled
+            ColorAnim {}
+          }
         }
         CrossfadeIcon {
           anchors.horizontalCenter: parent.left
@@ -12799,6 +13313,7 @@ QtObject {
         id: strip
         property var items: []
         property string pane: "main"
+        property string fullPath: ""
         height: 24
         spacing: 2
         Repeater {
@@ -12819,6 +13334,7 @@ QtObject {
               anchors.verticalCenter: parent.verticalCenter
               label: modelData.label
               path: modelData.path
+              fullPath: strip.fullPath
               ellipsis: modelData.ellipsis === true
               current: index === strip.items.length - 1
               onActivated: {
@@ -12840,6 +13356,7 @@ QtObject {
         id: crumb
         property string label: ""
         property string path: ""
+        property string fullPath: ""
         property bool current: false
         property bool ellipsis: false
         signal activated()
@@ -12882,6 +13399,14 @@ QtObject {
             else
               crumb.activated()
           }
+        }
+        ToolTip {
+          anchorItem: crumb
+          text: crumb.fullPath
+          open: crumb.ellipsis && crumb.fullPath !== "" && crumbHover.containsMouse
+          suppressed: root.menuOpen
+          side: "bottom"
+          maxWidth: 520
         }
       }
 
@@ -13170,6 +13695,7 @@ QtObject {
               id: crumbRow
               objectName: "fileManagerCrumbRow"
               height: crumbFlick.height
+              fullPath: root._pathBarFullPath
               items: root.breadcrumbs
             }
             // Never shown: measures the full path so the field only collapses
@@ -13341,6 +13867,7 @@ QtObject {
               objectName: "fileManagerSplitCrumbRow"
               height: splitCrumbFlick.height
               pane: "split"
+              fullPath: root._splitPathBarFullPath
               items: root.splitBreadcrumbs
             }
             // Same measurement pair as the single pane, so a split path that
@@ -13476,8 +14003,11 @@ QtObject {
             onClicked: root._toggleSplitView()
           }
           ToolbarButton {
+            objectName: "fileManagerViewModeButton"
             iconName: root._viewIcon(root.focusViewMode)
-            tip: "View: " + root._viewLabel(root.focusViewMode)
+            tip: root.focusSearchActive ? "Close search to change the view"
+              : "View: " + root._viewLabel(root.focusViewMode)
+            usable: !root.focusSearchActive
             onClicked: root._cycleView(1)
             onAlternateClicked: root._cycleView(-1)
           }
@@ -13638,31 +14168,28 @@ QtObject {
           anchors.top: parent.top
           anchors.bottom: parent.bottom
           width: root.sidebarWidth
-          visible: root.sidebarLayoutWidth > 0.5 || root.sidebarOverlayReveal > 0.001
+          visible: root.sidebarLayoutWidth > 0.5 || sidebarPanelReveal.reveal > 0.001
           z: root.compactLayout || root.compactReveal > 0.001 ? 40 : 0
           clip: true
           color: Ui.solid("background_1")
           opacity: root.compactLayout
-            ? Math.max(root.sidebarOverlayReveal,
+            ? Math.max(sidebarPanelReveal.reveal,
               root.sidebarLayoutWidth / Math.max(1, root.sidebarWidth)) : 1
           // Entering compact slides the docked panel out while the file view
           // takes its space; in the settled compact state the same transform
           // hides it until the hover reveal opens it. Leaving compact reverses
           // the same expression, so an interrupted resize has one geometry.
-          transform: Translate { x: root.sidebarRightEdge - sidebar.width }
+          transform: Translate { x: sidebarPanelReveal.panelX }
           HoverHandler {
             id: sidebarPanelHover
-            onHoveredChanged: {
-              root._leftPanelHovered = hovered
-              root._reconcileOverlayHover()
-            }
+            onHoveredChanged: sidebarPanelReveal.panelHovered = hovered
           }
           // While the compact overlay is open the panel owns the wheel, even
           // when its own column has nothing left to scroll: without this the
           // listing underneath jumped whenever the pointer happened to rest
           // on a non-scrolling part of the panel.
           WheelHandler {
-            enabled: root.compactLayout && root.sidebarOverlayOpen
+            enabled: root.compactLayout && sidebarPanelReveal.overlayOpen
             onWheel: (wheel) => wheel.accepted = true
           }
 
@@ -14090,7 +14617,7 @@ QtObject {
           anchors.bottomMargin: Ui.s
           width: 3
           z: sidebar.z + 21
-          visible: (root.sidebarDocked || root.sidebarOverlayOpen)
+          visible: (root.sidebarDocked || sidebarPanelReveal.overlayOpen)
             && sidebar.visible && sideFlick.contentHeight > sideFlick.height
           ScrollBar {
             objectName: "fileManagerSidebarScroll"
@@ -14302,7 +14829,7 @@ QtObject {
               if (index === null) return
               if (index < 0) {
                 if (!root.detailsActive || mouse.y >= detailsHeader.height)
-                  root._selectAll()
+                  root._runEmptyDoubleClick("main")
                 return
               }
               root._activateRow(root.rows[index])
@@ -15060,7 +15587,7 @@ QtObject {
                   if (index === null) return
                   if (index < 0) {
                     if (!root.splitDetailsActive || mouse.y >= splitDetailsHeader.height)
-                      root._selectAllSplit()
+                      root._runEmptyDoubleClick("split")
                     return
                   }
                   root._activateSplitRow(root.splitRows[index])
@@ -15231,7 +15758,7 @@ QtObject {
             enabled: MotionPolicy.enabled
             ColorAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
           }
-          visible: root.previewDocked && previewPane.width > 0.5
+          visible: root.previewDocked && previewPane.visible
         }
 
         Rectangle {
@@ -15245,7 +15772,7 @@ QtObject {
           anchors.top: parent.top
           anchors.bottom: parent.bottom
           z: 20
-          visible: root.previewDocked && previewPane.width > 0.5
+          visible: root.previewDocked && previewPane.visible
           color: "transparent"
           MouseArea {
             id: previewResizeHover
@@ -15279,18 +15806,31 @@ QtObject {
           id: previewPane
           objectName: "fileManagerPreview"
 
-          anchors.right: parent.right
           anchors.top: parent.top
           anchors.bottom: parent.bottom
-          // The preview keeps its docked space proportional to the compact
-          // progress. It has no overlay: in compact it is fully out of the
-          // layout and invisible, and returns only when the window is wide
-          // enough again.
-          width: root.previewLayoutWidth
-          visible: width > 0.5
+          // The preview keeps its configured width, docked or revealed. Its
+          // horizontal position follows the shared compact hover reveal: the
+          // docked layout reserves previewLayoutWidth, and the compact overlay
+          // slides the full panel in from the right without moving the listing.
+          width: root.previewWidth
+          x: previewPanelReveal.panelX
+          z: root.compactLayout || root.compactReveal > 0.001 ? 40 : 0
+          visible: root.previewLayoutWidth > 0.5
+            || previewPanelReveal.reveal > 0.001
           clip: true
           color: Ui.solid("background_1")
+          opacity: root.compactLayout
+            ? Math.max(previewPanelReveal.reveal,
+              root.previewLayoutWidth / Math.max(1, root.previewWidth)) : 1
           TapHandler { onTapped: root._focusView() }
+          HoverHandler {
+            id: previewPanelHover
+            onHoveredChanged: previewPanelReveal.panelHovered = hovered
+          }
+          WheelHandler {
+            enabled: root.compactLayout && previewPanelReveal.overlayOpen
+            onWheel: (wheel) => wheel.accepted = true
+          }
 
           Column {
             anchors.fill: parent
@@ -15544,62 +16084,38 @@ QtObject {
           }
         }
 
-        // The compact layout's edge dwell regions. They only observe hover:
-        // clicks still reach the panel or the file view underneath, and the
-        // edge dwell timer arms the reveal from the real pointer position.
-        Item {
-          objectName: "fileManagerLeftOverlayTrigger"
-          anchors.left: parent.left
-          anchors.top: parent.top
-          anchors.bottom: parent.bottom
-          // Wide enough to reach without hunting the exact border pixel, but
-          // still short of the panel's own first column.
-          width: 24
+        // The compact layout's edge dwell reveals. Both edges share the same
+        // panel reveal primitive: hover on the trigger arms the dwell timer,
+        // and the panel slides over the listing without changing its space.
+        DynamicPanelReveal {
+          id: sidebarPanelReveal
+          anchors.fill: parent
           z: 60
-          visible: root.compactLayout && root.compactReveal > 0.999
-            && root.sidebarRequested
-          onVisibleChanged: {
-            if (visible) return
-            root._leftEdgeHovered = false
-            root._reconcileOverlayHover()
-          }
-          HoverHandler {
-            id: leftEdgeHover
-            onHoveredChanged: {
-              root._leftEdgeHovered = hovered
-              root._reconcileOverlayHover()
-            }
-          }
+          side: "left"
+          compact: root.compactLayout
+          settled: root.compactReveal > 0.999
+          requested: root.sidebarRequested
+          inputBlocked: root._overlayInputBlocked
+          menuOpen: root.menuOpen
+          panelWidth: root.sidebarWidth
+          layoutWidth: root.sidebarLayoutWidth
+          triggerObjectName: "fileManagerLeftOverlayTrigger"
+          glowObjectName: "fileManagerSidebarEdgeGlow"
         }
-        // Non-interactive activation cue: a faint accent wash from the left
-        // border while the pointer dwells in the trigger. It is painted below
-        // the trigger and above the file view, and takes no input. It fades
-        // out as soon as the sidebar opens or the hover is cancelled.
-        Rectangle {
-          objectName: "fileManagerSidebarEdgeGlow"
-          anchors.left: parent.left
-          anchors.top: parent.top
-          anchors.bottom: parent.bottom
-          width: 28
-          z: 55
-          visible: root.compactLayout && root.sidebarRequested
-            && !root.sidebarOverlayOpen
-          // The wash is strongest at the border and thins as the pointer
-          // moves inward, so it reads as a cue rather than a panel.
-          opacity: root._leftEdgeHovered
-            ? (leftEdgeHover.hovered
-              ? Math.max(0, Math.min(1, 1 - leftEdgeHover.point.position.x / 24)) : 1)
-            : 0
-          gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: Ui.tint("accent", 0.22) }
-            GradientStop { position: 0.45; color: Ui.tint("accent", 0.07) }
-            GradientStop { position: 1; color: "transparent" }
-          }
-          Behavior on opacity {
-            enabled: MotionPolicy.enabled
-            NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-          }
+        DynamicPanelReveal {
+          id: previewPanelReveal
+          anchors.fill: parent
+          z: 60
+          side: "right"
+          compact: root.compactLayout
+          settled: root.compactReveal > 0.999
+          requested: root.previewRequested
+          inputBlocked: root._overlayInputBlocked
+          menuOpen: root.menuOpen
+          panelWidth: root.previewWidth
+          layoutWidth: root.previewLayoutWidth
+          triggerObjectName: "fileManagerRightOverlayTrigger"
+          glowObjectName: "fileManagerPreviewEdgeGlow"
         }
       }
 
@@ -16299,9 +16815,33 @@ QtObject {
               danger: root.displayPrompt.danger === true
               animationsEnabled: MotionPolicy.enabled && root.promptReveal >= 0.999
               label: String(root.displayPrompt.accept ?? "OK")
+              visible: root.displayPrompt.kind !== "executable"
+                || root.displayPrompt.binary === true
               enabled: root.displayPrompt.kind === "fileConflict" ? root._validConflictName(root.promptValue)
                 : root.displayPrompt.input !== true || root.promptValue.trim() !== ""
               onClicked: root._promptAccept()
+            }
+            Button {
+              objectName: "fileManagerExecutableOpenText"
+              visible: root.displayPrompt.kind === "executable"
+                && root.displayPrompt.binary !== true
+              width: 112
+              height: 28
+              variant: "primary"
+              animationsEnabled: MotionPolicy.enabled && root.promptReveal >= 0.999
+              label: "Open as text"
+              onClicked: root._openExecutableAsText()
+            }
+            Button {
+              objectName: "fileManagerExecutableRun"
+              visible: root.displayPrompt.kind === "executable"
+              width: 88
+              height: 28
+              variant: "outline"
+              danger: true
+              animationsEnabled: MotionPolicy.enabled && root.promptReveal >= 0.999
+              label: "Execute"
+              onClicked: root._executeExecutable()
             }
             // Properties puts its path action immediately before Close, in
             // the same action row every other prompt uses.
@@ -16334,6 +16874,8 @@ QtObject {
               visible: root.displayPrompt.kind !== "properties"
                 && root.displayPrompt.kind !== "deviceProperties"
                 && root.displayPrompt.kind !== "networkProperties"
+                && !(root.displayPrompt.kind === "executable"
+                  && root.displayPrompt.binary === true)
               onClicked: root._dismissPrompt()
             }
           }
@@ -16924,6 +17466,71 @@ QtObject {
           onToggled: checked => root._setHiddenShown(checked)
         }
 
+        // The dropdown field and its shared list are the same primitives the
+        // print and bulk-rename dialogs use; the list overlays the card.
+        Rectangle {
+          objectName: "fileManagerSettingsEmptyDoubleClickRow"
+          width: parent.width
+          height: 44
+          radius: RoundingPolicy.radius
+          color: "transparent"
+
+          Column {
+            anchors.left: parent.left
+            anchors.leftMargin: Ui.s
+            anchors.right: emptyDoubleClickField.left
+            anchors.rightMargin: Ui.s
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 0
+
+            Text {
+              objectName: "fileManagerSettingsEmptyDoubleClickTitle"
+              width: parent.width
+              text: "Double-click on empty space"
+              color: Ui.solid("foreground_0")
+              font.family: Ui.fontFamily
+              font.pixelSize: Ui.fontM
+              elide: Text.ElideRight
+              textFormat: Text.PlainText
+            }
+            Text {
+              objectName: "fileManagerSettingsEmptyDoubleClickSubtext"
+              width: parent.width
+              text: "Action for a double-click in the file view"
+              color: Ui.tint("foreground_1", 0.55)
+              font.family: Ui.fontFamily
+              font.pixelSize: Ui.fontXs
+              elide: Text.ElideRight
+              textFormat: Text.PlainText
+            }
+          }
+
+          DropdownField {
+            id: emptyDoubleClickField
+            objectName: "fileManagerSettingsEmptyDoubleClick"
+            anchors.right: parent.right
+            anchors.rightMargin: Ui.s
+            anchors.verticalCenter: parent.verticalCenter
+            width: 200
+            compact: true
+            value: root._emptyDoubleClickLabel(root.prefs.emptyDoubleClick)
+            dropdown: emptyDoubleClickDropdown
+          }
+        }
+
+        SettingsSection { objectName: "fileManagerSettingsSectionHeader"; labelObjectName: "fileManagerSettingsSectionTitle"; ruleObjectName: "fileManagerSettingsSectionRule"; text: "BEHAVIOR" }
+
+        SettingsToggleRow {
+          objectName: "fileManagerSettingsExecutableWarningRow"
+          checkedValue: root.prefs.executableWarning !== false
+          title: "Warn before running executables"
+          subtext: "Show the warning popup when an executable file is opened"
+          subtextObjectName: "fileManagerSettingsExecutableWarningSubtext"
+          toggleObjectName: "fileManagerSettingsExecutableWarningToggle"
+          animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
+          onToggled: checked => root.controller.app.setPref("executableWarning", checked)
+        }
+
         SettingsSection { objectName: "fileManagerSettingsSectionHeader"; labelObjectName: "fileManagerSettingsSectionTitle"; ruleObjectName: "fileManagerSettingsSectionRule"; text: "THUMBNAILS" }
 
         SettingsThumbnailToggle {
@@ -17301,6 +17908,23 @@ QtObject {
             }
 
           }
+        }
+      }
+
+      // Shared list for the empty-space double-click setting. It sits above
+      // the settings card and anchors to the field that opened it.
+      Dropdown {
+        id: emptyDoubleClickDropdown
+        objectName: "fileManagerSettingsEmptyDoubleClickMenu"
+        anchors.fill: parent
+        z: 92
+        fitAnchor: true
+        title: "Double-click on empty space"
+        entries: root._emptyDoubleClickEntries()
+        currentId: String(root.prefs.emptyDoubleClick ?? "selectAll")
+        onActivated: entry => {
+          root.controller.app.setPref("emptyDoubleClick",
+            String(entry?.id ?? "selectAll"))
         }
       }
 
@@ -17811,6 +18435,23 @@ QtObject {
         }
         onActivationRequested: root.controller.app.controller?.focusWindow()
         onCapsToggleRequested: root.capsToggleRequested()
+      }
+
+      FileManagerShredDialog {
+        id: shredDialog
+        anchors.fill: parent
+        z: 92
+        onOpenedChanged: if (opened) root._beginDialog("shred")
+        onSubmitted: (targets, options) => {
+          root.controller.app.setPref("shredOptions", options)
+          root._shredSelection(targets, options)
+        }
+        onClosed: {
+          root._endDialog("shred")
+          root._focusView()
+          root.controller.app.controller?.focusWindow()
+        }
+        onActivationRequested: root.controller.app.controller?.focusWindow()
       }
 
       FileManagerOpenWithPicker {
