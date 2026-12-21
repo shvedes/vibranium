@@ -102,7 +102,11 @@ Image {
     : root.requestKey !== "" && root._rasterPath !== "" ? FileUri.toUri(root._rasterPath) : ""
   visible: root.hasThumbnail
   asynchronous: true
-  retainWhileLoading: root._paintedContent !== "" && root._paintedContent === root.contentKey
+  // A constant retain value avoids a Qt Image reload stall when a binding
+  // toggles retainWhileLoading in the same turn as source changes (A -> B -> A
+  // otherwise stays Loading forever). Callers that show one frame at a time
+  // can opt out with a constant false.
+  retainWhileLoading: true
   // The backend already scales rasters. Changing sourceSize on zoom would
   // reload the previous raster while the replacement is still being found.
   sourceSize.width: root.nativeSvg ? root.edge : -1

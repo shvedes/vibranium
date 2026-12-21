@@ -16252,10 +16252,24 @@ QtObject {
             Rectangle {
               id: previewFrame
               width: parent.width
-              height: previewImage.hasThumbnail && previewImage.implicitWidth > 0
-                ? Math.max(90, Math.min(260, width * previewImage.implicitHeight
-                  / previewImage.implicitWidth))
-                : 138
+              // Keep the last painted aspect while the next image or video
+              // thumbnail loads. Falling back to the fixed default height in
+              // between made the preview box jump on every switch.
+              property real _lastAspect: 0
+              height: {
+                const ratio = previewImage.hasThumbnail && previewImage.implicitWidth > 0
+                  && previewImage.implicitHeight > 0
+                  ? previewImage.implicitHeight / previewImage.implicitWidth
+                  : previewFrame._lastAspect
+                return ratio > 0
+                  ? Math.max(90, Math.min(260, previewFrame.width * ratio)) : 138
+              }
+              function _rememberAspect() {
+                if (!previewImage.hasThumbnail || previewImage.implicitWidth <= 0
+                    || previewImage.implicitHeight <= 0) return
+                previewFrame._lastAspect = previewImage.implicitHeight
+                  / previewImage.implicitWidth
+              }
               radius: RoundingPolicy.radius
               color: Ui.solid("background_2")
               clip: true
@@ -16272,10 +16286,16 @@ QtObject {
                 zoom: root.splitFocused ? root.splitZoom : root.zoom
                 edge: 512
                 fillMode: Image.PreserveAspectFit
+                // One frame at a time: drop the previous raster immediately
+                // so selecting another image never leaves the old one showing.
+                retainWhileLoading: false
                 // The animated GIF replaces the still once it is ready;
                 // keeping both painted doubles the first frame behind
                 // the movie.
                 visible: previewGif.status !== Image.Ready
+                onHasThumbnailChanged: previewFrame._rememberAspect()
+                onImplicitWidthChanged: previewFrame._rememberAspect()
+                onImplicitHeightChanged: previewFrame._rememberAspect()
               }
               // GIFs animate in place, like videos but with no transport
               // chrome: the thumbnail's first frame shows until the
