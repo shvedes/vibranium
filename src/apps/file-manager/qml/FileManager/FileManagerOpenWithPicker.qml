@@ -53,7 +53,6 @@ FocusScope {
   // keeps the bar on the same application. _rowRevision makes the projection
   // re-evaluate when a same-count filter reorders the rows.
   property int _rowRevision: 0
-  property bool _focusMotionReady: false
 
   readonly property int rowCount: picker._appCount
   readonly property bool hasQuery: picker.query.trim() !== ""
@@ -117,7 +116,6 @@ FocusScope {
     picker.query = ""
     picker.currentIndex = -1
     picker._clickSelected = false
-    picker._focusMotionReady = false
     picker.loadError = ""
     picker.loading = picker.apps.length === 0
     picker.opened = true
@@ -172,9 +170,6 @@ FocusScope {
   function grabListFocus() {
     if (!picker.opened) return
     picker.forceActiveFocus()
-    // The opening seat is already on the first application. Motion starts
-    // with the first user move from there, never on open.
-    picker._focusMotionReady = true
   }
 
   // Type-to-search: the first printable character is applied through the
@@ -584,8 +579,7 @@ FocusScope {
         boundsBehavior: Flickable.StopAtBounds
         // The keyboard cursor is the picker's action state; the view owns no
         // second cursor and never repositions itself. The single focus bar
-        // glides to the selected row, the same contract the shared List uses
-        // for MenuLib.
+        // sits on the selected row without animating between rows.
         highlightFollowsCurrentItem: false
         highlight: Rectangle {
           objectName: "fileManagerOpenWithFocus"
@@ -598,11 +592,6 @@ FocusScope {
           border.width: 1
           border.color: Ui.solid("background_3")
           visible: picker.currentIndex >= 0 && picker.currentRowIndex >= 0
-
-          Behavior on y {
-            enabled: MotionPolicy.enabled && picker._focusMotionReady
-            NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-          }
         }
 
         delegate: Item {

@@ -60,7 +60,7 @@ The dialog remembers the last format you picked, and every format keeps its own
 compression level. ZIP
 and ZIPX use AES-256 for password protection. RAR is available for extraction.
 The operation card shows progress and offers cancellation. Archive creation,
-extraction, and paste use the same conflict dialog. **Keep Both** lets you
+extraction, and paste use the same conflict dialog. **Rename** lets you
 choose a new name or accept a numbered one. **Overwrite** replaces the
 conflicting items, including the contents of any folders being replaced.
 You can keep browsing and performing ordinary file operations while an archive
@@ -211,7 +211,7 @@ pane's own folder; it draws the accent drop frame, the pane-wide wash fades
 while a folder is targeted, and the card under the pointer names the folder
 and the action. A multiple selection moves together, Ctrl copies instead,
 and a folder cannot be dropped into itself or one of its descendants.
-Existing-name conflicts open the same Keep Both/Overwrite prompt as Paste,
+Existing-name conflicts open the same Rename/Overwrite/Skip prompt as Paste,
 and every transfer reports through the shared operation card. Drag a folder
 from the listing anywhere between the
 bookmark rows to insert it there; an accent line marks the gap it will occupy,
@@ -255,8 +255,8 @@ saved with the other preferences. A BEHAVIOR section holds the Warn before
 running executables switch. It is on by default: activating an executable file
 opens a warning popup with Open as text, Execute and Cancel, or Execute and
 Close for a binary. With the switch off, activation runs the executable file
-directly. A PANELS section holds the sidebar and
-preview panel toggles, and a SIDEBAR section holds the four section switches. A switch changes only when its Toggle is clicked; the label
+directly. The VIEW section also holds the Show bookmarks panel and Show preview
+panel switches. A SIDEBAR section holds the four section switches. A switch changes only when its Toggle is clicked; the label
 beside it is not a second hit target. Startup folder chooses Last used folder, Home folder, or Predefined path.
 Last used returns to the folder visited earlier in this shell session. A
 smaller Restore tabs switch stays under it and controls whether the previous
@@ -612,10 +612,14 @@ Ctrl+X and Ctrl+V copy, cut and paste. When a paste would land on a name that
 already exists, a prompt appears before anything is written: the conflicting
 name is shown in full with its file or folder icon inside the input, only the
 base name is selected so typing replaces it without losing the extension, and
-the title reads "This File Already Exists". The buttons are Cancel, Overwrite and
-Keep Both. Keep Both uses the typed name, or adds a ` (2)`, ` (3)` and so on
-suffix when the name is unchanged or also taken; Overwrite replaces the existing
-entry. A clipboard copy is silent, and a cut marks its entries by fading
+the title names the conflicting item in accent followed by "Already Exists".
+The buttons are Cancel, Skip, Overwrite, Overwrite all when other collisions remain,
+and Rename. Skip leaves the existing entry untouched and continues with the
+next collision. Rename uses the typed name, or adds a ` (2)`, ` (3)` and so on
+suffix when the name is unchanged or also taken; Overwrite replaces only that
+existing entry and the next collision gets its own prompt. With several
+collisions, Overwrite all replaces the remaining collisions of the same type
+(files or folders) and still prompts for collisions of the other type. A clipboard copy is silent, and a cut marks its entries by fading
 them to half opacity under the motion policy instead of raising a notice;
 the mark clears on the next copy or after a paste. When a copy or move
 finishes, its target entries are selected in the destination folder and any
@@ -629,7 +633,7 @@ folder in a terminal, Ctrl+Shift+T jumps to the Trash, and Ctrl+, opens
 Settings. Ctrl+Z undoes the last rename, bulk rename, trash, copy or move, and
 Ctrl+Shift+Z redoes it. History lasts for the session and covers clean local
 operations; copied targets are removed through the Trash, and an operation that
-used Overwrite or Keep Both is not replayed.
+used Overwrite or Rename is not replayed.
 
 Bulk Rename is in the toolbar pencil button and in the row menu. The row menu
 keeps one rename slot: one selected item reads Rename, a multiple selection
@@ -819,7 +823,7 @@ drop it over the other pane to move it into that pane's current folder; hold
 Ctrl while dropping to copy instead, including when it is pressed part-way
 through the drag. The drag overlay is a real row card with the entry's icon and
 filename, and its second line names the pending move or copy. A name collision
-opens the same Overwrite/Keep Both prompt as Paste before anything is written.
+opens the same Overwrite/Rename/Skip prompt as Paste before anything is written.
 The target file view is outlined below its tab bar. Dropping on an inactive tab
 in the other pane tints the tab and, after 300 ms, opens that tab before the
 drop lands in its folder. The row menus offer Copy to Left Pane and Move to

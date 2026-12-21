@@ -1513,7 +1513,8 @@ StatOperationResult FsBackend::handleStatOperation(const StatOperationRequest &r
             };
             auto outcome = RemoteService::copy(
                 sources, transfer->destination.requested, transfer->cut(),
-                transfer->overwrite, transfer->renames, cancel, report);
+                transfer->overwrite, transfer->overwritePaths, transfer->skipPaths,
+                transfer->renames, cancel, report);
             if (!outcome.ok())
                 return BackendError{outcome.errorCode(), outcome.errorMessage()};
             TransferResult result = outcome.take();
@@ -2480,7 +2481,9 @@ vb::Result<TransferResult> FsBackend::_copy(const TransferRequest &request,
         return vb::Result<TransferResult>::fail(QStringLiteral("not-directory"),
                                                  QStringLiteral("The destination is not a folder"));
     const bool cut = request.cut();
-    const bool overwrite = request.overwrite;
+    const bool overwriteAll = request.overwrite;
+    const QStringList &overwritePaths = request.overwritePaths;
+    const QStringList &skipPaths = request.skipPaths;
     const QHash<QString, QString> &renames = request.renames;
 
     CopyState state(cancel);
@@ -2526,6 +2529,22 @@ vb::Result<TransferResult> FsBackend::_copy(const TransferRequest &request,
             return byKey;
         return renames.value(displayPathText(source)).trimmed();
     };
+    const auto overwriteSource = [&](const QByteArray &source) {
+        if (overwriteAll)
+            return true;
+        if (overwritePaths.isEmpty())
+            return false;
+        if (overwritePaths.contains(QString::fromLatin1(pathKeyOf(source))))
+            return true;
+        return overwritePaths.contains(displayPathText(source));
+    };
+    const auto skipSource = [&](const QByteArray &source) {
+        if (skipPaths.isEmpty())
+            return false;
+        if (skipPaths.contains(QString::fromLatin1(pathKeyOf(source))))
+            return true;
+        return skipPaths.contains(displayPathText(source));
+    };
     for (const OperationPathValue &value : request.sources) {
         if (cancel.cancelled())
             break;
@@ -2534,6 +2553,10 @@ vb::Result<TransferResult> FsBackend::_copy(const TransferRequest &request,
             continue;
         }
         const QByteArray &source = value.rawPath;
+        if (skipSource(source)) {
+            skipped.append(displayPathText(source));
+            continue;
+        }
         FileStat stat;
         if (!statPath(source, false, &stat, nullptr)) {
             appendFailure(displayPathText(source), QStringLiteral("No such file or directory"),
@@ -2566,6 +2589,7 @@ vb::Result<TransferResult> FsBackend::_copy(const TransferRequest &request,
         if (cancel.cancelled())
             break;
         const QByteArray &source = item.path;
+        const bool overwriteItem = overwriteSource(source);
         QByteArray requestedName = item.name;
         const QString renamed = renamedName(source);
         if (!renamed.isEmpty()) {
@@ -2582,9 +2606,9 @@ vb::Result<TransferResult> FsBackend::_copy(const TransferRequest &request,
         QByteArray target = joinRawPath(destination, requestedName);
         // Pasting a file into its own folder is a real conflict now: the
         // window asks for a new name instead of silently skipping the copy.
-        // Keep Both suffixes the name; Overwrite must never delete the source
+        // Rename suffixes the name; Overwrite must never delete the source
         // because in this case the source and target are the same path.
-        if (overwrite) {
+        if (overwriteItem) {
             const QByteArray realSource = joinRawPath(canonicalRaw(parentRawPath(source)),
                                                       item.name);
             const QByteArray realTarget = joinRawPath(destinationRoot, requestedName);
@@ -2614,7 +2638,7 @@ vb::Result<TransferResult> FsBackend::_copy(const TransferRequest &request,
         QByteArray stagingPath;
         std::shared_ptr<const StagedOutput> stagedOutput;
         QByteArray output = target;
-        if (overwrite && exists(target)) {
+        if (overwriteItem && exists(target)) {
             QByteArray pattern = joinRawPath(destination, QByteArrayLiteral(".vb-replace-XXXXXX"));
             pattern.append('\0');
             if (::mkdtemp(pattern.data()) == nullptr) {

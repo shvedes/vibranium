@@ -95,7 +95,9 @@ vb::Result<EntryOperationResult> rename(const QString &uri, const QString &name,
 vb::Result<ConflictsResult> conflicts(const QStringList &sources, const QString &destination,
                                       const CancelToken &cancel);
 vb::Result<TransferResult> copy(const QStringList &sources, const QString &destination, bool cut,
-                                bool overwrite, const QHash<QString, QString> &renames,
+                                bool overwrite, const QStringList &overwritePaths,
+                                const QStringList &skipPaths,
+                                const QHash<QString, QString> &renames,
                                 const CancelToken &cancel, const Report &report = {});
 vb::Result<TrashResult> trash(const QStringList &paths, const CancelToken &cancel,
                               const Report &report = {});

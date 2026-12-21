@@ -258,6 +258,12 @@ struct TransferRequest {
     bool moveCommand = false;
     bool cutFlag = false;
     bool overwrite = false;
+    // Source keys (or display paths) to replace individually. The legacy
+    // overwrite flag above still replaces every conflicting source.
+    QStringList overwritePaths;
+    // Source keys (or display paths) to leave untouched and omit from the
+    // transfer.
+    QStringList skipPaths;
     OperationPathField destination;
     QVector<OperationPathValue> sources;
     QHash<QString, QString> renames;

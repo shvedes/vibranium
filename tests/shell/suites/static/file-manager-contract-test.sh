@@ -405,7 +405,7 @@ t_file_contains "the remote split delete key skips the Trash" 'root.splitRootBro
 t_file_contains "pasting checks for existing targets first" 'root._request("conflicts"' "$WINDOW"
 t_file_contains "cross-pane drops check conflicts first" 'root._request("conflicts", {' "$WINDOW"
 t_file_contains "the shared conflict prompt can overwrite" 'root._resolveFileConflict(true)' "$WINDOW"
-t_file_contains "the conflict prompt keeps both" 'accept: "Keep Both"' "$WINDOW"
+t_file_contains "the conflict prompt renames" 'accept: "Rename"' "$WINDOW"
 t_contains "pasting into the same folder still checks conflicts" 'if (!exists(target))' "$FS_SRC"
 t_contains "same-path Keep Both gets a numbered target" 'target = uniqueTarget(destination, requestedName)' "$FS_SRC"
 t_file_contains "empty trash summary names unremoved items" 'could not be deleted' "$WINDOW"

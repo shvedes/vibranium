@@ -6526,14 +6526,54 @@ QtObject {
   }
 
   function _showPasteConflict(sources, destination, cut, conflicts) {
-    root._showFileConflict(conflicts, destination, (overwrite, name) => {
-      const renames = {}
-      if (!overwrite) renames[conflicts[0].path] = name
-      root._runTransfer(sources, destination, cut, false, { overwrite: overwrite, renames: renames })
-    })
+    const queue = conflicts.slice()
+    const overwritePaths = []
+    const skipPaths = []
+    const renames = {}
+    const identifier = item => String(item?.pathKey ?? item?.path ?? "")
+    const ask = () => {
+      const current = queue.shift()
+      if (!current) {
+        root._runTransfer(sources, destination, cut, false, {
+          overwritePaths: overwritePaths,
+          skipPaths: skipPaths,
+          renames: renames
+        })
+        return
+      }
+      const currentIsDir = current.isDir === true
+      const sameType = item => (item?.isDir === true) === currentIsDir
+      const multiple = queue.length > 0
+      const skip = () => {
+        const key = identifier(current)
+        if (key !== "" && skipPaths.indexOf(key) < 0) skipPaths.push(key)
+        ask()
+      }
+      root._showFileConflict([current], destination,
+        (overwrite, name, overwriteAll) => {
+          const key = identifier(current)
+          if (overwriteAll === true) {
+            const all = [current].concat(queue.filter(sameType))
+            for (const item of all) {
+              const id = identifier(item)
+              if (id !== "" && overwritePaths.indexOf(id) < 0) overwritePaths.push(id)
+            }
+            for (let i = queue.length - 1; i >= 0; i--) {
+              if (sameType(queue[i])) queue.splice(i, 1)
+            }
+          } else if (overwrite) {
+            if (key !== "" && overwritePaths.indexOf(key) < 0) overwritePaths.push(key)
+          } else if (key !== "") {
+            renames[key] = name
+          }
+          ask()
+        }, undefined, currentIsDir, multiple, skip)
+    }
+    ask()
   }
 
-  function _showFileConflict(conflicts, destination, resolve, discard, replacesFolders) {
+  function _showFileConflict(conflicts, destination, resolve, discard, replacesFolders,
+                             overwriteAll, skip) {
     const first = conflicts[0]
     if (!first) return
     if (root.promptOpen) root._closePrompt()
@@ -6541,29 +6581,34 @@ QtObject {
     const base = first.isDir === true ? first.name
       : suffix !== "" && first.name.toLowerCase().endsWith(suffix.toLowerCase())
         ? first.name.slice(0, -suffix.length) : root._splitFileName(first.name).base
-    // The conflict is about the folder, not the account behind it: home reads
-    // as $HOME instead of the bare user name a basename split leaves.
-    const folder = String(destination) === Paths.home ? "$HOME"
-      : FilePickerModel.basename(destination) || destination
     const allowOverwrite = conflicts.every(item => item.overwriteAllowed !== false
       && (item.path === undefined || item.path !== item.target))
+    const allowOverwriteAll = allowOverwrite && overwriteAll === true
     const accent = String(Ui.solid("accent")).replace(/"/g, "")
-    const message = conflicts.length === 1
-      ? '“<font color="' + accent + '">' + Listing.escapeHtml(first.name)
-        + '</font>” already exists in ' + Listing.escapeHtml(folder) + '.'
-      : "Keep Both adds numbers to the other " + (conflicts.length - 1) + " conflicting names."
-    root._fileConflict = { resolve: resolve, discard: discard }
+    const single = conflicts.length === 1
+    const folderWarning = replacesFolders && allowOverwrite
+      && conflicts.some(item => item.isDir === true)
+      ? "Overwrite replaces existing folders and their contents." : ""
+    const message = single ? folderWarning
+      : "Rename adds numbers to the other " + (conflicts.length - 1) + " conflicting names."
+        + (folderWarning !== "" ? " " + folderWarning : "")
+    root._fileConflict = { resolve: resolve, discard: discard, skip: skip }
     root.prompt = {
       kind: "fileConflict",
-      title: conflicts.length === 1 ? "This File Already Exists" : "These Files Already Exist",
-      message: replacesFolders && allowOverwrite && conflicts.some(item => item.isDir === true)
-        ? message + " Overwrite replaces existing folders and their contents." : message,
+      title: single
+        ? '<font color="' + accent + '">' + Listing.escapeHtml(first.name)
+          + '</font> Already Exists'
+        : "These Files Already Exist",
+      titleFormat: single ? "rich" : "plain",
+      message: message,
       messageFormat: "rich",
       input: true,
       icon: root._conflictIcon(first),
       allowOverwrite: allowOverwrite,
+      allowOverwriteAll: allowOverwriteAll,
+      allowSkip: typeof skip === "function",
       placeholder: "New name",
-      accept: "Keep Both"
+      accept: "Rename"
     }
     root.promptValue = first.name
     root.promptOpen = true
@@ -6574,14 +6619,23 @@ QtObject {
     })
   }
 
-  function _resolveFileConflict(overwrite) {
+  function _resolveFileConflict(overwrite, overwriteAll) {
     const conflict = root._fileConflict
     if (!conflict || (overwrite && !root.prompt.allowOverwrite)) return
+    if (overwriteAll === true && root.prompt.allowOverwriteAll !== true) return
     const name = root.promptValue.trim()
     if (!overwrite && !root._validConflictName(name)) return
     root._fileConflict = null
     root._closePrompt()
-    conflict.resolve(overwrite, name)
+    conflict.resolve(overwrite, name, overwriteAll === true)
+  }
+
+  function _skipFileConflict() {
+    const conflict = root._fileConflict
+    if (!conflict || root.prompt.allowSkip !== true || typeof conflict.skip !== "function") return
+    root._fileConflict = null
+    root._closePrompt()
+    conflict.skip()
   }
 
   function _validConflictName(value) {
@@ -6804,7 +6858,13 @@ QtObject {
     if (sources.length === 0) return
     const silent = quiet === true
     const settings = options ?? {}
-    const historyAllowed = settings.overwrite !== true
+    const overwritePaths = Array.isArray(settings.overwritePaths)
+      ? settings.overwritePaths.filter(item => typeof item === "string" && item !== "")
+      : []
+    const skipPaths = Array.isArray(settings.skipPaths)
+      ? settings.skipPaths.filter(item => typeof item === "string" && item !== "")
+      : []
+    const historyAllowed = settings.overwrite !== true && overwritePaths.length === 0
       && Object.keys(settings.renames ?? {}).length === 0
     const kind = cut ? "move" : "copy"
     const count = sources.length + (sources.length === 1 ? " item" : " items")
@@ -6813,6 +6873,8 @@ QtObject {
       destination: destination, cut: cut
     }
     if (settings.overwrite === true) args.overwrite = true
+    if (overwritePaths.length > 0) args.overwritePaths = overwritePaths
+    if (skipPaths.length > 0) args.skipPaths = skipPaths
     if (settings.renames && typeof settings.renames === "object") args.renames = settings.renames
     // Every transfer carries notification metadata. A duplicate still skips
     // history and target selection, but the backend's policy, not the caller's
@@ -16593,7 +16655,9 @@ QtObject {
             : root.displayPrompt.kind === "properties"
               ? Math.min(maxCardWidth, Math.max(400,
                   90 + Ui.s + widestPropertyValue + Ui.l * 2))
-              : 440
+              : root.displayPrompt.kind === "fileConflict"
+                ? Math.min(560, Math.max(440, content.width - 80))
+                : 440
         height: promptColumn.implicitHeight + Ui.l * 2
         radius: RoundingPolicy.radius
         color: Ui.solid("background_1")
@@ -16626,7 +16690,7 @@ QtObject {
             font.family: Ui.fontFamily
             font.pixelSize: Ui.fontCardTitle
             font.bold: true
-            textFormat: Text.PlainText
+            textFormat: root.displayPrompt.titleFormat === "rich" ? Text.RichText : Text.PlainText
           }
           Text {
             width: parent.width
@@ -16805,11 +16869,23 @@ QtObject {
             onCapsToggled: root.capsToggleRequested()
           }
           Row {
+            id: promptButtons
+            readonly property int visibleCount: {
+              let count = 0
+              for (let i = 0; i < children.length; i++) {
+                if (children[i] && children[i].visible === true) count += 1
+              }
+              return count
+            }
+            readonly property real buttonWidth: Math.max(0,
+              (width - spacing * Math.max(0, visibleCount - 1))
+                / Math.max(1, visibleCount))
             width: parent.width
             spacing: Ui.s
             layoutDirection: Qt.RightToLeft
             Button {
               objectName: "fileManagerPromptAccept"
+              width: promptButtons.buttonWidth
               height: 28
               variant: root.displayPrompt.danger === true ? "outline" : "primary"
               danger: root.displayPrompt.danger === true
@@ -16825,7 +16901,7 @@ QtObject {
               objectName: "fileManagerExecutableOpenText"
               visible: root.displayPrompt.kind === "executable"
                 && root.displayPrompt.binary !== true
-              width: 112
+              width: promptButtons.buttonWidth
               height: 28
               variant: "primary"
               animationsEnabled: MotionPolicy.enabled && root.promptReveal >= 0.999
@@ -16835,7 +16911,7 @@ QtObject {
             Button {
               objectName: "fileManagerExecutableRun"
               visible: root.displayPrompt.kind === "executable"
-              width: 88
+              width: promptButtons.buttonWidth
               height: 28
               variant: "outline"
               danger: true
@@ -16848,7 +16924,7 @@ QtObject {
             Button {
               objectName: "fileManagerPropertiesCopyPath"
               visible: root.displayPrompt.kind === "properties"
-              width: 88
+              width: promptButtons.buttonWidth
               height: 28
               label: "Copy path"
               variant: "outline"
@@ -16856,6 +16932,19 @@ QtObject {
               onClicked: root._copyPropertiesPath()
             }
             Button {
+              width: promptButtons.buttonWidth
+              height: 28
+              variant: "outline"
+              danger: true
+              animationsEnabled: MotionPolicy.enabled && root.promptReveal >= 0.999
+              label: "Overwrite all"
+              objectName: "fileManagerPromptOverwriteAll"
+              visible: root.displayPrompt.kind === "fileConflict"
+                && root.displayPrompt.allowOverwriteAll === true
+              onClicked: root._resolveFileConflict(true, true)
+            }
+            Button {
+              width: promptButtons.buttonWidth
               height: 28
               variant: "outline"
               animationsEnabled: MotionPolicy.enabled && root.promptReveal >= 0.999
@@ -16865,6 +16954,17 @@ QtObject {
               onClicked: root._resolveFileConflict(true)
             }
             Button {
+              width: promptButtons.buttonWidth
+              height: 28
+              variant: "outline"
+              animationsEnabled: MotionPolicy.enabled && root.promptReveal >= 0.999
+              label: "Skip"
+              objectName: "fileManagerPromptSkip"
+              visible: root.displayPrompt.kind === "fileConflict" && root.displayPrompt.allowSkip === true
+              onClicked: root._skipFileConflict()
+            }
+            Button {
+              width: promptButtons.buttonWidth
               height: 28
               variant: "outline"
               animationsEnabled: MotionPolicy.enabled && root.promptReveal >= 0.999
@@ -17466,6 +17566,28 @@ QtObject {
           onToggled: checked => root._setHiddenShown(checked)
         }
 
+        SettingsToggleRow {
+          objectName: "fileManagerSettingsSidebarRow"
+          checkedValue: root.prefs.sidebarOpen === true
+          title: "Show bookmarks panel"
+          subtext: "Show the bookmarks panel beside the file view"
+          subtextObjectName: "fileManagerSettingsSidebarSubtext"
+          toggleObjectName: "fileManagerSettingsSidebarToggle"
+          animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
+          onToggled: checked => root._setSidebarOpen(checked)
+        }
+
+        SettingsToggleRow {
+          objectName: "fileManagerSettingsPreviewRow"
+          checkedValue: root.prefs.preview === true
+          title: "Show preview panel"
+          subtext: "Show the preview panel on the right"
+          subtextObjectName: "fileManagerSettingsPreviewSubtext"
+          toggleObjectName: "fileManagerSettingsPreviewToggle"
+          animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
+          onToggled: checked => root.controller.app.setPref("preview", checked)
+        }
+
         // The dropdown field and its shared list are the same primitives the
         // print and bulk-rename dialogs use; the list overlays the card.
         Rectangle {
@@ -17705,30 +17827,6 @@ QtObject {
           }
         }
 
-
-        SettingsSection { objectName: "fileManagerSettingsSectionHeader"; labelObjectName: "fileManagerSettingsSectionTitle"; ruleObjectName: "fileManagerSettingsSectionRule"; text: "PANELS" }
-
-        SettingsToggleRow {
-          objectName: "fileManagerSettingsSidebarRow"
-          checkedValue: root.prefs.sidebarOpen === true
-          title: "Show sidebar panel"
-          subtext: "Show the places panel beside the file view"
-          subtextObjectName: "fileManagerSettingsSidebarSubtext"
-          toggleObjectName: "fileManagerSettingsSidebarToggle"
-          animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
-          onToggled: checked => root._setSidebarOpen(checked)
-        }
-
-        SettingsToggleRow {
-          objectName: "fileManagerSettingsPreviewRow"
-          checkedValue: root.prefs.preview === true
-          title: "Show preview panel"
-          subtext: "Show the preview panel on the right"
-          subtextObjectName: "fileManagerSettingsPreviewSubtext"
-          toggleObjectName: "fileManagerSettingsPreviewToggle"
-          animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
-          onToggled: checked => root.controller.app.setPref("preview", checked)
-        }
 
         SettingsSection { objectName: "fileManagerSettingsSectionHeader"; labelObjectName: "fileManagerSettingsSectionTitle"; ruleObjectName: "fileManagerSettingsSectionRule"; text: "SIDEBAR" }
 

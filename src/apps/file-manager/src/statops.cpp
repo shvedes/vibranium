@@ -135,6 +135,16 @@ std::optional<StatOperationRequest> parseCommand(const QString &command, GetFn g
         request.moveCommand = command == QLatin1String("move");
         request.cutFlag = get("cut").toBool();
         request.overwrite = get("overwrite").toBool();
+        const QJsonArray overwritePaths = get("overwritePaths").toArray();
+        for (const QJsonValue &value : overwritePaths) {
+            if (value.isString() && !value.toString().isEmpty())
+                request.overwritePaths.append(value.toString());
+        }
+        const QJsonArray skipPaths = get("skipPaths").toArray();
+        for (const QJsonValue &value : skipPaths) {
+            if (value.isString() && !value.toString().isEmpty())
+                request.skipPaths.append(value.toString());
+        }
         request.destination = parseField("destination", "destinationKey");
         request.sources = parsePathArray(get, "sources");
         request.renames = parseRenames(get);
@@ -328,6 +338,10 @@ qsizetype statOperationRequestWireSize(const StatOperationRequest &request)
             size += fieldSize(value.destination) + valuesSize(value.sources);
             for (auto it = value.renames.constBegin(); it != value.renames.constEnd(); ++it)
                 size += 64 + it.key().toUtf8().size() + it.value().toUtf8().size();
+            for (const QString &path : value.overwritePaths)
+                size += 64 + path.toUtf8().size();
+            for (const QString &path : value.skipPaths)
+                size += 64 + path.toUtf8().size();
         } else if constexpr (std::is_same_v<T, TrashRequest>
                              || std::is_same_v<T, RestoreTrashRequest>
                              || std::is_same_v<T, DeleteRequest>) {

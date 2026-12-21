@@ -1373,7 +1373,9 @@ vb::Result<ConflictsResult> conflicts(const QStringList &sources, const QString 
 }
 
 vb::Result<TransferResult> copy(const QStringList &sources, const QString &destination, bool cut,
-                                bool overwrite, const QHash<QString, QString> &renames,
+                                bool overwrite, const QStringList &overwritePaths,
+                                const QStringList &skipPaths,
+                                const QHash<QString, QString> &renames,
                                 const CancelToken &cancel, const Report &report)
 {
     if (sources.isEmpty())
@@ -1413,6 +1415,10 @@ vb::Result<TransferResult> copy(const QStringList &sources, const QString &desti
     for (const QString &source : sources) {
         if (cancel.cancelled())
             break;
+        if (skipPaths.contains(source)) {
+            skipped.append(source);
+            continue;
+        }
         GFilePtr sourceFile(fileForLocation(source));
         GError *cause = nullptr;
         GInfoPtr sourceInfo(sourceFile ? g_file_query_info(sourceFile.get(), entryAttributes,
@@ -1452,12 +1458,12 @@ vb::Result<TransferResult> copy(const QStringList &sources, const QString &desti
             continue;
         }
         const bool exists = locationExists(targetFile.get(), cancel);
-        const bool replace = overwrite && exists;
+        const bool replace = (overwrite || overwritePaths.contains(source)) && exists;
         if (replace && g_file_has_prefix(sourceFile.get(), targetFile.get())) {
             appendFailure(source, QStringLiteral("Cannot replace a folder containing the source"));
             continue;
         }
-        if (exists && !overwrite) {
+        if (exists && !replace) {
             target = uniqueLocation(destination, name, cancel);
             if (target.isEmpty()) {
                 if (cancel.cancelled())
