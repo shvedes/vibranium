@@ -651,15 +651,13 @@ Ctrl+Shift+Z redoes it. History lasts for the session and covers clean local
 operations; copied targets are removed through the Trash, and an operation that
 used Overwrite or Rename is not replayed.
 
-Bulk Rename is in the toolbar pencil button and in the row menu. The row menu
-keeps one rename slot: one selected item reads Rename, a multiple selection
-reads Bulk Rename instead of showing a disabled Rename beside a second entry.
-The entry dims for a mixed selection or a place where the batch cannot run,
-and F2 opens the same surface. The toolbar action stays in place for a batch
-that cannot be renamed and dims instead of disappearing, so the reason stays
-one hover away. The toolbar button also opens for a folder with nothing
-selected, in which case a Files/Folders choice in the dialog picks the
-immediate children to include. The title names the batch — `Bulk Rename (7
+Bulk Rename is in the empty-space menu of the current folder and in the row
+menu. The row menu keeps one rename slot: one selected item reads Rename, a
+multiple selection reads Bulk Rename instead of showing a disabled Rename
+beside a second entry. The entry dims for a mixed selection or a place where
+the batch cannot run, and F2 opens the same surface. The empty-space entry
+also opens for a folder with nothing selected, in which case a Files/Folders
+choice in the dialog picks the immediate children to include. The title names the batch — `Bulk Rename (7
 items)` for a selection, `Bulk Rename (folder)` for the folder workflow — and
 only the context value is accented. Remote locations, the Trash and root
 browsing are refused, because the operation renames entries through the same

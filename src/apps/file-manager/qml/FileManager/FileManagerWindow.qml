@@ -1036,14 +1036,6 @@ QtObject {
     if (writable === 0) return false
     return true
   }
-  readonly property bool bulkRenameEligible: root.dir !== ""
-    && root._bulkRenameAllowed(root.splitFocused && root.splitOpen ? "split" : "main", false)
-  // Keep the toolbar action present for a selected batch even when the batch
-  // or its directory is ineligible: the disabled state explains why the action
-  // cannot run instead of making the control vanish without a trace.
-  readonly property bool bulkRenameSurface: root.focusSelectedCount > 0
-    && root.dir !== "" && !root.trashOpen && !root.rootBrowseActive
-    && !root.searchOpen && !root._isRemoteUri(root.dir)
 
   function _bulkRenameOpen(pane) {
     const split = pane === "split" || (pane === undefined && root.splitFocused && root.splitOpen)
@@ -8750,6 +8742,8 @@ QtObject {
         { label: "Paste", icon: "clipboard", payload: "paste",
           enabled: root.canCreateHere && root.canPaste,
           disabledTip: root.canCreateHere ? "" : root.createBlockReason },
+        { label: "Bulk Rename\u2026", icon: "pencil", payload: "bulkRename",
+          enabled: root._bulkRenameAllowed("main", false) },
         { separator: true },
         root._openInEntry([
           { label: "Open in New Tab", icon: "file-folder", payload: "openNewTab" },
@@ -8768,6 +8762,8 @@ QtObject {
       { label: "Paste", icon: "clipboard", payload: "paste",
         enabled: root.canCreateHere && root.canPaste,
         disabledTip: root.canCreateHere ? "" : root.createBlockReason },
+      { label: "Bulk Rename\u2026", icon: "pencil", payload: "bulkRename",
+        enabled: root._bulkRenameAllowed("main", false) },
       { separator: true },
       root._openInEntry([
         { label: "Open in New Tab", icon: "file-folder", payload: "openNewTab" },
@@ -9019,6 +9015,8 @@ QtObject {
       { label: "Paste", icon: "clipboard", payload: "splitPaste",
         enabled: root.splitDirWritable && root.canPaste,
         disabledTip: root.splitDirWritable ? "" : root.splitCreateBlockReason },
+      { label: "Bulk Rename\u2026", icon: "pencil", payload: "splitBulkRename",
+        enabled: root._bulkRenameAllowed("split", false) },
       { separator: true },
       root._openInEntry([
         { label: "Open in New Tab", icon: "file-folder", payload: "splitOpenNewTab" },
@@ -14407,19 +14405,7 @@ QtObject {
             danger: true
             onClicked: root._confirmEmptyTrash()
           }
-          ToolbarButton {
-            objectName: "fileManagerBulkRenameButton"
-            // Permanent slot: an unavailable action greys out in place so the
-            // neighbouring controls never move. The current-directory workflow
-            // (no selection) is still a valid bulk rename.
-            present: true
-            usable: root.bulkRenameEligible
-            iconName: "pencil"
-            tip: root.bulkRenameEligible ? "Bulk Rename"
-              : "Bulk Rename is unavailable for this folder or selection"
-            onClicked: root._bulkRenameOpen()
-          }
-          ToolbarSeparator {}
+          ToolbarSeparator { groupEmpty: !root.trashOpen }
           ToolbarButton {
             objectName: "fileManagerSplitToggle"
             iconName: "split-mode"
