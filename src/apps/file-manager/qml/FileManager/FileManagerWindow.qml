@@ -2694,6 +2694,30 @@ QtObject {
 
   property var _pendingListing: null
   property var _pendingSplitListing: null
+  property var _coldFadeWaiters: []
+  readonly property bool _coldFadePending: root.controller?.coldFadePending === true
+
+  function _whenColdFadeDone(callback) {
+    if (!root._coldFadePending) {
+      callback()
+      return
+    }
+    root._coldFadeWaiters = root._coldFadeWaiters.concat([callback])
+  }
+
+  property Connections _coldFadeConnection: Connections {
+    target: root.controller
+    function onColdFadeFinished() {
+      const waiters = root._coldFadeWaiters
+      root._coldFadeWaiters = []
+      for (let i = 0; i < waiters.length; i++) waiters[i]()
+      if (root._pendingListing !== null)
+        root._flushListing(root._pendingListing, false)
+      if (root._pendingSplitListing !== null)
+        root._flushListing(root._pendingSplitListing, true)
+    }
+  }
+
   property FrameAnimation _listingFrame: FrameAnimation {
     running: root._pendingListing !== null || root._pendingSplitListing !== null
     onTriggered: {
@@ -2704,7 +2728,7 @@ QtObject {
   }
 
   function _publishListingFrame(stream, split, elapsedMs) {
-    if (stream === null) return
+    if (stream === null || root._coldFadePending) return
     // Publishing rebuilds pane projections. Grow the batch with the
     // listing, and bound the wait for a stream delivering small batches.
     const target = Math.min(4096, Math.max(512, stream.entries.length / 3))
@@ -2716,7 +2740,9 @@ QtObject {
   function _queueListing(stream, message, split) {
     const entries = message.entries
     if (!Array.isArray(entries) || entries.length === 0) return
-    if (stream.paint && stream.entries.length === 0) {
+    // Hold the first streamed batches until the cold fade finishes so row
+    // projections, delegates and thumbnail requests cannot stall it.
+    if (stream.paint && stream.entries.length === 0 && !root._coldFadePending) {
       root._mergeListing(stream, entries, split)
       return
     }
@@ -5164,7 +5190,7 @@ QtObject {
     }
     const live = () => generation === root._loadGen && root.dir === requested
     const stream = { entries: [], pending: [], signature: "", paint: paintBatches, live }
-    const apply = result => {
+    const applyNow = result => {
       if (!live()) return
       root._flushListing(stream, false)
       // The final reply supplies either the complete array or the metadata
@@ -5191,6 +5217,14 @@ QtObject {
       Qt.callLater(root._loadInitialPlaces)
       if (root.splitOpen && root.splitDir === "")
         root._loadSplitDir(requested)
+    }
+    const apply = result => {
+      if (!live()) return
+      if (root._coldFadePending) {
+        root._whenColdFadeDone(function() { applyNow(result) })
+        return
+      }
+      applyNow(result)
     }
     root._request("list", {
       replaceKey: "directory",

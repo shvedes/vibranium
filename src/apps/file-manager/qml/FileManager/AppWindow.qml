@@ -12,6 +12,8 @@ Window {
   property bool firstFrameReady: true
   property string loadingLabel: "Loading…"
   property bool fadeColdContent: false
+  readonly property bool coldFadePending: root.fadeColdContent && !root._coldFadeDone
+  signal coldFadeFinished()
   readonly property var contentView: root._contentView
   readonly property bool _waitingForContent: root.presented && root._showWhileLoading
     && (root.contentView === null || (root.fadeColdContent && !root.firstFrameReady))
@@ -36,6 +38,10 @@ Window {
     to: 1
     duration: MotionPolicy.duration(Ui.normalMs)
     easing.type: Easing.OutCubic
+    onFinished: {
+      root._coldFadeDone = true
+      root.coldFadeFinished()
+    }
   }
 
   signal closeRequested()
@@ -47,6 +53,7 @@ Window {
   property bool _shown: false
   property bool _coldContentRevealed: false
   property real _coldContentOpacity: 0
+  property bool _coldFadeDone: false
 
   // A surface that fades cold content maps its lightweight loading chrome
   // first on every presentation. The content is attached afterwards, so a
