@@ -829,12 +829,9 @@ Item {
 
               anchors.fill: parent
               hoverEnabled: true
-              // A dimmed row still answers the pointer, so the cursor can say
-              // why: the blocked cursor over a row that would do nothing reads
-              // as "not available" rather than as a dead click. A divider gets
-              // the plain arrow, since it is neither.
-              cursorShape: entryRow.isSeparator ? Qt.ArrowCursor
-                : (entryRow.rowEnabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor)
+              // Menu rows use the regular arrow cursor; only a dimmed row
+              // switches to the blocked cursor to explain why it cannot act.
+              cursorShape: entryRow.rowEnabled ? Qt.ArrowCursor : Qt.ForbiddenCursor
               onEntered: root._onRowEntered(entryRow)
               onExited: root._onRowExited(entryRow)
               onClicked: root.activate(entryRow.modelData)
