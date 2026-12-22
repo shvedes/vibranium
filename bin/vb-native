@@ -413,7 +413,7 @@ _generation_id() {
 					((${#files[@]} == 0)) || sha256sum -- "${files[@]}"
 				)
 			done
-			if [[ -n "${COMPONENT_BUILD[services / vibranium]:-}" ]]; then
+			if [[ -n "${COMPONENT_BUILD[services/vibranium]:-}" ]]; then
 				(
 					cd "$source_root" || exit 1
 					find "${DAEMON_ASSETS[@]}" -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum --
@@ -664,7 +664,7 @@ _stage_generation() {
 		cp -a --reflink=auto -- "$source_root/shell/assets/icons" "$stage/share/vibranium/icons" ||
 			_die "cannot stage assets for $gid"
 	fi
-	if [[ -n "${COMPONENT_BUILD[services / vibranium]:-}" ]]; then
+	if [[ -n "${COMPONENT_BUILD[services/vibranium]:-}" ]]; then
 		mkdir -p "$stage/share/vibranium"
 		(
 			cd "$source_root" &&
@@ -1255,10 +1255,10 @@ _activation_links_install() {
 	local generation=$1 kind file name target link current temporary bindir unit_bindir
 	local data=${XDG_DATA_HOME:-$HOME/.local/share} config=${XDG_CONFIG_HOME:-$HOME/.config}
 	local -A dest=(
-		[dbus - 1 / services]="$data/dbus-1/services"
+		[dbus-1/services]="$data/dbus-1/services"
 		[applications]="$data/applications"
-		[xdg - desktop - portal / portals]="$data/xdg-desktop-portal/portals"
-		[systemd / user]="$config/systemd/user"
+		[xdg-desktop-portal/portals]="$data/xdg-desktop-portal/portals"
+		[systemd/user]="$config/systemd/user"
 	)
 	local any=0 units=0
 
