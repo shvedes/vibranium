@@ -293,7 +293,7 @@ LayerSurface {
     if (mapped === null) return
     // The anchor in screen coordinates: the bar's strip is one rectangle at
     // the screen's top or bottom edge, and the module's x is within it.
-    const result = ToolTip.place({
+    const result = ToolTipPlace.place({
       anchor: {
         x: mapped.x,
         y: root.barPosition === "bottom" ? screenH - barH : 0,

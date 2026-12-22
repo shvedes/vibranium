@@ -281,7 +281,11 @@ if [[ $(qt_version 2>/dev/null || true) == "6.12.1" ]]; then
   # Qualified qs.common PathPolicy calls in the theme/wallpaper pickers
   # and the wallpaper service retired two missing-property warnings
   # (314 -> 312); the alias imports add one Info (90 -> 91).
-  RECORDED_WARNING_COUNT=297
+  # delta: the bar tooltip host calls the exported ToolTipPlace JS library
+  # instead of a nonexistent member on the ToolTip component, retiring one
+  # missing-property warning (45 -> 44). Measured on the current tree: four
+  # unqualified warnings are also gone (47 -> 43); warning total 297 -> 292.
+  RECORDED_WARNING_COUNT=292
   # Measured after Theme's fallback table became one readonly object, which
   # retired fifteen net unqualified reads, and Paint's state owner changes.
   # One Info disappeared in the earlier Paint chrome refactor. The Text
@@ -316,11 +320,11 @@ eval 1
 id-shadows-member 10
 import 22
 incompatible-type 4
-missing-property 45
+missing-property 44
 property-override 1
 uncreatable-type 1
 unintentional-empty-block 1
-unqualified 47
+unqualified 43
 unresolved-type 7"
 fi
 
