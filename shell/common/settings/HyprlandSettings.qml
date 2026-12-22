@@ -27,9 +27,11 @@ import "../text/UnitIpc.js" as UnitIpc
 // pages, Settings owns shell/env. Menu merges both bundles so
 // navigation sees one tree: Settings -> Hyprland.
 //
-// Values bind to hypr.pub.json (observed when observedRevision ==
-// revision, else desired). Every persisted write reloads (option,
-// smart gaps, animation preset), through the coalescer below.
+// Values bind per key to hypr.pub.json. The daemon's pendingObservation
+// list selects desired values for changed keys. Other keys use observed
+// values when available and desired values otherwise. Every persisted
+// write reloads (option, smart gaps, animation preset) through the
+// coalescer below.
 Singleton {
     id: root
     readonly property string tag: "hyprlandSettings"
@@ -294,6 +296,12 @@ Singleton {
             root.optionError(key, check.error)
             return false
         }
+        // A set of the value already held is unchanged success, not a write.
+        // Committing it would queue a daemon transaction and bump the
+        // revision; until observation catches up the store shows desired for
+        // every key, so neighbour rows flashed other options on an editor
+        // commit that changed nothing.
+        if (SL.valuesEqual(root.value(key), check.value)) return true
         const ok = root._commitHypr(key, check.value)
         if (!ok) return false
         if (hook !== undefined && String(hook).trim() !== "") root.runHook(String(hook))
@@ -502,10 +510,10 @@ Singleton {
     // at start and on refresh() (the manifest watcher below triggers
     // that while no bus owner exists).
     //
-    // Values bind to `observed` when observedRevision == revision, else
-    // to `desired`: the menu row shows what the compositor last
-    // confirmed for this revision, and until that observation lands it
-    // shows what was committed.
+    // The daemon lists changed keys awaiting readback in
+    // `pendingObservation`. Those keys use `desired`. Other keys use
+    // `observed` where available, with `desired` covering keys such as
+    // smartGaps and presets that have no ctl readback.
 
     function _onDaemonHypr() {
         let pub = null
@@ -522,15 +530,15 @@ Singleton {
     }
 
     function _applyHyprPublication(pub, epoch) {
-        const useObserved = typeof pub.observedRevision === "number"
-            && pub.observedRevision === pub.revision
-            && pub.observed !== null && typeof pub.observed === "object"
-        const src = useObserved ? pub.observed
-            : (pub.desired !== null && typeof pub.desired === "object" ? pub.desired : {})
+        const desiredMap = pub.desired !== null && typeof pub.desired === "object" ? pub.desired : {}
+        const observedMap = pub.observed !== null && typeof pub.observed === "object" ? pub.observed : {}
+        const pending = new Set(Array.isArray(pub.pendingObservation) ? pub.pendingObservation : [])
+        const next = Object.assign({}, desiredMap, observedMap)
+        for (const k in next) {
+            if (pending.has(k)) next[k] = desiredMap[k]
+        }
 
-        // Re-stamp optimistic writes that have not settled yet: a
-        // publication that predates their commit must not flip the UI back.
-        const next = Object.assign({}, src)
+        // Keep optimistic writes visible until their daemon publication.
         for (let i = 0; i < root._hyprInflight.length; i++) {
             const op = root._hyprInflight[i]
             next[op.key] = op.value

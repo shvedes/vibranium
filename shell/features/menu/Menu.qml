@@ -2751,11 +2751,14 @@ Singleton {
     }
     if (item.type === "number" || item.type === "range" || item.type === "text") {
       // Seeding the editor is not a persisted write: it makes the field show
-      // the value the commit will use.
+      // the value the commit will use. Write the row's state directly -
+      // setValue would persist a var-bound row, queueing a daemon write on
+      // every open, whose revision bump makes neighbour Hypr rows fall back
+      // from observed to desired until the next observation lands.
       if (!root.isExpanded(item)) {
-        root.setValue(item, item.type === "text"
+        root._rawState(item).value = item.type === "text"
           ? String(root.valueOf(item) ?? "")
-          : (ctx && ctx.numeric !== undefined ? Number(ctx.numeric) : root._numericFor(item)))
+          : (ctx && ctx.numeric !== undefined ? Number(ctx.numeric) : root._numericFor(item))
       }
       root.setExpanded(item, true)
       _focusEditor(ctx)

@@ -67,6 +67,7 @@ const ON_DAEMON_HYPR_BODY = liftFunction(QML, '_onDaemonHypr', false)
 // as assertions on the unfixed tree.
 const VALUE_BODY = liftFunction(QML, 'value', false)
 const COMMIT_BODY = liftFunction(QML, '_commitHypr', false)
+const SET_OPTION_BODY = liftFunction(QML, 'setOption', false)
 const SCHEMA_DONE_BODY = liftFunction(QML, '_schemaDone', false)
 const REFRESH_PRESET_BODY = liftFunction(QML, '_refreshAnimPresetValues', false)
 
@@ -310,12 +311,29 @@ group('the watchdog settles a lost reply exactly once', () => {
 // ---------------------------------------------------------------------------
 section('publications adopt through the daemon client')
 
-group('observed binds only at the current revision', () => {
+group('adoption binds per key using the daemon pending list', () => {
   const sim = makeSim()
-  sim.publish({ revision: 10, desired: { [K_SIZE]: 21 }, observed: { [K_SIZE]: 22 }, observedRevision: 10 })
-  eq('observed wins at equal revision', sim.root._shardOfMap(K_SIZE)[K_SIZE], 22)
-  sim.publish({ revision: 11, desired: { [K_SIZE]: 21 }, observed: { [K_SIZE]: 22 }, observedRevision: 10 })
-  eq('stale observed loses to desired', sim.root._shardOfMap(K_SIZE)[K_SIZE], 21)
+  const desired = { [K_SIZE]: 21, [K_COLOR]: '0x99' }
+  const observed = { [K_SIZE]: 22, [K_COLOR]: '0x22' }
+  sim.publish({ revision: 11, desired, observed, observedRevision: 10 })
+  eq('missing pending list keeps observed', sim.root._shardOfMap(K_SIZE)[K_SIZE], 22)
+  sim.publish({ revision: 11, desired, observed, observedRevision: 10, pendingObservation: K_SIZE })
+  eq('malformed pending list keeps observed', sim.root._shardOfMap(K_SIZE)[K_SIZE], 22)
+  sim.publish({ revision: 11, desired, observed, observedRevision: 10, pendingObservation: [K_SIZE] })
+  eq('pending key shows its daemon desired value', sim.root._shardOfMap(K_SIZE)[K_SIZE], 21)
+  eq('neighbour key keeps observed during the lag', sim.root._shardOfMap(K_COLOR)[K_COLOR], '0x22')
+  sim.publish({ revision: 11, desired, observed: { [K_SIZE]: 23 }, observedRevision: 11, pendingObservation: [] })
+  eq('caught-up observed lands', sim.root._shardOfMap(K_SIZE)[K_SIZE], 23)
+  eq('skipped neighbour falls back to desired', sim.root._shardOfMap(K_COLOR)[K_COLOR], '0x99')
+})
+
+group('an in-flight write overlays the daemon publication', () => {
+  const sim = makeSim()
+  sim.queueOption(24)
+  sim.drain()
+  sim.publish({ revision: 11, desired: { [K_SIZE]: 21 }, observed: { [K_SIZE]: 22 }, observedRevision: 10,
+    pendingObservation: [K_SIZE] })
+  eq('the in-flight write keeps its optimistic value', sim.root._shardOfMap(K_SIZE)[K_SIZE], 24)
 })
 
 group('the first publication initializes the schema', () => {
@@ -367,6 +385,39 @@ group('single-key writers use _putShard, bulk publishers use _replaceAllShards',
   contains('the publication writes preset shards', APPLY_PUB_BODY, 'root._putShard(k, check.value)')
   eq('no file fallback function remains', liftFunction(QML, '_fallbackToFiles', false), '')
   notContains('no fetch merge remains', QML, '_mergeFetch')
+})
+
+group('setting the held value is a no-op, not a daemon write', () => {
+  const setOption = new Function('root', 'SL', 'key', 'v', 'hook',
+    `with (root) {\n${SET_OPTION_BODY}\n}`)
+  const opts = byKey()
+  const held = { [K_SIZE]: 4, [K_COLOR]: '0x22' }
+  let commits = 0
+  let hooks = 0
+  const root = {
+    _quiesced: false,
+    byKey: (k) => (opts[k] !== undefined ? opts[k] : null),
+    value: (k) => held[k],
+    _commitHypr: (k, v) => { commits++; held[k] = v; return true },
+    optionError: () => {},
+    runHook: () => { hooks++ },
+  }
+  const SL = {
+    validateValue: (opt, value) => {
+      if (opt.type === 'int' && typeof value === 'number') return { ok: true, value }
+      if (opt.type === 'string' && typeof value === 'string') return { ok: true, value }
+      return { ok: false, error: 'bad value' }
+    },
+    valuesEqual: (a, b) => a === b,
+  }
+  eq('unchanged set reports success', setOption(root, SL, K_SIZE, 4, undefined), true)
+  eq('unchanged set commits nothing', commits, 0)
+  eq('unchanged set runs no hook', hooks, 0)
+  eq('changed set still commits', setOption(root, SL, K_SIZE, 5, undefined), true)
+  eq('changed set commits once', commits, 1)
+  eq('changed value is held', held[K_SIZE], 5)
+  eq('changed set runs its hook when given', setOption(root, SL, K_SIZE, 6, 'notify'), true)
+  eq('hook ran once for the real change', hooks, 1)
 })
 
 group('smart gaps rides the daemon queue kind like every other op', () => {

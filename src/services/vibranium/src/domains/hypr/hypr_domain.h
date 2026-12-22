@@ -6,7 +6,8 @@
 //
 // Verbs: hypr get|set|observe|preset|smartgaps|reload|file.get|file.set.
 // Publication / D-Bus property Hypr: {revision, epoch, desired,
-// observed, instance, observedRevision, fileHashes, schema, fault}.
+// observed, instance, observedRevision, pendingObservation, fileHashes,
+// schema, fault}.
 // Schema is the daemon-published hypr subset of the settings catalog
 // ({rootWidth, rootTitle, pages}) so the shell never parses the
 // catalog itself. Observe with no `values` fetches the compositor
@@ -23,6 +24,7 @@
 #include "store/domain.h"
 
 #include <map>
+#include <set>
 
 namespace vb {
 
@@ -86,6 +88,7 @@ private:
     void loadSchemaSubset();
     json::Value freshHashes() const;
     json::Value resolveDesired(const std::map<std::string, std::string> &contents) const;
+    void trackPendingObservation(const json::Value &before, const json::Value &after);
     std::string expandFile(const std::string &raw) const;
 
     std::string fault_;
@@ -96,6 +99,7 @@ private:
     std::vector<Option> options_;
     json::Value desired_ = json::Value::object();
     json::Value observed_ = json::Value::object();
+    std::set<std::string> pendingObservation_;
     json::Value hashes_ = json::Value::object();
     uint64_t observedRevision_ = 0;
     std::string instance_;

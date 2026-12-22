@@ -214,6 +214,13 @@ void HyprDomain::seed()
         desired_ = body["desired"];
     if (body["observed"].isObject())
         observed_ = body["observed"];
+    const json::Value &pending = body["pendingObservation"];
+    if (pending.isArray()) {
+        for (const json::Value &key : pending.items()) {
+            if (key.isString())
+                pendingObservation_.insert(key.toString());
+        }
+    }
     if (body["fileHashes"].isObject())
         hashes_ = body["fileHashes"];
     observedRevision_ = body["observedRevision"].toUint64();
@@ -452,6 +459,14 @@ json::Value HyprDomain::resolveDesired(const std::map<std::string, std::string> 
     return desired;
 }
 
+void HyprDomain::trackPendingObservation(const json::Value &before, const json::Value &after)
+{
+    for (const Option &opt : options_) {
+        if (!json::equal(before[opt.key], after[opt.key]))
+            pendingObservation_.insert(opt.key);
+    }
+}
+
 json::Value HyprDomain::body()
 {
     seed();
@@ -460,6 +475,10 @@ json::Value HyprDomain::body()
     out.set("desired", desired_);
     out.set("observed", observed_);
     out.set("observedRevision", observedRevision_);
+    json::Value pending = json::Value::array();
+    for (const std::string &key : pendingObservation_)
+        pending.push(key);
+    out.set("pendingObservation", std::move(pending));
     out.set("instance", instance_);
     out.set("fileHashes", hashes_);
     out.set("schema", schemaSubset_);
@@ -631,6 +650,7 @@ Reply HyprDomain::transactLocked(uint64_t expectedRevision, const json::Value &o
         return store_.fail("io", "hypr file write failed");
     VB_HOOK_POINT("after-data");
 
+    trackPendingObservation(desired_, newDesired);
     desired_ = newDesired;
     hashes_ = freshHashes();
     fault_.clear();
@@ -780,6 +800,7 @@ Reply HyprDomain::observeLocked(const json::Value &body)
     }
     observed_ = std::move(filtered);
     observedRevision_ = store_.revision();
+    pendingObservation_.clear();
     if (!store_.publishLocked(false))
         return store_.fail("io", "publication write failed");
     json::Value result = json::Value::object();
@@ -904,7 +925,9 @@ Reply HyprDomain::getLocked(const std::string &key)
     std::map<std::string, std::string> contents;
     for (const std::string &file : managedFiles())
         contents[file] = fs::readFile(file);
-    desired_ = resolveDesired(contents);
+    json::Value newDesired = resolveDesired(contents);
+    trackPendingObservation(desired_, newDesired);
+    desired_ = std::move(newDesired);
     hashes_ = freshHashes();
     fault_.clear();
     store_.publishLocked(false);

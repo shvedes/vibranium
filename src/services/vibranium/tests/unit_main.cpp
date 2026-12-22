@@ -705,12 +705,20 @@ int main()
         const auto hyprSet = [&](Store &s, const std::string &key, Value value) {
             return withLock(s, [&] { return s.hypr().transactLocked(0, arr({opSet(key, std::move(value))})); });
         };
+        const auto pending = [&] { return readObject(paths.pubFile("hypr"))["pendingObservation"]; };
+        withLock(*store, [&] {
+            const Reply baseline = store->hypr().getLocked("");
+            return store->hypr().observeLocked(obj({{"instance", "inst-a"},
+                                                    {"forRevision", baseline.revision},
+                                                    {"values", Value::object()}}));
+        });
         Reply reply = hyprSet(*store, "hypr.general.border_size", 5);
         check(reply.ok && reply.committedDomains == std::vector<std::string>{"hypr"},
               "hypr set commits in the hypr domain");
         check(contains(readText(lookFile), "border_size = 5"), "hypr edit rewrites only the addressed option");
         check(readObject(paths.pubFile("hypr"))["desired"]["hypr.general.border_size"].toInt() == 5,
               "hypr publication carries the desired value");
+        check(json::equal(pending(), arr({"hypr.general.border_size"})), "only the changed border size awaits observation");
 
         writeText(lookFile, text::replaceAll(readText(lookFile), "gaps_in = 4", "gaps_in = 9"));
         reply = hyprSet(*store, "hypr.general.border_size", 7);
@@ -718,6 +726,8 @@ int main()
         const std::string afterUnrelated = readText(lookFile);
         check(contains(afterUnrelated, "border_size = 7") && contains(afterUnrelated, "gaps_in = 9"),
               "unrelated hand edit survives the transaction");
+        const Value pendingAfterEdit = arr({"hypr.general.border_size", "hypr.general.gaps_in"});
+        check(json::equal(pending(), pendingAfterEdit), "the transaction also marks the external edit pending");
 
         writeText(lookFile, text::replaceAll(afterUnrelated, "border_size = 7", "border_size = 11"));
         const std::string conflictBefore = readText(lookFile);
@@ -727,10 +737,13 @@ int main()
                   && reply.result["disk"].toInt() == 11 && reply.result["desired"].toInt() == 7,
               "conflict reply carries file/path/disk/desired");
         check(readText(lookFile) == conflictBefore, "conflict writes nothing");
+        check(json::equal(pending(), pendingAfterEdit), "file conflict preserves pending observation");
 
         auto fresh = freshStore();
         const Reply reseeded = hyprSet(*fresh, "hypr.general.border_size", 3);
         check(!reseeded.ok && reseeded.code == "conflict", "fresh store conflict baseline comes from the publication");
+        check(json::equal(fresh->hypr().body()["pendingObservation"], pendingAfterEdit),
+              "fresh store restores pending observation from the publication");
         fresh.reset();
 
         writeText(lookFile, text::replaceAll(conflictBefore, "border_size = 11", "border_size = 7"));
@@ -739,6 +752,8 @@ int main()
         const std::string animLink = hyprDir + "/animations.lua";
         check(fs::isSymlink(animLink) && fs::symlinkTarget(animLink).ends_with("default/hypr/animations/bounce.lua"),
               "preset replaces the animations symlink atomically");
+        check(json::equal(pending(), arr({"hypr.animations.preset", "hypr.general.border_size", "hypr.general.gaps_in"})),
+              "preset adds its key to pending observation");
         writeText(base + "/config/hypr/animations/mine.lua", "-- mine\n");
         reply = hyprSet(*store, "hypr.animations.preset", "mine");
         check(reply.ok && fs::symlinkTarget(animLink).ends_with("hypr/animations/mine.lua"),
@@ -750,20 +765,11 @@ int main()
         const std::string sgFile = hyprDir + "/smart-gaps.lua";
         check(reply.ok && fs::isFile(sgFile) && contains(readText(sgFile), "hl.workspace_rule"),
               "smartgaps on creates the file from the template");
+        check(json::equal(pending(), arr({"hypr.animations.preset", "hypr.general.border_size", "hypr.general.gaps_in",
+                                         "hypr.general.smart_gaps"})),
+              "smartgaps adds its key to pending observation");
         reply = withLock(*store, [&] { return store->dispatchLocked("hypr", "smartgaps", obj({{"on", false}})); });
         check(reply.ok && !fs::existsOrLink(sgFile), "smartgaps off removes the file");
-
-        auto multi = freshStore();
-        withLock(*multi, [&] {
-            multi->settings().loadLocked();
-            const uint64_t revNow = multi->revision();
-            const Value ops = arr({opSet("hypr.general.border_size", 4), opSet("hypr.general.gaps_in", 6)});
-            const Reply bad = multi->hypr().transactLocked(0, ops);
-            check(!bad.ok && bad.code == "invalid", "multi-key hypr write needs a revision");
-            const Reply ok = multi->hypr().transactLocked(revNow, ops);
-            check(ok.ok, "conditional multi-key hypr write commits");
-            return ok;
-        });
     }
 
     // --- hypr observed shadow -----------------------------------------
@@ -780,21 +786,36 @@ int main()
                                                         {"values", obj({{"general.border_size", 9}})}}));
             });
         };
-        Reply reply = observe("inst-a", revNow + 5);
+        const auto pending = [&] { return readObject(paths.pubFile("hypr"))["pendingObservation"]; };
+        const Value pendingBeforeObserve = arr({"hypr.animations.preset", "hypr.general.border_size",
+                                                "hypr.general.gaps_in", "hypr.general.smart_gaps"});
+        Reply reply = observe("inst-b", revNow + 5);
         check(!reply.ok && reply.code == "conflict" && reply.exitCode == 3, "observation for a future revision is stale");
-        reply = observe("inst-a", revNow);
+        check(json::equal(pending(), pendingBeforeObserve), "stale observation for a new instance preserves pending keys");
+        reply = observe("inst-b", revNow);
         check(reply.ok && !reply.committed && reply.result["observed"]["hypr.general.border_size"].toInt() == 9,
               "ctl-spelled observation maps to the catalog key");
         check(readObject(paths.pubFile("hypr"))["observedRevision"].toUint64() == revNow,
               "accepted observation publishes at the current revision");
+        check(json::equal(pending(), Value::array()), "accepted observation clears all pending keys");
+
+        const Value ops = arr({opSet("hypr.general.border_size", 4), opSet("hypr.general.gaps_in", 6)});
+        const Reply bad = withLock(*store, [&] { return store->hypr().transactLocked(0, ops); });
+        check(!bad.ok && bad.code == "invalid", "multi-key hypr write needs a revision");
+        const Reply multi = withLock(*store, [&] { return store->hypr().transactLocked(revNow, ops); });
+        check(multi.ok, "conditional multi-key hypr write commits");
+        const Value pendingMulti = arr({"hypr.general.border_size", "hypr.general.gaps_in"});
+        check(json::equal(pending(), pendingMulti), "multi-key transaction marks both keys pending");
+
         const Reply bump = settingsTx(*store, 0, arr({opSet("BRIGHTNESS_STEP", 3)}));
         check(bump.ok, "settings commit bumps past the observation");
-        reply = observe("inst-a", revNow);
+        reply = observe("inst-b", revNow);
         check(!reply.ok && reply.code == "conflict", "pre-bump observation is stale after a newer write");
-        reply = observe("inst-b", bump.revision);
-        check(reply.ok && reply.result["instance"].toString() == "inst-b",
+        check(json::equal(pending(), pendingMulti), "stale observation for the same instance preserves pending keys");
+        reply = observe("inst-c", bump.revision);
+        check(reply.ok && reply.result["instance"].toString() == "inst-c",
               "new instance observation accepted at the current revision");
-        check(readObject(paths.pubFile("hypr"))["instance"].toString() == "inst-b",
+        check(readObject(paths.pubFile("hypr"))["instance"].toString() == "inst-c",
               "shadow instance follows the new observation");
     }
 
@@ -1241,10 +1262,18 @@ int main()
         adopt();
         reply = withLock(*store, [&] { return store->dispatchLocked("hypr", "get", Value::object()); });
         check(reply.ok, "hypr get seeds the desired cache for adoption");
+        reply = withLock(*store, [&] {
+            return store->hypr().observeLocked(obj({{"instance", "inst-a"},
+                                                    {"forRevision", reply.revision},
+                                                    {"values", Value::object()}}));
+        });
+        check(reply.ok, "hypr observation establishes the adoption baseline");
         writeText(base + "/config/hypr/hyprland.conf.d/look-and-feel.lua",
                   "hl.config({\n    general = {\n        border_size = 9,\n    },\n})\n");
         const AdoptOutcome hyprOutcome = adopt();
         check(hyprOutcome.committedDomains == std::vector<std::string>{"hypr"}, "external lua edit adopted as a hypr revision");
+        check(json::equal(readObject(paths.pubFile("hypr"))["pendingObservation"], arr({"hypr.general.border_size"})),
+              "adopted external edit marks its key pending");
 
         withLock(*store, [&] { return store->misc().cursorGetLocked(false); });
         writeText(base + "/home/.local/share/icons/ZzAdoptUnique/cursors/default", "x");
