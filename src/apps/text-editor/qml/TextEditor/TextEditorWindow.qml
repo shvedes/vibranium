@@ -161,7 +161,6 @@ QtObject {
   property string statusMessage: ""
   property var _pickerAccept: null
   property bool chromeReady: false
-  readonly property real settingsDockWidth: 318
   readonly property int chromeHoverBand: 30
   readonly property bool hoverNearTop: root.focusMode && chromeHover.hovered
     && chromeHover.point.position.y <= root.chromeHoverBand
@@ -1001,6 +1000,14 @@ QtObject {
     return true
   }
 
+  // Ctrl+T always adds a tab, even when the active tab is an untouched blank
+  // one; Ctrl+N keeps the reuse-blank-tab behavior of the New action.
+  function newTab() {
+    root._addTab("", "", true)
+    root._closeChrome()
+    return true
+  }
+
   function requestNew() {
     root.newDocument()
   }
@@ -1648,31 +1655,6 @@ QtObject {
     root.setMarginColumns(root.marginColumns + (Number(delta) || 0))
   }
 
-  // The dock's wheel surface asks this for every notch: the numeric row under
-  // the pointer steps by one notch's worth, and anything else is left to the
-  // dock's blocking fallback. Returns true when a row consumed the gesture.
-  function adjustNumericAt(surface, x, y, delta) {
-    if (surface === null || surface === undefined || delta === 0) return false
-    function over(item) {
-      if (item === null || item === undefined || !item.visible) return false
-      const p = item.mapFromItem(surface, x, y)
-      return p.x >= 0 && p.y >= 0 && p.x <= item.width && p.y <= item.height
-    }
-    if (over(marginSettingRow.fieldRow)) {
-      root.adjustMargin(delta > 0 ? 2 : -2)
-      return true
-    }
-    if (over(scrolloffRow)) {
-      root.setVimScrolloff(root.vimScrolloff + (delta > 0 ? 1 : -1))
-      return true
-    }
-    if (over(undoRow)) {
-      root.setUndoLimit(root.undoLimit + (delta > 0 ? 10 : -10))
-      return true
-    }
-    return false
-  }
-
   function toggleCurrentLine() {
     root.highlightCurrentLine = !root.highlightCurrentLine
     root._persistPreferences()
@@ -1695,7 +1677,7 @@ QtObject {
   }
 
   // The list is placed from the field's measured position, which is a latch:
-  // the card is a sibling so it can overflow the dock. A window resize is the
+  // the card is a sibling so it can overflow the popup. A window resize is the
   // edge that re-places it, keeping the open list attached to its field.
   function _placeFontMenu() {
     if (fontField === null || fontField === undefined) return
@@ -1711,7 +1693,7 @@ QtObject {
         : Math.max(topBar.height + 8, base.y - height - 4))
   }
 
-  // The field in the dock is the whole picker: focusing it drops the list
+  // The field in the popup is the whole picker: focusing it drops the list
   // open underneath, clearing it lists every face, and typing filters the
   // list from the same text. There is no separate dialog to open.
   function openFontMenu() {
@@ -1771,9 +1753,9 @@ QtObject {
     root._closeChrome()
     root._validateFont()
     root.settingsOpen = true
-    // The dock is an overlay, not a modal window: the editor keeps its width
-    // but gives up the keyboard and pointer, so input reaches the panel
-    // controls rather than the document behind it.
+    // The popup keeps the editor at its full width but gives up the keyboard
+    // and pointer, so input reaches the card controls rather than the document
+    // behind it.
     settingsCard.forceActiveFocus()
   }
 
@@ -3961,6 +3943,11 @@ QtObject {
         onActivated: root.requestNew()
       }
       Shortcut {
+        sequence: "Ctrl+T"
+        enabled: root.shortcutsEnabled
+        onActivated: root.newTab()
+      }
+      Shortcut {
         sequence: "Ctrl+O"
         enabled: root.shortcutsEnabled
         onActivated: root.requestOpen()
@@ -5509,283 +5496,69 @@ QtObject {
       }
 
       // A settings row is declared once and instantiated explicitly below.
-      // A Repeater delegate tree that fails to materialise leaves the card
-      // painting and looking completely empty, so the panel's contents stay
-      // independent of delegate construction.
-      component SettingsRow: Column {
+      // Each row wraps the shared SettingsToggleRow so the card matches the
+      // File Manager and YT Music settings popups.
+      component SettingsRow: SettingsToggleRow {
         id: settingBlock
 
         property string settingId: ""
         property string settingLabel: ""
-        property bool withMarginField: false
-        property alias fieldRow: marginRowItem
 
-        width: parent ? parent.width : 0
-        spacing: 0
-
-        Rectangle {
-          id: settingRow
-          objectName: "textEditorSetting_" + settingBlock.settingId
-
-          width: settingBlock.width
-          height: 30
-          radius: RoundingPolicy.radius
-          color: settingHover.hovered
-            ? Ui.tint("foreground_1", 0.06) : "transparent"
-
-          HoverHandler { id: settingHover }
-
-          Text {
-            anchors.left: parent.left
-            anchors.leftMargin: 8
-            anchors.right: settingToggle.left
-            anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
-            text: settingBlock.settingLabel
-            elide: Text.ElideRight
-            color: Ui.solid("foreground_0")
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontM
-          }
-
-          Toggle {
-            id: settingToggle
-            objectName: "textEditorToggle_" + settingBlock.settingId
-
-            anchors.right: parent.right
-            anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
-            checked: root.settingChecked(settingBlock.settingId)
-            animationsEnabled: MotionPolicy.enabled && root.chromeReady
-            onToggled: root.toggleSetting(settingBlock.settingId)
-          }
-
-          MouseArea {
-            anchors.left: parent.left
-            anchors.right: settingToggle.left
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            hoverEnabled: true
-            cursorShape: Qt.ArrowCursor
-            onClicked: root.toggleSetting(settingBlock.settingId)
-          }
+        readonly property string settingSubtext: {
+          if (settingId === "lineNumbers") return "Show line numbers in the gutter"
+          if (settingId === "ruledLines") return "Draw ruled paper lines behind the text"
+          if (settingId === "margin") return "Show the column guide line"
+          if (settingId === "currentLine") return "Tint the line holding the caret"
+          if (settingId === "wordWrap") return "Wrap long lines at the window edge"
+          if (settingId === "statusBar") return "Show cursor, count and path at the bottom"
+          if (settingId === "minimap") return "Show the document map on the right"
+          if (settingId === "autoIndent") return "Copy leading spaces on Enter"
+          if (settingId === "tabsAsSpaces") return "Insert spaces when Tab is pressed"
+          if (settingId === "tabIndicators") return "Mark tab characters with dots"
+          if (settingId === "autoSave") return "Save edited files automatically"
+          if (settingId === "vim") return "Use Vim bindings in the editor"
+          return ""
         }
 
-        // The character count belongs to Show margin, not to a detached row
-        // at the bottom of the panel. It stays adjustable whether or not the
-        // guide is on, so the width can be chosen before enabling it.
-        Item {
-          id: marginRowItem
-          objectName: settingBlock.withMarginField ? "textEditorMarginRow" : ""
-          visible: settingBlock.withMarginField
-          width: settingBlock.width
-          height: settingBlock.withMarginField ? 30 : 0
-
-          // The row reads like every other setting: same left inset, same
-          // type size, same height. Its value is a field rather than a
-          // toggle, so the right edge keeps room for the field instead.
-          Rectangle {
-            anchors.fill: parent
-            radius: RoundingPolicy.radius
-            color: marginHover.hovered
-              ? Ui.tint("foreground_1", 0.06) : "transparent"
-          }
-
-          HoverHandler { id: marginHover }
-
-          Text {
-            anchors.left: parent.left
-            anchors.leftMargin: 8
-            anchors.right: marginField.left
-            anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
-            text: "Margin column"
-            elide: Text.ElideRight
-            color: Ui.solid("foreground_0")
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontM
-          }
-
-          // The value is a plain field sized like a row's toggle and capped at
-          // three digits; chevrons and a clear button are chrome the rest of
-          // the panel does not carry.
-          InputField {
-            id: marginField
-            objectName: "textEditorMarginInput"
-
-            anchors.right: parent.right
-            anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
-            width: Ui.toggleW
-            height: 26
-            fontSize: Ui.fontS
-            basePadding: 3
-            clearable: false
-            value: String(root.marginColumns)
-            input.maximumLength: 3
-            input.horizontalAlignment: Qt.AlignHCenter
-            onEdited: function(value) {
-              const n = parseInt(value, 10)
-              if (isFinite(n) && String(value).length === 3
-                  && n >= 60 && n <= 120) root.setMarginColumns(n)
-            }
-            onAccepted: function(value) {
-              root.setMarginColumns(parseInt(value, 10))
-              root._releaseSettingField()
-            }
-            onEscaped: root.closeSettings()
-            input.onEditingFinished: {
-              root.setMarginColumns(parseInt(marginField.input.text, 10))
-            }
-
-          }
-        }
+        objectName: "textEditorSetting_" + settingBlock.settingId
+        title: settingBlock.settingLabel
+        subtext: settingBlock.settingSubtext
+        checkedValue: root.settingChecked(settingBlock.settingId)
+        toggleObjectName: "textEditorToggle_" + settingBlock.settingId
+        animationsEnabled: MotionPolicy.enabled && root.chromeReady
+        onToggled: root.toggleSetting(settingBlock.settingId)
       }
 
-      // Settings is a modal overlay: the document keeps its full width and
-      // never reflows around the panel. The veil dims the editor below the
-      // top bar and captures every pointer event there; the bar itself stays
-      // bright and is made inert by its own shield.
-      Rectangle {
-        id: settingsScrim
-        objectName: "textEditorSettingsScrim"
-
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: topBar.bottom
-        anchors.bottom: parent.bottom
-        visible: root.settingsOpen || settingsScrim.opacity > 0.001
-        z: 480
-        // A black veil is intentional: the editor already uses background_0,
-        // so a tint of that color would be nearly invisible.
-        color: "#000000"
-        opacity: root.settingsOpen ? 0.34 : 0
-
-        Behavior on opacity {
-          enabled: MotionPolicy.enabled && root.chromeReady
-          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-        }
-
-        MouseArea {
-          anchors.fill: parent
-          acceptedButtons: Qt.AllButtons
-          onClicked: root.closeSettings()
-          // The editor is inert while Settings is open. Its Flickable would
-          // otherwise keep taking the wheel through this veil, so the scrim
-          // claims the gesture for the panel.
-          onWheel: function(wheel) { wheel.accepted = true }
-        }
-      }
-
-      // The veil starts below the bar, so the bar needs its own transparent
-      // layer to stay inert while Settings is open.
-      MouseArea {
-        objectName: "textEditorSettingsBarShield"
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        height: Math.max(0, topBar.y + topBar.height)
-        visible: root.settingsOpen
-        z: 481
-        acceptedButtons: Qt.AllButtons
-        onClicked: root.closeSettings()
-        onWheel: function(wheel) { wheel.accepted = true }
-      }
-
-            // ---- settings dock ----
-      Card {
+      // Settings is the shared centered popup used by File Manager and
+      // YT Music: a dimming scrim over the window, a centered card with a
+      // scrolling body, and a footer action.
+      SettingsCard {
         id: settingsCard
         objectName: "textEditorSettings"
 
+        anchors.fill: parent
         z: 490
-        width: root.settingsDockWidth
-        // `statusBar.top` is an anchor line, not a number. Arithmetic on it
-        // collapses to zero in the live scene graph; the card then keeps its
-        // full width but clips every row away. Use the concrete y position.
-        // The card is anchored to topBar.bottom, so its height has to be
-        // measured from the bar's live top too: in focus mode the bar parks
-        // one bar-height above the window, and subtracting the constant
-        // height left exactly that much uncovered at the bottom.
-        height: Math.max(0, (root.statusBarShown ? statusBar.y : parent.height)
-          - (topBar.y + topBar.height))
-        anchors.top: topBar.bottom
-        // The card is laid out at the window's right edge in both states; the
-        // hidden position is a translate, not a margin. A slide therefore
-        // cannot reserve a strip in the layout, and the card's real x stays
-        // stable at every point of the animation.
-        anchors.right: parent.right
-        anchors.rightMargin: 0
-        visible: root.settingsOpen || settingsSlide.x < width - 0.5
-        border.width: 1
-        border.color: Ui.tint("foreground_1", 0.16)
-
-        transform: Translate {
-          id: settingsSlide
-
-          x: root.settingsOpen ? 0 : settingsCard.width
-
-          Behavior on x {
-            enabled: MotionPolicy.enabled && root.chromeReady
-            NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
+        opened: root.settingsOpen
+        titleText: "Settings"
+        maxCardWidth: 600
+        scrimObjectName: "textEditorSettingsScrim"
+        cardObjectName: "textEditorSettingsCard"
+        scrollObjectName: "textEditorSettingsScroll"
+        onCloseRequested: root.closeSettings()
+        footerComponent: Component {
+          Button {
+            objectName: "textEditorSettingsDone"
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            height: 28
+            variant: "primary"
+            animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
+            label: "Done"
+            onClicked: root.closeSettings()
           }
         }
 
-        // A wheel over the dock belongs to the dock, never to the editor
-        // behind it. The numeric rows are stepped by the wheel surface at the
-        // end of this card.
-        WheelHandler {
-          blocking: true
-          onWheel: function(wheel) { wheel.accepted = true }
-        }
-
-        Item {
-          id: settingsBody
-          objectName: "textEditorSettingsBody"
-
-          // The settings contents are a plain, always-painted column. A
-          // Flickable viewport can paint blank before its contents are
-          // measured, which for this dock reads as an empty panel; the column
-          // fits the default window size and a short window clips the bottom
-          // instead.
-          anchors.fill: parent
-          anchors.margins: Ui.outerPad
-          clip: true
-
-          Column {
-            id: settingsColumn
-            objectName: "textEditorSettingsColumn"
-
-            width: settingsBody.width
-            height: implicitHeight
-            spacing: 6
-
-            Item {
-              width: parent.width
-              height: 30
-
-              Text {
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                text: "Settings"
-                color: Ui.solid("foreground_0")
-                font.family: Ui.fontFamily
-                font.pixelSize: Ui.fontCardTitle
-                font.bold: true
-              }
-
-              IconButton {
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                name: "xmark"
-                tipText: "Close"
-                tipSide: "bottom"
-                slotSize: 26
-                iconSize: 13
-                flat: true
-                takesFocus: false
-                onClicked: root.closeSettings()
-              }
-            }
+        SettingsSection { text: "VIEW" }
 
             SettingsRow {
               settingId: "lineNumbers"
@@ -5798,10 +5571,40 @@ QtObject {
             }
 
             SettingsRow {
-              id: marginSettingRow
               settingId: "margin"
               settingLabel: "Show margin"
-              withMarginField: true
+            }
+
+            // The character count belongs to Show margin, not to a detached
+            // row at the bottom of the card. It stays adjustable whether or
+            // not the guide is on, so the width can be chosen before enabling
+            // it.
+            SettingsFieldRow {
+              id: marginFieldRow
+              objectName: "textEditorMarginRow"
+              title: "Margin column"
+              subtext: "Guide width in columns (60-120)"
+              value: String(root.marginColumns)
+              fieldObjectName: "textEditorMarginInput"
+              fieldWidth: 72
+              fieldHeight: 26
+              fontSize: Ui.fontS
+              clearable: false
+              wheelAdjustable: true
+              input.maximumLength: 3
+              input.horizontalAlignment: TextInput.AlignHCenter
+              onCommitted: function(text) {
+                root.setMarginColumns(parseInt(text, 10))
+              }
+              onStepped: function(direction) {
+                root.adjustMargin(direction > 0 ? 2 : -2)
+              }
+              Connections {
+                target: marginFieldRow.field
+                function onAccepted(text) {
+                  root._releaseSettingField()
+                }
+              }
             }
 
             SettingsRow {
@@ -5813,6 +5616,18 @@ QtObject {
               settingId: "wordWrap"
               settingLabel: "Word wrap"
             }
+
+            SettingsRow {
+              settingId: "statusBar"
+              settingLabel: "Status bar"
+            }
+
+            SettingsRow {
+              settingId: "minimap"
+              settingLabel: "Minimap"
+            }
+
+            SettingsSection { text: "EDITING" }
 
             SettingsRow {
               settingId: "autoIndent"
@@ -5830,211 +5645,183 @@ QtObject {
             }
 
             SettingsRow {
-              settingId: "statusBar"
-              settingLabel: "Status bar"
+              settingId: "autoSave"
+              settingLabel: "Auto Save"
             }
 
-            SettingsRow {
-              settingId: "minimap"
-              settingLabel: "Minimap"
+            SettingsFieldRow {
+              id: undoFieldRow
+              objectName: "textEditorUndoRow"
+              title: "Undo steps"
+              subtext: "History depth for every document"
+              value: String(root.undoLimit)
+              fieldObjectName: "textEditorUndoInput"
+              fieldWidth: 72
+              fieldHeight: 26
+              fontSize: Ui.fontS
+              clearable: false
+              wheelAdjustable: true
+              input.maximumLength: 3
+              input.horizontalAlignment: TextInput.AlignHCenter
+              onCommitted: function(text) {
+                root.setUndoLimit(parseInt(text, 10))
+              }
+              onStepped: function(direction) {
+                root.setUndoLimit(
+                  root.undoLimit + (direction > 0 ? 10 : -10))
+              }
+              Connections {
+                target: undoFieldRow.field
+                function onAccepted(text) {
+                  root._releaseSettingField()
+                }
+              }
             }
+
+            SettingsSection { text: "VIM" }
 
             SettingsRow {
               settingId: "vim"
               settingLabel: "Vim mode"
             }
 
-            SettingsRow {
-              settingId: "autoSave"
-              settingLabel: "Auto Save"
-            }
-
             // Scrolloff belongs to Vim, so it sits directly under it. The
             // value stays adjustable while the mode is off, so it can be
-            // chosen before enabling Vim. The field is the same width and
-            // height as a toggle row's value control.
-            Item {
-              id: scrolloffRow
+            // chosen before enabling Vim.
+            SettingsFieldRow {
+              id: scrolloffFieldRow
               objectName: "textEditorScrolloffRow"
-              width: parent.width
-              height: 30
-
-              Rectangle {
-                anchors.fill: parent
-                radius: RoundingPolicy.radius
-                color: scrolloffHover.hovered
-                  ? Ui.tint("foreground_1", 0.06) : "transparent"
+              title: "Scrolloff"
+              subtext: "Lines kept visible around the cursor"
+              value: String(root.vimScrolloff)
+              fieldObjectName: "textEditorScrolloffInput"
+              fieldWidth: 72
+              fieldHeight: 26
+              fontSize: Ui.fontS
+              clearable: false
+              wheelAdjustable: true
+              input.maximumLength: 2
+              input.horizontalAlignment: TextInput.AlignHCenter
+              onCommitted: function(text) {
+                root.setVimScrolloff(parseInt(text, 10))
               }
-
-              HoverHandler { id: scrolloffHover }
-
-              Text {
-                anchors.left: parent.left
-                anchors.leftMargin: 8
-                anchors.right: scrolloffField.left
-                anchors.rightMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-                text: "Scrolloff"
-                elide: Text.ElideRight
-                color: Ui.solid("foreground_0")
-                font.family: Ui.fontFamily
-                font.pixelSize: Ui.fontM
+              onStepped: function(direction) {
+                root.setVimScrolloff(
+                  root.vimScrolloff + (direction > 0 ? 1 : -1))
               }
-
-              InputField {
-                id: scrolloffField
-                objectName: "textEditorScrolloffInput"
-
-                anchors.right: parent.right
-                anchors.rightMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-                width: Ui.toggleW
-                height: 26
-                fontSize: Ui.fontS
-                basePadding: 3
-                clearable: false
-                value: String(root.vimScrolloff)
-                input.maximumLength: 2
-                input.horizontalAlignment: Qt.AlignHCenter
-                onAccepted: function(value) {
-                  root.setVimScrolloff(parseInt(value, 10))
+              Connections {
+                target: scrolloffFieldRow.field
+                function onAccepted(text) {
                   root._releaseSettingField()
                 }
-                onEscaped: root.closeSettings()
-                input.onEditingFinished: {
-                  root.setVimScrolloff(parseInt(scrolloffField.input.text, 10))
-                }
               }
-
             }
 
-            // Undo depth applies to every document in both modes.
-            Item {
-              id: undoRow
-              objectName: "textEditorUndoRow"
-              width: parent.width
-              height: 30
-
-              Rectangle {
-                anchors.fill: parent
-                radius: RoundingPolicy.radius
-                color: undoHover.hovered
-                  ? Ui.tint("foreground_1", 0.06) : "transparent"
-              }
-
-              HoverHandler { id: undoHover }
-
-              Text {
-                anchors.left: parent.left
-                anchors.leftMargin: 8
-                anchors.right: undoField.left
-                anchors.rightMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-                text: "Undo steps"
-                elide: Text.ElideRight
-                color: Ui.solid("foreground_0")
-                font.family: Ui.fontFamily
-                font.pixelSize: Ui.fontM
-              }
-
-              InputField {
-                id: undoField
-                objectName: "textEditorUndoInput"
-
-                anchors.right: parent.right
-                anchors.rightMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-                width: Ui.toggleW
-                height: 26
-                fontSize: Ui.fontS
-                basePadding: 3
-                clearable: false
-                value: String(root.undoLimit)
-                input.maximumLength: 3
-                input.horizontalAlignment: Qt.AlignHCenter
-                onAccepted: function(value) {
-                  root.setUndoLimit(parseInt(value, 10))
-                  root._releaseSettingField()
-                }
-                onEscaped: root.closeSettings()
-                input.onEditingFinished: {
-                  root.setUndoLimit(parseInt(undoField.input.text, 10))
-                }
-              }
-
-            }
-
-            Rectangle {
-              width: parent.width
-              height: 1
-              color: Ui.tint("foreground_1", 0.12)
-            }
-
-            Text {
-              text: "Editor font"
-              color: Ui.tint("foreground_1", 0.7)
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontS
-            }
+            SettingsSection { text: "EDITOR" }
 
             // One field is the whole picker: it names the current family,
             // clears to the full list, and filters the list once a query is
             // typed. The list itself is fontDropdown, hung beneath this
             // field by openFontMenu.
-            InputField {
-              id: fontField
-              objectName: "textEditorFontField"
+            Item {
+              id: fontSettingRow
+              objectName: "textEditorFontRow"
 
               width: parent.width
-              height: 30
-              fontSize: Ui.fontS
-              placeholder: "Monospace (default)"
-              // While the list is open Up/Down belong to the list, not to the
-              // text caret; the field hands them over instead of eating them.
-              forwardNavigation: root.fontMenuOpen
-              value: root.fontMenuOpen && root._fontTyping
-                ? root.fontFilter : root.fontLabel
-              onFocusedChanged: {
-                if (fontField.focused) root.openFontMenu()
-                else if (root.fontMenuOpen) root.closeFontMenu()
-              }
-              onEdited: function(value) {
-                root._fontTyping = true
-                root.fontFilter = value
-                root.fontMenuOpen = true
-              }
-              onCleared: {
-                root._fontTyping = true
-                root.fontFilter = ""
-                root.fontMenuOpen = true
-              }
-              onNavigationRequested: function(key, modifiers) {
-                if (key === Qt.Key_Tab || key === Qt.Key_Backtab) {
-                  const next = fontField.input.nextItemInFocusChain(
-                    key !== Qt.Key_Backtab)
-                  root.closeFontMenu()
-                  if (next !== null && next !== undefined) next.forceActiveFocus()
-                  return
+              height: 34
+
+              Column {
+                anchors.left: parent.left
+                anchors.leftMargin: Ui.s
+                anchors.right: fontField.left
+                anchors.rightMargin: Ui.s
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 0
+
+                Text {
+                  width: parent.width
+                  text: "Editor font"
+                  color: Ui.solid("foreground_0")
+                  font.family: Ui.fontFamily
+                  font.pixelSize: Ui.fontM
+                  elide: Text.ElideRight
                 }
-                root.moveFontHighlight(key === Qt.Key_Up ? -1 : 1)
+
+                Text {
+                  width: parent.width
+                  text: "Monospace face for the editor"
+                  color: Ui.tint("foreground_1", 0.55)
+                  font.family: Ui.fontFamily
+                  font.pixelSize: Ui.fontXs
+                  elide: Text.ElideRight
+                }
               }
-              onAccepted: root.commitFontQuery()
-              onEscaped: root.closeFontMenu()
+
+              InputField {
+                id: fontField
+                objectName: "textEditorFontField"
+
+                anchors.right: parent.right
+                anchors.rightMargin: Ui.s
+                anchors.verticalCenter: parent.verticalCenter
+                width: 220
+                height: 26
+                fontSize: Ui.fontS
+                fieldColor: Ui.solid("background_0")
+                placeholder: "Monospace (default)"
+                // While the list is open Up/Down belong to the list, not to
+                // the text caret; the field hands them over instead of eating
+                // them.
+                forwardNavigation: root.fontMenuOpen
+                value: root.fontMenuOpen && root._fontTyping
+                  ? root.fontFilter : root.fontLabel
+                onFocusedChanged: {
+                  if (fontField.focused) root.openFontMenu()
+                  else if (root.fontMenuOpen) root.closeFontMenu()
+                }
+                onEdited: function(value) {
+                  root._fontTyping = true
+                  root.fontFilter = value
+                  root.fontMenuOpen = true
+                }
+                onCleared: {
+                  root._fontTyping = true
+                  root.fontFilter = ""
+                  root.fontMenuOpen = true
+                }
+                onNavigationRequested: function(key, modifiers) {
+                  if (key === Qt.Key_Tab || key === Qt.Key_Backtab) {
+                    const next = fontField.input.nextItemInFocusChain(
+                      key !== Qt.Key_Backtab)
+                    root.closeFontMenu()
+                    if (next !== null && next !== undefined) {
+                      next.forceActiveFocus()
+                    }
+                    return
+                  }
+                  root.moveFontHighlight(key === Qt.Key_Up ? -1 : 1)
+                }
+                onAccepted: root.commitFontQuery()
+                onEscaped: root.closeFontMenu()
+              }
             }
-          }
-        }
+      }
 
-        // While the picker is open, a press anywhere else in the dock ends
-        // the edit and throws the query away. The press is handed on to the
-        // control underneath, so the same click still does its normal job; a
-        // press inside the field itself belongs to the text and keeps the
-        // edit alive. Disabled whenever there is nothing to dismiss.
+      // While the picker is open, a press outside the field ends the edit and
+      // throws the query away. The press still reaches the control underneath,
+      // so the same click does its normal job.
+      Rectangle {
+        id: fontDismiss
+        objectName: "textEditorFontDismiss"
+
+        anchors.fill: parent
+        visible: root.fontMenuOpen
+        enabled: root.fontMenuOpen
+        z: 530
+        color: "transparent"
+
         MouseArea {
-          id: fontDismiss
-          objectName: "textEditorFontDismiss"
-
           anchors.fill: parent
-          enabled: root.fontMenuOpen
           acceptedButtons: Qt.AllButtons
           onPressed: function(mouse) {
             const p = fontDismiss.mapToItem(fontField, mouse.x, mouse.y)
@@ -6044,45 +5831,10 @@ QtObject {
             }
             mouse.accepted = false
           }
-        }
-
-        // Wheel over a numeric option steps it. The rows sit in a clipped
-        // body and their own handlers never see the event in the live panel,
-        // so the gesture is claimed here: this surface is the topmost item
-        // over the dock, and with no accepted buttons it lets every press,
-        // focus and keystroke fall straight through to the rows beneath it.
-        MouseArea {
-          id: settingsWheelSurface
-          objectName: "textEditorSettingsWheel"
-
-          anchors.fill: parent
-          acceptedButtons: Qt.NoButton
           onWheel: function(wheel) {
-            const delta = wheel.angleDelta.y !== 0
-              ? wheel.angleDelta.y : -wheel.pixelDelta.y
-            if (delta !== 0) {
-              root.adjustNumericAt(settingsWheelSurface, wheel.x, wheel.y, delta)
-            }
-            // The dock owns the gesture even away from the numeric rows: the
-            // editor behind it must not scroll.
+            root.closeFontMenu()
             wheel.accepted = true
           }
-        }
-      }
-
-      Rectangle {
-        anchors.fill: parent
-        visible: root.fontMenuOpen
-        // Above the Settings veil but below the dock: the field that owns
-        // this list has to stay clickable and typeable while it is open.
-        z: 485
-        color: "transparent"
-
-        MouseArea {
-          anchors.fill: parent
-          acceptedButtons: Qt.AllButtons
-          onClicked: root.closeFontMenu()
-          onWheel: function(wheel) { wheel.accepted = true }
         }
       }
 
@@ -6104,7 +5856,7 @@ QtObject {
           onWheel: function(wheel) { wheel.accepted = true }
         }
 
-        // The field in the dock is this picker's filter; the card is only
+        // The field in the popup is this picker's filter; the card is only
         // the list it drops open.
         ListView {
           id: fontList
