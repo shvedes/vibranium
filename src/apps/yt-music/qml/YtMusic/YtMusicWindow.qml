@@ -1464,12 +1464,14 @@ QtObject {
           HoverHandler {
             id: backHover
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            cursorShape: Qt.ArrowCursor
+            cursorShape: rail.backAvailable ? Qt.ArrowCursor
+              : Qt.ForbiddenCursor
           }
           MouseArea {
             anchors.fill: parent
             enabled: rail.backAvailable
-            cursorShape: Qt.ArrowCursor
+            cursorShape: rail.backAvailable ? Qt.ArrowCursor
+              : Qt.ForbiddenCursor
             onClicked: {
               if (root.controller === null) return
               if (root.controller.page === "detail")
