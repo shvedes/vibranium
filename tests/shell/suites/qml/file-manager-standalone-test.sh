@@ -601,4 +601,467 @@ if smart_world reopen ata 1000; then
     "$(smart_count SmartGetAttributes) $(smart_count SmartUpdate)"
 fi
 
+t_section "Set mount point: menu, saved options, validation and scrolling"
+MP_ROOT="$TMP/mountpoint"
+MP_FIXTURE="$REPO_ROOT/tests/shell/suites/cli/fixtures/udisks2-fake.py"
+MP_SYSTEMD_FIXTURE="$REPO_ROOT/tests/shell/suites/cli/fixtures/systemd-fake.py"
+MP_DIR=""
+MP_BUS_ADDR=""
+MP_FSTAB_INIT='{"entries":[]}'
+MP_MOUNTINFO_INIT=''
+MP_SEED_INIT=''
+MP_MOUNT_TARGET="/mnt/Example Disk"
+MP_OLD_PATH="/run/media/user/Disk"
+MP_OLD_MOUNT='100 1 0:0 / /run/media/user/Disk rw,relatime shared:1 - ext4 /dev/fake0 rw,relatime'
+MP_TARGET_MOUNT='100 1 0:0 / /mnt/Example\040Disk rw,relatime shared:1 - ext4 /dev/fake0 rw,relatime'
+mount_world() {
+  local name="$1" fake0_type="${2:-ext4}" bus_out
+  MP_DIR="$MP_ROOT/$name"
+  mkdir -p "$MP_DIR/run/vibranium" "$MP_DIR/root" "$MP_DIR/docs" \
+    "$MP_DIR/home" "$MP_DIR/config/vibranium" "$MP_DIR/state" \
+    "$MP_DIR/cache" "$MP_DIR/data"
+  chmod 700 "$MP_DIR/run" "$MP_DIR/run/vibranium"
+  printf '{}\n' > "$MP_DIR/config/vibranium/settings.json"
+  touch "$MP_DIR/docs/a.txt"
+  printf '%s\n' "$MP_FSTAB_INIT" > "$MP_DIR/fstab.json"
+  printf '%s' "$MP_MOUNTINFO_INIT" > "$MP_DIR/mountinfo"
+  printf '{}\n' > "$MP_DIR/udisks-control.json"
+  printf '{}\n' > "$MP_DIR/systemd-control.json"
+  : > "$MP_DIR/udisks.jsonl"
+  : > "$MP_DIR/systemd.jsonl"
+  if [[ -n "$MP_SEED_INIT" ]]; then
+    printf '%s\n' "$MP_SEED_INIT" > "$MP_DIR/seed.json"
+  else
+    rm -f "$MP_DIR/seed.json"
+  fi
+  bus_out="$(dbus-daemon --session --fork --print-address=1 --print-pid=1 2>/dev/null || true)"
+  if [[ -z "$bus_out" ]]; then
+    t_no "$name private system bus starts" "dbus-daemon failed"
+    return 1
+  fi
+  MP_BUS_ADDR="$(printf '%s\n' "$bus_out" | head -n 1)"
+  OWN_PIDS+=("$(printf '%s\n' "$bus_out" | tail -n 1)")
+  DBUS_SYSTEM_BUS_ADDRESS="$MP_BUS_ADDR" \
+    VB_UDISKS2_ROOT="$MP_DIR/root" \
+    VB_UDISKS2_FSTAB="$MP_DIR/fstab.json" \
+    VB_UDISKS2_MOUNTINFO="$MP_DIR/mountinfo" \
+    VB_UDISKS2_CONTROL_FILE="$MP_DIR/udisks-control.json" \
+    VB_UDISKS2_LOG="$MP_DIR/udisks.jsonl" \
+    VB_UDISKS2_READY="$MP_DIR/udisks-ready" \
+    VB_UDISKS2_SMART_MODE="ata" \
+    VB_UDISKS2_FAKE0_TYPE="$fake0_type" \
+    python3 "$MP_FIXTURE" > "$MP_DIR/udisks.out" 2> "$MP_DIR/udisks.err" &
+  OWN_PIDS+=("$!")
+  DBUS_SYSTEM_BUS_ADDRESS="$MP_BUS_ADDR" \
+    VB_SYSTEMD_FSTAB="$MP_DIR/fstab.json" \
+    VB_SYSTEMD_MOUNTINFO="$MP_DIR/mountinfo" \
+    VB_SYSTEMD_CONTROL_FILE="$MP_DIR/systemd-control.json" \
+    VB_SYSTEMD_LOG="$MP_DIR/systemd.jsonl" \
+    VB_SYSTEMD_READY="$MP_DIR/systemd-ready" \
+    VB_SYSTEMD_SEED="$([[ -f "$MP_DIR/seed.json" ]] && printf '%s' "$MP_DIR/seed.json")" \
+    python3 "$MP_SYSTEMD_FIXTURE" > "$MP_DIR/systemd.out" 2> "$MP_DIR/systemd.err" &
+  OWN_PIDS+=("$!")
+  for _ in $(seq 1 150); do
+    [[ -f "$MP_DIR/udisks-ready" && -f "$MP_DIR/systemd-ready" ]] && break
+    sleep 0.05
+  done
+  if [[ ! -f "$MP_DIR/udisks-ready" || ! -f "$MP_DIR/systemd-ready" ]]; then
+    t_no "$name UDisks2 and systemd fixtures start" \
+      "$(head -n 2 "$MP_DIR/udisks.err" "$MP_DIR/systemd.err" 2>/dev/null)"
+    return 1
+  fi
+  t_ok "$name UDisks2 and systemd fixtures start" ""
+  return 0
+}
+mp_probe() {
+  local steps="$1" rc
+  printf '%s\n' "$steps" | sed "s|@DOCS@|$MP_DIR/docs|g" > "$MP_DIR/steps.json"
+  env HOME="$MP_DIR/home" \
+    XDG_CONFIG_HOME="$MP_DIR/config" \
+    XDG_CACHE_HOME="$MP_DIR/cache" \
+    XDG_DATA_HOME="$MP_DIR/data" \
+    XDG_RUNTIME_DIR="$MP_DIR/run" \
+    VIBRANIUM_RUNTIME="$MP_DIR/run/vibranium" \
+    VIBRANIUM_STATE="$MP_DIR/state" \
+    VIBRANIUM_CACHE="$MP_DIR/cache" \
+    QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1 \
+    DBUS_SYSTEM_BUS_ADDRESS="$MP_BUS_ADDR" \
+    DBUS_SESSION_BUS_ADDRESS="$MP_BUS_ADDR" \
+    VB_FILE_MANAGER_MOUNTINFO="$MP_DIR/mountinfo" \
+    VB_FILE_MANAGER_MOUNT_TIMEOUT_MS=3000 \
+    VB_FILE_MANAGER_MOUNT_JOB_TIMEOUT_MS=4000 \
+    timeout 25 "$APP_BIN" --probe-drive "$MP_DIR/steps.json" \
+    < /dev/null > "$MP_DIR/app.log" 2>&1
+  rc=$?
+  t_eq "$MP_DIR probe exits 0" "0" "$rc"
+  warn_gate "$MP_DIR/app.log" "$MP_DIR probe"
+}
+mp_state() {
+  grep -a "KV $1 " "$MP_DIR/app.log" 2>/dev/null | tail -n 1 \
+    | sed 's/^.*KV [^ ]* //'
+}
+mp_jq() {
+  mp_state "$1" | jq -r "$2" 2>/dev/null || true
+}
+mp_log_count() {
+  jq -r --arg method "$2" 'select(.method == $method) | .method' \
+    "$MP_DIR/$1.jsonl" 2>/dev/null | wc -l | tr -d ' '
+}
+mp_udisks() {
+  printf '%s\n' "$1" > "$MP_DIR/udisks-control.json"
+}
+mp_systemd() {
+  printf '%s\n' "$1" > "$MP_DIR/systemd-control.json"
+}
+mp_fstab_jq() {
+  jq -r "$1" "$MP_DIR/fstab.json" 2>/dev/null || true
+}
+
+MP_FSTAB_INIT='{"entries":[{"device":"/dev/fake0","dir":"/mnt/Example Disk","freq":0,"fsname":"UUID=uuid-backup","opts":"ro,exec,nosuid,nodev,noatime,nofail,uid=1000,gid=1000,umask=027,x-vibranium-managed","passno":0,"type":"vfat"}]}'
+MP_MOUNTINFO_INIT=''
+MP_SEED_INIT=''
+if mount_world menu_vfat vfat; then
+  mp_probe '
+    [{"do":"waitBackend"},{"do":"open","path":"@DOCS@"},
+     {"do":"wait","ms":2200},
+     {"do":"resize","width":560,"height":300},
+     {"do":"wait","ms":400},
+     {"do":"mountPointMenu","device":"/dev/fake0","fstype":"vfat","path":"","mounted":false},
+     {"do":"mountPointState","tag":"menu"},
+     {"do":"mountPointMenuActivate"},
+     {"do":"wait","ms":900},
+     {"do":"mountPointState","tag":"loaded"},
+     {"do":"mountPointFill","targetPath":"/etc/bad"},
+     {"do":"mountPointState","tag":"badpath"},
+     {"do":"mountPointFill","targetPath":"/data/My Disk"},
+     {"do":"mountPointState","tag":"custompath"},
+     {"do":"mountPointFill","targetPath":"/mnt/Example Disk/"},
+     {"do":"mountPointState","tag":"trimmed"},
+     {"do":"mountPointFill","options":"uid=1000,umask=022,dmask=022"},
+     {"do":"mountPointState","tag":"badmask"},
+     {"do":"mountPointFill","options":"uid=bad"},
+     {"do":"mountPointState","tag":"baduid"},
+     {"do":"mountPointFill","options":"uid=1000,gid=1000,umask=027","allowUserMount":true},
+     {"do":"mountPointState","tag":"valid"},
+     {"do":"mountPointScroll","y":160},
+     {"do":"wait","ms":200},
+     {"do":"mountPointState","tag":"scrolled"},
+     {"do":"mountPointCancel"},
+     {"do":"wait","ms":300},
+     {"do":"mountPointState","tag":"closed"},
+     {"do":"quit"}]
+  '
+  t_eq "the device context menu offers an enabled Set mount point action" \
+    "true Set mount point|true true" \
+    "$(mp_jq menu '"\(.menuOpen) \(.menuEntries[] | select(.payload == "deviceSetMountPoint") | "\(.label)|\(.enabled)") \(.menuEntries | length > 3)"')"
+  t_eq "a saved vfat configuration loads all fields, mount options and the safe defaults" \
+    "true false false /mnt/Example Disk /mnt/Example Disk true true false false true noatime,uid=1000,gid=1000,umask=027 true true true true true" \
+    "$(mp_jq loaded '"\(.opened) \(.busy) \(.cancelling) \(.targetPath) \(.destination) \(.readOnly) \(.executable) \(.suid) \(.deviceNodes) \(.startup) \(.options) \(.optionsValid) \(.validPath) \(.saveEnabled) \(.pathValue == .targetPath) \(.saveLabel == "Save mount point")"')"
+  t_eq "the mount dialog title and section rules match the device and settings style" \
+    "Mount point of Backup · vfat yellow true true true true" \
+    "$(mp_jq loaded '"\(.titleText) \(.filesystemColorKey) \(.filesystemRuleVisible) \(.startupRowVisible) \(.pathY < .filesystemY and .filesystemY < .startupY) \(.locationVisible == false and .allowUserRowChecked == false)"')"
+  t_eq "the filesystem option checkboxes form a two-column grid" "true" \
+    "$(mp_jq loaded '.optionsTwoColumns')"
+  t_eq "sections render with the mount options field, its ghosttext and no inline error text" \
+    "false true true true true false false false true true 0" \
+    "$(mp_jq loaded '"\(.locationVisible) \(.filesystemVisible) \(.startupRowVisible) \(.optionsVisible) \(.optionsPlaceholder == "Mount options") \(.optionsInvalid) \(.optionsErrorPresent) \(.errorVisible) \(.pathInvalid == false) \(.pathEnabled) \(.settingsContentY)"')"
+  t_eq "a small window keeps the dialog and actions inside and scrolls only its fields" \
+    "560x300 true true true true true true true 0 true" \
+    "$(mp_jq loaded '"\(.windowWidth)x\(.windowHeight) \(.dialogInsideWindow) \(.saveInsideWindow) \(.cancelInsideWindow) \(.pathInsideWindow) \(.settingsScrollable) \(.settingsContentHeight > .settingsHeight) \(.settingsHeight > 0) \(.settingsContentY) \(.dialogHeight <= 328)"')"
+  t_eq "an unsafe destination disables Save and flags the path" \
+    "true false false /etc/bad true" \
+    "$(mp_jq badpath '"\(.opened) \(.validPath) \(.saveEnabled) \(.destination) \(.pathInvalid)"')"
+  t_eq "an arbitrary path outside the system hierarchy is accepted live" \
+    "/data/My Disk true true false" \
+    "$(mp_jq custompath '"\(.destination) \(.validPath) \(.saveEnabled) \(.pathInvalid)"')"
+  t_eq "a trailing slash normalizes to the same destination" \
+    "/mnt/Example Disk true true" \
+    "$(mp_jq trimmed '"\(.destination) \(.validPath) \(.saveEnabled)"')"
+  t_eq "conflicting mount option masks recolor the field and disable Save" \
+    "false false true false false" \
+    "$(mp_jq badmask '"\(.optionsValid) \(.saveEnabled) \(.optionsInvalid) \(.optionsErrorPresent) \(.optionsErrorVisible)"')"
+  t_eq "an invalid mount option value recolors the field without adding text" \
+    "false false true false false" \
+    "$(mp_jq baduid '"\(.optionsValid) \(.saveEnabled) \(.optionsInvalid) \(.optionsErrorPresent) \(.optionsErrorVisible)"')"
+  t_eq "correcting the mount options re-enables Save and the new checkbox binds to the dialog" \
+    "true true false false false false true true" \
+    "$(mp_jq valid '"\(.optionsValid) \(.saveEnabled) \(.optionsInvalid) \(.optionsErrorPresent) \(.optionsErrorVisible) \(.errorVisible) \(.allowUserMount) \(.allowUserRowChecked)"')"
+  t_eq "scrolling the fields keeps the dialog and its actions reachable" \
+    "true true true true true" \
+    "$(mp_jq scrolled '"\(.settingsContentY > 0) \(.settingsScrollable) \(.dialogInsideWindow) \(.saveInsideWindow) \(.cancelInsideWindow)"')"
+  t_eq "Cancel closes an idle dialog without a prompt" \
+    "false false false true" \
+    "$(mp_jq closed '"\(.opened) \(.promptOpen) \(.busy) \(.error == "")"')"
+  t_eq "menu and validation never write fstab or systemd state" "0 0 0 0" \
+    "$(mp_log_count udisks AddConfigurationItem) $(mp_log_count udisks UpdateConfigurationItem) $(mp_log_count systemd Reload) $(mp_log_count systemd StartUnit)"
+fi
+
+MP_FSTAB_INIT='{"entries":[]}'
+MP_MOUNTINFO_INIT=''
+MP_SEED_INIT=''
+if mount_world save_mount ext4; then
+  mp_probe '
+    [{"do":"waitBackend"},{"do":"open","path":"@DOCS@"},
+     {"do":"wait","ms":2200},
+     {"do":"mountPointMenu","device":"/dev/fake0","fstype":"ext4","path":"","mounted":false},
+     {"do":"mountPointState","tag":"menu"},
+     {"do":"mountPointCloseMenu"},
+     {"do":"mountPointOpen","device":"/dev/fake0","fstype":"ext4","path":"","mounted":false},
+     {"do":"wait","ms":700},
+     {"do":"mountPointState","tag":"initial"},
+     {"do":"mountPointFill","targetPath":"/mnt/Example Disk","readOnly":true,"startup":true,"allowUserMount":true,"options":"compress=zstd;noatime"},
+     {"do":"mountPointState","tag":"filled"},
+     {"do":"mountPointSave"},
+     {"do":"wait","ms":1100},
+     {"do":"mountPointState","tag":"saved"},
+     {"do":"quit"}]
+  '
+  t_eq "the empty unmounted dialog starts with Save disabled and the mount options field visible" \
+    "true true true false true false true true true Mount point of Backup · ext4 blue" \
+    "$(mp_jq initial '"\(.opened) \(.validPath == false) \(.targetPath == "") \(.saveEnabled) \(.optionsVisible) \(.locationVisible) \(.filesystemVisible) \(.startupRowVisible) \(.errorVisible == false) \(.titleText) \(.filesystemColorKey)"')"
+  t_eq "an unconfigured disk checks Allow executing programs by default" "true" \
+    "$(mp_jq initial '.executable')"
+  t_eq "filling a valid target and options enables Save" \
+    "true true true true true compress=zstd;noatime true true" \
+    "$(mp_jq filled '"\(.validPath) \(.saveEnabled) \(.readOnly) \(.startup) \(.pathInvalid == false) \(.options) \(.allowUserMount) \(.allowUserRowChecked)"')"
+  t_eq "saving an unmounted disk closes the dialog and reports the mount" \
+    "false false false Disk mounted at /mnt/Example Disk false" \
+    "$(mp_jq saved '"\(.opened) \(.promptOpen) \(.busy) \(.notice) \(.noticeError)"')"
+  t_eq "the saved fstab entry and systemd start use the selected options" \
+    "1 /mnt/Example Disk ro,user,exec,nosuid,nodev,nofail,compress=zstd,noatime,x-vibranium-managed UUID=uuid-backup false 0 1 1 0" \
+    "$(mp_fstab_jq '"\(.entries | length) \(.entries[0].dir) \(.entries[0].opts) \(.entries[0].fsname)"') $(jq -r 'select(.method == "AddConfigurationItem") | .args[1]["auth.no_user_interaction"]' "$MP_DIR/udisks.jsonl" | tail -n 1) $(mp_log_count udisks UpdateConfigurationItem) $(mp_log_count systemd Reload) $(mp_log_count systemd StartUnit) $(mp_log_count systemd StartTransientUnit)"
+  t_eq "the started mount is verified in mountinfo" "1" \
+    "$(grep -ac '/mnt/Example\\040Disk' "$MP_DIR/mountinfo")"
+fi
+
+MP_FSTAB_INIT='{"entries":[]}'
+MP_MOUNTINFO_INIT="$MP_TARGET_MOUNT"
+MP_SEED_INIT=''
+if mount_world same_target ext4; then
+  mp_probe '
+    [{"do":"waitBackend"},{"do":"open","path":"@DOCS@"},
+     {"do":"wait","ms":2200},
+     {"do":"mountPointMenu","device":"/dev/fake0","fstype":"ext4","path":"/mnt/Example Disk","mounted":true},
+     {"do":"mountPointState","tag":"mountedmenu"},
+     {"do":"mountPointCloseMenu"},
+     {"do":"wait","ms":200},
+     {"do":"mountPointOpen","device":"/dev/fake0","fstype":"ext4","path":"/mnt/Example Disk","mounted":true},
+     {"do":"wait","ms":700},
+     {"do":"mountPointState","tag":"open"},
+     {"do":"mountPointFill","targetPath":"/mnt/Example Disk","startup":true},
+     {"do":"mountPointState","tag":"filled"},
+     {"do":"mountPointSave"},
+     {"do":"wait","ms":1100},
+     {"do":"mountPointState","tag":"saved"},
+     {"do":"quit"}]
+  '
+  t_eq "an already mounted disk context menu offers Set mount point" \
+    "true Set mount point|true" \
+    "$(mp_jq mountedmenu '"\(.menuOpen) \(.menuEntries[] | select(.payload == "deviceSetMountPoint") | "\(.label)|\(.enabled)")"')"
+  t_eq "a disk mounted at the target opens with its current path prefilled" \
+    "true true /mnt/Example Disk true false" \
+    "$(mp_jq open '"\(.opened) \(.validPath) \(.targetPath) \(.saveEnabled) \(.startup)"')"
+  t_eq "filling startup settings updates the toggle" "true true true" \
+    "$(mp_jq filled '"\(.startup) \(.saveEnabled) \(.validPath)"')"
+  t_eq "saving at the mounted path closes the dialog without a move prompt or notice error" \
+    "false false false Mount point saved false" \
+    "$(mp_jq saved '"\(.opened) \(.promptOpen) \(.busy) \(.notice) \(.noticeError)"')"
+  t_eq "saving at the mounted path writes startup options and leaves the live mount alone" \
+    "rw,exec,suid,dev,nofail,relatime,x-vibranium-managed 0 0 1" \
+    "$(mp_fstab_jq '.entries[0].opts') $(mp_log_count systemd StartUnit) $(mp_log_count systemd StartTransientUnit) $(grep -ac '/mnt/Example\\040Disk' "$MP_DIR/mountinfo")"
+  t_eq "the live mount still carries its original mount options" "1" \
+    "$(grep -ac 'shared:1 - ext4 /dev/fake0 rw,relatime' "$MP_DIR/mountinfo")"
+fi
+
+MP_FSTAB_INIT='{"entries":[]}'
+MP_MOUNTINFO_INIT="$MP_OLD_MOUNT"
+MP_SEED_INIT=''
+if mount_world move_decline ext4; then
+  mp_probe '
+    [{"do":"waitBackend"},{"do":"open","path":"@DOCS@"},
+     {"do":"wait","ms":2200},
+     {"do":"mountPointOpen","device":"/dev/fake0","fstype":"ext4","path":"/run/media/user/Disk","mounted":true},
+     {"do":"wait","ms":700},
+     {"do":"mountPointState","tag":"open"},
+     {"do":"mountPointFill","targetPath":"/mnt/Example Disk"},
+     {"do":"mountPointState","tag":"filled"},
+     {"do":"mountPointSave"},
+     {"do":"wait","ms":1200},
+     {"do":"mountPointState","tag":"prompt"},
+     {"do":"mountPointPromptDecline"},
+     {"do":"wait","ms":500},
+     {"do":"mountPointState","tag":"declined"},
+     {"do":"quit"}]
+  '
+  t_eq "a mounted disk with an unmanaged path starts with a blank invalid target" \
+    "true false true true" \
+    "$(mp_jq open '"\(.opened) \(.validPath) \(.targetPath == "") \(.saveEnabled == false)"')"
+  t_eq "a mounted unmanaged disk pre-fills the current mount options" \
+    "false true true true false false relatime" \
+    "$(mp_jq open '"\(.readOnly) \(.executable) \(.suid) \(.deviceNodes) \(.allowUserMount) \(.startup) \(.options)"')"
+  t_eq "setting a destination enables Save for a mounted disk" \
+    "true true true /mnt/Example Disk" \
+    "$(mp_jq filled '"\(.validPath) \(.saveEnabled) \(.pathInvalid == false) \(.destination)"')"
+  t_eq "saving a mounted disk at a new path closes the dialog and opens the Move mount prompt" \
+    "false true moveMountPoint Move mount? Move mount Keep current mount" \
+    "$(mp_jq prompt '"\(.opened) \(.promptOpen) \(.promptKind) \(.promptTitle) \(.promptAccept) \(.promptCancel)"')"
+  t_eq "the Move mount prompt names the old and new paths and notes the saved mount point" \
+    "The mount point was saved. Move the mounted disk from /run/media/user/Disk to /mnt/Example Disk now?" \
+    "$(mp_jq prompt '.promptMessage')"
+  t_eq "declining the prompt keeps the current mount, saved config and closes the prompt" \
+    "false false true true /mnt/Example Disk 1" \
+    "$(mp_jq declined '"\(.promptOpen) \(.opened) \(.notice == "") \(.promptOpen == false)"') $(mp_fstab_jq '.entries[0].dir') $(grep -ac /run/media/user/Disk "$MP_DIR/mountinfo")"
+  t_eq "declining never unmounts or starts a unit" "1 0 0 1" \
+    "$(mp_log_count udisks AddConfigurationItem) $(mp_log_count udisks Unmount) $(mp_log_count systemd StartUnit) $(mp_log_count systemd Reload)"
+fi
+
+MP_FSTAB_INIT='{"entries":[]}'
+MP_MOUNTINFO_INIT="$MP_OLD_MOUNT"
+MP_SEED_INIT=''
+if mount_world move_accept ext4; then
+  mp_probe '
+    [{"do":"waitBackend"},{"do":"open","path":"@DOCS@"},
+     {"do":"wait","ms":2200},
+     {"do":"mountPointOpen","device":"/dev/fake0","fstype":"ext4","path":"/run/media/user/Disk","mounted":true},
+     {"do":"wait","ms":700},
+     {"do":"mountPointFill","targetPath":"/mnt/Example Disk"},
+     {"do":"mountPointSave"},
+     {"do":"wait","ms":1200},
+     {"do":"mountPointState","tag":"prompt"},
+     {"do":"mountPointPromptAccept"},
+     {"do":"wait","ms":1300},
+     {"do":"mountPointState","tag":"moved"},
+     {"do":"quit"}]
+  '
+  t_eq "accepting the Move mount prompt moves the disk and shows the mounted notice" \
+    "false false false Disk mounted at /mnt/Example Disk false" \
+    "$(mp_jq moved '"\(.promptOpen) \(.opened) \(.busy) \(.notice) \(.noticeError)"')"
+  t_eq "the accepted move unmounts with interactive auth and starts the generated unit" \
+    "/mnt/Example Disk false 1 1 0" \
+    "$(mp_fstab_jq '.entries[0].dir') $(jq -r 'select(.method == "Unmount") | .args[0]["auth.no_user_interaction"]' "$MP_DIR/udisks.jsonl" | tail -n 1) $(mp_log_count udisks Unmount) $(mp_log_count systemd StartUnit) $(mp_log_count systemd StartTransientUnit)"
+  t_eq "the accepted move starts the new unit in fail mode" \
+    "1 mnt-Example\\x20Disk.mount fail" \
+    "$(mp_log_count systemd StartUnit) $(jq -r 'select(.method == "StartUnit") | .name' "$MP_DIR/systemd.jsonl" | tail -n 1) $(jq -r 'select(.method == "StartUnit") | .mode' "$MP_DIR/systemd.jsonl" | tail -n 1)"
+  t_eq "mountinfo now shows only the new target" \
+    "0 1" \
+    "$(grep -ac /run/media/user/Disk "$MP_DIR/mountinfo") $(grep -ac '/mnt/Example\\040Disk' "$MP_DIR/mountinfo")"
+fi
+
+MP_FSTAB_INIT='{"entries":[]}'
+MP_MOUNTINFO_INIT="$MP_OLD_MOUNT"
+MP_SEED_INIT=''
+if mount_world move_restore ext4; then
+  mp_systemd '{"startMode":"failed"}'
+  mp_probe '
+    [{"do":"waitBackend"},{"do":"open","path":"@DOCS@"},
+     {"do":"wait","ms":2200},
+     {"do":"mountPointOpen","device":"/dev/fake0","fstype":"ext4","path":"/run/media/user/Disk","mounted":true},
+     {"do":"wait","ms":700},
+     {"do":"mountPointFill","targetPath":"/mnt/Example Disk"},
+     {"do":"mountPointSave"},
+     {"do":"wait","ms":1200},
+     {"do":"mountPointState","tag":"prompt"},
+     {"do":"mountPointPromptAccept"},
+     {"do":"wait","ms":1300},
+     {"do":"mountPointState","tag":"restored"},
+     {"do":"quit"}]
+  '
+  t_eq "the restore attempt opens the prompt and then reports a saved mount error" \
+    "true true false false true" \
+    "$(mp_jq prompt '"\(.promptOpen) \(.notice == "")"') $(mp_jq restored '"\(.promptOpen) \(.opened) \(.noticeError)"')"
+  t_eq "a failed move restores the old mount over D-Bus and reports the saved configuration" \
+    "true true true true true" \
+    "$(mp_jq restored '"\(.notice | startswith("Mount point saved. ")) \(.notice | contains("The mount unit failed.")) \(.notice | contains("previous mount at /run/media/user/Disk was restored")) \(.notice | contains("saved configuration remains")) \(.opened == false and .promptOpen == false)"')"
+  t_eq "restore starts a transient unit at the old path with the stable UUID" \
+    "1 run-media-user-Disk.mount /run/media/user/Disk UUID=uuid-backup ext4" \
+    "$(mp_log_count systemd StartTransientUnit) $(jq -r 'select(.method == "StartTransientUnit") | .name' "$MP_DIR/systemd.jsonl" | tail -n 1) $(jq -r 'select(.method == "StartTransientUnit") | .properties.Where' "$MP_DIR/systemd.jsonl" | tail -n 1) $(jq -r 'select(.method == "StartTransientUnit") | .properties.What' "$MP_DIR/systemd.jsonl" | tail -n 1) $(jq -r 'select(.method == "StartTransientUnit") | .properties.Type' "$MP_DIR/systemd.jsonl" | tail -n 1)"
+  t_eq "the saved config stays at the new target while the old mount is restored" \
+    "1 /mnt/Example Disk 1 0" \
+    "$(mp_fstab_jq '.entries | length') $(mp_fstab_jq '.entries[0].dir') $(grep -ac /run/media/user/Disk "$MP_DIR/mountinfo") $(grep -ac '/mnt/Example\\040Disk' "$MP_DIR/mountinfo")"
+fi
+
+MP_FSTAB_INIT='{"entries":[]}'
+MP_MOUNTINFO_INIT=''
+MP_SEED_INIT=''
+if mount_world denied_ui ext4; then
+  mp_udisks '{"configMode":"denied"}'
+  mp_probe '
+    [{"do":"waitBackend"},{"do":"open","path":"@DOCS@"},
+     {"do":"wait","ms":2200},
+     {"do":"mountPointOpen","device":"/dev/fake0","fstype":"ext4","path":"","mounted":false},
+     {"do":"wait","ms":700},
+     {"do":"mountPointFill","targetPath":"/mnt/Example Disk"},
+     {"do":"mountPointSave"},
+     {"do":"wait","ms":900},
+     {"do":"mountPointState","tag":"denied"},
+     {"do":"quit"}]
+  '
+  t_eq "a denied configuration stays in the dialog with the denial message and usable controls" \
+    "true true false Authorization was denied. Authorization was denied. false true true false" \
+    "$(mp_jq denied '"\(.opened) \(.errorVisible) \(.busy) \(.error) \(.errorText) \(.promptOpen) \(.saveEnabled) \(.pathEnabled) \(.cancelling)"')"
+  t_eq "a denied configuration writes nothing and does not reload systemd" \
+    "0 1 0 0" \
+    "$(mp_fstab_jq '.entries | length') $(mp_log_count udisks AddConfigurationItem) $(mp_log_count systemd Reload) $(mp_log_count systemd StartUnit)"
+fi
+
+MP_FSTAB_INIT='{"entries":[]}'
+MP_MOUNTINFO_INIT=''
+MP_SEED_INIT=''
+if mount_world partial_ui ext4; then
+  mp_systemd '{"startMode":"failed"}'
+  mp_probe '
+    [{"do":"waitBackend"},{"do":"open","path":"@DOCS@"},
+     {"do":"wait","ms":2200},
+     {"do":"mountPointOpen","device":"/dev/fake0","fstype":"ext4","path":"","mounted":false},
+     {"do":"wait","ms":700},
+     {"do":"mountPointFill","targetPath":"/mnt/Example Disk"},
+     {"do":"mountPointSave"},
+     {"do":"wait","ms":1200},
+     {"do":"mountPointState","tag":"partial"},
+     {"do":"quit"}]
+  '
+  t_eq "a saved configuration with a failed mount stays in the dialog as a partial-success error" \
+    "true true false true true true" \
+    "$(mp_jq partial '"\(.opened) \(.busy == false) \(.promptOpen) \(.errorVisible) \(.error | startswith("Mount point saved. The mount unit failed.")) \(.error | contains("No previous mount was restored. The saved configuration remains for /mnt/Example Disk."))"')"
+  t_eq "the partial-success dialog equals its visible error text and re-enables Save" \
+    "true true true true" \
+    "$(mp_jq partial '"\(.error == .errorText) \(.saveEnabled) \(.pathEnabled) \(.notice == "")"')"
+  t_eq "the partial success keeps the fstab entry and leaves nothing mounted" \
+    "1 /mnt/Example Disk 1 1 0 0" \
+    "$(mp_fstab_jq '.entries | length') $(mp_fstab_jq '.entries[0].dir') $(mp_log_count udisks AddConfigurationItem) $(mp_log_count systemd StartUnit) $(mp_log_count systemd StartTransientUnit) $(grep -ac /dev/fake0 "$MP_DIR/mountinfo")"
+fi
+
+MP_FSTAB_INIT='{"entries":[]}'
+MP_MOUNTINFO_INIT=''
+MP_SEED_INIT=''
+if mount_world cancel_ui ext4; then
+  mp_udisks '{"configDelayMs":600}'
+  mp_probe '
+    [{"do":"waitBackend"},{"do":"open","path":"@DOCS@"},
+     {"do":"wait","ms":2200},
+     {"do":"mountPointOpen","device":"/dev/fake0","fstype":"ext4","path":"","mounted":false},
+     {"do":"wait","ms":700},
+     {"do":"mountPointState","tag":"open"},
+     {"do":"mountPointFill","targetPath":"/mnt/Example Disk"},
+     {"do":"mountPointState","tag":"filled"},
+     {"do":"mountPointSave"},
+     {"do":"mountPointCancel"},
+     {"do":"wait","ms":900},
+     {"do":"mountPointState","tag":"cancelled"},
+     {"do":"quit"}]
+  '
+  t_eq "cancelling while the configuration request is pending closes the dialog" \
+    "true" \
+    "$(grep -aq '_mount_cancel=true' "$MP_DIR/app.log" && echo true || echo false)"
+  t_eq "cancelling after the fstab write reports the saved configuration as an error notice" \
+    "false false true" \
+    "$(mp_jq cancelled '"\(.opened) \(.promptOpen) \(.noticeError)"')"
+  t_eq "the cancel notice says the configuration was saved before cancellation and still remains" \
+    "true true true true" \
+    "$(mp_jq cancelled '"\(.notice | startswith("Mount point saved. ")) \(.notice | contains("cancelled")) \(.notice | contains("saved configuration remains for /mnt/Example Disk")) \(.opened == false)"')"
+  t_eq "cancellation stops the workflow after saving fstab and before reload or start" \
+    "1 /mnt/Example Disk 1 0 0 0" \
+    "$(mp_fstab_jq '.entries | length') $(mp_fstab_jq '.entries[0].dir') $(mp_log_count udisks AddConfigurationItem) $(mp_log_count systemd Reload) $(mp_log_count systemd StartUnit) $(grep -ac /dev/fake0 "$MP_DIR/mountinfo")"
+fi
+
 t_summary

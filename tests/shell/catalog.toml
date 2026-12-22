@@ -3306,6 +3306,20 @@ estimate_s = 10
 profiles = ["headless", "all"]
 
 [[target]]
+id = "static/file-manager-mount-point"
+file = "tests/shell/suites/static/file-manager-mount-point-test.sh"
+description = "File Manager mount-point helpers, D-Bus persistence, move/rollback, cancellation and error paths against simulated UDisks2 and systemd"
+category = "native-integration"
+mechanisms = ["bash", "native-proc", "python-fixture"]
+capabilities = ["cpp-toolchain", "filesystem", "private-dbus", "python3"]
+services = ["private-home", "private-dbus"]
+artifacts = ["file-manager"]
+isolation = "target"
+deadline_s = 600
+estimate_s = 45
+profiles = ["headless", "all"]
+
+[[target]]
 id = "static/file-picker-migration"
 file = "tests/shell/suites/static/file-picker-migration-test.sh"
 description = "portal backend registration migration in simulated installs"
@@ -4115,7 +4129,7 @@ profiles = ["headless", "all"]
 [[target]]
 id = "qml/file-manager-standalone"
 file = "tests/shell/suites/qml/file-manager-standalone-test.sh"
-description = "standalone File Manager: state import, probe-open KV, AppControl1 lifecycle, FileManager1 hosted by the GUI, Toggle creates, clean checkpoint, kill-9 checkpoint"
+description = "standalone File Manager: state import, probe-open KV, AppControl1 lifecycle, FileManager1 hosted by the GUI, Toggle creates, clean and kill-9 checkpoints, Disk properties and Set mount point dialogs"
 category = "qml-headless"
 mechanisms = ["bash", "python-fixture"]
 capabilities = ["filesystem", "offscreen", "private-dbus", "python3"]
@@ -4123,7 +4137,7 @@ services = ["private-home", "private-dbus"]
 artifacts = ["file-manager"]
 isolation = "target"
 deadline_s = 1200
-estimate_s = 120
+estimate_s = 160
 profiles = ["headless", "all"]
 
 [[target]]

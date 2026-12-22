@@ -10,12 +10,17 @@
 #include "thumbnails.h"
 #include "udiskswatcher.h"
 #include "mountinfo.h"
+#include "mountpoint.h"
 
 #include <QCoreApplication>
 #include <QDBusArgument>
 #include <QDBusConnection>
+#include <QDBusError>
 #include <QDBusMessage>
+#include <QDBusMetaType>
 #include <QDBusObjectPath>
+#include <QDBusPendingCall>
+#include <QDBusVariant>
 #include <QDeadlineTimer>
 #include <QDir>
 #include <QElapsedTimer>
@@ -51,6 +56,8 @@
 #include <thread>
 #include <sys/stat.h>
 #include <unistd.h>
+
+namespace mountpoint = vb::filemanager::mountpoint;
 
 namespace {
 
@@ -156,7 +163,18 @@ QVector<ManagedObject> managedObjects(const CancelToken *cancel = nullptr)
   if ((cancel != nullptr && cancel->cancelled()) ||
       QThread::currentThread()->isInterruptionRequested())
     return objects;
-  const QDBusMessage reply = bus.call(message, QDBus::Block, 5000);
+  QDBusPendingCall pending = bus.asyncCall(message, 5000);
+  QElapsedTimer timer;
+  timer.start();
+  while (!pending.isFinished()) {
+    if ((cancel != nullptr && cancel->cancelled()) ||
+        QThread::currentThread()->isInterruptionRequested() || timer.elapsed() >= 5000)
+      return objects;
+    QThread::msleep(10);
+  }
+  if (pending.isError())
+    return objects;
+  const QDBusMessage reply = pending.reply();
   if ((cancel != nullptr && cancel->cancelled()) ||
       QThread::currentThread()->isInterruptionRequested())
     return objects;
@@ -290,7 +308,12 @@ using vb::filemanager::parseMountInfo;
 
 QVector<MountEntry> mountEntries()
 {
-  QFile file(QStringLiteral("/proc/self/mountinfo"));
+  // The override is a test seam only; the shipping path reads the kernel's
+  // mount table directly.
+  QString path = qEnvironmentVariable("VB_FILE_MANAGER_MOUNTINFO");
+  if (path.isEmpty())
+    path = QStringLiteral("/proc/self/mountinfo");
+  QFile file(path);
   if (!file.open(QIODevice::ReadOnly))
     return {};
   return parseMountInfo(file.readAll());
@@ -361,6 +384,130 @@ QString canonicalBlockPath(const QString &device) {
   return canonical.isEmpty() ? device : canonical;
 }
 
+struct UDisksConfigItem {
+  QString type;
+  QVariantMap properties;
+  bool fstab = false;
+  bool valid = false;
+  QString parseError;
+  QString fsname;
+  QString dir;
+  QString fsType;
+  QString opts;
+  int freq = 0;
+  int passno = 0;
+};
+
+bool configByteString(const QVariant &value, QString *out, QString *error)
+{
+  QByteArray bytes;
+  if (value.metaType().id() == QMetaType::QByteArray) {
+    bytes = value.toByteArray();
+  } else if (value.metaType().id() == qMetaTypeId<QDBusArgument>()) {
+    const QDBusArgument arg = value.value<QDBusArgument>();
+    if (arg.currentType() != QDBusArgument::ArrayType) {
+      if (error != nullptr)
+        *error = QStringLiteral("Configuration field is not a byte string.");
+      return false;
+    }
+    arg.beginArray();
+    while (!arg.atEnd()) {
+      uchar byte = 0;
+      arg >> byte;
+      bytes.append(char(byte));
+    }
+    arg.endArray();
+  } else {
+    if (error != nullptr)
+      *error = QStringLiteral("Configuration field is not a byte string.");
+    return false;
+  }
+  while (bytes.endsWith('\0'))
+    bytes.chop(1);
+  if (bytes.contains('\0')) {
+    if (error != nullptr)
+      *error = QStringLiteral("Configuration field contains an embedded NUL.");
+    return false;
+  }
+  const QString text = QString::fromUtf8(bytes);
+  if (text.contains(QLatin1Char('\n')) || text.contains(QLatin1Char('\r'))) {
+    if (error != nullptr)
+      *error = QStringLiteral("Configuration field contains a line break.");
+    return false;
+  }
+  if (out != nullptr)
+    *out = text;
+  return true;
+}
+
+bool configInt(const QVariant &value, int *out)
+{
+  if (!value.isValid())
+    return false;
+  bool ok = false;
+  int number = 0;
+  if (value.metaType().id() == qMetaTypeId<QDBusArgument>()) {
+    const QDBusArgument arg = value.value<QDBusArgument>();
+    qint32 typed = 0;
+    arg >> typed;
+    number = int(typed);
+    ok = true;
+  } else if (value.metaType().id() == QMetaType::Int) {
+    number = value.toInt(&ok);
+  } else if (value.metaType().id() == QMetaType::UInt) {
+    number = int(value.toUInt(&ok));
+  } else {
+    number = value.toInt(&ok);
+  }
+  if (ok && out != nullptr)
+    *out = number;
+  return ok;
+}
+
+QVector<UDisksConfigItem> parseConfiguration(const QVariant &value)
+{
+  QVector<UDisksConfigItem> items;
+  if (!value.isValid() || value.metaType().id() != qMetaTypeId<QDBusArgument>())
+    return items;
+  const QDBusArgument array = value.value<QDBusArgument>();
+  if (array.currentType() != QDBusArgument::ArrayType)
+    return items;
+  array.beginArray();
+  while (!array.atEnd()) {
+    UDisksConfigItem item;
+    array.beginStructure();
+    array >> item.type;
+    QVariantMap props;
+    if (array.currentType() == QDBusArgument::MapType)
+      props = qdbus_cast<QVariantMap>(array);
+    array.endStructure();
+    item.properties = props;
+    item.fstab = item.type == QLatin1String("fstab");
+    if (item.fstab) {
+      item.valid = true;
+      if (!configByteString(props.value(QStringLiteral("fsname")), &item.fsname, &item.parseError)
+          || !configByteString(props.value(QStringLiteral("dir")), &item.dir, &item.parseError)
+          || !configByteString(props.value(QStringLiteral("type")), &item.fsType, &item.parseError)
+          || !configByteString(props.value(QStringLiteral("opts")), &item.opts, &item.parseError)) {
+        item.valid = false;
+      }
+      if (item.valid && props.contains(QStringLiteral("freq"))
+          && !configInt(props.value(QStringLiteral("freq")), &item.freq)) {
+        item.valid = false;
+        item.parseError = QStringLiteral("Invalid fstab frequency value.");
+      }
+      if (item.valid && props.contains(QStringLiteral("passno"))
+          && !configInt(props.value(QStringLiteral("passno")), &item.passno)) {
+        item.valid = false;
+        item.parseError = QStringLiteral("Invalid fstab pass number.");
+      }
+    }
+    items.append(item);
+  }
+  array.endArray();
+  return items;
+}
+
 struct UDisksBlockInfo {
   QString objectPath;
   QString device;
@@ -373,6 +520,7 @@ struct UDisksBlockInfo {
   QString model;
   QString cleartextDevice;
   QStringList mountPoints;
+  QVector<UDisksConfigItem> configuration;
   double size = 0;
   bool readOnly = false;
   bool hasFilesystem = false;
@@ -497,6 +645,8 @@ UDisksSnapshot readUDisksSnapshot(const CancelToken &cancel) {
     block.idType = blockDeviceSetting(props, "IdType");
     block.label = blockDeviceSetting(props, "IdLabel");
     block.uuid = blockDeviceSetting(props, "IdUUID");
+    if (props.contains(QStringLiteral("Configuration")))
+      block.configuration = parseConfiguration(props.value(QStringLiteral("Configuration")));
     block.size = props.value(QStringLiteral("Size")).toDouble();
     block.readOnly = props.value(QStringLiteral("ReadOnly")).toBool();
     block.hasFilesystem =
@@ -4932,6 +5082,2237 @@ Reply DeviceService::deviceHealthSample(const QJsonObject &request,
   }
   result.insert(QStringLiteral("sampled"), true);
   return Reply::ok(result);
+}
+
+// ------------------------------------------------------------ mount point D-Bus types
+//
+// QtDBus needs registered meta types with explicit signatures to marshal
+// structs and arrays of structs in UDisks2 and systemd method calls.
+
+struct MountPointFstabItem {
+  QString type;
+  QVariantMap properties;
+};
+struct MountPointSystemdProperty {
+  QString name;
+  QDBusVariant value;
+};
+using MountPointSystemdProperties = QList<MountPointSystemdProperty>;
+struct MountPointAuxUnit {
+  QString name;
+  MountPointSystemdProperties properties;
+};
+using MountPointAuxUnits = QList<MountPointAuxUnit>;
+
+Q_DECLARE_METATYPE(MountPointFstabItem)
+Q_DECLARE_METATYPE(MountPointSystemdProperty)
+Q_DECLARE_METATYPE(MountPointSystemdProperties)
+Q_DECLARE_METATYPE(MountPointAuxUnit)
+Q_DECLARE_METATYPE(MountPointAuxUnits)
+
+QDBusArgument &operator<<(QDBusArgument &arg, const MountPointFstabItem &item)
+{
+  arg.beginStructure();
+  arg << item.type << item.properties;
+  arg.endStructure();
+  return arg;
+}
+const QDBusArgument &operator>>(const QDBusArgument &arg, MountPointFstabItem &item)
+{
+  arg.beginStructure();
+  arg >> item.type >> item.properties;
+  arg.endStructure();
+  return arg;
+}
+QDBusArgument &operator<<(QDBusArgument &arg, const MountPointSystemdProperty &prop)
+{
+  arg.beginStructure();
+  arg << prop.name << prop.value;
+  arg.endStructure();
+  return arg;
+}
+const QDBusArgument &operator>>(const QDBusArgument &arg, MountPointSystemdProperty &prop)
+{
+  arg.beginStructure();
+  arg >> prop.name >> prop.value;
+  arg.endStructure();
+  return arg;
+}
+QDBusArgument &operator<<(QDBusArgument &arg, const MountPointAuxUnit &aux)
+{
+  arg.beginStructure();
+  arg << aux.name << aux.properties;
+  arg.endStructure();
+  return arg;
+}
+const QDBusArgument &operator>>(const QDBusArgument &arg, MountPointAuxUnit &aux)
+{
+  arg.beginStructure();
+  arg >> aux.name >> aux.properties;
+  arg.endStructure();
+  return arg;
+}
+
+void registerMountPointDBusTypes()
+{
+  static const bool done = [] {
+    qDBusRegisterMetaType<MountPointFstabItem>();
+    qDBusRegisterMetaType<MountPointSystemdProperty>();
+    qDBusRegisterMetaType<MountPointSystemdProperties>();
+    qDBusRegisterMetaType<MountPointAuxUnit>();
+    qDBusRegisterMetaType<MountPointAuxUnits>();
+    QDBusMetaType::registerCustomType(QMetaType::fromType<MountPointFstabItem>(), "(sa{sv})");
+    QDBusMetaType::registerCustomType(QMetaType::fromType<MountPointSystemdProperty>(), "(sv)");
+    QDBusMetaType::registerCustomType(QMetaType::fromType<MountPointSystemdProperties>(), "a(sv)");
+    QDBusMetaType::registerCustomType(QMetaType::fromType<MountPointAuxUnit>(), "(sa(sv))");
+    QDBusMetaType::registerCustomType(QMetaType::fromType<MountPointAuxUnits>(), "a(sa(sv))");
+    return true;
+  }();
+  Q_UNUSED(done);
+}
+
+namespace {
+
+constexpr const char *kSystemdService = "org.freedesktop.systemd1";
+constexpr const char *kSystemdRoot = "/org/freedesktop/systemd1";
+constexpr const char *kSystemdManagerInterface = "org.freedesktop.systemd1.Manager";
+constexpr const char *kSystemdUnitInterface = "org.freedesktop.systemd1.Unit";
+constexpr const char *kSystemdMountInterface = "org.freedesktop.systemd1.Mount";
+constexpr const char *kSystemdAutomountInterface = "org.freedesktop.systemd1.Automount";
+constexpr const char *kDBusPropertiesInterface = "org.freedesktop.DBus.Properties";
+constexpr const char *kDBusService = "org.freedesktop.DBus";
+constexpr const char *kDBusRoot = "/org/freedesktop/DBus";
+constexpr const char *kDBusInterface = "org.freedesktop.DBus";
+
+int envTimeout(const char *name, int fallback)
+{
+  bool ok = false;
+  const int value = qEnvironmentVariableIntValue(name, &ok);
+  return ok && value >= 10 ? value : fallback;
+}
+
+int mountAuthTimeout()
+{
+  return envTimeout("VB_FILE_MANAGER_MOUNT_TIMEOUT_MS", 180000);
+}
+
+int mountJobTimeout()
+{
+  return envTimeout("VB_FILE_MANAGER_MOUNT_JOB_TIMEOUT_MS", 55000);
+}
+
+struct DBusCallResult {
+  bool ok = false;
+  bool cancelled = false;
+  bool timedOut = false;
+  QString errorName;
+  QString error;
+  QVariantList args;
+};
+
+DBusCallResult callDBusAsync(const QString &service, const QString &path,
+                             const QString &interface, const QString &method,
+                             const QVariantList &arguments, int timeoutMs,
+                             const CancelToken *cancel = nullptr,
+                             bool allowCancellation = false)
+{
+  DBusCallResult result;
+  if (!QDBusConnection::systemBus().isConnected()) {
+    result.errorName = QStringLiteral("org.freedesktop.DBus.Error.Disconnected");
+    result.error = QStringLiteral("The system bus is not available");
+    return result;
+  }
+  if (allowCancellation && cancel != nullptr
+      && (cancel->cancelled() || QThread::currentThread()->isInterruptionRequested())) {
+    result.cancelled = true;
+    result.error = QStringLiteral("The request was cancelled");
+    return result;
+  }
+  QDBusMessage message = QDBusMessage::createMethodCall(service, path, interface, method);
+  message.setArguments(arguments);
+  // systemd's polkit checks refuse interactive prompts unless the D-Bus
+  // caller opts in with this flag.  UDisks2 still honors its own
+  // auth.no_user_interaction option for its configuration methods.
+  message.setInteractiveAuthorizationAllowed(true);
+  QDBusPendingCall pending = QDBusConnection::systemBus().asyncCall(message, timeoutMs);
+  QElapsedTimer timer;
+  timer.start();
+  while (!pending.isFinished()) {
+    if (allowCancellation
+        && ((cancel != nullptr && cancel->cancelled())
+            || QThread::currentThread()->isInterruptionRequested())) {
+      result.cancelled = true;
+      result.error = QStringLiteral("The request was cancelled");
+      return result;
+    }
+    if (timer.elapsed() >= timeoutMs) {
+      result.timedOut = true;
+      result.errorName = QStringLiteral("org.freedesktop.DBus.Error.NoReply");
+      result.error = QStringLiteral("The request timed out");
+      return result;
+    }
+    QThread::msleep(10);
+  }
+  if (pending.isError()) {
+    const QDBusError error = pending.error();
+    result.errorName = error.name();
+    result.error = error.message().trimmed();
+    if (result.error.isEmpty())
+      result.error = result.errorName;
+    if (result.error.isEmpty())
+      result.error = QStringLiteral("The system request failed");
+    if (result.errorName.contains(QLatin1String("NoReply"), Qt::CaseInsensitive)
+        || result.errorName.contains(QLatin1String("Timeout"), Qt::CaseInsensitive)
+        || result.error.contains(QLatin1String("timed out"), Qt::CaseInsensitive))
+      result.timedOut = true;
+    return result;
+  }
+  const QDBusMessage reply = pending.reply();
+  if (reply.type() == QDBusMessage::ErrorMessage) {
+    result.errorName = reply.errorName();
+    result.error = reply.errorMessage().trimmed();
+    if (result.error.isEmpty())
+      result.error = result.errorName;
+    return result;
+  }
+  if (reply.type() != QDBusMessage::ReplyMessage) {
+    result.error = QStringLiteral("The system request returned no answer");
+    return result;
+  }
+  result.ok = true;
+  result.args = reply.arguments();
+  return result;
+}
+
+struct ClassifiedDBusError {
+  QString code;
+  QString message;
+  bool authorization = false;
+  bool timeout = false;
+  bool dismissed = false;
+  bool denied = false;
+  bool busy = false;
+};
+
+ClassifiedDBusError classifyDBusError(const DBusCallResult &reply,
+                                      const QString &stage,
+                                      const QString &fallback)
+{
+  ClassifiedDBusError out;
+  const QString name = reply.errorName;
+  const QString text = reply.error;
+  const auto containsAny = [](const QString &haystack, std::initializer_list<const char *> needles) {
+    for (const char *needle : needles) {
+      if (haystack.contains(QString::fromLatin1(needle), Qt::CaseInsensitive))
+        return true;
+    }
+    return false;
+  };
+  if (containsAny(name, {"Cancelled", "Canceled", "Dismissed"})
+      || containsAny(text, {"dismissed", "cancelled", "canceled", "authentication dialog was closed"})) {
+    out.code = QStringLiteral("authorization-dismissed");
+    out.message = QStringLiteral("Authorization was dismissed.");
+    out.authorization = true;
+    out.dismissed = true;
+    return out;
+  }
+  if (reply.timedOut
+      || containsAny(name, {"NoReply", "Timeout", "TimedOut"})
+      || containsAny(text, {"timed out", "timeout"})) {
+    out.code = QStringLiteral("timeout");
+    out.message = QStringLiteral("The request timed out while waiting for authorization or the system service.");
+    out.timeout = true;
+    return out;
+  }
+  if (containsAny(name, {"AccessDenied", "NotAuthorized", "NotAuthorised", "AuthFailed",
+                        "PermissionDenied", "PolicyKit"})
+      || containsAny(text, {"not authorized", "not authorised", "permission denied", "access denied",
+                            "authentication is required", "interactive authentication",
+                            "authentication required", "authorization failed"})) {
+    out.code = QStringLiteral("authorization-denied");
+    out.message = QStringLiteral("Authorization was denied.");
+    out.authorization = true;
+    out.denied = true;
+    return out;
+  }
+  if (containsAny(name, {"ServiceUnknown", "Disconnected", "NoServer"})
+      || containsAny(text, {"not available on the system bus", "service unknown"})) {
+    out.code = QStringLiteral("unavailable");
+    out.message = QStringLiteral("UDisks2 or systemd is not available on the system bus.");
+    return out;
+  }
+  if ((stage == QLatin1String("config") || stage == QLatin1String("unmount"))
+      && (containsAny(name, {"UnknownObject", "DeviceNotFound", "NoSuchDevice"})
+          || containsAny(text, {"no longer available", "device not found", "unknown object"}))) {
+    out.code = QStringLiteral("invalid-device");
+    out.message = QStringLiteral("The selected device is no longer available.");
+    return out;
+  }
+  if (containsAny(name, {"DeviceBusy"}) || containsAny(text, {"busy"})) {
+    out.busy = true;
+    if (stage == QLatin1String("unmount")) {
+      out.code = QStringLiteral("unmount-failed");
+      out.message = QStringLiteral("The device is busy.");
+    } else {
+      out.code = QStringLiteral("busy");
+      out.message = QStringLiteral("The device is busy.");
+    }
+    return out;
+  }
+  if (stage == QLatin1String("reload")) {
+    out.code = QStringLiteral("reload-failed");
+  } else if (stage == QLatin1String("mount")) {
+    out.code = QStringLiteral("mount-failed");
+  } else if (stage == QLatin1String("unmount")) {
+    out.code = QStringLiteral("unmount-failed");
+  } else if (stage == QLatin1String("config")) {
+    out.code = QStringLiteral("config-failed");
+  } else if (stage == QLatin1String("restore")) {
+    out.code = QStringLiteral("restore-failed");
+  } else {
+    out.code = QStringLiteral("system-error");
+  }
+  out.message = text.isEmpty() ? fallback : text.left(400);
+  if (out.message.isEmpty())
+    out.message = fallback;
+  return out;
+}
+
+QJsonObject structuredFailure(const QString &code, const QString &message,
+                              bool saved, const QJsonObject &extra = {})
+{
+  QJsonObject result = extra;
+  result.insert(QStringLiteral("ok"), false);
+  result.insert(QStringLiteral("code"), code);
+  result.insert(QStringLiteral("message"), message);
+  result.insert(QStringLiteral("saved"), saved);
+  return result;
+}
+
+Reply structuredFailureReply(const QString &code, const QString &message,
+                             bool saved, const QJsonObject &extra = {})
+{
+  if (saved || !extra.isEmpty())
+    return Reply::ok(structuredFailure(code, message, saved, extra));
+  return Reply::fail(code, message);
+}
+
+QVariantMap propertyMapReply(const DBusCallResult &reply)
+{
+  if (!reply.ok || reply.args.isEmpty())
+    return {};
+  return parsePropertyMap(reply.args.at(0));
+}
+
+QString propertyText(const QVariantMap &props, const char *key)
+{
+  return variantText(props.value(QString::fromLatin1(key))).trimmed();
+}
+
+DBusCallResult getAllProperties(const QString &path, const QString &interface,
+                                int timeoutMs, const CancelToken *cancel = nullptr,
+                                bool allowCancellation = false)
+{
+  return callDBusAsync(QString::fromLatin1(kSystemdService), path,
+                       QString::fromLatin1(kDBusPropertiesInterface),
+                       QStringLiteral("GetAll"), QVariantList{interface},
+                       timeoutMs, cancel, allowCancellation);
+}
+
+QByteArray nulTerminatedBytes(const QString &value)
+{
+  QByteArray bytes = value.toUtf8();
+  bytes.append('\0');
+  return bytes;
+}
+
+struct FstabEntryData {
+  QString fsname;
+  QString dir;
+  QString fsType;
+  QString opts;
+  int freq = 0;
+  int passno = 0;
+};
+
+bool fstabDataFromConfig(const UDisksConfigItem &item, FstabEntryData *out)
+{
+  if (!item.fstab || !item.valid || out == nullptr)
+    return false;
+  out->fsname = item.fsname;
+  out->dir = item.dir;
+  out->fsType = item.fsType;
+  out->opts = item.opts;
+  out->freq = item.freq;
+  out->passno = item.passno;
+  return true;
+}
+
+bool sameFstabData(const FstabEntryData &left, const FstabEntryData &right)
+{
+  return left.fsname == right.fsname && left.dir == right.dir
+      && left.fsType == right.fsType && left.opts == right.opts
+      && left.freq == right.freq && left.passno == right.passno;
+}
+
+QVariantMap fstabPropertyMap(const FstabEntryData &entry)
+{
+  QVariantMap props;
+  props.insert(QStringLiteral("fsname"), QVariant::fromValue(nulTerminatedBytes(entry.fsname)));
+  props.insert(QStringLiteral("dir"), QVariant::fromValue(nulTerminatedBytes(entry.dir)));
+  props.insert(QStringLiteral("type"), QVariant::fromValue(nulTerminatedBytes(entry.fsType)));
+  props.insert(QStringLiteral("opts"), QVariant::fromValue(nulTerminatedBytes(entry.opts)));
+  props.insert(QStringLiteral("freq"), entry.freq);
+  props.insert(QStringLiteral("passno"), entry.passno);
+  return props;
+}
+
+MountPointFstabItem dbusFstabItem(const FstabEntryData &entry)
+{
+  MountPointFstabItem item;
+  item.type = QStringLiteral("fstab");
+  item.properties = fstabPropertyMap(entry);
+  return item;
+}
+
+bool fstabUsesStableUuid(const QString &fsname, const QString &uuid)
+{
+  return fsname == mountpoint::stableFilesystemName(uuid)
+      || fsname == QStringLiteral("/dev/disk/by-uuid/") + uuid;
+}
+
+struct MountConfigAnalysis {
+  bool hasManaged = false;
+  UDisksConfigItem managedItem;
+  FstabEntryData managed;
+  bool conflict = false;
+  QString code;
+  QString message;
+};
+
+MountConfigAnalysis analyzeMountConfig(const UDisksSnapshot &snapshot, int blockIndex,
+                                       const QString &target, bool strictDevice)
+{
+  MountConfigAnalysis out;
+  if (blockIndex < 0 || blockIndex >= snapshot.blocks.size()) {
+    out.conflict = true;
+    out.code = QStringLiteral("invalid-device");
+    out.message = QStringLiteral("The selected device is no longer available.");
+    return out;
+  }
+  const UDisksBlockInfo &block = snapshot.blocks.at(blockIndex);
+  if (!mountpoint::validUuid(block.uuid)) {
+    out.conflict = true;
+    out.code = QStringLiteral("invalid-device");
+    out.message = QStringLiteral("The filesystem needs a stable UUID.");
+    return out;
+  }
+  int selectedFstabCount = 0;
+  int managedCount = 0;
+  for (const UDisksConfigItem &item : block.configuration) {
+    if (!item.fstab)
+      continue;
+    ++selectedFstabCount;
+    if (!item.valid) {
+      out.conflict = true;
+      out.code = QStringLiteral("fstab-conflict");
+      out.message = QStringLiteral("An existing fstab entry for this filesystem is invalid.");
+      return out;
+    }
+    if (mountpoint::hasManagedMarker(item.opts)) {
+      ++managedCount;
+      if (managedCount > 1) {
+        out.conflict = true;
+        out.code = QStringLiteral("fstab-conflict");
+        out.message = QStringLiteral("Multiple mount configurations exist for this filesystem.");
+        return out;
+      }
+      out.managedItem = item;
+      out.hasManaged = true;
+    }
+  }
+  if (out.hasManaged) {
+    if (!fstabDataFromConfig(out.managedItem, &out.managed)) {
+      out.conflict = true;
+      out.code = QStringLiteral("fstab-conflict");
+      out.message = QStringLiteral("The saved mount configuration is invalid.");
+      return out;
+    }
+    if (!mountpoint::validDestinationPath(out.managed.dir)) {
+      out.conflict = true;
+      out.code = QStringLiteral("fstab-conflict");
+      out.message = QStringLiteral("The saved mount path is not allowed.");
+      return out;
+    }
+    if (out.managed.fsType != block.idType) {
+      out.conflict = true;
+      out.code = QStringLiteral("fstab-conflict");
+      out.message = QStringLiteral("The saved mount configuration no longer matches this filesystem.");
+      return out;
+    }
+    if (!fstabUsesStableUuid(out.managed.fsname, block.uuid)) {
+      out.conflict = true;
+      out.code = QStringLiteral("fstab-conflict");
+      out.message = QStringLiteral("The saved mount configuration does not use a stable filesystem identifier.");
+      return out;
+    }
+    mountpoint::MountSettings settings;
+    QString parseError;
+    if (!mountpoint::parseManagedOptions(out.managed.opts, block.idType, &settings, &parseError)) {
+      out.conflict = true;
+      out.code = QStringLiteral("fstab-conflict");
+      out.message = parseError;
+      return out;
+    }
+  }
+  if (strictDevice) {
+    const int allowed = out.hasManaged ? 1 : 0;
+    if (selectedFstabCount > allowed) {
+      out.conflict = true;
+      out.code = QStringLiteral("fstab-conflict");
+      out.message = QStringLiteral("The filesystem is configured in /etc/fstab.");
+      return out;
+    }
+  }
+  const QString stable = mountpoint::stableFilesystemName(block.uuid);
+  const QString stablePath = QStringLiteral("/dev/disk/by-uuid/") + block.uuid;
+  for (int bi = 0; bi < snapshot.blocks.size(); ++bi) {
+    for (const UDisksConfigItem &item : snapshot.blocks.at(bi).configuration) {
+      if (!item.fstab || !item.valid)
+        continue;
+      const bool sameOldManaged = out.hasManaged && bi == blockIndex
+          && item.type == out.managedItem.type && item.dir == out.managedItem.dir
+          && item.fsname == out.managedItem.fsname && item.opts == out.managedItem.opts
+          && item.freq == out.managedItem.freq && item.passno == out.managedItem.passno;
+      if (!target.isEmpty() && item.dir == target && !sameOldManaged) {
+        out.conflict = true;
+        out.code = QStringLiteral("fstab-conflict");
+        out.message = QStringLiteral("The destination is configured in /etc/fstab.");
+        return out;
+      }
+      if (bi != blockIndex && (item.fsname == stable || item.fsname == stablePath)) {
+        out.conflict = true;
+        out.code = QStringLiteral("fstab-conflict");
+        out.message = QStringLiteral("The filesystem is already configured in /etc/fstab.");
+        return out;
+      }
+    }
+  }
+  return out;
+}
+
+struct ResolvedMountDevice {
+  bool ok = false;
+  bool cancelled = false;
+  int blockIndex = -1;
+  UDisksBlockInfo block;
+  QString stable;
+  QString code;
+  QString message;
+};
+
+ResolvedMountDevice resolveMountDevice(const QJsonObject &request, const CancelToken &cancel)
+{
+  ResolvedMountDevice out;
+  const QString deviceRef = request.value(QStringLiteral("device")).toString().trimmed();
+  if (!mountpoint::validDeviceReference(deviceRef)
+      && !deviceRef.startsWith(QLatin1String("/org/freedesktop/UDisks2/block_devices/"))) {
+    out.code = QStringLiteral("invalid-device");
+    out.message = QStringLiteral("Select an available local block device.");
+    return out;
+  }
+  if (cancel.cancelled() || QThread::currentThread()->isInterruptionRequested()) {
+    out.cancelled = true;
+    out.code = QStringLiteral("cancelled");
+    out.message = QStringLiteral("Mount point setup was cancelled.");
+    return out;
+  }
+  const UDisksSnapshot snapshot = readUDisksSnapshot(cancel);
+  if (cancel.cancelled() || QThread::currentThread()->isInterruptionRequested()) {
+    out.cancelled = true;
+    out.code = QStringLiteral("cancelled");
+    out.message = QStringLiteral("Mount point setup was cancelled.");
+    return out;
+  }
+  if (snapshot.blocks.isEmpty()) {
+    const DBusCallResult owner = callDBusAsync(
+        QString::fromLatin1(kDBusService), QString::fromLatin1(kDBusRoot),
+        QString::fromLatin1(kDBusInterface), QStringLiteral("NameHasOwner"),
+        QVariantList{QStringLiteral("org.freedesktop.UDisks2")}, 3000, &cancel, true);
+    if (owner.cancelled) {
+      out.cancelled = true;
+      out.code = QStringLiteral("cancelled");
+      out.message = QStringLiteral("Mount point setup was cancelled.");
+      return out;
+    }
+    if (!QDBusConnection::systemBus().isConnected() || !owner.ok
+        || owner.args.isEmpty() || !owner.args.at(0).toBool()) {
+      out.code = QStringLiteral("unavailable");
+      out.message = QStringLiteral("UDisks2 is not available on the system bus.");
+      return out;
+    }
+  }
+  const int index = findBlockIndex(snapshot, deviceRef);
+  if (index < 0) {
+    out.code = QStringLiteral("invalid-device");
+    out.message = QStringLiteral("The selected device is no longer available.");
+    return out;
+  }
+  const UDisksBlockInfo &block = snapshot.blocks.at(index);
+  if (!block.hasFilesystem || !mountpoint::isSupportedFilesystem(block.idType)) {
+    out.code = QStringLiteral("unsupported-filesystem");
+    out.message = QStringLiteral("This filesystem cannot be configured here.");
+    return out;
+  }
+  if (!mountpoint::validUuid(block.uuid)) {
+    out.code = QStringLiteral("invalid-device");
+    out.message = QStringLiteral("The filesystem needs a stable UUID.");
+    return out;
+  }
+  int uuidMatches = 0;
+  int deviceMatches = 0;
+  const QString canonicalDevice = canonicalBlockPath(block.device);
+  for (const UDisksBlockInfo &candidate : snapshot.blocks) {
+    if (candidate.uuid == block.uuid)
+      ++uuidMatches;
+    if (!canonicalDevice.isEmpty() && canonicalBlockPath(candidate.device) == canonicalDevice)
+      ++deviceMatches;
+  }
+  if (uuidMatches != 1 || deviceMatches > 1) {
+    out.code = QStringLiteral("ambiguous-device");
+    out.message = QStringLiteral("The filesystem UUID cannot identify this device uniquely.");
+    return out;
+  }
+  const QString byUuid = QStringLiteral("/dev/disk/by-uuid/") + block.uuid;
+  const QFileInfo uuidLink(byUuid);
+  if (uuidLink.exists() || uuidLink.isSymLink()) {
+    const QString target = canonicalBlockPath(byUuid);
+    if (!target.isEmpty() && target != canonicalDevice) {
+      out.code = QStringLiteral("ambiguous-device");
+      out.message = QStringLiteral("The filesystem UUID cannot identify this device uniquely.");
+      return out;
+    }
+  }
+  out.ok = true;
+  out.blockIndex = index;
+  out.block = block;
+  out.stable = mountpoint::stableFilesystemName(block.uuid);
+  return out;
+}
+
+struct PathCheck {
+  bool ok = true;
+  QString code;
+  QString message;
+};
+
+PathCheck pathFailure(const QString &code, const QString &message)
+{
+  PathCheck out;
+  out.ok = false;
+  out.code = code;
+  out.message = message;
+  return out;
+}
+
+PathCheck checkTrustedDestination(const QString &target, bool mountedHere)
+{
+  if (!mountpoint::validDestinationPath(target))
+    return pathFailure(QStringLiteral("invalid-path"),
+                       QStringLiteral("Choose a destination outside the system directories using ordinary directory names."));
+  const QStringList parts = target.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+  QString prefix;
+  for (int i = 0; i < parts.size(); ++i) {
+    prefix += QLatin1Char('/') + parts.at(i);
+    const bool leaf = i == parts.size() - 1;
+    if (leaf && mountedHere)
+      break;
+    struct stat info {};
+    const QByteArray encoded = QFile::encodeName(prefix);
+    if (::lstat(encoded.constData(), &info) != 0) {
+      if (leaf && errno == ENOENT)
+        break;
+      return pathFailure(QStringLiteral("invalid-path"),
+                         QStringLiteral("Parent directory does not exist: %1").arg(prefix));
+    }
+    if (!S_ISDIR(info.st_mode) || info.st_uid != 0 || (info.st_mode & 0022) != 0)
+      return pathFailure(QStringLiteral("invalid-path"),
+                         QStringLiteral("Unsafe or symbolic mount directory: %1").arg(prefix));
+    if (leaf) {
+      const QDir directory(prefix);
+      const QStringList entries = directory.entryList(
+          QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+      if (!entries.isEmpty())
+        return pathFailure(QStringLiteral("occupied"),
+                           QStringLiteral("The mount directory is not empty."));
+    }
+  }
+  return {};
+}
+
+PathCheck checkMoveSourcePath(const QString &path)
+{
+  if (!mountpoint::validMoveSourcePath(path))
+    return pathFailure(QStringLiteral("unsafe-old-mount"),
+                       QStringLiteral("The existing mount cannot be moved safely: %1").arg(path));
+  const QStringList parts = path.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+  const bool runMedia = parts.size() >= 3 && parts.at(0) == QLatin1String("run")
+      && parts.at(1) == QLatin1String("media");
+  QString prefix;
+  for (int i = 0; i < parts.size(); ++i) {
+    prefix += QLatin1Char('/') + parts.at(i);
+    const bool leaf = i == parts.size() - 1;
+    struct stat info {};
+    const QByteArray encoded = QFile::encodeName(prefix);
+    if (::lstat(encoded.constData(), &info) != 0) {
+      if (errno == ENOENT)
+        break;
+      return pathFailure(QStringLiteral("unsafe-old-mount"),
+                         QStringLiteral("The existing mount cannot be moved safely: %1").arg(path));
+    }
+    if (!S_ISDIR(info.st_mode) || (info.st_mode & 0022) != 0)
+      return pathFailure(QStringLiteral("unsafe-old-mount"),
+                         QStringLiteral("The existing mount cannot be moved safely: %1").arg(path));
+    if (!leaf) {
+      const bool allowedOwner = info.st_uid == 0
+          || (runMedia && i >= 2 && info.st_uid == geteuid());
+      if (!allowedOwner)
+        return pathFailure(QStringLiteral("unsafe-old-mount"),
+                           QStringLiteral("The existing mount cannot be moved safely: %1").arg(path));
+    }
+  }
+  return {};
+}
+
+bool mountSourceMatchesDevice(const MountEntry &entry, const UDisksBlockInfo &block)
+{
+  QString source = entry.source;
+  const int bracket = source.indexOf(QLatin1Char('['));
+  if (bracket > 0)
+    source.truncate(bracket);
+  source = source.trimmed();
+  if (!source.startsWith(QLatin1String("/dev/")) || block.device.isEmpty())
+    return false;
+  if (source == block.device)
+    return true;
+  const QString canonicalSource = canonicalBlockPath(source);
+  const QString canonicalDevice = canonicalBlockPath(block.device);
+  return !canonicalSource.isEmpty() && canonicalSource == canonicalDevice;
+}
+
+struct MountInspection {
+  bool ok = true;
+  QString code;
+  QString message;
+  bool mountedAtTarget = false;
+  bool mountedElsewhere = false;
+  QString mountedPath;
+  QVector<MountEntry> deviceMounts;
+  QVector<MountEntry> targetMounts;
+};
+
+MountInspection inspectMountState(const QString &target, const UDisksBlockInfo &block)
+{
+  MountInspection out;
+  const QVector<MountEntry> entries = mountEntries();
+  for (const MountEntry &entry : entries) {
+    const QString mountPoint = QDir::cleanPath(entry.mountPoint);
+    if (mountPoint == target)
+      out.targetMounts.append(entry);
+    if (mountSourceMatchesDevice(entry, block))
+      out.deviceMounts.append(entry);
+  }
+  if (out.targetMounts.size() > 1
+      || (out.targetMounts.size() == 1 && !mountSourceMatchesDevice(out.targetMounts.at(0), block))) {
+    out.ok = false;
+    out.code = QStringLiteral("occupied");
+    out.message = QStringLiteral("Another filesystem is mounted at the destination.");
+    return out;
+  }
+  if (out.deviceMounts.size() > 1) {
+    out.ok = false;
+    out.code = QStringLiteral("ambiguous-mount");
+    out.message = QStringLiteral("The filesystem has multiple active mounts.");
+    return out;
+  }
+  if (out.deviceMounts.size() == 1) {
+    out.mountedPath = QDir::cleanPath(out.deviceMounts.at(0).mountPoint);
+    out.mountedAtTarget = out.mountedPath == target;
+    out.mountedElsewhere = !out.mountedAtTarget;
+  }
+  return out;
+}
+
+QString restoreMountOptions(const MountEntry &entry)
+{
+  QStringList seen;
+  QStringList tokens;
+  for (const QString &source : {entry.superOptions, entry.options}) {
+    for (const QString &raw : source.split(QLatin1Char(','))) {
+      const QString token = raw.trimmed();
+      if (token.isEmpty() || token.contains(QChar::Null)
+          || token.contains(QLatin1Char('\n')) || token.contains(QLatin1Char('\r'))
+          || token.contains(QLatin1Char(' ')) || token.contains(QLatin1Char('\t')))
+        continue;
+      if (seen.contains(token))
+        continue;
+      seen.append(token);
+      tokens.append(token);
+    }
+  }
+  while (tokens.size() > 1 && tokens.join(QLatin1Char(',')).size() > 2048)
+    tokens.removeLast();
+  return tokens.isEmpty() ? QStringLiteral("defaults") : tokens.join(QLatin1Char(','));
+}
+
+struct SystemdUnitState {
+  bool ok = true;
+  bool exists = false;
+  bool cancelled = false;
+  bool timedOut = false;
+  QString errorName;
+  QString error;
+  QString unitPath;
+  QString loadState;
+  QString activeState;
+  QString subState;
+  QString fragmentPath;
+  QString sourcePath;
+  QVariantMap mountProps;
+  QVariantMap automountProps;
+};
+
+SystemdUnitState querySystemdUnit(const QString &unitName, const CancelToken *cancel = nullptr,
+                                 bool allowCancellation = false)
+{
+  SystemdUnitState out;
+  const DBusCallResult reply = callDBusAsync(
+      QString::fromLatin1(kSystemdService), QString::fromLatin1(kSystemdRoot),
+      QString::fromLatin1(kSystemdManagerInterface), QStringLiteral("LoadUnit"),
+      QVariantList{unitName}, 5000, cancel, allowCancellation);
+  if (reply.cancelled) {
+    out.ok = false;
+    out.cancelled = true;
+    out.errorName = QStringLiteral("cancelled");
+    out.error = QStringLiteral("The request was cancelled");
+    return out;
+  }
+  if (!reply.ok) {
+    const QString lower = reply.error.toLower();
+    if (reply.errorName.contains(QLatin1String("NoSuchUnit"), Qt::CaseInsensitive)
+        || reply.errorName.contains(QLatin1String("NoSuchObject"), Qt::CaseInsensitive)
+        || lower.contains(QLatin1String("no such unit"))) {
+      out.loadState = QStringLiteral("not-found");
+      out.exists = false;
+      return out;
+    }
+    out.ok = false;
+    out.errorName = reply.errorName;
+    out.error = reply.error;
+    out.timedOut = reply.timedOut;
+    return out;
+  }
+  out.unitPath = reply.args.isEmpty() ? QString() : variantText(reply.args.at(0)).trimmed();
+  if (!out.unitPath.startsWith(QLatin1Char('/'))) {
+    out.ok = false;
+    out.error = QStringLiteral("systemd returned an invalid unit path.");
+    return out;
+  }
+  const DBusCallResult propsReply = getAllProperties(
+      out.unitPath, QString::fromLatin1(kSystemdUnitInterface), 5000, cancel, allowCancellation);
+  if (propsReply.cancelled) {
+    out.ok = false;
+    out.cancelled = true;
+    out.errorName = QStringLiteral("cancelled");
+    out.error = QStringLiteral("The request was cancelled");
+    return out;
+  }
+  if (!propsReply.ok) {
+    if (propsReply.errorName.contains(QLatin1String("UnknownObject"), Qt::CaseInsensitive)
+        || propsReply.errorName.contains(QLatin1String("NoSuchObject"), Qt::CaseInsensitive)) {
+      out.loadState = QStringLiteral("not-found");
+      out.exists = false;
+      return out;
+    }
+    out.ok = false;
+    out.errorName = propsReply.errorName;
+    out.error = propsReply.error;
+    out.timedOut = propsReply.timedOut;
+    return out;
+  }
+  const QVariantMap props = propertyMapReply(propsReply);
+  out.loadState = propertyText(props, "LoadState");
+  out.activeState = propertyText(props, "ActiveState");
+  out.subState = propertyText(props, "SubState");
+  out.fragmentPath = propertyText(props, "FragmentPath");
+  out.sourcePath = propertyText(props, "SourcePath");
+  out.exists = !out.loadState.isEmpty() && out.loadState != QLatin1String("not-found");
+  if (out.exists) {
+    const DBusCallResult mountReply = getAllProperties(
+        out.unitPath, QString::fromLatin1(kSystemdMountInterface), 5000, cancel, allowCancellation);
+    if (mountReply.cancelled) {
+      out.ok = false;
+      out.cancelled = true;
+      out.errorName = QStringLiteral("cancelled");
+      out.error = QStringLiteral("The request was cancelled");
+      return out;
+    }
+    if (mountReply.ok)
+      out.mountProps = propertyMapReply(mountReply);
+    const DBusCallResult automountReply = getAllProperties(
+        out.unitPath, QString::fromLatin1(kSystemdAutomountInterface), 5000, cancel,
+        allowCancellation);
+    if (automountReply.cancelled) {
+      out.ok = false;
+      out.cancelled = true;
+      out.errorName = QStringLiteral("cancelled");
+      out.error = QStringLiteral("The request was cancelled");
+      return out;
+    }
+    if (automountReply.ok)
+      out.automountProps = propertyMapReply(automountReply);
+  }
+  return out;
+}
+
+struct SystemdListedUnit {
+  QString name;
+  QString loadState;
+  QString activeState;
+  QString subState;
+  QString unitPath;
+};
+
+bool listSystemdUnits(QVector<SystemdListedUnit> *out, const CancelToken *cancel,
+                      bool allowCancellation, DBusCallResult *failure)
+{
+  if (out != nullptr)
+    out->clear();
+  const DBusCallResult reply = callDBusAsync(
+      QString::fromLatin1(kSystemdService), QString::fromLatin1(kSystemdRoot),
+      QString::fromLatin1(kSystemdManagerInterface), QStringLiteral("ListUnits"),
+      QVariantList{}, 10000, cancel, allowCancellation);
+  if (!reply.ok) {
+    if (failure != nullptr)
+      *failure = reply;
+    return false;
+  }
+  if (reply.args.isEmpty() || out == nullptr)
+    return true;
+  const QVariant value = reply.args.at(0);
+  if (value.metaType().id() != qMetaTypeId<QDBusArgument>())
+    return false;
+  const QDBusArgument array = value.value<QDBusArgument>();
+  if (array.currentType() != QDBusArgument::ArrayType)
+    return false;
+  array.beginArray();
+  while (!array.atEnd()) {
+    array.beginStructure();
+    QString name, description, loadState, activeState, subState, following, jobType;
+    QDBusObjectPath unitPath, jobPath;
+    uint jobId = 0;
+    array >> name >> description >> loadState >> activeState >> subState >> following
+          >> unitPath >> jobId >> jobType >> jobPath;
+    array.endStructure();
+    SystemdListedUnit unit;
+    unit.name = name;
+    unit.loadState = loadState;
+    unit.activeState = activeState;
+    unit.subState = subState;
+    unit.unitPath = unitPath.path();
+    out->append(unit);
+  }
+  array.endArray();
+  return true;
+}
+
+bool whatMatchesDevice(const QString &what, const UDisksBlockInfo &block,
+                       const QString &uuid)
+{
+  QString value = what.trimmed();
+  if (value.isEmpty())
+    return false;
+  if (value == mountpoint::stableFilesystemName(uuid)
+      || value == QStringLiteral("/dev/disk/by-uuid/") + uuid)
+    return true;
+  const int bracket = value.indexOf(QLatin1Char('['));
+  if (bracket > 0)
+    value.truncate(bracket);
+  if (!value.startsWith(QLatin1String("/dev/")))
+    return false;
+  if (value == block.device)
+    return true;
+  const QString canonicalValue = canonicalBlockPath(value);
+  const QString canonicalDevice = canonicalBlockPath(block.device);
+  return !canonicalValue.isEmpty() && canonicalValue == canonicalDevice;
+}
+
+struct ExistingMountUnit {
+  QString name;
+  QString where;
+  QString options;
+  QString type;
+  bool enabled = false;
+};
+
+struct ExistingMountUnitSearch {
+  QVector<ExistingMountUnit> units;
+  bool cancelled = false;
+};
+
+QStringList systemdUnitDirectories()
+{
+  const QString override = qEnvironmentVariable("VB_FILE_MANAGER_SYSTEMD_UNIT_DIRS");
+  if (!override.isEmpty())
+    return override.split(QLatin1Char(':'), Qt::SkipEmptyParts);
+  return {QStringLiteral("/etc/systemd/system"),
+          QStringLiteral("/run/systemd/system"),
+          QStringLiteral("/usr/local/lib/systemd/system"),
+          QStringLiteral("/usr/lib/systemd/system")};
+}
+
+bool unitFileEnabled(const QString &unitName)
+{
+  for (const QString &directory : systemdUnitDirectories()) {
+    const QDir dir(directory);
+    const QStringList entries = dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString &entry : entries) {
+      if (!entry.endsWith(QLatin1String(".wants"))
+          && !entry.endsWith(QLatin1String(".requires")))
+        continue;
+      const QFileInfo link(dir.filePath(entry + QLatin1Char('/') + unitName));
+      if (link.exists() || link.isSymLink())
+        return true;
+    }
+  }
+  return false;
+}
+
+struct UnitFileMountFields {
+  QString what;
+  QString where;
+  QString options;
+  QString type;
+};
+
+UnitFileMountFields parseUnitFileMountFields(const QString &contents)
+{
+  UnitFileMountFields out;
+  QString section;
+  for (const QString &line : contents.split(QLatin1Char('\n'))) {
+    const QString trimmed = line.trimmed();
+    if (trimmed.isEmpty() || trimmed.startsWith(QLatin1Char('#'))
+        || trimmed.startsWith(QLatin1Char(';')))
+      continue;
+    if (trimmed.startsWith(QLatin1Char('[')) && trimmed.endsWith(QLatin1Char(']'))) {
+      section = trimmed.mid(1, trimmed.size() - 2).trimmed();
+      continue;
+    }
+    if (section != QLatin1String("Mount"))
+      continue;
+    const int eq = trimmed.indexOf(QLatin1Char('='));
+    if (eq <= 0)
+      continue;
+    const QString key = trimmed.left(eq).trimmed();
+    QString value = trimmed.mid(eq + 1).trimmed();
+    if (value.size() >= 2
+        && ((value.startsWith(QLatin1Char('"')) && value.endsWith(QLatin1Char('"')))
+            || (value.startsWith(QLatin1Char('\'')) && value.endsWith(QLatin1Char('\'')))))
+      value = value.mid(1, value.size() - 2);
+    if (key == QLatin1String("What"))
+      out.what = value;
+    else if (key == QLatin1String("Where"))
+      out.where = value;
+    else if (key == QLatin1String("Options"))
+      out.options = value;
+    else if (key == QLatin1String("Type"))
+      out.type = value;
+  }
+  return out;
+}
+
+// Finds native systemd mount units for this filesystem from the unit files,
+// without the units generated from /etc/fstab. Reading the files keeps the
+// inspect request fast and makes no systemd D-Bus calls. Inspect uses these
+// units to prefill unmounted disks that have no active kernel mount and no
+// app-managed fstab entry.
+ExistingMountUnitSearch existingMountUnits(const UDisksBlockInfo &block,
+                                           const CancelToken *cancel,
+                                           bool allowCancellation)
+{
+  ExistingMountUnitSearch out;
+  QHash<QString, ExistingMountUnit> found;
+  QSet<QString> seen;
+  const auto stopped = [&]() {
+    if (out.cancelled)
+      return true;
+    if (allowCancellation
+        && ((cancel != nullptr && cancel->cancelled())
+            || QThread::currentThread()->isInterruptionRequested())) {
+      out.cancelled = true;
+      return true;
+    }
+    return false;
+  };
+  for (const QString &directory : systemdUnitDirectories()) {
+    if (stopped())
+      return out;
+    const QDir dir(directory);
+    const QStringList files = dir.entryList(
+        QStringList{QStringLiteral("*.mount")},
+        QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+    for (const QString &name : files) {
+      if (seen.contains(name) || stopped())
+        continue;
+      seen.insert(name);
+      QFile file(dir.filePath(name));
+      if (!file.open(QIODevice::ReadOnly))
+        continue;
+      const UnitFileMountFields fields =
+          parseUnitFileMountFields(QString::fromUtf8(file.read(8192)));
+      if (!whatMatchesDevice(fields.what, block, block.uuid))
+        continue;
+      ExistingMountUnit unit;
+      unit.name = name;
+      unit.where = fields.where;
+      unit.options = fields.options;
+      unit.type = fields.type;
+      unit.enabled = unitFileEnabled(name);
+      found.insert(name, unit);
+    }
+  }
+  QStringList names = found.keys();
+  names.sort();
+  out.units.reserve(names.size());
+  for (const QString &name : names)
+    out.units.append(found.value(name));
+  return out;
+}
+
+PathCheck systemdFailure(const QString &unitName, const QString &errorName,
+                         const QString &error, bool cancelled, bool timedOut)
+{
+  if (cancelled)
+    return pathFailure(QStringLiteral("cancelled"), QStringLiteral("Mount point setup was cancelled."));
+  if (timedOut)
+    return pathFailure(QStringLiteral("timeout"),
+                       QStringLiteral("The request timed out while checking systemd units."));
+  if (errorName.contains(QLatin1String("ServiceUnknown"), Qt::CaseInsensitive)
+      || errorName.contains(QLatin1String("Disconnected"), Qt::CaseInsensitive)
+      || errorName.contains(QLatin1String("NoServer"), Qt::CaseInsensitive)
+      || error.contains(QLatin1String("not available"), Qt::CaseInsensitive)
+      || error.contains(QLatin1String("service unknown"), Qt::CaseInsensitive))
+    return pathFailure(QStringLiteral("unavailable"),
+                       QStringLiteral("systemd is not available on the system bus."));
+  return pathFailure(QStringLiteral("unit-conflict"),
+                     QStringLiteral("An existing systemd unit conflicts with %1.").arg(unitName));
+}
+
+PathCheck checkSystemdConflicts(const QString &targetUnitName, const QString &oldUnitName,
+                                const QString &target, const UDisksBlockInfo &block,
+                                const FstabEntryData *oldManaged, const CancelToken *cancel)
+{
+  const QString targetAutomount = targetUnitName.left(targetUnitName.size() - 6)
+      + QStringLiteral(".automount");
+  SystemdUnitState targetState = querySystemdUnit(targetUnitName, cancel, true);
+  if (!targetState.ok)
+    return systemdFailure(targetUnitName, targetState.errorName, targetState.error,
+                          targetState.cancelled, targetState.timedOut);
+  if (targetState.exists) {
+    const bool ours = oldManaged != nullptr && oldManaged->dir == target
+        && oldUnitName == targetUnitName && targetState.sourcePath == QLatin1String("/etc/fstab")
+        && targetState.fragmentPath.contains(QLatin1String("/run/systemd/generator"));
+    if (!ours)
+      return pathFailure(QStringLiteral("unit-conflict"),
+                         QStringLiteral("An existing systemd unit owns the destination."));
+  }
+  const SystemdUnitState automountState = querySystemdUnit(targetAutomount, cancel, true);
+  if (!automountState.ok)
+    return systemdFailure(targetAutomount, automountState.errorName, automountState.error,
+                          automountState.cancelled, automountState.timedOut);
+  if (automountState.exists)
+    return pathFailure(QStringLiteral("unit-conflict"),
+                       QStringLiteral("An existing automount unit owns the destination."));
+
+  QVector<SystemdListedUnit> listed;
+  DBusCallResult listFailure;
+  if (listSystemdUnits(&listed, cancel, true, &listFailure)) {
+    for (const SystemdListedUnit &unit : listed) {
+      if (unit.name == targetUnitName || unit.name == targetAutomount)
+        continue;
+      if (oldManaged != nullptr && !oldUnitName.isEmpty() && unit.name == oldUnitName)
+        continue;
+      if (unit.name.endsWith(QLatin1String(".mount"))) {
+        if (unit.unitPath.isEmpty())
+          continue;
+        const DBusCallResult reply = getAllProperties(
+            unit.unitPath, QString::fromLatin1(kSystemdMountInterface), 5000, cancel, true);
+        if (reply.cancelled)
+          return pathFailure(QStringLiteral("cancelled"),
+                             QStringLiteral("Mount point setup was cancelled."));
+        if (!reply.ok)
+          continue;
+        const QVariantMap props = propertyMapReply(reply);
+        const QString where = propertyText(props, "Where");
+        const QString what = propertyText(props, "What");
+        if ((!where.isEmpty() && QDir::cleanPath(where) == target)
+            || whatMatchesDevice(what, block, block.uuid))
+          return pathFailure(QStringLiteral("unit-conflict"),
+                             QStringLiteral("Another systemd mount unit conflicts with this filesystem or destination."));
+      } else if (unit.name.endsWith(QLatin1String(".automount"))) {
+        if (unit.unitPath.isEmpty())
+          continue;
+        const DBusCallResult reply = getAllProperties(
+            unit.unitPath, QString::fromLatin1(kSystemdAutomountInterface), 5000, cancel, true);
+        if (reply.cancelled)
+          return pathFailure(QStringLiteral("cancelled"),
+                             QStringLiteral("Mount point setup was cancelled."));
+        if (!reply.ok)
+          continue;
+        const QString where = propertyText(propertyMapReply(reply), "Where");
+        if (!where.isEmpty() && QDir::cleanPath(where) == target)
+          return pathFailure(QStringLiteral("unit-conflict"),
+                             QStringLiteral("An existing automount unit owns the destination."));
+      }
+    }
+  } else if (listFailure.cancelled) {
+    return pathFailure(QStringLiteral("cancelled"),
+                       QStringLiteral("Mount point setup was cancelled."));
+  }
+
+  for (const QString &directory : systemdUnitDirectories()) {
+    const QDir dir(directory);
+    const QStringList files = dir.entryList(
+        QStringList{QStringLiteral("*.mount")},
+        QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+    for (const QString &name : files) {
+      if (name == targetUnitName)
+        return pathFailure(QStringLiteral("unit-conflict"),
+                           QStringLiteral("An existing systemd unit owns the destination."));
+      QFile file(dir.filePath(name));
+      if (!file.open(QIODevice::ReadOnly))
+        continue;
+      const QString contents = QString::fromUtf8(file.read(8192));
+      for (const QString &line : contents.split(QLatin1Char('\n'))) {
+        const QString trimmed = line.trimmed();
+        if (!trimmed.startsWith(QLatin1String("What=")))
+          continue;
+        const QString what = trimmed.mid(5).trimmed();
+        if (whatMatchesDevice(what, block, block.uuid))
+          return pathFailure(QStringLiteral("unit-conflict"),
+                             QStringLiteral("Another mount unit configures this filesystem."));
+      }
+    }
+  }
+  return {};
+}
+
+bool parseMountSettings(const QJsonObject &request, mountpoint::MountSettings *out,
+                        QString *error)
+{
+  auto boolField = [&](const char *key, bool *field) {
+    const QJsonValue value = request.value(QLatin1String(key));
+    if (!value.isBool()) {
+      if (error != nullptr)
+        *error = QStringLiteral("Invalid mount option switch.");
+      return false;
+    }
+    *field = value.toBool();
+    return true;
+  };
+  if (!boolField("readOnly", &out->readOnly)
+      || !boolField("executable", &out->executable)
+      || !boolField("suid", &out->suid)
+      || !boolField("deviceNodes", &out->deviceNodes)
+      || !boolField("startup", &out->startup))
+    return false;
+  const QJsonValue allowUserMount = request.value(QStringLiteral("allowUserMount"));
+  if (!allowUserMount.isUndefined() && !allowUserMount.isBool()) {
+    if (error != nullptr)
+      *error = QStringLiteral("Invalid mount option switch.");
+    return false;
+  }
+  out->allowUserMount = allowUserMount.toBool(false);
+  const QJsonValue options = request.value(QStringLiteral("options"));
+  if (!options.isUndefined() && !options.isString()) {
+    if (error != nullptr)
+      *error = QStringLiteral("Invalid mount options.");
+    return false;
+  }
+  out->options = options.isString() ? options.toString() : QString();
+  if (out->options.size() > 512) {
+    if (error != nullptr)
+      *error = QStringLiteral("Mount options are too long.");
+    return false;
+  }
+  return true;
+}
+
+bool requestHasMountSettings(const QJsonObject &request)
+{
+  for (const char *key : {"readOnly", "executable", "suid", "deviceNodes", "startup",
+                          "allowUserMount", "options"}) {
+    if (request.contains(QLatin1String(key)))
+      return true;
+  }
+  return false;
+}
+
+bool mountVerifiedAt(const UDisksBlockInfo &block, const QString &target)
+{
+  const MountInspection state = inspectMountState(target, block);
+  return state.ok && state.mountedAtTarget;
+}
+
+struct MountStartResult {
+  bool mounted = false;
+  bool timedOut = false;
+  QString code;
+  QString message;
+};
+
+uint systemdJobId(const QString &jobPath)
+{
+  const int slash = jobPath.lastIndexOf(QLatin1Char('/'));
+  if (slash < 0 || slash + 1 >= jobPath.size())
+    return 0;
+  bool ok = false;
+  const uint id = jobPath.mid(slash + 1).toUInt(&ok);
+  return ok ? id : 0;
+}
+
+MountStartResult waitForSystemdMount(const QString &unitName, const QString &jobPath,
+                                     const UDisksBlockInfo &block, const QString &target)
+{
+  MountStartResult result;
+  if (mountVerifiedAt(block, target)) {
+    result.mounted = true;
+    return result;
+  }
+  QElapsedTimer timer;
+  timer.start();
+  const qint64 deadline = mountJobTimeout();
+  bool jobGone = jobPath.isEmpty();
+  qint64 settleUntil = -1;
+  while (timer.elapsed() < deadline) {
+    if (mountVerifiedAt(block, target)) {
+      result.mounted = true;
+      return result;
+    }
+    if (!jobPath.isEmpty() && !jobGone) {
+      const uint id = systemdJobId(jobPath);
+      if (id == 0) {
+        jobGone = true;
+      } else {
+        const DBusCallResult job = callDBusAsync(
+            QString::fromLatin1(kSystemdService), QString::fromLatin1(kSystemdRoot),
+            QString::fromLatin1(kSystemdManagerInterface), QStringLiteral("GetJob"),
+            QVariantList{QVariant::fromValue(id)}, 3000);
+        if (job.ok) {
+          const QString path = job.args.isEmpty() ? QString() : variantText(job.args.at(0)).trimmed();
+          if (path.isEmpty() || path == QLatin1String("/"))
+            jobGone = true;
+        } else if (!job.timedOut) {
+          jobGone = true;
+        }
+      }
+    } else if (jobPath.isEmpty()) {
+      if (timer.elapsed() > 1000) {
+        const SystemdUnitState state = querySystemdUnit(unitName);
+        if (state.ok && (!state.exists || state.activeState == QLatin1String("failed")
+                         || state.subState == QLatin1String("failed")))
+          jobGone = true;
+      }
+    }
+    if (jobGone) {
+      if (settleUntil < 0)
+        settleUntil = timer.elapsed() + 500;
+      if (timer.elapsed() >= settleUntil) {
+        if (mountVerifiedAt(block, target)) {
+          result.mounted = true;
+          return result;
+        }
+        const SystemdUnitState state = querySystemdUnit(unitName);
+        if (state.ok && state.exists
+            && (state.activeState == QLatin1String("failed")
+                || state.subState == QLatin1String("failed")
+                || state.loadState == QLatin1String("error"))) {
+          result.code = QStringLiteral("mount-failed");
+          result.message = QStringLiteral("The mount unit failed.");
+        } else {
+          result.code = QStringLiteral("mount-unverified");
+          result.message = QStringLiteral("The mount unit finished, but the filesystem mount could not be verified.");
+        }
+        return result;
+      }
+    }
+    QThread::msleep(100);
+  }
+  if (mountVerifiedAt(block, target)) {
+    result.mounted = true;
+    return result;
+  }
+  result.timedOut = true;
+  result.code = QStringLiteral("timeout");
+  result.message = QStringLiteral("The mount operation did not finish in time.");
+  return result;
+}
+
+struct MountStartOutcome {
+  bool mounted = false;
+  bool timedOut = false;
+  bool authorization = false;
+  bool dismissed = false;
+  bool denied = false;
+  QString code;
+  QString message;
+};
+
+MountStartOutcome startGeneratedMount(const QString &unitName, const UDisksBlockInfo &block,
+                                      const QString &target)
+{
+  MountStartOutcome out;
+  const DBusCallResult start = callDBusAsync(
+      QString::fromLatin1(kSystemdService), QString::fromLatin1(kSystemdRoot),
+      QString::fromLatin1(kSystemdManagerInterface), QStringLiteral("StartUnit"),
+      QVariantList{unitName, QStringLiteral("fail")}, mountAuthTimeout());
+  if (start.ok) {
+    const QString jobPath = start.args.isEmpty() ? QString()
+                                                : variantText(start.args.at(0)).trimmed();
+    const MountStartResult wait = waitForSystemdMount(unitName, jobPath, block, target);
+    out.mounted = wait.mounted;
+    out.timedOut = wait.timedOut;
+    out.code = wait.code;
+    out.message = wait.message;
+    return out;
+  }
+  if (start.timedOut || start.errorName.contains(QLatin1String("NoReply"), Qt::CaseInsensitive)) {
+    for (int i = 0; i < 10; ++i) {
+      if (mountVerifiedAt(block, target)) {
+        out.mounted = true;
+        return out;
+      }
+      QThread::msleep(50);
+    }
+  }
+  if (mountVerifiedAt(block, target)) {
+    out.mounted = true;
+    return out;
+  }
+  const ClassifiedDBusError classified = classifyDBusError(
+      start, QStringLiteral("mount"), QStringLiteral("The mount unit could not be started."));
+  out.code = classified.code;
+  out.message = classified.message;
+  out.timedOut = classified.timeout;
+  out.authorization = classified.authorization;
+  out.dismissed = classified.dismissed;
+  out.denied = classified.denied;
+  return out;
+}
+
+struct MountRestoreOutcome {
+  bool restored = false;
+  QString message;
+};
+
+MountRestoreOutcome restorePreviousMount(const QString &oldPath, const UDisksBlockInfo &block,
+                                         const QString &restoreType, const QString &restoreOptions)
+{
+  MountRestoreOutcome out;
+  if (mountVerifiedAt(block, oldPath)) {
+    out.restored = true;
+    return out;
+  }
+  registerMountPointDBusTypes();
+  const QString unitName = mountpoint::escapeMountUnitName(oldPath);
+  if (unitName.isEmpty()) {
+    out.message = QStringLiteral("the previous mount path has no valid systemd unit name.");
+    return out;
+  }
+  MountPointSystemdProperties props;
+  const auto addProp = [&props](const char *name, const QString &value) {
+    MountPointSystemdProperty prop;
+    prop.name = QString::fromLatin1(name);
+    prop.value = QDBusVariant(value);
+    props.append(prop);
+  };
+  addProp("Description", QStringLiteral("Restored previous mount by Vibranium File Manager"));
+  addProp("What", mountpoint::stableFilesystemName(block.uuid));
+  addProp("Where", oldPath);
+  addProp("Type", restoreType.isEmpty() ? block.idType : restoreType);
+  addProp("Options", restoreOptions.isEmpty() ? QStringLiteral("defaults") : restoreOptions);
+  MountPointAuxUnits aux;
+  const auto startTransient = [&]() {
+    return callDBusAsync(
+        QString::fromLatin1(kSystemdService), QString::fromLatin1(kSystemdRoot),
+        QString::fromLatin1(kSystemdManagerInterface), QStringLiteral("StartTransientUnit"),
+        QVariantList{unitName, QStringLiteral("fail"), QVariant::fromValue(props),
+                     QVariant::fromValue(aux)}, mountAuthTimeout());
+  };
+  DBusCallResult start = startTransient();
+  const auto loadedUnitConflict = [](const DBusCallResult &reply) {
+    return !reply.ok && !reply.timedOut && !reply.cancelled
+        && (reply.errorName.contains(QLatin1String("UnitExists"), Qt::CaseInsensitive)
+            || reply.error.contains(QLatin1String("already loaded"), Qt::CaseInsensitive)
+            || reply.error.contains(QLatin1String("fragment file"), Qt::CaseInsensitive));
+  };
+  if (loadedUnitConflict(start)) {
+    // Changing fstab leaves the old generated mount unit loaded in systemd
+    // after its filesystem was unmounted.  A daemon reload flushes that stale
+    // inactive unit so the old path can be recreated as a transient unit.
+    const DBusCallResult reload = callDBusAsync(
+        QString::fromLatin1(kSystemdService), QString::fromLatin1(kSystemdRoot),
+        QString::fromLatin1(kSystemdManagerInterface), QStringLiteral("Reload"),
+        QVariantList{}, mountAuthTimeout());
+    if (reload.ok || reload.timedOut) {
+      start = startTransient();
+      if (!reload.ok && !start.ok) {
+        const ClassifiedDBusError classified = classifyDBusError(
+            reload, QStringLiteral("restore"),
+            QStringLiteral("the previous mount could not be restored."));
+        out.message = classified.message;
+        if (mountVerifiedAt(block, oldPath)) {
+          out.restored = true;
+          out.message.clear();
+        }
+        return out;
+      }
+    } else {
+      const ClassifiedDBusError classified = classifyDBusError(
+          reload, QStringLiteral("restore"),
+          QStringLiteral("the previous mount could not be restored."));
+      out.message = classified.message;
+      if (mountVerifiedAt(block, oldPath)) {
+        out.restored = true;
+        out.message.clear();
+      }
+      return out;
+    }
+  }
+  if (start.ok) {
+    const QString jobPath = start.args.isEmpty() ? QString()
+                                                : variantText(start.args.at(0)).trimmed();
+    const MountStartResult wait = waitForSystemdMount(unitName, jobPath, block, oldPath);
+    if (wait.mounted) {
+      out.restored = true;
+      return out;
+    }
+    out.message = wait.message;
+  } else {
+    if (start.timedOut || start.errorName.contains(QLatin1String("NoReply"), Qt::CaseInsensitive)) {
+      for (int i = 0; i < 20; ++i) {
+        if (mountVerifiedAt(block, oldPath)) {
+          out.restored = true;
+          return out;
+        }
+        QThread::msleep(50);
+      }
+    }
+    const ClassifiedDBusError classified = classifyDBusError(
+        start, QStringLiteral("restore"), QStringLiteral("the previous mount could not be restored."));
+    out.message = classified.message;
+  }
+  if (mountVerifiedAt(block, oldPath)) {
+    out.restored = true;
+    out.message.clear();
+  }
+  return out;
+}
+
+bool fstabConfigPresent(const UDisksBlockInfo &originalBlock, const FstabEntryData &desired)
+{
+  CancelToken none;
+  const UDisksSnapshot snapshot = readUDisksSnapshot(none);
+  for (const UDisksBlockInfo &block : snapshot.blocks) {
+    if (block.objectPath != originalBlock.objectPath
+        && canonicalBlockPath(block.device) != canonicalBlockPath(originalBlock.device))
+      continue;
+    for (const UDisksConfigItem &item : block.configuration) {
+      FstabEntryData data;
+      if (fstabDataFromConfig(item, &data) && sameFstabData(data, desired))
+        return true;
+    }
+  }
+  return false;
+}
+
+bool waitForFstabConfig(const UDisksBlockInfo &block, const FstabEntryData &desired,
+                        int attempts, int delayMs)
+{
+  for (int i = 0; i < attempts; ++i) {
+    if (fstabConfigPresent(block, desired))
+      return true;
+    if (i + 1 < attempts)
+      QThread::msleep(delayMs);
+  }
+  return false;
+}
+
+struct ConfigWriteOutcome {
+  bool ok = false;
+  bool saved = false;
+  QString code;
+  QString message;
+};
+
+ConfigWriteOutcome saveFstabConfiguration(const UDisksBlockInfo &block,
+                                          const MountConfigAnalysis &analysis,
+                                          const FstabEntryData &desired)
+{
+  ConfigWriteOutcome out;
+  registerMountPointDBusTypes();
+  QVariantMap options;
+  options.insert(QStringLiteral("auth.no_user_interaction"), false);
+  QString method;
+  QVariantList args;
+  if (analysis.hasManaged) {
+    method = QStringLiteral("UpdateConfigurationItem");
+    args = QVariantList{QVariant::fromValue(dbusFstabItem(analysis.managed)),
+                        QVariant::fromValue(dbusFstabItem(desired)), options};
+  } else {
+    method = QStringLiteral("AddConfigurationItem");
+    args = QVariantList{QVariant::fromValue(dbusFstabItem(desired)), options};
+  }
+  const DBusCallResult reply = callDBusAsync(
+      QString::fromLatin1(kUDisksService), block.objectPath,
+      QString::fromLatin1(kUDisksBlockInterface), method, args, mountAuthTimeout());
+  if (reply.ok) {
+    if (fstabConfigPresent(block, desired)
+        || waitForFstabConfig(block, desired, 10, 100)) {
+      out.ok = true;
+      out.saved = true;
+      return out;
+    }
+    out.code = QStringLiteral("config-unverified");
+    out.message = QStringLiteral("The configuration request finished, but the saved fstab entry could not be verified.");
+    return out;
+  }
+  if (fstabConfigPresent(block, desired)
+      || waitForFstabConfig(block, desired, 10, 100)) {
+    out.ok = true;
+    out.saved = true;
+    return out;
+  }
+  const ClassifiedDBusError classified = classifyDBusError(
+      reply, QStringLiteral("config"),
+      QStringLiteral("The mount configuration could not be saved."));
+  out.code = classified.code;
+  out.message = classified.message;
+  return out;
+}
+
+QStringList normalizedMountOptionTokens(const QString &options)
+{
+  QStringList tokens;
+  for (const QString &raw : options.split(QLatin1Char(','))) {
+    const QString token = raw.trimmed();
+    if (token.isEmpty() || token == QLatin1String(mountpoint::kManagedMarker))
+      continue;
+    tokens.append(token);
+  }
+  tokens.sort();
+  return tokens;
+}
+
+bool mountOptionsEquivalent(const QString &left, const QString &right)
+{
+  return normalizedMountOptionTokens(left) == normalizedMountOptionTokens(right);
+}
+
+bool generatedUnitMatches(const SystemdUnitState &state, const QString &target,
+                         const UDisksBlockInfo &block, const QString &desiredOptions,
+                         bool requireOptions)
+{
+  if (!state.ok || !state.exists || state.loadState.isEmpty()
+      || state.loadState == QLatin1String("not-found")
+      || state.loadState == QLatin1String("masked")
+      || state.loadState == QLatin1String("error"))
+    return false;
+  if (state.activeState == QLatin1String("failed")
+      || state.subState == QLatin1String("failed"))
+    return false;
+  if (state.sourcePath != QLatin1String("/etc/fstab"))
+    return false;
+  if (!state.fragmentPath.contains(QLatin1String("/run/systemd/generator")))
+    return false;
+  const QString where = propertyText(state.mountProps, "Where");
+  if (where.isEmpty() || QDir::cleanPath(where) != target)
+    return false;
+  const QString what = propertyText(state.mountProps, "What");
+  if (!whatMatchesDevice(what, block, block.uuid))
+    return false;
+  const QString type = propertyText(state.mountProps, "Type");
+  if (!type.isEmpty() && type != block.idType)
+    return false;
+  if (requireOptions) {
+    const QString options = propertyText(state.mountProps, "Options");
+    if (options.isEmpty() || !mountOptionsEquivalent(options, desiredOptions))
+      return false;
+  }
+  return true;
+}
+
+bool verifyGeneratedUnit(const QString &unitName, const QString &target,
+                         const UDisksBlockInfo &block, const QString &desiredOptions,
+                         bool requireOptions, int attempts, int delayMs)
+{
+  for (int i = 0; i < attempts; ++i) {
+    const SystemdUnitState state = querySystemdUnit(unitName);
+    if (generatedUnitMatches(state, target, block, desiredOptions, requireOptions))
+      return true;
+    if (i + 1 < attempts)
+      QThread::msleep(delayMs);
+  }
+  return false;
+}
+
+struct ReloadOutcome {
+  bool ok = false;
+  QString code;
+  QString message;
+};
+
+ReloadOutcome reloadSystemdAndVerify(const QString &unitName, const QString &target,
+                                     const UDisksBlockInfo &block,
+                                     const QString &desiredOptions, bool beforeExisted)
+{
+  ReloadOutcome out;
+  const DBusCallResult reload = callDBusAsync(
+      QString::fromLatin1(kSystemdService), QString::fromLatin1(kSystemdRoot),
+      QString::fromLatin1(kSystemdManagerInterface), QStringLiteral("Reload"),
+      QVariantList{}, mountAuthTimeout());
+  if (reload.ok) {
+    if (verifyGeneratedUnit(unitName, target, block, desiredOptions, false, 20, 100)) {
+      out.ok = true;
+      return out;
+    }
+    out.code = QStringLiteral("reload-failed");
+    out.message = QStringLiteral("The mount configuration was saved, but systemd did not generate the mount unit.");
+    return out;
+  }
+  const ClassifiedDBusError classified = classifyDBusError(
+      reload, QStringLiteral("reload"),
+      QStringLiteral("The mount configuration was saved, but systemd could not reload."));
+  const bool uncertain = reload.timedOut
+      || reload.errorName.contains(QLatin1String("NoReply"), Qt::CaseInsensitive);
+  if (verifyGeneratedUnit(unitName, target, block, desiredOptions, beforeExisted,
+                          uncertain ? 15 : 3, 100)) {
+    out.ok = true;
+    return out;
+  }
+  out.code = classified.code;
+  out.message = classified.message;
+  return out;
+}
+
+struct UnmountOutcome {
+  bool ok = false;
+  QString code;
+  QString message;
+};
+
+UnmountOutcome unmountForMove(const UDisksBlockInfo &block)
+{
+  UnmountOutcome out;
+  QVariantMap options;
+  options.insert(QStringLiteral("auth.no_user_interaction"), false);
+  const DBusCallResult reply = callDBusAsync(
+      QString::fromLatin1(kUDisksService), block.objectPath,
+      QString::fromLatin1(kUDisksFilesystemInterface), QStringLiteral("Unmount"),
+      QVariantList{options}, mountAuthTimeout());
+  const auto hasActiveMount = [&block]() {
+    const QVector<MountEntry> entries = mountEntries();
+    for (const MountEntry &entry : entries) {
+      if (mountSourceMatchesDevice(entry, block))
+        return true;
+    }
+    return false;
+  };
+  const auto waitUnmounted = [&](int timeoutMs) {
+    QElapsedTimer timer;
+    timer.start();
+    while (true) {
+      if (!hasActiveMount())
+        return true;
+      if (timer.elapsed() >= timeoutMs)
+        return false;
+      QThread::msleep(50);
+    }
+  };
+  if (reply.ok) {
+    if (waitUnmounted(2000)) {
+      out.ok = true;
+      return out;
+    }
+    out.code = QStringLiteral("unmount-failed");
+    out.message = QStringLiteral("The disk is still mounted after the unmount request.");
+    return out;
+  }
+  const bool uncertain = reply.timedOut
+      || reply.errorName.contains(QLatin1String("NoReply"), Qt::CaseInsensitive);
+  if (waitUnmounted(uncertain ? 2000 : 500)) {
+    out.ok = true;
+    return out;
+  }
+  const ClassifiedDBusError classified = classifyDBusError(
+      reply, QStringLiteral("unmount"), QStringLiteral("The disk could not be unmounted."));
+  out.code = classified.code;
+  out.message = classified.message;
+  return out;
+}
+
+} // namespace
+
+Reply DeviceService::setMountPoint(const QJsonObject &request, const CancelToken &cancel)
+{
+  const auto interrupted = [&]() {
+    return cancel.cancelled() || QThread::currentThread()->isInterruptionRequested();
+  };
+  if (interrupted())
+    return Reply::fail(QStringLiteral("cancelled"),
+                       QStringLiteral("Mount point setup was cancelled."));
+  const QString operation = request.value(QStringLiteral("operation")).toString().trimmed();
+  if (operation != QLatin1String("inspect") && operation != QLatin1String("save")
+      && operation != QLatin1String("move"))
+    return Reply::fail(QStringLiteral("invalid-argument"),
+                       QStringLiteral("Unknown mount point operation."));
+
+  ResolvedMountDevice resolved = resolveMountDevice(request, cancel);
+  if (!resolved.ok) {
+    if (resolved.cancelled)
+      return Reply::fail(QStringLiteral("cancelled"),
+                         QStringLiteral("Mount point setup was cancelled."));
+    return Reply::fail(resolved.code, resolved.message);
+  }
+  if (interrupted())
+    return Reply::fail(QStringLiteral("cancelled"),
+                       QStringLiteral("Mount point setup was cancelled."));
+
+  const UDisksSnapshot snapshot = readUDisksSnapshot(cancel);
+  if (interrupted())
+    return Reply::fail(QStringLiteral("cancelled"),
+                       QStringLiteral("Mount point setup was cancelled."));
+  int index = snapshot.byPath.value(resolved.block.objectPath, -1);
+  if (index < 0)
+    index = findBlockIndex(snapshot, resolved.block.device);
+  if (index < 0)
+    return Reply::fail(QStringLiteral("invalid-device"),
+                       QStringLiteral("The selected device is no longer available."));
+  const UDisksBlockInfo block = snapshot.blocks.at(index);
+  if (!block.hasFilesystem || !mountpoint::isSupportedFilesystem(block.idType))
+    return Reply::fail(QStringLiteral("unsupported-filesystem"),
+                       QStringLiteral("This filesystem cannot be configured here."));
+  if (!mountpoint::validUuid(block.uuid) || block.uuid != resolved.block.uuid
+      || block.idType != resolved.block.idType)
+    return Reply::fail(QStringLiteral("invalid-device"),
+                       QStringLiteral("The filesystem changed. Reopen Set mount point."));
+  int uuidMatches = 0;
+  for (const UDisksBlockInfo &candidate : snapshot.blocks) {
+    if (candidate.uuid == block.uuid)
+      ++uuidMatches;
+  }
+  if (uuidMatches != 1)
+    return Reply::fail(QStringLiteral("ambiguous-device"),
+                       QStringLiteral("The filesystem UUID cannot identify this device uniquely."));
+
+  const QString target = request.value(QStringLiteral("target")).toString();
+  const QString oldPath = request.value(QStringLiteral("oldPath")).toString();
+
+  if (operation == QLatin1String("inspect")) {
+    const MountConfigAnalysis analysis = analyzeMountConfig(snapshot, index, QString(), false);
+    if (analysis.conflict)
+      return Reply::ok(structuredFailure(analysis.code, analysis.message, false));
+    const bool managed = analysis.hasManaged;
+    mountpoint::MountSettings settings;
+    if (managed) {
+      QString parseError;
+      if (!mountpoint::parseManagedOptions(analysis.managedItem.opts, block.idType,
+                                           &settings, &parseError))
+        return Reply::ok(structuredFailure(QStringLiteral("fstab-conflict"), parseError, false));
+    }
+    const ExistingMountUnitSearch existing = existingMountUnits(block, &cancel, true);
+    if (existing.cancelled || interrupted())
+      return Reply::fail(QStringLiteral("cancelled"),
+                         QStringLiteral("Mount point setup was cancelled."));
+    if (existing.units.size() > 1)
+      return Reply::ok(structuredFailure(
+          QStringLiteral("unit-conflict"),
+          QStringLiteral("Multiple systemd mount units configure this filesystem."), false));
+    if (managed && !existing.units.isEmpty())
+      return Reply::ok(structuredFailure(
+          QStringLiteral("unit-conflict"),
+          QStringLiteral("An existing systemd unit configures this filesystem."), false));
+    const ExistingMountUnit *existingUnit =
+        !managed && existing.units.size() == 1 ? &existing.units.first() : nullptr;
+    if (existingUnit != nullptr) {
+      settings = mountpoint::mountedOptionsSettings(
+          existingUnit->options, QString(), block.idType);
+      settings.startup = existingUnit->enabled;
+    }
+    // The active kernel mount is the authority for current options and the
+    // mount path, even when the app has a saved fstab entry or an existing
+    // systemd unit. Startup and user mount policy exist only in fstab or the
+    // unit, so those stay from the saved configuration.
+    MountEntry liveMount;
+    int liveCount = 0;
+    for (const MountEntry &entry : mountEntries()) {
+      if (!mountSourceMatchesDevice(entry, block))
+        continue;
+      liveMount = entry;
+      ++liveCount;
+    }
+    QString suggestedTarget;
+    if (liveCount == 1) {
+      const mountpoint::MountSettings live = mountpoint::mountedOptionsSettings(
+          liveMount.options, liveMount.superOptions, block.idType);
+      settings.readOnly = live.readOnly;
+      settings.executable = live.executable;
+      settings.suid = live.suid;
+      settings.deviceNodes = live.deviceNodes;
+      settings.options = live.options;
+      if (!managed && existingUnit == nullptr)
+        settings.allowUserMount = live.allowUserMount;
+      const QString livePath = QDir::cleanPath(liveMount.mountPoint);
+      if (mountpoint::validDestinationPath(livePath))
+        suggestedTarget = livePath;
+    }
+    if (suggestedTarget.isEmpty()) {
+      if (managed) {
+        suggestedTarget = analysis.managed.dir;
+      } else if (existingUnit != nullptr
+                 && mountpoint::validDestinationPath(QDir::cleanPath(existingUnit->where))) {
+        suggestedTarget = QDir::cleanPath(existingUnit->where);
+      } else {
+        const QString hint = request.value(QStringLiteral("target")).toString();
+        if (mountpoint::validDestinationPath(hint)) {
+          suggestedTarget = hint;
+        } else {
+          for (const QString &candidate : block.mountPoints) {
+            if (mountpoint::validDestinationPath(candidate)) {
+              suggestedTarget = candidate;
+              break;
+            }
+          }
+        }
+      }
+    }
+    QJsonObject result;
+    result.insert(QStringLiteral("ok"), true);
+    result.insert(QStringLiteral("saved"), managed);
+    result.insert(QStringLiteral("managed"), managed);
+    result.insert(QStringLiteral("target"), suggestedTarget);
+    result.insert(QStringLiteral("device"), block.device);
+    result.insert(QStringLiteral("fstype"), block.idType);
+    result.insert(QStringLiteral("uuid"), block.uuid);
+    result.insert(QStringLiteral("readOnly"), settings.readOnly);
+    result.insert(QStringLiteral("executable"), settings.executable);
+    result.insert(QStringLiteral("suid"), settings.suid);
+    result.insert(QStringLiteral("deviceNodes"), settings.deviceNodes);
+    result.insert(QStringLiteral("startup"), settings.startup);
+    result.insert(QStringLiteral("allowUserMount"), settings.allowUserMount);
+    result.insert(QStringLiteral("options"), settings.options);
+    return Reply::ok(result);
+  }
+
+  if (!mountpoint::validDestinationPath(target))
+    return Reply::fail(QStringLiteral("invalid-path"),
+                       QStringLiteral("Choose a destination outside the system directories using ordinary directory names."));
+  const QString unitName = mountpoint::escapeMountUnitName(target);
+  if (unitName.isEmpty())
+    return Reply::fail(QStringLiteral("invalid-path"),
+                       QStringLiteral("Could not derive a systemd name for that path."));
+
+  QString desiredOptions;
+  FstabEntryData desired;
+  QString requestedOptions;
+  mountpoint::MountSettings settings;
+  if (operation == QLatin1String("save")) {
+    QString error;
+    if (!parseMountSettings(request, &settings, &error))
+      return Reply::fail(QStringLiteral("invalid-options"), error);
+    if (!mountpoint::buildMountOptions(settings, block.idType, &desiredOptions, &error))
+      return Reply::fail(QStringLiteral("invalid-options"), error);
+    desired = FstabEntryData{resolved.stable, target, block.idType, desiredOptions, 0, 0};
+  } else {
+    if (!mountpoint::validMoveSourcePath(oldPath))
+      return Reply::fail(QStringLiteral("invalid-path"),
+                         QStringLiteral("The previous mount path cannot be moved safely."));
+    if (oldPath == target)
+      return Reply::fail(QStringLiteral("invalid-path"),
+                         QStringLiteral("The destination is the current mount path."));
+    if (requestHasMountSettings(request)) {
+      QString error;
+      if (!parseMountSettings(request, &settings, &error))
+        return Reply::fail(QStringLiteral("invalid-options"), error);
+      if (!mountpoint::buildMountOptions(settings, block.idType, &requestedOptions, &error))
+        return Reply::fail(QStringLiteral("invalid-options"), error);
+    }
+  }
+
+  const MountConfigAnalysis analysis = analyzeMountConfig(snapshot, index, target, true);
+  if (analysis.conflict)
+    return Reply::fail(analysis.code, analysis.message);
+
+  if (operation == QLatin1String("move")) {
+    const auto moveFailure = [&](const QString &code, const QString &message,
+                                 const QJsonObject &extra = QJsonObject()) {
+      QJsonObject fields = extra;
+      fields.insert(QStringLiteral("target"), target);
+      if (!oldPath.isEmpty())
+        fields.insert(QStringLiteral("oldPath"), oldPath);
+      QString text = message;
+      if (!text.contains(QLatin1String("saved"), Qt::CaseInsensitive))
+        text += QStringLiteral(" The saved configuration remains for %1.").arg(target);
+      return structuredFailureReply(code, text, true, fields);
+    };
+    if (!analysis.hasManaged || analysis.managed.dir != target)
+      return Reply::fail(QStringLiteral("config-changed"),
+                         QStringLiteral("The saved mount configuration changed. Reopen Set mount point."));
+    if (!requestedOptions.isEmpty()
+        && !mountOptionsEquivalent(requestedOptions, analysis.managed.opts))
+      return Reply::fail(QStringLiteral("config-changed"),
+                         QStringLiteral("The saved mount settings changed. Reopen Set mount point."));
+    desiredOptions = analysis.managed.opts;
+    desired = analysis.managed;
+    if (interrupted())
+      return moveFailure(QStringLiteral("cancelled"),
+                         QStringLiteral("Mount point setup was cancelled."));
+    const MountInspection oldState = inspectMountState(oldPath, block);
+    if (!oldState.ok)
+      return Reply::fail(oldState.code, oldState.message);
+    if (!oldState.mountedAtTarget || oldState.deviceMounts.size() != 1
+        || oldState.mountedPath != oldPath)
+      return Reply::fail(QStringLiteral("mount-changed"),
+                         QStringLiteral("The previous mount changed. Reopen Set mount point."));
+    const MountInspection targetState = inspectMountState(target, block);
+    if (!targetState.ok)
+      return Reply::fail(targetState.code, targetState.message);
+    if (targetState.mountedAtTarget)
+      return Reply::fail(QStringLiteral("mount-changed"),
+                         QStringLiteral("The destination is already mounted. Reopen Set mount point."));
+    const PathCheck destPath = checkTrustedDestination(target, false);
+    if (!destPath.ok)
+      return moveFailure(destPath.code, destPath.message);
+    const PathCheck oldPathCheck = checkMoveSourcePath(oldPath);
+    if (!oldPathCheck.ok)
+      return moveFailure(oldPathCheck.code, oldPathCheck.message);
+    const SystemdUnitState targetUnit = querySystemdUnit(unitName, &cancel, true);
+    if (targetUnit.cancelled || interrupted())
+      return moveFailure(QStringLiteral("cancelled"),
+                         QStringLiteral("Mount point setup was cancelled."));
+    if (!targetUnit.ok) {
+      const PathCheck failure = systemdFailure(unitName, targetUnit.errorName,
+                                               targetUnit.error, targetUnit.cancelled,
+                                               targetUnit.timedOut);
+      return moveFailure(failure.code, failure.message);
+    }
+    if (!targetUnit.exists)
+      return moveFailure(QStringLiteral("unit-unavailable"),
+                         QStringLiteral("The saved mount unit is not available. Reopen Set mount point."));
+    if (!generatedUnitMatches(targetUnit, target, block, desiredOptions, false))
+      return moveFailure(QStringLiteral("unit-conflict"),
+                         QStringLiteral("An existing systemd unit owns the destination."));
+    const QString automountUnit = unitName.left(unitName.size() - 6)
+        + QStringLiteral(".automount");
+    const SystemdUnitState automountState = querySystemdUnit(automountUnit, &cancel, true);
+    if (automountState.cancelled || interrupted())
+      return moveFailure(QStringLiteral("cancelled"),
+                         QStringLiteral("Mount point setup was cancelled."));
+    if (!automountState.ok) {
+      const PathCheck failure = systemdFailure(automountUnit, automountState.errorName,
+                                               automountState.error, automountState.cancelled,
+                                               automountState.timedOut);
+      return moveFailure(failure.code, failure.message);
+    }
+    if (automountState.exists)
+      return moveFailure(QStringLiteral("unit-conflict"),
+                         QStringLiteral("An existing automount unit owns the destination."));
+    const QString restoreType = oldState.deviceMounts.at(0).fsType.isEmpty()
+        ? block.idType : oldState.deviceMounts.at(0).fsType;
+    const QString restoreOptions = restoreMountOptions(oldState.deviceMounts.at(0));
+    if (interrupted())
+      return moveFailure(QStringLiteral("cancelled"),
+                         QStringLiteral("Mount point setup was cancelled."));
+    const UnmountOutcome unmounted = unmountForMove(block);
+    if (!unmounted.ok)
+      return moveFailure(unmounted.code, unmounted.message);
+    if (interrupted()) {
+      const MountRestoreOutcome restored = restorePreviousMount(oldPath, block, restoreType,
+                                                               restoreOptions);
+      QString message = QStringLiteral("Mount point setup was cancelled before the new mount was started.");
+      if (restored.restored) {
+        message += QStringLiteral(" The previous mount at %1 was restored.").arg(oldPath);
+      } else {
+        message += QStringLiteral(" The previous mount at %1 could not be restored.").arg(oldPath);
+        if (!restored.message.isEmpty())
+          message += QLatin1Char(' ') + restored.message;
+      }
+      message += QStringLiteral(" The saved configuration remains for %1.").arg(target);
+      QJsonObject extra;
+      extra.insert(QStringLiteral("target"), target);
+      extra.insert(QStringLiteral("oldPath"), oldPath);
+      extra.insert(QStringLiteral("restored"), restored.restored);
+      return Reply::ok(structuredFailure(QStringLiteral("cancelled"), message, true, extra));
+    }
+    const MountStartOutcome started = startGeneratedMount(unitName, block, target);
+    if (started.mounted) {
+      QJsonObject result;
+      result.insert(QStringLiteral("ok"), true);
+      result.insert(QStringLiteral("saved"), true);
+      result.insert(QStringLiteral("outcome"), QStringLiteral("mounted"));
+      result.insert(QStringLiteral("target"), target);
+      result.insert(QStringLiteral("oldPath"), oldPath);
+      return Reply::ok(result);
+    }
+    const MountRestoreOutcome restored = restorePreviousMount(oldPath, block, restoreType,
+                                                             restoreOptions);
+    QString message = started.message.isEmpty()
+        ? QStringLiteral("The new mount unit failed.") : started.message;
+    if (restored.restored) {
+      message += QStringLiteral(" The previous mount at %1 was restored. The saved configuration remains for %2.")
+                     .arg(oldPath, target);
+    } else {
+      message += QStringLiteral(" The previous mount at %1 could not be restored. The saved configuration remains for %2.")
+                     .arg(oldPath, target);
+      if (!restored.message.isEmpty())
+        message += QLatin1Char(' ') + restored.message;
+    }
+    QJsonObject extra;
+    extra.insert(QStringLiteral("target"), target);
+    extra.insert(QStringLiteral("oldPath"), oldPath);
+    extra.insert(QStringLiteral("restored"), restored.restored);
+    const QString code = started.code.isEmpty() ? QStringLiteral("mount-failed") : started.code;
+    return Reply::ok(structuredFailure(code, message, true, extra));
+  }
+
+  const MountInspection initialMount = inspectMountState(target, block);
+  if (!initialMount.ok)
+    return Reply::fail(initialMount.code, initialMount.message);
+  const PathCheck destPath = checkTrustedDestination(target, initialMount.mountedAtTarget);
+  if (!destPath.ok)
+    return Reply::fail(destPath.code, destPath.message);
+  if (initialMount.mountedElsewhere) {
+    const PathCheck oldPathCheck = checkMoveSourcePath(initialMount.mountedPath);
+    if (!oldPathCheck.ok)
+      return Reply::fail(oldPathCheck.code, oldPathCheck.message);
+  }
+  const QString managedOldPath = analysis.hasManaged ? analysis.managed.dir : QString();
+  const QString oldUnitName = managedOldPath.isEmpty()
+      ? QString() : mountpoint::escapeMountUnitName(managedOldPath);
+  const PathCheck unitConflict = checkSystemdConflicts(
+      unitName, oldUnitName, target, block,
+      analysis.hasManaged ? &analysis.managed : nullptr, &cancel);
+  if (!unitConflict.ok)
+    return Reply::fail(unitConflict.code, unitConflict.message);
+  if (interrupted())
+    return Reply::fail(QStringLiteral("cancelled"),
+                       QStringLiteral("Mount point setup was cancelled."));
+  const SystemdUnitState beforeUnit = querySystemdUnit(unitName, &cancel, true);
+  if (beforeUnit.cancelled || interrupted())
+    return Reply::fail(QStringLiteral("cancelled"),
+                       QStringLiteral("Mount point setup was cancelled."));
+  const bool beforeExisted = beforeUnit.ok && beforeUnit.exists;
+  if (interrupted())
+    return Reply::fail(QStringLiteral("cancelled"),
+                       QStringLiteral("Mount point setup was cancelled."));
+  // Saving unchanged settings must not ask for authorization again. The
+  // existing managed fstab entry is the authority; only write and reload when
+  // the saved entry or the generated systemd unit differs from the request.
+  const bool configUnchanged = analysis.hasManaged && sameFstabData(analysis.managed, desired);
+  ConfigWriteOutcome written;
+  if (configUnchanged) {
+    written.ok = true;
+    written.saved = true;
+  } else {
+    written = saveFstabConfiguration(block, analysis, desired);
+    if (!written.ok) {
+      if (written.saved)
+        return structuredFailureReply(written.code, written.message, true,
+                                      QJsonObject{{QStringLiteral("target"), target}});
+      return Reply::fail(written.code, written.message);
+    }
+  }
+  if (interrupted()) {
+    return structuredFailureReply(
+        QStringLiteral("cancelled"),
+        QStringLiteral("Mount point setup was cancelled after the configuration was saved. The saved configuration remains for %1.").arg(target),
+        true, QJsonObject{{QStringLiteral("target"), target}});
+  }
+  const bool unitCurrent = configUnchanged && beforeUnit.ok && beforeUnit.exists
+      && generatedUnitMatches(beforeUnit, target, block, desiredOptions, true);
+  ReloadOutcome reload;
+  if (unitCurrent) {
+    reload.ok = true;
+  } else {
+    reload = reloadSystemdAndVerify(unitName, target, block, desiredOptions, beforeExisted);
+    if (!reload.ok) {
+      QString message = reload.message;
+      if (!message.contains(QLatin1String("saved"), Qt::CaseInsensitive))
+        message += QStringLiteral(" The saved configuration remains for %1.").arg(target);
+      return structuredFailureReply(reload.code, message, true,
+                                    QJsonObject{{QStringLiteral("target"), target}});
+    }
+  }
+  const MountInspection afterMount = inspectMountState(target, block);
+  if (!afterMount.ok) {
+    const QString message = afterMount.message
+        + QStringLiteral(" The saved configuration remains for %1.").arg(target);
+    return structuredFailureReply(afterMount.code, message, true,
+                                  QJsonObject{{QStringLiteral("target"), target}});
+  }
+  if (afterMount.mountedAtTarget) {
+    QJsonObject result;
+    result.insert(QStringLiteral("ok"), true);
+    result.insert(QStringLiteral("saved"), true);
+    result.insert(QStringLiteral("outcome"), QStringLiteral("unchanged"));
+    result.insert(QStringLiteral("target"), target);
+    result.insert(QStringLiteral("oldPath"), managedOldPath);
+    return Reply::ok(result);
+  }
+  if (interrupted()) {
+    QString message = QStringLiteral("Mount point setup was cancelled. The saved configuration remains for %1.").arg(target);
+    if (afterMount.mountedElsewhere)
+      message += QStringLiteral(" The disk is still mounted at %1.").arg(afterMount.mountedPath);
+    else
+      message += QStringLiteral(" The disk is not mounted at the new path.");
+    return structuredFailureReply(QStringLiteral("cancelled"), message, true,
+                                  QJsonObject{{QStringLiteral("target"), target}});
+  }
+  if (afterMount.mountedElsewhere) {
+    const QString currentOldPath = afterMount.mountedPath;
+    const PathCheck oldPathCheck = checkMoveSourcePath(currentOldPath);
+    if (!oldPathCheck.ok) {
+      const QString message = oldPathCheck.message
+          + QStringLiteral(" The saved configuration remains for %1.").arg(target);
+      return structuredFailureReply(oldPathCheck.code, message, true,
+                                    QJsonObject{{QStringLiteral("target"), target}});
+    }
+    QJsonObject result;
+    result.insert(QStringLiteral("ok"), true);
+    result.insert(QStringLiteral("saved"), true);
+    result.insert(QStringLiteral("outcome"), QStringLiteral("confirmMove"));
+    result.insert(QStringLiteral("target"), target);
+    result.insert(QStringLiteral("oldPath"), currentOldPath);
+    return Reply::ok(result);
+  }
+  const MountStartOutcome started = startGeneratedMount(unitName, block, target);
+  if (started.mounted) {
+    QJsonObject result;
+    result.insert(QStringLiteral("ok"), true);
+    result.insert(QStringLiteral("saved"), true);
+    result.insert(QStringLiteral("outcome"), QStringLiteral("mounted"));
+    result.insert(QStringLiteral("target"), target);
+    result.insert(QStringLiteral("oldPath"), managedOldPath);
+    return Reply::ok(result);
+  }
+  QString message = started.message.isEmpty()
+      ? QStringLiteral("The mount unit failed.") : started.message;
+  message += QStringLiteral(" No previous mount was restored. The saved configuration remains for %1.").arg(target);
+  QJsonObject extra;
+  extra.insert(QStringLiteral("target"), target);
+  extra.insert(QStringLiteral("restored"), false);
+  const QString code = started.code.isEmpty() ? QStringLiteral("mount-failed") : started.code;
+  return Reply::ok(structuredFailure(code, message, true, extra));
 }
 
 Reply DeviceService::mount(const QJsonObject &request,

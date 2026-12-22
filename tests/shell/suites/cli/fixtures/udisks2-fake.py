@@ -19,6 +19,9 @@ import os
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fake_mountstate import add_mount, remove_mount, read_fstab, write_fstab
+
 UNLOCK_PASSPHRASE = "vb-luks-test-passphrase-7f3a9c"
 
 import gi
@@ -49,6 +52,16 @@ LOG_PATH = os.environ.get("VB_UDISKS2_LOG", "")
 UNLOCK_DELAY_MS = int(os.environ.get("VB_UDISKS2_UNLOCK_DELAY_MS", "0"))
 READY_PATH = os.environ.get("VB_UDISKS2_READY", "")
 MOUNT_GATE = os.environ.get("VB_UDISKS2_MOUNT_GATE", "")
+CONFIG_MODE = os.environ.get("VB_UDISKS2_CONFIG_MODE", "normal")
+CONFIG_DELAY_MS = int(os.environ.get("VB_UDISKS2_CONFIG_DELAY_MS", "0"))
+UNMOUNT_MODE = os.environ.get("VB_UDISKS2_UNMOUNT_MODE", "normal")
+UNMOUNT_DELAY_MS = int(os.environ.get("VB_UDISKS2_UNMOUNT_DELAY_MS", "0"))
+FSTAB_PATH = os.environ.get("VB_UDISKS2_FSTAB", "")
+MOUNTINFO_PATH = os.environ.get("VB_UDISKS2_MOUNTINFO", "")
+CONTROL_FILE = os.environ.get("VB_UDISKS2_CONTROL_FILE", "")
+OBJECT_DELAY_MS = int(os.environ.get("VB_UDISKS2_OBJECT_DELAY_MS", "0"))
+FAKE0_TYPE = os.environ.get("VB_UDISKS2_FAKE0_TYPE", "ext4")
+FAKE1_UUID = os.environ.get("VB_UDISKS2_FAKE1_UUID", "uuid-vault")
 SMART_MODE = os.environ.get("VB_UDISKS2_SMART_MODE", "ata")
 SMART_DELAY_MS = int(os.environ.get("VB_UDISKS2_SMART_DELAY_MS", "0"))
 ATA_MODES = {"ata", "ata-failing", "ata-missing", "ata-sleeping", "denied", "ata-denied"}
@@ -130,7 +143,22 @@ NVME_XML = """
 
 BLOCK_XML = """
 <node>
-<interface name="org.freedesktop.UDisks2.Block"/>
+<interface name="org.freedesktop.UDisks2.Block">
+  <method name="AddConfigurationItem">
+    <arg type="(sa{sv})" name="item" direction="in"/>
+    <arg type="a{sv}" name="options" direction="in"/>
+  </method>
+  <method name="UpdateConfigurationItem">
+    <arg type="(sa{sv})" name="old_item" direction="in"/>
+    <arg type="(sa{sv})" name="new_item" direction="in"/>
+    <arg type="a{sv}" name="options" direction="in"/>
+  </method>
+  <method name="RemoveConfigurationItem">
+    <arg type="(sa{sv})" name="item" direction="in"/>
+    <arg type="a{sv}" name="options" direction="in"/>
+  </method>
+  <property name="Configuration" type="a(sa{sv})" access="read"/>
+</interface>
 </node>
 """
 
@@ -201,6 +229,58 @@ class UDisks2Fake:
         self.nvme_updated = 1769000100
         self.fake0_mount = os.path.join(ROOT_DIR, "mounts", "Backup")
         self.vault_mount = os.path.join(ROOT_DIR, "mounts", "Vault")
+        self.control_cache = {}
+        self.configuration = {}
+        for entry in read_fstab(FSTAB_PATH):
+            device = str(entry.get("device", ""))
+            if not device:
+                continue
+            self.configuration.setdefault(device, []).append({
+                "type": "fstab",
+                "props": {
+                    "fsname": str(entry.get("fsname", "")).encode() + b"\0",
+                    "dir": str(entry.get("dir", "")).encode() + b"\0",
+                    "type": str(entry.get("type", "")).encode() + b"\0",
+                    "opts": str(entry.get("opts", "")).encode() + b"\0",
+                    "freq": int(entry.get("freq", 0)),
+                    "passno": int(entry.get("passno", 0)),
+                },
+            })
+
+    def control(self, key, env_value):
+        if CONTROL_FILE:
+            try:
+                with open(CONTROL_FILE, "r", encoding="utf-8") as stream:
+                    data = json.load(stream)
+                if isinstance(data, dict) and key in data:
+                    return data[key]
+            except (OSError, ValueError):
+                pass
+        return env_value
+
+    def config_mode(self):
+        return str(self.control("configMode", CONFIG_MODE))
+
+    def config_delay(self):
+        try:
+            return int(self.control("configDelayMs", CONFIG_DELAY_MS))
+        except (TypeError, ValueError):
+            return CONFIG_DELAY_MS
+
+    def unmount_mode(self):
+        return str(self.control("unmountMode", UNMOUNT_MODE))
+
+    def unmount_delay(self):
+        try:
+            return int(self.control("unmountDelayMs", UNMOUNT_DELAY_MS))
+        except (TypeError, ValueError):
+            return UNMOUNT_DELAY_MS
+
+    def object_delay(self):
+        try:
+            return int(self.control("objectDelayMs", OBJECT_DELAY_MS))
+        except (TypeError, ValueError):
+            return OBJECT_DELAY_MS
 
     def log(self, method, path, **extra):
         if not LOG_PATH:
@@ -221,7 +301,76 @@ class UDisks2Fake:
             "Size": GLib.Variant("t", size),
             "ReadOnly": GLib.Variant("b", False),
             "Drive": GLib.Variant("o", drive),
+            "Configuration": self.config_variant(device),
         }
+
+    def device_for_object(self, object_path):
+        return {
+            FAKE0_PATH: "/dev/fake0",
+            FAKE1_PATH: "/dev/fake1",
+            CLEAR_PATH: "/dev/dm-9",
+            FAKE2_PATH: "/dev/fake2",
+        }.get(object_path)
+
+    def object_for_device(self, device):
+        for object_path, candidate in (
+            (FAKE0_PATH, "/dev/fake0"),
+            (FAKE1_PATH, "/dev/fake1"),
+            (CLEAR_PATH, "/dev/dm-9"),
+            (FAKE2_PATH, "/dev/fake2"),
+        ):
+            if candidate == device:
+                return object_path
+        return ""
+
+    def config_variant(self, device):
+        items = []
+        for item in self.configuration.get(device, []):
+            props = {}
+            for key, value in item.get("props", {}).items():
+                if isinstance(value, (list, tuple)) and all(
+                        isinstance(part, int) and 0 <= part <= 255 for part in value):
+                    value = bytes(value)
+                if isinstance(value, (bytes, bytearray)):
+                    props[key] = GLib.Variant("ay", bytes(value))
+                elif isinstance(value, bool):
+                    props[key] = GLib.Variant("b", value)
+                elif isinstance(value, int):
+                    props[key] = GLib.Variant("i", value)
+                elif isinstance(value, str):
+                    props[key] = GLib.Variant("s", value)
+            items.append((str(item.get("type", "")), props))
+        return GLib.Variant("a(sa{sv})", items)
+
+    @staticmethod
+    def config_text(value):
+        if isinstance(value, (list, tuple)) and all(
+                isinstance(item, int) and 0 <= item <= 255 for item in value):
+            value = bytes(value)
+        if isinstance(value, (bytes, bytearray)):
+            return bytes(value).decode("utf-8", "replace").rstrip("\0")
+        return str(value)
+
+    def write_fstab_state(self):
+        if not FSTAB_PATH:
+            return
+        entries = []
+        for device, items in self.configuration.items():
+            for item in items:
+                if item.get("type") != "fstab":
+                    continue
+                props = item.get("props", {})
+                entries.append({
+                    "device": device,
+                    "object": self.object_for_device(device),
+                    "fsname": self.config_text(props.get("fsname", b"")),
+                    "dir": self.config_text(props.get("dir", b"")),
+                    "type": self.config_text(props.get("type", b"")),
+                    "opts": self.config_text(props.get("opts", b"")),
+                    "freq": int(props.get("freq", 0)) if isinstance(props.get("freq", 0), int) else 0,
+                    "passno": int(props.get("passno", 0)) if isinstance(props.get("passno", 0), int) else 0,
+                })
+        write_fstab(FSTAB_PATH, entries)
 
     def drive_props(self):
         return {
@@ -373,7 +522,7 @@ class UDisks2Fake:
             }
 
         fake0 = {
-            BLOCK_IFACE: self.block_props("/dev/fake0", "ext4", "Backup", "uuid-backup", 2000),
+            BLOCK_IFACE: self.block_props("/dev/fake0", FAKE0_TYPE, "Backup", "uuid-backup", 2000),
             FS_IFACE: {
                 "MountPoints": self.mount_points_prop("/dev/fake0"),
                 "Size": GLib.Variant("t", 2000),
@@ -391,7 +540,7 @@ class UDisks2Fake:
         if self.unlocked:
             cleartext = CLEAR_PATH
         fake1 = {
-            BLOCK_IFACE: self.block_props("/dev/fake1", "crypto_LUKS", "Vault", "uuid-vault", 3000),
+            BLOCK_IFACE: self.block_props("/dev/fake1", "crypto_LUKS", "Vault", FAKE1_UUID, 3000),
             PART_IFACE: {
                 "Name": GLib.Variant("s", "Vault"),
                 "UUID": GLib.Variant("s", "part-vault"),
@@ -422,6 +571,17 @@ class UDisks2Fake:
                             _params, invocation):
         self.log("GetManagedObjects", ROOT)
         objects = self.managed_objects()
+        delay = self.object_delay()
+        if delay > 0:
+            def finish():
+                try:
+                    invocation.return_value(
+                        GLib.Variant("(a{oa{sa{sv}}})", (objects,)))
+                except GLib.Error:
+                    pass
+                return False
+            GLib.timeout_add(delay, finish)
+            return
         invocation.return_value(GLib.Variant("(a{oa{sa{sv}}})", (objects,)))
 
     def register_interface(self, path, xml, handler, getter=None):
@@ -463,6 +623,133 @@ class UDisks2Fake:
         self.mounts[device] = target
         invocation.return_value(GLib.Variant("(s)", (target,)))
 
+    def on_block(self, conn, sender, object_path, iface, method, params,
+                 invocation):
+        if method in ("AddConfigurationItem", "UpdateConfigurationItem",
+                      "RemoveConfigurationItem"):
+            self.on_config(conn, sender, object_path, iface, method, params,
+                           invocation)
+        else:
+            self.on_ignored(conn, sender, object_path, iface, method, params,
+                            invocation)
+
+    def on_config(self, _conn, _sender, object_path, _iface, method, params,
+                  invocation):
+        values = params.unpack()
+        config_mode = self.config_mode()
+        self.log(method, object_path, args=jsonable(params), mode=config_mode)
+        device = self.device_for_object(object_path)
+        if device is None:
+            invocation.return_dbus_error(
+                "org.freedesktop.UDisks2.Error.Failed", "unknown block")
+            return
+
+        def normalize_item(value):
+            if not isinstance(value, (tuple, list)) or len(value) != 2:
+                return None
+            typ, props = value
+            clean = {}
+            for key, item in dict(props).items():
+                if isinstance(item, (list, tuple)) and all(
+                        isinstance(part, int) and 0 <= part <= 255 for part in item):
+                    clean[str(key)] = bytes(item)
+                elif isinstance(item, (bytes, bytearray)):
+                    clean[str(key)] = bytes(item)
+                elif isinstance(item, str):
+                    clean[str(key)] = item.encode("utf-8") + b"\0"
+                elif isinstance(item, (bool, int)):
+                    clean[str(key)] = item
+                else:
+                    clean[str(key)] = str(item)
+            return {"type": str(typ), "props": clean}
+
+        def item_matches(stored, old):
+            if stored.get("type") != old.get("type"):
+                return False
+            stored_props = stored.get("props", {})
+            for key, value in old.get("props", {}).items():
+                if stored_props.get(key) != value:
+                    return False
+            return True
+
+        def finish():
+            errors = {
+                "denied": ("org.freedesktop.UDisks2.Error.NotAuthorized",
+                           "Interactive authentication is required"),
+                "dismissed": ("org.freedesktop.PolicyKit1.Error.Cancelled",
+                              "Authentication dialog was dismissed"),
+                "timeout": ("org.freedesktop.DBus.Error.NoReply",
+                            "The request timed out"),
+                "error": ("org.freedesktop.UDisks2.Error.Failed",
+                          "Simulated configuration failure"),
+            }
+            if config_mode in errors:
+                name, text = errors[config_mode]
+                try:
+                    invocation.return_dbus_error(name, text)
+                except GLib.Error:
+                    pass
+                return False
+            try:
+                items = self.configuration.setdefault(device, [])
+                if method == "AddConfigurationItem":
+                    item = normalize_item(values[0] if values else None)
+                    if item is None:
+                        raise ValueError("Invalid configuration item")
+                    items.append(item)
+                elif method == "UpdateConfigurationItem":
+                    old = normalize_item(values[0] if values else None)
+                    new = normalize_item(values[1] if len(values) > 1 else None)
+                    if old is None or new is None:
+                        raise ValueError("Invalid configuration item")
+                    matches = [idx for idx, stored in enumerate(items)
+                               if item_matches(stored, old)]
+                    if not matches:
+                        raise LookupError("Old configuration item not found")
+                    items[matches[0]] = new
+                elif method == "RemoveConfigurationItem":
+                    old = normalize_item(values[0] if values else None)
+                    if old is None:
+                        raise ValueError("Invalid configuration item")
+                    matches = [idx for idx, stored in enumerate(items)
+                               if item_matches(stored, old)]
+                    if matches:
+                        items.pop(matches[0])
+                self.write_fstab_state()
+            except LookupError as exc:
+                try:
+                    invocation.return_dbus_error(
+                        "org.freedesktop.UDisks2.Error.Failed", str(exc))
+                except GLib.Error:
+                    pass
+                return False
+            except (ValueError, TypeError) as exc:
+                try:
+                    invocation.return_dbus_error(
+                        "org.freedesktop.UDisks2.Error.Failed", str(exc))
+                except GLib.Error:
+                    pass
+                return False
+            if config_mode in ("apply-error", "apply-timeout"):
+                try:
+                    invocation.return_dbus_error(
+                        "org.freedesktop.DBus.Error.NoReply",
+                        "The request timed out")
+                except GLib.Error:
+                    pass
+                return False
+            try:
+                invocation.return_value(GLib.Variant("()", ()))
+            except GLib.Error:
+                pass
+            return False
+
+        delay = self.config_delay()
+        if delay > 0:
+            GLib.timeout_add(delay, finish)
+        else:
+            finish()
+
     def on_fs(self, conn, sender, object_path, iface, method, params,
               invocation):
         if method == "Mount":
@@ -474,11 +761,53 @@ class UDisks2Fake:
 
     def on_unmount(self, _conn, _sender, object_path, _iface, method, params,
                    invocation):
-        self.log(method, object_path, args=jsonable(params))
+        unmount_mode = self.unmount_mode()
+        self.log(method, object_path, args=jsonable(params), mode=unmount_mode)
         device, _target, _label = self.find_block(object_path)
-        if device is not None:
-            self.mounts.pop(device, None)
-        invocation.return_value(GLib.Variant("()", ()))
+
+        def finish():
+            errors = {
+                "busy": ("org.freedesktop.UDisks2.Error.DeviceBusy",
+                         "target is busy"),
+                "denied": ("org.freedesktop.UDisks2.Error.NotAuthorized",
+                           "Interactive authentication is required"),
+                "dismissed": ("org.freedesktop.PolicyKit1.Error.Cancelled",
+                              "Authentication dialog was dismissed"),
+                "timeout": ("org.freedesktop.DBus.Error.NoReply",
+                            "The request timed out"),
+                "error": ("org.freedesktop.UDisks2.Error.Failed",
+                          "Simulated unmount failure"),
+            }
+            if unmount_mode in errors:
+                name, text = errors[unmount_mode]
+                try:
+                    invocation.return_dbus_error(name, text)
+                except GLib.Error:
+                    pass
+                return False
+            if device is not None:
+                self.mounts.pop(device, None)
+                if MOUNTINFO_PATH:
+                    remove_mount(MOUNTINFO_PATH, device=device)
+            if unmount_mode in ("apply-error", "apply-timeout"):
+                try:
+                    invocation.return_dbus_error(
+                        "org.freedesktop.DBus.Error.NoReply",
+                        "The request timed out")
+                except GLib.Error:
+                    pass
+                return False
+            try:
+                invocation.return_value(GLib.Variant("()", ()))
+            except GLib.Error:
+                pass
+            return False
+
+        delay = self.unmount_delay()
+        if delay > 0:
+            GLib.timeout_add(delay, finish)
+        else:
+            finish()
 
     def on_unlock(self, _conn, _sender, object_path, _iface, method, params,
                   invocation):
@@ -507,7 +836,7 @@ class UDisks2Fake:
     def register_cleartext(self):
         if self.dm_registration is not None:
             return
-        self.register_interface(CLEAR_PATH, BLOCK_XML, self.on_ignored)
+        self.register_interface(CLEAR_PATH, BLOCK_XML, self.on_block)
         self.register_interface(CLEAR_PATH, FS_XML, self.on_fs)
         self.dm_registration = True
 
@@ -647,18 +976,19 @@ class UDisks2Fake:
         elif self.smart_mode in NVME_MODES:
             self.register_interface(DRIVE_PATH, NVME_XML, self.on_nvme,
                                     self.on_get_property)
-        self.register_interface(DRIVE_PATH, BLOCK_XML, self.on_ignored)
+        self.register_interface(DRIVE_PATH, BLOCK_XML, self.on_block)
         if self.smart_mode == "ambiguous":
             self.register_interface(SECOND_DRIVE_PATH, DRIVE_XML,
                                     self.on_power_off)
-            self.register_interface(FAKE2_PATH, BLOCK_XML, self.on_ignored)
+            self.register_interface(FAKE2_PATH, BLOCK_XML, self.on_block)
             self.register_interface(FAKE2_PATH, ENC_XML, self.on_ignored)
         # USB partition
         for xml in (BLOCK_XML, FS_XML, PART_XML):
-            self.register_interface(FAKE0_PATH, xml,
-                                    self.on_fs if xml == FS_XML else self.on_ignored)
+            handler = self.on_fs if xml == FS_XML else (
+                self.on_block if xml == BLOCK_XML else self.on_ignored)
+            self.register_interface(FAKE0_PATH, xml, handler)
         # LUKS container
-        self.register_interface(FAKE1_PATH, BLOCK_XML, self.on_ignored)
+        self.register_interface(FAKE1_PATH, BLOCK_XML, self.on_block)
         self.register_interface(FAKE1_PATH, PART_XML, self.on_ignored)
         self.register_interface(FAKE1_PATH, ENC_XML, self.on_unlock_or_lock)
         self.fixed_registration_count = len(self.registrations)

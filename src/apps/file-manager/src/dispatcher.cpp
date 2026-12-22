@@ -79,6 +79,7 @@ const Dispatcher::Operation Dispatcher::_operations[] = {
     {"archiveExtract", Archives, true, "extracting %1", Operation::Path},
     {"archiveResolve", Archives, true, "finishing an extraction"},
     {"mount", Devices, true, "mounting a device"},
+    {"setMountPoint", Devices, true, "setting a mount point"},
     {"unlock", Devices, true, "unlocking a device"},
     {"unmount", Devices, true, "unmounting a device"},
     {"lock", Devices, true, "locking a device"},

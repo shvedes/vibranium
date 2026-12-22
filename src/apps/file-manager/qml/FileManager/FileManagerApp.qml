@@ -1770,6 +1770,156 @@ QtObject {
     console.log("KV " + tag + " " + JSON.stringify(info))
   }
 
+  function _probeMountPointDevice(step) {
+    return {
+      device: String(step.device ?? "/dev/fake0"),
+      path: String(step.path ?? ""),
+      fstype: String(step.fstype ?? "ext4"),
+      label: String(step.label ?? "Backup"),
+      uuid: String(step.uuid ?? "uuid-backup"),
+      mounted: step.mounted !== false,
+      locked: step.locked === true,
+      system: step.system === true,
+      removable: step.removable === true
+    }
+  }
+
+  function _probeMountPointDialog() {
+    const win = root._activeWindow()
+    const surface = win ? win.window : null
+    const content = surface ? surface.contentItem : null
+    if (!win || !content)
+      return null
+    return root._probeFindItem(content, "fileManagerMountPointDialog")
+  }
+
+  function _probeMountPointSnapshot(tag) {
+    const win = root._activeWindow()
+    if (!win) {
+      console.log("KV " + tag + " " + JSON.stringify({ available: false }))
+      return
+    }
+    const surface = win.window
+    const content = surface ? surface.contentItem : null
+    const find = name => content ? root._probeFindItem(content, name) : null
+    const dlg = find("fileManagerMountPointDialog")
+    const frame = find("fileManagerMountPointFrame")
+    const pathField = find("fileManagerMountPointPath")
+    const optionsField = find("fileManagerMountPointOptions")
+    const optionsError = find("fileManagerMountPointOptionsError")
+    const errorLabel = find("fileManagerMountPointError")
+    const save = find("fileManagerMountPointSave")
+    const cancel = find("fileManagerMountPointCancel")
+    const settings = find("fileManagerMountPointSettings")
+    const title = find("fileManagerMountPointTitle")
+    const location = find("fileManagerMountPointSectionLocation")
+    const filesystem = find("fileManagerMountPointSectionFilesystem")
+    const filesystemRule = find("fileManagerMountPointSectionFilesystemRule")
+    const startupRow = find("fileManagerMountPointStartupRow")
+    const allowUserRow = find("fileManagerMountPointAllowUserMount")
+    const readOnlyRow = find("fileManagerMountPointReadOnly")
+    const executableRow = find("fileManagerMountPointExecutable")
+    const suidRow = find("fileManagerMountPointSuid")
+    const deviceNodesRow = find("fileManagerMountPointDeviceNodes")
+    const rect = item => root._probeItemRect(item, content)
+    const inside = itemRect => !!(itemRect && surface
+      && itemRect.x >= -0.5 && itemRect.y >= -0.5
+      && itemRect.x + itemRect.width <= surface.width + 0.5
+      && itemRect.y + itemRect.height <= surface.height + 0.5)
+    const dialogRect = rect(frame)
+    const saveRect = rect(save)
+    const cancelRect = rect(cancel)
+    const pathRect = rect(pathField)
+    const readOnlyRect = rect(readOnlyRow)
+    const executableRect = rect(executableRow)
+    const suidRect = rect(suidRow)
+    const deviceNodesRect = rect(deviceNodesRow)
+    const allowUserRect = rect(allowUserRow)
+    const startupRect = rect(startupRow)
+    const sameOptionRow = (left, right) => !!(left && right
+      && Math.abs(left.y - right.y) <= 0.5 && left.x + left.width < right.x + 0.5)
+    const optionsTwoColumns = sameOptionRow(readOnlyRect, executableRect)
+      && sameOptionRow(suidRect, deviceNodesRect)
+      && sameOptionRow(allowUserRect, startupRect)
+      && !!(readOnlyRect && suidRect && allowUserRect
+        && readOnlyRect.y < suidRect.y && suidRect.y < allowUserRect.y)
+    const entries = Array.isArray(win._menuEntries) ? win._menuEntries : []
+    const info = {
+      available: true,
+      opened: dlg ? dlg.opened === true : false,
+      busy: dlg ? dlg.busy === true : false,
+      cancelling: dlg ? dlg.cancelling === true : false,
+      error: dlg ? String(dlg.error ?? "") : "",
+      targetPath: dlg ? String(dlg.targetPath ?? "") : "",
+      destination: dlg ? String(dlg.destination ?? "") : "",
+      readOnly: dlg ? dlg.readOnly === true : false,
+      executable: dlg ? dlg.executable === true : false,
+      suid: dlg ? dlg.suid === true : false,
+      deviceNodes: dlg ? dlg.deviceNodes === true : false,
+      startup: dlg ? dlg.startup === true : false,
+      allowUserMount: dlg ? dlg.allowUserMount === true : false,
+      allowUserRowChecked: allowUserRow ? allowUserRow.checked === true : false,
+      optionsTwoColumns: optionsTwoColumns,
+      titleText: dlg ? String(dlg.titleText ?? "") : "",
+      titleRendered: title ? String(title.text ?? "") : "",
+      filesystemColorKey: dlg ? String(dlg.filesystemColorKey ?? "") : "",
+      options: dlg ? String(dlg.options ?? "") : "",
+      optionsValid: dlg ? dlg.optionsValid === true : false,
+      validPath: dlg ? dlg.validPath === true : false,
+      saveEnabled: save ? save.enabled === true : false,
+      saveLabel: save ? String(save.label ?? "") : "",
+      pathValue: pathField ? String(pathField.value ?? "") : "",
+      pathInvalid: pathField ? pathField.invalid === true : false,
+      pathEnabled: pathField ? pathField.enabled === true : false,
+      optionsVisible: optionsField ? optionsField.visible === true : false,
+      optionsPlaceholder: optionsField ? String(optionsField.placeholder ?? "") : "",
+      optionsValue: optionsField ? String(optionsField.value ?? "") : "",
+      optionsInvalid: optionsField ? optionsField.invalid === true : false,
+      optionsErrorPresent: optionsError !== null,
+      optionsErrorVisible: optionsError ? optionsError.visible === true : false,
+      optionsErrorText: optionsError ? String(optionsError.text ?? "") : "",
+      errorVisible: errorLabel ? errorLabel.visible === true : false,
+      errorText: errorLabel ? String(errorLabel.text ?? "") : "",
+      settingsVisible: settings ? settings.visible === true : false,
+      settingsHeight: settings ? Number(settings.height ?? -1) : -1,
+      settingsContentHeight: settings ? Number(settings.contentHeight ?? -1) : -1,
+      settingsScrollable: settings
+        ? settings.contentHeight > settings.height + 0.5 : false,
+      settingsContentY: settings ? Number(settings.contentY ?? -1) : -1,
+      locationVisible: location ? location.visible === true : false,
+      filesystemVisible: filesystem ? filesystem.visible === true : false,
+      filesystemRuleVisible: filesystemRule ? filesystemRule.visible === true : false,
+      startupRowVisible: startupRow ? startupRow.visible === true : false,
+      pathY: pathRect ? pathRect.y : -1,
+      filesystemY: filesystem ? (rect(filesystem)?.y ?? -1) : -1,
+      startupY: startupRow ? (rect(startupRow)?.y ?? -1) : -1,
+      dialogInsideWindow: inside(dialogRect),
+      saveInsideWindow: inside(saveRect),
+      cancelInsideWindow: inside(cancelRect),
+      pathInsideWindow: inside(pathRect),
+      dialogHeight: dialogRect ? dialogRect.height : -1,
+      dialogWidth: dialogRect ? dialogRect.width : -1,
+      promptOpen: win.promptOpen === true,
+      promptKind: String(win.prompt?.kind ?? ""),
+      promptTitle: String(win.prompt?.title ?? ""),
+      promptMessage: String(win.prompt?.message ?? ""),
+      promptAccept: String(win.prompt?.accept ?? ""),
+      promptCancel: String(win.prompt?.cancel ?? ""),
+      notice: String(win.notice ?? ""),
+      noticeError: win.noticeError === true,
+      menuOpen: win.menuOpen === true,
+      menuEntries: entries.map(entry => ({
+        label: String(entry.label ?? ""),
+        payload: String(entry.payload ?? ""),
+        separator: entry.separator === true,
+        enabled: entry.enabled !== false
+      })),
+      windowWidth: surface ? surface.width : -1,
+      windowHeight: surface ? surface.height : -1
+    }
+    console.log("KV " + tag + " " + JSON.stringify(info))
+  }
+
   function _probeDriveTick() {
     if (root._driveWaiting) {
       if (root._probeElapsed < root._driveWaitUntil)
@@ -1841,6 +1991,78 @@ QtObject {
         win._unlockVolume({ device: String(step.device ?? "") },
           String(step.secret ?? ""))
       wait = true
+    } else if (doWhat === "mountPointMenu") {
+      const win = root._activeWindow()
+      if (win && typeof win._openDeviceMenu === "function")
+        win._openDeviceMenu(root._probeMountPointDevice(step),
+          { x: Number(step.x ?? 20), y: Number(step.y ?? 20) })
+      console.log("KV step" + root._driveIndex + "_mount_menu=true")
+      wait = true
+    } else if (doWhat === "mountPointCloseMenu") {
+      const win = root._activeWindow()
+      if (win && typeof win._closeMenus === "function")
+        win._closeMenus()
+      wait = true
+    } else if (doWhat === "mountPointMenuActivate") {
+      const win = root._activeWindow()
+      if (win && typeof win._menuActivated === "function")
+        win._menuActivated({ payload: "deviceSetMountPoint" })
+      console.log("KV step" + root._driveIndex + "_mount_activate=true")
+      wait = true
+    } else if (doWhat === "mountPointOpen") {
+      const win = root._activeWindow()
+      if (win && typeof win._openMountPoint === "function")
+        win._openMountPoint(root._probeMountPointDevice(step))
+      console.log("KV step" + root._driveIndex + "_mount_open=true")
+      wait = true
+    } else if (doWhat === "mountPointFill") {
+      const dlg = root._probeMountPointDialog()
+      if (dlg) {
+        if (step.targetPath !== undefined) dlg.targetPath = String(step.targetPath)
+        if (step.target !== undefined) dlg.targetPath = String(step.target)
+        if (step.options !== undefined) dlg.options = String(step.options)
+        for (const key of ["readOnly", "executable", "suid", "deviceNodes", "startup", "allowUserMount"])
+          if (step[key] !== undefined) dlg[key] = step[key] === true
+      }
+      console.log("KV step" + root._driveIndex + "_mount_fill=" + String(!!dlg))
+    } else if (doWhat === "mountPointScroll") {
+      const settings = root._probeFindItem(
+        root._activeWindow()?.window?.contentItem, "fileManagerMountPointSettings")
+      if (settings)
+        settings.contentY = Number(step.y ?? 100)
+      wait = true
+    } else if (doWhat === "mountPointSave") {
+      const dlg = root._probeMountPointDialog()
+      const content = root._activeWindow()?.window?.contentItem
+      const save = content ? root._probeFindItem(content, "fileManagerMountPointSave") : null
+      console.log("KV step" + root._driveIndex + "_mount_save_enabled="
+        + String(!!(save && save.enabled === true)))
+      if (dlg)
+        dlg.submit()
+      wait = true
+    } else if (doWhat === "mountPointCancel") {
+      const dlg = root._probeMountPointDialog()
+      console.log("KV step" + root._driveIndex + "_mount_cancel="
+        + String(!!(dlg && dlg.busy === true)))
+      if (dlg)
+        dlg.close()
+      wait = true
+    } else if (doWhat === "mountPointPromptAccept") {
+      const win = root._activeWindow()
+      console.log("KV step" + root._driveIndex + "_mount_accept="
+        + String(!!(win && win.prompt?.kind === "moveMountPoint")))
+      if (win && typeof win._promptAccept === "function")
+        win._promptAccept()
+      wait = true
+    } else if (doWhat === "mountPointPromptDecline") {
+      const win = root._activeWindow()
+      console.log("KV step" + root._driveIndex + "_mount_decline="
+        + String(!!(win && win.prompt?.kind === "moveMountPoint")))
+      if (win && typeof win._dismissPrompt === "function")
+        win._dismissPrompt()
+      wait = true
+    } else if (doWhat === "mountPointState") {
+      root._probeMountPointSnapshot(String(step.tag ?? ("step" + root._driveIndex)))
     } else if (doWhat === "resize") {
       const win = root._activeWindow()
       const surface = win ? win.window : null

@@ -22,6 +22,10 @@ Item {
   property bool opened: false
   property real reveal: 0
   property string titleText: "Settings"
+  // Optional rich title body. When set, it replaces the plain title text so a
+  // surface can style parts of its header (for example a coloured filesystem
+  // name) without cloning the card chrome.
+  property Component titleComponent: null
   property string scrimObjectName: "settingsScrim"
   property string cardObjectName: "settingsCard"
   property string scrollObjectName: "settingsScroll"
@@ -50,6 +54,10 @@ Item {
     if (!root.opened && root.reveal <= 0.001) return false
     root.closeRequested()
     return true
+  }
+
+  function resetScroll() {
+    scroll.contentY = 0
   }
 
   onOpenedChanged: {
@@ -137,15 +145,27 @@ Item {
 
       anchors.top: parent.top
       anchors.left: parent.left
+      anchors.right: parent.right
       anchors.topMargin: Ui.l
       anchors.leftMargin: Ui.l
+      anchors.rightMargin: Ui.l
       height: 28
 
       Title {
         anchors.left: parent.left
+        anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
+        visible: root.titleComponent === null
         level: 1
         text: root.titleText
+      }
+
+      Loader {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        active: root.titleComponent !== null
+        sourceComponent: root.titleComponent
       }
     }
 

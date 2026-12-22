@@ -279,10 +279,11 @@ QtObject {
   readonly property bool modalActive: root.promptReveal > 0.001
     || root.networkDialogReveal > 0.001 || root.bookmarkEditReveal > 0.001
     || root.menuOpen || root.settingsOpen || root.diagnosticsOpen || archiveDialog.visible
-    || shredDialog.visible
+    || shredDialog.visible || mountPointDialog.visible
     || openWithPicker.visible || root.printDialog?.visible === true
     || root.bulkRename?.opened === true
   property string _deviceBusyKey: ""
+  property int _mountPointRequest: 0
   // Root browsing is a per-tab state. The active tab owns these values; tabs
   // store their own rootPath so a normal tab and a root tab can live side by
   // side without leaking elevation into each other.
@@ -3633,6 +3634,110 @@ QtObject {
     })
   }
 
+  function _canSetMountPoint(device) {
+    return device && device.system !== true && device.locked !== true
+      && String(device.device ?? "").startsWith("/dev/")
+      && String(device.fstype ?? "") !== ""
+  }
+
+  function _openMountPoint(device) {
+    if (!root._canSetMountPoint(device) || root._mountPointRequest !== 0) return
+    let failed = false
+    root._mountPointRequest = root._mutate("setMountPoint", {
+      operation: "inspect",
+      device: String(device.device ?? ""),
+      target: String(device.path ?? "")
+    }, result => {
+      root._mountPointRequest = 0
+      if (result.ok !== true) {
+        root._showNotice(String(result.message ?? "Could not load the mount settings."), true)
+        return
+      }
+      if (root._canSetMountPoint(device) && root._mountPointRequest === 0)
+        mountPointDialog.open(device, result)
+    }, error => {
+      failed = true
+      root._mountPointRequest = 0
+      const message = String(error.message ?? "Could not load the mount settings.")
+      root._showNotice(message, error.code !== "cancelled")
+    })
+    if (root._mountPointRequest === 0 && !failed)
+      root._showNotice("Could not load the mount settings.", true)
+  }
+
+  function _cancelMountPoint() {
+    const id = root._mountPointRequest
+    if (id > 0 && !FileManagerBackend.withdraw(id))
+      root._request("cancel", { target: id })
+  }
+
+  function _runMountPoint(request, fromDialog) {
+    const fail = error => {
+      root._mountPointRequest = 0
+      if (error.saved === true) root._loadPlaces()
+      const message = (error.saved === true ? "Mount point saved. " : "")
+        + String(error.message ?? "Could not set the mount point.")
+      if (fromDialog && mountPointDialog.opened) {
+        const closeOnCancel = mountPointDialog.cancelling && error.code === "cancelled"
+        mountPointDialog.settle(message)
+        if (closeOnCancel) {
+          mountPointDialog.close()
+          if (error.saved === true && root.window?.visible) root._showNotice(message, true)
+        }
+      } else if (root.window?.visible) {
+        root._showNotice(message, error.code !== "cancelled")
+      }
+    }
+
+    let failed = false
+    root._mountPointRequest = root._mutate("setMountPoint", request, result => {
+      root._mountPointRequest = 0
+      if (result.ok !== true) {
+        fail(result)
+        return
+      }
+
+      root._loadPlaces()
+      const dialogWasOpen = fromDialog && mountPointDialog.opened
+      if (fromDialog) {
+        mountPointDialog.settle("")
+        mountPointDialog.close()
+      }
+      if (!root.window?.visible) return
+
+      const destination = String(result.target ?? request.target)
+      const oldPath = String(result.oldPath ?? request.oldPath ?? "")
+      if (result.outcome === "confirmMove" && dialogWasOpen && oldPath !== ""
+          && oldPath !== destination) {
+        root.prompt = {
+          kind: "moveMountPoint",
+          title: "Move mount?",
+          message: "The mount point was saved. Move the mounted disk from "
+            + oldPath + " to " + destination + " now?",
+          accept: "Move mount",
+          cancel: "Keep current mount",
+          mountArgs: Object.assign({}, request, { operation: "move", target: destination, oldPath: oldPath })
+        }
+        root.promptOpen = true
+        return
+      }
+
+      if (request.operation === "move" && result.outcome === "mounted" && oldPath !== "") {
+        const inside = path => path === oldPath || path.startsWith(oldPath + "/")
+        if (inside(root.dir)) root._navigate(destination + root.dir.slice(oldPath.length), true)
+        if (root.splitOpen && inside(root.splitDir))
+          root._loadSplitDir(destination + root.splitDir.slice(oldPath.length), true)
+      }
+      root._showNotice(result.outcome === "mounted"
+        ? "Disk mounted at " + destination : "Mount point saved")
+    }, error => {
+      failed = true
+      fail(error)
+    })
+    if (root._mountPointRequest === 0 && !failed)
+      fail({ message: "Could not start mount point setup." })
+  }
+
   // Root browsing rides GVfs's admin backend. The backend keeps the mount in
   // its own process and browses it through GIO, handing the window a private
   // virtual root; GVfs does not expose admin mounts through gvfsd-fuse. The
@@ -3772,6 +3877,9 @@ QtObject {
     // Unmount entry here would only yield a confusing backend error.
     if (mounted && device.system !== true)
       entries.push({ label: "Unmount", icon: "hard-drive", payload: "deviceUnmount" })
+    if (root._canSetMountPoint(device))
+      entries.push({ label: "Set mount point", icon: "hard-drive", payload: "deviceSetMountPoint",
+        enabled: root._mountPointRequest === 0 })
     entries.push({ label: "Properties", icon: "info", payload: "deviceProperties" })
     entries.push({ label: "Refresh disks", icon: "rotate-cw", payload: "refreshDrives" })
     // Removable media is transient, so it has no permanent sidebar slot to
@@ -4023,6 +4131,7 @@ QtObject {
     case "prompt": root._dismissPrompt(); break
     case "archive": archiveDialog?.close(); break
     case "shred": shredDialog?.close(); break
+    case "mountPoint": mountPointDialog?.close(true); break
     case "openWith": openWithPicker?.close(); break
     case "print": root.printDialog?.close(); break
     case "bulkRename": root.bulkRename?.close(); break
@@ -7782,6 +7891,12 @@ QtObject {
       root._emptyTrash()
       return
     }
+    if (kind === "moveMountPoint") {
+      const request = root.prompt.mountArgs
+      root._closePrompt()
+      root._runMountPoint(request, false)
+      return
+    }
     if (kind === "fileConflict") {
       root._resolveFileConflict(false)
       return
@@ -10086,6 +10201,10 @@ QtObject {
       root._unmountDevice(target.device)
       return
     }
+    if (payload === "deviceSetMountPoint") {
+      root._openMountPoint(target.device)
+      return
+    }
     if (payload === "refreshDevices" || payload === "refreshDrives") {
       root._loadPlaces()
       root._loadNetworks()
@@ -11631,6 +11750,10 @@ QtObject {
         shredDialog.close()
         return
       }
+      if (mountPointDialog.opened) {
+        mountPointDialog.close()
+        return
+      }
       if (root.diagnosticsOpen) {
         root._closeDiagnostics()
         return
@@ -11686,7 +11809,7 @@ QtObject {
     if (root.displayPromptOpen) return
     if (root.networkDialogOpen) return
     if (archiveDialog.opened) return
-    if (shredDialog.opened) return
+    if (shredDialog.opened || mountPointDialog.opened) return
     if (openWithPicker.opened) return
     if (root.printDialog?.visible === true) return
     if (root.bulkRename?.opened === true) return
@@ -12328,6 +12451,7 @@ QtObject {
         root._closePrompt()
         archiveDialog.close()
         shredDialog.close()
+        mountPointDialog.close(true)
         openWithPicker.close()
         root.pathEditing = false
         reloadTimer.stop()
@@ -17380,9 +17504,9 @@ QtObject {
               height: 28
               variant: "outline"
               animationsEnabled: MotionPolicy.enabled && root.promptReveal >= 0.999
-              label: root.displayPrompt.kind === "properties"
+              label: root.displayPrompt.cancel ?? (root.displayPrompt.kind === "properties"
                 || root.displayPrompt.kind === "deviceProperties"
-                || root.displayPrompt.kind === "networkProperties" ? "Close" : "Cancel"
+                || root.displayPrompt.kind === "networkProperties" ? "Close" : "Cancel")
               visible: root.displayPrompt.kind !== "properties"
                 && root.displayPrompt.kind !== "deviceProperties"
                 && root.displayPrompt.kind !== "networkProperties"
@@ -19310,6 +19434,19 @@ QtObject {
           root.controller.app.controller?.focusWindow()
         }
         onActivationRequested: root.controller.app.controller?.focusWindow()
+      }
+
+      FileManagerMountPointDialog {
+        id: mountPointDialog
+        anchors.fill: parent
+        z: 92
+        onOpenedChanged: if (opened) root._beginDialog("mountPoint")
+        onSubmitted: request => root._runMountPoint(request, true)
+        onCancelRequested: root._cancelMountPoint()
+        onClosed: {
+          root._endDialog("mountPoint")
+          if (root._activeDialog === "") root._focusView()
+        }
       }
 
       FileManagerOpenWithPicker {

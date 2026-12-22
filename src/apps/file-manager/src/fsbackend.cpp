@@ -1370,6 +1370,8 @@ Reply FsBackend::handle(const QJsonObject &request, const CancelToken &cancel,
         return _devices.deviceHealthRefresh(request, cancel);
     if (command == QLatin1String("deviceHealthSample"))
         return _devices.deviceHealthSample(request, cancel);
+    if (command == QLatin1String("setMountPoint"))
+        return _devices.setMountPoint(request, cancel);
     if (command == QLatin1String("mount"))
         return _devices.mount(request, cancel);
     if (command == QLatin1String("unlock"))

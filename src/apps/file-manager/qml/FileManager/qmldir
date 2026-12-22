@@ -17,6 +17,7 @@ FileManagerWindow 1.0 FileManagerWindow.qml
 internal FileManagerThumbnail FileManagerThumbnail.qml
 internal FileManagerPreviewVideo FileManagerPreviewVideo.qml
 internal FileManagerArchiveDialog FileManagerArchiveDialog.qml
+internal FileManagerMountPointDialog FileManagerMountPointDialog.qml
 internal FileManagerShredDialog FileManagerShredDialog.qml
 internal FileManagerOpenWithPicker FileManagerOpenWithPicker.qml
 internal FileManagerPrintDialog FileManagerPrintDialog.qml
