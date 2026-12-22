@@ -328,6 +328,43 @@ QtObject {
       : (rightPanel.peekOpen ? root._panelPeekFraction : 0)
   }
 
+  // Current-entry scroll keeping (mpd-player pattern): the entry
+  // id whose row must be brought into sight once the queue window
+  // reload lands. Track moves bump queueRevision, so the reload
+  // replaces queueEntries after the snapshot edge.
+  property string _queueScrollEntry: ""
+
+  function _scrollQueueToCurrent() {
+    const c = root.controller
+    if (c === null) return false
+    const entryId = root._queueScrollEntry
+    if (entryId === "") return false
+    const entries = c.queueEntries ?? []
+    let idx = -1
+    for (let i = 0; i < entries.length; i++) {
+      if (String(entries[i].entryId ?? "") === entryId) {
+        idx = i
+        break
+      }
+    }
+    if (idx < 0) return false
+    const list = queuePanel.listItem
+    if (list === null || list === undefined) return false
+    if (c.shuffle === true) {
+      queuePanel.wheelBoostItem?.glideTo(list,
+        idx * 52 - (list.height - 52) / 2,
+        MotionPolicy.duration(Ui.normalMs))
+    } else {
+      list.positionViewAtIndex(idx, ListView.Contain)
+    }
+    return true
+  }
+
+  function _flushQueueScroll() {
+    if (root._queueScrollEntry === "") return
+    if (root._scrollQueueToCurrent()) root._queueScrollEntry = ""
+  }
+
   function _resizePanel(sceneX) {
     const maxW = Math.max(360,
       Math.min(560, root.contentRoot.width - root.railW - 400))
@@ -1140,6 +1177,25 @@ QtObject {
           NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
         }
         enabled: root.panelShown
+      }
+
+      // The queue-scroll keeper: remember the new current entry and
+      // seat its row once the reloaded window lands (deferred so the
+      // ListView model swap has settled). Under shuffle the row glides
+      // to centre through the panel's own WheelBoost animation, so a
+      // wheel boost can never fight it over contentY.
+      Connections {
+        target: root.controller
+        ignoreUnknownSignals: true
+
+        function onCurrentEntryIdChanged() {
+          root._queueScrollEntry = String(root.controller?.currentEntryId ?? "")
+        }
+
+        function onQueueEntriesChanged() {
+          if (root._queueScrollEntry === "") return
+          Qt.callLater(root._flushQueueScroll)
+        }
       }
     }
 
