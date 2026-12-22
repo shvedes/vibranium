@@ -6004,6 +6004,16 @@ QtObject {
         autoRepeat: false
         onActivated: videoPlayback.item?.togglePlayback()
       }
+      // Q quits from the image and video viewer through the window's close
+      // guard: clean files leave at once, unsaved edits take the save prompt.
+      // Dialogs and text entry keep the letter.
+      Shortcut {
+        sequence: "Q"
+        enabled: root.hasFile && root.dialogMode === "" && !root._homeTransition
+          && !annotations.textActive && !root.videoMarkupTextActive
+          && !(root.editMode && editPanel.pickerOpen && editPanel.codeFocused)
+        onActivated: root.requestClose()
+      }
 
       Shortcut {
         sequence: "Ctrl+Left"
