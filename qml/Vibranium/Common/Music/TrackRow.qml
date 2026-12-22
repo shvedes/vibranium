@@ -988,38 +988,139 @@ Item {
 
     }
 
-    Text {
-      id: albumText
+    Item {
+      id: albumClip
 
       anchors.verticalCenter: parent.verticalCenter
       width: root.detailsMode
         ? Number(root.adapter?.detailsAlbumW ?? 150)
         : 150
+      height: albumText.implicitHeight
       visible: root.detailsMode ? root._columns.album === true
         : (root.width > 900 && root.track !== null
           && String(root.track.album ?? "") !== "")
-      text: root.track ? String(root.track.album ?? "") : ""
-      // Album link, same treatment as the artist line: accent +
-      // underline on hover, click opens the album (kind derived
-      // from the id shape). Inert without an album id or when the
-      // row itself is unavailable.
-      readonly property bool albumLinkable: root.adapter !== null
-        && !root.unavailable && root.track !== null
-        && String(root.track.albumId ?? "") !== ""
-      color: albumText.albumLinkable && albumHover.hovered
-        ? Ui.solid("accent")
-        : root.unavailable ? Ui.tint("foreground_1", 0.35)
-        : Ui.tint("foreground_1", 0.5)
-      font.family: Ui.fontFamily
-      font.pixelSize: Ui.fontS
-      font.underline: albumText.albumLinkable && albumHover.hovered
-      elide: Text.ElideRight
-      maximumLineCount: 1
+      clip: true
+
+      // Long album names scroll inside the clipped column on hover,
+      // with the shared card marquee profile (hold, ease in, linear
+      // middle at 35px/s, ease out, hold, back).
+      Text {
+        id: albumText
+
+        readonly property bool albumLinkable: root.adapter !== null
+          && !root.unavailable && root.track !== null
+          && String(root.track.albumId ?? "") !== ""
+        readonly property real overflow: Math.max(0,
+          implicitWidth - albumClip.width)
+        readonly property real _easePx: overflow * 0.15
+        readonly property real _midPx: overflow * 0.7
+        readonly property int _easeMs: MotionPolicy.scaled(
+          Math.max(30, Math.round(2 * _easePx / 0.035)))
+        readonly property int _midMs: MotionPolicy.scaled(
+          Math.max(30, Math.round(_midPx / 0.035)))
+        readonly property bool _linkHot: albumLinkable
+          && root.interactionsEnabled && albumHover.hovered
+
+        x: 0
+        width: implicitWidth
+        text: root.track ? String(root.track.album ?? "") : ""
+        // Album link, same treatment as the artist line: accent +
+        // underline on hover, click opens the album (kind derived
+        // from the id shape). Inert without an album id or when the
+        // row itself is unavailable.
+        color: _linkHot ? Ui.solid("accent")
+          : root.unavailable ? Ui.tint("foreground_1", 0.35)
+          : Ui.tint("foreground_1", 0.5)
+        font.family: Ui.fontFamily
+        font.pixelSize: Ui.fontS
+        font.underline: _linkHot
+        maximumLineCount: 1
+
+        SequentialAnimation {
+          id: albumMarquee
+
+          running: root.interactionsEnabled && albumHover.hovered
+            && albumText.overflow > 0.5 && MotionPolicy.enabled
+          loops: Animation.Infinite
+
+          PauseAnimation { duration: MotionPolicy.scaled(300) }
+          NumberAnimation {
+            target: albumText
+            property: "x"
+            to: -albumText._easePx
+            duration: albumText._easeMs
+            easing.type: Easing.InQuad
+          }
+          NumberAnimation {
+            target: albumText
+            property: "x"
+            to: -(albumText._easePx + albumText._midPx)
+            duration: albumText._midMs
+            easing.type: Easing.Linear
+          }
+          NumberAnimation {
+            target: albumText
+            property: "x"
+            to: -albumText.overflow
+            duration: albumText._easeMs
+            easing.type: Easing.OutQuad
+          }
+          PauseAnimation { duration: MotionPolicy.scaled(300) }
+          NumberAnimation {
+            target: albumText
+            property: "x"
+            to: -albumText.overflow + albumText._easePx
+            duration: albumText._easeMs
+            easing.type: Easing.InQuad
+          }
+          NumberAnimation {
+            target: albumText
+            property: "x"
+            to: -albumText._easePx
+            duration: albumText._midMs
+            easing.type: Easing.Linear
+          }
+          NumberAnimation {
+            target: albumText
+            property: "x"
+            to: 0
+            duration: albumText._easeMs
+            easing.type: Easing.OutQuad
+          }
+        }
+        NumberAnimation {
+          id: albumReturn
+
+          target: albumText
+          property: "x"
+          to: 0
+          easing.type: Easing.OutCubic
+        }
+        onOverflowChanged: {
+          if (overflow <= 0.5) {
+            albumMarquee.stop()
+            albumReturn.stop()
+            albumText.x = 0
+          }
+        }
+      }
 
       HoverHandler {
         id: albumHover
-        enabled: albumText.albumLinkable && root.interactionsEnabled
-        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+
+        enabled: root.interactionsEnabled
+        cursorShape: albumText.albumLinkable
+          ? Qt.PointingHandCursor : Qt.ArrowCursor
+        onHoveredChanged: {
+          if (hovered) {
+            albumReturn.stop()
+          } else {
+            albumMarquee.stop()
+            albumReturn.duration = Math.max(1,
+              Math.round(Math.abs(albumText.x) / 0.035))
+            albumReturn.start()
+          }
+        }
       }
       MouseArea {
         anchors.fill: parent
