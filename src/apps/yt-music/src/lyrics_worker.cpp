@@ -1,4 +1,5 @@
 #include "lyrics_worker.h"
+#include "networkfamily.h"
 
 #include <vb/lyrics/lyrics.h>
 
@@ -30,7 +31,7 @@ LyricsWorker::LyricsWorker(QObject *parent) : QObject(parent) {}
 LyricsWorker::~LyricsWorker() = default;
 
 void LyricsWorker::fetch(quint64 requestId, const QString &title, const QString &artist,
-                         const QString &album, double durationSec)
+                         const QString &album, double durationSec, const QNetworkProxy &proxy)
 {
     if (title.trimmed().isEmpty()) {
         emit finished(requestId, vb::lyrics::noneJson(QStringLiteral("lrclib")), true);
@@ -38,6 +39,10 @@ void LyricsWorker::fetch(quint64 requestId, const QString &title, const QString 
     }
     if (!_net)
         _net = new QNetworkAccessManager(this); // owned by, and living on, the worker thread
+    if (_familyProxy != proxy) {
+        setFamilyProxy(*_net, proxy);
+        _familyProxy = proxy;
+    }
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("track_name"), title.left(256));
     if (!artist.trimmed().isEmpty())

@@ -38,37 +38,57 @@
 
 namespace {
 
+// Verbatim --help output. It is printed from here because the shared
+// renderer wraps at 80 columns and supplies its own probe/help/version
+// lines.
+constexpr char kHelpText[] = R"HELP(Usage: vb-portal-choose [OPTIONS]
+
+General purpse file picker.
+
+Options:
+      --title TEXT           Dialog title
+  -f, --filter LABEL|PAT...  File filter, repeatable; PAT is a glob or MIME pattern
+      --multiple             Allow selecting several files
+      --folder               Choose a folder instead of a file
+      --save                 Choose a save target
+      --name NAME            Pre-filled save file name (with --save)
+      --json                 Print a JSON result object instead of path lines
+      --probe                Print the readyness and exit
+  -h, --help                 Display this help and exit
+  -V, --version              Display version and exit
+
+Exit status:
+  0  a selection was made
+  1  the dialog was cancelled
+  2  usage error
+  3  the portal returned an error
+  4  no FileChooser portal frontend is available
+)HELP";
+
 const vb::cli::Spec spec = {
     .program = "vb-portal-choose",
     .version = "1.0",
-    .description =
-        "Ask the user to choose files through the FileChooser portal and "
-        "print the selection. Paths print one per line; --json prints a "
-        "single result object instead.",
-    .synopsis = {"vb-portal-choose [OPTIONS]"},
+    .description = "General purpse file picker.",
+    .synopsis = {},
     .options =
         {
             {0, "title", vb::cli::ArgKind::Required, "TEXT",
-             "dialog title"},
+             "Dialog title"},
             {'f', "filter", vb::cli::ArgKind::Required, "LABEL|PAT...",
-             "file filter, repeatable; PAT is a glob or MIME pattern",
+             "File filter, repeatable; PAT is a glob or MIME pattern",
              "", true},
             {0, "multiple", vb::cli::ArgKind::None, "",
-             "allow selecting several files"},
+             "Allow selecting several files"},
             {0, "folder", vb::cli::ArgKind::None, "",
-             "choose a folder instead of a file"},
+             "Choose a folder instead of a file"},
             {0, "save", vb::cli::ArgKind::None, "",
-             "choose a save target"},
+             "Choose a save target"},
             {0, "name", vb::cli::ArgKind::Required, "NAME",
-             "pre-filled save file name (with --save)"},
+             "Pre-filled save file name (with --save)"},
             {0, "json", vb::cli::ArgKind::None, "",
-             "print a JSON result object instead of path lines"},
+             "Print a JSON result object instead of path lines"},
         },
-    .notes =
-        {
-            "Exit status: 0 chosen, 1 cancelled, 2 usage, 3 portal error, "
-            "4 no portal frontend available.",
-        },
+    .notes = {},
     .exitStatus =
         {
             {0, "a selection was made"},
@@ -151,6 +171,11 @@ int main(int argc, char *argv[])
     for (const QString &rawArg : rawArgs)
         args.push_back(rawArg.toStdString());
     const vb::cli::Outcome outcome = vb::cli::parse(spec, args);
+    if (outcome.status == vb::cli::Status::Help) {
+        std::fputs(kHelpText, stdout);
+        std::fflush(stdout);
+        return 0;
+    }
     if (const auto terminal = vb::cli::emitIfTerminal(spec, outcome))
         return *terminal;
     const vb::cli::Result &parsed = outcome.result;

@@ -490,6 +490,24 @@ Item {
       }
 
       SettingsChoiceRow {
+        title: "Connection type"
+        subtext: "Automatic tries both IPv4 and IPv6 when available"
+        options: [
+          { value: "automatic", label: "Automatic" },
+          { value: "ipv4", label: "IPv4" },
+          { value: "ipv6", label: "IPv6" }
+        ]
+        value: root.controller !== null ? String(root.controller.settings.ipFamily ?? "automatic") : "automatic"
+        optionObjectNamePrefix: "ytMusicIpFamily_"
+        errorObjectName: "ytMusicIpFamilyError"
+        busy: root._busy("ipFamily")
+        actionable: root.backendLive
+        disabledTip: root.backendTip
+        errorText: root._err("ipFamily")
+        onChosen: value => root._write("ipFamily", value)
+      }
+
+      SettingsChoiceRow {
         title: "Streaming quality"
         subtext: "Bandwidth conscious favors smaller streams"
         options: [

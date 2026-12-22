@@ -222,6 +222,7 @@ Item {
           probe.kv("foundText", at >= 0)
           win._selectIndex(at, 0, true)
           probe.kv("selected", win.selectedPath)
+          probe.kv("footerPathName", win.pathText)
           win._acceptSelection()
           probe.phase = 1
           return
@@ -421,6 +422,11 @@ Item {
           return
         case 21: {
           if (!probe.settled() || win.dir !== probe.fixture) return
+          probe.kv("footerBlankWhenNothingSelected", win.pathText === "")
+          const pathBar = probe.findNamed(win, "filePickerPathBar")
+          const pathPopup = probe.findNamed(win, "filePickerPathPopup")
+          probe.kv("pathPopupMatchesField", pathBar !== null && pathPopup !== null
+            && String(pathPopup.color) === String(pathBar.color))
           // Empty-space menu carries folder creation (toolbar button is
           // gone); firing its payload opens the shared dialog.
           win._openEmptyMenu({ x: 10, y: 10 })
@@ -509,15 +515,27 @@ Item {
             win._menuActivated({ payload: "delete" })
             probe.kv("deleteDialogOpens", win.deleteOpen === true
               && win._deleteMessage.indexOf("delete-me.txt") >= 0)
-            win._escape()
-            probe.kv("deleteDialogCancels", win.deleteOpen === false
-              && probe.rowNamed("delete-me.txt") >= 0)
-            win._openFolderMenu(win.rows[atDel], { x: 10, y: 10 })
-            win._menuActivated({ payload: "delete" })
-            win._deleteConfirmed()
-            win._closeMenus()
-            probe.kv("deleteDialogCloses", win.deleteOpen === false)
+            probe.kv("deleteDialogAnimatesIn", win._dialogReveal < 0.999)
+            probe.phase = 210
+            return
           }
+          probe.phase = 211
+          return
+        }
+        case 210: {
+          if (win._dialogReveal < 0.999) return
+          const deleteCard = probe.findNamed(win, "filePickerDeleteCard")
+          probe.kv("deleteCardRevealed", deleteCard !== null && deleteCard.visible
+            && deleteCard.opacity > 0.999 && Math.abs(deleteCard.scale - 1) < 0.001)
+          win._escape()
+          probe.kv("deleteDialogCancels", win.deleteOpen === false
+            && probe.rowNamed("delete-me.txt") >= 0)
+          const atDel = probe.rowNamed("delete-me.txt")
+          win._openFolderMenu(win.rows[atDel], { x: 10, y: 10 })
+          win._menuActivated({ payload: "delete" })
+          win._deleteConfirmed()
+          win._closeMenus()
+          probe.kv("deleteDialogCloses", win.deleteOpen === false)
           probe.phase = 211
           return
         }
@@ -544,9 +562,45 @@ Item {
           probe.kv("trashNotice",
             String(win.notice).includes("Moved delete-dir to the Trash"))
           win._closeMenus()
+          win._openPathPopup()
+          win.pathDraft = probe.fixture + "/subdir/"
+          probe.phase = 213
+          return
+        case 213: {
+          if (!win.pathPopupOpen) {
+            win._openPathPopup()
+            win.pathDraft = probe.fixture + "/subdir/"
+            return
+          }
+          if (win._completionLoading || win.pathSuggestions.length < 10) return
+          const list = probe.findNamed(win, "filePickerPathSuggestList")
+          const surface = probe.findNamed(win, "filePickerPathPopupSurface")
+          const scrim = probe.findNamed(win, "filePickerPathScrim")
+          const suggestion = probe.findNamed(win, "filePickerPathSuggestion")
+          probe.kv("pathSuggestOverflow", list !== null
+            && list.contentHeight > list.height + 1)
+          probe.kv("pathWheelHandlersFound", surface !== null && scrim !== null
+            && suggestion !== null)
+          const down = { angleDelta: { x: 0, y: -120 },
+            pixelDelta: { x: 0, y: 0 }, accepted: false }
+          win._pathSuggestWheel(down)
+          probe.kv("pathWheelScrollsList", list !== null && list.contentY > 0)
+          probe.kv("pathWheelAccepted", down.accepted === true)
+          if (list !== null) list.contentY = 0
+          const up = { angleDelta: { x: 0, y: 120 },
+            pixelDelta: { x: 0, y: 0 }, accepted: false }
+          win._pathSuggestWheel(up)
+          probe.kv("pathWheelUpClampsTop", list !== null
+            && list.contentY === 0 && up.accepted === true)
+          const blockedWheel = { angleDelta: { x: 0, y: -120 },
+            pixelDelta: { x: 0, y: 0 }, accepted: false }
+          win._pathScrimWheel(blockedWheel)
+          probe.kv("pathScrimBlocksWheel", blockedWheel.accepted === true)
+          win._closePathPopup()
           svc.dismiss()
           probe.phase = 22
           return
+        }
         case 22:
           // Rapid open/close cycling: backend stop/start churn must not
           // strand a later visit (generation fencing under churn).

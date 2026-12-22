@@ -69,6 +69,25 @@ HttpScheduler::~HttpScheduler()
     }
 }
 
+bool HttpScheduler::setIpFamily(const QString &family)
+{
+    if (family == _ipFamily)
+        return true;
+    QNetworkProxy proxy;
+    if (family == QLatin1String("ipv4") || family == QLatin1String("ipv6")) {
+        FamilyTunnel &tunnel = family == QLatin1String("ipv4") ? _ipv4 : _ipv6;
+        if (!tunnel.start())
+            return false;
+        proxy = tunnel.proxy();
+    } else if (family != QLatin1String("automatic")) {
+        return false;
+    }
+    setFamilyProxy(_nam, proxy);
+    _familyProxy = proxy;
+    _ipFamily = family;
+    return true;
+}
+
 quint64 HttpScheduler::submit(HttpPriority prio, QString key, QNetworkRequest request,
                               QByteArray body, bool idempotent, Callback cb,
                               qsizetype responseLimit)

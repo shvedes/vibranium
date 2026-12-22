@@ -165,6 +165,7 @@ private:
     void activateFrontend();
     QJsonObject currentSnapshot() const;
     void applySettings(const QJsonObject &stored);
+    bool applyIpFamily(const QString &family);
     void persistSettings();
     void scheduleQueuePersist();
     void persistQueue();

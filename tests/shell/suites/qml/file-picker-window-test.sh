@@ -68,6 +68,11 @@ trap_add 'chmod 755 "${FIXTURE:-}/noaccess" 2>/dev/null; rm -rf "${FIXTURE:-}" "
 
 FIXTURE="$(mktemp -d "${TMPDIR:-/tmp}/vb-picker-window.XXXXXX")"
 mkdir -p "$FIXTURE/subdir" "$FIXTURE/noaccess"
+# Enough child folders in subdir for the path dropdown to overflow and scroll.
+mkdir -p "$FIXTURE/subdir/d01" "$FIXTURE/subdir/d02" "$FIXTURE/subdir/d03" \
+  "$FIXTURE/subdir/d04" "$FIXTURE/subdir/d05" "$FIXTURE/subdir/d06" \
+  "$FIXTURE/subdir/d07" "$FIXTURE/subdir/d08" "$FIXTURE/subdir/d09" \
+  "$FIXTURE/subdir/d10" "$FIXTURE/subdir/d11" "$FIXTURE/subdir/d12"
 mkdir -p "$FIXTURE/delete-dir/nested"
 printf 'nested\n' > "$FIXTURE/delete-dir/nested/child.txt"
 printf 'hello\n' > "$FIXTURE/a.txt"
@@ -111,13 +116,14 @@ else
   qp_assert "hidden files stay out of the default listing" names "delete-dir,noaccess,subdir,a.txt,b.txt,bad"$'\ufffd'"name.txt,broken.txt,delete-me.txt,link.txt,pic.png,sp ace%.txt,trash-me.txt,victim.txt,ümläut.txt"
   qp_assert "the text row is selectable" foundText true
   qp_assert "the selection is the fixture file" selected "$FIXTURE/a.txt"
+  qp_assert "the footer shows only the selected file name" footerPathName "a.txt"
   qp_assert "validated accept returns the file" accepted "$FIXTURE/a.txt"
   qp_assert "the visit closes after accept" closedAfterAccept true
   qp_assert "settlement response is success" settledResponse 0
   qp_assert "settlement carries the portal id" settledPortalId 101
   qp_assert "settlement paths are the accepted file" settledPaths "$FIXTURE/a.txt"
   qp_assert "save mode is active" saveMode true
-  qp_assert "the save path starts at the requested name" savePathText "$FIXTURE/new.txt"
+  qp_assert "the save field shows only the file name" savePathText "new.txt"
   qp_assert "an absent save target probes as absent" saveTargetAbsent true
   qp_assert "save returns the destination without creating it" saveAccepted "$FIXTURE/new.txt"
   if [[ -e "$FIXTURE/new.txt" ]]; then
@@ -177,6 +183,14 @@ else
   fi
   qp_assert "the empty menu creates folders" emptyMenuHasMkdir true
   qp_assert "the mkdir menu entry opens the dialog" mkdirViaMenuOpens true
+  qp_assert "the footer is blank when nothing is selected" footerBlankWhenNothingSelected true
+  qp_assert "the path dropdown matches the path field color" pathPopupMatchesField true
+  qp_assert "the path dropdown list is scrollable" pathSuggestOverflow true
+  qp_assert "the path dropdown exposes its wheel surfaces" pathWheelHandlersFound true
+  qp_assert "wheel over a suggestion scrolls the dropdown" pathWheelScrollsList true
+  qp_assert "the dropdown consumes the wheel event" pathWheelAccepted true
+  qp_assert "wheel up clamps at the top of the dropdown" pathWheelUpClampsTop true
+  qp_assert "the path scrim blocks wheel events" pathScrimBlocksWheel true
   if [[ "$(qp_get devicesListed)" =~ ^[0-9]+$ && "$(qp_get devicesListed)" -ge 1 ]]; then
     t_ok "backend devices are listed ($(qp_get devicesListed))"
   else
@@ -204,6 +218,8 @@ else
   qp_assert "the row menu offers Move to Trash" rowMenuHasTrash true
   qp_assert "the row menu offers Delete Permanently" rowMenuHasDelete true
   qp_assert "Delete Permanently asks for confirmation" deleteDialogOpens true
+  qp_assert "the delete dialog starts its reveal animation" deleteDialogAnimatesIn true
+  qp_assert "the delete dialog finishes its reveal" deleteCardRevealed true
   qp_assert "Escape cancels permanent delete" deleteDialogCancels true
   qp_assert "confirming permanent delete closes the dialog" deleteDialogCloses true
   qp_assert "permanent delete removes the file" filePermanentDeleted true

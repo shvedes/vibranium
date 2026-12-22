@@ -170,6 +170,38 @@ Item {
     enabled: MotionPolicy.enabled
     NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
   }
+  // Every modal dialog shares one appear progress, matching the File
+  // Manager's prompt and network dialogs: the scrim fades while the card
+  // grows from 0.97 and settles 8px upward. The kind stays set until the
+  // close fade ends so the closing card keeps painting its content.
+  readonly property bool _dialogOpen: root.propsOpen || root.deleteOpen
+    || root.unlockOpen || root.authOpen || root.driveOpen || root.newFolderOpen
+  property real _dialogReveal: 0
+  property string _dialogKind: ""
+  function _syncDialogReveal(kind, open) {
+    if (open) {
+      root._dialogKind = kind
+      root._dialogReveal = 1
+      return
+    }
+    if (root._dialogKind === kind
+        && !(root.propsOpen || root.deleteOpen || root.unlockOpen
+          || root.authOpen || root.driveOpen || root.newFolderOpen))
+      root._dialogReveal = 0
+  }
+  onPropsOpenChanged: root._syncDialogReveal("props", root.propsOpen)
+  onDeleteOpenChanged: root._syncDialogReveal("delete", root.deleteOpen)
+  onUnlockOpenChanged: root._syncDialogReveal("unlock", root.unlockOpen)
+  onAuthOpenChanged: root._syncDialogReveal("auth", root.authOpen)
+  onDriveOpenChanged: root._syncDialogReveal("drive", root.driveOpen)
+  onNewFolderOpenChanged: root._syncDialogReveal("newFolder", root.newFolderOpen)
+  Behavior on _dialogReveal {
+    enabled: MotionPolicy.enabled && root._dialogKind !== ""
+    NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+  }
+  on_DialogRevealChanged: {
+    if (root._dialogReveal <= 0.001 && !root._dialogOpen) root._dialogKind = ""
+  }
   onCompactLayoutChanged: root._overlayOpen = false
   onMenusOpenChanged: {
     if (root.menusOpen) {
@@ -429,8 +461,15 @@ Item {
     root.loading = false
     root._validating = false
     root._deleting = false
+    root.propsOpen = false
     root.deleteOpen = false
+    root.unlockOpen = false
+    root.authOpen = false
+    root.driveOpen = false
+    root.newFolderOpen = false
     root._deleteTargets = []
+    root._dialogKind = ""
+    root._dialogReveal = 0
     probeTimer.stop()
     mediaProbeTimer.stop()
     // The presentation has ended (current is null). A host-injected
@@ -450,11 +489,17 @@ Item {
     root._menuEntries = []
     root._menuTarget = null
     root._rubberActive = false
+    root.propsOpen = false
+    root.deleteOpen = false
+    root.unlockOpen = false
+    root.authOpen = false
+    root.driveOpen = false
     root.newFolderOpen = false
     root.newFolderName = ""
-    root.deleteOpen = false
     root._deleteTargets = []
     root._deleting = false
+    root._dialogKind = ""
+    root._dialogReveal = 0
     navFade.stop()
     viewFade.stop()
     root._pendingNavPath = ""
@@ -502,7 +547,7 @@ Item {
     root._loadPlaces()
     root._navigate(String(req.dir ?? root._svc.home), false)
     if (root.saveMode) {
-      root.pathText = FilePickerModel.joinPath(root.dir, root.fileName)
+      root.pathText = root.fileName
       root.pathIsDir = false
       probeTimer.stop()
       root._probeTarget()
@@ -1652,7 +1697,7 @@ Item {
     if (silent !== true) root._reveal(index)
     if (root.saveMode && row.isDir !== true) {
       root.fileName = row.name
-      root.pathText = row.path
+      root.pathText = row.name
     }
   }
 
@@ -1675,7 +1720,7 @@ Item {
     }
     if (root.saveMode) {
       root.fileName = row.name
-      root.pathText = row.path
+      root.pathText = row.name
       return
     }
     root._selectIndex(root.rows.indexOf(row), 0, true)
@@ -1884,12 +1929,16 @@ Item {
   function _syncFooter() {
     if (root.request === null) return
     if (root.saveMode) {
-      if (root.fileName !== "") root.pathText = FilePickerModel.joinPath(root.dir, root.fileName)
-      else if (root.pathText === "") root.pathText = root.dir + "/"
+      // The footer names the file, not its absolute path: the top bar
+      // already shows the current folder, and the save target resolves
+      // relative names against that folder.
+      root.pathText = root.fileName
       return
     }
-    root.pathText = root.selectedPath !== "" ? root.selectedPath : root.dir
-    const row = root.selectedRow
+    // Read the row directly: selectedRow's binding can still be stale while
+    // selectedPathChanged is being delivered.
+    const row = root._rowForPath(root.selectedPath)
+    root.pathText = row !== null ? String(row.name ?? "") : ""
     root.pathIsDir = row !== null ? row.isDir === true : true
     root._kindProbed = true
     root._targetProbed = true
@@ -2266,6 +2315,29 @@ Item {
 
   // ------------------------------------------------------------- path popup
 
+  // The dropdown owns the wheel while it is open. Without this the wheel
+  // falls through to the file view behind, which then scrolls instead of
+  // (or together with) the suggestion list.
+  function _pathSuggestWheel(wheel) {
+    const angle = wheel.angleDelta ?? ({ x: 0, y: 0 })
+    const pixel = wheel.pixelDelta ?? ({ x: 0, y: 0 })
+    const step = 90
+    const dy = Number(angle.y) !== 0 ? (Number(angle.y) / 120) * step
+      : Number(pixel.y)
+    if (Number.isFinite(dy) && dy !== 0) {
+      const maxY = Math.max(0, pathSuggestList.contentHeight - pathSuggestList.height)
+      if (maxY > 0) {
+        pathSuggestList.contentY = Math.max(0, Math.min(maxY,
+          pathSuggestList.contentY - dy))
+      }
+    }
+    wheel.accepted = true
+  }
+
+  function _pathScrimWheel(wheel) {
+    wheel.accepted = true
+  }
+
   function _openPathPopup() {
     root.pathDraft = root.dir.endsWith("/") ? root.dir : root.dir + "/"
     root.pathSuggestIndex = -1
@@ -2445,13 +2517,11 @@ Item {
 
   function _cancelDelete() {
     root.deleteOpen = false
-    root._deleteTargets = []
   }
 
   function _deleteConfirmed() {
     const targets = root._deleteTargets
     root.deleteOpen = false
-    root._deleteTargets = []
     root._removeRows(targets, "delete")
   }
 
@@ -3970,6 +4040,7 @@ Item {
 
         Rectangle {
           id: pathBar
+          objectName: "filePickerPathBar"
 
           anchors.left: parent.left
           anchors.leftMargin: 146
@@ -5238,13 +5309,16 @@ Item {
         color: "#66000000"
 
         MouseArea {
+          objectName: "filePickerPathScrim"
           anchors.fill: parent
           onClicked: root._closePathPopup()
+          onWheel: (wheel) => root._pathScrimWheel(wheel)
         }
       }
 
       Rectangle {
         id: pathPopup
+        objectName: "filePickerPathPopup"
 
         visible: root.pathPopupOpen
         x: pathBar.x
@@ -5253,11 +5327,15 @@ Item {
         anchors.topMargin: pathBar.y + pathBar.height
         height: Math.min(300, Math.max(38, root.pathSuggestions.length * 30 + Ui.m * 2))
         z: 31
-        color: Ui.solid("background_1")
+        color: Ui.solid("background_0")
         topLeftRadius: 0
         topRightRadius: 0
 
-        MouseArea { anchors.fill: parent }
+        MouseArea {
+          objectName: "filePickerPathPopupSurface"
+          anchors.fill: parent
+          onWheel: (wheel) => root._pathSuggestWheel(wheel)
+        }
 
         Text {
           anchors.centerIn: parent
@@ -5271,6 +5349,7 @@ Item {
 
         ListView {
           id: pathSuggestList
+          objectName: "filePickerPathSuggestList"
 
           anchors.left: parent.left
           anchors.right: parent.right
@@ -5283,6 +5362,9 @@ Item {
           clip: true
           model: root.pathSuggestions
           boundsBehavior: Flickable.StopAtBounds
+          // Wheel scrolling is handled by the popup's own handlers so the
+          // list cannot hand the event to the view behind it.
+          interactive: false
 
           delegate: Rectangle {
             id: suggestionRow
@@ -5311,9 +5393,11 @@ Item {
             }
             MouseArea {
               id: pathHover
+              objectName: "filePickerPathSuggestion"
               anchors.fill: parent
               hoverEnabled: true
               onClicked: root._pathPicked(suggestionRow.modelData.path)
+              onWheel: (wheel) => root._pathSuggestWheel(wheel)
             }
           }
         }
@@ -5728,26 +5812,34 @@ Item {
 
       // ------------------------------------------------------------ popups
       Rectangle {
-        visible: root.propsOpen || root.unlockOpen || root.authOpen || root.driveOpen
-          || root.deleteOpen
+        objectName: "filePickerPopupScrim"
+        visible: root._dialogKind !== "" && root._dialogReveal > 0.001
+        opacity: root._dialogReveal
         anchors.fill: parent
         z: 44
         color: "#66000000"
 
         MouseArea {
           anchors.fill: parent
+          enabled: root._dialogOpen
           onClicked: {
             root.propsOpen = false
             root.unlockOpen = false
             root.authOpen = false
             root.driveOpen = false
+            root.newFolderOpen = false
             root._cancelDelete()
           }
         }
       }
 
       Rectangle {
-        visible: root.propsOpen
+        objectName: "filePickerPropsCard"
+        visible: root._dialogKind === "props" && root._dialogReveal > 0.001
+        opacity: root._dialogReveal
+        scale: 0.97 + 0.03 * root._dialogReveal
+        transformOrigin: Item.Center
+        transform: Translate { y: 8 * (1 - root._dialogReveal) }
         anchors.centerIn: parent
         width: 440
         height: propsColumn.implicitHeight + Ui.m * 2
@@ -5757,7 +5849,7 @@ Item {
         border.width: 1
         border.color: Ui.tint("foreground_1", 0.18)
 
-        MouseArea { anchors.fill: parent }
+        MouseArea { anchors.fill: parent; enabled: root.propsOpen }
 
         Column {
           id: propsColumn
@@ -5816,7 +5908,12 @@ Item {
       }
 
       Rectangle {
-        visible: root.deleteOpen
+        objectName: "filePickerDeleteCard"
+        visible: root._dialogKind === "delete" && root._dialogReveal > 0.001
+        opacity: root._dialogReveal
+        scale: 0.97 + 0.03 * root._dialogReveal
+        transformOrigin: Item.Center
+        transform: Translate { y: 8 * (1 - root._dialogReveal) }
         anchors.centerIn: parent
         width: 400
         height: deleteColumn.implicitHeight + Ui.m * 2
@@ -5826,7 +5923,7 @@ Item {
         border.width: 1
         border.color: Ui.tint("foreground_1", 0.18)
 
-        MouseArea { anchors.fill: parent }
+        MouseArea { anchors.fill: parent; enabled: root.deleteOpen }
 
         Column {
           id: deleteColumn
@@ -5877,7 +5974,12 @@ Item {
       }
 
       Rectangle {
-        visible: root.unlockOpen
+        objectName: "filePickerUnlockCard"
+        visible: root._dialogKind === "unlock" && root._dialogReveal > 0.001
+        opacity: root._dialogReveal
+        scale: 0.97 + 0.03 * root._dialogReveal
+        transformOrigin: Item.Center
+        transform: Translate { y: 8 * (1 - root._dialogReveal) }
         anchors.centerIn: parent
         width: 372
         height: unlockColumn.implicitHeight + Ui.m * 2
@@ -5887,7 +5989,7 @@ Item {
         border.width: 1
         border.color: Ui.tint("foreground_1", 0.18)
 
-        MouseArea { anchors.fill: parent }
+        MouseArea { anchors.fill: parent; enabled: root.unlockOpen }
 
         Column {
           id: unlockColumn
@@ -5943,7 +6045,12 @@ Item {
       }
 
       Rectangle {
-        visible: root.authOpen
+        objectName: "filePickerAuthCard"
+        visible: root._dialogKind === "auth" && root._dialogReveal > 0.001
+        opacity: root._dialogReveal
+        scale: 0.97 + 0.03 * root._dialogReveal
+        transformOrigin: Item.Center
+        transform: Translate { y: 8 * (1 - root._dialogReveal) }
         anchors.centerIn: parent
         width: 372
         height: authColumn.implicitHeight + Ui.m * 2
@@ -5953,7 +6060,7 @@ Item {
         border.width: 1
         border.color: Ui.tint("foreground_1", 0.18)
 
-        MouseArea { anchors.fill: parent }
+        MouseArea { anchors.fill: parent; enabled: root.authOpen }
 
         Column {
           id: authColumn
@@ -6016,7 +6123,12 @@ Item {
       }
 
       Rectangle {
-        visible: root.driveOpen
+        objectName: "filePickerDriveCard"
+        visible: root._dialogKind === "drive" && root._dialogReveal > 0.001
+        opacity: root._dialogReveal
+        scale: 0.97 + 0.03 * root._dialogReveal
+        transformOrigin: Item.Center
+        transform: Translate { y: 8 * (1 - root._dialogReveal) }
         anchors.centerIn: parent
         width: 400
         height: driveColumn.implicitHeight + Ui.m * 2
@@ -6026,7 +6138,7 @@ Item {
         border.width: 1
         border.color: Ui.tint("foreground_1", 0.18)
 
-        MouseArea { anchors.fill: parent }
+        MouseArea { anchors.fill: parent; enabled: root.driveOpen }
 
         Column {
           id: driveColumn
@@ -6114,19 +6226,12 @@ Item {
 
       // ---------------------------------------------------------- new folder
       Rectangle {
-        visible: root.newFolderOpen
-        anchors.fill: parent
-        z: 44
-        color: "#66000000"
-
-        MouseArea {
-          anchors.fill: parent
-          onClicked: root.newFolderOpen = false
-        }
-      }
-
-      Rectangle {
-        visible: root.newFolderOpen
+        objectName: "filePickerNewFolderCard"
+        visible: root._dialogKind === "newFolder" && root._dialogReveal > 0.001
+        opacity: root._dialogReveal
+        scale: 0.97 + 0.03 * root._dialogReveal
+        transformOrigin: Item.Center
+        transform: Translate { y: 8 * (1 - root._dialogReveal) }
         anchors.centerIn: parent
         width: 360
         height: 158
@@ -6136,7 +6241,7 @@ Item {
         border.width: 1
         border.color: Ui.tint("foreground_1", 0.18)
 
-        MouseArea { anchors.fill: parent }
+        MouseArea { anchors.fill: parent; enabled: root.newFolderOpen }
 
         Column {
           anchors.fill: parent

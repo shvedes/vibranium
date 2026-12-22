@@ -507,8 +507,8 @@ void LyricsManager::startWorkerFetch(const QString &primaryKey)
     }
     QMetaObject::invokeMethod(
         worker,
-        [worker, requestId, query] {
-            worker->fetch(requestId, query.title, query.artist, query.album, query.durationSec);
+        [worker, requestId, query, proxy = _familyProxy] {
+            worker->fetch(requestId, query.title, query.artist, query.album, query.durationSec, proxy);
         },
         Qt::QueuedConnection);
 }

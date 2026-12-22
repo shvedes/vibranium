@@ -89,7 +89,7 @@ MOC_SOURCES := $(patsubst src/%.h,$(OBJ_DIR)/ytmoc/moc_%.cpp,$(MOC_HEADERS))
 
 TARGET := $(BIN_DIR)/vb-app-yt-music
 SOURCES := src/service.cpp src/backendtypes.cpp src/playback.cpp src/decoder.cpp src/readahead.cpp src/mediahttp.cpp src/album_discs.cpp \
-	src/pipewireout.cpp src/provider.cpp src/innertube.cpp src/innertube_player.cpp src/innertube_write.cpp src/actions.cpp src/artwork_source.cpp src/http.cpp src/artwork.cpp \
+	src/pipewireout.cpp src/provider.cpp src/innertube.cpp src/innertube_player.cpp src/innertube_write.cpp src/actions.cpp src/artwork_source.cpp src/http.cpp src/networkfamily.cpp src/artwork.cpp \
 	src/store.cpp src/mpris.cpp src/discord_presence.cpp src/tray.cpp src/lyrics_worker.cpp src/remux.cpp \
 	src/downloads.cpp src/lyrics_manager.cpp src/account.cpp src/secretstore.cpp src/track_cache.cpp src/local_library.cpp src/shell_settings.cpp
 OBJECTS := $(patsubst src/%.cpp,$(OBJ_DIR)/yt/%.o,$(SOURCES)) \
@@ -210,10 +210,10 @@ transport-test: $(TRANSPORT_BIN)
 
 TEST_BIN := $(BUILD_DIR)/tests/yt-unit
 UNIT_SOURCES := src/queue.h src/ring.h src/playback.cpp src/decoder.cpp src/readahead.cpp src/mediahttp.cpp src/pipewireout.cpp \
-	src/innertube.cpp src/innertube_player.cpp src/innertube_write.cpp src/actions.cpp src/artwork_source.cpp src/provider.cpp src/http.cpp src/downloads.cpp src/backendtypes.cpp
+	src/innertube.cpp src/innertube_player.cpp src/innertube_write.cpp src/actions.cpp src/artwork_source.cpp src/provider.cpp src/http.cpp src/networkfamily.cpp src/downloads.cpp src/backendtypes.cpp
 UNIT_OBJECTS := $(OBJ_DIR)/yt/backendtypes.o $(OBJ_DIR)/yt/playback.o $(OBJ_DIR)/yt/decoder.o $(OBJ_DIR)/yt/readahead.o $(OBJ_DIR)/yt/mediahttp.o $(OBJ_DIR)/yt/album_discs.o $(OBJ_DIR)/yt/pipewireout.o \
 	$(OBJ_DIR)/yt/innertube.o $(OBJ_DIR)/yt/innertube_player.o $(OBJ_DIR)/yt/innertube_write.o $(OBJ_DIR)/yt/actions.o $(OBJ_DIR)/yt/artwork_source.o $(OBJ_DIR)/yt/shell_settings.o $(OBJ_DIR)/ytmoc/moc_shell_settings.o $(OBJ_DIR)/yt/provider.o $(OBJ_DIR)/yt/http.o \
-	$(OBJ_DIR)/yt/remux.o $(OBJ_DIR)/yt/lyrics_worker.o $(OBJ_DIR)/yt/downloads.o $(OBJ_DIR)/yt/account.o \
+	$(OBJ_DIR)/yt/networkfamily.o $(OBJ_DIR)/yt/remux.o $(OBJ_DIR)/yt/lyrics_worker.o $(OBJ_DIR)/yt/downloads.o $(OBJ_DIR)/yt/account.o \
 	$(OBJ_DIR)/yt/secretstore.o $(OBJ_DIR)/yt/lyrics_manager.o $(OBJ_DIR)/ytmoc/moc_lyrics_worker.o $(OBJ_DIR)/ytmoc/moc_lyrics_manager.o \
 	$(OBJ_DIR)/ytmoc/moc_playback.o $(OBJ_DIR)/ytmoc/moc_provider.o $(OBJ_DIR)/ytmoc/moc_http.o \
 	$(OBJ_DIR)/ytmoc/moc_downloads.o $(OBJ_DIR)/ytmoc/moc_account.o $(OBJ_DIR)/ytmoc/moc_secretstore.o \

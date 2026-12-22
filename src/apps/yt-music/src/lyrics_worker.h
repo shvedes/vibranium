@@ -21,6 +21,7 @@
 
 #include <QJsonObject>
 #include <QObject>
+#include <QNetworkProxy>
 #include <QString>
 
 #include <memory>
@@ -45,13 +46,14 @@ public:
 public slots:
     // Thread-safe to invoke via QMetaObject::invokeMethod (queued).
     void fetch(quint64 requestId, const QString &title, const QString &artist,
-               const QString &album, double durationSec);
+               const QString &album, double durationSec, const QNetworkProxy &proxy);
 
 signals:
     void finished(quint64 requestId, const QJsonObject &result, bool ok);
 
 private:
     QNetworkAccessManager *_net = nullptr; // created lazily on the worker thread
+    QNetworkProxy _familyProxy;
 };
 
 } // namespace vb::ytmusic

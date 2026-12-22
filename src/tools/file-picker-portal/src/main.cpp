@@ -113,11 +113,15 @@ int main(int argc, char *argv[])
     if (!importPaths.isEmpty())
         spec.importPaths = importPaths;
 
+    // PickerHost's FilePickerBackend still uses the shared backend
+    // client (NativeBackend.qml) until the in-process backends land.
+    // Register VbProcess before vb::host::run so --vb-precompile can
+    // compile the picker roots instead of skipping them and forcing a
+    // runtime compile on the first call.
+    vb::host::registerProcessTypes();
+
     return vb::host::run(argc, argv, spec, [&](QQmlApplicationEngine &engine) {
         registerPortalTypes();
-        // PickerHost's FilePickerBackend still uses the shared backend
-        // client (NativeBackend.qml) until the in-process backends land.
-        vb::host::registerProcessTypes();
 
         PortalService service;
         engine.rootContext()->setContextProperty(QStringLiteral("pickerSession"),

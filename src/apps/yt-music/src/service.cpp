@@ -610,8 +610,17 @@ Provider *Service::makeProvider(const QString &mode)
     return new FixtureProvider(this);
 }
 
+bool Service::applyIpFamily(const QString &family)
+{
+    if (!_http.setIpFamily(family))
+        return false;
+    _lyrics.setFamilyProxy(_http.familyProxy());
+    return true;
+}
+
 void Service::applySettings(const QJsonObject &stored)
 {
+    applyIpFamily(stored.value(QStringLiteral("ipFamily")).toString(QStringLiteral("automatic")));
     const QString pm = stored.value(QStringLiteral("providerMode")).toString(_providerMode);
     if (!_provider || (pm != _providerMode
         && (pm == QLatin1String("innertube") || pm == QLatin1String("fixture")))) {
@@ -3087,6 +3096,7 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
         QJsonObject out = _settings;
         out.insert(QStringLiteral("providerMode"), _providerMode);
         out.insert(QStringLiteral("audioMode"), _audioMode);
+        out.insert(QStringLiteral("ipFamily"), _http.ipFamily());
         out.insert(QStringLiteral("qualityPolicy"),
                    _settings.value(QStringLiteral("qualityPolicy")).toString(QStringLiteral("default")));
         out.insert(QStringLiteral("downloadDir"), _downloads.downloadDir());
@@ -3123,6 +3133,15 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
             if (!_changedTimer.isActive())
                 _changedTimer.start();
            
+        } else if (skey == QLatin1String("ipFamily")) {
+            const QString family = sval.toString();
+            if (family != QLatin1String("automatic") && family != QLatin1String("ipv4")
+                && family != QLatin1String("ipv6"))
+                return fail(QStringLiteral("invalid-argument"),
+                            QStringLiteral("Connection type must be Automatic, IPv4, or IPv6."));
+            if (!applyIpFamily(family))
+                return fail(QStringLiteral("network"), QStringLiteral("Could not switch the connection type."));
+            _settings.insert(skey, family);
         } else if (skey == QLatin1String("audioMode")) {
             const QString mode = sval.toString();
             if (mode != QLatin1String("pipewire") && mode != QLatin1String("null")

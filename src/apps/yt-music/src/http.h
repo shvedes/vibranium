@@ -8,6 +8,8 @@
 
 #include <functional>
 
+#include "networkfamily.h"
+
 namespace vb::ytmusic {
 
 enum class HttpPriority { Critical, User, Visible, Artwork, Speculative };
@@ -41,6 +43,9 @@ public:
     // Forgets every cookie the servers set during this session (a fresh,
     // empty jar). Part of the anonymous-session reset (provider.cpp).
     void resetSessionState();
+    bool setIpFamily(const QString &family);
+    QString ipFamily() const { return _ipFamily; }
+    QNetworkProxy familyProxy() const { return _familyProxy; }
     // Returns a cancellation token, or zero when admission fails synchronously.
     // A null body selects GET. An empty, non-null body sends a zero-byte POST.
     quint64 submit(HttpPriority prio, QString key, QNetworkRequest request,
@@ -80,6 +85,10 @@ private:
     void releaseReply(Op *op);
     void finish(Op *op, const HttpResult &result);
 
+    FamilyTunnel _ipv4{QAbstractSocket::IPv4Protocol};
+    FamilyTunnel _ipv6{QAbstractSocket::IPv6Protocol};
+    QNetworkProxy _familyProxy;
+    QString _ipFamily = QStringLiteral("automatic");
     QNetworkAccessManager _nam;
     QElapsedTimer _clock;
     QTimer _wake;

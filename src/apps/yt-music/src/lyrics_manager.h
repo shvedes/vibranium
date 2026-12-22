@@ -75,6 +75,7 @@ public:
     ~LyricsManager() override;
 
     void setAutoEnabled(bool on);
+    void setFamilyProxy(const QNetworkProxy &proxy) { _familyProxy = proxy; }
     bool autoEnabled() const { return _autoEnabled; }
 
     void setLocalPathFn(LyricsLocalPathFn fn) { _localPathFn = std::move(fn); }
@@ -164,6 +165,7 @@ private:
 
     QThread _workerThread;
     LyricsWorker *_worker = nullptr;
+    QNetworkProxy _familyProxy;
     QThreadPool _pool;
 
     QCache<QString, QJsonObject> _cache;

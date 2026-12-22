@@ -2907,6 +2907,126 @@ def section_preparation():
         srv.shutdown()
 
 
+def section_ip_family():
+    S = "connection-type"
+    import http.server
+    from pathlib import Path
+
+    fixtures = Path(__file__).resolve().parents[5] / "src/apps/yt-music/fixtures"
+    search = (fixtures / "search-typed.json").read_bytes()
+    player = json.loads((fixtures / "player-ok.json").read_bytes())
+    audio = Path(ROOT, "media", "fixture-tone-1.m4a").read_bytes()
+    hits = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def send_body(self, body):
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            endpoint = self.path.split("?", 1)[0].rsplit("/", 1)[1]
+            hits.append((self.server.address_family, endpoint, req.get("query")))
+            if endpoint == "player":
+                doc = copy.deepcopy(player)
+                for fmt in doc["streamingData"]["adaptiveFormats"]:
+                    if "url" in fmt:
+                        fmt["url"] = f"http://localhost:{port}/media"
+                self.send_body(json.dumps(doc).encode())
+            elif endpoint == "search":
+                self.send_body(search)
+            else:
+                self.send_body(b'{"responseContext":{"visitorData":"fixtureVisitor0"}}')
+
+        def do_GET(self):
+            hits.append((self.server.address_family, self.path, None))
+            if self.path == "/media":
+                range_header = self.headers.get("Range", "")
+                if range_header.startswith("bytes="):
+                    start, _, end = range_header[6:].partition("-")
+                    start = int(start)
+                    end = min(int(end), len(audio) - 1) if end else len(audio) - 1
+                    body = audio[start:end + 1]
+                    self.send_response(206)
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{len(audio)}")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                else:
+                    self.send_body(audio)
+            else:
+                self.send_body(b"[]")
+
+    class IPv6Server(http.server.ThreadingHTTPServer):
+        address_family = socket.AF_INET6
+
+        def server_bind(self):
+            self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+            super().server_bind()
+
+    ipv4 = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    port = ipv4.server_address[1]
+    try:
+        ipv6 = IPv6Server(("::1", port), Handler)
+    except OSError as error:
+        ipv4.server_close()
+        emit("SKIP", S, "IPv6 loopback available", str(error))
+        return
+    for server in (ipv4, ipv6):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    runtime = os.path.join(ROOT, "ip-family")
+    client = None
+    try:
+        extra = {
+            "VB_YT_MUSIC_PROVIDER": "innertube",
+            "VB_YT_MUSIC_INNERTUBE_BASE": f"http://localhost:{port}/v1/",
+            "VB_YT_MUSIC_LYRICS_BASE": f"http://localhost:{port}/",
+        }
+        daemonize(runtime, extra=extra)
+        client = SockClient(sock_path(runtime))
+        check(S, "the default is Automatic",
+              client.request("settingsGet")["result"]["ipFamily"] == "automatic")
+        check(S, "an unknown family is rejected",
+              not client.request("settingsSet", key="ipFamily", value="other")["ok"])
+        for value, family in (("ipv4", socket.AF_INET), ("ipv6", socket.AF_INET6)):
+            chosen = client.request("settingsSet", key="ipFamily", value=value).get("ok")
+            reply = client.request("browse", kind="search", query=value)
+            check(S, f"{value} sends metadata over the selected family",
+                  chosen and reply["ok"] and (family, "search", value) in hits,
+                  reply.get("error", {}))
+        client.request("playTracks", tracks=[{"id": "abcdefghijk", "title": "Family fixture"}])
+        check(S, "stream resolution and media both follow forced IPv6",
+              client.wait_state(lambda snap: snap.get("state") == "playing") is not None
+              and (socket.AF_INET6, "player", None) in hits
+              and (socket.AF_INET6, "/media", None) in hits,
+              (client.snapshot().get("error"), hits))
+        client.request("stop")
+        ipv6.shutdown()
+        ipv6.server_close()
+        ipv6 = None
+        reply = client.request("browse", kind="search", query="ipv6-down")
+        check(S, "forced IPv6 stays on IPv6 when its listener is unavailable",
+              not reply["ok"] and (socket.AF_INET, "search", "ipv6-down") not in hits)
+        client.request("settingsSet", key="ipFamily", value="automatic")
+        reply = client.request("browse", kind="search", query="automatic-fallback")
+        check(S, "Automatic reaches IPv4 when IPv6 is unavailable",
+              reply["ok"] and (socket.AF_INET, "search", "automatic-fallback") in hits,
+              reply.get("error", {}))
+        client.request("shutdown")
+    finally:
+        if client:
+            client.close()
+        for server in (ipv4, ipv6):
+            if server:
+                server.shutdown()
+                server.server_close()
+
+
 def section_browse_surfaces():
     """Browse surfaces added 2026-12-14 through the real daemon against a
     loopback fake: page params replayed verbatim, shelf "see all" targets,
@@ -5305,6 +5425,7 @@ def main():
         section_lifecycle()
         section_output_unavailable()
         section_discord_presence()
+        section_ip_family()
     else:
         emit("SKIP", "lifecycle", "ffmpeg fixture generation", "ffmpeg unavailable")
     section_provider_http()

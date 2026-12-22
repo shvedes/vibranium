@@ -1232,6 +1232,14 @@ the pasted cookie and never touch the anonymous jar.
 - **Thresholds:** a position under 1 s, or within the last 3 s, restarts
   the track instead.
 
+## Connection type
+
+The `ipFamily` setting offers Automatic, IPv4, and IPv6. Automatic uses
+Qt's dual-stack connection selection. Explicit choices constrain newly
+opened direct sockets for API calls, artwork, media, downloads, and lyrics.
+HTTP redirects and TLS stay on the original hostname. A configured
+upstream proxy continues to manage its own connections.
+
 ## Persistence and artwork
 
 SQLite uses WAL on a dedicated worker. Queue/volume and settings saves
