@@ -4842,7 +4842,9 @@ Item {
   // and its history. Live browse items are never captured (their
   // pages reload through the normal loaders on restore), and no
   // playback fact is read, so sessionKey changes on navigation and
-  // search commits only - never per frame.
+  // search commits only - never per frame. The owner strips the search
+  // query before checkpointing to session.json, so it survives hide/show
+  // in the owner process but never a cold launch.
   readonly property string sessionKey: JSON.stringify({
     page: root.page,
     navTabKey: root._navTabKey,

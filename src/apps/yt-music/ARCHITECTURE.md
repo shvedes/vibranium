@@ -51,6 +51,9 @@ owner persists the queue and writes the clean session checkpoint after
 the idle timeout (`VB_YT_MUSIC_IDLE_MS`, default 10 s). The presentation
 never writes `session.json`: it sends snapshots to the owner, which
 writes `clean:false` while running and `clean:true` on a clean exit.
+The owner keeps the full snapshot in memory for hide/show, but strips
+the Search tab query from `session.json`, so a cold launch opens Search
+with an empty field.
 A Toggle or action hide waits for the presentation child to exit before
 it reports hidden, so `Status` reports `engine=released windows=0`
 atomically; GracefulClose starts the close asynchronously. The HTTP
