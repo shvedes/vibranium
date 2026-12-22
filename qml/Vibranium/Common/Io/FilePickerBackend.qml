@@ -9,10 +9,11 @@ import Vibranium.Common.Io 1.0
 // protocol the File Manager window uses, in a separate process: opening or
 // closing either application can neither stop the other's backend nor
 // disturb its requests, and the picker works while the File Manager window
-// is closed. Commands are read-only plus mkdir/mount/unmount/unlock (the
-// window sends those three); nothing here exposes the File Manager's
-// root/admin mode or destructive operations, and admin:// paths are never
-// sent — picker safety there rests on this QML never asking.
+// is closed. Commands are read-only plus mkdir, trash, delete,
+// mount/unmount/unlock (the window sends those); nothing here exposes the
+// File Manager's root/admin mode, and admin:// paths are never sent — picker
+// safety there rests on this QML never asking. Permanent delete is confirmed
+// in the window; Move to Trash is immediate like the File Manager.
 //
 // The process is started by FilePickerWindow when a visit begins and stopped
 // when the visit settles, so an idle shell keeps no filesystem workers.

@@ -480,7 +480,7 @@ Item {
               systemUsage = win._deviceUsageRatio(win.fixedDevices[i])
           }
           probe.kv("systemUsageRatio", systemUsage)
-          // Row menu carries copy-path and properties beside bookmarks.
+          // Row menu carries copy-path, delete actions and properties.
           const atM = probe.rowNamed("a.txt")
           win._selectIndex(atM, 0, true)
           win._openFolderMenu(win.rows[atM], { x: 10, y: 10 })
@@ -489,10 +489,64 @@ Item {
           win._closeMenus()
           win._menuActivated({ payload: "copyPath" })
           probe.kv("copyPathKeepsSelection", win.selectedPaths.length > 0)
+
+          // Permanent deletes are confirmed; cancel keeps the file.
+          const atDel = probe.rowNamed("delete-me.txt")
+          probe.kv("deleteFixtureListed", atDel >= 0)
+          if (atDel >= 0) {
+            win._selectIndex(atDel, 0, true)
+            win._openFolderMenu(win.rows[atDel], { x: 10, y: 10 })
+            let trashEntry = null
+            let deleteEntry = null
+            for (let i = 0; i < win._menuEntries.length; i++) {
+              if (win._menuEntries[i].payload === "trash") trashEntry = win._menuEntries[i]
+              if (win._menuEntries[i].payload === "delete") deleteEntry = win._menuEntries[i]
+            }
+            probe.kv("rowMenuHasTrash", trashEntry !== null
+              && trashEntry.label === "Move to Trash" && trashEntry.enabled === true)
+            probe.kv("rowMenuHasDelete", deleteEntry !== null
+              && deleteEntry.label === "Delete Permanently" && deleteEntry.enabled === true)
+            win._menuActivated({ payload: "delete" })
+            probe.kv("deleteDialogOpens", win.deleteOpen === true
+              && win._deleteMessage.indexOf("delete-me.txt") >= 0)
+            win._escape()
+            probe.kv("deleteDialogCancels", win.deleteOpen === false
+              && probe.rowNamed("delete-me.txt") >= 0)
+            win._openFolderMenu(win.rows[atDel], { x: 10, y: 10 })
+            win._menuActivated({ payload: "delete" })
+            win._deleteConfirmed()
+            win._closeMenus()
+            probe.kv("deleteDialogCloses", win.deleteOpen === false)
+          }
+          probe.phase = 211
+          return
+        }
+        case 211:
+          if (!probe.settled() || win._deleting) return
+          probe.kv("filePermanentDeleted", probe.rowNamed("delete-me.txt") < 0)
+          probe.kv("permanentDeleteNotice",
+            String(win.notice).includes("Deleted delete-me.txt"))
+          probe.kv("permanentDeleteClearsSelection", win.selectedPaths.length === 0
+            && win.selectedPath === "")
+          const atTrash = probe.rowNamed("delete-dir")
+          probe.kv("deleteDirListed", atTrash >= 0)
+          if (atTrash >= 0) {
+            win._selectIndex(atTrash, 0, true)
+            const keyEvent = { key: Qt.Key_Delete, modifiers: 0, accepted: false }
+            win._keyPressed(keyEvent)
+            probe.kv("deleteKeyHandled", keyEvent.accepted === true)
+          }
+          probe.phase = 212
+          return
+        case 212:
+          if (!probe.settled() || win._deleting) return
+          probe.kv("folderTrashed", probe.rowNamed("delete-dir") < 0)
+          probe.kv("trashNotice",
+            String(win.notice).includes("Moved delete-dir to the Trash"))
+          win._closeMenus()
           svc.dismiss()
           probe.phase = 22
           return
-        }
         case 22:
           // Rapid open/close cycling: backend stop/start churn must not
           // strand a later visit (generation fencing under churn).

@@ -68,11 +68,15 @@ trap_add 'chmod 755 "${FIXTURE:-}/noaccess" 2>/dev/null; rm -rf "${FIXTURE:-}" "
 
 FIXTURE="$(mktemp -d "${TMPDIR:-/tmp}/vb-picker-window.XXXXXX")"
 mkdir -p "$FIXTURE/subdir" "$FIXTURE/noaccess"
+mkdir -p "$FIXTURE/delete-dir/nested"
+printf 'nested\n' > "$FIXTURE/delete-dir/nested/child.txt"
 printf 'hello\n' > "$FIXTURE/a.txt"
 printf 'world\n' > "$FIXTURE/b.txt"
 printf 'png\n' > "$FIXTURE/pic.png"
 printf 'hidden\n' > "$FIXTURE/.hidden"
 printf 'victim\n' > "$FIXTURE/victim.txt"
+printf 'delete me\n' > "$FIXTURE/delete-me.txt"
+printf 'trash me\n' > "$FIXTURE/trash-me.txt"
 printf 'special\n' > "$FIXTURE/sp ace%.txt"
 printf 'unicode\n' > "$FIXTURE/ümläut.txt"
 ln -s a.txt "$FIXTURE/link.txt"
@@ -86,6 +90,8 @@ export VB_PICKER_PREFS_MODE=""
 STATE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vb-picker-window-state.XXXXXX")"
 OLD_STATE="${VIBRANIUM_STATE-}"
 export VIBRANIUM_STATE="$STATE_DIR"
+# Keep the backend Trash away from the real user Trash.
+export XDG_DATA_HOME="$STATE_DIR/data"
 
 PROBE="$TESTS_SHELL_DIR/suites/qml/probes/file-picker-window.qml"
 
@@ -102,7 +108,7 @@ else
   qp_assert "the listing opens the fixture" dir "$FIXTURE"
   qp_assert "the portal title arrives" portalTitleArrives "Probe pick"
   qp_assert "the portal mode arrives" portalModeArrives open
-  qp_assert "hidden files stay out of the default listing" names "noaccess,subdir,a.txt,b.txt,bad"$'\ufffd'"name.txt,broken.txt,link.txt,pic.png,sp ace%.txt,victim.txt,ümläut.txt"
+  qp_assert "hidden files stay out of the default listing" names "delete-dir,noaccess,subdir,a.txt,b.txt,bad"$'\ufffd'"name.txt,broken.txt,delete-me.txt,link.txt,pic.png,sp ace%.txt,trash-me.txt,victim.txt,ümläut.txt"
   qp_assert "the text row is selectable" foundText true
   qp_assert "the selection is the fixture file" selected "$FIXTURE/a.txt"
   qp_assert "validated accept returns the file" accepted "$FIXTURE/a.txt"
@@ -194,6 +200,30 @@ else
   qp_assert_contains "the row menu offers copy and properties" rowMenuPayloads "copyPath"
   qp_assert_contains "the row menu offers properties" rowMenuPayloads "properties"
   qp_assert "copy path keeps the selection" copyPathKeepsSelection true
+  qp_assert "the delete fixture is listed" deleteFixtureListed true
+  qp_assert "the row menu offers Move to Trash" rowMenuHasTrash true
+  qp_assert "the row menu offers Delete Permanently" rowMenuHasDelete true
+  qp_assert "Delete Permanently asks for confirmation" deleteDialogOpens true
+  qp_assert "Escape cancels permanent delete" deleteDialogCancels true
+  qp_assert "confirming permanent delete closes the dialog" deleteDialogCloses true
+  qp_assert "permanent delete removes the file" filePermanentDeleted true
+  qp_assert "permanent delete shows a notice" permanentDeleteNotice true
+  qp_assert "permanent delete clears the selection" permanentDeleteClearsSelection true
+  qp_assert "the folder is listed before trashing" deleteDirListed true
+  qp_assert "the Delete key is handled" deleteKeyHandled true
+  qp_assert "the Delete key moves the folder to the Trash" folderTrashed true
+  qp_assert "moving to Trash shows a notice" trashNotice true
+  if [[ ! -e "$FIXTURE/delete-me.txt" && ! -e "$FIXTURE/delete-dir" ]]; then
+    t_ok "the deleted file and folder are gone from disk"
+  else
+    t_no "the deleted file and folder are gone from disk" \
+      "delete-me.txt exists=$(test -e "$FIXTURE/delete-me.txt" && echo yes || echo no) delete-dir exists=$(test -e "$FIXTURE/delete-dir" && echo yes || echo no)"
+  fi
+  if [[ -f "$XDG_DATA_HOME/Trash/info/delete-dir.trashinfo" ]]; then
+    t_ok "the trashed folder has a Trash record"
+  else
+    t_no "the trashed folder has a Trash record" "$XDG_DATA_HOME/Trash/info/delete-dir.trashinfo missing"
+  fi
   qp_assert "five rapid cycles complete" rapidCyclesDone 5
   if [[ "$(qp_get afterRapidRows)" =~ ^[0-9]+$ && "$(qp_get afterRapidRows)" -ge 5 ]]; then
     t_ok "a fresh listing loads after rapid cycling ($(qp_get afterRapidRows) rows)"

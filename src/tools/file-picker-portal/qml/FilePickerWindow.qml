@@ -428,6 +428,9 @@ Item {
     root._page.loading = false
     root.loading = false
     root._validating = false
+    root._deleting = false
+    root.deleteOpen = false
+    root._deleteTargets = []
     probeTimer.stop()
     mediaProbeTimer.stop()
     // The presentation has ended (current is null). A host-injected
@@ -449,6 +452,9 @@ Item {
     root._rubberActive = false
     root.newFolderOpen = false
     root.newFolderName = ""
+    root.deleteOpen = false
+    root._deleteTargets = []
+    root._deleting = false
     navFade.stop()
     viewFade.stop()
     root._pendingNavPath = ""
@@ -2380,6 +2386,148 @@ Item {
     })
   }
 
+  // ---------------------------------------------------------------- deleting
+
+  property bool deleteOpen: false
+  property var _deleteTargets: []
+  property bool _deleting: false
+
+  readonly property string _deleteMessage: {
+    const rows = Array.isArray(root._deleteTargets) ? root._deleteTargets : []
+    if (rows.length === 1) {
+      return "Delete \"" + String(rows[0]?.name ?? "")
+        + "\" permanently? This cannot be undone."
+    }
+    if (rows.length > 1)
+      return "Delete " + rows.length + " selected items permanently? This cannot be undone."
+    return ""
+  }
+
+  function _deleteTarget(row) {
+    return {
+      name: String(row?.name ?? ""),
+      path: String(row?.path ?? ""),
+      pathKey: String(row?.pathKey ?? ""),
+      isDir: row?.isDir === true
+    }
+  }
+
+  function _deleteArg(row) {
+    const key = String(row?.pathKey ?? "")
+    if (key !== "") {
+      return { path: String(row?.path ?? ""), pathKey: key }
+    }
+    return String(row?.path ?? "")
+  }
+
+  function _selectedDeleteRows() {
+    const out = []
+    for (let i = 0; i < root.selectedPaths.length; i++) {
+      const row = root._rowForPath(root.selectedPaths[i])
+      if (row !== null) out.push(root._deleteTarget(row))
+    }
+    if (out.length === 0 && root.selectedRow !== null && root.selectedRow !== undefined)
+      out.push(root._deleteTarget(root.selectedRow))
+    return out
+  }
+
+  function _trashSelection(rows) {
+    const targets = Array.isArray(rows) ? rows : root._selectedDeleteRows()
+    root._removeRows(targets, "trash")
+  }
+
+  function _confirmDelete(rows) {
+    const targets = Array.isArray(rows) ? rows : root._selectedDeleteRows()
+    if (targets.length === 0) return
+    root._deleteTargets = targets
+    root.deleteOpen = true
+  }
+
+  function _cancelDelete() {
+    root.deleteOpen = false
+    root._deleteTargets = []
+  }
+
+  function _deleteConfirmed() {
+    const targets = root._deleteTargets
+    root.deleteOpen = false
+    root._deleteTargets = []
+    root._removeRows(targets, "delete")
+  }
+
+  function _forgetDeleted(rows) {
+    if (!Array.isArray(rows) || rows.length === 0) return
+    const gone = Object.create(null)
+    for (let i = 0; i < rows.length; i++) {
+      const path = String(rows[i]?.path ?? "")
+      if (path !== "") gone[path] = true
+    }
+    const kept = root.selectedPaths.filter(function(p) { return gone[p] !== true })
+    const wasSelected = root.selectedPath !== "" && gone[root.selectedPath] === true
+    root.selectedPaths = kept
+    if (wasSelected)
+      root.selectedPath = kept.length > 0 ? kept[kept.length - 1] : ""
+    if (root.anchorPath !== "" && gone[root.anchorPath] === true) {
+      root.anchorIndex = -1
+      root.anchorPath = ""
+    }
+    root._loadDir()
+  }
+
+  function _removeRows(rows, command) {
+    if (root._deleting) return
+    const targets = Array.isArray(rows)
+      ? rows.filter(function(row) { return String(row?.path ?? "") !== "" }) : []
+    if (targets.length === 0) return
+    if (!root._canCreateHere) {
+      root._showNotice(root.dir === "" ? "No folder is open" : "This folder is read-only")
+      return
+    }
+    const trash = command === "trash"
+    const visit = root._svc.current
+    const paths = targets.map(function(row) { return root._deleteArg(row) })
+    root._deleting = true
+    root._request(command, { paths: paths }, function(result) {
+      root._deleting = false
+      if (visit === null || root._svc.current !== visit) return
+      const failed = Array.isArray(result?.failed) ? result.failed : []
+      const failedPaths = Object.create(null)
+      const failedKeys = Object.create(null)
+      for (let i = 0; i < failed.length; i++) {
+        const path = String(failed[i]?.path ?? "")
+        const key = String(failed[i]?.pathKey ?? "")
+        if (path !== "") failedPaths[path] = true
+        if (key !== "") failedKeys[key] = true
+      }
+      const gone = targets.filter(function(row) {
+        return failedPaths[String(row.path ?? "")] !== true
+          && (String(row.pathKey ?? "") === "" || failedKeys[String(row.pathKey)] !== true)
+      })
+      if (gone.length > 0) root._forgetDeleted(gone)
+      if (failed.length > 0) {
+        const message = String(failed[0]?.message ?? "")
+        const prefix = failed.length === 1
+          ? (trash ? "Could not move to the Trash" : "Could not delete")
+          : failed.length + (trash ? " items could not be moved to the Trash"
+            : " items could not be deleted")
+        root._showNotice(message !== "" ? prefix + ": " + message : prefix)
+      } else if (gone.length === 1) {
+        root._showNotice(trash
+          ? "Moved " + String(gone[0].name ?? "") + " to the Trash"
+          : "Deleted " + String(gone[0].name ?? ""))
+      } else if (gone.length > 1) {
+        root._showNotice(trash
+          ? "Moved " + gone.length + " items to the Trash"
+          : "Deleted " + gone.length + " items")
+      }
+    }, function(error) {
+      root._deleting = false
+      if (visit === null || root._svc.current !== visit) return
+      root._showNotice(String(error?.message
+        ?? (trash ? "Could not move to the Trash" : "Could not delete")))
+    })
+  }
+
   // ----------------------------------------------------------------- menus
 
   property var _menuEntries: []
@@ -2430,7 +2578,8 @@ Item {
   }
 
   function _openKeyboardMenu() {
-    if (root.newFolderOpen || root.propsOpen || root.unlockOpen || root.authOpen) return
+    if (root.newFolderOpen || root.propsOpen || root.unlockOpen || root.authOpen
+        || root.driveOpen || root.deleteOpen) return
     const row = root.selectedRow
     let point = null
     if (row !== null) {
@@ -2483,6 +2632,13 @@ Item {
     } else {
       items.push({ label: "Add " + prefix + "to bookmarks", icon: "book", payload: "add" })
     }
+    const canDelete = root._canCreateHere && !root._deleting
+    const deleteTip = root._canCreateHere ? "" : "This folder is read-only"
+    items.push({ separator: true })
+    items.push({ label: "Move to Trash", icon: "trash", payload: "trash",
+      enabled: canDelete, disabledTip: deleteTip })
+    items.push({ label: "Delete Permanently", icon: "trash", iconColor: "red",
+      payload: "delete", enabled: canDelete, disabledTip: deleteTip })
     root._menuEntries = items
     root._menuTarget = { kind: "row", path: bookmarkPath, label: bookmarkLabel,
       row: row, rows: root.selectedPaths.slice() }
@@ -2733,6 +2889,12 @@ Item {
     case "mkdir":
       root._openNewFolder()
       break
+    case "trash":
+      root._trashSelection()
+      break
+    case "delete":
+      root._confirmDelete()
+      break
     case "properties":
       if (target.row) root._showRowProperties(target.row)
       break
@@ -2847,6 +3009,10 @@ Item {
   }
 
   function _escape() {
+    if (root.deleteOpen) {
+      root._cancelDelete()
+      return
+    }
     if (root.driveOpen) {
       root.driveOpen = false
       return
@@ -2886,6 +3052,7 @@ Item {
       root._escape()
       return
     }
+    if (root.deleteOpen) return
     if (event.key === Qt.Key_L && (event.modifiers & Qt.ControlModifier) !== 0) {
       event.accepted = true
       root._openPathPopup()
@@ -2958,6 +3125,11 @@ Item {
     } else if (event.key === Qt.Key_A && ctrl && root.multiple) {
       event.accepted = true
       root._selectAllRows()
+    } else if (event.key === Qt.Key_Delete || (ctrl && event.key === Qt.Key_D)) {
+      event.accepted = true
+      const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+      if (shift) root._confirmDelete()
+      else root._trashSelection()
     }
   }
 
@@ -5557,6 +5729,7 @@ Item {
       // ------------------------------------------------------------ popups
       Rectangle {
         visible: root.propsOpen || root.unlockOpen || root.authOpen || root.driveOpen
+          || root.deleteOpen
         anchors.fill: parent
         z: 44
         color: "#66000000"
@@ -5568,6 +5741,7 @@ Item {
             root.unlockOpen = false
             root.authOpen = false
             root.driveOpen = false
+            root._cancelDelete()
           }
         }
       }
@@ -5636,6 +5810,67 @@ Item {
               variant: "primary"
               label: "Close"
               onClicked: root.propsOpen = false
+            }
+          }
+        }
+      }
+
+      Rectangle {
+        visible: root.deleteOpen
+        anchors.centerIn: parent
+        width: 400
+        height: deleteColumn.implicitHeight + Ui.m * 2
+        z: 45
+        radius: RoundingPolicy.radius
+        color: Ui.solid("background_1")
+        border.width: 1
+        border.color: Ui.tint("foreground_1", 0.18)
+
+        MouseArea { anchors.fill: parent }
+
+        Column {
+          id: deleteColumn
+          anchors.fill: parent
+          anchors.margins: Ui.m
+          spacing: Ui.s
+
+          Text {
+            objectName: "filePickerDeleteTitle"
+            width: parent.width
+            text: "Delete permanently"
+            color: Ui.solid("foreground_0")
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontM
+            font.bold: true
+            textFormat: Text.PlainText
+          }
+          Text {
+            objectName: "filePickerDeleteMessage"
+            width: parent.width
+            text: root._deleteMessage
+            color: Ui.tint("foreground_1", 0.72)
+            font.family: Ui.fontFamily
+            font.pixelSize: Ui.fontS
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+          }
+          Row {
+            anchors.right: parent.right
+            spacing: Ui.s
+            Button {
+              objectName: "filePickerDeleteCancel"
+              height: 28
+              variant: "outline"
+              label: "Cancel"
+              onClicked: root._cancelDelete()
+            }
+            Button {
+              objectName: "filePickerDeleteConfirm"
+              height: 28
+              variant: "primary"
+              danger: true
+              label: "Delete"
+              onClicked: root._deleteConfirmed()
             }
           }
         }
