@@ -5498,7 +5498,7 @@ QtObject {
               subtext: "Guide width in columns (60-120)"
               value: String(root.marginColumns)
               fieldObjectName: "textEditorMarginInput"
-              fieldWidth: 72
+              longestValue: "120"
               fieldHeight: 26
               fontSize: Ui.fontS
               clearable: false
@@ -5568,7 +5568,7 @@ QtObject {
               subtext: "History depth for every document"
               value: String(root.undoLimit)
               fieldObjectName: "textEditorUndoInput"
-              fieldWidth: 72
+              longestValue: "500"
               fieldHeight: 26
               fontSize: Ui.fontS
               clearable: false
@@ -5607,7 +5607,7 @@ QtObject {
               subtext: "Lines kept visible around the cursor"
               value: String(root.vimScrolloff)
               fieldObjectName: "textEditorScrolloffInput"
-              fieldWidth: 72
+              longestValue: "50"
               fieldHeight: 26
               fontSize: Ui.fontS
               clearable: false

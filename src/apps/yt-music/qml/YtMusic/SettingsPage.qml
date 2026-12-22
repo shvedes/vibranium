@@ -622,7 +622,8 @@ Item {
         unit: "MiB"
         clearable: false
         placeholder: "0"
-        fieldWidth: 150
+        // Fit the largest value and the MiB suffix together.
+        longestValue: "99999"
         busy: root._busy("trackCacheMiB")
         actionable: root.backendLive
         disabledTip: root.backendTip

@@ -18566,12 +18566,8 @@ QtObject {
           value: String(Math.round(Number(root.prefs.thumbnailLocalMaxBytes)
             / (1024 * 1024)))
           fieldObjectName: "fileManagerLocalThumbnailMax"
-          // Three digits at the field's own type size, plus the edges
-          // the control already reserves. No fixed pixel width: a font
-          // or unit change carries the box with it.
-          fieldWidth: Math.ceil(localMaxField.basePadding
-            + localMaxMetrics.advanceWidth("250")
-            + localMaxField.trailingInset)
+          // Fit the largest number and the MiB suffix together.
+          longestValue: "250"
           fieldHeight: 26
           fontSize: Ui.fontS
           unit: "MiB"
@@ -18588,12 +18584,6 @@ QtObject {
           onEscaped: {
             root._localMaxDirty = false
             root._focusView()
-          }
-
-          FontMetrics {
-            id: localMaxMetrics
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontS
           }
         }
 
@@ -18658,13 +18648,8 @@ QtObject {
           value: String(Math.round(Number(root.prefs.thumbnailRemoteMaxBytes)
             / (1024 * 1024)))
           fieldObjectName: "fileManagerRemoteThumbnailMax"
-          // Three digits at the field's own type size, plus the edges
-          // the control already reserves (base padding on the left,
-          // suffix inset on the right). No fixed pixel width: a font or
-          // unit change carries the box with it.
-          fieldWidth: Math.ceil(remoteMaxField.basePadding
-            + remoteMaxMetrics.advanceWidth("100")
-            + remoteMaxField.trailingInset)
+          // Fit the largest number and the MiB suffix together.
+          longestValue: "100"
           fieldHeight: 26
           fontSize: Ui.fontS
           unit: "MiB"
@@ -18683,12 +18668,6 @@ QtObject {
           onEscaped: {
             root._remoteMaxDirty = false
             root._focusView()
-          }
-
-          FontMetrics {
-            id: remoteMaxMetrics
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontS
           }
         }
 

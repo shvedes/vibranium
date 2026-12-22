@@ -20,6 +20,11 @@ import Vibranium.Common.Ui 1.0
 // under the row, and resetToConfirmed restores the editing
 // text from `value` after a refused write whose confirmed value
 // did not change (so no binding edge would push it back).
+//
+// Set `longestValue` on a bounded field (for example the largest
+// number it accepts) and the field sizes itself to those glyphs
+// plus its unit suffix and any clear affordance. Leave it empty
+// for free-form fields and set `fieldWidth` instead.
 Rectangle {
   id: root
 
@@ -36,6 +41,9 @@ Rectangle {
   property string pickerObjectName: ""
   property string pickerTip: "Choose folder"
   property string fieldObjectName: ""
+  // Widest text the field can hold. When non-empty, the field sizes
+  // itself from this sample, the unit suffix, and any clear control.
+  property string longestValue: ""
   property real fieldWidth: 180
   property int fieldHeight: 26
   property int fontSize: Ui.fontS
@@ -63,6 +71,12 @@ Rectangle {
 
   readonly property int basePadding: fieldItem.basePadding
   readonly property real trailingInset: fieldItem.trailingInset
+  readonly property real _fitWidth: Math.ceil(
+    fieldItem.leadInset
+      + valueMetrics.advanceWidth(root.longestValue)
+      + Math.max(root.basePadding, root.trailingInset,
+        root.clearable ? 16 + Ui.s : 0)
+      + 2)
 
   function grabFocus() { fieldItem.grabFocus() }
   function releaseFocus() { fieldItem.releaseFocus() }
@@ -84,6 +98,13 @@ Rectangle {
     + (root.errorText !== "" ? errorLabel.implicitHeight + 2 : 0)
   radius: RoundingPolicy.radius
   color: "transparent"
+
+  FontMetrics {
+    id: valueMetrics
+
+    font.family: Ui.fontFamily
+    font.pixelSize: root.fontSize
+  }
 
   Column {
     anchors.left: parent.left
@@ -135,7 +156,7 @@ Rectangle {
     anchors.right: root.picker ? pickerButton.left : parent.right
     anchors.rightMargin: root.picker ? Ui.s / 2 : Ui.s
     anchors.verticalCenter: parent.verticalCenter
-    width: root.fieldWidth
+    width: root.longestValue !== "" ? root._fitWidth : root.fieldWidth
     height: root.fieldHeight
     fontSize: root.fontSize
     leadingIcon: root.leadingIcon
