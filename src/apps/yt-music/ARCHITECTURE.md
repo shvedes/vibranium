@@ -1301,7 +1301,7 @@ settings file also resolve through `vb::paths`.
 Discord Rich Presence is opt-in in Settings. The backend uses its
 built-in Application ID to connect to the running Discord desktop
 client's local IPC socket and publishes a Listening activity named
-`music` with the title, artist, album and playback timestamps. YouTube
+`YouTube Music` with the title, artist, album and playback timestamps. YouTube
 Music entries can include their public track link and public thumbnail.
 Pause, stop, disable and shutdown clear the activity. Playback resume
 restores the countdown from the playhead. The backend reconnects if

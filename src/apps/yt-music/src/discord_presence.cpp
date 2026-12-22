@@ -133,7 +133,7 @@ void DiscordPresence::publish(const QJsonObject &snapshot)
         return;
     }
 
-    QJsonObject activity{{QStringLiteral("type"), 2}, {QStringLiteral("name"), QStringLiteral("music")},
+    QJsonObject activity{{QStringLiteral("type"), 2}, {QStringLiteral("name"), QStringLiteral("YouTube Music")},
                          {QStringLiteral("details"), title}};
     QStringList byline;
     for (const QString &key : {QStringLiteral("artist"), QStringLiteral("album")}) {

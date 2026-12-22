@@ -1957,8 +1957,8 @@ def section_discord_presence():
             assert client.request("settingsSet", key="discordPresence", value=True)["ok"]
             with accept_rpc(listener) as peer:
                 presence = activity(peer)
-                check(S, "enabling publishes Listening to music with track timing",
-                      presence["type"] == 2 and presence["name"] == "music"
+                check(S, "enabling publishes Listening to YouTube Music with track timing",
+                      presence["type"] == 2 and presence["name"] == "YouTube Music"
                       and presence["details"] == "Fixture Song"
                       and presence["state"] == "Fixture Artist · Fixture Album"
                       and 29 <= presence["timestamps"]["end"] - presence["timestamps"]["start"] <= 31
@@ -1976,7 +1976,7 @@ def section_discord_presence():
             with accept_rpc(listener) as peer:
                 resumed = activity(peer)
                 check(S, "resuming restores timing from the playhead",
-                      resumed["name"] == "music" and resumed["details"] == "Fixture Song"
+                      resumed["name"] == "YouTube Music" and resumed["details"] == "Fixture Song"
                       and resumed["state"] == presence["state"]
                       and resumed["timestamps"]["start"] >= presence["timestamps"]["start"] + 3,
                       resumed)
