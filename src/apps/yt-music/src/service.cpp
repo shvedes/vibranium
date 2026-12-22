@@ -214,6 +214,7 @@ Service::Service(QString stateDir, QString cacheDir, QObject *parent)
     _changedTimer.setSingleShot(true);
     _changedTimer.setInterval(30);
     connect(&_changedTimer, &QTimer::timeout, this, &Service::publishChanged);
+    connect(&_playback, &PlaybackCoordinator::queueExhausted, this, &Service::continueEndlessPlayback);
     connect(&_playback, &PlaybackCoordinator::stateChanged, this, [this] {
         if (!_changedTimer.isActive())
             _changedTimer.start();
@@ -532,6 +533,8 @@ Service::Service(QString stateDir, QString cacheDir, QObject *parent)
             startSessionProbe();
     });
     connect(&_account, &AccountManager::sessionChanged, this, [this] {
+        ++_endlessEpoch;
+        _endlessTail = 0;
         _rotator->sessionChanged();
         if (_account.session() && !_sessionRefreshTimer.isActive())
             _sessionRefreshTimer.start();
@@ -618,6 +621,7 @@ void Service::applySettings(const QJsonObject &stored)
             for (const QString &key : keys)
                 failPending(key, QStringLiteral("superseded"), QStringLiteral("Provider changed."));
             cancelCollection();
+            _endlessTail = 0;
             _playback.stop();
             delete _provider;
         }
@@ -678,6 +682,12 @@ void Service::applySettings(const QJsonObject &stored)
     _lyricsSidecar = stored.value(QStringLiteral("lyricsSidecar")).toBool(false);
     _downloads.setConcurrency(qBound(1, stored.value(QStringLiteral("downloadConcurrency")).toInt(2), 4));
     _songsOnly = stored.value(QStringLiteral("songsOnly")).toBool(false);
+    const bool endlessPlayback = stored.value(QStringLiteral("endlessPlayback")).toBool(false);
+    if (_endlessPlayback != endlessPlayback) {
+        _endlessPlayback = endlessPlayback;
+        ++_endlessEpoch;
+        _endlessTail = 0;
+    }
     // Crossfade seconds (0 = off, the gapful advance); the coordinator owns it.
     _playback.setCrossfade(qBound(0.0, stored.value(QStringLiteral("crossfadeSec")).toDouble(0), 12.0));
     if (_trackCache)
@@ -730,6 +740,67 @@ QString Service::networkState() const
         return QStringLiteral("unknown");
     return net->reachability() == QNetworkInformation::Reachability::Online ? QStringLiteral("online")
                                                                             : QStringLiteral("offline");
+}
+
+void Service::continueEndlessPlayback()
+{
+    const Track *seed = _playback.currentTrack();
+    if (!_endlessPlayback || !_provider || !_provider->capabilities().playback()
+        || shutdownRequested() || !_collectionPending.isEmpty() || !seed
+        || networkState() == QLatin1String("offline"))
+        return;
+
+    EndlessRead read;
+    if (_endlessTail == _playback.currentEntryId())
+        read.request = std::move(_endlessRadio);
+    _endlessTail = 0;
+    if (read.request.continuation.isEmpty()) {
+        read.request.kind = QStringLiteral("radio");
+        read.request.id = seed->id;
+    }
+    read.generation = _playback.generation();
+    read.queueRevision = _playback.queue().revision();
+    read.epoch = _endlessEpoch;
+    readEndlessPage(std::move(read));
+}
+
+void Service::readEndlessPage(EndlessRead read)
+{
+    const QPointer<Provider> provider(_provider);
+    const BrowseRequest request = read.request;
+    provider->browse(request, [this, provider, read = std::move(read)](BrowseReply reply) mutable {
+        if (!reply.ok || !provider || provider != _provider || shutdownRequested()
+            || read.epoch != _endlessEpoch
+            || read.generation != _playback.generation() || _playback.state() != PlayState::Ended
+            || read.queueRevision != _playback.queue().revision() || !_collectionPending.isEmpty())
+            return;
+
+        QSet<QString> queuedIds;
+        for (const QueueEntry &entry : _playback.queue().entries())
+            queuedIds.insert(entry.track.id);
+        QList<Track> tracks;
+        for (const BrowseSection &section : reply.page.sections) {
+            for (const BrowseItem &item : section.items) {
+                if (!item.playable.value_or(true) || queuedIds.contains(item.track.id)
+                    || (_songsOnly && actions::hiddenBySongsOnly(item, read.request.kind))
+                    || !queueTrackFits(item.track))
+                    continue;
+                queuedIds.insert(item.track.id);
+                tracks.append(item.track);
+            }
+        }
+
+        // A page may contain only the seed or other queued tracks.
+        const QString continuation = reply.page.continuation.value_or(QString());
+        const bool canContinue = !continuation.isEmpty() && continuation != read.request.continuation;
+        read.request.continuation = canContinue ? continuation : QString();
+        if (!tracks.isEmpty()) {
+            _endlessRadio = std::move(read.request);
+            _endlessTail = _playback.continueQueue(tracks);
+        } else if (canContinue && --read.pagesLeft > 0) {
+            readEndlessPage(std::move(read));
+        }
+    });
 }
 
 // Track cache wanted set (track_cache.h), in priority order: the current
@@ -3026,6 +3097,7 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
         out.insert(QStringLiteral("downloadConcurrency"),
                    _settings.value(QStringLiteral("downloadConcurrency")).toInt(2));
         out.insert(QStringLiteral("songsOnly"), _settings.value(QStringLiteral("songsOnly")).toBool(false));
+        out.insert(QStringLiteral("endlessPlayback"), _endlessPlayback);
         out.insert(QStringLiteral("lyricsSidecar"), _settings.value(QStringLiteral("lyricsSidecar")).toBool(false));
         out.insert(QStringLiteral("trackCacheMiB"), _settings.value(QStringLiteral("trackCacheMiB")).toInt(defaultTrackCacheMiB()));
         out.insert(QStringLiteral("crossfadeSec"), _playback.crossfadeSec());
@@ -3096,9 +3168,10 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
                 return fail(QStringLiteral("invalid-argument"), QStringLiteral("lyricsSidecar must be a boolean."));
             _settings.insert(skey, sval.toBool());
             applySettings(_settings);
-        } else if (skey == QLatin1String("songsOnly")) {
+        } else if (skey == QLatin1String("songsOnly") || skey == QLatin1String("endlessPlayback")) {
             if (!sval.isBool())
-                return fail(QStringLiteral("invalid-argument"), QStringLiteral("songsOnly must be a boolean."));
+                return fail(QStringLiteral("invalid-argument"),
+                            QStringLiteral("%1 must be a boolean.").arg(skey));
             _settings.insert(skey, sval.toBool());
             applySettings(_settings);
         } else if (skey == QLatin1String("crossfadeSec")) {

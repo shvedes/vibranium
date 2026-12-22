@@ -476,6 +476,19 @@ Item {
 
       SettingsSection { text: "PLAYBACK" }
 
+      SettingsToggleRow {
+        title: "Endless playback"
+        subtext: "Play YouTube Music recommendations when the queue ends"
+        toggleObjectName: "ytMusicSettingsToggle_endlessPlayback"
+        errorObjectName: "ytMusicEndlessPlaybackError"
+        checkedValue: root.controller !== null && root.controller.settings.endlessPlayback === true
+        busy: root._busy("endlessPlayback")
+        actionable: root.backendLive
+        disabledTip: root.backendTip
+        errorText: root._err("endlessPlayback")
+        onToggled: checked => root._write("endlessPlayback", checked)
+      }
+
       SettingsChoiceRow {
         title: "Streaming quality"
         subtext: "Bandwidth conscious favors smaller streams"

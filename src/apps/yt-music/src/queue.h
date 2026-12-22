@@ -91,17 +91,24 @@ public:
         return true;
     }
 
-    // Append; returns the new entry id. Does not change current.
-    quint64 append(const Track &track)
+    // At EOS, radio entries preserve provider order even in shuffle mode.
+    // If the queue is full, they replace the oldest entry apart from the seed.
+    quint64 append(const Track &track, bool continuation = false)
     {
-        if (_entries.size() >= kMaxQueueEntries || _nextEntryId > kMaxQueueEntryId
+        if ((!continuation && _entries.size() >= kMaxQueueEntries) || _nextEntryId > kMaxQueueEntryId
             || !queueTrackFits(track))
             return 0;
+        if (_entries.size() == kMaxQueueEntries) {
+            const int oldest = _entries.first().entryId == _currentEntryId ? 1 : 0;
+            removeEntry(_entries.at(oldest).entryId);
+        }
         QueueEntry e;
         e.entryId = _nextEntryId++;
         e.track = track;
         _entries.append(e);
-        if (_shuffle) {
+        if (_shuffle && continuation) {
+            _shuffleOrder.append(e.entryId);
+        } else if (_shuffle) {
             const qsizetype start = _shuffleOrder.indexOf(_currentEntryId) + 1;
             std::uniform_int_distribution<qsizetype> insertion(start, _shuffleOrder.size());
             _shuffleOrder.insert(insertion(_rng), e.entryId);

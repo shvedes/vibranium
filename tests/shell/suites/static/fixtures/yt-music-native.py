@@ -2674,10 +2674,11 @@ def section_source_recovery():
 
 
 def section_preparation():
-    """ next-track preparation: exactly one player resolution for
+    """ Next-track preparation: exactly one player resolution for
     the next entry before EOS (triggered by seek-near-end), consumed
     at advance without a second request; queue mutation cancels
-    outstanding preparation and stale results are dropped."""
+    outstanding preparation. Endless playback uses the same media
+    fixture with a radio response at the queue boundary."""
     S = "preparation"
     import http.server as _hs
 
@@ -2699,6 +2700,20 @@ def section_preparation():
         return
     template = json.load(open(template_path))
     counts = {}
+    radio_requests = []
+    radio_requested = threading.Event()
+    radio_release = threading.Event()
+    radio_release.set()
+
+    def radio_page(ids, continuation=None):
+        panel = {"contents": [
+            {"playlistPanelVideoRenderer": {"videoId": vid, "title": {"runs": [{"text": vid}]}}}
+            for vid in ids
+        ]}
+        if continuation:
+            panel["continuations"] = [{"nextRadioContinuationData": {"continuation": continuation}}]
+        return {"responseContext": {"visitorData": "fixtureVisitor0"},
+                "continuationContents": {"playlistPanelContinuation": panel}}
 
     class Handler(_hs.BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -2741,9 +2756,21 @@ def section_preparation():
                 vid = req.get("videoId", "")
                 counts[vid] = counts.get(vid, 0) + 1
                 doc = json.loads(json.dumps(template))
+                media_id = vid if vid in (vid_a, vid_b) else vid_b
                 for f in doc.get("streamingData", {}).get("adaptiveFormats", []):
                     if "url" in f:
-                        f["url"] = f"http://127.0.0.1:{port}/media/{vid}.m4a"
+                        f["url"] = f"http://127.0.0.1:{port}/media/{media_id}.m4a"
+                data = json.dumps(doc).encode()
+            elif "/next" in self.path:
+                radio_requests.append(req)
+                radio_requested.set()
+                radio_release.wait(5)
+                if req.get("continuation"):
+                    doc = radio_page([vid_b, "aaaaaaaaaa3"])
+                elif req.get("videoId") == "aaaaaaaaaa3":
+                    doc = radio_page(["aaaaaaaaaa4"])
+                else:
+                    doc = radio_page([vid_a, vid_b], "more-radio")
                 data = json.dumps(doc).encode()
             else:
                 data = json.dumps({"responseContext": {"visitorData": "fixture-visitor-1"},
@@ -2824,6 +2851,56 @@ def section_preparation():
             check(S, "cancel: no further B requests after mutation",
                   counts.get(vid_b, 0) == 1, f"counts={counts}")
             c.request("shutdown"); c.close()
+
+        E = "endless-playback"
+        c = fresh("endless")
+        if check(E, "client starts", c is not None):
+            check(E, "setting defaults off",
+                  c.request("settingsGet")["result"]["endlessPlayback"] is False)
+            check(E, "setting rejects non-booleans",
+                  not c.request("settingsSet", key="endlessPlayback", value="yes")["ok"])
+            check(E, "empty tail with the setting off made no recommendation request", not radio_requests)
+            check(E, "setting applies immediately",
+                  c.request("settingsSet", key="endlessPlayback", value=True)["ok"])
+            c.request("setRepeat", mode="all")
+            c.request("playTracks", tracks=[track(vid_a, "A")], startIndex=0)
+            check(E, "the seed plays", c.wait_state(lambda s: s.get("state") == "playing") is not None)
+            c.request("seek", positionSec=5.5)
+            seek_generation = c.snapshot()["generation"]
+            check(E, "repeat takes precedence over recommendations",
+                  c.wait_state(lambda s: s.get("generation", 0) > seek_generation
+                               and s.get("track", {}).get("id") == vid_a
+                               and s.get("state") == "playing") is not None and not radio_requests)
+            c.request("setRepeat", mode="off")
+            c.request("seek", positionSec=5.5)
+            check(E, "the next track comes from YouTube Music radio",
+                  c.wait_state(lambda s: s.get("track", {}).get("id") == vid_b
+                               and s.get("state") == "playing") is not None)
+            check(E, "the radio is seeded by the last track",
+                  bool(radio_requests) and radio_requests[0].get("playlistId") == "RDAMVM" + vid_a
+                  and radio_requests[0].get("tunerSettingValue") == "AUTOMIX_SETTING_NORMAL")
+            c.request("seek", positionSec=5.5)
+            check(E, "the next batch follows YouTube Music's continuation",
+                  c.wait_state(lambda s: s.get("track", {}).get("id") == "aaaaaaaaaa3"
+                               and s.get("state") == "playing") is not None
+                  and len(radio_requests) == 2 and radio_requests[1].get("continuation") == "more-radio")
+            entries = c.request("queueWindow", offset=0, limit=10)["result"]["entries"]
+            check(E, "recommendations append in server order and skip duplicates",
+                  [e["track"]["id"] for e in entries] == [vid_a, vid_b, "aaaaaaaaaa3"])
+
+            radio_requested.clear()
+            radio_release.clear()
+            c.request("seek", positionSec=5.5)
+            check(E, "a new tail reseeds when the station has no continuation", radio_requested.wait(10)
+                  and radio_requests[-1].get("videoId") == "aaaaaaaaaa3")
+            c.request("stop")
+            radio_release.set()
+            time.sleep(0.5)
+            snap = c.snapshot()
+            check(E, "a late radio reply does not restart stopped playback",
+                  snap.get("state") == "idle" and snap.get("queueLength") == 3)
+            c.request("shutdown")
+            c.close()
     except Exception as ex:
         emit("FAIL", S, "preparation section exception", repr(ex))
     finally:
@@ -5174,10 +5251,12 @@ def section_shell_settings():
               and not c.request("settingsSet", key="keepPlayingOnShellRestart", value=True).get("ok"),
               first)
         c.request("settingsSet", key="songsOnly", value=True)
+        c.request("settingsSet", key="endlessPlayback", value=True)
         time.sleep(0.3)
         data = section()
         check(S, "settingsSet writes the ytMusic section to the app file",
               data.get("ytMusic", {}).get("songsOnly") is True
+              and data.get("ytMusic", {}).get("endlessPlayback") is True
               and data.get("ytMusic", {}).get("imported") is True, data)
         with open(path) as fh:
             shell_data = json.loads("\n".join(
@@ -5205,7 +5284,9 @@ def section_shell_settings():
         proc.wait(timeout=15)
         daemonize(runtime, extra=extra)
         c = SockClient(sock_path(runtime))
-        check(S, "settings survive a restart", c.request("settingsGet").get("result", {}).get("trackCacheMiB") == 512)
+        restored = c.request("settingsGet").get("result", {})
+        check(S, "settings survive a restart",
+              restored.get("trackCacheMiB") == 512 and restored.get("endlessPlayback") is True)
         c.request("shutdown")
     except Exception as error:
         emit("FAIL", S, "shell settings section exception", repr(error))

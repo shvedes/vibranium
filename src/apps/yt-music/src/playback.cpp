@@ -735,6 +735,25 @@ quint64 PlaybackCoordinator::appendTrack(const Track &track)
     return id;
 }
 
+quint64 PlaybackCoordinator::continueQueue(const QList<Track> &tracks)
+{
+    if (_state != PlayState::Ended || currentEntryId() == 0
+        || _queue.repeat() != RepeatMode::Off || _queue.canAdvance())
+        return 0;
+    quint64 tail = 0;
+    for (const Track &track : tracks) {
+        const quint64 entryId = _queue.append(track, true);
+        if (entryId == 0)
+            break;
+        tail = entryId;
+    }
+    if (_queue.advance(true) != 0) {
+        loadCurrent(true);
+        emit queuePersistRequested();
+    }
+    return tail;
+}
+
 quint64 PlaybackCoordinator::playNextTrack(const Track &track)
 {
     const quint64 id = _queue.playNext(track);
@@ -1140,6 +1159,8 @@ void PlaybackCoordinator::finishEnded()
         _out->discard();
     dec().post({DecoderCommand::Kind::Stop, {}, 0, false});
     setState(PlayState::Ended);
+    if (currentEntryId() != 0)
+        emit queueExhausted();
 }
 
 void PlaybackCoordinator::onDecoderEvent(const DecoderEvent &ev)

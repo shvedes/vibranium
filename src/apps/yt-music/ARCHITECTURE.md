@@ -138,6 +138,13 @@ track, with field and duration limits. `queueWindow` returns the revision,
 total length and a bounded slice. The QML projection retains at most
 500 search items, 2,000 detail items and 1,000 queue entries.
 
+With Endless playback enabled, finishing the last track with repeat off
+starts a YouTube Music radio request seeded by that track. Recommendations
+append in provider order, and subsequent batches use the radio's
+continuation token when available. Playback and queue revisions discard
+stale replies. At the queue limit, radio entries replace the oldest
+entries while retaining the current track.
+
 Detail Play All uses `playCollection` with the collection kind and
 `browseId`. The backend follows pagination and replaces the queue only
 after successful collection, preserving duplicate tracks. The operation has

@@ -126,6 +126,15 @@ private:
     void enumerateCollection(const QString &key, quint64 ticket,
                              std::shared_ptr<CollectionWalk> walk);
     void cancelCollection();
+    struct EndlessRead {
+        BrowseRequest request;
+        quint64 generation = 0;
+        quint64 queueRevision = 0;
+        quint64 epoch = 0;
+        int pagesLeft = 3;
+    };
+    void continueEndlessPlayback();
+    void readEndlessPage(EndlessRead read);
     // Adds downloaded:true to browse items present in the download
     // index (one index lookup per item).
     void annotateDownloaded(BrowsePage &page, const QString &pageId = {}) const;
@@ -219,6 +228,10 @@ private:
     HttpScheduler _http;
     ArtworkCache _artwork;
     Provider *_provider = nullptr;
+    bool _endlessPlayback = false;
+    quint64 _endlessEpoch = 0;
+    quint64 _endlessTail = 0;
+    BrowseRequest _endlessRadio;
     AccountManager _account;
     quint64 _sessionProbeToken = 0; // browse-namespace probe in flight
     // Verification episode (see beginVerifyEpisode): the generation

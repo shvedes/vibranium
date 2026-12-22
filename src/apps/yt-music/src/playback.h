@@ -137,6 +137,7 @@ public:
     void playEntry(quint64 entryId);
     quint64 playTracks(const QList<Track> &tracks, int startIndex);
     quint64 appendTrack(const Track &track);
+    quint64 continueQueue(const QList<Track> &tracks);
     quint64 playNextTrack(const Track &track);
     bool removeEntry(quint64 entryId);
     bool moveEntry(quint64 entryId, int toIndex);
@@ -185,6 +186,7 @@ public:
     QJsonObject crossfadeDiagnostics() const;
 
 signals:
+    void queueExhausted();
     void stateChanged(); // snapshot-worthy transition (coalesced by owner)
     void queuePersistRequested(); // persist queue+settings (bounded, async in store)
     void seekCompleted(double positionSec);
