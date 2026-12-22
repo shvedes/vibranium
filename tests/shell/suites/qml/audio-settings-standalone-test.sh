@@ -111,11 +111,12 @@ run_app() {
 
 t_section "private session bus"
 APP_BIN_ABS="$(readlink -f "$APP_BIN")"
+t_file "the app's build includes the separate coordinator" "${APP_BIN_ABS%/*}/vb-audio-coordinator"
 mkdir -p "$FIX/data/dbus-1/services"
 sed "s|@EXECUTABLE@|$APP_BIN_ABS|g" \
   "$VIBRANIUM_DIR/src/apps/audio-settings/share/org.vibranium.AudioSettings.service" \
   > "$FIX/data/dbus-1/services/org.vibranium.AudioSettings.service"
-sed "s|@EXECUTABLE@|$APP_BIN_ABS|g" \
+sed "s|@BINDIR@|${APP_BIN_ABS%/*}|g" \
   "$VIBRANIUM_DIR/src/apps/audio-settings/share/org.vibranium.Audio.service" \
   > "$FIX/data/dbus-1/services/org.vibranium.Audio.service"
 BUS_OUT="$(dbus-daemon --session --fork --print-address=1 --print-pid=1 2>>"$TMP/bus.log" || true)"
@@ -177,6 +178,22 @@ PYEOF
 )"
 t_eq "window presents and loads saved EQ values through the coordinator" "open-ok" "$OPEN_OUT"
 warn_gate "$TMP/open.log" "probe-open"
+
+t_section "equalizer power toggle"
+cat > "$TMP/toggle-eq.json" <<'JSON'
+[
+  {"do":"waitEq","enabled":false},
+  {"do":"toggleEq"},
+  {"do":"waitEq","enabled":true},
+  {"do":"toggleEq"},
+  {"do":"waitEq","enabled":false},
+  {"do":"quit"}
+]
+JSON
+run_app "$TMP/toggle-eq.log" --probe-drive "$TMP/toggle-eq.json"
+t_eq "power toggle drive exits 0" "0" "$?"
+t_eq "the window observes both power changes" "drive-quit" "$(kv "$TMP/toggle-eq.log" DONE)"
+warn_gate "$TMP/toggle-eq.log" "power toggle drive"
 
 t_section "missing coordinator keeps graph controls"
 mkdir -p "$FIX/data-missing"
@@ -262,11 +279,19 @@ run_app "$TMP/second.log" --tab equalizer
 t_eq "second launch forwards the requested tab" "0" "$?"
 t_contains "running mixer selected the equalizer tab" "equalizer" "$(app_control Status)"
 
-t_match "second toggle hides the mixer" 'hidden' "$(app_control Toggle)"
-sleep 0.6
-t_match "hidden after toggle keeps the bus name owned" 'true' "$(name_owned)"
+MIXER_PID="$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
+  org.freedesktop.DBus GetConnectionUnixProcessID s org.vibranium.AudioSettings | awk '{print $2}')"
+t_match "second toggle closes the mixer" 'hidden' "$(app_control Toggle)"
+for _ in $(seq 1 50); do
+  [[ ! -e "/proc/$MIXER_PID/exe" ]] && break
+  sleep 0.1
+done
+t_true "the mixer PID was obtained from D-Bus" test -n "$MIXER_PID"
+t_false "the mixer process exits after the toggle" test -e "/proc/$MIXER_PID/exe"
+t_match "the bus name is released after the toggle" 'false' "$(name_owned)"
+t_match "the next toggle activates a fresh mixer" 'created' "$(app_control Toggle)"
 run_app "$TMP/close-toggle.log" --graceful-close
-t_eq "graceful close reaches the hidden instance" "0" "$?"
+t_eq "graceful close reaches the reopened instance" "0" "$?"
 t_eq "direct close reports the closed outcome" "closed" \
   "$(kv "$TMP/close-toggle.log" graceful_close)"
 for _ in $(seq 1 50); do

@@ -151,9 +151,16 @@ QtObject {
       root.equalizerFavorites = desired.favorites.slice()
   }
 
-  function _sendEqUpdate() {
+  function _requestEqUpdate(update) {
     root.ensureBackend()
-    root.backend.request("eqUpdate", {
+    root.backend.request("eqUpdate", update, function() {}, function(error) {
+      root.equalizerPresetError = String(error !== null && error !== undefined && error.message
+        ? error.message : "the equalizer backend refused the change")
+    })
+  }
+
+  function _sendEqUpdate() {
+    root._requestEqUpdate({
       bands: root.equalizerBands,
       frequencies: root.equalizerFrequencies,
       qualities: root.equalizerQualities,
@@ -164,9 +171,6 @@ QtObject {
       outputLabel: root.equalizerOutputLabel,
       activePreset: root.equalizerPreset,
       favorites: root.equalizerFavorites
-    }, function() {}, function(error) {
-      root.equalizerPresetError = String(error !== null && error !== undefined && error.message
-        ? error.message : "the equalizer backend refused the change")
     })
   }
 
@@ -390,31 +394,6 @@ QtObject {
 
   function _equalizerTargetPresent() {
     return root._nodeNamed(root.equalizerOutput) !== null
-  }
-
-  // The hardware the system is playing to right now, if it is a real output.
-  // With the EQ as a smart filter this is the raw default; the filter is not a
-  // default candidate and never appears here. Audio resolves the hardware
-  // behind a legacy default tap, so an upgrade does not adopt the tap itself.
-  function _currentOutputNode() {
-    const node = root._defaultSinkNode()
-    if (node === null || node === undefined) return null
-    return root._nodeNamed(Mixer.nodeName(node))
-  }
-
-  // Follow the current default when the EQ is turned on. A device chosen
-  // while the filter was disabled is the one the user hears, so it is the one
-  // the filter should attach to; the choice is persisted by the backend.
-  function _adoptCurrentOutput() {
-    const node = root._currentOutputNode()
-    if (node === null) return false
-    const name = Mixer.nodeName(node)
-    const label = String(node.description ?? name)
-    if (name === root.equalizerOutput && label === root.equalizerOutputLabel) return false
-    root.equalizerOutput = name
-    root.equalizerOutputLabel = label
-    root._sendEqUpdate()
-    return true
   }
 
   function _presetEntry(name) {
@@ -667,21 +646,16 @@ QtObject {
   function setEqualizerEnabled(on) {
     const next = on === true
     if (next === root.equalizerEnabled) return true
-    root.equalizerEnabled = next
-    if (!next) {
-      // Unlink only, in the backend: stopping the unit removes the chain
-      // node and makes the session manager re-elect the default, which
-      // players read as an output change. The resident client stays up.
-      root._sendEqUpdate()
-      return true
+    const update = { enabled: next }
+    if (next) {
+      // Adopt the hardware default if it changed while the filter was off.
+      const node = root._nodeNamed(root.backend.defaultSinkName)
+      if (node !== null && Mixer.nodeName(node) !== root.equalizerOutput) {
+        update.output = Mixer.nodeName(node)
+        update.outputLabel = String(node.description ?? update.output)
+      }
     }
-    // A default switch made while the EQ was off is the device the user
-    // means now. Adopt it before turning the filter back on so the curve
-    // applies to what is already playing.
-    root._adoptCurrentOutput()
-    if (root.equalizerOutput === "") return false
-    root._sendEqUpdate()
-    root.ensureBackend()
+    root._requestEqUpdate(update)
     return true
   }
 
@@ -819,7 +793,7 @@ QtObject {
 
   function show() {
     if (root.visible) return true
-    root._keepResidentOnHide = false
+    closeSettle.stop()
     // Demand first: without a controller there is no window to show, so
     // `visible` must not be set either. The demand is asynchronous;
     // the arrival edge completes the show.
@@ -829,7 +803,6 @@ QtObject {
     }
     root.ensureBackend()
     root._applyPendingTab()
-    closeSettle.stop()
     root.visible = true
     return true
   }
@@ -1042,12 +1015,6 @@ QtObject {
       }
       root._teardownController()
       root.releaseBackendIfIdle()
-      // A toggle hides the window but keeps the process resident for the
-      // next activation; an explicit close still ends the standalone app.
-      if (root._keepResidentOnHide) {
-        root._keepResidentOnHide = false
-        return
-      }
       // Standalone app: closing the window ends the app. The shell
       // host has no vbAudio context and keeps its singleton.
       if (typeof vbAudio !== "undefined" && vbAudio !== null) vbAudio.quitNow()
@@ -1175,7 +1142,6 @@ QtObject {
   }
 
   property bool _showWanted: false
-  property bool _keepResidentOnHide: false
 
   function _demandController() {
     if (controllerLoader.item !== null && controllerLoader.item !== undefined)
@@ -1265,8 +1231,7 @@ QtObject {
 
   function mpToggle() {
     if (root.visible || root._showWanted) {
-      root._keepResidentOnHide = true
-      root.hide()
+      root.close()
       return "hidden"
     }
     const created = controllerLoader.item === null
@@ -1429,6 +1394,11 @@ QtObject {
       if (root.backendReady !== true)
         return
       console.log("KV step" + root._driveIndex + "_backend_ready=true")
+    } else if (doWhat === "waitEq") {
+      if (!root.equalizerLoaded || root.equalizerEnabled !== step.enabled)
+        return
+    } else if (doWhat === "toggleEq") {
+      root.toggleEqualizer()
     } else if (doWhat === "wait") {
       root._driveWaiting = true
       root._driveWaitUntil = root._probeElapsed + Number(step.ms || 0)

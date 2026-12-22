@@ -2,12 +2,9 @@
 
 #include <QHash>
 #include <QJsonObject>
-#include <QJSValue>
 #include <QString>
 #include <QStringList>
 #include <QVector>
-
-class QJSEngine;
 
 namespace vb::audio {
 
@@ -180,6 +177,5 @@ struct AudioEvent {
 bool graphEventHasId(const GraphEvent &event, quint32 &id);
 QJsonObject graphEventToJsonObject(const GraphEvent &event);
 QJsonObject serviceEventToJsonObject(AudioEvent event);
-QJSValue graphEventToJsValue(QJSEngine *engine, const GraphEvent &event);
 
 } // namespace vb::audio

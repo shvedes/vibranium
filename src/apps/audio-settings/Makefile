@@ -55,7 +55,7 @@ COMPONENT_PROTOCOL := 1
 COMPONENT_REQUIRED := 1
 COMPONENT_PROBE := 1
 COMPONENT_PROBE_ARGV := --probe
-COMPONENT_EXECUTABLES := vb-app-audio-settings
+COMPONENT_EXECUTABLES := vb-app-audio-settings vb-audio-coordinator
 COMPONENT_BUNDLE := audio-settings
 COMPONENT_BUNDLE_QML := qml
 COMPONENT_LIBRARIES :=
@@ -75,12 +75,15 @@ include ../../lib/host/build.mk
 include ../../lib/session/build.mk
 
 TARGET := $(BIN_DIR)/vb-app-audio-settings
-SOURCES := src/main.cpp src/service.cpp src/graph.cpp src/equalizer.cpp src/pairing.cpp src/coordinatoradaptor.cpp src/coordinatorprotocol.cpp src/backendtypes.cpp
-UNIT_SOURCES := src/equalizer.cpp src/pairing.cpp src/backendtypes.cpp
+COORDINATOR := $(BIN_DIR)/vb-audio-coordinator
+SOURCES := src/service.cpp src/graph.cpp src/equalizer.cpp src/pairing.cpp src/backendtypes.cpp
+UNIT_SOURCES := src/equalizer.cpp src/pairing.cpp src/backendtypes.cpp src/backendjs.cpp
 OBJECTS := $(patsubst src/%.cpp,$(OBJ_DIR)/as/%.o,$(SOURCES))
+BACKEND_OBJECTS := $(OBJ_DIR)/as/main.o $(OBJ_DIR)/as/coordinatorprotocol.o $(OBJ_DIR)/as/backendjs.o
 COORDINATOR_MOC := $(OBJ_DIR)/as/moc_coordinatoradaptor.cpp
 COORDINATOR_MOC_OBJ := $(OBJ_DIR)/as/moc_coordinatoradaptor.o
-DEPS := $(OBJECTS:.o=.d) $(COORDINATOR_MOC_OBJ:.o=.d)
+COORDINATOR_OBJECTS := $(OBJ_DIR)/as/coordinator.o $(OBJ_DIR)/as/coordinatoradaptor.o $(COORDINATOR_MOC_OBJ)
+DEPS := $(OBJECTS:.o=.d) $(BACKEND_OBJECTS:.o=.d) $(COORDINATOR_OBJECTS:.o=.d)
 
 .PHONY: all clean test stage-qml
 .DEFAULT_GOAL := all
@@ -105,11 +108,15 @@ APP_DEPS := $(APP_OBJECTS:.o=.d) $(BRIDGE_MOC_OBJ:.o=.d) $(BACKEND_MOC_OBJ:.o=.d
 STAGE_QML := $(BUILD_DIR)/qml
 COMMON_QML := $(NATIVE_ROOT)/../qml/Vibranium/Common
 
-all: $(TARGET) stage-qml
+all: $(TARGET) $(COORDINATOR) stage-qml
 
-$(TARGET): $(OBJECTS) $(COORDINATOR_MOC_OBJ) $(VB_NATIVE_IPC_LIBRARY) $(APP_OBJECTS) $(BRIDGE_MOC_OBJ) $(BACKEND_MOC_OBJ) $(VB_HOST_LIBRARY) $(VB_SESSION_LIBRARY) $(VB_PORTALCLIENT_LIBRARY) $(VB_DAEMONCLIENT_LIBRARY)
+$(TARGET): $(OBJECTS) $(BACKEND_OBJECTS) $(APP_OBJECTS) $(BRIDGE_MOC_OBJ) $(BACKEND_MOC_OBJ) $(VB_NATIVE_IPC_LIBRARY) $(VB_HOST_LIBRARY) $(VB_SESSION_LIBRARY) $(VB_PORTALCLIENT_LIBRARY) $(VB_DAEMONCLIENT_LIBRARY)
 	@mkdir -p $(@D)
-	$(CXX) $(LDFLAGS) -o $@ $(OBJECTS) $(COORDINATOR_MOC_OBJ) $(APP_OBJECTS) $(BRIDGE_MOC_OBJ) $(BACKEND_MOC_OBJ) $(VB_NATIVE_IPC_LIBRARY) $(VB_HOST_LIBRARY) $(VB_SESSION_LIBRARY) $(VB_PORTALCLIENT_LIBRARY) $(VB_DAEMONCLIENT_LIBRARY) $(APP_QT_LIBS) -ldl $(LDLIBS)
+	$(CXX) $(LDFLAGS) -o $@ $^ $(APP_QT_LIBS) -ldl $(LDLIBS)
+
+$(COORDINATOR): $(OBJECTS) $(COORDINATOR_OBJECTS) $(VB_DAEMONCLIENT_LIBRARY) $(VB_NATIVE_IPC_LIBRARY) $(VB_PATHS_LIBRARY)
+	@mkdir -p $(@D)
+	$(CXX) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 
 $(OBJ_DIR)/asapp/%.o: app/%.cpp app/audiobridge.h app/audiobackendbridge.h Makefile

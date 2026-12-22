@@ -1,4 +1,4 @@
 [D-BUS Service]
 Name=org.vibranium.Audio
-Exec=@EXECUTABLE@ --coordinator
+Exec=@BINDIR@/vb-audio-coordinator
 SystemdService=vibranium-audio.service

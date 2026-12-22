@@ -65,10 +65,10 @@ description = "Music Player Daemon client in-process backend and standalone app 
 [artifacts.audio-settings]
 component = "src/apps/audio-settings"
 env_var = "VIBRANIUM_AUDIO_SETTINGS_BACKEND"
-produces = ["bin/vb-app-audio-settings", "qml/AudioSettings/AudioSettings.qml", "tests/as-unit"]
+produces = ["bin/vb-app-audio-settings", "bin/vb-audio-coordinator", "qml/AudioSettings/AudioSettings.qml", "tests/as-unit"]
 make_targets = ["all", "@BUILD@/tests/as-unit"]
 output_env = { VB_AUDIO_SETTINGS_UNIT_BIN = "tests/as-unit" }
-description = "Audio Settings in-process native backend, standalone app, headless --vb-backend tool mode, and unit-test binary"
+description = "Audio Settings app, audio coordinator, and native unit tests"
 
 [artifacts.yt-music]
 component = "src/apps/yt-music"

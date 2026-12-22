@@ -119,6 +119,8 @@ Service::Service(Mode mode)
     connect(&_eqProbeTimer, &QTimer::timeout, this, [this] {
         if (_eqLive || _eqNodeRef.isEmpty() == false) {
             _eqProbeTimer.stop();
+            if (_mode == Mode::Coordinator)
+                publishEqState();
             return;
         }
         if (_probeTries >= 40) {
@@ -726,15 +728,12 @@ void Service::ensureChain()
 {
     if (!eqWriteAllowed())
         return;
-    if (_output.isEmpty() || _eqLive || _eqStarting)
+    if (!eqWanted() || _eqLive || _eqStarting)
         return;
     if (!_graph.ready())
         return;
-    if (!_graph.nodePresent(_output)) {
-        _chainStartWaited = true;
+    if (!_graph.nodePresent(_output))
         return;
-    }
-    _chainStartWaited = false;
     if (adoptFilterNode())
         return;
     _eqStarting = true;
@@ -747,8 +746,9 @@ void Service::ensureChain()
             publishEqState();
             return;
         }
+        if (!_eqLive)
+            _eqProbeTimer.start();
         publishEqState();
-        _eqProbeTimer.start();
     });
     publishEqState();
 }
@@ -1125,25 +1125,20 @@ vb::ipc::Reply Service::handle(const QJsonObject &request)
             _activePreset = request.value(QStringLiteral("activePreset")).toString();
         if (request.contains(QStringLiteral("favorites")))
             _favorites = equalizer::normalizeFavorites(request.value(QStringLiteral("favorites")).toArray());
-        bool enabledChanged = false;
-        if (request.contains(QStringLiteral("enabled")) && request.value(QStringLiteral("enabled")).toBool() != _enabled) {
-            _enabled = request.value(QStringLiteral("enabled")).toBool();
-            enabledChanged = true;
-        }
-        bool outputChanged = false;
+        const bool wasEnabled = _enabled;
         QString newOutput = _output;
         QString newLabel = _outputLabel;
         if (request.contains(QStringLiteral("output")))
             newOutput = request.value(QStringLiteral("output")).toString();
         if (request.contains(QStringLiteral("outputLabel")))
             newLabel = request.value(QStringLiteral("outputLabel")).toString();
-        if (newOutput != _output) {
+        const bool outputChanged = newOutput != _output;
+        if (outputChanged || newLabel != _outputLabel) {
             _output = newOutput;
             _outputLabel = newLabel;
-            outputChanged = true;
-            _enabled = true;
-            enabledChanged = true;
         }
+        _enabled = request.value(QStringLiteral("enabled")).toBool(outputChanged || _enabled);
+        const bool enabledChanged = _enabled != wasEnabled;
         schedulePersist();
         if (outputChanged) {
             if (_eqLive && !_eqNodeRef.isEmpty()) {
@@ -1167,7 +1162,7 @@ vb::ipc::Reply Service::handle(const QJsonObject &request)
             else if (_enabled)
                 ensureChain();
         }
-        if (curveChanged)
+        if (curveChanged || (enabledChanged && _enabled))
             applyEqParams();
         publishEqState();
         return vb::ipc::Reply::ok(QJsonObject{{QStringLiteral("desired"),
@@ -1184,6 +1179,8 @@ vb::ipc::Reply Service::handle(const QJsonObject &request)
                 _graph.setFilterDisabled(_eqNodeRef, !_enabled, [](bool, const QString &, const QString &, const QJsonObject &) {});
             else if (_enabled)
                 ensureChain();
+            if (_enabled)
+                applyEqParams();
             publishEqState();
         }
         return vb::ipc::Reply::ok();

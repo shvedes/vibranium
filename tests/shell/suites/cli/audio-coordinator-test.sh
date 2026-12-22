@@ -2,9 +2,9 @@
 # Suite: audio-coordinator - headless audio coordinator, adopt and observe only.
 #
 # Proves the coordinator modes on a private bus and isolated state:
-#   * --coordinator-needed exits 0 only for saved EQ enabled with an output
+#   * vb-audio-coordinator --needed exits 0 only for saved EQ enabled with an output
 #     or a manifest-verified shell.audio.loopback=true publication.
-#   * --coordinator claims org.vibranium.Audio, exports org.vibranium.Audio1
+#   * vb-audio-coordinator claims org.vibranium.Audio, exports org.vibranium.Audio1
 #     at /org/vibranium/Audio1, answers GetState/Reconcile and emits
 #     StateChanged.
 #   * With the writer lock the coordinator serves Audio1 EQ/preset calls and
@@ -43,15 +43,21 @@ if [[ ! -x $BIN ]]; then
   t_block "vb-app-audio-settings not prepared: $BIN"
 fi
 
+COORDINATOR="$(dirname "$BIN")/vb-audio-coordinator"
+if [[ ! -x $COORDINATOR ]]; then
+  t_block "vb-audio-coordinator not prepared: $COORDINATOR"
+fi
+COORDINATOR_ABS="$(readlink -f "$COORDINATOR")"
+
 t_section "the prepared artifacts and unit files"
-t_file "the coordinator binary exists" "$BIN"
+t_file "the coordinator binary exists" "$COORDINATOR"
 t_file "the systemd user unit exists" "$UNIT"
 t_file "the systemd path unit exists" "$PATH_UNIT"
 t_file "the D-Bus activation file exists" "$DBUS_SVC"
 t_contains "the unit is Type=dbus" "Type=dbus" "$(<"$UNIT")"
 t_contains "the unit claims org.vibranium.Audio" "BusName=org.vibranium.Audio" "$(<"$UNIT")"
 t_not_contains "the unit has no ExecCondition" "ExecCondition" "$(<"$UNIT")"
-t_contains "the unit runs the coordinator" "--coordinator" "$(<"$UNIT")"
+t_contains "the unit runs the coordinator" "ExecStart=%h/.local/bin/vibranium/vb-audio-coordinator" "$(<"$UNIT")"
 t_contains "fresh install enables the audio service" "vibranium-audio" "$(<"$VIBRANIUM_DIR/install/post-install/20-systemd.sh")"
 t_contains "fresh install enables the audio path unit" '"vibranium-audio.path"' "$(<"$VIBRANIUM_DIR/install/post-install/20-systemd.sh")"
 t_contains "the unit is part of the graphical session" "PartOf=graphical-session.target" "$(<"$UNIT")"
@@ -60,11 +66,11 @@ t_contains "the path unit watches the publication manifest" "PathChanged=%t/vibr
 t_contains "the path unit starts the audio service" "Unit=vibranium-audio.service" "$(<"$PATH_UNIT")"
 t_contains "the path unit belongs to the graphical session" "WantedBy=graphical-session.target" "$(<"$PATH_UNIT")"
 t_contains "the D-Bus file names org.vibranium.Audio" "Name=org.vibranium.Audio" "$(<"$DBUS_SVC")"
-t_contains "the D-Bus file runs the coordinator" "Exec=@EXECUTABLE@ --coordinator" "$(<"$DBUS_SVC")"
+t_contains "the D-Bus file runs the coordinator" "Exec=@BINDIR@/vb-audio-coordinator" "$(<"$DBUS_SVC")"
 t_contains "the D-Bus file names the systemd unit" "SystemdService=vibranium-audio.service" "$(<"$DBUS_SVC")"
-t_not_contains "the coordinator source has no QtGui include" "QtGui" "$(<"$NATIVE/src/main.cpp")"
+t_not_contains "the coordinator source has no QtGui include" "QtGui" "$(<"$NATIVE/src/coordinator.cpp")"
 t_not_contains "the coordinator adaptor has no QtGui include" "QtGui" "$(<"$NATIVE/src/coordinatoradaptor.cpp")"
-t_not_contains "the coordinator source has no QtQuick include" "QtQuick" "$(<"$NATIVE/src/main.cpp")"
+t_not_contains "the coordinator source has no QtQuick include" "QtQuick" "$(<"$NATIVE/src/coordinator.cpp")"
 t_not_contains "the coordinator adaptor has no QtQuick include" "QtQuick" "$(<"$NATIVE/src/coordinatoradaptor.cpp")"
 
 ROOT="$(mktemp -d "${TMPDIR:-/tmp}/vb-audio-coordinator.XXXXXX")"
@@ -146,7 +152,7 @@ wait_observed() {
   return 1
 }
 needed_rc() {
-  "$BIN" --coordinator-needed --state-dir "$CFG" --runtime-dir "$RT" >/dev/null 2>&1
+  "$COORDINATOR" --needed --state-dir "$CFG" --runtime-dir "$RT" >/dev/null 2>&1
   printf '%s' "$?"
 }
 snapshot_trees() {
@@ -220,7 +226,7 @@ t_section "org.vibranium.Audio1 and read-only behavior"
 write_state true test_sink
 write_pub false
 BEFORE="$(snapshot_trees)"
-"$BIN" --coordinator --state-dir "$CFG" --runtime-dir "$RT" >"$ROOT/coord.log" 2>&1 &
+"$COORDINATOR" --state-dir "$CFG" --runtime-dir "$RT" >"$ROOT/coord.log" 2>&1 &
 COORD_PID=$!
 if wait_name; then
   t_ok "coordinator claims org.vibranium.Audio" "pid $COORD_PID"
@@ -386,12 +392,12 @@ else
   t_no "rapid SetEq edits survive the coordinator self-write watcher" "$(cat "$ROOT/burst.err" 2>/dev/null) $BURST_STATE"
 fi
 
+busctl --user call org.vibranium.Audio /org/vibranium/Audio1 org.vibranium.Audio1 Attach
 dbus-monitor --session "type='signal',interface='org.vibranium.Audio1',member='StateChanged'" \
   >"$ROOT/statechanged.log" 2>&1 &
 MON_PID=$!
 sleep 0.3
 write_state false test_sink
-T0="$(date +%s%N)"
 for _ in $(seq 1 60); do
   grep -q 'member=StateChanged' "$ROOT/statechanged.log" 2>/dev/null && break
   sleep 0.05
@@ -401,6 +407,8 @@ if python3 "$FIX" check-statechanged "$ROOT/statechanged.log" 2>"$ROOT/statechan
 else
   t_no "StateChanged carries the state JSON" "$(cat "$ROOT/statechanged.err")"
 fi
+T0="$(date +%s%N)"
+busctl --user call org.vibranium.Audio /org/vibranium/Audio1 org.vibranium.Audio1 Detach
 if wait_exit "$COORD_PID" 180; then
   T1="$(date +%s%N)"
   wait "$COORD_PID" 2>/dev/null
@@ -435,7 +443,7 @@ for _ in $(seq 1 100); do
   sleep 0.05
 done
 BEFORE_CFG="$(python3 "$FIX" snapshot "$CFG")"
-"$BIN" --coordinator --state-dir "$CFG" --runtime-dir "$RT" >"$ROOT/coord-lockless.log" 2>&1 &
+"$COORDINATOR" --state-dir "$CFG" --runtime-dir "$RT" >"$ROOT/coord-lockless.log" 2>&1 &
 COORD_PID=$!
 if wait_name; then
   t_ok "lockless coordinator claims org.vibranium.Audio" "pid $COORD_PID"
@@ -474,7 +482,7 @@ rm -f "$CFG/.writer.lock"
 t_section "D-Bus activation, Attach and Detach"
 ACT_DATA="$ROOT/activation-data"
 mkdir -p "$ACT_DATA/dbus-1/services"
-sed "s|@EXECUTABLE@|$BIN_ABS|g" "$DBUS_SVC" > "$ACT_DATA/dbus-1/services/org.vibranium.Audio.service"
+sed "s|@BINDIR@|${COORDINATOR_ABS%/*}|g" "$DBUS_SVC" > "$ACT_DATA/dbus-1/services/org.vibranium.Audio.service"
 ACT_OUT="$(XDG_DATA_HOME="$ACT_DATA" dbus-daemon --session --fork --print-address=1 --print-pid=1 2>>"$ROOT/actbus.log")"
 ACT_ADDR="$(printf '%s\n' "$ACT_OUT" | head -n 1)"
 ACT_BUS_PID="$(printf '%s\n' "$ACT_OUT" | tail -n 1)"
@@ -725,7 +733,7 @@ rm -f "$STATE"
 rm -rf "$PUB"
 mkdir -p "$PUB"
 T0="$(date +%s%N)"
-"$BIN" --coordinator --state-dir "$CFG" --runtime-dir "$RT" >"$ROOT/coord-empty.log" 2>&1 &
+"$COORDINATOR" --state-dir "$CFG" --runtime-dir "$RT" >"$ROOT/coord-empty.log" 2>&1 &
 COORD_PID=$!
 if wait_name; then
   t_ok "coordinator starts with no reason" "pid $COORD_PID"
@@ -755,7 +763,7 @@ rm -f "$STATE"
 rm -rf "$PUB"
 mkdir -p "$PUB"
 write_pub true
-"$BIN" --coordinator --state-dir "$CFG" --runtime-dir "$RT" >"$ROOT/coord-loopback.log" 2>&1 &
+"$COORDINATOR" --state-dir "$CFG" --runtime-dir "$RT" >"$ROOT/coord-loopback.log" 2>&1 &
 COORD_PID=$!
 if wait_name; then
   t_ok "coordinator starts for published loopback intent" "pid $COORD_PID"
@@ -814,7 +822,7 @@ rm -f "$STATE"
 rm -rf "$PUB"
 mkdir -p "$PUB"
 # Fresh start with no valid publication waits; then a valid one enables intent.
-"$BIN" --coordinator --state-dir "$CFG" >"$ROOT/coord-watch.log" 2>&1 &
+"$COORDINATOR" --state-dir "$CFG" >"$ROOT/coord-watch.log" 2>&1 &
 COORD_PID=$!
 if wait_name; then
   t_ok "coordinator starts before the first valid publication" "pid $COORD_PID"
@@ -875,7 +883,7 @@ PUB2="$RT2/pub"
 RT_WRONG="$ROOT/rt-wrong"
 mkdir -p "$PUB2" "$RT_WRONG"
 python3 "$FIX" write-publication "$PUB2" true
-VIBRANIUM_RUNTIME="$RT2" "$BIN" --coordinator --state-dir "$CFG" >"$ROOT/coord-env.log" 2>&1 &
+VIBRANIUM_RUNTIME="$RT2" "$COORDINATOR" --state-dir "$CFG" >"$ROOT/coord-env.log" 2>&1 &
 COORD_PID=$!
 if wait_name && wait_observed true false 0; then
   t_ok "VIBRANIUM_RUNTIME override selects the publication directory" ""
@@ -894,7 +902,7 @@ COORD_PID=""
 # A wrong override keeps waiting even when the default runtime gets a manifest.
 mkdir -p "$RT_WRONG/pub"
 write_pub true
-VIBRANIUM_RUNTIME="$RT_WRONG" "$BIN" --coordinator --state-dir "$CFG" >"$ROOT/coord-wrong.log" 2>&1 &
+VIBRANIUM_RUNTIME="$RT_WRONG" "$COORDINATOR" --state-dir "$CFG" >"$ROOT/coord-wrong.log" 2>&1 &
 COORD_PID=$!
 if wait_name; then
   sleep 0.4
@@ -923,7 +931,7 @@ mkdir -p "$PUB"
 
 t_section "private PipeWire playback"
 PW_OUT="$ROOT/pipewire.out"
-timeout 180 python3 "$PW_FIX" "$BIN" "$ROOT/pw" >"$PW_OUT" 2>&1
+timeout 180 python3 "$PW_FIX" "$BIN" "$COORDINATOR" "$ROOT/pw" >"$PW_OUT" 2>&1
 PW_RC=$?
 if [[ $PW_RC -ne 0 ]]; then
   t_no "private PipeWire playback fixture completed" "exit $PW_RC: $(tail -3 "$PW_OUT" | tr '\n' ' ')"
@@ -949,7 +957,8 @@ else
   ln -sfn "$UNIT" "$SYS_CFG/systemd/user/vibranium-audio.service"
   ln -sfn "$PATH_UNIT" "$SYS_CFG/systemd/user/vibranium-audio.path"
   mkdir -p "$HOME/.local/bin/vibranium"
-  ln -sfn "$(readlink -f "$BIN")" "$HOME/.local/bin/vibranium/vb-app-audio-settings"
+  ln -sfn "$BIN_ABS" "$HOME/.local/bin/vibranium/vb-app-audio-settings"
+  ln -sfn "$COORDINATOR_ABS" "$HOME/.local/bin/vibranium/vb-audio-coordinator"
   python3 "$FIX" write-publication "$SYS_RT/vibranium/pub" false
   if dbus-daemon --session --fork --address="$SYS_ADDR" --print-pid=1 \
       >"$ROOT/sysbus.pid" 2>"$ROOT/sysbus.err"; then
@@ -1061,6 +1070,32 @@ else
         t_no "the path unit wakes a stopped coordinator again" "not started"
       fi
       systemd_user stop vibranium-audio.path vibranium-audio.service >/dev/null 2>&1 || true
+      if command -v pipewire >/dev/null 2>&1; then
+        t_section "equalizer startup through the graphical session target"
+        ln -s "$VIBRANIUM_DIR/config/systemd/user/vibranium-equalizer.service" \
+          "$SYS_CFG/systemd/user/vibranium-equalizer.service"
+        cat > "$SYS_CFG/systemd/user/test-session.target" <<'UNIT'
+[Unit]
+BindsTo=graphical-session.target
+Before=graphical-session.target
+UNIT
+        mkdir -p "$SYS_CFG/vibranium/equalizer"
+        python3 "$FIX" write-state "$SYS_CFG/vibranium/equalizer/.state.json" true test_sink
+        t_false "the session starts with no runtime EQ config" test -e "$SYS_RT/vibranium/eq-chain.conf"
+        t_true "enable the equalizer for the graphical session" systemd_user enable vibranium-equalizer.service
+        t_true "start the graphical session target" systemd_user start test-session.target
+        for _ in $(seq 1 80); do
+          if systemd_user is-active --quiet vibranium-equalizer.service; then break; fi
+          sleep 0.1
+        done
+        t_file "the equalizer unit regenerates its config at login" "$SYS_RT/vibranium/eq-chain.conf"
+        if systemd_user is-active --quiet vibranium-equalizer.service; then
+          t_ok "the standalone DSP unit runs at login" ""
+        else
+          t_no "the standalone DSP unit runs at login" "$(tail -12 "$ROOT/systemd.log")"
+        fi
+        t_false "the audio coordinator stays stopped" systemd_user is-active --quiet vibranium-audio.service
+      fi
     else
       t_skip "private systemd user manager" "private systemd --user did not start: $(tail -2 "$ROOT/systemd.log" 2>/dev/null); login check owed"
       t_skip "path unit wake-up" "private systemd user manager unavailable; login check owed"

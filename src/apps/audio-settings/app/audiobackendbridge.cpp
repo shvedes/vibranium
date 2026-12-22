@@ -1,5 +1,6 @@
 #include "audiobackendbridge.h"
 
+#include "../src/backendjs.h"
 #include "../src/coordinatorprotocol.h"
 #include "../src/service.h"
 

@@ -570,7 +570,8 @@ _stage_qml() {
 #   share/xdg-desktop-portal/portals/*.portal
 #
 # @EXECUTABLE@ becomes the stable public link of the component's first
-# executable. Units shipped in share/ themselves are staged only when a
+# executable. @BINDIR@ lets templates name another executable in that directory.
+# Units shipped in share/ themselves are staged only when a
 # D-Bus file in that share names them in SystemdService=.
 _stage_share() {
 	local stage=$1 id=$2 source file name kind exe bindir unit path_unit candidate
@@ -625,7 +626,8 @@ _stage_share() {
 			_warn "activation file collision: $kind/$name"
 			return 1
 		fi
-		sed "s|@EXECUTABLE@|$bindir/$exe|g" "$file" > "$stage/share/$kind/$name" || return 1
+		sed -e "s|@EXECUTABLE@|$bindir/$exe|g" -e "s|@BINDIR@|$bindir|g" \
+			"$file" > "$stage/share/$kind/$name" || return 1
 	done
 }
 

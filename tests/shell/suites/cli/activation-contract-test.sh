@@ -6,7 +6,7 @@
 # Parameterized by app ID (bus name, object path, binary, fixture file,
 # Toggle mode, status detail shape). Each app runs the full contract:
 #  - warm CLI forwarding: `--toggle` presents one verb; for the window
-#    apps it alternates hidden/visible; File Manager's ToggleLaunches
+#    apps it alternates hidden/visible or closes Audio Settings. File Manager
 #    adds one window per call. `--graceful-close` never shows a hidden
 #    window it closes; the forwarder stays at the binary's load cost.
 #  - cold D-Bus activation in server mode (--dbus-activate): Toggle
@@ -63,6 +63,7 @@ for app in "${APP_IDS_ALL[@]}"; do
   case "$app" in
     media-player|text-editor|canvas|paint) APP_DETAIL[$app]="path" ;;
     file-manager) APP_TOGGLE[$app]="launch"; APP_DETAIL[$app]="windows" ;;
+    audio-settings) APP_TOGGLE[$app]="close"; APP_DETAIL[$app]="none" ;;
     *) APP_DETAIL[$app]="none" ;;
   esac
 done
@@ -269,6 +270,15 @@ run_contract() {
     t_true "$app second warm --toggle shows the hidden app" wait_field visible True
     app --toggle >/dev/null 2>&1
     t_true "$app third warm --toggle hides it again" wait_field visible False
+  elif [[ "$toggle_mode" == "close" ]]; then
+    app --toggle >"$TMP/$app-t1.log" 2>&1
+    t_eq "$app warm --toggle exits 0" "0" "$?"
+    t_true "$app warm --toggle releases the owner" wait_gone
+    "$APP_BIN" --dbus-activate >"$TMP/$app-toggle-owner.log" 2>&1 &
+    OWN_PIDS+=("$!")
+    t_true "$app hidden server-mode owner is ready for forwarding" wait_owner
+    owner="$(owner_pid)"
+    t_eq "$app forwarding owner starts hidden" "False" "$(status_field visible)"
   else
     local base_windows
     base_windows="$(status_field windows)"
@@ -305,6 +315,12 @@ run_contract() {
     app --toggle >/dev/null 2>&1
     t_true "$app the app is hidden before the close check" wait_field visible False
     close_never_shows "$app"
+  elif [[ "$toggle_mode" == "close" ]]; then
+    t_true "$app the measured toggle showed the app" wait_field visible True
+    t_eq "$app the measured toggle used the waiting owner" "$owner" "$(owner_pid)"
+    app --toggle >"$TMP/$app-close-toggle.log" 2>&1
+    t_eq "$app the closing toggle exits 0" "0" "$?"
+    t_true "$app the owner exits after the closing toggle" wait_gone
   else
     t_true "$app the measured toggle added a window" wait_windows "$((base_windows + 4))"
     app --graceful-close >"$TMP/$app-close-visible.log" 2>&1
@@ -550,7 +566,7 @@ run_audio_special() {
   app --tab equalizer >/dev/null 2>&1
   t_eq "audio-settings --tab equalizer exits 0" "0" "$?"
   t_true "audio-settings --tab equalizer shows the window" wait_field visible True
-  t_true "audio-settings --tab equalizer selects the equalizer tab" wait_field detail equalizer
+  t_true "audio-settings --tab equalizer selects the equalizer tab" wait_detail_contains "equalizer "
   busctl --user --auto-start=no call "$BUS" "$OBJ" org.vibranium.AppControl1 GracefulClose >/dev/null 2>&1
   t_true "audio-settings closes after valid tab check" wait_gone
 
@@ -573,7 +589,7 @@ run_audio_special() {
   t_contains "audio-settings --new action name" 'string "new"' \
     "$(cat "$TMP/audio-new.monitor")"
   t_true "audio-settings --new shows the window" wait_field visible True
-  t_true "audio-settings --new selects the apps tab" wait_field detail apps
+  t_true "audio-settings --new selects the apps tab" wait_detail_contains "apps "
   busctl --user --auto-start=no call "$BUS" "$OBJ" org.vibranium.AppControl1 GracefulClose >/dev/null 2>&1
   t_true "audio-settings closes after --new check" wait_gone
 }
@@ -585,6 +601,12 @@ fi
 for app in "${RUN_APPS[@]}"; do
   run_contract "$app"
 done
+
+if [[ -n "${VB_ACTIVATION_APP:-}" && "$VB_ACTIVATION_APP" != "media-player" ]]; then
+  t_summary
+  exit $?
+fi
+
 BUS="${APP_BUS[media-player]}"
 OBJ="${APP_OBJ[media-player]}"
 APP_BIN="${APP_BIN_BY_ID[media-player]}"

@@ -62,9 +62,9 @@ A valid publication change schedules a graph reconcile with the latest intent. T
 
 Reconciliation is idempotent: it adopts identical existing links, removes only owned `loopback` links that are no longer targets, and creates missing pairs. A disable that arrives while an enable's link globals are still pending waits for their link events, adopts them and removes them as owned links, so no unowned links linger. Partial failures roll back only links created by that operation. Owned-link records are pruned when a link global disappears, so observed state is live. Disabling loopback removes the owned links and clears the stored endpoints. Loopback links linger when the coordinator stops and are adopted on restart without duplicates.
 
-The manifest is watched with `QFileSystemWatcher` on the file and its directory; a one-shot deferred reload coalesces duplicate events. To wake a stopped coordinator at login or when the mixer is closed, the installed `vibranium-audio.path` user unit watches `%t/vibranium/pub/manifest.json` (`PathChanged`) and starts `vibranium-audio.service`; the unit's `ExecCondition` still starts the coordinator only for a real reason. `bin/vb-native` stages the path unit beside the service unit and links both into the user unit directory through `current`.
+The manifest is watched with `QFileSystemWatcher` on the file and its directory. A deferred reload coalesces duplicate events. When the coordinator is stopped, `vibranium-audio.path` watches `%t/vibranium/pub/manifest.json` and starts `vibranium-audio.service` on changes. `bin/vb-native` stages the path unit beside the service unit and links both into the user unit directory through `current`.
 
-The coordinator reports `loopback` (desired), `loopbackLive` (observed links exist), `loopbackLinks` (observed owned link count) and `loopbackError`. It exits 5 s after the last EQ or loopback reason disappears, and waits for any in-flight loopback operation to settle before starting that timer. The coordinator stays read-only for equalizer state, files, metadata and units.
+The coordinator reports `loopback` (desired), `loopbackLive` (observed links exist), `loopbackLinks` (observed owned link count) and `loopbackError`. It waits for any in-flight loopback operation to settle before starting its idle timer.
 
 ## Equalizer
 
@@ -92,7 +92,7 @@ Metadata writes must also be deduplicated against observed property values. Rewr
 
 Output changes update `filter.smart.target` in `filters` metadata, then move application streams using `target.object`. This does not restart the chain. Power toggles do not move application streams.
 
-The backend is started on demand by the facade when the window opens or the equalizer is activated, and stops when the window closes. The separate systemd equalizer unit survives backend and shell restarts; the coordinator owns loopback independently of the mixer.
+The graphical-session target starts the equalizer unit. Its `ExecCondition` loads saved EQ settings and generates the runtime chain when needed, then exits. The unit runs the DSP as a separate `pipewire -c` process. The mixer starts its own backend when the window opens and shuts it down on close. The coordinator handles live changes and loopback independently of the mixer.
 
 ## Peak meters and privacy
 
@@ -151,7 +151,9 @@ under the Qt host, no D-Bus service name held while closed, no
 single-instance residency. `AudioSettingsBackend.qml` talks to the
 in-process `AudioBackendBridge` (`vbAudioBackend`); closing the window
 settles and stops the worker thread, and quits the process. Re-launching
-always starts fresh. The worker `Service` is EQ client-only: it keeps graph,
+always starts fresh. The D-Bus toggle uses the same close path for a visible
+window and activates a fresh process on the next press. The worker
+`Service` is EQ client-only: it keeps graph,
 routing, profile, link and monitor commands in-process, never takes
 `.writer.lock`, and never writes equalizer files, metadata, parameters or
 units. Those guards stay in place even when no coordinator is running.
@@ -178,23 +180,22 @@ Shell stream routing (`audio stream route`) uses the headless
 normal `--vb-backend` stdio tool keeps its protocol for tests and tools: it
 takes `.writer.lock` when free and serves equalizer commands as before; when
 another process holds the lock it reports read-only on EQ mutations and
-keeps graph commands working. `--prepare-equalizer` stays as the transition
-condition for `vibranium-equalizer.service` until the mixer writer path is
-removed. The shell audio service keeps only the `shell.audio.loopback`
+keeps graph commands working. `--prepare-equalizer` is the startup
+condition for `vibranium-equalizer.service`. The shell audio service keeps only the `shell.audio.loopback`
 intent; the coordinator owns application and reconciliation. The shell
 never runs a CLI or D-Bus call to apply loopback or wake the equalizer.
 
 ## Headless audio coordinator
 
-`vb-app-audio-settings --coordinator` runs on `QCoreApplication` and never
-constructs a QtGui or QtQuick object. It is started by the
+`vb-audio-coordinator` is a separate executable built on `QCoreApplication`.
+It is started by the
 `vibranium-audio.service` user unit (`Type=dbus`,
 `BusName=org.vibranium.Audio`), by the
 `org.vibranium.Audio.service` D-Bus activation file, or by the
 `vibranium-audio.path` unit when the publication manifest changes. The unit
 has no `ExecCondition`: D-Bus activation wakes the coordinator even on a
 fresh profile or with the equalizer off, and its own idle timer gates
-lifetime. `--coordinator-needed` remains a diagnostic mode that exits 0 when
+lifetime. `vb-audio-coordinator --needed` exits 0 when
 saved EQ is enabled with an output or the manifest-verified publication has
 `shell.audio.loopback=true`, without taking the writer lock or writing.
 `install/post-install/20-systemd.sh` enables `vibranium-audio` and
@@ -210,8 +211,8 @@ requires `GetState().writer == "self"`. It is idempotent and does not restart
 The lock is `$XDG_CONFIG_HOME/vibranium/equalizer/.writer.lock` (or the
 `--state-dir` seam), opened `O_RDWR|O_CREAT|O_CLOEXEC` with mode 0600 and
 held with `flock(LOCK_EX|LOCK_NB)` for the process lifetime. Only
-`--coordinator` and the normal `--vb-backend` stdio tool try it after path
-setup. `--coordinator-needed`, `--route-only` and the GUI worker never take
+`vb-audio-coordinator` and the normal `--vb-backend` stdio tool try it after path
+setup. The coordinator's `--needed` query, `--route-only`, and the GUI worker never take
 or create it. `GetState` and `StateChanged` include top-level `writer`:
 `"self"` when the process holds the lock and `"other"` otherwise.
 
@@ -253,6 +254,7 @@ and shutdown leave loopback links alone.
 The coordinator watches the state file and the publication manifest with
 `QFileSystemWatcher` and does not poll. A torn or missing publication keeps
 the last coherent loopback intent. It exits 5 s after the last reason
-disappears; the reasons are an attached client hold, saved EQ enabled with an
-output, desired or in-flight loopback work, and pending writer work (persist
-timer, parameter write, chain start/adoption or probe). Pending state is flushed before exit. A writer coordinator stops its graph without disconnecting monitor or loopback links; RouteVisit stops its graph the same way. A mixer still disconnects only its own monitor links: the destructor queues the monitor destroys, waits up to 500 ms for the core `done` event of a `pw_core_sync` posted behind that job, then stops the loop. The `shutdown` command keeps its own monitor disconnect and 150 ms timer.
+disappears. Attached clients, desired or in-flight loopback work, and
+pending equalizer writes or chain startup work keep it alive. An active EQ
+continues applying its curve in the PipeWire process after the coordinator
+exits. Pending state is flushed before exit. A writer coordinator stops its graph without disconnecting monitor or loopback links; RouteVisit stops its graph the same way. A mixer still disconnects only its own monitor links: the destructor queues the monitor destroys, waits up to 500 ms for the core `done` event of a `pw_core_sync` posted behind that job, then stops the loop. The `shutdown` command keeps its own monitor disconnect and 150 ms timer.

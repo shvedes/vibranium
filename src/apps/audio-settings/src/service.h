@@ -137,7 +137,6 @@ private:
     QString _eqError;
     bool _stageMigrationTried = false;
     int _chainRestarts = 0;
-    bool _chainStartWaited = false;
 
     QTimer _persistTimer;
     QTimer _loopbackTimer; // coalesces event bursts into one reconcile pass

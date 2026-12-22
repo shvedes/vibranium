@@ -2,6 +2,7 @@
 // pairing (the conservative rule the graph/monitor writes depend on) and
 // the equalizer ladder/preset semantics ported from EqualizerModel.js.
 
+#include "backendjs.h"
 #include "backendtypes.h"
 #include "equalizer.h"
 #include "pairing.h"

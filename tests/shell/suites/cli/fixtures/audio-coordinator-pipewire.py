@@ -107,6 +107,16 @@ def chain_node_id(env):
     return node_id(dump(env), "vibranium_eq")
 
 
+def filter_disabled(env, subject):
+    for item in dump(env):
+        if item.get("props", {}).get("metadata.name") != "filters":
+            continue
+        for entry in item.get("metadata", []):
+            if entry["subject"] == subject and entry["key"] == "filter.smart.disabled":
+                return entry["value"]
+    return None
+
+
 def loopback_links(doc, source_name, sink_name):
     nodes = {}
     for item in doc:
@@ -180,9 +190,9 @@ def dbus_call(env, method, *args):
 
 
 def main():
-    if len(sys.argv) < 3:
-        raise SystemExit("usage: audio-coordinator-pipewire.py <bin> <root>")
-    binary, root = sys.argv[1], sys.argv[2]
+    if len(sys.argv) < 4:
+        raise SystemExit("usage: audio-coordinator-pipewire.py <app> <coordinator> <root>")
+    binary, coordinator, root = sys.argv[1:4]
     core_needed = ["pipewire", "wireplumber", "pw-cli", "pw-dump", "pw-metadata",
                    "dbus-daemon", "busctl"]
     missing_core = [name for name in core_needed if not shutil.which(name)]
@@ -332,7 +342,7 @@ def main():
                       status.stdout.strip() + status.stderr.strip())
                 before = dump(env)
                 coord = subprocess.Popen(
-                    [binary, "--coordinator", "--state-dir", cfg, "--runtime-dir", rt],
+                    [coordinator, "--state-dir", cfg, "--runtime-dir", rt],
                     env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 procs.append(coord)
                 wait_name(env)
@@ -363,13 +373,52 @@ def main():
                 check("links unchanged", before_links == after_links,
                       f"before={len(before_links)} after={len(after_links)}")
                 stop(coord)
+                stop(player)
+                stop(chain)
+                wait_for(lambda: chain_node_id(env) is None)
+
+        # Exercise the actual PipeWire power change and coordinator idle exit
+        # even when the optional playback tools are unavailable.
+        atomic_write(os.path.join(cfg, ".state.json"),
+                     b'{"enabled":true,"output":"test_sink","preamp":-4}\n')
+        chain_file = os.path.join(rt, "eq-chain.conf")
+        if os.path.exists(chain_file):
+            os.unlink(chain_file)
+        r = subprocess.run([binary, "--prepare-equalizer", "--state-dir", cfg,
+                            "--runtime-dir", rt], env=env, capture_output=True, timeout=15)
+        if check("cold start prepares the saved equalizer", r.returncode == 0,
+                 r.stderr.decode(errors="replace")[:200]):
+            chain = subprocess.Popen(["pipewire", "-c", chain_file], env=env,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            procs.append(chain)
+            cid = wait_for(lambda: chain_node_id(env))
+            check("the equalizer loads without an Audio Settings process", cid is not None)
+            coord = subprocess.Popen(
+                [coordinator, "--state-dir", cfg, "--runtime-dir", rt],
+                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            procs.append(coord)
+            if check("the coordinator adopts the saved chain",
+                     wait_name(env) and wait_for(lambda: get_state(env)["live"])):
+                for enabled in (False, True):
+                    reply = dbus_call(env, "SetEq", "s", json.dumps({"enabled": enabled}))
+                    check(f"setting power to {enabled} updates WirePlumber metadata",
+                          bool(reply and reply.get("ok")) and wait_for(
+                              lambda: filter_disabled(env, cid) is (not enabled), timeout=3))
+                try:
+                    check("the coordinator exits while the enabled DSP stays live",
+                          coord.wait(timeout=8) == 0 and chain.poll() is None
+                          and chain_node_id(env) == cid and filter_disabled(env, cid) is False)
+                except subprocess.TimeoutExpired:
+                    check("the coordinator exits while the enabled DSP stays live", False)
+            stop(coord)
+            stop(chain)
 
         # --- loopback section ---
         write_publication(loop_pub, True)
         loop_env = {**env, "VIBRANIUM_RUNTIME": loop_rt, "XDG_STATE_HOME": os.path.join(root, "loop-state"),
                     "VIBRANIUM_STATE": os.path.join(root, "loop-state")}
         coord = subprocess.Popen(
-            [binary, "--coordinator", "--state-dir", loop_cfg, "--runtime-dir", loop_rt],
+            [coordinator, "--state-dir", loop_cfg, "--runtime-dir", loop_rt],
             env=loop_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         procs.append(coord)
         started = wait_name(loop_env)
@@ -410,7 +459,7 @@ def main():
               [entry[0] for entry in lingering] == first_ids,
               f"lingering={[entry[0] for entry in lingering]}")
         coord = subprocess.Popen(
-            [binary, "--coordinator", "--state-dir", loop_cfg, "--runtime-dir", loop_rt],
+            [coordinator, "--state-dir", loop_cfg, "--runtime-dir", loop_rt],
             env=loop_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         procs.append(coord)
         started = wait_name(loop_env)
@@ -587,7 +636,7 @@ def main():
             }, fh)
         writer_env = {**env, "VIBRANIUM_RUNTIME": writer_rt}
         wcoord = subprocess.Popen(
-            [binary, "--coordinator", "--state-dir", writer_cfg, "--runtime-dir", writer_rt],
+            [coordinator, "--state-dir", writer_cfg, "--runtime-dir", writer_rt],
             env=writer_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         procs.append(wcoord)
         wstarted = wait_name(writer_env)

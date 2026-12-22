@@ -106,8 +106,6 @@ QVariant invokeRoot(QObject *root, const char *method)
 // Headless stdio backend entry (src/main.cpp): kept as a one-shot tool
 // for the shell's audio route visits; the GUI never calls it in-process.
 int vbBackendMain(int argc, char **argv);
-int vbCoordinatorMain(int argc, char **argv);
-int vbCoordinatorNeededMain(int argc, char **argv);
 
 int main(int argc, char **argv)
 {
@@ -118,13 +116,6 @@ int main(int argc, char **argv)
             out.append(QString::fromLocal8Bit(argv[i]));
         return out;
     }();
-
-    // Headless coordinator modes: QCoreApplication only, before any GUI
-    // object or backend dispatch.
-    if (args.contains(QStringLiteral("--coordinator-needed")))
-        return vbCoordinatorNeededMain(argc, argv);
-    if (args.contains(QStringLiteral("--coordinator")))
-        return vbCoordinatorMain(argc, argv);
 
     // Headless stdio backend tool mode: the shell's audio route visits
     // spawn this binary with --vb-backend as a one-shot assistant. The
