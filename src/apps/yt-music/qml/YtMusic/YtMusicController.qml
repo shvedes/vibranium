@@ -1691,8 +1691,8 @@ Item {
 
   // Start radio for a menu item of any kind: tracks and mixes
   // ride their own ids as seeds; playlists derive RDAMPL+id;
-  // albums resolve their header radioId through one browse (the
-  // detail info the parser already computes).
+  // albums and artists resolve their header radioId through one
+  // browse (the detail info the parser already computes).
   function startRadioForItem(item) {
     if (item === null || item === undefined) return
     if (!root._playbackAllowed()) return
@@ -1709,14 +1709,14 @@ Item {
         return
       }
     }
-    if (kind === "album") {
-      root._call("browse", root._browseArgs("album", String(item.id ?? ""), "", ""),
+    if (kind === "album" || kind === "artist") {
+      root._call("browse", root._browseArgs(kind, String(item.id ?? ""), "", ""),
         function(result) {
           const rid = String(result?.info?.radioId ?? "")
           if (rid !== "")
             root.startRadio({ kind: "radio", id: rid })
           else
-            root.notify("Radio is unavailable for this album")
+            root.notify("Radio is unavailable for this " + kind)
         }, function(error) { root._fail(error) })
       return
     }

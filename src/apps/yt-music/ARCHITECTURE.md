@@ -424,9 +424,9 @@ decode remote artwork or hold the playback source URL.
   | id | applies to | command |
   |---|---|---|
   | `open` | album, playlist, artist, page items | `browse` |
-  | `play` | tracks, albums, playlists | `playTracks` / `playCollection` |
+  | `play` | tracks, albums, playlists, artists | `playTracks` / `playCollection` |
   | `playNext`, `addToQueue` | tracks | `queuePlayNext`, `queueAppend` |
-  | `startRadio` | tracks (not episodes); albums, playlists, artists and mix tiles with `radioId`; album/playlist/artist headers | `browse{kind:radio, browseId: radioId or the track id}` then `playTracks` |
+  | `startRadio` | tracks (not episodes); albums, playlists, artists and mix tiles; album/playlist/artist headers | `browse{kind:radio, browseId: radioId or the track id}` then `playTracks`; album and artist items resolve `info.radioId` through one browse when the card has none |
   | `shuffle` | items and headers with `shuffleId` | `browse{kind:radio, browseId: shuffleId, params: shuffleParams}` then `playTracks` |
   | `notInterested` | items with `notInterestedToken` (home, explore, mood shelves) | `recommendationFeedback{feedbackToken: notInterestedToken}`; hide the item; offer Undo with `notInterestedUndoToken` |
   | `hideArtist` | items with hide/unhide tokens | `recommendationFeedback{feedbackToken: artistHidden ? unhideArtistToken : hideArtistToken}`; label from `hideArtistLabel` |
