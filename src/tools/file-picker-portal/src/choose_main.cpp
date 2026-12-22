@@ -205,6 +205,7 @@ int main(int argc, char *argv[])
     QObject::connect(&availTimer, &QTimer::timeout, &app, &QCoreApplication::quit);
     availTimer.start(2000);
     QCoreApplication::exec();
+    availTimer.stop(); // still pending on the fast path; must not quit the picker wait below
     if (interrupted) {
         vb::portalclient::Result cancelled;
         cancelled.response = 1;
