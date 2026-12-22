@@ -86,9 +86,6 @@ public:
     QString playbackStatus() const;
     Q_PROPERTY(QVariantMap Metadata READ metadata)
     QVariantMap metadata() const;
-    Q_PROPERTY(double Volume READ volume WRITE setVolume)
-    double volume() const;
-    void setVolume(double value);
     Q_PROPERTY(qlonglong Position READ position)
     qlonglong position() const;
     Q_PROPERTY(double Rate READ rate WRITE setRate)

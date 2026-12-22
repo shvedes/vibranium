@@ -57,7 +57,7 @@ import zlib
 
 SNAPSHOT = {
     "state": "idle", "track": {}, "entryId": 0, "positionSec": 0,
-    "durationSec": 0, "volume": 0.8, "shuffle": False, "repeat": "off",
+    "durationSec": 0, "shuffle": False, "repeat": "off",
     "queueRevision": 0, "queueLength": 0, "generation": 0,
     "seekable": False, "providerMode": "fixture", "authenticated": False,
     "lifecycle": "ready",

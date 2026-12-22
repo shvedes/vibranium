@@ -332,8 +332,6 @@ Service::Service(QString stateDir, QString cacheDir, QObject *parent)
             _playback.previous();
         else if (action == QLatin1String("seek"))
             _playback.seek(value);
-        else if (action == QLatin1String("setVolume"))
-            _playback.setVolume(value);
         else if (action == QLatin1String("setShuffle"))
             _playback.setShuffle(value > 0.5);
         else if (action == QLatin1String("setRepeat"))
@@ -1517,7 +1515,7 @@ void Service::persistQueue()
     QJsonObject queue = _playback.queue().queueJson();
     if (_playback.queue().current())
         queue.insert(QStringLiteral("positionSec"), _playback.positionSec());
-    _store.saveQueue(queue, _playback.volume());
+    _store.saveQueue(queue);
 }
 
 void Service::begin()
@@ -1550,7 +1548,7 @@ void Service::begin()
             persistSettings();
         if (restored.ok) {
             if (restored.queueRestored)
-                _playback.restoreQueue(std::move(restored.queue), restored.volume, restored.positionSec);
+                _playback.restoreQueue(std::move(restored.queue), restored.positionSec);
         }
         applySettings(_settings);
         // Restore a persisted account session (if any) and verify it
@@ -2358,10 +2356,6 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
         if (!_playback.seek(pos))
             return fail(QStringLiteral("not-seekable"),
                         QStringLiteral("The current source is not seekable."));
-        return ok();
-    }
-    if (cmd == QLatin1String("setVolume")) {
-        _playback.setVolume(request.value(QStringLiteral("value")).toDouble());
         return ok();
     }
     if (cmd == QLatin1String("setShuffle")) {

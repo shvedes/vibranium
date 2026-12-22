@@ -528,7 +528,6 @@ def capture_pipewire_tails(client, runtime, env):
         return max(bins, key=lambda hz: sum(x * c for x, (c, _) in zip(samples, bins[hz])) ** 2
                    + sum(x * s for x, (_, s) in zip(samples, bins[hz])) ** 2)
 
-    client.request("setVolume", value=0.8)
     for mode, track_indices, expected in (("off", (0, 1), [440, 880, 660, 990]),
                                           ("one", (0,), [440, 880] * 5)):
         path = os.path.join(runtime, f"capture-{mode}.wav")
@@ -1695,7 +1694,7 @@ def section_acquisition():
                                    [(f"sample-{n}", "é" * (1024 * 1024), n) for n in range(10)])
         connection.close()
         with backend("write-mute", state) as (client, _):
-            check(S, "mute accepted", client.request("setVolume", value=0).get("ok"))
+            check(S, "repeat accepted", client.request("setRepeat", mode="one").get("ok"))
         with sqlite3.connect(db) as connection:
             latest, oldest, retained = connection.execute(
                 "SELECT MAX(key), MIN(key), SUM(LENGTH(CAST(key AS BLOB)) + LENGTH(CAST(json AS BLOB)))"
@@ -1707,7 +1706,12 @@ def section_acquisition():
         connection.close()
         with backend("read-mute", state) as (client, _):
             ready = client.request("snapshot")["result"]["snapshot"]
-            check(S, "zero volume restores exactly", ready.get("volume") == 0, ready.get("volume"))
+            check(S, "repeat restores exactly", ready.get("repeat") == "one",
+                  ready.get("repeat"))
+            check(S, "snapshot exposes no app volume", "volume" not in ready,
+                  sorted(ready.keys()))
+            check(S, "setVolume is not an app command",
+                  not client.request("setVolume", value=0).get("ok"))
 
         with sqlite3.connect(db) as connection:
             connection.execute("UPDATE meta SET value='99' WHERE key='schema_version'")
@@ -1717,7 +1721,7 @@ def section_acquisition():
             diag = client.request("diagnostics")["result"]["diagnostics"]
             check(S, "unknown schema is diagnosed and remains operational in memory",
                   diag["categories"]["database"] == "degraded"
-                  and client.request("setVolume", value=0.4).get("ok"), diag["storeError"])
+                  and client.request("setRepeat", mode="all").get("ok"), diag["storeError"])
         check(S, "unknown schema is left byte-for-byte unchanged", db.read_bytes() == original_db)
     except Exception as error:
         emit("FAIL", S, "acquisition section exception", repr(error))

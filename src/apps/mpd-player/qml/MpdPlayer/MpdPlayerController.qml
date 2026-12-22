@@ -256,6 +256,9 @@ Item {
   readonly property bool canDownload: false
   readonly property bool hasPlays: false
   readonly property bool canEditPlaylist: false
+  // MPD exposes its own mixer volume; only adapters that set this
+  // capability show the shared bar's volume controls.
+  readonly property bool volumeControl: true
 
   property real _elapsedBase: 0
   property real _positionStamp: 0

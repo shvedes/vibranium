@@ -81,10 +81,9 @@ Item {
     const duration = root._num(snapshot.durationSec, 0)
     return duration > 0 ? duration : root._num(snapshot.track?.durationSec, 0)
   }
-  readonly property real volume: Math.max(0, Math.min(1, Number(root.snapshot.volume ?? 0) || 0))
-  // Shared-kit normalized volume (qs.common.music): YT volume is
-  // already 0..1, so the adapter alias is the fact itself.
-  readonly property real volume01: root.volume
+  // Volume and mute belong to the PipeWire/WirePlumber stream node; the
+  // app keeps no software level of its own.
+  readonly property bool volumeControl: false
   readonly property bool shuffle: root.snapshot.shuffle === true
   readonly property string repeat: String(root.snapshot.repeat ?? "off")
   readonly property bool seekable: root.snapshot.seekable === true
@@ -581,8 +580,6 @@ Item {
         && Math.abs(root._num(next.positionSec, 0)
           - root._seekTargetSec) < 1)
       root._seekTargetSec = -1
-    if (Number(next.volume ?? 0) > 0)
-      root._lastVolume = Math.max(0, Math.min(1, Number(next.volume)))
     // Account flips drive the library page: gaining verification
     // while it is open loads it; losing it retires the page state
     // (the page itself falls back to its sign-in prompt).
@@ -751,46 +748,6 @@ Item {
         root._seekInFlight = false
         root._seekPendingValue = -1
         root._seekTargetSec = -1
-        root._fail(error)
-      })
-  }
-
-  property real _volumePendingValue: -1
-  property bool _volumeInFlight: false
-
-  // Last non-zero level, restored by toggleMute (un-muting to a
-  // fixed 0.5 ignored where the user actually had the slider).
-  property real _lastVolume: 0.5
-
-  function toggleMute() {
-    if (root.volume > 0) root.setVolume(0)
-    else root.setVolume(root._lastVolume > 0 ? root._lastVolume : 0.5)
-  }
-
-  // Shared-kit volume intent (qs.common.music): passthrough, YT
-  // levels are already normalized.
-  function setVolume01(value01) {
-    root.setVolume(Math.max(0, Math.min(1, Number(value01) || 0)))
-  }
-
-  function setVolume(value) {
-    const level = Math.max(0, Math.min(1, Number(value) || 0))
-    if (level > 0) root._lastVolume = level
-    if (root._volumeInFlight) {
-      root._volumePendingValue = level
-      return
-    }
-    root._volumeInFlight = true
-    root._volumePendingValue = -1
-    root._call("setVolume", { value: level },
-      function() {
-        root._volumeInFlight = false
-        if (root._volumePendingValue >= 0 && root._volumePendingValue !== level)
-          root.setVolume(root._volumePendingValue)
-      },
-      function(error) {
-        root._volumeInFlight = false
-        root._volumePendingValue = -1
         root._fail(error)
       })
   }

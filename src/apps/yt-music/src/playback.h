@@ -99,7 +99,6 @@ public:
 
     PlayState state() const { return _state; }
     bool wantPlay() const { return _wantPlay; }
-    double volume() const { return _volume; }
     const Queue &queue() const { return _queue; }
     Queue &queue() { return _queue; }
     const Track *currentTrack() const;
@@ -163,7 +162,6 @@ public:
     // Drops a prepared next-track descriptor that came from the network
     // (after an anonymous-session reset its URL belongs to the old session).
     void dropRemotePreparation();
-    void setVolume(double v);
     void setShuffle(bool on);
     void setRepeat(RepeatMode m);
     // Direct source playback (fixture/test seam; bypasses the queue
@@ -172,7 +170,7 @@ public:
 
     // Restores the persisted queue paused; `resumeSec` is where the
     // current entry continues when it is next played (0 = from start).
-    void restoreQueue(Queue restored, double volume, double resumeSec = 0);
+    void restoreQueue(Queue restored, double resumeSec = 0);
     // Next-track preparation (ARCHITECTURE.md "Next-track preparation").
     // Enabled by the service from provider capabilities; disabling
     // cancels any in-flight preparation immediately.
@@ -319,7 +317,6 @@ private:
     PlayState _state = PlayState::Idle;
     bool _wantPlay = false;
     bool _ready = false;
-    double _volume = 0.8;
     quint64 _generation = 0;
     bool _seekable = false;
     QString _errorCode;
@@ -369,7 +366,6 @@ private:
     PcmRing _ringA{kPcmCapacityFrames};
     PcmRing _ringB{kPcmCapacityFrames};
     std::atomic<qint64> _consumed{0};
-    std::atomic<float> _gain{0.8f};
     PcmMixer _mixer{&_ringA, &_ringB, &_consumed};
     Decoder _decoderA;
     Decoder _decoderB;

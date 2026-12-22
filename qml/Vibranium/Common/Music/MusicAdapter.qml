@@ -9,12 +9,15 @@ import QtQuick
 // either app knowing the other's types.
 //
 // Playback facts: currentTrack (null when idle), currentTitle,
-// isPlaying, position, durationSec, volume01 (0..1), shuffle,
+// isPlaying, position, durationSec, shuffle,
 // repeat ("off"|"all"|"one"), backendReady, canPlay, idleEmpty,
 // seekable, bufferedEndSec, playbackBusy, wantPlay.
 // Playback intents: togglePlay, nextTrack, previousTrack,
-// seekTo(s), setVolume01(v), toggleMute, toggleShuffle,
-// cycleRepeat, fmtTime(s), playerAdapter.
+// seekTo(s), toggleShuffle, cycleRepeat, fmtTime(s), playerAdapter.
+// Volume (optional): volumeControl capability gates the bar's volume
+// lanes. Only adapters whose backend owns a level (MPD Player: true)
+// expose volume01 (0..1), setVolume01(v), toggleMute and adjustVolume.
+// YT Music leaves stream volume/mute to PipeWire/WirePlumber.
 // Queue: queueEntries [{entryId, track, queueIndex}], queueLength,
 // queueLoading, queueHasMore, currentEntryId, loadQueue,
 // loadMoreQueue, playQueueEntry(id), removeQueueEntry(id),
@@ -36,9 +39,10 @@ import QtQuick
 // hasItemAction(item, id), playAlbum(album), playSong(song),
 // addToQueue(trackOrSong), toTrack(rawSong) -> normalized track.
 // Capabilities (bools, default false): canLike, canDislike,
-// canDownload, hasPlays, canEditPlaylist, accountWrites. YT Music
-// sets them from account state; MPD Player leaves them false and the
-// like/dislike/download lanes stay hidden.
+// canDownload, hasPlays, canEditPlaylist, accountWrites, volumeControl.
+// YT Music sets the account capabilities from account state and leaves
+// volumeControl false (PipeWire/WirePlumber owns volume); MPD Player
+// leaves the account capabilities false and sets volumeControl true.
 // Lyrics: lyricsVisible, lyricsStatus ("idle"|"loading"|"ready"|
 // "none"|"error"), lyricsReady, lyricsUnavailable, lyricsPaneState
 // ("idle"|"pending"|"ready"|"none"|"error"), toggleLyrics.
@@ -55,7 +59,6 @@ QtObject {
   property bool isPlaying: false
   property real position: 0
   property real durationSec: 0
-  property real volume01: 0
   property bool shuffle: false
   property string repeat: "off"
   property bool backendReady: false
@@ -83,6 +86,9 @@ QtObject {
   property bool hasPlays: false
   property bool canEditPlaylist: false
   property bool accountWrites: false
+  property bool volumeControl: false
+  // Optional volume surface, only read/called when volumeControl is true.
+  property real volume01: 0
 
   // Lyrics.
   property bool lyricsVisible: false

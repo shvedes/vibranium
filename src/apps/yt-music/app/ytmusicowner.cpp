@@ -51,7 +51,7 @@ const QStringList &protocolCommands()
         QStringLiteral("play"), QStringLiteral("pause"),
         QStringLiteral("togglePlay"), QStringLiteral("stop"),
         QStringLiteral("next"), QStringLiteral("previous"),
-        QStringLiteral("seek"), QStringLiteral("setVolume"),
+        QStringLiteral("seek"),
         QStringLiteral("setShuffle"), QStringLiteral("setRepeat"),
         QStringLiteral("playTracks"), QStringLiteral("playCollection"),
         QStringLiteral("playQueueEntry"),

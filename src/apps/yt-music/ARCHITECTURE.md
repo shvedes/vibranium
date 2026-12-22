@@ -129,7 +129,9 @@ client. Disconnect, supersession and explicit cancellation detach
 outstanding subscribers, and late results must match the current ticket.
 
 Transport commands include `play`, `pause`, `togglePlay`, `stop`, `next`,
-`previous`, `seek`, `setVolume`, `setShuffle` and `setRepeat`.
+`previous`, `seek`, `setShuffle` and `setRepeat`. The app has no software
+volume: the PipeWire stream outputs unity-gain PCM and PipeWire/WirePlumber
+own the stream node's volume and mute through the graph props.
 Queue actions include `playTracks`, `playQueueEntry`, `queueAppend`,
 `queuePlayNext`, `queueRemove`, `queueMove`, `queueClear` and
 `queueWindow`. Queue entries have stable positive JSON-safe identities
@@ -180,7 +182,7 @@ decode remote artwork or hold the playback source URL.
   every 5 s while playing): `state`, `wantPlay`, `track`
   (`{id,title,artist,album,artistId,albumId,durationSec,artworkUrl,kind}`
   plus validated local `artworkPath` when cached), `entryId`,
-  `positionSec`, `durationSec`, `volume`, `shuffle`, `repeat`
+  `positionSec`, `durationSec`, `shuffle`, `repeat`
   (`off|all|one`), `queueRevision`, `queueLength`, `generation`,
   `seekable`, `bufferedMs`, `underruns`, `audioBackend`, `outputState`
   (`ok|unavailable|diagnostic-null`), `outputUnavailable` (only when
@@ -204,7 +206,7 @@ decode remote artwork or hold the playback source URL.
 - **Events**: `changed{snapshot}`, `artworkReady{key,url,size,path}`
   (size is the quantized tier), `activateRequested`.
 - **Transport**: `play pause togglePlay stop next previous
-  seek{positionSec} setVolume{value} setShuffle{enabled}
+  seek{positionSec} setShuffle{enabled}
   setRepeat{mode}` — seek rejects `not-seekable` when the source cannot
   seek. `playUrl{url,title,artist,durationSec}` is a diagnostic seam
   (http/https anywhere; `file://` only under the fixture media dir or
@@ -1245,9 +1247,9 @@ upstream proxy continues to manage its own connections.
 
 ## Persistence and artwork
 
-SQLite uses WAL on a dedicated worker. Queue/volume and settings saves
+SQLite uses WAL on a dedicated worker. Queue and settings saves
 are coalesced independently. Queue entries, selection, shuffle and repeat
-restore without autoplay, including a stored volume of zero. Unknown schema
+restore without autoplay. Unknown schema
 versions and unreadable files report degraded status and preserve the
 state file. Browse-cache initialization failure leaves accessible queue
 and settings data intact. The worker applies a bounded busy timeout and

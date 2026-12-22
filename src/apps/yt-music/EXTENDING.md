@@ -183,7 +183,7 @@ private D-Bus must be started with a stripped environment.
 
 | What | Where | Lifetime |
 |---|---|---|
-| Queue, volume, resume position | SQLite `queue_state` (state dir) | until changed |
+| Queue, resume position | SQLite `queue_state` (state dir) | until changed |
 | Settings | `$VIBRANIUM_STATE/shell.jsonc`, section `ytMusic` (ShellSettings; never secrets) | until changed |
 | Local library tag cache | `<stateDir>/local-library.json` | rebuilt by rescans |
 | Browse pages | SQLite `browse_cache` (cache dir), keyed by provider + account + request | 1 h fresh; older copies are kept as a fallback when the network fails |

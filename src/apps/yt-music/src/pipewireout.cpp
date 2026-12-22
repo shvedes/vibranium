@@ -27,27 +27,17 @@ constexpr uint32_t kFrameBytes = kOutChannels * sizeof(float);
 constexpr qsizetype kMaxOutputFrames = 8192;
 static_assert(std::atomic<bool>::is_always_lock_free);
 static_assert(std::atomic<qint64>::is_always_lock_free);
-static_assert(std::atomic<float>::is_always_lock_free);
 
 } // namespace
 
-PipeWireOut::PipeWireOut(PcmMixer *mixer, std::atomic<qint64> *consumedFrames, std::atomic<float> *gain)
-    : _ring(mixer), _consumed(consumedFrames), _gain(gain)
+PipeWireOut::PipeWireOut(PcmMixer *mixer, std::atomic<qint64> *consumedFrames)
+    : _ring(mixer), _consumed(consumedFrames)
 {
 }
 
 PipeWireOut::~PipeWireOut()
 {
     stop();
-}
-
-void PipeWireOut::scaleSamples(float *samples, qsizetype frames) const
-{
-    const float gain = _gain->load(std::memory_order_relaxed);
-    if (gain != 1.0f) {
-        for (qsizetype i = 0; i < frames * kOutChannels; ++i)
-            samples[i] *= gain;
-    }
 }
 
 void PipeWireOut::updateOutputState(int state)
@@ -310,11 +300,10 @@ struct PipeWireOut::Impl {
         qsizetype mediaFrames = 0;
         if (active) {
             mediaFrames = owner->_ring->read(dest, want);
-            // Silence inside the PCM we produced (before gain, which
-            // cannot create zeros): evidence for a decoder/source gap.
+            // Silence inside the PCM we produced: evidence for a
+            // decoder/source gap.
             owner->_gaps.feed(dest, mediaFrames,
                               [owner](qsizetype frames) { owner->noteGlitch(Glitch::PcmGap, frames); });
-            owner->scaleSamples(dest, mediaFrames);
             if (mediaFrames < want) {
                 owner->_gaps.reset();
                 owner->noteGlitch(Glitch::RingUnderrun, want - mediaFrames);
