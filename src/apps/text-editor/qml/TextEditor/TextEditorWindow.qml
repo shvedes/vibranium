@@ -96,14 +96,6 @@ QtObject {
   property string vimPromptError: ""
   property bool _vimPromptFromSettings: false
   property bool settingsOpen: false
-  property bool fontMenuOpen: false
-  property string fontFilter: ""
-  // Row the arrow keys are sitting on in the open font list. Reset whenever
-  // the query changes, so the next Down starts at the top match again.
-  property int fontHighlight: 0
-  // True while the field carries the user's query instead of the current
-  // family name. Closing the list hands the field back to the family name.
-  property bool _fontTyping: false
   property bool focusMode: false
   readonly property string editorFont: Model.resolveFontFamily(root.fontFamily, root.availableFonts)
   property var availableFonts: []
@@ -429,23 +421,14 @@ QtObject {
     return 1
   }
 
+  // Entries for the shared Dropdown: the default face plus every installed
+  // monospace family.
   readonly property var fontMenuEntries: root.fontChoices.map(function(family) {
     return { id: family, label: family === Model.DEFAULT_FONT_FAMILY
       ? "Monospace (default)" : family }
   })
-  readonly property var filteredFontEntries: {
-    const needle = root.fontFilter.trim().toLowerCase()
-    return needle === "" ? root.fontMenuEntries
-      : root.fontMenuEntries.filter(function(entry) {
-        return String(entry.label).toLowerCase().indexOf(needle) !== -1
-      })
-  }
-
-  // What the picker shows while the field is not carrying a query.
   readonly property string fontLabel: root.fontFamily === Model.DEFAULT_FONT_FAMILY
     ? "Monospace (default)" : root.fontFamily
-  property point _fontMenuPoint: Qt.point(0, 0)
-  property real _fontMenuHeight: 240
 
   readonly property var menuEntries: [
     { id: "new", label: "New", icon: "text" },
@@ -486,7 +469,6 @@ QtObject {
   // The width animation has no completion signal of its own, so the target
   // change is the edge that starts a slide and arms its settle timer.
   onGutterWidthChanged: root._beginGutterSlide()
-  onFontFilterChanged: root.fontHighlight = 0
   onDirtyChanged: {
     if (!root._loading && root.activeTabIndex >= 0) {
       const next = root.tabs.slice()
@@ -784,7 +766,7 @@ QtObject {
     root.findOpen = false
     root.menuOpen = false
     root.settingsOpen = false
-    root.fontMenuOpen = false
+    if (fontDropdown) fontDropdown.close()
   }
 
   // The accepted close path: the controller owns the process in the
@@ -1673,73 +1655,8 @@ QtObject {
     root.fontFamily = resolved
     root._persistPreferences()
     root._repaintDecorations()
-    root._focusEditor()
-  }
-
-  // The list is placed from the field's measured position, which is a latch:
-  // the card is a sibling so it can overflow the popup. A window resize is the
-  // edge that re-places it, keeping the open list attached to its field.
-  function _placeFontMenu() {
-    if (fontField === null || fontField === undefined) return
-    const base = fontField.mapToItem(content, 0, 0)
-    const below = base.y + fontField.height + 4
-    const roomBelow = Math.max(0, content.height - below - 12)
-    const roomAbove = Math.max(0, base.y - topBar.height - 12)
-    const height = Math.min(280, Math.max(120, Math.max(roomBelow, roomAbove)))
-    root._fontMenuHeight = height
-    root._fontMenuPoint = Qt.point(
-      Math.max(8, Math.min(content.width - fontField.width - 8, base.x)),
-      roomBelow >= height ? below
-        : Math.max(topBar.height + 8, base.y - height - 4))
-  }
-
-  // The field in the popup is the whole picker: focusing it drops the list
-  // open underneath, clearing it lists every face, and typing filters the
-  // list from the same text. There is no separate dialog to open.
-  function openFontMenu() {
-    if (fontField === null || fontField === undefined) return
-    if (!root.fontMenuOpen) {
-      root._fontTyping = false
-      root.fontFilter = ""
-    }
-    root.fontHighlight = 0
-    root._placeFontMenu()
-    root.fontMenuOpen = true
-    // The family name stays in the field until typing replaces it, the way
-    // a combo's current value is selected rather than erased on focus.
-    Qt.callLater(function() { if (fontField.focused) fontField.input.selectAll() })
-  }
-
-  function closeFontMenu() {
-    root.fontMenuOpen = false
-    root._fontTyping = false
-    root.fontFilter = ""
-    if (root.settingsOpen) settingsCard.forceActiveFocus()
-    else root._focusEditor()
-  }
-
-  // Move the list highlight without taking the caret out of the field. The
-  // list keeps its own scroll position in view through currentIndex.
-  function moveFontHighlight(delta) {
-    const count = root.filteredFontEntries.length
-    if (count === 0) return false
-    const next = Math.max(0, Math.min(count - 1,
-      root.fontHighlight + (Number(delta) || 0)))
-    if (next === root.fontHighlight) return false
-    root.fontHighlight = next
-    return true
-  }
-
-  // Return applies the row the arrows are on. Without any arrow press that is
-  // the first (default-first) match, which is what a plain query-then-Enter
-  // should choose.
-  function commitFontQuery() {
-    const entries = root.filteredFontEntries
-    if (entries.length > 0) {
-      const index = Math.max(0, Math.min(entries.length - 1, root.fontHighlight))
-      root.setFontFamily(entries[index].id)
-    }
-    root.closeFontMenu()
+    // The shared dropdown returns focus to its field while Settings is open.
+    if (!root.settingsOpen) root._focusEditor()
   }
 
   function _validateFont() {
@@ -1761,7 +1678,7 @@ QtObject {
 
   function closeSettings() {
     root.settingsOpen = false
-    root.fontMenuOpen = false
+    if (fontDropdown) fontDropdown.close()
     root._focusEditor()
   }
 
@@ -3808,11 +3725,6 @@ QtObject {
       if (root.controller !== null && !root._presented) Qt.callLater(root.acceptPendingRequest)
     }
 
-    // The font list is placed once from the field's geometry, so a resize
-    // re-places it instead of leaving it at the old point.
-    function onWidthChanged() { if (root.fontMenuOpen) root._placeFontMenu() }
-    function onHeightChanged() { if (root.fontMenuOpen) root._placeFontMenu() }
-
     function onVisibleChanged() {
       if (!root.window?.visible) {
         root._followingCursorScroll = false
@@ -3821,7 +3733,7 @@ QtObject {
         root.findOpen = false
         root.menuOpen = false
         root.settingsOpen = false
-        root.fontMenuOpen = false
+        if (fontDropdown) fontDropdown.close()
         root.focusMode = false
         root.closePromptOpen = false
         root.vimPromptOpen = false
@@ -4058,7 +3970,7 @@ QtObject {
         objectName: "textEditorSettingsEscape"
         sequence: "Escape"
         enabled: root.settingsOpen
-        onActivated: root.fontMenuOpen ? root.closeFontMenu() : root.closeSettings()
+        onActivated: fontDropdown.open ? fontDropdown.close() : root.closeSettings()
       }
       Shortcut {
         sequence: "F11"
@@ -5719,10 +5631,8 @@ QtObject {
 
             SettingsSection { text: "EDITOR" }
 
-            // One field is the whole picker: it names the current family,
-            // clears to the full list, and filters the list once a query is
-            // typed. The list itself is fontDropdown, hung beneath this
-            // field by openFontMenu.
+            // The shared dropdown field names the current family; the shared
+            // list (fontDropdown) overlays the card and owns selection.
             Item {
               id: fontSettingRow
               objectName: "textEditorFontRow"
@@ -5757,7 +5667,7 @@ QtObject {
                 }
               }
 
-              InputField {
+              DropdownField {
                 id: fontField
                 objectName: "textEditorFontField"
 
@@ -5765,158 +5675,30 @@ QtObject {
                 anchors.rightMargin: Ui.s
                 anchors.verticalCenter: parent.verticalCenter
                 width: 220
-                height: 26
-                fontSize: Ui.fontS
-                fieldColor: Ui.solid("background_0")
-                placeholder: "Monospace (default)"
-                // While the list is open Up/Down belong to the list, not to
-                // the text caret; the field hands them over instead of eating
-                // them.
-                forwardNavigation: root.fontMenuOpen
-                value: root.fontMenuOpen && root._fontTyping
-                  ? root.fontFilter : root.fontLabel
-                onFocusedChanged: {
-                  if (fontField.focused) root.openFontMenu()
-                  else if (root.fontMenuOpen) root.closeFontMenu()
-                }
-                onEdited: function(value) {
-                  root._fontTyping = true
-                  root.fontFilter = value
-                  root.fontMenuOpen = true
-                }
-                onCleared: {
-                  root._fontTyping = true
-                  root.fontFilter = ""
-                  root.fontMenuOpen = true
-                }
-                onNavigationRequested: function(key, modifiers) {
-                  if (key === Qt.Key_Tab || key === Qt.Key_Backtab) {
-                    const next = fontField.input.nextItemInFocusChain(
-                      key !== Qt.Key_Backtab)
-                    root.closeFontMenu()
-                    if (next !== null && next !== undefined) {
-                      next.forceActiveFocus()
-                    }
-                    return
-                  }
-                  root.moveFontHighlight(key === Qt.Key_Up ? -1 : 1)
-                }
-                onAccepted: root.commitFontQuery()
-                onEscaped: root.closeFontMenu()
+                compact: true
+                value: root.fontLabel
+                dropdown: fontDropdown
               }
             }
       }
 
-      // While the picker is open, a press outside the field ends the edit and
-      // throws the query away. The press still reaches the control underneath,
-      // so the same click does its normal job.
-      Rectangle {
-        id: fontDismiss
-        objectName: "textEditorFontDismiss"
-
-        anchors.fill: parent
-        visible: root.fontMenuOpen
-        enabled: root.fontMenuOpen
-        z: 530
-        color: "transparent"
-
-        MouseArea {
-          anchors.fill: parent
-          acceptedButtons: Qt.AllButtons
-          onPressed: function(mouse) {
-            const p = fontDismiss.mapToItem(fontField, mouse.x, mouse.y)
-            if (p.x < 0 || p.y < 0
-                || p.x > fontField.width || p.y > fontField.height) {
-              root.closeFontMenu()
-            }
-            mouse.accepted = false
-          }
-          onWheel: function(wheel) {
-            root.closeFontMenu()
-            wheel.accepted = true
-          }
-        }
-      }
-
-      Card {
+      // Shared choice list for Editor font. It sits above the settings card
+      // and anchors to the dropdown field that opened it.
+      Dropdown {
         id: fontDropdown
         objectName: "textEditorFontMenu"
 
-        visible: root.fontMenuOpen
+        anchors.fill: parent
         z: 540
-        // Hung directly under the field, or above it when the dock leaves no
-        // room below; openFontMenu picks the height and the side.
-        width: fontField.width
-        height: root._fontMenuHeight
-        x: root._fontMenuPoint.x
-        y: root._fontMenuPoint.y
-
-        WheelHandler {
-          blocking: true
-          onWheel: function(wheel) { wheel.accepted = true }
-        }
-
-        // The field in the popup is this picker's filter; the card is only
-        // the list it drops open.
-        ListView {
-          id: fontList
-          objectName: "textEditorFontList"
-
-          anchors.fill: parent.contentArea
-          clip: true
-          boundsBehavior: Flickable.StopAtBounds
-          model: root.fontMenuOpen && !root._closing ? root.filteredFontEntries : []
-          spacing: 2
-          // The keyboard highlight and the list's current item are one
-          // value, so arrowing scrolls the row into view as it moves.
-          currentIndex: root.fontHighlight
-          onCurrentIndexChanged: {
-            if (currentIndex >= 0 && count > 0) {
-              positionViewAtIndex(currentIndex, ListView.Contain)
-            }
-          }
-
-          delegate: Rectangle {
-            id: fontRow
-            required property var modelData
-            required property int index
-
-            readonly property bool current: root.fontFamily === fontRow.modelData.id
-            readonly property bool highlighted: fontList.currentIndex === fontRow.index
-
-            width: fontList.width
-            height: 28
-            radius: RoundingPolicy.radius
-            color: fontRow.highlighted ? Ui.tint("accent", 0.18)
-              : fontHover.hovered ? Ui.tint("foreground_1", 0.08) : "transparent"
-
-            HoverHandler { id: fontHover }
-
-            Text {
-              anchors.left: parent.left
-              anchors.leftMargin: 8
-              anchors.right: parent.right
-              anchors.rightMargin: 8
-              anchors.verticalCenter: parent.verticalCenter
-              text: fontRow.modelData.label
-              elide: Text.ElideRight
-              // The selected face is named in accent ink; no checkmark.
-              color: fontRow.current ? Ui.solid("accent")
-                : Ui.solid("foreground_0")
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontS
-            }
-
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.ArrowCursor
-              onClicked: {
-                root.setFontFamily(fontRow.modelData.id)
-                root.closeFontMenu()
-              }
-            }
-          }
-        }
+        minWidth: 220
+        maxWidth: 480
+        maxHeight: 320
+        listObjectName: "textEditorFontList"
+        title: "Editor font"
+        entries: root.fontMenuEntries
+        currentId: root.fontFamily
+        onActivated: entry => root.setFontFamily(
+          String(entry?.id ?? Model.DEFAULT_FONT_FAMILY))
       }
 
       // ---- app menu ----
