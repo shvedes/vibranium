@@ -46,6 +46,9 @@ QtObject {
     preview: true,
     bookmarksOpen: true,
     sidebarWidth: 202,
+    showHiddenDevices: false,
+    deviceOrder: [],
+    hiddenDevices: [],
     zoom: 0,
     columns: ({ size: 84, type: 140, path: 220, modified: 150,
       permissions: 110, octal: 74, owner: 110, group: 110, created: 150 }),
@@ -108,6 +111,24 @@ QtObject {
 
   // ---------------------------------------------------------------- prefs
 
+  function _isListLike(value) {
+    return value !== null && value !== undefined && typeof value === "object"
+      && Number.isFinite(Number(value.length))
+  }
+
+  function _stringList(value) {
+    if (value === null || value === undefined || typeof value !== "object")
+      return []
+    const count = Number(value.length)
+    if (!Number.isFinite(count) || count < 0) return []
+    const out = []
+    for (let i = 0; i < count; i++) {
+      const text = String(value[i] ?? "")
+      if (text !== "") out.push(text)
+    }
+    return [...new Set(out)]
+  }
+
   function _normalizePrefs(raw) {
     const s = raw && typeof raw === "object" ? raw : {}
     // A stored null/boolean is corrupt, not a number: Number(null) is 0
@@ -120,6 +141,8 @@ QtObject {
     }
     const width = finiteNumber(s.sidebarWidth)
     const zoom = finiteNumber(s.zoom)
+    const deviceOrder = root._stringList(s.deviceOrder)
+    const hiddenDevices = root._stringList(s.hiddenDevices)
     const rawColumns = s.columns && typeof s.columns === "object" ? s.columns : {}
     const column = (key, fallback) => {
       const n = finiteNumber(rawColumns[key])
@@ -146,6 +169,9 @@ QtObject {
       // from an older shell simply falls back to details above.
       bookmarksOpen: s.bookmarksOpen !== false,
       sidebarWidth: Number.isFinite(width) ? Math.max(140, Math.min(360, Math.round(width))) : 202,
+      showHiddenDevices: s.showHiddenDevices === true,
+      deviceOrder: deviceOrder,
+      hiddenDevices: hiddenDevices,
       zoom: Number.isFinite(zoom) ? Math.max(-3, Math.min(6, Math.round(zoom))) : 0,
       columns: {
         size: column("size", 84),
@@ -183,7 +209,7 @@ QtObject {
       next.sortKey = String(value)
     } else if (key === "sortDescending" || key === "showHidden" || key === "preview"
       || key === "bookmarksOpen" || key === "hiddenLast"
-      || key === "foldersFirst") {
+      || key === "foldersFirst" || key === "showHiddenDevices") {
       next[key] = value === true
     } else if (key === "sidebarWidth") {
       if (value === null || value === undefined || typeof value === "boolean") return false
@@ -226,6 +252,12 @@ QtObject {
         if (typeof value[name] === "string" && value[name] !== "") dirs[name] = value[name]
       }
       next.lastDirs = dirs
+    } else if (key === "hiddenDevices") {
+      if (!root._isListLike(value)) return false
+      next.hiddenDevices = root._stringList(value)
+    } else if (key === "deviceOrder") {
+      if (!root._isListLike(value)) return false
+      next.deviceOrder = root._stringList(value)
     } else return false
     root.prefs = next
     root._flushPrefs()

@@ -438,6 +438,42 @@ Item {
           // a usage ratio for mounted ones.
           probe.kv("devicesListed", win._devicesBackend.length)
           probe.kv("fixedDevicesListed", win.fixedDevices.length)
+          probe.kv("placesHaveFileSystem", win.places.some(function(p) {
+            return p.path === "/"
+          }))
+          probe.kv("placesHaveHome", win.places.some(function(p) {
+            return p.label === "Home"
+          }))
+          const networksAction = probe.findNamed(win, "filePickerNetworksAction")
+          probe.kv("networksAddAction", networksAction !== null
+            && networksAction.text === "Add network drive")
+          probe.kv("networksAddTarget",
+            probe.findNamed(win, "filePickerNetworksAdd") !== null)
+          probe.kv("deviceColumnReorderable",
+            probe.findNamed(win, "filePickerFixedDeviceColumn") !== null)
+          const deviceRow = probe.findNamed(win, "filePickerDeviceRow")
+          probe.kv("deviceRowReorderable", deviceRow !== null
+            && deviceRow.reorderable === true)
+          const fixedCount = win.fixedDevices.length
+          let hideEntryShown = false
+          if (fixedCount > 0) {
+            const firstDevice = win.fixedDevices[0]
+            win._openDeviceMenu(firstDevice, { x: 10, y: 10 })
+            hideEntryShown = win._menuEntries.some(function(e) {
+              return e.payload === "deviceHide"
+            })
+            win._closeMenus()
+            win._setDeviceHidden(firstDevice, true)
+            probe.kv("deviceHideHidesRow", win.fixedDevices.length === fixedCount - 1)
+            win._setDeviceHidden(firstDevice, false)
+            probe.kv("deviceUnhideRestoresRow", win.fixedDevices.length === fixedCount)
+          }
+          probe.kv("deviceHideEntry", hideEntryShown)
+          win._openDeviceHeaderMenu({ x: 10, y: 10 })
+          probe.kv("deviceHeaderHiddenToggle", win._menuEntries.some(function(e) {
+            return e.payload === "showHiddenDevices"
+          }))
+          win._closeMenus()
           let systemUsage = -1
           for (let i = 0; i < win.fixedDevices.length; i++) {
             if (win.fixedDevices[i].system === true)

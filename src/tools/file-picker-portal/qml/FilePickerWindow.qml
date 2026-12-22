@@ -284,10 +284,14 @@ Item {
   property real _rubberX: 0
   property real _rubberY: 0
 
-  property var _placesBackend: [{ label: "Home", path: root._svc.home, icon: "home" },
-    { label: "File System", path: "/", icon: "monitor" }]
+  property var _placesBackend: [{ label: "Home", path: root._svc.home, icon: "home" }]
   property var _devicesBackend: []
   property bool _devicesLoaded: false
+  property bool showHiddenDevices: false
+  property var _deviceRevealKeys: ({})
+  property var _deviceRemoveKeys: ({})
+  readonly property var hiddenDeviceKeys: Array.isArray(root.prefs.hiddenDevices)
+    ? root.prefs.hiddenDevices : []
 
   readonly property var stats: {
     let folders = 0
@@ -363,6 +367,8 @@ Item {
 
   onDirChanged: root._syncFooter()
   onPrefsChanged: {
+    if (!deviceHideTimer.running && !deviceRevealTimer.running)
+      root.showHiddenDevices = root.prefs.showHiddenDevices === true
     root._refreshPreview()
     const key = [root.prefs.sortKey, root.prefs.sortDescending,
       root.prefs.hiddenLast, root.prefs.foldersFirst].join("|")
@@ -455,6 +461,11 @@ Item {
     mediaProbeTimer.stop()
     root._scrollReset = true
     root._firstPageSettled = false
+    root.showHiddenDevices = root.prefs.showHiddenDevices === true
+    deviceHideTimer.stop()
+    deviceRevealTimer.stop()
+    root._deviceRevealKeys = ({})
+    root._deviceRemoveKeys = ({})
     root.sidebarWidth = root._svc.prefs.sidebarWidth
     root._colWidths = Object.assign({}, root._svc.prefs.columns)
     root.selectedPath = ""
@@ -1062,12 +1073,50 @@ Item {
     }, () => {})
   }
 
-  readonly property var fixedDevices: root._devicesBackend.filter(function(d) {
-    return d && d.removable !== true
-  })
-  readonly property var removableDevices:
-    root._devicesBackend.filter(function(d) { return d && d.removable === true })
-      .concat(root.portableDevices)
+  readonly property var orderedDevices: {
+    const order = Array.isArray(root.prefs.deviceOrder) ? root.prefs.deviceOrder : []
+    const rank = {}
+    for (let i = 0; i < order.length; i++) rank[order[i]] = i
+    const indexed = root._devicesBackend.map((device, index) => ({
+      device: device,
+      index: index,
+      key: root._deviceKey(device)
+    }))
+    indexed.sort((a, b) => {
+      const ra = rank[a.key] === undefined ? 1000000 : rank[a.key]
+      const rb = rank[b.key] === undefined ? 1000000 : rank[b.key]
+      return ra === rb ? a.index - b.index : ra - rb
+    })
+    return indexed.map(entry => entry.device)
+  }
+  readonly property var fixedDevices: {
+    const out = []
+    for (let i = 0; i < root.orderedDevices.length; i++) {
+      const device = root.orderedDevices[i]
+      if (!device) continue
+      if (device.removable === true || root._portableRow(device)) continue
+      if (root._deviceHidden(device) && !root.showHiddenDevices) continue
+      out.push(device)
+    }
+    return out
+  }
+  readonly property var removableDevices: {
+    const out = []
+    for (let i = 0; i < root.orderedDevices.length; i++) {
+      const device = root.orderedDevices[i]
+      if (!device) continue
+      if (device.removable !== true || root._portableRow(device)) continue
+      if (root._deviceHidden(device) && !root.showHiddenDevices) continue
+      out.push(device)
+    }
+    const portable = root.portableDevices
+    for (let i = 0; i < portable.length; i++) {
+      if (root._deviceHidden(portable[i]) && !root.showHiddenDevices) continue
+      out.push(portable[i])
+    }
+    return out
+  }
+  readonly property int hiddenDeviceCount: root.hiddenDeviceKeys.length
 
   property var _networkConnected: []
   property var _networkDiscovered: []
@@ -1257,7 +1306,104 @@ Item {
     return String(device?.device ?? device?.path ?? "")
   }
 
+  // Hidden devices are remembered across visits, so they need an identity
+  // that survives /dev/sdX renaming and the different row facts after a
+  // mount. The backend publishes a stable id for block devices and the URI
+  // for GVfs devices; the old path remains an alias for older preferences.
+  function _deviceIdentity(device) {
+    const id = String(device?.id ?? "").trim()
+    return id !== "" ? id : root._deviceKey(device)
+  }
+
+  function _deviceAliases(device) {
+    const out = []
+    const add = value => {
+      const text = String(value ?? "").trim()
+      if (text !== "" && out.indexOf(text) < 0) out.push(text)
+    }
+    add(root._deviceIdentity(device))
+    add(root._deviceKey(device))
+    add(device?.uri)
+    add(device?.path)
+    return out
+  }
+
+  function _reorderDeviceKeys(keys, from, to) {
+    if (!Array.isArray(keys) || from < 0 || to < 0
+        || from >= keys.length || to >= keys.length || from === to)
+      return keys
+    const next = keys.slice()
+    const moved = next.splice(from, 1)[0]
+    next.splice(to, 0, moved)
+    return next
+  }
+
+  function _moveDevice(devices, from, to) {
+    if (!Array.isArray(devices) || from < 0 || to < 0
+        || from >= devices.length || to >= devices.length || from === to)
+      return
+    const keys = root.orderedDevices.map(device => root._deviceKey(device))
+    const fromAt = keys.indexOf(root._deviceKey(devices[from]))
+    const toAt = keys.indexOf(root._deviceKey(devices[to]))
+    if (fromAt < 0 || toAt < 0) return
+    const next = root._reorderDeviceKeys(keys, fromAt, toAt)
+    root._svc.setPref("deviceOrder", next)
+  }
+
+  function _deviceHidden(device) {
+    const aliases = root._deviceAliases(device)
+    for (let i = 0; i < aliases.length; i++) {
+      if (root.hiddenDeviceKeys.indexOf(aliases[i]) >= 0) return true
+    }
+    return false
+  }
+
+  function _setShowHiddenDrives(value) {
+    const shown = value === true
+    root.showHiddenDevices = shown
+    root._svc.setPref("showHiddenDevices", shown)
+  }
+
+  function _toggleHiddenDrives() {
+    const show = !root.showHiddenDevices
+    if (!MotionPolicy.enabled) {
+      root._setShowHiddenDrives(show)
+      return
+    }
+    const affected = {}
+    for (let i = 0; i < root.orderedDevices.length; i++) {
+      const device = root.orderedDevices[i]
+      if (root._deviceHidden(device)) affected[root._deviceKey(device)] = true
+    }
+    deviceRevealTimer.stop()
+    deviceHideTimer.stop()
+    root._deviceRemoveKeys = ({})
+    root._deviceRevealKeys = ({})
+    if (show) {
+      root._deviceRevealKeys = affected
+      root._setShowHiddenDrives(true)
+      deviceRevealTimer.restart()
+    } else {
+      root._deviceRemoveKeys = affected
+      deviceHideTimer.restart()
+    }
+  }
+
+  function _setDeviceHidden(device, hidden) {
+    if (!device) return
+    const identity = root._deviceIdentity(device)
+    if (identity === "") return
+    const aliases = root._deviceAliases(device)
+    const before = root.hiddenDeviceKeys
+    let next = before.filter(key => aliases.indexOf(key) < 0)
+    if (hidden === true) next.push(identity)
+    if (next.length === before.length && next.every((key, i) => key === before[i]))
+      return
+    root._svc.setPref("hiddenDevices", next)
+  }
+
   function _deviceLabel(device) {
+    if (device?.portable === true) return String(device.label ?? "")
     const label = String(device?.label ?? "")
     const name = String(device?.name ?? "")
     const fs = String(device?.fstype ?? "")
@@ -1268,7 +1414,12 @@ Item {
   }
 
   function _deviceUsageRatio(device) {
-    if (!device || device.mounted === false) return -1
+    if (!device) return -1
+    // A portable transport is a mount with a URI, not a block device: its
+    // capacity arrives through the same GIO query as a network mount.
+    if (device.portable === true || root._portableRow(device))
+      return root._networkUsageRatio(device)
+    if (device.mounted === false) return -1
     const free = Number(device.freeBytes)
     const total = Number(device.totalBytes)
     if (!(total > 0) || free < 0) return -1
@@ -1277,6 +1428,17 @@ Item {
 
   function _deviceTipLines(device) {
     if (!device) return []
+    if (device.portable === true) {
+      const lines = [{
+        icon: device.smartphone === true ? "smartphone" : "camera",
+        text: String(device.fstype ?? "").toUpperCase() !== ""
+          ? String(device.fstype).toUpperCase() + " portable device"
+          : "Portable device"
+      }]
+      if (String(device.uri ?? "") !== "")
+        lines.push({ icon: "file-network", text: String(device.uri) })
+      return lines
+    }
     if (device.mounted === false)
       return [device.locked === true
         ? { icon: "lock", text: "Click to unlock" }
@@ -1293,9 +1455,13 @@ Item {
     return lines
   }
 
+  function _devicePortable(device) {
+    return device?.portable === true || root._portableRow(device)
+  }
+
   function _activateDevice(device) {
     if (!device) return
-    if (device.portable === true || root._portableRow(device)) {
+    if (root._devicePortable(device)) {
       root._activateNetwork(device)
       return
     }
@@ -1429,8 +1595,6 @@ Item {
       out.push({ label: String(row.label ?? FilePickerModel.basename(path)), path: path,
         icon: String(row.icon ?? "file-folder") })
     }
-    if (seen["/"] !== true)
-      out.push({ label: "File System", path: "/", icon: "monitor" })
     return out
   }
 
@@ -2345,6 +2509,11 @@ Item {
     folderMenu.openAt(point.x, point.y)
   }
 
+  function _openNetworkAdd() {
+    if (!root._networkAvailable) return
+    root._openDriveDialog("add", null)
+  }
+
   function _openNetworkHeaderMenu(point) {
     root._menuTarget = { kind: "networksHeader" }
     root._menuEntries = [
@@ -2452,11 +2621,12 @@ Item {
 
   function _openDeviceMenu(device, point) {
     if (!device) return
-    if (device.portable === true || root._portableRow(device)) {
+    if (root._devicePortable(device)) {
       root._openNetworkMenu(device, point)
       return
     }
     const mounted = device.mounted !== false
+    const hidden = root._deviceHidden(device)
     const entries = []
     if (mounted) {
       entries.push({ label: "Open", icon: "file-folder", payload: "deviceOpen" })
@@ -2472,6 +2642,14 @@ Item {
     entries.push({ separator: true })
     entries.push({ label: "Properties", icon: "info", payload: "deviceProperties" })
     entries.push({ label: "Refresh Disks", icon: "rotate-cw", payload: "refreshDevices" })
+    // Removable media is transient, so it has no permanent sidebar slot to
+    // hide; only fixed disks and the system row offer the hide entry.
+    if (device.removable !== true) {
+      entries.push({ separator: true })
+      entries.push(hidden
+        ? { label: "Unhide", icon: "eye", payload: "deviceUnhide" }
+        : { label: "Hide from sidebar", icon: "eye-closed", payload: "deviceHide" })
+    }
     root._menuTarget = { kind: "device", device: device }
     root._menuEntries = entries
     folderMenu.openAt(point.x, point.y)
@@ -2480,6 +2658,11 @@ Item {
   function _openDeviceHeaderMenu(point) {
     root._menuTarget = { kind: "devicesHeader" }
     root._menuEntries = [
+      { label: root.showHiddenDevices ? "Hide hidden disks" : "Show hidden disks",
+        icon: root.showHiddenDevices ? "eye-closed" : "eye",
+        indicator: "check", checked: root.showHiddenDevices === true,
+        payload: "showHiddenDevices", enabled: root.hiddenDeviceCount > 0 },
+      { separator: true },
       { label: "Refresh Disks", icon: "rotate-cw", payload: "refreshDevices" }
     ]
     folderMenu.openAt(point.x, point.y)
@@ -2560,7 +2743,7 @@ Item {
       if (target.device) root._activateDevice(target.device)
       break
     case "driveAdd":
-      root._openDriveDialog("add", null)
+      root._openNetworkAdd()
       break
     case "driveEdit":
       if (target.device) root._openDriveDialog("edit", target.device)
@@ -2586,6 +2769,16 @@ Item {
       break
     case "refreshDevices":
       root._loadPlaces()
+      break
+    case "showHiddenDevices":
+      root._toggleHiddenDrives()
+      break
+    case "deviceHide":
+      if (target.device?.removable !== true)
+        root._setDeviceHidden(target.device, true)
+      break
+    case "deviceUnhide":
+      root._setDeviceHidden(target.device, false)
       break
     }
   }
@@ -3023,6 +3216,21 @@ Item {
     onTriggered: root._loadPlaces()
   }
 
+  property Timer _deviceHideTimer: Timer {
+    id: deviceHideTimer
+    interval: Ui.normalMs
+    onTriggered: {
+      root._setShowHiddenDrives(false)
+      root._deviceRemoveKeys = ({})
+    }
+  }
+
+  property Timer _deviceRevealTimer: Timer {
+    id: deviceRevealTimer
+    interval: Ui.normalMs
+    onTriggered: root._deviceRevealKeys = ({})
+  }
+
   property NumberAnimation _listScrollY: NumberAnimation {
     id: listScrollY
     target: listView
@@ -3113,6 +3321,71 @@ Item {
         visible: false
         side: root.rowIconSize
         Component.onCompleted: root._warmFileIcons()
+      }
+
+      // One reorderable device section. Rows keep the File Manager's uniform
+      // 36px height and 2px rhythm, follow the pointer while dragging, and
+      // the other rows animate into the gap. Rows are declared through the
+      // column's rowContent path, so the shared engine owns the slots, the
+      // shift animation and the single accent insertion line.
+      component DeviceColumn: FileSidebarReorderColumn {
+        id: deviceList
+        property var devices: []
+        rows: devices
+        rowHeight: 36
+        rowGap: 2
+        collapseCheck: row => root._deviceRemoveKeys[root._deviceKey(row)] === true
+
+        rowContent: Component {
+          Item {
+            id: deviceRow
+
+            property int rowIndex: -1
+            property var rowData: ({})
+
+            anchors.fill: parent
+
+            FileSidebarRow {
+              width: parent.width
+              // The row owns its own animated height; overriding it here made
+              // hiding a disk collapse instantly while bookmarks glided.
+              rowHeight: deviceList.rowHeight
+              hostItem: content
+              suppressed: root.newFolderOpen || root.pathPopupOpen
+              tallObjectName: "filePickerDeviceRow"
+              deviceProgressObjectName: "filePickerDeviceProgress"
+              deviceUsageObjectName: "filePickerDeviceUsageBar"
+              iconName: String(deviceRow.rowData?.icon ?? "hard-drive")
+              label: root._deviceLabel(deviceRow.rowData)
+              path: String(deviceRow.rowData?.path ?? "")
+              tipLines: root._deviceTipLines(deviceRow.rowData)
+              tipSide: "top"
+              usageRatio: root._deviceUsageRatio(deviceRow.rowData)
+              tall: true
+              reorderable: true
+              reorderIndex: deviceRow.rowIndex
+              busy: root._deviceBusyKey === root._deviceKey(deviceRow.rowData)
+                || (root._networkBusyKey !== ""
+                  && root._networkBusyKey
+                    === root._networkUriKey(deviceRow.rowData?.uri))
+              dimmed: root._deviceHidden(deviceRow.rowData)
+              settleInsert: root._deviceRevealKeys[root._deviceKey(deviceRow.rowData)] === true
+              settleRemove: root._deviceRemoveKeys[root._deviceKey(deviceRow.rowData)] === true
+              recentMount: String(deviceRow.rowData?.device ?? "") === root._recentMountDevice
+              active: deviceRow.rowData?.mounted !== false
+                && root.dir === deviceRow.rowData?.path
+              onActivated: root._activateDevice(deviceRow.rowData)
+              onContextMenu: (point) => root._openDeviceMenu(deviceRow.rowData, point)
+              onReorderBegin: (at, sceneY) => deviceList.beginDrag(at, sceneY)
+              onReorderDrag: (at, sceneY) => deviceList.updateDrag(sceneY)
+              onReorderDrop: (at, sceneY) => {
+                deviceList.updateDrag(sceneY)
+                deviceList.endDrag()
+              }
+              onReorderCancel: deviceList.cancelDrag()
+            }
+          }
+        }
       }
 
       component ToolbarButton: Rectangle {
@@ -3718,6 +3991,7 @@ Item {
 
         Rectangle {
           id: sidebar
+          objectName: "filePickerSidebar"
 
           anchors.left: parent.left
           anchors.top: parent.top
@@ -3735,6 +4009,14 @@ Item {
               root._panelHovered = hovered
               root._reconcileOverlay()
             }
+          }
+          // While the compact overlay is open the panel owns the wheel, even
+          // when its column has nothing left to scroll: without this the
+          // listing underneath jumped whenever the pointer happened to rest
+          // on a non-scrolling part of the panel.
+          WheelHandler {
+            enabled: root.compactLayout && root._overlayOpen
+            onWheel: (wheel) => wheel.accepted = true
           }
 
           Behavior on width {
@@ -3766,28 +4048,39 @@ Item {
               width: sideFlick.width
               spacing: 1
 
-              FileSidebarHeader {
-                text: "PLACES"
-                hostItem: content
-              }
+              Item {
+                id: placesSection
+                objectName: "filePickerPlaces"
+                width: parent.width
+                height: placesColumn.implicitHeight
 
-              Repeater {
-                model: root.places
-                delegate: FileSidebarRow {
-                  required property var modelData
-                  rowRole: "filePickerPlaceRow"
-                  hostItem: content
-                  suppressed: root.newFolderOpen || root.pathPopupOpen
-                  iconName: modelData.icon
-                  label: modelData.label
-                  path: modelData.path
-                  active: root.dir === modelData.path
-                  usable: true
-                  onActivated: {
-                    root._focusView()
-                    root._navigate(modelData.path, true)
+                Column {
+                  id: placesColumn
+                  width: parent.width
+                  spacing: 1
+
+                  FileSidebarHeader { text: "PLACES" }
+
+                  Repeater {
+                    model: root.places
+                    delegate: FileSidebarRow {
+                      required property var modelData
+                      rowRole: "filePickerPlaceRow"
+                      hostItem: content
+                      suppressed: root.newFolderOpen || root.pathPopupOpen
+                      iconName: modelData.icon
+                      label: modelData.label
+                      path: modelData.path
+                      active: root.dir === modelData.path
+                      usable: true
+                      onActivated: {
+                        root._focusView()
+                        root._navigate(modelData.path, true)
+                      }
+                      onContextMenu: (point) => root._openPlaceMenu(modelData, point)
+                    }
                   }
-                  onContextMenu: (point) => root._openPlaceMenu(modelData, point)
+                  Item { width: parent.width; height: 4 }
                 }
               }
 
@@ -3797,6 +4090,7 @@ Item {
               }
 
               FileBookmarkColumn {
+                objectName: "filePickerBookmarkColumn"
                 rows: root.bookmarkedRows
                 currentPath: root.dir
                 rowRole: "filePickerBookmarkRow"
@@ -3813,6 +4107,8 @@ Item {
               }
 
               Item {
+                id: networksSection
+                objectName: "filePickerNetworks"
                 width: parent.width
                 height: networksColumn.implicitHeight
 
@@ -3821,11 +4117,84 @@ Item {
                   width: parent.width
                   spacing: 2
 
-                  FileSidebarHeader {
-                    text: "NETWORKS"
-                    hostItem: content
-                    suppressed: root.newFolderOpen || root.pathPopupOpen
-                    onContextMenu: (point) => root._openNetworkHeaderMenu(point)
+                  Item {
+                    id: pickerNetworksHeader
+                    objectName: "filePickerNetworksHeader"
+                    width: parent.width
+                    height: 36
+                    Row {
+                      anchors.left: parent.left
+                      anchors.leftMargin: Ui.s
+                      anchors.verticalCenter: parent.verticalCenter
+                      spacing: 7
+                      Item {
+                        id: pickerNetworksTitleSwap
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.max(pickerNetworksCapsTitle.implicitWidth,
+                          pickerNetworksActionTitle.implicitWidth)
+                        height: Math.max(pickerNetworksCapsTitle.implicitHeight,
+                          pickerNetworksActionTitle.implicitHeight)
+                        Behavior on width {
+                          enabled: MotionPolicy.enabled
+                          NumberAnimation { duration: Ui.fastMs }
+                        }
+                        Text {
+                          id: pickerNetworksCapsTitle
+                          objectName: "filePickerNetworksLabel"
+                          anchors.verticalCenter: parent.verticalCenter
+                          text: "NETWORKS"
+                          color: Ui.solid("foreground_1")
+                          font.family: Ui.fontFamily
+                          font.pixelSize: Ui.fontS
+                          font.bold: true
+                          font.letterSpacing: 1.2
+                          textFormat: Text.PlainText
+                          opacity: (pickerNetworksHeaderHover.containsMouse
+                            && root._networkAvailable ? 0 : 1)
+                            * (root._networkLoaded && !root._networkAvailable ? 0.38 : 0.6)
+                          Behavior on opacity {
+                            enabled: MotionPolicy.enabled
+                            NumberAnimation { duration: Ui.fastMs }
+                          }
+                        }
+                        Text {
+                          id: pickerNetworksActionTitle
+                          objectName: "filePickerNetworksAction"
+                          anchors.verticalCenter: parent.verticalCenter
+                          text: "Add network drive"
+                          color: Ui.solid("accent")
+                          font.family: Ui.fontFamily
+                          font.pixelSize: Ui.fontS
+                          font.bold: false
+                          font.letterSpacing: 0
+                          textFormat: Text.PlainText
+                          opacity: pickerNetworksHeaderHover.containsMouse
+                            && root._networkAvailable ? 1 : 0
+                          Behavior on opacity {
+                            enabled: MotionPolicy.enabled
+                            NumberAnimation { duration: Ui.fastMs }
+                          }
+                        }
+                      }
+                    }
+                    MouseArea {
+                      id: pickerNetworksHeaderHover
+                      objectName: "filePickerNetworksAdd"
+                      anchors.fill: parent
+                      enabled: !(root.newFolderOpen || root.pathPopupOpen)
+                      hoverEnabled: true
+                      acceptedButtons: Qt.LeftButton | Qt.RightButton
+                      cursorShape: root._networkAvailable
+                        ? Qt.ArrowCursor : Qt.ForbiddenCursor
+                      onWheel: (wheel) => wheel.accepted = false
+                      onClicked: (mouse) => {
+                        if (mouse.button === Qt.RightButton) {
+                          root._openNetworkHeaderMenu(mapToItem(content, mouse.x, mouse.y))
+                          return
+                        }
+                        root._openNetworkAdd()
+                      }
+                    }
                   }
 
                   Repeater {
@@ -3862,103 +4231,86 @@ Item {
                     }
                   }
 
-                  FileSidebarRow {
+                  Item {
+                    id: pickerNetworksPlaceholderSlot
                     visible: root.networkRows.length === 0
-                    iconName: "ghost"
-                    label: root._networkLoaded ? "No known networks" : "Reading networks..."
-                    usable: false
-                    muted: true
-                  }
-                }
-              }
+                    width: parent.width
+                    height: pickerNetworksPlaceholder.height
 
-              Item {
-                visible: root.fixedDevices.length > 0
-                width: parent.width
-                height: fixedColumn.implicitHeight
-
-                Column {
-                  id: fixedColumn
-                  width: parent.width
-                  spacing: 1
-
-                  FileSidebarHeader {
-                    text: "DISKS"
-                    hostItem: content
-                    suppressed: root.newFolderOpen || root.pathPopupOpen
-                    onContextMenu: (point) => root._openDeviceHeaderMenu(point)
-                  }
-
-                  Repeater {
-                    model: root.fixedDevices
-                    delegate: FileSidebarRow {
-                      required property var modelData
-                      hostItem: content
-                      suppressed: root.newFolderOpen || root.pathPopupOpen
-                      iconName: String(modelData.icon ?? "hard-drive")
-                      label: root._deviceLabel(modelData)
-                      path: String(modelData.path ?? "")
-                      tipLines: root._deviceTipLines(modelData)
-                      tipSide: "top"
-                      usageRatio: root._deviceUsageRatio(modelData)
-                      tall: true
-                      rowHeight: 36
-                      busy: root._deviceBusyKey === root._deviceKey(modelData)
-                      recentMount: String(modelData.device ?? "") === root._recentMountDevice
-                      active: modelData.mounted !== false && root.dir === modelData.path
-                      onActivated: root._activateDevice(modelData)
-                      onContextMenu: (point) => root._openDeviceMenu(modelData, point)
+                    FileSidebarRow {
+                      id: pickerNetworksPlaceholder
+                      objectName: "filePickerNetworkEmpty"
+                      width: parent.width
+                      height: 30
+                      rowRole: "filePickerNetworkEmpty"
+                      iconName: "ghost"
+                      label: root._networkLoaded ? "No known networks" : "Reading networks..."
+                      usable: false
+                      muted: true
                     }
                   }
                 }
               }
 
               Item {
-                id: removableSection
+                id: disksSection
+                objectName: "filePickerDisks"
                 width: parent.width
-                readonly property bool populated: root.removableDevices.length > 0
-                property real presence: populated ? 1 : 0
-                property bool _settled: root._devicesLoaded
-                height: removableColumn.implicitHeight * presence
-                opacity: presence
-                clip: true
-                visible: presence > 0.001
-                Behavior on presence {
-                  enabled: MotionPolicy.enabled && removableSection._settled
-                  NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
-                }
+                height: disksColumn.implicitHeight
 
                 Column {
-                  id: removableColumn
-
+                  id: disksColumn
                   width: parent.width
                   spacing: 1
 
                   FileSidebarHeader {
-                    text: "REMOVABLE DISKS"
-                    headerHeight: 40
+                    objectName: "filePickerDevicesHeader"
+                    text: "DISKS"
                     hostItem: content
+                    suppressed: root.newFolderOpen || root.pathPopupOpen
+                    onContextMenu: (point) => root._openDeviceHeaderMenu(point)
                   }
 
-                  Repeater {
-                    model: root.removableDevices
-                    delegate: FileSidebarRow {
-                      required property var modelData
-                      hostItem: content
-                      suppressed: root.newFolderOpen || root.pathPopupOpen
-                      iconName: String(modelData.icon ?? "hard-drive")
-                      label: root._deviceLabel(modelData)
-                      path: String(modelData.path ?? "")
-                      tipLines: root._deviceTipLines(modelData)
-                      tipSide: "top"
-                      usageRatio: root._deviceUsageRatio(modelData)
-                      tall: true
-                      rowHeight: 36
-                      busy: root._deviceBusyKey === root._deviceKey(modelData)
-                      recentMount: String(modelData.device ?? "") === root._recentMountDevice
-                      active: modelData.mounted !== false && root.dir === modelData.path
-                      onActivated: root._activateDevice(modelData)
-                      onContextMenu: (point) => root._openDeviceMenu(modelData, point)
+                  DeviceColumn {
+                    id: fixedDeviceColumn
+                    objectName: "filePickerFixedDeviceColumn"
+                    devices: root.fixedDevices
+                    onMoved: (from, to) => root._moveDevice(root.fixedDevices, from, to)
+                  }
+
+                  Item {
+                    id: removableSection
+                    objectName: "filePickerRemovableDisks"
+                    width: parent.width
+                    readonly property bool populated: root.removableDevices.length > 0
+                    property real presence: populated ? 1 : 0
+                    property bool _settled: root._devicesLoaded
+                    height: removableColumnBox.implicitHeight * presence
+                    opacity: presence
+                    clip: true
+                    visible: presence > 0.001
+                    Behavior on presence {
+                      enabled: MotionPolicy.enabled && removableSection._settled
+                      NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
+                    }
+
+                    Column {
+                      id: removableColumnBox
+                      width: parent.width
+                      spacing: 1
+
+                      FileSidebarHeader {
+                        text: "REMOVABLE DISKS"
+                        headerHeight: 40
+                        hostItem: content
+                      }
+
+                      DeviceColumn {
+                        id: removableColumn
+                        objectName: "filePickerRemovableDeviceColumn"
+                        devices: root.removableDevices
+                        onMoved: (from, to) => root._moveDevice(root.removableDevices, from, to)
+                      }
                     }
                   }
                 }
@@ -3966,25 +4318,23 @@ Item {
             }
           }
 
-          Item {
-            anchors.right: parent.right
-            anchors.rightMargin: 1
-            anchors.top: parent.top
-            anchors.topMargin: Ui.s
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: Ui.s
-            width: 3
-            visible: sideFlick.contentHeight > sideFlick.height
-            ScrollBar { anchors.fill: parent; flickable: sideFlick; thickness: 3; restingOpacity: 0 }
-          }
         }
 
         Divider {
-          anchors.left: sidebar.right
+          id: sidebarBorder
+          objectName: "filePickerSidebarBorder"
+          x: sidebar.width
           anchors.top: parent.top
           anchors.bottom: parent.bottom
           width: 1
-          visible: sidebar.width > 0.5
+          z: 2
+          color: resizerHover.containsMouse || resizerHover.pressed
+            ? Ui.tint("accent", 0.45) : Ui.tint("foreground_1", 0.13)
+          Behavior on color {
+            enabled: MotionPolicy.enabled
+            ColorAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+          }
+          visible: sidebar.width > 0.5 && !root.compactLayout
         }
 
         Item {
@@ -4008,20 +4358,22 @@ Item {
 
         Rectangle {
           id: sidebarResizer
+          objectName: "filePickerSidebarResizer"
 
-          x: sidebar.right - 2
-          width: 4
+          x: sidebar.width - width / 2
+          width: 10
           anchors.top: parent.top
           anchors.bottom: parent.bottom
-          z: 3
+          z: sidebar.z + 20
           visible: sidebar.width > 0.5 && !root.compactLayout
-          color: resizerHover.containsMouse || resizerHover.pressed
-            ? Ui.tint("accent", 0.4) : "transparent"
+          color: "transparent"
 
           MouseArea {
             id: resizerHover
             anchors.fill: parent
             hoverEnabled: true
+            acceptedButtons: Qt.LeftButton
+            preventStealing: true
             cursorShape: Qt.SplitHCursor
             onPressed: (mouse) => {
               root._resizeSceneX = mapToItem(content, mouse.x, 0).x
@@ -4033,6 +4385,32 @@ Item {
               root._resizeSidebar(root._resizeStartWidth + x - root._resizeSceneX)
             }
             onReleased: root._commitSidebarWidth()
+            onCanceled: root._commitSidebarWidth()
+          }
+        }
+
+        // The scrollbar is a sibling of the resizer, not a child of the
+        // sidebar: z only orders siblings, so inside the clipped panel the
+        // resizer still won the last three pixels and a scrollbar drag
+        // started a resize. Sitting here puts the thumb above the handle,
+        // exactly like the File Manager's sidebar.
+        Item {
+          objectName: "filePickerSidebarScrollArea"
+          x: sidebar.width - 4
+          anchors.top: parent.top
+          anchors.topMargin: Ui.s
+          anchors.bottom: parent.bottom
+          anchors.bottomMargin: Ui.s
+          width: 3
+          z: sidebar.z + 21
+          visible: sidebar.visible
+            && sideFlick.contentHeight > sideFlick.height
+          ScrollBar {
+            objectName: "filePickerSidebarScroll"
+            anchors.fill: parent
+            flickable: sideFlick
+            thickness: 3
+            restingOpacity: 0.35
           }
         }
 

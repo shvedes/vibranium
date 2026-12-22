@@ -176,6 +176,16 @@ else
   else
     t_no "backend devices are listed" "devicesListed=$(qp_get devicesListed)"
   fi
+  qp_assert "Places includes Home" placesHaveHome true
+  qp_assert "Places has no File System row" placesHaveFileSystem false
+  qp_assert "Networks header carries the add action" networksAddAction true
+  qp_assert "Networks header has a click target" networksAddTarget true
+  qp_assert "fixed devices use the reorder column" deviceColumnReorderable true
+  qp_assert "device rows are reorderable" deviceRowReorderable true
+  qp_assert "a fixed disk menu offers Hide from sidebar" deviceHideEntry true
+  qp_assert "hiding a fixed disk removes its row" deviceHideHidesRow true
+  qp_assert "unhiding a fixed disk restores its row" deviceUnhideRestoresRow true
+  qp_assert "the Disks header offers a hidden-disk toggle" deviceHeaderHiddenToggle true
   if [[ "$(qp_get systemUsageRatio)" != "-1" && "$(qp_get systemUsageRatio)" != "" ]]; then
     t_ok "the system disk reports a usage ratio ($(qp_get systemUsageRatio))"
   else
