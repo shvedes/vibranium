@@ -3942,6 +3942,17 @@ def section_account():
         check(S, "sidebarLocked with a non-boolean value is invalid-argument",
               lock_bad.get("error", {}).get("code") == "invalid-argument",
               lock_bad.get("error", {}).get("code"))
+        hint_set = client.request("settingsSet", key="trayHintShown", value=True)
+        hint_got = client.request("settingsGet").get("result", {})
+        check(S, "trayHintShown=true is accepted and echoed by settingsGet",
+              hint_set.get("ok") is True
+              and hint_set.get("result", {}).get("settings", {}).get("trayHintShown") is True
+              and hint_got.get("trayHintShown") is True,
+              hint_got.get("trayHintShown"))
+        hint_bad = client.request("settingsSet", key="trayHintShown", value="yes")
+        check(S, "trayHintShown with a non-boolean value is invalid-argument",
+              hint_bad.get("error", {}).get("code") == "invalid-argument",
+              hint_bad.get("error", {}).get("code"))
         # Frontend-owned recent searches: sanitized (trimmed, capped
         # at 24, blanks dropped) and echoed by settingsGet.
         rec_set = client.request(
@@ -4218,6 +4229,22 @@ def section_account_writes():
         time.sleep(0.3)
         check(S, "liked songs were cached before and are refetched after the like",
               cached and len(ep_hits("browse")) == before + 1, (cached, before, len(ep_hits("browse"))))
+
+        before_force = len(ep_hits("browse"))
+        force = client.request("forceFetch")
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and len(ep_hits("browse")) <= before_force:
+            time.sleep(0.05)
+        client.request("browse", kind="library", sub="liked")
+        time.sleep(0.3)
+        force_events = [e for e in client.events if e.get("event") == "libraryChanged"
+                        and e.get("command") == "forceFetch"]
+        check(S, "forceFetch clears the browse cache and refetches library data from the network",
+              force.get("ok") is True and len(ep_hits("browse")) >= before_force + 2
+              and bool(force_events)
+              and "library:liked" in force_events[-1].get("scopes", [])
+              and "home" in force_events[-1].get("scopes", []),
+              (force, before_force, len(ep_hits("browse")), force_events[-1:] or None))
 
         created = client.request("playlistCreate", title="Road trip", videoIds=["dQw4w9WgXcQ"])
         body = (ep_hits("playlist/create")[-1:] or [{}])[0].get("body", {})
@@ -4657,6 +4684,21 @@ def section_library_playlists():
               "__Secure-1PSIDTS=rotatedFixture2" in create_cookie and "initialFixture1" not in create_cookie
               and "TRACKER" not in create_cookie and account.get("sessionRefreshes", 0) >= 1,
               ("rotated" in create_cookie, account.get("sessionRefreshes")))
+        before_force = count("browse", "FEmusic_liked_playlists")
+        force = client.request("forceFetch")
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and count("browse", "FEmusic_liked_playlists") <= before_force:
+            time.sleep(0.05)
+        force_events = [e for e in client.events if e.get("event") == "libraryChanged"
+                        and e.get("command") == "forceFetch"]
+        check(S, "forceFetch refreshes the sidebar playlist list from the network",
+              force.get("ok") is True
+              and count("browse", "FEmusic_liked_playlists") == before_force + 1
+              and bool(force_events)
+              and "library:playlists" in force_events[-1].get("scopes", [])
+              and "home" in force_events[-1].get("scopes", []),
+              (force, before_force, count("browse", "FEmusic_liked_playlists"),
+               force_events[-1:] or None))
         client.request("signOut")
         gone = wait_list(lambda st: st.get("state") == "signedOut")
         check(S, "sign-out clears the list", gone.get("state") == "signedOut" and gone.get("items") == [], gone)

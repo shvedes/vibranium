@@ -234,7 +234,8 @@ int main(int argc, char **argv)
                         QStringLiteral("playUrl"), QStringLiteral("browse"),
                         QStringLiteral("resolveUri"), QStringLiteral("artwork"),
                         QStringLiteral("settingsGet"), QStringLiteral("settingsSet"),
-                        QStringLiteral("cacheClear"), QStringLiteral("cancelRead")}},
+                        QStringLiteral("cacheClear"), QStringLiteral("cancelRead"),
+                        QStringLiteral("forceFetch")}},
             {QStringLiteral("snapshot"), service.snapshot()},
         });
     });

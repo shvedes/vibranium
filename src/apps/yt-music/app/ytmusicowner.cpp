@@ -61,7 +61,8 @@ const QStringList &protocolCommands()
         QStringLiteral("playUrl"), QStringLiteral("browse"),
         QStringLiteral("resolveUri"), QStringLiteral("artwork"),
         QStringLiteral("settingsGet"), QStringLiteral("settingsSet"),
-        QStringLiteral("cacheClear"), QStringLiteral("cancelRead")};
+        QStringLiteral("cacheClear"), QStringLiteral("cancelRead"),
+        QStringLiteral("forceFetch")};
     return commands;
 }
 

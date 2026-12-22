@@ -120,6 +120,24 @@ QtObject {
     return true
   }
 
+  // Window close (the title-bar close action): show the tray hint once,
+  // then hide. Programmatic hide/Toggle and owner quit keep using hide().
+  function closeWindow() {
+    root._hintTrayOnce()
+    return root.hide()
+  }
+
+  function _hintTrayOnce() {
+    const c = root._controllerLoaded() ? root.controller : null
+    if (c === null || c.trayHintShownSetting === true
+        || c.trayEnabledSetting !== true) return
+    if (typeof c.setSetting === "function")
+      c.setSetting("trayHintShown", true, function() { })
+    VbHost.notify("YouTube Music",
+      "YouTube Music is still running. Open it again from the tray icon.",
+      "", "normal", [], -1, "YouTube Music", 0)
+  }
+
   function present() {
     if (root.visible) {
       root.surface?.focusWindow()
@@ -220,7 +238,7 @@ QtObject {
       minimumWidth: 1080
       minimumHeight: 640
 
-      onCloseRequested: root.hide()
+      onCloseRequested: root.closeWindow()
       onContentFailed: message => {
         Log.warn("ytMusic: " + message)
         root.hide()

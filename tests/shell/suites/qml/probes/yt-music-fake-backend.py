@@ -171,6 +171,7 @@ SETTINGS = {
     "lyricsAuto": True,
     "lyricsSidecar": False,
     "sidebarLocked": False,
+    "trayHintShown": False,
     "discordPresence": False,
     "songsOnly": False,
     "trackCacheMiB": 1024,
@@ -1043,6 +1044,14 @@ def handle(conn):
             SNAPSHOT["providerMode"] = "innertube"
             events.append({"event": "changed", "snapshot": SNAPSHOT})
             result = {}
+        elif cmd == "forceFetch":
+            scopes = ["library:playlists", "library:albums", "library:artists",
+                      "library:subscriptions", "library:podcasts",
+                      "library:episodes", "library:newEpisodes",
+                      "library:songs", "library:liked", "history", "home"]
+            events.append({"event": "libraryChanged", "command": "forceFetch",
+                           "scopes": scopes})
+            result = {"cleared": True, "scopes": scopes}
         elif cmd == "libraryPlaylists":
             if ACCOUNT["state"] == "signedIn":
                 items = [
@@ -1620,7 +1629,8 @@ def handle(conn):
                     error = reject("queuePanelWidth must be an integer from 360 to 560.")
                 else:
                     SETTINGS[skey] = sval
-            elif skey in ("downloadLyrics", "lyricsAuto", "sidebarLocked"):
+            elif skey in ("downloadLyrics", "lyricsAuto", "sidebarLocked",
+                          "trayHintShown"):
                 if not isinstance(sval, bool):
                     error = reject(f"{skey} must be a boolean.")
                 else:

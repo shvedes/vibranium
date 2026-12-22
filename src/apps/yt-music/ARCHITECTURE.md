@@ -45,7 +45,10 @@ captures the session snapshot, detaches, sends the snapshot and exits;
 the owner marks `engine=released windows=0` when the child exits. The
 owner keeps playback, queue, transfers, MPRIS and tray alive while
 hidden, and starts or focuses a new presentation for Toggle, Activate,
-Open, MPRIS Raise or tray Open. GracefulClose closes the presentation
+Open, MPRIS Raise or tray Open. The first window close shows a desktop
+notification that the app is still running in the tray; the frontend
+persists the one-time flag as `trayHintShown` and skips the hint when
+`trayEnabled` is false. GracefulClose closes the presentation
 and exits the owner only when the Service has no hold. An idle hidden
 owner persists the queue and writes the clean session checkpoint after
 the idle timeout (`VB_YT_MUSIC_IDLE_MS`, default 10 s). The presentation
@@ -159,7 +162,7 @@ A row without a provider media id can be displayed but cannot enter the
 playback queue.
 
 `browse`, `artwork`, `settingsGet`, `settingsSet`, `cacheClear`,
-`diagnostics`, `ping` and `shutdown` complete the control surface.
+`forceFetch`, `diagnostics`, `ping` and `shutdown` complete the control surface.
 `playUrl` is a direct local/HTTP diagnostic seam. The frontend does not
 decode remote artwork or hold the playback source URL.
 
@@ -465,8 +468,8 @@ decode remote artwork or hold the playback source URL.
     `createPlaylist`.
   - **Artwork:** each item's artwork is pre-fetched at the 160 px tier,
     so `artwork{url, size ≤ 160}` is served from disk.
-  - **Refresh triggers:** sign-in verification, and any write touching
-    `library:playlists`.
+  - **Refresh triggers:** sign-in verification, any write touching
+    `library:playlists`, and `forceFetch`.
 - **Account writes**:
   - Available only when `capabilities.accountWrites` is true, which
     needs a probe-verified sign-in. Otherwise every write fails with
@@ -578,12 +581,17 @@ decode remote artwork or hold the playback source URL.
   (`pipewire|null|null-fast`), `trayEnabled` (bool), `qualityPolicy`
   (`default|bandwidth-conscious`), `downloadDir` (absolute),
   `downloadQuality` (`best|bandwidth-conscious`), `downloadLyrics`
-  (bool), `downloadConcurrency` (1–4), `lyricsAuto` (bool), and
+  (bool),   `downloadConcurrency` (1–4), `lyricsAuto` (bool),
+  `trayHintShown` (bool, frontend-owned first-close hint), and
   `discordPresence` (bool, default off), and `crossfadeSec` (number of
   seconds 0–12, stored to 0.1 s; 0 = off, the default; see "Crossfade").
   Invalid values fail with `invalid-argument` and persist nothing.
   `cacheClear` clears artwork + browse cache
-  only (never queue/settings). `diagnostics` →
+  only (never queue/settings). `forceFetch` clears the browse cache and
+  session rating overrides, refreshes the sidebar playlist list from the
+  network, and broadcasts `libraryChanged{command:"forceFetch"}` with the
+  library, history and home scopes so open views re-browse (the frontend
+  binds it to Ctrl+Shift+R). `diagnostics` →
   `{lifecycle,uptimeSec,state,audioBackend,bufferedMs,underruns,
   httpActive,httpQueued,artworkDiskBytes,storeError,socketListening,
   socketClients,stdoutAttached,pendingIpc,capabilities,categories}`;
@@ -1264,7 +1272,9 @@ coalesces repeated cache writes and bounds pending cache writes to
 payload budget. Checkpointing and journal-size limits govern reusable
 WAL space. The database file can retain its allocation high-water mark.
 `cacheClear` preserves queue/settings and fences cache writes from
-earlier browse requests. An account transition to signed-out or
+earlier browse requests. `forceFetch` clears the browse cache the same
+way, refreshes sidebar playlists and broadcasts library/home scopes so
+open views re-browse. An account transition to signed-out or
 invalid clears the whole browse cache and fences earlier writes the
 same way (see "Provider capability and authorization status").
 

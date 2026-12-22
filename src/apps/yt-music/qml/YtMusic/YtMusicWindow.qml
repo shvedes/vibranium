@@ -463,7 +463,7 @@ QtObject {
   }
 
   function requestClose() {
-    if (typeof app !== "undefined" && app !== null) app.hide()
+    if (typeof app !== "undefined" && app !== null) app.closeWindow()
     return true
   }
 
@@ -722,6 +722,15 @@ QtObject {
         // qmllint enable missing-property
       }
     }
+
+  // Ctrl+Shift+R force-fetches fresh backend data (outside-the-app
+  // library edits, etc.), bypassing the browse cache.
+  Shortcut {
+    sequence: "Ctrl+Shift+R"
+    context: Qt.WindowShortcut
+    enabled: root.tabShortcutArmed
+    onActivated: if (root.controller !== null) root.controller.forceFetch()
+  }
 
   Shortcut {
     sequence: "Alt+1"; context: Qt.WindowShortcut

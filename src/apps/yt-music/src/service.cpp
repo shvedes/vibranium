@@ -3230,6 +3230,13 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
                 return fail(QStringLiteral("invalid-argument"),
                             QStringLiteral("sidebarLocked must be a boolean."));
             _settings.insert(skey, sval.toBool());
+        } else if (skey == QLatin1String("trayHintShown")) {
+            // Frontend-owned preference: the first-close hint that the
+            // app keeps running in the tray is shown once.
+            if (!sval.isBool())
+                return fail(QStringLiteral("invalid-argument"),
+                            QStringLiteral("trayHintShown must be a boolean."));
+            _settings.insert(skey, sval.toBool());
         } else if (skey == QLatin1String("queuePanelShown")) {
             // Frontend-owned UI preference (window right panel, the
             // mpd-player pattern): persisted opaquely, boolean only.
@@ -3282,6 +3289,28 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
         }
         persistSettings();
         return ok({{QStringLiteral("settings"), _settings}});
+    }
+    if (cmd == QLatin1String("forceFetch")) {
+        // Outside-the-app edits (for example a playlist added on the
+        // web) leave the browse cache stale. Drop it, clear session
+        // rating overrides, fetch the sidebar playlist list from the
+        // network again, and tell open views to re-browse.
+        ++_cacheEpoch;
+        clearLikedState();
+        _store.clearCaches();
+        refreshLibraryPlaylists();
+        const QJsonArray scopes{
+            QStringLiteral("library:playlists"), QStringLiteral("library:albums"),
+            QStringLiteral("library:artists"), QStringLiteral("library:subscriptions"),
+            QStringLiteral("library:podcasts"), QStringLiteral("library:episodes"),
+            QStringLiteral("library:newEpisodes"), QStringLiteral("library:songs"),
+            QStringLiteral("library:liked"), QStringLiteral("history"),
+            QStringLiteral("home")};
+        broadcastEvent({{QStringLiteral("event"), QStringLiteral("libraryChanged")},
+                        {QStringLiteral("command"), QStringLiteral("forceFetch")},
+                        {QStringLiteral("scopes"), scopes}});
+        return ok({{QStringLiteral("cleared"), true},
+                   {QStringLiteral("scopes"), scopes}});
     }
     if (cmd == QLatin1String("cacheClear")) {
         ++_cacheEpoch;

@@ -457,6 +457,16 @@ Item {
     }, function() { })
   }
 
+  // Force fetch (Ctrl+Shift+R): ask the backend to drop its browse
+  // cache and refresh the sidebar playlists from the network. The
+  // backend broadcasts libraryChanged{command:"forceFetch"} so the
+  // open page reloads from cache-less reads.
+  function forceFetch() {
+    root._call("forceFetch", {}, function() {
+      root.notify("Refreshed")
+    })
+  }
+
   // Membership fact for playlist surfaces: home/library shelf
   // items carry no inLibrary field, so "already in your library"
   // derives from the warm own-playlists list (the loaded library
@@ -5066,6 +5076,7 @@ Item {
     return Math.max(0, Math.min(16384, level))
   }
   readonly property bool trayEnabledSetting: root.settings.trayEnabled !== false
+  readonly property bool trayHintShownSetting: root.settings.trayHintShown === true
   readonly property bool discordPresenceSetting: root.settings.discordPresence === true
   readonly property string providerModeSetting: {
     const confirmed = String(root.settings.providerMode ?? "")
@@ -5767,10 +5778,91 @@ Item {
   // matching the open detail leaves that page instead of
   // re-browsing a deleted playlist (the broadcast can land
   // before the write's own reply).
+  // Force fetch: drop presentation-side page copies, clear in-flight
+  // load flags, and reload the visible surface from cache-less backend
+  // reads. Library segments are marked stale so the next visit also
+  // fetches fresh data.
+  function _onForceFetch() {
+    root._cacheForgetAll()
+    root._likedOverrides = ({})
+    root._dislikedOverrides = ({})
+    root._likedLoaded = false
+    root.requestLibraryPlaylists()
+    for (let i = 0; i < root._librarySegments.length; i++)
+      root._markLibSegStale(root._librarySegments[i])
+    RequestGate.invalidateScope("ytMusic", "explore")
+    root.explorePage = null
+    root.exploreLoading = false
+    root.homeLoaded = false
+    if (root.page === "home") {
+      root.homeLoading = false
+      root.homeAppending = false
+      root.loadHome()
+    } else if (root.page === "library") {
+      const segs = ({})
+      for (let i = 0; i < root._librarySegments.length; i++) {
+        const key = root._librarySegments[i]
+        const entry = root._libSegs[key]
+        if (entry !== undefined)
+          segs[key] = Object.assign({}, entry, { loading: false, appending: false })
+      }
+      root._libSegs = segs
+      for (let i = 0; i < root._librarySegments.length; i++)
+        root._loadLibrarySegment(root._librarySegments[i], "")
+    } else if (root.page === "liked") {
+      root.likedLoading = false
+      root.loadLiked()
+    } else if (root.page === "search") {
+      const query = root.searchQuery.trim()
+      if (query !== "" && !root._looksLikeMusicUri(query)) {
+        root.searchLoading = false
+        root.searchAppending = false
+        root.runSearch(false)
+      }
+    } else if (root.page === "explore") {
+      root.loadExplore()
+    } else if (root.page === "page") {
+      if (root.genericPageItem !== null) {
+        root.genericPageLoading = false
+        root.genericAppending = false
+        root._loadGenericPage(root.genericPageItem, "")
+      }
+    } else if (root.page === "podcast") {
+      if (root.podcastItem !== null) {
+        root.podcastLoading = false
+        root.podcastAppending = false
+        root.podcastContinuation = ""
+        root.loadPodcast(root.podcastItem)
+      }
+    } else if (root.page === "episode") {
+      if (root.episodeItem !== null) {
+        root.episodeLoading = false
+        root.loadEpisode(root.episodeItem)
+      }
+    } else if (root.page === "detail") {
+      if (root.detailItem !== null
+          && ["album", "playlist", "artist"].includes(root.detailItem.kind)) {
+        root.detailLoading = false
+        root.detailAppending = false
+        root.loadDetail(root.detailItem)
+      }
+    } else if (root.page === "local") {
+      root.localLoading = false
+      root.loadLocalLibrary()
+    } else if (root.page === "downloads") {
+      root.loadDownloads()
+    }
+  }
+
   function _onLibraryChanged(payload) {
     const p = payload !== null && payload !== undefined
       && typeof payload === "object" ? payload : ({})
     const scopes = Array.isArray(p.scopes) ? p.scopes : []
+    const command = String(p.command ?? "")
+    if (command === "forceFetch") {
+      root._onForceFetch()
+      return
+    }
     // Backend is truth again — except a library:liked broadcast
     // landing on the open Liked page: keep the overrides until
     // that reload lands (loadLiked clears them on success), so
@@ -5779,7 +5871,6 @@ Item {
       root._likedOverrides = ({})
       root._dislikedOverrides = ({})
     }
-    const command = String(p.command ?? "")
     const segByScope = {
       "library:playlists": "playlists", "library:albums": "albums",
       "library:artists": "artists", "library:subscriptions": "artists",
