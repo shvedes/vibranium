@@ -322,6 +322,8 @@ QtObject {
     { key: "Alt + drag", action: "Duplicate while dragging" },
     { heading: "Files" },
     { key: "Ctrl+N", action: "New tab" },
+    { key: "Ctrl+T", action: "New tab" },
+    { key: "Ctrl+W", action: "Close tab" },
     { key: "Ctrl+O", action: "Open another file in a tab" },
     { key: "Ctrl+S", action: "Save the tab's file" },
     { key: "Ctrl+Shift+S", action: "Save as" },
@@ -3633,6 +3635,8 @@ QtObject {
       // ------------------------------------------------------------ shortcuts
 
       Shortcut { sequence: "Ctrl+N"; enabled: root.shortcutsEnabled && !root.textEditing; onActivated: root.newDocument() }
+      Shortcut { sequence: "Ctrl+T"; enabled: root.shortcutsEnabled; onActivated: root.newTab() }
+      Shortcut { sequence: "Ctrl+W"; enabled: root.shortcutsEnabled; onActivated: root.closeTab() }
       Shortcut { sequence: "Ctrl+O"; enabled: root.shortcutsEnabled && !root.textEditing; onActivated: root._openDrawingPicker() }
       Shortcut { sequence: "Ctrl+S"; enabled: root.shortcutsEnabled; onActivated: root.save() }
       Shortcut { sequence: "Ctrl+Shift+S"; enabled: root.shortcutsEnabled; onActivated: root.saveAs() }
