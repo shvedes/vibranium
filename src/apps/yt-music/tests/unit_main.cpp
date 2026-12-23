@@ -869,6 +869,8 @@ void testRestoreDuration()
     CHECK(snap.value(QStringLiteral("track")).toObject().value(QStringLiteral("durationSec")).toDouble()
           == 225);
     CHECK(coordinator.state() == PlayState::Idle);
+    CHECK(coordinator.snapshot().value(QStringLiteral("volume")).toDouble() == 1.0);
+    CHECK(coordinator.snapshot().value(QStringLiteral("muted")).toBool() == false);
 }
 
 void testStateNames()
@@ -876,6 +878,22 @@ void testStateNames()
     CHECK(stateName(PlayState::Playing) == QLatin1String("playing"));
     CHECK(stateName(PlayState::Seeking) == QLatin1String("seeking"));
     CHECK(stateName(PlayState::Error) == QLatin1String("error"));
+}
+
+// The slider and PipeWire channelVolumes share WirePlumber's cubic UI
+// scale: UI 0.5 is linear 0.125, and the inverse returns the UI level.
+void testVolumeScale()
+{
+    CHECK(std::abs(PipeWireOut::linearFromLevel(0.5) - 0.125f) < 1e-6f);
+    CHECK(PipeWireOut::linearFromLevel(0.0) == 0.0f);
+    CHECK(PipeWireOut::linearFromLevel(1.0) == 1.0f);
+    CHECK(PipeWireOut::linearFromLevel(-1.0) == 0.0f);
+    CHECK(PipeWireOut::linearFromLevel(2.0) == 1.0f);
+    CHECK(std::abs(PipeWireOut::levelFromLinear(0.125) - 0.5) < 1e-6);
+    CHECK(PipeWireOut::levelFromLinear(0.0) == 0.0);
+    CHECK(PipeWireOut::levelFromLinear(1.0) == 1.0);
+    CHECK(PipeWireOut::levelFromLinear(8.0) == 1.0);
+    CHECK(PipeWireOut::levelFromLinear(-1.0) == 0.0);
 }
 
 // Sample-level decoder verification against a generated tone fixture
@@ -3544,6 +3562,7 @@ int main(int argc, char **argv)
     testConcurrentFlush();
     testClock();
     testStateNames();
+    testVolumeScale();
     testPlaybackTransitions();
     testCrossfadeMixer();
     testCrossfadePlayback();

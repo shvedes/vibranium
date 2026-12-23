@@ -332,6 +332,8 @@ Service::Service(QString stateDir, QString cacheDir, QObject *parent)
             _playback.previous();
         else if (action == QLatin1String("seek"))
             _playback.seek(value);
+        else if (action == QLatin1String("setVolume"))
+            _playback.setVolume(value);
         else if (action == QLatin1String("setShuffle"))
             _playback.setShuffle(value > 0.5);
         else if (action == QLatin1String("setRepeat"))
@@ -2362,6 +2364,32 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
         if (!_playback.seek(pos))
             return fail(QStringLiteral("not-seekable"),
                         QStringLiteral("The current source is not seekable."));
+        return ok();
+    }
+    if (cmd == QLatin1String("setVolume")) {
+        const QJsonValue raw = request.contains(QStringLiteral("volume"))
+            ? request.value(QStringLiteral("volume"))
+            : request.value(QStringLiteral("value"));
+        if (!raw.isDouble())
+            return fail(QStringLiteral("invalid-argument"),
+                        QStringLiteral("Volume must be between 0 and 1."));
+        const double level = raw.toDouble();
+        if (!std::isfinite(level) || level < 0.0 || level > 1.0)
+            return fail(QStringLiteral("invalid-argument"),
+                        QStringLiteral("Volume must be between 0 and 1."));
+        if (!_playback.setVolume(level))
+            return fail(QStringLiteral("unavailable"),
+                        QStringLiteral("The PipeWire stream is not available."));
+        return ok();
+    }
+    if (cmd == QLatin1String("setMuted")) {
+        const QJsonValue raw = request.value(QStringLiteral("muted"));
+        if (!raw.isBool())
+            return fail(QStringLiteral("invalid-argument"),
+                        QStringLiteral("Muted must be true or false."));
+        if (!_playback.setMuted(raw.toBool()))
+            return fail(QStringLiteral("unavailable"),
+                        QStringLiteral("The PipeWire stream is not available."));
         return ok();
     }
     if (cmd == QLatin1String("setShuffle")) {

@@ -3,7 +3,8 @@
 // PipeWire transport and optional diagnostic null sinks. The process callback
 // makes a bounded PCM copy and never takes the stream-lifetime mutex.
 // Samples leave at unity gain: PipeWire/WirePlumber own the stream volume and
-// mute through the graph props (the stream adapter applies them).
+// mute through the graph props (the stream adapter applies them). The slider
+// reads and writes that live stream node; there is no software level here.
 
 #include "domain.h"
 #include "mixer.h"
@@ -39,6 +40,16 @@ public:
     bool drained() const { return _drained.load(); }
     bool available() const { return _outputState.load() != 0; }
     bool starved() const { return _starved.load(); }
+    // Live stream-node Props mirror: UI level 0..1 (cubic scale).
+    double volume() const { return double(_volume01.load()); }
+    bool muted() const { return _muted.load(); }
+    // Writes the live PipeWire stream node. False when no ready stream node
+    // exists; the app never keeps a software level of its own.
+    bool setVolume(double level);
+    bool setMuted(bool muted);
+    // WirePlumber's cubic UI scale: UI v -> linear channelVolumes v^3.
+    static float linearFromLevel(double level);
+    static double levelFromLinear(double linear);
     QString outputState() const
     {
         switch (_outputState.load()) {
@@ -73,6 +84,7 @@ private:
     void runNull(bool fast);
     void updateOutputState(int state);
     void updateStarved(bool starved);
+    void updateVolumeState(float level, bool muted);
     void requestReconnect();
     void setIntent(bool active);
 
@@ -160,6 +172,8 @@ private:
     quint64 _lastDuration = 0;
     GapDetector _gaps;
     std::atomic<int> _outputState{0};
+    std::atomic<float> _volume01{1.0f};
+    std::atomic<bool> _muted{false};
     bool _reconnect = false; // under _waitMutex
     QString _backend;
     QString _mediaName;

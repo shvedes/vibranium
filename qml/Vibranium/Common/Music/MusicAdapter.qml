@@ -15,9 +15,9 @@ import QtQuick
 // Playback intents: togglePlay, nextTrack, previousTrack,
 // seekTo(s), toggleShuffle, cycleRepeat, fmtTime(s), playerAdapter.
 // Volume (optional): volumeControl capability gates the bar's volume
-// lanes. Only adapters whose backend owns a level (MPD Player: true)
-// expose volume01 (0..1), setVolume01(v), toggleMute and adjustVolume.
-// YT Music leaves stream volume/mute to PipeWire/WirePlumber.
+// lanes. Adapters with a level surface (MPD Player's mixer; YT Music's
+// mirror of its live PipeWire stream node) expose volume01 (0..1),
+// muted (optional), setVolume01(v), toggleMute and adjustVolume(delta).
 // Queue: queueEntries [{entryId, track, queueIndex}], queueLength,
 // queueLoading, queueHasMore, currentEntryId, loadQueue,
 // loadMoreQueue, playQueueEntry(id), removeQueueEntry(id),
@@ -40,9 +40,10 @@ import QtQuick
 // addToQueue(trackOrSong), toTrack(rawSong) -> normalized track.
 // Capabilities (bools, default false): canLike, canDislike,
 // canDownload, hasPlays, canEditPlaylist, accountWrites, volumeControl.
-// YT Music sets the account capabilities from account state and leaves
-// volumeControl false (PipeWire/WirePlumber owns volume); MPD Player
-// leaves the account capabilities false and sets volumeControl true.
+// YT Music sets the account capabilities from account state and
+// volumeControl true (the slider mirrors the PipeWire stream node);
+// MPD Player leaves the account capabilities false and sets
+// volumeControl true.
 // Lyrics: lyricsVisible, lyricsStatus ("idle"|"loading"|"ready"|
 // "none"|"error"), lyricsReady, lyricsUnavailable, lyricsPaneState
 // ("idle"|"pending"|"ready"|"none"|"error"), toggleLyrics.
@@ -89,6 +90,7 @@ QtObject {
   property bool volumeControl: false
   // Optional volume surface, only read/called when volumeControl is true.
   property real volume01: 0
+  property bool muted: false
 
   // Lyrics.
   property bool lyricsVisible: false
@@ -105,6 +107,7 @@ QtObject {
   function seekTo(seconds) {}
   function setVolume01(value01) {}
   function toggleMute() {}
+  function adjustVolume(delta) {}
   function toggleShuffle() {}
   function cycleRepeat() {}
   function fmtTime(seconds) { return "0:00" }

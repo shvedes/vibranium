@@ -113,6 +113,9 @@ public:
     Q_PROPERTY(bool Shuffle READ shuffle WRITE setShuffle)
     bool shuffle() const;
     void setShuffle(bool value);
+    Q_PROPERTY(double Volume READ volume WRITE setVolume)
+    double volume() const;
+    void setVolume(double value);
 signals:
     void Seeked(qlonglong position);
 private:

@@ -57,7 +57,8 @@ import zlib
 
 SNAPSHOT = {
     "state": "idle", "track": {}, "entryId": 0, "positionSec": 0,
-    "durationSec": 0, "shuffle": False, "repeat": "off",
+    "durationSec": 0, "volume": 1.0, "muted": False,
+    "shuffle": False, "repeat": "off",
     "queueRevision": 0, "queueLength": 0, "generation": 0,
     "seekable": False, "providerMode": "fixture", "authenticated": False,
     "lifecycle": "ready",
@@ -1428,6 +1429,20 @@ def handle(conn):
             result = {}
         elif cmd == "fakeSetSnapshotDuration":
             SNAPSHOT["durationSec"] = req.get("value", 0)
+            events.append({"event": "changed", "snapshot": SNAPSHOT})
+            result = {}
+        elif cmd == "setVolume":
+            try:
+                level = float(req.get("volume", req.get("value", 1.0)))
+            except (TypeError, ValueError):
+                level = 0.0
+            SNAPSHOT["volume"] = max(0.0, min(1.0, level))
+            if SNAPSHOT["volume"] > 0:
+                SNAPSHOT["muted"] = False
+            events.append({"event": "changed", "snapshot": SNAPSHOT})
+            result = {}
+        elif cmd == "setMuted":
+            SNAPSHOT["muted"] = req.get("muted") is True
             events.append({"event": "changed", "snapshot": SNAPSHOT})
             result = {}
         elif cmd == "togglePlay":

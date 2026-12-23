@@ -828,6 +828,108 @@ def section_pipewire():
             r = client.request("snapshot", timeout=5)
             return r.get("result", {}).get("snapshot", {}) or {}
 
+        # Volume/mute live on the PipeWire stream node: the snapshot mirrors
+        # it, external WirePlumber changes arrive back, and the app's writes
+        # land on the node's channelVolumes and mute props.
+        node_id = ours[0].get("id") if ours else None
+        if node_id is not None and shutil.which("wpctl"):
+            def wpctl_volume():
+                wr = subprocess.run(["wpctl", "get-volume", str(node_id)], env=pw_env,
+                                    capture_output=True, text=True, timeout=5)
+                return ((wr.stdout or "") + (wr.stderr or "")).strip()
+
+            def wait_wpctl(pred, timeout=3):
+                deadline = time.time() + timeout
+                wp = ""
+                while time.time() < deadline:
+                    wp = wpctl_volume()
+                    if pred(wp):
+                        break
+                    time.sleep(0.1)
+                return wp
+
+            def node_props():
+                dr = subprocess.run(["pw-dump"], env=pw_env, capture_output=True,
+                                    text=True, timeout=15)
+                try:
+                    items = json.loads(dr.stdout or "[]")
+                except ValueError:
+                    return {}
+                for item in items:
+                    if item.get("id") != node_id:
+                        continue
+                    props_list = (((item.get("info") or {}).get("params") or {})
+                                  .get("Props") or [])
+                    if props_list and isinstance(props_list[0], dict):
+                        return props_list[0]
+                return {}
+
+            def wait_node_props(pred, timeout=3):
+                deadline = time.time() + timeout
+                props = {}
+                while time.time() < deadline:
+                    props = node_props()
+                    if pred(props):
+                        break
+                    time.sleep(0.1)
+                return props
+
+            s_initial = wait_latest(
+                lambda s: abs(float(s.get("volume", 0) or 0) - 1.0) < 0.02
+                and s.get("muted") is False, timeout=5)
+            check(S, "snapshot mirrors initial PipeWire stream volume",
+                  s_initial is not None, str(fresh())[:200])
+            subprocess.run(["wpctl", "set-volume", str(node_id), "0.5"],
+                           env=pw_env, capture_output=True, timeout=5)
+            s_external = wait_latest(
+                lambda s: abs(float(s.get("volume", 0) or 0) - 0.5) < 0.03
+                and s.get("muted") is False, timeout=5)
+            check(S, "snapshot mirrors external PipeWire volume change",
+                  s_external is not None, str(fresh())[:200])
+            r_set = client.request("setVolume", volume=0.25)
+            s_set = wait_latest(
+                lambda s: abs(float(s.get("volume", 0) or 0) - 0.25) < 0.03
+                and s.get("muted") is False, timeout=5)
+            check(S, "app setVolume writes the live PipeWire stream",
+                  r_set.get("ok") is True and s_set is not None,
+                  str((r_set, fresh()))[:300])
+            wp = wait_wpctl(lambda text: "0.25" in text)
+            check(S, "PipeWire node owns the written volume", "0.25" in wp, wp[:200])
+            props = wait_node_props(
+                lambda p: abs(float(p.get("volume", 0) or 0) - 1.0) < 1e-4
+                and isinstance(p.get("channelVolumes"), list)
+                and len(p["channelVolumes"]) == 2
+                and all(abs(v - 0.25 ** 3) < 1e-4 for v in p["channelVolumes"]))
+            check(S, "stream has unity global gain and channelVolumes own the level",
+                  abs(float(props.get("volume", 0) or 0) - 1.0) < 1e-4
+                  and all(abs(v - 0.25 ** 3) < 1e-4
+                          for v in (props.get("channelVolumes") or [])),
+                  str({k: props.get(k) for k in ("volume", "mute", "channelVolumes")}))
+            r_mute = client.request("setMuted", muted=True)
+            s_mute = wait_latest(lambda s: s.get("muted") is True, timeout=5)
+            check(S, "app setMuted writes the live PipeWire stream mute",
+                  r_mute.get("ok") is True and s_mute is not None,
+                  str((r_mute, fresh()))[:300])
+            wp = wait_wpctl(lambda text: "MUTED" in text)
+            check(S, "PipeWire node reports the mute state", "MUTED" in wp, wp[:200])
+            props = wait_node_props(lambda p: p.get("mute") is True)
+            check(S, "mute is owned by the PipeWire node without a second gain",
+                  props.get("mute") is True
+                  and abs(float(props.get("volume", 0) or 0) - 1.0) < 1e-4,
+                  str({k: props.get(k) for k in ("volume", "mute", "channelVolumes")}))
+            r_unmute = client.request("setVolume", volume=0.5)
+            s_unmute = wait_latest(
+                lambda s: s.get("muted") is False
+                and abs(float(s.get("volume", 0) or 0) - 0.5) < 0.03, timeout=5)
+            check(S, "positive volume write unmutes the stream",
+                  r_unmute.get("ok") is True and s_unmute is not None,
+                  str((r_unmute, fresh()))[:300])
+            client.request("setVolume", volume=1.0)
+            wait_latest(lambda s: abs(float(s.get("volume", 0) or 0) - 1.0) < 0.03
+                        and s.get("muted") is False, timeout=5)
+        elif node_id is not None:
+            emit("SKIP", S, "PipeWire volume/mute mirror", "wpctl unavailable")
+
         # Position advances ~realtime over 2s.
         fa = fresh()
         pos0 = fa.get("positionSec", 0) or 0
@@ -1708,10 +1810,10 @@ def section_acquisition():
             ready = client.request("snapshot")["result"]["snapshot"]
             check(S, "repeat restores exactly", ready.get("repeat") == "one",
                   ready.get("repeat"))
-            check(S, "snapshot exposes no app volume", "volume" not in ready,
-                  sorted(ready.keys()))
-            check(S, "setVolume is not an app command",
-                  not client.request("setVolume", value=0).get("ok"))
+            check(S, "snapshot exposes the live stream volume mirror",
+                  "volume" in ready and "muted" in ready, sorted(ready.keys()))
+            check(S, "setVolume without a PipeWire stream is refused",
+                  not client.request("setVolume", volume=0.5).get("ok"))
 
         with sqlite3.connect(db) as connection:
             connection.execute("UPDATE meta SET value='99' WHERE key='schema_version'")

@@ -225,6 +225,7 @@ int main(int argc, char **argv)
                         QStringLiteral("togglePlay"), QStringLiteral("stop"),
                         QStringLiteral("next"), QStringLiteral("previous"),
                         QStringLiteral("seek"),
+                        QStringLiteral("setVolume"), QStringLiteral("setMuted"),
                         QStringLiteral("setShuffle"), QStringLiteral("setRepeat"),
                         QStringLiteral("playTracks"), QStringLiteral("playCollection"),
                         QStringLiteral("playQueueEntry"),

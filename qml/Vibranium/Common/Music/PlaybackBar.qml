@@ -44,10 +44,8 @@ Rectangle {
       || String(t.podcastId ?? "") !== ""
       || String(t.albumId ?? "").startsWith("MPSP")
   }
-  // Volume lanes exist only for adapters that own a software level
-  // (MPD Player). YT Music leaves stream volume/mute to PipeWire/
-  // WirePlumber, so the controls stay hidden instead of mirroring a
-  // second app-level volume.
+  // Volume lanes exist for adapters with a level surface: MPD Player's
+  // own mixer, and YT Music's mirror of its live PipeWire stream node.
   readonly property bool volumeControl: root.adapter !== null
     && root.adapter !== undefined && root.adapter.volumeControl === true
   readonly property real _volume01: {
@@ -56,6 +54,11 @@ Rectangle {
     const v = Number(a.volume01 !== undefined && a.volume01 !== null
       ? a.volume01 : (a.volume ?? 0)) || 0
     return Math.max(0, Math.min(1, v))
+  }
+  readonly property bool _volumeMuted: {
+    const a = root.adapter
+    return root.volumeControl && a !== null && a !== undefined
+      && a.muted === true
   }
   readonly property bool canDownloadCurrent: {
     const a = root.adapter
@@ -923,16 +926,16 @@ Rectangle {
 
       anchors.verticalCenter: parent.verticalCenter
       visible: root.volumeControl
-      name: DeviceIcons.volumeIconFor(root._volume01, false)
-      dimTiers: DeviceIcons.volumeDimTiersFor(root._volume01, false)
-      accentKey: DeviceIcons.silentFor(root._volume01, false)
+      name: DeviceIcons.volumeIconFor(root._volume01, root._volumeMuted)
+      dimTiers: DeviceIcons.volumeDimTiersFor(root._volume01, root._volumeMuted)
+      accentKey: DeviceIcons.silentFor(root._volume01, root._volumeMuted)
         ? "red" : ""
       slotSize: 28
       iconSize: 15
       flat: true
       takesFocus: false
       colorKey: "foreground_1"
-      tipText: root._volume01 > 0 ? "Mute" : "Unmute"
+      tipText: root._volumeMuted || root._volume01 <= 0 ? "Unmute" : "Mute"
       tipSide: "bottom"
       actionable: root.adapter !== null && root.adapter.backendReady
       onClicked: root._call("toggleMute", [])
@@ -972,6 +975,7 @@ Rectangle {
       to: 1
       step: 0.01
       value: root._volume01
+      muted: root._volumeMuted
       interactive: root.adapter !== null && root.adapter.backendReady
       onMoved: function(level) {
         root._call("setVolume01", [level])
@@ -1035,7 +1039,7 @@ Rectangle {
 
       anchors.centerIn: parent
       text: root.adapter !== null
-        ? Math.round(root._volume01 * 100) + "%" : ""
+        ? (root._volumeMuted ? "Muted" : Math.round(root._volume01 * 100) + "%") : ""
       color: Ui.solid("foreground_0")
       font.family: Ui.fontFamily
       font.pixelSize: Ui.fontS

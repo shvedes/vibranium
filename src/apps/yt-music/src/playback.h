@@ -119,6 +119,9 @@ public:
     qint64 underruns() const { return _out ? _out->underruns() : 0; }
     QString audioBackend() const { return _out ? _out->backendName() : QString(); }
     QString outputState() const { return _out ? _out->outputState() : QStringLiteral("unavailable"); }
+    // Mirror of the live PipeWire stream node (0..1 UI cubic scale).
+    double volume() const { return _out ? _out->volume() : 1.0; }
+    bool muted() const { return _out && _out->muted(); }
     QJsonObject outputDiagnostics() const { return _out ? _out->diagnostics() : QJsonObject{}; }
     qsizetype bufferedFrames() const { return _mixer.ring(_slot)->availableFrames(); }
     // Playable audio ahead of the output: decoded PCM plus the encoded
@@ -154,6 +157,8 @@ public:
     void next();
     void previous();
     bool seek(double positionSec);
+    bool setVolume(double level);
+    bool setMuted(bool muted);
     // Track cache hand-off: this entry is now complete on disk. For the
     // current entry, the next seek (and any recovery, via the resolver)
     // plays from the local file instead of the network; for the prepared

@@ -162,6 +162,8 @@ QJsonObject PlaybackCoordinator::snapshot() const
     o.insert(QStringLiteral("entryId"), double(currentEntryId()));
     o.insert(QStringLiteral("positionSec"), positionSec());
     o.insert(QStringLiteral("durationSec"), _clock.durationSec);
+    o.insert(QStringLiteral("volume"), volume());
+    o.insert(QStringLiteral("muted"), muted());
     o.insert(QStringLiteral("shuffle"), _queue.shuffle());
     o.insert(QStringLiteral("repeat"),
              _queue.repeat() == RepeatMode::All ? QStringLiteral("all")
@@ -1012,6 +1014,24 @@ void PlaybackCoordinator::postSeek(double positionSec)
     }
     setState(PlayState::Seeking);
     emit stateChanged();
+}
+
+bool PlaybackCoordinator::setVolume(double level)
+{
+    if (!std::isfinite(level) || !_out)
+        return false;
+    if (!_out->setVolume(qBound(0.0, level, 1.0)))
+        return false;
+    emit stateChanged();
+    return true;
+}
+
+bool PlaybackCoordinator::setMuted(bool muted)
+{
+    if (!_out || !_out->setMuted(muted))
+        return false;
+    emit stateChanged();
+    return true;
 }
 
 void PlaybackCoordinator::setShuffle(bool on)

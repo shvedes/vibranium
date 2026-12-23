@@ -81,9 +81,13 @@ Item {
     const duration = root._num(snapshot.durationSec, 0)
     return duration > 0 ? duration : root._num(snapshot.track?.durationSec, 0)
   }
-  // Volume and mute belong to the PipeWire/WirePlumber stream node; the
-  // app keeps no software level of its own.
-  readonly property bool volumeControl: false
+  // Volume and mute mirror the live PipeWire/WirePlumber stream node;
+  // the app keeps no software level of its own.
+  readonly property bool volumeControl: true
+  readonly property real volume: Math.max(0, Math.min(1,
+    Number(root.snapshot.volume ?? 1) || 0))
+  readonly property real volume01: root.volume
+  readonly property bool muted: root.snapshot.muted === true
   readonly property bool shuffle: root.snapshot.shuffle === true
   readonly property string repeat: String(root.snapshot.repeat ?? "off")
   readonly property bool seekable: root.snapshot.seekable === true
@@ -760,6 +764,50 @@ Item {
         root._seekTargetSec = -1
         root._fail(error)
       })
+  }
+
+  property real _volumePendingValue: -1
+  property bool _volumeInFlight: false
+
+  function toggleMute() {
+    root.setMuted(!root.muted)
+  }
+
+  function setMuted(muted) {
+    const next = muted === true
+    if (next === root.muted)
+      return
+    root._call("setMuted", { muted: next }, function() { }, null)
+  }
+
+  // Shared-kit volume intent: YT levels are already normalized 0..1.
+  function setVolume01(value01) {
+    root.setVolume(Math.max(0, Math.min(1, Number(value01) || 0)))
+  }
+
+  function setVolume(value) {
+    const level = Math.max(0, Math.min(1, Number(value) || 0))
+    if (root._volumeInFlight) {
+      root._volumePendingValue = level
+      return
+    }
+    root._volumeInFlight = true
+    root._volumePendingValue = -1
+    root._call("setVolume", { volume: level },
+      function() {
+        root._volumeInFlight = false
+        if (root._volumePendingValue >= 0 && root._volumePendingValue !== level)
+          root.setVolume(root._volumePendingValue)
+      },
+      function(error) {
+        root._volumeInFlight = false
+        root._volumePendingValue = -1
+        root._fail(error)
+      })
+  }
+
+  function adjustVolume(delta) {
+    root.setVolume01(root.volume + (Number(delta) || 0) / 100)
   }
 
   function setShuffle(enabled) {

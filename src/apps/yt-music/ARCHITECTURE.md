@@ -132,9 +132,11 @@ client. Disconnect, supersession and explicit cancellation detach
 outstanding subscribers, and late results must match the current ticket.
 
 Transport commands include `play`, `pause`, `togglePlay`, `stop`, `next`,
-`previous`, `seek`, `setShuffle` and `setRepeat`. The app has no software
-volume: the PipeWire stream outputs unity-gain PCM and PipeWire/WirePlumber
-own the stream node's volume and mute through the graph props.
+`previous`, `seek`, `setVolume`, `setMuted`, `setShuffle` and `setRepeat`.
+The app has no software volume: the PipeWire stream outputs unity-gain PCM,
+and the in-app slider mirrors and writes the live PipeWire stream node's
+`channelVolumes` and `mute` through the graph props. PipeWire/WirePlumber
+remain the volume owner; nothing is persisted in the app.
 Queue actions include `playTracks`, `playQueueEntry`, `queueAppend`,
 `queuePlayNext`, `queueRemove`, `queueMove`, `queueClear` and
 `queueWindow`. Queue entries have stable positive JSON-safe identities
@@ -185,7 +187,8 @@ decode remote artwork or hold the playback source URL.
   every 5 s while playing): `state`, `wantPlay`, `track`
   (`{id,title,artist,album,artistId,albumId,durationSec,artworkUrl,kind}`
   plus validated local `artworkPath` when cached), `entryId`,
-  `positionSec`, `durationSec`, `shuffle`, `repeat`
+  `positionSec`, `durationSec`, `volume` (live PipeWire stream mirror,
+  0..1), `muted`, `shuffle`, `repeat`
   (`off|all|one`), `queueRevision`, `queueLength`, `generation`,
   `seekable`, `bufferedMs`, `underruns`, `audioBackend`, `outputState`
   (`ok|unavailable|diagnostic-null`), `outputUnavailable` (only when
@@ -209,8 +212,8 @@ decode remote artwork or hold the playback source URL.
 - **Events**: `changed{snapshot}`, `artworkReady{key,url,size,path}`
   (size is the quantized tier), `activateRequested`.
 - **Transport**: `play pause togglePlay stop next previous
-  seek{positionSec} setShuffle{enabled}
-  setRepeat{mode}` — seek rejects `not-seekable` when the source cannot
+  seek{positionSec} setVolume{volume} setMuted{muted}
+  setShuffle{enabled} setRepeat{mode}` — seek rejects `not-seekable` when the source cannot
   seek. `playUrl{url,title,artist,durationSec}` is a diagnostic seam
   (http/https anywhere; `file://` only under the fixture media dir or
   with `VB_YT_MUSIC_ALLOW_LOCAL_FILES=1`).

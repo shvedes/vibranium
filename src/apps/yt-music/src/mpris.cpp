@@ -167,6 +167,10 @@ void MprisPublisher::publish(const QVariantMap &snapshot, bool next, bool previo
           stopped ? QStringLiteral("Stopped")
                   : wantPlay ? QStringLiteral("Playing") : QStringLiteral("Paused"));
     offer(QStringLiteral("Metadata"), QVariant(meta));
+    const QVariant volumeValue = snapshot.value(QStringLiteral("volume"));
+    const double level = volumeValue.isValid() ? volumeValue.toDouble() : 1.0;
+    const bool muted = snapshot.value(QStringLiteral("muted")).toBool();
+    offer(QStringLiteral("Volume"), QVariant(muted ? 0.0 : level));
     offer(QStringLiteral("LoopStatus"),
           QVariant(snapshot.value(QStringLiteral("repeat")).toString() == QLatin1String("all")
                        ? QStringLiteral("Playlist")
@@ -240,6 +244,16 @@ QVariantMap MprisPlayerAdaptor::metadata() const
 qlonglong MprisPlayerAdaptor::position() const
 {
     return _publisher->currentPosition();
+}
+double MprisPlayerAdaptor::volume() const
+{
+    return _publisher->_values.value(QStringLiteral("Volume"), QVariant(1.0)).toDouble();
+}
+void MprisPlayerAdaptor::setVolume(double value)
+{
+    if (!std::isfinite(value))
+        return;
+    _publisher->emitCommand(QStringLiteral("setVolume"), qBound(0.0, value, 1.0));
 }
 double MprisPlayerAdaptor::rate() const { return 1.0; }
 void MprisPlayerAdaptor::setRate(double) {}

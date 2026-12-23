@@ -4,18 +4,24 @@
 
 #include <QJsonArray>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <sched.h>
 #include <cstring>
 
 #if defined(VB_YT_HAVE_PIPEWIRE)
 extern "C" {
+#include <pipewire/node.h>
 #include <pipewire/pipewire.h>
 #include <spa/param/audio/format-utils.h>
 #include <spa/node/io.h>
 #include <spa/param/buffers.h>
+#include <spa/param/props.h>
 #include <spa/pod/builder.h>
+#include <spa/pod/iter.h>
+#include <spa/pod/parser.h>
 }
 #endif
 
@@ -27,6 +33,7 @@ constexpr uint32_t kFrameBytes = kOutChannels * sizeof(float);
 constexpr qsizetype kMaxOutputFrames = 8192;
 static_assert(std::atomic<bool>::is_always_lock_free);
 static_assert(std::atomic<qint64>::is_always_lock_free);
+static_assert(std::atomic<float>::is_always_lock_free);
 
 } // namespace
 
@@ -50,6 +57,29 @@ void PipeWireOut::updateStarved(bool starved)
 {
     if (_starved.exchange(starved) != starved && onOutputChanged)
         onOutputChanged();
+}
+
+void PipeWireOut::updateVolumeState(float level, bool muted)
+{
+    const float previousLevel = _volume01.exchange(level);
+    const bool previousMuted = _muted.exchange(muted);
+    if ((previousLevel != level || previousMuted != muted) && onOutputChanged)
+        onOutputChanged();
+}
+
+float PipeWireOut::linearFromLevel(double level)
+{
+    if (!std::isfinite(level))
+        return 1.0f;
+    const double clamped = qBound(0.0, level, 1.0);
+    return float(clamped * clamped * clamped);
+}
+
+double PipeWireOut::levelFromLinear(double linear)
+{
+    if (!std::isfinite(linear) || linear <= 0.0)
+        return 0.0;
+    return std::min(1.0, std::cbrt(linear));
 }
 
 void PipeWireOut::noteCallback(qsizetype frames)
@@ -169,12 +199,21 @@ struct PipeWireOut::Impl {
     pw_stream *stream = nullptr;
     spa_hook streamHook{};
     pw_stream_events streamEvents{};
+    pw_registry *registry = nullptr;
+    spa_hook registryHook{};
+    pw_node *volumeNode = nullptr;
+    spa_hook volumeNodeHook{};
+    uint32_t volumeNodeId = 0;
     bool started = false;
     // Read by process on PipeWire's realtime data thread, written under
     // the thread-loop lock on the loop thread: must be atomic.
     std::atomic<bool> draining{false};
     // Graph position/clock, handed to us by io_changed (SPA_IO_Position).
     std::atomic<spa_io_position *> position{nullptr};
+    // Stream-node volume/mute state: channelVolumes are authoritative;
+    // volumeReady gates writes until the first Props arrive.
+    std::atomic<bool> volumeReady{false};
+    bool propsNormalized = false;
 
     static void ioChanged(void *data, uint32_t id, void *area, uint32_t size)
     {
@@ -221,11 +260,142 @@ struct PipeWireOut::Impl {
         }
     }
 
+    void handlePropsChanged(const spa_pod *param)
+    {
+        if (!param || !spa_pod_is_object_type(param, SPA_TYPE_OBJECT_Props))
+            return;
+        const auto *object = reinterpret_cast<const spa_pod_object *>(param);
+        float level = owner->_volume01.load(std::memory_order_relaxed);
+        bool muted = owner->_muted.load(std::memory_order_relaxed);
+        bool haveChannels = false;
+        bool haveGlobal = false;
+        float global = 1.0f;
+        float channels[64]{};
+        uint32_t nChannels = 0;
+        const spa_pod_prop *prop = nullptr;
+        SPA_POD_OBJECT_FOREACH(object, prop) {
+            switch (prop->key) {
+            case SPA_PROP_channelVolumes: {
+                const auto *array = reinterpret_cast<const spa_pod_array *>(&prop->value);
+                if (SPA_POD_ARRAY_VALUE_TYPE(array) != SPA_TYPE_Float
+                    || SPA_POD_ARRAY_VALUE_SIZE(array) != sizeof(float))
+                    break;
+                const uint32_t count = SPA_POD_ARRAY_N_VALUES(array);
+                if (count == 0)
+                    break;
+                const auto *values = static_cast<const float *>(SPA_POD_ARRAY_VALUES(array));
+                float sum = 0.0f;
+                for (uint32_t i = 0; i < count; ++i) {
+                    const float value = values[i];
+                    if (!std::isfinite(value) || value < 0.0f)
+                        continue;
+                    if (i < 64)
+                        channels[i] = value;
+                    sum += value;
+                }
+                level = float(levelFromLinear(double(sum) / double(count)));
+                nChannels = count < 64 ? count : 64;
+                haveChannels = true;
+                break;
+            }
+            case SPA_PROP_mute: {
+                bool value = muted;
+                if (spa_pod_get_bool(&prop->value, &value) == 0)
+                    muted = value;
+                break;
+            }
+            case SPA_PROP_volume:
+                if (spa_pod_get_float(&prop->value, &global) == 0)
+                    haveGlobal = true;
+                break;
+            default:
+                break;
+            }
+        }
+        if (haveChannels) {
+            volumeReady.store(true);
+            if (!propsNormalized && haveGlobal) {
+                propsNormalized = true;
+                // channelVolumes are the single effective level. Normalize
+                // any legacy global SPA_PROP_volume once, while preserving
+                // the channel gains, so no second stream level remains.
+                if (std::fabs(global - 1.0f) > 1e-4f) {
+                    alignas(8) uint8_t storage[512];
+                    spa_pod_builder builder = SPA_POD_BUILDER_INIT(storage, sizeof(storage));
+                    const auto *pod = static_cast<const spa_pod *>(spa_pod_builder_add_object(
+                        &builder, SPA_TYPE_OBJECT_Props, SPA_PARAM_Props,
+                        SPA_PROP_volume, SPA_POD_Float(1.0f),
+                        SPA_PROP_channelVolumes,
+                        SPA_POD_Array(sizeof(float), SPA_TYPE_Float, nChannels, channels),
+                        SPA_PROP_mute, SPA_POD_Bool(muted)));
+                    pw_stream_set_param(stream, SPA_PARAM_Props, pod);
+                }
+            }
+        }
+        owner->updateVolumeState(level, muted);
+    }
+
+    static void registryGlobal(void *data, uint32_t id, uint32_t permissions,
+                               const char *type, uint32_t version, const spa_dict *props)
+    {
+        Q_UNUSED(permissions)
+        Q_UNUSED(version)
+        auto *self = static_cast<Impl *>(data);
+        if (self->volumeNode || !type || !props
+            || std::strcmp(type, PW_TYPE_INTERFACE_Node) != 0)
+            return;
+        const char *nodeName = spa_dict_lookup(props, PW_KEY_NODE_NAME);
+        const char *appName = spa_dict_lookup(props, PW_KEY_APP_NAME);
+        if (!nodeName || std::strcmp(nodeName, "vb-app-yt-music") != 0
+            || !appName || std::strcmp(appName, "YouTube Music") != 0)
+            return;
+        self->volumeNode = static_cast<pw_node *>(
+            pw_registry_bind(self->registry, id, PW_TYPE_INTERFACE_Node, PW_VERSION_NODE, 0));
+        if (!self->volumeNode)
+            return;
+        self->volumeNodeId = id;
+        static const pw_node_events events = {PW_VERSION_NODE_EVENTS, nullptr, nodeParam};
+        pw_node_add_listener(self->volumeNode, &self->volumeNodeHook, &events, self);
+        uint32_t ids[] = {SPA_PARAM_Props};
+        pw_node_subscribe_params(self->volumeNode, ids, 1);
+        pw_node_enum_params(self->volumeNode, 0, SPA_PARAM_Props, 0, 1, nullptr);
+    }
+
+    static void registryGlobalRemove(void *data, uint32_t id)
+    {
+        auto *self = static_cast<Impl *>(data);
+        if (!self->volumeNode || id != self->volumeNodeId)
+            return;
+        spa_hook_remove(&self->volumeNodeHook);
+        pw_proxy_destroy(reinterpret_cast<pw_proxy *>(self->volumeNode));
+        self->volumeNode = nullptr;
+        self->volumeNodeId = 0;
+        self->volumeReady.store(false);
+    }
+
+    static void nodeParam(void *data, int seq, uint32_t paramId, uint32_t index,
+                          uint32_t next, const spa_pod *param)
+    {
+        Q_UNUSED(seq)
+        Q_UNUSED(index)
+        Q_UNUSED(next)
+        auto *self = static_cast<Impl *>(data);
+        if (!param || paramId != SPA_PARAM_Props)
+            return;
+        self->handlePropsChanged(param);
+    }
+
     static void paramChanged(void *data, uint32_t id, const spa_pod *param)
     {
-        if (id != SPA_PARAM_Format || !param)
-            return;
         auto *self = static_cast<Impl *>(data);
+        if (!param)
+            return;
+        if (id == SPA_PARAM_Props) {
+            self->handlePropsChanged(param);
+            return;
+        }
+        if (id != SPA_PARAM_Format)
+            return;
         spa_audio_info_raw info{};
         if (spa_format_audio_raw_parse(param, &info) < 0 || info.format != SPA_AUDIO_FORMAT_F32_LE
             || info.rate != kOutSampleRate || info.channels != kOutChannels) {
@@ -338,6 +508,7 @@ std::unique_ptr<PipeWireOut::Impl> PipeWireOut::setupPipeWire()
         name = _mediaName.toUtf8();
     }
     auto *properties = pw_properties_new(
+        PW_KEY_NODE_NAME, "vb-app-yt-music",
         PW_KEY_MEDIA_TYPE, "Audio",
         PW_KEY_MEDIA_CATEGORY, "Playback",
         PW_KEY_MEDIA_ROLE, "Music",
@@ -349,6 +520,13 @@ std::unique_ptr<PipeWireOut::Impl> PipeWireOut::setupPipeWire()
         // them; this is a request, not a lock.
         PW_KEY_NODE_LATENCY, "2048/48000",
         nullptr);
+    connection->registry = pw_core_get_registry(connection->core, PW_VERSION_REGISTRY, 0);
+    if (!connection->registry)
+        return connection;
+    static const pw_registry_events registryEvents = {
+        PW_VERSION_REGISTRY_EVENTS, Impl::registryGlobal, Impl::registryGlobalRemove};
+    pw_registry_add_listener(connection->registry, &connection->registryHook,
+                             &registryEvents, connection.get());
     connection->stream = pw_stream_new(connection->core, "vb-app-yt-music", properties);
     if (!connection->stream)
         return connection;
@@ -386,6 +564,16 @@ void PipeWireOut::teardownPipeWire(std::unique_ptr<Impl> connection)
 {
     if (connection->started)
         pw_thread_loop_stop(connection->loop);
+    if (connection->volumeNode) {
+        spa_hook_remove(&connection->volumeNodeHook);
+        pw_proxy_destroy(reinterpret_cast<pw_proxy *>(connection->volumeNode));
+        connection->volumeNode = nullptr;
+    }
+    if (connection->registry) {
+        spa_hook_remove(&connection->registryHook);
+        pw_proxy_destroy(reinterpret_cast<pw_proxy *>(connection->registry));
+        connection->registry = nullptr;
+    }
     if (connection->stream)
         pw_stream_destroy(connection->stream);
     if (connection->core)
@@ -406,6 +594,7 @@ void PipeWireOut::runPipeWire()
             std::lock_guard lock(_waitMutex);
             _reconnect = false;
         }
+        updateVolumeState(1.0f, false);
         auto connection = setupPipeWire();
         if (connection->started) {
             {
@@ -465,6 +654,8 @@ void PipeWireOut::start(const QString &mode, const QString &mediaName)
     _mediaName = mediaName;
     _active.store(false);
     _drained.store(false);
+    _volume01.store(1.0f);
+    _muted.store(false);
     if (mode == QLatin1String("null") || mode == QLatin1String("null-fast")) {
         _backend = mode;
         _running.store(true);
@@ -536,6 +727,69 @@ void PipeWireOut::setActive(bool active)
         pw_stream_set_active(_stream->stream, active);
         pw_thread_loop_unlock(_stream->loop);
     }
+#endif
+}
+
+bool PipeWireOut::setVolume(double level)
+{
+    if (!std::isfinite(level))
+        return false;
+    const double clamped = qBound(0.0, level, 1.0);
+#if defined(VB_YT_HAVE_PIPEWIRE)
+    const float linear = linearFromLevel(clamped);
+    const bool targetMuted = clamped > 0.0 ? false : _muted.load();
+    float channels[2] = {linear, linear};
+    alignas(8) uint8_t storage[256];
+    spa_pod_builder builder = SPA_POD_BUILDER_INIT(storage, sizeof(storage));
+    const auto *pod = static_cast<const spa_pod *>(spa_pod_builder_add_object(
+        &builder, SPA_TYPE_OBJECT_Props, SPA_PARAM_Props,
+        SPA_PROP_volume, SPA_POD_Float(1.0f),
+        SPA_PROP_channelVolumes, SPA_POD_Array(sizeof(float), SPA_TYPE_Float, 2, channels),
+        SPA_PROP_mute, SPA_POD_Bool(targetMuted)));
+    bool written = false;
+    {
+        std::lock_guard lock(_streamMutex);
+        if (_stream && _stream->volumeNode && _stream->volumeReady.load()) {
+            pw_thread_loop_lock(_stream->loop);
+            written = pw_stream_set_param(_stream->stream, SPA_PARAM_Props, pod) >= 0;
+            pw_thread_loop_unlock(_stream->loop);
+        }
+    }
+    if (!written)
+        return false;
+    updateVolumeState(float(clamped), targetMuted);
+    return true;
+#else
+    Q_UNUSED(clamped)
+    return false;
+#endif
+}
+
+bool PipeWireOut::setMuted(bool muted)
+{
+#if defined(VB_YT_HAVE_PIPEWIRE)
+    alignas(8) uint8_t storage[128];
+    spa_pod_builder builder = SPA_POD_BUILDER_INIT(storage, sizeof(storage));
+    const auto *pod = static_cast<const spa_pod *>(spa_pod_builder_add_object(
+        &builder, SPA_TYPE_OBJECT_Props, SPA_PARAM_Props,
+        SPA_PROP_volume, SPA_POD_Float(1.0f),
+        SPA_PROP_mute, SPA_POD_Bool(muted)));
+    bool written = false;
+    {
+        std::lock_guard lock(_streamMutex);
+        if (_stream && _stream->volumeNode && _stream->volumeReady.load()) {
+            pw_thread_loop_lock(_stream->loop);
+            written = pw_stream_set_param(_stream->stream, SPA_PARAM_Props, pod) >= 0;
+            pw_thread_loop_unlock(_stream->loop);
+        }
+    }
+    if (!written)
+        return false;
+    updateVolumeState(_volume01.load(), muted);
+    return true;
+#else
+    Q_UNUSED(muted)
+    return false;
 #endif
 }
 
