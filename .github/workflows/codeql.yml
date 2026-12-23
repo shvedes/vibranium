@@ -32,7 +32,9 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # The traced C++ build alone takes about 50 minutes, and its queries
+    # need 10 or more on top. The other languages finish in a few minutes.
+    timeout-minutes: ${{ matrix.language == 'c-cpp' && 100 || 60 }}
     permissions:
       security-events: write
       packages: read
