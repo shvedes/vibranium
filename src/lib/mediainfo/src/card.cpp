@@ -88,13 +88,14 @@ std::string toUtf8(const MediaInfoLib::String &text)
 #if defined(UNICODE) || defined(_UNICODE)
     std::string out;
     out.reserve(text.size());
-    for (std::size_t i = 0; i < text.size(); i++) {
-        char32_t cp = static_cast<char32_t>(static_cast<unsigned long>(text[i]));
-        if (sizeof(wchar_t) == 2 && cp >= 0xD800 && cp <= 0xDBFF && i + 1 < text.size()) {
-            const char32_t low = static_cast<char32_t>(static_cast<unsigned long>(text[i + 1]));
+    std::size_t next = 0;
+    while (next < text.size()) {
+        char32_t cp = static_cast<char32_t>(static_cast<unsigned long>(text[next++]));
+        if (sizeof(wchar_t) == 2 && cp >= 0xD800 && cp <= 0xDBFF && next < text.size()) {
+            const char32_t low = static_cast<char32_t>(static_cast<unsigned long>(text[next]));
             if (low >= 0xDC00 && low <= 0xDFFF) {
                 cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
-                i++;
+                next++;
             }
         }
         appendUtf8(out, cp);

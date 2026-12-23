@@ -223,12 +223,14 @@ public:
         } else {
             QChar *units = text.data();
             qsizetype written = 0;
-            for (qsizetype i = 0; i < text.size(); ++i) {
-                const QChar unit = units[i];
+            qsizetype next = 0;
+            while (next < text.size()) {
+                const QChar unit = units[next++];
                 if (unit == QLatin1Char('\r')) {
-                    const bool pair = i + 1 < text.size() && units[i + 1] == QLatin1Char('\n');
+                    const bool pair = next < text.size() && units[next] == QLatin1Char('\n');
                     record(pair ? 'W' : 'R');
-                    i += pair;
+                    if (pair)
+                        ++next;
                     units[written++] = QLatin1Char('\n');
                 } else {
                     if (unit == QLatin1Char('\n'))

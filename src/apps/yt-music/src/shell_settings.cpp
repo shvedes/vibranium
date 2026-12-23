@@ -83,12 +83,13 @@ QJsonObject ShellSettings::parseJsonc(const QByteArray &text, bool *ok)
     QByteArray clean;
     clean.reserve(text.size());
     bool inString = false;
-    for (qsizetype i = 0; i < text.size(); ++i) {
-        const char c = text[i];
+    qsizetype next = 0;
+    while (next < text.size()) {
+        const char c = text[next++];
         if (inString) {
             clean += c;
-            if (c == '\\' && i + 1 < text.size())
-                clean += text[++i];
+            if (c == '\\' && next < text.size())
+                clean += text[next++];
             else if (c == '"')
                 inString = false;
             continue;
@@ -96,15 +97,15 @@ QJsonObject ShellSettings::parseJsonc(const QByteArray &text, bool *ok)
         if (c == '"') {
             inString = true;
             clean += c;
-        } else if (c == '/' && i + 1 < text.size() && text[i + 1] == '/') {
-            while (i < text.size() && text[i] != '\n')
-                ++i;
-            clean += '\n';
-        } else if (c == '/' && i + 1 < text.size() && text[i + 1] == '*') {
-            i += 2;
-            while (i + 1 < text.size() && !(text[i] == '*' && text[i + 1] == '/'))
-                ++i;
-            ++i;
+        } else if (c == '/' && next < text.size() && text[next] == '/') {
+            // The newline itself is left for the next round to copy.
+            while (next < text.size() && text[next] != '\n')
+                ++next;
+        } else if (c == '/' && next < text.size() && text[next] == '*') {
+            ++next;
+            while (next + 1 < text.size() && !(text[next] == '*' && text[next + 1] == '/'))
+                ++next;
+            next += 2;
         } else {
             clean += c;
         }

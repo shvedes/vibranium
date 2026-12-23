@@ -227,15 +227,16 @@ int editFileRun(Invocation &in, bool isSet)
     bool hasOutput = false;
     long long occurrence = 0;
     bool hasOccurrence = false;
-    for (std::size_t i = 0; i < in.argCount(); i++) {
-        const std::string arg = in.arg(i);
+    std::size_t next = 0;
+    while (next < in.argCount()) {
+        const std::string arg = in.arg(next++);
         if (arg.rfind("--", 0) != 0) {
             positional.push_back(arg);
             continue;
         }
-        if (i + 1 >= in.argCount())
+        if (next >= in.argCount())
             return editFail(arg + " requires an argument");
-        const std::string operand = in.arg(++i);
+        const std::string operand = in.arg(next++);
         if (arg == "--scope") {
             if (operand != "config" && operand != "monitor")
                 return editFail("invalid scope '" + operand + "'");

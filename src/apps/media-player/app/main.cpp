@@ -153,8 +153,9 @@ int main(int argc, char **argv)
     bool importOnly = false;
     bool serverMode = false;
     bool toolMode = false;
-    for (int i = 0; i < args.size(); i++) {
-        const QString arg = args.at(i);
+    qsizetype next = 0;
+    while (next < args.size()) {
+        const QString arg = args.at(next++);
         if (arg == QStringLiteral("--vb-precompile") || arg == QStringLiteral("--probe")) {
             // Tool invocations (vb-native's handshake and install-time QML
             // compile, both answered inside vb::host::run): never forward,
@@ -170,12 +171,12 @@ int main(int argc, char **argv)
             closeFlag = true;
         else if (arg == QStringLiteral("--import-only"))
             importOnly = true;
-        else if (arg == QStringLiteral("--probe-open") && i + 1 < args.size()) {
+        else if (arg == QStringLiteral("--probe-open") && next < args.size()) {
             bridge._probeMode = QStringLiteral("open");
-            bridge._probeOpenPath = args.at(++i);
-        } else if (arg == QStringLiteral("--probe-drive") && i + 1 < args.size()) {
+            bridge._probeOpenPath = args.at(next++);
+        } else if (arg == QStringLiteral("--probe-drive") && next < args.size()) {
             bridge._probeMode = QStringLiteral("drive");
-            bridge._driveFile = args.at(++i);
+            bridge._driveFile = args.at(next++);
         } else if (arg.startsWith(QLatin1Char('-'))) {
             // Unknown options (including --gapplication-service from
             // D-Bus activation files)

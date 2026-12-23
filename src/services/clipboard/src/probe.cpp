@@ -791,16 +791,17 @@ std::string gitOriginUrl(const GitRepo &repo)
         const std::string_view raw = trimView(line.substr(eq + 1));
         std::string value;
         bool quoted = false;
-        for (std::size_t i = 0; i < raw.size(); i++) {
-            const char c = raw[i];
+        std::size_t next = 0;
+        while (next < raw.size()) {
+            const char c = raw[next++];
             if (c == '"') {
                 quoted = !quoted;
                 continue;
             }
             if (!quoted && (c == '#' || c == ';'))
                 break;
-            if (c == '\\' && i + 1 < raw.size()) {
-                const char e = raw[++i];
+            if (c == '\\' && next < raw.size()) {
+                const char e = raw[next++];
                 value.push_back(e == 'n' ? '\n' : e == 't' ? '\t' : e);
                 continue;
             }

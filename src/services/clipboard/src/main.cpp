@@ -661,19 +661,20 @@ struct Service {
     {
         out->clear();
         out->reserve(in.size());
-        for (std::size_t i = 0; i < in.size(); i++) {
-            const char c = in[i];
+        std::size_t next = 0;
+        while (next < in.size()) {
+            const char c = in[next++];
             if (c != '%') {
                 out->push_back(c);
                 continue;
             }
-            if (i + 2 >= in.size())
+            if (next + 1 >= in.size())
                 return false;
             uint64_t v = 0;
-            if (!parseHex64(in.substr(i + 1, 2), &v))
+            if (!parseHex64(in.substr(next, 2), &v))
                 return false;
             out->push_back(static_cast<char>(v));
-            i += 2;
+            next += 2;
         }
         return true;
     }

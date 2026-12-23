@@ -214,8 +214,9 @@ int main(int argc, char **argv)
     QString probeMode;
     QString probeOpenPath;
     QString driveFile;
-    for (int i = 0; i < args.size(); i++) {
-        const QString arg = args.at(i);
+    qsizetype next = 0;
+    while (next < args.size()) {
+        const QString arg = args.at(next++);
         if (arg == QLatin1String("--presentation"))
             presentation = true;
         else if (arg == QLatin1String("--dbus-activate"))
@@ -228,12 +229,12 @@ int main(int argc, char **argv)
             newFlag = true;
         else if (arg == QLatin1String("--import-only"))
             importOnly = true;
-        else if (arg == QLatin1String("--probe-open") && i + 1 < args.size()) {
+        else if (arg == QLatin1String("--probe-open") && next < args.size()) {
             probeMode = QStringLiteral("open");
-            probeOpenPath = args.at(++i);
-        } else if (arg == QLatin1String("--probe-drive") && i + 1 < args.size()) {
+            probeOpenPath = args.at(next++);
+        } else if (arg == QLatin1String("--probe-drive") && next < args.size()) {
             probeMode = QStringLiteral("drive");
-            driveFile = args.at(++i);
+            driveFile = args.at(next++);
         } else if (arg == QLatin1String("--vb-precompile")
                    || arg == QLatin1String("--probe")) {
             toolMode = true;

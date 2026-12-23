@@ -160,12 +160,14 @@ std::string percentDecode(const std::string &s)
             return c - 'A' + 10;
         return -1;
     };
-    for (std::size_t i = 0; i < s.size(); i++) {
-        if (s[i] == '%' && i + 2 < s.size() && hexVal(s[i + 1]) >= 0 && hexVal(s[i + 2]) >= 0) {
-            out.push_back(static_cast<char>(hexVal(s[i + 1]) * 16 + hexVal(s[i + 2])));
-            i += 2;
+    std::size_t next = 0;
+    while (next < s.size()) {
+        const char c = s[next++];
+        if (c == '%' && next + 1 < s.size() && hexVal(s[next]) >= 0 && hexVal(s[next + 1]) >= 0) {
+            out.push_back(static_cast<char>(hexVal(s[next]) * 16 + hexVal(s[next + 1])));
+            next += 2;
         } else {
-            out.push_back(s[i]);
+            out.push_back(c);
         }
     }
     return out;
@@ -426,6 +428,57 @@ bool shaOfPayload(const PayloadIn &p, Sha1 *sha)
 }
 
 
+// Decodes the four hex digits after a \u escape at *at, joining a surrogate pair,
+// and appends the character as UTF-8. Moves *at past what it consumed.
+bool readUnicodeEscape(const std::string &json, std::size_t *at, std::string *out)
+{
+    std::size_t pos = *at;
+    if (pos + 4 > json.size())
+        return false;
+    auto hex4 = [&](std::size_t from) -> uint32_t {
+        uint32_t v = 0;
+        for (int k = 0; k < 4; k++) {
+            const char hch = json[from + static_cast<std::size_t>(k)];
+            v <<= 4;
+            if (hch >= '0' && hch <= '9')
+                v |= static_cast<uint32_t>(hch - '0');
+            else if (hch >= 'a' && hch <= 'f')
+                v |= static_cast<uint32_t>(hch - 'a' + 10);
+            else if (hch >= 'A' && hch <= 'F')
+                v |= static_cast<uint32_t>(hch - 'A' + 10);
+            else
+                return 0;
+        }
+        return v;
+    };
+    uint32_t cp = hex4(pos);
+    pos += 4;
+    if (cp >= 0xD800 && cp <= 0xDBFF && pos + 6 <= json.size() && json[pos] == '\\' && json[pos + 1] == 'u') {
+        const uint32_t lo = hex4(pos + 2);
+        if (lo >= 0xDC00 && lo <= 0xDFFF) {
+            cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+            pos += 6;
+        }
+    }
+    if (cp < 0x80) {
+        out->push_back(static_cast<char>(cp));
+    } else if (cp < 0x800) {
+        out->push_back(static_cast<char>(0xC0 | (cp >> 6)));
+        out->push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else if (cp < 0x10000) {
+        out->push_back(static_cast<char>(0xE0 | (cp >> 12)));
+        out->push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        out->push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else {
+        out->push_back(static_cast<char>(0xF0 | (cp >> 18)));
+        out->push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+        out->push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        out->push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    }
+    *at = pos;
+    return true;
+}
+
 // Minimal JSON string-array reader for the file_paths_json column.
 bool parseJsonStringArray(const std::string &json, std::vector<std::string> *out)
 {
@@ -471,51 +524,10 @@ bool parseJsonStringArray(const std::string &json, std::vector<std::string> *out
             case 'n': value.push_back('\n'); break;
             case 'r': value.push_back('\r'); break;
             case 't': value.push_back('\t'); break;
-            case 'u': {
-                if (i + 4 > json.size())
+            case 'u':
+                if (!readUnicodeEscape(json, &i, &value))
                     return false;
-                auto hex4 = [&](std::size_t at) -> uint32_t {
-                    uint32_t v = 0;
-                    for (int k = 0; k < 4; k++) {
-                        const char hch = json[at + static_cast<std::size_t>(k)];
-                        v <<= 4;
-                        if (hch >= '0' && hch <= '9')
-                            v |= static_cast<uint32_t>(hch - '0');
-                        else if (hch >= 'a' && hch <= 'f')
-                            v |= static_cast<uint32_t>(hch - 'a' + 10);
-                        else if (hch >= 'A' && hch <= 'F')
-                            v |= static_cast<uint32_t>(hch - 'A' + 10);
-                        else
-                            return 0;
-                    }
-                    return v;
-                };
-                uint32_t cp = hex4(i);
-                i += 4;
-                if (cp >= 0xD800 && cp <= 0xDBFF && i + 6 <= json.size() && json[i] == '\\' && json[i + 1] == 'u') {
-                    const uint32_t lo = hex4(i + 2);
-                    if (lo >= 0xDC00 && lo <= 0xDFFF) {
-                        cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                        i += 6;
-                    }
-                }
-                if (cp < 0x80) {
-                    value.push_back(static_cast<char>(cp));
-                } else if (cp < 0x800) {
-                    value.push_back(static_cast<char>(0xC0 | (cp >> 6)));
-                    value.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-                } else if (cp < 0x10000) {
-                    value.push_back(static_cast<char>(0xE0 | (cp >> 12)));
-                    value.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-                    value.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-                } else {
-                    value.push_back(static_cast<char>(0xF0 | (cp >> 18)));
-                    value.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
-                    value.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-                    value.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-                }
                 break;
-            }
             default: return false;
             }
         }

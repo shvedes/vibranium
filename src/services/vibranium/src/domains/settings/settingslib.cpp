@@ -847,7 +847,8 @@ std::string stripJsonc(std::string_view input)
     }
     std::string out;
     out.reserve(withoutComments.size());
-    for (std::size_t i = 0; i < withoutComments.size(); i++) {
+    std::size_t i = 0;
+    while (i < withoutComments.size()) {
         if (withoutComments[i] == ',') {
             std::size_t j = i + 1;
             while (j < withoutComments.size()) {
@@ -870,11 +871,11 @@ std::string stripJsonc(std::string_view input)
             }
             if (j < withoutComments.size() && (withoutComments[j] == '}' || withoutComments[j] == ']')) {
                 out.append(withoutComments, i + 1, j - i);
-                i = j;
+                i = j + 1;
                 continue;
             }
         }
-        out += withoutComments[i];
+        out += withoutComments[i++];
     }
     return out;
 }
