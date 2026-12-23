@@ -32,6 +32,7 @@ LDLIBS += $(QT_LIBS)
 .DEFAULT_GOAL := all
 include ../build.mk
 include ../../session/build.mk
+$(eval $(call vb_shared_output,$(VB_HOST_PLUGIN)))
 
 VB_HOST_LIB_DIR := $(VB_HOST_DIR)
 VB_SESSION_LIB_DIR := $(VB_SESSION_DIR)
@@ -63,6 +64,7 @@ fingerprint:
 		../../session/include ../../session/src ../../session/build.mk \
 		../../portalclient/include ../../portalclient/src ../../portalclient/build.mk \
 		../../daemonclient/include ../../daemonclient/src ../../daemonclient/build.mk \
+		../../../build/shared.mk ../../../build/shared-libs.mk \
 		./driver.cpp ./Makefile ./scenarios \
 		\( -type f -o -type l \) -print0 | LC_ALL=C sort -z | \
 		xargs -0 -r sha256sum | sha256sum

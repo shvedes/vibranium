@@ -45,6 +45,7 @@ CPPFLAGS += $(QT_CFLAGS) $(HOST_CFLAGS) -fPIC -MMD -MP
 
 .DEFAULT_GOAL := all
 include build.mk
+$(eval $(call vb_shared_output,$(VB_HOST_PLUGIN)))
 
 QML_STAGE_DIR := $(abspath $(COMPONENT_DIR)/../../../qml/Vibranium/Host)
 

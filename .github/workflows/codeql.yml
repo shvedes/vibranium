@@ -111,7 +111,8 @@ jobs:
           set -euo pipefail
           for dir in src/apps/*/ src/services/*/ src/tools/*/; do
             echo "::group::make ${dir}"
-            make -C "$dir" -j"$(nproc)" BUILD_DIR="$RUNNER_TEMP/src/$(basename "$dir")"
+            make -C "$dir" -j"$(nproc)" BUILD_DIR="$RUNNER_TEMP/src/$(basename "$dir")" \
+              VB_SHARED_DIR="$RUNNER_TEMP/src/shared-libs"
             echo "::endgroup::"
           done
 

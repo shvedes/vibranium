@@ -13,6 +13,7 @@ src/apps/*/build/
 src/services/*/build/
 src/tools/*/build/
 src/lib/*/build/
+src/lib/build/
 src/lib/*/tests/build/
 
 # Vibranium.Host QML plugin staged into the shell tree by

@@ -12,6 +12,7 @@ VB_NATIVE_IPC_OBJECTS := $(addprefix $(OBJ_DIR)/ipc/,jsonchannel.o reply.o)
 
 CPPFLAGS += -I$(VB_NATIVE_IPC_DIR)/include
 
+ifdef VB_SHARED_BUILD
 $(VB_NATIVE_IPC_LIBRARY): $(VB_NATIVE_IPC_OBJECTS)
 	@mkdir -p $(@D)
 	$(AR) rcs $@ $(VB_NATIVE_IPC_OBJECTS)
@@ -21,3 +22,7 @@ $(OBJ_DIR)/ipc/%.o: $(VB_NATIVE_IPC_DIR)/src/%.cpp $(VB_NATIVE_IPC_DIR)/build.mk
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -fPIC -MMD -MP -c -o $@ $<
 
 -include $(VB_NATIVE_IPC_OBJECTS:.o=.d)
+else
+include $(VB_NATIVE_IPC_DIR)/../../build/shared.mk
+$(eval $(call vb_shared_output,$(VB_NATIVE_IPC_LIBRARY)))
+endif

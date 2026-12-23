@@ -354,7 +354,9 @@ class Scheduler:
             self.scratch_root, f"b{self._work_index:04d}")
         env = isolation_mod.build_build_env(
             os.environ, task.private_root, token=task.token,
-            extra={"PYTHONPATH": os.path.join(self.repo, "tests/shell")})
+            extra={"PYTHONPATH": os.path.join(self.repo, "tests/shell"),
+                   "VB_SHARED_DIR": os.path.abspath(
+                       os.path.join(self.results_dir, ".shared-libs"))})
         job = {
             "id": task.id, "argv": argv, "env": env,
             "cwd": self.repo, "log_path": task.log_path,
@@ -866,6 +868,7 @@ class Scheduler:
                 artifacts_mod.rmtree_force(self.scratch_root)
                 artifacts_mod.rmtree_force(os.path.join(self.results_dir, ".work"))
                 artifacts_mod.rmtree_force(os.path.join(self.results_dir, ".shared-cache"))
+                artifacts_mod.rmtree_force(os.path.join(self.results_dir, ".shared-libs"))
                 artifacts_mod.rmtree_force(os.path.join(self.results_dir, ".jobs"))
 
         elapsed = time.monotonic() - t_start
