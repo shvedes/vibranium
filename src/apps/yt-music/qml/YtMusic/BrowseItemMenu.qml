@@ -233,6 +233,17 @@ Item {
     return kind === "radio" || (kind === "playlist" && id.startsWith("RD"))
   }
 
+  // Remote artist tiles play their top songs through the artist
+  // collection browse and resolve their radio seed from the artist
+  // header; local artists keep their local-only paths.
+  function isPlayableArtist(it) {
+    const item = it ?? root.item
+    if (item === null || item === undefined
+        || String(item.kind ?? "") !== "artist"
+        || item.local === true) return false
+    return String(item.id ?? "") !== ""
+  }
+
   // A queue-panel row hands the menu its track plus the entry
   // marker: the entry is already queued, so queue-mutating entries
   // that would duplicate it are suppressed.
@@ -271,7 +282,7 @@ Item {
   // cached pages), so a menu never collapses to a stray entry.
   function hasPlay(it) {
     return root.structural("play") || root.isTrackPlayable(it)
-      || root.isCollectionPlayable(it)
+      || root.isCollectionPlayable(it) || root.isPlayableArtist(it)
   }
 
   function usable(id, derived) {
@@ -394,7 +405,7 @@ Item {
     const it = root.item
     const kind = String(it?.kind ?? "")
     const derivedPlay = root.isTrackPlayable(it)
-      || root.isCollectionPlayable(it)
+      || root.isCollectionPlayable(it) || root.isPlayableArtist(it)
     let gateOk = false
     if (requested === "play" || requested === "overwriteQueue")
       gateOk = root.hasPlay(it) && root.usable("play", derivedPlay)
@@ -650,7 +661,8 @@ Item {
       const out = []
       const downloaded = root.isDownloaded(it)
       const derivedPlay = root.isTrackPlayable(it)
-        || root.isCollectionPlayable(it)
+        || root.isCollectionPlayable(it) || root.isPlayableArtist(it)
+      const artistPlay = root.isPlayableArtist(it)
       if (kind === "track") {
         if (root.hasPlay(it)) {
           out.push(root.entry("play", "Play",
@@ -690,28 +702,35 @@ Item {
           out.push(root.entry("play", "Play",
             root.usable("play", derivedPlay),
             root.unavailableTip("play"), "play"))
-          if (!root.inQueueContext(it)) {
-            out.push(root.entry("addToQueue", "Add to queue",
-              root.usable("play", derivedPlay),
-              root.unavailableTip("play"), "list-music"))
-            out.push(root.entry("overwriteQueue", "Overwrite queue",
-              root.usable("play", derivedPlay) && !root.queueKnownEmpty(),
-              root.queueKnownEmpty() ? "Queue is empty"
-                : root.unavailableTip("play"), "replace"))
-          }
-          if (String(it.shuffleId ?? "") !== "")
-            out.push(root.entry("shuffle", "Shuffle",
-              root.usable("play", derivedPlay),
-              root.unavailableTip("play"), "shuffle"))
-          out.push({ separator: true })
-          if (!root.isMix(it)
-              && ((kind === "album" && String(it.id ?? "").startsWith("MPRE"))
-                  || (kind === "playlist"
-                      && (String(it.id ?? "").startsWith("VL")
-                          || String(it.id ?? "").startsWith("PL")))))
+          if (artistPlay) {
+            out.push({ separator: true })
             out.push(root.entry("startRadio", "Start radio",
               root.usable("play", derivedPlay),
               root.unavailableTip("play"), "radio-tower"))
+          } else {
+            if (!root.inQueueContext(it)) {
+              out.push(root.entry("addToQueue", "Add to queue",
+                root.usable("play", derivedPlay),
+                root.unavailableTip("play"), "list-music"))
+              out.push(root.entry("overwriteQueue", "Overwrite queue",
+                root.usable("play", derivedPlay) && !root.queueKnownEmpty(),
+                root.queueKnownEmpty() ? "Queue is empty"
+                  : root.unavailableTip("play"), "replace"))
+            }
+            if (String(it.shuffleId ?? "") !== "")
+              out.push(root.entry("shuffle", "Shuffle",
+                root.usable("play", derivedPlay),
+                root.unavailableTip("play"), "shuffle"))
+            out.push({ separator: true })
+            if (!root.isMix(it)
+                && ((kind === "album" && String(it.id ?? "").startsWith("MPRE"))
+                    || (kind === "playlist"
+                        && (String(it.id ?? "").startsWith("VL")
+                            || String(it.id ?? "").startsWith("PL")))))
+              out.push(root.entry("startRadio", "Start radio",
+                root.usable("play", derivedPlay),
+                root.unavailableTip("play"), "radio-tower"))
+          }
         }
       }
 

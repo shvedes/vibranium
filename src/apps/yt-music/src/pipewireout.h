@@ -2,6 +2,8 @@
 
 // PipeWire transport and optional diagnostic null sinks. The process callback
 // makes a bounded PCM copy and never takes the stream-lifetime mutex.
+// Samples leave at unity gain: PipeWire/WirePlumber own the stream volume and
+// mute through the graph props (the stream adapter applies them).
 
 #include "domain.h"
 #include "mixer.h"
@@ -20,7 +22,7 @@ namespace vb::ytmusic {
 
 class PipeWireOut {
 public:
-    PipeWireOut(PcmMixer *mixer, std::atomic<qint64> *consumedFrames, std::atomic<float> *gain);
+    PipeWireOut(PcmMixer *mixer, std::atomic<qint64> *consumedFrames);
     ~PipeWireOut();
 
     PipeWireOut(const PipeWireOut &) = delete;
@@ -73,11 +75,9 @@ private:
     void updateStarved(bool starved);
     void requestReconnect();
     void setIntent(bool active);
-    void scaleSamples(float *samples, qsizetype frames) const;
 
     PcmMixer *_ring; // the crossfade mixer over both decoder rings (mixer.h)
     std::atomic<qint64> *_consumed;
-    std::atomic<float> *_gain;
     std::thread _thread;
     std::mutex _waitMutex;
     std::condition_variable _wake;

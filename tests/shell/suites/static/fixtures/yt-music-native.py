@@ -528,7 +528,6 @@ def capture_pipewire_tails(client, runtime, env):
         return max(bins, key=lambda hz: sum(x * c for x, (c, _) in zip(samples, bins[hz])) ** 2
                    + sum(x * s for x, (_, s) in zip(samples, bins[hz])) ** 2)
 
-    client.request("setVolume", value=0.8)
     for mode, track_indices, expected in (("off", (0, 1), [440, 880, 660, 990]),
                                           ("one", (0,), [440, 880] * 5)):
         path = os.path.join(runtime, f"capture-{mode}.wav")
@@ -1695,7 +1694,7 @@ def section_acquisition():
                                    [(f"sample-{n}", "é" * (1024 * 1024), n) for n in range(10)])
         connection.close()
         with backend("write-mute", state) as (client, _):
-            check(S, "mute accepted", client.request("setVolume", value=0).get("ok"))
+            check(S, "repeat accepted", client.request("setRepeat", mode="one").get("ok"))
         with sqlite3.connect(db) as connection:
             latest, oldest, retained = connection.execute(
                 "SELECT MAX(key), MIN(key), SUM(LENGTH(CAST(key AS BLOB)) + LENGTH(CAST(json AS BLOB)))"
@@ -1707,7 +1706,12 @@ def section_acquisition():
         connection.close()
         with backend("read-mute", state) as (client, _):
             ready = client.request("snapshot")["result"]["snapshot"]
-            check(S, "zero volume restores exactly", ready.get("volume") == 0, ready.get("volume"))
+            check(S, "repeat restores exactly", ready.get("repeat") == "one",
+                  ready.get("repeat"))
+            check(S, "snapshot exposes no app volume", "volume" not in ready,
+                  sorted(ready.keys()))
+            check(S, "setVolume is not an app command",
+                  not client.request("setVolume", value=0).get("ok"))
 
         with sqlite3.connect(db) as connection:
             connection.execute("UPDATE meta SET value='99' WHERE key='schema_version'")
@@ -1717,7 +1721,7 @@ def section_acquisition():
             diag = client.request("diagnostics")["result"]["diagnostics"]
             check(S, "unknown schema is diagnosed and remains operational in memory",
                   diag["categories"]["database"] == "degraded"
-                  and client.request("setVolume", value=0.4).get("ok"), diag["storeError"])
+                  and client.request("setRepeat", mode="all").get("ok"), diag["storeError"])
         check(S, "unknown schema is left byte-for-byte unchanged", db.read_bytes() == original_db)
     except Exception as error:
         emit("FAIL", S, "acquisition section exception", repr(error))
@@ -1957,8 +1961,8 @@ def section_discord_presence():
             assert client.request("settingsSet", key="discordPresence", value=True)["ok"]
             with accept_rpc(listener) as peer:
                 presence = activity(peer)
-                check(S, "enabling publishes Listening to music with track timing",
-                      presence["type"] == 2 and presence["name"] == "music"
+                check(S, "enabling publishes Listening to YouTube Music with track timing",
+                      presence["type"] == 2 and presence["name"] == "YouTube Music"
                       and presence["details"] == "Fixture Song"
                       and presence["state"] == "Fixture Artist · Fixture Album"
                       and 29 <= presence["timestamps"]["end"] - presence["timestamps"]["start"] <= 31
@@ -1976,7 +1980,7 @@ def section_discord_presence():
             with accept_rpc(listener) as peer:
                 resumed = activity(peer)
                 check(S, "resuming restores timing from the playhead",
-                      resumed["name"] == "music" and resumed["details"] == "Fixture Song"
+                      resumed["name"] == "YouTube Music" and resumed["details"] == "Fixture Song"
                       and resumed["state"] == presence["state"]
                       and resumed["timestamps"]["start"] >= presence["timestamps"]["start"] + 3,
                       resumed)
@@ -3938,6 +3942,17 @@ def section_account():
         check(S, "sidebarLocked with a non-boolean value is invalid-argument",
               lock_bad.get("error", {}).get("code") == "invalid-argument",
               lock_bad.get("error", {}).get("code"))
+        hint_set = client.request("settingsSet", key="trayHintShown", value=True)
+        hint_got = client.request("settingsGet").get("result", {})
+        check(S, "trayHintShown=true is accepted and echoed by settingsGet",
+              hint_set.get("ok") is True
+              and hint_set.get("result", {}).get("settings", {}).get("trayHintShown") is True
+              and hint_got.get("trayHintShown") is True,
+              hint_got.get("trayHintShown"))
+        hint_bad = client.request("settingsSet", key="trayHintShown", value="yes")
+        check(S, "trayHintShown with a non-boolean value is invalid-argument",
+              hint_bad.get("error", {}).get("code") == "invalid-argument",
+              hint_bad.get("error", {}).get("code"))
         # Frontend-owned recent searches: sanitized (trimmed, capped
         # at 24, blanks dropped) and echoed by settingsGet.
         rec_set = client.request(
@@ -4214,6 +4229,22 @@ def section_account_writes():
         time.sleep(0.3)
         check(S, "liked songs were cached before and are refetched after the like",
               cached and len(ep_hits("browse")) == before + 1, (cached, before, len(ep_hits("browse"))))
+
+        before_force = len(ep_hits("browse"))
+        force = client.request("forceFetch")
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and len(ep_hits("browse")) <= before_force:
+            time.sleep(0.05)
+        client.request("browse", kind="library", sub="liked")
+        time.sleep(0.3)
+        force_events = [e for e in client.events if e.get("event") == "libraryChanged"
+                        and e.get("command") == "forceFetch"]
+        check(S, "forceFetch clears the browse cache and refetches library data from the network",
+              force.get("ok") is True and len(ep_hits("browse")) >= before_force + 2
+              and bool(force_events)
+              and "library:liked" in force_events[-1].get("scopes", [])
+              and "home" in force_events[-1].get("scopes", []),
+              (force, before_force, len(ep_hits("browse")), force_events[-1:] or None))
 
         created = client.request("playlistCreate", title="Road trip", videoIds=["dQw4w9WgXcQ"])
         body = (ep_hits("playlist/create")[-1:] or [{}])[0].get("body", {})
@@ -4653,6 +4684,21 @@ def section_library_playlists():
               "__Secure-1PSIDTS=rotatedFixture2" in create_cookie and "initialFixture1" not in create_cookie
               and "TRACKER" not in create_cookie and account.get("sessionRefreshes", 0) >= 1,
               ("rotated" in create_cookie, account.get("sessionRefreshes")))
+        before_force = count("browse", "FEmusic_liked_playlists")
+        force = client.request("forceFetch")
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and count("browse", "FEmusic_liked_playlists") <= before_force:
+            time.sleep(0.05)
+        force_events = [e for e in client.events if e.get("event") == "libraryChanged"
+                        and e.get("command") == "forceFetch"]
+        check(S, "forceFetch refreshes the sidebar playlist list from the network",
+              force.get("ok") is True
+              and count("browse", "FEmusic_liked_playlists") == before_force + 1
+              and bool(force_events)
+              and "library:playlists" in force_events[-1].get("scopes", [])
+              and "home" in force_events[-1].get("scopes", []),
+              (force, before_force, count("browse", "FEmusic_liked_playlists"),
+               force_events[-1:] or None))
         client.request("signOut")
         gone = wait_list(lambda st: st.get("state") == "signedOut")
         check(S, "sign-out clears the list", gone.get("state") == "signedOut" and gone.get("items") == [], gone)

@@ -12,6 +12,7 @@ VB_CLI_OBJECTS := $(addprefix $(OBJ_DIR)/cli/,cli.o shellclient.o)
 
 CPPFLAGS += -I$(VB_CLI_DIR)/include
 
+ifdef VB_SHARED_BUILD
 $(VB_CLI_LIBRARY): $(VB_CLI_OBJECTS)
 	@mkdir -p $(@D)
 	$(AR) rcs $@ $(VB_CLI_OBJECTS)
@@ -21,3 +22,7 @@ $(OBJ_DIR)/cli/%.o: $(VB_CLI_DIR)/src/%.cpp $(VB_CLI_DIR)/build.mk
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -fPIC -MMD -MP -c -o $@ $<
 
 -include $(VB_CLI_OBJECTS:.o=.d)
+else
+include $(VB_CLI_DIR)/../../build/shared.mk
+$(eval $(call vb_shared_output,$(VB_CLI_LIBRARY)))
+endif

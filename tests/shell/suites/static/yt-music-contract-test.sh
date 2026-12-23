@@ -120,5 +120,13 @@ t_contains "the owner owns the local socket listener" "QLocalServer" \
 t_contains "the owner launches the presentation child without a shell" "setProgram" \
   "$(<"$NATIVE/app/ytmusicowner.cpp")"
 t_not_contains "the service has no systemd-run launcher" "systemd-run" "$(<"$NATIVE/src/service.cpp")"
+t_contains "the owner advertises forceFetch" 'QStringLiteral("forceFetch")' \
+  "$(<"$NATIVE/app/ytmusicowner.cpp")"
+t_contains "the frontend force-fetches through the backend" 'root._call("forceFetch"' \
+  "$(<"$APP/YtMusicController.qml")"
+t_contains "the window binds Ctrl+Shift+R to a force fetch" 'sequence: "Ctrl+Shift+R"' \
+  "$(<"$APP/YtMusicWindow.qml")"
+t_contains "closing the window hints the tray" 'VbHost.notify("YouTube Music"' \
+  "$(<"$APP/YtMusicApp.qml")"
 
 t_summary

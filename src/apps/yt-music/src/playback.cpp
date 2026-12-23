@@ -113,7 +113,7 @@ void PlaybackCoordinator::startAudio(const QString &mode)
     _audioMode = mode;
     _backendIsPipeWire = mode != QLatin1String("null")
         && mode != QLatin1String("null-fast");
-    _out = new PipeWireOut(&_mixer, &_consumed, &_gain);
+    _out = new PipeWireOut(&_mixer, &_consumed);
     _out->onOutputChanged = [this] {
         QMetaObject::invokeMethod(this, [this] {
             if (_out && !_out->available()) {
@@ -162,7 +162,6 @@ QJsonObject PlaybackCoordinator::snapshot() const
     o.insert(QStringLiteral("entryId"), double(currentEntryId()));
     o.insert(QStringLiteral("positionSec"), positionSec());
     o.insert(QStringLiteral("durationSec"), _clock.durationSec);
-    o.insert(QStringLiteral("volume"), _volume);
     o.insert(QStringLiteral("shuffle"), _queue.shuffle());
     o.insert(QStringLiteral("repeat"),
              _queue.repeat() == RepeatMode::All ? QStringLiteral("all")
@@ -1015,19 +1014,6 @@ void PlaybackCoordinator::postSeek(double positionSec)
     emit stateChanged();
 }
 
-void PlaybackCoordinator::setVolume(double v)
-{
-    if (!std::isfinite(v))
-        return;
-    const double volume = qBound(0.0, v, 1.0);
-    if (volume == _volume)
-        return;
-    _volume = volume;
-    _gain.store(float(_volume), std::memory_order_relaxed);
-    emit queuePersistRequested();
-    emit stateChanged();
-}
-
 void PlaybackCoordinator::setShuffle(bool on)
 {
     if (on == _queue.shuffle())
@@ -1072,11 +1058,9 @@ void PlaybackCoordinator::playSource(const SourceDesc &source, const Track &trac
     });
 }
 
-void PlaybackCoordinator::restoreQueue(Queue restored, double volume, double resumeSec)
+void PlaybackCoordinator::restoreQueue(Queue restored, double resumeSec)
 {
     _queue = std::move(restored);
-    _volume = qBound(0.0, volume, 1.0);
-    _gain.store(float(_volume), std::memory_order_relaxed);
     _clock.anchorConsumed = _consumed.load(std::memory_order_relaxed);
     if (const QueueEntry *cur = _queue.current()) {
         _clock.durationSec = cur->track.durationSec;

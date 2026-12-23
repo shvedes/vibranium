@@ -1007,7 +1007,11 @@ QtObject {
     const split = pane === "split"
     if (root.trashOpen) return false
     if (split ? root.splitRootBrowseActive : root.rootBrowseActive) return false
-    if (split ? root.splitSearchOpen : root.searchOpen) return false
+    // Filter rows are children of the pane directory, so the batch rules
+    // apply unchanged. A search selection can span folders and has no single
+    // batch root.
+    if (split ? (root.splitSearchOpen && root.splitQueryMode === "search")
+              : (root.searchOpen && root.queryMode === "search")) return false
     const dir = split ? root.splitDir : root.dir
     if (root._isRemoteUri(dir)) return false
     // The listing's writable bit is produced by the backend's effective
@@ -1069,6 +1073,7 @@ QtObject {
     if (String(token ?? "") !== "")
       root._pushUndo({ kind: "bulk", token: String(token) })
     root._reloadPaneViews()
+    root._refreshSearchWalks()
     if (Number(renamed) > 0) root._showNotice(Number(renamed) === 1
       ? "Renamed 1 item" : "Renamed " + Number(renamed) + " items")
   }
@@ -1266,6 +1271,7 @@ QtObject {
         // replayed forward from the same record.
         if (entry.kind !== "bulk") root._pushRedo(entry)
         root._reloadPaneViews()
+        root._refreshSearchWalks()
       } else {
         root._undoStack = root._undoStack.concat([entry])
         root._showNotice(String(message ?? "") !== "" ? String(message)
@@ -1286,6 +1292,7 @@ QtObject {
       if (ok) {
         root._appendUndo(entry)
         root._reloadPaneViews()
+        root._refreshSearchWalks()
       } else {
         root._redoStack = root._redoStack.concat([entry])
         root._showNotice(String(message ?? "") !== "" ? String(message)
@@ -2187,6 +2194,121 @@ QtObject {
       if (replaced !== null) replaced.push(update ?? rows[i])
     }
     return replaced ?? rows
+  }
+
+  // Search rows mirror the walked subtree, so a mutation must patch the
+  // result list before the next directory reply arrives: the watcher only
+  // covers the folder being listed, not every subfolder in the walk.
+  function _searchRelativePath(path, rootDir) {
+    const full = String(path ?? "")
+    let base = String(rootDir ?? "")
+    if (base.length > 1 && base.endsWith("/")) base = base.slice(0, -1)
+    if (base === "/" && full.startsWith("/")) return full.substring(1)
+    if (base !== "" && full.startsWith(base + "/"))
+      return full.substring(base.length + 1)
+    return full
+  }
+
+  function _searchRowMatches(row, query, rootDir) {
+    const needle = String(query ?? "").trim()
+    if (needle === "") return false
+    const relative = root._searchRelativePath(row?.path ?? "", rootDir)
+    return relative.toLowerCase().indexOf(needle.toLowerCase()) >= 0
+  }
+
+  // A removed folder takes every search hit beneath it with it, even when
+  // only the folder row was selected. Filter results come from baseEntries,
+  // so drop those too for an immediate patch until the reload lands.
+  function _dropSearchRows(values) {
+    if (!Array.isArray(values) || values.length === 0) return
+    const removed = new Set()
+    const prefixes = []
+    for (let i = 0; i < values.length; i++) {
+      const text = String(values[i] ?? "")
+      if (text === "") continue
+      removed.add(text)
+      const mapped = String(root._knownPaths[text] ?? "")
+      const path = mapped !== "" ? mapped : (text.charAt(0) === "/" ? text : "")
+      if (path !== "") prefixes.push(path.endsWith("/") ? path : path + "/")
+    }
+    if (removed.size === 0) return
+    const drop = rows => {
+      let out = null
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i]
+        const identity = String(root._rowIdentity(row))
+        const path = String(row?.path ?? "")
+        let gone = removed.has(identity) || removed.has(path)
+        if (!gone) {
+          for (let p = 0; p < prefixes.length; p++) {
+            if (path.startsWith(prefixes[p])) { gone = true; break }
+          }
+        }
+        if (gone) {
+          if (out === null) out = rows.slice(0, i)
+          continue
+        }
+        if (out !== null) out.push(row)
+      }
+      return out
+    }
+    const main = drop(root.searchEntries)
+    if (main !== null) {
+      root.searchEntries = main
+      root._rebuild()
+      root._pruneSelection()
+    }
+    const split = drop(root.splitSearchEntries)
+    if (split !== null) {
+      root.splitSearchEntries = split
+      root._rebuildSplit()
+      root._pruneSplitSelection()
+    }
+    if (root.searchOpen && root.queryMode === "filter") {
+      const next = drop(root.baseEntries)
+      if (next !== null) {
+        root.baseEntries = next
+        root._rebuild()
+        root._pruneSelection()
+      }
+    }
+    if (root.splitSearchOpen && root.splitQueryMode === "filter") {
+      const next = drop(root.splitBaseEntries)
+      if (next !== null) {
+        root.splitBaseEntries = next
+        root._rebuildSplit()
+        root._pruneSplitSelection()
+      }
+    }
+  }
+
+  function _updateSearchRename(oldKey, entry) {
+    if (!entry || !root.searchOpen || root.queryMode !== "search") return
+    const rows = root.searchEntries
+    let oldRow = null
+    for (let i = 0; i < rows.length; i++) {
+      if (root._rowIdentity(rows[i]) === oldKey) { oldRow = rows[i]; break }
+    }
+    // Renaming a folder changes every descendant path and path key; a fresh
+    // walk is the only exact way to rebuild matches below the new name.
+    if (oldRow !== null && oldRow.isDir === true) {
+      root._runSearch("main")
+      return
+    }
+    const keep = root._searchRowMatches(entry, root.searchQuery, root.dir)
+    let changed = false
+    const next = []
+    for (let i = 0; i < rows.length; i++) {
+      if (root._rowIdentity(rows[i]) === oldKey) {
+        changed = true
+        if (keep) next.push(entry)
+        continue
+      }
+      next.push(rows[i])
+    }
+    if (!changed) return
+    root.searchEntries = next
+    root._rebuild()
   }
 
   onModalActiveChanged: if (root.modalActive) root._hoverPathIndex = -1
@@ -4907,6 +5029,7 @@ QtObject {
     root.activePane = "split"
     const row = root._splitRowForPath(path)
     if (row === null) return
+    if (root.pathEditing || root._queryFieldFocused()) root._focusView()
     const key = root._rowIdentity(row)
     const displayPath = String(row.path ?? "")
     root._setSplitSelection([key], [displayPath], key, displayPath)
@@ -4930,7 +5053,7 @@ QtObject {
   function _selectSplitIndex(index, modifiers, silent) {
     const rows = root.splitRows
     if (index < 0 || index >= rows.length) return
-    if (root.pathEditing) root._focusView()
+    if (root.pathEditing || root._queryFieldFocused()) root._focusView()
     const row = rows[index]
     const path = String(row.path ?? "")
     const key = root._rowIdentity(row)
@@ -5443,8 +5566,30 @@ QtObject {
   }
 
   function _refreshFocusedPane() {
-    if (root.splitFocused && root.splitDir !== "") root._splitRefresh()
-    else root._reload()
+    if (root.splitFocused && root.splitDir !== "") {
+      root._splitRefresh()
+      if (root.splitSearchOpen && root.splitQueryMode === "search"
+          && root.splitSearchQuery.trim() !== "")
+        root._runSearch("split")
+    } else {
+      root._reload()
+      if (root.searchOpen && root.queryMode === "search"
+          && root.searchQuery.trim() !== "")
+        root._runSearch("main")
+    }
+  }
+
+  // A search walks subfolders the directory watcher and the pane listing do
+  // not cover. Operations that replace rows in either pane restart the active
+  // walks so the result lists match the new tree instead of keeping stale
+  // paths or missing new matches. Filter mode only reads the reloaded listing.
+  function _refreshSearchWalks() {
+    if (root.searchOpen && root.queryMode === "search"
+        && root.searchQuery.trim() !== "")
+      root._runSearch("main")
+    if (root.splitOpen && root.splitSearchOpen && root.splitQueryMode === "search"
+        && root.splitSearchQuery.trim() !== "")
+      root._runSearch("split")
   }
 
   function _selectPending() {
@@ -5467,7 +5612,8 @@ QtObject {
         root.anchorIndex = anchor
         if (root._pendingSelect === "") return
       } else if (root._pendingSelect === "") {
-        root._showNotice("The requested path was not found", true)
+        if (!root.searchOpen)
+          root._showNotice("The requested path was not found", true)
         return
       }
     }
@@ -5476,7 +5622,8 @@ QtObject {
     root._pendingSelect = ""
     const found = root._pathRowIndex(wanted, false)
     if (found >= 0) root._selectIndex(found, 0, false)
-    else root._showNotice("The requested path was not found", true)
+    else if (!root.searchOpen)
+      root._showNotice("The requested path was not found", true)
   }
 
   function _pruneSelection() {
@@ -6013,10 +6160,10 @@ QtObject {
   function _selectIndex(index, modifiers, silent) {
     const rows = root.rows
     if (index < 0 || index >= rows.length) return
-    // Selecting from the view is a handoff from the path editor: the editor
-    // must give up the keyboard or typing would keep going into the path
-    // field while the row highlights. `_focusView` owns that handoff.
-    if (root.pathEditing) root._focusView()
+    // Selecting from the view is a handoff from the path editor or a query
+    // field: the field must give up the keyboard or typing would keep going
+    // into it while the row highlights. `_focusView` owns that handoff.
+    if (root.pathEditing || root._queryFieldFocused()) root._focusView()
     const row = rows[index]
     const key = root._rowIdentity(row)
     const ctrl = (modifiers & Qt.ControlModifier) !== 0
@@ -6445,7 +6592,11 @@ QtObject {
     if (restoreFocus === true) Qt.callLater(root._focusView)
   }
 
-  function _searchNavKey(key, modifiers) {
+  function _searchNavKey(key, modifiers, splitPane) {
+    // The field's own pane owns the step, even if the other pane still holds
+    // the active-pane flag from a previous click.
+    if (splitPane === true) root._focusPane("split")
+    else if (splitPane === false) root._focusPane("main")
     if (key === Qt.Key_Down) root._step(1, modifiers)
     else if (key === Qt.Key_Up) root._step(-1, modifiers)
     else if (key === Qt.Key_Tab || key === Qt.Key_Backtab)
@@ -7061,6 +7212,7 @@ QtObject {
       if (ok && historyAllowed)
         root._recordTransferHistory(sourcePaths, destination, cut, targets)
       root._reloadPaneViews()
+      root._refreshSearchWalks()
     })
   }
 
@@ -7108,6 +7260,24 @@ QtObject {
         label: failed.length + (trash ? " item(s) could not be trashed" : " item(s) could not be deleted")
       })
     }, (result, ok) => {
+      // Remove the successful rows from the search results immediately; a
+      // recursive search shows subfolders the directory watcher never patches.
+      // A cancelled batch does not report which entries succeeded, so restart
+      // the active walks instead of guessing.
+      if (result?.cancelled !== true) {
+        const failed = Array.isArray(result?.failed) ? result.failed : []
+        const failedIds = new Set()
+        for (const item of failed) {
+          if (item?.pathKey) failedIds.add(String(item.pathKey))
+          if (item?.path) failedIds.add(String(item.path))
+        }
+        const removed = identities.filter(identity =>
+          !failedIds.has(String(identity))
+          && !failedIds.has(root._pathForIdentity(identity)))
+        root._dropSearchRows(removed.map(String))
+      } else {
+        root._refreshSearchWalks()
+      }
       if (ok) {
         if (split) root._clearSplitSelection()
         else root._clearSelection()
@@ -7171,6 +7341,28 @@ QtObject {
           ? " file could not be shredded" : " files could not be shredded")
       })
     }, (result, ok) => {
+      if (result?.cancelled !== true) {
+        const failed = Array.isArray(result?.failed) ? result.failed : []
+        const failedIds = new Set()
+        for (const item of failed) {
+          if (item?.pathKey) failedIds.add(String(item.pathKey))
+          if (item?.path) failedIds.add(String(item.path))
+        }
+        const removed = []
+        const shredded = Array.isArray(result?.shredded) ? result.shredded : []
+        for (const value of shredded) {
+          if (!failedIds.has(String(value))) removed.push(String(value))
+        }
+        for (const target of targets) {
+          const text = String(target ?? "")
+          if (!failedIds.has(text)
+              && !failedIds.has(root._pathForIdentity(text)))
+            removed.push(text)
+        }
+        if (removed.length > 0) root._dropSearchRows(removed)
+      } else {
+        root._refreshSearchWalks()
+      }
       if (ok) {
         if (split) root._clearSplitSelection()
         else root._clearSelection()
@@ -7621,8 +7813,9 @@ QtObject {
       return
     }
     root.renameBusy = true
+    const previousKey = root.renamingKey
     root._mutate("rename", { path: target, name: name,
-      pathKey: root.renamingKey }, result => {
+      pathKey: previousKey }, result => {
       const entry = result.entry && typeof result.entry === "object" ? result.entry : null
       const path = String(entry?.path ?? "")
       root.renamingPath = ""
@@ -7638,9 +7831,17 @@ QtObject {
         const at = next.findIndex(row => String(row?.path ?? "") === target)
         if (at >= 0) next[at] = entry
         root.baseEntries = next
+        root._updateSearchRename(previousKey, entry)
         root._rebuild()
-        root._pendingSelect = path
-        root._selectPending()
+        // Search and Filter can legitimately hide the new name (the query no
+        // longer matches it). Select it only when the rebuilt list shows it,
+        // so a hidden result does not raise a false "path not found".
+        if (root._pathRowIndex(path, false) >= 0) {
+          root._pendingSelect = path
+          root._selectPending()
+        } else {
+          root._pruneSelection()
+        }
       }
       root._recordRenameHistory(target, path)
       root._reload()
@@ -9138,7 +9339,8 @@ QtObject {
     }
     if (splitFiles > 0 && splitFolders > 0) splitHomogeneous = false
     if (splitHomogeneous && !root.trashOpen && !root.splitRootBrowseActive
-        && !root.splitSearchOpen && !root._isRemoteUri(root.splitDir))
+        && !(root.splitSearchOpen && root.splitQueryMode === "search")
+        && !root._isRemoteUri(root.splitDir))
       entries.push({ label: "Bulk Rename\u2026", icon: "pencil", payload: "splitBulkRename",
         enabled: root._bulkRenameAllowed("split", true) })
     entries.push({ label: "Duplicate", icon: "copy", payload: "splitDuplicate" })
@@ -11694,6 +11896,10 @@ QtObject {
   }
 
   // ----------------------------------------------------------------- keyboard
+
+  function _queryFieldFocused() {
+    return searchField.focused === true || splitSearchField.focused === true
+  }
 
   function _focusView() {
     // Clicking any empty surface is also how the path editor gives up the
@@ -14341,7 +14547,7 @@ QtObject {
             onBackspaceEmpty: root._closeSearch(true)
             onEscaped: root._closeSearch(true)
             forwardNavigation: true
-            onNavigationRequested: (key, modifiers) => root._searchNavKey(key, modifiers)
+            onNavigationRequested: (key, modifiers) => root._searchNavKey(key, modifiers, false)
             onCleared: {
               root.searchQuery = ""
               root._runSearch()
@@ -14509,7 +14715,7 @@ QtObject {
             onBackspaceEmpty: root._closeSplitSearch(true)
             onEscaped: root._closeSplitSearch(true)
             forwardNavigation: true
-            onNavigationRequested: (key, modifiers) => root._searchNavKey(key, modifiers)
+            onNavigationRequested: (key, modifiers) => root._searchNavKey(key, modifiers, true)
             onCleared: {
               root.splitSearchQuery = ""
               root._runSearch("split")
@@ -15301,6 +15507,7 @@ QtObject {
               root._dismissClickPending = false
               if (mouse.button !== Qt.LeftButton) return
               root._focusPane("main")
+              if (root._queryFieldFocused()) root._focusView()
               root._dragReset()
               const index = root._rowIndexAt(mouse.x, mouse.y)
               if (index === null) return
@@ -16065,6 +16272,7 @@ QtObject {
                   root._dismissClickPending = false
                   if (mouse.button !== Qt.LeftButton) return
                   root._focusPane("split")
+                  if (root._queryFieldFocused()) root._focusView()
                   root._dragReset()
                   const index = root._splitRowIndexAt(mouse.x, mouse.y)
                   if (index === null) return

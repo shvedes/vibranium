@@ -52,7 +52,6 @@ Rectangle {
     : String(root.item.subtitle ?? root.item.artist ?? root.kind)
   readonly property var fallbackIconItem: fallbackIcon
   readonly property var artItem: art
-  readonly property var stripArtItem: stripArt
   readonly property var nameStripItem: nameStrip
   readonly property var titleTextItem: cardTitle
   readonly property var subtitleTextItem: cardSubtitle
@@ -123,18 +122,13 @@ Rectangle {
     if (a === null || a === undefined
         || typeof a.releaseArtworkFor !== "function") return
     if (root._artKey !== "") a.releaseArtworkFor(root._artKey, 192)
-    if (root._stripKey !== "") a.releaseArtworkFor(root._stripKey, 24)
   }
 
   property string _artKey: ""
-  property string _stripKey: ""
   property string _signalArtUrl: ""
-  property string _signalStripUrl: ""
 
   readonly property string _artSource: root._signalArtUrl !== ""
     ? root._signalArtUrl : root._sourceFor(192)
-  readonly property string _stripSource: root._signalStripUrl !== ""
-    ? root._signalStripUrl : root._sourceFor(24)
 
   function _sourceFor(edge) {
     const a = root.adapter
@@ -157,13 +151,11 @@ Rectangle {
 
     function onArtworkReady(key, url) {
       if (key === root._artKey) root._signalArtUrl = String(url ?? "")
-      else if (key === root._stripKey) root._signalStripUrl = String(url ?? "")
     }
   }
 
-  // Hover zoom: one progress drives both artwork layers (the
-  // cover and its strip blur, same rect/center), in on hover and
-  // back out on unhover — only once the cover is decoded, so an
+  // Hover zoom: one progress drives the artwork layer, in on hover
+  // and back out on unhover — only once the cover is decoded, so an
   // unloaded tile never zooms its placeholder.
   property real _artZoomMix: root.hovered && art.status === Image.Ready ? 1 : 0
   Behavior on _artZoomMix {
@@ -176,22 +168,14 @@ Rectangle {
     const a = root.adapter
     if (a === null || a === undefined || typeof a.artworkFor !== "function")
       return
-    const pairs = [[192, "_artKey", "_signalArtUrl"],
-      [24, "_stripKey", "_signalStripUrl"]]
-    for (let i = 0; i < pairs.length; i++) {
-      const edge = pairs[i][0]
-      if (edge === 24 && root.round) continue
-      const keyProp = pairs[i][1]
-      const signalProp = pairs[i][2]
-      const r = a.artworkFor(root.item, edge)
-      const k = r !== null && r !== undefined ? String(r.key ?? "") : ""
-      if (k === root[keyProp]) continue
-      if (root[keyProp] !== "") root._releaseKey(root[keyProp], edge)
-      root[keyProp] = k
-      root[signalProp] = ""
-      if (k !== "" && typeof a.ensureArtworkFor === "function")
-        a.ensureArtworkFor(root.item, edge)
-    }
+    const r = a.artworkFor(root.item, 192)
+    const k = r !== null && r !== undefined ? String(r.key ?? "") : ""
+    if (k === root._artKey) return
+    if (root._artKey !== "") root._releaseKey(root._artKey, 192)
+    root._artKey = k
+    root._signalArtUrl = ""
+    if (k !== "" && typeof a.ensureArtworkFor === "function")
+      a.ensureArtworkFor(root.item, 192)
   }
 
   function _invalidate(key, edge) {
@@ -297,41 +281,7 @@ Rectangle {
         NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
       }
     }
-    // Cheap frosted-glass backdrop for the name strip: the same
-    // cover decoded at 24px and upscaled into the strip region
-    // (bilinear upscale reads as blur - no effect nodes, no extra
-    // render targets). Pixel-aligned with `art` (same rect), so
-    // the visible band is exactly the cover's bottom strip.
-    Item {
-      id: stripBlur
-
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.bottom: parent.bottom
-      height: 46
-      clip: true
-      visible: !root.round && art.status === Image.Ready && root._artKey !== ""
-
-      Image {
-        id: stripArt
-
-        anchors.left: parent.left
-        anchors.bottom: parent.bottom
-        width: parent.width
-        height: picture.height
-        asynchronous: true
-        cache: true
-        sourceSize.width: 24
-        sourceSize.height: 24
-        fillMode: Image.PreserveAspectCrop
-        scale: root.artZoomScale
-        onStatusChanged: if (status === Image.Error)
-          root._invalidate(root._stripKey, 24)
-        source: root._stripSource
-        opacity: art.opacity
-      }
-    }
-    // One mask over picture and strip keeps both inside corners.
+    // One mask over picture keeps it inside the corners.
     Rectangle {
       id: cardMask
 
@@ -396,10 +346,8 @@ Rectangle {
     anchors.right: parent.right
     y: root.round ? picture.height : root.height - 46
     height: 46
-    // Frosted where the blurred cover sits behind it; the full
-    // 0.9 ground where there is no artwork to blur.
-    color: root.round ? "transparent"
-      : Ui.tint("background_0", stripBlur.visible ? 0.78 : 0.92)
+    // Plain translucent ground over the cover (no blur).
+    color: root.round ? "transparent" : Ui.tint("background_0", 0.78)
 
     Column {
       anchors.left: parent.left

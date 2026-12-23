@@ -51,7 +51,7 @@ const QStringList &protocolCommands()
         QStringLiteral("play"), QStringLiteral("pause"),
         QStringLiteral("togglePlay"), QStringLiteral("stop"),
         QStringLiteral("next"), QStringLiteral("previous"),
-        QStringLiteral("seek"), QStringLiteral("setVolume"),
+        QStringLiteral("seek"),
         QStringLiteral("setShuffle"), QStringLiteral("setRepeat"),
         QStringLiteral("playTracks"), QStringLiteral("playCollection"),
         QStringLiteral("playQueueEntry"),
@@ -61,7 +61,8 @@ const QStringList &protocolCommands()
         QStringLiteral("playUrl"), QStringLiteral("browse"),
         QStringLiteral("resolveUri"), QStringLiteral("artwork"),
         QStringLiteral("settingsGet"), QStringLiteral("settingsSet"),
-        QStringLiteral("cacheClear"), QStringLiteral("cancelRead")};
+        QStringLiteral("cacheClear"), QStringLiteral("cancelRead"),
+        QStringLiteral("forceFetch")};
     return commands;
 }
 

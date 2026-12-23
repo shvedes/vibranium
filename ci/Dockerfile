@@ -28,6 +28,7 @@ RUN printf 'Server = https://archive.archlinux.org/repos/2026/12/10/$repo/os/$ar
  && pacman -Sy --noconfirm archlinux-keyring \
  && pacman -S --noconfirm --needed \
       binutils \
+      ccache \
       clang \
       cups \
       dbus \

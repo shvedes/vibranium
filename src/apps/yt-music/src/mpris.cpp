@@ -167,8 +167,6 @@ void MprisPublisher::publish(const QVariantMap &snapshot, bool next, bool previo
           stopped ? QStringLiteral("Stopped")
                   : wantPlay ? QStringLiteral("Playing") : QStringLiteral("Paused"));
     offer(QStringLiteral("Metadata"), QVariant(meta));
-    offer(QStringLiteral("Volume"),
-          QVariant(snapshot.value(QStringLiteral("volume")).toDouble()));
     offer(QStringLiteral("LoopStatus"),
           QVariant(snapshot.value(QStringLiteral("repeat")).toString() == QLatin1String("all")
                        ? QStringLiteral("Playlist")
@@ -238,14 +236,6 @@ QString MprisPlayerAdaptor::playbackStatus() const
 QVariantMap MprisPlayerAdaptor::metadata() const
 {
     return _publisher->_values.value(QStringLiteral("Metadata")).toMap();
-}
-double MprisPlayerAdaptor::volume() const
-{
-    return _publisher->_values.value(QStringLiteral("Volume"), QVariant(0.8)).toDouble();
-}
-void MprisPlayerAdaptor::setVolume(double value)
-{
-    _publisher->emitCommand(QStringLiteral("setVolume"), value);
 }
 qlonglong MprisPlayerAdaptor::position() const
 {

@@ -14,6 +14,7 @@ VB_IMAGE_PKG_LIBS := $(shell $(PKG_CONFIG) --libs vips 2>/dev/null)
 CPPFLAGS += -I$(VB_IMAGE_DIR)/include
 LDLIBS += $(VB_IMAGE_PKG_LIBS)
 
+ifdef VB_SHARED_BUILD
 $(VB_IMAGE_LIBRARY): $(VB_IMAGE_OBJECTS)
 	@mkdir -p $(@D)
 	$(AR) rcs $@ $(VB_IMAGE_OBJECTS)
@@ -23,3 +24,7 @@ $(OBJ_DIR)/image/image.o: $(VB_IMAGE_DIR)/src/image.cpp $(VB_IMAGE_DIR)/build.mk
 	$(CXX) $(CPPFLAGS) $(VB_IMAGE_PKG_CFLAGS) $(CXXFLAGS) -fPIC -MMD -MP -c -o $@ $<
 
 -include $(VB_IMAGE_OBJECTS:.o=.d)
+else
+include $(VB_IMAGE_DIR)/../../build/shared.mk
+$(eval $(call vb_shared_output,$(VB_IMAGE_LIBRARY)))
+endif

@@ -400,8 +400,14 @@ def prepare(component_dir, *, cache=None, jobs=2, mode="reuse",
             f".staging-{comp_name}-{key}-{os.getpid()}-{int(time.monotonic()*1000)%10**8}")
         shutil.rmtree(staging, ignore_errors=True)
         os.makedirs(staging)
+        # The src/lib objects are compiled once for all artifacts (see
+        # src/build/shared.mk); each staging tree gets its own copy of
+        # the archives. The scheduler names one directory per run, so a
+        # cold run still compiles everything itself.
+        shared_dir = os.environ.get("VB_SHARED_DIR") or os.path.join(
+            staging_parent if mode == "reuse" else staging, ".shared-libs")
         cmd = ["make", "-s", "-C", component_dir, "-j", str(max(1, int(jobs))),
-               f"BUILD_DIR={staging}"]
+               f"BUILD_DIR={staging}", f"VB_SHARED_DIR={shared_dir}"]
         cmd += [f"{k}={v}" for k, v in sorted(make_vars.items())]
         cmd += [t.replace("@BUILD@", staging) for t in make_targets]
         build_t0 = time.monotonic()

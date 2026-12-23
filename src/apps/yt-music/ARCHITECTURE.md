@@ -45,12 +45,18 @@ captures the session snapshot, detaches, sends the snapshot and exits;
 the owner marks `engine=released windows=0` when the child exits. The
 owner keeps playback, queue, transfers, MPRIS and tray alive while
 hidden, and starts or focuses a new presentation for Toggle, Activate,
-Open, MPRIS Raise or tray Open. GracefulClose closes the presentation
+Open, MPRIS Raise or tray Open. The first window close shows a desktop
+notification that the app is still running in the tray; the frontend
+persists the one-time flag as `trayHintShown` and skips the hint when
+`trayEnabled` is false. GracefulClose closes the presentation
 and exits the owner only when the Service has no hold. An idle hidden
 owner persists the queue and writes the clean session checkpoint after
 the idle timeout (`VB_YT_MUSIC_IDLE_MS`, default 10 s). The presentation
 never writes `session.json`: it sends snapshots to the owner, which
 writes `clean:false` while running and `clean:true` on a clean exit.
+The owner keeps the full snapshot in memory for hide/show, but strips
+the Search tab query from `session.json`, so a cold launch opens Search
+with an empty field.
 A Toggle or action hide waits for the presentation child to exit before
 it reports hidden, so `Status` reports `engine=released windows=0`
 atomically; GracefulClose starts the close asynchronously. The HTTP
@@ -126,7 +132,9 @@ client. Disconnect, supersession and explicit cancellation detach
 outstanding subscribers, and late results must match the current ticket.
 
 Transport commands include `play`, `pause`, `togglePlay`, `stop`, `next`,
-`previous`, `seek`, `setVolume`, `setShuffle` and `setRepeat`.
+`previous`, `seek`, `setShuffle` and `setRepeat`. The app has no software
+volume: the PipeWire stream outputs unity-gain PCM and PipeWire/WirePlumber
+own the stream node's volume and mute through the graph props.
 Queue actions include `playTracks`, `playQueueEntry`, `queueAppend`,
 `queuePlayNext`, `queueRemove`, `queueMove`, `queueClear` and
 `queueWindow`. Queue entries have stable positive JSON-safe identities
@@ -154,7 +162,7 @@ A row without a provider media id can be displayed but cannot enter the
 playback queue.
 
 `browse`, `artwork`, `settingsGet`, `settingsSet`, `cacheClear`,
-`diagnostics`, `ping` and `shutdown` complete the control surface.
+`forceFetch`, `diagnostics`, `ping` and `shutdown` complete the control surface.
 `playUrl` is a direct local/HTTP diagnostic seam. The frontend does not
 decode remote artwork or hold the playback source URL.
 
@@ -177,7 +185,7 @@ decode remote artwork or hold the playback source URL.
   every 5 s while playing): `state`, `wantPlay`, `track`
   (`{id,title,artist,album,artistId,albumId,durationSec,artworkUrl,kind}`
   plus validated local `artworkPath` when cached), `entryId`,
-  `positionSec`, `durationSec`, `volume`, `shuffle`, `repeat`
+  `positionSec`, `durationSec`, `shuffle`, `repeat`
   (`off|all|one`), `queueRevision`, `queueLength`, `generation`,
   `seekable`, `bufferedMs`, `underruns`, `audioBackend`, `outputState`
   (`ok|unavailable|diagnostic-null`), `outputUnavailable` (only when
@@ -201,7 +209,7 @@ decode remote artwork or hold the playback source URL.
 - **Events**: `changed{snapshot}`, `artworkReady{key,url,size,path}`
   (size is the quantized tier), `activateRequested`.
 - **Transport**: `play pause togglePlay stop next previous
-  seek{positionSec} setVolume{value} setShuffle{enabled}
+  seek{positionSec} setShuffle{enabled}
   setRepeat{mode}` — seek rejects `not-seekable` when the source cannot
   seek. `playUrl{url,title,artist,durationSec}` is a diagnostic seam
   (http/https anywhere; `file://` only under the fixture media dir or
@@ -421,9 +429,9 @@ decode remote artwork or hold the playback source URL.
   | id | applies to | command |
   |---|---|---|
   | `open` | album, playlist, artist, page items | `browse` |
-  | `play` | tracks, albums, playlists | `playTracks` / `playCollection` |
+  | `play` | tracks, albums, playlists, artists | `playTracks` / `playCollection` |
   | `playNext`, `addToQueue` | tracks | `queuePlayNext`, `queueAppend` |
-  | `startRadio` | tracks (not episodes); albums, playlists, artists and mix tiles with `radioId`; album/playlist/artist headers | `browse{kind:radio, browseId: radioId or the track id}` then `playTracks` |
+  | `startRadio` | tracks (not episodes); albums, playlists, artists and mix tiles; album/playlist/artist headers | `browse{kind:radio, browseId: radioId or the track id}` then `playTracks`; album and artist items resolve `info.radioId` through one browse when the card has none |
   | `shuffle` | items and headers with `shuffleId` | `browse{kind:radio, browseId: shuffleId, params: shuffleParams}` then `playTracks` |
   | `notInterested` | items with `notInterestedToken` (home, explore, mood shelves) | `recommendationFeedback{feedbackToken: notInterestedToken}`; hide the item; offer Undo with `notInterestedUndoToken` |
   | `hideArtist` | items with hide/unhide tokens | `recommendationFeedback{feedbackToken: artistHidden ? unhideArtistToken : hideArtistToken}`; label from `hideArtistLabel` |
@@ -460,8 +468,8 @@ decode remote artwork or hold the playback source URL.
     `createPlaylist`.
   - **Artwork:** each item's artwork is pre-fetched at the 160 px tier,
     so `artwork{url, size ≤ 160}` is served from disk.
-  - **Refresh triggers:** sign-in verification, and any write touching
-    `library:playlists`.
+  - **Refresh triggers:** sign-in verification, any write touching
+    `library:playlists`, and `forceFetch`.
 - **Account writes**:
   - Available only when `capabilities.accountWrites` is true, which
     needs a probe-verified sign-in. Otherwise every write fails with
@@ -573,12 +581,17 @@ decode remote artwork or hold the playback source URL.
   (`pipewire|null|null-fast`), `trayEnabled` (bool), `qualityPolicy`
   (`default|bandwidth-conscious`), `downloadDir` (absolute),
   `downloadQuality` (`best|bandwidth-conscious`), `downloadLyrics`
-  (bool), `downloadConcurrency` (1–4), `lyricsAuto` (bool), and
+  (bool),   `downloadConcurrency` (1–4), `lyricsAuto` (bool),
+  `trayHintShown` (bool, frontend-owned first-close hint), and
   `discordPresence` (bool, default off), and `crossfadeSec` (number of
   seconds 0–12, stored to 0.1 s; 0 = off, the default; see "Crossfade").
   Invalid values fail with `invalid-argument` and persist nothing.
   `cacheClear` clears artwork + browse cache
-  only (never queue/settings). `diagnostics` →
+  only (never queue/settings). `forceFetch` clears the browse cache and
+  session rating overrides, refreshes the sidebar playlist list from the
+  network, and broadcasts `libraryChanged{command:"forceFetch"}` with the
+  library, history and home scopes so open views re-browse (the frontend
+  binds it to Ctrl+Shift+R). `diagnostics` →
   `{lifecycle,uptimeSec,state,audioBackend,bufferedMs,underruns,
   httpActive,httpQueued,artworkDiskBytes,storeError,socketListening,
   socketClients,stdoutAttached,pendingIpc,capabilities,categories}`;
@@ -1242,9 +1255,9 @@ upstream proxy continues to manage its own connections.
 
 ## Persistence and artwork
 
-SQLite uses WAL on a dedicated worker. Queue/volume and settings saves
+SQLite uses WAL on a dedicated worker. Queue and settings saves
 are coalesced independently. Queue entries, selection, shuffle and repeat
-restore without autoplay, including a stored volume of zero. Unknown schema
+restore without autoplay. Unknown schema
 versions and unreadable files report degraded status and preserve the
 state file. Browse-cache initialization failure leaves accessible queue
 and settings data intact. The worker applies a bounded busy timeout and
@@ -1259,7 +1272,9 @@ coalesces repeated cache writes and bounds pending cache writes to
 payload budget. Checkpointing and journal-size limits govern reusable
 WAL space. The database file can retain its allocation high-water mark.
 `cacheClear` preserves queue/settings and fences cache writes from
-earlier browse requests. An account transition to signed-out or
+earlier browse requests. `forceFetch` clears the browse cache the same
+way, refreshes sidebar playlists and broadcasts library/home scopes so
+open views re-browse. An account transition to signed-out or
 invalid clears the whole browse cache and fences earlier writes the
 same way (see "Provider capability and authorization status").
 
@@ -1298,7 +1313,7 @@ settings file also resolve through `vb::paths`.
 Discord Rich Presence is opt-in in Settings. The backend uses its
 built-in Application ID to connect to the running Discord desktop
 client's local IPC socket and publishes a Listening activity named
-`music` with the title, artist, album and playback timestamps. YouTube
+`YouTube Music` with the title, artist, album and playback timestamps. YouTube
 Music entries can include their public track link and public thumbnail.
 Pause, stop, disable and shutdown clear the activity. Playback resume
 restores the countdown from the playhead. The backend reconnects if

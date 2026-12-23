@@ -43,9 +43,15 @@ Rectangle {
       || String(t.podcastId ?? "") !== ""
       || String(t.albumId ?? "").startsWith("MPSP")
   }
+  // Volume lanes exist only for adapters that own a software level
+  // (MPD Player). YT Music leaves stream volume/mute to PipeWire/
+  // WirePlumber, so the controls stay hidden instead of mirroring a
+  // second app-level volume.
+  readonly property bool volumeControl: root.adapter !== null
+    && root.adapter !== undefined && root.adapter.volumeControl === true
   readonly property real _volume01: {
     const a = root.adapter
-    if (a === null || a === undefined) return 0
+    if (a === null || a === undefined || !root.volumeControl) return 0
     const v = Number(a.volume01 !== undefined && a.volume01 !== null
       ? a.volume01 : (a.volume ?? 0)) || 0
     return Math.max(0, Math.min(1, v))
@@ -677,18 +683,28 @@ Rectangle {
     }
   }
 
-  // Right: queue toggle and volume
+  // Right: item actions, queue toggle and optional volume
   Row {
     id: rightGroup
 
     anchors.right: parent.right
     anchors.rightMargin: Ui.m
     anchors.verticalCenter: parent.verticalCenter
-    // Wider than the buttons alone need: the volume lane takes
-    // the slack, so the whole cluster shifts left to stay inside
-    // the window. Constant either way: the slider yields exactly
-    // each conditional slot's 36px (28 + gap) when shown.
-    width: 348
+    // Visible controls plus gaps: the slider yields each conditional
+    // slot's 36px (28 + gap) and the whole cluster shrinks when the
+    // volume lanes are hidden (YT Music), keeping the queue button
+    // flush with the right margin.
+    width: {
+      let total = 0
+      let count = 0
+      for (let i = 0; i < rightGroup.children.length; ++i) {
+        const child = rightGroup.children[i]
+        if (!child.visible) continue
+        total += child.width
+        count += 1
+      }
+      return total + Math.max(0, count - 1) * rightGroup.spacing
+    }
     spacing: Ui.s
 
     // Downloaded slot: first in the right cluster. A real
@@ -900,7 +916,10 @@ Rectangle {
       onClicked: root._call("toggleQueuePanel", [])
     }
     IconButton {
+      id: volumeButton
+
       anchors.verticalCenter: parent.verticalCenter
+      visible: root.volumeControl
       name: DeviceIcons.volumeIconFor(root._volume01, false)
       dimTiers: DeviceIcons.volumeDimTiersFor(root._volume01, false)
       accentKey: DeviceIcons.silentFor(root._volume01, false)
@@ -934,8 +953,9 @@ Rectangle {
       id: volumeLane
 
       anchors.verticalCenter: parent.verticalCenter
+      visible: root.volumeControl
       // The lane absorbs every conditional slot (download state,
-      // dislike) so the fixed-width cluster never overflows.
+      // dislike) so the volume cluster never overflows.
       width: 204 - (downloadedSlot.visible ? 36 : 0) - 36
         + (dislikeButton.visible ? 0 : 36) + (likeButton.visible ? 0 : 36)
       trackOnly: true
@@ -996,7 +1016,8 @@ Rectangle {
     color: Ui.solid("background_0")
     border.width: 1
     border.color: Ui.mix("background_2", "background_3", 0.45)
-    opacity: volumeHoverArea.containsMouse && root.adapter !== null ? 1 : 0
+    opacity: root.volumeControl && volumeHoverArea.containsMouse
+      && root.adapter !== null ? 1 : 0
     visible: opacity > 0.01
     z: 30
 

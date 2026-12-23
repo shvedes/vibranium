@@ -97,6 +97,24 @@ bool writeTextFile(const QString &path, const QByteArray &text)
     return file.commit();
 }
 
+// Search field text lives only for the owner process: the full snapshot
+// stays in owner memory for hide/show, but a cold launch must never
+// restore the last query into the Search tab.
+void stripSessionLocalSearchQuery(QJsonObject &doc)
+{
+    doc.remove(QStringLiteral("searchQuery"));
+    if (!doc.contains(QStringLiteral("search")))
+        return;
+    const QJsonValue value = doc.value(QStringLiteral("search"));
+    if (!value.isObject()) {
+        doc.remove(QStringLiteral("search"));
+        return;
+    }
+    QJsonObject search = value.toObject();
+    search.remove(QStringLiteral("query"));
+    doc.insert(QStringLiteral("search"), search);
+}
+
 } // namespace
 
 YtBridge::YtBridge(QObject *parent)
@@ -220,9 +238,10 @@ QString YtBridge::readUncleanSessionJson() const
 {
     if (_sessionFile.isEmpty())
         return {};
-    const QJsonObject doc = readJsonObject(_sessionFile);
+    QJsonObject doc = readJsonObject(_sessionFile);
     if (doc.isEmpty() || doc.value(QStringLiteral("clean")).toBool(false))
         return {};
+    stripSessionLocalSearchQuery(doc);
     return QString::fromUtf8(QJsonDocument(doc).toJson(QJsonDocument::Compact));
 }
 
@@ -231,6 +250,7 @@ bool YtBridge::writeUncleanSession(const QJsonObject &snapshot) const
     if (_sessionFile.isEmpty() || snapshot.isEmpty())
         return false;
     QJsonObject doc = snapshot;
+    stripSessionLocalSearchQuery(doc);
     doc.insert(QStringLiteral("clean"), false);
     doc.insert(QStringLiteral("losses"), QJsonArray{});
     writeSessionDocument(doc);

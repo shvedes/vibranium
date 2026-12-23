@@ -328,6 +328,43 @@ QtObject {
       : (rightPanel.peekOpen ? root._panelPeekFraction : 0)
   }
 
+  // Current-entry scroll keeping (mpd-player pattern): the entry
+  // id whose row must be brought into sight once the queue window
+  // reload lands. Track moves bump queueRevision, so the reload
+  // replaces queueEntries after the snapshot edge.
+  property string _queueScrollEntry: ""
+
+  function _scrollQueueToCurrent() {
+    const c = root.controller
+    if (c === null) return false
+    const entryId = root._queueScrollEntry
+    if (entryId === "") return false
+    const entries = c.queueEntries ?? []
+    let idx = -1
+    for (let i = 0; i < entries.length; i++) {
+      if (String(entries[i].entryId ?? "") === entryId) {
+        idx = i
+        break
+      }
+    }
+    if (idx < 0) return false
+    const list = queuePanel.listItem
+    if (list === null || list === undefined) return false
+    if (c.shuffle === true) {
+      queuePanel.wheelBoostItem?.glideTo(list,
+        idx * 52 - (list.height - 52) / 2,
+        MotionPolicy.duration(Ui.normalMs))
+    } else {
+      list.positionViewAtIndex(idx, ListView.Contain)
+    }
+    return true
+  }
+
+  function _flushQueueScroll() {
+    if (root._queueScrollEntry === "") return
+    if (root._scrollQueueToCurrent()) root._queueScrollEntry = ""
+  }
+
   function _resizePanel(sceneX) {
     const maxW = Math.max(360,
       Math.min(560, root.contentRoot.width - root.railW - 400))
@@ -426,7 +463,7 @@ QtObject {
   }
 
   function requestClose() {
-    if (typeof app !== "undefined" && app !== null) app.hide()
+    if (typeof app !== "undefined" && app !== null) app.closeWindow()
     return true
   }
 
@@ -685,6 +722,15 @@ QtObject {
         // qmllint enable missing-property
       }
     }
+
+  // Ctrl+Shift+R force-fetches fresh backend data (outside-the-app
+  // library edits, etc.), bypassing the browse cache.
+  Shortcut {
+    sequence: "Ctrl+Shift+R"
+    context: Qt.WindowShortcut
+    enabled: root.tabShortcutArmed
+    onActivated: if (root.controller !== null) root.controller.forceFetch()
+  }
 
   Shortcut {
     sequence: "Alt+1"; context: Qt.WindowShortcut
@@ -1003,6 +1049,19 @@ QtObject {
       }
     }
 
+    // The player panel lifts off the lyrics sheet while that panel is
+    // open. A sibling above the lyrics and under the full-width bar leaves
+    // only the top edge of the halo visible over the sheet.
+    SoftShadow {
+      host: playbackBar
+      z: 1
+      visible: lyricsPanel.panelPresent
+      radius: 0
+      blur: 18
+      spread: 0
+      color: "#40000000"
+    }
+
     PlaybackBar {
       id: playbackBar
 
@@ -1021,6 +1080,18 @@ QtObject {
     // shown; the body takes the settled footprint (see
     // layoutRightMargin). Toggled from the playback bar, the
     // panel's own hide chevron, peek click and Escape.
+    // Faint halo outside the clipped panel: mirror the slide transform so
+    // it follows the panel and stays visible over the closed peek strip.
+    SoftShadow {
+      host: rightPanel
+      z: 1
+      radius: 0
+      blur: 14
+      spread: 0
+      color: "#33000000"
+      transform: Translate { x: root.panelSlideOffset }
+    }
+
     Rectangle {
       id: rightPanel
 
@@ -1115,6 +1186,25 @@ QtObject {
           NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
         }
         enabled: root.panelShown
+      }
+
+      // The queue-scroll keeper: remember the new current entry and
+      // seat its row once the reloaded window lands (deferred so the
+      // ListView model swap has settled). Under shuffle the row glides
+      // to centre through the panel's own WheelBoost animation, so a
+      // wheel boost can never fight it over contentY.
+      Connections {
+        target: root.controller
+        ignoreUnknownSignals: true
+
+        function onCurrentEntryIdChanged() {
+          root._queueScrollEntry = String(root.controller?.currentEntryId ?? "")
+        }
+
+        function onQueueEntriesChanged() {
+          if (root._queueScrollEntry === "") return
+          Qt.callLater(root._flushQueueScroll)
+        }
       }
     }
 
@@ -1383,12 +1473,14 @@ QtObject {
           HoverHandler {
             id: backHover
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            cursorShape: Qt.ArrowCursor
+            cursorShape: rail.backAvailable ? Qt.ArrowCursor
+              : Qt.ForbiddenCursor
           }
           MouseArea {
             anchors.fill: parent
             enabled: rail.backAvailable
-            cursorShape: Qt.ArrowCursor
+            cursorShape: rail.backAvailable ? Qt.ArrowCursor
+              : Qt.ForbiddenCursor
             onClicked: {
               if (root.controller === null) return
               if (root.controller.page === "detail")

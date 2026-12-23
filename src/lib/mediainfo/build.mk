@@ -24,6 +24,7 @@ VB_MEDIAINFO_CPPFLAGS :=
 VB_FINGERPRINT_CPPFLAGS += -DHAVE_MEDIAINFO=
 endif
 
+ifdef VB_SHARED_BUILD
 $(VB_MEDIAINFO_LIBRARY): $(VB_MEDIAINFO_OBJECTS)
 	@mkdir -p $(@D)
 	$(AR) rcs $@ $(VB_MEDIAINFO_OBJECTS)
@@ -37,3 +38,7 @@ $(OBJ_DIR)/mediainfo/card.o: $(VB_MEDIAINFO_DIR)/src/card.cpp $(VB_MEDIAINFO_DIR
 	$(CXX) $(CPPFLAGS) $(VB_MEDIAINFO_CPPFLAGS) $(CXXFLAGS) -fPIC -MMD -MP -c -o $@ $<
 
 -include $(VB_MEDIAINFO_OBJECTS:.o=.d)
+else
+include $(VB_MEDIAINFO_DIR)/../../build/shared.mk
+$(eval $(call vb_shared_output,$(VB_MEDIAINFO_LIBRARY)))
+endif

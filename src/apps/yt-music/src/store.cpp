@@ -122,12 +122,11 @@ void Store::enqueueLatest(Job job)
     _cv.notify_one();
 }
 
-void Store::saveQueue(const QJsonObject &queueJson, double volume)
+void Store::saveQueue(const QJsonObject &queueJson)
 {
     Job job{};
     job.kind = JobKind::SaveQueue;
     job.object = queueJson;
-    job.volume = volume;
     enqueueLatest(std::move(job));
 }
 
@@ -327,7 +326,7 @@ bool Store::openDb()
     if (!execSql(_db, "BEGIN;"
                       "CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);"
                       "CREATE TABLE IF NOT EXISTS queue_state(id INTEGER PRIMARY KEY CHECK(id=1),"
-                      " json TEXT, volume REAL);"
+                      " json TEXT);"
                       "CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1), json TEXT);"
                       "INSERT OR IGNORE INTO meta(key,value) VALUES('schema_version','1');"
                       "COMMIT;")) {
@@ -442,14 +441,14 @@ void Store::putCache(const Job &job)
     execSql(_db, "ROLLBACK");
 }
 
-// Restores the queue, volume, position and settings. A missing row is a fresh
+// Restores the queue, position and settings. A missing row is a fresh
 // profile and stays silent; unreadable data is reported and skipped.
 void Store::restoreState(std::function<void(Restored)> done)
 {
     Restored out;
     out.available = _db != nullptr;
     if (_db) {
-        Statement queue(_db, "SELECT json,volume FROM queue_state WHERE id=1"
+        Statement queue(_db, "SELECT json FROM queue_state WHERE id=1"
                              " AND LENGTH(CAST(json AS BLOB)) <= 16777216");
         const int queueStatus = queue.step();
         if (queueStatus == SQLITE_ROW) {
@@ -470,11 +469,6 @@ void Store::restoreState(std::function<void(Restored)> done)
                                   object.value(QStringLiteral("shuffle")).toBool(),
                                   repeatFromString(object.value(QStringLiteral("repeat")).toString()),
                                   quint64(qMax(nextId, qint64(0))));
-                if (sqlite3_column_type(queue.stmt, 1) != SQLITE_NULL) {
-                    const double volume = sqlite3_column_double(queue.stmt, 1);
-                    if (std::isfinite(volume))
-                        out.volume = qBound(0.0, volume, 1.0);
-                }
                 const double resume = object.value(QStringLiteral("positionSec")).toDouble(0);
                 if (std::isfinite(resume) && resume > 0 && resume < 24 * 3600)
                     out.positionSec = resume;
@@ -554,15 +548,12 @@ void Store::execJob(Job job)
             break;
         const bool queue = job.kind == JobKind::SaveQueue;
         Statement save(_db, queue
-            ? "INSERT INTO queue_state(id,json,volume) VALUES(1,?,?)"
-              " ON CONFLICT(id) DO UPDATE SET json=excluded.json,volume=excluded.volume"
+            ? "INSERT INTO queue_state(id,json) VALUES(1,?)"
+              " ON CONFLICT(id) DO UPDATE SET json=excluded.json"
             : "INSERT INTO settings(id,json) VALUES(1,?)"
               " ON CONFLICT(id) DO UPDATE SET json=excluded.json");
-        if (save.stmt) {
+        if (save.stmt)
             save.bind(1, QJsonDocument(job.object).toJson(QJsonDocument::Compact));
-            if (queue)
-                sqlite3_bind_double(save.stmt, 2, job.volume);
-        }
         if (save.step() != SQLITE_DONE)
             reportError(queue ? QStringLiteral("queue state write failed")
                               : QStringLiteral("settings write failed"));

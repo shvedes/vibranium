@@ -862,7 +862,7 @@ void testRestoreDuration()
     Queue queue(7);
     const quint64 entry = queue.append(restored);
     CHECK(entry != 0 && queue.setCurrent(entry));
-    coordinator.restoreQueue(std::move(queue), 0.8, 27);
+    coordinator.restoreQueue(std::move(queue), 27);
     const QJsonObject snap = coordinator.snapshot();
     CHECK(snap.value(QStringLiteral("durationSec")).toDouble() == 225);
     CHECK(qAbs(snap.value(QStringLiteral("positionSec")).toDouble() - 27) < 0.001);

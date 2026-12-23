@@ -34,6 +34,7 @@ JOBS="${VB_NATIVE_JOBS:-$(getconf _NPROCESSORS_ONLN 2> /dev/null || printf '1')}
 FORCE=0
 BUILD_REUSED=0
 BUILD_REFRESHED=0
+SHARED_DIR=""
 _LOCK_OWNED=0
 
 declare -a COMPONENT_ORDER=()
@@ -221,6 +222,16 @@ _artifacts_ok() {
 	done
 }
 
+# Select where the src/lib objects are compiled once for all components (see
+# src/build/shared.mk). A forced build starts from an empty directory.
+_use_shared_dir() {
+	SHARED_DIR=$1
+
+	if ((FORCE)) && [[ -d "$SHARED_DIR" ]]; then
+		rm -rf -- "$SHARED_DIR"
+	fi
+}
+
 # Build one component. A matching build fingerprint reuses the compiled
 # artifacts; a changed payload fingerprint only refreshes the staged files.
 # Any compile input change, including an optional package version, falls back
@@ -273,7 +284,7 @@ _build_one() {
 	mkdir -p "$build/bin" "$build/lib" "${logfile%/*}"
 
 	(
-		if ! make -s --no-print-directory -C "$dir" BUILD_DIR="$build" -j"$JOBS" all; then
+		if ! make -s --no-print-directory -C "$dir" BUILD_DIR="$build" VB_SHARED_DIR="$SHARED_DIR" -j"$JOBS" all; then
 			exit 1
 		fi
 		if ! _artifacts_ok "$build" "$executables" "$libraries"; then
@@ -311,6 +322,14 @@ _prepare_components() {
 
 	_discover "$source_root" dirs
 	((${#dirs[@]} > 0)) || _die "no native components found under $source_root/src/{apps,services,tools}"
+
+	# An extracted archive carries commit times, which cannot be compared with
+	# older objects, so its shared libraries are built inside the archive tree.
+	if [[ "$source_root" == "$VIBRANIUM" ]]; then
+		_use_shared_dir "$build_root/shared-libs"
+	else
+		_use_shared_dir "$source_root/src/lib/build"
+	fi
 
 	for dir in "${dirs[@]}"; do
 		local -A meta=()
@@ -1564,6 +1583,7 @@ _cmd_build() {
 
 	_discover "$VIBRANIUM" dirs
 	((${#dirs[@]} > 0)) || _die "no native components found under $VIBRANIUM/src/{apps,services,tools}"
+	_use_shared_dir "$VIBRANIUM/src/lib/build"
 
 	for dir in "${dirs[@]}"; do
 		local -A meta=()

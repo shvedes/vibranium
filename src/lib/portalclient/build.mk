@@ -12,6 +12,7 @@ VB_PORTALCLIENT_HEADERS := $(addprefix $(VB_PORTALCLIENT_DIR)/include/vb/portalc
 
 CPPFLAGS += -I$(VB_PORTALCLIENT_DIR)/include
 
+ifdef VB_SHARED_BUILD
 $(VB_PORTALCLIENT_LIBRARY): $(VB_PORTALCLIENT_OBJECTS)
 	@mkdir -p $(@D)
 	$(AR) rcs $@ $(VB_PORTALCLIENT_OBJECTS)
@@ -29,3 +30,7 @@ $(OBJ_DIR)/portalclient/moc_%.o: $(OBJ_DIR)/portalclient/moc_%.cpp $(VB_PORTALCL
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -fPIC -MMD -MP -c -o $@ $<
 
 -include $(VB_PORTALCLIENT_OBJECTS:.o=.d)
+else
+include $(VB_PORTALCLIENT_DIR)/../../build/shared.mk
+$(eval $(call vb_shared_output,$(VB_PORTALCLIENT_LIBRARY)))
+endif

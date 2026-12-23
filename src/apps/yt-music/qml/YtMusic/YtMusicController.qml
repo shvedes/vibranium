@@ -81,10 +81,9 @@ Item {
     const duration = root._num(snapshot.durationSec, 0)
     return duration > 0 ? duration : root._num(snapshot.track?.durationSec, 0)
   }
-  readonly property real volume: Math.max(0, Math.min(1, Number(root.snapshot.volume ?? 0) || 0))
-  // Shared-kit normalized volume (qs.common.music): YT volume is
-  // already 0..1, so the adapter alias is the fact itself.
-  readonly property real volume01: root.volume
+  // Volume and mute belong to the PipeWire/WirePlumber stream node; the
+  // app keeps no software level of its own.
+  readonly property bool volumeControl: false
   readonly property bool shuffle: root.snapshot.shuffle === true
   readonly property string repeat: String(root.snapshot.repeat ?? "off")
   readonly property bool seekable: root.snapshot.seekable === true
@@ -458,6 +457,16 @@ Item {
     }, function() { })
   }
 
+  // Force fetch (Ctrl+Shift+R): ask the backend to drop its browse
+  // cache and refresh the sidebar playlists from the network. The
+  // backend broadcasts libraryChanged{command:"forceFetch"} so the
+  // open page reloads from cache-less reads.
+  function forceFetch() {
+    root._call("forceFetch", {}, function() {
+      root.notify("Refreshed")
+    })
+  }
+
   // Membership fact for playlist surfaces: home/library shelf
   // items carry no inLibrary field, so "already in your library"
   // derives from the warm own-playlists list (the loaded library
@@ -581,8 +590,6 @@ Item {
         && Math.abs(root._num(next.positionSec, 0)
           - root._seekTargetSec) < 1)
       root._seekTargetSec = -1
-    if (Number(next.volume ?? 0) > 0)
-      root._lastVolume = Math.max(0, Math.min(1, Number(next.volume)))
     // Account flips drive the library page: gaining verification
     // while it is open loads it; losing it retires the page state
     // (the page itself falls back to its sign-in prompt).
@@ -751,46 +758,6 @@ Item {
         root._seekInFlight = false
         root._seekPendingValue = -1
         root._seekTargetSec = -1
-        root._fail(error)
-      })
-  }
-
-  property real _volumePendingValue: -1
-  property bool _volumeInFlight: false
-
-  // Last non-zero level, restored by toggleMute (un-muting to a
-  // fixed 0.5 ignored where the user actually had the slider).
-  property real _lastVolume: 0.5
-
-  function toggleMute() {
-    if (root.volume > 0) root.setVolume(0)
-    else root.setVolume(root._lastVolume > 0 ? root._lastVolume : 0.5)
-  }
-
-  // Shared-kit volume intent (qs.common.music): passthrough, YT
-  // levels are already normalized.
-  function setVolume01(value01) {
-    root.setVolume(Math.max(0, Math.min(1, Number(value01) || 0)))
-  }
-
-  function setVolume(value) {
-    const level = Math.max(0, Math.min(1, Number(value) || 0))
-    if (level > 0) root._lastVolume = level
-    if (root._volumeInFlight) {
-      root._volumePendingValue = level
-      return
-    }
-    root._volumeInFlight = true
-    root._volumePendingValue = -1
-    root._call("setVolume", { value: level },
-      function() {
-        root._volumeInFlight = false
-        if (root._volumePendingValue >= 0 && root._volumePendingValue !== level)
-          root.setVolume(root._volumePendingValue)
-      },
-      function(error) {
-        root._volumeInFlight = false
-        root._volumePendingValue = -1
         root._fail(error)
       })
   }
@@ -1691,8 +1658,8 @@ Item {
 
   // Start radio for a menu item of any kind: tracks and mixes
   // ride their own ids as seeds; playlists derive RDAMPL+id;
-  // albums resolve their header radioId through one browse (the
-  // detail info the parser already computes).
+  // albums and artists resolve their header radioId through one
+  // browse (the detail info the parser already computes).
   function startRadioForItem(item) {
     if (item === null || item === undefined) return
     if (!root._playbackAllowed()) return
@@ -1709,14 +1676,14 @@ Item {
         return
       }
     }
-    if (kind === "album") {
-      root._call("browse", root._browseArgs("album", String(item.id ?? ""), "", ""),
+    if (kind === "album" || kind === "artist") {
+      root._call("browse", root._browseArgs(kind, String(item.id ?? ""), "", ""),
         function(result) {
           const rid = String(result?.info?.radioId ?? "")
           if (rid !== "")
             root.startRadio({ kind: "radio", id: rid })
           else
-            root.notify("Radio is unavailable for this album")
+            root.notify("Radio is unavailable for this " + kind)
         }, function(error) { root._fail(error) })
       return
     }
@@ -4842,7 +4809,9 @@ Item {
   // and its history. Live browse items are never captured (their
   // pages reload through the normal loaders on restore), and no
   // playback fact is read, so sessionKey changes on navigation and
-  // search commits only - never per frame.
+  // search commits only - never per frame. The owner strips the search
+  // query before checkpointing to session.json, so it survives hide/show
+  // in the owner process but never a cold launch.
   readonly property string sessionKey: JSON.stringify({
     page: root.page,
     navTabKey: root._navTabKey,
@@ -5107,6 +5076,7 @@ Item {
     return Math.max(0, Math.min(16384, level))
   }
   readonly property bool trayEnabledSetting: root.settings.trayEnabled !== false
+  readonly property bool trayHintShownSetting: root.settings.trayHintShown === true
   readonly property bool discordPresenceSetting: root.settings.discordPresence === true
   readonly property string providerModeSetting: {
     const confirmed = String(root.settings.providerMode ?? "")
@@ -5808,10 +5778,91 @@ Item {
   // matching the open detail leaves that page instead of
   // re-browsing a deleted playlist (the broadcast can land
   // before the write's own reply).
+  // Force fetch: drop presentation-side page copies, clear in-flight
+  // load flags, and reload the visible surface from cache-less backend
+  // reads. Library segments are marked stale so the next visit also
+  // fetches fresh data.
+  function _onForceFetch() {
+    root._cacheForgetAll()
+    root._likedOverrides = ({})
+    root._dislikedOverrides = ({})
+    root._likedLoaded = false
+    root.requestLibraryPlaylists()
+    for (let i = 0; i < root._librarySegments.length; i++)
+      root._markLibSegStale(root._librarySegments[i])
+    RequestGate.invalidateScope("ytMusic", "explore")
+    root.explorePage = null
+    root.exploreLoading = false
+    root.homeLoaded = false
+    if (root.page === "home") {
+      root.homeLoading = false
+      root.homeAppending = false
+      root.loadHome()
+    } else if (root.page === "library") {
+      const segs = ({})
+      for (let i = 0; i < root._librarySegments.length; i++) {
+        const key = root._librarySegments[i]
+        const entry = root._libSegs[key]
+        if (entry !== undefined)
+          segs[key] = Object.assign({}, entry, { loading: false, appending: false })
+      }
+      root._libSegs = segs
+      for (let i = 0; i < root._librarySegments.length; i++)
+        root._loadLibrarySegment(root._librarySegments[i], "")
+    } else if (root.page === "liked") {
+      root.likedLoading = false
+      root.loadLiked()
+    } else if (root.page === "search") {
+      const query = root.searchQuery.trim()
+      if (query !== "" && !root._looksLikeMusicUri(query)) {
+        root.searchLoading = false
+        root.searchAppending = false
+        root.runSearch(false)
+      }
+    } else if (root.page === "explore") {
+      root.loadExplore()
+    } else if (root.page === "page") {
+      if (root.genericPageItem !== null) {
+        root.genericPageLoading = false
+        root.genericAppending = false
+        root._loadGenericPage(root.genericPageItem, "")
+      }
+    } else if (root.page === "podcast") {
+      if (root.podcastItem !== null) {
+        root.podcastLoading = false
+        root.podcastAppending = false
+        root.podcastContinuation = ""
+        root.loadPodcast(root.podcastItem)
+      }
+    } else if (root.page === "episode") {
+      if (root.episodeItem !== null) {
+        root.episodeLoading = false
+        root.loadEpisode(root.episodeItem)
+      }
+    } else if (root.page === "detail") {
+      if (root.detailItem !== null
+          && ["album", "playlist", "artist"].includes(root.detailItem.kind)) {
+        root.detailLoading = false
+        root.detailAppending = false
+        root.loadDetail(root.detailItem)
+      }
+    } else if (root.page === "local") {
+      root.localLoading = false
+      root.loadLocalLibrary()
+    } else if (root.page === "downloads") {
+      root.loadDownloads()
+    }
+  }
+
   function _onLibraryChanged(payload) {
     const p = payload !== null && payload !== undefined
       && typeof payload === "object" ? payload : ({})
     const scopes = Array.isArray(p.scopes) ? p.scopes : []
+    const command = String(p.command ?? "")
+    if (command === "forceFetch") {
+      root._onForceFetch()
+      return
+    }
     // Backend is truth again — except a library:liked broadcast
     // landing on the open Liked page: keep the overrides until
     // that reload lands (loadLiked clears them on success), so
@@ -5820,7 +5871,6 @@ Item {
       root._likedOverrides = ({})
       root._dislikedOverrides = ({})
     }
-    const command = String(p.command ?? "")
     const segByScope = {
       "library:playlists": "playlists", "library:albums": "albums",
       "library:artists": "artists", "library:subscriptions": "artists",

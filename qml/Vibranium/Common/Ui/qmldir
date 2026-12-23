@@ -98,6 +98,7 @@ SortHeader 1.0 SortHeader.qml
 Title 1.0 Title.qml
 Toggle 1.0 Toggle.qml
 ToolTip 1.0 ToolTip.qml
+ToolTipPlace 1.0 ToolTip.js
 ToolTipRequest 1.0 ToolTipRequest.qml
 TwoPaneMetrics 1.0 TwoPaneMetrics.qml
 Vignette 1.0 Vignette.qml

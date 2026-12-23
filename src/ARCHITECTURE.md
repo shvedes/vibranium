@@ -303,9 +303,11 @@ Audio Settings follows the same shape with `vb-app-audio-settings` (protocol 1):
 
 ## Reusable libraries
 
-Put reusable native code under `src/lib/<name>/`. Follow `src/lib/ipc/build.mk` for build integration. Consumers include the library's build rules and declare its source directory in `COMPONENT_SOURCE_PATHS`.
+Put reusable native code under `src/lib/<name>/`. Follow `src/lib/ipc/build.mk` for build integration and add the library to the include list in `src/build/shared-libs.mk`. Consumers include the library's build rules and declare its source directory in `COMPONENT_SOURCE_PATHS`.
 
 Prefer static linking for internal reusable code when appropriate, as with the IPC archive. Static archives are build artifacts, not necessarily installed runtime files. System libraries remain dynamic. If a private shared library is necessary, build it into `LIB_DIR`, declare it in `COMPONENT_LIBRARIES` and configure an appropriate executable-relative RUNPATH (for example `$ORIGIN/../lib`). Do not introduce a global `LD_LIBRARY_PATH`.
+
+Library objects are compiled once for all components, not once per component. `src/build/shared.mk` runs `src/build/shared-libs.mk` with one flag set for every consumer, keeps the objects in `VB_SHARED_DIR` and copies the finished archives into the component's `OBJ_DIR`, so a build directory stays self-contained. The default directory is the ignored `src/lib/build`; `vb-native install` uses `shared-libs` in its build cache. Objects are separated by compiler, flags and package versions. Library code therefore cannot see a component's private defines or include paths; an option a library needs belongs in its own `build.mk`. `src/lib/layershell` has no component consumer and still builds on its own.
 
 Libraries are not independently discovered applications merely because they contain a Makefile under `src/lib/`.
 

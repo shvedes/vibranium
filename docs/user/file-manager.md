@@ -439,9 +439,13 @@ split view the left and right panes can hold separate queries and result lists
 at the same time; opening search in one pane never touches the other. Results
 keep their relative paths, the status bar reports how many were found, and
 Up/Down in the search field moves the selection through those results without
-leaving the query. Escape closes only the focused pane's search. Search is
-recursive and bounded, and the query matches the entry's whole path below the
-searched folder, not just its name: a folder name in the middle of the path
+leaving the query. Picking a result with the mouse or the arrow keys hands the
+keyboard to the list while the query stays open, so the listing shortcuts
+(Delete, Ctrl+D, Ctrl+C, F2 and the rest) act on the selected matches the same
+way they do in a normal folder. Filter results follow the same rule, and F5 or
+Ctrl+R restarts an active search walk. Escape closes only the focused pane's
+search. Search is recursive and bounded, and the query matches the entry's
+whole path below the searched folder, not just its name: a folder name in the middle of the path
 selects the entries inside it, and each result highlights the matching run in
 its name and in the parent-path subtext (a label too long for its column keeps
 the usual middle ellipsis instead, so both ends stay readable). Matches are

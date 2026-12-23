@@ -582,10 +582,6 @@ def main(argv):
         top = tracks[0]
         log(f"search top id={top.get('id')} title={str(top.get('title'))[:120]}")
 
-        r = client.request("setVolume", value=0.8, timeout=5)
-        if not r.get("ok"):
-            raise BackendRegression("setVolume refused")
-
         r = client.request("playTracks", tracks=[top], startIndex=0, timeout=15)
         if not r.get("ok"):
             code = ((r.get("error") or {}).get("code") or "")

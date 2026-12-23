@@ -36,14 +36,13 @@ public:
         bool ok = false;
         bool queueRestored = false;
         Queue queue;
-        double volume = 0.8;
         // Resume point of the current entry (0 = start); see
         // PlaybackCoordinator::restoreQueue.
         double positionSec = 0;
         QJsonObject settings;
     };
     void loadState(std::function<void(Restored)> done);
-    void saveQueue(const QJsonObject &queueJson, double volume);
+    void saveQueue(const QJsonObject &queueJson);
     void saveSettings(const QJsonObject &settings);
     // `scope` tags the entry with its continuation-independent
     // browse identity (the first-page key): invalidating a scope
@@ -73,7 +72,6 @@ private:
         qint64 ttlSec = 0;
         quint64 token = 0;
         QJsonObject object;
-        double volume = 0.8;
         std::function<void(Restored)> loadDone;
         std::function<void(QByteArray, bool)> getDone;
     };

@@ -8,6 +8,7 @@ VB_LYRICS_OBJECTS := $(addprefix $(OBJ_DIR)/lyrics/,lyrics.o)
 
 CPPFLAGS += -I$(VB_LYRICS_DIR)/include
 
+ifdef VB_SHARED_BUILD
 $(VB_LYRICS_LIBRARY): $(VB_LYRICS_OBJECTS)
 	@mkdir -p $(@D)
 	$(AR) rcs $@ $(VB_LYRICS_OBJECTS)
@@ -17,3 +18,7 @@ $(OBJ_DIR)/lyrics/lyrics.o: $(VB_LYRICS_DIR)/src/lyrics.cpp $(VB_LYRICS_DIR)/inc
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -fPIC -MMD -MP -c -o $@ $<
 
 -include $(VB_LYRICS_OBJECTS:.o=.d)
+else
+include $(VB_LYRICS_DIR)/../../build/shared.mk
+$(eval $(call vb_shared_output,$(VB_LYRICS_LIBRARY)))
+endif

@@ -200,6 +200,7 @@ QStringList itemActions(const BrowseItem &item, const Context &context, bool dow
         add("copyLink");
     } else if (kind == QLatin1String("artist")) {
         add("open");
+        add("play");
         if (nonEmpty(item.radioId))
             add("startRadio");
         if (nonEmpty(item.shuffleId))
