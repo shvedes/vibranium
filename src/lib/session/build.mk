@@ -15,6 +15,7 @@ VB_SESSION_HEADERS := $(addprefix $(VB_SESSION_DIR)/include/vb/session/,scope.h 
 
 CPPFLAGS += -I$(VB_SESSION_DIR)/include
 
+ifdef VB_SHARED_BUILD
 $(VB_SESSION_LIBRARY): $(VB_SESSION_OBJECTS)
 	@mkdir -p $(@D)
 	$(AR) rcs $@ $(VB_SESSION_OBJECTS)
@@ -32,4 +33,8 @@ $(OBJ_DIR)/session/moc_%.o: $(OBJ_DIR)/session/moc_%.cpp $(VB_SESSION_DIR)/build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -fPIC -MMD -MP -c -o $@ $<
 
 -include $(VB_SESSION_OBJECTS:.o=.d)
+else
+include $(VB_SESSION_DIR)/../../build/shared.mk
+$(eval $(call vb_shared_output,$(VB_SESSION_LIBRARY)))
+endif
 endif

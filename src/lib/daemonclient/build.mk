@@ -14,6 +14,7 @@ VB_DAEMONCLIENT_HEADERS := $(addprefix $(VB_DAEMONCLIENT_DIR)/include/vb/daemonc
 
 CPPFLAGS += -I$(VB_DAEMONCLIENT_DIR)/include
 
+ifdef VB_SHARED_BUILD
 $(VB_DAEMONCLIENT_LIBRARY): $(VB_DAEMONCLIENT_OBJECTS)
 	@mkdir -p $(@D)
 	$(AR) rcs $@ $(VB_DAEMONCLIENT_OBJECTS)
@@ -31,3 +32,7 @@ $(OBJ_DIR)/daemonclient/moc_%.o: $(OBJ_DIR)/daemonclient/moc_%.cpp $(VB_DAEMONCL
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -fPIC -MMD -MP -c -o $@ $<
 
 -include $(VB_DAEMONCLIENT_OBJECTS:.o=.d)
+else
+include $(VB_DAEMONCLIENT_DIR)/../../build/shared.mk
+$(eval $(call vb_shared_output,$(VB_DAEMONCLIENT_LIBRARY)))
+endif

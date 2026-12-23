@@ -4,9 +4,9 @@
 # for C++ hosts and a QQmlExtensionPlugin .so for module loading.
 # Include with BUILD_DIR (and optionally OBJ_DIR) already set by
 # the component Makefile. This file also includes the
-# portalclient and daemonclient build fragments so the plugin
-# links their objects; a host that only needs the archive may
-# still build them harmlessly under OBJ_DIR.
+# portalclient and daemonclient build fragments, because the
+# plugin links their archives. A Makefile that needs the plugin
+# registers it: $(eval $(call vb_shared_output,$(VB_HOST_PLUGIN))).
 VB_HOST_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 OBJ_DIR ?= $(BUILD_DIR)/obj
 LIB_DIR ?= $(BUILD_DIR)/lib
@@ -29,6 +29,11 @@ CPPFLAGS += $(shell $(PKG_CONFIG) --cflags Qt6Concurrent 2>/dev/null)
 CPPFLAGS += $(shell $(PKG_CONFIG) --cflags gio-2.0 gio-unix-2.0 libsystemd libpulse 2>/dev/null)
 LDLIBS += $(shell $(PKG_CONFIG) --libs gio-2.0 gio-unix-2.0 libsystemd libpulse 2>/dev/null)
 
+$(VB_HOST_PLUGIN_DIR)/qmldir: $(VB_HOST_DIR)/qmlmodule/qmldir
+	@mkdir -p $(@D)
+	cp $< $@
+
+ifdef VB_SHARED_BUILD
 $(VB_HOST_LIBRARY): $(VB_HOST_OBJECTS)
 	@mkdir -p $(@D)
 	$(AR) rcs $@ $(VB_HOST_OBJECTS)
@@ -36,10 +41,6 @@ $(VB_HOST_LIBRARY): $(VB_HOST_OBJECTS)
 $(VB_HOST_PLUGIN): $(VB_HOST_OBJECTS) $(VB_SESSION_LIBRARY) $(VB_PORTALCLIENT_LIBRARY) $(VB_DAEMONCLIENT_LIBRARY)
 	@mkdir -p $(@D)
 	$(CXX) $(LDFLAGS) -shared -o $@ $(VB_HOST_OBJECTS) $(VB_SESSION_LIBRARY) $(VB_PORTALCLIENT_LIBRARY) $(VB_DAEMONCLIENT_LIBRARY) $(shell $(PKG_CONFIG) --libs Qt6Qml Qt6Quick Qt6Gui Qt6DBus Qt6Network Qt6Concurrent Qt6Core 2>/dev/null) $(shell $(PKG_CONFIG) --libs gio-2.0 libsystemd libpulse 2>/dev/null) -ldl
-
-$(VB_HOST_PLUGIN_DIR)/qmldir: $(VB_HOST_DIR)/qmlmodule/qmldir
-	@mkdir -p $(@D)
-	cp $< $@
 
 $(OBJ_DIR)/host/%.o: $(VB_HOST_DIR)/src/%.cpp $(VB_HOST_DIR)/build.mk $(VB_HOST_HEADERS) $(VB_SESSION_HEADERS)
 	@mkdir -p $(@D)
@@ -54,3 +55,7 @@ $(OBJ_DIR)/host/moc_%.o: $(OBJ_DIR)/host/moc_%.cpp $(VB_HOST_DIR)/build.mk
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -fPIC -MMD -MP -c -o $@ $<
 
 -include $(VB_HOST_OBJECTS:.o=.d)
+else
+include $(VB_HOST_DIR)/../../build/shared.mk
+$(eval $(call vb_shared_output,$(VB_HOST_LIBRARY)))
+endif
