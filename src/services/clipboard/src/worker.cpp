@@ -153,6 +153,7 @@ Outcome runGit(Task &t, const std::function<bool()> &cancel)
         return Outcome::Done;
     }
     res.gitFingerprint = probe::gitFingerprint(*repoInfo);
+    // Nothing changed since the last probe, so skip the slow status scan.
     if (t.job.gitHavePrev && !t.job.gitForce && res.gitFingerprint == t.job.gitFingerprint) {
         res.gitRepo = true;
         res.gitUnchanged = true;
@@ -182,6 +183,7 @@ Outcome runGit(Task &t, const std::function<bool()> &cancel)
     const int headRc = git_repository_head(&rawHead, repo.get());
     if (rawHead != nullptr)
         head.reset(rawHead);
+    // No commits yet: HEAD names a branch that does not exist.
     if (headRc == GIT_EUNBORNBRANCH) {
         GitReference symbolic;
         git_reference *rawSymbolic = nullptr;
@@ -219,6 +221,8 @@ Outcome runGit(Task &t, const std::function<bool()> &cancel)
                         }
                     }
                 } else {
+                    // An upstream is configured but its ref is missing, which means the
+                    // remote branch was deleted.
                     git_buf upstreamName = GIT_BUF_INIT;
                     if (git_branch_upstream_name(&upstreamName, repo.get(), git_reference_name(head.get())) == 0
                         && upstreamName.ptr != nullptr) {
@@ -270,6 +274,7 @@ Outcome runGit(Task &t, const std::function<bool()> &cancel)
             g.staged++;
         if (bits & kWorktreeMask)
             g.unstaged++;
+        // A conflict needs work on both sides, so it counts as both.
         if (bits & GIT_STATUS_CONFLICTED) {
             g.staged++;
             g.unstaged++;
@@ -287,6 +292,7 @@ Outcome runGit(Task &t, const std::function<bool()> &cancel)
     }
 
     if (!g.oid.empty()) {
+        // A commit never changes, so its details can be reused.
         if (t.job.gitHavePrev && t.job.gitPrev.oid == g.oid && !t.job.gitPrev.chash.empty()) {
             g.chash = t.job.gitPrev.chash;
             g.csubject = t.job.gitPrev.csubject;
@@ -405,61 +411,67 @@ Outcome runPreview(Task &t, const std::function<bool()> &cancel)
     return Outcome::Done;
 }
 
+// Sums up the files behind a row one path or walk slice at a time, then moves
+// the task on to the git phase.
+void stepAnatomy(Task &t)
+{
+    if (!t.job.anatomy) {
+        t.phase = Task::PGit;
+        return;
+    }
+    Anatomy &a = t.res.anatomy;
+    if (t.walking) {
+        if (!t.walk.step(kWalkSlice))
+            return;
+        if (t.walk.capped()) {
+            a.capped = true;
+        } else {
+            a.innerFiles += t.walk.files();
+            a.bytes += t.walk.bytes();
+        }
+        t.walking = false;
+        t.pathIdx++;
+        return;
+    }
+    if (t.pathIdx < t.job.paths.size()) {
+        const std::string &p = t.job.paths[t.pathIdx];
+        const probe::PathStat st = probe::statPath(p);
+        if (t.job.paths.size() == 1 && st.exists) {
+            a.hasMeta = true;
+            a.created = st.btime;
+            a.modified = st.mtime;
+        }
+        if (!st.exists) {
+            a.missing++;
+        } else if (st.dir) {
+            a.folders++;
+            if (t.job.walk && t.walk.begin(p)) {
+                t.walking = true;
+                return;
+            }
+        } else if (st.reg) {
+            a.bytes += static_cast<uint64_t>(st.size);
+        }
+        t.pathIdx++;
+        return;
+    }
+    a.paths = t.job.paths.size();
+    a.walked = t.job.walk;
+    if (t.job.image && t.job.paths.size() == 1 && a.missing == 0)
+        probe::sniffImageFile(t.job.paths[0], &a.imageW, &a.imageH);
+    t.res.anatomyDone = true;
+    t.phase = Task::PGit;
+}
+
 // Advances one task. Returns true once it is finished; false means
 // "call again" (more walk slices, or a git/media probe cancelled by
 // preemption that must be retried).
 bool stepTask(Task &t, const std::function<bool()> &cancel)
 {
     switch (t.phase) {
-    case Task::PAnatomy: {
-        if (!t.job.anatomy) {
-            t.phase = Task::PGit;
-            return false;
-        }
-        Anatomy &a = t.res.anatomy;
-        if (t.walking) {
-            if (!t.walk.step(kWalkSlice))
-                return false;
-            if (t.walk.capped()) {
-                a.capped = true;
-            } else {
-                a.innerFiles += t.walk.files();
-                a.bytes += t.walk.bytes();
-            }
-            t.walking = false;
-            t.pathIdx++;
-            return false;
-        }
-        if (t.pathIdx < t.job.paths.size()) {
-            const std::string &p = t.job.paths[t.pathIdx];
-            const probe::PathStat st = probe::statPath(p);
-            if (t.job.paths.size() == 1 && st.exists) {
-                a.hasMeta = true;
-                a.created = st.btime;
-                a.modified = st.mtime;
-            }
-            if (!st.exists) {
-                a.missing++;
-            } else if (st.dir) {
-                a.folders++;
-                if (t.job.walk && t.walk.begin(p)) {
-                    t.walking = true;
-                    return false;
-                }
-            } else if (st.reg) {
-                a.bytes += static_cast<uint64_t>(st.size);
-            }
-            t.pathIdx++;
-            return false;
-        }
-        a.paths = t.job.paths.size();
-        a.walked = t.job.walk;
-        if (t.job.image && t.job.paths.size() == 1 && a.missing == 0)
-            probe::sniffImageFile(t.job.paths[0], &a.imageW, &a.imageH);
-        t.res.anatomyDone = true;
-        t.phase = Task::PGit;
+    case Task::PAnatomy:
+        stepAnatomy(t);
         return false;
-    }
     case Task::PGit:
         if (t.job.git && !t.job.paths.empty() && runGit(t, cancel) == Outcome::Cancelled)
             return false;

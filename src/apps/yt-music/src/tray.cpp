@@ -62,7 +62,7 @@ TrayPixmap trayIcon(int size)
 
     // StatusNotifierItem transports ARGB32 in network byte order.
     QByteArray pixels(image.sizeInBytes(), Qt::Uninitialized);
-    qToBigEndian<quint32>(image.constBits(), size * size, pixels.data());
+    qToBigEndian<quint32>(image.constBits(), qsizetype(size) * size, pixels.data());
     return {size, size, pixels};
 }
 

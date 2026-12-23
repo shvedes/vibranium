@@ -86,6 +86,7 @@ int main(int argc, char **argv)
     configurePublicationDir(client, paths);
     bool publicationOk = false;
     const bool initialLoopback = readLoopbackWanted(client, &publicationOk);
+    // --needed only answers whether the coordinator has work, by exit code.
     if (app.arguments().contains(QStringLiteral("--needed")))
         return (service.eqWanted() || initialLoopback) ? 0 : 1;
 
@@ -95,6 +96,8 @@ int main(int argc, char **argv)
     vb::audio::CoordinatorAdaptor adaptor(&exported, &service);
 
     int clientCount = 0;
+    // The process stays only while something needs it, and leaves five seconds
+    // after the last reason is gone.
     const auto hasReason = [&] {
         return clientCount > 0 || service.loopbackWanted()
             || service.loopbackOperationInFlight() || service.eqWorkPending();
@@ -149,6 +152,8 @@ int main(int argc, char **argv)
         ? QString()
         : publicationDir + QStringLiteral("/manifest.json");
     QFileSystemWatcher watcher;
+    // Files are often replaced by rename, which drops the file watch. Watching
+    // the folder too catches that, and each event adds the file again.
     const auto watchPath = [&](const QString &path) {
         if (path.isEmpty())
             return;

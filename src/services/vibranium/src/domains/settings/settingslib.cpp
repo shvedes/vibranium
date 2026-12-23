@@ -422,6 +422,7 @@ bool parseOption(const Value &raw, const std::string &fileNamespace, Option *out
             return fail(key + ": hypr.kind must be option|smartGaps|animPreset");
         const Value *fileValue = hyprRaw.find("file");
         hyprFile = fileValue != nullptr && fileValue->isString() ? fileValue->str() : std::string();
+        // The special kinds have a fixed file of their own.
         if (hyprFile.empty()) {
             if (hyprKind == "smartGaps")
                 hyprFile = "$XDG_CONFIG_HOME/hypr/hyprland.conf.d/smart-gaps.lua";
@@ -466,6 +467,8 @@ bool parseOption(const Value &raw, const std::string &fileNamespace, Option *out
             return fail(key + ": hypr key must be hypr.* (e.g. hypr.input.sensitivity)");
     }
 
+    // The key decides the namespace: hypr.*, misc.*, shell.*, or an environment
+    // variable when it has no dot.
     const bool isMisc = keyMatches(key, "misc");
     const bool isEnv = !isHypr && !isMisc && key.find('.') == std::string::npos;
     const Value *envFlag = raw.find("env");
@@ -847,7 +850,8 @@ std::string stripJsonc(std::string_view input)
     }
     std::string out;
     out.reserve(withoutComments.size());
-    for (std::size_t i = 0; i < withoutComments.size(); i++) {
+    std::size_t i = 0;
+    while (i < withoutComments.size()) {
         if (withoutComments[i] == ',') {
             std::size_t j = i + 1;
             while (j < withoutComments.size()) {
@@ -870,11 +874,11 @@ std::string stripJsonc(std::string_view input)
             }
             if (j < withoutComments.size() && (withoutComments[j] == '}' || withoutComments[j] == ']')) {
                 out.append(withoutComments, i + 1, j - i);
-                i = j;
+                i = j + 1;
                 continue;
             }
         }
-        out += withoutComments[i];
+        out += withoutComments[i++];
     }
     return out;
 }
@@ -1229,6 +1233,7 @@ TransactResult transact(const Schema &schema, std::string_view rawText, const Va
     Value rawDoc = source.raw;
     Strings touched;
     std::set<std::string, std::less<>> seen;
+    // A value equal to its default is removed from the overrides.
     const auto commitOne = [&](const std::string &key, const Value &v) {
         const Option *opt = schema.option(key);
         values.set(key, v);
@@ -1286,6 +1291,7 @@ TransactResult transact(const Schema &schema, std::string_view rawText, const Va
             return transactFail("invalid", "unknown op " + opName, key);
         }
     }
+    // The ops are valid one by one. Now check values that depend on each other.
     const Value *dayStart = values.find("shell.nightLight.schedule.dayStart");
     const Value *nightStart = values.find("shell.nightLight.schedule.nightStart");
     if (dayStart != nullptr && nightStart != nullptr && json::sameJs(*dayStart, *nightStart))
@@ -1319,6 +1325,8 @@ TransactResult transact(const Schema &schema, std::string_view rawText, const Va
     Value effectiveValues = values;
     effectiveValues.set(kIdleKey, idleEffectiveValue(schema, values));
     Value changed = Value::array();
+    // Report only the keys whose value really changed, each with its hook.
+    // An op can set a value to what it already was.
     for (const std::string &key : touched) {
         const Value *before = resolved.values.find(key);
         const Value *after = values.find(key);

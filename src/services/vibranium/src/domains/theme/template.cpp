@@ -157,6 +157,8 @@ public:
         if (memoIt != memo_.end())
             return memoIt->second;
 
+        // A token is "name", or "name|op=value|op=value". Tokens without ops were
+        // resolved up front.
         const std::size_t pipePos = innerExpr.find('|');
         if (pipePos == std::string::npos) {
             const auto resolvedIt = resolved_.find(innerExpr);
@@ -168,6 +170,8 @@ public:
         const std::string basePart = innerExpr.substr(0, pipePos);
         const std::string opsStr = innerExpr.substr(pipePos + 1);
 
+        // A suffix on the name picks the output format, unless the full name is
+        // itself a color.
         std::string fmt = "hex";
         std::string hexVariant = "plain";
         std::string scalarCh;
@@ -236,6 +240,7 @@ public:
             return std::string();
         const std::string rawVal = subsIt->second;
 
+        // Values that are not hex colors cannot be converted.
         if (!startsWith(rawVal, "#") && fmt != "hex")
             return std::string();
 
@@ -261,6 +266,8 @@ public:
             return rawVal;
         }
 
+        // haveRgb is false while the value is plain text. overridden means that a
+        // light= or dark= color replaced it, so its cached HSL no longer applies.
         bool overridden = false;
         bool haveRgb = false;
         std::string opaqueVal;
@@ -354,6 +361,7 @@ public:
                 const bool signedOperand = !opValStr.empty() && (opValStr[0] == '+' || opValStr[0] == '-');
 
                 if (fmt == "hex") {
+                    // light= and dark= replace the value in that mode only.
                     if (opName == "light" || opName == "dark") {
                         const bool fires = (opName == "light") ? isLight_ : !isLight_;
                         if (fires) {
@@ -391,6 +399,7 @@ public:
                             return;
                         if (!hslDone)
                             loadHsl();
+                        // dim moves toward the background, pop moves away from it.
                         const int deltaSign = (opName == "dim") ? (isLight_ ? 1 : -1) : (isLight_ ? -1 : 1);
                         l = clamp(l + deltaSign * opVal * 100.0, 0, 100);
                         hslToRgb(h, s, l, &r, &g, &b);
@@ -458,6 +467,7 @@ public:
                         const int deltaSign = (opName == "dim") ? (isLight_ ? 1 : -1) : (isLight_ ? -1 : 1);
                         l = clamp(l + deltaSign * opVal * 100.0, 0, 100);
                         hslToRgb(h, s, l, &r, &g, &b);
+                        // Going through RGB can lose the hue of a gray, so keep it.
                         const double rampedHue = h;
                         rgbToHsl(r, g, b, &h, &s, &l, &w, &bk);
                         h = rampedHue;
@@ -544,6 +554,7 @@ public:
                     + hex2_.at(static_cast<std::size_t>(b));
             } else {
                 rebuilt = rawVal.substr(1);
+                // A new alpha replaces the one in the source color.
                 if (hasAlpha && rebuilt.size() == 8)
                     rebuilt = rebuilt.substr(0, 6);
             }

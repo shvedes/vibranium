@@ -91,7 +91,7 @@ void Sha256::update(const void *data, std::size_t len)
     }
 }
 
-void Sha256::finish(unsigned char digest[32])
+void Sha256::finish(unsigned char (&digest)[32])
 {
     const uint64_t bits = totalBits_;
     const unsigned char pad = 0x80;

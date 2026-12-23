@@ -139,7 +139,7 @@ bool Decoder::post(DecoderCommand cmd)
     return true;
 }
 
-void Decoder::fire(DecoderEvent ev)
+void Decoder::fire(const DecoderEvent &ev)
 {
     if (_onEvent && !_interrupted.load(std::memory_order_relaxed))
         _onEvent(ev);
@@ -456,6 +456,8 @@ void Decoder::decodePump()
         fail(QStringLiteral("nomem"), QStringLiteral("Could not allocate decoder buffers"), FailKind::Unknown);
         return;
     }
+    // The format the resampler was last set up for. Streams can change format
+    // midway, so each frame is compared with it.
     struct InputFormat {
         AVChannelLayout layout{};
         int sampleFormat = AV_SAMPLE_FMT_NONE;

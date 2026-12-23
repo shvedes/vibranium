@@ -82,7 +82,9 @@ private:
     void postToMain(std::function<void()> fn);
     void reportError(const QString &operation);
     bool initBrowseCache();
+    void restoreState(std::function<void(Restored)> done);
     void putCache(const Job &job);
+    void removeCache(const Job &job);
     bool trimCache(qint64 &rows, qint64 &bytes);
 
     QString _path;

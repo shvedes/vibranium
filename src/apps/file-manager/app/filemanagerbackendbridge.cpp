@@ -298,6 +298,8 @@ QJSValue statOperationResultToJsValue(QQmlEngine *engine, const StatOperationRes
 {
     if (engine == nullptr)
         return QJSValue();
+    // This mirrors statOperationResultToJsonObject without building JSON first.
+    // Keep the two in step.
     if (const auto *error = std::get_if<BackendError>(&result)) {
         QJSValue object = engine->newObject();
         object.setProperty(QStringLiteral("code"), QJSValue(error->code));
@@ -313,6 +315,7 @@ QJSValue statOperationResultToJsValue(QQmlEngine *engine, const StatOperationRes
             object.setProperty(QStringLiteral("links"), QJSValue(double(stat->links)));
             object.setProperty(QStringLiteral("canonical"), QJSValue(stat->canonical));
             object.setProperty(QStringLiteral("accessed"), QJSValue(double(stat->accessed)));
+        // Remote stats have no inode data. The zeros keep the shape the UI reads.
         } else if (stat->source == StatSource::Remote) {
             object.setProperty(QStringLiteral("canonical"), QJSValue(stat->canonical));
             object.setProperty(QStringLiteral("inode"), QJSValue(0));
@@ -352,6 +355,7 @@ QJSValue statOperationResultToJsValue(QQmlEngine *engine, const StatOperationRes
     if (const auto *usage = std::get_if<UsageResult>(&result)) {
         QJSValue object = engine->newObject();
         object.setProperty(QStringLiteral("path"), QJSValue(usage->path));
+        // Path keys and notices are set only when the backend sent them.
         if (usage->hasPathKey)
             object.setProperty(QStringLiteral("pathKey"), QJSValue(usage->pathKey));
         object.setProperty(QStringLiteral("bytes"), QJSValue(double(usage->bytes)));
@@ -377,6 +381,7 @@ QJSValue statOperationResultToJsValue(QQmlEngine *engine, const StatOperationRes
         object.setProperty(QStringLiteral("executable"), QJSValue(exec->executable));
         return object;
     }
+    // List results become plain JS arrays, one object per row.
     if (const auto *conflicts = std::get_if<ConflictsResult>(&result)) {
         QJSValue object = engine->newObject();
         object.setProperty(QStringLiteral("destination"), QJSValue(conflicts->destination));
@@ -988,6 +993,8 @@ double FileManagerBackendBridge::request(const QString &command, const QVariantM
     }
     const double id = _nextId++;
     const QString key = idKey(id);
+    // Listing and file operations use typed requests. Everything else is sent
+    // as a JSON object.
     const bool listingCommand = command == QLatin1String("list")
         || command == QLatin1String("unwatch");
     std::optional<ListingCommandRequest> listing;
@@ -1034,6 +1041,8 @@ double FileManagerBackendBridge::request(const QString &command, const QVariantM
 
     const bool cancelRead = !command.isEmpty() && command == _cancelReadCommand;
     const bool cancelOperation = !command.isEmpty() && command == _cancelOperationCommand;
+    // Cancel commands get extra room so that a full queue can still be
+    // cancelled.
     const int reserve = !_ready ? 0 : cancelOperation ? 2 : cancelRead ? 1 : 0;
     const int limit = kMaxPendingRequests * (1 + reserve);
     if (_pending.size() >= limit
@@ -1066,6 +1075,7 @@ double FileManagerBackendBridge::request(const QString &command, const QVariantM
             dispatch(request);
         return id;
     }
+    // Not ready yet: start the worker and hold the request until it is.
     if (!_starting && !_stopping && (_thread == nullptr || !_thread->isRunning()))
         start();
     _queue.push_back(Queued{id, request, bytes, std::move(listing),

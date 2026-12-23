@@ -30,8 +30,9 @@ QByteArray stripJsonComments(const QByteArray &input)
     out.reserve(input.size());
     bool inString = false;
     bool escaped = false;
-    for (qsizetype i = 0; i < input.size(); i++) {
-        const char c = input.at(i);
+    qsizetype next = 0;
+    while (next < input.size()) {
+        const char c = input.at(next++);
         if (inString) {
             out.append(c);
             if (escaped)
@@ -47,19 +48,18 @@ QByteArray stripJsonComments(const QByteArray &input)
             out.append(c);
             continue;
         }
-        if (c == '/' && i + 1 < input.size() && input.at(i + 1) == '/') {
-            while (i < input.size() && input.at(i) != '\n')
-                i++;
-            if (i < input.size())
-                out.append('\n');
+        if (c == '/' && next < input.size() && input.at(next) == '/') {
+            // The newline itself is left for the next round to copy.
+            while (next < input.size() && input.at(next) != '\n')
+                next++;
             continue;
         }
-        if (c == '/' && i + 1 < input.size() && input.at(i + 1) == '*') {
-            i += 2;
-            while (i + 1 < input.size()
-                   && !(input.at(i) == '*' && input.at(i + 1) == '/'))
-                i++;
-            i++;
+        if (c == '/' && next < input.size() && input.at(next) == '*') {
+            next++;
+            while (next + 1 < input.size()
+                   && !(input.at(next) == '*' && input.at(next + 1) == '/'))
+                next++;
+            next += 2;
             continue;
         }
         out.append(c);

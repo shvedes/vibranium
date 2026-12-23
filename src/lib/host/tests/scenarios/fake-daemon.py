@@ -2,8 +2,6 @@
 # Minimal org.vibranium.Daemon1 test double for VbHost.setWallpaper:
 # Snapshot answers revision 7 and Transact logs the wallpaper ops.
 
-import sys
-
 import dbus
 import dbus.mainloop.glib
 import dbus.service

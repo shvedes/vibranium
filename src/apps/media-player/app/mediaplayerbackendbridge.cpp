@@ -630,6 +630,8 @@ double MediaPlayerBackendBridge::request(const QString &command, const QVariantM
     }
     const double id = _nextId++;
     const QString key = idKey(id);
+    // Cancel commands get extra room so that a full queue can still be
+    // cancelled.
     const int limit = _ready
         ? ((!command.isEmpty() && command == _cancelOperationCommand)
                ? kMaxPendingRequests * 3
@@ -647,6 +649,7 @@ double MediaPlayerBackendBridge::request(const QString &command, const QVariantM
         }
         return 0;
     }
+    // These commands use typed requests. Everything else is sent as JSON.
     const bool metaCommand = command == QLatin1String("probe")
         || command == QLatin1String("probeFull")
         || command == QLatin1String("statPath");
@@ -716,6 +719,7 @@ double MediaPlayerBackendBridge::request(const QString &command, const QVariantM
             dispatch(request);
         return id;
     }
+    // Not ready yet: start the worker and hold the request until it is.
     if (!_starting && !_stopping && (_thread == nullptr || !_thread->isRunning()))
         start();
     Queued queued;

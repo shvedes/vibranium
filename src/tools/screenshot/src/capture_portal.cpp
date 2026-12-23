@@ -143,6 +143,7 @@ PortalOutcome capturePortal(const PortalRequest &request, int timeoutMs)
     const qint64 deadline = monotonicMs() + timeoutMs;
     QVariantMap options;
 
+    // Window capture needs portal version 3 and a backend that offers it.
     if (request.target != PortalTarget::Screen) {
         uint version = 0;
         uint targets = 0;
@@ -174,6 +175,8 @@ PortalOutcome capturePortal(const PortalRequest &request, int timeoutMs)
                               .arg(QRandomGenerator::global()->generate());
     options.insert(QStringLiteral("handle_token"), token);
 
+    // The portal may answer before the call returns. Its request path can be
+    // worked out in advance, so listen there first.
     QString sender = bus.baseService();
     if (sender.startsWith(QLatin1Char(':')))
         sender.remove(0, 1);
@@ -212,6 +215,7 @@ PortalOutcome capturePortal(const PortalRequest &request, int timeoutMs)
         if (handlePath.isEmpty())
             handlePath = first.toString();
     }
+    // Old portals choose a path of their own.
     if (!handlePath.isEmpty() && handlePath != predictedPath)
         connectResponse(bus, handlePath, &receiver, &connectedPaths);
 

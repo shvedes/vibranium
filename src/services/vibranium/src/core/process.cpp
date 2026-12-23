@@ -38,6 +38,7 @@ bool run(const std::vector<std::string> &argv, const Options &options)
     sigemptyset(&none);
     sigset_t defaults;
     sigfillset(&defaults);
+    // The child starts with normal signals, whatever this process changed.
     posix_spawnattr_setsigmask(&attrs, &none);
     posix_spawnattr_setsigdefault(&attrs, &defaults);
     posix_spawnattr_setflags(&attrs, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
@@ -86,6 +87,7 @@ bool run(const std::vector<std::string> &argv, const Options &options)
                 char buf[8192];
                 const ssize_t n = ::read(readFd, buf, sizeof(buf));
                 if (n > 0) {
+                    // Past the cap, keep reading so that the child can finish.
                     if (collected.size() < options.outputCap)
                         collected.append(buf, static_cast<std::size_t>(n));
                     continue;

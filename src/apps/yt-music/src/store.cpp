@@ -441,67 +441,107 @@ void Store::putCache(const Job &job)
     execSql(_db, "ROLLBACK");
 }
 
+// Restores the queue, position and settings. A missing row is a fresh
+// profile and stays silent; unreadable data is reported and skipped.
+void Store::restoreState(std::function<void(Restored)> done)
+{
+    Restored out;
+    out.available = _db != nullptr;
+    if (_db) {
+        Statement queue(_db, "SELECT json FROM queue_state WHERE id=1"
+                             " AND LENGTH(CAST(json AS BLOB)) <= 16777216");
+        const int queueStatus = queue.step();
+        if (queueStatus == SQLITE_ROW) {
+            const auto doc = QJsonDocument::fromJson(queue.bytes(0));
+            if (doc.isObject()) {
+                const QJsonObject object = doc.object();
+                QList<QueueEntry> entries;
+                const QJsonArray array = object.value(QStringLiteral("entries")).toArray();
+                const qsizetype count = qMin(array.size(), qsizetype(kMaxQueueEntries));
+                entries.reserve(count);
+                for (qsizetype i = 0; i < count; ++i) {
+                    const QJsonObject entry = array.at(i).toObject();
+                    entries.append({entryId(entry.value(QStringLiteral("entryId"))),
+                                    Track::fromJson(entry)});
+                }
+                const qint64 nextId = object.value(QStringLiteral("nextEntryId")).toInteger();
+                out.queue.restore(std::move(entries), entryId(object.value(QStringLiteral("currentEntryId"))),
+                                  object.value(QStringLiteral("shuffle")).toBool(),
+                                  repeatFromString(object.value(QStringLiteral("repeat")).toString()),
+                                  quint64(qMax(nextId, qint64(0))));
+                const double resume = object.value(QStringLiteral("positionSec")).toDouble(0);
+                if (std::isfinite(resume) && resume > 0 && resume < 24 * 3600)
+                    out.positionSec = resume;
+                out.queueRestored = true;
+                out.ok = true;
+            } else {
+                reportError(QStringLiteral("queue state JSON is unreadable"));
+            }
+        } else if (queueStatus != SQLITE_DONE) {
+            reportError(QStringLiteral("queue state read failed"));
+        }
+
+        Statement settings(_db, "SELECT json FROM settings WHERE id=1"
+                                " AND LENGTH(CAST(json AS BLOB)) <= 16384");
+        const int settingsStatus = settings.step();
+        if (settingsStatus == SQLITE_ROW) {
+            const auto doc = QJsonDocument::fromJson(settings.bytes(0));
+            if (doc.isObject()) {
+                out.settings = doc.object();
+                out.ok = true;
+            } else {
+                reportError(QStringLiteral("settings JSON is unreadable"));
+            }
+        } else if (settingsStatus != SQLITE_DONE) {
+            reportError(QStringLiteral("settings read failed"));
+        }
+    }
+    postToMain([done = std::move(done), out = std::move(out)]() mutable {
+        if (done)
+            done(std::move(out));
+    });
+}
+
+// Drops cached pages by key and by scope.
+void Store::removeCache(const Job &job)
+{
+    Statement remove(_db, "DELETE FROM browse_cache WHERE key=?");
+    bool ok = remove.stmt != nullptr;
+    for (const QString &key : job.keys) {
+        if (!ok)
+            break;
+        remove.bind(1, key.toUtf8());
+        ok = remove.step() == SQLITE_DONE;
+        sqlite3_reset(remove.stmt);
+    }
+    if (ok && !job.scopes.isEmpty()) {
+        Statement removeScope(_db, "DELETE FROM browse_cache WHERE scope=?");
+        ok = removeScope.stmt != nullptr;
+        for (const QString &scope : job.scopes) {
+            if (!ok)
+                break;
+            removeScope.bind(1, scope.toUtf8());
+            ok = removeScope.step() == SQLITE_DONE;
+            sqlite3_reset(removeScope.stmt);
+        }
+    }
+    // Recount (cheap; rare): keeps the trim budget exact.
+    Statement stats(_db, "SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(key AS BLOB))"
+                         " + LENGTH(CAST(json AS BLOB))),0) FROM browse_cache");
+    if (ok && stats.step() == SQLITE_ROW) {
+        _cacheRows = sqlite3_column_int64(stats.stmt, 0);
+        _cacheBytes = sqlite3_column_int64(stats.stmt, 1);
+    } else {
+        reportError(QStringLiteral("browse cache invalidation failed"));
+    }
+}
+
 void Store::execJob(Job job)
 {
     switch (job.kind) {
-    case JobKind::Load: {
-        Restored out;
-        out.available = _db != nullptr;
-        if (_db) {
-            Statement queue(_db, "SELECT json FROM queue_state WHERE id=1"
-                                 " AND LENGTH(CAST(json AS BLOB)) <= 16777216");
-            const int queueStatus = queue.step();
-            if (queueStatus == SQLITE_ROW) {
-                const auto doc = QJsonDocument::fromJson(queue.bytes(0));
-                if (doc.isObject()) {
-                    const QJsonObject object = doc.object();
-                    QList<QueueEntry> entries;
-                    const QJsonArray array = object.value(QStringLiteral("entries")).toArray();
-                    const qsizetype count = qMin(array.size(), qsizetype(kMaxQueueEntries));
-                    entries.reserve(count);
-                    for (qsizetype i = 0; i < count; ++i) {
-                        const QJsonObject entry = array.at(i).toObject();
-                        entries.append({entryId(entry.value(QStringLiteral("entryId"))),
-                                        Track::fromJson(entry)});
-                    }
-                    const qint64 nextId = object.value(QStringLiteral("nextEntryId")).toInteger();
-                    out.queue.restore(std::move(entries), entryId(object.value(QStringLiteral("currentEntryId"))),
-                                      object.value(QStringLiteral("shuffle")).toBool(),
-                                      repeatFromString(object.value(QStringLiteral("repeat")).toString()),
-                                      quint64(qMax(nextId, qint64(0))));
-                    const double resume = object.value(QStringLiteral("positionSec")).toDouble(0);
-                    if (std::isfinite(resume) && resume > 0 && resume < 24 * 3600)
-                        out.positionSec = resume;
-                    out.queueRestored = true;
-                    out.ok = true;
-                } else {
-                    reportError(QStringLiteral("queue state JSON is unreadable"));
-                }
-            } else if (queueStatus != SQLITE_DONE) {
-                reportError(QStringLiteral("queue state read failed"));
-            }
-
-            Statement settings(_db, "SELECT json FROM settings WHERE id=1"
-                                    " AND LENGTH(CAST(json AS BLOB)) <= 16384");
-            const int settingsStatus = settings.step();
-            if (settingsStatus == SQLITE_ROW) {
-                const auto doc = QJsonDocument::fromJson(settings.bytes(0));
-                if (doc.isObject()) {
-                    out.settings = doc.object();
-                    out.ok = true;
-                } else {
-                    reportError(QStringLiteral("settings JSON is unreadable"));
-                }
-            } else if (settingsStatus != SQLITE_DONE) {
-                reportError(QStringLiteral("settings read failed"));
-            }
-        }
-        postToMain([done = std::move(job.loadDone), out = std::move(out)]() mutable {
-            if (done)
-                done(std::move(out));
-        });
+    case JobKind::Load:
+        restoreState(std::move(job.loadDone));
         break;
-    }
     case JobKind::SaveQueue:
     case JobKind::SaveSettings: {
         if (!_db)
@@ -545,37 +585,8 @@ void Store::execJob(Job job)
             putCache(job);
         break;
     case JobKind::RemoveCache:
-        if (_cacheAvailable) {
-            Statement remove(_db, "DELETE FROM browse_cache WHERE key=?");
-            bool ok = remove.stmt != nullptr;
-            for (const QString &key : job.keys) {
-                if (!ok)
-                    break;
-                remove.bind(1, key.toUtf8());
-                ok = remove.step() == SQLITE_DONE;
-                sqlite3_reset(remove.stmt);
-            }
-            if (ok && !job.scopes.isEmpty()) {
-                Statement removeScope(_db, "DELETE FROM browse_cache WHERE scope=?");
-                ok = removeScope.stmt != nullptr;
-                for (const QString &scope : job.scopes) {
-                    if (!ok)
-                        break;
-                    removeScope.bind(1, scope.toUtf8());
-                    ok = removeScope.step() == SQLITE_DONE;
-                    sqlite3_reset(removeScope.stmt);
-                }
-            }
-            // Recount (cheap; rare): keeps the trim budget exact.
-            Statement stats(_db, "SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(key AS BLOB))"
-                                 " + LENGTH(CAST(json AS BLOB))),0) FROM browse_cache");
-            if (ok && stats.step() == SQLITE_ROW) {
-                _cacheRows = sqlite3_column_int64(stats.stmt, 0);
-                _cacheBytes = sqlite3_column_int64(stats.stmt, 1);
-            } else {
-                reportError(QStringLiteral("browse cache invalidation failed"));
-            }
-        }
+        if (_cacheAvailable)
+            removeCache(job);
         break;
     case JobKind::ClearCaches:
         if (_cacheAvailable) {

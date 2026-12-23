@@ -176,6 +176,6 @@ struct AudioEvent {
 
 bool graphEventHasId(const GraphEvent &event, quint32 &id);
 QJsonObject graphEventToJsonObject(const GraphEvent &event);
-QJsonObject serviceEventToJsonObject(AudioEvent event);
+QJsonObject serviceEventToJsonObject(const AudioEvent &event);
 
 } // namespace vb::audio

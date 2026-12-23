@@ -389,7 +389,7 @@ void PlaybackCoordinator::maybePrepare()
     _prepRevision = _queue.revision();
     // Preparation never carries a content confirmation.
     auto cancel = _resolver(track, serial, false, [this, serial, targetId, track](
-                                               std::optional<SourceDesc> source, ProviderError) {
+                                               std::optional<SourceDesc> source, const ProviderError &) {
         if (serial != _prepSerial)
             return; // superseded or cancelled: drop silently
         _prepCancel = {};
@@ -559,7 +559,7 @@ void PlaybackCoordinator::renewSource()
     setState(PlayState::Resolving);
     emit stateChanged();
     auto cancel = _resolver(trackCopy, gen, false, [this, gen, pos, canSeek, trackCopy](
-                                          std::optional<SourceDesc> source, ProviderError error) {
+                                          std::optional<SourceDesc> source, const ProviderError &error) {
         if (gen != _generation)
             return;
         _cancelResolution = {};
@@ -674,7 +674,7 @@ void PlaybackCoordinator::loadCurrent(bool autoplay)
         return;
 
     auto cancel = _resolver(track, gen, contentConfirmed, [this, gen, title = track.title](
-                                      std::optional<SourceDesc> source, ProviderError error) {
+                                      std::optional<SourceDesc> source, const ProviderError &error) {
         if (gen != _generation)
             return;
         _cancelResolution = {};

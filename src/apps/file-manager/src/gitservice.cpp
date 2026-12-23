@@ -175,6 +175,8 @@ bool probeGitRepository(const QByteArray &path, const CancelToken &cancel, GitIn
     const int headRc = git_repository_head(&rawHead, repo.get());
     if (rawHead != nullptr)
         head.reset(rawHead);
+    // No commits yet: HEAD names a branch that does not exist, so read the
+    // symbolic target for its name.
     if (headRc == GIT_EUNBORNBRANCH) {
         GitReference symbolic;
         git_reference *rawSymbolic = nullptr;
@@ -214,6 +216,8 @@ bool probeGitRepository(const QByteArray &path, const CancelToken &cancel, GitIn
                         }
                     }
                 } else {
+                    // An upstream is configured but its ref is missing, which means the
+                    // remote branch was deleted.
                     git_buf upstreamName = GIT_BUF_INIT;
                     if (git_branch_upstream_name(&upstreamName, repo.get(),
                                                  git_reference_name(head.get())) == 0
@@ -263,6 +267,7 @@ bool probeGitRepository(const QByteArray &path, const CancelToken &cancel, GitIn
             ++git.staged;
         if (bits & worktreeMask)
             ++git.unstaged;
+        // A conflict needs work on both sides, so it counts as both.
         if (bits & GIT_STATUS_CONFLICTED) {
             ++git.staged;
             ++git.unstaged;

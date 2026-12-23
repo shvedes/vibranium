@@ -150,18 +150,20 @@ inline QString escapeMountUnitName(const QString &rawPath)
             escaped.append(hex[(byte >> 4) & 0x0f]);
             escaped.append(hex[byte & 0x0f]);
         };
+        const bool alphanumeric = (byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z')
+            || (byte >= '0' && byte <= '9');
+        // A dot is only escaped when it opens the unit name.
+        const bool leadingDot = byte == '.' && first && escaped.isEmpty();
         if (byte == '/') {
             escaped += '-';
             first = false;
         } else if (byte == '-' ) {
             escaped += "\\x2d";
             first = false;
-        } else if ((byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z')
-                   || (byte >= '0' && byte <= '9') || byte == ':' || byte == '_'
-                   || (byte == '.' && (!first || !escaped.isEmpty()))) {
+        } else if (alphanumeric || byte == ':' || byte == '_' || (byte == '.' && !leadingDot)) {
             escaped += char(byte);
             first = false;
-        } else if (byte == '.' && first && escaped.isEmpty()) {
+        } else if (leadingDot) {
             escaped += "\\x2e";
             first = false;
         } else {

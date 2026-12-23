@@ -590,6 +590,7 @@ UDisksSnapshot readUDisksSnapshot(const CancelToken &cancel) {
   if (cancel.cancelled())
     return snapshot;
   const QVector<ManagedObject> objects = managedObjects(&cancel);
+  // Drives first, because the blocks below look up their drive.
   for (const ManagedObject &object : objects) {
     if (object.interfaces.contains(QLatin1String(kUDisksDriveInterface))) {
       const QVariantMap props =
@@ -1290,6 +1291,8 @@ QJsonObject readHealthOverview(const HealthContext &context,
       enabledKnown = true;
       enabled = boolProperty(props, QStringLiteral("SmartEnabled")).value_or(false);
     }
+    // A property that is missing says nothing, so only an explicit "no" ends
+    // the read.
     if (supportedKnown && !supported) {
       const QString reason = QStringLiteral("SMART is not supported for this drive.");
       result = healthBaseResult(context, QStringLiteral("unsupported"), reason);
@@ -1335,6 +1338,7 @@ QJsonObject readHealthOverview(const HealthContext &context,
                     QString::number(*seconds / 3600ULL) + QStringLiteral(" h"));
     failing = boolProperty(props, QStringLiteral("SmartFailing"));
     failingCount = signedProperty(props, QStringLiteral("SmartNumAttributesFailing"));
+    // UDisks reports -1 when it does not know a count.
     if (failingCount && *failingCount < 0)
       failingCount.reset();
     badSectors = signedProperty(props, QStringLiteral("SmartNumBadSectors"));
@@ -4623,6 +4627,7 @@ Reply DeviceService::deviceInfo(const QJsonObject &request,
                        QStringLiteral("A drive is required"));
 
   QJsonArray lines;
+  // Rows with an empty value are left out.
   const auto add = [&lines](const QString &label, const QString &value) {
     const QString text = value.trimmed();
     if (!text.isEmpty())
@@ -4710,6 +4715,7 @@ Reply DeviceService::deviceInfo(const QJsonObject &request,
     add(QStringLiteral("Read-only"),
         yesNo(block.readOnly || drive.readOnly ||
               readSys(sys + QStringLiteral("/ro")) == QLatin1String("1")));
+    // sysfs always counts 512-byte sectors, whatever the drive uses.
     double sizeBytes = block.size;
     if (sizeBytes <= 0) {
       const qint64 sectors =
@@ -4816,6 +4822,7 @@ Reply DeviceService::deviceHealthAttributes(const QJsonObject &request,
 
   if (context.family == QLatin1String("ata")) {
     QVariantMap options;
+    // Do not spin up a sleeping disk only to show its attributes.
     options.insert(QStringLiteral("nowakeup"), true);
     const UDisksReply reply = callUDisks(
         context.drive, QString::fromLatin1(kUDisksAtaInterface),
@@ -4842,6 +4849,8 @@ Reply DeviceService::deviceHealthAttributes(const QJsonObject &request,
     detail.insert(QStringLiteral("failingAttributeCount"),
                   QString::number(failingCount));
 
+    // The attribute table can disagree with the summary properties. The worse
+    // of the two decides the status.
     const qlonglong propertyFailing =
         detail.value(QStringLiteral("failingAttributes")).toString().toLongLong();
     const qlonglong badSectors =
@@ -4939,6 +4948,7 @@ Reply DeviceService::deviceHealthAttributes(const QJsonObject &request,
   }
 
   detail.insert(QStringLiteral("metrics"), healthMetrics(detail));
+  // Keep a bounded cache of details for the last sample of each drive.
   DeviceService::Impl::HealthDetailCache cacheEntry;
   cacheEntry.sample = sample;
   cacheEntry.detail = detail;
@@ -5507,6 +5517,8 @@ MountConfigAnalysis analyzeMountConfig(const UDisksSnapshot &snapshot, int block
     out.message = QStringLiteral("The filesystem needs a stable UUID.");
     return out;
   }
+  // Entries written by this app carry a marker. At most one may exist, and
+  // all others belong to the user.
   int selectedFstabCount = 0;
   int managedCount = 0;
   for (const UDisksConfigItem &item : block.configuration) {
@@ -5565,6 +5577,7 @@ MountConfigAnalysis analyzeMountConfig(const UDisksSnapshot &snapshot, int block
       return out;
     }
   }
+  // Saving must not add a second entry next to one the user wrote.
   if (strictDevice) {
     const int allowed = out.hasManaged ? 1 : 0;
     if (selectedFstabCount > allowed) {
@@ -5574,6 +5587,7 @@ MountConfigAnalysis analyzeMountConfig(const UDisksSnapshot &snapshot, int block
       return out;
     }
   }
+  // Look for other devices that claim the target path or this UUID.
   const QString stable = mountpoint::stableFilesystemName(block.uuid);
   const QString stablePath = QStringLiteral("/dev/disk/by-uuid/") + block.uuid;
   for (int bi = 0; bi < snapshot.blocks.size(); ++bi) {
@@ -6906,6 +6920,8 @@ Reply DeviceService::setMountPoint(const QJsonObject &request, const CancelToken
       || block.idType != resolved.block.idType)
     return Reply::fail(QStringLiteral("invalid-device"),
                        QStringLiteral("The filesystem changed. Reopen Set mount point."));
+  // fstab names the filesystem by UUID, so a cloned disk with the same UUID
+  // would make the entry ambiguous.
   int uuidMatches = 0;
   for (const UDisksBlockInfo &candidate : snapshot.blocks) {
     if (candidate.uuid == block.uuid)
@@ -6918,6 +6934,7 @@ Reply DeviceService::setMountPoint(const QJsonObject &request, const CancelToken
   const QString target = request.value(QStringLiteral("target")).toString();
   const QString oldPath = request.value(QStringLiteral("oldPath")).toString();
 
+  // inspect only reads the current setup to fill in the dialog.
   if (operation == QLatin1String("inspect")) {
     const MountConfigAnalysis analysis = analyzeMountConfig(snapshot, index, QString(), false);
     if (analysis.conflict)
@@ -7077,6 +7094,7 @@ Reply DeviceService::setMountPoint(const QJsonObject &request, const CancelToken
     if (interrupted())
       return moveFailure(QStringLiteral("cancelled"),
                          QStringLiteral("Mount point setup was cancelled."));
+    // Check everything that can fail before the old mount is taken down.
     const MountInspection oldState = inspectMountState(oldPath, block);
     if (!oldState.ok)
       return Reply::fail(oldState.code, oldState.message);
@@ -7164,6 +7182,7 @@ Reply DeviceService::setMountPoint(const QJsonObject &request, const CancelToken
       result.insert(QStringLiteral("oldPath"), oldPath);
       return Reply::ok(result);
     }
+    // The new mount failed, so put the old one back.
     const MountRestoreOutcome restored = restorePreviousMount(oldPath, block, restoreType,
                                                              restoreOptions);
     QString message = started.message.isEmpty()
@@ -7232,6 +7251,7 @@ Reply DeviceService::setMountPoint(const QJsonObject &request, const CancelToken
       return Reply::fail(written.code, written.message);
     }
   }
+  // From here on the configuration is saved, and every failure says so.
   if (interrupted()) {
     return structuredFailureReply(
         QStringLiteral("cancelled"),
@@ -7337,6 +7357,7 @@ Reply DeviceService::mount(const QJsonObject &request,
         {QStringLiteral("admin"), true},
     });
   }
+  // Network and portable volumes are mounted by GVfs, not UDisks.
   if (request.value(QStringLiteral("gvfs")).toBool() ||
       device.contains(QLatin1String("://"))) {
     QString error;
@@ -7396,6 +7417,8 @@ Reply DeviceService::mount(const QJsonObject &request,
                           : variantText(reply.arguments.at(0)).trimmed();
   if (!mountPath.startsWith(QLatin1Char('/')))
     mountPath.clear();
+  // UDisks can succeed without naming the path. Ask the mount table, then
+  // read the devices again.
   if (mountPath.isEmpty())
     mountPath = mountPointForDevice(device);
   if (mountPath.isEmpty()) {
@@ -7426,6 +7449,7 @@ Reply DeviceService::unlock(const QJsonObject &request,
                             const CancelToken &cancel) {
   const QString device =
       request.value(QStringLiteral("device")).toString().trimmed();
+  // Every way out of this function wipes its copies of the passphrase.
   QString secret = request.value(QStringLiteral("secret")).toString();
   if (!device.startsWith(QLatin1String("/dev/")) ||
       device.contains(QChar::Null)) {
@@ -7482,6 +7506,8 @@ Reply DeviceService::unlock(const QJsonObject &request,
     return Reply::fail(QStringLiteral("unlock-failed"),
                        udisksErrorMessage(reply, QStringLiteral("Could not unlock %1").arg(device)));
 
+  // UDisks answers with the unlocked device. Read the devices again to find
+  // it, then try to mount it.
   QString cleartextRef = reply.arguments.isEmpty()
                              ? QString()
                              : variantText(reply.arguments.at(0)).trimmed();
@@ -7513,6 +7539,7 @@ Reply DeviceService::unlock(const QJsonObject &request,
         return Reply::fail(QStringLiteral("cancelled"),
                            QStringLiteral("The unlock request was cancelled"));
       }
+      // It may have been mounted already, for example by an automounter.
       if (!mounted) {
         for (const QString &candidate : clear.mountPoints) {
           if (candidate.startsWith(QLatin1Char('/'))) {

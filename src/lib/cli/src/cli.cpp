@@ -254,8 +254,9 @@ Outcome parse(const Spec &spec, const std::vector<std::string> &args)
     pool.push_back(PoolEntry{&versionOption, Special::Version});
 
     bool operandsOnly = false;
-    for (std::size_t i = 0; i < args.size(); ++i) {
-        const std::string &token = args[i];
+    std::size_t next = 0;
+    while (next < args.size()) {
+        const std::string &token = args[next++];
 
         if (operandsOnly) {
             if (!spec.allowOperands)
@@ -322,8 +323,8 @@ Outcome parse(const Spec &spec, const std::vector<std::string> &args)
             } else if (option.argKind == ArgKind::Required) {
                 if (hasInline) {
                     outcome.result.record(idOf(option), Occurrence{inlineValue, true});
-                } else if (i + 1 < args.size()) {
-                    outcome.result.record(idOf(option), Occurrence{args[++i], true});
+                } else if (next < args.size()) {
+                    outcome.result.record(idOf(option), Occurrence{args[next++], true});
                 } else {
                     return fail("option '--" + typed + "' requires an argument");
                 }
@@ -365,8 +366,8 @@ Outcome parse(const Spec &spec, const std::vector<std::string> &args)
                 } else if (option.argKind == ArgKind::Required) {
                     if (!rest.empty()) {
                         outcome.result.record(idOf(option), Occurrence{rest, true});
-                    } else if (i + 1 < args.size()) {
-                        outcome.result.record(idOf(option), Occurrence{args[++i], true});
+                    } else if (next < args.size()) {
+                        outcome.result.record(idOf(option), Occurrence{args[next++], true});
                     } else {
                         return fail(std::string("option requires an argument -- '") + c + "'");
                     }

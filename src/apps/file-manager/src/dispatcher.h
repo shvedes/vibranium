@@ -162,7 +162,7 @@ private:
     void beginShutdown();
     void schedule();
     void start(const std::shared_ptr<Job> &job, int workerIndex);
-    void sendRawReply(const QJsonValue &id, Reply reply);
+    void sendRawReply(const QJsonValue &id, const Reply &reply);
     void postEntries(const std::shared_ptr<Job> &job, const QJsonValue &id,
                      QVector<EntryFacts> entries);
     void sendListingReply(const QJsonValue &id, const ListingCommandResult &result);

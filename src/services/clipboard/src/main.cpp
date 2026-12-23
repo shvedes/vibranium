@@ -661,19 +661,20 @@ struct Service {
     {
         out->clear();
         out->reserve(in.size());
-        for (std::size_t i = 0; i < in.size(); i++) {
-            const char c = in[i];
+        std::size_t next = 0;
+        while (next < in.size()) {
+            const char c = in[next++];
             if (c != '%') {
                 out->push_back(c);
                 continue;
             }
-            if (i + 2 >= in.size())
+            if (next + 1 >= in.size())
                 return false;
             uint64_t v = 0;
-            if (!parseHex64(in.substr(i + 1, 2), &v))
+            if (!parseHex64(in.substr(next, 2), &v))
                 return false;
             out->push_back(static_cast<char>(v));
-            i += 2;
+            next += 2;
         }
         return true;
     }
@@ -740,6 +741,8 @@ struct Service {
         const std::string &verb = tok[0];
         if (verb == "sub" && tok.size() == 3) {
             uint64_t rev = 0;
+            // A client that is behind gets only the changes. An unknown epoch or a
+            // revision from the future gets everything.
             const bool revOk = std::all_of(tok[2].begin(), tok[2].end(), [](char c) { return c >= '0' && c <= '9'; })
                 && !tok[2].empty() && tok[2].size() < 20;
             if (revOk)
@@ -797,6 +800,8 @@ struct Service {
             uint32_t id = 0;
             if (!parseSockId(tok[1], &id))
                 return reply(false);
+            // Removing the entry on offer needs a new selection: the front entry, or
+            // none when the history is empty.
             const bool wasCurrent = id == currentOfferId;
             const bool ok = store.removeEntry(id);
             if (ok) {
@@ -2032,6 +2037,8 @@ struct Service {
         if (ifaceStr != "org.vibranium.Clipboard1")
             return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
 
+        // Arguments that are missing or have the wrong type leave the defaults,
+        // which the methods below handle.
         auto needIter = [&](DBusMessageIter *it) {
             return dbus_message_iter_init(message, it) != FALSE;
         };
@@ -2050,6 +2057,7 @@ struct Service {
                 dbus_message_unref(reply);
                 dbus_connection_flush(self->conn);
             }
+            // The list can be large, so give the memory back.
             ::malloc_trim(0);
             return DBUS_HANDLER_RESULT_HANDLED;
         }
@@ -2124,10 +2132,10 @@ struct Service {
             uint32_t id = 0;
             if (needIter(&it) && dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_UINT32)
                 dbus_message_iter_get_basic(&it, &id);
-            const std::string path = id != 0 ? self->store.previewPathFor(id) : std::string();
+            const std::string preview = id != 0 ? self->store.previewPathFor(id) : std::string();
             DBusMessage *reply = dbus_message_new_method_return(message);
             if (reply != nullptr) {
-                const char *text = path.c_str();
+                const char *text = preview.c_str();
                 dbus_message_append_args(reply, DBUS_TYPE_STRING, &text, DBUS_TYPE_INVALID);
                 dbus_connection_send(self->conn, reply, nullptr);
                 dbus_message_unref(reply);
@@ -2144,6 +2152,7 @@ struct Service {
                 if (dbus_message_iter_next(&it) && dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_UNIX_FD)
                     dbus_message_iter_get_basic(&it, &fd);
             }
+            // The reply is sent later, once the data has been read from the fd.
             self->startOffer(message, mime != nullptr ? mime : "", fd,
                              memberStr == "OfferAndSelect");
             return DBUS_HANDLER_RESULT_HANDLED;
@@ -2261,6 +2270,8 @@ struct Service {
                 }
             }
 
+            // The set of descriptors changes all the time, so it is built again for
+            // each poll. The tags say which handler each one belongs to.
             enum { TagSignal, TagDbus, TagWl, TagCapture, TagOffer, TagSend, TagSockListen, TagSockClient, TagWorker };
             std::vector<struct pollfd> pfds;
             std::vector<int> tags;

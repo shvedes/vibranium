@@ -21,7 +21,8 @@ inline QString decodeMountField(const QByteArray &field)
 {
   QByteArray out;
   out.reserve(field.size());
-  for (int i = 0; i < field.size(); ++i) {
+  qsizetype i = 0;
+  while (i < field.size()) {
     if (field.at(i) == '\\' && i + 3 < field.size()) {
       const char a = field.at(i + 1);
       const char b = field.at(i + 2);
@@ -29,11 +30,11 @@ inline QString decodeMountField(const QByteArray &field)
       if (a >= '0' && a <= '7' && b >= '0' && b <= '7' &&
           c >= '0' && c <= '7') {
         out.append(char((a - '0') * 64 + (b - '0') * 8 + (c - '0')));
-        i += 3;
+        i += 4;
         continue;
       }
     }
-    out.append(field.at(i));
+    out.append(field.at(i++));
   }
   return QString::fromLocal8Bit(out);
 }

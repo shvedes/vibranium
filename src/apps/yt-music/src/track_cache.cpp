@@ -126,7 +126,7 @@ void TrackCache::startJob()
 {
     const quint64 serial = _job->serial;
     const QPointer<TrackCache> self(this);
-    _job->cancelResolve = _resolver(_job->track, [self, serial](std::optional<SourceDesc> source, ProviderError) {
+    _job->cancelResolve = _resolver(_job->track, [self, serial](std::optional<SourceDesc> source, const ProviderError &) {
         if (!self || !self->_job || self->_job->serial != serial)
             return;
         TrackCache *cache = self.data();

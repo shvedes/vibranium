@@ -263,7 +263,7 @@ void Dispatcher::handleMeta(qint64 id, MetaRequest request, const QString &jobKe
     submitComputational(job, LaneId::Metadata);
 }
 
-void Dispatcher::handleMpris(const QJsonValue &id, MprisRequest request)
+void Dispatcher::handleMpris(const QJsonValue &id, const MprisRequest &request)
 {
     _mpris->publish(request.snapshot);
     _transport->typedReply(id, MprisResult(MprisPublishResult{}));
@@ -394,8 +394,8 @@ Lane *Dispatcher::laneFor(LaneId id)
         lane->setCompleter([this](JobPtr job, vb::ipc::Reply reply) {
             QMetaObject::invokeMethod(
                 this,
-                [this, job = std::move(job), reply = std::move(reply)]() mutable {
-                    finishEncodeJob(job, std::move(reply));
+                [this, job = std::move(job), reply = std::move(reply)]() {
+                    finishEncodeJob(job, reply);
                 },
                 Qt::QueuedConnection);
         });
@@ -491,7 +491,7 @@ void Dispatcher::handle(QJsonObject request)
 {
     const QJsonValue idValue = request.value(QStringLiteral("id"));
     const QString cmd = request.value(QStringLiteral("cmd")).toString();
-    const auto answer = [this, idValue](vb::ipc::Reply reply) {
+    const auto answer = [this, idValue](const vb::ipc::Reply &reply) {
         _transport->reply(idValue, reply);
     };
 
@@ -845,7 +845,7 @@ void Dispatcher::startEncode(const JobPtr &job)
     lane->submit(job);
 }
 
-void Dispatcher::finishEncodeJob(const JobPtr &job, vb::ipc::Reply laneReply)
+void Dispatcher::finishEncodeJob(const JobPtr &job, const vb::ipc::Reply &laneReply)
 {
     EncodeJob *encode = _encodes.take(job->jobKey);
     if (encode == nullptr) {
