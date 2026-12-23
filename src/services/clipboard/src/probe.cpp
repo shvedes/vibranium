@@ -917,6 +917,8 @@ std::string parseMediaInfoJson(std::string_view dump)
             return nullptr;
         }
     };
+    // The dump has section titles on their own line, then "key : value" lines.
+    // Indented lines continue the last value, and a blank line ends a section.
     std::vector<Section> sections;
     int cur = -1;
     std::string lastKey;
@@ -971,6 +973,7 @@ std::string parseMediaInfoJson(std::string_view dump)
         else if (v == nullptr && s.name == "Video")
             v = &s;
     }
+    // Without a duration this is not a media file worth a card.
     if (g == nullptr || g->find("Duration") == nullptr)
         return "";
     auto collapsed = [&](const std::string &k) -> std::string {

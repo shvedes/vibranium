@@ -514,11 +514,13 @@ Reply HyprDomain::transactLocked(uint64_t expectedRevision, const json::Value &o
         json::Value value;
         std::string presetSource;
     };
+    // Check every op before anything is written.
     std::vector<Action> actions;
     for (const json::Value &op : ops.items()) {
         std::string opName = op["op"].toString();
         std::string key = op["key"].toString();
         const json::Value &value = op["value"];
+        // "preset" and "smartgaps" are short forms of "set".
         if (opName == "preset") {
             opName = "set";
             key = "hypr.animations.preset";

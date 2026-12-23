@@ -498,6 +498,8 @@ ShredProcessOutcome runShredProcess(const QByteArray &program,
         argv.push_back(const_cast<char *>(argument.constData()));
     argv.push_back(nullptr);
 
+    // errPipe reports a failed exec: it closes by itself when exec succeeds,
+    // and carries errno when it does not. outPipe is the stderr of shred.
     int errPipe[2] = {-1, -1};
     int outPipe[2] = {-1, -1};
     if (::pipe2(errPipe, O_CLOEXEC) != 0) {
@@ -575,6 +577,7 @@ ShredProcessOutcome runShredProcess(const QByteArray &program,
             cancelSent = true;
             cancelClock.start();
             ::kill(child, SIGTERM);
+        // Give shred half a second to stop by itself.
         } else if (cancelSent && !killSent && cancelClock.elapsed() >= 500) {
             killSent = true;
             ::kill(child, SIGKILL);
@@ -1426,6 +1429,8 @@ StatOperationResult FsBackend::handleStatOperation(const StatOperationRequest &r
                                                     const QJsonValue &id,
                                                     const CancelToken &cancel)
 {
+    // Each operation has up to three backends, tried in this order: remote
+    // URIs, the admin session for root browsing, then the local filesystem.
     if (const auto *stat = std::get_if<StatRequest>(&request)) {
         if (RemoteService::isRemoteUri(stat->path.requested))
             return statOperationOutcome(RemoteService::stat(
@@ -1553,6 +1558,7 @@ StatOperationResult FsBackend::handleStatOperation(const StatOperationRequest &r
             result.notice = progress.settle();
             return StatOperationResult(std::move(result));
         }
+        // The admin session cannot trash, and a silent delete would be worse.
         for (const OperationPathValue &value : trash->paths) {
             if (DeviceService::isAdminPath(value.display))
                 return BackendError{QStringLiteral("unavailable"),
@@ -1575,6 +1581,7 @@ StatOperationResult FsBackend::handleStatOperation(const StatOperationRequest &r
                                 QStringLiteral("Root-only files cannot be shredded")};
         return statOperationOutcome(_shred(*shred, id, cancel));
     }
+    // Only delete is left.
     const auto &remove = std::get<DeleteRequest>(request);
     if (statOperationTouchesRemote(request)) {
         QStringList paths;

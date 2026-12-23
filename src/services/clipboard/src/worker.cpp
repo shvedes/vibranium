@@ -153,6 +153,7 @@ Outcome runGit(Task &t, const std::function<bool()> &cancel)
         return Outcome::Done;
     }
     res.gitFingerprint = probe::gitFingerprint(*repoInfo);
+    // Nothing changed since the last probe, so skip the slow status scan.
     if (t.job.gitHavePrev && !t.job.gitForce && res.gitFingerprint == t.job.gitFingerprint) {
         res.gitRepo = true;
         res.gitUnchanged = true;
@@ -182,6 +183,7 @@ Outcome runGit(Task &t, const std::function<bool()> &cancel)
     const int headRc = git_repository_head(&rawHead, repo.get());
     if (rawHead != nullptr)
         head.reset(rawHead);
+    // No commits yet: HEAD names a branch that does not exist.
     if (headRc == GIT_EUNBORNBRANCH) {
         GitReference symbolic;
         git_reference *rawSymbolic = nullptr;
@@ -219,6 +221,8 @@ Outcome runGit(Task &t, const std::function<bool()> &cancel)
                         }
                     }
                 } else {
+                    // An upstream is configured but its ref is missing, which means the
+                    // remote branch was deleted.
                     git_buf upstreamName = GIT_BUF_INIT;
                     if (git_branch_upstream_name(&upstreamName, repo.get(), git_reference_name(head.get())) == 0
                         && upstreamName.ptr != nullptr) {
@@ -270,6 +274,7 @@ Outcome runGit(Task &t, const std::function<bool()> &cancel)
             g.staged++;
         if (bits & kWorktreeMask)
             g.unstaged++;
+        // A conflict needs work on both sides, so it counts as both.
         if (bits & GIT_STATUS_CONFLICTED) {
             g.staged++;
             g.unstaged++;
@@ -287,6 +292,7 @@ Outcome runGit(Task &t, const std::function<bool()> &cancel)
     }
 
     if (!g.oid.empty()) {
+        // A commit never changes, so its details can be reused.
         if (t.job.gitHavePrev && t.job.gitPrev.oid == g.oid && !t.job.gitPrev.chash.empty()) {
             g.chash = t.job.gitPrev.chash;
             g.csubject = t.job.gitPrev.csubject;

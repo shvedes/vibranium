@@ -209,6 +209,8 @@ EncodeOutcome encodeRange(const EncodeRequest &request, const CancelToken &cance
         return outcome;
     }
 
+    // Take the first real video stream. Cover art counts as video too, so it
+    // is used only when nothing else is there.
     int videoIndex = -1;
     int audioIndex = -1;
     for (unsigned i = 0; i < input->nb_streams; ++i) {
@@ -268,6 +270,7 @@ EncodeOutcome encodeRange(const EncodeRequest &request, const CancelToken &cance
         outcome.error = QStringLiteral("The source video has no dimensions.");
         return outcome;
     }
+    // 4:2:0 video needs even dimensions.
     const int targetWidth = (sourceWidth + 1) & ~1;
     const int targetHeight = (sourceHeight + 1) & ~1;
     const AVCodec *videoEncoderCodec = avcodec_find_encoder_by_name("libx264");
@@ -359,6 +362,7 @@ EncodeOutcome encodeRange(const EncodeRequest &request, const CancelToken &cance
         audioEncoder->sample_fmt = AV_SAMPLE_FMT_FLTP;
         int sampleRate = inAudio->codecpar->sample_rate > 0
             ? inAudio->codecpar->sample_rate : 48000;
+        // Keep the source rate when AAC supports it, or use 48 kHz.
         const void *supportedConfigs = nullptr;
         int configCount = 0;
         if (avcodec_get_supported_config(nullptr, audioEncoderCodec,
@@ -430,6 +434,7 @@ EncodeOutcome encodeRange(const EncodeRequest &request, const CancelToken &cance
     }
 
     AVDictionary *muxOptions = nullptr;
+    // Put the index at the front so that players can start at once.
     av_dict_set(&muxOptions, "movflags", "+faststart", 0);
     int writeRc = avio_open(&output->pb, outputPath.constData(), AVIO_FLAG_WRITE);
     if (writeRc >= 0)
@@ -447,6 +452,8 @@ EncodeOutcome encodeRange(const EncodeRequest &request, const CancelToken &cance
         ? audioEncoder->sample_rate : 1) / 1000;
     const qint64 audioEndSample = request.endMs * qint64(audioEncoder
         ? audioEncoder->sample_rate : 1) / 1000;
+    // The encoder takes fixed-size frames, so samples wait here per channel
+    // until a full frame is ready.
     std::vector<std::deque<float>> pendingAudio;
     const int audioChannels = audioEncoder ? audioEncoder->ch_layout.nb_channels : 0;
     if (audioEncoder)
@@ -524,6 +531,7 @@ EncodeOutcome encodeRange(const EncodeRequest &request, const CancelToken &cance
         }
         int64_t pts = av_rescale_q(timestampUs - videoFirstUs,
                                    AVRational{1, 1000000}, videoEncoder->time_base);
+        // The encoder needs rising timestamps, and rounding can repeat one.
         if (pts <= videoLastPts)
             pts = videoLastPts + 1;
         videoLastPts = pts;
@@ -575,6 +583,7 @@ EncodeOutcome encodeRange(const EncodeRequest &request, const CancelToken &cance
             if (!writePackets(audioEncoder.get(), outAudio, output.get(), cancel, &outcome))
                 return false;
         }
+        // The last frame is padded with silence.
         if (final && !pendingAudio.empty() && !pendingAudio[0].empty()) {
             if (av_frame_make_writable(audioOutputFrame.get()) < 0) {
                 outcome.error = QStringLiteral("Could not allocate audio buffers.");
@@ -667,6 +676,7 @@ EncodeOutcome encodeRange(const EncodeRequest &request, const CancelToken &cance
                                                       AVRational{1, audioEncoder->sample_rate});
         const qint64 frameEndSample = frameStartSample + converted;
         audioTimelineSample = std::max(audioTimelineSample, frameEndSample);
+        // Keep only the samples inside the trimmed range.
         const qint64 begin = std::max(frameStartSample, audioStartSample);
         const qint64 end = std::min(frameEndSample, audioEndSample);
         if (end > begin) {
@@ -803,6 +813,7 @@ EncodeOutcome encodeRange(const EncodeRequest &request, const CancelToken &cance
     }
     av_packet_unref(packet.get());
 
+    // Decoders hold back frames. An empty packet makes them give up the rest.
     auto flushDecoder = [&](AVCodecContext *decoder, auto &&receive) -> bool {
         if (!decoder)
             return true;

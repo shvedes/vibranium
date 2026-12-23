@@ -71,6 +71,8 @@ template<typename GetFn, typename HasFn>
 std::optional<StatOperationRequest> parseCommand(const QString &command, GetFn get, HasFn has,
                                                   bool interactive)
 {
+    // Fields are copied as sent. Path rules are checked by the backend when
+    // the operation runs.
     const auto parseField = [&](const char *field, const char *keyField) {
         return parsePathField(get, has, field, keyField);
     };
@@ -98,6 +100,7 @@ std::optional<StatOperationRequest> parseCommand(const QString &command, GetFn g
         request.interactive = interactive;
         return StatOperationRequest(request);
     }
+    // mkdir and newFile differ only in the kind of entry they create.
     if (command == QLatin1String("mkdir") || command == QLatin1String("newFile")) {
         CreateEntryRequest request;
         request.path = parseField("path", "pathKey");
@@ -132,6 +135,8 @@ std::optional<StatOperationRequest> parseCommand(const QString &command, GetFn g
     }
     if (command == QLatin1String("copy") || command == QLatin1String("move")) {
         TransferRequest request;
+        // A move is a copy that removes its source. It is asked for either by name
+        // or with "cut" on a copy.
         request.moveCommand = command == QLatin1String("move");
         request.cutFlag = get("cut").toBool();
         request.overwrite = get("overwrite").toBool();
@@ -188,6 +193,7 @@ std::optional<StatOperationRequest> parseCommand(const QString &command, GetFn g
     if (command == QLatin1String("shred")) {
         ShredRequest request;
         request.paths = parsePathArray(get, "paths");
+        // Missing options fall back to three passes and wipesync removal.
         const QJsonValue iterations = get("iterations");
         request.iterations = iterations.isDouble() ? int(iterations.toDouble()) : 3;
         request.zero = get("zero").toBool();
@@ -563,6 +569,8 @@ QJsonObject statOperationResultToJsonObject(const StatOperationResult &result)
         return QJsonObject{{QStringLiteral("code"), error->code},
                            {QStringLiteral("message"), error->message}};
     }
+    // The bridge builds the same objects as JS values, so a field added here
+    // also belongs in its statOperationResultToJsValue.
     if (const auto *stat = std::get_if<StatResult>(&result)) {
         QJsonObject object = listingEntryToJsonObject(stat->entry);
         object.insert(QStringLiteral("parent"), stat->parent);
@@ -572,6 +580,7 @@ QJsonObject statOperationResultToJsonObject(const StatOperationResult &result)
             object.insert(QStringLiteral("links"), double(stat->links));
             object.insert(QStringLiteral("canonical"), stat->canonical);
             object.insert(QStringLiteral("accessed"), double(stat->accessed));
+        // Remote stats have no inode data. The zeros keep the shape the UI reads.
         } else if (stat->source == StatSource::Remote) {
             object.insert(QStringLiteral("canonical"), stat->canonical);
             object.insert(QStringLiteral("inode"), 0);
@@ -612,6 +621,7 @@ QJsonObject statOperationResultToJsonObject(const StatOperationResult &result)
     if (const auto *usage = std::get_if<UsageResult>(&result)) {
         QJsonObject object;
         object.insert(QStringLiteral("path"), usage->path);
+        // Path keys and notices appear only when the backend set them.
         if (usage->hasPathKey)
             object.insert(QStringLiteral("pathKey"), usage->pathKey);
         object.insert(QStringLiteral("bytes"), double(usage->bytes));
@@ -684,6 +694,7 @@ QJsonObject statOperationResultToJsonObject(const StatOperationResult &result)
             object.insert(QStringLiteral("notice"), trash->notice);
         return object;
     }
+    // Trash rows are listing entries plus where they came from and when.
     if (const auto *list = std::get_if<TrashListResult>(&result)) {
         QJsonArray rows;
         for (const TrashEntry &entry : list->entries) {

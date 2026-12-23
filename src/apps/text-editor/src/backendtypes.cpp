@@ -381,10 +381,13 @@ DocumentRequest documentRequestFromVariant(const QString &command, const QVarian
 QJsonObject documentReplyToJsonObject(const DocumentReply &r)
 {
     QJsonObject out;
+    // The editor bridge builds the same objects as JS values in
+    // replyToJsValue. Keep the two in step.
     switch (r.kind) {
     case DocumentReplyKind::Pending:
     case DocumentReplyKind::Empty:
         return out;
+    // Errors travel in the reply envelope, not in the result.
     case DocumentReplyKind::Error:
         return out;
     case DocumentReplyKind::Ping:
@@ -419,6 +422,7 @@ QJsonObject documentReplyToJsonObject(const DocumentReply &r)
         return out;
     case DocumentReplyKind::Edit:
         putMeta(out, r.meta);
+        // A stale edit no longer matched the text and was not applied.
         if (r.stale)
             out.insert(QStringLiteral("stale"), true);
         else
@@ -477,6 +481,7 @@ QJsonObject documentReplyToJsonObject(const DocumentReply &r)
             putMeta(out, r.meta);
         out.insert(QStringLiteral("count"), r.count);
         out.insert(QStringLiteral("stale"), r.stale);
+        // Too many replacements to list: the UI fetches the whole text instead.
         out.insert(QStringLiteral("changes"), r.needsFetch ? QJsonArray{} : changesArray(r.changes));
         out.insert(QStringLiteral("cursor"), r.cursor);
         if (r.needsFetch)

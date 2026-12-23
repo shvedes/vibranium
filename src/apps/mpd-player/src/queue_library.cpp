@@ -726,10 +726,14 @@ QueueLibraryReply Service::clearAroundCurrent(const QueueLibraryDone &finish)
 
 QueueLibraryReply Service::handleQueueLibrary(const QueueLibraryRequest &request, const QJsonValue &id)
 {
+    // A command either returns its reply here, or returns a pending reply and
+    // answers through this once MPD has responded.
     const auto finish = [this, id](const QueueLibraryReply &reply) {
         if (_qlResponder && !reply.pending)
             _qlResponder(id, reply);
     };
+    // Lists can be long, so songs get a larger reply limit. startKeys are the
+    // fields that begin a new song in the response.
     const auto runSongs = [this](const QString &verb, const QStringList &args, Client::Lane lane,
                                  const QStringList &startKeys, const QString &replaceKey,
                                  const QueueLibraryDone &done) {
@@ -750,6 +754,8 @@ QueueLibraryReply Service::handleQueueLibrary(const QueueLibraryRequest &request
         else
             _client.exec(verb, args, cb, Client::Lane::Control, replaceKey, 8 * 1024 * 1024);
     };
+    // Changes that MPD does not answer with data refresh the parts of the
+    // state named by mask.
     const auto runThenRefresh = [this](const QString &verb, const QStringList &args, quint32 mask,
                                        const QueueLibraryDone &done) {
         _client.exec(verb, args, [this, done, mask](const Response &response) {

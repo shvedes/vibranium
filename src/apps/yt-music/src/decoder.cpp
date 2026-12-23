@@ -456,6 +456,8 @@ void Decoder::decodePump()
         fail(QStringLiteral("nomem"), QStringLiteral("Could not allocate decoder buffers"), FailKind::Unknown);
         return;
     }
+    // The format the resampler was last set up for. Streams can change format
+    // midway, so each frame is compared with it.
     struct InputFormat {
         AVChannelLayout layout{};
         int sampleFormat = AV_SAMPLE_FMT_NONE;

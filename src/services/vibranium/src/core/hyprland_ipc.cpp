@@ -92,6 +92,8 @@ Reply request(const std::string &command, int timeoutMs)
     const auto closeFd = [&] { ::close(fd); };
 
     if (::connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) != 0) {
+        // The socket never blocks, so wait for the connection here. One
+        // deadline covers connect, send and receive.
         if (errno == EINPROGRESS) {
             const int ready = pollUntil(fd, POLLOUT, deadline);
             if (ready <= 0) {
@@ -106,6 +108,7 @@ Reply request(const std::string &command, int timeoutMs)
             if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, &soError, &len) != 0 || soError != 0) {
                 const int saved = soError != 0 ? soError : errno;
                 closeFd();
+                // Nothing is listening, so report Hyprland as unavailable, not as failed.
                 if (saved == ECONNREFUSED || saved == ENOENT || saved == ENOTDIR)
                     return unavailable("Hyprland socket is unavailable");
                 return failure(std::string("Hyprland connect failed: ") + std::strerror(saved));
@@ -155,6 +158,7 @@ Reply request(const std::string &command, int timeoutMs)
             }
             continue;
         }
+        // Hyprland closes the connection at the end of its reply.
         if (n == 0)
             break;
         if (errno == EINTR)

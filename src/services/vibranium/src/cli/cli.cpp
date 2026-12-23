@@ -222,6 +222,8 @@ void printHumanOk(const std::string &group, const std::string &verb, const json:
 {
     if (!result.isObject() || result.members().empty())
         return;
+    // Commands with a natural short form are handled one by one. The rest end
+    // up in the generic printer at the bottom.
     if (group == "settings" && verb == "get") {
         if (const json::Value *value = result.find("value"); value != nullptr && !value->isObject()
             && !value->isArray())
@@ -234,6 +236,7 @@ void printHumanOk(const std::string &group, const std::string &verb, const json:
         printNested(result, 0, true);
         return;
     }
+    // Changes print only what changed, or everything if that is not known.
     if (group == "settings" && (verb == "set" || verb == "toggle" || verb == "reset" || verb == "transact")) {
         if (!printChanged(result, {"values"}))
             printNested(result, 0, false);
@@ -264,6 +267,7 @@ void printHumanOk(const std::string &group, const std::string &verb, const json:
                 const std::string folder = fieldText(pair, "folder");
                 const std::string display = fieldText(pair, "display");
                 std::string label = folder;
+                // The display name is shown only when it adds something.
                 if (!display.empty() && display != folder)
                     label += " (" + display + ")";
                 std::printf("  %s", label.c_str());
@@ -314,6 +318,8 @@ void printHumanOk(const std::string &group, const std::string &verb, const json:
         std::printf("reloaded\n");
         return;
     }
+    // One key prints its value. No key prints every desired value, followed by
+    // what Hyprland reports.
     if (group == "hypr" && verb == "get") {
         if (result.contains("value")) {
             const json::Value &value = *result.find("value");

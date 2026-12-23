@@ -627,6 +627,7 @@ QByteArray PreviewWorker::handle(const QByteArray &line)
                            : _impl->decoder.durationSeconds();
         if (dur <= 0)
             return {};
+        // Key frames are enough for an overview and much faster to decode.
         _impl->decoder.setSkipNonKey(true);
         bool gotAny = _impl->decoder.seekTo(0);
         QByteArray sheet(size_t(tiles * boxW) * boxH * 3, 0);

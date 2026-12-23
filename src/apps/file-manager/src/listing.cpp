@@ -335,7 +335,10 @@ QJsonObject listingEntryToJsonObject(const ListingEntry &entry)
 QByteArray listingResultToJson(const ListingResult &result)
 {
     QByteArray out;
+    // Large folders have thousands of rows, so the JSON is written straight
+    // into one buffer sized for an average row.
     out.reserve(result.entries.size() * 420 + 512);
+    // Admin listings carry only the fields the root session can fill.
     if (result.source == ListingSource::Admin) {
         out += "{\"path\":";
         appendJsonString(out, result.path);
@@ -377,6 +380,7 @@ QByteArray listingResultToJson(const ListingResult &result)
     }
     out += "\"path\":";
     appendJsonString(out, result.path);
+    // Only local listings have path keys, paging and server-side ordering.
     if (result.source == ListingSource::Local) {
         out += ",\"pathKey\":";
         appendJsonString(out, result.pathKey);

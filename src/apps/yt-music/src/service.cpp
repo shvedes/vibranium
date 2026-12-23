@@ -2082,6 +2082,8 @@ BrowseCommandReply Service::handleBrowse(const BrowseCommandRequest &request, co
     const QString fallback = QStringLiteral("browse:") + kind + QLatin1Char(':')
         + (kind == QLatin1String("search") ? query
            : kind == QLatin1String("library") ? sub : bid);
+    // Without a key from the caller, a repeat of the same read replaces the
+    // earlier one.
     if (!request.replaceKeyProvided)
         replaceKey = fallback;
     const bool detail = kind == QLatin1String("album") || kind == QLatin1String("artist")
@@ -2117,6 +2119,8 @@ BrowseCommandReply Service::handleBrowse(const BrowseCommandRequest &request, co
     if (_pending.size() >= kMaxPendingIpcPerClient || pendingAtClientLimit(clientId))
         return BrowseCommandReply::failure(QStringLiteral("busy"),
                                            QStringLiteral("Too many pending requests."));
+    // The ticket tells this read apart from a later one with the same id, so
+    // late callbacks can be ignored.
     const quint64 ticket = ++_nextTicket;
     Pending pending;
     pending.id = id;
@@ -2155,6 +2159,7 @@ BrowseCommandReply Service::handleBrowse(const BrowseCommandRequest &request, co
                 failPending(key, QStringLiteral("superseded"), QStringLiteral("Provider changed."));
                 return;
             }
+            // Suggestions are always read live, never from the cache.
             const bool live = read.kind == QLatin1String("playlistSuggestions");
             const bool hasCached = !live && cacheEpoch == _cacheEpoch && !json.isEmpty();
             if (hasCached && fresh) {
@@ -2175,6 +2180,8 @@ BrowseCommandReply Service::handleBrowse(const BrowseCommandRequest &request, co
                     if (!pendingCurrent(key, ticket))
                         return;
                     if (!reply.ok) {
+                        // The network failed. An expired cached page is better than an
+                        // error, unless the cache was cleared since.
                         if (!hasCached || cacheEpoch != _cacheEpoch) {
                             failPending(key, reply.error.code, reply.error.message);
                             return;

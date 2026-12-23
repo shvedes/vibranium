@@ -2587,6 +2587,8 @@ void Store::streamRows(std::vector<StreamRow> *out) const
                 w.key("filePaths");
                 w.rawValue(jsonStringArray(m.filePaths));
             }
+            // A stored image has its own preview file. A copied image file is
+            // shown from where it is.
             if (m.hasImagePayload) {
                 const std::string file = previewFileFor(m);
                 w.str("imageFile", file);
@@ -2622,6 +2624,7 @@ void Store::streamRows(std::vector<StreamRow> *out) const
                 w.boolean("missing", true);
                 w.str("missingText", missingTextFor(m.filePaths.size()));
             }
+            // Previews can be large, so only the head is read, and only here.
             if (!m.hasImagePayload) {
                 const std::string preview = readColumnHead(db_, "preview", m.id, kStreamPreviewBytes);
                 if (!preview.empty())
@@ -2630,6 +2633,7 @@ void Store::streamRows(std::vector<StreamRow> *out) const
             rows.push_back(Keyed{m.pinned, m.createdMs, m.id, w.object()});
         }
     }
+    // Secrets live in memory only and never reach the database.
     for (const Secret &s : secrets_) {
         JsonWriter w;
         secretStreamRow(w, s.id, s.createdMs, s.pinned, s.mime);

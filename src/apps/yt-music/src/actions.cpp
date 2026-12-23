@@ -128,6 +128,8 @@ QStringList itemActions(const BrowseItem &item, const Context &context, bool dow
             add("hideArtist");
     };
 
+    // The order here is the order in the menu. An action is offered only when
+    // the item has the id or token that it needs.
     if (kind == QLatin1String("track")) {
         const bool video = innertube::validVideoId(id);
         const bool episode = item.videoType.value_or(QString()) == QLatin1String("episode")
@@ -184,6 +186,7 @@ QStringList itemActions(const BrowseItem &item, const Context &context, bool dow
             add("openArtist");
         if (context.pageKind != QLatin1String("library")
             && (kind == QLatin1String("playlist")
+                    // VLLM is the built-in list of liked songs, which cannot be saved.
                     ? (id.startsWith(QLatin1String("VL")) && id != QLatin1String("VLLM"))
                         || id.startsWith(QLatin1String("PL"))
                     : nonEmpty(item.libraryTarget)))

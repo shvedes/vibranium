@@ -156,6 +156,8 @@ QJSValue replyToJsValue(QQmlEngine *engine, const DocumentReply &r)
     if (engine == nullptr)
         return QJSValue();
     QJSValue out = engine->newObject();
+    // This mirrors documentReplyToJsonObject without building JSON first.
+    // Keep the two in step.
     switch (r.kind) {
     case DocumentReplyKind::Pending:
     case DocumentReplyKind::Empty:
@@ -193,6 +195,7 @@ QJSValue replyToJsValue(QQmlEngine *engine, const DocumentReply &r)
         return out;
     case DocumentReplyKind::Edit:
         setDocumentMeta(out, r.meta);
+        // A stale edit no longer matched the text and was not applied.
         if (r.stale)
             out.setProperty(QStringLiteral("stale"), QJSValue(true));
         else
@@ -252,6 +255,7 @@ QJSValue replyToJsValue(QQmlEngine *engine, const DocumentReply &r)
             setDocumentMeta(out, r.meta);
         out.setProperty(QStringLiteral("count"), QJSValue(r.count));
         out.setProperty(QStringLiteral("stale"), QJSValue(r.stale));
+        // Too many replacements to list: the UI fetches the whole text instead.
         out.setProperty(QStringLiteral("changes"),
                         r.needsFetch ? engine->newArray(0) : changesToJsValue(engine, r.changes));
         out.setProperty(QStringLiteral("cursor"), QJSValue(r.cursor));
@@ -279,6 +283,7 @@ QJSValue replyToJsValue(QQmlEngine *engine, const DocumentReply &r)
             QJSValue runs = engine->newArray(static_cast<uint>(r.runs.size()));
             for (qsizetype i = 0; i < r.runs.size(); ++i) {
                 const DiffRunValue &run = r.runs.at(i);
+                // Runs are [start, end, kind] triples to keep large replies small.
                 QJSValue entry = engine->newArray(3);
                 entry.setProperty(0, QJSValue(run.start));
                 entry.setProperty(1, QJSValue(run.end));

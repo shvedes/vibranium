@@ -145,6 +145,7 @@ void MpdBackendBridge::start()
 {
     if (!_acceptingRequests)
         return;
+    // The old worker is still closing, so start again once it has finished.
     if (_stopping) {
         _restartRequested = true;
         return;
@@ -169,6 +170,8 @@ void MpdBackendBridge::start()
 
     const QString cacheDir = _cacheDir;
     QObject *worker = _worker;
+    // The service lives on the worker thread. Each callback below hops back to
+    // this thread, and the guard drops it if the bridge is already gone.
     QPointer<MpdBackendBridge> guard(this);
     QMetaObject::invokeMethod(worker, [guard, cacheDir, worker] {
         if (!guard)
@@ -218,6 +221,7 @@ void MpdBackendBridge::start()
             QObject *target = guard.data();
             if (target == nullptr)
                 return;
+            // "changed" events share a key so that only the latest one is delivered.
             const QString key = event.value(QStringLiteral("event")).toString()
                         == QLatin1String("changed")
                 ? QStringLiteral("changed")

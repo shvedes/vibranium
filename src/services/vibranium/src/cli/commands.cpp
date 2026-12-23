@@ -303,6 +303,7 @@ int editFileRun(Invocation &in, bool isSet)
         opts.set("output", output);
     if (hasOccurrence)
         opts.set("occurrence", Value(static_cast<int64_t>(occurrence)));
+    // The daemon does the file access, so get and set share its locking.
     if (!isSet) {
         const Reply reply = in.send("hypr", "file.get", object({{"file", file}, {"path", pathArray}, {"opts", opts}}));
         if (!reply.ok)

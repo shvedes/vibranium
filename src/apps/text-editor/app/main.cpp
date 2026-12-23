@@ -185,6 +185,7 @@ int main(int argc, char **argv)
     using vb::session::LaunchIntent;
     LaunchIntent intent;
     intent.platformData = vb::session::takePlatformDataFromEnvironment();
+    // One launch asks for one thing. Explicit flags win over file arguments.
     if (toggleFlag) {
         intent.verb = LaunchIntent::Verb::Toggle;
     } else if (closeFlag) {
@@ -198,6 +199,8 @@ int main(int argc, char **argv)
             intent.uris.append(vb::session::uriForArgument(file));
     }
     const bool probe = !probeMode.isEmpty();
+    // A running instance takes the request and this process ends. Otherwise
+    // this process becomes the instance.
     if (!serverMode && !probe && !importOnly && !toolMode) {
         const ForwardResult forwarded =
             vb::session::forwardIntent(busName(), objectPath(), intent);

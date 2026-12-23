@@ -173,6 +173,8 @@ int YtMusicOwner::start()
         std::fflush(stderr);
     }
 
+    // Returns an exit code when this process should stop here, or -1 to go on
+    // as the owner.
     const int sessionCode = [this] {
         _session = std::make_unique<vb::session::SessionService>();
         _session->appControl()->setIdentity(busName(), QStringLiteral("1"));
@@ -231,6 +233,7 @@ int YtMusicOwner::start()
         if (busConnected) {
             const auto result = _session->start(busName(), objectPath());
             if (result != vb::session::SingleInstance::Result::Acquired) {
+                // Another owner won the race for the name, so hand it the request.
                 if (_session->singleInstance()->nameTaken()) {
                     if (_launch.serverMode)
                         return 0;
@@ -282,6 +285,7 @@ int YtMusicOwner::start()
     _probeTimer = new QTimer(this);
     _probeTimer->setInterval(100);
     QObject::connect(_probeTimer, &QTimer::timeout, this, [this] { probeTick(); });
+    // Ends a window process that did not close by itself.
     _killTimer = new QTimer(this);
     _killTimer->setSingleShot(true);
     QObject::connect(_killTimer, &QTimer::timeout, this, [this] {
