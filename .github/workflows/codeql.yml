@@ -93,9 +93,11 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-            build-essential clang pkgconf qt6-base-dev qt6-svg-dev \
-            libpipewire-0.3-dev libspa-0.2-dev \
-            libavformat-dev libavcodec-dev libswscale-dev libavutil-dev \
+            build-essential clang pkgconf \
+            qt6-base-dev qt6-base-private-dev qt6-declarative-dev qt6-multimedia-dev qt6-svg-dev \
+            libwayland-dev wayland-protocols libdbus-1-dev \
+            libpipewire-0.3-dev libspa-0.2-dev libpulse-dev \
+            libavformat-dev libavcodec-dev libswscale-dev libswresample-dev libavutil-dev \
             libvips-dev libmediainfo-dev libarchive-dev liblzma-dev libzip-dev \
             libcups2-dev libfontconfig-dev libglib2.0-dev libgit2-dev libsqlite3-dev libsystemd-dev
 
