@@ -179,7 +179,7 @@ void MpdBackendBridge::start()
         service->setParent(worker);
         QObject *svcObject = service;
         Q_UNUSED(svcObject);
-        service->setResponder([guard](QJsonValue id, vb::ipc::Reply reply) {
+        service->setResponder([guard](QJsonValue id, const vb::ipc::Reply &reply) {
             if (!guard)
                 return;
             QObject *target = guard.data();
@@ -190,7 +190,7 @@ void MpdBackendBridge::start()
                     guard->deliverReply(id, reply);
             }, Qt::QueuedConnection);
         });
-        service->setQueueLibraryResponder([guard](QJsonValue id, QueueLibraryReply reply) {
+        service->setQueueLibraryResponder([guard](QJsonValue id, const QueueLibraryReply &reply) {
             if (!guard)
                 return;
             QObject *target = guard.data();

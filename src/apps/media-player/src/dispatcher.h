@@ -53,7 +53,7 @@ public:
     void handle(QJsonObject request);
     void handleMeta(qint64 id, MetaRequest request, const QString &jobKey = {});
     void handleImage(qint64 id, ImageRequest request);
-    void handleMpris(const QJsonValue &id, MprisRequest request);
+    void handleMpris(const QJsonValue &id, const MprisRequest &request);
     void requestEof();
     // Lane completions land here (re-marshalled to this thread).
     void finishJob(JobPtr job, vb::ipc::Reply reply);
@@ -101,7 +101,7 @@ private:
     Lane *existingLane(LaneId id) const { return _lanes[size_t(id)]; }
     bool stopping() const { return _quitting || _shutdownRequested || _eof; }
     void startEncode(const JobPtr &job);
-    void finishEncodeJob(const JobPtr &job, vb::ipc::Reply reply);
+    void finishEncodeJob(const JobPtr &job, const vb::ipc::Reply &laneReply);
     void maybeQuitAfterRetained();
     void beginQuit();
 

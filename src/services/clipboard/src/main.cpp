@@ -2124,10 +2124,10 @@ struct Service {
             uint32_t id = 0;
             if (needIter(&it) && dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_UINT32)
                 dbus_message_iter_get_basic(&it, &id);
-            const std::string path = id != 0 ? self->store.previewPathFor(id) : std::string();
+            const std::string preview = id != 0 ? self->store.previewPathFor(id) : std::string();
             DBusMessage *reply = dbus_message_new_method_return(message);
             if (reply != nullptr) {
-                const char *text = path.c_str();
+                const char *text = preview.c_str();
                 dbus_message_append_args(reply, DBUS_TYPE_STRING, &text, DBUS_TYPE_INVALID);
                 dbus_connection_send(self->conn, reply, nullptr);
                 dbus_message_unref(reply);

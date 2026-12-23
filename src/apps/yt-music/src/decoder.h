@@ -80,7 +80,7 @@ private:
     void handleSeek(double positionSec);
     void decodePump();
     void closeFormat();
-    void fire(DecoderEvent ev);
+    void fire(const DecoderEvent &ev);
     void fail(const QString &code, const QString &message,
               FailKind kind = FailKind::Unknown, int httpStatus = 0);
     bool waitForDecode(bool allowWhilePaused);

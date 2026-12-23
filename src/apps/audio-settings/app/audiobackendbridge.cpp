@@ -197,7 +197,7 @@ void AudioBackendBridge::start()
         if (!stateDir.isEmpty() || !runtimeDir.isEmpty())
             service->setStatePaths(stateDir, runtimeDir);
         service->setParent(worker);
-        service->setResponder([guard](QJsonValue id, vb::ipc::Reply reply) {
+        service->setResponder([guard](QJsonValue id, const vb::ipc::Reply &reply) {
             if (!guard)
                 return;
             QObject *target = guard.data();

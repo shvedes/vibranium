@@ -16,7 +16,7 @@ public:
     void reset();
     void update(const void *data, std::size_t len);
     // Returns the 32-byte digest and resets for reuse.
-    void finish(unsigned char digest[32]);
+    void finish(unsigned char (&digest)[32]);
 
 private:
     void processBlock(const unsigned char block[64]);

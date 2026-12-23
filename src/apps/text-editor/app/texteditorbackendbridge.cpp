@@ -487,7 +487,7 @@ void TextEditorBackendBridge::start()
         auto *service = new ::Service(serviceOwner);
         serviceOwner->service = service;
         guard->_service = service;
-        service->setResponder([guard, service](QJsonValue id, DocumentReply reply) {
+        service->setResponder([guard, service](QJsonValue id, const DocumentReply &reply) {
             if (!guard)
                 return;
             QObject *target = guard.data();

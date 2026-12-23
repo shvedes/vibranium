@@ -1177,7 +1177,7 @@ quint64 InnerTubeProvider::browse(const BrowseRequest &request, std::function<vo
                 QMetaObject::invokeMethod(provider, [provider, parsed, request, scope, visitor,
                                                      done = std::move(done)]() {
                     provider->completeBrowse(request, scope, visitor, parsed->json,
-                                             std::move(parsed->page), parsed->visitor, done);
+                                             parsed->page, parsed->visitor, done);
                 }, Qt::QueuedConnection);
             });
         },
@@ -1332,7 +1332,7 @@ quint64 InnerTubeProvider::browseTrack(const BrowseRequest &request, std::functi
                     BrowseRequest related;
                     related.kind = QStringLiteral("page");
                     related.id = head->relatedId;
-                    provider->browse(related, [title, info, headOnly, done = std::move(done)](BrowseReply reply) mutable {
+                    provider->browse(related, [title, info, headOnly, done = std::move(done)](const BrowseReply &reply) mutable {
                         if (!reply.ok) {
                             done(headOnly());
                             return;
@@ -1360,7 +1360,7 @@ quint64 InnerTubeProvider::browseTrack(const BrowseRequest &request, std::functi
 // Main-thread half of browse: visitor bookkeeping, continuation
 // scoping and the domain page shape.
 void InnerTubeProvider::completeBrowse(const BrowseRequest &request, const QString &scope,
-                                       const QString &requestVisitor, bool json, innertube::Page parsed,
+                                       const QString &requestVisitor, bool json, const innertube::Page &parsed,
                                        const QString &responseVisitor,
                                        const std::function<void(BrowseReply)> &done)
 {

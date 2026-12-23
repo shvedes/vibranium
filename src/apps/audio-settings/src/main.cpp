@@ -84,7 +84,7 @@ int vbBackendMain(int argc, char **argv)
     if (!channel.valid())
         return 1;
 
-    service.setResponder([&](QJsonValue id, vb::ipc::Reply reply) {
+    service.setResponder([&](QJsonValue id, const vb::ipc::Reply &reply) {
         channel.send(reply.frame(id));
         if (service.shutdownRequested())
             channel.finish();

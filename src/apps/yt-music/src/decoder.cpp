@@ -139,7 +139,7 @@ bool Decoder::post(DecoderCommand cmd)
     return true;
 }
 
-void Decoder::fire(DecoderEvent ev)
+void Decoder::fire(const DecoderEvent &ev)
 {
     if (_onEvent && !_interrupted.load(std::memory_order_relaxed))
         _onEvent(ev);

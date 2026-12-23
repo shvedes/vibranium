@@ -936,7 +936,7 @@ void Service::refreshLibraryPlaylists()
     if (!accountVerified())
         return;
     const QPointer<Provider> provider(_provider);
-    _libraryPlaylistsToken = provider->browse(request, [this, generation, cacheKey, request](BrowseReply reply) {
+    _libraryPlaylistsToken = provider->browse(request, [this, generation, cacheKey, request](const BrowseReply &reply) {
         _libraryPlaylistsToken = 0;
         const auto current = _account.session();
         if (!current || current->generation != generation)
@@ -1722,7 +1722,6 @@ QJsonObject Service::currentSnapshot() const
     // session whose state for the current track is known (map hit,
     // or a completed VLLM walk making unwalked tracks known-false).
     if (accountVerified()) {
-        const QString trackId = track.value(QStringLiteral("id")).toString();
         const auto known = _likedKnown.constFind(trackId);
         if (!trackId.isEmpty() && known != _likedKnown.constEnd())
             snap.insert(QStringLiteral("liked"), known.value());
@@ -2831,7 +2830,7 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
         refreshIdle();
         const QString account = accountNamespace();
         const auto fireMutate = [this, key, ticket, account](const innertube::MutationPlan &p) {
-        _provider->mutate(p, [this, key, ticket, p, account](MutateReply reply) {
+        _provider->mutate(p, [this, key, ticket, p, account](const MutateReply &reply) {
             if (reply.ok && p.invalidates.contains(QStringLiteral("library:playlists")))
                 QTimer::singleShot(0, this, [this] { refreshLibraryPlaylists(); });
             if (reply.ok && p.command == QLatin1String("like")) {
@@ -2972,12 +2971,12 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
             // On demand for any track: {title, artist, album, durationSec}.
             // A no-title read returned the current state synchronously
             // above, so reaching here means a real query is present.
-            const LyricsQuery query{
+            const LyricsQuery lyricsQuery{
                 request.value(QStringLiteral("title")).toString().left(256),
                 request.value(QStringLiteral("artist")).toString().left(256),
                 request.value(QStringLiteral("album")).toString().left(256),
                 request.value(QStringLiteral("durationSec")).toDouble()};
-            _lyrics.fetchOnDemand(query, [this, key, ticket](const QJsonObject &result, bool ok) {
+            _lyrics.fetchOnDemand(lyricsQuery, [this, key, ticket](const QJsonObject &result, bool ok) {
                 if (!pendingCurrent(key, ticket))
                     return;
                 if (!ok) {
@@ -3300,9 +3299,9 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
     }
     if (cmd == QLatin1String("cancelRead")) {
         const QString rk = request.value(QStringLiteral("replaceKey")).toString();
-        const QString key = _byReplaceKey.value(clientReplaceKey(clientId, rk));
-        if (!key.isEmpty())
-            failPending(key, QStringLiteral("cancelled"), QStringLiteral("Cancelled by the client."));
+        const QString pendingRead = _byReplaceKey.value(clientReplaceKey(clientId, rk));
+        if (!pendingRead.isEmpty())
+            failPending(pendingRead, QStringLiteral("cancelled"), QStringLiteral("Cancelled by the client."));
         return ok();
     }
 

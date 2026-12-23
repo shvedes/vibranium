@@ -297,7 +297,7 @@ private:
                  std::function<void(const HttpResult &)> done, const QString &visitor = {},
                  bool idempotent = true);
     void completeBrowse(const BrowseRequest &request, const QString &scope,
-                        const QString &requestVisitor, bool json, innertube::Page parsed,
+                        const QString &requestVisitor, bool json, const innertube::Page &parsed,
                         const QString &responseVisitor, const std::function<void(BrowseReply)> &done);
     // Visitor session (in memory only, never logged or persisted).
     void requireVisitor(quint64 resolution);

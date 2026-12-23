@@ -818,7 +818,7 @@ void Dispatcher::start(const std::shared_ptr<Job> &job, int workerIndex)
     }, Qt::QueuedConnection);
 }
 
-void Dispatcher::sendRawReply(const QJsonValue &id, Reply reply)
+void Dispatcher::sendRawReply(const QJsonValue &id, const Reply &reply)
 {
     if (_rawReply) {
         _rawReply(id, reply);

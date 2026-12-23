@@ -35,7 +35,7 @@ void PickerSession::clearActive(quint64 id)
     }
 }
 
-void PickerSession::settle(PickerResult result)
+void PickerSession::settle(const PickerResult &result)
 {
     if (!_active)
         return;

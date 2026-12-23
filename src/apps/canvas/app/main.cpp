@@ -63,11 +63,6 @@ const QString &objectPath()
     return path;
 }
 
-bool isExecutable(const QString &path)
-{
-    return !path.isEmpty() && QFileInfo(path).isExecutable();
-}
-
 // The worker ships in the same generation: beside this exe in a
 // dev build tree, at../../bin from a bundle bin/, or under the
 // public native root. Env override wins (the shell QML honoured

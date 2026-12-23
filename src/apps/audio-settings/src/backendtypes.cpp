@@ -262,7 +262,7 @@ QJsonObject graphEventToJsonObject(const GraphEvent &event)
     return out;
 }
 
-QJsonObject serviceEventToJsonObject(AudioEvent event)
+QJsonObject serviceEventToJsonObject(const AudioEvent &event)
 {
     if (event.kind == AudioEvent::Kind::EqState) {
         QJsonObject out = event.eqState;

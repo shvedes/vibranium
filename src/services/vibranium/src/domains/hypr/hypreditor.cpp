@@ -102,6 +102,7 @@ std::string inferChildIndent(const Lines &lines, int secStart, int secEnd, const
     for (int i = secStart + 1; i < secEnd; i++) {
         const std::string stripped = text::trimmedLeft(at(lines, i));
         if (stripped.empty() || startsWith(stripped, "--")) {
+            continue; // blank and comment lines say nothing about indentation
         } else if (stripped[0] == '}') {
             depth -= 1;
         } else {

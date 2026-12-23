@@ -100,12 +100,6 @@ bool writeTextFile(const QString &path, const QByteArray &text)
     return file.commit();
 }
 
-QString baseNameOf(const QString &path)
-{
-    const int slash = path.lastIndexOf(QLatin1Char('/'));
-    return slash >= 0 ? path.mid(slash + 1) : path;
-}
-
 } // namespace
 
 PaintBridge::PaintBridge(QObject *parent)

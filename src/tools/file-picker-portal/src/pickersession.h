@@ -163,7 +163,7 @@ public:
     void dismissRequest(int id);
     void clearActive(quint64 id);
 
-    Q_INVOKABLE void settle(PickerResult result);
+    Q_INVOKABLE void settle(const PickerResult &result);
     Q_INVOKABLE PickerResult newResult() const;
 
 Q_SIGNALS:
