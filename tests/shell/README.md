@@ -380,8 +380,11 @@ being assumed compatible.
 
 `.github/workflows/test.yml` (`Tests`, job `headless`) runs the
 complete cold headless profile on push/PR to `master` and on manual
-dispatch. One job, no matrix, no remote cache: native artifacts are
-built cold from the tested revision by the runner itself.
+dispatch. One job, no matrix: native artifacts are built cold from the
+tested revision by the runner itself. The compiler runs through
+`ccache`, whose directory is kept in the GitHub Actions cache. Runs on
+`master` write it and pull requests only read it. Hit rates are in
+`diag/ccache.txt` of the `test-results` artifact.
 
 **Environment definition.** `ci/Dockerfile` is the single
 authoritative definition of the base image digest
