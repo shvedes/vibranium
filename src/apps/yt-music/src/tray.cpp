@@ -1,6 +1,7 @@
 #include "tray.h"
 
 #include <QBuffer>
+#include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusMetaType>
@@ -221,29 +222,55 @@ void TrayItem::start()
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.isConnected())
         return;
-    if (_objectRegistered && _menuRegistered)
+    if (_objectRegistered && _menuRegistered && !_serviceName.isEmpty())
         return;
 
-    _objectRegistered = bus.registerObject(QString::fromLatin1(kPath), this,
-                                           QDBusConnection::ExportAdaptors);
-    if (!_objectRegistered)
-        return;
-    _menuRegistered = bus.registerObject(QString::fromLatin1(kMenuPath), this,
-                                         QDBusConnection::ExportAdaptors);
-    if (!_menuRegistered) {
-        bus.unregisterObject(QString::fromLatin1(kPath));
-        _objectRegistered = false;
-        return;
+    if (!_objectRegistered) {
+        _objectRegistered = bus.registerObject(QString::fromLatin1(kPath), this,
+                                               QDBusConnection::ExportAdaptors);
+        if (!_objectRegistered)
+            return;
     }
-    _watcher = new QDBusServiceWatcher(QString::fromLatin1(kWatcherService), bus,
-                                     QDBusServiceWatcher::WatchForOwnerChange, this);
-    connect(_watcher, &QDBusServiceWatcher::serviceOwnerChanged, this,
-            [this](const QString &, const QString &, const QString &owner) {
-        ++_registration;
-        _registered = false;
-        if (!owner.isEmpty())
-            registerWithWatcher();
-    });
+    if (!_menuRegistered) {
+        _menuRegistered = bus.registerObject(QString::fromLatin1(kMenuPath), this,
+                                             QDBusConnection::ExportAdaptors);
+        if (!_menuRegistered) {
+            bus.unregisterObject(QString::fromLatin1(kPath));
+            _objectRegistered = false;
+            return;
+        }
+    }
+    // StatusNotifierWatcher tracks items by their D-Bus service name and
+    // drops an item only when that name leaves the bus. Own a dedicated
+    // name while the tray is enabled, so disabling it releases the name
+    // and hosts remove the icon live instead of waiting for the app to
+    // exit. A fresh serial on each start avoids stale watcher entries.
+    if (_serviceName.isEmpty()) {
+        const QString candidate = QStringLiteral("org.kde.StatusNotifierItem-%1-%2")
+                                      .arg(QCoreApplication::applicationPid())
+                                      .arg(++_serviceSerial);
+        if (!bus.registerService(candidate)) {
+            if (_menuRegistered)
+                bus.unregisterObject(QString::fromLatin1(kMenuPath));
+            if (_objectRegistered)
+                bus.unregisterObject(QString::fromLatin1(kPath));
+            _menuRegistered = false;
+            _objectRegistered = false;
+            return;
+        }
+        _serviceName = candidate;
+    }
+    if (_watcher == nullptr) {
+        _watcher = new QDBusServiceWatcher(QString::fromLatin1(kWatcherService), bus,
+                                         QDBusServiceWatcher::WatchForOwnerChange, this);
+        connect(_watcher, &QDBusServiceWatcher::serviceOwnerChanged, this,
+                [this](const QString &, const QString &, const QString &owner) {
+            ++_registration;
+            _registered = false;
+            if (!owner.isEmpty())
+                registerWithWatcher();
+        });
+    }
     registerWithWatcher();
 }
 
@@ -262,21 +289,28 @@ void TrayItem::stop()
         bus.unregisterObject(QString::fromLatin1(kPath));
     _menuRegistered = false;
     _objectRegistered = false;
+    if (!_serviceName.isEmpty()) {
+        if (bus.isConnected())
+            bus.unregisterService(_serviceName);
+        _serviceName.clear();
+    }
 }
 
 void TrayItem::registerWithWatcher()
 {
     QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected() || _serviceName.isEmpty())
+        return;
     const QString service = QString::fromLatin1(kWatcherService);
     QDBusMessage registration = QDBusMessage::createMethodCall(service, QString::fromLatin1(kWatcherPath),
         service, QStringLiteral("RegisterStatusNotifierItem"));
-    registration << QString::fromLatin1(kPath);
+    registration << _serviceName;
     const quint64 attempt = ++_registration;
     auto *call = new QDBusPendingCallWatcher(bus.asyncCall(registration, 2000), this);
     connect(call, &QDBusPendingCallWatcher::finished, this, [this, attempt](QDBusPendingCallWatcher *done) {
         const QDBusPendingReply<> result = *done;
         done->deleteLater();
-        if (attempt == _registration && _objectRegistered)
+        if (attempt == _registration && _objectRegistered && !_serviceName.isEmpty())
             _registered = !result.isError();
     });
 }

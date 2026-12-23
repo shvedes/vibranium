@@ -1340,8 +1340,11 @@ Playback controls and Quit also work with the facade disconnected. `CanPlay`, `C
 provider's `capabilities.playback`, so desktop widgets never offer
 transport that can only fail. `PropertiesChanged` is emitted on
 `org.freedesktop.DBus.Properties`. Signal delivery was verified on a private bus. The `trayEnabled` preference and
-`VB_YT_MUSIC_NO_TRAY` control tray registration. DBus registration
-failure is independent of audio.
+`VB_YT_MUSIC_NO_TRAY` control tray registration. While enabled, the
+item owns a dedicated `org.kde.StatusNotifierItem-<pid>-<id>` bus
+name, so toggling `trayEnabled` in Settings starts or stops the tray
+live: disabling releases the name, and StatusNotifier hosts remove the
+icon without an app restart. DBus registration failure is independent of audio.
 
 Diagnostics expose lifecycle, output health, database error, provider
 capabilities, schedulers and IPC counts. Exact audible-device position,

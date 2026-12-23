@@ -184,7 +184,7 @@ $(OBJ_DIR)/yt/%.o: $(MOC_SOURCES)
 HARNESS_BIN := $(BUILD_DIR)/tests/yt-music-backend-harness
 HARNESS_OBJ := $(OBJ_DIR)/yt/backend_harness.o
 
-$(HARNESS_OBJ): tests/backend_harness.cpp src/service.h src/provider.h src/backendtypes.h Makefile
+$(HARNESS_OBJ): tests/backend_harness.cpp src/service.h src/tray.h src/provider.h src/backendtypes.h Makefile
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Isrc -c -o $@ $<
 

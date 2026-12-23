@@ -1885,6 +1885,153 @@ def section_activation():
             pass
 
 
+def section_tray_toggle():
+    """Toggling trayEnabled applies live (private bus): the SNI item owns
+    a dedicated org.kde.StatusNotifierItem-<pid>-<id> bus name while
+    enabled. StatusNotifierWatcher tracks items by that name and drops
+    them when it leaves the bus, so disabling the tray must release the
+    name, and re-enabling must acquire a new one, without a restart."""
+    S = "tray-toggle"
+    import re as _re
+    if not (shutil.which("dbus-daemon") and shutil.which("gdbus")
+            and shutil.which("dbus-test-tool")):
+        emit("SKIP", S, "private dbus tools",
+             "dbus-daemon/gdbus/dbus-test-tool unavailable")
+        return
+    runtime = os.path.join(ROOT, "runtray")
+    os.makedirs(runtime, exist_ok=True)
+    bus_path = os.path.join(runtime, "bus.sock")
+    bus_proc = subprocess.Popen(
+        ["dbus-daemon", "--session", "--fork",
+         f"--address=unix:path={bus_path}", "--print-pid"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    extra_env = {
+        "DBUS_SESSION_BUS_ADDRESS": f"unix:path={bus_path}",
+        "VB_YT_MUSIC_NO_TRAY": "",
+    }
+    watcher = None
+    client = None
+
+    def gdbus(*args, timeout=20):
+        e = env_for(runtime, "null", extra_env)
+        out = subprocess.run(["gdbus", *args], env=e, capture_output=True,
+                             text=True, timeout=timeout)
+        return out.stdout.strip(), out.stderr.strip(), out.returncode
+
+    def bus_names():
+        o, _, c = gdbus("call", "--session", "--dest", "org.freedesktop.DBus",
+                        "--object-path", "/org/freedesktop/DBus", "--method",
+                        "org.freedesktop.DBus.ListNames")
+        return _re.findall(r"org\.kde\.StatusNotifierItem-\d+-\d+", o) if c == 0 else []
+
+    def tray_health(expected):
+        deadline = time.monotonic() + 5
+        status = None
+        while time.monotonic() < deadline:
+            diag = client.request("diagnostics")
+            status = (diag.get("result", {}).get("diagnostics", {})
+                      .get("categories", {}).get("tray"))
+            if status == expected:
+                return True
+            time.sleep(0.05)
+        return False
+
+    try:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not os.path.exists(bus_path):
+            time.sleep(0.02)
+        watcher = subprocess.Popen(
+            ["dbus-test-tool", "echo", "--session",
+             "--name=org.kde.StatusNotifierWatcher"],
+            env=env_for(runtime, "null", extra_env),
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            o, _, c = gdbus("call", "--session", "--dest",
+                            "org.freedesktop.DBus", "--object-path",
+                            "/org/freedesktop/DBus", "--method",
+                            "org.freedesktop.DBus.NameHasOwner",
+                            "org.kde.StatusNotifierWatcher")
+            if c == 0 and "true" in o:
+                break
+            time.sleep(0.05)
+        rc = daemonize(runtime, "null", extra_env)
+        check(S, "daemonize launcher exits 0", rc == 0, f"rc={rc}")
+        client = SockClient(sock_path(runtime))
+        check(S, "tray registers with the private watcher", tray_health("ok"))
+        names = bus_names()
+        check(S, "enabled tray owns a StatusNotifierItem bus name",
+              len(names) == 1, names)
+        first = names[0] if names else ""
+        if first:
+            o, e, c = gdbus("call", "--session", "--dest", first,
+                            "--object-path", "/StatusNotifierItem", "--method",
+                            "org.freedesktop.DBus.Properties.Get",
+                            "org.kde.StatusNotifierItem", "Menu")
+            check(S, "the SNI bus name serves the StatusNotifierItem object",
+                  c == 0 and "StatusNotifierItem/Menu" in o, f"{o} {e}")
+        off = client.request("settingsSet", key="trayEnabled", value=False)
+        check(S, "trayEnabled=false is accepted live",
+              off.get("ok") is True
+              and off.get("result", {}).get("settings", {}).get("trayEnabled") is False,
+              off)
+        check(S, "disabling the tray unregisters it from the watcher",
+              tray_health("unavailable"))
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and bus_names():
+            time.sleep(0.05)
+        check(S, "disabling the tray releases the SNI bus name",
+              first not in bus_names(), bus_names())
+        if first:
+            o, e, c = gdbus("call", "--session", "--dest", first,
+                            "--object-path", "/StatusNotifierItem", "--method",
+                            "org.freedesktop.DBus.Properties.Get",
+                            "org.kde.StatusNotifierItem", "Menu")
+            check(S, "the released SNI bus name no longer resolves", c != 0, o)
+        on = client.request("settingsSet", key="trayEnabled", value=True)
+        check(S, "trayEnabled=true is accepted live",
+              on.get("ok") is True
+              and on.get("result", {}).get("settings", {}).get("trayEnabled") is True,
+              on)
+        check(S, "re-enabling the tray registers it again", tray_health("ok"))
+        deadline = time.monotonic() + 5
+        second_names = []
+        while time.monotonic() < deadline:
+            second_names = bus_names()
+            if len(second_names) == 1 and second_names[0] != first:
+                break
+            time.sleep(0.05)
+        check(S, "re-enabling the tray owns a new SNI bus name",
+              len(second_names) == 1 and second_names[0] != first,
+              (first, second_names))
+        if second_names:
+            o, e, c = gdbus("call", "--session", "--dest", second_names[0],
+                            "--object-path", "/StatusNotifierItem", "--method",
+                            "org.freedesktop.DBus.Properties.Get",
+                            "org.kde.StatusNotifierItem", "Menu")
+            check(S, "the new SNI bus name serves the item",
+                  c == 0 and "StatusNotifierItem/Menu" in o, f"{o} {e}")
+        client.request("shutdown")
+        client.close()
+        client = None
+    except Exception as ex:
+        emit("FAIL", S, "tray toggle section exception", repr(ex))
+    finally:
+        if client is not None:
+            try:
+                client.request("shutdown", timeout=3)
+                client.close()
+            except Exception:
+                pass
+        if watcher is not None:
+            stop_process(watcher)
+        try:
+            bus_pid = int(bus_proc.stdout.read().strip())
+            os.kill(bus_pid, signal.SIGTERM)
+        except Exception:
+            pass
+
+
 def section_discord_presence():
     """Run the real backend against a private Discord IPC peer."""
     import sqlite3
@@ -5500,6 +5647,7 @@ def main():
     section_downloads()
     section_lyrics_automation()
     section_activation()
+    section_tray_toggle()
     print(f"RESULT\t{'FAIL' if failures else 'PASS'}\t{len(failures)} failures", flush=True)
     return 1 if failures else 0
 

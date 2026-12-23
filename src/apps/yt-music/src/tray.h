@@ -114,9 +114,11 @@ private:
     TrayMenuAdaptor *_menuAdaptor = nullptr;
     QDBusServiceWatcher *_watcher = nullptr;
     quint64 _registration = 0;
+    quint64 _serviceSerial = 0;
     bool _registered = false; // watcher accepted the SNI registration
     bool _objectRegistered = false; // /StatusNotifierItem exported
     bool _menuRegistered = false; // /StatusNotifierItem/Menu exported
+    QString _serviceName; // well-known SNI bus name while enabled
     QString _title = QStringLiteral("YouTube Music");
     bool _playing = false;
     uint _menuRevision = 1;
