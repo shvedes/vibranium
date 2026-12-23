@@ -70,6 +70,22 @@ public:
     void debugSetCacheBudgets(qint64 maxBytes, int maxFiles, int triggerFiles);
 
 private:
+    // Queue and library commands with more than a few steps (queue_library.cpp).
+    using QueueLibraryDone = std::function<void(const QueueLibraryReply &)>;
+    QueueLibraryReply recentTracks(const QueueLibraryRequest &request, const QueueLibraryDone &finish);
+    QueueLibraryReply recentlyPlayed(const QueueLibraryRequest &request, const QueueLibraryDone &finish);
+    void runRecord(const QString &verb, const QStringList &args, Client::Lane lane,
+                   const QString &replaceKey, const QueueLibraryDone &done);
+    QueueLibraryReply insertAfterId(const QueueLibraryRequest &request, const QueueLibraryDone &finish);
+    QueueLibraryReply addMany(const QueueLibraryRequest &request, const QueueLibraryDone &finish);
+    QueueLibraryReply searchAdd(const QueueLibraryRequest &request, const QueueLibraryDone &finish);
+    QueueLibraryReply librarySearch(const QueueLibraryRequest &request, const QueueLibraryDone &finish);
+    QueueLibraryReply libraryAlbums(const QueueLibraryRequest &request, const QueueLibraryDone &finish);
+    QueueLibraryReply libraryNames(const QueueLibraryRequest &request, const QueueLibraryDone &finish);
+    QueueLibraryReply collection(const QueueLibraryRequest &request, const QueueLibraryDone &finish);
+    QueueLibraryReply loadPlaylist(const QueueLibraryRequest &request, const QueueLibraryDone &finish);
+    QueueLibraryReply clearAroundCurrent(const QueueLibraryDone &finish);
+
     using Done = std::function<void(bool ok, const QJsonObject &result,
                                      const QString &code, const QString &message)>;
     using ArtworkDone = std::function<void(bool ok, const QJsonObject &result, const Error &)>;

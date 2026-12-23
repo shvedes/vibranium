@@ -204,6 +204,8 @@ struct ProviderCapabilities {
     }
     QJsonObject toJson() const
     {
+        const bool browse = anonymousBrowse || authenticatedBrowse;
+        const bool search = anonymousSearch || (authenticated() && authenticatedBrowse);
         QJsonObject o{{QStringLiteral("providerMode"), providerMode},
                       {QStringLiteral("account"), account},
                       {QStringLiteral("authenticated"), authenticated()},
@@ -213,8 +215,8 @@ struct ProviderCapabilities {
                       {QStringLiteral("anonymousPlayback"), anonymousPlayback},
                       {QStringLiteral("authenticatedBrowse"), authenticatedBrowse},
                       {QStringLiteral("authenticatedPlayback"), authenticatedPlayback},
-                      {QStringLiteral("browse"), anonymousBrowse || authenticatedBrowse},
-                      {QStringLiteral("search"), anonymousSearch || (authenticated() && authenticatedBrowse)},
+                      {QStringLiteral("browse"), browse},
+                      {QStringLiteral("search"), search},
                       {QStringLiteral("home"), home},
                       {QStringLiteral("artist"), artist},
                       {QStringLiteral("album"), album},
