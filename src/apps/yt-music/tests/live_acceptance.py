@@ -129,6 +129,7 @@ def stop_process(proc, timeout=5):
                 proc.kill()
                 proc.wait(timeout=timeout)
     except Exception:
+        # Teardown never raises; the poll below reports whether it is gone.
         pass
     try:
         return proc.poll() is not None
@@ -192,6 +193,7 @@ class SockClient:
                         if "id" in msg:
                             self.replies[msg["id"]] = msg
         except Exception:
+            # A dead socket ends the reader; waiters fail on their own timeout.
             pass
 
     def send(self, cmd, **args):
@@ -244,6 +246,7 @@ class SockClient:
             if pid > 1 and uid == os.getuid():
                 return pid
         except Exception:
+            # No usable peer credentials: the caller gets None.
             pass
         return None
 
@@ -251,10 +254,12 @@ class SockClient:
         try:
             self.sock.shutdown(socket.SHUT_RDWR)
         except OSError:
+            # The backend may already have closed its end.
             pass
         try:
             self.sock.close()
         except OSError:
+            # Best effort: the descriptor is released either way.
             pass
         self.thread.join(timeout=1)
 
@@ -302,16 +307,13 @@ def find_sink(env):
 
 
 def analyze_capture(path):
-    channels = 2
-    rate = 48000
     samples = array.array("h")
     try:
         with wave.open(path, "rb") as wf:
             channels = wf.getnchannels()
             rate = wf.getframerate()
             width = wf.getsampwidth()
-            nframes = wf.getnframes()
-            raw = wf.readframes(nframes)
+            raw = wf.readframes(wf.getnframes())
         if width != 2:
             raise BackendRegression(f"capture sample width={width} (expected s16)")
         samples.frombytes(raw)
@@ -319,7 +321,6 @@ def analyze_capture(path):
         with open(path, "rb") as fh:
             samples.frombytes(fh.read())
         channels, rate = 2, 48000
-        nframes = len(samples) // channels if channels else 0
     if sys.byteorder == "big" and samples:
         samples.byteswap()
     if not samples or not rate or not channels:
@@ -369,7 +370,6 @@ def main(argv):
     client = None
     backend_pid = None
     shutdown_done = False
-    exit_code = EXIT_BACKEND
 
     def cleanup():
         nonlocal pwcat_proc, shutdown_done
@@ -385,6 +385,7 @@ def main(argv):
             try:
                 client.close()
             except Exception:
+                # Keep going so the processes below are still stopped.
                 pass
         if pwcat_proc is not None:
             if not stop_process(pwcat_proc):
@@ -406,6 +407,7 @@ def main(argv):
                     os.kill(backend_pid, signal.SIGTERM)
                     time.sleep(0.5)
                 except OSError:
+                    # It exited between the last check and the signal.
                     pass
         for proc in reversed(procs):
             if not stop_process(proc):
@@ -622,6 +624,7 @@ def main(argv):
                         seen_recorder = True
                         break
             except Exception:
+                # A failed or partial dump is retried until poll_deadline.
                 pass
             if not seen_recorder:
                 time.sleep(0.05)

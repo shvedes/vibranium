@@ -3,8 +3,6 @@
 # Logs every Notify call, returns id 42 and emits ActionInvoked(42,
 # "default") shortly after, so the VbHost.notify action route is real.
 
-import sys
-
 import dbus
 import dbus.mainloop.glib
 import dbus.service

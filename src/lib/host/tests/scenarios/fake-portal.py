@@ -11,8 +11,6 @@
 # as opposed to the absent-service open-time check). Prints
 # FAKEPORTAL lines the suite asserts on.
 
-import sys
-
 import dbus
 import dbus.mainloop.glib
 import dbus.service
