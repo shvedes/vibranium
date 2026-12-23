@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Vibranium.Common.Ui 1.0
+import Vibranium.Common.Context 1.0
 
 // Episode page (kind:"episode"): the playable track header
 // with its show link, date/views meta, playback progress, the
@@ -149,6 +150,7 @@ Item {
               HoverHandler {
                 id: podcastHover
                 enabled: String(root.info.podcastId ?? "") !== ""
+                  && !VbContext.contextMenu.hoverBlocked
                 cursorShape: Qt.PointingHandCursor
               }
               MouseArea {

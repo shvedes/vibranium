@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Vibranium.Common.Ui 1.0
+import Vibranium.Common.Context 1.0
 import Vibranium.Common.Music 1.0
 import "../Core/theme/DeviceIcons.js" as DeviceIcons
 
@@ -168,7 +169,7 @@ Rectangle {
       || (root._playBusy && root.adapter.wantPlay))
   readonly property bool titleClickable: root.titleDestination !== null
   readonly property bool titleLinkHot: root.titleClickable
-    && titleMouse.containsMouse
+    && titleMouse.containsMouse && !VbContext.contextMenu.hoverBlocked
   readonly property bool hasArtists: artistLine.segmented
   readonly property var artistSegmentsItem: artistLine.segmentsItem
 
@@ -561,6 +562,7 @@ Rectangle {
 
             running: root.titleOverflows && MotionPolicy.enabled
               && titleMouse.containsMouse
+              && !VbContext.contextMenu.hoverBlocked
             loops: Animation.Infinite
 
             PauseAnimation { duration: MotionPolicy.scaled(300) }
@@ -748,6 +750,7 @@ Rectangle {
         HoverHandler {
           id: downloadedHover
           enabled: root.currentDownloaded
+            && !VbContext.contextMenu.hoverBlocked
         }
 
         ToolTip {
@@ -1017,6 +1020,7 @@ Rectangle {
     border.width: 1
     border.color: Ui.mix("background_2", "background_3", 0.45)
     opacity: root.volumeControl && volumeHoverArea.containsMouse
+      && !VbContext.contextMenu.hoverBlocked
       && root.adapter !== null ? 1 : 0
     visible: opacity > 0.01
     z: 30

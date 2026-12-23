@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Vibranium.Common.Ui 1.0
+import Vibranium.Common.Context 1.0
 import Vibranium.Common.Music 1.0
 
 // The queue page: entries from the controller's queueWindow
@@ -82,6 +83,7 @@ Item {
     HoverHandler {
       id: hideHover
 
+      enabled: !VbContext.contextMenu.hoverBlocked
       cursorShape: Qt.ArrowCursor
     }
     MouseArea {

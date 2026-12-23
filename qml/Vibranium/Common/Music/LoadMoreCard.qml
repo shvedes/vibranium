@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Vibranium.Common.Ui 1.0
+import Vibranium.Common.Context 1.0
 import Vibranium.Common.Music 1.0
 
 // "Load more" as a square card-button for card views: same 1:1
@@ -27,7 +28,7 @@ Rectangle {
   signal clicked
 
   readonly property bool hovered: cardHover.hovered && !root.loading
-    && !root.unavailable
+    && !root.unavailable && !VbContext.contextMenu.hoverBlocked
 
   width: root.cardWidth
   height: root.cardWidth
@@ -44,6 +45,7 @@ Rectangle {
 
   HoverHandler {
     id: cardHover
+    enabled: !VbContext.contextMenu.hoverBlocked
   }
 
   Rectangle {
@@ -90,7 +92,7 @@ Rectangle {
     anchorItem: root
     text: root.disabledTip
     side: "bottom"
-    open: root.unavailable && cardHover.hovered && root.disabledTip !== ""
+    open: root.unavailable && root.hovered && root.disabledTip !== ""
     maxWidth: 240
   }
 }

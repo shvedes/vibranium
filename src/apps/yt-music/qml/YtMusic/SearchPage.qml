@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Vibranium.Common.Ui 1.0
+import Vibranium.Common.Context 1.0
 import Vibranium.Common.Music 1.0
 import "BrowseSections.js" as BrowseSections
 
@@ -285,7 +286,9 @@ Item {
 
           Rectangle {
             anchors.fill: parent
-            color: resultRowArea.containsMouse ? Ui.tint("foreground_1", 0.07) : "transparent"
+            color: resultRowArea.containsMouse
+              && !VbContext.contextMenu.hoverBlocked
+              ? Ui.tint("foreground_1", 0.07) : "transparent"
           }
 
           Row {
@@ -1035,6 +1038,7 @@ Item {
 
                   HoverHandler {
                     id: recentHover
+                    enabled: !VbContext.contextMenu.hoverBlocked
                   }
                 }
               }
@@ -1104,6 +1108,7 @@ Item {
 
                   HoverHandler {
                     id: recentTileHover
+                    enabled: !VbContext.contextMenu.hoverBlocked
                   }
                   MouseArea {
                     objectName: "recentSearchTileArea"
@@ -1652,7 +1657,9 @@ Item {
     color: chipRoot.fillColor
     border.width: 1
     border.color: chipRoot.selected ? Ui.solid("accent")
-      : Ui.tint("foreground_1", chipArea.containsMouse ? 0.5 : 0.3)
+      : Ui.tint("foreground_1",
+        chipArea.containsMouse && !VbContext.contextMenu.hoverBlocked
+          ? 0.5 : 0.3)
 
     Behavior on color { ColorAnim {} }
     Behavior on border.color { ColorAnim {} }

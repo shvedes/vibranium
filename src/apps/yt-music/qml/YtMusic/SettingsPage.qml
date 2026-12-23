@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Vibranium.Common.Ui 1.0
 import Vibranium.Common.Io 1.0
+import Vibranium.Common.Context 1.0
 
 // Settings, as a popup over whatever page is current — the
 // file manager's shape: the window hosts this item above its
@@ -625,6 +626,7 @@ Item {
           id: crossfadeHover
 
           enabled: root.backendTip !== ""
+            && !VbContext.contextMenu.hoverBlocked
           cursorShape: crossfadeRow.live ? Qt.ArrowCursor : Qt.ForbiddenCursor
         }
         Loader {

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Vibranium.Common.Ui 1.0
+import Vibranium.Common.Context 1.0
 import Vibranium.Common.Music 1.0
 import "BrowseSections.js" as BrowseSections
 
@@ -458,6 +459,7 @@ Item {
 
     HoverHandler {
       id: navHover
+      enabled: !VbContext.contextMenu.hoverBlocked
       cursorShape: Qt.ArrowCursor
     }
     MouseArea {

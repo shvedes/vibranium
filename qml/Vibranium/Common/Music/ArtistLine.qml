@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Vibranium.Common.Ui 1.0
+import Vibranium.Common.Context 1.0
 
 // The artist credit line, shared by the playback bar and every
 // track row: per-artist segments when the track carries credits
@@ -55,6 +56,7 @@ Item {
 
   HoverHandler {
     id: lineHover
+    enabled: !VbContext.contextMenu.hoverBlocked
   }
 
   readonly property real _overflow: Math.max(0,
@@ -162,7 +164,7 @@ Item {
     && (root.effectiveArtistId !== "" || root.resolveUnlinked)
   readonly property bool segmented: root.segments.length > 0
   readonly property bool linkHot: root.clickable && !root.segmented
-    && artistMouse.containsMouse
+    && artistMouse.containsMouse && !VbContext.contextMenu.hoverBlocked
   readonly property var legacyTextItem: artistText
   readonly property var segmentsItem: segClip
 
@@ -272,6 +274,8 @@ Item {
           readonly property string segName: String(segment.modelData.name ?? "")
           readonly property bool segClickable: root.interactive
             && (segment.segId !== "" || root.resolveUnlinked)
+          readonly property bool segHot: segment.segClickable
+            && segMouse.containsMouse && !VbContext.contextMenu.hoverBlocked
 
           Text {
             anchors.verticalCenter: parent.verticalCenter
@@ -285,14 +289,14 @@ Item {
           Text {
             anchors.verticalCenter: parent.verticalCenter
             text: segment.segName
-            color: segment.segClickable && segMouse.containsMouse
+            color: segment.segHot
               ? Ui.solid("accent")
               : root.dimmed ? Ui.tint("foreground_1", 0.35)
               : root.mutedPlaceholder ? Ui.tint("foreground_1", 0.45)
               : Ui.tint("foreground_1", 0.55)
             font.family: Ui.fontFamily
             font.pixelSize: Math.round(Ui.fontS * root.textScale)
-            font.underline: segment.segClickable && segMouse.containsMouse
+            font.underline: segment.segHot
             textFormat: Text.PlainText
 
             MouseArea {

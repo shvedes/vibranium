@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Vibranium.Common.Ui 1.0
+import Vibranium.Common.Context 1.0
 import Vibranium.Common.Music 1.0
 
 // Home: the backend's browse sections as titled card flows.
@@ -452,7 +453,9 @@ Item {
     color: chipRoot.selected ? Ui.solid("accent") : "transparent"
     border.width: 1
     border.color: chipRoot.selected ? Ui.solid("accent")
-      : Ui.tint("foreground_1", chipArea.containsMouse ? 0.5 : 0.3)
+      : Ui.tint("foreground_1",
+        chipArea.containsMouse && !VbContext.contextMenu.hoverBlocked
+          ? 0.5 : 0.3)
 
     Behavior on color { ColorAnim {} }
     Behavior on border.color { ColorAnim {} }

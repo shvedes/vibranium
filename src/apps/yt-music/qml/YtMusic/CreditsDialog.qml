@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Vibranium.Common.Ui 1.0
+import Vibranium.Common.Context 1.0
 
 // Song credits dialog (kind:"credits"): the shell's internal
 // dialog treatment — dim scrim, one centred card, grouped credit
@@ -35,23 +36,24 @@ FocusScope {
   // Explicit focus: the scope grabs the keyboard on open (so
   // Escape lands here, not on the page behind) and hands it back
   // to the host content on close. Openness also publishes to
-  // ContextMenuState: hover surfaces behind the scrim gate their
-  // hovered state on it (a disabled ancestor does not stop
-  // HoverHandlers).
+  // VbContext.contextMenu.dialogCount: hover surfaces behind the
+  // scrim gate their hovered state on it (a disabled ancestor does
+  // not stop HoverHandlers), and the scrim captures pointer hover
+  // so MouseAreas and controls underneath stop reacting too.
   onOpenedChanged: {
     dialog.reveal = dialog.opened ? 1 : 0
     if (dialog.opened) {
-      ContextMenuState.dialogCount++
+      VbContext.contextMenu.dialogCount++
       dialog.forceActiveFocus()
     } else {
-      ContextMenuState.dialogCount = Math.max(0,
-        ContextMenuState.dialogCount - 1)
+      VbContext.contextMenu.dialogCount = Math.max(0,
+        VbContext.contextMenu.dialogCount - 1)
     }
   }
   Component.onDestruction: {
     if (dialog.opened)
-      ContextMenuState.dialogCount = Math.max(0,
-        ContextMenuState.dialogCount - 1)
+      VbContext.contextMenu.dialogCount = Math.max(0,
+        VbContext.contextMenu.dialogCount - 1)
   }
 
   function close() {
@@ -70,6 +72,7 @@ FocusScope {
     MouseArea {
       anchors.fill: parent
       enabled: dialog.opened
+      hoverEnabled: dialog.opened
       acceptedButtons: Qt.AllButtons
       onClicked: dialog.close()
       onWheel: wheel => { wheel.accepted = true }

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Vibranium.Common.Ui 1.0
+import Vibranium.Common.Context 1.0
 import Vibranium.Common.Music 1.0
 
 // Artist / album / playlist detail: header with artwork and a
@@ -586,6 +587,7 @@ Item {
               HoverHandler {
                 id: ownerHover
                 enabled: root.ownerId !== ""
+                  && !VbContext.contextMenu.hoverBlocked
                 cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
               }
               MouseArea {
@@ -1542,6 +1544,7 @@ Item {
             }
             HoverHandler {
               id: suggestionHover
+              enabled: !VbContext.contextMenu.hoverBlocked
             }
           }
         }

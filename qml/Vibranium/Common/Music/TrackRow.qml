@@ -1109,6 +1109,7 @@ Item {
         id: albumHover
 
         enabled: root.interactionsEnabled
+          && !VbContext.contextMenu.hoverBlocked
         cursorShape: albumText.albumLinkable
           ? Qt.PointingHandCursor : Qt.ArrowCursor
         onHoveredChanged: {
@@ -1349,6 +1350,7 @@ Item {
       HoverHandler {
         id: downloadedHover
         enabled: root.downloaded && root.interactionsEnabled
+          && !VbContext.contextMenu.hoverBlocked
       }
 
       Loader {

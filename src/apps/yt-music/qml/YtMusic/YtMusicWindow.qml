@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Vibranium.Common.Ui 1.0
+import Vibranium.Common.Context 1.0
 import Vibranium.Host 1.0
 import Vibranium.Common.Music 1.0
 
@@ -1101,6 +1102,7 @@ QtObject {
       // No peek expansion while the queue is empty: there is
       // nothing to preview (the strip shows the blocked cursor).
       readonly property bool peekOpen: (panelHover.hovered || peekHover.hovered)
+        && !VbContext.contextMenu.hoverBlocked
         && !root.panelForcedHidden && !root.queueEmpty
 
       anchors.right: parent.right
@@ -1122,7 +1124,10 @@ QtObject {
       // must not hover-react under the menu), like the page.
       enabled: !browseMenu.opened
 
-      HoverHandler { id: panelHover }
+      HoverHandler {
+        id: panelHover
+        enabled: !VbContext.contextMenu.hoverBlocked
+      }
 
       onPeekOpenChanged: {
         if (!root.panelShown && root.controller !== null)
@@ -1135,7 +1140,9 @@ QtObject {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         width: 1
-        color: panelResizeArea.containsMouse || panelResizeArea.pressed
+        color: (panelResizeArea.containsMouse
+            && !VbContext.contextMenu.hoverBlocked)
+            || panelResizeArea.pressed
           ? Ui.tint("accent", 0.45) : Ui.tint("foreground_1", 0.13)
 
         Behavior on color {
@@ -1278,7 +1285,10 @@ QtObject {
         }
       }
 
-      HoverHandler { id: peekHover }
+      HoverHandler {
+        id: peekHover
+        enabled: !VbContext.contextMenu.hoverBlocked
+      }
 
       MouseArea {
         anchors.fill: parent
@@ -1298,6 +1308,7 @@ QtObject {
         anchorItem: panelPeek
         text: "Panel hidden: window too narrow"
         open: root.panelForcedHidden && peekHover.hovered
+          && !VbContext.contextMenu.hoverBlocked
         side: "left"
       }
     }
@@ -1371,6 +1382,7 @@ QtObject {
       // when the cursor leaves the rail entirely.
       property bool railExpandedLatch: false
       width: (railExpandedLatch || navAreaHover.hovered)
+        && !VbContext.contextMenu.hoverBlocked
         && !(root.controller !== null && root.controller.sidebarLockedSetting === true)
         ? root.railOpenW : root.railW
 
@@ -1389,6 +1401,7 @@ QtObject {
       HoverHandler {
         id: railHover
 
+        enabled: !VbContext.contextMenu.hoverBlocked
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         onHoveredChanged: {
           if (!hovered) rail.railExpandedLatch = false
@@ -1472,6 +1485,7 @@ QtObject {
           }
           HoverHandler {
             id: backHover
+            enabled: !VbContext.contextMenu.hoverBlocked
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             cursorShape: rail.backAvailable ? Qt.ArrowCursor
               : Qt.ForbiddenCursor
@@ -1558,6 +1572,7 @@ QtObject {
 
         HoverHandler {
           id: navAreaHover
+          enabled: !VbContext.contextMenu.hoverBlocked
           acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
           onHoveredChanged: {
             if (hovered) rail.railExpandedLatch = true
@@ -1575,6 +1590,7 @@ QtObject {
 
             readonly property bool selected: rail.selectedIndex === navRow.index
             readonly property bool hovered: navHover.hovered
+              && !VbContext.contextMenu.hoverBlocked
             readonly property bool disabled: navRow.modelData.disabled === true
             readonly property int iconX: Math.round((root.railW - 18) / 2)
             readonly property int labelX: navRow.iconX + 18 + Ui.m
@@ -1636,6 +1652,7 @@ QtObject {
             HoverHandler {
               id: navHover
 
+              enabled: !VbContext.contextMenu.hoverBlocked
               cursorShape: navRow.disabled
                 ? Qt.ForbiddenCursor : Qt.ArrowCursor
             }
@@ -1706,6 +1723,7 @@ QtObject {
 
         HoverHandler {
           id: settingsHover
+          enabled: !VbContext.contextMenu.hoverBlocked
           cursorShape: Qt.ArrowCursor
         }
 
@@ -1761,6 +1779,7 @@ QtObject {
 
         HoverHandler {
           id: lockHover
+          enabled: !VbContext.contextMenu.hoverBlocked
           cursorShape: Qt.ArrowCursor
         }
 

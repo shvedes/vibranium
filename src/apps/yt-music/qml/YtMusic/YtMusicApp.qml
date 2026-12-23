@@ -120,22 +120,35 @@ QtObject {
     return true
   }
 
-  // Window close (the title-bar close action): show the tray hint once,
-  // then hide. Programmatic hide/Toggle and owner quit keep using hide().
+  // One tray hint per presentation (and in practice per profile: the
+  // flag persists through the backend). Set before the blocking D-Bus
+  // notify so repeated close requests cannot stack notifications.
+  property bool _trayHintSent: false
+
+  // Window close (the title-bar close action): hide first, then show
+  // the tray hint once and persist the flag. Programmatic hide/Toggle
+  // and owner quit keep using hide().
   function closeWindow() {
-    root._hintTrayOnce()
-    return root.hide()
+    if (!root.visible) return true
+    const showHint = root._claimTrayHint()
+    const hidden = root.hide()
+    if (showHint) {
+      VbHost.notify("YouTube Music",
+        "YouTube Music is still running. Open it again from the tray icon.",
+        "", "normal", [], -1, "YouTube Music", 0)
+    }
+    return hidden
   }
 
-  function _hintTrayOnce() {
+  function _claimTrayHint() {
+    if (root._trayHintSent) return false
     const c = root._controllerLoaded() ? root.controller : null
     if (c === null || c.trayHintShownSetting === true
-        || c.trayEnabledSetting !== true) return
+        || c.trayEnabledSetting !== true) return false
+    root._trayHintSent = true
     if (typeof c.setSetting === "function")
       c.setSetting("trayHintShown", true, function() { })
-    VbHost.notify("YouTube Music",
-      "YouTube Music is still running. Open it again from the tray icon.",
-      "", "normal", [], -1, "YouTube Music", 0)
+    return true
   }
 
   function present() {

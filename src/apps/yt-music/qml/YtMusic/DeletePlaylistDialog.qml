@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Vibranium.Common.Ui 1.0
+import Vibranium.Common.Context 1.0
 
 // Playlist-delete confirmation dialog: the shell's internal
 // dialog treatment — dim scrim, one centred card naming the
@@ -45,17 +46,17 @@ FocusScope {
     dialog.reveal = dialog.opened ? 1 : 0
     dialog.errorText = ""
     if (dialog.opened) {
-      ContextMenuState.dialogCount++
+      VbContext.contextMenu.dialogCount++
       dialog.forceActiveFocus()
     } else {
-      ContextMenuState.dialogCount = Math.max(0,
-        ContextMenuState.dialogCount - 1)
+      VbContext.contextMenu.dialogCount = Math.max(0,
+        VbContext.contextMenu.dialogCount - 1)
     }
   }
   Component.onDestruction: {
     if (dialog.opened)
-      ContextMenuState.dialogCount = Math.max(0,
-        ContextMenuState.dialogCount - 1)
+      VbContext.contextMenu.dialogCount = Math.max(0,
+        VbContext.contextMenu.dialogCount - 1)
   }
 
   function close() {
@@ -90,6 +91,7 @@ FocusScope {
     MouseArea {
       anchors.fill: parent
       enabled: dialog.opened && !dialog.busy
+      hoverEnabled: dialog.opened
       acceptedButtons: Qt.AllButtons
       onClicked: dialog.close()
       onWheel: wheel => { wheel.accepted = true }
