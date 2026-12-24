@@ -790,6 +790,40 @@ QtObject {
       }
     }
 
+  // Ctrl+, toggles the settings popup, the shortcut the file manager
+  // and text editor use for their settings cards. It rides Shortcut
+  // dispatch so it also works while a text field (search) has focus.
+  // Closing goes through the popup's own close path, called twice:
+  // the first call leaves the diagnostics sub-view when it is up,
+  // and the second starts the card's reveal out (a no-op once the
+  // card is already closing). Credits and the playlist-delete
+  // confirmation own the keyboard, so the toggle waits behind them.
+  Shortcut {
+    sequence: "Ctrl+,"
+    context: Qt.WindowShortcut
+    enabled: root.controller !== null && !root.controller.creditsOpen
+      && root.controller.pendingPlaylistDelete === null
+    onActivated: {
+      const c = root.controller
+      if (c === null) return
+      if (c.settingsOpen) {
+        const popup = settingsPopupLoader.item
+        // qmllint disable missing-property
+        if (popup !== null && popup !== undefined
+            && typeof popup.handleEscape === "function") {
+          popup.handleEscape()
+          popup.handleEscape()
+        } else {
+          c.closeSettings()
+        }
+        // qmllint enable missing-property
+        return
+      }
+      if (browseMenu.opened) browseMenu.close()
+      c.openSettings()
+    }
+  }
+
   // Ctrl+Shift+R force-fetches fresh backend data (outside-the-app
   // library edits, etc.), bypassing the browse cache.
   Shortcut {
