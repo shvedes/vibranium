@@ -663,6 +663,7 @@ void Service::applySettings(const QJsonObject &stored)
             _playback.stop();
             _playback.stopAudio();
             _playback.setAudioMode(am);
+            _playback.startAudio(am);
         }
         _audioMode = am;
     }
@@ -1764,7 +1765,11 @@ void Service::begin()
         syncProviderSession();
         if (_account.session() && _account.state() != AccountManager::State::Invalid)
             startSessionProbe();
-        _playback.setAudioMode(_audioMode);
+        // Spawn the output now, not on first play: the stream node
+        // must exist (and its channelVolumes synced) before the
+        // presentation spawns, or the volume slider would mirror
+        // the no-output placeholder 1.0 until playback starts.
+        _playback.startAudio(_audioMode);
         _initialized = true;
         setLifecycle(Lifecycle::Ready);
         emit ready();

@@ -97,8 +97,10 @@ public:
     ~PlaybackCoordinator() override;
 
     void startAudio(const QString &mode); // "pipewire" | "null" | "null-fast"
-    // Store the mode for lazy start on the first play, so an idle hidden
-    // service does not open an output thread or decoder threads.
+    // Store the mode for ensureAudio() (the play paths' fallback
+    // start); the service normally starts audio eagerly at startup
+    // so the stream node — and its volume mirror — exist before
+    // the first play.
     void setAudioMode(const QString &mode);
     void stopAudio();
 
