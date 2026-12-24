@@ -4026,12 +4026,15 @@ QtObject {
           id: tabsBar
           objectName: "textEditorTabs"
 
+          // The first tab starts flush at the window's left edge, so the
+          // tabs read as built into the bar; the label keeps its own padding.
           anchors.left: parent.left
-          anchors.leftMargin: 12
           anchors.right: controls.left
           anchors.rightMargin: 10
-          anchors.verticalCenter: parent.verticalCenter
-          height: 34
+          // The tabs span the whole bar, from its top edge to its bottom
+          // edge, instead of floating as inset chips in the middle of it.
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
 
           Flickable {
             id: tabsScroll
@@ -4051,9 +4054,10 @@ QtObject {
               objectName: "textEditorTabsRow"
 
               width: implicitWidth
-              height: 28
-              y: Math.max(0, (tabsScroll.height - height) / 2)
-              spacing: 3
+              height: tabsScroll.height
+              // Tabs touch, so the only lines in the strip are the separators
+              // each tab draws on its right edge.
+              spacing: 0
               onWidthChanged: Qt.callLater(root._revealActiveTab)
 
               Repeater {
@@ -4072,33 +4076,55 @@ QtObject {
                   })
                   readonly property bool current: root.activeTabId === tabChip.tabData.id
 
-                  width: Math.min(170, Math.max(96, tabLabel.implicitWidth + 42))
-                  height: 28
-                  radius: RoundingPolicy.radius
-                  color: tabChip.current ? Ui.tint("foreground_1", 0.12)
-                    : tabMouse.containsMouse ? Ui.tint("foreground_1", 0.06) : "transparent"
-                  border.width: 1
-                  border.color: tabChip.current ? Ui.tint("foreground_1", 0.18)
-                    : Ui.tint("foreground_1", 0.07)
+                  // Horizontal padding inside a tab, from the spacing scale:
+                  // the title sits Ui.l from the tab's left edge, and the
+                  // close button's slot sits Ui.s from the separator on its
+                  // right, with Ui.s between the title and the close slot.
+                  readonly property int padTitle: Ui.l
+                  readonly property int padEdge: Ui.s
+                  readonly property int closeSlot: 18
+                  width: Math.min(182, Math.max(96, tabLabel.implicitWidth + padTitle + padEdge + closeSlot + padEdge))
+                  height: tabsRow.height
+                  radius: 0
+                  // No chip fill or outline: a tab is part of the bar's own
+                  // surface. Only a faint wash on hover marks the pointer.
+                  color: !tabChip.current && tabMouse.containsMouse
+                    ? Ui.tint("foreground_1", 0.04) : "transparent"
 
                   Behavior on color { ColorAnim {} }
-                  Behavior on border.color { ColorAnim {} }
+
+                  // Separator after every tab, inset from the edges, so the strip
+                  // is divided by lines rather than by tile edges.
+                  Rectangle {
+                    objectName: "textEditorTabSeparator"
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    // Inset from the bar's top and bottom edges (about 9px
+                    // each), so it reads as a soft divider, not a cut.
+                    height: Math.max(1, parent.height - 18)
+                    width: 1
+                    color: Ui.tint("foreground_1", 0.14)
+                  }
 
                   Text {
                     id: tabLabel
                     objectName: "textEditorTabLabel"
 
                     anchors.left: parent.left
-                    anchors.leftMargin: 9
+                    anchors.leftMargin: tabChip.padTitle
                     anchors.right: parent.right
-                    anchors.rightMargin: 30
+                    anchors.rightMargin: tabChip.padEdge + tabChip.closeSlot + tabChip.padEdge
                     anchors.verticalCenter: parent.verticalCenter
                     text: Model.titleForPath(tabChip.tabData.path)
+                    // With no box around it, the active tab is told apart by
+                    // its label: bright and bold, where the others are dimmed.
                     color: tabChip.tabData.dirty ? Ui.solid("accent")
                       : tabChip.current ? Ui.solid("foreground_0")
-                      : Ui.tint("foreground_1", 0.82)
+                      : tabMouse.containsMouse ? Ui.tint("foreground_1", 0.9)
+                      : Ui.tint("foreground_1", 0.6)
                     font.family: Ui.fontFamily
                     font.pixelSize: Ui.fontM
+                    font.bold: tabChip.current
                     elide: Text.ElideMiddle
 
                     Behavior on color { ColorAnim {} }
@@ -4124,7 +4150,7 @@ QtObject {
                     objectName: "textEditorTabClose"
 
                     anchors.right: parent.right
-                    anchors.rightMargin: 3
+                    anchors.rightMargin: tabChip.padEdge
                     anchors.verticalCenter: parent.verticalCenter
                     name: "xmark"
                     hoverColorKey: "red"
@@ -4139,16 +4165,27 @@ QtObject {
                 }
               }
 
-              IconButton {
-                objectName: "textEditorNewTab"
-                glyph: "+"
-                slotSize: 26
-                iconSize: 18
-                flat: true
-                takesFocus: false
-                tipText: "New tab"
-                tipSide: "bottom"
-                onClicked: root.newDocument()
+              // The row is now as tall as the bar; the wrapper keeps the
+              // small "+" button centred in it instead of stuck to the top.
+              Item {
+                // Breathing room on both sides of the "+", so it neither
+                // crowds the last tab's separator nor ends abruptly.
+                width: textEditorNewTab.slotSize + 2 * Ui.s
+                height: tabsRow.height
+
+                IconButton {
+                  id: textEditorNewTab
+                  objectName: "textEditorNewTab"
+                  anchors.centerIn: parent
+                  glyph: "+"
+                  slotSize: 26
+                  iconSize: 18
+                  flat: true
+                  takesFocus: false
+                  tipText: "New tab"
+                  tipSide: "bottom"
+                  onClicked: root.newDocument()
+                }
               }
             }
           }

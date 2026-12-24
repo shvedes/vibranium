@@ -2660,12 +2660,15 @@ QtObject {
           id: tabsBar
           objectName: "canvasTabs"
 
+          // The first tab starts flush at the window's left edge, so the
+          // tabs read as built into the bar; the label keeps its own padding.
           anchors.left: parent.left
-          anchors.leftMargin: 10
           anchors.right: rightGroup.left
           anchors.rightMargin: 12
-          anchors.verticalCenter: parent.verticalCenter
-          height: 34
+          // The tabs span the whole bar, from its top edge to its bottom
+          // edge, instead of floating as inset chips in the middle of it.
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
 
           Flickable {
             id: tabsScroll
@@ -2689,9 +2692,10 @@ QtObject {
 
               width: implicitWidth
               x: 0
-              y: Math.max(0, (tabsScroll.height - height) / 2)
-              height: 28
-              spacing: 3
+              height: tabsScroll.height
+              // Tabs touch, so the only lines in the strip are the separators
+              // each tab draws on its right edge.
+              spacing: 0
 
               // Delegate widths settle after the model grows; re-reveal when
               // the row has laid out so a new last tab is scrolled into view.
@@ -2708,35 +2712,58 @@ QtObject {
                   readonly property bool current: root.activeTabId === tabChip.modelData.tabId
                   // Reserve room for the in-tab close button in every tab, so
                   // revealing it on hover never moves the label.
-                  width: Math.min(180, Math.max(96, tabLabel.implicitWidth + 44))
-                  height: 28
-                  radius: RoundingPolicy.radius
-                  color: tabChip.current ? Ui.tint("foreground_1", 0.12)
-                    : tabMouse.containsMouse ? Ui.tint("foreground_1", 0.06) : "transparent"
-                  border.width: tabChip.current ? 1 : 0
-                  border.color: Ui.tint("foreground_1", 0.18)
+                  // Horizontal padding inside a tab, from the spacing scale:
+                  // the title sits Ui.l from the tab's left edge, and the
+                  // close button's slot sits Ui.s from the separator on its
+                  // right, with Ui.s between the title and the close slot.
+                  readonly property int padTitle: Ui.l
+                  readonly property int padEdge: Ui.s
+                  readonly property int closeSlot: 18
+                  width: Math.min(190, Math.max(96, tabLabel.implicitWidth + padTitle + padEdge + closeSlot + padEdge))
+                  height: tabsRow.height
+                  radius: 0
+                  // No chip fill or outline: a tab is part of the bar's own
+                  // surface. Only a faint wash on hover marks the pointer.
+                  color: !tabChip.current && tabMouse.containsMouse
+                    ? Ui.tint("foreground_1", 0.04) : "transparent"
 
                   Behavior on color { ColorAnim {} }
-                  Behavior on border.color { ColorAnim {} }
+
+                  // Separator after every tab, inset from the edges, so the strip
+                  // is divided by lines rather than by tile edges.
+                  Rectangle {
+                    objectName: "canvasTabSeparator"
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    // Inset from the bar's top and bottom edges (about 9px
+                    // each), so it reads as a soft divider, not a cut.
+                    height: Math.max(1, parent.height - 18)
+                    width: 1
+                    color: Ui.tint("foreground_1", 0.14)
+                  }
 
                   Text {
                     id: tabLabel
                     objectName: "canvasTabLabel"
                     anchors.left: parent.left
-                    anchors.leftMargin: 10
+                    anchors.leftMargin: tabChip.padTitle
                     anchors.right: parent.right
-                    anchors.rightMargin: 34
+                    anchors.rightMargin: tabChip.padEdge + tabChip.closeSlot + tabChip.padEdge
                     anchors.verticalCenter: parent.verticalCenter
                     text: tabChip.modelData.path !== ""
                       ? root._filename(tabChip.modelData.path) : tabChip.modelData.name
                     // An unsaved tab is marked by its name, not by a dot
                     // crowding the title. Accent is the one state that cannot
                     // be mistaken for the ordinary active-tab foreground.
+                    // With no box around it, the active tab is told apart by
+                    // its label: bright and bold, where the others are dimmed.
                     color: tabChip.modelData.dirty ? Ui.solid("accent")
                       : tabChip.current ? Ui.solid("foreground_0")
-                      : Ui.tint("foreground_1", 0.82)
+                      : tabMouse.containsMouse ? Ui.tint("foreground_1", 0.9)
+                      : Ui.tint("foreground_1", 0.6)
                     font.family: Ui.fontFamily
                     font.pixelSize: Ui.fontXs
+                    font.bold: tabChip.current
                     horizontalAlignment: Text.AlignLeft
                     elide: Text.ElideRight
 
@@ -2763,7 +2790,7 @@ QtObject {
                     objectName: "canvasTabClose"
 
                     anchors.right: parent.right
-                    anchors.rightMargin: 4
+                    anchors.rightMargin: tabChip.padEdge
                     anchors.verticalCenter: parent.verticalCenter
                     name: "xmark"
                     hoverColorKey: "red"
@@ -2781,14 +2808,25 @@ QtObject {
               // New tab follows the last tab instead of living at the far edge
               // of the bar, so the whole strip (tabs + verb) stays one centred
               // group.
-              IconButton {
-                objectName: "canvasNewTab"
-                glyph: "+"
-                slotSize: 28
-                iconSize: 18
-                flat: true
-                takesFocus: false
-                onClicked: root.newTab()
+              // The row is now as tall as the bar; the wrapper keeps the
+              // small "+" button centred in it instead of stuck to the top.
+              Item {
+                // Breathing room on both sides of the "+", so it neither
+                // crowds the last tab's separator nor ends abruptly.
+                width: canvasNewTab.slotSize + 2 * Ui.s
+                height: tabsRow.height
+
+                IconButton {
+                  id: canvasNewTab
+                  objectName: "canvasNewTab"
+                  anchors.centerIn: parent
+                  glyph: "+"
+                  slotSize: 28
+                  iconSize: 18
+                  flat: true
+                  takesFocus: false
+                  onClicked: root.newTab()
+                }
               }
             }
           }
