@@ -3041,6 +3041,88 @@ QtObject {
     }
   }
 
+  // Per-folder scroll memory. Leaving a folder records where the main or
+  // split views were scrolled; Back, Forward, Up and opening the folder
+  // again put them back on that spot once its rows have settled. Only
+  // scrolled folders use space, and the oldest entries expire first.
+  property var _scrollMemory: ({})
+  property var _scrollOrder: []
+  readonly property int _scrollMemoryLimit: 96
+  property string _pendingMainScroll: ""
+  property string _pendingSplitScroll: ""
+
+  function _scrollKey(split, location) {
+    return (split === true ? "split:" : "main:") + String(location ?? "")
+  }
+
+  function _paneScrollViews(split) {
+    return split === true ? root._splitScrollViews()
+      : [root.listViewRef, root.compactListViewRef, root.gridViewRef]
+  }
+
+  function _rememberScroll(split, location) {
+    const where = String(location ?? "")
+    if (where === "") return
+    if (split === true
+        ? (root.splitLoading || root.splitError !== ""
+          || (root.splitSearchOpen && root.splitQueryMode === "search"))
+        : (root.loading || root.loadError !== ""
+          || (root.searchOpen && root.queryMode === "search"))) return
+    const key = root._scrollKey(split, where)
+    const views = root._paneScrollViews(split)
+    const saved = []
+    let scrolled = false
+    for (let i = 0; i < views.length; i++) {
+      const view = views[i]
+      if (view === null || view === undefined) {
+        saved.push({ x: 0, y: 0 })
+        continue
+      }
+      const x = Math.max(0, Number(view.contentX) || 0)
+      const y = Math.max(0, (Number(view.contentY) || 0) - (Number(view.originY) || 0))
+      saved.push({ x: x, y: y })
+      if (x > 0.5 || y > 0.5) scrolled = true
+    }
+    const order = root._scrollOrder.filter(item => item !== key)
+    const memory = Object.assign({}, root._scrollMemory)
+    if (!scrolled) {
+      if (memory[key] !== undefined) {
+        delete memory[key]
+        root._scrollMemory = memory
+        root._scrollOrder = order
+      }
+      return
+    }
+    memory[key] = saved
+    order.push(key)
+    while (order.length > root._scrollMemoryLimit) delete memory[order.shift()]
+    root._scrollMemory = memory
+    root._scrollOrder = order
+  }
+
+  function _restoreScroll(split, location) {
+    const where = String(location ?? "")
+    if (where === "") return false
+    const key = root._scrollKey(split, where)
+    const saved = root._scrollMemory[key]
+    if (saved === undefined) return false
+    const views = root._paneScrollViews(split)
+    for (let i = 0; i < views.length; i++) {
+      const view = views[i]
+      const entry = saved[i]
+      if (view === null || view === undefined || entry === undefined) continue
+      view.forceLayout()
+      view.contentX = entry.x
+      view.contentY = root._viewMinScroll(view) + entry.y
+    }
+    if (split === true) root._clampSplitScroll()
+    else root._clampScroll()
+    const order = root._scrollOrder.filter(item => item !== key)
+    order.push(key)
+    root._scrollOrder = order
+    return true
+  }
+
   // The two views live inside the window tree; these aliases let model
   // updates clamp their offsets without reaching through the whole graph.
   property var listViewRef: null
@@ -4719,6 +4801,7 @@ QtObject {
 
   function _applySplitTab(tab) {
     if (!tab) return
+    root._pendingSplitScroll = ""
     const storedRoot = String(tab.rootPath ?? "")
     const target = String(tab.dir ?? "")
     root._splitRootBrowsePath = storedRoot !== ""
@@ -4869,6 +4952,10 @@ QtObject {
     // A refresh of the same folder keeps the open search and the selection;
     // navigation to another folder retires both.
     const changed = clean !== root.splitDir
+    if (changed) {
+      root._rememberScroll(true, root.splitDir)
+      root._pendingSplitScroll = clean
+    }
     if (changed && root.splitSearchOpen) root._closeSplitSearch(false)
     root._ensureSplitTab(clean)
     if (root.splitTabs.length === 0) return
@@ -4935,11 +5022,16 @@ QtObject {
       if (!painted) root._rebuildSplit()
       if (root.splitDetailsActive) splitList?.forceLayout()
       root.splitLoading = false
+      if (root._pendingSplitScroll === clean) {
+        root._pendingSplitScroll = ""
+        root._restoreScroll(true, clean)
+      }
       root._pruneSplitSelection()
       Qt.callLater(root._restoreParkedSplitScroll)
     }, error => {
       root._dropListingFlush(stream, true)
       if (!live()) return
+      if (root._pendingSplitScroll === clean) root._pendingSplitScroll = ""
       if (root._isRemoteUri(clean) && error.code === "auth-required") {
         root.splitLoading = false
         root._promptRemoteAuth(clean, "split", username)
@@ -5305,6 +5397,7 @@ QtObject {
         && !clean.startsWith(root._rootBrowsePath + "/"))
       root._rootBrowsePath = ""
     const wasTrash = root.trashOpen
+    root._rememberScroll(false, wasTrash ? "trash:" : root.dir)
     if (wasTrash) {
       if (remember !== false) root._back = root._back.concat(["trash:"])
       root._forward = []
@@ -5319,6 +5412,7 @@ QtObject {
     root.pathEditing = false
     root.trashOpen = false
     root.dir = clean
+    root._pendingMainScroll = clean
     root._setSelection([], [], "", "")
     root.anchorIndex = -1
     root.anchorPath = ""
@@ -5339,6 +5433,7 @@ QtObject {
     root._replacePathProbe()
     root.activePane = "main"
     if (root.trashOpen) return true
+    root._rememberScroll(false, root.dir)
     if (remember !== false && root.dir !== "") {
       root._back = root._back.concat([root.dir])
       root._forward = []
@@ -5350,6 +5445,7 @@ QtObject {
     const hadRoot = root._rootBrowsePath !== ""
     root._rootBrowsePath = ""
     root.trashOpen = true
+    root._pendingMainScroll = "trash:"
     root._setSelection([], [], "", "")
     root.anchorIndex = -1
     root.anchorPath = ""
@@ -5385,10 +5481,15 @@ QtObject {
       root.loading = false
       root._firstLoad = false
       root._rebuild()
+      if (root._pendingMainScroll === "trash:") {
+        root._pendingMainScroll = ""
+        root._restoreScroll(false, "trash:")
+      }
       root._pruneSelection()
       Qt.callLater(root._loadInitialPlaces)
     }, error => {
       if (generation !== root._loadGen) return
+      if (root._pendingMainScroll === "trash:") root._pendingMainScroll = ""
       root.baseEntries = []
       root.rows = []
       root._syncRows()
@@ -5444,6 +5545,10 @@ QtObject {
       if (root.detailsActive && root.listViewRef !== null) root.listViewRef.forceLayout()
       root.loading = false
       root._traceListingFirstPage()
+      if (root._pendingMainScroll === requested) {
+        root._pendingMainScroll = ""
+        root._restoreScroll(false, requested)
+      }
       root._pruneSelection()
       root._selectPending()
       Qt.callLater(root._loadInitialPlaces)
@@ -5466,6 +5571,7 @@ QtObject {
     }, apply, error => {
       root._dropListingFlush(stream, false)
       if (!live()) return
+      if (root._pendingMainScroll === requested) root._pendingMainScroll = ""
       if (remote && error.code === "auth-required") {
         root.loading = false
         root._firstLoad = false
@@ -5837,6 +5943,7 @@ QtObject {
   function _applyTab(tab) {
     root._replacePathProbe()
     if (!tab) return
+    root._pendingMainScroll = ""
     root._closeMenus()
     root._closePrompt()
     root._closeSearch(false)
