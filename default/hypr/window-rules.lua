@@ -303,6 +303,15 @@ hl.window_rule({
   center = true,
 })
 
+hl.window_rule({
+  match = { class = "hyprland-share-picker" },
+
+  float = true,
+  size = "monitor_w*0.6 monitor_h*0.6",
+  dim_around = true,
+  center = true,
+})
+
 local thunar_re = "(Rename\\s.*|Create (New Folder|Document from template.*)|File Operation Progress|New\\s.*)"
 
 -- Thunar special rules.
