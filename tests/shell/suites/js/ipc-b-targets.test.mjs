@@ -119,8 +119,8 @@ group('audio device and microphone spellings', () => {
 
 section('per-plugin help table')
 
-group('the eight built-in ids each have a discoverable, side-effect-free page', () => {
-  const ids = ['calc', 'unit', 'constants', 'color', 'time', 'fx', 'websearch', 'binary']
+group('the seven built-in ids each have a discoverable, side-effect-free page', () => {
+  const ids = ['calc', 'unit', 'color', 'time', 'fx', 'websearch', 'binary']
   eq('table keys', Object.keys(L.BUILTIN_PLUGIN_HELP).sort(), [...ids].sort())
   for (const id of ids) {
     const page = L.pluginHelpPage(id)
@@ -145,7 +145,6 @@ group('exact documented spellings still match their rows', () => {
   const forms = [
     ['appLauncher.plugin.command.calc.eval', ['plugin', 'command', 'calc', 'eval', '5+5']],
     ['appLauncher.plugin.command.unit.convert', ['plugin', 'command', 'unit', 'convert', '1 light years']],
-    ['appLauncher.plugin.command.constants.lookup', ['plugin', 'command', 'constants', 'lookup', 'speed of light']],
     ['appLauncher.plugin.command.color.parse', ['plugin', 'command', 'color', 'parse', '#ff8800']],
     ['appLauncher.plugin.command.time.lookup', ['plugin', 'command', 'time', 'lookup', 'Berlin']],
     ['appLauncher.plugin.command.time.convert', ['plugin', 'command', 'time', 'convert', '7:55pm cst']],
@@ -237,11 +236,6 @@ group('query plugins answer typed data and never activate', () => {
   const converted = unit.ipc.convert('2 km in miles')
   eq('unit rows', Array.isArray(converted) && converted.length > 0, true)
   eq('unit row fields', Object.keys(converted[0]), ['from', 'to', 'label', 'value'])
-
-  const constants = loadPlugin(dir('constants/main.js'), api)
-  const readings = constants.ipc.lookup('speed of sound')
-  eq('constant readings', Array.isArray(readings) && readings.length > 0, true)
-  eq('reading fields', Object.keys(readings[0]), ['label', 'description', 'value', 'related'])
 
   const color = loadPlugin(dir('color/main.js'), api)
   const parsed = color.ipc.parse('#ff8800')

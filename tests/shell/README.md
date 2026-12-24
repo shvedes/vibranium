@@ -87,7 +87,7 @@ grepping the suites for a filename, which a single comment can fake.
 | `.js` libraries | **98%** | every exported function, in a node `vm` |
 | `.qml` behaviorally exercised | **32/272 (12%)** | constructed in a live Quickshell, driven, result read back |
 | `.qml` statically analysed | **272/272 (100%)** | imports, module declarations, lint, construction |
-| Launcher plugins | **8/8** | through the real `PluginInstance.qml` host contract |
+| Launcher plugins | **7/7** | through the real `PluginInstance.qml` host contract |
 | Settings catalog | 32 config entries | `suites/static/settings-catalog-test.sh` |
 | Themes | 44 | `suites/static/themes-test.py` |
 | JS engine load | 64/64 libraries | every `.pragma library` file imported by a live Quickshell, `suites/static/js-engine-test.sh` |

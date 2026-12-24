@@ -3039,7 +3039,7 @@ group('preprocess is text only: an arrow, a filler word, a question, a tail', ()
   eq('stripTail leaves a clean string alone', UL.stripTail('5 km in mi'), '5 km in mi')
 })
 
-group('isPotentialUnit wants a leading number, or a named constant standing alone', () => {
+group('isPotentialUnit wants a leading number, not a bare phrase', () => {
   eq('5m', UL.isPotentialUnit('5m'), true)
   eq('-5m', UL.isPotentialUnit('-5m'), true)
   eq('+5m', UL.isPotentialUnit('+5m'), true)
@@ -3057,11 +3057,10 @@ group('isPotentialUnit wants a leading number, or a named constant standing alon
   eq('a speed unit', UL.isPotentialUnit('5m/s'), true)
   eq('an explicit target', UL.isPotentialUnit('5.m in cm'), true)
   eq('thousands grouping', UL.isPotentialUnit('1,000 km'), true)
-  // The named real-world values moved to the constants plugin, so this engine
-  // no longer admits a phrase with no number in it: an app name and a
-  // constants row are both a miss here, and the constants plugin claims the
-  // row before the app search gets it.
-  eq('a named constant is not a unit query any more', UL.isPotentialUnit('speed of sound'), false)
+  // No shipped row is bare any more, so the engine no longer admits a phrase
+  // with no number in it: an app name and a bare real-world phrase are both a
+  // miss here, and the query falls through to the app search.
+  eq('a bare phrase is not a unit query', UL.isPotentialUnit('speed of sound'), false)
   eq('and neither is its article form', UL.isPotentialUnit('the speed of sound'), false)
 })
 

@@ -518,11 +518,11 @@ Item {
   // Single place deciding what the list shows; the panel only renders.
 
   // The last engine answer, kept across the keystrokes that stop naming it
-  // (see LauncherLib.stickyKeep/stickyAttach): "raptor 3" answers, and
-  // "raptor 3 th" keeps that answer below the web search instead of dropping
-  // to the fallback alone and back again on the next key. Memory-only, and
-  // cleared the moment the query is no longer being typed from it - it is the
-  // previous keystroke's card, not a cache.
+  // (see LauncherLib.stickyKeep/stickyAttach): the previous answer stays
+  // below the web search instead of dropping to the fallback alone and back
+  // again on the next key. Memory-only, and cleared the moment the query is
+  // no longer being typed from it - it is the previous keystroke's card, not
+  // a cache.
   property var _sticky: null
 
   function recompute() {
@@ -622,7 +622,7 @@ Item {
     // to one. An engine that answers with a LIST of readings (a bare amount, a
     // bare quantity, a color code) is already outside the guard above, which is
     // the other half of why nothing here fires on a keystroke.
-    if (r.kind === "calc" || r.kind === "fx" || r.kind === "time" || r.kind === "unit" || r.kind === "constants" || r.kind === "color" || r.kind === "web" || r.kind === "file") return
+    if (r.kind === "calc" || r.kind === "fx" || r.kind === "time" || r.kind === "unit" || r.kind === "color" || r.kind === "web" || r.kind === "file") return
     // A typo-rescued single is a guess, not a selection: firing it would
     // launch an app the user never named.
     if (r.typo === true) return
@@ -2021,7 +2021,6 @@ Item {
       case "fx":
       case "time":
       case "unit":
-      case "constants":
       case "color": {
         if (row.incomplete === true || row.timeInvalid === true) break
         const ok = root._safeActivate(row.plugin, row.item, AppLauncher.entry)

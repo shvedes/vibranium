@@ -19,8 +19,7 @@
 // unit and added. A row marked bare ("speed of sound") may stand
 // alone: the phrase is the quantity, and it carries an implicit
 // 1 - the shape is the parser's, but no shipped row here is bare
-// any more: the named constants and their snapshots are the
-// constants plugin's rows now.
+// any more.
 // target The text after the keyword. A bare query has none, so it
 // answers with a LIST of targets: pickDefault(value, from)
 // first, then the dimension's shortlist as far as each reading
@@ -1167,9 +1166,9 @@ function unitWord(sym, value) {
 // A noun that opens with the degree sign needs nothing special here: the sign
 // binds to the name and the ordinary space separates the value from the noun,
 // which is what "100 \u00b0Celsius" is.
-// `implicit` is the bare named-constant source: its number is the name, so
-// the sentence says "the speed of sound is..." rather than "1 speed of
-// sound is...". An ordinary source keeps the number and the noun.
+// `implicit` is the bare-row source: its number is the name, so the sentence
+// says "the speed of sound is..." rather than "1 speed of sound is...". An
+// ordinary source keeps the number and the noun.
 function phrase(value, fromSym, out, toSym, implicit) {
   let source = implicit === true
     ? "the " + unitWord(fromSym, value)
@@ -1400,7 +1399,7 @@ function preprocess(query) {
   return s.replace(RE_FILLER, "");
 }
 
-// A named constant that may be asked for as its own phrase. The article is
+// A row flagged bare may be asked for as its own phrase. The article is
 // optional, so both "speed of sound" and "the speed of sound" resolve. Only
 // a row flagged bare qualifies: an ordinary unit still needs a value, which
 // keeps a bare "km" an app search rather than a list of conversions.
@@ -1413,7 +1412,7 @@ function bareUnitName(text) {
 }
 
 // Cheap gate for the per-keystroke path: the preprocessed input must start
-// with a number and carry a letter-ish unit char, or be a bare named constant
+// with a number and carry a letter-ish unit char, or be a bare row phrase
 // ("speed of sound"). Plain app names ("firefox"), pure math ("2+2") and
 // "time in X" all fail here, and so does a bare "convert". It is a gate and
 // nothing else - tryConvert calls it, so nothing here reaches back into the
@@ -1423,8 +1422,8 @@ function isPotentialUnit(query) {
   if (t === "" || t.length > 128) return false;
   if (t.indexOf("\n") >= 0 || t.indexOf("\r") >= 0) return false;
   if (bareUnitName(t) !== null) return true;
-  // A bare constant with a target ("speed of sound in m/s", or the
-  // half-typed "speed of sound in") carries the number in its head.
+  // A bare row with a target ("speed of sound in m/s", or the half-typed
+  // "speed of sound in") carries the number in its head.
   let sp = splitExplicit(t);
   if (sp !== null && bareUnitName(sp.head) !== null) return true;
   if (!RE_NUM.test(t)) return false;
@@ -1641,7 +1640,7 @@ function pickDefault(value, from) {
 // in its place. That is also why it survives a query whose every conversion
 // overflows, where the checks then report the failure against it.
 function pickTargets(value, from) {
-  // A named constant may carry a row list of its own. The dimension shortlist
+  // A bare row may carry a row list of its own. The dimension shortlist
   // answers "what is this quantity in", and readable is the bound that keeps
   // that list to numbers a person has a feel for; a pinned snapshot is the
   // other case, so a `spread` row answers exactly the units it is quoted in.

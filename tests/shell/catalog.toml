@@ -1163,7 +1163,7 @@ profiles = ["headless", "all"]
 [[target]]
 id = "js/launcher"
 file = "tests/shell/suites/js/launcher.test.mjs"
-description = "LauncherLib, PluginPolicy, TimeLib, FxLib, eight drop-in plugins"
+description = "LauncherLib, PluginPolicy, TimeLib, FxLib, seven drop-in plugins"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]

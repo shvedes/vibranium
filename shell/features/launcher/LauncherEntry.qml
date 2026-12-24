@@ -467,7 +467,7 @@ Item {
         // Middle-elide for the engines whose label is a whole equation
         // wrapped around a value ("100 USD = 87.84 EUR"): the ends carry
         // the operands, and either end alone is unreadable.
-        elide: (row.modelData && (row.modelData.kind === "calc" || row.modelData.kind === "unit" || row.modelData.kind === "constants" || row.modelData.kind === "fx")) ? Text.ElideMiddle : Text.ElideRight
+        elide: (row.modelData && (row.modelData.kind === "calc" || row.modelData.kind === "unit" || row.modelData.kind === "fx")) ? Text.ElideMiddle : Text.ElideRight
         duration: row.noticeMotion ? Ui.normalMs : 0
         clip: true
       }

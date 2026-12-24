@@ -326,7 +326,6 @@ Singleton {
     if (root.mode === "websearch") return "webapp"
     const row = root.results.length > 0 ? root.results[0] : null
     if (row && row.kind === "unit") return "calculator"
-    if (row && row.kind === "constants") return "calculator"
     if (row && row.kind === "fx") return "landmark"
     if (row && row.kind === "color") return "pipette"
     if (row && row.kind === "web") return "webapp"
@@ -354,7 +353,7 @@ Singleton {
   // never counts as a match either: "0/214 apps" is the honest reading of a
   // fruitless query.
   // A sticky answer counts as neither: the rows are a previous keystroke's, so
-  // "0/214 apps" over a constants answer would be reporting a pool nobody
+  // "0/214 apps" over an engine answer would be reporting a pool nobody
   // searched.
   readonly property bool showCounter: root.mode === "normal"
     && !LauncherLib.allSynthKinds(root.results)
@@ -386,7 +385,7 @@ Singleton {
   // Ids of the plugin toggle rows the launcher overlays. One source for
   // registration and teardown, so the two sets cannot drift apart.
   function _pluginToggleIds() {
-    return ["launcher-calc", "launcher-unit", "launcher-constants", "launcher-fx", "launcher-time", "launcher-color", "launcher-binary", "launcher-websearch"]
+    return ["launcher-calc", "launcher-unit", "launcher-fx", "launcher-time", "launcher-color", "launcher-binary", "launcher-websearch"]
   }
 
   function _releaseMenuProviders() {
@@ -711,7 +710,6 @@ Singleton {
       "appLauncher.plugin.id.reload": function (a) { return root._pluginsReload(a.ID) },
       "appLauncher.plugin.command.calc.eval": function (a) { return root._pluginCommand("calc", "eval", a.EXPR) },
       "appLauncher.plugin.command.unit.convert": function (a) { return root._pluginCommand("unit", "convert", a.QUERY) },
-      "appLauncher.plugin.command.constants.lookup": function (a) { return root._pluginCommand("constants", "lookup", a.QUERY) },
       "appLauncher.plugin.command.color.parse": function (a) { return root._pluginCommand("color", "parse", a.COLOR) },
       "appLauncher.plugin.command.time.lookup": function (a) { return root._pluginCommand("time", "lookup", a.ZONE_OR_CITY) },
       "appLauncher.plugin.command.time.convert": function (a) { return root._pluginCommand("time", "convert", a.QUERY) },

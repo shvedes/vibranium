@@ -1137,15 +1137,6 @@ var targets = [
         notes: ["'QUERY' is one quantity query, e.g. '1 light years'"],
         examples: ["vb-shell appLauncher plugin command unit convert '1 light years'"]
       }),
-    gateway("appLauncher.plugin.command.constants.lookup", ["plugin", "command", "constants", "lookup", arg("QUERY", "ref")],
-      "Read named constants without copying a result", {
-      parentHidden: true,
-      output: { kind: "table", summary: "Readings", columns: [
-          { key: "label", heading: "Label" }, { key: "value", heading: "Value" }
-        ] },
-        notes: ["'QUERY' is a constant name or keyword"],
-        examples: ["vb-shell appLauncher plugin command constants lookup 'speed of light'"]
-      }),
     gateway("appLauncher.plugin.command.color.parse", ["plugin", "command", "color", "parse", arg("COLOR", "ref")],
       "Parse a color into its known formats", {
       parentHidden: true,
@@ -1211,7 +1202,7 @@ var targets = [
         "vb-shell appLauncher plugin command calc help",
         "vb-shell appLauncher plugin command websearch help"],
       commands: ["appLauncher.plugin.command.calc.eval", "appLauncher.plugin.command.unit.convert",
-        "appLauncher.plugin.command.constants.lookup", "appLauncher.plugin.command.color.parse",
+        "appLauncher.plugin.command.color.parse",
         "appLauncher.plugin.command.time.lookup", "appLauncher.plugin.command.time.convert",
         "appLauncher.plugin.command.fx.convert", "appLauncher.plugin.command.websearch.url"]
     }

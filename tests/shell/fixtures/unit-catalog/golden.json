@@ -317,18 +317,6 @@
         },
         {
           "helpOnly": false,
-          "id": "appLauncher.plugin.command.constants.lookup",
-          "route": "gateway",
-          "summary": "Read named constants without copying a result",
-          "words": [
-            "plugin",
-            "command",
-            "constants",
-            "lookup"
-          ]
-        },
-        {
-          "helpOnly": false,
           "id": "appLauncher.plugin.command.fx.convert",
           "route": "gateway",
           "summary": "Convert an amount between currencies",

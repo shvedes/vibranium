@@ -695,7 +695,6 @@ function pluginEnabledFlag(plugins, id) {
 var BUILTIN_IPC_VERBS = ({
   calc: ["eval"],
   unit: ["convert"],
-  constants: ["lookup"],
   color: ["parse"],
   time: ["lookup", "convert"],
   fx: ["convert"],
@@ -708,7 +707,7 @@ function builtinIpcVerbs(id) {
   return BUILTIN_IPC_VERBS[id].slice()
 }
 
-// Presentation-only help for the eight shipped plugin ids. This table is the
+// Presentation-only help for the seven shipped plugin ids. This table is the
 // single source for `appLauncher plugin command <ID> help`: a known disabled or broken
 // plugin still has a page, an unknown id has none, and answering never loads
 // plugin code, demands a controller or reads a user's registry.
@@ -737,19 +736,6 @@ var BUILTIN_PLUGIN_HELP = ({
       summary: "Convert <QUERY>, a value with source and target units",
       arguments: [{ name: "QUERY", type: "ref", summary: "Quantity query, e.g. `1 light years`" }],
       examples: ["vb-shell appLauncher plugin command unit convert '1 light years'"]
-    }]
-  },
-  constants: {
-    summary: "Look up named constants without copying a result",
-    notes: ["`lookup <QUERY>` takes a constant name or keyword as one quoted argv word",
-      "Successful readings are returned in order; no reading is a refusal"],
-    examples: ["vb-shell appLauncher plugin command constants lookup 'speed of light'"],
-    commands: [{
-      id: "appLauncher.plugin.command.constants.lookup",
-      usage: "lookup <QUERY>",
-      summary: "Look up <QUERY>, a constant name or keyword",
-      arguments: [{ name: "QUERY", type: "ref", summary: "Constant name or keyword, e.g. `speed of light`" }],
-      examples: ["vb-shell appLauncher plugin command constants lookup 'speed of light'"]
     }]
   },
   color: {
@@ -915,11 +901,9 @@ function pluginToggles(plugins) {
 // calculator takes any arithmetic - "100*2" is its - and the unit converter
 // takes a bare "<value><unit>", so anything that reads as a currency pair
 // reaches fx before either can claim it.
-// `constants` sits behind `unit` because a quantity with a unit is the more
-// specific reading: "5 m" is a conversion, while the rows there answer a NAME
-// ("starship", "burj khalifa") and decline every number that a unit already
-// explains. Both are above calc, which takes anything with an operator in it.
-const ENGINE_ORDER = ["color", "fx", "time", "unit", "constants", "calc"]
+// Everything above calc is more specific: calc takes anything with an operator
+// in it.
+const ENGINE_ORDER = ["color", "fx", "time", "unit", "calc"]
 
 // `itemsFor(plugin)` is the plugin's own items call, injected so a throwing
 // implementation can be caught by the controller rather than here.
@@ -1252,18 +1236,17 @@ function allSynthKinds(rows) {
 // --- sticky answers -------------------------------------------------------
 //
 // The launcher recomputes on every keystroke, and a query that names an engine
-// answer stops naming it the moment the next letter lands: "raptor 3" answers
-// with Raptor 3's thrust, "raptor 3 th" answers nothing at all. Without memory
-// the card flips to the web search there and flips back two keystrokes later,
-// which reads as the answer being taken away and handed over again. So the last
-// engine answer is remembered and put back UNDER the fallback slot while the
-// query is still being typed from it - the web search keeps the top seat, the
-// answer stays where it was.
+// answer stops naming it the moment the typing leaves it: the query that
+// completes a reading is often one word longer than the query that answered.
+// Without memory the card flips to the web search there and flips back two
+// keystrokes later, which reads as the answer being taken away and handed over
+// again. So the last engine answer is remembered and put back UNDER the
+// fallback slot while the query is still being typed from it - the web search
+// keeps the top seat, the answer stays where it was.
 //
 // An extension is the same intention continued: the query starts with the
-// remembered one and adds at most one word. "raptor 3 th" and "raptor 3 thrust"
-// extend "raptor 3"; "raptor 3 th x" is a second word, and "falcon 9 th" is a
-// different name, so neither carries anything.
+// remembered one and adds at most one word. A second word or a different name
+// carries nothing.
 function stickyExtends(prevQuery, query) {
   const p = Core.StringUtils.textOf(prevQuery).trim()
   const q = Core.StringUtils.textOf(query)
@@ -1278,11 +1261,11 @@ function stickyExtends(prevQuery, query) {
 // answer is ever remembered - an app list is a pool the filter narrows by
 // itself, and a fallback row is not an answer.
 // The same intention from either side, which is what a keystroke that DELETES
-// needs: "raptor 3 thr" trimmed back to "raptor 3 th" is still the answer's own
-// query being typed, and the card must not drop the answer just because the
-// text got shorter. One word is the bound in both directions, and the same
-// query relates to itself - an engine that stops claiming its own query (a
-// guess that became ambiguous) still has its rows to show.
+// needs: a query trimmed back by one word is still the answer's own query
+// being typed, and the card must not drop the answer just because the text
+// got shorter. One word is the bound in both directions, and the same query
+// relates to itself - an engine that stops claiming its own query (a guess that
+// became ambiguous) still has its rows to show.
 function stickyRelated(prevQuery, query) {
   const p = Core.StringUtils.textOf(prevQuery).trim()
   if (p === "") return false
@@ -1317,7 +1300,7 @@ function stickyAttach(prev, query, rows) {
 }
 
 // Whether a set carries any carried-over row. The filter counter reads this:
-// "0/214 apps" printed over a constants answer that is not about apps is a
+// "0/214 apps" printed over an engine answer that is not about apps is a
 // lie, so the counter steps aside while a sticky answer sits on the card.
 function anySticky(rows) {
   if (!Array.isArray(rows)) return false

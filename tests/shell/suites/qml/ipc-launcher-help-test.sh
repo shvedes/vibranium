@@ -35,7 +35,7 @@ t_eq "root help hides individual plugin verbs" "true" "$(qp_get root.noChildPlug
 t_eq "root help shows the generic plugin entry" "true" "$(qp_get root.genericPlugin)"
 t_eq "root help has no rescan verb" "true" "$(qp_get root.noRescan)"
 t_eq "root help has no discover verb" "true" "$(qp_get root.noDiscover)"
-t_eq "the plugin command branch lists its features" '8' \
+t_eq "the plugin command branch lists its features" '7' \
   "$(python3 - "$(qp_get branch.commands)" <<'PY'
 import json, sys
 print(len(json.loads(sys.argv[1])))

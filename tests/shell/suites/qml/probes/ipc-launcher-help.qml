@@ -61,7 +61,6 @@ Item {
       "appLauncher.ping": function () { return { v: 1, ok: true, data: "pong", format: { kind: "text" } } },
       "appLauncher.plugin.command.calc.eval": function (a) { return frame({ EXPR: a.EXPR }) },
       "appLauncher.plugin.command.unit.convert": function (a) { return frame({ QUERY: a.QUERY }) },
-      "appLauncher.plugin.command.constants.lookup": function (a) { return frame({ QUERY: a.QUERY }) },
       "appLauncher.plugin.command.color.parse": function (a) { return frame({ COLOR: a.COLOR }) },
       "appLauncher.plugin.command.time.lookup": function (a) { return frame({ ZONE_OR_CITY: a.ZONE_OR_CITY }) },
       "appLauncher.plugin.command.time.convert": function (a) { return frame({ QUERY: a.QUERY }) },
