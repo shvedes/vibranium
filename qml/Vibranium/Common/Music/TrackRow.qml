@@ -233,7 +233,7 @@ Item {
     ? String(root.modelData.entryId ?? "") : ""
   // The menu item for this row: queue rows carry their entry marker
   // so the menu can drop queue-mutating entries that duplicate the
-  // entry's presence (Add to queue / Overwrite queue).
+  // entry's presence (Add to queue).
   readonly property var menuTrack: root.queueMode && root.track !== null
     ? Object.assign({}, root.track, { _queueEntryId: root.entryId })
     : root.track

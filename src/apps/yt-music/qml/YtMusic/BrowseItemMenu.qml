@@ -192,13 +192,6 @@ Item {
       && root.availableFor(it, "removeFromHistory")
   }
 
-  // Known-empty queue (snapshot length 0): overwriting nothing
-  // is meaningless, so the entry disables with the reason.
-  function queueKnownEmpty() {
-    return root.controller !== null
-      && Number(root.controller.snapshot.queueLength ?? -1) === 0
-  }
-
   function channelIdOf(forItem) {
     const it = forItem ?? root.item
     if (it === null || it === undefined
@@ -385,8 +378,7 @@ Item {
     }
 
     const requested = root.confirmation || action
-    if ((requested === "addToQueue" || requested === "overwriteQueue")
-        && root.inQueueContext(root.item)) {
+    if (requested === "addToQueue" && root.inQueueContext(root.item)) {
       root.close()
       return
     }
@@ -407,9 +399,8 @@ Item {
     const derivedPlay = root.isTrackPlayable(it)
       || root.isCollectionPlayable(it) || root.isPlayableArtist(it)
     let gateOk = false
-    if (requested === "play" || requested === "overwriteQueue")
+    if (requested === "play")
       gateOk = root.hasPlay(it) && root.usable("play", derivedPlay)
-        && (requested !== "overwriteQueue" || !root.queueKnownEmpty())
     else if (requested === "playNext")
       gateOk = root.hasPlay(it) && root.usable("playNext", derivedPlay)
     else if (requested === "addToQueue")
@@ -519,11 +510,6 @@ Item {
       if (item.kind === "track") root.controller.addToQueue(item)
       else if (root.isMix(item)) root.controller.queueRadioTracks(item)
       else root.controller.playCollectionItem(item, true)
-      break
-    case "overwriteQueue":
-      if (item.kind === "track") root.controller.playTracks([item], 0)
-      else if (root.isMix(item)) root.controller.startRadio(item)
-      else root.controller.playCollectionItem(item, false)
       break
     case "startRadio": root.controller.startRadioForItem(item); break
     case "shuffle": root.controller.startShuffled(item); break
@@ -675,10 +661,6 @@ Item {
             out.push(root.entry("addToQueue", "Add to queue",
               root.usable("addToQueue", derivedPlay),
               root.unavailableTip("addToQueue"), "list-music"))
-            out.push(root.entry("overwriteQueue", "Overwrite queue",
-              root.usable("play", derivedPlay) && !root.queueKnownEmpty(),
-              root.queueKnownEmpty() ? "Queue is empty"
-                : root.unavailableTip("play"), "replace"))
           } else {
             out.push(root.entry("removeFromQueue", "Remove from queue",
               root.queueEntryIdOf(it) !== "", "", "clear", "red"))
@@ -712,10 +694,6 @@ Item {
               out.push(root.entry("addToQueue", "Add to queue",
                 root.usable("play", derivedPlay),
                 root.unavailableTip("play"), "list-music"))
-              out.push(root.entry("overwriteQueue", "Overwrite queue",
-                root.usable("play", derivedPlay) && !root.queueKnownEmpty(),
-                root.queueKnownEmpty() ? "Queue is empty"
-                  : root.unavailableTip("play"), "replace"))
             }
             if (String(it.shuffleId ?? "") !== "")
               out.push(root.entry("shuffle", "Shuffle",
