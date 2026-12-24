@@ -705,11 +705,80 @@ QtObject {
     // field's focus when it lands outside the field (the page
     // owns the field and its geometry; the window only routes
     // the tap point through). Taps inside the field keep it.
+    // A left tap on empty space clears the track-row selection the
+    // user made in the page's lists (selectedRow / selectedIndex).
+    // A point is empty when no enabled pointer target under it takes
+    // left clicks: a MouseArea accepting the left button, a native
+    // control (Button, ScrollBar, Slider, TextField; they expose
+    // `pressed`), or an item carrying a TapHandler or DragHandler.
+    // Hover-only areas (acceptedButtons Qt.NoButton) do not count.
+    function _acceptsLeftPress(buttonFlags) {
+      return (buttonFlags & Qt.LeftButton) !== 0
+    }
+
+    function _isPointerTarget(item) {
+      const name = String(item)
+      if (name.indexOf("QQuickMouseArea") === 0)
+        return item.acceptedButtons !== undefined
+          && content._acceptsLeftPress(item.acceptedButtons)
+      if ("pressed" in item && !(item instanceof Flickable))
+        return true
+      const res = item.resources
+      for (let i = 0; i < res.length; i++) {
+        const handler = res[i]
+        if (handler === contentTap || handler.enabled === false)
+          continue
+        const kind = String(handler)
+        if ((kind.indexOf("TapHandler") >= 0 || kind.indexOf("DragHandler") >= 0)
+            && (handler.acceptedButtons === undefined
+                || content._acceptsLeftPress(handler.acceptedButtons)))
+          return true
+      }
+      return false
+    }
+
+    function _pointerTargetAt(item, pointInContent, inheritedEnabled) {
+      if (item === null || item === undefined || !item.visible)
+        return false
+      const p = item.mapFromItem(content, pointInContent.x, pointInContent.y)
+      const inside = p.x >= 0 && p.y >= 0 && p.x < item.width && p.y < item.height
+      // A clipping item hides its children outside its own bounds.
+      if (item.clip && !inside)
+        return false
+      const live = inheritedEnabled && item.enabled
+      if (live && inside && content._isPointerTarget(item))
+        return true
+      const kids = item.children
+      for (let i = 0; i < kids.length; i++) {
+        if (content._pointerTargetAt(kids[i], pointInContent, live))
+          return true
+      }
+      return false
+    }
+
+    function _clearListSelection(item) {
+      if (item === null || item === undefined)
+        return
+      // qmllint disable missing-property
+      if (typeof item.selectedRow === "number")
+        item.selectedRow = -1
+      if (typeof item.selectedIndex === "number")
+        item.selectedIndex = -1
+      // qmllint enable missing-property
+      const kids = item.children
+      for (let i = 0; i < kids.length; i++)
+        content._clearListSelection(kids[i])
+    }
+
     TapHandler {
       id: contentTap
 
       onTapped: eventPoint => {
         const page = pageLoader.item
+        if (page !== null && page !== undefined && pageLoader.enabled
+            && !content._pointerTargetAt(content,
+              Qt.point(eventPoint.position.x, eventPoint.position.y), true))
+          content._clearListSelection(page)
         // qmllint disable missing-property
         if (page === null || page === undefined
             || typeof page.releaseSearchFocusOutside !== "function")
