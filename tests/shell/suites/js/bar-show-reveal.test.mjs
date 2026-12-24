@@ -138,8 +138,8 @@ group('space consumers follow actual visibility', () => {
     'picker._placed = true')
   contains('the frozen region keeps its own bar offset', PICKER,
     'picker._frozenBarTop')
-  contains('region uses the frozen offset and window the live one', PICKER,
-    '? picker._frozenBarTop : picker.liveBarRevealTop')
+  contains('the picker chrome keeps its frozen bar offset', PICKER,
+    'readonly property real barRevealTop: picker._frozenBarTop')
   contains('the notification dock insets glide', NOTIF_VIEW,
     'Behavior on _topInset')
   contains('the pile follows the gliding dock', NOTIF_VIEW,

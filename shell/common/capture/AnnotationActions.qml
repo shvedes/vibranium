@@ -311,10 +311,12 @@ Singleton {
   function _outcomes(kind) {
     if (kind === "picker") {
       return {
-        chosen: ["mode"], cancelled: [], closed: [],
+        // `png` is the PNG data URL the picker cut from its frozen frame;
+        // window and region geometry stay for callers that still read it.
+        chosen: ["mode", "png"], cancelled: [], closed: [],
         // The address identifies the toplevel. Geometry is output-local.
-        windowShot: ["x", "y", "w", "h", "address"],
-        regionShot: ["x", "y", "w", "h", "grab", "grabFrameW", "grabFrameH"],
+        windowShot: ["x", "y", "w", "h", "address", "png"],
+        regionShot: ["x", "y", "w", "h", "grab", "grabFrameW", "grabFrameH", "png"],
         failed: ["reason"]
       }
     }

@@ -56,8 +56,9 @@ QImage applyOutputTransform(const QImage &image, int transform);
 
 bool cropImage(const QImage &image, const QRect &rect, QImage *out, QString *error);
 QByteArray encodePng(const QImage &image, QString *error);
+QByteArray encodeImage(const QImage &image, const QString &format, QString *error);
 bool writePrivateFile(const QString &path, const QByteArray &bytes, QString *error);
-QString defaultScreenshotPath();
+QString defaultScreenshotPath(const QString &format = QStringLiteral("png"));
 void printErrorLine(const AppError &error);
 
 } // namespace vb

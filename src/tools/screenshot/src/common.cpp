@@ -115,28 +115,40 @@ bool cropImage(const QImage &image, const QRect &rect, QImage *out, QString *err
 
 QByteArray encodePng(const QImage &image, QString *error)
 {
+    return encodeImage(image, QStringLiteral("png"), error);
+}
+
+QByteArray encodeImage(const QImage &image, const QString &format, QString *error)
+{
     if (image.isNull()) {
         if (error)
             *error = QStringLiteral("cannot encode an empty image");
         return {};
     }
+    const QString fmt = format.trimmed().toLower();
+    const QByteArray qtFormat = (fmt == QStringLiteral("jpeg") || fmt == QStringLiteral("jpg"))
+                                    ? QByteArray("jpg")
+                                    : QByteArray("png");
     QByteArray bytes;
     QBuffer buffer(&bytes);
     if (!buffer.open(QIODevice::WriteOnly)) {
         if (error)
-            *error = QStringLiteral("cannot open memory buffer for PNG encoding");
+            *error = QStringLiteral("cannot open memory buffer for image encoding");
         return {};
     }
-    QImageWriter writer(&buffer, "png");
+    QImageWriter writer(&buffer, qtFormat);
     if (!writer.canWrite()) {
         if (error)
-            *error = QStringLiteral("Qt PNG writer is not available: %1").arg(writer.errorString());
+            *error = QStringLiteral("Qt %1 writer is not available: %2")
+                         .arg(QString::fromLatin1(qtFormat), writer.errorString());
         return {};
     }
-    writer.setCompression(6);
+    if (qtFormat == QByteArray("png"))
+        writer.setCompression(6);
     if (!writer.write(image)) {
         if (error)
-            *error = QStringLiteral("PNG encoding failed: %1").arg(writer.errorString());
+            *error = QStringLiteral("%1 encoding failed: %2")
+                         .arg(QString::fromLatin1(qtFormat), writer.errorString());
         return {};
     }
     buffer.close();
@@ -178,17 +190,22 @@ bool writePrivateFile(const QString &path, const QByteArray &bytes, QString *err
     return ok;
 }
 
-QString defaultScreenshotPath()
+QString defaultScreenshotPath(const QString &format)
 {
     QString pictures = qEnvironmentVariable("XDG_PICTURES_DIR");
     if (pictures.isEmpty())
         pictures = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
     if (pictures.isEmpty())
         pictures = QDir::homePath() + QStringLiteral("/Pictures");
+    const QString suffix = (format.trimmed().toLower() == QStringLiteral("jpeg")
+                            || format.trimmed().toLower() == QStringLiteral("jpg"))
+                               ? QStringLiteral("jpg")
+                               : QStringLiteral("png");
     // Same stem as ShotLib.fileStem in the shell: epoch milliseconds keep
     // names unique across sessions without a counter.
-    const QString name = QStringLiteral("screenshot-%1.png")
-                             .arg(QDateTime::currentMSecsSinceEpoch());
+    const QString name = QStringLiteral("screenshot-%1.%2")
+                             .arg(QDateTime::currentMSecsSinceEpoch())
+                             .arg(suffix);
     return QDir(pictures).filePath(QStringLiteral("Screenshots/") + name);
 }
 

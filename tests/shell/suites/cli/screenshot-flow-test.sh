@@ -85,6 +85,42 @@ run_bin --window=bogus
 t_eq "bad window value exits 2" "2" "$RC"
 t_true "bad window value is a usage error" grep -qF "vb-core-screenshot: --window must be 'active' or 'pick'" "$ERR"
 
+run_bin --from-stdin --region
+t_eq "--from-stdin with a capture target exits 2" "2" "$RC"
+t_true "--from-stdin target conflict is a usage error" \
+  grep -qF "vb-core-screenshot: --from-stdin cannot be combined with a capture target" "$ERR"
+
+# Delivery-only stdin handoff used by the shell picker: the tool decodes the
+# PNG line and runs the same save, clipboard and JSON path as a capture.
+PNG_B64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+printf '%s\n' "data:image/png;base64,$PNG_B64" | \
+  env -u WAYLAND_DISPLAY timeout 30 "$BIN" --from-stdin --save --json >"$OUT" 2>"$ERR"
+RC=$?
+t_eq "--from-stdin delivery exits 0" "0" "$RC"
+t_empty "--from-stdin stderr stays clean" "$(cat "$ERR")"
+STDIN_SAVED="$(python3 - "$OUT" <<'PY'
+import json, sys
+obj = json.load(open(sys.argv[1], encoding='utf-8'))
+assert obj.get('outcome') == 'success'
+assert obj.get('verb') == 'image'
+paths = obj.get('paths') or []
+print(paths[0] if len(paths) == 1 else '')
+PY
+)"
+t_true "--from-stdin saved one PNG" test -n "$STDIN_SAVED"
+t_true "--from-stdin saved path is a valid PNG" python3 - "$STDIN_SAVED" <<'PY'
+import sys
+with open(sys.argv[1], 'rb') as fh:
+    sys.exit(0 if fh.read(8) == b'\x89PNG\r\n\x1a\n' else 1)
+PY
+
+printf 'not-a-png\n' | \
+  env -u WAYLAND_DISPLAY timeout 30 "$BIN" --from-stdin --save --json >"$OUT" 2>"$ERR"
+RC=$?
+t_eq "--from-stdin with invalid data exits 3" "3" "$RC"
+t_true "--from-stdin invalid data reports a capture error" \
+  grep -q '^error: capture:' "$ERR"
+
 # ---------------------------------------------------------------------------
 t_section "the binary, offscreen: --json errors and the portal gate"
 
@@ -145,6 +181,10 @@ if [[ ${1:-} == --probe ]]; then
   printf '%s\n' '{"event": "ready", "protocol": 1}'
   exit "${FAKE_SS_PROBE_RC:-0}"
 fi
+if [[ ${1:-} == --from-stdin ]]; then
+  IFS= read -r payload || payload=""
+  printf '%s' "$payload" >"${FAKE_SS_STDIN:-/dev/null}"
+fi
 case ${FAKE_SS_MODE:-ok} in
   ok) printf '{"outcome":"success","verb":"region","paths":["%s"],"clipboard":true,"clipboard_holder_pid":null,"annotated":false}\n' "$FAKE_SS_SAVED" ;;
   cancel) printf 'error: cancelled: user cancelled\n' >&2; exit 1 ;;
@@ -164,7 +204,9 @@ run_probe() {
   local mode="$1" log="$2"
   export FAKE_SS_MODE="$mode"
   export FAKE_SS_LOG="$log"
+  export FAKE_SS_STDIN="$WORK/stdin-$mode"
   : >"$log"
+  : >"$FAKE_SS_STDIN"
   if ! qp_run "$PROBE" 45; then
     t_no "the probe reached ##DONE## ($mode)" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
     t_summary
@@ -186,6 +228,9 @@ qp_assert "auto-annotate plan flags the forward" "plan.autoAnnotate.annotate" "t
 qp_assert "auto-annotate plan passes --annotate to the binary" \
   "plan.autoAnnotate.argv" "--output eDP-1 --annotate --save --clipboard --json"
 qp_assert "no-save plan" "plan.noSave.argv" "--output eDP-1 --no-save --clipboard --json"
+qp_assert "picker save plan reads stdin" "plan.picker.save" "--from-stdin --save --clipboard --json"
+qp_assert "picker auto-annotate plan reads stdin" "plan.picker.auto" "--from-stdin --annotate --save --clipboard --json"
+qp_assert "picker no-save plan reads stdin" "plan.picker.noSave" "--from-stdin --no-save --clipboard --json"
 qp_assert "current off window is refused" "plan.badSub.error" "error: 'current' is only valid with window"
 qp_assert "screen without an output name is refused" "plan.screenNoName.error" "error: capture refused"
 
@@ -224,7 +269,8 @@ qp_assert "app last path is the saved file" "app.lastPath" "$WORK/shot.png"
 qp_assert "app annotate instance last path" "app.ann.lastPath" "$WORK/shot.png"
 qp_assert "annotate instance last path" "app.ann.lastPath" "$WORK/shot.png"
 qp_assert "app probe state" "app.probeState" "ok"
-qp_assert "app settled count" "app.settledCount" "6"
+qp_assert "app settled count" "app.settledCount" "5"
+qp_assert "the picker visit settles and closes" "picker.stub.calls" "open,close,open,close"
 
 t_section "app mode argv as recorded by the fake binary"
 t_true "screen argv" grep -Fxq -- "--output eDP-1 --save --clipboard --json" "$WORK/ok.log"
@@ -232,6 +278,15 @@ t_true "region argv" grep -Fxq -- "--region --save --clipboard --json" "$WORK/ok
 t_true "window pick argv" grep -Fxq -- "--window=pick --save --clipboard --json" "$WORK/ok.log"
 t_true "window active argv" grep -Fxq -- "--window=active --save --clipboard --json" "$WORK/ok.log"
 t_true "binary probe ran" grep -Fxq -- "--probe" "$WORK/ok.log"
+t_true "picker delivery argv reads the PNG on stdin" \
+  grep -Fxq -- "--from-stdin --save --clipboard --json" "$WORK/ok.log"
+t_eq "picker delivery carries the cropped PNG" \
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=" \
+  "$(cat "$WORK/stdin-ok")"
+t_eq "picker delivery runs one job and never a region recapture" "1" \
+  "$(grep -Fxc -- "--from-stdin --save --clipboard --json" "$WORK/ok.log")"
+t_false "no picker region recapture argv is recorded" \
+  grep -Eq -- '^--output .*--region=' "$WORK/ok.log"
 t_true "standalone annotate reaches the binary exactly once" \
   grep -Fxq -- "--output eDP-1 --annotate --save --clipboard --json" "$WORK/ok.log"
 t_eq "exactly one --annotate argv line was recorded" "1" \

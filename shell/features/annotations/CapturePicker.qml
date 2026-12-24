@@ -11,10 +11,12 @@ import Vibranium.Common.Ui 1.0
 LayerSurface {
   id: picker
 
-  signal chosen(string mode)
+  // Every shot carries the PNG data URL cut from the one frozen frame, so
+  // the delivery tool never has to capture or crop again.
+  signal chosen(string mode, string png)
   // Window picked inside this surface, output-local logical rect.
-  signal windowShot(real x, real y, real w, real h, string address)
-  signal regionShot(real x, real y, real w, real h, var grab, int grabFrameW, int grabFrameH)
+  signal windowShot(real x, real y, real w, real h, string address, string png)
+  signal regionShot(real x, real y, real w, real h, var grab, int grabFrameW, int grabFrameH, string png)
   signal failed(string reason)
   signal cancelled()
 
@@ -32,25 +34,28 @@ LayerSurface {
   readonly property int buttonShadowBlur: 8
   readonly property int buttonSize: 52
   readonly property int iconSize: Math.round(picker.buttonSize * 27 / 46)
-  // The live offset, used in window mode. A transient IPC hide keeps
-  // barEnabled true but must not reserve the bar's height.
+  // The live offset, read once when the picker opens. A transient IPC hide
+  // keeps barEnabled true but must not reserve the bar's height.
   readonly property real liveBarRevealTop: DesktopLayoutState.barVisible
     && DesktopLayoutState.barPosition === "top" ? DesktopLayoutState.barHeight : 0
-  // Region mode shows a frame frozen before the bar changed, so its chrome
-  // keeps the offset from the freeze. Window mode is live and follows the bar.
+  // One frozen frame feeds every mode, so the chrome keeps the bar offset
+  // latched at open rather than following a bar change outside the frame.
   property real _frozenBarTop: 0
-  readonly property real barRevealTop: picker.activeMode === "region"
-    ? picker._frozenBarTop : picker.liveBarRevealTop
+  readonly property real barRevealTop: picker._frozenBarTop
   readonly property real veilOpacity: 0.55
   readonly property int barWidth: picker.modes.length * picker.buttonSize
     + (picker.modes.length - 1) * picker.barSpacing
   readonly property int barHeight: picker.buttonSize
 
-  // Window availability is the service's live projection, the same value
-  // the native selector draws its rects from. An empty workspace and a
-  // fullscreen window both leave nothing sensible to shoot; one window stays
-  // selectable because a click still asks the user to pick it.
-  readonly property var windowChoices: WindowChoices.windowChoices(picker.screen)
+  // Window availability is the service's live projection until the frozen
+  // frame lands; the projection is then held with the frame so the outlines
+  // and the pixels they outline come from the same moment. An empty
+  // workspace and a fullscreen window both leave nothing sensible to shoot;
+  // one window stays selectable because a click still asks the user to pick
+  // it.
+  property var _frozenWindowChoices: null
+  readonly property var windowChoices: picker._frozenWindowChoices !== null
+    ? picker._frozenWindowChoices : WindowChoices.windowChoices(picker.screen)
   readonly property string windowState: picker.windowChoices.state
   readonly property bool windowEnabled: picker.windowState === "select"
 
@@ -80,16 +85,14 @@ LayerSurface {
   // The first y binding must not animate in from zero; live bar visibility
   // changes after construction do.
   property bool _placed: false
-  // The entrance belongs to the picker, not to one freeze: returning to
-  // region recaptures its frame without replaying the bar's entrance.
+  // The entrance belongs to the picker, not to one mode switch: the clean
+  // frame is held for the whole visit, so switching modes never replays it.
   property bool _entranceStarted: false
   readonly property bool windowActive: picker.activeMode === "window"
-  readonly property bool regionActive: region.frameReady && picker.activeMode === "region"
-  // A return from window mode takes a fresh region freeze. The toolbar is
-  // picker chrome, not desktop content, so hide it until that frame lands;
-  // _slide keeps its landing value, so the entrance is not replayed.
-  readonly property bool _refreezing: picker.activeMode === "region"
-    && picker._entranceStarted && !region.frameReady
+  readonly property bool regionActive: regionSelection.frameReady && picker.activeMode === "region"
+  // True from the accept until the cropped PNG leaves the export canvas.
+  property bool _exporting: false
+  property int _exportToken: 0
 
   function _startEntrance() {
     if (picker._entranceStarted) return
@@ -123,31 +126,84 @@ LayerSurface {
     }
   }
 
-  // Latch the freeze's bar offset before the mode edit lands, so a bar that
-  // changed while the live window view was up does not make the frozen chrome
-  // slide when region mode returns.
   function _setMode(mode) {
-    if (mode === "region" && picker.activeMode !== "region")
-      picker._frozenBarTop = picker.liveBarRevealTop
     picker.activeMode = mode
   }
 
   function _activate(i) {
-    if (!picker._entranceStarted || !picker.modeEnabledAt(i)) return
+    if (picker._exporting || !picker._entranceStarted || !picker.modeEnabledAt(i)) return
     picker.focusIndex = i
     const mode = picker.modes[i]
     picker._setMode(mode)
-    if (mode === "screen") picker.chosen("screen")
+    if (mode === "screen") picker._emitScreen()
   }
 
   function _confirm() {
-    if (picker.regionActive && picker.focusIndex === 0 && region.hasSelection) {
-      region.acceptSelection()
+    if (picker._exporting) return
+    if (picker.regionActive && picker.focusIndex === 0 && regionSelection.hasSelection) {
+      regionSelection.acceptSelection()
     } else if (picker.windowActive && picker.modes[picker.focusIndex] === "window") {
       windows.chooseSelected()
     } else {
       picker._activate(picker.focusIndex)
     }
+  }
+
+  // Crop one frame-pixel rect out of the frozen frame and hand the PNG data
+  // URL to `done` while the surface is still mapped and the frame alive.
+  function _beginExport(rect, done) {
+    if (picker._exporting) return
+    const rawW = Number(rect.w)
+    const rawH = Number(rect.h)
+    if (!(rawW > 0 && rawH > 0) || regionSelection.frameImage === null
+      || regionSelection.frameImage.status !== Image.Ready) {
+      picker.failed("region crop export failed")
+      return
+    }
+    const crop = regionSelection.clampFrameRect(rect)
+    if (!(crop.w > 0 && crop.h > 0)) {
+      picker.failed("region crop export failed")
+      return
+    }
+    picker._exporting = true
+    const token = ++picker._exportToken
+    exportTimer.restart()
+    exportCanvas.render(crop, data => {
+      if (token !== picker._exportToken) return
+      exportTimer.stop()
+      picker._exporting = false
+      const png = data === undefined || data === null ? "" : String(data)
+      if (!png.startsWith("data:image/png;base64,")) {
+        picker.failed("region crop export failed")
+        return
+      }
+      if (typeof done === "function") done(png)
+    })
+  }
+
+  function _acceptRegion(x, y, w, h) {
+    if (picker._exporting) return
+    picker._beginExport({ x: x, y: y, w: w, h: h }, png => {
+      picker.regionShot(x, y, w, h, regionSelection._grabResult,
+        regionSelection.grabFrameW, regionSelection.grabFrameH, png)
+    })
+  }
+
+  function _acceptWindow(x, y, w, h, address) {
+    if (picker._exporting) return
+    const rect = regionSelection.frameRectFor(x, y, w, h)
+    picker._beginExport(rect, png => {
+      picker.windowShot(x, y, w, h, address, png)
+    })
+  }
+
+  function _emitScreen() {
+    if (picker._exporting) return
+    const w = regionSelection.framePixelW
+    const h = regionSelection.framePixelH
+    picker._beginExport({ x: 0, y: 0, w: w, h: h }, png => {
+      picker.chosen("screen", png)
+    })
   }
 
   function modeName(mode) {
@@ -180,6 +236,9 @@ LayerSurface {
   function dismiss() {
     picker.visible = false
     entrance.stop()
+    exportTimer.stop()
+    picker._exporting = false
+    picker._exportToken++
     picker._dim = 0
     bar.visible = false
   }
@@ -193,25 +252,28 @@ LayerSurface {
     ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
   RegionSelection {
-    id: region
+    id: regionSelection
 
     anchors.fill: parent
     visible: picker.visible
     screen: picker.screen
     devicePixelRatio: picker.devicePixelRatio
     immediate: true
-    // Hold the still frame only in region mode: window mode is live.
-    frameActive: picker.activeMode === "region"
+    // Hold the still frame for every mode: window and screen crop the same
+    // clean frame the region target selects from.
+    frameActive: true
     interactive: picker.regionActive
     keyboardSelection: false
     preserveFrame: true
     dimOpacity: picker._dim
 
     onFrameReadyChanged: {
-      if (frameReady) picker._startEntrance()
+      if (!frameReady) return
+      if (picker._frozenWindowChoices === null)
+        picker._frozenWindowChoices = WindowChoices.windowChoices(picker.screen)
+      picker._startEntrance()
     }
-    onAccepted: (x, y, w, h) => picker.regionShot(x, y, w, h,
-      region._grabResult, region.grabFrameW, region.grabFrameH)
+    onAccepted: (x, y, w, h) => picker._acceptRegion(x, y, w, h)
     onCancelled: picker.cancelled()
     onFailed: reason => picker.failed(reason)
   }
@@ -224,8 +286,74 @@ LayerSurface {
     keyboardSelection: false
     cancelOnEmpty: false
     windows: picker.windowActive ? picker.windowChoices.rects : []
-    onChosen: (x, y, w, h, address) => picker.windowShot(x, y, w, h, address)
+    onChosen: (x, y, w, h, address) => picker._acceptWindow(x, y, w, h, address)
     onCancelled: picker.cancelled()
+  }
+
+  // The picker's crop export. It paints while the surface is still mapped,
+  // then serializes the exact crop as a PNG data URL for the delivery tool.
+  Canvas {
+    id: exportCanvas
+
+    property var pendingJob: null
+
+    x: 0
+    y: 0
+    z: -10
+    width: 1
+    height: 1
+    visible: true
+    opacity: 0
+    contextType: "2d"
+    renderStrategy: Canvas.Immediate
+
+    function render(rect, done) {
+      const w = Math.max(1, Math.round(Number(rect.w) || 0))
+      const h = Math.max(1, Math.round(Number(rect.h) || 0))
+      const x = Math.max(0, Math.round(Number(rect.x) || 0))
+      const y = Math.max(0, Math.round(Number(rect.y) || 0))
+      exportCanvas.pendingJob = { x: x, y: y, w: w, h: h, done: done }
+      exportCanvas.width = w
+      exportCanvas.height = h
+      exportCanvas.canvasSize = Qt.size(w, h)
+      exportCanvas.requestPaint()
+    }
+
+    onPaint: {
+      const job = exportCanvas.pendingJob
+      if (job === null) return
+      exportCanvas.pendingJob = null
+      let data = ""
+      const ctx = exportCanvas.getContext("2d")
+      const image = regionSelection.frameImage
+      if (ctx !== null && image !== null && image.status === Image.Ready) {
+        try {
+          ctx.setTransform(1, 0, 0, 1, 0, 0)
+          ctx.clearRect(0, 0, job.w, job.h)
+          ctx.drawImage(image, job.x, job.y, job.w, job.h, 0, 0, job.w, job.h)
+          data = String(exportCanvas.toDataURL("image/png"))
+        } catch (e) {
+          data = ""
+        }
+      }
+      Qt.callLater(() => {
+        if (typeof job.done === "function") job.done(data)
+      })
+    }
+  }
+
+  Timer {
+    id: exportTimer
+
+    interval: 5000
+    repeat: false
+    onTriggered: {
+      if (!picker._exporting) return
+      picker._exporting = false
+      picker._exportToken++
+      exportCanvas.pendingJob = null
+      picker.failed("region crop export timed out")
+    }
   }
 
   Item {
@@ -239,7 +367,7 @@ LayerSurface {
       Glide { ms: Ui.slowMs }
     }
     clip: true
-    visible: picker._slide > 0 && !picker._refreezing
+    visible: picker._slide > 0
 
     Row {
       width: picker.barWidth
@@ -344,7 +472,7 @@ LayerSurface {
       if (visible) forceActiveFocus()
     }
     onActiveFocusChanged: {
-      if (!activeFocus) region.shiftDown = false
+      if (!activeFocus) regionSelection.shiftDown = false
     }
 
     Keys.onPressed: event => {
@@ -354,11 +482,11 @@ LayerSurface {
         return
       }
       if (event.key === Qt.Key_Shift && picker.regionActive) {
-        region.shiftDown = true
+        regionSelection.shiftDown = true
         event.accepted = true
         return
       }
-      if (picker.regionActive && region.dragMode !== "") {
+      if (picker.regionActive && regionSelection.dragMode !== "") {
         event.accepted = true
         return
       }
@@ -398,8 +526,8 @@ LayerSurface {
     }
 
     Keys.onReleased: event => {
-      if (event.key === Qt.Key_Shift && region.shiftDown) {
-        region.shiftDown = false
+      if (event.key === Qt.Key_Shift && regionSelection.shiftDown) {
+        regionSelection.shiftDown = false
         event.accepted = true
       }
     }

@@ -25,10 +25,18 @@ Item {
   property bool preserveFrame: false
   property real dimOpacity: 0.35
   // Whether this selector currently holds its frozen frame. The capture
-  // picker clears this for window mode so the live desktop shows through,
-  // then raises it again to take a fresh freeze on the way back.
+  // picker keeps this true in every mode so one clean frame feeds the
+  // region, window and screen targets alike.
   property bool frameActive: true
   readonly property bool frameReady: overlay.frameActive && frameImg.status === Image.Ready
+  // The decoded frame item and its pixel size, for the picker's crop export.
+  readonly property var frameImage: frameImg
+  readonly property int framePixelW: overlay.seeded && overlay.seedFrameW > 0
+    ? overlay.seedFrameW : overlay.grabFrameW > 0
+    ? overlay.grabFrameW : frameImg.implicitWidth
+  readonly property int framePixelH: overlay.seeded && overlay.seedFrameH > 0
+    ? overlay.seedFrameH : overlay.grabFrameH > 0
+    ? overlay.grabFrameH : frameImg.implicitHeight
 
   signal accepted(real x, real y, real w, real h)
   signal cancelled()
@@ -220,12 +228,13 @@ Item {
     }
   }
 
-  // Decoded frozen frame feeding the backdrop and the lens.
+  // Decoded frozen frame feeding the backdrop, the lens and the window
+  // selector, which keeps it visible behind its own veil.
   Image {
     id: frameImg
 
     anchors.fill: parent
-    visible: overlay.interactive && overlay.frameActive && status === Image.Ready
+    visible: overlay.frameActive && status === Image.Ready
     cache: false
     source: ""
     fillMode: Image.Stretch
@@ -234,9 +243,8 @@ Item {
     }
   }
 
-  // Drop the frozen frame and its grab epoch. Window mode is still the same
-  // mapped surface, so nothing of the region still may show through or answer
-  // a late grab.
+  // Drop the frozen frame and its grab epoch, so nothing of the old region
+  // still shows through or answers a late grab.
   function _releaseFrame() {
     capTimer.stop()
     grabWatchdog.stop()
@@ -289,9 +297,8 @@ Item {
     if (visible) overlay._startCapture()
   }
 
-  // Region mode holds a still frame; window mode shares this surface but
-  // shows the live desktop. Failure to retire the old freeze here is what
-  // leaves a window selection dimming a screenshot instead of the desktop.
+  // A selector that toggles frameActive releases the old frame and takes a
+  // fresh one when it returns; the picker keeps it active throughout.
   onFrameActiveChanged: {
     if (overlay.frameActive) overlay._startCapture()
     else overlay._releaseFrame()
@@ -380,6 +387,27 @@ Item {
     return AnnotationTools.mapRectToFrame({
       x: overlay.selX, y: overlay.selY, w: overlay.selW, h: overlay.selH
     }, frameW, frameH, overlay.width, overlay.height)
+  }
+
+  // Map an output-local logical rect (a window choice) onto the frame grid
+  // this selector owns, clamped to the frame so the crop never reads out of
+  // bounds.
+  function frameRectFor(x, y, w, h) {
+    const fw = overlay.framePixelW
+    const fh = overlay.framePixelH
+    if (fw <= 0 || fh <= 0) return RectMath.zeroRect()
+    const r = AnnotationTools.mapRectToFrame({ x: x, y: y, w: w, h: h },
+      fw, fh, overlay.width, overlay.height)
+    return RectMath.clampRect(r, fw, fh)
+  }
+
+  // Clamp a frame-pixel rect to the frozen frame so rounding near an edge
+  // never makes the crop canvas read out of bounds.
+  function clampFrameRect(rect) {
+    const fw = overlay.framePixelW
+    const fh = overlay.framePixelH
+    if (fw <= 0 || fh <= 0) return RectMath.zeroRect()
+    return RectMath.clampRect(rect, fw, fh)
   }
 
   function acceptSelection() {

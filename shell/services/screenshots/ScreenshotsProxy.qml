@@ -14,8 +14,9 @@ import Vibranium.Common.Ui 1.0
 // registration. Each verb execs `vb-core-screenshot` (VB_SCREENSHOT_BIN or
 // PATH lookup) detached through Exec.runJob; annotation goes to the
 // Media Player over org.vibranium.Annotation1. The shell picker is a
-// visit this proxy owns through AnnotationActions: its outcome maps
-// back to a capture below.
+// visit this proxy owns through AnnotationActions: the picker captures
+// one frozen frame, cuts the chosen PNG from that frame and sends it to
+// the binary over stdin for delivery, never a live recapture.
 //
 // Seams for the headless suite (production defaults stay inert):
 // `binary` (argv0), `focusedOutputName` and
@@ -71,9 +72,12 @@ QtObject {
   function _deliveryConfig() {
     if (root.deliveryConfigOverride !== null && root.deliveryConfigOverride !== undefined)
       return root.deliveryConfigOverride
+    const raw = String(Settings.value("shell.screenshots.fileType") ?? "png").trim().toLowerCase()
+    const fileType = (raw === "jpeg" || raw === "jpg") ? "jpeg" : "png"
     return {
       saveToDisk: Settings.value("shell.screenshots.saveToDisk") !== false,
-      autoAnnotate: Settings.value("shell.screenshots.autoAnnotate") === true
+      autoAnnotate: Settings.value("shell.screenshots.autoAnnotate") === true,
+      fileType: fileType
     }
   }
 
@@ -89,6 +93,7 @@ QtObject {
     const annotate = set.plain !== true && cfg.autoAnnotate === true
     const save = set.save === true || annotate || cfg.saveToDisk === true
     const argv = [root._binaryPath()]
+    const fileType = (cfg && (cfg.fileType === "jpeg" || cfg.fileType === "jpg")) ? "jpeg" : "png"
     if (target === "screen") {
       if (!outputName) return failure("error: capture refused")
       argv.push("--output", String(outputName))
@@ -101,6 +106,8 @@ QtObject {
     }
     if (annotate)
       argv.push("--annotate")
+    if (fileType === "jpeg")
+      argv.push("--file-type", "jpeg")
     argv.push(save ? "--save" : "--no-save", "--clipboard", "--json")
     return { argv: argv, annotate: annotate, save: save, error: "" }
   }
@@ -166,9 +173,9 @@ QtObject {
     return mapped.reply
   }
 
-  function _spawnCapture(plan) {
+  function _spawnCapture(plan, stdinData) {
     root._running++
-    const job = Exec.runJob(plan.argv, "screenshots", {
+    const options = {
       timeoutMs: 180000,
       onFinished: (result) => { root._running--; root._captureSettled(plan, result) },
       onFailed: () => {
@@ -176,7 +183,12 @@ QtObject {
         root._settledCount++
         root._lastResult = { exitCode: -1, reply: "error: capture failed", code: "invalid-argument", paths: [] }
       }
-    })
+    }
+    if (typeof stdinData === "string") {
+      options.stdinMode = "write-only"
+      options.stdinWriter = () => stdinData
+    }
+    const job = Exec.runJob(plan.argv, "screenshots", options)
     if (job === null) { root._running--; return false }
     return true
   }
@@ -191,30 +203,35 @@ QtObject {
     return root._spawnCapture(plan) ? "ok" : "error: capture refused"
   }
 
-  // A fixed-rectangle capture for a picker shot outcome: the picker
-  // already chose the rectangle, so the binary crops it in one run.
-  function _captureRectPlan(outcome, config) {
+  // Delivery-only plan for a shell-picked shot: the picker already cut the
+  // final PNG from its frozen frame and the data URL arrives on stdin. The
+  // binary runs the same save, clipboard, annotation and JSON rules as a
+  // direct capture and never captures again.
+  function pickerDeliveryPlan(config) {
     const cfg = config || root._deliveryConfig()
     const annotate = cfg.autoAnnotate === true
     const save = annotate || cfg.saveToDisk === true
-    const argv = [root._binaryPath()]
-    const outputName = root._focusedOutput()
-    if (outputName !== "") argv.push("--output", outputName)
-    const w = Math.round(Number(outcome.w) || 0)
-    const h = Math.round(Number(outcome.h) || 0)
-    const x = Math.round(Number(outcome.x) || 0)
-    const y = Math.round(Number(outcome.y) || 0)
-    if (!(w > 1 && h > 1)) return { argv: [], annotate: false, save: false, error: "error: capture refused" }
-    argv.push("--region=" + w + "x" + h + "+" + x + "+" + y)
+    const argv = [root._binaryPath(), "--from-stdin"]
     if (annotate)
       argv.push("--annotate")
+    const fileType = (cfg && (cfg.fileType === "jpeg" || cfg.fileType === "jpg")) ? "jpeg" : "png"
+    if (fileType === "jpeg")
+      argv.push("--file-type", "jpeg")
     argv.push(save ? "--save" : "--no-save", "--clipboard", "--json")
     return { argv: argv, annotate: annotate, save: save, error: "" }
   }
 
+  function _deliverPicked(outcome) {
+    const png = String(outcome.png ?? "")
+    if (!png.startsWith("data:image/png;base64,")) return false
+    const plan = root.pickerDeliveryPlan()
+    if (plan.error) return false
+    return root._spawnCapture(plan, png + "\n")
+  }
+
   // The picker is a toggle: a second call dismisses the live visit.
-  // Otherwise this proxy owns the visit and maps its outcome to a
-  // capture.
+  // Otherwise this proxy owns the visit and sends its final PNG to
+  // delivery.
   function pickerVerb() {
     if (root._quiesced) return "error: picker unavailable"
     if (root._pickerRequest !== 0) {
@@ -240,16 +257,10 @@ QtObject {
     // here could never be dismissed again (Esc/right-click included).
     AnnotationActions.close(id)
     const code = String(outcome.code)
-    if (code === "chosen") {
-      root.captureVerb(String(outcome.mode), [], "")
-      return
+    if (code === "chosen" || code === "regionShot" || code === "windowShot") {
+      root._deliverPicked(outcome)
     }
-    if (code === "regionShot" || code === "windowShot") {
-      const plan = root._captureRectPlan(outcome)
-      if (plan.error) return
-      root._spawnCapture(plan)
-    }
-    // cancelled / closed / failed: nothing to capture.
+    // cancelled / closed / failed: nothing to capture or deliver.
   }
 
   property Connections _pickerWatch: Connections {
@@ -274,7 +285,9 @@ QtObject {
 
   function statusVerb() {
     return JSON.stringify({ unit: "screenshots", busy: root._running > 0 || root._pickerRequest !== 0,
-      fileType: "png", lastPath: root._appLastPath,
+      fileType: (String(Settings.value("shell.screenshots.fileType") ?? "png").trim().toLowerCase() === "jpeg"
+        || String(Settings.value("shell.screenshots.fileType") ?? "png").trim().toLowerCase() === "jpg")
+        ? "jpeg" : "png", lastPath: root._appLastPath,
       quiesced: root._quiesced, screenshot: "app" })
   }
 

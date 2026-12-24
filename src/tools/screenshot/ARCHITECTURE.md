@@ -18,9 +18,9 @@ operands, and a bare verb word is rejected as an unexpected operand.
 
 ```text
 vb-core-screenshot [--output NAME] [--region[=WxH+X+Y]]
-              [--window[=active|pick]] [--all] [-c|--clipboard]
-              [-a|--annotate] [--save|--no-save] [--delay N] [--portal]
-              [--timeout SEC] [--json] [--probe]
+              [--window[=active|pick]] [--all] [--from-stdin]
+              [-c|--clipboard] [-a|--annotate] [--save|--no-save]
+              [--delay N] [--portal] [--timeout SEC] [--json] [--probe]
 ```
 
 | Flag | Meaning |
@@ -30,10 +30,12 @@ vb-core-screenshot [--output NAME] [--region[=WxH+X+Y]]
 | `--region[=WxH+X+Y]` | With a value, capture that fixed rectangle (of `--output NAME` when given, else the first output). Bare `--region` is the interactive selection. The value attaches only with `=`: `--region 200x150+40+30` is a bare `--region` plus an unexpected operand. |
 | `--window[=active\|pick]` | Window capture. Bare `--window` and `--window=active` are the portal active-window target (portal version 3+ with the matching target bit required, else exit 2). `--window=pick` asks the shell window selector first and cuts the chosen window's rectangle out of its output, reported `degraded:"window-as-region"`; a shell-absent outcome falls back to the portal pick target and its v3 gate (see Selection). `--portal` forces the portal path for both. |
 | `--all` | Capture every advertised output via direct screencopy. The portal cannot enumerate outputs, so `--all` never falls back to it (`--all --portal` is exit 2). |
+| `--from-stdin` | Delivery-only input: read one line with a PNG data URL (or base64 PNG) from stdin and deliver that image instead of capturing. Used by the shell picker handoff, which already captured and cropped the final image. It cannot be combined with a capture target, `--portal` or `--delay`. |
 
 Conflicting capture flags are usage errors (exit 2): `--window` with
 `--region`, `--output`, or `--all`; `--all` with `--region` or
-`--output`.
+`--output`; `--from-stdin` with any capture target, `--portal` or
+`--delay`.
 
 Delivery flags are orthogonal: `--save` writes the default path,
 `--no-save` suppresses the file and requires `--clipboard`, and with
@@ -63,8 +65,9 @@ absent otherwise, and human mode prints a `degraded: window-as-region`
 line after the saved paths.
 The `verb` field keeps the pre-flag vocabulary (`output`, `region`,
 `window`, `all`); the interactive selection (bare or bare `--region`)
-reports `region`. Errors are unchanged in both modes (one stderr line,
-same exit codes), except usage errors below.
+reports `region`, and `--from-stdin` reports `image`. Errors are
+unchanged in both modes (one stderr line, same exit codes), except
+usage errors below.
 
 Exit codes: 0 success; 1 user cancelled; 2 usage error (GNU shape on
 stderr, see above) or unsupported capability; 3 capture failure;
@@ -175,6 +178,12 @@ degraded capture impossible (no Wayland, no screencopy/shm/output) —
 keeps the existing portal window path and gate unchanged. A
 layer-shell selection overlay is deliberately not part of this component.
 
+The shell's `screenshots.picker` shortcut visit is different: the shell
+captures one frozen frame, cuts the chosen region, window or full frame
+from that same frame in-process, and launches `vb-core-screenshot
+--from-stdin` with the final PNG data URL on stdin. That path only
+saves, annotates, copies and reports; it never recaptures the desktop.
+
 ## Temp files
 
 Flow directory `$XDG_RUNTIME_DIR/vibranium/screenshot/<flowid>/` (0700),
@@ -185,7 +194,9 @@ sweeps flow directories whose recorded owner is dead or whose start
 time no longer matches. The directory is removed at the flow's terminal
 state (success, cancel, and error alike). The freeze flow's
 `full-<output>.png` seed frame and the picked `crop.png` live here for
-the flow's life; the window pick writes only `crop.png`.
+the flow's life; the window pick writes only `crop.png`. `--from-stdin`
+writes no capture or crop temp file, only the annotation temp PNG when
+`--annotate` is used.
 
 ## Delivery
 

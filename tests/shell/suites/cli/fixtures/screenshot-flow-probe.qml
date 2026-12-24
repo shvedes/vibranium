@@ -30,6 +30,10 @@ Item {
     return proxy.capturePlan(target, flags, sub, name, cfg).argv.slice(1).join(" ")
   }
 
+  function planLine(plan) {
+    return plan.argv.slice(1).join(" ")
+  }
+
   function driveSync(comp) {
     const fakeBin = String(Quickshell.env("FAKE_SS_BIN") ?? "")
     const cfgSave = { saveToDisk: true, autoAnnotate: false }
@@ -50,6 +54,9 @@ Item {
     kv("plan.autoAnnotate.annotate", root._pApp.capturePlan("screen", [], "", "eDP-1", cfgAuto).annotate)
     kv("plan.autoAnnotate.argv", root.planArgv(root._pApp, "screen", [], "", "eDP-1", cfgAuto))
     kv("plan.noSave.argv", root.planArgv(root._pApp, "screen", [], "", "eDP-1", cfgNoSave))
+    kv("plan.picker.save", root.planLine(root._pApp.pickerDeliveryPlan(cfgSave)))
+    kv("plan.picker.auto", root.planLine(root._pApp.pickerDeliveryPlan(cfgAuto)))
+    kv("plan.picker.noSave", root.planLine(root._pApp.pickerDeliveryPlan(cfgNoSave)))
     kv("plan.badSub.error", root._pApp.capturePlan("screen", [], "current", "eDP-1", cfgSave).error)
     kv("plan.screenNoName.error", root._pApp.capturePlan("screen", [], "", "", cfgSave).error)
 
@@ -66,7 +73,9 @@ Item {
     const e4 = root._pApp.exitReply(4, "", "error: clipboard: offer declined\n")
     kv("exit4.code", e4.code); kv("exit4.reply", e4.reply)
 
-    // Picker visit ownership through AnnotationActions.
+    // Picker visit ownership through AnnotationActions. The settled shot
+    // carries the final PNG the picker already cropped; the proxy delivers
+    // it over stdin instead of asking the binary to capture again.
     const handler = (cmd) => { root._stubCalls.push(String(cmd.code)); return cmd.code === "open" }
     const adopted = AnnotationActions.adopt(handler)
     kv("picker.adopted", adopted)
@@ -76,11 +85,11 @@ Item {
     kv("picker.toggle.id", root._pApp._pickerRequest)
     kv("picker.reopen.reply", root._pApp.pickerVerb())
     const liveId = root._pApp._pickerRequest
-    AnnotationActions.settle(liveId, { code: "chosen", mode: "region" })
-    kv("picker.chosen.id", root._pApp._pickerRequest)
-    kv("picker.again.reply", root._pApp.pickerVerb())
-    const liveId2 = root._pApp._pickerRequest
-    AnnotationActions.settle(liveId2, { code: "regionShot", x: 10, y: 20, w: 100, h: 80 })
+    const pngData = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    AnnotationActions.settle(liveId, {
+      code: "regionShot", x: 10, y: 20, w: 100, h: 80, png: pngData
+    })
+    kv("picker.settled.id", root._pApp._pickerRequest)
     kv("picker.stub.calls", root._stubCalls.join(","))
     AnnotationActions.release(handler)
 
@@ -126,10 +135,10 @@ Item {
     repeat: true
     onTriggered: {
       root._ticks++
-      // _pApp settles: picker chosen (region) + picker rect + 4 direct
-      // captures = 6. _pAnn settles its one auto-annotate capture.
+      // _pApp settles: one picker delivery + 4 direct captures = 5.
+      // _pAnn settles its one auto-annotate capture.
       const done = root._pApp && root._pAnn
-        && root._pApp._settledCount >= 6 && root._pAnn._settledCount >= 1
+        && root._pApp._settledCount >= 5 && root._pAnn._settledCount >= 1
       if (done) {
         waitTimer.stop()
         try { root.settle() } catch (e) { root.error = String(e && e.message ? e.message : e) }

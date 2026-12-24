@@ -42,7 +42,9 @@ const Spec &screenshotCliSpec()
             "Capture a screenshot: a whole output, a rectangle, a window, or every "
             "output, then save and/or copy it to the clipboard. With no capture "
             "option, an interactive region selection is offered (the shell freeze "
-            "selection when it lands; until then the portal interactive UI).";
+            "selection when it lands; until then the portal interactive UI). "
+            "--from-stdin delivers a PNG data URL read from stdin instead of "
+            "capturing.";
         s.synopsis = {"vb-core-screenshot --probe"};
         s.options = {
             {0, "output", ArgKind::Required, "NAME", "Capture the named output in full.", {}, false},
@@ -73,6 +75,12 @@ const Spec &screenshotCliSpec()
             {0, "portal", ArgKind::None, {},
              "Force the portal Screenshot backend instead of direct wlr-screencopy.",
              {}, false},
+            {0, "from-stdin", ArgKind::None, {},
+             "Read one PNG data URL (or base64 PNG) line from stdin and deliver it "
+             "instead of capturing. Used by the shell picker handoff.", {}, false},
+            {0, "file-type", ArgKind::Required, "png|jpeg",
+             "Write the saved file as PNG (default) or JPEG. The clipboard offer "
+             "stays PNG either way.", {}, false},
             {0, "timeout", ArgKind::Required, "SEC",
              "Limit capture, selection, and portal waits, in seconds.", "120", false},
             {0, "json", ArgKind::None, {},
@@ -92,6 +100,9 @@ const Spec &screenshotCliSpec()
             "For --all, the clipboard receives the first output's image.",
             "An optional-argument value attaches only with '=': write "
             "--region=200x150+40+30, not --region 200x150+40+30.",
+            "--from-stdin is delivery-only: it cannot be combined with capture "
+            "targets, --portal or --delay. The saved file, clipboard offer, "
+            "annotation, and --json output use the same rules as a capture.",
         };
         s.exitStatus = {
             {0, "success"},
@@ -119,7 +130,19 @@ bool optionsFromResult(const vb::cli::Result &result, Options *out, QString *err
     opts.wantSave = result.present("save");
     opts.noSave = result.present("no-save");
     opts.portal = result.present("portal");
+    opts.fromStdin = result.present("from-stdin");
     opts.json = result.present("json");
+
+    if (result.present("file-type")) {
+        const std::string raw = result.value("file-type").value_or("");
+        const QString value = QString::fromStdString(raw).trimmed().toLower();
+        if (value == QStringLiteral("jpg") || value == QStringLiteral("jpeg"))
+            opts.fileType = QStringLiteral("jpeg");
+        else if (value == QStringLiteral("png"))
+            opts.fileType = QStringLiteral("png");
+        else
+            return fail(QStringLiteral("--file-type must be 'png' or 'jpeg'"));
+    }
 
     const bool outputGiven = result.present("output");
     const bool regionGiven = result.present("region");
@@ -159,6 +182,15 @@ bool optionsFromResult(const vb::cli::Result &result, Options *out, QString *err
             return fail(QStringLiteral("--window must be 'active' or 'pick'"));
     }
     opts.window = window;
+
+    if (opts.fromStdin) {
+        if (outputGiven || regionGiven || windowGiven || allGiven)
+            return fail(QStringLiteral("--from-stdin cannot be combined with a capture target"));
+        if (opts.portal)
+            return fail(QStringLiteral("--from-stdin cannot be combined with --portal"));
+        if (result.present("delay"))
+            return fail(QStringLiteral("--from-stdin cannot be combined with --delay"));
+    }
 
     if (opts.wantSave && opts.noSave)
         return fail(QStringLiteral("--save and --no-save are mutually exclusive"));

@@ -1226,6 +1226,8 @@ const CAPTURE_PICKER_QML = fs.readFileSync(
   path.join(SHELL, 'features/annotations/CapturePicker.qml'), 'utf8')
 const WINDOW_SELECTION_QML = fs.readFileSync(
   path.join(SHELL, 'features/annotations/WindowSelection.qml'), 'utf8')
+const REGION_SELECTION_QML = fs.readFileSync(
+  path.join(SHELL, 'features/annotations/RegionSelection.qml'), 'utf8')
 
 function bracedBody(src, marker, label) {
   const at = src.indexOf(marker)
@@ -1251,8 +1253,8 @@ section('CapturePicker - keyboard input during a region drag')
 
 group('a live drag consumes picker shortcuts until release', () => {
   const body = bracedBody(CAPTURE_PICKER_QML, 'Keys.onPressed: event => {', 'picker keys')
-  const press = new Function('picker', 'region', 'event', 'Qt', body)
-  const release = new Function('region', 'event', 'Qt',
+  const press = new Function('picker', 'regionSelection', 'event', 'Qt', body)
+  const release = new Function('regionSelection', 'event', 'Qt',
     bracedBody(CAPTURE_PICKER_QML, 'Keys.onReleased: event => {', 'picker key release'))
   let confirmed = 0
   let cancelled = 0
@@ -1262,38 +1264,39 @@ group('a live drag consumes picker shortcuts until release', () => {
     cancelled: () => { cancelled++ },
   }
   const qt = { Key_Tab: 1, Key_Space: 2, Key_Return: 3, Key_Escape: 4, Key_Shift: 5 }
-  const region = { dragMode: 'new', shiftDown: false }
+  const regionSelection = { dragMode: 'new', shiftDown: false }
 
   for (const [mode, key] of [['new', 'Key_Tab'], ['move', 'Key_Space'],
     ['resize', 'Key_Return']]) {
-    region.dragMode = mode
+    regionSelection.dragMode = mode
     const event = { key: qt[key], accepted: false }
-    press(picker, region, event, qt)
+    press(picker, regionSelection, event, qt)
     eq(`${key} is consumed during a ${mode} drag`, event.accepted, true)
   }
   eq('Enter did not confirm the unfinished selection', confirmed, 0)
   const escape = { key: qt.Key_Escape, accepted: false }
-  press(picker, region, escape, qt)
+  press(picker, regionSelection, escape, qt)
   eq('Escape cancels the picker during a drag', cancelled, 1)
   eq('Escape is consumed during the drag', escape.accepted, true)
-  press(picker, region, { key: qt.Key_Shift, accepted: false }, qt)
-  eq('Shift opens the magnifier even during a drag', region.shiftDown, true)
-  release(region, { key: qt.Key_Shift, accepted: false }, qt)
-  eq('releasing Shift closes the magnifier', region.shiftDown, false)
-  region.dragMode = ''
-  press(picker, region, { key: qt.Key_Return, accepted: false }, qt)
+  press(picker, regionSelection, { key: qt.Key_Shift, accepted: false }, qt)
+  eq('Shift opens the magnifier even during a drag', regionSelection.shiftDown, true)
+  release(regionSelection, { key: qt.Key_Shift, accepted: false }, qt)
+  eq('releasing Shift closes the magnifier', regionSelection.shiftDown, false)
+  regionSelection.dragMode = ''
+  press(picker, regionSelection, { key: qt.Key_Return, accepted: false }, qt)
   eq('Enter confirms again after release', confirmed, 1)
 })
 
-section('CapturePicker - a frozen region owns its bar offset')
+section('CapturePicker - one frozen frame feeds every mode')
 
-group('the region offset is latched and window mode follows live', () => {
+group('the bar offset is latched at open and modes keep the frame', () => {
   const setMode = new Function('picker', 'mode',
     bracedBody(CAPTURE_PICKER_QML, 'function _setMode(mode) {', '_setMode'))
   const activate = new Function('picker', 'i',
     bracedBody(CAPTURE_PICKER_QML, 'function _activate(i) {', '_activate'))
-  const chosen = []
+  let screenExports = 0
   const picker = {
+    _exporting: false,
     _entranceStarted: true,
     activeMode: 'region',
     modes: ['region', 'window', 'screen'],
@@ -1301,43 +1304,134 @@ group('the region offset is latched and window mode follows live', () => {
     _frozenBarTop: 28,
     liveBarRevealTop: 0,
     modeEnabledAt() { return true },
-    chosen(mode) { chosen.push(mode) },
+    _emitScreen() { screenExports++ },
     _setMode: null,
   }
   picker._setMode = mode => setMode(picker, mode)
-  const top = () => picker.activeMode === 'region'
-    ? picker._frozenBarTop : picker.liveBarRevealTop
 
   activate(picker, 0)
-  eq('clicking the active region mode does not relatch it', picker._frozenBarTop, 28)
+  eq('clicking the active region mode keeps the frozen offset', picker._frozenBarTop, 28)
 
   activate(picker, 1)
   eq('window mode becomes active', picker.activeMode, 'window')
-  eq('window mode drops the frozen offset', top(), 0)
   picker.liveBarRevealTop = 40
-  eq('window mode follows a live bar change', top(), 40)
+  eq('a live bar change does not relatch the frozen offset', picker._frozenBarTop, 28)
 
   activate(picker, 0)
-  eq('returning to region latches the live offset', picker._frozenBarTop, 40)
-  eq('region shows the latched offset', top(), 40)
-  picker.liveBarRevealTop = 0
-  eq('a bar change while frozen does not move the chrome', top(), 40)
+  eq('region mode returns without a second freeze', picker._frozenBarTop, 28)
 
   activate(picker, 1)
-  eq('window mode animates to the pending live offset', top(), 0)
+  eq('window mode activates again', picker.activeMode, 'window')
   activate(picker, 2)
-  eq('screen mode still resolves immediately', chosen, ['screen'])
+  eq('screen mode starts its crop export', screenExports, 1)
+  picker._exporting = true
+  activate(picker, 0)
+  eq('an exporting picker ignores another activation', picker.activeMode, 'screen')
 })
 
-group('the freeze is mode-scoped, not picker-scoped', () => {
+group('the frozen frame is held across the picker', () => {
   contains('window active does not wait for a region frame', CAPTURE_PICKER_QML,
     'readonly property bool windowActive: picker.activeMode === "window"')
-  contains('the region holds its frame only in region mode', CAPTURE_PICKER_QML,
-    'frameActive: picker.activeMode === "region"')
+  contains('the region holds its frame in every mode', CAPTURE_PICKER_QML,
+    'frameActive: true')
+  contains('the frame image stays visible behind the window selector', REGION_SELECTION_QML,
+    'visible: overlay.frameActive && status === Image.Ready')
   contains('the picker entrance is one-shot', CAPTURE_PICKER_QML,
     'if (picker._entranceStarted) return')
-  contains('a refreeze hides the picker chrome it would photograph',
-    CAPTURE_PICKER_QML, 'visible: picker._slide > 0 && !picker._refreezing')
+  contains('the bar waits for the frame and never refreezes', CAPTURE_PICKER_QML,
+    'visible: picker._slide > 0')
+  contains('the window projection is frozen with the frame', CAPTURE_PICKER_QML,
+    'picker._frozenWindowChoices = WindowChoices.windowChoices(picker.screen)')
+  contains('the crop is cut from the frozen frame', CAPTURE_PICKER_QML,
+    'exportCanvas.toDataURL("image/png")')
+  contains('the picker shot signals carry the final PNG', CAPTURE_PICKER_QML,
+    'signal regionShot(real x, real y, real w, real h, var grab, int grabFrameW, int grabFrameH, string png)')
+  contains('window crops map the logical rect onto the frame', CAPTURE_PICKER_QML,
+    'const rect = regionSelection.frameRectFor(x, y, w, h)')
+  contains('the region selector id avoids Canvas onPaint parameter shadowing', CAPTURE_PICKER_QML,
+    'id: regionSelection')
+  contains('the crop canvas reads the selector through the renamed id', CAPTURE_PICKER_QML,
+    'const image = regionSelection.frameImage')
+  contains('the crop is clamped to the frame before export', CAPTURE_PICKER_QML,
+    'const crop = regionSelection.clampFrameRect(rect)')
+  contains('the crop canvas rejects non-PNG data immediately', CAPTURE_PICKER_QML,
+    'if (!png.startsWith("data:image/png;base64,"))')
+  contains('the crop canvas callback fires even if drawing throws', CAPTURE_PICKER_QML,
+    'if (typeof job.done === "function") job.done(data)')
+})
+
+section('RegionSelection - a drag release accepts the region')
+
+group('drawing a rect and releasing accepts it', () => {
+  const tail = REGION_SELECTION_QML.slice(
+    REGION_SELECTION_QML.indexOf('onClicked: mouse => {'))
+  const handler = marker => new Function('overlay', 'AnnotationTools', 'Qt', 'mouse',
+    bracedBody(tail, marker, marker))
+  const clicked = handler('onClicked: mouse => {')
+  const pressed = handler('onPressed: mouse => {')
+  const moved = handler('onPositionChanged: mouse => {')
+  const released = handler('onReleased: mouse => {')
+  const Qt = { LeftButton: 1, RightButton: 2 }
+  let accepted = 0
+  const overlay = {
+    selX: 0, selY: 0, selW: 0, selH: 0,
+    get hasSelection() { return this.selW > 0 && this.selH > 0 },
+    dragMode: '', dragStartX: 0, dragStartY: 0,
+    origX: 0, origY: 0, origW: 0, origH: 0,
+    dragHandle: -1,
+    keyboardMode: false, keyboardAnchor: null, cursorX: 0, cursorY: 0,
+    accepted() { accepted++ },
+    cancelled() {},
+    acceptSelection() { if (this.hasSelection) this.accepted() },
+    _clampSelection() {},
+    _resizeTo() {},
+    _clearSelection() {
+      this.selX = 0; this.selY = 0; this.selW = 0; this.selH = 0
+      this.dragMode = ''; this.dragHandle = -1; this.keyboardAnchor = null
+    },
+  }
+  const mouse = (x, y, buttons = Qt.LeftButton) => ({
+    button: Qt.LeftButton, buttons, x, y
+  })
+
+  pressed(overlay, AT, Qt, mouse(10, 10))
+  moved(overlay, AT, Qt, mouse(40, 30))
+  eq('the drag builds the selection', { x: overlay.selX, y: overlay.selY,
+    w: overlay.selW, h: overlay.selH }, { x: 10, y: 10, w: 30, h: 20 })
+  released(overlay, AT, Qt, mouse(40, 30))
+  clicked(overlay, AT, Qt, mouse(40, 30))
+  eq('releasing the dragged rect accepts it', accepted, 1)
+})
+
+group('the export crop clamps rounding at the frame edge', () => {
+  const clamp = new Function('overlay', 'RectMath', 'rect',
+    bracedBody(REGION_SELECTION_QML, 'function clampFrameRect(rect) {', 'frame clamp'))
+  const overlay = { framePixelW: 1920, framePixelH: 1080 }
+  eq('a rect past the right edge is trimmed to the frame',
+    clamp(overlay, RM, { x: 1915.6, y: 100, w: 10, h: 50 }),
+    { x: 1916, y: 100, w: 4, h: 50 })
+  eq('a zero frame returns the canonical empty rect',
+    clamp({ framePixelW: 0, framePixelH: 0 }, RM,
+      { x: 0, y: 0, w: 10, h: 10 }), { x: 0, y: 0, w: 0, h: 0 })
+})
+
+section('ScreenshotsProxy - the picker delivers the cropped PNG')
+
+group('no live recapture runs after a picker answer', () => {
+  const PROXY_QML = fs.readFileSync(
+    path.join(SHELL, 'services/screenshots/ScreenshotsProxy.qml'), 'utf8')
+  contains('the picker plan reads the PNG from stdin', PROXY_QML,
+    'function pickerDeliveryPlan(config) {')
+  contains('the plan passes --from-stdin to the binary', PROXY_QML,
+    'argv = [root._binaryPath(), "--from-stdin"]')
+  contains('the picked PNG is written to stdin', PROXY_QML,
+    'root._spawnCapture(plan, png + "\\n")')
+  contains('chosen, windowShot and regionShot all deliver', PROXY_QML,
+    'code === "chosen" || code === "regionShot" || code === "windowShot"')
+  notContains('the picker no longer recaptures a fixed rectangle', PROXY_QML,
+    '_captureRectPlan')
+  notContains('the picker no longer asks the binary for --region=', PROXY_QML,
+    '"--region="')
 })
 
 section('WindowPicker - pointer hover and IJKL selection')

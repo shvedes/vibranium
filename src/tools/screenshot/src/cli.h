@@ -36,9 +36,12 @@ struct Options {
     bool clipboard = false;
     bool annotate = false;
     bool portal = false;
+    bool fromStdin = false;
     bool json = false;
     int delaySec = 0;
     int timeoutSec = 120;
+    // Saved file format: "png" (default) or "jpeg"/"jpg".
+    QString fileType = QStringLiteral("png");
 };
 
 // The vb-core-screenshot option table and usage layout (house style via

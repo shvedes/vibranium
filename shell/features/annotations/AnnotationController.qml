@@ -231,25 +231,28 @@ Item {
     target: root._picker
     ignoreUnknownSignals: true
 
-    function onChosen(mode) {
-      AnnotationActions.settle(root._pickerId, { code: "chosen", mode: String(mode) })
+    function onChosen(mode, png) {
+      AnnotationActions.settle(root._pickerId, { code: "chosen", mode: String(mode),
+        png: png === undefined || png === null ? "" : String(png) })
     }
 
-    function onWindowShot(x, y, w, h, address) {
+    function onWindowShot(x, y, w, h, address, png) {
       AnnotationActions.settle(root._pickerId, {
         code: "windowShot",
         x: Number(x) || 0,
         y: Number(y) || 0,
         w: Number(w) || 0,
         h: Number(h) || 0,
-        address: String(address)
+        address: String(address),
+        png: png === undefined || png === null ? "" : String(png)
       })
     }
 
-    function onRegionShot(x, y, w, h, grab, grabFrameW, grabFrameH) {
+    function onRegionShot(x, y, w, h, grab, grabFrameW, grabFrameH, png) {
       AnnotationActions.settle(root._pickerId, {
         code: "regionShot", x: x, y: y, w: w, h: h,
-        grab: grab, grabFrameW: grabFrameW, grabFrameH: grabFrameH
+        grab: grab, grabFrameW: grabFrameW, grabFrameH: grabFrameH,
+        png: png === undefined || png === null ? "" : String(png)
       })
     }
 

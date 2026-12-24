@@ -20,9 +20,12 @@
 #include <QThread>
 
 #include <algorithm>
+#include <cerrno>
 #include <climits>
 #include <cstdio>
+#include <cstring>
 #include <vector>
+#include <unistd.h>
 
 namespace vb {
 
@@ -61,7 +64,8 @@ void printSuccessJson(const Options &options, const DeliveryReport &report)
 
     QJsonObject object;
     object.insert(QStringLiteral("outcome"), QStringLiteral("success"));
-    object.insert(QStringLiteral("verb"), targetName(options.target));
+    object.insert(QStringLiteral("verb"), options.fromStdin
+        ? QStringLiteral("image") : targetName(options.target));
     object.insert(QStringLiteral("paths"), paths);
     object.insert(QStringLiteral("clipboard"), report.clipboard);
     // Kept in the output shape for callers written against the old holder;
@@ -73,6 +77,61 @@ void printSuccessJson(const Options &options, const DeliveryReport &report)
 
     const QByteArray compact = QJsonDocument(object).toJson(QJsonDocument::Compact);
     printLine(QString::fromUtf8(compact));
+}
+
+// Reads the delivery-only stdin handoff: one line holding a PNG data URL
+// or raw base64 PNG. The shell picker writes this line after it has already
+// cropped the final image from its frozen frame.
+bool readPngFromStdin(QByteArray *out, QString *detail)
+{
+    constexpr qsizetype kMaxBytes = 256 * 1024 * 1024;
+    QByteArray line;
+    char buffer[65536];
+    while (true) {
+        const ssize_t n = ::read(STDIN_FILENO, buffer, sizeof(buffer));
+        if (n > 0) {
+            line.append(buffer, static_cast<int>(n));
+            if (line.size() > kMaxBytes) {
+                *detail = QStringLiteral("stdin image exceeds the size limit");
+                return false;
+            }
+            const int newline = line.indexOf('\n');
+            if (newline >= 0) {
+                line.truncate(newline);
+                break;
+            }
+            continue;
+        }
+        if (n == 0)
+            break;
+        if (errno == EINTR)
+            continue;
+        *detail = QStringLiteral("cannot read stdin: %1")
+                      .arg(QString::fromLocal8Bit(std::strerror(errno)));
+        return false;
+    }
+    line = line.trimmed();
+    if (line.isEmpty()) {
+        *detail = QStringLiteral("stdin carried no PNG data");
+        return false;
+    }
+    if (line.startsWith("data:")) {
+        const int comma = line.indexOf(',');
+        const QByteArray header = comma < 0 ? QByteArray() : line.left(comma);
+        if (comma < 0 || !header.startsWith("data:image/png")
+            || !header.endsWith(";base64")) {
+            *detail = QStringLiteral("stdin data URL is not base64 PNG");
+            return false;
+        }
+        line = line.mid(comma + 1);
+    }
+    const QByteArray decoded = QByteArray::fromBase64(line);
+    if (decoded.isEmpty()) {
+        *detail = QStringLiteral("stdin image is not valid base64");
+        return false;
+    }
+    *out = decoded;
+    return true;
 }
 
 bool effectiveSave(const Options &options)
@@ -388,6 +447,19 @@ AppError pushOne(const AppError &err, const QImage &image, std::vector<QImage> *
 AppError acquireImages(const Options &options, TempWorkspace &temp, DeliveryReport *report,
                        std::vector<QImage> *out)
 {
+    if (options.fromStdin) {
+        QByteArray encoded;
+        QString inputError;
+        if (!readPngFromStdin(&encoded, &inputError))
+            return AppError::make(ExitCode::CaptureFailure, QStringLiteral("capture"), inputError);
+        QImage image = QImage::fromData(encoded, "PNG");
+        if (image.isNull())
+            return AppError::make(ExitCode::CaptureFailure, QStringLiteral("capture"),
+                                  QStringLiteral("stdin image is not a valid PNG"));
+        out->push_back(std::move(image));
+        return AppError::success();
+    }
+
     // Window capture has no direct toplevel protocol here. An interactive
     // pick (--window=pick, unless --portal was forced) goes through the
     // shell selector as a degraded window-as-region capture; everything
@@ -537,10 +609,28 @@ AppError deliverImages(const Options &options, TempWorkspace &temp,
             }
         }
 
+        // The clipboard offer and annotation stay PNG; only the saved file
+        // follows the configured file type.
+        QByteArray saveBytes = pngBytes;
+        const QString saveFormat = (options.fileType.trimmed().toLower() == QStringLiteral("jpeg")
+                                    || options.fileType.trimmed().toLower() == QStringLiteral("jpg"))
+                                       ? QStringLiteral("jpeg")
+                                       : QStringLiteral("png");
+        if (saveFormat == QStringLiteral("jpeg")) {
+            QImage saveImage = QImage::fromData(pngBytes, "PNG");
+            if (saveImage.isNull())
+                return AppError::make(ExitCode::DeliveryFailure, QStringLiteral("encode"),
+                                      QStringLiteral("cannot decode PNG for JPEG saving"));
+            QString jpegError;
+            saveBytes = encodeImage(saveImage, QStringLiteral("jpeg"), &jpegError);
+            if (saveBytes.isEmpty())
+                return AppError::make(ExitCode::DeliveryFailure, QStringLiteral("encode"), jpegError);
+        }
+
         if (wantSave) {
             QString actualPath;
             QString saveError;
-            if (!writeUniquePng(defaultScreenshotPath(), pngBytes, &actualPath, &saveError))
+            if (!writeUniquePng(defaultScreenshotPath(saveFormat), saveBytes, &actualPath, &saveError))
                 return AppError::make(ExitCode::DeliveryFailure, QStringLiteral("save"), saveError);
             if (report)
                 report->paths.push_back(actualPath);
