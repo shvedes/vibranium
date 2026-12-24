@@ -1160,11 +1160,10 @@ QtObject {
         // projection can rebuild every row when one set changes.
         Column {
           width: parent.width
-          spacing: Ui.s / 2
+          spacing: Ui.s
           visible: mixer.tab === "configuration"
 
-          Title {
-            level: 2
+          SettingsSection {
             text: "OUTPUT DEVICES"
             visible: !mixer.emptyConfigurationTab
           }
@@ -1207,8 +1206,7 @@ QtObject {
             height: Ui.s
           }
 
-          Title {
-            level: 2
+          SettingsSection {
             text: "INPUT DEVICES"
             visible: !mixer.emptyConfigurationTab
           }

@@ -51,6 +51,11 @@ QtObject {
         ? n.properties : ({})
       const mediaClass = String(n.mediaClass ?? props["media.class"] ?? "")
       const isStream = mediaClass.startsWith("Stream/")
+      // Audio nodes only: MIDI bridges and dummy drivers carry no audio
+      // controls and must not appear in the device or stream lists.
+      const isAudio = mediaClass.startsWith("Audio/")
+        || mediaClass.startsWith("Stream/Output/Audio")
+        || mediaClass.startsWith("Stream/Input/Audio")
       // A playback stream (Stream/Output/*) is on the sink side; a capture
       // stream (Stream/Input/*) is on the source side. Devices keep the
       // media-class fallback for Audio/Sink.
@@ -72,10 +77,16 @@ QtObject {
         projected.isSink = isSink
         projected.isStream = isStream
         projected.state = String(n.state ?? "")
-        projected.audio.volume = level
-        projected.audio.muted = muted
-        projected.audio.channels = channelMap
-        projected.audio.volumes = channelLevels
+        if (isAudio) {
+          if (projected.audio === null || projected.audio === undefined)
+            projected.audio = {}
+          projected.audio.volume = level
+          projected.audio.muted = muted
+          projected.audio.channels = channelMap
+          projected.audio.volumes = channelLevels
+        } else {
+          projected.audio = null
+        }
         projected.channelVolumes = channels
         projected.channelNames = Array.isArray(n.channelNames) ? n.channelNames : []
         projected.ref = String(n.ref ?? "")
@@ -89,12 +100,12 @@ QtObject {
           isSink: isSink,
           isStream: isStream,
           state: String(n.state ?? ""),
-          audio: {
+          audio: isAudio ? {
             volume: level,
             muted: muted,
             channels: channelMap,
             volumes: channelLevels
-          },
+          } : null,
           channelVolumes: channels,
           channelNames: Array.isArray(n.channelNames) ? n.channelNames : [],
           ref: String(n.ref ?? ""),

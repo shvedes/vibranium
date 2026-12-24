@@ -670,7 +670,8 @@ Item {
         Accessible.name: "Route to device"
         // The reason rides the accessible description as well as the
         // status line, so it is not only a sighted user's problem.
-        Accessible.description: row.blockedReason
+        Accessible.description: row.blockedReason === "reading the routing map"
+          ? "" : row.blockedReason
         // The same open-then-step the arrow keys run, so the control is
         // complete for a screen reader as well as for a keyboard.
         Accessible.onIncreaseAction: row.nudgePicker(1)
@@ -687,7 +688,10 @@ Item {
       level: 5
       width: col.width
       x: row.iconW + Ui.s
+      // The pending "reading the routing map" state is deliberately not
+      // drawn: it is momentary and tells the user nothing useful.
       visible: !row.nested && row.blockedReason !== ""
+        && row.blockedReason !== "reading the routing map"
       text: row.blockedReason
     }
 
@@ -699,24 +703,24 @@ Item {
     Repeater {
       model: row.channelRows ? row.channels.names : []
 
-      delegate: ColumnLayout {
+      delegate: RowLayout {
         id: channelRow
 
         required property var modelData
         required property int index
 
-        Layout.fillWidth: true
-        spacing: 2
+        spacing: Ui.s
 
         Title {
+          Layout.preferredWidth: 96
           level: 4
-          Layout.fillWidth: true
           text: Model.channelLabel(channelRow.modelData)
           elide: Text.ElideRight
         }
 
         VolumeSlider {
-          Layout.fillWidth: true
+          Layout.preferredWidth: track.implicitWidth
+          Layout.minimumWidth: track.implicitWidth
           maximum: row.maximum
           value: channelRow.index < row.channels.volumes.length
             ? Number(row.channels.volumes[channelRow.index]) : 0

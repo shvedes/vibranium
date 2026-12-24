@@ -93,6 +93,82 @@ bool isEqMutation(const QString &cmd)
         || cmd == QLatin1String("eqPresetDelete") || cmd == QLatin1String("eqPresetImport");
 }
 
+template <typename T>
+void replaceSnapshotItem(QVector<T> &items, const T &item)
+{
+    for (T &existing : items) {
+        if (existing.id == item.id) {
+            existing = item;
+            return;
+        }
+    }
+    items.append(item);
+}
+
+template <typename T>
+void removeSnapshotItem(QVector<T> &items, quint32 id)
+{
+    for (qsizetype i = 0; i < items.size(); ++i) {
+        if (items[i].id == id) {
+            items.removeAt(i);
+            return;
+        }
+    }
+}
+
+// Keep the stored snapshot current so a later `snapshot` request sees device
+// profiles, routes and graph changes that arrived as deltas.
+void mergeGraphDelta(GraphEvent &snapshot, const GraphEvent &event)
+{
+    switch (event.kind) {
+    case GraphEventKind::Snapshot:
+        snapshot = event;
+        break;
+    case GraphEventKind::NodeAdded:
+    case GraphEventKind::NodeChanged:
+        replaceSnapshotItem(snapshot.nodes, event.node);
+        break;
+    case GraphEventKind::NodeRemoved:
+        removeSnapshotItem(snapshot.nodes, event.id);
+        break;
+    case GraphEventKind::NodeParams:
+        for (GraphNode &node : snapshot.nodes) {
+            if (node.id != event.id)
+                continue;
+            node.volumeKnown = event.volumeKnown;
+            node.volume = event.volume;
+            node.muted = event.muted;
+            node.channelVolumes = event.channelVolumes;
+            node.channelMap = event.channelMap;
+            break;
+        }
+        break;
+    case GraphEventKind::DeviceAdded:
+    case GraphEventKind::DeviceChanged:
+        replaceSnapshotItem(snapshot.devices, event.device);
+        break;
+    case GraphEventKind::DeviceRemoved:
+        removeSnapshotItem(snapshot.devices, event.id);
+        break;
+    case GraphEventKind::PortAdded:
+    case GraphEventKind::PortChanged:
+        replaceSnapshotItem(snapshot.ports, event.port);
+        break;
+    case GraphEventKind::PortRemoved:
+        removeSnapshotItem(snapshot.ports, event.id);
+        break;
+    case GraphEventKind::LinkAdded:
+    case GraphEventKind::LinkChanged:
+        replaceSnapshotItem(snapshot.links, event.link);
+        break;
+    case GraphEventKind::LinkRemoved:
+        removeSnapshotItem(snapshot.links, event.id);
+        break;
+    default:
+        break;
+    }
+}
+
 } // namespace
 
 Service::Service(Mode mode)
@@ -291,10 +367,10 @@ void Service::onGraphEvent(const GraphEvent &event)
     const bool nodeAdded = event.kind == GraphEventKind::NodeAdded;
     const bool nodeChanged = event.kind == GraphEventKind::NodeChanged;
     const bool nodeRemoved = event.kind == GraphEventKind::NodeRemoved;
-    if (snapshot) {
-        _lastGraphSnapshot = event;
+    if (snapshot || _hasGraphSnapshot)
+        mergeGraphDelta(_lastGraphSnapshot, event);
+    if (snapshot)
         _hasGraphSnapshot = true;
-    }
 
     if (_mode == Mode::RouteVisit) {
         emitEvent(AudioEvent::fromGraph(event));

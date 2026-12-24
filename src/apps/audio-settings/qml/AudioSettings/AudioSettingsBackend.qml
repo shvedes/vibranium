@@ -143,10 +143,27 @@ QtObject {
     if (node === null || node === undefined || node.id === null || node.id === undefined)
       return
     const id = String(node.id)
-    const next = root.observeNodes.filter(n => String(n.id) !== id)
-    if (!remove)
-      next.push(node)
-    root.observeNodes = next
+    const current = root.observeNodes
+    let index = -1
+    for (let i = 0; i < current.length; i++) {
+      const existing = current[i]
+      if (existing !== null && existing !== undefined && String(existing.id) === id) {
+        index = i
+        break
+      }
+    }
+    if (remove) {
+      if (index < 0) return
+      root.observeNodes = current.slice(0, index).concat(current.slice(index + 1))
+    } else if (index >= 0) {
+      // Replace in place. Removing and appending a changed node moves its row
+      // to the end of the device list while the pointer is on it.
+      const next = current.slice()
+      next[index] = node
+      root.observeNodes = next
+    } else {
+      root.observeNodes = current.concat([node])
+    }
     root.observeChanged()
   }
 

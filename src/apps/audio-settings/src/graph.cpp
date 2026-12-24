@@ -115,6 +115,7 @@ struct Graph::Impl {
     spa_hook registryHook{};
     int syncSeq = 0;
     bool syncDone = false;
+    bool enumSyncPosted = false;
     std::atomic<int> teardownSyncSeq{-1};
     std::atomic<bool> teardownSyncDone{false};
     std::atomic<bool> teardownSyncFailed{false};
@@ -579,6 +580,18 @@ void onCoreDone(void *data, uint32_t id, int seq)
     }
     if (seq != impl->syncSeq || impl->syncDone)
         return;
+    // The first core sync can land before device profile and route replies.
+    // Post one more sync so those replies arrive before the snapshot boundary.
+    if (!impl->enumSyncPosted) {
+        impl->enumSyncPosted = true;
+        if (impl->core != nullptr) {
+            const int nextSeq = pw_core_sync(impl->core, PW_ID_CORE, 0);
+            if (nextSeq >= 0) {
+                impl->syncSeq = nextSeq;
+                return;
+            }
+        }
+    }
     impl->syncDone = true;
     GraphEvent event;
     event.kind = GraphEventKind::Snapshot;
@@ -661,6 +674,10 @@ void nodeParam(void *data, int seq, uint32_t paramId, uint32_t index, uint32_t n
         return;
     Graph::Impl::Node &node = it.value();
     bool changed = false;
+    bool muteSeen = false;
+    bool muteValue = false;
+    bool softMuteSeen = false;
+    bool softMuteValue = false;
     const spa_pod_prop *prop = nullptr;
     SPA_POD_OBJECT_FOREACH(reinterpret_cast<const spa_pod_object *>(param), prop) {
         switch (prop->key) {
@@ -676,8 +693,16 @@ void nodeParam(void *data, int seq, uint32_t paramId, uint32_t index, uint32_t n
         case SPA_PROP_mute: {
             bool v = false;
             if (spa_pod_get_bool(&prop->value, &v) == 0) {
-                node.muted = v;
-                changed = true;
+                muteSeen = true;
+                muteValue = v;
+            }
+            break;
+        }
+        case SPA_PROP_softMute: {
+            bool v = false;
+            if (spa_pod_get_bool(&prop->value, &v) == 0) {
+                softMuteSeen = true;
+                softMuteValue = v;
             }
             break;
         }
@@ -725,6 +750,12 @@ void nodeParam(void *data, int seq, uint32_t paramId, uint32_t index, uint32_t n
             break;
         }
     }
+    // PipeWire 1.6 applies the effective mute in software and reports it via
+    // softMute; fall back to mute when a node publishes only the legacy prop.
+    if (softMuteSeen || muteSeen) {
+        node.muted = softMuteSeen ? softMuteValue : muteValue;
+        changed = true;
+    }
     if (!changed || !impl->syncDone)
         return;
     GraphEvent event;
@@ -759,12 +790,11 @@ void deviceInfo(void *data, const pw_device_info *info)
     ud->graph->postEvent(std::move(event));
 }
 
-constexpr int seqEnumProfile = 101;
-constexpr int seqEnumRoute = 102;
-
 void deviceParam(void *data, int seq, uint32_t paramId, uint32_t index, uint32_t next, const spa_pod *param)
 {
+    Q_UNUSED(seq)
     Q_UNUSED(index)
+    Q_UNUSED(next)
     auto *ud = static_cast<ListenerData *>(data);
     if (ud == nullptr || ud->impl == nullptr || param == nullptr)
         return;
@@ -775,28 +805,18 @@ void deviceParam(void *data, int seq, uint32_t paramId, uint32_t index, uint32_t
     Graph::Impl::Device &device = it.value();
     bool publish = impl->syncDone;
     if (paramId == SPA_PARAM_EnumProfile) {
-        if (seq == seqEnumProfile) {
-            device.enumProfiles.append(parseProfilePod(param));
-            if (next == 0) {
-                device.profiles = device.enumProfiles;
-                device.enumProfiles.clear();
-                publish = true;
-            }
-        }
+        // PipeWire streams enumerated entries with next = index + 1 and sends
+        // no end marker, so keep the growing list for the snapshot and for
+        // later deviceChanged events.
+        device.enumProfiles.append(parseProfilePod(param));
+        device.profiles = device.enumProfiles;
     } else if (paramId == SPA_PARAM_EnumRoute) {
-        if (seq == seqEnumRoute) {
-            device.enumRoutes.append(parseRoutePod(param));
-            if (next == 0) {
-                device.routes = device.enumRoutes;
-                device.enumRoutes.clear();
-                publish = true;
-            }
-        }
+        device.enumRoutes.append(parseRoutePod(param));
+        device.routes = device.enumRoutes;
     } else if (paramId == SPA_PARAM_Profile) {
         const Graph::Impl::Profile current = parseProfilePod(param);
         device.currentProfile = current.index;
         device.currentProfileName = current.name;
-        publish = true;
     } else if (paramId == SPA_PARAM_Route) {
         const Graph::Impl::Route current = parseRoutePod(param);
         bool replaced = false;
@@ -809,7 +829,6 @@ void deviceParam(void *data, int seq, uint32_t paramId, uint32_t index, uint32_t
         }
         if (!replaced)
             device.currentRoutes.append(current);
-        publish = true;
     } else {
         return;
     }
@@ -982,8 +1001,10 @@ void onRegistryGlobal(void *data, uint32_t id, uint32_t permissions, const char 
         pw_device_add_listener(proxy, &impl->devices[id].hook, &events, listenerData);
         uint32_t ids[] = {SPA_PARAM_Profile, SPA_PARAM_Route};
         pw_device_subscribe_params(proxy, ids, 2);
-        pw_device_enum_params(proxy, seqEnumProfile, SPA_PARAM_EnumProfile, 0, 16, nullptr);
-        pw_device_enum_params(proxy, seqEnumRoute, SPA_PARAM_EnumRoute, 0, 16, nullptr);
+        device.enumProfiles.clear();
+        device.enumRoutes.clear();
+        pw_device_enum_params(proxy, 0, SPA_PARAM_EnumProfile, 0, 0, nullptr);
+        pw_device_enum_params(proxy, 0, SPA_PARAM_EnumRoute, 0, 0, nullptr);
         if (impl->syncDone) {
             GraphEvent event;
             event.kind = GraphEventKind::DeviceAdded;
@@ -1388,6 +1409,7 @@ void Graph::stop()
     impl->loopbackPendingCount.store(0, std::memory_order_release);
     impl->streamTargets.clear();
     impl->syncDone = false;
+    impl->enumSyncPosted = false;
     impl->teardownSyncSeq.store(-1, std::memory_order_release);
     impl->teardownSyncDone.store(false, std::memory_order_release);
     impl->teardownSyncFailed.store(false, std::memory_order_release);
@@ -1733,15 +1755,67 @@ void Graph::setVolume(const VolumeRequest &request, Done done)
             spa_pod_builder_float(&builder, float(request.volume));
         }
         if (request.hasMuted) {
+            // Set both: older PipeWire reads mute, while PipeWire 1.6 applies
+            // the effective mute through softMute (wpctl writes both).
             spa_pod_builder_prop(&builder, SPA_PROP_mute, 0);
+            spa_pod_builder_bool(&builder, request.muted);
+            spa_pod_builder_prop(&builder, SPA_PROP_softMute, 0);
             spa_pod_builder_bool(&builder, request.muted);
         }
         spa_pod_builder_pop(&builder, &frame);
         const int result = pw_node_set_param(node->proxy, SPA_PARAM_Props, 0, reinterpret_cast<spa_pod *>(buffer));
-        if (result < 0)
+        if (result < 0) {
             postDone(done, false, QStringLiteral("failed"), QStringLiteral("PipeWire refused the volume change."));
-        else
-            postDone(done, true, {}, {}, QJsonObject{{QStringLiteral("submitted"), true}});
+            return;
+        }
+        // A hardware device's real mute lives on its active route (route.hw-mute).
+        // Node props alone mute only the software side, so also write the route
+        // mute on the parent device, as wpctl does.
+        if (request.hasMuted) {
+            const QString deviceIdText = node->props.value(QStringLiteral("device.id"));
+            bool deviceIdOk = false;
+            const quint32 deviceId = deviceIdText.toUInt(&deviceIdOk);
+            auto deviceIt = deviceIdOk ? impl->devices.find(deviceId) : impl->devices.end();
+            if (deviceIt != impl->devices.end() && deviceIt.value().proxy != nullptr) {
+                const QString mediaClass = node->props.value(QStringLiteral("media.class"));
+                const int direction = mediaClass.startsWith(QLatin1String("Audio/Source"))
+                    ? SPA_DIRECTION_INPUT
+                    : (mediaClass.startsWith(QLatin1String("Audio/Sink")) ? SPA_DIRECTION_OUTPUT : -1);
+                const Graph::Impl::Route *route = nullptr;
+                if (direction >= 0) {
+                    for (const auto &candidate : deviceIt.value().currentRoutes) {
+                        if (candidate.direction == direction) {
+                            route = &candidate;
+                            break;
+                        }
+                    }
+                }
+                if (route != nullptr) {
+                    char routeBuffer[1024];
+                    spa_pod_builder routeBuilder = SPA_POD_BUILDER_INIT(routeBuffer, sizeof(routeBuffer));
+                    spa_pod_frame routeFrame;
+                    spa_pod_frame propsFrame;
+                    spa_pod_builder_push_object(&routeBuilder, &routeFrame,
+                                                SPA_TYPE_OBJECT_ParamRoute, SPA_PARAM_Route);
+                    spa_pod_builder_prop(&routeBuilder, SPA_PARAM_ROUTE_index, 0);
+                    spa_pod_builder_int(&routeBuilder, route->index);
+                    spa_pod_builder_prop(&routeBuilder, SPA_PARAM_ROUTE_direction, 0);
+                    spa_pod_builder_id(&routeBuilder, uint32_t(route->direction));
+                    spa_pod_builder_prop(&routeBuilder, SPA_PARAM_ROUTE_device, 0);
+                    spa_pod_builder_int(&routeBuilder, route->device);
+                    spa_pod_builder_prop(&routeBuilder, SPA_PARAM_ROUTE_props, 0);
+                    spa_pod_builder_push_object(&routeBuilder, &propsFrame,
+                                                SPA_TYPE_OBJECT_Props, SPA_PARAM_Route);
+                    spa_pod_builder_prop(&routeBuilder, SPA_PROP_mute, 0);
+                    spa_pod_builder_bool(&routeBuilder, request.muted);
+                    spa_pod_builder_pop(&routeBuilder, &propsFrame);
+                    spa_pod_builder_pop(&routeBuilder, &routeFrame);
+                    pw_device_set_param(deviceIt.value().proxy, SPA_PARAM_Route, 0,
+                                        reinterpret_cast<spa_pod *>(routeBuffer));
+                }
+            }
+        }
+        postDone(done, true, {}, {}, QJsonObject{{QStringLiteral("submitted"), true}});
     });
 }
 

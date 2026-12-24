@@ -205,6 +205,15 @@ Item {
     return "The monitor did not start: " + row.monitorNote
   }
 
+  // A virtual input is made by the audio graph, not by a microphone: there is
+  // nothing to hear from it. The control is disabled up front with this reason
+  // on hover, so a click cannot spawn a refusal line under the row.
+  readonly property string monitorVirtualTip: row.virtualInput
+    ? "Virtual input devices are made by the audio graph and cannot be monitored"
+    : ""
+  readonly property string monitorHoverTip: row.virtualInput
+    ? row.monitorVirtualTip : row.monitorTip
+
   // A refusal taken down while the pointer is resting on the toggle: the bubble
   // is still describing a click the user has already moved past, and a pointer
   // that has not moved would leave it there indefinitely. The same handoff the
@@ -230,7 +239,7 @@ Item {
     ? "" : String(row.mixerWindow.tab || "")
 
   function toggleMonitor() {
-    if (row.controller === null) return
+    if (row.controller === null || row.virtualInput) return
     row.controller.toggleMonitor(row.node)
   }
 
@@ -302,8 +311,11 @@ Item {
   // read is not the disable profile - so the chip is disabled, and a control
   // that cannot act has to say which of the three states it is in: see
   // `profileBlockedLabel` and `profileBlockedTip`.
-  readonly property var profiles: row.configuration && row.controller !== null
-    ? row.controller.deviceProfiles(row.node) : null
+  readonly property var profiles: {
+    const at = row.controller === null ? 0 : row.controller.configAt
+    return row.configuration && row.controller !== null
+      ? row.controller.deviceProfiles(row.node) : null
+  }
   readonly property bool profilesReadable: row.profiles !== null
     && row.profiles.readable === true
   readonly property var profileList: row.profilesReadable ? row.profiles.profiles : []
@@ -556,8 +568,37 @@ Item {
   // recollection of what it was taken on.
   property var _peakNode: null
 
-  implicitHeight: col.implicitHeight
-  height: col.implicitHeight
+  // The configuration card's inset: the content sits this far inside the card
+  // on every side, and the row is that much taller than its content.
+  readonly property int cardPadH: Ui.m
+  readonly property int cardPadV: Ui.s + 2
+
+  // The disclosure's clip stays visible while it is shut on a configuration
+  // card, so the column keeps its spacing above it instead of dropping that
+  // spacing the frame the closing height reaches zero. The card's bottom inset
+  // gives the same spacing back in proportion to how far the clip has closed,
+  // which leaves a shut card the height it had and takes the spacing away
+  // gradually over the close instead of in one frame at its end.
+  readonly property real disclosureClosed: expansionBody.implicitHeight > 0
+    ? Math.max(0, Math.min(1, 1 - expansion.height / expansionBody.implicitHeight)) : 1
+  readonly property real cardPadBottom: row.configuration
+    ? row.cardPadV - col.spacing * row.disclosureClosed : 0
+
+  implicitHeight: col.implicitHeight + (row.configuration ? row.cardPadV + row.cardPadBottom : 0)
+  height: implicitHeight
+
+  // The card behind one configuration device: header, profile picker and the
+  // per-channel levels read as one group instead of loose rows on the page.
+  // A muted device is drawn a step dimmer, so the state is visible on the
+  // whole card and not only in the readouts.
+  Rectangle {
+    anchors.fill: parent
+    visible: row.configuration
+    radius: RoundingPolicy.radius
+    color: Ui.tint("background_2", row.muted ? 0.22 : 0.45)
+    border.width: 1
+    border.color: Ui.tint("background_3", row.muted ? 0.45 : 0.7)
+  }
 
   function setVolume(v) {
     if (row.controller !== null && row.controller.setNodeVolume(row.nodeRef, v, row.maximum)) return
@@ -566,7 +607,12 @@ Item {
 
   function toggleMute() {
     if (row.audio === null) return
-    if (row.controller !== null && row.controller.setNodeMuted(row.nodeRef, !row.audio.muted)) return
+    if (row.controller !== null) {
+      // With a controller the backend is the one writer: a refused write must
+      // leave the row showing the device's actual state, not a local flip.
+      row.controller.setNodeMuted(row.nodeRef, !row.audio.muted)
+      return
+    }
     row.audio.muted = !row.audio.muted
   }
 
@@ -788,7 +834,7 @@ Item {
     // so a row's own copy of it is a second answer that a rebuilt row gets wrong.
     readonly property bool active: row.monitoring
     readonly property bool usable: row.controller !== null
-      && row.controller.portsReady === true
+      && row.controller.portsReady === true && !row.virtualInput
     readonly property bool hov: monitorHover.hovered
     readonly property bool press: monitorTap.pressed
 
@@ -835,7 +881,7 @@ Item {
 
       onHoveredChanged: {
         if (row.mixerWindow === null) return
-        if (hovered) row.mixerWindow.showTip(monitor, row.monitorTip)
+        if (hovered) row.mixerWindow.showTip(monitor, row.monitorHoverTip)
         else row.mixerWindow.hideTip(monitor)
       }
     }
@@ -855,15 +901,18 @@ Item {
     // reader is told the reason for a control that cannot act whichever way it
     // asks; the painted line is what reaches everyone else, and this string is
     // what reaches the readers of both.
-    Accessible.description: row.noteMine ? row.monitorTip
-      : (row.monitoring ? "routes to " + row.monitorSink : "")
+    Accessible.description: row.virtualInput ? row.monitorVirtualTip
+      : (row.noteMine ? row.monitorTip
+        : (row.monitoring ? "routes to " + row.monitorSink : ""))
   }
 
   Column {
     id: col
 
-    width: parent.width
-    spacing: Ui.s / 2
+    x: row.configuration ? row.cardPadH : 0
+    y: row.configuration ? row.cardPadV : 0
+    width: parent.width - (row.configuration ? 2 * row.cardPadH : 0)
+    spacing: row.configuration ? Ui.s : Ui.s / 2
 
     // One layout for both modes, with the label column the only child that
     // fills. The half that does not apply to the current mode is not hidden but
@@ -931,23 +980,27 @@ Item {
 
         Icon {
           anchors.centerIn: parent
-          // A virtual output is a route in the graph, not a speaker; the link
-          // glyph is the same one the Graph and the monitor control use. It
-          // replaces the speaker rather than riding on top of it, so the icon
-          // answers one question: what kind of node is this?
-          name: row.virtualSink ? "link"
+          // A virtual node is a route in the graph, not a speaker or a
+          // microphone; the link glyph is the same one the Graph and the
+          // monitor control use. It replaces the type glyph rather than
+          // riding on top of it, so the icon answers one question: what kind
+          // of node is this?
+          name: row.virtualNode ? "link"
             : (row.input ? (row.muted ? "mic-off" : "mic-on") : "speaker")
           // Normal ink, not the accent: the old badge used the accent to call
           // itself out, and a whole link glyph in that color would read as a
           // live action rather than a node type. A muted virtual output keeps
           // the normal ink too; its mute is already on the level glyph and the
           // readout beside it.
-          colorKey: row.virtualSink ? "foreground_1"
+          colorKey: row.virtualNode ? "foreground_1"
             : (row.input || !row.muted ? "foreground_1" : "red")
           // Muted output: only the X goes red, the speaker keeps the
           // foreground - the X paths carry class="indicator".
-          accentKey: row.virtualSink ? "" : (!row.input && row.muted ? "red" : "")
+          accentKey: row.virtualNode ? "" : (!row.input && row.muted ? "red" : "")
           size: row.iconW
+          // In the configuration half a virtual node has no card and no
+          // profiles; dim the link glyph there and let hover say why.
+          opacity: row.configuration && row.virtualNode ? Ui.disabledOpacity : 1
 
           // Not clickable, and that is the consolidation: this glyph answers
           // "which kind of device is this", and the level glyph below answers
@@ -961,21 +1014,25 @@ Item {
         HoverHandler {
           id: virtualHover
 
-          enabled: row.virtualSink
+          enabled: row.virtualNode
           cursorShape: Qt.ArrowCursor
 
           onHoveredChanged: {
             if (row.mixerWindow === null) return
-            if (hovered) {
-              row.mixerWindow.showTip(typeIcon, "Virtual output route")
-            } else {
+            if (!hovered) {
               row.mixerWindow.hideTip(typeIcon)
+            } else if (row.configuration) {
+              row.mixerWindow.showTip(typeIcon, row.profileBlockedTip)
+            } else {
+              row.mixerWindow.showTip(typeIcon,
+                row.virtualInput ? "Virtual input route" : "Virtual output route")
             }
           }
         }
       }
 
       Column {
+        id: nameCol
 
         Layout.fillWidth: true
         Layout.minimumWidth: 60
@@ -996,6 +1053,18 @@ Item {
           text: "default"
           elide: Text.ElideRight
         }
+      }
+
+      // A muted device says so in words beside its name: the dimmed card and
+      // the greyed sliders alone leave the reason to be guessed.
+      Chip {
+        Layout.alignment: Qt.AlignVCenter
+        visible: row.configuration && row.muted && row.audio !== null
+        text: "Muted"
+        iconName: row.input ? "mic-off" : "volume-off"
+        iconColorKey: "red"
+        colorKey: "red"
+        fontSize: Ui.fontS
       }
 
       // The live half: the level with its meter stacked under the fader as one
@@ -1134,12 +1203,12 @@ Item {
           row.profileShare)
         Layout.preferredHeight: 24
         Layout.alignment: Qt.AlignVCenter
-        visible: row.configuration
+        visible: row.configuration && !row.virtualNode
         radius: RoundingPolicy.radius
         clip: true
         opacity: row.profilesReadable ? 1 : Ui.disabledOpacity
         color: profileMouse.containsMouse && row.profilesReadable
-          ? Ui.tint("foreground_1", 0.06) : "transparent"
+          ? Ui.tint("foreground_1", 0.10) : Ui.tint("foreground_1", 0.05)
         border.width: 1
         border.color: row.profilesReadable
           ? Ui.tint(row.open ? "accent" : "background_3", 0.45)
@@ -1169,10 +1238,6 @@ Item {
           // label, and a name scrolling where nothing is pointing at it is
           // motion on every row at once.
           scrolling: profileMouse.containsMouse
-          // A virtual node's reason is a statement about the graph rather
-          // than a shortened label, so it is set in italic: "virtual output"
-          // is what this entry IS, not a profile this card could be put on.
-          fontItalic: row.virtualNode && row.profileState === "no-card"
           color: row.open ? Ui.solid("accent") : Ui.solid("foreground_1")
         }
 
@@ -1217,12 +1282,7 @@ Item {
         // control that CAN act does not owe an explanation, and the sentence
         // under a working chip is one more line of chrome over the fader row.
         HoverHandler {
-          // A virtual node says why it has no profiles on the chip itself - the
-          // italic "virtual input"/"virtual output" - so the bubble would only
-          // repeat a label already on screen, over a control with nothing to
-          // explain about the user's own graph.
-          enabled: row.profileState !== "ready" && !row.virtualNode
-            && row.mixerWindow !== null
+          enabled: row.profileState !== "ready" && row.mixerWindow !== null
 
           onHoveredChanged: {
             if (hovered) row.mixerWindow.showTip(profileChip, row.profileBlockedTip)
@@ -1298,44 +1358,142 @@ Item {
       text: row.monitorNoteText
     }
 
-    // --- the per-channel levels ---
+    // --- the configuration levels ---
     //
-    // There is NO per-channel mute here, and that is an API limit rather than
-    // an omission: `PwNodeAudio` publishes `muted` for the node as a whole and
-    // `volumes` for the channels, and nothing else. A switch here would be a
-    // control that silently does nothing, which is worse than an absent one.
-    Repeater {
-      model: row.channelRows ? row.channels.names : []
+    // The master fader and the per-channel faders sit in one compact panel
+    // under the device name, with the same label / slider / readout columns
+    // so the rows line up. There is NO per-channel mute here, and that is an
+    // API limit rather than an omission: `PwNodeAudio` publishes `muted` for
+    // the node as a whole and `volumes` for the channels, and nothing else.
+    Column {
+      id: configLevels
 
-      delegate: ColumnLayout {
-        id: channelRow
+      visible: row.configuration && row.audio !== null
+      width: col.width
+      spacing: Ui.s
 
-        required property var modelData
-        required property int index
+      Divider {
+        width: parent.width
+        opacity: 0.6
+      }
 
-        Layout.fillWidth: true
-        spacing: 2
+      ColumnLayout {
+        id: levelsCol
 
-        Title {
+        width: parent.width
+        spacing: Ui.s / 2
+
+        RowLayout {
           Layout.fillWidth: true
-          level: 4
-          // The API's own channel names, formatted for a human: "FrontLeft"
-          // reads as "Front Left" and the four LFE spellings all read as "LFE".
-          // A channel this build does not describe is numbered rather than
-          // named wrong.
-          text: Model.channelLabel(channelRow.modelData) !== ""
-            ? Model.channelLabel(channelRow.modelData) : "Channel " + (channelRow.index + 1)
-          elide: Text.ElideRight
+          spacing: Ui.m
+
+          Title {
+            Layout.preferredWidth: 96
+            level: 4
+            text: "Volume"
+            color: Ui.tint("foreground_0", row.muted ? 0.5 : 0.85)
+            font.bold: true
+            elide: Text.ElideRight
+          }
+
+          VolumeSlider {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 80
+            Layout.preferredHeight: 8
+            maximum: row.maximum
+            value: row.volume
+            muted: row.muted
+            wheelStep: CoreAudio.step
+            onMoved: function(v) { row.setVolume(v) }
+          }
+
+          // The level glyph sits in front of the readout and follows the same
+          // tier rule as the row's mute glyph, so the waves thin out as the
+          // level drops and a muted or silent device shows volume-off.
+          RowLayout {
+            spacing: Ui.s / 2
+
+            Icon {
+              Layout.alignment: Qt.AlignVCenter
+              name: row.audio === null ? "volume-off"
+                : CoreAudio.volumeIconFor(row.volume, row.muted)
+              dimTiers: row.audio === null ? 0
+                : CoreAudio.volumeDimTiersFor(row.volume, row.muted)
+              colorKey: "foreground_1"
+              size: Ui.fontM + 2
+              opacity: row.muted ? 0.45 : 0.7
+            }
+
+            Title {
+              Layout.preferredWidth: row.pctW
+              level: 4
+              horizontalAlignment: Text.AlignRight
+              text: Model.volumeText(row.volume, row.muted)
+              color: Ui.tint("foreground_1", row.muted ? 0.45 : 0.7)
+              font.bold: true
+            }
+          }
         }
 
-        VolumeSlider {
-          Layout.fillWidth: true
-          maximum: row.maximum
-          value: channelRow.index < row.channels.volumes.length
-            ? Number(row.channels.volumes[channelRow.index]) : 0
-          muted: row.muted
-          wheelStep: CoreAudio.step
-          onMoved: function(v) { row.setChannelVolume(channelRow.index, v) }
+        Repeater {
+          model: row.channelRows ? row.channels.names : []
+
+          delegate: RowLayout {
+            id: channelRow
+
+            required property var modelData
+            required property int index
+            readonly property real currentLevel: channelRow.index < row.channels.volumes.length
+              ? Number(row.channels.volumes[channelRow.index]) : 0
+
+            Layout.fillWidth: true
+            spacing: Ui.m
+
+            Title {
+              Layout.preferredWidth: 96
+              level: 4
+              // The API's own channel names, formatted for a human: "FrontLeft"
+              // reads as "Front Left" and the four LFE spellings all read as
+              // "LFE". A channel this build does not describe is numbered
+              // rather than named wrong.
+              text: Model.channelLabel(channelRow.modelData) !== ""
+                ? Model.channelLabel(channelRow.modelData) : "Channel " + (channelRow.index + 1)
+              elide: Text.ElideRight
+            }
+
+            VolumeSlider {
+              Layout.fillWidth: true
+              Layout.minimumWidth: 80
+              Layout.preferredHeight: 8
+              maximum: row.maximum
+              value: channelRow.currentLevel
+              muted: row.muted
+              wheelStep: CoreAudio.step
+              onMoved: function(v) { row.setChannelVolume(channelRow.index, v) }
+            }
+
+            RowLayout {
+              spacing: Ui.s / 2
+
+              Icon {
+                Layout.alignment: Qt.AlignVCenter
+                name: CoreAudio.volumeIconFor(channelRow.currentLevel, row.muted)
+                dimTiers: CoreAudio.volumeDimTiersFor(channelRow.currentLevel, row.muted)
+                colorKey: "foreground_1"
+                size: Ui.fontM + 2
+                opacity: row.muted ? 0.45 : 0.7
+              }
+
+              Title {
+                Layout.preferredWidth: row.pctW
+                level: 4
+                horizontalAlignment: Text.AlignRight
+                text: Model.volumeText(channelRow.currentLevel, row.muted)
+                color: Ui.tint("foreground_1", row.muted ? 0.45 : 0.7)
+                font.bold: true
+              }
+            }
+          }
         }
       }
     }
@@ -1351,8 +1509,11 @@ Item {
       id: expansion
 
       width: col.width
-      height: row.expanded ? expansionBody.implicitHeight : 0
-      visible: height > 0
+      // A shut configuration clip keeps a sliver of height: a Column leaves out
+      // a child whose height is 0 just as it leaves out an invisible one, and
+      // dropping this clip would drop the spacing above it in one frame.
+      height: row.expanded ? expansionBody.implicitHeight : (row.configuration ? 0.01 : 0)
+      visible: row.configuration || height > 0
       clip: true
 
       Behavior on height {
