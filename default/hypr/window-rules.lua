@@ -280,6 +280,7 @@ hl.window_rule({
     .. "(Image|Video)\\sfile|"
     .. "Local\\sfile|"
     .. "File\\supload(.*)?|"
+    .. "Vibranium\\sFile\\sPicker|"
     .. "New\\sarchive"
     .. ")(\\s[-—].*)?$",
   },
