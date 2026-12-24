@@ -417,7 +417,7 @@ hl.bind(
   hl.dsp.exec_raw("systemctl --user restart vibranium-shell.service"),
   { description = "Restart Vibranium shell" }
 )
-hl.bind("CTRL + ALT + P", hl.dsp.exec_raw("qs -p \"$VIBRANIUM/shell\" ipc call pass open"), { description = "Password manager" })
+Hypr.Helpers.BindShell("CTRL + ALT + P", "pass.open", { description = "Password manager" })
 Hypr.Helpers.BindShell(mainMod .. " + period", "emojiPicker.toggle", { description = "Emoji picker" })
 
 if chassis_type ~= "vm" then

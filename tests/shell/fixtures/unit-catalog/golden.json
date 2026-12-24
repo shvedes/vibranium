@@ -4201,6 +4201,10 @@
           "file",
           "/fixture/vibranium/menu.jsonc#utilities"
         ],
+        "pass.open": [
+          "pass",
+          "open"
+        ],
         "power.toggle": [
           "power",
           "toggle"

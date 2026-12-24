@@ -54,6 +54,7 @@ Singleton {
     "audio.volume.toggle": ["audio", "volume", "toggle"],
     "audio.microphone.toggle": ["audio", "microphone", "toggle"],
     "powerProfile.next": ["powerProfile", "next"],
+    "pass.open": ["pass", "open"],
     "recording.toggle": ["recording", "toggle"],
     "bar.showToggle": ["bar", "showToggle"]
   })

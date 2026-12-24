@@ -318,7 +318,7 @@ function resolveAction(words, includeHelp = false) {
 }
 const actions = golden.identities.shortcuts.actions
 const fixturePrefix = golden.fixtures.settingsCatalogPath
-eq('golden shortcut actions are 25', Object.keys(actions).length, 25)
+eq('golden shortcut actions are 26', Object.keys(actions).length, 26)
 for (const action of Object.keys(actions).sort()) {
   group(action, () => {
     const words = actions[action]
