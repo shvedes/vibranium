@@ -397,7 +397,17 @@ Item {
     }
   }
 
-  onDirChanged: root._syncFooter()
+  onDirChanged: {
+    root._syncFooter()
+    if (root.saveMode) {
+      // A folder change moves the save target even when the name field
+      // stays the same string, so the old verdict no longer applies.
+      root.targetExists = false
+      root._targetProbed = false
+      root._kindProbed = false
+      probeTimer.restart()
+    }
+  }
   onPrefsChanged: {
     if (!deviceHideTimer.running && !deviceRevealTimer.running)
       root.showHiddenDevices = root.prefs.showHiddenDevices === true
@@ -1998,7 +2008,16 @@ Item {
     }
     const generation = root._loadGen
     root._statEntry({ path: target, pathKey: "" }, (facts, error) => {
-      if (root._svc.current === null || generation !== root._loadGen) return
+      if (root._svc.current === null) return
+      if (generation !== root._loadGen) {
+        // The listing reloaded while the probe ran (for example when the
+        // saved preferences landed, or the folder changed). The reply is
+        // stale: probe the current target again instead of leaving Save
+        // disabled with no pending probe.
+        probeTimer.restart()
+        return
+      }
+      // A name or folder change reset the probe state and rescheduled it.
       if (root._saveTarget(root.pathText) !== target) return
       root._targetProbed = true
       root._kindProbed = true
