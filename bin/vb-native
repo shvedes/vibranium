@@ -303,6 +303,103 @@ _build_one() {
 	printf '%s\n' "$fp" > "$build/fingerprint.env"
 }
 
+# Fingerprint the Vibranium.Host plugin build inputs. The plugin links the
+# host, paths, session, portal and daemon-client libraries, so their sources
+# and the shared-library build files are inputs, together with the toolchain
+# and package versions recorded by the component fingerprints.
+_host_plugin_fingerprint() {
+	local source_root=$1 path pkg version
+	local -a paths=(src/lib/host src/lib/paths src/lib/session src/lib/portalclient src/lib/daemonclient)
+
+	(
+		cd "$source_root" || exit 1
+		{
+			printf 'arch=%s\n' "$(uname -m)"
+			printf 'cxx=%s\n' "$(${CXX:-clang++} --version 2> /dev/null | head -n 1)"
+			printf 'cxxflags=%s\n' "${CXXFLAGS:-}"
+			printf 'cxxstd=%s\n' "${VB_CXX_STD:-c++23}"
+			printf 'ar=%s\n' "$(${AR:-ar} --version 2> /dev/null | head -n 1)"
+			for pkg in Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6DBus Qt6Network Qt6Concurrent gio-2.0 libsystemd libpulse; do
+				version=$(${PKG_CONFIG:-pkg-config} --modversion "$pkg" 2> /dev/null || true)
+				printf 'pkg=%s:%s\n' "$pkg" "$version"
+			done
+			for path in "${paths[@]}"; do
+				[[ -d "$path" ]] || continue
+				find "$path" \( -name build -o -name tests \) -prune -o -type f -print0 |
+					LC_ALL=C sort -z | xargs -0 -r sha256sum --
+			done
+			find src/build -maxdepth 1 -type f -name 'shared*.mk' -print0 2> /dev/null |
+				LC_ALL=C sort -z | xargs -0 -r sha256sum --
+		} | sha256sum | cut -d' ' -f1
+	)
+}
+
+# Build the Vibranium.Host plugin from the target source once and reuse it
+# while its fingerprint is unchanged. Synthetic fixtures without the host
+# library provide a pre-staged qml/Vibranium/Host copy instead.
+_prepare_host_plugin() {
+	local source_root=$1 build="$CACHE/build/lib__host" logfile fp
+	local needs_host=0 id
+	local built_msg="${G}[*]${RS} Built ${B}lib/host${RS}"
+
+	HOST_PLUGIN_DIR=""
+	HOST_PLUGIN_FP=""
+
+	for id in "${COMPONENT_ORDER[@]}"; do
+		if [[ -n "${COMPONENT_BUNDLE_QML[$id]:-}" ]]; then
+			needs_host=1
+			break
+		fi
+	done
+	((needs_host)) || return 0
+
+	if [[ ! -f "$source_root/src/lib/host/Makefile" ]]; then
+		if [[ -d "$source_root/qml/Vibranium/Host" ]]; then
+			HOST_PLUGIN_DIR="$source_root/qml/Vibranium/Host"
+			HOST_PLUGIN_FP=$(_tree_hash "$HOST_PLUGIN_DIR") || return 1
+		fi
+		return 0
+	fi
+
+	fp=$(_host_plugin_fingerprint "$source_root") || return 1
+	if ((FORCE == 0)) && [[ -f "$build/fingerprint.env" ]] &&
+		[[ "$(< "$build/fingerprint.env")" == "$fp" ]] &&
+		[[ -s "$build/obj/Vibranium/Host/libvb-host-qml.so" ]] &&
+		[[ -f "$build/obj/Vibranium/Host/qmldir" ]]; then
+		vb::print "$Y" "Up to date: ${B}lib/host${RS}"
+		HOST_PLUGIN_DIR="$build/obj/Vibranium/Host"
+		HOST_PLUGIN_FP=$fp
+		return 0
+	fi
+
+	logfile="$CACHE/logs/lib__host.log"
+	mkdir -p "${logfile%/*}"
+	if [[ -d "$build" ]]; then
+		rm -rf -- "$build"
+	fi
+	mkdir -p "$build"
+
+	(
+		if ! make -s --no-print-directory -C "$source_root/src/lib/host" BUILD_DIR="$build" -j"$JOBS" all; then
+			exit 1
+		fi
+		[[ -s "$build/obj/Vibranium/Host/libvb-host-qml.so" && -f "$build/obj/Vibranium/Host/qmldir" ]] || {
+			printf 'missing Vibranium.Host plugin artifacts\n' >&2
+			exit 1
+		}
+	) > "$logfile" 2>&1 &
+	if ! term::spinner $! "${Y}[*]${RS} Building ${B}lib/host${RS}" "$built_msg" \
+		"${R}[*]${RS} Build failed: ${B}lib/host${RS}" 1 1; then
+		tail -n 30 "$logfile" >&2 || true
+		rm -rf -- "$build"
+		return 1
+	fi
+
+	printf '%s\n' "$fp" > "$build/fingerprint.env"
+	HOST_PLUGIN_DIR="$build/obj/Vibranium/Host"
+	HOST_PLUGIN_FP=$fp
+}
+
 # Fill the component arrays. BUILD_ROOT is the cache for archive builds, or
 # the live component directory's own build directory for `vb-native build`.
 _prepare_components() {
@@ -372,6 +469,10 @@ _prepare_components() {
 		COMPONENT_ROOT["$id"]=$source_root
 		COMPONENT_EXECUTABLES_OF["$id"]=${meta[executables]}
 	done
+
+	if ! _prepare_host_plugin "$source_root"; then
+		_die "cannot build Vibranium.Host plugin"
+	fi
 }
 
 _copy_payload() {
@@ -444,11 +545,12 @@ _generation_id() {
 					find shell -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum --
 				) || exit 1
 			fi
-			if [[ -d "$source_root/qml/Vibranium/Host" ]]; then
+			if [[ -n "${HOST_PLUGIN_DIR:-}" && -d "$HOST_PLUGIN_DIR" ]]; then
 				(
-					cd "$source_root" || exit 1
-					find qml/Vibranium/Host -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum --
+					cd "$HOST_PLUGIN_DIR" || exit 1
+					find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum --
 				) || exit 1
+				printf 'host_fingerprint=%s\n' "${HOST_PLUGIN_FP:-}"
 			fi
 			if [[ -d "$source_root/bin" ]]; then
 				(
@@ -533,7 +635,7 @@ _strip_generation() {
 # metadata for the install-time precompile.
 _stage_qml() {
 	local stage=$1 id=$2
-	local program=${COMPONENT_BUNDLE[$id]} source entry common_src host_src roots=""
+	local program=${COMPONENT_BUNDLE[$id]} source entry common_src roots=""
 
 	if [[ -d "${COMPONENT_BUILD[$id]}/libexec" ]]; then
 		_copy_payload "${COMPONENT_BUILD[$id]}/libexec" "$stage/libexec/$program" || return 1
@@ -560,12 +662,15 @@ _stage_qml() {
 		fi
 	fi
 
-	host_src="${COMPONENT_ROOT[$id]}/qml/Vibranium/Host"
 	if [[ ! -d "$stage/qml-host/Vibranium/Host" ]]; then
-		if [[ -d "$host_src" ]]; then
-			_copy_payload "$host_src" "$stage/qml-host/Vibranium/Host" || return 1
+		if [[ -n "${HOST_PLUGIN_DIR:-}" && -d "$HOST_PLUGIN_DIR" ]]; then
+			_copy_payload "$HOST_PLUGIN_DIR" "$stage/qml-host/Vibranium/Host" || return 1
+			if [[ -f "$stage/qml-host/Vibranium/Host/qmldir" ]]; then
+				sed -i 's/^classname .*/classname vb::host::VbHostPlugin/' \
+					"$stage/qml-host/Vibranium/Host/qmldir" || return 1
+			fi
 		else
-			_warn "no Vibranium.Host plugin to stage for $program (run: make -C src/lib/host stage-qml-plugin)"
+			_warn "no Vibranium.Host plugin to stage for $program"
 			return 1
 		fi
 	fi
