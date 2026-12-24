@@ -754,6 +754,39 @@ void testManualSwitchFade()
     waitMs(300);
     CHECK(currentId() == QLatin1String("sc") && coordinator.positionSec() < 0.75);
     CHECK(waitLong([&] { return coordinator.state() == PlayState::Playing; }, 3));
+
+    // Previous past the threshold fades out and seeks within the same entry.
+    CHECK(coordinator.seek(3.5));
+    CHECK(waitLong([&] {
+        return coordinator.state() == PlayState::Playing && coordinator.positionSec() >= 3.5;
+    }, 3));
+    before = resolutions;
+    coordinator.previous();
+    const double atRestart = coordinator.positionSec();
+    waitMs(120);
+    CHECK(coordinator.positionSec() > atRestart + 0.03);
+    CHECK(waitLong([&] {
+        return coordinator.state() == PlayState::Playing && coordinator.positionSec() < 0.75;
+    }, 3));
+    CHECK(coordinator.currentEntryId() == scEntry && resolutions == before);
+
+    // A user seek during the fade replaces the deferred restart.
+    CHECK(coordinator.seek(3.5));
+    CHECK(waitLong([&] { return coordinator.state() == PlayState::Playing; }, 3));
+    coordinator.previous();
+    CHECK(coordinator.seek(1.5));
+    waitMs(350);
+    CHECK(coordinator.state() == PlayState::Playing && coordinator.positionSec() >= 1.5
+          && coordinator.currentEntryId() == scEntry);
+
+    // EOF can arrive before a restart fade finishes. The restart wins.
+    CHECK(coordinator.seek(5.85));
+    CHECK(waitLong([&] { return coordinator.state() == PlayState::Playing; }, 3));
+    coordinator.previous();
+    CHECK(waitLong([&] {
+        return coordinator.state() == PlayState::Playing && coordinator.positionSec() < 0.75;
+    }, 3));
+    CHECK(coordinator.currentEntryId() == scEntry && resolutions == before);
     coordinator.stopAudio();
 }
 

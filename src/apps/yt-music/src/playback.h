@@ -248,15 +248,15 @@ private:
     // gain. Seeks and segment retirement cancel silently (full gain).
     void onPauseFadeDone();
     void cancelPauseFade();
-    // Manual track switches (next/previous/playEntry/playTracks/
-    // playSource): fade the current track out first (250 ms), then
-    // run `proceed` (the retire+load) and fade the new track in at
-    // its first anchor. When nothing is audible the switch is
-    // immediate. Rapid switches in one burst share the first fade
-    // deadline; the latest proceed wins. Auto-advance (EOS/crossfade),
-    // seeks, and recovery never come through here.
-    void beginManualSwitch(std::function<void(bool)> proceed);
+    // Manual track switches and Previous restarts fade out first, then
+    // run `proceed` and fade in at the next anchor. Rapid switches share
+    // the first fade deadline. With no audible output, proceed immediately.
+    enum class ManualSwitch { None, TrackChange, Restart };
+    void beginManualSwitch(std::function<void(bool)> proceed,
+                           ManualSwitch kind = ManualSwitch::TrackChange);
+    void cancelManualSwitch();
     void onSwitchFadeDone();
+    void restartCurrent();
     void postSeek(double sec);
 
     // --- Crossfade (ARCHITECTURE.md "Crossfade") --------------------------
@@ -393,8 +393,8 @@ private:
     QTimer _pauseFadeTimer; // deferred decoder-pause/output-stop after a fade-out
     QTimer _trimTimer; // returns freed heap to the kernel once playback settles
     bool _pauseFadePending = false; // fade-out armed, finalization outstanding
-    QTimer _switchFadeTimer; // deferred retire+load after a manual-switch fade-out
-    bool _switchTimerPending = false; // switch fade-out armed, proceed outstanding
+    QTimer _switchFadeTimer; // deferred track change or restart after the fade-out
+    ManualSwitch _manualSwitch = ManualSwitch::None;
     bool _switchFadeInPending = false; // fade the next anchored segment in from silence
     std::function<void(bool)> _pendingSwitch; // latest manual switch to run at fade end
 };

@@ -744,9 +744,11 @@ envelope sequentially, not overlapped: the queue target changes at
 once, the current track fades out, then the retire+load runs and the
 new track fades in at its first anchor; rapid switches in one burst
 share the first fade deadline and the latest target wins, and a
-pause pressed during the fade loads the new track paused. With
+pause pressed during the fade loads the new track paused. When
+`previous` restarts the current track, the same envelope wraps a seek
+to the start using the active source. With
 nothing audible to fade (not ready, starved, no output) pause,
-resume, and switches stay immediate. Seeks, automatic advance
+resume, and switches stay immediate. Timeline seeks, automatic advance
 (end-of-track/crossfade), recovery, and failures never take the
 switch fade (failures cancel any envelope back to full gain).
 

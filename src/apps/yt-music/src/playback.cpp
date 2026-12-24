@@ -232,7 +232,7 @@ void PlaybackCoordinator::onPauseFadeDone()
         _out->setActive(false);
 }
 
-void PlaybackCoordinator::beginManualSwitch(std::function<void(bool)> proceed)
+void PlaybackCoordinator::beginManualSwitch(std::function<void(bool)> proceed, ManualSwitch kind)
 {
     _pendingSwitch = std::move(proceed); // the latest switch wins
     _switchFadeInPending = true; // the new segment fades in at its anchor
@@ -240,34 +240,39 @@ void PlaybackCoordinator::beginManualSwitch(std::function<void(bool)> proceed)
         && (_state == PlayState::Playing || _state == PlayState::Buffering)
         && _mixer.availableFrames() > 0;
     if (!audible) {
-        _switchTimerPending = false;
+        _manualSwitch = ManualSwitch::None;
         _switchFadeTimer.stop();
         auto run = std::exchange(_pendingSwitch, {});
         if (run)
             run(_wantPlay);
         return;
     }
-    if (_switchTimerPending)
+    if (std::exchange(_manualSwitch, kind) != ManualSwitch::None)
         return; // a burst of switches shares the first fade-out
     // A pause fade in flight is superseded by the switch fade.
     _pauseFadeTimer.stop();
     _pauseFadePending = false;
     const qint64 now = _consumed.load(std::memory_order_relaxed);
     _mixer.armTransportFade(now, _mixer.transportFadeGainAt(now), 0.0f, kTransportFadeFrames);
-    _switchTimerPending = true;
     _switchFadeTimer.start(kTransportFadeMs);
 }
 
 void PlaybackCoordinator::onSwitchFadeDone()
 {
-    if (!_switchTimerPending)
+    if (std::exchange(_manualSwitch, ManualSwitch::None) == ManualSwitch::None)
         return;
-    _switchTimerPending = false;
     auto proceed = std::exchange(_pendingSwitch, {});
     // _wantPlay at fire time wins over the intent captured at switch
     // time: a pause pressed during the fade loads the new track paused.
     if (proceed)
         proceed(_wantPlay);
+}
+
+void PlaybackCoordinator::cancelManualSwitch()
+{
+    _switchFadeTimer.stop();
+    _manualSwitch = ManualSwitch::None;
+    _pendingSwitch = {};
 }
 
 void PlaybackCoordinator::retireSegment()
@@ -276,9 +281,7 @@ void PlaybackCoordinator::retireSegment()
     // A superseded manual switch never fires late; the fade-in flag
     // survives retirement so the segment that replaces this one (the
     // switch's own load) still fades in at its anchor.
-    _switchFadeTimer.stop();
-    _switchTimerPending = false;
-    _pendingSwitch = {};
+    cancelManualSwitch();
     resolveCrossfade();
     cancelPreparation();
     _openRetryTimer.stop();
@@ -829,7 +832,7 @@ void PlaybackCoordinator::play()
         const bool unpausing = _pauseFadePending || _state == PlayState::Paused;
         _pauseFadeTimer.stop();
         _pauseFadePending = false;
-        if (unpausing) {
+        if (unpausing && _manualSwitch != ManualSwitch::Restart) {
             const qint64 now = _consumed.load(std::memory_order_relaxed);
             const float gain = _mixer.transportFadeGainAt(now);
             if (gain < 0.999f)
@@ -868,6 +871,10 @@ void PlaybackCoordinator::pause()
     _wantPlay = false;
     _drainTimer.stop();
     _drainDeadline.invalidate();
+    if (_manualSwitch == ManualSwitch::Restart) {
+        setState(PlayState::Paused);
+        return; // the restart finishes the fade and seeks with the paused intent
+    }
     // Fade the audible output out over 250 ms instead of cutting it:
     // the mixer ramps the gain while the decoder keeps filling the
     // ring; the decoder pause and output stop are deferred to
@@ -941,8 +948,10 @@ void PlaybackCoordinator::previous()
     // previous unpauses.
     ensureAudio();
     _wantPlay = true;
+    if (_manualSwitch == ManualSwitch::Restart)
+        return;
     if (_seekable && (positionSec() > 3.0 || _directSource)) {
-        seek(0);
+        restartCurrent();
         return;
     }
     if (_directSource)
@@ -952,9 +961,18 @@ void PlaybackCoordinator::previous()
     if (id != 0 && id != before) {
         beginManualSwitch([this](bool wantPlay) { loadCurrent(wantPlay); });
         emit queuePersistRequested();
-    } else if (id != 0) {
-        seek(0);
+    } else if (id != 0 && _seekable) {
+        restartCurrent();
     }
+}
+
+void PlaybackCoordinator::restartCurrent()
+{
+    // A queued track change already starts its target at the beginning.
+    if (_manualSwitch != ManualSwitch::None)
+        return;
+    resolveCrossfade();
+    beginManualSwitch([this](bool) { postSeek(0); }, ManualSwitch::Restart);
 }
 
 bool PlaybackCoordinator::seek(double positionSec)
@@ -962,6 +980,10 @@ bool PlaybackCoordinator::seek(double positionSec)
     if (!_seekable || !std::isfinite(positionSec) || _state == PlayState::Idle
         || _state == PlayState::Error || _state == PlayState::Ended)
         return false;
+    if (_manualSwitch == ManualSwitch::Restart) {
+        cancelManualSwitch();
+        _switchFadeInPending = false;
+    }
     postSeek(qBound(0.0, positionSec, _clock.durationSec > 0 ? _clock.durationSec : 1e9));
     return true;
 }
@@ -991,13 +1013,13 @@ void PlaybackCoordinator::offerLocalSource(quint64 entryId, const SourceDesc &lo
 
 void PlaybackCoordinator::postSeek(double positionSec)
 {
-    cancelPauseFade(); // seeks start at full gain, never mid-envelope
     resolveCrossfade();
     clearDrainPending();
     _ready = false;
     _generation = ++_genCounter;
     if (_out)
         _out->discard();
+    cancelPauseFade(); // reset the envelope after discarding the outgoing audio
     if (_localUpgrade && _localUpgradeEntry == currentEntryId() && !_directSource) {
         // The whole track is on disk now: a seek already starts the
         // decoder over, so switching to the local file here is free, and
@@ -1106,7 +1128,8 @@ void PlaybackCoordinator::clearDrainPending()
 
 void PlaybackCoordinator::checkDrain()
 {
-    if (!_wantPlay || !_out || !_out->available() || _mixer.ring(_slot)->availableFrames() > 0)
+    if (!_wantPlay || _manualSwitch == ManualSwitch::Restart || !_out
+        || !_out->available() || _mixer.ring(_slot)->availableFrames() > 0)
         return;
     if (!_backendIsPipeWire) {
         finishEnded();
