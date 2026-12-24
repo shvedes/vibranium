@@ -9,11 +9,17 @@
 // process's own .tmp.<pid> files) are ignored; one read batch adopts
 // each affected domain once. Debounced specs (icon roots) coalesce a
 // burst into one adoption after the quiet period. Missing directories
-// are retried whenever any event arrives and on every adoption.
+// are retried whenever any event arrives and on every adoption. While
+// a watched directory is missing, its nearest existing ancestor is
+// watched instead, so the directory being created (or moved in) is
+// noticed; a watched directory that appears, disappears or is replaced
+// adopts its domain, which covers files already inside a directory
+// that shows up fully populated.
 
 #include "store/domain.h"
 #include "transport/loop.h"
 
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <set>
@@ -37,7 +43,17 @@ private:
         Domain *domain;
         WatchSpec spec;
     };
+    struct Presence {
+        bool watched = false;
+        int wd = -1;
+        std::uint64_t dev = 0;
+        std::uint64_t ino = 0;
+    };
     void addMissing();
+    void watchAncestors();
+    void syncWatches(const std::vector<Presence> &before, std::set<Domain *> &now, bool &debounced);
+    std::vector<Presence> presence() const;
+    std::string nearestAncestor(const std::string &dir) const;
     void onReadable();
     void flushDebounced();
 
@@ -48,6 +64,8 @@ private:
     std::vector<Interest> interests_;
     std::map<std::string, int> dirWd_;              // dir -> wd
     std::map<int, std::vector<std::size_t>> byWd_;  // wd -> interest indexes
+    std::map<std::size_t, std::string> ancestors_; // missing interest index -> watched ancestor
+    std::map<std::string, int> ancestorWd_;         // ancestor dir -> wd
     std::set<Domain *> pendingDebounced_;
     int debounceTimer_ = -1;
 };

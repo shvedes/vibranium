@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <poll.h>
+#include <sys/stat.h>
 #include <sys/inotify.h>
 #include <unistd.h>
 
@@ -37,6 +38,7 @@ bool Watcher::start(const std::vector<Domain *> &domains)
             interests_.push_back(Interest{domain, std::move(spec)});
     }
     addMissing();
+    watchAncestors();
     watchId_ = loop_.watch(fd_, POLLIN, [this](short) { onReadable(); });
     env::debug("watching " + std::to_string(dirWd_.size()) + " dirs");
     return true;
@@ -58,6 +60,8 @@ void Watcher::stop()
     }
     dirWd_.clear();
     byWd_.clear();
+    ancestors_.clear();
+    ancestorWd_.clear();
 }
 
 void Watcher::addMissing()
@@ -80,10 +84,110 @@ void Watcher::addMissing()
     }
 }
 
+std::string Watcher::nearestAncestor(const std::string &dir) const
+{
+    std::string parent = fs::parentDir(dir);
+    while (!parent.empty() && parent != dir) {
+        if (fs::isDir(parent))
+            return parent;
+        const std::string next = fs::parentDir(parent);
+        if (next == parent)
+            break;
+        parent = next;
+    }
+    return {};
+}
+
+void Watcher::watchAncestors()
+{
+    // Missing watched directories: watch the nearest existing ancestor
+    // so the creation of the directory (or of a parent component on the
+    // way to it) is seen. The ancestor watch is an ordinary directory
+    // watch; syncWatches() re-evaluates every interest afterwards.
+    std::map<std::string, int> wanted; // ancestor -> interest index
+    ancestors_.clear();
+    for (std::size_t i = 0; i < interests_.size(); i++) {
+        const std::string &dir = interests_[i].spec.dir;
+        if (dir.empty() || dirWd_.contains(dir) || fs::isDir(dir))
+            continue;
+        const std::string ancestor = nearestAncestor(dir);
+        if (ancestor.empty())
+            continue;
+        ancestors_[i] = ancestor;
+        wanted.emplace(ancestor, i);
+    }
+    for (auto it = ancestorWd_.begin(); it != ancestorWd_.end();) {
+        if (wanted.contains(it->first)) {
+            ++it;
+            continue;
+        }
+        const int wd = it->second;
+        it = ancestorWd_.erase(it);
+        bool shared = false;
+        for (const auto &[dir, other] : dirWd_)
+            shared = shared || other == wd;
+        for (const auto &[dir, other] : ancestorWd_)
+            shared = shared || other == wd;
+        if (!shared)
+            ::inotify_rm_watch(fd_, wd);
+    }
+    for (const auto &[ancestor, index] : wanted) {
+        if (ancestorWd_.contains(ancestor))
+            continue;
+        const int wd = ::inotify_add_watch(fd_, ancestor.c_str(), kMask);
+        if (wd >= 0)
+            ancestorWd_[ancestor] = wd;
+    }
+}
+
+std::vector<Watcher::Presence> Watcher::presence() const
+{
+    std::vector<Presence> out(interests_.size());
+    for (std::size_t i = 0; i < interests_.size(); i++) {
+        const auto it = dirWd_.find(interests_[i].spec.dir);
+        if (it == dirWd_.end())
+            continue;
+        out[i].watched = true;
+        out[i].wd = it->second;
+        struct stat st {};
+        if (::stat(interests_[i].spec.dir.c_str(), &st) == 0) {
+            out[i].dev = static_cast<std::uint64_t>(st.st_dev);
+            out[i].ino = static_cast<std::uint64_t>(st.st_ino);
+        }
+    }
+    return out;
+}
+
+void Watcher::syncWatches(const std::vector<Presence> &before, std::set<Domain *> &now, bool &debounced)
+{
+    addMissing();
+    watchAncestors();
+    const std::vector<Presence> after = presence();
+    // A watched directory that appeared, disappeared or was replaced
+    // (deleted and recreated) changes what its domain reads, even when
+    // no event inside the directory itself was delivered.
+    for (std::size_t i = 0; i < interests_.size(); i++) {
+        const Presence &a = before[i];
+        const Presence &b = after[i];
+        if (a.watched == b.watched && (!a.watched || (a.dev == b.dev && a.ino == b.ino)))
+            continue;
+        const Interest &interest = interests_[i];
+        if (interest.spec.debounceMs > 0) {
+            pendingDebounced_.insert(interest.domain);
+            debounced = true;
+        } else {
+            now.insert(interest.domain);
+        }
+    }
+}
+
 void Watcher::onReadable()
 {
     std::set<Domain *> now;
     bool debounced = false;
+    // Taken before the events are read: a deleted directory's watch is
+    // dropped while they are processed.
+    const std::vector<Presence> before = presence();
     alignas(inotify_event) char buf[16384];
     for (;;) {
         const ssize_t n = ::read(fd_, buf, sizeof(buf));
@@ -123,7 +227,7 @@ void Watcher::onReadable()
             }
         }
     }
-    addMissing();
+    syncWatches(before, now, debounced);
     if (debounced) {
         int delay = 0;
         for (const Interest &interest : interests_)
@@ -145,8 +249,13 @@ void Watcher::flushDebounced()
         return;
     const std::vector<Domain *> domains(pendingDebounced_.begin(), pendingDebounced_.end());
     pendingDebounced_.clear();
-    addMissing();
-    adopt_(domains);
+    const std::vector<Presence> before = presence();
+    std::set<Domain *> now;
+    bool debounced = false;
+    syncWatches(before, now, debounced);
+    std::set<Domain *> all(domains.begin(), domains.end());
+    all.insert(now.begin(), now.end());
+    adopt_(std::vector<Domain *>(all.begin(), all.end()));
 }
 
 } // namespace vb

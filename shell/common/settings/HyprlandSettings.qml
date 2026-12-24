@@ -773,6 +773,12 @@ Singleton {
         root._replaceAllShards(init)
         root.rev++
 
+        // Keep the catalog's own preset enum: _refreshAnimPresetValues
+        // republishes the option with the merged list, so reading
+        // opt.values later would keep deleted custom presets forever.
+        const presetOpt = byKey["hypr.animations.preset"]
+        root._animPresetCatalogValues = presetOpt && Array.isArray(presetOpt.values) ? presetOpt.values.slice() : null
+
         // The preset refresh merges the published shelf inventory into
         // the option enum first, so a custom preset validates on boot.
         // The publication that carried the schema is applied by the
@@ -793,6 +799,7 @@ Singleton {
     // daemon publication.
     property var _animCustomNames: []
     property var _pubPresets: []
+    property var _animPresetCatalogValues: null
     property string _pubPresetsKey: ""
     // One catalog parse feeds Settings and the menu builder. A dynamic enum
     // must publish a fresh record through this store's index and schema;
@@ -824,7 +831,8 @@ Singleton {
         const key = "hypr.animations.preset"
         const opt = root._byKey[key]
         if (!opt) return
-        const bundled = Array.isArray(opt.values) ? opt.values.slice() : []
+        const bundled = Array.isArray(root._animPresetCatalogValues) ? root._animPresetCatalogValues.slice()
+            : (Array.isArray(opt.values) ? opt.values.slice() : [])
         const customs = Array.isArray(root._pubPresets) ? root._pubPresets.slice() : []
         root._animCustomNames = customs.slice()
         const names = bundled.slice()

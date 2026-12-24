@@ -482,7 +482,14 @@ json::Value HyprDomain::body()
     out.set("instance", instance_);
     out.set("fileHashes", hashes_);
     out.set("schema", schemaSubset_);
-    out.set("presets", presetNames());
+    const json::Value presets = presetNames();
+    // Only the first body seeds the adoption baseline; later bodies
+    // (including Snapshot reads) must not hide a shelf change from adopt.
+    if (!havePublishedPresets_) {
+        publishedPresets_ = presets;
+        havePublishedPresets_ = true;
+    }
+    out.set("presets", presets);
     out.set("fault", fault_);
     return out;
 }
@@ -1038,9 +1045,16 @@ void HyprDomain::adopt(AdoptOutcome &outcome)
     // An empty cache was never seeded: the fresh resolve seeds it
     // without a bump.
     const json::Value before = desired_;
-    const json::Value presetsBefore = presetNames();
+    // Compare against the inventory last published, not against a
+    // second listing taken now: both listings would already show the
+    // change, so a shelf edit alone never bumped the revision.
+    const json::Value presetsBefore = publishedPresets_;
+    const bool hadPublishedPresets = havePublishedPresets_;
     const Reply fresh = getLocked(std::string());
-    const bool presetsChanged = !json::equal(presetNames(), presetsBefore);
+    const json::Value presetsNow = presetNames();
+    const bool presetsChanged = hadPublishedPresets && !json::equal(presetsNow, presetsBefore);
+    publishedPresets_ = presetsNow;
+    havePublishedPresets_ = true;
     if (fresh.ok && !before.empty() && (!json::equal(desired_, before) || presetsChanged)) {
         store_.bumpRevisionLocked();
         if (store_.publishLocked(false))

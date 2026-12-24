@@ -103,6 +103,10 @@ private:
     json::Value hashes_ = json::Value::object();
     uint64_t observedRevision_ = 0;
     std::string instance_;
+    // Preset inventory written by the latest body() (publication or
+    // snapshot); adopt compares against it to notice shelf changes.
+    json::Value publishedPresets_ = json::Value::array();
+    bool havePublishedPresets_ = false;
 };
 
 } // namespace vb

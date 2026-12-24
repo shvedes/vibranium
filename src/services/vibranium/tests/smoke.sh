@@ -390,6 +390,44 @@ printf '1' >"$WORK/fake-trigger"
 sleep 3
 eq "configreloaded event refreshed observed" 9 "$(jq -r '.observed["hypr.general.border_size"]' "$RUN/pub/hypr.pub.json")"
 
+# -- live animation preset shelves ------------------------------------------
+# The user shelf ($XDG_CONFIG_HOME/hypr/animations) does not exist when the
+# daemon starts. Creating it, adding and deleting presets, and removing the
+# shelf itself must republish the hypr presets without a restart.
+USER_SHELF="$XDG_CONFIG_HOME/hypr/animations"
+presets() { jq -c '.presets' "$RUN/pub/hypr.pub.json"; }
+revision() { jq -r '.revision' "$RUN/pub/manifest.json"; }
+wait_presets() { # wait_presets <jq boolean expression over .presets>
+    tries=0
+    while [ $tries -lt 40 ]; do
+        [ "$(jq -c ".presets | $1" "$RUN/pub/hypr.pub.json")" = "true" ] && return 0
+        sleep 0.1; tries=$((tries + 1))
+    done
+    return 1
+}
+if [ -e "$USER_SHELF" ]; then not_ok "scratch user animation shelf is absent at daemon start"; else ok "scratch user animation shelf is absent at daemon start"; fi
+not_contains "custom preset absent before creation" "$(presets)" "zzsmoke"
+
+rev=$(revision)
+mkdir -p "$USER_SHELF"
+printf -- '-- smoke preset\n' >"$USER_SHELF/zzsmoke.lua"
+if wait_presets 'index("zzsmoke") != null'; then ok "shelf created after start: new preset published"; else not_ok "shelf created after start: new preset published (presets $(presets))"; fi
+if [ "$(revision)" -gt "$rev" ]; then ok "shelf created after start bumped revision"; else not_ok "shelf created after start did not bump revision"; fi
+
+printf -- '-- smoke preset\n' >"$USER_SHELF/zzsecond.lua"
+if wait_presets 'index("zzsecond") != null'; then ok "preset added to the watched user shelf published"; else not_ok "preset added to the watched user shelf published (presets $(presets))"; fi
+
+rm -f "$USER_SHELF/zzsecond.lua"
+if wait_presets 'index("zzsecond") == null and index("zzsmoke") != null'; then ok "preset deleted from the user shelf unpublished"; else not_ok "preset deleted from the user shelf unpublished (presets $(presets))"; fi
+
+rm -rf "$USER_SHELF"
+if wait_presets 'index("zzsmoke") == null'; then ok "user shelf removed: its presets unpublished"; else not_ok "user shelf removed: its presets unpublished (presets $(presets))"; fi
+
+mkdir -p "$USER_SHELF"
+printf -- '-- smoke preset\n' >"$USER_SHELF/zzagain.lua"
+if wait_presets 'index("zzagain") != null'; then ok "user shelf recreated after removal: preset published"; else not_ok "user shelf recreated after removal: preset published (presets $(presets))"; fi
+rm -rf "$USER_SHELF"
+
 kill "$DAEMON_PID" 2>/dev/null
 wait "$DAEMON_PID" 2>/dev/null
 DAEMON_PID=""
