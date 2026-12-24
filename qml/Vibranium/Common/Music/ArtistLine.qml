@@ -4,22 +4,9 @@ import QtQuick
 import Vibranium.Common.Ui 1.0
 import Vibranium.Common.Context 1.0
 
-// The artist credit line, shared by the playback bar and every
-// track row: per-artist segments when the track carries credits
-// (or a composite display string that defensively splits), each
-// linked segment independently accent+underlined on hover and
-// opening its artist page; id-less segments render plain. With no
-// credits array and a separator-free name, the legacy single-text
-// whole-line link renders unchanged. Overflow clips at the right
-// edge, keeping leading segments visible and clickable.
-//
-// Defensive splitting (restored queue entries / older cached
-// tracks can carry one composite credit): split on ", ", " & ",
-// word-bounded " x ", " and ", " feat. ", " ft. "; a credit's id
-// stays with its FIRST sub-segment only. With no credits array the
-// primary artistId links only the first sub-segment of the split
-// display string; without separators the whole line links to
-// artistId as before.
+// The playback bar and track rows render one hover target per credit.
+// Credit names can contain punctuation used as separators elsewhere.
+// Without structured credits, the full display string is one label.
 Item {
   id: root
 
@@ -170,38 +157,12 @@ Item {
 
   readonly property var segments: {
     if (root.track === null) return []
-    const out = []
     const credits = Array.isArray(root.track.artists) ? root.track.artists : []
-    if (credits.length > 0) {
-      for (let i = 0; i < credits.length; i++) {
-        const subs = root._splitCredit(String(credits[i].name ?? ""))
-        const effectiveId = root._effectiveId(
-          String(credits[i].id ?? ""), String(credits[i].name ?? ""))
-        for (let j = 0; j < subs.length; j++) {
-          out.push({ name: subs[j],
-            id: j === 0 ? effectiveId : "" })
-        }
-      }
-      return out
-    }
-    const subs = root._splitCredit(root.displayArtist)
-    if (subs.length <= 1) return []
-    for (let j = 0; j < subs.length; j++)
-      out.push({ name: subs[j],
-        id: j === 0 ? root.effectiveArtistId : "" })
-    return out
-  }
-
-  // Separators are space-anchored (word-bounded for x/and), so
-  // names like "Alexandra" or "The xx" never split. Empty and
-  // pure-separator pieces drop out.
-  function _splitCredit(name) {
-    const pieces = String(name ?? "").split(
-      /(?:,\s*|\s+&\s+|\s+feat\.\s+|\s+ft\.\s+|\s+x\s+|\s+and\s+)/i)
     const out = []
-    for (let i = 0; i < pieces.length; i++) {
-      const piece = pieces[i].trim()
-      if (piece !== "") out.push(piece)
+    for (const credit of credits) {
+      const name = String(credit?.name ?? "").trim()
+      if (name !== "")
+        out.push({ name: name, id: root._effectiveId(credit.id, name) })
     }
     return out
   }
@@ -215,6 +176,7 @@ Item {
     visible: !root.segmented
     text: root.displayArtist !== ""
       ? root.displayArtist : (root.mutedPlaceholder ? "Artist" : "")
+    textFormat: Text.PlainText
     color: root.linkHot ? Ui.solid("accent")
       : root.dimmed ? Ui.tint("foreground_1", 0.35)
       : root.mutedPlaceholder ? Ui.tint("foreground_1", 0.45)

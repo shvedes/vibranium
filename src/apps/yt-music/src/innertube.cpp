@@ -211,21 +211,9 @@ void ensureCredits(Track &track)
 }
 
 // One artist segment -> individual credits [{name, id?}] (Track::artists).
-// Credits are ALWAYS atomic: no credit name carries a separator
-// substring, whatever shape the byline arrived in. A segment may be
-// linked runs separated by pure-separator runs ("Daft Punk, Pharrell
-// Williams & Nile Rodgers"), or ONE run containing the separator
-// ("Ellie Goulding & Juice WRLD" unlinked, or inside a linked run).
-// Rules:
-// - pure-separator runs (",", "&", "x", "and", "feat.", "ft.",
-// "with") produce no credit, as before;
-// - any other run is split on separator substrings: "," and "&"
-// split on the char; alphabetic separators (x, and, feat., ft.,
-// with) split only as bounded tokens, so names merely containing
-// those letters ("The xx", "Sandra", "Alexandra") stay intact;
-// - a linked run's UC id attaches to its FIRST resulting segment
-// only; later segments from that run, and unlinked runs, are
-// id-less. Runs linked elsewhere (an album id) are skipped.
+// An artist link defines one credit, including punctuation in its label.
+// Only unlinked bylines can contain composite names that need splitting.
+// Pure separators and links to other destinations produce no credits.
 QJsonArray artistCredits(const Segment &s)
 {
     QJsonArray out;
@@ -252,13 +240,15 @@ QJsonArray artistCredits(const Segment &s)
             continue; // just punctuation / a bare separator run
         if (!id.isEmpty() && !isArtistId(id))
             continue; // a link elsewhere (album), not an artist credit
-        const QStringList parts = t.split(split, Qt::SkipEmptyParts);
-        for (qsizetype i = 0; i < parts.size(); ++i)
-            appendName(parts.at(i), i == 0 ? id : QString());
+        if (!id.isEmpty()) {
+            appendName(t, id);
+            continue;
+        }
+        for (const QString &part : t.split(split, Qt::SkipEmptyParts))
+            appendName(part, QString());
     }
     if (out.isEmpty() && !s.text.isEmpty() && !descriptive(s.text)) {
-        // No usable runs (e.g. simpleText-only segment): split the
-        // joined text the same way so atomicity still holds.
+        // A simpleText-only byline uses the same unlinked fallback.
         for (const QString &part : s.text.split(split, Qt::SkipEmptyParts))
             appendName(part, QString());
     }

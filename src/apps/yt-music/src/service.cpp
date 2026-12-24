@@ -74,10 +74,8 @@ QString clientReplaceKey(const QString &clientId, const QString &replaceKey)
 QString browseCacheKey(const QString &mode, const QString &account, const BrowseRequest &r)
 {
     const QByteArray tuple = QJsonDocument(QJsonArray{
-        // Bump the version whenever the parser's page shape changes
-        // (new item fields such as `artists`), so pages cached by an older
-        // build are never served after an upgrade (EXTENDING.md).
-        QStringLiteral("browse-v8"), mode, account, r.kind, r.id, r.query, r.continuation,
+        // Version the parsed page data so cached pages pick up parser changes.
+        QStringLiteral("browse-v9"), mode, account, r.kind, r.id, r.query, r.continuation,
         r.kind == QLatin1String("search") ? r.searchType : QString(), r.params
     }).toJson(QJsonDocument::Compact);
     return QString::fromLatin1(QCryptographicHash::hash(tuple, QCryptographicHash::Sha256).toHex());

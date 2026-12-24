@@ -350,10 +350,9 @@ decode remote artwork or hold the playback source URL.
     - Album pages use a row's own byline credits when it has one;
       the header's credits are the fallback for rows with no artist
       of their own, and album `info.artists` carries the header's.
-    - Credits are always atomic: a byline run is split on separator
-      tokens (`,`/`&` anywhere; `x`/`and`/`feat.`/`ft.`/`with` only as
-      bounded words, so names like "The xx" stay intact), and a
-      linked run's id attaches to its first resulting credit.
+    - A linked artist run supplies one credit with its full name and id.
+      The parser splits unlinked composite bylines on separator tokens.
+      QML renders each supplied credit as one label.
 - **Account state contract.** `snapshot.account.state` is one of
   `signedOut|verifying|signedIn|invalid`, always with a
   secret-free `reason` (`""` normally). `verifying` is a bounded

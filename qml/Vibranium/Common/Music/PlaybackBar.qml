@@ -659,10 +659,6 @@ Rectangle {
           }
         }
       }
-      // Shared per-artist line (ArtistLine): segmented credits
-      // link independently, the legacy whole-line link resumes for
-      // a separator-free single name, and the no-track placeholder
-      // is muted "Artist".
       ArtistLine {
         id: artistLine
 

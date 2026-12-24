@@ -1201,9 +1201,7 @@ void testInnerTubeParsing()
           && str(noIdentity[0], "unavailableReason")
                  == QLatin1String("No playable media for this entry"));
 
-    // Per-artist credits are always atomic: a byline arriving as one
-    // run containing a separator still splits into individual
-    // credits (the "Ellie Goulding & Juice WRLD" panel bug).
+    // Unlinked composite bylines can arrive as a single run.
     const auto creditsRow = [](const QJsonArray &bylineRuns) {
         QJsonObject titleRun;
         titleRun.insert(QStringLiteral("text"), QStringLiteral("Credit Song"));
@@ -1284,6 +1282,14 @@ void testInnerTubeParsing()
                                     QJsonObject{{QStringLiteral("browseId"), QString::fromUtf8(browseId)}}}});
         return run;
     };
+    const auto punctuated = creditsOf(creditsRow(QJsonArray{
+        segRun("nothing, nowhere.", "UCfixtureSolo0000000005"), segRun(", ", nullptr),
+        segRun("Earth, Wind & Fire", "UCfixtureJuice0000000002")}));
+    CHECK(creditNames(punctuated)
+          == (QStringList{QStringLiteral("nothing, nowhere."), QStringLiteral("Earth, Wind & Fire")}));
+    CHECK(punctuated.size() == 2
+          && str(punctuated.at(0).toObject(), "id") == QLatin1String("UCfixtureSolo0000000005")
+          && str(punctuated.at(1).toObject(), "id") == QLatin1String("UCfixtureJuice0000000002"));
     const QJsonArray bullet{QJsonObject{{QStringLiteral("text"), QStringLiteral(" • ")}}};
     const auto bulletRun = bullet.at(0).toObject();
     // (a) linked, linked, linked, then album + year segments.
@@ -3301,11 +3307,11 @@ void testArtistCredits()
     // Panel-video byline: two linked artist runs keep both ids; the
     // linked album run is not a credit.
     const QString panelByline = QStringLiteral(R"({"runs":[%1,{"text":", "},%2,{"text":" • "},%3,{"text":" • "},{"text":"2024"}]})")
-                                    .arg(link("Ellie Goulding", "UCeeeeeeeeeeeeeeeeeeeeee"),
+                                    .arg(link("nothing, nowhere.", "UCeeeeeeeeeeeeeeeeeeeeee"),
                                          link("Juice WRLD", "UCffffffffffffffffffffff"),
                                          link("Feat Album", "MPREbfixtureFeatAlbum0"));
     CHECK(credits(panelByline.toUtf8().constData())
-          == QStringList({QStringLiteral("Ellie Goulding|UCeeeeeeeeeeeeeeeeeeeeee"),
+          == QStringList({QStringLiteral("nothing, nowhere.|UCeeeeeeeeeeeeeeeeeeeeee"),
                           QStringLiteral("Juice WRLD|UCffffffffffffffffffffff")}));
     // Panel byline with artists in successive segments: both kept,
     // album/year segments after them excluded.
@@ -3316,8 +3322,7 @@ void testArtistCredits()
     CHECK(credits(panelMulti.toUtf8().constData())
           == QStringList({QStringLiteral("Juice WRLD|UCgggggggggggggggggggggg"),
                           QStringLiteral("Marshmello|UChhhhhhhhhhhhhhhhhhhhhh")}));
-    // Atomicity overrides the old conservative single-name rule: a
-    // separator inside one unlinked run still splits into credits.
+    // An unlinked run still uses the composite-byline heuristic.
     CHECK(credits(R"({"runs":[{"text":"Simon & Garfunkel"}]})")
           == QStringList({QStringLiteral("Simon|"), QStringLiteral("Garfunkel|")}));
     // Every item with an artist line has credits, including items whose
