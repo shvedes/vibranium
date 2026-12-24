@@ -231,9 +231,9 @@ QtObject {
 
   // Right queue panel, mpd-player pattern: persisted intent
   // (settings.queuePanelShown/queuePanelWidth), effective
-  // visibility forced off below 1120px content width, always in
-  // the layout (28px peek strip when closed, live width when
-  // shown or peeking, resizer commits the width on release).
+  // visibility requires more than 1120px of content width. The
+  // closed panel leaves a 28px strip, with a hover peek when
+  // there is room to open. The resizer commits on release.
   //
   // Split geometry (00-reactive-design, "Neighbors that share
   // space"): the page is a cross-surface consumer of the panel's
@@ -273,17 +273,14 @@ QtObject {
     || (root.queueEmpty && root.controller !== null
         && root.controller.queuePanelPref)
 
+  readonly property bool panelFits: root.contentRoot !== null
+    && root.contentRoot.width > 1120
   readonly property bool panelShown: root.controller !== null
-    && root.controller.queuePanelPref && root.contentRoot !== null
-    && root.contentRoot.width > 1120 && !root._queueAutoHiddenEffective
-  readonly property bool panelForcedHidden: root.controller !== null
-    && root.controller.queuePanelPref && root.contentRoot !== null
-    && root.contentRoot.width <= 1120
+    && root.controller.queuePanelPref && root.panelFits
+    && !root._queueAutoHiddenEffective
   readonly property int panelWidth: root.controller !== null
     ? root.controller.queuePanelWidthSetting : 360
   // The settled footprint the page/lyrics/banner margins bind to.
-  readonly property int panelTargetWidth: root.panelShown
-    ? root.panelWidth : 28
   property int layoutRightMargin: 28
   // 0 = 28px peek strip at the right edge, 1 = panel fully in.
   // The closed hover peek is the same progress at the fraction
@@ -433,7 +430,7 @@ QtObject {
       root._finishPanelWidthCommit()
     } else if (root.panelShown && root._panelSlide === 1
         && !root._panelResizing && root._panelDragWidth < 0) {
-      root.layoutRightMargin = root.panelTargetWidth
+      root.layoutRightMargin = root.panelWidth
     }
   }
 
@@ -443,7 +440,7 @@ QtObject {
   on_PanelSlideChanged: {
     if (root.panelShown && root._panelSlide === 1
         && !root._panelResizing)
-      root.layoutRightMargin = root.panelTargetWidth
+      root.layoutRightMargin = root.panelWidth
   }
 
   onPanelShownChanged: {
@@ -451,10 +448,10 @@ QtObject {
       root.controller.noteQueueVisible(root.panelShown)
     if (root.panelShown) {
       // Opening: keep the old margin while sliding; the step
-      // commits on the slide-finished edge above. Motion off
-      // snaps the slide, so commit here too.
-      if (!MotionPolicy.enabled)
-        root.layoutRightMargin = root.panelTargetWidth
+      // commits on the slide-finished edge above. Commit here if
+      // motion is off or a resize reverses the close before it moves.
+      if (!MotionPolicy.enabled || root._panelSlide === 1)
+        root.layoutRightMargin = root.panelWidth
     } else {
       // Slide-started edge (closing): the page reflows once,
       // now, under the still-covering panel; then it slides out.
@@ -529,7 +526,7 @@ QtObject {
     // Settle at the persisted state with no opening animation:
     // a reopened window with the panel left open starts landed.
     root._syncPanelSlide()
-    root.layoutRightMargin = root.panelShown ? root.panelTargetWidth : 28
+    root.layoutRightMargin = root.panelShown ? root.panelWidth : 28
     if (root.controller !== null) {
       root.controller.attach()
       root.controller.noteQueueVisible(root.panelShown)
@@ -1103,7 +1100,7 @@ QtObject {
       // nothing to preview (the strip shows the blocked cursor).
       readonly property bool peekOpen: (panelHover.hovered || peekHover.hovered)
         && !VbContext.contextMenu.hoverBlocked
-        && !root.panelForcedHidden && !root.queueEmpty
+        && root.panelFits && !root.queueEmpty
 
       anchors.right: parent.right
       anchors.top: parent.top
@@ -1251,7 +1248,7 @@ QtObject {
 
     // Peeking strip: when the panel is closed (or forced hidden by
     // a narrow window) a slim edge strip with a chevron stays
-    // visible; clicking anywhere on the strip opens the panel.
+    // visible; the strip opens the panel when it fits.
     Item {
       id: panelPeek
 
@@ -1280,7 +1277,7 @@ QtObject {
           size: 17
           colorKey: "foreground_0"
           // Half-strength at rest, full foreground while peeking.
-          opacity: root.panelForcedHidden ? Ui.disabledOpacity
+          opacity: !root.panelFits ? Ui.disabledOpacity
             : (rightPanel.peekOpen ? 1 : 0.5)
         }
       }
@@ -1293,11 +1290,10 @@ QtObject {
       MouseArea {
         anchors.fill: parent
         hoverEnabled: true
-        enabled: !root.panelForcedHidden
-          && (root.controller === null || !root.controller.artworkExpanded)
-        cursorShape: enabled && !root.queueEmpty
+        enabled: root.controller === null || !root.controller.artworkExpanded
+        cursorShape: root.panelFits && !root.queueEmpty
           ? Qt.ArrowCursor : Qt.ForbiddenCursor
-        onClicked: if (root.controller !== null && !root.queueEmpty) {
+        onClicked: if (root.panelFits && !root.queueEmpty && root.controller !== null) {
           // Manual open wins over the empty-queue auto-hide.
           root._queueAutoHidden = false
           root.controller.setSetting("queuePanelShown", true)
@@ -1307,7 +1303,7 @@ QtObject {
       ToolTip {
         anchorItem: panelPeek
         text: "Panel hidden: window too narrow"
-        open: root.panelForcedHidden && peekHover.hovered
+        open: !root.panelFits && peekHover.hovered
           && !VbContext.contextMenu.hoverBlocked
         side: "left"
       }
