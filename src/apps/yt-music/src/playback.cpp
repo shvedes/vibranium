@@ -771,6 +771,25 @@ quint64 PlaybackCoordinator::continueQueue(const QList<Track> &tracks)
     return tail;
 }
 
+QList<quint64> PlaybackCoordinator::appendContinuationTracks(const QList<Track> &tracks)
+{
+    QList<quint64> ids;
+    if (_directSource || currentEntryId() == 0)
+        return ids;
+    for (const Track &track : tracks) {
+        const quint64 id = _queue.append(track, true);
+        if (id == 0)
+            break;
+        ids.append(id);
+    }
+    if (!ids.isEmpty()) {
+        emit queuePersistRequested();
+        emit stateChanged();
+        schedulePreparation();
+    }
+    return ids;
+}
+
 quint64 PlaybackCoordinator::playNextTrack(const Track &track)
 {
     const quint64 id = _queue.playNext(track);

@@ -3125,6 +3125,17 @@ def section_preparation():
                                and s.get("track", {}).get("id") == vid_a
                                and s.get("state") == "playing") is not None and not radio_requests)
             c.request("setRepeat", mode="off")
+            deadline = time.time() + 8
+            while time.time() < deadline and len(
+                    c.request("queueWindow", offset=0, limit=10)["result"]["entries"]) < 2:
+                time.sleep(0.05)
+            entries = c.request("queueWindow", offset=0, limit=10)["result"]["entries"]
+            snap = c.request("snapshot")["result"]["snapshot"]
+            check(E, "the radio is appended while the last track still plays",
+                  [e["track"]["id"] for e in entries] == [vid_a, vid_b]
+                  and snap.get("track", {}).get("id") == vid_a
+                  and snap.get("state") in ("playing", "paused"),
+                  f"entries={entries} state={snap.get('state')}")
             c.request("seek", positionSec=5.5)
             check(E, "the next track comes from YouTube Music radio",
                   c.wait_state(lambda s: s.get("track", {}).get("id") == vid_b
@@ -3132,26 +3143,68 @@ def section_preparation():
             check(E, "the radio is seeded by the last track",
                   bool(radio_requests) and radio_requests[0].get("playlistId") == "RDAMVM" + vid_a
                   and radio_requests[0].get("tunerSettingValue") == "AUTOMIX_SETTING_NORMAL")
+            deadline = time.time() + 8
+            while time.time() < deadline and len(
+                    c.request("queueWindow", offset=0, limit=10)["result"]["entries"]) < 3:
+                time.sleep(0.05)
+            entries = c.request("queueWindow", offset=0, limit=10)["result"]["entries"]
+            snap = c.request("snapshot")["result"]["snapshot"]
+            check(E, "the next batch is appended from the continuation while the radio track plays",
+                  [e["track"]["id"] for e in entries][:3] == [vid_a, vid_b, "aaaaaaaaaa3"]
+                  and snap.get("track", {}).get("id") == vid_b
+                  and len(radio_requests) >= 2 and radio_requests[1].get("continuation") == "more-radio",
+                  f"entries={entries} requests={radio_requests[1:]}")
+            # Hold the next radio reply before the new tail starts, so it
+            # is still outstanding when playback is stopped.
+            radio_requested.clear()
+            radio_release.clear()
             c.request("seek", positionSec=5.5)
             check(E, "the next batch follows YouTube Music's continuation",
                   c.wait_state(lambda s: s.get("track", {}).get("id") == "aaaaaaaaaa3"
-                               and s.get("state") == "playing") is not None
-                  and len(radio_requests) == 2 and radio_requests[1].get("continuation") == "more-radio")
+                               and s.get("state") == "playing") is not None)
             entries = c.request("queueWindow", offset=0, limit=10)["result"]["entries"]
             check(E, "recommendations append in server order and skip duplicates",
                   [e["track"]["id"] for e in entries] == [vid_a, vid_b, "aaaaaaaaaa3"])
 
-            radio_requested.clear()
-            radio_release.clear()
-            c.request("seek", positionSec=5.5)
             check(E, "a new tail reseeds when the station has no continuation", radio_requested.wait(10)
-                  and radio_requests[-1].get("videoId") == "aaaaaaaaaa3")
+                  and radio_requests[-1].get("videoId") == "aaaaaaaaaa3"
+                  and not radio_requests[-1].get("continuation"))
             c.request("stop")
             radio_release.set()
             time.sleep(0.5)
-            snap = c.snapshot()
+            snap = c.request("snapshot")["result"]["snapshot"]
+            entries = c.request("queueWindow", offset=0, limit=10)["result"]["entries"]
             check(E, "a late radio reply does not restart stopped playback",
-                  snap.get("state") == "idle" and snap.get("queueLength") == 3)
+                  snap.get("state") == "idle"
+                  and [e["track"]["id"] for e in entries] == [vid_a, vid_b, "aaaaaaaaaa3"],
+                  f"state={snap.get('state')} entries={entries}")
+
+            c.request("shutdown")
+            c.close()
+
+        c = fresh("endless-stale")
+        if check(E, "stale removal: client starts", c is not None):
+            radio_requests.clear()
+            c.request("settingsSet", key="endlessPlayback", value=True)
+            c.request("playTracks", tracks=[track(vid_a, "A")], startIndex=0)
+            check(E, "stale removal: the seed plays",
+                  c.wait_state(lambda s: s.get("state") == "playing"
+                               and s.get("track", {}).get("id") == vid_a) is not None)
+            deadline = time.time() + 8
+            while time.time() < deadline and len(
+                    c.request("queueWindow", offset=0, limit=10)["result"]["entries"]) < 2:
+                time.sleep(0.05)
+            entries = c.request("queueWindow", offset=0, limit=10)["result"]["entries"]
+            check(E, "stale removal: the radio tail is appended early",
+                  [e["track"]["id"] for e in entries] == [vid_a, vid_b], f"entries={entries}")
+            c.request("settingsSet", key="endlessPlayback", value=False)
+            time.sleep(0.3)
+            entries = c.request("queueWindow", offset=0, limit=10)["result"]["entries"]
+            snap = c.request("snapshot")["result"]["snapshot"]
+            check(E, "turning endless playback off removes the untouched early radio tail",
+                  [e["track"]["id"] for e in entries] == [vid_a]
+                  and snap.get("track", {}).get("id") == vid_a,
+                  f"entries={entries}")
             c.request("shutdown")
             c.close()
     except Exception as ex:

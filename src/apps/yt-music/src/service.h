@@ -132,9 +132,32 @@ private:
         quint64 queueRevision = 0;
         quint64 epoch = 0;
         int pagesLeft = 3;
+        quint64 preloadSerial = 0; // non-zero: early request, see EndlessPreload
     };
     void continueEndlessPlayback();
     void readEndlessPage(EndlessRead read);
+    // Endless radio preload (ARCHITECTURE.md "Endless playback").
+    struct EndlessPreload {
+        bool active = false;   // a preload for entryId was started
+        bool waiting = false;  // the queue ran out while it was in flight
+        quint64 entryId = 0;
+        quint64 serial = 0;
+        quint64 queueRevision = 0;
+        quint64 epoch = 0;
+        QList<Track> tracks;   // filtered radio tracks, empty until ready
+        BrowseRequest next;    // radio request for the batch after them
+        // Entries this preload appended to the queue ahead of time.
+        QList<quint64> appended;
+        quint64 previousTail = 0;     // _endlessTail/_endlessRadio before
+        BrowseRequest previousRadio;  // the early append, for removal
+    };
+    void updateEndlessPreload();
+    bool endlessPreloadValid() const;
+    bool endlessPreloadConsumed() const;
+    bool endlessAppendUntouchedTail() const;
+    void discardEndlessPreload();
+    void dropEndlessPreload();
+    void applyEndlessTracks(const QList<Track> &tracks, const BrowseRequest &next);
     // Adds downloaded:true to browse items present in the download
     // index (one index lookup per item).
     void annotateDownloaded(BrowsePage &page, const QString &pageId = {}) const;
@@ -233,6 +256,9 @@ private:
     quint64 _endlessEpoch = 0;
     quint64 _endlessTail = 0;
     BrowseRequest _endlessRadio;
+    EndlessPreload _endlessPreload;
+    quint64 _endlessPreloadSerial = 0;
+    QTimer _endlessPreloadTimer;
     AccountManager _account;
     quint64 _sessionProbeToken = 0; // browse-namespace probe in flight
     // Verification episode (see beginVerifyEpisode): the generation

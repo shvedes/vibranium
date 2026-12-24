@@ -145,6 +145,10 @@ public:
     quint64 playTracks(const QList<Track> &tracks, int startIndex, PlaybackOrigin origin = {});
     quint64 appendTrack(const Track &track);
     quint64 continueQueue(const QList<Track> &tracks);
+    // Endless radio preload: appends continuation tracks (provider order,
+    // also in shuffle) without changing the current entry, and returns
+    // their entry ids.
+    QList<quint64> appendContinuationTracks(const QList<Track> &tracks);
     quint64 playNextTrack(const Track &track);
     bool removeEntry(quint64 entryId);
     bool moveEntry(quint64 entryId, int toIndex);

@@ -214,6 +214,11 @@ Service::Service(QString stateDir, QString cacheDir, QObject *parent)
     _changedTimer.setInterval(30);
     connect(&_changedTimer, &QTimer::timeout, this, &Service::publishChanged);
     connect(&_playback, &PlaybackCoordinator::queueExhausted, this, &Service::continueEndlessPlayback);
+    _endlessPreloadTimer.setSingleShot(true);
+    _endlessPreloadTimer.setInterval(0);
+    connect(&_endlessPreloadTimer, &QTimer::timeout, this, &Service::updateEndlessPreload);
+    connect(&_playback, &PlaybackCoordinator::stateChanged, this, [this] { _endlessPreloadTimer.start(); });
+    connect(&_playback, &PlaybackCoordinator::queuePersistRequested, this, [this] { _endlessPreloadTimer.start(); });
     connect(&_playback, &PlaybackCoordinator::stateChanged, this, [this] {
         if (!_changedTimer.isActive())
             _changedTimer.start();
@@ -699,6 +704,7 @@ void Service::applySettings(const QJsonObject &stored)
         _endlessPlayback = endlessPlayback;
         ++_endlessEpoch;
         _endlessTail = 0;
+        _endlessPreloadTimer.start(); // preload now if enabled on the last track
     }
     // Crossfade seconds (0 = off, the gapful advance); the coordinator owns it.
     _playback.setCrossfade(qBound(0.0, stored.value(QStringLiteral("crossfadeSec")).toDouble(0), 12.0));
@@ -759,8 +765,32 @@ void Service::continueEndlessPlayback()
     const Track *seed = _playback.currentTrack();
     if (!_endlessPlayback || !_provider || !_provider->capabilities().playback()
         || shutdownRequested() || !_collectionPending.isEmpty() || !seed
-        || networkState() == QLatin1String("offline"))
+        || networkState() == QLatin1String("offline")) {
+        dropEndlessPreload();
         return;
+    }
+
+    // A preload started while this last track played: use it instead of
+    // requesting the radio again.
+    if (_endlessPreload.active && endlessPreloadValid()
+        && (!_endlessPreload.tracks.isEmpty() || !_endlessPreload.appended.isEmpty()
+            || !_endlessPreload.waiting)) {
+        if (!_endlessPreload.appended.isEmpty()) {
+            // Already appended: the queue no longer ends here, so this
+            // cannot normally happen. Keep the appended tracks.
+            _endlessPreload = EndlessPreload{};
+            return;
+        }
+        if (!_endlessPreload.tracks.isEmpty()) {
+            const EndlessPreload ready = std::move(_endlessPreload);
+            _endlessPreload = EndlessPreload{};
+            applyEndlessTracks(ready.tracks, ready.next);
+            return;
+        }
+        _endlessPreload.waiting = true; // its reply continues playback
+        return;
+    }
+    dropEndlessPreload();
 
     EndlessRead read;
     if (_endlessTail == _playback.currentEntryId())
@@ -776,16 +806,157 @@ void Service::continueEndlessPlayback()
     readEndlessPage(std::move(read));
 }
 
+// A preload still applies only to the queue entry and queue state it was
+// started for, with endless playback still enabled in the same epoch.
+bool Service::endlessPreloadValid() const
+{
+    const EndlessPreload &p = _endlessPreload;
+    // The playback generation is deliberately not compared: seeks and
+    // local-source upgrades renew it for the same queue entry.
+    return p.active && _endlessPlayback && p.epoch == _endlessEpoch
+        && p.entryId == _playback.currentEntryId()
+        && p.queueRevision == _playback.queue().revision();
+}
+
+void Service::discardEndlessPreload()
+{
+    _endlessPreload = EndlessPreload{};
+}
+
+// The entry that was last when the preload started has finished and
+// playback moved on into the tracks this preload appended.
+bool Service::endlessPreloadConsumed() const
+{
+    const quint64 current = _playback.currentEntryId();
+    return current != 0 && _endlessPreload.appended.contains(current);
+}
+
+// The appended entries are still exactly the queue tail, in the order
+// they were appended, and none of them is current.
+bool Service::endlessAppendUntouchedTail() const
+{
+    const QList<quint64> &ids = _endlessPreload.appended;
+    const QList<QueueEntry> &entries = _playback.queue().entries();
+    if (ids.isEmpty() || entries.size() < ids.size())
+        return false;
+    const qsizetype start = entries.size() - ids.size();
+    for (qsizetype i = 0; i < ids.size(); ++i)
+        if (entries[start + i].entryId != ids[i])
+            return false;
+    return !ids.contains(_playback.currentEntryId());
+}
+
+// Ends the current preload. Tracks it appended ahead of time are removed
+// again only when they are still untouched at the tail; once playback
+// reached them, or the user moved, removed or followed them with other
+// entries, they stay as ordinary queue entries.
+void Service::dropEndlessPreload()
+{
+    if (_endlessPreload.active && !_endlessPreload.appended.isEmpty()
+        && !endlessPreloadConsumed() && endlessAppendUntouchedTail()) {
+        const QList<quint64> ids = _endlessPreload.appended;
+        _endlessPreload.appended.clear(); // removals re-enter through the deferred update
+        for (auto it = ids.crbegin(); it != ids.crend(); ++it)
+            _playback.removeEntry(*it);
+        _endlessTail = _endlessPreload.previousTail;
+        _endlessRadio = _endlessPreload.previousRadio;
+    }
+    _endlessPreload = EndlessPreload{};
+}
+
+// Runs (deferred) after playback state, queue or endless-setting changes.
+// Starts the radio request early once the last queue entry is loaded
+// with repeat off, and drops a preload that no longer applies.
+void Service::updateEndlessPreload()
+{
+    if (_endlessPreload.active && !endlessPreloadValid()) {
+        const bool waiting = _endlessPreload.waiting;
+        dropEndlessPreload();
+        // The queue ran out while waiting for a preload that was then
+        // invalidated: fall back to the ordinary request for the new state
+        // (deferred, so this never recurses through queueExhausted).
+        if (waiting && _playback.state() == PlayState::Ended)
+            QTimer::singleShot(0, this, &Service::continueEndlessPlayback);
+    }
+    if (_endlessPreload.active || !_endlessPlayback || !_provider
+        || !_provider->capabilities().playback() || shutdownRequested()
+        || !_collectionPending.isEmpty() || networkState() == QLatin1String("offline"))
+        return;
+    const PlayState state = _playback.state();
+    if (state != PlayState::Resolving && state != PlayState::Buffering
+        && state != PlayState::Playing && state != PlayState::Paused
+        && state != PlayState::Seeking)
+        return;
+    const Queue &queue = _playback.queue();
+    const Track *seed = _playback.currentTrack();
+    if (!seed || _playback.currentEntryId() == 0 || queue.repeat() != RepeatMode::Off
+        || queue.canAdvance())
+        return;
+
+    EndlessRead read;
+    if (_endlessTail == _playback.currentEntryId())
+        read.request = _endlessRadio;
+    if (read.request.continuation.isEmpty()) {
+        read.request.kind = QStringLiteral("radio");
+        read.request.id = seed->id;
+    }
+    read.generation = _playback.generation();
+    read.queueRevision = queue.revision();
+    read.epoch = _endlessEpoch;
+    read.preloadSerial = ++_endlessPreloadSerial;
+
+    _endlessPreload = EndlessPreload{};
+    _endlessPreload.active = true;
+    _endlessPreload.serial = read.preloadSerial;
+    _endlessPreload.entryId = _playback.currentEntryId();
+    _endlessPreload.queueRevision = read.queueRevision;
+    _endlessPreload.epoch = read.epoch;
+    readEndlessPage(std::move(read));
+}
+
+// Appends radio tracks after the ended last entry and continues, then
+// remembers the continuation and the batch's last entry as before.
+void Service::applyEndlessTracks(const QList<Track> &tracks, const BrowseRequest &next)
+{
+    _endlessRadio = next;
+    _endlessTail = _playback.continueQueue(tracks);
+}
+
 void Service::readEndlessPage(EndlessRead read)
 {
     const QPointer<Provider> provider(_provider);
     const BrowseRequest request = read.request;
     provider->browse(request, [this, provider, read = std::move(read)](BrowseReply reply) mutable {
-        if (!reply.ok || !provider || provider != _provider || shutdownRequested()
-            || read.epoch != _endlessEpoch
+        // `preload` marks the reply of the early request for this entry.
+        const bool preload = read.preloadSerial != 0 && _endlessPreload.active
+            && read.preloadSerial == _endlessPreload.serial;
+        const bool failed = !reply.ok || !provider || provider != _provider || shutdownRequested();
+        if (preload) {
+            const PlayState state = _playback.state();
+            const bool loaded = state == PlayState::Resolving || state == PlayState::Buffering
+                || state == PlayState::Playing || state == PlayState::Paused
+                || state == PlayState::Seeking;
+            if (!endlessPreloadValid() || failed || !(loaded || state == PlayState::Ended)) {
+                const bool waiting = _endlessPreload.waiting;
+                dropEndlessPreload();
+                if (waiting && _playback.state() == PlayState::Ended)
+                    QTimer::singleShot(0, this, &Service::continueEndlessPlayback);
+                return;
+            }
+        } else if (failed || read.epoch != _endlessEpoch
             || read.generation != _playback.generation() || _playback.state() != PlayState::Ended
-            || read.queueRevision != _playback.queue().revision() || !_collectionPending.isEmpty())
+            || read.queueRevision != _playback.queue().revision()) {
             return;
+        }
+        if (!_collectionPending.isEmpty()) {
+            if (preload) {
+                const bool waiting = _endlessPreload.waiting;
+                dropEndlessPreload();
+                if (waiting && _playback.state() == PlayState::Ended)
+                    QTimer::singleShot(0, this, &Service::continueEndlessPlayback);
+            }
+            return;
+        }
 
         QSet<QString> queuedIds;
         for (const QueueEntry &entry : _playback.queue().entries())
@@ -807,10 +978,35 @@ void Service::readEndlessPage(EndlessRead read)
         const bool canContinue = !continuation.isEmpty() && continuation != read.request.continuation;
         read.request.continuation = canContinue ? continuation : QString();
         if (!tracks.isEmpty()) {
-            _endlessRadio = std::move(read.request);
-            _endlessTail = _playback.continueQueue(tracks);
+            if (preload && _playback.state() != PlayState::Ended) {
+                // Append ahead of time so the next track's audio can be
+                // prepared (and crossfaded) before this last entry ends.
+                _endlessPreload.previousTail = _endlessTail;
+                _endlessPreload.previousRadio = _endlessRadio;
+                const QList<quint64> ids = _playback.appendContinuationTracks(tracks);
+                if (ids.isEmpty()) {
+                    _endlessPreload.tracks = std::move(tracks);
+                    _endlessPreload.next = std::move(read.request);
+                } else {
+                    _endlessPreload.appended = ids;
+                    _endlessRadio = std::move(read.request);
+                    _endlessTail = ids.last();
+                    // Our own append changed the revision.
+                    _endlessPreload.queueRevision = _playback.queue().revision();
+                }
+            } else {
+                if (preload)
+                    dropEndlessPreload();
+                applyEndlessTracks(tracks, read.request);
+            }
         } else if (canContinue && --read.pagesLeft > 0) {
             readEndlessPage(std::move(read));
+        } else if (preload) {
+            // Nothing usable: let the end-of-queue request try as before.
+            const bool waiting = _endlessPreload.waiting;
+            dropEndlessPreload();
+            if (waiting && _playback.state() == PlayState::Ended)
+                QTimer::singleShot(0, this, &Service::continueEndlessPlayback);
         }
     });
 }
