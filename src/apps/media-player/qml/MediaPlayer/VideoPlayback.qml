@@ -1867,7 +1867,7 @@ Item {
           label: "Clear"
           variant: "primary"
           accentColor: Ui.solid("red")
-          icon: Icons.url("clear", "background_0")
+          icon: "clear"
           takesFocus: false
           enabled: videoMarkup.hasStrokes || videoMarkup.preview !== null || videoMarkup.textActive
           onClicked: videoMarkup.clear()
@@ -2232,7 +2232,7 @@ Item {
           Button {
             id: trimSave
             label: root.trimJob === null ? "Save clip" : "Saving clip…"
-            icon: Icons.url("save", trimSave.enabled ? "background_0" : "foreground_0")
+            icon: "save"
             // A disabled primary would keep its accent wash. Switching to
             // the outline variant gives the export the neutral disabled
             // surface the welcome Open actions use while the picker is open.
