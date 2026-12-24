@@ -34,6 +34,11 @@ enum class PlayState {
     Error,
 };
 
+struct PlaybackOrigin {
+    QString kind;
+    QString id;
+};
+
 inline QString stateName(PlayState s)
 {
     switch (s) {
@@ -137,7 +142,7 @@ public:
 
     // Transport / queue actions (all funnel here; MPRIS and IPC alike).
     void playEntry(quint64 entryId);
-    quint64 playTracks(const QList<Track> &tracks, int startIndex);
+    quint64 playTracks(const QList<Track> &tracks, int startIndex, PlaybackOrigin origin = {});
     quint64 appendTrack(const Track &track);
     quint64 continueQueue(const QList<Track> &tracks);
     quint64 playNextTrack(const Track &track);
@@ -313,6 +318,11 @@ private:
     // later different track.
     bool _pendingContentConfirmed = false;
     Queue _queue;
+    struct {
+        PlaybackOrigin origin;
+        quint64 firstEntry = 0;
+        quint64 lastEntry = 0;
+    } _queuePlayback;
     // Resume point restored from the last session: applies once, to the
     // first open of this entry, then is cleared.
     std::optional<SourceDesc> _localUpgrade; // for _localUpgradeEntry, see offerLocalSource

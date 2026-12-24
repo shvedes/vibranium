@@ -723,10 +723,16 @@ void testManualSwitchFade()
         const Track *t = coordinator.currentTrack();
         return t ? t->id : QString();
     };
-    coordinator.playTracks({trk("sa"), trk("sb"), trk("sc")}, 0);
+    const auto playOrigin = [&] {
+        return coordinator.snapshot().value(QStringLiteral("playOrigin")).toObject();
+    };
+    const QString albumId = QStringLiteral("MPREfixtureAlbum");
+    coordinator.playTracks({trk("sa"), trk("sb"), trk("sc")}, 0, {QStringLiteral("album"), albumId});
     const quint64 scEntry = coordinator.queue().entries().at(2).entryId;
     CHECK(waitLong([&] { return coordinator.state() == PlayState::Playing; }, 3));
     CHECK(waitLong([&] { return coordinator.positionSec() > 0.5; }, 3));
+    CHECK(playOrigin().value(QStringLiteral("kind")) == QLatin1String("album")
+          && playOrigin().value(QStringLiteral("id")) == albumId);
 
     // next: the old track keeps playing through the fade tail, the
     // load (resolution) only starts once the fade completes.
@@ -739,6 +745,7 @@ void testManualSwitchFade()
     waitMs(300);
     CHECK(currentId() == QLatin1String("sb") && coordinator.positionSec() < 0.75);
     CHECK(waitLong([&] { return coordinator.state() == PlayState::Playing; }, 3));
+    CHECK(playOrigin().value(QStringLiteral("id")) == albumId);
 
     // previous below the restart threshold switches back the same way.
     before = resolutions;
@@ -787,6 +794,23 @@ void testManualSwitchFade()
         return coordinator.state() == PlayState::Playing && coordinator.positionSec() < 0.75;
     }, 3));
     CHECK(coordinator.currentEntryId() == scEntry && resolutions == before);
+
+    // Origin follows the entries launched by the album, including
+    // after edits. An appended copy of the same track is independent.
+    const quint64 appended = coordinator.appendTrack(trk("sc"));
+    CHECK(appended != 0 && coordinator.moveEntry(scEntry, 0));
+    coordinator.pause();
+    CHECK(coordinator.state() == PlayState::Paused && playOrigin().value(QStringLiteral("id")) == albumId);
+    coordinator.playEntry(appended);
+    CHECK(playOrigin().isEmpty());
+    coordinator.playEntry(scEntry);
+    CHECK(playOrigin().value(QStringLiteral("id")) == albumId);
+    coordinator.stop();
+    CHECK(playOrigin().isEmpty());
+    coordinator.playEntry(scEntry);
+    CHECK(playOrigin().value(QStringLiteral("id")) == albumId);
+    coordinator.playTracks({trk("sc")}, 0);
+    CHECK(playOrigin().isEmpty());
     coordinator.stopAudio();
 }
 

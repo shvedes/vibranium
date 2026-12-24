@@ -171,6 +171,17 @@ QJsonObject PlaybackCoordinator::snapshot() const
                                                   : QStringLiteral("off"));
     o.insert(QStringLiteral("queueRevision"), double(_queue.revision()));
     o.insert(QStringLiteral("queueLength"), _queue.length());
+    // Queue replacement allocates consecutive entry IDs. The range
+    // survives reorder and shuffle without including appended tracks.
+    const quint64 entry = _queue.currentEntryId();
+    if (!_queuePlayback.origin.id.isEmpty() && entry >= _queuePlayback.firstEntry
+        && entry <= _queuePlayback.lastEntry && _state != PlayState::Idle
+        && _state != PlayState::Ended && _state != PlayState::Error
+        && (_state != PlayState::Paused || _ready || _manualSwitch != ManualSwitch::None)) {
+        o.insert(QStringLiteral("playOrigin"),
+                 QJsonObject{{QStringLiteral("kind"), _queuePlayback.origin.kind},
+                             {QStringLiteral("id"), _queuePlayback.origin.id}});
+    }
     o.insert(QStringLiteral("generation"), double(_generation));
     o.insert(QStringLiteral("seekable"), _seekable);
     o.insert(QStringLiteral("bufferedMs"), bufferedMs());
@@ -714,7 +725,7 @@ void PlaybackCoordinator::playEntry(quint64 entryId)
     emit queuePersistRequested();
 }
 
-quint64 PlaybackCoordinator::playTracks(const QList<Track> &tracks, int startIndex)
+quint64 PlaybackCoordinator::playTracks(const QList<Track> &tracks, int startIndex, PlaybackOrigin origin)
 {
     if (tracks.isEmpty())
         return 0;
@@ -722,6 +733,7 @@ quint64 PlaybackCoordinator::playTracks(const QList<Track> &tracks, int startInd
     const quint64 id = _queue.replaceAll(tracks, startIndex);
     if (id == 0)
         return 0;
+    _queuePlayback = {std::move(origin), _queue.entries().first().entryId, _queue.entries().last().entryId};
     _wantPlay = true;
     beginManualSwitch([this](bool wantPlay) { loadCurrent(wantPlay); });
     emit queuePersistRequested();
@@ -797,6 +809,7 @@ bool PlaybackCoordinator::moveEntry(quint64 entryId, int toIndex)
 
 void PlaybackCoordinator::clearQueue()
 {
+    _queuePlayback = {};
     _queue.clear();
     if (!_directSource)
         stop();
@@ -1082,6 +1095,7 @@ void PlaybackCoordinator::playSource(const SourceDesc &source, const Track &trac
     // play can pass references to the retained direct source and track.
     const SourceDesc requestedSource = source;
     const Track requestedTrack = track;
+    _queuePlayback = {};
     _wantPlay = true;
     beginManualSwitch([this, requestedSource, requestedTrack](bool) {
         retireSegment();
@@ -1102,6 +1116,7 @@ void PlaybackCoordinator::playSource(const SourceDesc &source, const Track &trac
 
 void PlaybackCoordinator::restoreQueue(Queue restored, double resumeSec)
 {
+    _queuePlayback = {};
     _queue = std::move(restored);
     _clock.anchorConsumed = _consumed.load(std::memory_order_relaxed);
     if (const QueueEntry *cur = _queue.current()) {

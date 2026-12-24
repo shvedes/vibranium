@@ -224,11 +224,16 @@ decode remote artwork or hold the playback source URL.
   currentEntryId}`. Entry ids may be sent as numbers or numeric
   strings. `queueRevision` in snapshots is the freshness edge; fetch
   windows by `_queueOffset` semantics (offset = items already fetched,
-  not resident count). `playCollection{kind,browseId}` (album/artist/
-  playlist only) pages the backend through continuations (45 s
+  not resident count). `playCollection{kind,browseId}` (album, artist,
+  playlist, podcast) pages the backend through continuations (45 s
   deadline, 128 pages) and replaces the queue only on complete
   success — superseded by any transport mutation; failures leave the
-  current queue intact.
+  current queue intact. Radio playback uses the initial mix page.
+  A successful replacement records a playback origin `{kind,id}`
+  for its queue entries. Pages with preloaded tracks can supply
+  `playOrigin` to `playTracks`. Tagged replacements return
+  `queueRevision`, and active snapshots carry `playOrigin` while a
+  matching entry is playing, preparing, or paused.
 - **Album discs**: `albumDiscs{browseId,title,artist,trackCount}` →
   `{browseId, discs:[n,...], source:"musicbrainz"}`. YouTube Music has no
   disc numbers: an album is one shelf numbered 1..N, checked live. The

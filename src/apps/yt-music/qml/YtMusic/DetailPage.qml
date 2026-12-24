@@ -767,16 +767,20 @@ Item {
             }
             Button {
               objectName: "detailPlayButton"
+              readonly property bool alreadyUsed: root.controller !== null
+                && root.controller.playActionUsed(String(root.detailItem?.kind ?? "playlist"),
+                  String(root.detailItem?.id ?? ""))
               focusRing: false
               width: implicitWidth
               variant: "primary"
-              label: "Play"
+              accentColor: Ui.solid(alreadyUsed ? "foreground_1" : "accent")
+              label: alreadyUsed ? "Playing" : "Play"
               icon: "play"
               textScale: root.detailKind === "artist" ? 1.3 : 1
               padH: root.detailKind === "artist" ? Ui.xl : Ui.l
               enabled: root.controller !== null
               actionable: root.controller !== null && root.controller.canPlay
-                && !root.controller.collectionLoading
+                && !root.controller.collectionLoading && !alreadyUsed
                 && (root.controller.detailTracks.length > 0 || root.controller.detailContinuation !== "")
               onClicked: if (root.controller !== null) root.controller.playDetail()
             }
@@ -946,24 +950,25 @@ Item {
                 root.controller.startShuffled(root.detailInfo)
             }
             Button {
+              objectName: "detailMixButton"
+              readonly property string radioId: String(root.detailInfo.radioId ?? "")
+              readonly property bool alreadyUsed: root.controller !== null
+                && root.controller.playActionUsed("radio", radioId)
               focusRing: false
               width: implicitWidth
               textScale: root.detailKind === "artist" ? 1.3 : 1
               padH: root.detailKind === "artist" ? Ui.xl : Ui.l
-              visible: String(root.detailInfo.radioId ?? "") !== ""
+              visible: radioId !== ""
               variant: "outline"
-              label: "Mix"
+              label: alreadyUsed ? "Playing" : "Mix"
               icon: "radio-tower"
               enabled: root.controller !== null
               actionable: root.controller !== null && root.controller.canPlay
-                && !root.controller.collectionLoading
+                && !root.controller.collectionLoading && !alreadyUsed
                 && (root.controller.detailTracks.length > 0
                     || root.controller.detailContinuation !== "")
               onClicked: if (root.controller !== null)
-                root.controller.startRadioForItem({
-                  kind: root.detailKind,
-                  id: String(root.detailItem?.id ?? ""),
-                  radioId: String(root.detailInfo.radioId ?? "") })
+                root.controller.playPageCollection("radio", radioId)
             }
 
           }

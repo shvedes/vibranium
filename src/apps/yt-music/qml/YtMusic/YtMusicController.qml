@@ -386,6 +386,7 @@ Item {
     target: root.backend
 
     function onReadyChanged() {
+      root._acknowledgedPlay = null
       if (root.backend !== null && root.backend.ready) {
         if (root.attached) root.backend.clientAttached()
         root.requestSnapshot()
@@ -590,6 +591,9 @@ Item {
       }
     }
     root.snapshot = Object.assign({}, next, { _receivedAtMs: Date.now() })
+    if (root._acknowledgedPlay !== null
+        && Number(next.queueRevision ?? -1) >= root._acknowledgedPlay.revision)
+      root._acknowledgedPlay = null
     if (root._seekTargetSec >= 0
         && Math.abs(root._num(next.positionSec, 0)
           - root._seekTargetSec) < 1)
@@ -935,7 +939,7 @@ Item {
     return false
   }
 
-  function playTracks(tracks, startIndex) {
+  function playTracks(tracks, startIndex, origin) {
     if (!tracks || tracks.length === 0) return
     const local = tracks.every(track => track.local === true)
     if (!local && !root._playbackAllowed()) return
@@ -944,12 +948,20 @@ Item {
       payload.push(tracks[i].local === true ? tracks[i] : root._trackPayload(tracks[i]))
     const start = Math.max(0, Math.min(Math.round(Number(startIndex) || 0),
       payload.length - 1))
-    root._call("playTracks", { tracks: payload, startIndex: start },
-      function() {
+    const args = { tracks: payload, startIndex: start }
+    if (origin !== undefined) {
+      if (root.collectionLoading || root.playActionUsed(origin.kind, origin.id)) return
+      root.collectionLoading = true
+      args.playOrigin = origin
+    }
+    root._call("playTracks", args,
+      function(result) {
+        if (origin !== undefined)
+          root._acceptPlayAction(origin.kind, origin.id, result)
         // Continue-listening resume: seek once the play intent lands.
         const resume = Number(payload[start]?.resumePositionSec ?? 0)
         if (resume > 2) root.seekTo(resume)
-      }, null)
+      }, origin === undefined ? null : root._failPlayAction)
   }
 
   // Play `item` as part of the list it was shown in: the backend
@@ -2666,20 +2678,38 @@ Item {
   }
 
   property bool collectionLoading: false
+  // A queue replacement can be acknowledged during the outgoing fade.
+  // The next snapshot of that queue (or a newer one) takes over.
+  property var _acknowledgedPlay: null
+
+  function playActionUsed(kind, id) {
+    const ack = root._acknowledgedPlay
+    const origin = ack !== null && ack.revision > Number(root.snapshot.queueRevision ?? -1)
+      ? ack : root.snapshot.playOrigin
+    return id !== "" && origin?.kind === kind && origin?.id === id
+  }
+
+  function _acceptPlayAction(kind, id, result) {
+    const revision = Number(result?.queueRevision ?? -1)
+    if (revision > Number(root.snapshot.queueRevision ?? -1))
+      root._acknowledgedPlay = { kind: kind, id: id, revision: revision }
+    root.collectionLoading = false
+  }
+
+  function _failPlayAction(error) {
+    root.collectionLoading = false
+    if (error.code !== "superseded") root._fail(error)
+  }
+
+  function playPageCollection(kind, id) {
+    if (!root.playActionUsed(kind, id))
+      root.playCollectionItem({ kind: kind, id: id }, false)
+  }
 
   function playDetail() {
-    if (root.detailItem === null || root.collectionLoading) return
-    if (!root._playbackAllowed()) return
     const item = root.detailItem
-    const browseId = String(item.id ?? "")
-    if (browseId === "") return
-    root.collectionLoading = true
-    root._call("playCollection", { kind: String(item.kind ?? "playlist"), browseId: browseId },
-      function() { root.collectionLoading = false },
-      function(error) {
-        root.collectionLoading = false
-        if (error.code !== "superseded") root._fail(error)
-      })
+    if (item !== null)
+      root.playPageCollection(String(item.kind ?? "playlist"), String(item.id ?? ""))
   }
 
   // --- explore landing + generic pages ------------------------------------------
@@ -3228,7 +3258,7 @@ Item {
       if (root._queueable(root.likedTracks[i])) tracks.push(root.likedTracks[i])
     }
     if (tracks.length === 0) return
-    root.playTracks(tracks, 0)
+    root.playTracks(tracks, 0, { kind: "library", id: "liked" })
   }
 
   function _libraryArgs(segment, continuation) {
@@ -3566,17 +3596,15 @@ Item {
     if (append === true) args.mode = "append"
     root._call("playCollection", args,
       function(result) {
-        root.collectionLoading = false
         if (append === true) {
+          root.collectionLoading = false
           root.notify("Added to queue")
           if (root.queueVisible) root.loadQueue()
+        } else {
+          root._acceptPlayAction(args.kind, browseId, result)
         }
-        void result
       },
-      function(error) {
-        root.collectionLoading = false
-        if (error.code !== "superseded") root._fail(error)
-      })
+      root._failPlayAction)
   }
 
   function removeQueueEntry(entryId) {
@@ -6114,6 +6142,7 @@ Item {
   function quitBackend() {
     if (root.backend === null) return
     root.backend.shutdownBackend()
+    root._acknowledgedPlay = null
     root.snapshot = ({})
     root._syncClock()
     root.notify("YT Music backend stopped")

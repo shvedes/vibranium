@@ -1919,10 +1919,12 @@ void Service::enumerateCollection(const QString &key, quint64 ticket,
             reject(reply.error.message);
             return;
         }
+        const bool radio = walk->first.kind == QLatin1String("radio");
         for (const BrowseSection &section : reply.page.sections) {
             for (const BrowseItem &item : section.items) {
                 // Listable-only rows (no identity, provider-greyed) never enter the queue.
-                if (item.playable.has_value() && !*item.playable)
+                if (!item.playable.value_or(true)
+                    || (radio && _songsOnly && actions::hiddenBySongsOnly(item, walk->first.kind)))
                     continue;
                 const Track track = item.track;
                 if (track.kind != QLatin1String("track") || !track.isValid())
@@ -1934,7 +1936,10 @@ void Service::enumerateCollection(const QString &key, quint64 ticket,
                 walk->tracks.append(track);
             }
         }
-        walk->continuation = reply.page.continuation.value_or(QString());
+        // A mix starts from the provider's initial queue, as on the
+        // browse-and-play path. Its continuation can be open-ended.
+        walk->continuation = radio ? QString()
+            : reply.page.continuation.value_or(QString());
         if (!walk->continuation.isEmpty()) {
             if (walk->seen.contains(walk->continuation)) {
                 reject(QStringLiteral("The provider repeated a pagination token."));
@@ -2414,9 +2419,16 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
         tracks.reserve(items.size());
         for (const QJsonValue &v : items)
             tracks.append(Track::fromJson(v.toObject()));
-        if (!_playback.playTracks(tracks, jsonIndex(request.value(QStringLiteral("startIndex")))))
+        const QJsonObject source = request.value(QStringLiteral("playOrigin")).toObject();
+        const PlaybackOrigin origin{source.value(QStringLiteral("kind")).toString(),
+                                    source.value(QStringLiteral("id")).toString()};
+        if (request.contains(QStringLiteral("playOrigin"))
+            && (origin.id.isEmpty() || origin.id.size() > 512 || origin.kind.isEmpty() || origin.kind.size() > 32))
+            return fail(QStringLiteral("invalid-argument"), QStringLiteral("Invalid playback origin."));
+        if (!_playback.playTracks(tracks, jsonIndex(request.value(QStringLiteral("startIndex"))), origin))
             return fail(QStringLiteral("invalid-argument"), QStringLiteral("Tracks exceed queue limits."));
-        return ok();
+        return origin.id.isEmpty() ? ok()
+            : ok({{QStringLiteral("queueRevision"), double(_playback.queue().revision())}});
     }
     if (cmd == QLatin1String("queueAppend") || cmd == QLatin1String("queuePlayNext")) {
         const Track t = Track::fromJson(request.value(QStringLiteral("track")).toObject());
@@ -2946,7 +2958,9 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
         }
         const bool detail = kind == QLatin1String("album") || kind == QLatin1String("artist")
             || kind == QLatin1String("playlist") || kind == QLatin1String("podcast");
-        const bool needsId = detail || kind == QLatin1String("page") || kind == QLatin1String("radio")
+        const bool playCollection = cmd == QLatin1String("playCollection");
+        const bool radio = kind == QLatin1String("radio");
+        const bool needsId = detail || radio || kind == QLatin1String("page")
             || kind == QLatin1String("track") || kind == QLatin1String("trackMetadata")
             || kind == QLatin1String("episode") || kind == QLatin1String("credits")
             || kind == QLatin1String("playlistSuggestions");
@@ -2965,7 +2979,8 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
             || sub.size() > 32
             || (needsId && bid.isEmpty())
             || (kind == QLatin1String("library") && cmd == QLatin1String("browse") && !librarySubValid)
-            || ((cmd == QLatin1String("playCollection") || cmd == QLatin1String("downloadCollection")) && !detail)
+            || (playCollection && !detail && !radio)
+            || (cmd == QLatin1String("downloadCollection") && !detail)
             )
             return fail(QStringLiteral("invalid-argument"), QStringLiteral("Invalid read arguments."));
         // Account pages are gated before any cache lookup or network
@@ -3054,7 +3069,7 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
                 // card menu's Add to queue); the default replaces
                 // the queue and plays from its first track.
                 const bool append = request.value(QStringLiteral("mode")) == QLatin1String("append");
-                walk->done = [this, key, ticket, append](const QList<Track> &tracks, const QString &error) {
+                walk->done = [this, key, ticket, append, kind, bid](const QList<Track> &tracks, const QString &error) {
                     if (!error.isEmpty()) {
                         failPending(key, QStringLiteral("collection-incomplete"), error);
                         return;
@@ -3074,13 +3089,14 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
                             {{QStringLiteral("count"), added}, {QStringLiteral("appended"), true}}));
                         return;
                     }
-                    if (tracks.isEmpty() || !_playback.playTracks(tracks, 0)) {
+                    if (tracks.isEmpty() || !_playback.playTracks(tracks, 0, {kind, bid})) {
                         failPending(key, QStringLiteral("collection-incomplete"),
                                     QStringLiteral("There are no queueable tracks in this collection."));
                         return;
                     }
                     settle(key, ticket, vb::ipc::Reply::ok(
-                        {{QStringLiteral("count"), tracks.size()}}));
+                        {{QStringLiteral("count"), tracks.size()},
+                         {QStringLiteral("queueRevision"), double(_playback.queue().revision())}}));
                 };
             } else {
                 // Live per-collection progress: "preparing" while the

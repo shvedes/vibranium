@@ -69,16 +69,21 @@ Item {
         font.bold: true
       }
       Button {
+        objectName: "likedPlayButton"
+        readonly property bool alreadyUsed: root.controller !== null
+          && root.controller.playActionUsed("library", "liked")
         focusRing: false
         anchors.verticalCenter: parent.verticalCenter
         width: implicitWidth
         variant: "primary"
-        label: "Play all"
+        accentColor: Ui.solid(alreadyUsed ? "foreground_1" : "accent")
+        label: alreadyUsed ? "Playing" : "Play all"
         icon: "play"
         enabled: root.controller !== null
         actionable: root.controller !== null
           && root.controller.likedTracks.length > 0
           && root.controller.canPlay
+          && !root.controller.collectionLoading && !alreadyUsed
         onClicked: if (root.controller !== null) root.controller.playLiked()
       }
     }

@@ -198,16 +198,22 @@ Item {
             spacing: Ui.s
 
             Button {
+              objectName: "episodePlayButton"
+              readonly property string trackId: String(root.track?.id ?? "")
+              readonly property bool alreadyUsed: root.controller !== null
+                && root.controller.playActionUsed("episode", trackId)
               focusRing: false
               width: implicitWidth
               variant: "primary"
-              label: "Play"
+              accentColor: Ui.solid(alreadyUsed ? "foreground_1" : "accent")
+              label: alreadyUsed ? "Playing" : "Play"
               icon: "play"
               enabled: root.controller !== null && root.track !== null
               actionable: root.controller !== null
-                && root.controller.canPlay && root.track !== null
+                && root.controller.canPlay && trackId !== ""
+                && !root.controller.collectionLoading && !alreadyUsed
               onClicked: if (root.controller !== null && root.track !== null)
-                root.controller.playTracks([root.track], 0)
+                root.controller.playTracks([root.track], 0, { kind: "episode", id: trackId })
             }
             Button {
               objectName: "episodeSaveButton"

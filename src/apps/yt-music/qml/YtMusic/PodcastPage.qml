@@ -157,20 +157,24 @@ Item {
             spacing: Ui.s
 
             Button {
+              objectName: "podcastPlayButton"
+              readonly property string podcastId: String(root.controller?.podcastItem?.podcastId
+                ?? root.controller?.podcastItem?.id ?? "")
+              readonly property bool alreadyUsed: root.controller !== null
+                && root.controller.playActionUsed("podcast", podcastId)
               focusRing: false
               width: implicitWidth
               variant: "primary"
-              label: "Play"
+              accentColor: Ui.solid(alreadyUsed ? "foreground_1" : "accent")
+              label: alreadyUsed ? "Playing" : "Play"
               icon: "play"
               enabled: root.controller !== null
               actionable: root.controller !== null
                 && root.controller.canPlay
-                && !root.controller.collectionLoading
+                && !root.controller.collectionLoading && !alreadyUsed
                 && root.episodes.length > 0
-              onClicked: if (root.controller !== null
-                  && root.controller.podcastItem !== null)
-                root.controller.playCollectionItem(
-                  root.controller.podcastItem, false)
+              onClicked: if (root.controller !== null)
+                root.controller.playPageCollection("podcast", podcastId)
             }
             Button {
               objectName: "podcastSubscribeButton"

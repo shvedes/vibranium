@@ -116,15 +116,21 @@ Item {
         Button {
           id: playTrack
           objectName: "linkedTrackPlay"
+          readonly property string trackId: String(root.pageTrack?.id ?? "")
+          readonly property bool alreadyUsed: root.controller !== null
+            && root.controller.playActionUsed("track", trackId)
 
           anchors.verticalCenter: parent.verticalCenter
           width: implicitWidth
-          label: "Play"
+          label: alreadyUsed ? "Playing" : "Play"
           icon: "play"
           variant: "primary"
+          accentColor: Ui.solid(alreadyUsed ? "foreground_1" : "accent")
           enabled: root.pageTrack !== null && root.pageTrack.playable !== false
           actionable: root.controller !== null && root.controller.canPlay && enabled
-          onClicked: if (root.pageTrack !== null) root.controller.playTracks([root.pageTrack], 0)
+            && !root.controller.collectionLoading && !alreadyUsed
+          onClicked: if (root.controller !== null && root.pageTrack !== null)
+            root.controller.playTracks([root.pageTrack], 0, { kind: "track", id: trackId })
         }
       }
 
