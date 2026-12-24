@@ -131,8 +131,10 @@ Item {
   // Queue title marquee: same profile as the cards (hold, ease
   // in, linear middle at 35px/s, ease out, hold, back), on hover
   // or on the current entry.
-  readonly property real _titleAvail: titleColumn.width
-    - (explicitBadge.visible ? explicitBadge.implicitWidth + Ui.s / 2 : 0)
+  readonly property real _badgesWidth:
+    (explicitBadge.visible ? explicitBadge.implicitWidth + Ui.s / 2 : 0)
+    + (videoBadge.visible ? videoBadge.implicitWidth + Ui.s / 2 : 0)
+  readonly property real _titleAvail: titleColumn.width - root._badgesWidth
   readonly property real _titleOverflow: root.queueMode
     ? Math.max(0, titleText.implicitWidth - _titleAvail) : 0
   readonly property real _titleEasePx: _titleOverflow * 0.15
@@ -262,6 +264,22 @@ Item {
   }
   readonly property bool explicitTrack: root.track !== null
     && root.track.explicit === true
+  // Video badge: the backend's video classification only
+  // (official/user videos, or a "video" itemType) — the same
+  // facts the yt-music backend's hiddenBySongsOnly uses.
+  // Independent of explicit: both badges may show together.
+  readonly property bool videoTrack: root.track !== null
+    && (String(root.track.videoType ?? "") === "officialVideo"
+        || String(root.track.videoType ?? "") === "userVideo"
+        || String(root.track.itemType ?? "") === "video")
+  // "Songs only" (the yt-music adapter's setting fact): while
+  // on, video rows are hidden on most pages and the video
+  // badge is suppressed everywhere — album/playlist/library
+  // rows stay, but unmarked. Adapters without the fact
+  // (local libraries) count as off.
+  readonly property bool songsOnly: root.adapter !== null
+    && root.adapter !== undefined
+    && root.adapter.songsOnlySetting === true
   readonly property bool unavailable: root.track !== null
     && root.track.playable === false
   readonly property string unavailableReasonText: root.track !== null
@@ -274,6 +292,7 @@ Item {
   readonly property var downloadBadgeItem: downloadedIndicator
   readonly property var downloadButtonItem: trackDownloadButton
   readonly property var explicitBadgeItem: explicitBadge
+  readonly property var videoBadgeItem: videoBadge
   readonly property var titleTextItem: titleText
   readonly property var thumbArtItem: thumbArt
   readonly property var thumbFallbackItem: thumbFallback
@@ -748,7 +767,7 @@ Item {
           : Math.max(80, root.width - 330 - 40)
       spacing: 1
 
-      // Left-packed title line: [E] [title] [Download] hugging the
+      // Left-packed title line: [E] [video] [title] hugging the
       // glyphs — the title takes only its implicit width (eliding
       // only when the badges leave it less), never the full column,
       // so both badges sit literally next to the rendered title.
@@ -781,6 +800,73 @@ Item {
             font.bold: true
             textFormat: Text.PlainText
           }
+          HoverHandler {
+            id: explicitBadgeHover
+            enabled: explicitBadge.visible && root.interactionsEnabled
+              && !VbContext.contextMenu.hoverBlocked
+          }
+          // Demand-loaded like the downloaded mark's hint: an
+          // idle ToolTip per badge per row would re-evaluate
+          // placement on every scroll/resize.
+          Loader {
+            // qmllint disable missing-property
+            active: (explicitBadgeHover.hovered && root.interactionsEnabled)
+              || (item !== null && item !== undefined && item.opacity > 0)
+            // qmllint enable missing-property
+
+            sourceComponent: Component {
+              ToolTip {
+                anchorItem: explicitBadge
+                text: "Explicit"
+                open: explicitBadgeHover.hovered && root.interactionsEnabled
+                side: "top"
+              }
+            }
+          }
+        }
+        // Video mark: the recording glyph in the same compact
+        // bordered square as the explicit badge, right beside
+        // it. Pure indicator; independent of explicit, so both
+        // badges can be visible at the same time.
+        Rectangle {
+          id: videoBadge
+
+          anchors.verticalCenter: parent.verticalCenter
+          visible: root.videoTrack && !root.songsOnly
+          implicitWidth: 21
+          implicitHeight: 17
+          radius: RoundingPolicy.radius
+          color: "transparent"
+          border.width: 1
+          border.color: Ui.tint("foreground_1", 0.45)
+
+          Icon {
+            anchors.centerIn: parent
+            name: "recording"
+            size: 15
+            colorKey: "foreground_1"
+            opacity: 0.65
+          }
+          HoverHandler {
+            id: videoBadgeHover
+            enabled: videoBadge.visible && root.interactionsEnabled
+              && !VbContext.contextMenu.hoverBlocked
+          }
+          Loader {
+            // qmllint disable missing-property
+            active: (videoBadgeHover.hovered && root.interactionsEnabled)
+              || (item !== null && item !== undefined && item.opacity > 0)
+            // qmllint enable missing-property
+
+            sourceComponent: Component {
+              ToolTip {
+                anchorItem: videoBadge
+                text: "Video"
+                open: videoBadgeHover.hovered && root.interactionsEnabled
+                side: "top"
+              }
+            }
+          }
         }
         // Title lane: clipped wrapper so the queue marquee
         // scrolls the text inside its own lane (right of the
@@ -788,11 +874,9 @@ Item {
         Item {
           anchors.verticalCenter: parent.verticalCenter
           width: root.queueMode
-            ? parent.parent.width
-              - (explicitBadge.visible ? explicitBadge.implicitWidth + Ui.s / 2 : 0)
+            ? parent.parent.width - root._badgesWidth
             : Math.max(24, Math.min(titleText.implicitWidth,
-              parent.parent.width
-              - (explicitBadge.visible ? explicitBadge.implicitWidth + Ui.s / 2 : 0)))
+              parent.parent.width - root._badgesWidth))
           height: titleText.implicitHeight
           clip: root.queueMode
 

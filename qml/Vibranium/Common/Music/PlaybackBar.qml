@@ -44,6 +44,21 @@ Rectangle {
       || String(t.podcastId ?? "") !== ""
       || String(t.albumId ?? "").startsWith("MPSP")
   }
+  // Video playback (the same backend classification as the
+  // track lists): official/user videos, or a "video" itemType.
+  readonly property bool currentIsVideo: {
+    const t = root._current
+    if (t === null || t === undefined) return false
+    const videoType = String(t.videoType ?? "")
+    return videoType === "officialVideo" || videoType === "userVideo"
+      || String(t.itemType ?? "") === "video"
+  }
+  // "Songs only" (the yt-music adapter's setting fact) suppresses
+  // the video badge, as in the track lists. Adapters without the
+  // fact count as off.
+  readonly property bool songsOnly: root.adapter !== null
+    && root.adapter !== undefined
+    && root.adapter.songsOnlySetting === true
   // Volume lanes exist for adapters with a level surface: MPD Player's
   // own mixer, and YT Music's mirror of its live PipeWire stream node.
   readonly property bool volumeControl: root.adapter !== null
@@ -96,6 +111,7 @@ Rectangle {
   readonly property var artistLineItem: artistLine
   readonly property var artistTextItem: artistLine.legacyTextItem
   readonly property var titleTextItem: titleText
+  readonly property var videoBadgeItem: barVideoBadge
   readonly property var infoColumnItem: infoColumn
   readonly property var leftGroupItem: leftGroup
   readonly property var centreGroupItem: centreGroup
@@ -451,6 +467,51 @@ Rectangle {
             font.bold: true
             textFormat: Text.PlainText
           }
+          HoverHandler {
+            id: barExplicitHover
+            enabled: barExplicitBadge.visible
+              && !VbContext.contextMenu.hoverBlocked
+          }
+          ToolTip {
+            anchorItem: barExplicitBadge
+            text: "Explicit"
+            open: barExplicitHover.hovered
+            side: "top"
+          }
+        }
+        // Video mark: the recording glyph in the same compact
+        // bordered square as the explicit badge, right beside
+        // it. Pure indicator; both badges can show together.
+        Rectangle {
+          id: barVideoBadge
+
+          anchors.verticalCenter: parent.verticalCenter
+          visible: root.currentIsVideo && !root.songsOnly
+          implicitWidth: 21
+          implicitHeight: 17
+          radius: RoundingPolicy.radius
+          color: "transparent"
+          border.width: 1
+          border.color: Ui.tint("foreground_1", 0.45)
+
+          Icon {
+            anchors.centerIn: parent
+            name: "recording"
+            size: 15
+            colorKey: "foreground_1"
+            opacity: 0.65
+          }
+          HoverHandler {
+            id: barVideoHover
+            enabled: barVideoBadge.visible
+              && !VbContext.contextMenu.hoverBlocked
+          }
+          ToolTip {
+            anchorItem: barVideoBadge
+            text: "Video"
+            open: barVideoHover.hovered
+            side: "top"
+          }
         }
         // Title viewport: clipped lane the (possibly scrolling)
         // title moves inside; edge shadows paint over the cut ends.
@@ -461,6 +522,7 @@ Rectangle {
 
           width: parent.width
             - (barExplicitBadge.visible ? barExplicitBadge.implicitWidth + Ui.s / 2 : 0)
+            - (barVideoBadge.visible ? barVideoBadge.implicitWidth + Ui.s / 2 : 0)
           height: titleText.implicitHeight
           clip: true
 
