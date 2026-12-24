@@ -130,9 +130,15 @@ Item {
   // Separator rows (clipboard-suggestion divider) collapse to a slim
   // centered hairline - menu-family look, but slimmer than the menu's.
   readonly property bool isSep: modelData ? String(modelData.kind ?? "") === "separator" : false
+  // Colored search engine logo for web-search rows, supplied by the panel.
+  // An empty value keeps the row's own resolved icon.
+  property string webSearchIconSource: ""
   readonly property string iconSource: {
     const name = modelData ? String(modelData.icon ?? "") : ""
-    return name !== "" ? Menu.resolveAppIcon(name) : ""
+    if (name === "") return ""
+    if (modelData && String(modelData.kind ?? "") === "web"
+        && row.webSearchIconSource !== "") return row.webSearchIconSource
+    return Menu.resolveAppIcon(name)
   }
 
   // A color row paints the color instead of naming an icon: the engine has six

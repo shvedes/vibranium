@@ -5609,9 +5609,10 @@ group('fx: the row carries the same icon calc and unit carry', () => {
   eq('the value is the copy payload', row.fxValue, row.item.copyValue)
   eq('isEngineKind claims it', LL.isEngineKind('fx'), true)
   eq('so isSynthKind claims it', LL.isSynthKind('fx'), true)
-  // The search field keeps the default magnifier for every engine. The
-  // override that briefly swapped it is gone, and this pins the reason: a row
-  // icon name is not a search-field icon name.
+  // The search field keeps the default magnifier for every non-web row. The
+  // roleIconOverride that briefly swapped it for arbitrary rows is gone, and
+  // this pins the reason: a row icon name is not a search-field icon name.
+  // Web-search rows use their own colored engine logo via chipIconSource.
   const panel = fs.readFileSync(path.join(LAUNCHER, 'LauncherPanel.qml'), 'utf8')
   notContains('the panel does not override the field icon', panel, 'roleIconOverride')
   const field = fs.readFileSync(path.join(SHELL_DIR, '../qml/Vibranium/Common/Ui/InputField.qml'), 'utf8')
@@ -5816,6 +5817,56 @@ group('websearch follows the GLOBAL_SEARCH_ENGINE setting and falls back to goog
   const nullish = shippedApi({ settings: { 'shell.launcher.searchEngine': null } })
   eq('a null setting falls back to google',
     loadPlugin(path.join(PLUGIN_ROOT, 'websearch', 'main.js'), nullish.api).items('q')[0].label, 'Search in Google')
+})
+
+group('search engine logos: shipped, chosen by setting, and licensed', () => {
+  const LOGO_DIR = path.join(SHELL_DIR, 'assets/search-engines')
+  for (const key of ['google', 'duckduckgo', 'bing', 'brave']) {
+    eq(`${key}: the key maps to itself`, LL.searchEngineKey(key), key)
+    const rel = LL.searchEngineLogo(key)
+    eq(`${key}: the logo is under assets/search-engines`, rel, `assets/search-engines/${key}.svg`)
+    const file = path.join(SHELL_DIR, rel)
+    eq(`${key}: the logo ships`, fs.existsSync(file), true)
+    const svg = fs.readFileSync(file, 'utf8')
+    eq(`${key}: the logo is an SVG`, svg.startsWith('<svg') && svg.trimEnd().endsWith('</svg>'), true)
+    is(`${key}: the logo keeps its brand colors`, svg,
+      (s) => /#[0-9a-fA-F]{3,8}|url\(#/.test(s), 'a color fill or gradient')
+  }
+  for (const [label, value] of [
+    ['an unset value', undefined], ['a null value', null],
+    ['an unknown engine', 'altavista'], ['a non-string value', 42],
+  ]) {
+    eq(`${label} falls back to google`, LL.searchEngineKey(value), 'google')
+    eq(`${label} uses the google logo`, LL.searchEngineLogo(value), 'assets/search-engines/google.svg')
+  }
+  const licenses = fs.readFileSync(path.join(LOGO_DIR, 'README.md'), 'utf8')
+  for (const file of ['google.svg', 'duckduckgo.svg', 'bing.svg', 'brave.svg'])
+    contains(`the license file names ${file}`, licenses, file)
+  contains('the public domain sources are recorded', licenses, 'Public domain')
+  contains('the Apache 2.0 sources are recorded', licenses, 'Apache 2.0')
+  contains('the trademark limits are recorded', licenses, 'trademark')
+  const apacheLicense = path.join(LOGO_DIR, 'LICENSE-Apache-2.0.txt')
+  eq('the Apache 2.0 license text ships', fs.existsSync(apacheLicense), true)
+  contains('the Apache 2.0 license text is the full license',
+    fs.readFileSync(apacheLicense, 'utf8'), 'Apache License')
+  // Filled logos keep opaque white details instead of leaving cutouts that
+  // expose the launcher background.
+  contains('DuckDuckGo keeps its white details filled',
+    fs.readFileSync(path.join(LOGO_DIR, 'duckduckgo.svg'), 'utf8'), 'fill:#fff')
+  contains('Brave keeps its white details filled',
+    fs.readFileSync(path.join(LOGO_DIR, 'brave.svg'), 'utf8'), 'fill:#fff')
+  // The search field chip binds the logo to the setting-backed helper, and
+  // only for web-search rows/mode rather than every engine row.
+  const facade = fs.readFileSync(path.join(LAUNCHER, 'AppLauncher.qml'), 'utf8')
+  contains('the launcher reads the search engine setting', facade,
+    'Settings.value("shell.launcher.searchEngine")')
+  contains('the search chip uses the engine logo', facade, 'root.searchEngineIconSource')
+  const panel = fs.readFileSync(path.join(LAUNCHER, 'LauncherPanel.qml'), 'utf8')
+  contains('the panel forwards the colored logo', panel, 'chipIconSource: AppLauncher.chipIconSource')
+  contains('the panel supplies the row logo', panel,
+    'webSearchIconSource: AppLauncher.searchEngineIconSource')
+  const entry = fs.readFileSync(path.join(LAUNCHER, 'LauncherEntry.qml'), 'utf8')
+  contains('web rows use the engine logo', entry, 'row.webSearchIconSource')
 })
 
 group('activate copies through the granted execDetached, quoted', () => {

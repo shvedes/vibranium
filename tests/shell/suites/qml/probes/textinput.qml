@@ -163,6 +163,7 @@ Window {
   InputField { id: chipper; y: 560; chipText: "Web" }
   InputField { id: chipFader; y: 1700; chipText: "Web" }
   InputField { id: chipIconField; y: 600; chipText: "Web"; chipIcon: "globe"; chipActive: true }
+  InputField { id: chipLogoField; y: 600; x: 320; chipText: "Web"; chipIcon: "globe"; chipIconSource: "file:///logo.svg"; chipActive: true }
   InputField { id: searchRole; y: 640; inputRole: "search" }
   InputField { id: filterRole; y: 680; inputRole: "filter" }
   InputField { id: roleChip; y: 720; inputRole: "search"; chipText: "X" }
@@ -312,6 +313,7 @@ Window {
     kv("if.defaultChipActive", plain.chipActive)
     kv("if.defaultChipText", plain.chipText)
     kv("if.defaultChipIcon", plain.chipIcon)
+    kv("if.defaultChipIconSource", plain.chipIconSource)
 
     // `text` is an alias onto the inner control, so a write has to land on
     // the string the control holds rather than on a copy.
@@ -527,6 +529,11 @@ Window {
     chipIconField.chipIcon = ""
     kv("chip.icon.emptyWhenCleared", chipIconField.effectiveChipIcon)
     chipIconField.chipIcon = "globe"
+    const logoChip = chipOf(chipLogoField)
+    kv("chip.logo.source", logoChip ? logoChip.iconSource : "missing")
+    kv("chip.logo.iconSuppressed", logoChip ? logoChip.iconName === "" : false)
+    kv("chip.logo.effectiveIconEmpty", chipLogoField.effectiveChipIcon === "")
+    kv("chip.logo.boxed", logoChip ? logoChip.boxed : "missing")
 
     kv("role.search.icon", searchRole.roleIcon)
     kv("role.filter.icon", filterRole.roleIcon)
@@ -552,6 +559,11 @@ Window {
     searchRole.chipIcon = "star"
     kv("role.effectiveIcon.explicitWins", searchRole.effectiveChipIcon)
     searchRole.chipIcon = ""
+    searchRole.chipIconSource = "file:///logo.svg"
+    kv("role.ownsChip.withIconSource", searchRole.roleOwnsChip)
+    kv("role.ownsChip.boxedWithIconSource", chipOf(searchRole) ? chipOf(searchRole).boxed : "missing")
+    kv("role.effectiveIcon.withIconSource", searchRole.effectiveChipIcon)
+    searchRole.chipIconSource = ""
     kv("role.effectiveChipActive.search", searchRole.effectiveChipActive)
     plain.chipActive = true
     kv("role.effectiveChipActive.explicit", plain.effectiveChipActive)

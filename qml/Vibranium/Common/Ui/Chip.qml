@@ -32,6 +32,9 @@ Rectangle {
   // palette); rendered left of the text, or alone when text is empty
   // (icon-only chip).
   property string iconName: ""
+  // Optional colored image URL for the icon slot (e.g. a search engine logo).
+  // Painted as shipped, never recolored; takes precedence over iconName.
+  property string iconSource: ""
   property string iconColorKey: "foreground_1"
   property bool selected: false
   // Opt-in self-click. False (the default for every display consumer)
@@ -63,8 +66,16 @@ Rectangle {
   // Icon squares up against the text's font height so it sits optically
   // centered with the label at any font size.
   readonly property real iconSize: label.implicitHeight + 2
+  // Window DPR for rasterizing a colored iconSource at physical pixels.
+  readonly property real _dpr: {
+    const w = Window.window
+    const dpr = w ? w.devicePixelRatio : 0
+    return typeof dpr === "number" && isFinite(dpr) && dpr > 0 ? dpr : 1
+  }
+  readonly property real _iconSourceSide: Math.ceil(root.iconSize * root._dpr)
+  readonly property bool hasIcon: root.iconSource !== "" || root.iconName !== ""
 
-  readonly property real contentW: iconName !== ""
+  readonly property real contentW: hasIcon
     ? iconSize + (label.visible ? Ui.s : 0) + label.implicitWidth
     : label.implicitWidth
 
@@ -93,11 +104,24 @@ Rectangle {
     spacing: Ui.s
 
     // Lefthand glyph: the library crossfade, trading opacity on
-    // iconName flips while the slot holds iconSize throughout.
+    // iconName flips while the slot holds iconSize throughout. A colored
+    // iconSource suppresses the themed glyph and paints in the same slot.
     CrossfadeIcon {
-      name: root.iconName
+      name: root.iconSource === "" ? root.iconName : ""
       colorKey: root.iconColorKey
       size: root.iconSize
+    }
+
+    Image {
+      visible: root.iconSource !== ""
+      width: root.iconSize
+      height: root.iconSize
+      source: root.iconSource
+      sourceSize: Qt.size(root._iconSourceSide, root._iconSourceSide)
+      fillMode: Image.PreserveAspectFit
+      smooth: true
+      asynchronous: false
+      cache: true
     }
 
     Text {

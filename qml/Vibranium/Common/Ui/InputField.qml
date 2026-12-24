@@ -197,9 +197,13 @@ Rectangle {
   property bool chipActive: false
   property string chipText: ""
   // Optional themed icon for the chip (name in assets/icons); replaces or
-  // accompanies chipText (e.g. the web-search mode's webapp glyph instead
-  // of "Web:"). chipColorKey is the palette key to recolor it with.
+  // accompanies chipText (e.g. a mode glyph instead of "Web:").
+  // chipColorKey is the palette key to recolor it with.
   property string chipIcon: ""
+  // Optional colored image URL for the chip icon (e.g. the search engine
+  // logo). Painted as shipped, takes precedence over chipIcon, and is not
+  // recolored through the palette.
+  property string chipIconSource: ""
   property string chipColorKey: "foreground_1"
   // Pill chrome toggle for the chip; unboxed renders bare inline content.
   property bool chipBoxed: true
@@ -214,9 +218,11 @@ Rectangle {
   readonly property bool roleActive: root.roleIcon !== ""
     && (root.inputRole === "search" ? root.searchIconAlways || root.focused
       : root.filterIconAlways || root.focused)
-  readonly property bool roleOwnsChip: root.roleIcon !== "" && root.chipIcon === "" && root.chipText === ""
+  readonly property bool roleOwnsChip: root.roleIcon !== ""
+    && root.chipIcon === "" && root.chipIconSource === "" && root.chipText === ""
   readonly property bool effectiveChipActive: root.chipActive || root.roleActive
-  readonly property string effectiveChipIcon: root.chipIcon !== "" ? root.chipIcon : root.roleIcon
+  readonly property string effectiveChipIcon: root.chipIconSource !== "" ? ""
+    : (root.chipIcon !== "" ? root.chipIcon : root.roleIcon)
   // Base horizontal padding when chip is hidden; menu uses Ui.s (8),
   // launcher historically used Ui.l (16).
   property int basePadding: Ui.s
@@ -558,6 +564,7 @@ Rectangle {
     id: chip
     text: root.chipText
     iconName: root.effectiveChipIcon
+    iconSource: root.chipIconSource
     iconColorKey: root.chipColorKey
     boxed: root.roleOwnsChip ? false : root.chipBoxed
     // The chip is never selected, so the selected state is pinned off.

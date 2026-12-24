@@ -46,6 +46,8 @@ Item {
   Chip { id: chipBoxedText; text: "abc"; boxed: true }
   Chip { id: chipPlainText; text: "abc"; boxed: false }
   Chip { id: chipBoxedIcon; text: "abc"; iconName: "microphone"; boxed: true }
+  Chip { id: chipSourceIcon; text: "abc"; iconSource: "file:///logo.svg"; boxed: true }
+  Chip { id: chipSourceOnly; iconSource: "file:///logo.svg"; boxed: false }
   Chip { id: chipEmpty; text: ""; boxed: true }
   Chip { id: chipLong; text: "a much longer label"; boxed: true }
 
@@ -252,6 +254,11 @@ Item {
     kv("chip.icon.width", chipBoxedIcon.implicitWidth)
     kv("chip.icon.delta", chipBoxedIcon.implicitWidth - chipBoxedText.implicitWidth)
     kv("chip.icon.deltaOverUiS", (chipBoxedIcon.implicitWidth - chipBoxedText.implicitWidth) / Ui.s)
+    kv("chip.source.width", chipSourceIcon.implicitWidth)
+    kv("chip.source.matchesIconWidth", chipSourceIcon.implicitWidth === chipBoxedIcon.implicitWidth)
+    kv("chip.source.only.width", chipSourceOnly.implicitWidth)
+    kv("chip.source.only.isSlot", chipSourceOnly.implicitWidth === chipSourceOnly.iconSize)
+    kv("chip.source.keepsIconSource", chipSourceOnly.iconSource === "file:///logo.svg")
     kv("chip.empty.width", chipEmpty.implicitWidth)
     kv("chip.empty.isZero", chipEmpty.implicitWidth === 0)
     kv("chip.long.wider", chipLong.implicitWidth > chipBoxedText.implicitWidth)

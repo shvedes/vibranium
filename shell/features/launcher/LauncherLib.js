@@ -969,6 +969,21 @@ function fallbackOrder() { return FALLBACK_ORDER }
 
 function forcedOrder() { return FORCED_ORDER }
 
+// Search engines the configured websearch plugin understands (the same enum
+// as shell.launcher.searchEngine in settings). An absent or unknown value
+// falls back to google, matching the plugin's engine().
+function searchEngineKey(value) {
+  const key = String(value ?? "google")
+  return key === "google" || key === "duckduckgo" || key === "bing" || key === "brave"
+    ? key : "google"
+}
+
+// Path of the colored engine logo, relative to the shell root. The logos sit
+// outside assets/icons because Icons.qml recolors that set to one theme color.
+function searchEngineLogo(value) {
+  return "assets/search-engines/" + searchEngineKey(value) + ".svg"
+}
+
 // The first live plugin in `order` whose items claims the query, with every
 // row it answered - the slot renders the plugin's own list, so unlike the
 // engine path the claim is not narrowed to its first row. `itemsFor` is the

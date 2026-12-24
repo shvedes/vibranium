@@ -1191,6 +1191,7 @@ PanelCard {
 
       chipText: AppLauncher.chipLabel
       chipIcon: AppLauncher.chipIcon
+      chipIconSource: AppLauncher.chipIconSource
       chipColorKey: AppLauncher.chipColorKey
       chipBoxed: AppLauncher.chipBoxed
       prefixes: AppLauncher.enabledPrefixes
@@ -1376,6 +1377,7 @@ PanelCard {
         autoRevealEnabled: true
         pursuitAnimated: true
         delegate: LauncherEntry {
+          webSearchIconSource: AppLauncher.searchEngineIconSource
           infoOpen: panel._infoIndex >= 0 && panel._infoIndex === index
           // Stage by stable uid through _rowKey (the rowIdentity
           // derivation at this list), never by index: the slot follows

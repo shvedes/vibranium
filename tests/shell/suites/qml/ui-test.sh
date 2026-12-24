@@ -99,6 +99,13 @@ t_eq "the pill has square corners" "0" "$(qp_get chip.radius)"
 t_true "an icon chip is wider than the plain boxed chip" \
   awk -v i="$(qp_get chip.icon.width)" -v b="$(qp_get chip.boxed.width)" 'BEGIN { exit !(i > b) }'
 t_match "and more than the spacing unit alone" '^[1-9][0-9]*' "$(qp_get chip.icon.delta)"
+t_section "Chip: a colored icon source shares the themed icon slot"
+t_eq "a source icon measures like a themed icon" "true" "$(qp_get chip.source.matchesIconWidth)"
+t_true "a source-only chip occupies the icon slot" \
+  awk -v w="$(qp_get chip.source.only.width)" 'BEGIN { exit !(w > 0) }'
+t_eq "and its width is the icon size" "true" "$(qp_get chip.source.only.isSlot)"
+t_eq "the source URL reaches the chip" "true" "$(qp_get chip.source.keepsIconSource)"
+
 t_eq "an empty chip collapses to zero width" "true" "$(qp_get chip.empty.isZero)"
 t_eq "a longer label is wider" "true" "$(qp_get chip.long.wider)"
 t_eq "the height comes from the label plus padding" "25" "$(qp_get chip.height)"
