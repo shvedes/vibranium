@@ -1310,7 +1310,9 @@ quint64 InnerTubeProvider::browseTrack(const BrowseRequest &request, std::functi
                         p.hasSections = false;
                         p.hasTopTrack = true;
                         p.topTrack = browseItemFromJsonObject(head->track);
-                        done(okReply(p));
+                        BrowseReply reply = okReply(std::move(p));
+                        reply.songCounterpart = std::move(head->songCounterpart);
+                        done(std::move(reply));
                         return;
                     }
                     const QString title = head->track.value(QStringLiteral("title")).toString();
@@ -1462,6 +1464,89 @@ quint64 InnerTubeProvider::suggest(const QString &query, std::function<void(Sugg
         _visitor);
 }
 
+namespace {
+
+QJsonArray playbackCredits(const Track &track)
+{
+    if (!track.artists.isEmpty())
+        return track.artists;
+    if (track.artist.isEmpty())
+        return {};
+    return {QJsonObject{{QStringLiteral("name"), track.artist}, {QStringLiteral("id"), track.artistId}}};
+}
+
+QString catalogSongTitle(QString title)
+{
+    // An upload label can appear before the guest credits. Keep
+    // recording qualifiers such as Live and Remix in the title.
+    static const QRegularExpression uploadLabel(
+        QStringLiteral(R"([\[(](?:(?:official\s+)?(?:music\s+|lyric\s+)?video|official\s+(?:audio|visuali[sz]er))[\])])"),
+        QRegularExpression::CaseInsensitiveOption);
+    return title.replace(uploadLabel, QStringLiteral(" ")).simplified();
+}
+
+QString titleWithoutGuestCredits(QString title)
+{
+    static const QRegularExpression guestSuffix(
+        QStringLiteral(R"(\s*[\[(](?:feat\.?|ft\.?|featuring)\s+[^)\]]+[\])]$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    return title.remove(guestSuffix).trimmed();
+}
+
+QPair<QString, QString> songSearchTerms(const Track &track, const QJsonArray &credits)
+{
+    const QString title = catalogSongTitle(track.title);
+    const qsizetype separator = title.indexOf(QStringLiteral(" - "));
+    if (separator > 0) {
+        const QString artist = title.left(separator);
+        for (const QJsonValue &credit : credits) {
+            const QString name = credit.toObject().value(QStringLiteral("name")).toString().simplified();
+            if (artist.compare(name, Qt::CaseInsensitive) == 0)
+                return {title.mid(separator + 3), name};
+        }
+    }
+    return {title, track.artist};
+}
+
+bool sameSongCredit(const QJsonValue &a, const QJsonValue &b)
+{
+    const QJsonObject left = a.toObject();
+    const QJsonObject right = b.toObject();
+    const QString leftId = left.value(QStringLiteral("id")).toString();
+    const QString rightId = right.value(QStringLiteral("id")).toString();
+    if (!leftId.isEmpty() && !rightId.isEmpty())
+        return leftId == rightId;
+    const QString name = left.value(QStringLiteral("name")).toString().simplified();
+    return !name.isEmpty()
+        && name.compare(right.value(QStringLiteral("name")).toString().simplified(), Qt::CaseInsensitive) == 0;
+}
+
+bool sameSongCredits(const QJsonArray &source, const QJsonArray &candidate)
+{
+    return !source.isEmpty() && source.size() == candidate.size()
+        && std::equal(source.cbegin(), source.cend(), candidate.cbegin(), sameSongCredit);
+}
+
+bool sharesSongCredit(const QJsonArray &source, const QJsonArray &candidate)
+{
+    for (const QJsonValue &credit : source) {
+        if (std::any_of(candidate.cbegin(), candidate.cend(), [&credit](const QJsonValue &other) {
+                return sameSongCredit(credit, other);
+            }))
+            return true;
+    }
+    return false;
+}
+
+ProviderError noSongVersion()
+{
+    return ProviderError::make(
+        QStringLiteral("content-unavailable"), QStringLiteral("Songs only could not find a matching song version."),
+        QStringLiteral("track"), false);
+}
+
+} // namespace
+
 quint64 InnerTubeProvider::resolveSource(const Track &track, ResolveDone done, const ResolveOptions &opts)
 {
     if (!innertube::validVideoId(track.id)) {
@@ -1479,8 +1564,168 @@ quint64 InnerTubeProvider::resolveSource(const Track &track, ResolveDone done, c
     r.done = std::move(done);
     _resolutions.insert(id, std::move(r));
     ++_resolveStarted;
-    requireVisitor(id);
+    if (opts.songsOnly && !track.canPlayOriginalInSongsOnly())
+        resolveSongVersion(id, track);
+    else
+        requireVisitor(id);
     return _resolutions.contains(id) ? id : 0;
+}
+
+void InnerTubeProvider::resolveSongVersion(quint64 resolution, const Track &track)
+{
+    BrowseRequest request;
+    request.kind = QStringLiteral("trackMetadata");
+    request.id = track.id;
+    const quint64 token = browseTrack(request, [this, resolution, track](const BrowseReply &reply) {
+        auto it = _resolutions.find(resolution);
+        if (it == _resolutions.end())
+            return;
+        it->httpToken = 0;
+        if (!reply.ok) {
+            if (!track.videoType.isEmpty() && !track.artist.isEmpty())
+                searchSongVersion(resolution, track);
+            else
+                finish(resolution, std::nullopt, reply.error);
+            return;
+        }
+        const Track &metadata = reply.page.topTrack.track;
+        if (metadata.canPlayOriginalInSongsOnly()) {
+            requireVisitor(resolution);
+        } else if (reply.songCounterpart && innertube::validVideoId(reply.songCounterpart->id)) {
+            useSongVersion(resolution, *reply.songCounterpart);
+        } else {
+            // Watch bylines can credit the video differently from the
+            // release. Keep the queue row's album and catalog title.
+            Track source = track.albumId.isEmpty() ? metadata : track;
+            source.videoType = metadata.videoType.isEmpty() ? track.videoType : metadata.videoType;
+            if (source.durationSec <= 0)
+                source.durationSec = metadata.durationSec;
+            searchSongVersion(resolution, source);
+        }
+    });
+    if (token && _resolutions.contains(resolution))
+        _resolutions[resolution].httpToken = token;
+}
+
+void InnerTubeProvider::searchSongVersion(quint64 resolution, const Track &track)
+{
+    const QJsonArray credits = playbackCredits(track);
+    const auto [title, artist] = songSearchTerms(track, credits);
+    const QString baseTitle = titleWithoutGuestCredits(title);
+    if (baseTitle.isEmpty() || (credits.isEmpty() && track.albumId.isEmpty())) {
+        finish(resolution, std::nullopt, noSongVersion());
+        return;
+    }
+    BrowseRequest request;
+    request.kind = QStringLiteral("search");
+    request.searchType = QStringLiteral("songs");
+    request.query = (baseTitle + QLatin1Char(' ') + artist).trimmed().left(512);
+    const bool knownVideo = track.videoType == QLatin1String("officialVideo")
+        || track.videoType == QLatin1String("userVideo");
+    const quint64 token = browse(request, [this, resolution, title, baseTitle, credits, track, knownVideo](const BrowseReply &reply) {
+        auto it = _resolutions.find(resolution);
+        if (it == _resolutions.end())
+            return;
+        it->httpToken = 0;
+        if (!reply.ok) {
+            finish(resolution, std::nullopt, reply.error);
+            return;
+        }
+        const double maxDifference = qBound(8.0, track.durationSec * 0.15, 30.0);
+        const Track *creditMatch = nullptr;
+        QList<Track> releaseCandidates;
+        for (const BrowseSection &section : reply.page.sections) {
+            for (const BrowseItem &item : section.items) {
+                const Track &song = item.track;
+                if (song.kind != QLatin1String("track") || song.videoType != QLatin1String("song")
+                    || !item.playable.value_or(true) || !innertube::validVideoId(song.id)
+                    || (knownVideo && song.id == it->videoId))
+                    continue;
+                const QString songTitle = catalogSongTitle(song.title);
+                const bool exactTitle = title.compare(songTitle, Qt::CaseInsensitive) == 0;
+                if (!exactTitle && baseTitle.compare(titleWithoutGuestCredits(songTitle), Qt::CaseInsensitive) != 0)
+                    continue;
+                // A matched release is stronger evidence than the
+                // video length or the video's published credits.
+                if (exactTitle && !track.albumId.isEmpty() && song.albumId == track.albumId
+                    && (track.trackNumber == 0 || song.trackNumber == 0 || song.trackNumber == track.trackNumber)) {
+                    useSongVersion(resolution, song);
+                    return;
+                }
+                const QJsonArray songCredits = playbackCredits(song);
+                const bool closeDuration = track.durationSec <= 0 || song.durationSec <= 0
+                    || qAbs(track.durationSec - song.durationSec) <= maxDifference;
+                if (!creditMatch && exactTitle && closeDuration && sameSongCredits(credits, songCredits))
+                    creditMatch = &song;
+                // A base-title match with different guest credits is
+                // only a candidate until the album confirms it.
+                if (releaseCandidates.size() < 3 && song.albumId.startsWith(QLatin1String("MPRE"))
+                    && sharesSongCredit(credits, songCredits)
+                    && std::none_of(releaseCandidates.cbegin(), releaseCandidates.cend(), [&](const Track &candidate) {
+                        return candidate.albumId == song.albumId
+                            && catalogSongTitle(candidate.title).compare(songTitle, Qt::CaseInsensitive) == 0;
+                    }))
+                    releaseCandidates.append(song);
+            }
+        }
+        if (creditMatch)
+            useSongVersion(resolution, *creditMatch);
+        else
+            verifySongRelease(resolution, std::move(releaseCandidates));
+    });
+    if (token && _resolutions.contains(resolution))
+        _resolutions[resolution].httpToken = token;
+}
+
+void InnerTubeProvider::verifySongRelease(quint64 resolution, QList<Track> candidates)
+{
+    // A direct upload can lack release information. The album listing
+    // can still tie its video ID to the catalog song's release.
+    if (candidates.isEmpty()) {
+        finish(resolution, std::nullopt, noSongVersion());
+        return;
+    }
+    const QString albumId = candidates.constFirst().albumId;
+    BrowseRequest request;
+    request.kind = QStringLiteral("album");
+    request.id = albumId;
+    const quint64 token = browse(request, [this, resolution, albumId, candidates = std::move(candidates)](const BrowseReply &reply) mutable {
+        auto it = _resolutions.find(resolution);
+        if (it == _resolutions.end())
+            return;
+        it->httpToken = 0;
+        if (reply.ok) {
+            for (const BrowseSection &section : reply.page.sections) {
+                for (const BrowseItem &item : section.items) {
+                    if (item.track.id != it->videoId || item.track.albumId != albumId)
+                        continue;
+                    const QString albumTitle = catalogSongTitle(item.track.title);
+                    const auto match = std::find_if(candidates.cbegin(), candidates.cend(), [&](const Track &song) {
+                        return song.albumId == albumId
+                            && albumTitle.compare(catalogSongTitle(song.title), Qt::CaseInsensitive) == 0;
+                    });
+                    if (match != candidates.cend()) {
+                        useSongVersion(resolution, *match);
+                        return;
+                    }
+                }
+            }
+        }
+        candidates.removeIf([&](const Track &song) { return song.albumId == albumId; });
+        verifySongRelease(resolution, std::move(candidates));
+    });
+    if (token && _resolutions.contains(resolution))
+        _resolutions[resolution].httpToken = token;
+}
+
+void InnerTubeProvider::useSongVersion(quint64 resolution, const Track &song)
+{
+    auto it = _resolutions.find(resolution);
+    if (it == _resolutions.end())
+        return;
+    it->videoId = song.id;
+    it->durationHint = song.durationSec;
+    requireVisitor(resolution);
 }
 
 void InnerTubeProvider::cancelResolution(quint64 token)

@@ -3324,8 +3324,59 @@ void testWatchNext()
           && w.track.value(QStringLiteral("durationSec")).toInt() == 225 && str(w.track, "videoType") == QLatin1String("song")
           && str(w.track, "likeStatus") == QLatin1String("like"));
     CHECK(w.relatedId == QLatin1String("MPTRt_fixtureTrk1") && w.lyricsId == QLatin1String("MPLYt_fixtureTrk1"));
+    const Track song = Track::fromJson(Track::fromJson(w.track).toJson());
+    CHECK(song.videoType == QLatin1String("song") && song.canPlayOriginalInSongsOnly());
+    QJsonObject clip = w.track;
+    clip.insert(QStringLiteral("videoType"), QStringLiteral("officialVideo"));
+    CHECK(!Track::fromJson(clip).canPlayOriginalInSongsOnly());
+    clip.remove(QStringLiteral("videoType"));
+    CHECK(!Track::fromJson(clip).canPlayOriginalInSongsOnly());
     CHECK(!parseWatchNext(fixture("live-watch-next.json"), QStringLiteral("otherVideo1")).found);
     CHECK(!parseWatchNext({}, QStringLiteral("fixtureTrk1")).found);
+
+    const QJsonObject wrapper = QJsonDocument::fromJson(R"({
+        "contents": {
+            "playlistPanelVideoWrapperRenderer": {
+                "primaryRenderer": {"playlistPanelVideoRenderer": {
+                    "videoId": "fixtureVid1",
+                    "title": {"runs": [{"text": "Clip with an intro"}]},
+                    "navigationEndpoint": {"watchEndpoint": {
+                        "videoId": "fixtureVid1", "watchEndpointMusicSupportedConfigs": {
+                            "watchEndpointMusicConfig": {"musicVideoType": "MUSIC_VIDEO_TYPE_OMV"}
+                        }
+                    }}
+                }},
+                "counterpart": [
+                    {"counterpartRenderer": {"playlistPanelVideoRenderer": {
+                        "videoId": "fixtureUnP1", "unplayableText": {"simpleText": "Unavailable"},
+                        "title": {"runs": [{"text": "Unavailable audio"}]},
+                        "navigationEndpoint": {"watchEndpoint": {
+                            "videoId": "fixtureUnP1", "watchEndpointMusicSupportedConfigs": {
+                                "watchEndpointMusicConfig": {"musicVideoType": "MUSIC_VIDEO_TYPE_ATV"}
+                            }
+                        }}
+                    }}},
+                    {"counterpartRenderer": {"playlistPanelVideoRenderer": {
+                        "videoId": "fixtureTrk1", "lengthText": {"runs": [{"text": "2:22"}]},
+                        "title": {"runs": [{"text": "Paired song"}]},
+                        "navigationEndpoint": {"watchEndpoint": {
+                            "videoId": "fixtureTrk1", "watchEndpointMusicSupportedConfigs": {
+                                "watchEndpointMusicConfig": {"musicVideoType": "MUSIC_VIDEO_TYPE_ATV"}
+                            }
+                        }}
+                    }}}
+                ]
+            }
+        }
+    })").object();
+    const WatchNext video = parseWatchNext(wrapper, QStringLiteral("fixtureVid1"));
+    CHECK(video.found && str(video.track, "id") == QLatin1String("fixtureVid1")
+          && video.songCounterpart && video.songCounterpart->id == QLatin1String("fixtureTrk1")
+          && video.songCounterpart->durationSec == 142);
+    const WatchNext audio = parseWatchNext(wrapper, QStringLiteral("fixtureTrk1"));
+    CHECK(audio.found && str(audio.track, "id") == QLatin1String("fixtureTrk1") && !audio.songCounterpart);
+    const WatchNext other = parseWatchNext(wrapper, QStringLiteral("otherVideo1"));
+    CHECK(!other.found && !other.songCounterpart);
 }
 
 // Individual artist credits: linked feats split per link, unlinked names

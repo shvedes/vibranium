@@ -32,6 +32,7 @@ struct Track {
     // queue entry so the UI can tell a standalone single/EP from a
     // full-album track (title-click destination).
     QString itemType;
+    QString videoType; // provider classification: song, officialVideo, userVideo, episode, upload
     // Podcast episode identity (browse extras): the show's MPSP id
     // and display name, plus this episode's MPED id. Carried so the
     // player panel can route the show name to the podcast page.
@@ -65,6 +66,8 @@ struct Track {
             o.insert(QStringLiteral("explicit"), true);
         if (!itemType.isEmpty())
             o.insert(QStringLiteral("itemType"), itemType);
+        if (!videoType.isEmpty())
+            o.insert(QStringLiteral("videoType"), videoType);
         if (!podcastId.isEmpty())
             o.insert(QStringLiteral("podcastId"), podcastId);
         if (!podcast.isEmpty())
@@ -97,6 +100,7 @@ struct Track {
         t.kind = o.value(QStringLiteral("kind")).toString(QStringLiteral("track"));
         t.explicitContent = o.value(QStringLiteral("explicit")).toBool();
         t.itemType = o.value(QStringLiteral("itemType")).toString().left(32);
+        t.videoType = o.value(QStringLiteral("videoType")).toString().left(32);
         const QString podcastId = o.value(QStringLiteral("podcastId")).toString();
         if (podcastId.startsWith(QStringLiteral("MPSP")) && podcastId.size() <= 64)
             t.podcastId = podcastId;
@@ -123,6 +127,12 @@ struct Track {
         return t;
     }
     bool isValid() const { return !id.isEmpty() && !title.isEmpty(); }
+    bool canPlayOriginalInSongsOnly() const
+    {
+        return videoType == QLatin1String("song") || videoType == QLatin1String("upload")
+            || videoType == QLatin1String("episode")
+            || (videoType.isEmpty() && itemType == QLatin1String("episode"));
+    }
 };
 
 struct QueueEntry {

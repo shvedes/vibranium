@@ -60,6 +60,7 @@ struct WatchNext {
     QJsonObject track;
     QString relatedId;
     QString lyricsId;
+    std::optional<Track> songCounterpart;
 };
 WatchNext parseWatchNext(const QJsonObject &root, const QString &videoId);
 

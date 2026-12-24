@@ -527,7 +527,7 @@ Item {
 
       SettingsToggleRow {
         title: "Songs only"
-        subtext: "Hide videos in browse results"
+        subtext: "Hide videos in browse results and play matching song versions"
         toggleObjectName: "ytMusicSettingsToggle_songsOnly"
         errorObjectName: "ytMusicSongsOnlyError"
         checkedValue: root.controller !== null && root.controller.songsOnlySetting

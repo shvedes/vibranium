@@ -893,6 +893,8 @@ Item {
     // track page for singles/EPs); forward it like the credits.
     const itemType = String(t.itemType ?? "")
     if (itemType !== "") payload.itemType = itemType
+    const videoType = String(t.videoType ?? "")
+    if (videoType !== "") payload.videoType = videoType
     // Episode identity must survive queueing so the player
     // panel can route the show name to the podcast page.
     const podcastId = String(t.podcastId ?? "")

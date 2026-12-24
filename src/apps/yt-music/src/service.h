@@ -293,6 +293,7 @@ private:
     TrackCache *_trackCache = nullptr;
     QString _trackCacheKey;
     void updateTrackCache();
+    bool canUseOriginalSource(const Track &track) const;
     // Anonymous-session reset on media refusal.
     void onMediaRefused(const QString &where);
     bool _refusalHandled = false;

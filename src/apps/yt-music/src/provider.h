@@ -28,6 +28,7 @@ struct BrowseReply {
     bool ok = false;
     ProviderError error; // typed failure when !ok
     BrowsePage page; // typed browse page
+    std::optional<Track> songCounterpart; // internal playback metadata from next
 };
 
 // One browse read. Every field that changes the result is part of the
@@ -81,6 +82,7 @@ using ResolveDone = std::function<void(std::optional<SourceDesc>, ProviderError)
 struct ResolveOptions {
     std::optional<innertube::QualityPolicy> quality;
     bool contentConfirmed = false;
+    bool songsOnly = false;
 };
 
 class Provider : public QObject {
@@ -313,6 +315,10 @@ private:
     quint64 _sessionResets = 0;
     QString _lastSessionResetReason;
     void requestPlayer(quint64 resolution);
+    void resolveSongVersion(quint64 resolution, const Track &track);
+    void searchSongVersion(quint64 resolution, const Track &track);
+    void verifySongRelease(quint64 resolution, QList<Track> candidates);
+    void useSongVersion(quint64 resolution, const Track &song);
     void finish(quint64 resolution, std::optional<SourceDesc> source, ProviderError error);
     // Shared account-write token bucket (mutate and setLiked).
     bool consumeWriteToken();

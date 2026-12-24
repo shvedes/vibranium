@@ -620,7 +620,8 @@ void PlaybackCoordinator::openSource(SourceDesc source, const QString &title)
     if (_resumeEntryId != 0) {
         // One-shot: the restored resume point applies to the first open of
         // its entry only (any other entry, or a later open, starts normally).
-        if (_resumeEntryId == currentEntryId() && source.startPositionSec == 0 && !_directSource) {
+        if (_resumeEntryId == currentEntryId() && source.startPositionSec == 0 && !_directSource
+            && (source.durationSec <= 0 || _resumeSec < source.durationSec - 3)) {
             source.startPositionSec = _resumeSec;
             _clock.anchorSec = _resumeSec;
         }
@@ -1005,6 +1006,19 @@ void PlaybackCoordinator::dropRemotePreparation()
 {
     if (_prepared && !_prepared->source.trustedLocal)
         _prepared.reset();
+}
+
+void PlaybackCoordinator::sourcePolicyChanged()
+{
+    cancelPreparation();
+    _localUpgrade.reset();
+    _localUpgradeEntry = 0;
+    if (_state == PlayState::Resolving && !_directSource) {
+        loadCurrent(_wantPlay);
+        return;
+    }
+    schedulePreparation();
+    scheduleCrossfade();
 }
 
 void PlaybackCoordinator::offerLocalSource(quint64 entryId, const SourceDesc &local)

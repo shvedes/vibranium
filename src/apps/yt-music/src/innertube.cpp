@@ -374,10 +374,12 @@ QString videoTypeName(const QString &raw)
     return raw.startsWith(QLatin1String("MUSIC_VIDEO_TYPE_")) ? raw.mid(17).toLower() : QString();
 }
 
-QString musicVideoTypeOf(const QJsonObject &endpoint)
+QString musicVideoTypeOf(const QJsonObject &endpoint, const QString &videoId)
 {
-    return endpoint.value(QStringLiteral("watchEndpoint")).toObject()
-        .value(QStringLiteral("watchEndpointMusicSupportedConfigs")).toObject()
+    const QJsonObject watch = endpoint.value(QStringLiteral("watchEndpoint")).toObject();
+    if (videoId.isEmpty() || watch.value(QStringLiteral("videoId")).toString() != videoId)
+        return {};
+    return watch.value(QStringLiteral("watchEndpointMusicSupportedConfigs")).toObject()
         .value(QStringLiteral("watchEndpointMusicConfig")).toObject()
         .value(QStringLiteral("musicVideoType")).toString();
 }
@@ -815,20 +817,20 @@ Item parseRow(const QJsonObject &row, bool tile)
                 item.extra.insert(QStringLiteral("year"), s.text.toInt());
         }
     }
-    QString videoType = musicVideoTypeOf(primary);
+    QString videoType = musicVideoTypeOf(primary, track.id);
     for (const QJsonValue &value : title.value(QStringLiteral("runs")).toArray()) {
         if (videoType.isEmpty())
-            videoType = musicVideoTypeOf(value.toObject().value(QStringLiteral("navigationEndpoint")).toObject());
+            videoType = musicVideoTypeOf(value.toObject().value(QStringLiteral("navigationEndpoint")).toObject(),
+                                         track.id);
     }
     if (videoType.isEmpty())
         videoType = musicVideoTypeOf(row.value(QStringLiteral("overlay")).toObject()
                                          .value(QStringLiteral("musicItemThumbnailOverlayRenderer")).toObject()
                                          .value(QStringLiteral("content")).toObject()
                                          .value(QStringLiteral("musicPlayButtonRenderer")).toObject()
-                                         .value(QStringLiteral("playNavigationEndpoint")).toObject());
-    if (const QString name = videoTypeName(videoType); !name.isEmpty())
-        item.extra.insert(QStringLiteral("videoType"), name);
-    if (item.extra.value(QStringLiteral("videoType")).toString() == QLatin1String("episode")) {
+                                         .value(QStringLiteral("playNavigationEndpoint")).toObject(), track.id);
+    track.videoType = videoTypeName(videoType);
+    if (track.videoType == QLatin1String("episode")) {
         // Episode rows (search, library) say "Aug 24, 2025 • <show>" and
         // carry no length; the date is the display fact.
         track.itemType = QStringLiteral("episode");
@@ -906,6 +908,8 @@ Item parsePanelVideo(const QJsonObject &video)
     track.title = runsText(video.value(QStringLiteral("title"))).trimmed();
     if (track.id.isEmpty() || track.title.isEmpty())
         return item;
+    track.videoType = videoTypeName(musicVideoTypeOf(video.value(QStringLiteral("navigationEndpoint")).toObject(),
+                                                    track.id));
     const QJsonObject byline = video.value(QStringLiteral("longBylineText")).toObject();
     {
         const ArtistSelection sel = collectArtists(segments(byline));
@@ -990,10 +994,8 @@ Item parseMultiRow(const QJsonObject &row)
     }
     if (track.id.isEmpty() || track.id.size() > 64)
         return item; // nothing to play: decoration
-    const QString videoType = videoTypeName(musicVideoTypeOf(watch));
-    if (!videoType.isEmpty())
-        item.extra.insert(QStringLiteral("videoType"), videoType);
-    if (videoType == QLatin1String("episode")) {
+    track.videoType = videoTypeName(musicVideoTypeOf(watch, track.id));
+    if (track.videoType == QLatin1String("episode")) {
         track.itemType = QStringLiteral("episode");
         item.extra.insert(QStringLiteral("itemType"), track.itemType);
     }
@@ -2083,8 +2085,34 @@ WatchNext parseWatchNext(const QJsonObject &root, const QString &videoId)
         else if (id.startsWith(QLatin1String("MPLY")))
             out.lyricsId = id;
     }
-    // The current song: the panel row with this video id (a wrapper's
-    // primaryRenderer when YouTube pairs audio and video versions).
+    const auto readCurrent = [&](const QJsonObject &video) {
+        if (video.isEmpty() || video.value(QStringLiteral("videoId")).toString() != videoId)
+            return false;
+        const Item item = parsePanelVideo(video);
+        if (!item.valid)
+            return false;
+        QJsonObject json = item.track.toJson();
+        static const QRegularExpression year(QStringLiteral("^[12][0-9]{3}$"));
+        for (const Segment &s : segments(video.value(QStringLiteral("longBylineText")).toObject())) {
+            if (year.match(s.text).hasMatch())
+                json.insert(QStringLiteral("year"), s.text.toInt());
+        }
+        const QJsonObject menu = video.value(QStringLiteral("menu")).toObject()
+                                     .value(QStringLiteral("menuRenderer")).toObject();
+        for (const QJsonValue &button : menu.value(QStringLiteral("topLevelButtons")).toArray()) {
+            const QString status = button.toObject().value(QStringLiteral("likeButtonRenderer")).toObject()
+                                       .value(QStringLiteral("likeStatus")).toString();
+            if (status == QLatin1String("LIKE") || status == QLatin1String("DISLIKE")
+                || status == QLatin1String("INDIFFERENT"))
+                json.insert(QStringLiteral("likeStatus"), status.toLower());
+        }
+        out.track = json;
+        out.found = true;
+        return true;
+    };
+
+    // Keep the requested row as the page identity. The variants in
+    // its wrapper are a separate provider-supplied playback relation.
     std::function<void(const QJsonValue &, int)> walk = [&](const QJsonValue &v, int depth) {
         if (out.found || depth > 24)
             return;
@@ -2094,33 +2122,31 @@ WatchNext parseWatchNext(const QJsonObject &root, const QString &videoId)
             return;
         }
         const QJsonObject o = v.toObject();
-        const QJsonObject video = o.value(QStringLiteral("playlistPanelVideoRenderer")).toObject();
-        if (!video.isEmpty() && video.value(QStringLiteral("videoId")).toString() == videoId) {
-            Item item = parsePanelVideo(video);
-            if (!item.valid)
-                return;
-            QJsonObject json = item.track.toJson();
-            static const QRegularExpression year(QStringLiteral("^[12][0-9]{3}$"));
-            for (const Segment &s : segments(video.value(QStringLiteral("longBylineText")).toObject())) {
-                if (year.match(s.text).hasMatch())
-                    json.insert(QStringLiteral("year"), s.text.toInt());
+        const QLatin1String panelVideo("playlistPanelVideoRenderer");
+        const QJsonObject wrapper = o.value(QStringLiteral("playlistPanelVideoWrapperRenderer")).toObject();
+        if (!wrapper.isEmpty()) {
+            QList<QJsonObject> versions{
+                wrapper.value(QStringLiteral("primaryRenderer")).toObject().value(panelVideo).toObject()};
+            for (const QJsonValue &entry : wrapper.value(QStringLiteral("counterpart")).toArray()) {
+                versions.append(entry.toObject().value(QStringLiteral("counterpartRenderer")).toObject()
+                                    .value(panelVideo).toObject());
             }
-            if (const QString type = videoTypeName(musicVideoTypeOf(video.value(QStringLiteral("navigationEndpoint")).toObject()));
-                !type.isEmpty())
-                json.insert(QStringLiteral("videoType"), type);
-            const QJsonObject menu = video.value(QStringLiteral("menu")).toObject()
-                                         .value(QStringLiteral("menuRenderer")).toObject();
-            for (const QJsonValue &button : menu.value(QStringLiteral("topLevelButtons")).toArray()) {
-                const QString status = button.toObject().value(QStringLiteral("likeButtonRenderer")).toObject()
-                                           .value(QStringLiteral("likeStatus")).toString();
-                if (status == QLatin1String("LIKE") || status == QLatin1String("DISLIKE")
-                    || status == QLatin1String("INDIFFERENT"))
-                    json.insert(QStringLiteral("likeStatus"), status.toLower());
+            if (std::any_of(versions.cbegin(), versions.cend(), readCurrent)) {
+                for (const QJsonObject &version : versions) {
+                    if (version.value(QStringLiteral("videoId")).toString() == videoId
+                        || version.contains(QStringLiteral("unplayableText")))
+                        continue;
+                    const Item partner = parsePanelVideo(version);
+                    if (partner.valid && partner.track.videoType == QLatin1String("song")) {
+                        out.songCounterpart = partner.track;
+                        break;
+                    }
+                }
             }
-            out.track = json;
-            out.found = true;
             return;
         }
+        if (readCurrent(o.value(panelVideo).toObject()))
+            return;
         for (auto it = o.begin(); it != o.end(); ++it)
             walk(it.value(), depth + 1);
     };

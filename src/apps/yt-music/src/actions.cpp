@@ -132,7 +132,7 @@ QStringList itemActions(const BrowseItem &item, const Context &context, bool dow
     // the item has the id or token that it needs.
     if (kind == QLatin1String("track")) {
         const bool video = innertube::validVideoId(id);
-        const bool episode = item.videoType.value_or(QString()) == QLatin1String("episode")
+        const bool episode = item.track.videoType == QLatin1String("episode")
             || item.track.itemType == QLatin1String("episode");
         if (context.pageKind == QLatin1String("playlistSuggestions") && video)
             add("addSuggestion");
@@ -300,7 +300,7 @@ bool hiddenBySongsOnly(const BrowseItem &item, const QString &pageKind)
         return false;
     if (item.track.kind != QLatin1String("track"))
         return false;
-    const QString type = item.videoType.value_or(QString());
+    const QString &type = item.track.videoType;
     return type == QLatin1String("officialVideo") || type == QLatin1String("userVideo")
         || item.track.itemType == QLatin1String("video");
 }

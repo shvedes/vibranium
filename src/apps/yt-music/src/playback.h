@@ -172,6 +172,7 @@ public:
     // Drops a prepared next-track descriptor that came from the network
     // (after an anonymous-session reset its URL belongs to the old session).
     void dropRemotePreparation();
+    void sourcePolicyChanged();
     void setShuffle(bool on);
     void setRepeat(RepeatMode m);
     // Direct source playback (fixture/test seam; bypasses the queue

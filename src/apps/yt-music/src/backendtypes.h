@@ -78,7 +78,6 @@ struct BrowseItem {
     std::optional<QString> tileColor;
     std::optional<double> plays;
     std::optional<QString> playsText;
-    std::optional<QString> videoType;
     std::optional<QString> date;
     std::optional<int> rank;
     std::optional<QString> trend;

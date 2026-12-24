@@ -164,6 +164,8 @@ QJSValue itemToJs(QJSEngine *engine, const BrowseItem &item)
         object.setProperty(QStringLiteral("explicit"), true);
     if (!track.itemType.isEmpty())
         object.setProperty(QStringLiteral("itemType"), track.itemType);
+    if (!track.videoType.isEmpty())
+        object.setProperty(QStringLiteral("videoType"), track.videoType);
     if (!track.podcastId.isEmpty())
         object.setProperty(QStringLiteral("podcastId"), track.podcastId);
     if (!track.podcast.isEmpty())
@@ -211,7 +213,6 @@ QJSValue itemToJs(QJSEngine *engine, const BrowseItem &item)
     setJsString(object, "tileColor", item.tileColor);
     setJsDouble(object, "plays", item.plays);
     setJsString(object, "playsText", item.playsText);
-    setJsString(object, "videoType", item.videoType);
     setJsString(object, "date", item.date);
     setJsInt(object, "rank", item.rank);
     setJsString(object, "trend", item.trend);
@@ -375,7 +376,6 @@ BrowseItem browseItemFromJsonObject(const QJsonObject &object)
     readOptionalString(object, "tileColor", item.tileColor);
     readOptionalDouble(object, "plays", item.plays);
     readOptionalString(object, "playsText", item.playsText);
-    readOptionalString(object, "videoType", item.videoType);
     readOptionalString(object, "date", item.date);
     readOptionalInt(object, "rank", item.rank);
     readOptionalString(object, "trend", item.trend);
@@ -418,7 +418,6 @@ QJsonObject browseItemToJsonObject(const BrowseItem &item)
     putOptionalString(object, "tileColor", item.tileColor);
     putOptionalDouble(object, "plays", item.plays);
     putOptionalString(object, "playsText", item.playsText);
-    putOptionalString(object, "videoType", item.videoType);
     putOptionalString(object, "date", item.date);
     putOptionalInt(object, "rank", item.rank);
     putOptionalString(object, "trend", item.trend);

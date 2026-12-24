@@ -1198,7 +1198,14 @@ embedded tag, then lrclib. The local library flags `lyrics` for either.
 - **`songsOnly` (bool, default false):** videos are filtered from
   replies (pages and suggestions) on every surface except album pages
   and the user's own playlists, library and history. See
-  `actions::hiddenBySongsOnly`.
+  `actions::hiddenBySongsOnly`. Playback uses the provider's track
+  classification. Video and unclassified entries need a verified
+  song version before opening a source. The provider's paired song
+  takes precedence. The fallback searches Songs for the catalog title
+  and artist, preferring the same release. When the title, credits,
+  or runtime differ, the album listing can identify the canonical
+  title by the original video ID. Prepared sources and cache handoffs
+  honor the same setting. An already open stream can finish.
 - **Signed session rotation:**
   - Set-Cookie values from signed responses are merged into the stored
     session by `AccountManager::mergeSessionUpdates`. Only cookie names

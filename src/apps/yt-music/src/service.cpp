@@ -154,12 +154,6 @@ Service::Service(QString stateDir, QString cacheDir, QObject *parent)
     , _playback(
           [this](const Track &track, quint64, bool contentConfirmed,
                  ResolveDone done) -> std::function<void()> {
-              // Offline playback first: a downloaded file needs no
-              // resolution (and no content confirmation).
-              if (auto local = _downloads.localSource(track.id)) {
-                  done(local, ProviderError{});
-                  return {};
-              }
               // Local-only files of the offline library.
               if (track.id.startsWith(QLatin1String("local:"))) {
                   if (auto file = _local ? _local->sourceFor(track.id) : std::nullopt)
@@ -170,12 +164,18 @@ Service::Service(QString stateDir, QString cacheDir, QObject *parent)
                                                              QStringLiteral("track"), false));
                   return {};
               }
-              // Then the whole-track cache (prefetched queue neighbours,
-              // or the current track once fully fetched).
-              if (_trackCache) {
-                  if (auto cached = _trackCache->localSource(track.id)) {
-                      done(cached, ProviderError{});
+              // Files indexed by the original ID can contain the video
+              // soundtrack. Only reuse them when that source is allowed.
+              if (canUseOriginalSource(track)) {
+                  if (auto local = _downloads.localSource(track.id)) {
+                      done(local, ProviderError{});
                       return {};
+                  }
+                  if (_trackCache) {
+                      if (auto cached = _trackCache->localSource(track.id)) {
+                          done(cached, ProviderError{});
+                          return {};
+                      }
                   }
               }
               if (!_provider) {
@@ -187,6 +187,7 @@ Service::Service(QString stateDir, QString cacheDir, QObject *parent)
               const QPointer<Provider> provider(_provider);
               ResolveOptions opts; // quality unset: the provider playback policy applies
               opts.contentConfirmed = contentConfirmed;
+              opts.songsOnly = _songsOnly;
               const quint64 token = provider->resolveSource(track, std::move(done), opts);
               return token ? std::function<void()>([provider, token] {
                   if (provider)
@@ -257,7 +258,7 @@ Service::Service(QString stateDir, QString cacheDir, QObject *parent)
         // Offer it for every queue entry of this track: the current one
         // (seek/recovery upgrade) and a prepared next one.
         for (const QueueEntry &entry : _playback.queue().entries()) {
-            if (entry.track.id != trackId)
+            if (entry.track.id != trackId || !canUseOriginalSource(entry.track))
                 continue;
             if (auto local = _trackCache->localSource(trackId))
                 _playback.offerLocalSource(entry.entryId, *local);
@@ -688,7 +689,11 @@ void Service::applySettings(const QJsonObject &stored)
     _downloadLyrics = stored.value(QStringLiteral("downloadLyrics")).toBool(true);
     _lyricsSidecar = stored.value(QStringLiteral("lyricsSidecar")).toBool(false);
     _downloads.setConcurrency(qBound(1, stored.value(QStringLiteral("downloadConcurrency")).toInt(2), 4));
-    _songsOnly = stored.value(QStringLiteral("songsOnly")).toBool(false);
+    const bool songsOnly = stored.value(QStringLiteral("songsOnly")).toBool(false);
+    if (std::exchange(_songsOnly, songsOnly) != songsOnly && _providerMode == QLatin1String("innertube")) {
+        updateTrackCache();
+        _playback.sourcePolicyChanged();
+    }
     const bool endlessPlayback = stored.value(QStringLiteral("endlessPlayback")).toBool(false);
     if (_endlessPlayback != endlessPlayback) {
         _endlessPlayback = endlessPlayback;
@@ -814,6 +819,11 @@ void Service::readEndlessPage(EndlessRead read)
 // track (so the rest of it survives network loss), the next two queue
 // entries (instant, offline starts), then the previous one. Downloaded
 // tracks are skipped: they already play from disk.
+bool Service::canUseOriginalSource(const Track &track) const
+{
+    return !_songsOnly || _providerMode != QLatin1String("innertube") || track.canPlayOriginalInSongsOnly();
+}
+
 void Service::updateTrackCache()
 {
     if (!_trackCache)
@@ -826,7 +836,7 @@ void Service::updateTrackCache()
         if (index < 0)
             return;
         const Track &track = queue.entries().at(index).track;
-        if (_downloads.isDownloaded(track.id))
+        if (!canUseOriginalSource(track) || _downloads.isDownloaded(track.id))
             return;
         wanted.append(track);
         key.append(track.id);

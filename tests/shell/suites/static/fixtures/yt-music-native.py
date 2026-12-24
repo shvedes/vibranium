@@ -3292,7 +3292,7 @@ def section_browse_surfaces():
                                              "../../../../../src/apps/yt-music/fixtures"))
     try:
         load = {n: open(os.path.join(fixtures, n + ".json"), "rb").read()
-                for n in ("live-explore", "live-radio", "live-suggestions", "live-artist", "live-watch-next",
+                for n in ("live-explore", "live-radio", "live-suggestions", "live-artist", "live-watch-next", "live-album",
                           "search-typed")}
     except OSError as error:
         emit("SKIP", S, "fixtures present", repr(error))
@@ -3300,6 +3300,49 @@ def section_browse_surfaces():
     hits = []
     lock = threading.Lock()
     hold = threading.Event()
+
+    clip_id, song_id, album_id = "fixtureVid1", "fixtureTrk1", "MPREfixtureAlbum"
+    clip = json.loads(load["live-watch-next"])
+    tabs = clip["contents"]["singleColumnMusicWatchNextResultsRenderer"]["tabbedRenderer"]["watchNextTabbedResultsRenderer"]["tabs"]
+    panel = tabs[0]["tabRenderer"]["content"]["musicQueueRenderer"]["content"]["playlistPanelRenderer"]
+    clip_row = panel["contents"][0]["playlistPanelVideoRenderer"]
+    artist_run = clip_row["longBylineText"]["runs"][0]
+    song_endpoint = copy.deepcopy(clip_row["navigationEndpoint"])
+    clip_row["videoId"] = clip_id
+    clip_row["title"]["runs"][0]["text"] = "Synthetic Artist - Synthetic Song (Official Audio) (feat. Video Guest)"
+    clip_row["lengthText"]["runs"][0]["text"] = "4:29"
+    clip_row["longBylineText"]["runs"] = [{"text": "Video Guest"}, {"text": " & "}, artist_run]
+    watch = clip_row["navigationEndpoint"]["watchEndpoint"]
+    watch["videoId"] = clip_id
+    watch["watchEndpointMusicSupportedConfigs"]["watchEndpointMusicConfig"]["musicVideoType"] = "MUSIC_VIDEO_TYPE_OMV"
+    clip_response = json.dumps(clip).encode()
+    song_title = "Synthetic Song (feat. Video Guest & Album Guest)"
+    release_response = (load["live-album"].replace(b"fixtureAl01", clip_id.encode())
+                        .replace(b"Album Track One", song_title.encode()).replace(b"Album Artist", b"Synthetic Artist")
+                        .replace(b"UCfixtureAlbumArtist", b"UCfixtureSynthetic"))
+
+    def flex_column(*runs):
+        return {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": runs}}}
+
+    search = json.loads(load["search-typed"])
+    tabs = search["contents"]["tabbedSearchResultsRenderer"]["tabs"]
+    shelf = tabs[0]["tabRenderer"]["content"]["sectionListRenderer"]["contents"][1]["musicShelfRenderer"]
+    song_row = {"musicResponsiveListItemRenderer": {
+        "navigationEndpoint": song_endpoint,
+        "flexColumns": [
+            flex_column({"text": song_title}),
+            flex_column(artist_run, {"text": " • "}, {
+                "text": "Synthetic Album", "navigationEndpoint": {"browseEndpoint": {"browseId": album_id}},
+            }),
+            flex_column({"text": "3:45"}),
+        ],
+    }}
+    wrong_version = copy.deepcopy(song_row)
+    wrong_row = wrong_version["musicResponsiveListItemRenderer"]
+    wrong_row["navigationEndpoint"]["watchEndpoint"]["videoId"] = "fixtureAlt1"
+    wrong_row["flexColumns"][0] = flex_column({"text": "Synthetic Song (feat. Another Guest)"})
+    shelf["contents"] = [wrong_version, song_row]
+    song_response = json.dumps(search).encode()
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -3315,9 +3358,15 @@ def section_browse_surfaces():
                     hold.wait(5)
                 data = load["live-suggestions"]
             elif endpoint == "next":
-                data = load["live-watch-next"] if req.get("videoId") == "fixtureTrk1" else load["live-radio"]
+                data = {
+                    song_id: load["live-watch-next"], clip_id: clip_response,
+                }.get(req.get("videoId"), load["live-radio"])
             elif endpoint == "search":
-                data = load["search-typed"]
+                data = song_response if req.get("query") == "Synthetic Song Synthetic Artist" else load["search-typed"]
+            elif endpoint == "player":
+                data = b'{"playabilityStatus":{"status":"ERROR","reason":"No media in this fixture"}}'
+            elif req.get("browseId") == album_id:
+                data = release_response
             elif str(req.get("browseId", "")).startswith("UC"):
                 data = load["live-artist"]
             else:
@@ -3417,6 +3466,30 @@ def section_browse_surfaces():
             after = len(hits)
         check(S, "foreign page ids are rejected locally, before any request",
               bad.get("error", {}).get("code") == "invalid-argument" and after == before)
+        client.request("settingsSet", key="songsOnly", value=True)
+        client.request("settingsSet", key="lyricsAuto", value=False)
+        with lock:
+            before = len(hits)
+        client.request("playTracks", tracks=[{"id": clip_id, "title": "Synthetic Song"}])
+        first_error = client.wait_state(lambda s: s.get("state") == "error", timeout=5) or {}
+        with lock:
+            song_requests = hits[before:]
+        check(S, "Songs only verifies a release when an upload differs in title, credits and duration",
+              [(kind, req.get("browseId") or req.get("videoId")) for kind, req in song_requests
+               if kind in ("next", "browse", "player")] == [
+                   ("next", clip_id), ("browse", album_id), ("player", song_id)])
+        album = client.request("browse", kind="album", browseId=album_id).get("result", {})
+        catalog_row = next(item for section in album["sections"] for item in section["items"] if item.get("id") == clip_id)
+        with lock:
+            before = len(hits)
+        client.request("playTracks", tracks=[catalog_row])
+        client.wait_state(lambda s: s.get("state") == "error"
+                          and s.get("generation", 0) > first_error.get("generation", 0), timeout=5)
+        with lock:
+            song_requests = hits[before:]
+        check(S, "Songs only keeps the album row's release and title through resolution",
+              [(kind, req.get("browseId") or req.get("videoId")) for kind, req in song_requests
+               if kind in ("next", "browse", "player")] == [("next", clip_id), ("player", song_id)])
         client.request("shutdown")
     except Exception as error:
         emit("FAIL", S, "browse surfaces section exception", repr(error))
