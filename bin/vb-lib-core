@@ -525,10 +525,8 @@ term::spinner() {
     # Restore the terminal before exiting on a signal when the caller has not
     # installed its own handler. A caller-owned trap keeps ownership of
     # cleanup and exit status.
-    int_trap=
-    IFS= read -r int_trap < <(trap -p INT) || int_trap=
-    term_trap=
-    IFS= read -r term_trap < <(trap -p TERM) || term_trap=
+    int_trap=$(trap -p INT) || int_trap=
+    term_trap=$(trap -p TERM) || term_trap=
     if [[ -z "$int_trap" ]]; then
       if $to_tty; then
         trap 'printf "\n" 2> /dev/null > /dev/tty; term::enable_input; exit 130' INT

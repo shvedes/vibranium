@@ -164,16 +164,11 @@ operation::result() {
   # Existing trap commands are captured for restoration. The temporary handler
   # is installed only after capture, and prior commands or cleared traps are
   # restored when presentation returns.
-  hup_trap=
-  IFS= read -r hup_trap < <(trap -p HUP) || hup_trap=
-  int_trap=
-  IFS= read -r int_trap < <(trap -p INT) || int_trap=
-  term_trap=
-  IFS= read -r term_trap < <(trap -p TERM) || term_trap=
-  quit_trap=
-  IFS= read -r quit_trap < <(trap -p QUIT) || quit_trap=
-  pipe_trap=
-  IFS= read -r pipe_trap < <(trap -p PIPE) || pipe_trap=
+  hup_trap=$(trap -p HUP) || hup_trap=
+  int_trap=$(trap -p INT) || int_trap=
+  term_trap=$(trap -p TERM) || term_trap=
+  quit_trap=$(trap -p QUIT) || quit_trap=
+  pipe_trap=$(trap -p PIPE) || pipe_trap=
 
   trap '_operation::result_signal' HUP INT TERM QUIT PIPE
   term::disable_input

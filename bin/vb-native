@@ -36,6 +36,23 @@ BUILD_REUSED=0
 BUILD_REFRESHED=0
 SHARED_DIR=""
 _LOCK_OWNED=0
+_CANCELING=0
+_CANCEL_DEFERRED=0
+_CRITICAL_DEPTH=0
+_ACTIVE_PID=""
+_KEY_WATCH_PID=""
+_KEY_TTY_STATE=""
+_PARTIAL_SOURCE=""
+_PARTIAL_STAGE=""
+_PARTIAL_BUILD=""
+_PARTIAL_QMLCACHE=""
+_PARTIAL_PRIVATE=""
+_PARTIAL_REPORT=""
+_COMMIT_STAGE=""
+_COMMIT_DESTINATION=""
+_COMMIT_BACKUP=""
+_COMMIT_MOVED=0
+_COMMIT_STAGE_REMOVED=0
 
 declare -a COMPONENT_ORDER=()
 declare -A COMPONENT_BUILD=()
@@ -65,6 +82,190 @@ _warn() {
 _die() {
 	vb::print "$R" "$*" >&2
 	exit 1
+}
+
+_collect_descendants() {
+	local pid=$1 child
+
+	for child in $(pgrep -P "$pid" 2> /dev/null || true); do
+		printf '%s\n' "$child"
+		_collect_descendants "$child"
+	done
+}
+
+_kill_tree() {
+	local signal=$1 pid=$2
+	local -a descendants=()
+
+	if command -v pgrep > /dev/null 2>&1; then
+		mapfile -t descendants < <(_collect_descendants "$pid")
+	fi
+	if ((${#descendants[@]} > 0)); then
+		kill -s "$signal" "${descendants[@]}" 2> /dev/null || true
+	fi
+	kill -s "$signal" "$pid" 2> /dev/null || true
+}
+
+_stop_active_pid() {
+	local pid=${_ACTIVE_PID:-}
+
+	[[ -n "$pid" ]] || return 0
+	_ACTIVE_PID=""
+	_kill_tree TERM "$pid"
+	for _ in {1..20}; do
+		kill -0 "$pid" 2> /dev/null || break
+		sleep 0.05
+	done
+	if kill -0 "$pid" 2> /dev/null; then
+		_kill_tree KILL "$pid"
+	fi
+	wait "$pid" 2> /dev/null || true
+}
+
+_key_watch_loop() {
+	local parent=$1 key rc pgid tpgid
+
+	trap '' INT
+	trap - HUP TERM QUIT
+
+	while kill -0 "$parent" 2> /dev/null; do
+		rc=0
+		IFS= read -r -n 1 -t 0.2 key < /dev/tty 2> /dev/null || rc=$?
+		if ((rc == 0)); then
+			case "$key" in
+				$'\003' | $'\004')
+					pgid=$(ps -o pgid= -p "$parent" 2> /dev/null) || pgid=""
+					tpgid=$(ps -o tpgid= -p "$parent" 2> /dev/null) || tpgid=""
+					pgid=${pgid//[[:space:]]/}
+					tpgid=${tpgid//[[:space:]]/}
+					if [[ -n "$pgid" && "$pgid" == "$tpgid" && "$pgid" != 0 ]]; then
+						kill -INT -- "-$pgid" 2> /dev/null || true
+					else
+						kill -INT "$parent" 2> /dev/null || true
+					fi
+					return 0
+					;;
+			esac
+			continue
+		fi
+		((rc > 128)) || return 0
+	done
+}
+
+_key_watch_start() {
+	local parent=$$
+
+	_KEY_WATCH_PID=""
+	_KEY_TTY_STATE=""
+
+	term::tty_available || return 0
+	if ! IFS= read -r _KEY_TTY_STATE < <(stty -g < /dev/tty 2> /dev/null); then
+		_KEY_TTY_STATE=""
+		return 0
+	fi
+	if ! stty -echo -icanon min 1 time 0 < /dev/tty 2> /dev/null; then
+		_KEY_TTY_STATE=""
+		return 0
+	fi
+
+	_key_watch_loop "$parent" &
+	_KEY_WATCH_PID=$!
+}
+
+_key_watch_stop() {
+	local pid=${_KEY_WATCH_PID:-}
+
+	_KEY_WATCH_PID=""
+	if [[ -n "$pid" ]]; then
+		kill -TERM "$pid" 2> /dev/null || true
+		wait "$pid" 2> /dev/null || true
+	fi
+}
+
+_restore_tty() {
+	local changed=0
+
+	if [[ -n "${_KEY_TTY_STATE:-}" ]]; then
+		changed=1
+		stty "$_KEY_TTY_STATE" < /dev/tty 2> /dev/null || true
+		_KEY_TTY_STATE=""
+	fi
+	if ((changed)); then
+		term::cursor_show > /dev/null 2>&1 || true
+	fi
+}
+
+_remove_partial_paths() {
+	[[ -z "${_PARTIAL_SOURCE:-}" ]] || rm -rf -- "$_PARTIAL_SOURCE" 2> /dev/null || true
+	[[ -z "${_PARTIAL_STAGE:-}" ]] || rm -rf -- "$_PARTIAL_STAGE" 2> /dev/null || true
+	[[ -z "${_PARTIAL_BUILD:-}" ]] || rm -rf -- "$_PARTIAL_BUILD" 2> /dev/null || true
+	[[ -z "${_PARTIAL_QMLCACHE:-}" ]] || rm -rf -- "$_PARTIAL_QMLCACHE" 2> /dev/null || true
+	[[ -z "${_PARTIAL_PRIVATE:-}" ]] || rm -rf -- "$_PARTIAL_PRIVATE" 2> /dev/null || true
+	[[ -z "${_PARTIAL_REPORT:-}" ]] || rm -f -- "$_PARTIAL_REPORT" 2> /dev/null || true
+	_PARTIAL_SOURCE=""
+	_PARTIAL_STAGE=""
+	_PARTIAL_BUILD=""
+	_PARTIAL_QMLCACHE=""
+	_PARTIAL_PRIVATE=""
+	_PARTIAL_REPORT=""
+}
+
+_restore_commit_stage() {
+	local destination=${_COMMIT_DESTINATION:-} stage=${_COMMIT_STAGE:-} backup=${_COMMIT_BACKUP:-}
+
+	if ((_COMMIT_MOVED)) && [[ -n "$destination" && -d "$destination" && -n "$stage" ]]; then
+		mkdir -p "${stage%/*}" 2> /dev/null || true
+		if mv -T -- "$destination" "$stage" 2> /dev/null; then
+			if [[ -n "$backup" && -d "$backup" ]]; then
+				mv -T -- "$backup" "$destination" 2> /dev/null || true
+			fi
+		fi
+	fi
+	if ((_COMMIT_STAGE_REMOVED)) && [[ -f "$PENDING" ]]; then
+		rm -f -- "$PENDING" 2> /dev/null || true
+	fi
+	_COMMIT_STAGE=""
+	_COMMIT_DESTINATION=""
+	_COMMIT_BACKUP=""
+	_COMMIT_MOVED=0
+	_COMMIT_STAGE_REMOVED=0
+}
+
+_cancel_request() {
+	local code=$1
+
+	if ((_CRITICAL_DEPTH > 0)); then
+		_CANCEL_DEFERRED=1
+		return 0
+	fi
+	if ((_CANCELING)); then
+		return 0
+	fi
+
+	_CANCELING=1
+	trap '' HUP INT TERM QUIT
+
+	_key_watch_stop
+	_stop_active_pid
+	_remove_partial_paths
+	_restore_commit_stage
+	operation::result canceled --no-wait || true
+	exit "$code"
+}
+
+_cleanup() {
+	local code=$?
+
+	trap - EXIT
+	set +e
+	_key_watch_stop
+	_stop_active_pid
+	term::enable_input > /dev/null 2>&1
+	_restore_tty
+	_remove_partial_paths
+	_restore_commit_stage
+	_unlock
+	exit "$code"
 }
 
 # A restart or runtime replacement interrupts every active mutation. The
@@ -134,7 +335,6 @@ _lock() {
 	fi
 
 	_LOCK_OWNED=1
-	trap '_unlock' EXIT
 }
 
 _unlock() {
@@ -156,7 +356,6 @@ _lock_short() {
 		return 1
 	fi
 	_LOCK_OWNED=1
-	trap '_unlock' EXIT
 }
 
 _resolve() {
@@ -202,12 +401,12 @@ _load_meta() {
 
 _fingerprint() {
 	local dir=$1
-	make -s --no-print-directory -C "$dir" fingerprint
+	make -s --no-print-directory -C "$dir" fingerprint 2> /dev/null
 }
 
 _build_fingerprint() {
 	local dir=$1
-	make -s --no-print-directory -C "$dir" build-fingerprint
+	make -s --no-print-directory -C "$dir" build-fingerprint 2> /dev/null
 }
 
 _artifacts_ok() {
@@ -240,7 +439,7 @@ _build_one() {
 	local dir=$1 build=$2 bfp=$3 fp=$4 executables=$5 libraries=$6 id=$7 bundle_qml=$8
 	local logfile="$CACHE/logs/$id.log"
 	local built_msg="${G}[*]${RS} Built ${B}$id${RS}"
-	local saved_fp=""
+	local saved_fp="" build_pid refresh_pid
 	local -a refresh=(stage-assets)
 
 	BUILD_REUSED=0
@@ -263,21 +462,27 @@ _build_one() {
 		fi
 		mkdir -p "${logfile%/*}"
 		log Info "refreshing $id payload in $build"
-		if (
+		(
 			if ! make -s --no-print-directory -C "$dir" BUILD_DIR="$build" "${refresh[@]}"; then
 				exit 1
 			fi
 			_artifacts_ok "$build" "$executables" "$libraries"
-		) > "$logfile" 2>&1; then
+		) > "$logfile" 2>&1 &
+		refresh_pid=$!
+		_ACTIVE_PID=$refresh_pid
+		if wait "$refresh_pid"; then
+			_ACTIVE_PID=""
 			printf '%s\n' "$fp" > "$build/fingerprint.env"
 			BUILD_REUSED=1
 			BUILD_REFRESHED=1
 			return 0
 		fi
+		_ACTIVE_PID=""
 	fi
 
 	log Info "building $id in $dir"
 
+	_PARTIAL_BUILD=$build
 	if [[ -d "$build" ]]; then
 		rm -rf -- "$build"
 	fi
@@ -292,15 +497,21 @@ _build_one() {
 			exit 1
 		fi
 	) > "$logfile" 2>&1 &
-	if ! term::spinner $! "${Y}[*]${RS} Building ${B}$id${RS}" "$built_msg" \
+	build_pid=$!
+	_ACTIVE_PID=$build_pid
+	if ! term::spinner "$build_pid" "${Y}[*]${RS} Building ${B}$id${RS}" "$built_msg" \
 		"${R}[*]${RS} Build failed: ${B}$id${RS}" 1 1; then
+		_ACTIVE_PID=""
+		_PARTIAL_BUILD=""
 		tail -n 30 "$logfile" >&2 || true
 		rm -rf -- "$build"
 		return 1
 	fi
+	_ACTIVE_PID=""
 
 	printf '%s\n' "$bfp" > "$build/build-fingerprint.env"
 	printf '%s\n' "$fp" > "$build/fingerprint.env"
+	_PARTIAL_BUILD=""
 }
 
 # Fingerprint the Vibranium.Host plugin build inputs. The plugin links the
@@ -779,6 +990,7 @@ _stage_generation() {
 	local target=$1 gid=$2 source_root=$3 stage id
 
 	stage="$ROOT/.staging/$gid"
+	_PARTIAL_STAGE=$stage
 	if [[ -d "$stage" ]]; then
 		rm -rf -- "$stage"
 	fi
@@ -1135,6 +1347,7 @@ _stage_and_record() {
 	gid=$(_generation_id "$target" "$source_root") || _die "cannot fingerprint native generation"
 	_stage_generation "$target" "$gid" "$source_root"
 	_write_pending "$target" "$gid"
+	_PARTIAL_STAGE=""
 
 	for dir in "$ROOT"/.staging/*; do
 		[[ -d "$dir" && "${dir##*/}" != "$gid" ]] || continue
@@ -1145,7 +1358,7 @@ _stage_and_record() {
 }
 
 _prepare_locked() {
-	local target=$1 source="$CACHE/src/$1"
+	local target=$1 source="$CACHE/src/$1" extract_pid
 
 	_refuse_busy
 
@@ -1153,20 +1366,31 @@ _prepare_locked() {
 		rm -rf -- "$source"
 	fi
 	mkdir -p "$source"
+	_PARTIAL_SOURCE=$source
 
-	if ! git -C "$VIBRANIUM" archive --format=tar "$target" | tar -x -C "$source"; then
+	(
+		git -C "$VIBRANIUM" archive --format=tar "$target" | tar -x -C "$source"
+	) &
+	extract_pid=$!
+	_ACTIVE_PID=$extract_pid
+	if ! wait "$extract_pid"; then
+		_ACTIVE_PID=""
 		rm -rf -- "$source"
+		_PARTIAL_SOURCE=""
 		_die "cannot extract target $target"
 	fi
+	_ACTIVE_PID=""
 
 	if [[ ! -f "$source/src/build/component.mk" ]]; then
 		rm -rf -- "$source"
+		_PARTIAL_SOURCE=""
 		_die "target $target does not contain src/build/component.mk"
 	fi
 
 	_prepare_components "$source" "$CACHE/build"
 	_stage_and_record "$target" > /dev/null
 	rm -rf -- "$source"
+	_PARTIAL_SOURCE=""
 }
 
 # Install from the working tree, including uncommitted and untracked files.
@@ -1230,7 +1454,7 @@ _in_use() {
 # before it can go, so scan and removal share one background pass and report
 # under a single spinner instead of silence.
 _prune() {
-	local current previous generation name kept report path
+	local current previous generation name kept report path prune_pid
 	local -a names=()
 
 	current=$(readlink -f "$ROOT/current" 2> /dev/null || true)
@@ -1255,6 +1479,7 @@ _prune() {
 
 	report="$ROOT/.prune.$$"
 	: > "$report"
+	_PARTIAL_REPORT=$report
 
 	(
 		for name in "${names[@]}"; do
@@ -1269,18 +1494,24 @@ _prune() {
 		done
 		rmdir "$ROOT/frontends" 2> /dev/null || true
 	) > "$report" &
+	prune_pid=$!
+	_ACTIVE_PID=$prune_pid
 
-	if ! term::spinner $! "${Y}[*]${RS} Removing old generations" \
+	if ! term::spinner "$prune_pid" "${Y}[*]${RS} Removing old generations" \
 		"${G}[*]${RS} Removed old generations" \
 		"${R}[*]${RS} Could not remove old generations" 1 0 3; then
+		_ACTIVE_PID=""
 		rm -f "$report"
+		_PARTIAL_REPORT=""
 		return 0
 	fi
+	_ACTIVE_PID=""
 
 	while IFS= read -r kept; do
 		_warn "Keeping generation in use: ${kept##*/}"
 	done < "$report"
 	rm -f "$report"
+	_PARTIAL_REPORT=""
 }
 
 # Stable PATH links live outside the installation root so the session PATH
@@ -1489,6 +1720,16 @@ _rollback() {
 # generation with rm, and shared inodes survive in the generations that still
 # name them. A link that cannot be made (another filesystem) keeps the copy.
 _dedup_generation() {
+	local pid
+
+	_dedup_generation_worker "$1" &
+	pid=$!
+	_ACTIVE_PID=$pid
+	wait "$pid" || true
+	_ACTIVE_PID=""
+}
+
+_dedup_generation_worker() {
 	local gen=$1 base file relative candidate self
 	local -a bases=()
 
@@ -1518,11 +1759,13 @@ _dedup_generation() {
 # instead of compiling (File Manager: about 1.6 s). A failure is only a
 # performance loss: Qt compiles at run time as before.
 _precompile_generation() {
-	local gen=$1 file exe root private rc
+	local gen=$1 file exe root private rc pid
 	local -a roots=()
 
 	[[ -d "$gen/qml" && ! -d "$gen/qmlcache" ]] || return 0
 	private=$(mktemp -d) || return 0
+	_PARTIAL_PRIVATE=$private
+	_PARTIAL_QMLCACHE="$gen/qmlcache.partial"
 	mkdir -p "$gen/qmlcache.partial" "$private/home" "$private/run" "$private/state"
 	chmod 700 "$private/run"
 
@@ -1546,12 +1789,18 @@ _precompile_generation() {
 			VIBRANIUM_RUNTIME="$private/run/vibranium" VIBRANIUM="${VIBRANIUM:-}" \
 			QT_QPA_PLATFORM=offscreen VB_HOST_NO_JOURNAL=1 \
 			QML_DISK_CACHE_PATH="$gen/qmlcache.partial" \
-			timeout 120 "$gen/bin/$exe" --vb-precompile "${roots[@]}" > /dev/null 2>&1 || rc=$?
+			timeout 120 "$gen/bin/$exe" --vb-precompile "${roots[@]}" > /dev/null 2>&1 &
+		pid=$!
+		_ACTIVE_PID=$pid
+		wait "$pid" || rc=$?
+		_ACTIVE_PID=""
 		((rc == 0)) || _warn "QML precompile failed for ${meta[id]:-$exe} ($rc); it compiles at run time"
 	done
 
 	rm -rf -- "$private"
+	_PARTIAL_PRIVATE=""
 	mv -T "$gen/qmlcache.partial" "$gen/qmlcache"
+	_PARTIAL_QMLCACHE=""
 }
 
 _seal_generation() {
@@ -1559,7 +1808,7 @@ _seal_generation() {
 }
 
 _commit_locked() {
-	local target=$1 require_head=${2:-1} pending_target gid stage destination temporary old previous
+	local target=$1 require_head=${2:-1} pending_target gid stage destination temporary old previous backup
 
 	_refuse_busy
 
@@ -1584,6 +1833,11 @@ _commit_locked() {
 
 	destination="$ROOT/generations/$gid"
 	temporary="$stage"
+	_COMMIT_STAGE=$stage
+	_COMMIT_DESTINATION=$destination
+	_COMMIT_BACKUP=""
+	_COMMIT_MOVED=0
+	_COMMIT_STAGE_REMOVED=0
 
 	_dedup_generation "$temporary"
 
@@ -1591,17 +1845,22 @@ _commit_locked() {
 		if cmp -s "$destination/fingerprint" "$temporary/fingerprint" &&
 			_validate_generation "$destination" "$target"; then
 			rm -rf -- "$temporary"
+			_COMMIT_STAGE_REMOVED=1
 		else
 			if _in_use "$destination"; then
 				rm -rf -- "$temporary"
 				_die "generation $gid is damaged while a process is using it"
 			fi
 
-			mv "$destination" "$ROOT/generations/.invalid-$gid-$$"
+			backup="$ROOT/generations/.invalid-$gid-$$"
+			mv "$destination" "$backup"
 			mv "$temporary" "$destination"
+			_COMMIT_BACKUP=$backup
+			_COMMIT_MOVED=1
 		fi
 	else
 		mv "$temporary" "$destination"
+		_COMMIT_MOVED=1
 	fi
 
 	# Compile QML at the final path (Qt keys its cache by source path), then
@@ -1613,6 +1872,15 @@ _commit_locked() {
 	# Validate link names before switching current. A user file with a native
 	# executable name must not be shadowed by a successful update.
 	_executable_links_check "$destination"
+
+	# The switch and its post-checks are short but must not be interrupted in
+	# the middle: a deferred signal lets the switch and rollback finish coherently.
+	_COMMIT_STAGE=""
+	_COMMIT_DESTINATION=""
+	_COMMIT_BACKUP=""
+	_COMMIT_MOVED=0
+	_COMMIT_STAGE_REMOVED=0
+	_CRITICAL_DEPTH=1
 
 	old=""
 	if [[ -L "$ROOT/current" ]]; then
@@ -1664,6 +1932,8 @@ _commit_locked() {
 	if [[ -d "$ROOT/.staging" ]]; then
 		rm -rf -- "$ROOT/.staging"
 	fi
+	_CRITICAL_DEPTH=0
+	_CANCEL_DEFERRED=0
 
 	vb::print "$G" "Installed ${B}$gid${RS}"
 	_prune
@@ -1994,13 +2264,22 @@ _cmd_status() {
 }
 
 _cmd_clean() {
+	local clean_pid
+
 	(($# == 0)) || _usage_error "clean takes no arguments"
 
 	_lock
 	_discard_pending
 
 	if [[ -d "$CACHE" ]]; then
-		rm -rf -- "$CACHE"
+		rm -rf -- "$CACHE" &
+		clean_pid=$!
+		_ACTIVE_PID=$clean_pid
+		if ! wait "$clean_pid"; then
+			_ACTIVE_PID=""
+			_die "cannot clear native cache"
+		fi
+		_ACTIVE_PID=""
 	fi
 	if [[ -d "$ROOT/.staging" ]]; then
 		rm -rf -- "$ROOT/.staging"
@@ -2030,6 +2309,7 @@ if (($# == 0)); then
 	exit 1
 fi
 
+trap '_cleanup' EXIT
 command=$1
 shift
 case "$command" in
@@ -2039,6 +2319,15 @@ case "$command" in
 		# Every remaining command reads the checkout, and git receives this path
 		# explicitly rather than relying on the caller's working directory.
 		[[ -n "${VIBRANIUM:-}" ]] || _die "VIBRANIUM is not set"
+		trap '_cancel_request 129' HUP
+		trap '_cancel_request 130' INT
+		trap '_cancel_request 131' QUIT
+		trap '_cancel_request 143' TERM
+		case "$command" in
+			install | build | prepare | commit | reconcile | verify | clean)
+				_key_watch_start
+				;;
+		esac
 		case "$command" in
 			install) _cmd_install "$@" ;;
 			build) _cmd_build "$@" ;;
