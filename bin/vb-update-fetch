@@ -4,21 +4,22 @@ set -euo pipefail
 
 # This script is triggered by a systemd timer and runs non-interactively.
 # It is intentionally silent (no log/usage functions) because all output
-# goes to the journal. The shell renders the update indicator itself while
-# its statusbar is up; notify-send is only the fallback for a disabled or
-# hidden bar, which the shell reports over its own IPC.
+# goes to the journal. The shell renders the update indicator in its update
+# module whenever the statusbar is enabled; notify-send is only for a
+# disabled statusbar, which the shell reports over its own IPC.
 
-# The shell's `effectiveEnabled` folds the persisted master switch and the
-# transient hide into one answer. An unresponsive shell has no bar either,
-# so a failed query keeps the notification enabled.
-statusbar_visible() {
+# `enabled` is the persisted statusbar master switch. The transient hide flag
+# does not change the answer because the module still belongs to an enabled
+# bar. An unresponsive shell has no bar module either, so a failed query
+# keeps the notification enabled.
+statusbar_enabled() {
 	local state
-	state="$("$VIBRANIUM/bin/vb-shell" bar status 2> /dev/null)" || return 1
-	[[ "$(jq -r '.effectiveEnabled // false' <<< "$state" 2> /dev/null)" == "true" ]]
+	state="$("$VIBRANIUM/bin/vb-shell" --json bar status 2> /dev/null)" || return 1
+	[[ "$(jq -r '.enabled // false' <<< "$state" 2> /dev/null)" == "true" ]]
 }
 
 notify_update() {
-	if statusbar_visible; then
+	if statusbar_enabled; then
 		return 0
 	fi
 
