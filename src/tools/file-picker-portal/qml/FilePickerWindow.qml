@@ -1939,10 +1939,9 @@ Item {
   function _syncFooter() {
     if (root.request === null) return
     if (root.saveMode) {
-      // The footer names the file, not its absolute path: the top bar
-      // already shows the current folder, and the save target resolves
-      // relative names against that folder.
-      root.pathText = root.fileName
+      // The field holds the save name the user typed: folder, view,
+      // filter and selection changes must not overwrite it. _begin seeds
+      // it for a new visit and clicking a file row fills the picked name.
       return
     }
     // Read the row directly: selectedRow's binding can still be stale while
