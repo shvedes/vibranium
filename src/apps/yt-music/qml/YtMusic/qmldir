@@ -15,5 +15,6 @@ YtMusicWindow 1.0 YtMusicWindow.qml
 AppWindow 1.0 AppWindow.qml
 AppWindowLoader 1.0 AppWindowLoader.qml
 internal BrowseItemMenu BrowseItemMenu.qml
+internal BrowseMoreCard BrowseMoreCard.qml
 internal SettingsPage SettingsPage.qml
 internal EditPlaylistPopup EditPlaylistPopup.qml

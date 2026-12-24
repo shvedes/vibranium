@@ -168,12 +168,20 @@ Item {
             height: 14
           }
           SectionHeading {
+            id: heading
+
             title: String(sectionCol.modelData.title ?? "")
-            more: sectionCol.sectionMore
+            // List sections keep the See-all button beside the
+            // title; card and nav-tile shelves end in the
+            // Show-all tile instead.
+            more: sectionCol.sectionCards.length === 0
+              ? sectionCol.sectionMore : null
             onSeeAll: function(more, title) { root._openMore(more, title) }
           }
 
           Flow {
+            id: cardFlow
+
             visible: sectionCol.sectionCards.length > 0
             width: parent.width
             spacing: 14
@@ -243,6 +251,21 @@ Item {
             controller: root.controller
             tracks: sectionCol.sectionTracks
             metadata: root.controller?.trackListMetadata ?? null
+          }
+
+          BrowseMoreCard {
+            id: moreCard
+
+            parent: cardFlow
+            controller: root.controller
+            target: sectionCol.sectionCards.length > 0
+              ? sectionCol.sectionMore : null
+            sectionTitle: heading.title
+            shelfHidden: sectionCol.allHidden
+            compact: sectionCol.sectionCards.length > 0
+              && sectionCol.sectionCards.every(item =>
+                String(item.kind ?? "") === "page" && String(item.artworkUrl ?? "") === "")
+            height: moreCard.compact ? 72 : 168
           }
         }
       }

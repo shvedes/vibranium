@@ -182,8 +182,13 @@ Item {
             height: 14
           }
           SectionHeading {
+            id: heading
+
             title: String(sectionCol.modelData.title ?? "")
-            more: sectionCol.sectionMore
+            // List sections keep the See-all button beside the
+            // title; card shelves end in the Show-all tile instead.
+            more: sectionCol.sectionCards.length === 0
+              ? sectionCol.sectionMore : null
             onSeeAll: function(more, title) { root._openMore(more, title) }
           }
 
@@ -265,6 +270,13 @@ Item {
                   }
                 }
               }
+            }
+
+            BrowseMoreCard {
+              controller: root.controller
+              target: sectionCol.sectionCards.length > 0 ? sectionCol.sectionMore : null
+              sectionTitle: heading.title
+              shelfHidden: sectionCol.allHidden
             }
 
             LoadMoreCard {

@@ -1114,8 +1114,14 @@ Item {
           height: 14
         }
         SectionHeading {
+          id: heading
+
           title: String(sectionCol.modelData.title ?? "")
-          more: sectionCol.modelData.more ?? null
+          // List sections (track rows, e.g. Top songs) keep the
+          // See-all button beside the title; card shelves end in
+          // the Show-all tile instead.
+          more: sectionCol.sectionCards.length === 0
+            ? (sectionCol.modelData.more ?? null) : null
           onSeeAll: function(more, title) {
               if (root.controller !== null)
                 root.controller.openItem({
@@ -1351,6 +1357,15 @@ Item {
               }
             }
           }
+        }
+
+        BrowseMoreCard {
+          parent: cardFlow
+          controller: root.controller
+          target: sectionCol.sectionCards.length > 0
+            ? (sectionCol.modelData.more ?? null) : null
+          sectionTitle: heading.title
+          shelfHidden: sectionCol.allHidden
         }
       }
     }

@@ -267,16 +267,9 @@ Item {
       visible: !sectionCol.allHidden || !sectionCol._collapseDone
 
       SectionHeading {
+        id: heading
+
         title: String(sectionCol.section.title ?? "")
-        more: sectionCol.section.more ?? null
-        onSeeAll: function(more, title) {
-          if (root.controller !== null)
-            root.controller.openItem({
-              kind: String(more.kind ?? "page"),
-              id: String(more.id ?? ""),
-              params: String(more.params ?? ""),
-              title: title })
-        }
       }
 
       Flow {
@@ -356,6 +349,13 @@ Item {
               }
             }
           }
+        }
+
+        BrowseMoreCard {
+          controller: root.controller
+          target: sectionCol.section.more ?? null
+          sectionTitle: heading.title
+          shelfHidden: sectionCol.allHidden
         }
       }
     }

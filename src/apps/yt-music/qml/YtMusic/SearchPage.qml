@@ -681,7 +681,11 @@ Item {
             }
             SectionHeading {
               title: sectionCol.headingText
-              more: sectionCol.sectionMore
+              // List sections keep the See-all button beside the
+              // title; card shelves end in the Show-all tile
+              // instead.
+              more: sectionCol.cardGroups.length === 0
+                ? sectionCol.sectionMore : null
               onSeeAll: function(more, title) {
                 if (root.controller !== null)
                   root.controller.openItem({
@@ -803,6 +807,14 @@ Item {
                           }
                         }
                       }
+                    }
+
+                    BrowseMoreCard {
+                      controller: root.controller
+                      target: groupCol.index === sectionCol.cardGroups.length - 1
+                        ? sectionCol.sectionMore : null
+                      sectionTitle: sectionCol.headingText
+                      shelfHidden: sectionCol.allHidden
                     }
 
                     LoadMoreCard {

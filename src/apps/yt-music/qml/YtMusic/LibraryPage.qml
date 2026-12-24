@@ -213,6 +213,8 @@ Item {
           // Details mode applies to Library track lists (History);
           // the card segments keep their shelves unchanged.
           readonly property bool detailsHere: segCol.segmentId === "history"
+          readonly property bool hasCardFlow: sectionCol.sectionCards.length > 0
+            || segCol.segmentId === "playlists"
           property string sortColumn: ""
           property bool sortDescending: false
           property int selectedRow: -1
@@ -257,8 +259,14 @@ Item {
             height: 14
           }
           SectionHeading {
+            id: heading
+
             title: String(sectionCol.modelData.title ?? "")
-            more: sectionCol.modelData.more ?? null
+            // List sections (History track rows) keep the See-all
+            // button beside the title; card shelves end in the
+            // Show-all tile instead.
+            more: sectionCol.hasCardFlow
+              ? null : (sectionCol.modelData.more ?? null)
             onSeeAll: function(more, title) {
               if (root.controller !== null)
                 root.controller.openItem({
@@ -275,8 +283,7 @@ Item {
             controller: root.controller
             viewport: flick
             cards: sectionCol.sectionCards
-            visible: sectionCol.sectionCards.length > 0
-              || segCol.segmentId === "playlists"
+            visible: sectionCol.hasCardFlow
             width: parent.width
             spacing: 14
 
@@ -394,6 +401,16 @@ Item {
                 }
               }
             }
+          }
+
+          BrowseMoreCard {
+            parent: cardFlow
+            tileWidth: cardFlow.tileWidth
+            controller: root.controller
+            target: sectionCol.hasCardFlow
+              ? (sectionCol.modelData.more ?? null) : null
+            sectionTitle: heading.title
+            shelfHidden: sectionCol.allHidden
           }
         }
         }
