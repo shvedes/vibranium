@@ -2,6 +2,7 @@ pragma Singleton
 pragma ComponentBehavior: Bound
 
 import QtQml
+import "MixerModel.js" as Model
 
 // The coordinator-observed node set in the shape the shell's
 // AudioNodes published: QS-style node objects projected from the
@@ -20,10 +21,28 @@ QtObject {
   property int rev: 0
   property var nodes: []
   property var linkValues: []
+  // Reuse one projected node object per PipeWire id so a live volume/mute
+  // update reaches existing delegates without rebuilding the rows. Bindings
+  // that read the node listen to `rev` for the change.
+  property var _byId: ({})
+
+  // The live projected node for a node value handed to a delegate. A
+  // Repeater turns the JS object passed through its model into a copy, so
+  // delegate reads of `audio` or `channelVolumes` would stay frozen at
+  // creation time. Resolve the shared projection by PipeWire id instead.
+  function live(node) {
+    if (node === null || node === undefined) return null
+    const key = String(node.id ?? "")
+    if (key === "") return null
+    const found = root._byId[key]
+    return found !== null && found !== undefined ? found : null
+  }
 
   function publish(nodesJson, linksJson) {
     const list = []
     const src = Array.isArray(nodesJson) ? nodesJson : []
+    const previous = root._byId !== null && typeof root._byId === "object" ? root._byId : ({})
+    const nextById = ({})
     for (let i = 0; i < src.length; i++) {
       const n = src[i]
       if (n === null || n === undefined || typeof n !== "object")
@@ -32,28 +51,61 @@ QtObject {
         ? n.properties : ({})
       const mediaClass = String(n.mediaClass ?? props["media.class"] ?? "")
       const isStream = mediaClass.startsWith("Stream/")
+      // A playback stream (Stream/Output/*) is on the sink side; a capture
+      // stream (Stream/Input/*) is on the source side. Devices keep the
+      // media-class fallback for Audio/Sink.
       const isSink = n.isSink === true
-        || (!isStream && mediaClass.indexOf("Sink") >= 0)
+        || (isStream ? mediaClass.startsWith("Stream/Output/")
+                     : mediaClass.indexOf("Sink") >= 0)
       const channels = Array.isArray(n.channelVolumes) ? n.channelVolumes : []
-      list.push({
-        id: n.id,
-        name: String(n.name ?? props["node.name"] ?? ""),
-        properties: props,
-        isSink: isSink,
-        isStream: isStream,
-        state: String(n.state ?? ""),
-        audio: {
-          volume: Number(n.volume ?? 0),
-          muted: n.muted === true,
-          channels: n.channelMap !== undefined ? n.channelMap : []
-        },
-        channelVolumes: channels,
-        channelNames: Array.isArray(n.channelNames) ? n.channelNames : [],
-        ref: String(n.ref ?? ""),
-        description: String(n.description ?? props["node.description"] ?? ""),
-        targetRef: String(n.targetRef ?? "")
-      })
+      const channelMap = Array.isArray(n.channelMap) ? n.channelMap : []
+      const level = Model.nodeLevelFromProps(n.volume, n.volumeKnown === true, channels)
+      const muted = n.muted === true
+      const channelLevels = Model.channelLevels(channels)
+      const key = String(n.id ?? "")
+      const old = key !== "" ? previous[key] : null
+      let projected = old
+      if (projected !== null && projected !== undefined && typeof projected === "object") {
+        projected.id = n.id
+        projected.name = String(n.name ?? props["node.name"] ?? "")
+        projected.properties = props
+        projected.isSink = isSink
+        projected.isStream = isStream
+        projected.state = String(n.state ?? "")
+        projected.audio.volume = level
+        projected.audio.muted = muted
+        projected.audio.channels = channelMap
+        projected.audio.volumes = channelLevels
+        projected.channelVolumes = channels
+        projected.channelNames = Array.isArray(n.channelNames) ? n.channelNames : []
+        projected.ref = String(n.ref ?? "")
+        projected.description = String(n.description ?? props["node.description"] ?? "")
+        projected.targetRef = String(n.targetRef ?? "")
+      } else {
+        projected = {
+          id: n.id,
+          name: String(n.name ?? props["node.name"] ?? ""),
+          properties: props,
+          isSink: isSink,
+          isStream: isStream,
+          state: String(n.state ?? ""),
+          audio: {
+            volume: level,
+            muted: muted,
+            channels: channelMap,
+            volumes: channelLevels
+          },
+          channelVolumes: channels,
+          channelNames: Array.isArray(n.channelNames) ? n.channelNames : [],
+          ref: String(n.ref ?? ""),
+          description: String(n.description ?? props["node.description"] ?? ""),
+          targetRef: String(n.targetRef ?? "")
+        }
+      }
+      if (key !== "") nextById[key] = projected
+      list.push(projected)
     }
+    root._byId = nextById
     root.nodes = list
     const byRef = ({})
     for (let i = 0; i < list.length; i++)

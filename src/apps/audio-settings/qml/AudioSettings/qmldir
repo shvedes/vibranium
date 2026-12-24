@@ -24,4 +24,3 @@ internal GraphChrome GraphChrome.qml
 internal GraphLegend GraphLegend.qml
 internal EqualizerTab EqualizerTab.qml
 internal EqualizerBand EqualizerBand.qml
-internal VolumeSlider VolumeSlider.qml

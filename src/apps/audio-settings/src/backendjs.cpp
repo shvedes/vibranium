@@ -187,6 +187,7 @@ QJSValue graphEventToJsValue(QJSEngine *engine, const GraphEvent &event)
     case GraphEventKind::NodeParams:
         out.setProperty(QStringLiteral("ref"), QJSValue(event.ref));
         out.setProperty(QStringLiteral("id"), QJSValue(double(event.id)));
+        out.setProperty(QStringLiteral("volumeKnown"), QJSValue(event.volumeKnown));
         out.setProperty(QStringLiteral("volume"), QJSValue(event.volume));
         out.setProperty(QStringLiteral("muted"), QJSValue(event.muted));
         out.setProperty(QStringLiteral("channelVolumes"), doubleArrayValue(engine, event.channelVolumes));

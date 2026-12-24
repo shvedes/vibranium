@@ -393,6 +393,7 @@ int main(int argc, char **argv)
         nodeParams.hasId = true;
         nodeParams.ref = node.ref;
         nodeParams.id = node.id;
+        nodeParams.volumeKnown = true;
         nodeParams.volume = 0.75;
         nodeParams.muted = true;
         nodeParams.channelVolumes = {0.5, 0.75};
@@ -401,6 +402,7 @@ int main(int argc, char **argv)
             {QStringLiteral("event"), QStringLiteral("nodeParams")},
             {QStringLiteral("ref"), QStringLiteral("1:42:1")},
             {QStringLiteral("id"), 42.0},
+            {QStringLiteral("volumeKnown"), true},
             {QStringLiteral("volume"), 0.75},
             {QStringLiteral("muted"), true},
             {QStringLiteral("channelVolumes"), QJsonArray{0.5, 0.75}},

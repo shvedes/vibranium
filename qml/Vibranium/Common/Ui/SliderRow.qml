@@ -13,8 +13,11 @@ import Vibranium.Common.Ui 1.0
 //
 // Every pointer action writes through `moved`, never by assigning `value`,
 // so the owner keeps its binding and one instance serves every setting.
-// Middle and right click reset the control; double click and the wheel keep
-// their usual meanings.
+// Middle and right click reset the control; double click resets a jumping
+// lane, while the wheel keeps its usual meaning. A no-jump or commit lane
+// writes at the pointer on every release, so a double-click reset there
+// would only flash another value before the release writes the pointer back:
+// a second click at the same spot stays at that spot.
 Item {
   id: root
 
@@ -495,7 +498,12 @@ Item {
       if (mouse.button !== Qt.LeftButton) root.reset()
     }
     onDoubleClicked: function(mouse) {
-      if (mouse.button === Qt.LeftButton) root.reset()
+      // A lane that writes at the pointer on release must not reset here:
+      // the reset would flash another value and the release would put the
+      // pointer's value straight back. Only a jumping lane has a reset
+      // detent to show.
+      if (mouse.button === Qt.LeftButton && root.jumpOnPress && !root.commitOnRelease)
+        root.reset()
     }
   }
 

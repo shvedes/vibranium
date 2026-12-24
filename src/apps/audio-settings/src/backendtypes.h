@@ -140,6 +140,7 @@ struct GraphEvent {
     QString owner;
 
     // Node parameter updates
+    bool volumeKnown = false;
     double volume = 0;
     bool muted = false;
     QVector<double> channelVolumes;

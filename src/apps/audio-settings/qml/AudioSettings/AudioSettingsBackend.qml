@@ -118,6 +118,9 @@ QtObject {
     } else if (kind === "nodeAdded" || kind === "nodeChanged") {
       root._observeNode(payload.node, kind === "nodeRemoved")
       root.graphChanged()
+    } else if (kind === "nodeParams") {
+      root._observeNodeParams(payload)
+      root.graphChanged()
     } else if (kind === "nodeRemoved") {
       root._observeRemoveNode(payload.id)
       root.graphChanged()
@@ -143,6 +146,38 @@ QtObject {
     const next = root.observeNodes.filter(n => String(n.id) !== id)
     if (!remove)
       next.push(node)
+    root.observeNodes = next
+    root.observeChanged()
+  }
+
+  function _observeNodeParams(payload) {
+    if (payload === null || payload === undefined)
+      return
+    const key = String(payload.id ?? "")
+    if (key === "")
+      return
+    let found = false
+    const next = root.observeNodes.map(function(node) {
+      if (node === null || node === undefined || String(node.id) !== key)
+        return node
+      found = true
+      const updated = Object.assign({}, node)
+      if (typeof payload.volume === "number" && isFinite(payload.volume))
+        updated.volume = payload.volume
+      if (typeof payload.volumeKnown === "boolean")
+        updated.volumeKnown = payload.volumeKnown
+      else if (typeof payload.volume === "number" && isFinite(payload.volume))
+        updated.volumeKnown = true
+      if (typeof payload.muted === "boolean")
+        updated.muted = payload.muted
+      if (Array.isArray(payload.channelVolumes))
+        updated.channelVolumes = payload.channelVolumes
+      if (Array.isArray(payload.channelMap))
+        updated.channelMap = payload.channelMap
+      return updated
+    })
+    if (!found)
+      return
     root.observeNodes = next
     root.observeChanged()
   }

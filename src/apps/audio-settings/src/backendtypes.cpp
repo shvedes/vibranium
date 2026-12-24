@@ -221,6 +221,7 @@ QJsonObject graphEventToJsonObject(const GraphEvent &event)
     case GraphEventKind::NodeParams: {
         out.insert(QStringLiteral("ref"), event.ref);
         out.insert(QStringLiteral("id"), double(event.id));
+        out.insert(QStringLiteral("volumeKnown"), event.volumeKnown);
         out.insert(QStringLiteral("volume"), event.volume);
         out.insert(QStringLiteral("muted"), event.muted);
         QJsonArray volumes;

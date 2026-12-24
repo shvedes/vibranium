@@ -69,6 +69,21 @@ QString channelName(int id)
     return QLatin1String(names[id]);
 }
 
+// PipeWire's channel enum puts FL/FR before FC and groups the surround
+// positions differently from the Quickshell PwAudioChannel enum the UI reads.
+// Map SPA ids to the frontend enum before storing channelMap.
+int pwChannelFromSpa(int id)
+{
+    static const int map[] = {
+        0, 1, 2, 4, 5, 3, 13, 17, 18, 6, 7, 19, 20, 21, 24, 26,
+        25, 27, 33, 32, 34, 22, 23, 8, 9, 14, 11, 10, 12, 28, 29,
+        30, 31, 15, 16, 37, 38, 39,
+    };
+    if (id < 0 || id >= int(sizeof(map) / sizeof(map[0])))
+        return 0;
+    return map[id];
+}
+
 QString metadataNameValue(const QString &value)
 {
     const QString text = value.trimmed();
@@ -667,12 +682,19 @@ void nodeParam(void *data, int seq, uint32_t paramId, uint32_t index, uint32_t n
             break;
         }
         case SPA_PROP_channelVolumes: {
+            const auto *array = reinterpret_cast<const spa_pod_array *>(&prop->value);
+            if (SPA_POD_ARRAY_VALUE_TYPE(array) != SPA_TYPE_Float
+                || SPA_POD_ARRAY_VALUE_SIZE(array) != sizeof(float))
+                break;
+            const uint32_t count = SPA_POD_ARRAY_N_VALUES(array);
+            if (count == 0)
+                break;
+            const auto *values = static_cast<const float *>(SPA_POD_ARRAY_VALUES(array));
             QVector<double> volumes;
-            const spa_pod *item = nullptr;
-            SPA_POD_ARRAY_FOREACH(reinterpret_cast<const spa_pod_array *>(&prop->value), item) {
-                float v = 0;
-                if (spa_pod_get_float(item, &v) == 0)
-                    volumes.append(v);
+            volumes.reserve(int(count));
+            for (uint32_t i = 0; i < count; ++i) {
+                if (std::isfinite(values[i]) && values[i] >= 0.0f)
+                    volumes.append(values[i]);
             }
             if (!volumes.isEmpty()) {
                 node.channelVolumes = volumes;
@@ -681,13 +703,18 @@ void nodeParam(void *data, int seq, uint32_t paramId, uint32_t index, uint32_t n
             break;
         }
         case SPA_PROP_channelMap: {
+            const auto *array = reinterpret_cast<const spa_pod_array *>(&prop->value);
+            if (SPA_POD_ARRAY_VALUE_TYPE(array) != SPA_TYPE_Id
+                || SPA_POD_ARRAY_VALUE_SIZE(array) != sizeof(uint32_t))
+                break;
+            const uint32_t count = SPA_POD_ARRAY_N_VALUES(array);
+            if (count == 0)
+                break;
+            const auto *values = static_cast<const uint32_t *>(SPA_POD_ARRAY_VALUES(array));
             QVector<int> map;
-            const spa_pod *item = nullptr;
-            SPA_POD_ARRAY_FOREACH(reinterpret_cast<const spa_pod_array *>(&prop->value), item) {
-                uint32_t v = 0;
-                if (spa_pod_get_id(item, &v) == 0)
-                    map.append(int(v));
-            }
+            map.reserve(int(count));
+            for (uint32_t i = 0; i < count; ++i)
+                map.append(pwChannelFromSpa(int(values[i])));
             if (!map.isEmpty()) {
                 node.channelMap = map;
                 changed = true;
@@ -705,6 +732,7 @@ void nodeParam(void *data, int seq, uint32_t paramId, uint32_t index, uint32_t n
     event.hasId = true;
     event.ref = refOf(impl, node.id);
     event.id = node.id;
+    event.volumeKnown = node.volumeKnown;
     event.volume = node.volume;
     event.muted = node.muted;
     event.channelVolumes = node.channelVolumes;
@@ -1690,6 +1718,10 @@ void Graph::setVolume(const VolumeRequest &request, Done done)
         spa_pod_frame frame;
         spa_pod_builder_push_object(&builder, &frame, SPA_TYPE_OBJECT_Props, SPA_PARAM_Props);
         if (request.hasChannels) {
+            // channelVolumes are the single effective level; keep the legacy
+            // global gain at unity so it cannot multiply the level again.
+            spa_pod_builder_prop(&builder, SPA_PROP_volume, 0);
+            spa_pod_builder_float(&builder, 1.0f);
             spa_pod_builder_prop(&builder, SPA_PROP_channelVolumes, 0);
             float values[64];
             const int n = std::min<int>(int(request.channels.size()), 64);

@@ -74,9 +74,26 @@ Item {
   readonly property bool open: row.mixerWindow !== null
     && row.mixerWindow.isPopOpen(row.popKey)
 
-  readonly property var audio: Model.nodeAudio(row.node)
-  readonly property real volume: Model.nodeVolume(row.node)
-  readonly property bool muted: Model.nodeMuted(row.node)
+  // Repeater hands the delegate a copy of its model node, so the copy's
+  // fields never change. Resolve the shared live projection in AudioNodes
+  // by PipeWire id and listen to `rev` for audio updates.
+  readonly property var liveNode: {
+    const rev = AudioNodes.rev
+    return AudioNodes.live(row.node)
+  }
+  readonly property var nodeRef: row.liveNode !== null ? row.liveNode : row.node
+  readonly property var audio: {
+    const rev = AudioNodes.rev
+    return Model.nodeAudio(row.nodeRef)
+  }
+  readonly property real volume: {
+    const rev = AudioNodes.rev
+    return Model.nodeVolume(row.nodeRef)
+  }
+  readonly property bool muted: {
+    const rev = AudioNodes.rev
+    return Model.nodeMuted(row.nodeRef)
+  }
   // Nothing audible: the explicit mute or a level at zero. The level glyph
   // reads this; the toggle and the "Muted" readout keep `muted`.
   readonly property bool silent: row.audio !== null
@@ -236,8 +253,11 @@ Item {
   // near-identical faders is noise rather than control. `known: false` draws
   // nothing at all, because a channel the API has not settled is not a channel
   // this app can name.
-  readonly property var channels: row.controller !== null && row.channeled
-    ? row.controller.channelInfo(row.node) : null
+  readonly property var channels: {
+    const rev = AudioNodes.rev
+    return row.controller !== null && row.channeled
+      ? row.controller.channelInfo(row.nodeRef) : null
+  }
   readonly property bool channeled: row.capture && row.controller !== null
   readonly property bool channelRows: row.channels !== null
     && row.channels.known === true && row.channels.channelCount > 2
@@ -267,18 +287,18 @@ Item {
   height: col.implicitHeight
 
   function setVolume(v) {
-    if (row.controller !== null && row.controller.setNodeVolume(row.node, v, row.maximum)) return
+    if (row.controller !== null && row.controller.setNodeVolume(row.nodeRef, v, row.maximum)) return
     Model.applyVolume(row.audio, v, row.maximum)
   }
 
   function toggleMute() {
     if (row.audio === null) return
-    if (row.controller !== null && row.controller.setNodeMuted(row.node, !row.audio.muted)) return
+    if (row.controller !== null && row.controller.setNodeMuted(row.nodeRef, !row.audio.muted)) return
     row.audio.muted = !row.audio.muted
   }
 
   function setChannelVolume(channel, v) {
-    Model.applyChannelVolume(row.controller, row.node, channel, v)
+    Model.applyChannelVolume(row.controller, row.nodeRef, channel, v)
   }
 
   // The one place a device is routed. The list is not closed here: the
@@ -478,6 +498,7 @@ Item {
             maximum: row.maximum
             value: row.volume
             muted: row.muted
+            wheelStep: CoreAudio.step
             interactive: row.audio !== null
             onMoved: function(v) { row.setVolume(v) }
           }
@@ -700,6 +721,7 @@ Item {
           value: channelRow.index < row.channels.volumes.length
             ? Number(row.channels.volumes[channelRow.index]) : 0
           muted: row.muted
+          wheelStep: CoreAudio.step
           onMoved: function(v) { row.setChannelVolume(channelRow.index, v) }
         }
       }

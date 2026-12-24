@@ -873,8 +873,10 @@ Item {
     const ref = root.backendRefOfNode(deviceNode)
     if (ref === "") return false
     const next = []
-    for (let i = 0; i < volumes.length; i++)
-      next.push(i === index ? value : Number(volumes[i]))
+    for (let i = 0; i < volumes.length; i++) {
+      const level = i === index ? value : Number(volumes[i])
+      next.push(Model.linearFromLevel(level))
+    }
     const id = root.app.backend.request("setVolume", { ref: ref, channels: next },
       function() {}, function(error) {
         root.routingError = String(error !== null && error !== undefined && error.message
@@ -898,7 +900,30 @@ Item {
     const next = Math.max(0, Math.min(cap, v))
     const ref = root.backendRefOfNode(node)
     if (ref === "") return false
-    const args = { ref: ref, volume: next }
+    // Write the effective level to channelVolumes (linear gain v^3), keeping
+    // any per-channel balance. The backend also sets the global volume to 1.0,
+    // so the PipeWire node owns one effective level.
+    const target = Model.linearFromLevel(next)
+    const raw = Array.isArray(node.channelVolumes)
+      ? node.channelVolumes.map(function(value) { return Number(value) }) : []
+    const map = Array.isArray(audio.channels) ? audio.channels : []
+    const count = raw.length > 0 ? raw.length : (map.length > 0 ? map.length : 2)
+    let valid = raw.length === count
+    let sum = 0
+    if (valid) {
+      for (let i = 0; i < count; i++) {
+        if (!isFinite(raw[i]) || raw[i] < 0) {
+          valid = false
+          break
+        }
+        sum += raw[i]
+      }
+    }
+    const average = valid ? sum / count : 0
+    const channels = []
+    for (let i = 0; i < count; i++)
+      channels.push(valid && average > 0 ? target * raw[i] / average : target)
+    const args = { ref: ref, channels: channels }
     if (audio.muted === true && next > 0) args.muted = false
     const id = root.app.backend.request("setVolume", args,
       function() {}, function() {})

@@ -64,6 +64,58 @@ function nodeVolume(node) {
   return audio === null ? 0 : Number(audio.volume) || 0
 }
 
+// WirePlumber's cubic UI scale: UI level v maps to linear gain v^3, and a
+// linear gain maps back through the cube root. PipeWire's channelVolumes and
+// global volume are linear; the mixer and wpctl display the UI level.
+function linearFromLevel(level) {
+  const v = Number(level)
+  if (!isFinite(v) || v <= 0) return 0
+  return v * v * v
+}
+
+function levelFromLinear(linear) {
+  const v = Number(linear)
+  if (!isFinite(v) || v <= 0) return 0
+  return Math.cbrt(v)
+}
+
+// Effective UI level from a node's Props. channelVolumes are the live
+// per-channel gains; a legacy global SPA_PROP_volume multiplies them, so it
+// is part of the effective gain rather than a second UI level.
+function nodeLevelFromProps(volume, volumeKnown, channelVolumes) {
+  let linear = null
+  if (Array.isArray(channelVolumes) && channelVolumes.length > 0) {
+    let sum = 0
+    let count = 0
+    for (let i = 0; i < channelVolumes.length; i++) {
+      const value = Number(channelVolumes[i])
+      if (isFinite(value) && value >= 0) {
+        sum += value
+        count++
+      }
+    }
+    if (count > 0) linear = sum / count
+  }
+  const global = Number(volume)
+  const globalKnown = volumeKnown === true
+  if (linear === null) {
+    if (!globalKnown || !isFinite(global) || global < 0) return 0
+    linear = global
+  } else if (globalKnown && isFinite(global) && global >= 0) {
+    linear *= global
+  }
+  return levelFromLinear(linear)
+}
+
+// Per-channel UI levels for the channel sliders.
+function channelLevels(channelVolumes) {
+  const out = []
+  if (!Array.isArray(channelVolumes)) return out
+  for (let i = 0; i < channelVolumes.length; i++)
+    out.push(levelFromLinear(Number(channelVolumes[i])))
+  return out
+}
+
 // Whether the node is EXPLICITLY muted. A truthy non-boolean is not a
 // mute: the flag is what the daemon reports, and a row that claimed one
 // from a string would draw a mute the user never performed.

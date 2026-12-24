@@ -102,6 +102,7 @@ ToolTipPlace 1.0 ToolTip.js
 ToolTipRequest 1.0 ToolTipRequest.qml
 TwoPaneMetrics 1.0 TwoPaneMetrics.qml
 Vignette 1.0 Vignette.qml
+VolumeSlider 1.0 VolumeSlider.qml
 WheelBoost 1.0 WheelBoost.qml
 ZebraRow 1.0 ZebraRow.qml
 singleton Compat 1.0 Compat.qml

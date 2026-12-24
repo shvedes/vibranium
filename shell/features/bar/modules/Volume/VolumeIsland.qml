@@ -400,34 +400,10 @@ Item {
 
   }
 
-  // --- reusable slider - sharp progress-bar style, no thumb ---
-  // The shared `SliderRow` in its track-only, 6px form, with the volume
-  // lane's no-jump rule (press writes nothing, drag writes past the
-  // threshold, release always writes) and its unity mark at `1 / maximum`
-  // while the cap runs past unity. `value`, `muted` and `moved` are the
-  // row's own; `maximum` is this lane's name for its `to`. Not a Tab stop:
-  // the island is a pointer surface, so its lanes take focus on click (and
-  // show the row's focus ring) without joining the tab chain.
-  component VSlider: SliderRow {
-    id: slider
-
-    required property real maximum
-
-    from: 0
-    to: slider.maximum
-    step: root.volumeStep
-    trackOnly: true
-    jumpOnPress: false
-    // The old lane's 6px track inside an 18px pointer target (-6px margins).
-    hitHeight: 18
-    unityAt: slider.maximum > 1 ? 1 / slider.maximum : -1
-    implicitHeight: 6
-    height: 6
-    activeFocusOnTab: false
-
-    Accessible.name: "Volume"
-    Accessible.description: Format.percent(slider.value)
-  }
+  // The volume lanes are the shared library `VolumeSlider` (SliderRow in its
+  // track-only, 6px form with the no-jump pointer rule, 1% grid and no focus
+  // ring). The island's lanes sit in an 18px pointer target and stay out of
+  // the Tab chain, and the wheel keeps the shell's coarser volume step.
 
   // In-place device selector: a chip naming the active device that opens
   // into the device list itself - the chip's own name becomes the list's
@@ -864,12 +840,15 @@ Item {
           width: parent.width - outputIcon.width - parent.spacing
           height: outputSlider.implicitHeight
           anchors.verticalCenter: parent.verticalCenter
-          VSlider {
+          VolumeSlider {
             id: outputSlider
             anchors.fill: parent
             value: root.outputVolume
             maximum: root.maxVolume
             muted: root.outputMuted
+            wheelStep: root.volumeStep
+            hitHeight: 18
+            activeFocusOnTab: false
             onMoved: v => root.setOutputVolume(v)
           }
         }
@@ -954,12 +933,15 @@ Item {
           width: parent.width - inputIcon.width - parent.spacing
           height: inputSlider.implicitHeight
           anchors.verticalCenter: parent.verticalCenter
-          VSlider {
+          VolumeSlider {
             id: inputSlider
             anchors.fill: parent
             value: root.inputVolume
             maximum: root.maxSourceVolume
             muted: root.inputMuted
+            wheelStep: root.volumeStep
+            hitHeight: 18
+            activeFocusOnTab: false
             onMoved: v => root.setInputVolume(v)
           }
         }
@@ -1211,11 +1193,14 @@ Item {
           }
         }
 
-        VSlider {
+        VolumeSlider {
           width: parent.width
           value: row.vol
           maximum: root.streamMax
           muted: row.muted
+          wheelStep: root.volumeStep
+          hitHeight: 18
+          activeFocusOnTab: false
           onMoved: v => {
             if (row.node && row.node.audio) {
               row.node.audio.volume = Range.clamp(v, 0, root.streamMax)

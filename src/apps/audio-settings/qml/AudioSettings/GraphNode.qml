@@ -164,10 +164,24 @@ Item {
   // the reason DeviceRow and StreamRow read the same two properties live: the
   // graph changes them, and a cached level is a stale level. These are valid
   // reads because the controller holds the one node-set observation.
-  readonly property var audio: card.node !== null && card.node !== undefined
-    && card.node.audio !== undefined ? card.node.audio : null
-  readonly property real volume: card.audio !== null ? Number(card.audio.volume) : 0
-  readonly property bool muted: card.audio !== null ? card.audio.muted === true : false
+  readonly property var liveNode: {
+    const rev = AudioNodes.rev
+    return AudioNodes.live(card.node)
+  }
+  readonly property var nodeRef: card.liveNode !== null ? card.liveNode : card.node
+  readonly property var audio: {
+    const rev = AudioNodes.rev
+    return card.nodeRef !== null && card.nodeRef !== undefined
+      && card.nodeRef.audio !== undefined ? card.nodeRef.audio : null
+  }
+  readonly property real volume: {
+    const rev = AudioNodes.rev
+    return card.audio !== null ? Number(card.audio.volume) : 0
+  }
+  readonly property bool muted: {
+    const rev = AudioNodes.rev
+    return card.audio !== null ? card.audio.muted === true : false
+  }
   // Nothing audible: the explicit mute or a level at zero. The glyph reads
   // this; the title color and the toggle keep `muted`.
   readonly property bool silent: card.audio !== null

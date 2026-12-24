@@ -635,6 +635,26 @@ group('the volume half of a node reads one way for both mixer rows', () => {
   eq('a node with no audio is not muted', M.nodeMuted({}), false)
 })
 
+group('the effective level is the cubic UI scale over the live Props', () => {
+  eq('a UI level maps to linear gain by cubing', M.linearFromLevel(0.5), 0.125)
+  eq('zero and negative levels map to zero', [M.linearFromLevel(0), M.linearFromLevel(-1)], [0, 0])
+  eq('an unusable level maps to zero', [M.linearFromLevel('loud'), M.linearFromLevel(NaN)], [0, 0])
+  eq('a linear gain maps back through the cube root', M.levelFromLinear(0.125), 0.5)
+  eq('zero and negative gains map to zero', [M.levelFromLinear(0), M.levelFromLinear(-1)], [0, 0])
+  eq('channelVolumes alone give the effective level', M.nodeLevelFromProps(0, false, [0.125, 0.125]), 0.5)
+  is('a legacy global volume multiplies channelVolumes',
+    M.nodeLevelFromProps(0.9, true, [0.091125, 0.091125]),
+    (v) => Math.abs(v - Math.cbrt(0.9 * 0.091125)) < 1e-9, 'cbrt(0.9 * 0.091125)')
+  is('a node without channelVolumes falls back to the global volume',
+    M.nodeLevelFromProps(0.5, true, []),
+    (v) => Math.abs(v - Math.cbrt(0.5)) < 1e-9, 'cbrt(0.5)')
+  eq('an unknown global volume does not zero known channels', M.nodeLevelFromProps(0, false, [0.125]), 0.5)
+  eq('an unknown global volume with no channels reads zero', M.nodeLevelFromProps(0.5, false, []), 0)
+  eq('invalid channel samples are skipped in the average', M.nodeLevelFromProps(1, true, [0.125, 'x', 0.125]), 0.5)
+  eq('per-channel UI levels are cube roots in order', M.channelLevels([0.125, 0.001, 0]), [0.5, 0.1, 0])
+  eq('a missing channel volume list has no channel levels', M.channelLevels(null), [])
+})
+
 section('attachedStreams - the streams a device disclosure lists')
 
 group('the far end of a device link is a row, in either orientation', () => {
