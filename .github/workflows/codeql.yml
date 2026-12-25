@@ -28,6 +28,13 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the scan of its previous commit.
+# Every other run gets a group of its own, so pushes to master, scheduled
+# and manual scans always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
