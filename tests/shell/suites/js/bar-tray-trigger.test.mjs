@@ -43,7 +43,7 @@ const DRAG_RE = /readonly\s+property\s+bool\s+dragMode:\s*root\.windowFlag\("rec
 const TRIGGER_HOVERED_RE = /readonly\s+property\s+bool\s+triggerHovered:\s*!root\.dragMode\s*&&\s*!root\.hoverInvalidated\s*&&\s*root\.triggerActive\(\)/
 const INVALIDATE_RE = /root\.hoverInvalidated\s*=\s*true/
 const CLEAR_INVALIDATION_RE = /if \(containsMouse && !root\.dragMode\)\s*root\.hoverInvalidated\s*=\s*false/
-const OPEN_RE = /readonly\s+property\s+bool\s+open:\s*!root\.dragMode\s*&&\s*\(root\.hoverLatch\s*\|\|\s*trayMenu\.open\)/
+const OPEN_RE = /readonly\s+property\s+bool\s+open:\s*!root\.dragMode\s*&&\s*root\.hoverLatch/
 const LATCH_DROP_RE = /onDragModeChanged:\s*if \(root\.dragMode\)\s*\{([\s\S]*?)\n  \}/
 const latchDrop = (tray.match(LATCH_DROP_RE) || [])[1] || ''
 
@@ -84,7 +84,7 @@ function step(s) {
   } else if (s.hoverLatch && ++s.grace >= 2) {
     s.hoverLatch = false
   }
-  s.open = !s.dragMode && (s.hoverLatch || s.menuOpen)
+  s.open = !s.dragMode && s.hoverLatch
   return s
 }
 
@@ -102,7 +102,8 @@ group('the chevron, not an adjacent module, publishes the hover', () => {
 group('the drag freeze still gates the trigger', () => {
   match('dragMode reads the window grace flag', tray, DRAG_RE)
   match('triggerHovered is gated by dragMode and the invalidation', tray, TRIGGER_HOVERED_RE)
-  match('open is derived from the latch or menu, gated by dragMode', tray, OPEN_RE)
+  match('open is derived from the latch, gated by dragMode', tray, OPEN_RE)
+  notMatch('an item menu does not force the tray open', tray, /hoverLatch\s*\|\|\s*trayMenu\.open/)
   contains('the latch is dropped when a drag engages', latchDrop, 'root.hoverLatch = false')
   match('a drag invalidates the hover already on the chevron', latchDrop, INVALIDATE_RE)
   match('only a fresh hover after the freeze clears it', tray, CLEAR_INVALIDATION_RE)
@@ -193,19 +194,23 @@ group('a drag sweeping over the chevron cannot latch it', () => {
   step(s)
   eq('the swept hover does not survive the freeze', s.open, false)
 })
-group('an open menu holds the tray open without hover', () => {
+group('an open menu does not expand the tray without hover', () => {
   const s = fresh()
   s.menuOpen = true
   step(s)
-  eq('the menu alone opens it', s.open, true)
+  eq('the menu alone leaves it closed', s.open, false)
+
+  s.chevronHovered = true
+  step(s)
+  eq('the chevron still opens it', s.open, true)
 
   s.recentDragActive = true
   step(s)
-  eq('a drag still collapses it', s.open, false)
+  eq('a drag collapses it', s.open, false)
 
   s.recentDragActive = false
   step(s)
-  eq('the menu reopens it once the freeze lifts', s.open, true)
+  eq('a parked hover stays shut after the freeze', s.open, false)
 })
 
 finish()

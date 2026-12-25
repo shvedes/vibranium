@@ -4,24 +4,28 @@ import Quickshell
 import qs.common
 import Vibranium.Common.Ui 1.0
 
-// DBusMenu popup for a tray item. The layer surface, screen claim, outside
-// click net, focus scope and placement are the shared ContextMenuSurface; this
-// file keeps only the remote menu. Entries come from a QsMenuOpener fed the
-// item's DBusMenuHandle; the Quickshell.DBusMenu machinery handles the remote
-// protocol (AboutToShow, layout updates, click events). Submenu entries push
-// onto a stack with a back row leading home - arbitrary depth, no nested
-// popups.
+// Tray item menu: a shell Pin row on top of the item's DBusMenu (if any). The
+// layer surface, screen claim, outside click net, focus scope and placement
+// are the shared ContextMenuSurface; this file keeps only the rows. Remote
+// entries come from a QsMenuOpener fed the item's DBusMenuHandle; the
+// Quickshell.DBusMenu machinery handles the remote protocol (AboutToShow,
+// layout updates, click events). Submenu entries push onto a stack with a
+// back row leading home - arbitrary depth, no nested popups.
 ContextMenuSurface {
   id: root
 
   property var menuHandle: null
+  property var targetItem: null
+  // Mirrors the target item's persisted pin state (bound by Tray.qml).
+  property bool pinned: false
+  signal pinRequested()
   signal menuClosed()
 
   // Submenu stack: each level is the DBusMenuItem whose children are
   // showing; empty means the root menu.
   property var stack: []
   readonly property var currentHandle: root.stack.length > 0 ? root.stack[root.stack.length - 1] : root.menuHandle
-  readonly property var menuEntries: opener.children ? opener.children.values : []
+  readonly property var menuEntries: root.currentHandle && opener.children ? opener.children.values : []
 
   QsMenuOpener {
     id: opener
@@ -36,9 +40,10 @@ ContextMenuSurface {
     if (h && typeof h.updateLayout === "function") h.updateLayout()
   }
 
-  function openFor(handle, anchor) {
-    if (!handle) return
-    root.menuHandle = handle
+  function openFor(item, anchor) {
+    if (!item) return
+    root.targetItem = item
+    root.menuHandle = item.hasMenu ? item.menu : null
     root.anchorItem = anchor
     root.stack = []
     root.contentY = 0
@@ -62,19 +67,29 @@ ContextMenuSurface {
     root.stack = root.stack.slice(0, -1)
   }
 
-  // The current level's DBusMenu entries, plus a leading Back row while inside
-  // a submenu. Mapped into the shared menu's record shape here, so the menu
-  // itself knows nothing about DBus. `payload` carries the QsMenuEntry
-  // untouched - activation still forwards to the application through the
-  // entry's own `triggered`.
+  // The root level leads with the shell Pin checkbox, then a separator before
+  // the application's DBusMenu entries when there are any. Submenus show only
+  // a Back row and that submenu's entries. Mapped into the shared menu's
+  // record shape here, so the menu itself knows nothing about DBus. `payload`
+  // carries the QsMenuEntry untouched - activation still forwards to the
+  // application through the entry's own `triggered`.
   readonly property var rows: {
     const out = []
+    const entries = root.menuEntries
     if (root.stack.length > 0) {
       // The shipped icon set has no left chevron, so the glyph stays in the
       // label rather than becoming an empty 16px icon slot.
       out.push({ label: "‹ Back", payload: { back: true } })
+    } else {
+      // Universal row: present for every item even without a DBusMenu.
+      out.push({
+        label: "Pin",
+        indicator: "check",
+        checked: root.pinned,
+        payload: { pin: true }
+      })
+      if (entries.length > 0) out.push({ separator: true })
     }
-    const entries = root.menuEntries
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i]
       if (!e) continue
@@ -103,6 +118,12 @@ ContextMenuSurface {
 
   onActivated: entry => {
     const payload = entry.payload ?? ({})
+    if (payload.pin === true) {
+      // Close before the state write swaps the row list under this handler.
+      root.close()
+      root.pinRequested()
+      return
+    }
     if (payload.back === true) {
       root.popSubmenu()
       return

@@ -22,7 +22,7 @@ MouseArea {
   readonly property int _canvas: BarControl.iconCanvas
   readonly property real _dpr: Window.window ? Window.window.devicePixelRatio : 1
 
-  signal menuRequested(var handle, var anchor)
+  signal menuRequested(var item, var anchor)
 
   // The tray suppresses its items' hints while it is collapsing or while one
   // of their menus is the item's context. Passthrough only: the request
@@ -30,8 +30,14 @@ MouseArea {
   // writer and this item owns no gate of its own.
   property bool tipSuppressed: false
 
-  implicitWidth: root._slot
+  // 1 = full slot. Hidden items animate from 0 to 1 with the tray slide;
+  // pinned items stay at 1 so their slot never collapses.
+  property real reveal: 1
+  readonly property real _shown: Math.max(0, Math.min(1, root.reveal))
+
+  implicitWidth: Math.round(root._slot * root._shown)
   implicitHeight: root._slot
+  clip: true
   hoverEnabled: true
   cursorShape: Qt.ArrowCursor
   acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
@@ -43,9 +49,9 @@ MouseArea {
 
   onClicked: event => {
     if (event.button === Qt.LeftButton) {
-      if (root.item && root.item.onlyMenu && root.item.hasMenu) {
+      if (root.item && root.item.onlyMenu) {
         // A menu-only item takes the left click for its menu.
-        root.menuRequested(root.item.menu, root)
+        root.menuRequested(root.item, root)
       } else if (root.item) {
         // The item's own verb (usually raise its window).
         root.item.activate()
@@ -53,9 +59,7 @@ MouseArea {
     } else if (event.button === Qt.MiddleButton) {
       if (root.item) root.item.secondaryActivate()
     } else if (event.button === Qt.RightButton) {
-      if (root.item && root.item.hasMenu) {
-        root.menuRequested(root.item.menu, root)
-      }
+      if (root.item) root.menuRequested(root.item, root)
     }
     event.accepted = true
   }
@@ -71,7 +75,10 @@ MouseArea {
   // (canvas * DPR physical, canvas logical). IconImage has no sourceSize
   // and would stretch the raster.
   Image {
-    anchors.centerIn: parent
+    anchors.verticalCenter: parent.verticalCenter
+    // Anchored to the slot's right edge while the slot opens, so the glyph
+    // slides out from behind its right neighbor and settles centered.
+    x: root.width - root._slot + (root._slot - root._canvas) / 2
     width: root._canvas
     height: root._canvas
     sourceSize: Qt.size(root._canvas * root._dpr, root._canvas * root._dpr)

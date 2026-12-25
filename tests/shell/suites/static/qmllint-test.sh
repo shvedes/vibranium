@@ -153,10 +153,12 @@ t_init "qmllint" "lint baseline: 0 errors, classified warnings, deterministic"
 # The Lockscreen gateway's IpcRouter.unregister adds one unqualified warning;
 # retiring the native effect toggles removes one Info diagnostic. The two
 # generated provider-private types under shell/boot/generated/ contribute one
-# more Info diagnostic between them; the warning set is unchanged.
+# more Info diagnostic between them; the warning set is unchanged. The tray's
+# pin state reads ShellState through Tray.qml's existing qs.common import, so
+# its unused-import Info retires and the Info total falls by one.
 RECORDED_FILE_COUNT=288
 RECORDED_WARNING_COUNT=116
-RECORDED_INFO_COUNT=25
+RECORDED_INFO_COUNT=24
 
 # The unresolved-type / uncreatable-type names this tree is allowed to leave
 # unresolved: Quickshell types registered from C++, which qmllint cannot see
@@ -300,8 +302,9 @@ if [[ $(qt_version 2>/dev/null || true) == "6.12.1" ]]; then
   # and Infos +6 (unused imports in migrated files). The new backend
   # client files themselves are clean.
   # The shell socket uses the existing qs.common alias in Boot.qml, retiring
-  # one unused-import Info (81 -> 80).
-  RECORDED_INFO_COUNT=80
+  # one unused-import Info (81 -> 80). The tray pin state reads ShellState
+  # through Tray.qml's existing qs.common import, retiring one more (80 -> 79).
+  RECORDED_INFO_COUNT=79
   RECORDED_UNRESOLVED_COUNT=8
   EXPECTED_UNRESOLVED_TYPES="AuthFlow
 BluetoothAdapter

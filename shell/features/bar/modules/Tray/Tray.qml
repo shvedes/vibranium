@@ -8,14 +8,15 @@ import Vibranium.Common.Ui 1.0
 
 // Tray module. Hosts the StatusNotifier items in a collapsible slot with its
 // own disclosure affordance: a left-pointing chevron pinned to the slot's
-// right edge. Hovering the chevron slides the icons out to the left - the row
-// is right-anchored inside the clipped slot, so the clip reveals the icons
-// nearest the chevron first and extends the rest leftward. The chevron
+// right edge. Pinned items always keep their slots, so they stay on the bar at
+// rest; hovering the chevron opens the hidden items' slots in their natural
+// model order, which slides pinned icons along with the row. The chevron
 // cross-fades to accent while the tray is open.
 //
-// The hover latch holds the tray open across the chevron -> item handoff and
-// while one of its menus is up. Each item: left-click activates, right-click
-// opens its DBusMenu, middle-click secondary-activates, wheel scrolls.
+// The hover latch holds the tray open across the chevron -> item handoff; an
+// item menu does not force the hidden entries open. Each item: left-click
+// activates, right-click opens its tray menu (shell Pin row + DBusMenu),
+// middle-click secondary-activates, wheel scrolls.
 CollapsibleSlot {
   id: root
 
@@ -62,6 +63,49 @@ CollapsibleSlot {
   property int _itemHoverCount: 0
   readonly property bool selfHovered: !root.dragMode && (root.hovered || root._itemHoverCount > 0)
   readonly property bool hasItems: SystemTray.items.values.length > 0
+
+  // Persisted pin set, keyed by the StatusNotifier item id. Ids of items whose
+  // application is not running stay in the list so pins survive a restart.
+  readonly property var _trayState: ShellState.section("tray") || ({})
+  readonly property var pinnedIds: root.idList(root._trayState.pinned)
+
+  // JSON arrays arrive as array-like QVariantLists after a restart, not JS
+  // arrays, so normalize by length and keep one ordered copy of the ids.
+  function idList(value) {
+    const out = []
+    if (value === null || value === undefined || typeof value !== "object"
+        || value.length === undefined) return out
+    const len = Number(value.length) || 0
+    for (let i = 0; i < len; i++) {
+      const id = String(value[i] ?? "")
+      if (id !== "" && out.indexOf(id) === -1) out.push(id)
+    }
+    return out
+  }
+  function itemId(item) {
+    if (!item) return ""
+    return typeof item.id === "string" ? item.id : ""
+  }
+  function isPinned(item) {
+    const id = root.itemId(item)
+    return id !== "" && root.pinnedIds.indexOf(id) !== -1
+  }
+  function setPinned(item, pinned) {
+    const id = root.itemId(item)
+    if (id === "") return false
+    const ids = root.pinnedIds
+    const at = ids.indexOf(id)
+    if (pinned === (at !== -1)) return true
+    const next = pinned ? ids.concat([id]) : ids.slice(0, at).concat(ids.slice(at + 1))
+    return ShellState.updateSection("tray", { pinned: next })
+  }
+  function togglePin(item) {
+    return root.setPinned(item, !root.isPinned(item))
+  }
+  function collapseTray() {
+    graceTimer.stop()
+    root.hoverLatch = false
+  }
   // An empty tray shrinks out of the row instead of snapping in one frame.
   // Width rides Ui.slowMs and the fade Ui.fastMs, the same pair the zone uses
   // when a module enters or leaves, so the neighbor slots glide with it.
@@ -96,12 +140,17 @@ CollapsibleSlot {
     onTriggered: root.hoverLatch = false
   }
 
+  // The chevron opens a closed tray; once the latch is set, hover anywhere in
+  // the module holds it open so the chevron -> item handoff stays smooth.
+  // Hovering pinned icons while closed does not open the hidden entries.
   function refreshLatch() {
-    if (root.triggerHovered || root.selfHovered) {
+    if (root.triggerHovered || (root.hoverLatch && root.selfHovered)) {
       graceTimer.stop()
       root.hoverLatch = true
-    } else {
+    } else if (root.hoverLatch) {
       graceTimer.restart()
+    } else {
+      graceTimer.stop()
     }
   }
   onTriggerHoveredChanged: root.refreshLatch()
@@ -117,20 +166,19 @@ CollapsibleSlot {
     root.hoverInvalidated = true
   }
 
-  readonly property bool open: !root.dragMode
-    && (root.hoverLatch || trayMenu.open)
+  readonly property bool open: !root.dragMode && root.hoverLatch
 
   // Collapsible slot (see CollapsibleSlot.qml, collapseInOut for the easing
   // rationale): 1 expanded, 0 collapsed. The chevron is outside the slide and
   // occupies chevronSlot while there are icons to reveal; with none, the whole
-  // slot - chevron included - measures zero.
+  // slot - chevron included - measures zero. The width follows the row's live
+  // geometry so pinned slots stay visible at every slide value.
   collapseShown: root.open
-  collapseFull: root.contentWidth
   collapseInOut: true
   collapseAnimated: true
 
   implicitWidth: Math.round(root.presence
-    * (root.chevronSlot + Math.round(root.slide * root.collapseFull)))
+    * (root.chevronSlot + Math.round(root.contentWidth)))
 
   readonly property real contentWidth: trayRow.implicitWidth
 
@@ -141,9 +189,10 @@ CollapsibleSlot {
     // hover/clicks for tooltips and menus; the fill below still covers the
     // gaps. See selfHovered: fill XOR items would each go false alone.
     z: 2
-    // Hugging the chevron's left edge makes the slide reveal icons from the
-    // right inward: the icon nearest the chevron appears first, and the rest
-    // extend to the left as the clipped slot widens.
+    // Natural model order left-to-right, hugging the chevron's left edge. A
+    // pinned item always keeps its slot; a hidden item's slot grows from 0 to
+    // one slot while the tray is open, inserting the icon in place and pushing
+    // the pinned icons after it along the row.
     anchors.right: parent.right
     anchors.rightMargin: root.chevronSlot
     anchors.verticalCenter: parent.verticalCenter
@@ -157,12 +206,13 @@ CollapsibleSlot {
 
         item: modelData
         barWindow: root.barWindow
-        // A collapsing tray or an open DBusMenu is this item's context; in
-        // either case its hint is no longer the thing to show.
-        tipSuppressed: !root.open || trayMenu.open
+        // Pinned entries are visible at rest, so their hints stay available
+        // while hidden entries only show theirs once the tray is open.
+        reveal: root.isPinned(modelData) ? 1 : root.slide
+        tipSuppressed: trayMenu.open || (!root.open && !root.isPinned(modelData))
         // When a custom right-click command is set the fill below takes
         // Right (explicit opt-in) - withhold it here so the press falls
-        // through to the fill instead of opening the item DBusMenu.
+        // through to the fill instead of opening the item menu.
         acceptedButtons: root.clickSetting("rightClick") !== "" ? (Qt.LeftButton | Qt.MiddleButton) : (Qt.LeftButton | Qt.RightButton | Qt.MiddleButton)
         onContainsMouseChanged: {
           if (containsMouse) {
@@ -176,9 +226,9 @@ CollapsibleSlot {
           // the leave - release its hold so the tray cannot latch open.
           if (containsMouse) root._itemHoverCount = Math.max(0, root._itemHoverCount - 1)
         }
-        onMenuRequested: (handle, anchor) => {
+        onMenuRequested: (item, anchor) => {
           // The menu replaces the tooltip as this item's context.
-          trayMenu.openFor(handle, anchor)
+          trayMenu.openFor(item, anchor)
         }
       }
     }
@@ -273,6 +323,11 @@ CollapsibleSlot {
 
     anchorWindow: root.barWindow
     barPosition: BarControl.position
+    pinned: root.isPinned(trayMenu.targetItem)
+    onPinRequested: {
+      root.togglePin(trayMenu.targetItem)
+      root.collapseTray()
+    }
   }
 
   // A hidden bar must not leave its tray menus floating on screen.
